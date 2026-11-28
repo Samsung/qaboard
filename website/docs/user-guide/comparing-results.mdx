@@ -105,7 +105,7 @@ milestone on the page: the milestone's name then shows next to its star.
 
 <Anchor id="metric-diffs-and-colors" />
 Each side also has its color, in its row, in the viewers' labels and in plots: **new** is blue, and each reference has
-its own color (purple, magenta, teal, violet, then gray). Results keep their color wherever they go: when you swap
+its own color (purple, magenta, teal, violet, orange, brown, then gray). Results keep their color wherever they go: when you swap
 new and the reference, the colors swap too. Green and red never stand for a side: they say what got better or worse
 (see [what the colors mean](/docs/user-guide/metrics#colors)).
 
@@ -115,8 +115,9 @@ are compared with one reference at a time, and you switch between them. The imag
 [shows them all together](#show-references-together).
 
 1. Click **+**, at the end of the last reference's row.
-2. Add a commit, a branch (its latest commit), a milestone, or a copy of the reference to change its batch or
-   filter. It's compared with right away, and the reference you were looking at keeps its row.
+2. Add a commit, a branch (its latest commit), a milestone, or a copy of anything on the page, new included, to
+   compare it with another batch or filter. Picking a milestone that's already on the page adds a copy of it. It's
+   compared with right away, and the reference you were looking at keeps its row.
 
 <Shot
   id="commit/stack-reference"
@@ -131,8 +132,8 @@ are compared with one reference at a time, and you switch between them. The imag
   caption="Each reference has its row, which says why it's there. Click its radio button, or press r, to compare with it."
 />
 
-The row of the reference compared is highlighted. The other rows show their batch with how its runs did, and their
-filter: to change them, compare with that reference first. Past four references, the rows scroll: three and a half
+The row of the reference compared is highlighted. Every row has its batch selector and filter box: the filter of a
+reference that isn't compared filters its images in the [image viewer](#show-references-together). Past four references, the rows scroll: three and a half
 show, the footer says how many are out of sight, and **Show all** lists up to twelve. While you scroll, the reference
 compared stays at the top or bottom of the list.
 

@@ -32,9 +32,12 @@ const prepare_batch = ({ label, batchData, milestone_batches }) => {
   const title = pretty_label(batchData)
   const is_milestone = milestone_batches.includes(label);
 
-  const nb_success = outputs.filter(o => !o.is_pending && !o.is_failed).length;
-  const nb_failed = outputs.filter(o => o.is_failed).length;
-  const nb_running = outputs.filter(o => o.is_running).length;
+  // commits loaded without their runs only have their counts
+  const counts_only = outputs.length === 0 && batchData.valid_outputs !== undefined;
+  const nb_success = counts_only ? batchData.valid_outputs ?? 0 : outputs.filter(o => !o.is_pending && !o.is_failed).length;
+  const nb_failed = counts_only ? batchData.failed_outputs ?? 0 : outputs.filter(o => o.is_failed).length;
+  const nb_running = counts_only ? batchData.running_outputs ?? 0 : outputs.filter(o => o.is_running).length;
+  const nb_total = counts_only ? nb_success + nb_failed + (batchData.pending_outputs ?? 0) : outputs.length;
 
   const commands = Object.values(data.commands || {});
   const username = commands[0]?.user ?? null;
@@ -45,7 +48,7 @@ const prepare_batch = ({ label, batchData, milestone_batches }) => {
     is_milestone,
     // plain data: the items are compared as JSON
     status: {
-      total: outputs.length,
+      total: nb_total,
       success: nb_success,
       failed: nb_failed,
       running: nb_running,

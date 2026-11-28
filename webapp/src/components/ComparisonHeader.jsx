@@ -17,7 +17,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import styled from "styled-components";
 import { useQueryClient } from "@tanstack/react-query";
-import { Button, Classes, Icon, Menu, MenuDivider, MenuItem, Navbar, PopoverNext, Tag, Tooltip } from "@blueprintjs/core";
+import { Button, Classes, Icon, InputGroup, Menu, MenuDivider, MenuItem, Navbar, PopoverNext, Tag, Tooltip } from "@blueprintjs/core";
 import { DateTime } from "luxon";
 
 import { CommitNavbar } from "./CommitNavbar";
@@ -26,21 +26,21 @@ import { SideLabel } from "./SideLabel";
 import { CommitAvatar } from "./avatars";
 import { AddReferencePanel, removeReference, useAddMenu, usePrefetchNeighbors } from "./AddReference";
 import { is_typing } from "./HelpSheet";
-import { BatchLine, batch_line_item } from "./tuning/SelectBatches";
+import { SelectBatchesNav } from "./tuning/SelectBatches";
 import {
   ledger_footer_height, ledger_padding, ledger_row_height, references_height, scrolls,
   shows_reference_bar, useLedgerStore,
 } from "./layout";
 import { sider_width } from "../AppSider";
-import { useComparison, updateSelected } from "../hooks";
+import { useComparison, updateSelected, useUrlText } from "../hooks";
 import { usePrefsStore } from "../stores/prefs";
 import {
   add_reference, duplicate_reference, is_default_name, move_reference, rename_reference, set_anchor, set_together_mode,
-  show_reference, swap_with_top, switch_new_and_reference, toggle_together,
+  show_reference, swap_with_top, switch_new_and_reference, toggle_together, update_reference,
 } from "../selection";
 import { commitQuery } from "../api/queries";
 import { errorMessage } from "../api/http";
-import { owner_name, results_project } from "../milestones/api";
+import { is_milestone_side, owner_name, results_project } from "../milestones/api";
 import { available_batch } from "../selectors/batches";
 import { reference_branch_of } from "../defaults";
 import { toaster } from "../toaster";
@@ -390,10 +390,24 @@ const row_keys = actions => event => {
   }
 };
 
-// A reference that isn't the one compared: what it is, and actions. Its batch and filter change once it's selected.
+// The filter of a reference that isn't the one compared: it filters its images in the image viewers
+const ReferenceFilter = ({ reference, onChange }) => {
+  const [text, onTextChange] = useUrlText(reference.filter ?? '', onChange);
+  return <InputGroup
+    size="small"
+    value={text}
+    intent={text ? 'primary' : 'default'}
+    placeholder="Filter runs…"
+    aria-label={`Filter the runs of ${reference.display_label}`}
+    onChange={onTextChange}
+    leftIcon="filter"
+    rightElement={text ? <Button size="small" variant="minimal" icon="cross" aria-label="Clear the filter" onClick={() => onTextChange('')}/> : undefined}
+  />;
+};
+
+// A reference that isn't the one compared: what it is, its batch and filter, and actions
 const OtherReference = ({ reference, new_label, fields, actions, together_mode, row, handle, add_button }) => {
   const batch_label = reference.commit?.batches ? available_batch(reference.commit, reference.batch) : reference.batch;
-  const batch = reference.commit?.batches?.[batch_label];
   // users named it; else what we call it
   const label = reference.label && !is_default_name(reference.label) && !reference.milestone ? reference.label : '';
   // "Rename": its name field opens once the menu has closed, the menu doesn't take the focus back
@@ -419,12 +433,10 @@ const OtherReference = ({ reference, new_label, fields, actions, together_mode, 
     <CommitId id={reference.commit?.id ?? reference.commit_id}/>
     <span className="qa-row-context">{why_text(reference, reference.commit, new_label, fields)}</span>
     <span className="qa-row-batch">
-      <Button size="small" variant="minimal" onClick={actions.select} style={{ marginLeft: -8, minWidth: 0, maxWidth: '100%' }} title="Select it to change its batch">
-        {batch ? <BatchLine item={batch_line_item(batch, batch_label)}/> : <span className={reference.commit ? Classes.TEXT_MUTED : Classes.SKELETON}>{batch_line_item(undefined, batch_label).title}</span>}
-      </Button>
+      <SelectBatchesNav commit={reference.commit} batch={{ label: batch_label || 'default' }} onChange={actions.setBatch} compact/>
     </span>
     <span className="qa-row-filter">
-      {reference.filter ? <Tag minimal icon="filter" title="Select it to change its filter" interactive onClick={actions.select}>{reference.filter}</Tag> : null}
+      <ReferenceFilter reference={reference} onChange={actions.setFilter}/>
     </span>
     <span className="qa-row-actions">
       {together_mode === 'all' ? <Tooltip content={reference.ticked ? "Shown in the image viewers with the reference selected: click to hide it" : "Hidden from the image viewers: click to show it"} hoverOpenDelay={300}>
@@ -543,9 +555,10 @@ export const ComparisonHeader = () => {
   const remove = index => removeReference(resolved, index, references[index].display_label);
   const can_move = (index, by) => index + by >= 0 && index + by < references.length;
   const move = (index, by) => can_move(index, by) && updateSelected(move_reference(resolved, index, index + by));
-  const add = side => {
+  // copy: add it even if it's compared already, e.g. to change its batch or filter
+  const add = ({ copy = false, ...side }) => {
     setAdding(false);
-    updateSelected(add_reference(resolved, side));
+    updateSelected(add_reference(resolved, side, { copy }));
   };
   const addBranch = async branch => {
     try {
@@ -559,8 +572,11 @@ export const ComparisonHeader = () => {
   const add_actions = {
     add,
     addBranch,
+    // a milestone already compared: a copy of it, to change its batch or filter
     addMilestone: milestone => {
       if (!milestone.commit && milestone.branch) return addBranch(milestone.branch);
+      const index = references.findIndex(r => is_milestone_side(milestone, r));
+      if (index >= 0) return add_actions.duplicate(index);
       add({ project: results_project(milestone), commit_id: milestone.commit, batch: milestone.batch || 'default', filter: milestone.filter ?? '' });
     },
     duplicate: index => {
@@ -634,7 +650,7 @@ export const ComparisonHeader = () => {
   });
 
   const add_button = <PopoverNext
-    content={<AddReferencePanel actions={add_actions} can_duplicate={!!references[selected.ref_index]?.commit_id}/>}
+    content={<AddReferencePanel actions={add_actions}/>}
     isOpen={adding}
     onInteraction={setAdding}
     placement="bottom-end"
@@ -654,7 +670,7 @@ export const ComparisonHeader = () => {
       move: by => move(index, by),
     };
     if (!reference.is_shown) return <OtherReference
-      key={reference.id}
+      key={index}
       reference={reference}
       new_label={new_label}
       fields={fields}
@@ -665,6 +681,8 @@ export const ComparisonHeader = () => {
       actions={{
         ...actions,
         select: () => select(index),
+        setBatch: event => updateSelected(update_reference(resolved, index, { batch: event?.target?.value ?? event })),
+        setFilter: filter => updateSelected(update_reference(resolved, index, { filter }), { replace: true }),
         canMove: by => can_move(index, by),
         rename: label => updateSelected(rename_reference(resolved, index, label)),
         toggle: () => updateSelected(toggle_together(resolved, index)),
@@ -674,7 +692,7 @@ export const ComparisonHeader = () => {
       }}
     />;
     const { className, props } = row(index, actions);
-    return <div key={reference.id} className={`qa-row ${several ? 'is-selected' : ''} ${className}`} style={{ '--side-color': ref_side.color.css }} data-index={index} tabIndex={-1} {...props}>
+    return <div key={index} className={`qa-row ${several ? 'is-selected' : ''} ${className}`} style={{ '--side-color': ref_side.color.css }} data-index={index} tabIndex={-1} {...props}>
       <CommitNavbar
         update={update}
         loading={!ref_commit?.is_loaded}

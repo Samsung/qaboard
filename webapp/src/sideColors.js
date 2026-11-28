@@ -1,20 +1,22 @@
-// The colors of what we compare: by default the new results are blue, the references purple, then magenta, teal, violet.
-// They keep their color wherever they go, even when they are swapped with the top results: those added get the first
-// free color (see side_colors in src/selection.js). Past 5, they are gray: their number and name tell them apart.
+// The colors of what we compare: by default the new results are blue, the references purple, then magenta, teal, violet,
+// orange, brown. Never green or red: they say what got better or worse.
+// They keep their color wherever they go, even when they are swapped with the new results: those added get the first
+// free color (see side_colors in src/selection.js). Past 7, they are gray: their name tells them apart.
 //
 // Checked with the dataviz skill's validator (scripts/validate_palette.js, all pairs: new is next to every reference
-// in viewers, references are next to each other in the tabs): no pair is closer than ΔE 16 for full color vision,
-// and 6.5 for protanopia and deuteranopia: blue and purple are the closest, they always come with their names.
+// in viewers, references are next to each other in the header): no pair is closer than ΔE 15.6 for full color vision,
+// and 6.5 for protanopia and deuteranopia: blue and purple are the closest, they always come with their names. Orange
+// and brown were the two most distinct additions from the others (a search over sRGB, without greens and reds).
 // In the app, use the CSS variables (App.css), they follow the theme. Viewers draw labels on images: they get the
 // light theme's colors, whatever the theme, with the text color that reads on them. Plots can't use CSS variables:
 // they pick the hex of the theme with plot_color.
-const light = ['#2d72d2', '#9752fe', '#cf0494', '#0ea2ac', '#5e17cd'];
+const light = ['#2d72d2', '#9752fe', '#cf0494', '#0ea2ac', '#5e17cd', '#ee5500', '#883300'];
 const other = '#738091';
 // the same as App.css's .bp6-dark
-const dark = ['#4c90f0', '#9c4bf5', '#f438a6', '#12e0d8', '#dc96fe'];
+const dark = ['#4c90f0', '#9c4bf5', '#f438a6', '#12e0d8', '#dc96fe', '#dd9900', '#bb6633'];
 const other_dark = '#8f99a8';
 // on the colors above: teal is too light for white text
-const text = ['#ffffff', '#ffffff', '#ffffff', '#111418', '#ffffff'];
+const text = ['#ffffff', '#ffffff', '#ffffff', '#111418', '#ffffff', '#111418', '#ffffff'];
 
 // how many colors, the others are gray
 export const side_color_count = light.length;

@@ -328,12 +328,13 @@ export const set_together_mode = (selected, mode) => {
 
 // ...add a reference, and show it. If we have it already, we show it. It's named "ref 2", "ref 3"... unless given a label,
 // and gets the first free color. It's ticked, like the others by default: shown with them when they are together.
-export const add_reference = (selected, side) => {
+// `copy`: added even if it's a reference already
+export const add_reference = (selected, side, { copy = false } = {}) => {
   const { color_new } = selected;
   const references = with_colors(selected.references, color_new);
   const side_ = { project: selected.project, batch: 'default', filter: '', ...side, color: undefined };
   const existing = references.findIndex(r => same_side(r, side_));
-  if (existing >= 0) return references_changes(references, existing, color_new);
+  if (existing >= 0 && !copy) return references_changes(references, existing, color_new);
   if (!side_.label) side_.label = next_ref_name(references);
   return references_changes([...references, side_], references.length, color_new);
 };
@@ -388,6 +389,13 @@ export const duplicate_reference = (selected, index, name) => {
   const named = with_colors(with_names(references.map(as_side)), color_new);
   const copy = { ...named[index], label: copy_name(references, index, name), color: undefined };
   return references_changes([...named.slice(0, index + 1), copy, ...named.slice(index + 1)], index + 1, color_new);
+};
+
+// ...change a reference's batch or filter (`changes`: {batch, filter}), wherever it is: it stays where it is
+export const update_reference = (selected, index, changes) => {
+  const { references, ref_index, color_new } = selected;
+  const named = with_colors(with_names(references.map(as_side)), color_new);
+  return references_changes(named.map((r, i) => i === index ? { ...r, ...changes } : r), ref_index, color_new);
 };
 
 // ...call a reference something else, '' for its default name

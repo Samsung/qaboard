@@ -58,12 +58,17 @@ export const removeReference = (selected, index, name) => {
   }, 'remove-reference');
 };
 
+// A side's name, after a dot of its color
+const SideDot = ({ color, label }) => <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+  <span style={{ width: 8, height: 8, borderRadius: '50%', background: color, flex: 'none' }}/>{label}
+</span>;
+
 // Commit ids are hexadecimal, the rest are branches (or tags)
 const is_commit_id = text => /^[0-9a-f]{6,40}$/i.test(text);
 
-export const AddReferencePanel = ({ actions, can_duplicate }) => {
+export const AddReferencePanel = ({ actions }) => {
   const { docs_root } = useSiteConfig();
-  const { project, project_data, references, selected } = useComparison();
+  const { project, project_data, references, selected, compared, new_commit } = useComparison();
   const [text, setText] = useState('');
   const shown = references[selected.ref_index];
   const reference_branch = reference_branch_of(project_data);
@@ -97,7 +102,25 @@ export const AddReferencePanel = ({ actions, can_duplicate }) => {
         />
       </li>
       <MenuItem text={reference_branch} label="reference branch" icon="git-branch" onClick={() => actions.addBranch(reference_branch)}/>
-      {can_duplicate && <MenuItem text={`A copy of ${shown.display_label}`} label="with another batch or filter" icon="duplicate" onClick={() => actions.duplicate(selected.ref_index)}/>}
+      {/* to compare the same results with another batch or filter: copies keep everything else */}
+      <MenuDivider title="A copy of what's on the page"/>
+      <li className={Classes.TEXT_MUTED} style={{ fontSize: 12, padding: '0 7px 6px', lineHeight: 1.4 }}>
+        Then change its batch or filter. Milestones already on the page are copied too.
+      </li>
+      {!!new_commit?.id && <MenuItem
+        text={<SideDot color={compared[0].color.css} label={compared[0].label}/>}
+        label="new"
+        icon="duplicate"
+        onClick={() => actions.add({ project: selected.new_project ?? project, commit_id: new_commit.id, batch: selected.selected_batch_new || 'default', filter: selected.filter_batch_new ?? '', copy: true })}
+      />}
+      {references.map((reference, index) => <MenuItem
+        key={index}
+        text={<SideDot color={reference.color.css} label={reference.display_label}/>}
+        label={reference.is_shown ? 'compared' : undefined}
+        icon="duplicate"
+        disabled={!reference.commit_id}
+        onClick={() => actions.duplicate(index)}
+      />)}
     </>}
   />;
 };
