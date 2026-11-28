@@ -18,6 +18,8 @@ file on a disk to runs you compare. In the web app, all of it is under **Data** 
 | [4. Run](#run) | List the collection in a batch, or read it from Python | Which version each run used |
 | [5. Change and retire](#retire) | Move or delete files, archive collections | The catalog's entries, not your files |
 
+Also: [annotate with other tools](#annotation-tools), [get a collection as a folder](#folders).
+
 ## 1. Register inputs {/* #register */}
 An input is a path in a **database**, the folder your [inputs](/docs/inputs) are under. QA-Board learns about
 inputs in two ways:
@@ -75,8 +77,19 @@ select, **Save as collection** ([how](/docs/user-guide/inputs-and-collections#sa
 - **Versions**: every change saves a new version; `night/hard-cases@2` never changes.
 - **Personal or shared**: a new collection is yours only, until you share it with the project. Shared collections
   can be pinned for a team.
-- **Scripts** can save any list of inputs as a collection with the [HTTP API](/docs/http-api)
-  (`POST /api/v1/collections`): sample, balance or deduplicate in your code, then save the result.
+- **From Python**, find inputs with the filters of batches' [`only` and `exclude`](/docs/batches-advanced#filter-by-metadata),
+  sample, balance or deduplicate them in your code, then save the result:
+
+  ```python
+  import random, qaboard
+
+  night = list(qaboard.inputs.find(only={"iso": ">=800"}, exclude={"location": "outdoor"}))
+  collection = qaboard.collections.create("night/sample", random.sample(night, 100), notes="100 of iso >= 800, not outdoor")
+  collection.save([*collection, *more_inputs], notes="Added the new captures")   # version 2
+  ```
+
+  A collection made this way is yours only, like those saved in the web app; `shared=True` shares it with the
+  project. `find()` also takes `search` (words of the path), `folder` and `database`.
 
 ## 4. Run on them {/* #run */}
 In a batch, next to `inputs` ([details](/docs/batches-running-on-multiple-inputs#collections)):
@@ -93,8 +106,12 @@ From Python, in training code or notebooks:
 import qaboard
 
 for item in qaboard.collections.get("night/hard-cases@2"):
-    print(item.absolute_path, item.sidecars)
+    print(item.absolute_path, item.metadata, item.sidecars)
 ```
+
+`item.absolute_path` is the path on the machine that runs the script: on Windows, your site's path mappings turn
+`/mnt/data/...` into the share's path. `item.database` and `item.path` are the input's name in QA-Board, the same
+everywhere.
 
 From the shell, `qa collections show night/hard-cases@2` prints the paths. Each run records the collection and
 the version it ran on.
@@ -108,8 +125,58 @@ the version it ran on.
 - **Deleting your files** is yours to do. QA-Board never deletes or moves inputs; it only deletes
   [runs' outputs](/docs/storage/deleting-old-data).
 
+## Annotate with other tools {/* #annotation-tools */}
+QA-Board isn't a labeling tool: use the one your team likes (CVAT, Label Studio, FiftyOne...), on the same files.
+
+1. **Give the tool the collection's files.** They stay where they are: point the tool at the paths.
+
+   ```python
+   import fiftyone as fo, qaboard
+
+   collection = qaboard.collections.get("night/hard-cases@2")
+   dataset = fo.Dataset.from_images([str(item.absolute_path) for item in collection], name="night-hard-cases-2")
+   ```
+
+   For tools that take a list of files, write `item.absolute_path` one per line. Keep `item.id` or the path with
+   each image: it is how results find their input again.
+2. **Annotate there.** The tool keeps the annotations: it is their source of truth.
+3. **Bring back what runs and filters need**, as metadata. Either your entrypoint's `metadata()` reads the tool's
+   export (a file next to the input, or one file for the dataset), or a script sends it:
+
+   ```python
+   qaboard.inputs.add([
+       {"database": item.database, "path": item.path, "metadata": {"tags": ["flare"], "pedestrians": 12}}
+       for item in collection
+   ])
+   ```
+
+   The **Inputs** page then filters by these keys, and `qaboard.inputs.find(only={"pedestrians": ">=10"})` finds
+   them. Remember that metadata is shared by the projects that use an input, and that runs' `metadata()` replaces it.
+
+Annotations with their own page, kept per project or per person and shown in the image viewer, are planned: tell
+us which tools and formats you use.
+
+## Get a collection as a folder {/* #folders */}
+Some tools want a folder. Make one when you need it, with links to the files:
+
+```python
+from pathlib import Path
+import qaboard
+
+folder = Path("hard-cases")
+for item in qaboard.collections.get("night/hard-cases@2"):
+    link = folder / item.path
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(item.absolute_path)     # on Windows without the right to make links: shutil.copy
+```
+
+Links don't protect the files: someone who can write to your data can edit it through the link. Read-only data is
+a matter of permissions on the folders the data is in. If your team needs collections as a folder that is always
+there, tell us.
+
 ## What QA-Board doesn't do {/* #boundary */}
 - **It doesn't store your inputs.** No upload, no copy, no second place to keep in sync.
 - **It doesn't make derived data.** Crops, conversions and other pre-processing belong to your pipeline, which
   knows how to make and cache them. Register the results as inputs like any others.
-- **It isn't a labeling tool.** Keep annotations in the tools you use, and give runs what they need as metadata.
+- **It isn't a labeling tool.** [Annotate with the tools you use](#annotation-tools), and give runs what they need
+  as metadata.
