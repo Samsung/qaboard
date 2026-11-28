@@ -24,7 +24,7 @@ from backend import app, db_session
 from .. import input_catalog as catalog
 from ..input_collections import (
   CollectionError, clean_project, search_tokens, normalize_folder, clean_page, clean_sort, flag, thumbnail_size,
-  serialize_input, thumbnail_url, input_file, iso, clean_new_inputs, clean_metadata_filters, MAX_INPUTS,
+  serialize_input, thumbnail_url, input_file, iso, clean_new_inputs, clean_metadata_filters, clean_match, MAX_INPUTS,
 )
 from ..access import can
 from ..access.policy import prefixes
@@ -58,7 +58,7 @@ def readable_scope(project_id: str) -> List[str]:
 
 
 def filters_from_args() -> catalog.InputFilters:
-  """The Inputs tab's filters, from the query string: q, folder, database, live, meta"""
+  """The Inputs tab's filters, from the query string: q, folder, database, live, meta, and scripts' only, exclude"""
   database = request.args.get('database') or None
   if database is not None and len(database) > 2000:
     raise CollectionError("`database` is too long")
@@ -68,6 +68,8 @@ def filters_from_args() -> catalog.InputFilters:
     database=database,
     live=flag(request.args.get('live'), True),
     metadata=clean_metadata_filters(request.args.get('meta')),
+    only=clean_match(request.args.get('only'), 'only'),
+    exclude=clean_match(request.args.get('exclude'), 'exclude'),
   )
 
 

@@ -71,15 +71,17 @@ qaboard.collections.list()
 Sampling, balancing and deduplicating need no feature: they are Python between `find()` and `create()`.
 
 **Decided: `find()` filters with `only` and `exclude`, the words and the matching of batch files** (`iso: '>=800'`,
-lists, wildcards). People already know them, and a filter copied from a batch file gives the same inputs. The
-function keeps `search`, `folder` and `database` for paths. Known limits, all in `docs/warts.md`:
-- There are **two filter engines**. `only`/`exclude` are matched in Python (`qaboard/iterators.py` `match`), on
-  every input the server lists. The web app's metadata filters are SQL (`meta=` in `GET /inputs`), with other
-  rules (exact text, inclusive ranges on JSON numbers). One engine, on the server, speaking `only`/`exclude`, is
-  the direction; then the web app's filters and a `query` text syntax (`iso>=800 sensor:imx-a`) can be front ends
-  of it. `query` was considered as the keyword and kept for that text form.
-- Batches filter on what the entrypoint's `metadata()` returns **now**; `find()` on what the server **stored**
-  from earlier runs and registrations. They agree when runs keep the server up to date.
+lists, wildcards). People already know them, and a filter copied from a batch file gives the same inputs.
+`search`, `folder` and `database` are for paths.
+
+**Decided: filters run on the server, never in the client.** `GET /inputs` takes `only` and `exclude` and turns them
+into SQL (`backend/input_collections.py` `match_sql`); an integration test checks on PostgreSQL that it keeps the
+inputs batches' `match` keeps. What is left of two ways to filter:
+- The web app's facets send `meta` (exact values to tick, ranges), in the same query. They can move to `only` when
+  the facets count the way `only` matches (any case, wildcards). A `query` text syntax (`iso>=800 sensor:imx-a`)
+  would then be one more front end; `query` was considered as the keyword and is kept for that.
+- Batches filter on what the entrypoint's `metadata()` returns **now**; the server on what it **stored** from
+  earlier runs and registrations. They agree when runs keep the server up to date.
 
 Left for later: `qa collections create/save` and the same as `qa mcp` tools (shell scripts and agents use Python or
 the HTTP API meanwhile).
@@ -215,7 +217,7 @@ Design it with tuning sessions' lineage (`docs/enterprise-roadmap-proposal.md`, 
    the default view). The decision that everything else waits for.
 2. Then, in the order users ask: regions and `item.region`; tags, a box and a note in the viewer; a COCO importer
    and the first hosted tool; lineage edges; `qa collections export`.
-3. Small and independent: `qa collections create/save`, one filter engine on the server, who registered an input.
+3. Small and independent: `qa collections create/save`, the web app's facets on `only`, who registered an input.
 
 Not planned: receiving or moving users' files, caches of derived data, a labeling editor, virtual filesystems,
 stored-query collections, two-way sync with annotation tools.

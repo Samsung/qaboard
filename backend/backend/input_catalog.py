@@ -143,9 +143,21 @@ class InputFilters:
   `folder`: absolute ('/data/night'), a prefix of the full paths; relative ('night', older links), of the paths.
   `metadata`: {key: [values as text]}: inputs whose data.metadata[key] is one of the values, or {key: {min, max}}
   (either can be None): inputs whose data.metadata[key] is a number between them (inclusive), for each key.
+  `only`, `exclude`: batch files' filters (input_collections.match_sql): the inputs that match all of `only`, minus
+  those that match all of `exclude`. Raises CollectionError when they can't be filters.
   """
   def __init__(self, tokens: Iterable[str] = (), folder: str = '', database: Optional[str] = None, live: bool = True,
-               metadata: Optional[Dict[str, Union[List[str], Dict[str, Optional[float]]]]] = None, prefix: str = 'meta'):
+               metadata: Optional[Dict[str, Union[List[str], Dict[str, Optional[float]]]]] = None, prefix: str = 'meta',
+               only: Optional[dict] = None, exclude: Optional[dict] = None):
+    from .input_collections import match_sql
+    self.only, self.exclude = only or None, exclude or None
+    self.matches: List[str] = []
+    self.match_params: dict = {}
+    for name, wanted, clause in (('only', self.only, "{}"), ('exclude', self.exclude, "NOT {}")):
+      if wanted:
+        sql, params = match_sql(wanted, f"{prefix}_{name}", name)
+        self.matches.append(clause.format(sql))
+        self.match_params.update(params)
     self.tokens = list(tokens)
     # of the metadata filters' parameters: two InputFilters in one query need their own
     self.prefix = prefix
@@ -171,7 +183,7 @@ class InputFilters:
             params[f'{p}_{bound}_{i}'] = wanted[bound]
       else:
         params[f'{p}_values_{i}'] = list(wanted)
-    return params
+    return {**params, **self.match_params}
 
   def search(self) -> List[str]:
     # the full path: users search what they see, the database's folders too
@@ -207,6 +219,9 @@ class InputFilters:
       bounds = [f"{number} {op} CAST(:{p}_{bound}_{i} AS numeric)"
                 for bound, op in (('min', '>='), ('max', '<=')) if wanted.get(bound) is not None]
       clauses.append(" AND ".join(bounds) if bounds else f"{number} IS NOT NULL")
+    from .input_collections import META, FULL_PATH, PATH
+    full = f"{alias}.full_path" if alias == 'm' else full_path_sql(alias)
+    clauses += [sql.replace(META, meta).replace(FULL_PATH, full).replace(PATH, f"{alias}.path") for sql in self.matches]
     return clauses
 
   def narrow(self, alias: str = 'ti') -> List[str]:
@@ -452,7 +467,7 @@ def key_facet(matches: str, params: dict, filters: InputFilters, key: str, searc
   The facet of `key` counted on the inputs the other keys' filters keep (users add values, or move their range); with
   `search`, of its values that contain it. None when no input has it.
   """
-  others = InputFilters(folder=filters.folder, database=filters.database, prefix='other',
+  others = InputFilters(folder=filters.folder, database=filters.database, prefix='other', only=filters.only, exclude=filters.exclude,
                         metadata={k: v for k, v in filters.metadata.items() if k != key})
   extra: dict = {"facet_key": key}
   if search:

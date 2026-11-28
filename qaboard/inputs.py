@@ -128,19 +128,18 @@ def find(only: Optional[Dict[str, Any]] = None, exclude: Optional[Dict[str, Any]
 
       find(only={"iso": ">=800", "sensor": ["imx-a", "imx-b"]}, exclude={"location": "outdoor"}, folder="/mnt/data/night")
 
-  `only`, `exclude`: filters on the inputs' metadata, written and matched like a batch's `only` and `exclude`
-  (qaboard/iterators.py `match`): inputs that match all of `only`, minus those that match all of `exclude`.
-  A value is a comparison for numbers (">=800", "<3", "==1"), a wildcard pattern for text ("*night*", any case), or
-  a list (any of them). Like in batches, `input_path` (absolute) and `rel_input_path` are there to filter on.
+  `only`, `exclude`: filters on the inputs' metadata, written like a batch's `only` and `exclude` and matched the
+  same way: inputs that match all of `only`, minus those that match all of `exclude`. A value is a comparison for
+  numbers (">=800", "<3", "==1"), a wildcard pattern for text ("*night*", any case), or a list (any of them).
+  Like in batches, `input_path` (the full path) and `rel_input_path` are there to filter on.
   `search`: words that the input's full path must all have. `folder`: a folder the inputs are under.
   `database`: only inputs of this database. `deleted_runs`: also the inputs whose runs were all deleted.
   `project`: by default the project of the current directory's qaboard.yaml. `limit`: at most this many.
-  The server filters by `search`, `folder` and `database`; `only` and `exclude` are matched here, on every input
-  the server lists: narrow big projects with `folder` or `search`.
+  The server filters: it knows the metadata runs and qaboard.inputs.add() sent it.
   A generator: the server is asked page by page, as you iterate. Save the result with qaboard.collections.create().
   """
   from .input_collections import _call, _input_from
-  from .iterators import match
+  import json
   project = project or current_project()
   if not project:
     raise CollectionError("Which project's inputs? qaboard.inputs.find(project=\"group/repo\"), or run from the folder of a project's qaboard.yaml.")
@@ -148,7 +147,8 @@ def find(only: Optional[Dict[str, Any]] = None, exclude: Optional[Dict[str, Any]
     if value is not None and not isinstance(value, dict):
       raise CollectionError(f"`{name}` is a mapping of metadata keys to values, like in batches: {name}={{\"iso\": \">=800\"}}, not {value!r}")
   params = {"project": project, "sort": "path", "facets": "0", "limit": PAGE, "live": "0" if deleted_runs else "1",
-            **({"q": search} if search else {}), **({"folder": folder} if folder else {}), **({"database": database} if database else {})}
+            **({"q": search} if search else {}), **({"folder": folder} if folder else {}), **({"database": database} if database else {}),
+            **({"only": json.dumps(only)} if only else {}), **({"exclude": json.dumps(exclude)} if exclude else {})}
   offset, found = 0, 0
   while limit is None or found < limit:
     answer, server = _call(f"list the inputs of {project}", 'inputs', params={**params, "offset": offset}, project=project, server=server, token=token)
@@ -156,11 +156,6 @@ def find(only: Optional[Dict[str, Any]] = None, exclude: Optional[Dict[str, Any]
     for i in page:
       data: Dict[str, Any] = i['data'] if isinstance(i.get('data'), dict) else {}
       item = _input_from({"id": i.get('id'), "database": i.get('database'), "path": i['path'], "metadata": data.get('metadata')})
-      if only or exclude:
-        # as batches see them: the input's metadata, with its paths
-        searched = {**item.metadata, "input_path": item.absolute_path.as_posix(), "rel_input_path": item.path}
-        if only and not match(searched, only): continue
-        if exclude and match(searched, exclude): continue
       yield item
       found += 1
       if limit is not None and found >= limit:

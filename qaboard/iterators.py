@@ -229,7 +229,9 @@ def match(value, value_filter) -> bool:
       if operator == '<': return float(value) < value_filter
       return False
     else:
-      return fnmatch.fnmatch(value.casefold(), value_filter.casefold())
+      # numbers and booleans by their text, as JSON writes them (the server's SQL does the same: input_collections.match_sql)
+      value = '' if value is None else str(value).lower() if isinstance(value, bool) else value if isinstance(value, str) else json.dumps(value)
+      return fnmatch.fnmatchcase(value.casefold(), value_filter.casefold())
   elif isinstance(value_filter, dict):
     if value_filter and not value: return False
     return all([match(value.get(k,""), value_filter[k]) for k,v in value_filter.items()])

@@ -118,7 +118,7 @@ Project ids contain slashes, so they're passed as `?project=`.
 
 | Method | Path | What |
 |---|---|---|
-| GET | `/inputs?project=&q=&folder=&meta=&database=&live=1&sort=last_run\|path&limit=100&offset=0&facets=` | `{inputs: [Input], total, root, location, here, folders: [{folder, name, count}], databases: [{database, count}], metadata: [{key, count, distinct, values}]}`, see "Full paths" below. The facets are counted on the first page only (null after, unless `facets=1`) |
+| GET | `/inputs?project=&q=&folder=&meta=&only=&exclude=&database=&live=1&sort=last_run\|path&limit=100&offset=0&facets=` | `{inputs: [Input], total, root, location, here, folders: [{folder, name, count}], databases: [{database, count}], metadata: [{key, count, distinct, values}]}`, see "Full paths" below. The facets are counted on the first page only (null after, unless `facets=1`) |
 | GET | `/inputs?...&fields=id` | the same filters, `{ids, total, too_many, max}`: the ids of every match in the list's order, for "Select all matching" (no page, no facets). At most 50,000 (`max`, a version's limit): more, and `ids` is empty, `total` null, `too_many` true |
 | POST | `/inputs` `{project, inputs: [{database, path, metadata?}]}` | adds inputs before any run: `{inputs: [{id, database, path, new}], added, known}`. `path` relative to `database` like runs send them, `metadata` merged into `data.metadata` (where runs write theirs; inputs are shared by projects, see docs/warts.md). `database` normalized like runs send it (`/mnt//data/` is `/mnt/data`). 10,000 per request, `collections.write` |
 | GET | `/inputs/<id>?project=` | `Input` + `runs`: the 50 latest outputs of the project using it (`id, batch, commit, branch, user, origin, created_date, deleted, is_failed, output_dir_url`) |
@@ -231,8 +231,9 @@ token: the server resolves the refs of the batch files' `collections` keys first
 `qa collections show <ref>` prints the inputs (for scripts).
 
 Scripts do what the web app does (`docs/data-plan.md`, "The SDK"): `qaboard.inputs.find(only=, exclude=, search=,
-folder=, database=)` pages `GET /inputs` and matches `only`/`exclude` like batches do (`iterators.match`, in Python:
-the server's `meta` filters have other rules); `qaboard.collections.create(name, inputs, shared=False)`,
+folder=, database=)` pages `GET /inputs`, which filters: `only`/`exclude` are batch files' filters as SQL
+(`input_collections.match_sql`, in `InputFilters` next to `meta`; `backend/integration_tests/test_input_filters.py`
+checks on PostgreSQL that it keeps the inputs `iterators.match` keeps, for every form of filter); `qaboard.collections.create(name, inputs, shared=False)`,
 `save(collection, inputs)` / `Collection.save()` (the collection's version is the `base_version`: a 409 says to get
 it again) and `.list()` (a module `__getattr__`: a `def list` would replace the builtin in the module). Inputs are
 given by id or as objects with one. `CollectionInput.metadata` comes from `resolve?metadata=1`, and `absolute_path` is

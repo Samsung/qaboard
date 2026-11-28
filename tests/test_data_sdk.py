@@ -4,6 +4,7 @@ qaboard.collections.create(), .save() and .list(), with the server faked: it ans
 POST /api/v1/collections, POST /api/v1/collections/<id>/versions and GET /api/v1/collections/resolve.
 """
 import json
+import json as json_module
 import os
 import unittest
 from pathlib import PureWindowsPath
@@ -48,7 +49,12 @@ class FakeServer:
     path = url.split('/api/v1/')[1]
     if (method, path) == ('GET', 'inputs'):
       offset, limit = int(params.get('offset', 0)), int(params['limit'])
-      matches = [i for i in self.inputs if (params.get('folder') or '') in f"{i['database']}/{i['path']}"]
+      # like the server (backend/input_collections.py match_sql, checked against `match` on PostgreSQL)
+      from qaboard.iterators import match
+      only, exclude = (json_module.loads(params[k]) if params.get(k) else None for k in ('only', 'exclude'))
+      searched = lambda i: {**(i['data'].get('metadata') or {}), "input_path": f"{i['database']}/{i['path']}", "rel_input_path": i['path']}
+      matches = [i for i in self.inputs if (params.get('folder') or '') in f"{i['database']}/{i['path']}"
+                 and (not only or match(searched(i), only)) and not (exclude and match(searched(i), exclude))]
       return response(200, {"inputs": matches[offset:offset + limit], "total": len(matches)})
     if (method, path) == ('GET', 'collections'):
       return response(200, {"collections": [self.described(name) for name in self.collections]})
@@ -103,8 +109,11 @@ class TestFind(DataTestCase):
     self.assertEqual({k: request['params'][k] for k in ('project', 'sort', 'facets', 'live', 'offset')},
                      {"project": PROJECT, "sort": "path", "facets": "0", "live": "1", "offset": 0})
 
-  def test_only_and_exclude_match_like_batches(self):
+  def test_only_and_exclude_are_the_servers(self):
     self.assertEqual(self.find(only={"iso": ">=800"}), [2, 3])
+    # sent as they are: the server filters, nothing is matched here
+    self.assertEqual(json.loads(self.server.requests[-1]['params']['only']), {"iso": ">=800"})
+    self.assertNotIn('exclude', self.server.requests[-1]['params'])
     self.assertEqual(self.find(only={"iso": "<800"}), [1])
     self.assertEqual(self.find(only={"iso": ">=800", "sensor": ["imx-a", "imx-x"]}), [2])
     # wildcards, any case; the input's paths are there to filter on
@@ -112,6 +121,7 @@ class TestFind(DataTestCase):
     self.assertEqual(self.find(only={"rel_input_path": "night/*"}), [2, 3, 4])
     self.assertEqual(self.find(only={"rel_input_path": "night/*"}, exclude={"location": "outdoor"}), [2, 4])
     self.assertEqual(self.find(exclude={"sensor": "imx-a"}), [3, 4])
+    self.assertEqual(json.loads(self.server.requests[-1]['params']['exclude']), {"sensor": "imx-a"})
     from qaboard.input_collections import CollectionError
     with self.assertRaises(CollectionError):
       self.find(only="iso>=800")
