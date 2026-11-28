@@ -13,7 +13,7 @@ the API, and what's left for later. Backend, CLI and web app are built against i
 - **Collections**: select inputs, save them as a named collection of the project (`night/hard-cases`). Collections are
   versioned: saving changes makes a new version, older versions never change (`night/hard-cases@2`). They belong to
   a project, subprojects see them too. They are archived, never deleted. Who created each version is recorded.
-- **A Collections page**, its own entry in the sidebar next to Inputs (they are two concepts): the project's collections
+- **A Collections page**, next to Inputs under the sidebar's **Data** entry (two pages of one area, `docs/data-plan.md`): the project's collections
   and its ancestors', searchable, grouped by name prefix, pinned and favorites first.
 - **A page per collection**: its inputs (same grid as the Inputs tab), its versions, how to use it from Python and
   from qaboard.yaml.
@@ -292,6 +292,6 @@ databases and globs as the runs that use them later), without running. `qa --dry
 - Collection page: breadcrumb back to Collections; header (name, version picker, created by/at, favorite star, pin menu, archive), tabs "Inputs",
   "Python", "Batch file" (code to copy). Editing: remove selected inputs, add from the Inputs tab, then "Save
   version N+1" with notes.
-- Sidebar: "Collections" after "Inputs", with the pinned and favorite collections under it. The Inputs page keeps a
+- Sidebar: one "Data" entry, with "Inputs" and "Collections" under it (collapsed: its submenu), and the pinned and favorite collections under it. The Inputs page keeps a
   quick picker (`CollectionsPanel.jsx`, like `milestones/MilestonesPanel.jsx`).
 - First visit with no collections: an empty state saying what collections are for, with one action.

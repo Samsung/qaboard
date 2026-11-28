@@ -6,18 +6,19 @@ description: "Browse your project's inputs, pick some, and save them as a versio
 ---
 The **Inputs** page shows your project's inputs, those its runs used and those you added before any run, as
 thumbnails: search them, open them full screen, see the runs that used them. Select some and save them as a **collection**, like `night/hard-cases`: a list of inputs with
-a name, that batches and your scripts can use. Collections have their own page, **Collections**, next to **Inputs** in
-the project's sidebar.
+a name, that batches and your scripts can use. Both pages, **Inputs** and **Collections**, are under **Data** in the
+project's sidebar. For the whole path of your data, from files to runs, see
+[managing data](/docs/data-lifecycle).
 
 You'll do three things:
 
-1. [Find inputs](#find-inputs): open **Inputs** in the project's sidebar.
+1. [Find inputs](#find-inputs): open **Data → Inputs** in the project's sidebar.
 2. [Save them as a collection](#save-a-collection): select them, click **Save as collection**.
 3. [Use the collection](#use-a-collection): in a batch, or from Python. Find it again on the
    [Collections page](#find-collections).
 
 ## Find inputs {/* #find-inputs */}
-Open **Inputs** in the project's sidebar. It lists the inputs of the runs of the project and of its subprojects, the
+Open **Inputs**, under **Data** in the project's sidebar. It lists the inputs of the runs of the project and of its subprojects, the
 most recently used first, and the inputs you [added before any run](#add-inputs).
 
 - **Search** paths, e.g. `night street`: every word must match, anywhere in the input's full path.
@@ -119,7 +120,7 @@ yours anyway.
 The version picker on the collection's page shows each version's inputs, who saved it, and when.
 
 ### The Collections page {/* #find-collections */}
-Open **Collections** in the project's sidebar. It lists the collections the project can use: pinned ones first, then
+Open **Collections**, under **Data** in the project's sidebar. It lists the collections the project can use: pinned ones first, then
 your favorites, then all of the project's, by group (`night/hard-cases` is in `night`). Collections of parent projects
 come last, marked with their project: the project can use them too. Each row shows the collection's description, its
 latest version, how many inputs it has, and who updated it and when.

@@ -151,7 +151,7 @@ describe('the Admin menu', () => {
   });
 });
 
-describe('Inputs and Collections: two entries', () => {
+describe('Data: Inputs and Collections under one entry', () => {
   const pinned = { id: 7, project: 'kitefin/camera-isp', name: 'night/hard-cases', ref: 'night/hard-cases', latest_version: 2, size: 3, pinned: true, pinned_for: [{ id: null, name: null }], favorite: false };
   const other = { ...pinned, id: 8, name: 'day', ref: 'day', pinned: false, pinned_for: [] };
   beforeEach(() => {
@@ -166,11 +166,15 @@ describe('Inputs and Collections: two entries', () => {
   const entries = async () => ({
     inputs: await screen.findByRole('menuitem', { name: /^Inputs/ }),
     collections: await screen.findByRole('menuitem', { name: /^Collections/ }),
+    data: await screen.findByRole('menuitem', { name: 'Data' }),
   });
 
   test('Collections links to its page, with the pinned and favorite collections under it', async () => {
     renderSider('/kitefin/camera-isp/commits');
-    const { inputs, collections } = await entries();
+    const { data, inputs, collections } = await entries();
+    // Data opens its first page, and comes before its pages
+    expect(data).toHaveAttribute('href', '/kitefin/camera-isp/inputs');
+    expect(data.compareDocumentPosition(inputs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(inputs).toHaveAttribute('href', '/kitefin/camera-isp/inputs');
     expect(collections).toHaveAttribute('href', '/kitefin/camera-isp/collections');
     expect(collections).not.toHaveClass('bp6-active');
@@ -201,12 +205,15 @@ describe('Inputs and Collections: two entries', () => {
     found = await entries();
     expect(found.inputs).toHaveClass('bp6-active');
     expect(found.collections).not.toHaveClass('bp6-active');
+    // the pages say where you are, not their heading
+    expect(found.data).not.toHaveClass('bp6-active');
   });
 
   test("not on a commit's page: collections are the project's", async () => {
     renderSider('/kitefin/camera-isp/commit/0123456789abcdef?batch=nightly');
     expect(await screen.findByRole('menuitem', { name: /Milestones/ })).toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: /^Collections/ })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Data' })).toBeNull();
     expect(screen.queryByRole('menuitem', { name: 'night / hard-cases' })).toBeNull();
   });
 });
