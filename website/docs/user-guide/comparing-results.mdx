@@ -124,16 +124,19 @@ are compared with one reference at a time, and you switch between them. The imag
   caption="Click + to compare with another commit, branch or milestone too: the reference you look at stays in the list."
 />
 
-3. Switch references with the radio buttons at the start of their rows, or press <kbd>r</kbd> (next) and
-   <kbd>Shift</kbd> <kbd>r</kbd> (previous). Each keeps its row, batch, filter and name: nothing moves.
+3. The metrics compare new with one reference, tagged **metrics**: press <kbd>r</kbd> (next) and <kbd>Shift</kbd>
+   <kbd>r</kbd> (previous) to switch, or hover a row and click **Set as base**. Each keeps its row, batch, filter and
+   name: nothing moves.
 
 <Shot
   id="commit/reference-rows"
-  caption="Each reference has its row, which says why it's there. Click its radio button, or press r, to compare with it."
+  caption="Each reference has its row, which says why it's there. The base is highlighted: hover another row and click Set as base, or press r."
 />
 
-The row of the reference compared is highlighted. Every row has its batch selector and filter box: the filter of a
-reference that isn't compared filters its images in the [image viewer](#show-references-together). Past four references, the rows scroll: three and a half
+Every row has its batch selector and filter box: the filter of a reference that isn't compared filters its images in
+the [image viewer](#show-references-together). When some new runs are compared with a run that differs, or have none,
+a reference's row says how many, like **3 ≠ config** or **2 unmatched**: hover it for the details. The runs say it
+with a ≠ tag: click a run's name to [pick its reference run](/docs/user-guide/reference-runs). Past four references, the rows scroll: three and a half
 show, the footer says how many are out of sight, and **Show all** lists up to twelve. While you scroll, the reference
 compared stays at the top or bottom of the list.
 
@@ -162,31 +165,31 @@ The references are saved in the page's link: share it, and others can switch bet
 </details>
 
 ### See several references together {#show-references-together}
-The metrics, the plots and most viewers compare with one reference: the one whose radio button is checked. The image
-viewer shows more: as soon as you compare with two references or more, it shows the new image and all of them, each
-in its tile, zoomed together. Each is compared with new, the anchor, or with the reference you make the anchor. See
+The metrics, the plots and most viewers compare with one reference: the one tagged **metrics**. The image viewer
+shows more: as soon as you compare with two references or more, it shows the new image and all of them, each in its
+tile, zoomed together. Each image is compared with the **base**: the highlighted row, tagged **base**. See
 [Several references at once](/docs/user-guide/image-viewer#several-references-at-once).
 
-- **Leave a reference out**: click the eye of its row. Each is shown at first.
+- **Choose the base**: hover a row and click **Set as base**, or click its name on an image. New is the base at
+  first. A reference you make the base is also the one the metrics compare with. <kbd>r</kbd> and <kbd>Shift</kbd>
+  <kbd>r</kbd> change the reference the metrics compare with: when a reference is the base, the base follows it.
+- **Leave a row out**: uncheck its checkbox. New too, once a reference is the base: the image viewer then compares
+  the references only. The base, and the reference the metrics compare with, are always shown.
 - **One at a time**: in a row's **⋯**, **Show one reference at a time** goes back to one reference at a time in the
   image viewer, and **Show the references together** back. Your browser remembers it.
-- **Compare with a reference**: click its radio button to compare with it and make it the anchor, or click its name
-  on an image: the other images, new included, are then compared with it. Click new's name on an image to make new
-  the anchor again. <kbd>r</kbd> and <kbd>Shift</kbd> <kbd>r</kbd> change only the reference compared: when a
-  reference is the anchor, the anchor follows it.
 - **Reorder the images**: the tiles follow the rows' order, new first. Drag the rows to reorder them. Selecting
   another reference or anchor moves nothing.
 
 Comparing with another reference keeps as many references shown: it takes the place of the one it replaces. The
-choice, the anchor and the hidden references are saved in the page's link.
+choice, the base and the hidden rows are saved in the page's link.
 
 <details>
 <summary>Limits</summary>
 
 - Only the image viewer shows several references together: the metrics and every other viewer compare with the
-  reference whose radio button is checked.
+  reference tagged **metrics**.
 - Each reference shown loads all its runs, which is slow for commits with thousands of runs, and adds images to each
-  run's card: a handful of references is the practical maximum. Hide the others with their eye, or show one at a time.
+  run's card: a handful of references is the practical maximum. Uncheck the others, or show one at a time.
 
 </details>
 

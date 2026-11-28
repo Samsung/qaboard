@@ -51,7 +51,10 @@ test.afterEach(async ({}, testInfo) => {
 
 // The commit page's header: a row for the new results, one per reference
 const header = page => page.getByRole('region', { name: 'What we compare' });
-const comparing = (page, name) => expect(header(page).getByRole('radio', { name: `Comparing with ${name}` })).toBeVisible();
+// the reference the metrics compare with
+const comparing = (page, name) => expect(header(page).locator('.qa-row.is-compared .qa-side-text')).toHaveText(name);
+// the checkboxes of the rows shown in the image viewers: new and every reference
+const checkboxes = page => header(page).getByRole('checkbox');
 const row = (page, name) => header(page).locator('.qa-row').filter({ has: page.getByRole('button', { name: `${name}: rename`, exact: true }) });
 // the names of the rows, in order
 const row_names = page => header(page).locator('.qa-row .qa-side-text').allTextContents();
@@ -60,10 +63,10 @@ test('switch between references', async ({ page }) => {
   await page.goto(`/${project}/commit/${a}?reference=${b}&compare=${c}&compare=${d}`);
   // a milestone is called by its name, the others by their commit
   await expect.poll(() => row_names(page)).toEqual(['new', 'release 1.0', 'ccccccc', 'ddddddd']);
-  await expect(header(page).getByRole('radio')).toHaveCount(3);
+  await expect(checkboxes(page)).toHaveCount(4);
   await comparing(page, 'release 1.0');
 
-  await header(page).getByRole('radio', { name: 'Compare with ccccccc' }).click();
+  await header(page).getByRole('button', { name: 'Make ccccccc the base' }).click();
   await comparing(page, 'ccccccc');
   await expect(page).toHaveURL(new RegExp(`reference=${c}`));
   // it stays in its row
@@ -80,7 +83,7 @@ test('add a reference, rename what we compare', async ({ page }) => {
   await page.getByRole('textbox', { name: 'Add a commit or a branch as reference' }).fill(c);
   await page.keyboard.press('Enter');
   await expect(header(page).getByText('Tuning the sharpening').first()).toBeVisible();
-  await expect(header(page).getByRole('radio')).toHaveCount(2);
+  await expect(checkboxes(page)).toHaveCount(3);
 
   await page.getByRole('button', { name: 'new: rename' }).click();
   await page.getByRole('textbox', { name: 'Name instead of “new”' }).fill('ISP v2');
@@ -208,7 +211,7 @@ test('a milestone picked in the Change menu replaces the reference compared, not
   await expect(page).toHaveURL(new RegExp(`compare=${c}`));
 
   // ...the first one compared: picking the milestone, a reference already, compares with it
-  await header(page).getByRole('radio', { name: 'Compare with ccccccc' }).click();
+  await header(page).getByRole('button', { name: 'Make ccccccc the base' }).click();
   await comparing(page, 'ccccccc');
   await pick('release 1.0');
   await comparing(page, 'release 1.0');

@@ -35,13 +35,13 @@ import { sider_width } from "../AppSider";
 import { useComparison, updateSelected, useUrlText } from "../hooks";
 import { usePrefsStore } from "../stores/prefs";
 import {
-  add_reference, duplicate_reference, is_default_name, move_reference, rename_reference, set_anchor, set_together_mode,
+  add_reference, duplicate_reference, is_default_name, move_reference, rename_reference, set_base, set_together_mode,
   show_reference, swap_with_top, switch_new_and_reference, toggle_together, update_reference,
 } from "../selection";
 import { commitQuery } from "../api/queries";
 import { errorMessage } from "../api/http";
 import { is_milestone_side, owner_name, results_project } from "../milestones/api";
-import { available_batch } from "../selectors/batches";
+import { available_batch, match_counts } from "../selectors/batches";
 import { reference_branch_of } from "../defaults";
 import { toaster } from "../toaster";
 import { useCommitTitleParts, commit_title, runs_status, runs_summary } from "../pageTitle";
@@ -108,7 +108,7 @@ const Ledger = styled(Navbar)`
     background: color-mix(in srgb, var(--side-color) 7%, var(--qa-ledger-bg));
   }
   /* while scrolling, the reference compared stays in sight, at the top or bottom edge */
-  .qa-refs .qa-row.is-selected {
+  .qa-refs .qa-row.is-compared {
     position: sticky;
     top: 0;
     bottom: 0;
@@ -235,30 +235,53 @@ const Ledger = styled(Navbar)`
   .qa-row:hover .qa-row-hover, .qa-row:focus-within .qa-row-hover {
     opacity: 1;
   }
-  .qa-radio {
-    width: 16px;
-    height: 16px;
-    border-radius: 50%;
-    border: 1.5px solid var(--qa-border);
-    background: var(--qa-surface);
-    padding: 0;
+  .qa-shown {
+    width: 15px;
+    height: 15px;
+    margin: 0;
     cursor: pointer;
-    display: grid;
-    place-items: center;
+    accent-color: var(--side-color);
   }
-  .qa-radio:hover {
-    border-color: var(--side-color);
-  }
-  .qa-radio[aria-checked="true"] {
-    border-color: var(--side-color);
+  .qa-shown:disabled {
     cursor: default;
+    opacity: .7;
   }
-  .qa-radio[aria-checked="true"]::after {
-    content: "";
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--side-color);
+  .qa-row.is-base {
+    background: color-mix(in srgb, var(--side-color) 9%, var(--qa-ledger-bg));
+    box-shadow: inset 3px 0 0 var(--side-color);
+  }
+  .qa-refs .qa-row.is-base {
+    position: sticky;
+    top: 0;
+    bottom: 0;
+    z-index: 2;
+  }
+  .qa-badge {
+    flex: none;
+    margin-left: 6px;
+    padding: 0 6px;
+    border-radius: 9px;
+    font-size: 11px;
+    line-height: 18px;
+    font-weight: 600;
+    color: var(--qa-text-muted);
+    box-shadow: inset 0 0 0 1px var(--qa-border);
+  }
+  .qa-badge.is-base {
+    color: var(--qa-text);
+    box-shadow: inset 0 0 0 1px var(--side-color);
+    background: color-mix(in srgb, var(--side-color) 15%, transparent);
+  }
+  .qa-row-context {
+    position: relative;
+  }
+  .qa-set-base {
+    position: absolute !important;
+    right: 0;
+    font-size: 12px;
+    min-height: 22px !important;
+    background: var(--qa-ledger-bg) !important;
+    box-shadow: -12px 0 10px var(--qa-ledger-bg) !important;
   }
   .qa-swap {
     width: 24px;
@@ -405,8 +428,56 @@ const ReferenceFilter = ({ reference, onChange }) => {
   />;
 };
 
+// Whether a row's images show in the image viewers. The base always does.
+const ShownCheckbox = ({ name, checked, disabled = false, why, onChange }) => <Tooltip
+  content={why ?? (checked ? `Shown in the image viewers: uncheck to hide ${name} without removing it` : `Hidden from the image viewers: check to show ${name}`)}
+  hoverOpenDelay={300}
+>
+  <input
+    type="checkbox"
+    className="qa-shown"
+    checked={checked}
+    disabled={disabled}
+    aria-label={`Show ${name} in the image viewers`}
+    onChange={onChange}
+  />
+</Tooltip>;
+
+// After a row's name: "base" on the base, "metrics" on the reference the metrics compare with when it's not the base
+const BaseBadge = ({ name, is_base, is_metrics, new_label }) => {
+  if (is_base) return <Tooltip content={<span><b>{name}</b> is the base: the image viewers compare the other images with it{is_metrics ? `, and the metrics compare ${new_label} with it` : ''}. Hover another row to change it.</span>} hoverOpenDelay={300}>
+    <span className="qa-badge is-base">base</span>
+  </Tooltip>;
+  return <>
+    {is_metrics && <Tooltip content={<span>The metrics and the other viewers compare {new_label} with <b>{name}</b>. <kbd>r</kbd>: the next reference.</span>} hoverOpenDelay={300}>
+      <span className="qa-badge">metrics</span>
+    </Tooltip>}
+  </>;
+};
+// On hover, over the end of a row's context: make it the base
+const SetBaseButton = ({ name, onClick }) => <Button
+  className="qa-row-hover qa-set-base" size="small" variant="outlined" icon="locate" onClick={onClick}
+  aria-label={`Make ${name} the base`} title={`Compare the other images with ${name}`}
+>Set as base</Button>;
+
+// How the new runs found their run in a reference: said when some differ, e.g. another configuration
+const difference_names = { configurations: 'config', platform: 'platform', test_input_path: 'input', extra_parameters: 'parameters' };
+const MatchTag = ({ counts, name, onClick }) => {
+  if (!counts || counts.total === 0 || (counts.differ === 0 && counts.missing === 0)) return null;
+  const kinds = Object.entries(counts.differences).filter(([, n]) => n > 0).map(([field]) => difference_names[field]);
+  const text = [counts.differ > 0 && `${counts.differ} ≠ ${kinds.length === 1 ? kinds[0] : 'settings'}`, counts.missing > 0 && `${counts.missing} unmatched`].filter(Boolean).join(' · ');
+  return <Tooltip hoverOpenDelay={300} content={<div style={{ maxWidth: 340 }}>
+    Of the {counts.total} new runs, {counts.same} have a run of <b>{name}</b> with the same input and settings.
+    {counts.differ > 0 && <> {counts.differ} are compared with a run that differs: {Object.entries(counts.differences).filter(([, n]) => n > 0).map(([field, n]) => `${difference_names[field]} (${n})`).join(', ')}.</>}
+    {counts.missing > 0 && <> {counts.missing} have no run to compare with.</>}
+    <br/>The runs say it with a ≠ tag: click a run's name to pick its reference run.
+  </div>}>
+    <Tag minimal intent="warning" interactive={!!onClick} onClick={onClick} style={{ marginLeft: 4, flex: 'none' }}>{text}</Tag>
+  </Tooltip>;
+};
+
 // A reference that isn't the one compared: what it is, its batch and filter, and actions
-const OtherReference = ({ reference, new_label, fields, actions, together_mode, row, handle, add_button }) => {
+const OtherReference = ({ reference, new_label, fields, actions, together_mode, row, handle, add_button, match }) => {
   const batch_label = reference.commit?.batches ? available_batch(reference.commit, reference.batch) : reference.batch;
   // users named it; else what we call it
   const label = reference.label && !is_default_name(reference.label) && !reference.milestone ? reference.label : '';
@@ -423,25 +494,26 @@ const OtherReference = ({ reference, new_label, fields, actions, together_mode, 
     {...row.props}
   >
     <span className="qa-row-slot">
-      <Tooltip content="Compare with this one: the metrics and the viewers" hoverOpenDelay={300}>
-        <button className="qa-radio" role="radio" aria-checked="false" aria-label={`Compare with ${reference.display_label}`} onClick={actions.select}/>
-      </Tooltip>
+      <ShownCheckbox
+        name={reference.display_label}
+        checked={together_mode === 'all' && reference.ticked}
+        onChange={actions.toggle}
+      />
     </span>
     <span className="qa-row-label qa-side-label-wrap" {...handle}>
       <SideLabel color={reference.color.css} label={label} fallback={reference.default_label} onRename={actions.rename}/>
     </span>
     <CommitId id={reference.commit?.id ?? reference.commit_id}/>
-    <span className="qa-row-context">{why_text(reference, reference.commit, new_label, fields)}</span>
+    <span className="qa-row-context">{why_text(reference, reference.commit, new_label, fields)}{actions.setBaseButton}</span>
     <span className="qa-row-batch">
       <SelectBatchesNav commit={reference.commit} batch={{ label: batch_label || 'default' }} onChange={actions.setBatch} compact/>
+      {match}
     </span>
     <span className="qa-row-filter">
       <ReferenceFilter reference={reference} onChange={actions.setFilter}/>
     </span>
     <span className="qa-row-actions">
-      {together_mode === 'all' ? <Tooltip content={reference.ticked ? "Shown in the image viewers with the reference selected: click to hide it" : "Hidden from the image viewers: click to show it"} hoverOpenDelay={300}>
-        <Button size="small" variant="minimal" icon={reference.ticked ? 'eye-open' : 'eye-off'} className={Classes.TEXT_MUTED} aria-label={reference.ticked ? `Hide ${reference.display_label} from the image viewers` : `Show ${reference.display_label} in the image viewers`} onClick={actions.toggle}/>
-      </Tooltip> : <span className="qa-action-slot"/>}
+      <span className="qa-action-slot"/>
       <PopoverNext placement="bottom-end" isOpen={menu_open} onInteraction={open => {
         if (open) setRenameAfterClose(false);
         setMenuOpen(open);
@@ -450,7 +522,8 @@ const OtherReference = ({ reference, new_label, fields, actions, together_mode, 
         setRenameAfterClose(false);
         element.current?.querySelector('.qa-row-label [role="button"]')?.click();
       }} content={<Menu>
-        <MenuItem icon="selection" text="Compare with this one" onClick={actions.select}/>
+        <MenuItem icon="selection" text="Make it the base" label="b" onClick={actions.setBase}/>
+        <MenuItem icon="chart" text="Compare the metrics with it" label="r" onClick={actions.select}/>
         <MenuItem icon="swap-vertical" text={`Swap with ${new_label}`} disabled={!actions.swap} onClick={actions.swap}/>
         <MenuItem icon="duplicate" text="Compare with a copy" label="to change its batch or filter" onClick={actions.duplicate}/>
         <MenuItem icon="edit" text="Rename" label="F2" onClick={() => {
@@ -543,10 +616,17 @@ export const ComparisonHeader = () => {
   // r / shift r: what the metrics and viewers compare with. The image viewer's anchor stays.
   const show = index => updateSelected(show_reference(resolved, (index + references.length) % references.length));
   // selecting it: together, the images are compared with it
-  const select = index => updateSelected({
-    ...show_reference(resolved, index),
-    ...(together_mode === 'all' ? set_anchor(resolved, 'reference') : {}),
-  });
+  const select = index => updateSelected(show_reference(resolved, index));
+  // With several references shown together, the base is what the image viewers compare the other images with: the new
+  // results or the reference compared, highlighted. The metrics compare new with the reference compared.
+  const base = several && together_mode === 'all' ? (selected.anchor === 'reference' ? selected.ref_index : 'new') : null;
+  const setBase = key => updateSelected(set_base(resolved, key));
+  // in "one at a time", checking a reference shows them together again
+  const toggleShown = index => together_mode === 'all' ? updateSelected(toggle_together(resolved, index)) : setTogetherMode('all');
+  const rules = selected.reference_rules;
+  const counts_of = reference => reference.is_shown
+    ? match_counts(new_batch, { commit: ref_commit, batch: ref_batch?.label, filter: selected.filter_batch_ref, rules })
+    : match_counts(new_batch, { commit: reference.commit, batch: reference.batch, filter: reference.filter, rules });
   const can_swap = index => !!references[index]?.commit_id && !!resolved.new_commit_id;
   const setTogetherMode = mode => {
     updateSelected(set_together_mode(resolved, mode));
@@ -660,6 +740,9 @@ export const ComparisonHeader = () => {
     </Tooltip>
   </PopoverNext>;
 
+  const swap_button = <Tooltip content={`Swap ${compared[0].label} and ${compared[1].label}`} hoverOpenDelay={300}>
+    <Button className="qa-swap" size="small" variant="outlined" icon="swap-vertical" aria-label={`Swap ${compared[0].label} and ${compared[1].label}`} onClick={() => updateSelected(switch_new_and_reference(selected))}/>
+  </Tooltip>;
   const scrolling = scrolls(references);
   const new_label = new_side.label;
   const reference_rows = references.map((reference, index) => {
@@ -678,21 +761,26 @@ export const ComparisonHeader = () => {
       row={row(index, actions)}
       handle={handle(index)}
       add_button={add_here}
+
+      match={<MatchTag counts={counts_of(reference)} name={reference.display_label} onClick={() => select(index)}/>}
       actions={{
         ...actions,
         select: () => select(index),
+        setBase: () => setBase(index),
+        setBaseButton: base !== null && <SetBaseButton name={reference.display_label} onClick={() => setBase(index)}/>,
         setBatch: event => updateSelected(update_reference(resolved, index, { batch: event?.target?.value ?? event })),
         setFilter: filter => updateSelected(update_reference(resolved, index, { filter }), { replace: true }),
         canMove: by => can_move(index, by),
         rename: label => updateSelected(rename_reference(resolved, index, label)),
-        toggle: () => updateSelected(toggle_together(resolved, index)),
+        toggle: () => toggleShown(index),
         toggleMode: () => setTogetherMode(together_mode === 'all' ? 'one' : 'all'),
         duplicate: () => updateSelected(duplicate_reference(resolved, index, reference.display_label)),
         swap: can_swap(index) ? () => updateSelected(swap_with_top(resolved, index)) : undefined,
       }}
     />;
     const { className, props } = row(index, actions);
-    return <div key={index} className={`qa-row ${several ? 'is-selected' : ''} ${className}`} style={{ '--side-color': ref_side.color.css }} data-index={index} tabIndex={-1} {...props}>
+    const row_kind = base === index ? 'is-base' : several ? 'is-selected' : '';
+    return <div key={index} className={`qa-row is-compared ${row_kind} ${className}`} style={{ '--side-color': ref_side.color.css }} data-index={index} tabIndex={-1} {...props}>
       <CommitNavbar
         update={update}
         loading={!ref_commit?.is_loaded}
@@ -708,16 +796,18 @@ export const ComparisonHeader = () => {
         side={ref_side}
         handle={handle(index)}
         slot={several
-          ? <button className="qa-radio" role="radio" aria-checked="true" aria-label={`Comparing with ${ref_side.label}`} title="The metrics and the viewers compare with this one. r: the next one"/>
+          ? <ShownCheckbox name={ref_side.label} checked disabled why={`The metrics compare ${new_label} with ${ref_side.label}: it's always shown. r: the next reference`}/>
           : <span aria-hidden>vs</span>}
-        context={reference.origin?.kind === 'error' ? undefined : why_text(reference, ref_commit, new_label, fields)}
+        badge={base !== null && <BaseBadge name={ref_side.label} is_base={base === index} is_metrics new_label={new_label}/>}
+        match={<MatchTag counts={counts_of(reference)} name={ref_side.label}/>}
+        context={reference.origin?.kind === 'error' ? undefined : <>{why_text(reference, ref_commit, new_label, fields)}{base !== null && base !== index && <SetBaseButton name={ref_side.label} onClick={() => setBase(index)}/>}</>}
         extra={<span className="qa-add-slot">{add_here}</span>}
       />
     </div>;
   });
 
   return <Ledger className="qa-comparison-header" role="region" aria-label="What we compare">
-    <div className={`qa-row ${row_class('new')}`} style={{ '--side-color': new_side.color.css }} {...row_props('new')}>
+    <div className={`qa-row ${base === 'new' ? 'is-base' : ''} ${row_class('new')}`} style={{ '--side-color': new_side.color.css }} {...row_props('new')}>
       <CommitNavbar
         update={update}
         loading={!new_commit?.is_loaded}
@@ -731,11 +821,18 @@ export const ComparisonHeader = () => {
         side={new_side}
         link={link}
         handle={handle('new')}
-        slot={show_refs && <Tooltip content={`Swap ${new_label} and ${ref_side.label}`} hoverOpenDelay={300}>
-          <Button className="qa-swap" size="small" variant="outlined" icon="swap-vertical" aria-label={`Swap ${new_label} and ${ref_side.label}`} onClick={() => updateSelected(switch_new_and_reference(selected))}/>
-        </Tooltip>}
-        context={<NewContext commit={new_commit} project={selected.new_project ?? project} reference_branch={reference_branch}/>}
-        extra={show_refs ? <span className="qa-add-slot"/> : null}
+        slot={show_refs && (several
+          ? <ShownCheckbox
+              name={new_label}
+              checked={base === 'new' || !selected.hide_new}
+              disabled={base !== 'new' && base !== null ? false : true}
+              why={base === 'new' ? `${new_label} is the base: it's always shown` : base === null ? `${new_label} is always shown with one reference at a time` : undefined}
+              onChange={() => updateSelected({ hide_new: !selected.hide_new })}
+            />
+          : swap_button)}
+        badge={base !== null && <BaseBadge name={new_label} is_base={base === 'new'} is_metrics={false} new_label={new_label}/>}
+        context={<><NewContext commit={new_commit} project={selected.new_project ?? project} reference_branch={reference_branch}/>{base !== null && base !== 'new' && <SetBaseButton name={new_label} onClick={() => setBase('new')}/>}</>}
+        extra={show_refs ? <span className="qa-add-slot">{several ? swap_button : null}</span> : null}
       />
     </div>
     {show_refs && (scrolling

@@ -112,8 +112,9 @@ const confirmations = {
 // side: what we compare, from useComparison().compared: its label, color, milestone...
 // link: {text, details} for the Copy link button, on the new commit's bar
 // slot: what's before the name (the swap button, the radio of the reference compared), context: what we say about
-// the commit instead of its message, extra: more actions at the end of the row, handle: to drag the row by its name
-const CommitNavbar = ({ update, loading, commit, batch, filter, project, project_data, selected, type, same_as_new = false, references, side, link, slot, context, extra, handle }) => {
+// the commit instead of its message, extra: more actions at the end of the row, handle: to drag the row by its name,
+// badge: after the name (e.g. "base"), match: after the batch (how the new runs found their run in this one)
+const CommitNavbar = ({ update, loading, commit, batch, filter, project, project_data, selected, type, same_as_new = false, references, side, link, slot, context, extra, handle, badge, match }) => {
   const queryClient = useQueryClient();
   const refreshCommit = useRefreshCommit();
   const [waiting, setWaiting] = useState(false);
@@ -480,6 +481,7 @@ const CommitNavbar = ({ update, loading, commit, batch, filter, project, project
           {' '}Click to rename it{type === 'new' ? ', e.g. “ISP v2”' : ''}: viewers use its name.
         </span>}
       />
+      {badge}
     </span>
     <CommitId id={commit?.id}/>
     <span className="qa-row-context">
@@ -511,6 +513,7 @@ const CommitNavbar = ({ update, loading, commit, batch, filter, project, project
         onChange={update(`selected_batch_${type}`)}
         compact
       />
+      {match}
     </span>
     <span className="qa-row-filter">
       <InputGroup

@@ -358,14 +358,17 @@ const ImageViewerForRuns = ({
       if (meta) shown_sides.push({ label: tab.label, meta });
     }
   }
-  // the images' places in the viewer: new, then the references
+  // the images' places in the viewer: new, then the references. Users can leave new out when a reference is the base
+  // (the header's checkboxes, ?hide_new=1): the references only.
+  const without_new = together && !!selected.hide_new && comparison?.anchor === 'reference' && sides.length > 1;
+  const first = without_new ? 0 : 1;
   // the anchor: the new image, unless users picked the reference selected
-  const anchor = comparison?.anchor === 'reference' ? 1 + sides.findIndex(side => side.primary) : 0;
-  const side_ids = ['new', ...sides.map(side => side.id)];
-  // clicking an image's name makes it the anchor, like its tab does: a reference is selected too
+  const anchor = comparison?.anchor === 'reference' ? first + sides.findIndex(side => side.primary) : 0;
+  const side_ids = [...(without_new ? [] : ['new']), ...sides.map(side => side.id)];
+  // clicking an image's name makes it the anchor, like its row's base button does: a reference is selected too
   const selectSide = index => {
-    if (index === 0) return updateSelected(set_anchor(selected, 'new'));
-    const side = sides[index - 1];
+    if (index < first) return updateSelected(set_anchor(selected, 'new'));
+    const side = sides[index - first];
     if (side) updateSelected({ ...(side.primary ? {} : show_reference(selected, side.number - 1)), ...set_anchor(selected, 'reference') });
   };
   const show_details = usePrefsStore(state => state.imageDetails);
@@ -444,9 +447,9 @@ const ImageViewerForRuns = ({
   return <ImageViewer
     className="qaboard-image-viewer"
     style={{ width: fullscreen ? '100%' : at_most(style?.width), maxWidth: '100%' }}
-    image={image}
-    reference={together ? sides[0].image : reference}
-    more={sides.slice(1).map(side => side.image)}
+    image={without_new ? sides[0].image : image}
+    reference={without_new ? sides[1].image : together ? sides[0].image : reference}
+    more={sides.slice(without_new ? 2 : 1).map(side => side.image)}
     anchor={anchor}
     onAnchorChange={value => { use('anchor'); selectSide(value); }}
     shown={side_ids.includes(page_shown) ? side_ids.indexOf(page_shown) : anchor}

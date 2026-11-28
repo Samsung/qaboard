@@ -123,6 +123,37 @@ export const reference_matcher = ({ commit, batch: label, filter, rules }) => {
   return matcher;
 };
 
+// How the new runs (those the filter leaves) found their run in a reference: { total, same, differ, missing,
+// differences: { configurations, platform, test_input_path, extra_parameters } (how many runs differ by each) }.
+// `reference`: { commit, batch, filter } with its runs. null when we don't have the runs.
+const match_counts_cache = new WeakMap();
+export const match_counts = (new_batch, { commit, batch: label, filter, rules }) => {
+  const raw_ref = commit?.batches?.[available_batch(commit, label)];
+  if (!new_batch?.outputs || !raw_ref?.outputs || Object.keys(raw_ref.outputs).length === 0 && (raw_ref.valid_outputs ?? 0) > 0) return null;
+  const runs = reference_runs(raw_ref, filter);
+  const ids = new_batch.filtered?.outputs ?? Object.keys(new_batch.outputs);
+  let by_runs = match_counts_cache.get(new_batch.outputs);
+  if (!by_runs) match_counts_cache.set(new_batch.outputs, by_runs = new WeakMap());
+  const key = `${ids.join(',')}|${JSON.stringify(rules ?? null)}`;
+  const cached = by_runs.get(runs.ref_batch);
+  if (cached?.key === key) return cached.counts;
+  const counts = { total: 0, same: 0, differ: 0, missing: 0, differences: { configurations: 0, platform: 0, test_input_path: 0, extra_parameters: 0 } };
+  for (const id of ids) {
+    const output = new_batch.outputs[id];
+    if (!output || output.output_type === 'optim_iteration') continue;
+    counts.total += 1;
+    const { output_ref, mismatch } = matching_output({ output, batch: runs.ref_batch, index: runs.index, rules });
+    if (output_ref.id === undefined) counts.missing += 1;
+    else if (!mismatch) counts.same += 1;
+    else {
+      counts.differ += 1;
+      for (const field of Object.keys(counts.differences)) if (mismatch[field] !== null && mismatch[field] !== undefined) counts.differences[field] += 1;
+    }
+  }
+  by_runs.set(runs.ref_batch, { key, counts });
+  return counts;
+};
+
 // What the commit page compares: the selected batches of the new and reference commits, filtered.
 // `selected.rules`: how runs find their reference run, beyond the default (src/matching/rules.js)
 export const compute_batches = ({ new_commit, ref_commit, selected, metrics }) => {

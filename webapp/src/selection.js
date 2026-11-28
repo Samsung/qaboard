@@ -314,6 +314,11 @@ export const toggle_together = (selected, index) => {
 
 // ...compare the images shown together with the new results ('new'), or with the reference shown ('reference')
 export const set_anchor = (selected, anchor) => ({ anchor: anchor === 'reference' ? 'reference' : 'new' });
+// ...make the new results or a reference the base: what the images are compared with, and, for a reference, the
+// metrics too. The base is always shown (the reference compared is, see toggle_together).
+export const set_base = (selected, index) => index === 'new'
+  ? { anchor: 'new', hide_new: false }
+  : { ...show_reference(selected, index), anchor: 'reference' };
 
 // ...show the references together ('all'), or one at a time ('one'): the link says it, whatever its readers last chose.
 // Together with every other reference unticked would show nothing more: they are ticked again.
@@ -508,6 +513,8 @@ export const selection_from_url = (match, search) => {
     together_mode: query.together === '1' || query.together === 'true' ? 'all' : query.together === '0' || query.together === 'false' ? 'one' : null,
     // what the images shown together are compared with: the new results ('new'), or the reference shown ('reference')
     anchor: query.anchor === 'reference' ? 'reference' : 'new',
+    // the new images are left out of the image viewers, with references shown together (?hide_new=1)
+    hide_new: query.hide_new === '1' || query.hide_new === 'true',
     // how runs find their reference run, beyond the default: ?pair= ?prefer= ?pin= (src/matching/rules.js)
     reference_rules: rules_from_query(query),
   };
@@ -532,6 +539,7 @@ const selection_defaults = {
   label_ref: '',
   hide_ci: false,
   anchor: 'new',
+  hide_new: false,
   ...rules_defaults,
 };
 const same_value = (value, default_value) => Array.isArray(value) || Array.isArray(default_value)
