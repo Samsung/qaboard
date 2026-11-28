@@ -98,9 +98,8 @@ in it, and adds only the others.
   <kbd>Ctrl</kbd>-click still removes one input from a selection of every match.
 - **Copy paths** needs the inputs loaded: after selecting every match, save them, then print the paths with
   `qa collections show <name>`.
-- Sampling inputs, or balancing several groups, isn't in the web app. Scripts can save any list of inputs as a
-  collection with the [HTTP API](/docs/http-api) (`POST /api/v1/collections`), and list the ids a filter matches with
-  `GET /api/v1/inputs?project=...&fields=id`.
+- Sampling inputs, or balancing several groups, isn't in the web app: do it in Python, with
+  `qaboard.inputs.find()` and `qaboard.collections.create()` ([managing data](/docs/data-lifecycle#curate)).
 
 </details>
 
@@ -157,10 +156,11 @@ import qaboard
 collection = qaboard.collections.get("night/hard-cases@2")
 print(collection.version, len(collection))
 for item in collection:
-    print(item.absolute_path)  # item.database / item.path
+    print(item.absolute_path, item.metadata)
 ```
 
-Each `item` is an object, with `id`, `database`, `path` and `absolute_path`: later versions of QA-Board will add
-more to it.
+Each `item` has the input's `id`, `database` and `path`, its `metadata`, and `absolute_path`: where the machine
+that runs the script finds the file (on Windows, the share's path). Scripts also find inputs and save collections:
+see [managing data](/docs/data-lifecycle#curate).
 
 From the shell: `qa collections show night/hard-cases@2` prints the inputs, one per line.

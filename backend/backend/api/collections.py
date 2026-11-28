@@ -228,10 +228,11 @@ def name_taken_response(project_id: str, name: str, taken_id: Optional[int], use
   return jsonify({"error": f"{project_id} already has a collection named {name}.", "reason": "name_taken", "id": taken_id}), 409
 
 
-def resolved(ref_text, project_id):
+def resolved(ref_text, project_id, with_metadata=False):
   """
   What GET /collections/resolve answers, as (body, None), or (None, an error response). `project_id`: where the
   reference is made from, None if the reference names its project. Also used in-process (in_process_resolver).
+  `with_metadata`: each input with its `metadata` (scripts ask for it, `qa batch` doesn't).
   """
   try:
     ref = parse_ref(ref_text)
@@ -261,7 +262,10 @@ def resolved(ref_text, project_id):
     "ref": ref_of(row['name'], row['project_id'], project_id, version['version']),
     "version": version['version'],
     "project": row['project_id'],
-    "inputs": [{"id": r['id'], "database": r['database'], "path": r['path']} for r in catalog.member_refs(version['id'])],
+    "inputs": [
+      {"id": r['id'], "database": r['database'], "path": r['path'], **({"metadata": r.get('metadata') or {}} if with_metadata else {})}
+      for r in (catalog.member_refs(version['id'], with_metadata=True) if with_metadata else catalog.member_refs(version['id']))
+    ],
   }, None
 
 
@@ -270,8 +274,9 @@ def resolve_collection():
   """
   For the CLI: ?project=a/b/c&ref=night/hard@2 looks in a/b/c, then a/b, then a; `a/b:night/hard` names the project.
   {collection: Collection, name, ref, version, project, inputs: [{id, database, path}]}. Archived collections resolve.
+  ?metadata=1: each input with its `metadata` ({} when it has none), for scripts (qaboard.collections.get).
   """
-  body, error = resolved(request.args.get('ref'), request.args.get('project'))  # personal ones: their creator's
+  body, error = resolved(request.args.get('ref'), request.args.get('project'), with_metadata=flag(request.args.get('metadata'), False))  # personal ones: their creator's
   return error if error else jsonify(body)
 
 

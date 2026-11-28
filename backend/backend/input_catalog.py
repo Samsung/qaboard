@@ -797,12 +797,16 @@ def member_ids(version_id: int) -> set:
   return {row['test_input_id'] for row in rows_of("SELECT test_input_id FROM collection_members WHERE version_id = :version_id", {"version_id": version_id})}
 
 
-def member_refs(version_id: int) -> List[dict]:
-  """[{id, database, path}] of a version, in their order: what the CLI runs"""
-  return rows_of("""
-    SELECT ti.id, ti.database, ti.path FROM collection_members m JOIN test_inputs ti ON ti.id = m.test_input_id
+def member_refs(version_id: int, with_metadata: bool = False) -> List[dict]:
+  """[{id, database, path}] of a version, in their order: what the CLI runs. `with_metadata`: and their `metadata`"""
+  rows = rows_of(f"""
+    SELECT ti.id, ti.database, ti.path{', ti.data' if with_metadata else ''} FROM collection_members m JOIN test_inputs ti ON ti.id = m.test_input_id
     WHERE m.version_id = :version_id ORDER BY m.position
   """, {"version_id": version_id})
+  if not with_metadata:
+    return rows
+  return [{"id": r['id'], "database": r['database'], "path": r['path'],
+           "metadata": (r.get('data') or {}).get('metadata') or {} if isinstance(r.get('data'), dict) else {}} for r in rows]
 
 
 # Favorites and pins

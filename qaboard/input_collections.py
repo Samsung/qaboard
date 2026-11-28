@@ -5,7 +5,14 @@ Collections: named, versioned lists of inputs saved in QA-Board (docs/design/inp
     collection = qaboard.collections.get("night/hard-cases@2")
     for item in collection:
       item.path           # relative to item.database
-      item.absolute_path  # database / path
+      item.absolute_path  # database / path, as this machine sees it
+      item.metadata       # what QA-Board knows about the input
+
+    # save any list of inputs: found with qaboard.inputs.find(), registered with qaboard.inputs.add(), or another collection's
+    night = qaboard.inputs.find(only={"iso": ">=800"})
+    collection = qaboard.collections.create("night/all", night)
+    collection = collection.save(list(collection)[:100], notes="The first 100")   # version 2
+    qaboard.collections.list()
 
 Batches run on collections with their `collections` key, next to `inputs` (qaboard/iterators.py):
 
@@ -22,7 +29,7 @@ module reads neither qaboard.yaml nor git: only get() without `project` does, to
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple, Union, cast
 
 import click
 
@@ -46,22 +53,44 @@ class CollectionInput:
   An input of a collection: `for item in collection: item.path`.
   An object, not a tuple, so that it can say more about the input as collections do (per-input options, regions).
   `data`: the input's data in the collection ({} when there is none), `region`: the region of the input it is about,
-  if any (None: the whole input).
+  if any (None: the whole input). `metadata`: what QA-Board knows about the input, from runs or from who added it
+  ({} when it has none, or when the server wasn't asked: `get(ref, metadata=False)`, `inputs.add()`).
+  `database` and `path` are the input's identity, as QA-Board stores them; `absolute_path` is where this machine
+  finds the file.
   """
   id: Optional[int]
   database: str
   path: str
   data: Dict[str, Any] = field(default_factory=dict, compare=False, hash=False)
   region: Optional[Any] = field(default=None, compare=False, hash=False)
+  metadata: Dict[str, Any] = field(default_factory=dict, compare=False, hash=False)
 
   @property
   def absolute_path(self) -> Path:
-    return Path(self.database) / self.path
+    """database / path for this platform: on Windows, through the site's path mappings (QABOARD_PATH_MAPPINGS)"""
+    return platform_path(self.database, self.path)
 
   @property
   def sidecars(self) -> List[Path]:
     """The files that come with the input: `0001.metadata.yaml`, a site's `0001.imgprops`... (see sidecars())"""
     return sidecars(self.absolute_path)
+
+
+def platform_path(database: str, path: str, windows: Optional[bool] = None) -> Path:
+  """
+  Where this machine finds database/path. Inputs are stored as runs send them, usually Linux paths: on Windows
+  (`windows`, by default this platform), absolute ones go through the site's path mappings, like the rest of `qa`
+  (qaboard/compat.py linux_to_windows: /mnt/data/a.raw => \\\\server\\share\\a.raw).
+  """
+  import os
+  joined = Path(database) / path
+  windows = os.name == 'nt' if windows is None else windows
+  if not windows or not str(database).startswith('/'):
+    return joined
+  from pathlib import PurePosixPath, PureWindowsPath
+  from .compat import linux_to_windows
+  mapped = linux_to_windows((PurePosixPath(database) / path).as_posix())
+  return Path(mapped) if os.name == 'nt' else cast(Path, PureWindowsPath(mapped))
 
 
 # The files that come with inputs: patterns relative to the input's folder, by the input's suffix ("*": all inputs).
@@ -156,17 +185,27 @@ class Collection:
       "inputs": [_input_dict(i) for i in self.inputs],
     }
 
+  def save(self, inputs: Iterable[Any], *, notes: Optional[str] = None, server: Optional[str] = None, token: Optional[str] = None) -> "Collection":
+    """
+    Saves `inputs` as the collection's next version, and returns it: `collection.save([*collection, *more], notes="...")`.
+    `inputs`: the whole new list (see create()). This version stays as it is. Raises CollectionError when someone
+    saved a version after this one: get the collection again, and apply your changes to it.
+    """
+    return save(self, inputs, notes=notes, server=server, token=token)
+
 
 def _input_dict(i: CollectionInput) -> Dict[str, Any]:
-  """{id, database, path}, with data and region only when they are set: `qa collections show --json` prints it"""
-  return {"id": i.id, "database": i.database, "path": i.path, **({"data": i.data} if i.data else {}), **({"region": i.region} if i.region is not None else {})}
+  """{id, database, path}, with data, region and metadata only when they are set: `qa collections show --json` prints it"""
+  return {"id": i.id, "database": i.database, "path": i.path, **({"data": i.data} if i.data else {}),
+          **({"region": i.region} if i.region is not None else {}), **({"metadata": i.metadata} if i.metadata else {})}
 
 
 def _input_from(i: Dict[str, Any]) -> CollectionInput:
   """A CollectionInput from {id, database, path, data?, region?}, as the server answers (or Collection.to_dict wrote)"""
-  data = i.get('data')
+  data, metadata = i.get('data'), i.get('metadata')
   return CollectionInput(id=_int_or_none(i.get('id')), database=str(i.get('database') or '.'), path=str(i['path']),
-                         data=dict(data) if isinstance(data, dict) else {}, region=i.get('region'))
+                         data=dict(data) if isinstance(data, dict) else {}, region=i.get('region'),
+                         metadata=dict(metadata) if isinstance(metadata, dict) else {})
 
 
 # The server lists the runs of batches with the project's code in a `qa batch --list` it starts, without a token to
@@ -230,10 +269,11 @@ def current_project() -> Optional[str]:
   return Path(project).as_posix() if project else None
 
 
-def get(ref: str, project: Optional[str] = None, *, server: Optional[str] = None, token: Optional[str] = None) -> Collection:
+def get(ref: str, project: Optional[str] = None, *, metadata: bool = True, server: Optional[str] = None, token: Optional[str] = None) -> Collection:
   """
   The inputs of a collection, from QA-Board: `get("night/hard-cases@2")`.
   `ref`: `name` (the latest version), `name@3`, `name@latest`, or `project:name@3`.
+  `metadata`: also ask for the inputs' metadata (`item.metadata`). False: a smaller answer, for big collections.
   `project`: the project to resolve the name from. By default the project the reference names (`a/b:night@2`), else
   the project of the current directory's qaboard.yaml.
   `server`/`token`: by default those `qa` uses.
@@ -251,7 +291,7 @@ def get(ref: str, project: Optional[str] = None, *, server: Optional[str] = None
   from .results import _request, ResultsError
   server = (server or default_server()[0]).rstrip('/')
   try:
-    data = _request(server, 'collections/resolve', {"project": project, "ref": ref}, token)
+    data = _request(server, 'collections/resolve', {"project": project, "ref": ref, **({"metadata": "1"} if metadata else {})}, token)
   except ResultsError as e:
     if e.status == 404:
       error = e.body.get('error') if isinstance(e.body, dict) else None
@@ -310,6 +350,128 @@ def from_api(data: Dict[str, Any], ref: str, project: Optional[str] = None) -> C
     inputs=inputs,
     id=_int_or_none(collection.get('id')),
   )
+
+
+def input_ids(inputs: Iterable[Any]) -> List[int]:
+  """
+  The ids of inputs given as objects with an `id` (items of a collection, of qaboard.inputs.find() or .add()),
+  {"id": ...} mappings, or ids. Collections list inputs QA-Board knows: paths are added first.
+  """
+  ids: List[int] = []
+  for item in inputs:
+    value = item.get('id') if isinstance(item, dict) else item if isinstance(item, int) and not isinstance(item, bool) else getattr(item, 'id', None)
+    if not isinstance(value, int) or isinstance(value, bool):
+      raise CollectionError(
+        f"Collections list inputs QA-Board knows, by id: {item!r} has none. Give items of a collection, of "
+        "qaboard.inputs.find(), or of qaboard.inputs.add(paths, database=...), which adds paths and returns their inputs.")
+    ids.append(value)
+  return ids
+
+
+def _call(what: str, path: str, *, params: Optional[Dict[str, Any]] = None, method: str = 'GET', json: Optional[Dict[str, Any]] = None,
+          project: Optional[str] = None, server: Optional[str] = None, token: Optional[str] = None) -> Tuple[Dict[str, Any], str]:
+  """(the server's answer, the server), or a CollectionError that says `what` we could not do. 409s are raised with their body."""
+  from .credentials import default_server
+  from .results import _request, ResultsError
+  server = (server or default_server()[0]).rstrip('/')
+  try:
+    return _request(server, path, params, token, method=method, json=json), server
+  except ResultsError as e:
+    if e.status is None:
+      from .credentials import describe_network_error
+      reason = describe_network_error(e.__cause__) if isinstance(e.__cause__, Exception) else str(e)
+      raise CollectionError(f"Could not reach QA-Board at {server} to {what}: {reason}.", project=project) from None
+    error = e.body.get('error') if isinstance(e.body, dict) else None
+    failure = (CollectionNotFound if e.status == 404 else CollectionError)(f"QA-Board could not {what}: {error or e}", project=project, status=e.status)
+    failure.body = e.body if isinstance(e.body, dict) else {}  # type: ignore[attr-defined]
+    raise failure from None
+
+
+def create(name: str, inputs: Iterable[Any], *, description: Optional[str] = None, notes: Optional[str] = None, shared: bool = False,
+           project: Optional[str] = None, server: Optional[str] = None, token: Optional[str] = None) -> Collection:
+  """
+  Saves inputs as a new collection of the project, and returns its version 1:
+  `create("night/hard-cases", qaboard.inputs.find(only={"iso": ">=800"}))`.
+  `inputs`: items of a collection, of qaboard.inputs.find() or .add(), or their ids, in the order to keep.
+  `shared`: False (default), yours only, like collections saved in the web app; True, everyone's on the project
+  (needs the developer role). `notes`: how the inputs were chosen, kept with the version.
+  Raises CollectionError when the name is taken (`.status == 409`): save a version of that collection instead.
+  """
+  project = project or current_project()
+  if not project:
+    raise CollectionError(f"In which project? qaboard.collections.create({name!r}, inputs, project=\"group/repo\"), "
+                          "or run from the folder of a project's qaboard.yaml.")
+  body = {"project": project, "name": name, "inputs": input_ids(inputs), "shared": bool(shared),
+          **({"description": description} if description else {}), **({"notes": notes} if notes else {})}
+  created, server = _call(f"create the collection {name!r} in {project}", 'collections', method='POST', json=body, project=project, server=server, token=token)
+  return get(f"{created.get('project') or project}:{created.get('name') or name}@1", project=project, server=server, token=token)
+
+
+def save(collection: Union[Collection, str], inputs: Iterable[Any], *, notes: Optional[str] = None, project: Optional[str] = None,
+         server: Optional[str] = None, token: Optional[str] = None) -> Collection:
+  """
+  Saves `inputs` as the next version of a collection, and returns it. `collection`: a Collection from get() (its
+  version must be the latest: nobody's changes are lost), or a reference like "night/hard-cases", whose latest
+  version is replaced whatever it is. `inputs`: the whole new list, see create().
+  """
+  if isinstance(collection, str):
+    collection = get(collection, project=project, metadata=False, server=server, token=token)
+  if collection.id is None:
+    raise CollectionError(f"Can't save a version of {collection.ref!r}: the server didn't say which collection it is.", ref=collection.ref)
+  body = {"inputs": input_ids(inputs), "base_version": collection.version, **({"notes": notes} if notes else {})}
+  try:
+    saved, server = _call(f"save a version of {collection.name!r}", f"collections/{collection.id}/versions", method='POST', json=body,
+                          project=collection.project, server=server, token=token)
+  except CollectionError as e:
+    if e.status == 409:
+      latest = getattr(e, 'body', {}).get('latest_version')
+      raise CollectionError(
+        f"{collection.name} has a newer version{f' ({latest})' if latest else ''} than the one you changed ({collection.version}): "
+        "get the collection again, and apply your changes to it.", ref=collection.ref, project=collection.project, status=409) from None
+    raise
+  version = saved.get('version')
+  number = _int_or_none(version.get('version') if isinstance(version, dict) else version) or collection.version + 1
+  owner = f"{collection.project}:" if collection.project else ""
+  return get(f"{owner}{collection.name}@{number}", project=project or collection.project, server=server, token=token)
+
+
+@dataclass(frozen=True)
+class CollectionInfo:
+  """A collection in a list: what it is, not its inputs (`qaboard.collections.get(info.ref)` gives them)"""
+  id: int
+  project: str
+  name: str
+  ref: str
+  latest_version: int
+  size: Optional[int] = None
+  description: Optional[str] = None
+  shared: bool = True
+  archived: bool = False
+
+
+def list_collections(project: Optional[str] = None, *, archived: bool = False, server: Optional[str] = None, token: Optional[str] = None) -> List[CollectionInfo]:
+  """
+  The collections the project can use: its own and its parent projects', the shared ones and yours.
+  `archived`: also the archived ones. `info.ref` is what get() and batches take.
+  """
+  project = project or current_project()
+  if not project:
+    raise CollectionError("Which project's collections? qaboard.collections.list(project=\"group/repo\"), or run from the folder of a project's qaboard.yaml.")
+  answer, _ = _call(f"list the collections of {project}", 'collections', params={"project": project, **({"archived": "1"} if archived else {})},
+                    project=project, server=server, token=token)
+  return [
+    CollectionInfo(id=int(c['id']), project=str(c.get('project') or project), name=str(c['name']), ref=str(c.get('ref') or c['name']),
+                   latest_version=int(c.get('latest_version') or 1), size=_int_or_none(c.get('size')), description=c.get('description') or None,
+                   shared=c.get('shared') is not False, archived=bool(c.get('archived')))
+    for c in answer.get('collections') or [] if isinstance(c, dict) and 'id' in c and 'name' in c
+  ]
+
+
+def __getattr__(name: str) -> Any:
+  # qaboard.collections.list(): not a `def list` here, it would replace the builtin for this module's own code
+  if name == 'list':
+    return list_collections
+  raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 @click.group(name='collections')

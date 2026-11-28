@@ -218,6 +218,12 @@ Design: `docs/design/inputs-and-collections.md`.
   projects see for an input they share, until their next run sends its own (runs replace it, `api/outputs.py`). It is
   audited (`input.add`, `with_metadata`). Per-project metadata, or only adding keys, when metadata becomes filters.
   [M, behaviour]
+- Two filter engines for inputs' metadata: `qaboard.inputs.find(only=, exclude=)` matches in Python like batches
+  (`iterators.match`: wildcards in any case, comparisons on numbers), on every input the server lists (the whole
+  project unless `folder`/`search` narrow it); the web app's `meta=` is SQL (exact text, inclusive ranges on JSON
+  numbers). One engine on the server that speaks `only`/`exclude` (`docs/data-plan.md`). [M, API]
+- `iterators.match` raises on a wildcard filter when the metadata's value isn't text (`iso: '8*'` on a number), in
+  batches and in `find()`. [S, behaviour]
 - Sidecar rules are per site (`QABOARD_INPUT_SIDECARS`), not per project: a project with its own conventions needs
   them in qaboard.yaml, which the server would read from the commit's artifacts. [M, API]
 - Thumbnail decodes: the semaphore is per process and uWSGI has as many threads as `QABOARD_THUMBNAIL_DECODES`, so

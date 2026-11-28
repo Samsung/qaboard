@@ -1347,6 +1347,7 @@ paths:
       parameters:
         - {name: project, in: query, required: false, description: The project to look from. Optional when `ref` names one., schema: {type: string}}
         - {name: ref, in: query, required: true, schema: {type: string}, example: "night/hard-cases@2"}
+        - {name: metadata, in: query, required: false, description: "`1`: each input also has its `metadata` (an object, empty when it has none).", schema: {type: string, enum: ["0", "1"]}}
       responses:
         "200":
           description: The version's inputs, in order.

@@ -132,7 +132,7 @@ Project ids contain slashes, so they're passed as `?project=`.
 | PATCH | `/collections/<id>` `{name?, description?, archived?}` | |
 | PUT/DELETE | `/collections/<id>/favorite` | |
 | PUT/DELETE | `/collections/<id>/pins` `{group: id \| null}` | |
-| GET | `/collections/resolve?project=&ref=night/hard@2` | for the CLI: `{collection, version, project, inputs: [{id, database, path}]}` |
+| GET | `/collections/resolve?project=&ref=night/hard@2&metadata=` | for the CLI: `{collection, version, project, inputs: [{id, database, path}]}`; `metadata=1` (scripts, not `qa batch`): each input with its `metadata` |
 | GET | `/collections/<id>/export.yaml?version=` | the YAML shown in the web app |
 
 `Input`: `{id, database, path, name, folder, full_path, data, runs, first_run_at, last_run_at, thumbnail_url}`
@@ -229,6 +229,14 @@ collection listed it.
 When the server lists a batch with the project's code (`qa batch --list`, a custom `iter_inputs`), that `qa` has no
 token: the server resolves the refs of the batch files' `collections` keys first (`api/tuning.py` `collection_refs`) and gives them in a file (`QABOARD_RESOLVED_COLLECTIONS`).
 `qa collections show <ref>` prints the inputs (for scripts).
+
+Scripts do what the web app does (`docs/data-plan.md`, "The SDK"): `qaboard.inputs.find(only=, exclude=, search=,
+folder=, database=)` pages `GET /inputs` and matches `only`/`exclude` like batches do (`iterators.match`, in Python:
+the server's `meta` filters have other rules); `qaboard.collections.create(name, inputs, shared=False)`,
+`save(collection, inputs)` / `Collection.save()` (the collection's version is the `base_version`: a 409 says to get
+it again) and `.list()` (a module `__getattr__`: a `def list` would replace the builtin in the module). Inputs are
+given by id or as objects with one. `CollectionInput.metadata` comes from `resolve?metadata=1`, and `absolute_path` is
+the platform's path (`platform_path`: on Windows through `compat.linux_to_windows`), `database` and `path` staying the identity.
 
 `qaboard/inputs.py` (`qaboard.inputs`): `add(paths, database=, project=, metadata=)` over `POST /inputs`, and
 `qa inputs add <batches or paths>`, which adds the inputs `qa batch` would run on (same `iter_inputs`, so the same
