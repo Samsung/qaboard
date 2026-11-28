@@ -19,3 +19,12 @@ for name in list(os.environ):
     del os.environ[name]
 os.environ['QABOARD_IGNORE_SITE'] = '1'
 os.environ['QA_USER_SECRETS'] = str(Path(root) / 'tests' / 'no-such-user-secrets.yaml')
+# Nor the sign-ins and caches in the user's config dir (hosts.yaml from `qa auth login`, update checks): with one
+# saved sign-in, qa uses it for any server. Each test process gets an empty one; tests that sign in use their own.
+import atexit  # noqa: E402
+import shutil  # noqa: E402
+import tempfile  # noqa: E402
+_config_home = tempfile.mkdtemp(prefix='qaboard-tests-config-')
+atexit.register(shutil.rmtree, _config_home, ignore_errors=True)
+os.environ['XDG_CONFIG_HOME'] = _config_home
+os.environ['APPDATA'] = _config_home  # user_config_dir() on Windows
