@@ -1,5 +1,5 @@
 // The Metrics Table and Metrics Diff alone, with generated runs: npm start, then open /metrics-table.html
-// ?runs=2000&metrics=30 for bigger tables, ?view=kpi|diff for one of them, ?dark for the dark theme, ?sticky=0 without sticky headers.
+// ?runs=2000&metrics=30 for bigger tables, ?references=3 for the Metrics Table with a column per result (&base=new: new is the base), ?view=kpi|diff for one of them, ?dark for the dark theme, ?sticky=0 without sticky headers.
 // Like the commit page, a fixed header covers the top of the window, and the views' sections hide their overflow.
 import { StrictMode, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -15,12 +15,14 @@ import { ComparisonContext } from '../../hooks';
 import { side_color } from '../../sideColors';
 import { metrics_fill_defaults } from '../../utils';
 import { sorted_ids } from '../../selectors/sorting';
+import { shown_sides, spread_sorter } from '../../comparison/sides';
 
 FocusStyleManager.onlyShowFocusOnTabs();
 const params = new URLSearchParams(window.location.search);
 const run_count = parseInt(params.get('runs') || '300', 10);
 const metric_count = parseInt(params.get('metrics') || '12', 10);
 const view = params.get('view');
+const reference_count = Math.max(1, Math.min(7, parseInt(params.get('references') || '1', 10)));
 if (params.has('dark')) document.documentElement.classList.add(Classes.DARK);
 
 // a deterministic random, so that screenshots don't change
@@ -67,15 +69,31 @@ for (let i = 0; i < run_count; i++) {
     metrics: new_metrics, reference_id: `r${i}`, is_failed: i % 29 === 5,
   };
 }
+// ?references=3: other references, shown with the one compared. Each has its own values, and misses a run now and then
+const other_runs = Array.from({ length: reference_count - 1 }, (_, r) => new Map(Object.values(ref_outputs).map((output, i) => [
+  `n${i}`,
+  (i + r) % 17 === 3 ? undefined : { ...output, id: `o${r}-${i}`, metrics: Object.fromEntries(keys.map(k => [k, typeof output.metrics[k] === 'number' ? output.metrics[k] * (1 + 0.03 * (r + 1) * gauss()) : output.metrics[k]])) },
+])));
+const other_names = ['v2.3 release', 'best AWB', 'nightly', 'baseline', 'tuned', 'last week'];
 const used_metrics = new Set(keys);
 const labels = { new: 'feature/denoise', reference: 'main', colors: { new: side_color(0), reference: side_color(1) } };
 const ref_batch = { outputs: ref_outputs, filtered: { outputs: Object.keys(ref_outputs) } };
+const sides = shown_sides({
+  new_side: { label: labels.new, color: labels.colors.new },
+  reference: { label: labels.reference, color: labels.colors.reference },
+  together: other_runs.map((runs, r) => ({
+    key: `reference-${r + 2}`, index: r + 1, label: other_names[r], color: side_color(r + 2),
+    find: output => ({ output: runs.get(output.id), mismatch: null }),
+  })),
+  base: params.get('base') === 'new' ? 'new' : 'reference',
+});
+const spread = spread_sorter(sides);
 
 const Page = () => {
   const [sort, setSort] = useState({ by: 'psnr', order: -1 });
   const new_batch = useMemo(() => ({
     outputs: new_outputs,
-    filtered: { outputs: sorted_ids(Object.keys(new_outputs), new_outputs, sort.by, sort.order, ref_outputs) },
+    filtered: { outputs: sorted_ids(Object.keys(new_outputs), new_outputs, sort.by, sort.order, ref_outputs, spread) },
     used_metrics,
     metrics_with_refs: used_metrics,
   }), [sort]);
@@ -96,7 +114,7 @@ const Page = () => {
       </>}
       {view !== 'diff' && <>
         <h2 className={Classes.HEADING}>Metrics Table</h2>
-        <section style={{ overflow: 'hidden' }}><Card><TableKpi {...props}/></Card></section>
+        <section style={{ overflow: 'hidden' }}><Card><TableKpi {...props} sides={sides}/></Card></section>
       </>}
     </div>
   </>;

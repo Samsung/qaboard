@@ -18,8 +18,10 @@ const images = {
 };
 const data_hash = { new: 'new', ref: 'ref', old: 'old', alt: 'ref' };
 const runs = ['A', 'B'];
+// "alt" ran another configuration, and "old" has no run B
+const psnr = { new: 32.6, ref: 31.4, old: 30.6, alt: 31.7 };
 const output = (id, hexsha, run) => ({
-  id, platform: 'linux', configurations: ['base'], extra_parameters: {}, metrics: {}, data: {},
+  id, platform: 'linux', configurations: [hexsha === 'alt' ? 'awb-v2' : 'base'], extra_parameters: {}, metrics: {}, data: {},
   is_failed: false, is_pending: false, is_running: false, deleted: false, created_date: '2026-09-01T10:00:00Z',
   output_dir_url: `/s/mnt/qaboard/${hexsha}-${run}/output`,
   test_input_database: '/mnt/database', test_input_path: `images/${run}.png`, test_input_metadata: {},
@@ -93,18 +95,23 @@ const names = viewer => viewer.locator('.qiv-stage > .qiv-pane .qiv-label, .qiv-
 
 // The commit page's header: a row per reference, which say how they're called
 const header = page => page.getByRole('region', { name: 'What we compare' });
-// the reference the metrics compare with
+// the reference compared with new
 const comparing = (page, name) => expect(header(page).locator('.qa-row.is-compared .qa-side-text')).toHaveText(name);
-// the checkboxes of the rows shown in the image viewers: new and every reference
+// the checkboxes of the rows shown: every reference (new always is)
 const checkboxes = page => header(page).getByRole('checkbox');
 const row = (page, name) => header(page).locator('.qa-row').filter({ has: page.getByRole('button', { name: `${name}: rename`, exact: true }) });
 
 test('shows the references stacked together in the image viewer, compared with the anchor', async ({ page }) => {
   await page.setViewportSize({ width: 1500, height: 1000 });
+  // the base is the reference compared, unless the link says new: the images are compared with it
   await page.goto(`/${project}/commit/new?reference=ref&compare=old&compare=alt&selected_views=output-list`);
   const viewer = page.locator('.qiv').first();
   const anchor = locator => locator.locator('.qiv-stage > .qiv-pane .qiv-label');
-  await expect(checkboxes(page)).toHaveCount(4);
+  await expect(anchor(viewer)).toHaveText(/^ref/);
+  await expect(header(page).locator('.qa-row.is-base .qa-side-text')).toHaveText('ref');
+  await header(page).getByRole('button', { name: 'Make new the base' }).click();
+  await expect(page).toHaveURL(/base=new/);
+  await expect(checkboxes(page)).toHaveCount(3);
   // Together by default: new, then the references in the order of their rows. Tiles are there before their runs.
   await expect(viewer.locator('.qiv-tile')).toHaveCount(3);
   await expect(viewer.getByText(/^Loading/)).toHaveCount(0);
@@ -135,7 +142,7 @@ test('shows the references stacked together in the image viewer, compared with t
   await viewer.getByRole('button', { name: /^old/ }).click();
   await comparing(page, 'old');
   await expect(page).toHaveURL(/reference=old/);
-  await expect(page).toHaveURL(/anchor=reference/);
+  await expect(page).not.toHaveURL(/base=/);
   await expect(anchor(viewer)).toHaveText(/^old/);
   await expect(anchor(page.locator('.qiv').nth(1))).toHaveText(/^old/);
   await expect.poll(() => names(viewer)).toEqual(['new', 'ref', 'old', 'alt = ref']);
@@ -149,7 +156,7 @@ test('shows the references stacked together in the image viewer, compared with t
   // Clicking new's name makes it the anchor again: the reference selected stays
   await viewer.getByRole('button', { name: /^new/ }).click();
   await expect(anchor(viewer)).toHaveText(/^new/);
-  await expect(page).not.toHaveURL(/anchor=/);
+  await expect(page).toHaveURL(/base=new/);
   await comparing(page, 'alt');
   // ...and r then only changes the reference selected
   await page.keyboard.press('r');
@@ -190,8 +197,8 @@ test('shows the references stacked together in the image viewer, compared with t
 
   // Leaving a reference out, then one at a time: the reference alone, like before
   // (the URL holds it: the box changes once the page has)
-  await header(page).getByRole('checkbox', { name: 'Show alt in the image viewers' }).click();
-  await expect(header(page).getByRole('checkbox', { name: 'Show alt in the image viewers' })).not.toBeChecked();
+  await header(page).getByRole('checkbox', { name: 'Show alt' }).click();
+  await expect(header(page).getByRole('checkbox', { name: 'Show alt' })).not.toBeChecked();
   await expect(viewer.locator('.qiv-tile')).toHaveCount(2);
   await header(page).getByRole('button', { name: 'Actions on ref' }).click();
   await page.getByRole('menuitem', { name: /Show one reference at a time/ }).click();
@@ -207,20 +214,48 @@ test('shows the references stacked together in the image viewer, compared with t
   await page.waitForLoadState('networkidle');
 });
 
-test('new can be left out of the image viewer when a reference is the base', async ({ page }) => {
+test('with several references shown, run cards compare the results on one line, and in matrices', async ({ page }) => {
   await page.setViewportSize({ width: 1500, height: 1000 });
-  await page.goto(`/${project}/commit/new?reference=ref&compare=alt&selected_views=output-list`);
-  const viewer = page.locator('.qiv').first();
-  await expect.poll(() => names(viewer)).toEqual(['new', 'ref', 'alt = ref']);
-  // new is the base: it can't be hidden
-  await expect(header(page).getByRole('checkbox', { name: 'Show new in the image viewers' })).toBeDisabled();
-  await header(page).getByRole('button', { name: 'Make ref the base' }).click();
-  await header(page).getByRole('checkbox', { name: 'Show new in the image viewers' }).click();
-  await expect(page).toHaveURL(/hide_new=true/);
-  await expect.poll(() => names(viewer)).toEqual(['ref', 'alt = ref']);
-  // making new the base shows it again
+  // the same commits, with a metric
+  const with_metrics = structuredClone(commits);
+  for (const [hexsha, value] of Object.entries(psnr))
+    Object.values(with_metrics[hexsha].batches.default.outputs).forEach(run => { run.metrics = { psnr: value }; });
+  delete with_metrics.old.batches.default.outputs[301];
+  with_metrics.new.data.qatools_metrics = { main_metrics: ['psnr'], available_metrics: { psnr: { label: 'psnr', smaller_is_better: false } } };
+  await page.route(url => /^\/api\/v1\/commit\/\w+$/.test(url.pathname), route => route.fulfill({ json: with_metrics[new URL(route.request().url()).pathname.split('/').pop()] }));
+  await page.goto(`/${project}/commit/new?reference=ref&compare=old&compare=alt&selected_views=output-list`);
+  const cards = page.locator('.output-card[data-output-id]');
+  const side = (card, key) => card.locator(`.qa-strip-side[data-side="${key}"]`);
+  // one line per run: each result's value, and what's wrong with its run
+  await expect(side(cards.first(), 'new')).toHaveText('new32.6');
+  await expect(side(cards.first(), 'reference')).toHaveText('ref31.4');
+  await expect(side(cards.first(), 'reference-2')).toHaveText('old30.6');
+  await expect(side(cards.first(), 'reference-3')).toHaveText('alt31.7≠ config');
+  await expect(side(cards.nth(1), 'reference-2')).toHaveText('oldno run');
+  await expect(page.locator('.qa-metrics-matrix')).toHaveCount(0);
+  // Details: the metrics, the best in bold, changes vs the base (the reference compared); the settings that differ
+  await cards.first().getByRole('button', { name: 'Details' }).click();
+  const matrix = cards.first().locator('.qa-metrics-matrix');
+  await expect(matrix.locator('tbody tr')).toHaveText(['new32.6+4%', 'ref31.4', 'old30.6-3%', 'alt31.7+1%']);
+  await expect(matrix.locator('tr.is-base')).toHaveText('ref31.4');
+  await expect(matrix.locator('.is-best .qa-value')).toHaveText('32.6');
+  await expect(cards.first().locator('.qa-settings-matrix td.differs')).toHaveText('awb-v2');
+  await expect(page.locator('.qa-metrics-matrix')).toHaveCount(1);
+  // new as the base: the references are compared with it
   await header(page).getByRole('button', { name: 'Make new the base' }).click();
-  await expect.poll(() => names(viewer)).toEqual(['new', 'ref', 'alt = ref']);
+  await expect(matrix.locator('tbody tr')).toHaveText(['new32.6', 'ref31.4-4%', 'old30.6-6%', 'alt31.7-3%']);
+  // a reference unchecked leaves the metrics too; with one reference shown, cards are as with one reference
+  await header(page).getByRole('checkbox', { name: 'Show old' }).click();
+  await expect(matrix.locator('tbody tr')).toHaveCount(3);
+  await header(page).getByRole('checkbox', { name: 'Show alt' }).click();
+  await expect(page.locator('.qa-run-comparison')).toHaveCount(0);
+  await expect(cards.first().getByText('+4%')).toBeVisible();
+  // the Metrics Table has a column per result shown
+  await header(page).getByRole('checkbox', { name: 'Show alt' }).click();
+  await page.goto(`${page.url().replace('selected_views=output-list', 'selected_views=table-kpi')}`);
+  const table = page.locator('table');
+  await expect(table.locator('thead th.side-header')).toHaveText(['new', 'ref', 'alt']);
+  await expect(table.locator('tbody tr').first().locator('td')).toHaveText(['32.6', '31.4-4%', '31.7-3%']);
   await page.waitForLoadState('networkidle');
 });
 
