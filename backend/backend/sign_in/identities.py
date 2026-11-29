@@ -51,6 +51,31 @@ def record(user, provider_id: str, subject: str, email: Optional[str] = None, cl
   return identity
 
 
+# The sign-in methods a user unlinked: signing in with them is refused, even when they would still find the account
+# (a local password, an LDAP bind, SAML's user name, OIDC's match_users). Linking it again (OIDC) or an admin allows it.
+UNLINKED = 'unlinked_sign_in'
+
+
+def unlinked(user) -> list:
+  return list((user.data or {}).get(UNLINKED) or [])
+
+
+def is_unlinked(user, provider_id: str) -> bool:
+  return provider_id in unlinked(user)
+
+
+def set_unlinked(user, provider_id: str, value: bool) -> bool:
+  """Whether it changed. Doesn't commit."""
+  providers = unlinked(user)
+  if (provider_id in providers) == value:
+    return False
+  providers = [*providers, provider_id] if value else [p for p in providers if p != provider_id]
+  data = {k: v for k, v in (user.data or {}).items() if k != UNLINKED}
+  # a new dict: the column is JSONB, without mutation tracking
+  user.data = {**data, UNLINKED: providers} if providers else data
+  return True
+
+
 def verified_emails(user, identities=None) -> set:
   """
   The user's emails we can trust (lowercase), e.g. for email_domain group rules, the `domains` access policy and

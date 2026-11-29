@@ -160,7 +160,7 @@ export const SignInTab = () => {
       onConfirm={confirm}
       canEscapeKeyCancel
     >
-      {unlinking && <p>Unlink <strong>{unlinking.provider_name}</strong>? You won't be able to sign in with it anymore, unless you link it again.</p>}
+      {unlinking && <p>Unlink <strong>{unlinking.provider_name}</strong>? You won't be able to sign in with it anymore, and its other sessions are signed out. {unlinking.provider_type === 'oidc' ? "You can link it again here." : "Only an admin can allow it again."}</p>}
     </Alert>
     {(user?.login_type ?? '').toUpperCase() === 'LOCAL' && <ChangePassword/>}
   </section>;

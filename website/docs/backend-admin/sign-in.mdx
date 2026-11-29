@@ -209,6 +209,7 @@ When an SSO sign-in fails, users see a short message and a **reference**: the au
 | Your account can't use QA-Board | `QABOARD_LOGIN_RESTRICTED_YAML`'s rules refuse the user | |
 | Your account is disabled | An admin disabled it | |
 | It's another account's | Linking a provider whose account is already linked to another user | Sign in as that user and unlink it, or check the users' identities |
+| You unlinked it | The user removed this sign-in method in **Settings → Sign-in**: it no longer signs in to their account, even when the provider would match it | They link single sign-on again there. For a password, LDAP or SAML: `POST /api/v1/admin/users/<id>` with `{"allow_sign_in": "local"}` (or `ldap`, `saml`); `GET` lists them in `unlinked_sign_in` |
 
 Keycloak's "Invalid parameter: redirect_uri" means the redirect URI isn't registered: `check-sign-in` says which
 near-misses (http/https, a trailing slash) the IdP accepts. In Keycloak, scheme, host, port and path must all match.
