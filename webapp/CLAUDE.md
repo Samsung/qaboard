@@ -68,6 +68,10 @@ lazily, and their CSS doesn't leak. Don't import the app from them.
 - **Tuning Analysis**: `components/tuning/TuningAnalysis.jsx`: `OptimizationReport.jsx` for `qa optimize` batches,
   `TuningReport.jsx` for the others (logic in `optimization.js`, `analysis.js`; explanations in `learn.jsx`).
   `ParallelCoordinatesPlot.jsx` loads `viewers/parallel/` lazily (canvas, no Plotly).
+- **By parameters** (`?by_parameters=1` on Visualizations): `components/tuning/ParameterCards.jsx`, one card per test
+  with a slider per parameter; the card stays, only its run changes (`keep_files` keeps the previous run's file list
+  while the next one loads, so the image viewer keeps its zoom). Grouping and the closest run: `explore.js`, on
+  `analysis.js`'s parameter sets. Tuning Analysis' Test by test links to it.
 - **Run Tests / Tuning**: `components/tuning/forms.jsx`. The values to try have one model (`model.js`: rows
   `{key, mode, values}`, to and from the text and the server's `tuning_search`, run counts); `values.js` reads what
   people type (an unused `description` argument, for parameters projects will describe); `code.js` runs the JavaScript people

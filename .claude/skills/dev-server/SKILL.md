@@ -35,7 +35,7 @@ Made by the real `qa batch`, as CI jobs, from two tiny projects in `scripts/dev_
 `.dev/seed/`; their code reads each commit's `build/flags.json`):
 - `dev/image-pipeline`: 3 commits on `main`, 2 on `feat/stronger-denoise`; batch `ci` (4 scenes x 2 configurations:
   PNG images, a Plotly profile, a text report, metrics `psnr`, `noise`, `halo`, `runtime`) and a `tune-strength`
-  batch (a matrix of parameters).
+  batch (`strength` x `sharpen`, 3 values each, on 2 scenes: Tuning Analysis, Visualizations "By parameters").
 - `dev/test-suite`: 2 commits on `main`, 1 on `perf/table-varint`; JUnit reports (a failing and a flaky test) and
   benchmarks, with their metrics.
 

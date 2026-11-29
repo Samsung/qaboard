@@ -30,6 +30,7 @@ import { TuningForm } from "./components/tuning/forms";
 import { BatchesEditor } from "./components/tuning/BatchesEditor";
 import TuningAnalysis from "./components/tuning/TuningAnalysis";
 import TuningBanner from "./components/tuning/TuningBanner";
+import { explorable } from "./components/tuning/explore";
 import { usePrefillLink } from "./components/tuning/LinkPrefill";
 import { useViewerControls, controls_changes, controls_defaults, config_visualizations } from "./viewers/controls";
 import { started_from_code } from "./viewers/runView";
@@ -401,6 +402,14 @@ const CiCommitResults = () => {
   }, { replace: true });
   // the cards can be compact, like the logs
   const cards_actions = <><OutputCardDensityControl/>{runs_actions}</>;
+  // a tuning batch's runs: one card per run, or one per test with sliders for the parameters
+  const by_parameters_switch = explorable(new_batch) && <SegmentedControl
+    size="small"
+    value={query.by_parameters === '1' ? 'parameters' : 'runs'}
+    onValueChange={value => updateSelected({ by_parameters: value === 'parameters' ? '1' : undefined }, { replace: true })}
+    options={[{ value: 'runs', label: 'Each run' }, { value: 'parameters', label: 'By parameters' }]}
+    data-testid="by-parameters-switch"
+  />;
   // the commits' fixed headers
   const expanded_references = useLedgerStore(state => state.expanded);
   const header_height = commit_header_height({ selected_views, references: comparison.references, expanded: expanded_references });
@@ -425,7 +434,7 @@ const CiCommitResults = () => {
               {!selected_views.includes('groups') && <BatchStatusMessages project={new_project} commit={new_commit} batch={new_batch} ref_batch={ref_batch} filter={filter_batch_new} local_changes={local_changes} />}
               {shows_runs && <ConfigurationOverview new_batch={new_batch} />}
               {/* a batch that tried several parameters: the analysis compares them */}
-              {(shows_runs || views.includes('summary')) && !views.includes('optimization') && <TuningBanner batch={new_batch}/>}
+              {(shows_runs || views.includes('summary')) && !views.includes('optimization') && <TuningBanner batch={new_batch} on_cards={views.includes('output-list')}/>}
             </Messages>
 
             {shows_state && <ViewSection>{commit_state}</ViewSection>}
@@ -561,7 +570,7 @@ const CiCommitResults = () => {
              </ViewSection>}
 
             {views.includes('output-list') && <ViewSection>
-              <ViewTitle title="Visualizations" actions={has_cards ? cards_actions : script_plugin}/>
+              <ViewTitle title="Visualizations" actions={has_cards ? <>{by_parameters_switch}{cards_actions}</> : script_plugin}/>
               {!has_cards
                 ? <NonIdealState
                     icon="heatmap"

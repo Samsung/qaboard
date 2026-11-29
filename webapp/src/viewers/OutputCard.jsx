@@ -1,6 +1,6 @@
 import { Fragment, memo, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useInView } from 'react-intersection-observer'
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FullScreen, useFullScreenHandle } from "react-full-screen";
 
 import styled from "styled-components";
@@ -288,7 +288,7 @@ const OutputCard = memo(function OutputCard(props) {
   const {
     project, commit, config, metrics, type, output_new, output_ref, files_filter, no_header,
     show_all_files, hide_runs_without_files, expand_all, collapse_runs, color_blind_friendly,
-    onRegisterOutputOptions, onToggleDynamicOptionSync, onControlsChange, labels,
+    onRegisterOutputOptions, onToggleDynamicOptionSync, onControlsChange, labels, keep_files,
   } = props;
   const controls = props.controls ?? {};
   // compact cards take less room around the visualizations, see the user's preferences
@@ -325,8 +325,11 @@ const OutputCard = memo(function OutputCard(props) {
   }, [queryClient, output_new?.is_pending, output_new?.output_dir_url]);
 
   const has_output_dir = !!output_new?.output_dir_url;
-  const query_new = useQuery({ ...manifestQuery(output_new), enabled: viewable && has_output_dir });
-  const query_ref = useQuery({ ...manifestQuery(output_ref), enabled: viewable && has_output_dir && !!output_ref?.output_dir_url });
+  // keep_files: the card shows another run in place (By parameters' sliders): until the run's files are listed, we keep
+  // the previous run's list, so that its viewers stay, with their zoom, instead of disappearing for a moment
+  const placeholder = keep_files ? { placeholderData: keepPreviousData } : {};
+  const query_new = useQuery({ ...manifestQuery(output_new), enabled: viewable && has_output_dir, ...placeholder });
+  const query_ref = useQuery({ ...manifestQuery(output_ref), enabled: viewable && has_output_dir && !!output_ref?.output_dir_url, ...placeholder });
   const manifest_new = manifest_of(query_new);
   const manifest_ref = manifest_of(query_ref);
   const manifests = useMemo(() => ({ new: manifest_new, reference: manifest_ref }), [manifest_new, manifest_ref]);

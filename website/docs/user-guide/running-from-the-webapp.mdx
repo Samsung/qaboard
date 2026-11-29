@@ -153,6 +153,27 @@ For an automated tuning, the report is about the search: its progress, what it f
   caption="What tune-int8 found: its status and best objective, then what to do next and the best parameters within the ranges searched."
 />
 
+### See what a parameter does to the outputs {/* #by-parameters */}
+Metrics don't show everything: to look at the images themselves, open **Visualizations** on the tuning batch and
+switch its title's **Each run** to **By parameters** (or click **See them with sliders** in the blue message). The
+page then shows one card per test instead of one per run, with a slider for each parameter that changes, or a picker
+for a choice between words.
+
+- **Move a slider**: the card shows the run with that value, in place. The image viewer keeps its zoom and position,
+  so you see what the parameter does where you were looking. Arrow keys move a slider one value at a time.
+- The values are the same for every test. Click the unlink button at the top right of a card to choose values for that
+  test only.
+- Under each slider, a small curve shows the project's main metric along that parameter, the others as chosen. It's
+  hidden when the parameter doesn't change the metric.
+- **Compare with**: the reference, as usual, or **the values chosen now**: they're pinned, and each card compares the
+  run you choose with that test's pinned run, with all the image viewer's comparison modes.
+- When a test didn't run with the values chosen, for instance after a sampling or failed runs, its card shows the
+  closest run and says which values differ.
+- **By parameters** is offered only when some test ran with several values of a parameter. On other batches, or when
+  a filter leaves nothing to choose, the page shows each run as usual.
+- In Tuning Analysis, click a cell of **Test by test** to open that test's card with that parameter set.
+- The values and the pinned ones are in the link: share it, and others see the same runs.
+
 ### No metrics yet? Score the runs with a script {/* #score-runs */}
 Tuning Analysis needs a metric: a number that scores each run. If your runs return none, or not the one you care about, you don't have to run again. The page gives a short Python script that goes over the batch's runs: write the function that computes your number from a run's files, run the script, and each run gets the metric. Then reload the page. See [Add metrics to runs](/docs/apis#log).
 
@@ -171,7 +192,7 @@ On a batch whose runs all use the same parameters, the view says how to start in
 | **Every parameter set at a glance** | Parallel coordinates: an axis per metric and per parameter, a line per set, colored by the metric compared. Lines that share a value are spread around it, so you can follow them. Drag along an axis to filter, click a category to keep it; the table follows. From an axis's menu: color by it, flip it, use a log scale, hide it. Drag a title to reorder. |
 | **How each parameter affects** | A dot per set, and the average at each value. The star is the best set. |
 | **Trade-offs with another metric** | The metric compared against another one. The highlighted sets are the best trade-offs, the Pareto front: nothing else is better on both. |
-| **Test by test** | The 8 best sets on each test. A cell is darker the further it is from that test's best, and the tests where the best set loses the most come first. |
+| **Test by test** | The 8 best sets on each test. A cell is darker the further it is from that test's best, and the tests where the best set loses the most come first. Click a cell to see its outputs [by parameters](#by-parameters). |
 | **All parameter sets** | Every set with its metrics and parameters. **Outputs** filters the page to its runs; **Run…** opens the form with its parameters. |
 
 - The view uses the runs that match the filter, and leaves out failed and pending runs.

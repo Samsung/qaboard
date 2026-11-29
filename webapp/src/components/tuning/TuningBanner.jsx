@@ -2,12 +2,16 @@
 // Without it, people look at the runs one by one and never open the analysis.
 import { Button, Callout, Intent } from "@blueprintjs/core";
 
-import { updateSelected } from "../../hooks";
+import { updateSelected, useSelected } from "../../hooks";
 import { tuning_kind } from "./analysis";
+import { explorable } from "./explore";
 import { plural } from "./report";
 
-const TuningBanner = ({ batch }) => {
+// on_cards: the Visualizations are shown: they can show one card per test, with sliders for the parameters
+const TuningBanner = ({ batch, on_cards }) => {
   const kind = tuning_kind(batch);
+  const { query } = useSelected();
+  const by_parameters = query.by_parameters === '1';
   if (!kind) return null;
   const open = () => updateSelected({ selected_views: 'optimization' });
   return <Callout compact intent={Intent.PRIMARY} icon="predictive-analysis" data-testid="tuning-banner" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 12px' }}>
@@ -16,6 +20,7 @@ const TuningBanner = ({ batch }) => {
         ? <>This batch is an <strong>automated tuning</strong>: {plural(kind.evaluations, 'evaluation')}. The runs below are those of its best parameters.</>
         : <>This batch tried <strong>{plural(kind.sets, 'parameter set')}</strong> of {kind.parameters.slice(0, 3).map((name, i) => <span key={name}>{i > 0 && ', '}<code>{name}</code></span>)}{kind.parameters.length > 3 && ` and ${kind.parameters.length - 3} more`}{kind.tests > 1 && <> on {plural(kind.tests, 'test')}</>}.</>}
     </span>
+    {on_cards && !by_parameters && explorable(batch) && <Button size="small" icon="settings" text="See them with sliders" data-testid="by-parameters" onClick={() => updateSelected({ by_parameters: '1' }, { replace: true })}/>}
     <Button size="small" intent={Intent.PRIMARY} endIcon="arrow-right" text={kind.kind === 'automated' ? 'See what it found' : kind.has_metrics ? 'See which is best' : 'Compare them'} onClick={open}/>
   </Callout>;
 };
