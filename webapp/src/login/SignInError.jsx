@@ -35,6 +35,10 @@ const messages = {
     title: "Your account is waiting for approval",
     text: "An admin needs to approve your account before you can use QA-Board.",
   }),
+  unlinked: provider => ({
+    title: `You unlinked ${provider ?? 'this sign-in method'}`,
+    text: "Sign in another way, then link it again in Settings → Sign-in, or ask an admin.",
+  }),
   // linking a sign-in method from Settings
   identity_taken: provider => ({
     title: "It's another account's",

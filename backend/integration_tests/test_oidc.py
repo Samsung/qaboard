@@ -313,6 +313,61 @@ def test_link_another_sign_in_method(idp, make_user, make_client):
   assert client.delete(f'/api/v1/user/identities/{local_id}').status_code == 400
 
 
+def link_sso(idp, client):
+  params = idp.start(client, '/api/v1/auth/oidc/sso/start?link=1')
+  response = client.get(f'/api/v1/auth/oidc/sso/callback?code=the-code&state={params["state"]}')
+  assert response.headers['Location'] == '/settings/sign-in'
+  return {i["provider_id"]: i["id"] for i in client.get('/api/v1/user/identities').get_json()["identities"]}
+
+
+def test_unlinked_passwords_dont_sign_in(idp, make_user, make_client, logged_in):
+  """Users who moved to SSO unlink their password, e.g. because it leaked: it must stop working"""
+  from backend.models import AuditEvent
+  make_user('alice.local', email='alice@example.com')
+  client = login(make_client(), 'alice.local')
+  other_browser = login(make_client(), 'alice.local')
+  ids = link_sso(idp, client)
+  assert client.delete(f'/api/v1/user/identities/{ids["local"]}').status_code == 200
+  response = make_client().post('/api/v1/user/auth/', data={"username": "alice.local", "password": "password"})
+  assert response.status_code == 403 and response.get_json()["reason"] == "unlinked"
+  # a wrong password doesn't learn it was unlinked
+  response = make_client().post('/api/v1/user/auth/', data={"username": "alice.local", "password": "wrong"})
+  assert response.get_json()["reason"] == "invalid_credentials"
+  # the password's other sessions end, not the one that unlinked it
+  assert other_browser.get('/api/v1/user/me/').get_json().get("user_name") is None
+  assert client.get('/api/v1/user/me/').get_json()["user_name"] == "alice.local"
+  assert AuditEvent.query.filter_by(action='identity.unlink').one().meta["sessions_revoked"] == 1
+  # SSO still works, and doesn't bring the password back
+  idp.sign_in(make_client())
+  response = make_client().post('/api/v1/user/auth/', data={"username": "alice.local", "password": "password"})
+  assert response.status_code == 403
+  # an admin allows it again
+  admin = logged_in('admin', is_admin=True)
+  user_id = client.get('/api/v1/user/me/').get_json()["user_id"]
+  assert admin.get(f'/api/v1/admin/users/{user_id}').get_json()["user"]["unlinked_sign_in"] == ["local"]
+  response = admin.post(f'/api/v1/admin/users/{user_id}', json={"allow_sign_in": "local"})
+  assert response.status_code == 200 and response.get_json()["unlinked_sign_in"] == []
+  assert admin.post(f'/api/v1/admin/users/{user_id}', json={"allow_sign_in": "local"}).status_code == 400
+  login(make_client(), 'alice.local')
+  event = AuditEvent.query.filter_by(action='user.update').one()
+  assert event.changes == {"unlinked_sign_in": {"from": ["local"], "to": []}}
+
+
+def test_unlinked_sso_doesnt_match_the_account_again(idp, make_user, make_client, monkeypatch):
+  monkeypatch.setenv('QABOARD_OIDC_MATCH_USERS', 'username')
+  make_user('alice')
+  client = login(make_client(), 'alice')
+  ids = link_sso(idp, client)
+  assert client.delete(f'/api/v1/user/identities/{ids["sso"]}').status_code == 200
+  # match_users would find the account by its name
+  assert error_of(idp.sign_in(make_client())) == 'unlinked'
+  # linking it again allows it
+  link_sso(idp, client)
+  other = make_client()
+  idp.sign_in(other)
+  assert other.get('/api/v1/user/me/').get_json()["user_name"] == "alice"
+
+
 def test_next_only_goes_to_our_pages(idp, make_client):
   client = make_client()
   params = idp.start(client, '/api/v1/auth/oidc/sso/start?next=https://evil.example.com/')

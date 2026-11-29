@@ -48,6 +48,8 @@ def serialize_user(user, active_tokens=None) -> dict:
     "last_login_at": tokens_lib.iso(user.last_login_at),
     "active_tokens": active_tokens,
     "avatar_url": avatar_url(user),
+    # the sign-in methods they unlinked: POST {"allow_sign_in": <provider id>} allows one again
+    "unlinked_sign_in": list((user.data or {}).get('unlinked_sign_in') or []),
   }
 
 
@@ -475,7 +477,9 @@ def admin_update_user(user_id):
     return error
   body = request.get_json(silent=True) or {}
   me = g.actor.user
-  before = {"status": user.status, "is_admin": bool(user.is_admin)}
+  from ..sign_in import identities
+  state = lambda: {"status": user.status, "is_admin": bool(user.is_admin), "unlinked_sign_in": identities.unlinked(user)}
+  before = state()
   if 'status' in body:
     status = body['status']
     if status not in USER_STATUSES:
@@ -493,7 +497,11 @@ def admin_update_user(user_id):
     if user.id == me.id and not body['is_admin']:
       return jsonify({"error": "You can't remove your own admin role: ask another admin."}), 400
     user.is_admin = body['is_admin']
-  changes = diff(before, {"status": user.status, "is_admin": bool(user.is_admin)})
+  if 'allow_sign_in' in body:
+    # a sign-in method the user unlinked, e.g. their password once they lost access to SSO
+    if not identities.set_unlinked(user, body['allow_sign_in'], False):
+      return jsonify({"error": f"{user.user_name} didn't unlink {body['allow_sign_in']}: they can sign in with it already."}), 400
+  changes = diff(before, state())
   if changes:
     audit('user.update', 'user', user.id, user.user_name, changes=changes)
   if 'status' in body and user.status != 'pending':

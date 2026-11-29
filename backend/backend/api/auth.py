@@ -26,7 +26,7 @@ from ..settings import setting, env_list
 from ..audit import audit
 from ..admins import is_admin
 from ..actor import unauthenticated
-from ..sign_in import sessions
+from ..sign_in import sessions, identities
 from ..sign_in.accounts import finish as finish_sign_in, new_user_status
 from ..sign_in.profiles import avatar_url, public as public_profile
 from .. import tokens as tokens_lib
@@ -158,6 +158,7 @@ LOGIN_ERRORS = {
   "invalid-password": "Wrong user name or password.",
   "disabled": "This account is disabled. Ask a QA-Board admin if you need it back.",
   "pending": "This account is waiting for an admin's approval.",
+  "unlinked": "This sign-in method was unlinked from this account: sign in another way, or ask a QA-Board admin.",
 }
 
 @app.route('/api/v1/user/auth/', methods=['POST'])
@@ -177,6 +178,8 @@ def auth_post():
       user_info = {"login_success": False, "error": "invalid-username"}
     elif user.status == 'disabled':
       user_info = {"login_success": False, "error": user.status}
+    elif identities.is_unlinked(user, sign_in_provider(user)):
+      user_info = {"login_success": False, "error": "unlinked"}
   if not user_info["login_success"]:
     logger.info("Sign-in failed: %s (%s)", username, user_info.get("error"))
     error = user_info.get("error")
@@ -186,16 +189,22 @@ def auth_post():
     db_session.commit()
     if error in ("disabled", "pending"):
       reason = f"user_{error}"
+    elif error == "unlinked":
+      reason = "unlinked"
     elif error in LOGIN_ERRORS or not error:
       reason = "invalid_credentials"
     else:
       reason = "not_allowed"
     return jsonify({"error": LOGIN_ERRORS.get(error) or error or LOGIN_ERRORS["invalid-password"], "reason": reason}), 403
 
-  provider_id = 'ldap' if (user.login_type or '').upper() == 'LDAP' else 'local'
-  finish_sign_in(user, provider_id)
+  finish_sign_in(user, sign_in_provider(user))
   logger.info("Signed in: %s", username)
   return jsonify(sign_in_response(user_info, user))
+
+
+def sign_in_provider(user) -> str:
+  """The provider a user name and password sign in with"""
+  return 'ldap' if (user.login_type or '').upper() == 'LDAP' else 'local'
 
 
 def sign_in_response(user_info: dict, user) -> dict:
@@ -872,11 +881,12 @@ def saml_auth():
               user = update_user(user, user_info)
             else:
               user = create_user(user_info)
-            if user.status == 'disabled':
+            if user.status == 'disabled' or identities.is_unlinked(user, 'saml'):
+              reason = user.status if user.status == 'disabled' else 'unlinked'
               session.clear()
-              audit('auth.login_failed', 'user', user.id, user.user_name, meta={"reason": user.status, "login_type": "SAML"})
+              audit('auth.login_failed', 'user', user.id, user.user_name, meta={"reason": reason, "login_type": "SAML"})
               db_session.commit()
-              return redirect(f"/login?error=user_disabled")
+              return redirect(f"/login?error={'user_disabled' if reason == 'disabled' else 'unlinked'}")
             finish_sign_in(user, 'saml', subject=session.get('samlNameId') or user.user_name, claims={k: v for k, v in (session.get('samlUserdata') or {}).items()})
             return redirect(safe_redirect_url(request.form.get('RelayState')))
     elif 'sls' in request.args:
