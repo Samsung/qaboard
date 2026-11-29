@@ -56,9 +56,13 @@ lazily, and their CSS doesn't leak. Don't import the app from them.
   benchmarks on the Trends page (formerly History, `/trends`; `/history` still works) and in a card above a branch's
   commits, drawn from the metrics' definitions (`group`, `aggregation`, `part_of`, `intent`: `qaboard/metrics.py`, set
   by `junit_metrics` and `benchmark_metrics`). Adapter: `src/CommitsTrends.jsx`; its requests use `src/metricGroups.js`.
-- **Several references together**: ticked in the reference tabs (`together` in `src/selection.js`,
-  `useComparison().together`), the image viewer shows N images as tiles compared with an anchor
-  (`image-viewer/tiles.jsx`, `grid.js`, `comparePanel.jsx`); other viewers keep the selected (primary) reference.
+- **Several references**: the commit page's header (`components/ComparisonHeader.jsx`) has a row per result, each
+  saying why it's there (`comparison/provenance.js`). The results shown (new, then the references ticked: `together` in
+  `src/selection.js`) and their one anchor ⚓ (`base` there: the reference compared, or new) are computed once,
+  `useComparison().sides` (`src/comparison/sides.js`): the header, the image viewer's tiles (`image-viewer/tiles.jsx`,
+  `grid.js`, `comparePanel.jsx`), the run cards' line and matrices (`comparison/RunComparison.jsx`), the Metrics Table's
+  columns and the header's match counts read them; don't decide who is shown, the anchor or a reference's run anywhere
+  else. Summary, Diff and the two-sided viewers keep the compared reference. The UI and docs say "anchor", never "base".
 - **Flame graphs**: the formats read are in `viewers/flamegraph/formats.js`; `qaboard/flamegraphs.py` converts
   `perf script` and pprof.
 - **Tuning Analysis**: `components/tuning/TuningAnalysis.jsx`: `OptimizationReport.jsx` for `qa optimize` batches,

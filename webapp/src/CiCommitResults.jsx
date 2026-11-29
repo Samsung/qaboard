@@ -13,7 +13,7 @@ import {
   Tooltip,
 } from "@blueprintjs/core";
 
-import { Container, Section, commit_header_height, shows_reference_bar } from "./components/layout";
+import { Container, Section, commit_header_height, shows_reference_bar, useLedgerStore } from "./components/layout";
 import { SectionErrorBoundary } from "./components/ErrorFallback";
 import { MetricsSummary, MetricSelect } from "./components/metrics";
 import { CommitWarningMessages, BatchStatusMessages } from "./components/messages";
@@ -57,6 +57,7 @@ import { OutputCardDensityControl } from "./components/DensityControl";
 import { NoMetricsGuide, SetupGuideCallout } from "./components/SetupGuide";
 import { batch_facts, has_result_metrics, is_metrics_view } from "./defaultViews";
 import { default_sort_order } from "./selectors/sorting";
+import { several_shown } from "./comparison/sides";
 import { usePrefsStore } from "./stores/prefs";
 
 // what the runs logged while they ran, all on the same plots: Plotly is only loaded for batches that have some
@@ -282,6 +283,12 @@ const CiCommitResults = () => {
   // the tables' columns: [new, reference]
   const { new: label_new, reference: label_ref } = comparison.labels;
   const table_labels = useMemo(() => [label_new, label_ref], [label_new, label_ref]);
+  // With several references shown, the Table has them all: the Summary and the Diff say they compare two
+  const shown_metrics_views = useMemo(() => several_shown(comparison.sides)
+    ? metrics_view_options.map(option => option.value === 'summary' ? { ...option, label: `Summary (${label_new} vs ${label_ref})` }
+      : option.value === 'table-compare' ? { ...option, label: `Diff (${label_new} − ${label_ref})` }
+      : { ...option, title: "Each run's metrics, for every result shown" })
+    : metrics_view_options, [comparison.sides, label_new, label_ref]);
   // What the runs shown share is hidden in each run: it updates as users filter runs.
   // shared_configuration and changes_in_all_runs return the same objects when they don't change, so cards don't re-render
   const shared_settings = shared_configuration(new_batch.filtered.outputs.map(id => new_batch.outputs[id]));
@@ -404,7 +411,8 @@ const CiCommitResults = () => {
     data-testid="by-parameters-switch"
   />;
   // the commits' fixed headers
-  const header_height = commit_header_height({ selected_views, references: comparison.references });
+  const expanded_references = useLedgerStore(state => state.expanded);
+  const header_height = commit_header_height({ selected_views, references: comparison.references, expanded: expanded_references });
   const table_props = { sorting: comparison.sorting, onSort: sort_runs, stickyTop: header_height };
 
   return (
@@ -438,7 +446,7 @@ const CiCommitResults = () => {
                   size="small"
                   value={metrics_view}
                   onValueChange={showMetricsView}
-                  options={metrics_view_options}
+                  options={shown_metrics_views}
                   aria-label="Metrics view"
                 />
               </ViewTitle>

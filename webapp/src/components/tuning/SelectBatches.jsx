@@ -32,9 +32,12 @@ const prepare_batch = ({ label, batchData, milestone_batches }) => {
   const title = pretty_label(batchData)
   const is_milestone = milestone_batches.includes(label);
 
-  const nb_success = outputs.filter(o => !o.is_pending && !o.is_failed).length;
-  const nb_failed = outputs.filter(o => o.is_failed).length;
-  const nb_running = outputs.filter(o => o.is_running).length;
+  // commits loaded without their runs only have their counts
+  const counts_only = outputs.length === 0 && batchData.valid_outputs !== undefined;
+  const nb_success = counts_only ? batchData.valid_outputs ?? 0 : outputs.filter(o => !o.is_pending && !o.is_failed).length;
+  const nb_failed = counts_only ? batchData.failed_outputs ?? 0 : outputs.filter(o => o.is_failed).length;
+  const nb_running = counts_only ? batchData.running_outputs ?? 0 : outputs.filter(o => o.is_running).length;
+  const nb_total = counts_only ? nb_success + nb_failed + (batchData.pending_outputs ?? 0) : outputs.length;
 
   const commands = Object.values(data.commands || {});
   // who ran it, unless the label already says it: "root 🏠", not "root 🏠 root"
@@ -47,7 +50,7 @@ const prepare_batch = ({ label, batchData, milestone_batches }) => {
     is_milestone,
     // plain data: the items are compared as JSON
     status: {
-      total: outputs.length,
+      total: nb_total,
       success: nb_success,
       failed: nb_failed,
       running: nb_running,
@@ -109,8 +112,27 @@ const Username = ({ item, style }) => item.username
   : null
 
 
-// milestone_batches: the labels of the commit's batches that are milestones
-const SelectBatchesNav = ({ commit, onChange, batch, milestone_batches }) => {
+// One line, for the rows of the comparison header: the batch, then how its runs are doing
+// (the row says it's a milestone, its batch doesn't need a star)
+export const BatchLine = ({ item }) => <span style={{ display: 'flex', alignItems: 'baseline', gap: '6px', minWidth: 0, whiteSpace: 'nowrap' }}>
+  <span style={{ fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', flex: '0 1 auto' }}>{item.title}</span>
+  <span className={Classes.TEXT_MUTED} style={{ fontSize: '12px', overflow: 'hidden', textOverflow: 'ellipsis', flex: '0 1 auto' }}><BatchStatus status={item.status}/></span>
+</span>
+
+// The same, from a batch's counts, e.g. of commits loaded without their runs
+export const batch_line_item = (batch, label) => ({
+  title: pretty_label({ label: label || 'default' }),
+  status: {
+    total: (batch?.valid_outputs ?? 0) + (batch?.failed_outputs ?? 0) + (batch?.pending_outputs ?? 0),
+    success: batch?.valid_outputs ?? 0,
+    failed: batch?.failed_outputs ?? 0,
+    running: batch?.running_outputs ?? 0,
+    iteration: null,
+  },
+});
+
+// milestone_batches: the labels of the commit's batches that are milestones. compact: on one line
+const SelectBatchesNav = ({ commit, onChange, batch, milestone_batches, compact = false }) => {
   const batches = commit?.batches;
   const milestones_key = (milestone_batches ?? []).join('\n');
   // Store updates (e.g. project data or commit re-fetched) give us new objects with the same content.
@@ -184,7 +206,17 @@ const SelectBatchesNav = ({ commit, onChange, batch, milestone_batches }) => {
       popoverProps={selectPopoverProps}
       disabled={!has_batches}
     >
-      <Button
+      {compact ? <Button
+        endIcon="caret-down"
+        size="small"
+        variant="minimal"
+        aria-label={`Batch: ${selectedBatch?.title ?? pretty_label(batch)}`}
+        disabled={!has_batches}
+        style={{ maxWidth: '100%', minWidth: 0 }}
+      >
+        {selectedBatch ? <BatchLine item={selectedBatch}/>
+          : <span className={loading ? Classes.SKELETON : Classes.TEXT_MUTED}>{pretty_label(batch)}{loading ? '' : ' (no results)'}</span>}
+      </Button> : <Button
         endIcon="double-caret-vertical"
         aria-label={`Batch: ${selectedBatch?.title ?? pretty_label(batch)}`}
         disabled={!has_batches}
@@ -201,7 +233,7 @@ const SelectBatchesNav = ({ commit, onChange, batch, milestone_batches }) => {
           </div>
           {selectedBatch && <Username item={selectedBatch} style={{ marginRight: '8px' }} />}
         </div>
-      </Button>
+      </Button>}
     </Select>
     </Tooltip>
   );

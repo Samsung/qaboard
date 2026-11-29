@@ -32,6 +32,18 @@ export const kpi_tsv = ({ rows, metrics, with_refs, labels, name }) => {
   return to_tsv([header, ...lines]);
 };
 
+// The Metrics Table with several results shown: each metric's value for each of them
+// rows: [{ output, runs }], runs: the sides' runs (side_runs in src/comparison/sides.js), sides: their names
+export const sides_tsv = ({ rows, metrics, sides, name }) => {
+  const runs = run_columns(rows);
+  const header = [...runs.header, ...metrics.flatMap(m => sides.map(side => `${column_name(m)} ${side.label}`))];
+  const lines = rows.map(({ output, runs: side_runs }) => [
+    ...runs.cells(output, name),
+    ...metrics.flatMap(m => side_runs.map(run => raw_value(run.output?.metrics?.[m.key], m))),
+  ]);
+  return to_tsv([header, ...lines]);
+};
+
 // The Metrics Diff: each metric's values, their difference and relative change (in %)
 export const diff_tsv = ({ rows, metrics, labels, name }) => {
   const runs = run_columns(rows);

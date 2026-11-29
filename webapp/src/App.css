@@ -29,6 +29,8 @@
   --qa-side-2: #cf0494;
   --qa-side-3: #0ea2ac;
   --qa-side-4: #5e17cd;
+  --qa-side-5: #ee5500;
+  --qa-side-6: #883300;
   --qa-side-other: #738091;
   /* The parts of exported files' names (src/export/): the input is the text's color, new and reference the sides' */
   --qa-export-settings: #8a5d00;
@@ -67,6 +69,8 @@
   --qa-side-2: #f438a6;
   --qa-side-3: #12e0d8;
   --qa-side-4: #dc96fe;
+  --qa-side-5: #dd9900;
+  --qa-side-6: #bb6633;
   --qa-side-other: #8f99a8;
   --qa-export-settings: #f0b726;
   --qa-export-file: #3fd2c0;

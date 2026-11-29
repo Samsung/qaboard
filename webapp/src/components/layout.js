@@ -1,3 +1,4 @@
+import { create } from "zustand";
 import styled from "styled-components";
 
 
@@ -37,12 +38,26 @@ const Layout = styled.div`
 export { Container, Section, Layout };
 
 
-// The commit page's fixed header: a bar for the new commit, one for the reference (except in views about the new
-// commit only), then the references' tabs when there are several (components/ReferenceTabs.jsx)
-export const commit_bar_height = 75;
-export const reference_tabs_height = 34;
+// The commit page's fixed header (components/ComparisonHeader.jsx): a row for the new commit, one for each reference
+// (except in views about the new commit only). Past `max_rows` references, they scroll: 3 rows and a half show (the
+// cut row says there's more), with a footer that says how many are out of sight, and can show them all.
+
+export const ledger_row_height = 36;
+export const ledger_footer_height = 26;
+export const ledger_padding = 4;
+export const max_rows = 4;
+export const scrolled_rows = 3.5;
+export const expanded_rows = 12;
 export const shows_reference_bar = selected_views => !['logs', 'tuning', 'groups'].some(view => selected_views.includes(view));
-export const commit_header_height = ({ selected_views, references }) => {
-  if (!shows_reference_bar(selected_views)) return commit_bar_height;
-  return 2 * commit_bar_height + (references.length > 1 ? reference_tabs_height : 0);
+// whether users show all the references, past max_rows
+export const useLedgerStore = create(set => ({ expanded: false, setExpanded: expanded => set({ expanded }) }));
+export const scrolls = references => references.length > max_rows;
+// the height of the references' rows
+export const references_height = (references, expanded) => !scrolls(references)
+  ? references.length * ledger_row_height
+  : (expanded ? Math.min(references.length, expanded_rows) : scrolled_rows) * ledger_row_height + ledger_footer_height;
+export const commit_header_height = ({ selected_views, references, expanded = false }) => {
+  const padding = 2 * ledger_padding;
+  if (!shows_reference_bar(selected_views)) return padding + ledger_row_height;
+  return padding + ledger_row_height + references_height(references, expanded);
 };

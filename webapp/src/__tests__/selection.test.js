@@ -3,7 +3,7 @@
 import {
   selection_from_url, url_for_selection, date_range_from_query, route_info,
   show_reference, add_reference, remove_reference, swap_with_top, move_reference, duplicate_reference, rename_reference,
-  toggle_together, set_together_mode, set_anchor,
+  toggle_together, set_together_mode, set_base, update_reference,
   reference_names, reference_colors, side_colors, switch_new_and_reference,
   project_url, parse_local_date,
 } from '../selection';
@@ -336,23 +336,31 @@ describe('several references', () => {
       expect(act(one.url, show_reference, 1).selected.together_mode).toBe('one');
     });
 
-    test('the anchor is the new results, or the reference shown: the link says which', () => {
-      expect(select(url).anchor).toBe('new');
-      expect(select(`${url}&anchor=x`).anchor).toBe('new');
-      expect(set_anchor(select(url), 'reference')).toEqual({ anchor: 'reference' });
-      const on_reference = act(url, set_anchor, 'reference');
-      expect(on_reference.url).toBe(`${url}&anchor=reference`);
-      expect(on_reference.selected.anchor).toBe('reference');
-      expect(act(on_reference.url, set_anchor, 'new').url).toBe(url);
-      // another reference, or the bars swapped: the anchor is what it was
-      expect(act(url, show_reference, 1).url).not.toContain('anchor');
-      expect(act(on_reference.url, show_reference, 1).selected).toMatchObject({ anchor: 'reference', ref_commit_id: 'c' });
-      expect(roundtrip(on_reference.url, switch_new_and_reference(select(on_reference.url))).selected.anchor).toBe('reference');
-      expect(act(on_reference.url, add_reference, { commit_id: 'e' }).selected.anchor).toBe('reference');
-      expect(act(on_reference.url, set_together_mode, 'one').selected.anchor).toBe('reference');
-      // a click on a tab: the reference and the anchor at once
-      const clicked = roundtrip(url, { ...show_reference(select(url), 2), ...set_anchor(select(url), 'reference') });
-      expect(clicked.url).toBe('/p/commit/a?reference=d&compare=b&compare=c&ref_index=2&anchor=reference');
+    test('the base is the reference compared, or the new results: the link says which', () => {
+      expect(select(url).base).toBe('reference');
+      expect(select(`${url}&base=x`).base).toBe('reference');
+      // older links: the reference was the images' base with ?anchor=reference, the new results without it
+      expect(select(`${url}&anchor=reference`).base).toBe('reference');
+      expect(set_base(select(url), 'new')).toEqual({ base: 'new' });
+      const on_new = act(url, set_base, 'new');
+      expect(on_new.url).toBe(`${url}&base=new`);
+      expect(on_new.selected.base).toBe('new');
+      // a reference as the base: it's the one compared
+      const on_reference = act(on_new.url, set_base, 2);
+      expect(on_reference.url).toBe('/p/commit/a?reference=d&compare=b&compare=c&ref_index=2');
+      expect(on_reference.selected).toMatchObject({ base: 'reference', ref_commit_id: 'd' });
+      // a hidden reference picked as the base is shown, and what was the base stays shown: nothing disappears
+      const hidden = act(url, toggle_together, 2);
+      expect(ticked(act(hidden.url, set_base, 2).selected)).toEqual(['b', 'c', 'd']);
+      // ...unlike r, that keeps as many shown
+      expect(ticked(act(hidden.url, show_reference, 2).selected)).toEqual(['c', 'd']);
+      // the older name goes away from links that say it
+      expect(act(`${url}&anchor=reference`, set_base, 'new').url).toBe(`${url}&base=new`);
+      // another reference compared, or the rows swapped: new stays the base
+      expect(act(on_new.url, show_reference, 1).selected).toMatchObject({ base: 'new', ref_commit_id: 'c' });
+      expect(roundtrip(on_new.url, switch_new_and_reference(select(on_new.url))).selected.base).toBe('new');
+      expect(act(on_new.url, add_reference, { commit_id: 'e' }).selected.base).toBe('new');
+      expect(act(on_new.url, set_together_mode, 'one').selected.base).toBe('new');
     });
 
     test('the primary is always shown', () => {
@@ -451,6 +459,20 @@ describe('several references', () => {
     expect(ids(act(url, move_reference, 2, 1).selected)).toEqual(['b', 'd', 'c']);
     // out of the list: nothing changes
     expect(move_reference(select(url), 0, -1)).toEqual({});
+  });
+
+  test("a reference's batch and filter change wherever it is, the one compared stays", () => {
+    const { selected } = act('/p/commit/a?reference=b&compare=c&compare=d', update_reference, 2, { batch: 'nightly', filter: 'night' });
+    expect(selected.references.map(r => [r.commit_id, r.batch, r.filter])).toEqual([['b', 'default', ''], ['c', 'default', ''], ['d', 'nightly', 'night']]);
+    expect(selected.ref_index).toBe(0);
+  });
+
+  test('a reference already compared is shown, a copy of it is added', () => {
+    const url = '/p/commit/a?reference=b&compare=c';
+    expect(act(url, add_reference, { commit_id: 'c' }).selected.references).toHaveLength(2);
+    const { selected } = act(url, add_reference, { commit_id: 'c' }, { copy: true });
+    expect(ids(selected)).toEqual(['b', 'c', 'c']);
+    expect(selected.ref_index).toBe(2);
   });
 
   test('a duplicate is shown, next to the original, to change its batch or filter', () => {
@@ -579,11 +601,11 @@ describe('several references', () => {
     expect(act(url, switch_new_and_reference).url).not.toMatch(/color/);
   });
 
-  test('past 4 references they are gray, until a color is freed', () => {
-    let { url, selected } = { url: '/p/commit/a?reference=b&compare=c&compare=d&compare=e&compare=f' };
-    expect(reference_colors(select(url).references)).toEqual([1, 2, 3, 4, undefined]);
+  test('past 6 references they are gray, until a color is freed', () => {
+    let { url, selected } = { url: '/p/commit/a?reference=b&compare=c&compare=d&compare=e&compare=f&compare=g&compare=h' };
+    expect(reference_colors(select(url).references)).toEqual([1, 2, 3, 4, 5, 6, undefined]);
     ({ url, selected } = act(url, remove_reference, 1));
-    expect(reference_colors(selected.references)).toEqual([1, 3, 4, 2]);
+    expect(reference_colors(selected.references)).toEqual([1, 3, 4, 5, 6, 2]);
     // colors in the URL that don't exist, or that another has already, are ignored
     expect(reference_colors(select('/p/commit/a?reference=b&color_ref=9&compare%5B0%5D%5Bcommit%5D=c&compare%5B0%5D%5Bcolor%5D=1').references)).toEqual([2, 1]);
     expect(reference_colors(select('/p/commit/a?reference=b&color_ref=2&compare%5B0%5D%5Bcommit%5D=c&compare%5B0%5D%5Bcolor%5D=2').references)).toEqual([2, 1]);
