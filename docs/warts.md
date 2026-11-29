@@ -63,6 +63,20 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   refresh tokens and its last, expired access token, and revoked grants stay, for Settings and the audit log. A daily
   job in `backend/jobs/` could delete them, and grants revoked long ago. [S, storage]
 
+- Found by an audit of the implicit state machines (November 2026), not fixed yet:
+  - **Approving a stale access request overwrites the current grant**: `decide_project_access` calls `set_grant`,
+    which replaces the role and clears `expires_at`. Approving an old "developer" request makes a 30-day grant
+    permanent, or demotes someone made owner since. Re-check the request against the current grant, or supersede
+    requests when a grant is given directly. [S, behaviour]
+  - **A deleted service account is only `disabled`** (plus `data.deleted_at`): re-enabling it in Admin → Users
+    (`admin_update_user`) brings back its `data.ci_trust`, so its CI jobs are trusted again. Needs a terminal
+    `deleted` status, or deletion dropping the trust policies. [S, behaviour]
+  - **Device-flow approval writes without a lock** (`approve_device`): two approvals at once can turn a consumed code
+    back to approved, for the second approver, and mint a second CLI token. `UPDATE ... WHERE status='pending'`. [S, no change]
+  - **Deleting a web export trusts its creator alone** (`can_delete_export` for `source='web'`): others may have
+    exported into the folder since, and the job doesn't check again before its `rmtree`. [M, behaviour]
+  - **The last-owner check counts expired owner grants** (`owner_grants` doesn't filter `expires_at`). [S, behaviour]
+
 ## Backend
 
 - **celery is held at 5.6** in backend/uv.lock, with kombu, amqp, billiard and click-repl: 5.7 still pulls
@@ -110,6 +124,30 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   New project (old webhooks created many commitless sub-projects); namespaces have no page of their own: members are
   given on the prefix from a project's Access tab. A failed ingest after the creation check rolls the project back
   with it, but endpoints that commit something before failing would keep an empty project. [M, behaviour]
+
+- Jobs and runs, from the same audit (November 2026), not fixed yet:
+  - **Housekeeping waits behind maintenance jobs**: the maintenance lane runs it between jobs (`jobs/worker.py`), so
+    an hours-long hard delete also holds back the stale-job reaper, failing silent runs and schedules. A thread of
+    its own. [M, behaviour]
+  - A job that ends normally while its worker is stopping is queued again and runs twice (`queue.run` checks
+    `stopping()` after `module.run` returned); deploys use up attempts. [S, behaviour]
+  - `queue.create`'s "one active job per kind" is check-then-insert: two can start (an API call and a schedule).
+    An advisory lock per kind. [S, no change]
+  - A storage scan whose job dies before its first flush stays `running` in the database, its resumed job makes a
+    second one (`jobs/scan.py`). Reads repair what's shown. [S, no change]
+  - **"Running" is computed two ways**: the backend's counts need `is_pending AND is_running`, `Batch` counts and the
+    web app (`tags.jsx`, viewers' `refetchInterval`) read `is_running` alone. Old rows that `Batch.stop()` left
+    running but not pending show a spinner and poll forever. A migration normalizing them, a check constraint, and
+    one `run_status()` per side. [M, behaviour]
+  - **Fail stuck runs writes raw SQL** (`run_activity.fail_runs`): it skips `Output.set_status`, so Prometheus never
+    counts those ends, and its `failed_reason` stays on runs that later run or succeed (only the silent-run path
+    clears it; clients can also set it, it's not in `SERVER_KEYS`). [S, behaviour]
+  - Timestamps after a revival: a silent-failed run that reports again gets new `queued_at`/`started_at`; a run that
+    a batch stop ended keeps that `finished_at` when it really ends. Activity's durations are off. [S, behaviour]
+  - Batch notifications stay `waiting` when runs end through `Batch.stop` or the web app's PUT (no `on_run_ended`),
+    and `sending` forever when their worker dies after claiming them. [S, behaviour]
+  - The silent-run check filters `Output.is_pending.is_(True)` (`heartbeats.py`, `jobs/artifacts.py`): `IS TRUE` may
+    not use the partial index `WHERE is_pending`. Check with EXPLAIN, use `== True`. [S, no change]
 
 ## CLI
 
@@ -163,6 +201,11 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   parsers have no limit of their own: a 32 MB folded profile of short unique stacks, or a series.jsonl of many keys,
   still takes a few hundred MB while it's compared. series.py's `parse_series` keeps only numbers (or gaps) in a
   series.json's values, min and max; the web app's (webapp/src/viewers/series/series.js) keeps what the file says. [S]
+
+- From the state machines audit (November 2026), not fixed yet: `sys.exit(1)` outside a `with qaboard.start_run()`
+  ends the SDK run as succeeded (the atexit hook can't see the exit code); `qa._local_changes_pending` isn't reset by
+  `_testing.reset_process_state()`; `qa optimize`'s `optimization_status` stays "running" after a SIGKILL, and any
+  error but `ObjectiveError` is recorded as "interrupted". [S, behaviour]
 
 ## Runs created from code (`qaboard.start_run()`, November 2026)
 
@@ -581,6 +624,11 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
 - Run Tests / Tuning runs the JavaScript people write for the values to try in a worker, stopped after 2 s
   (`components/tuning/code_runner.js`). The previous form (`LegacyTuningForm.jsx`) still runs it in the page, at each
   change: code that never ends freezes the tab there. It goes away with that form. [S, behaviour]
+
+- From the state machines audit (November 2026): Run Tests / Tuning's Start button shows, and checks `MAX_RUNS`
+  against, the previous selection's run count while the new one loads (`keepPreviousData`, `forms.jsx`); runs of a
+  batch started from the web app may only show once `qa batch` ends (polling starts from `pending_outputs`, not from
+  the submission's state); `RunLogs.jsx` never looks for `log.lsf.txt` again after resetting it to unknown. [S, behaviour]
 
 ## Deployments, services, charts
 

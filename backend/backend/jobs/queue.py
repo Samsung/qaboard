@@ -66,6 +66,8 @@ def cancel(job: Job, force=False) -> Job:
   `force`: a running job is cancelled now, without waiting for its worker, e.g. stuck on a storage that doesn't answer,
   or whose worker is gone. Another job of its kind can start, its worker still finishes what it was doing.
   """
+  # what the job is now, locked: a worker may have claimed it since the caller read it, or finished it
+  db_session.refresh(job, with_for_update=True)
   if job.status == 'queued':
     job.status = 'cancelled'
     job.finished_at = utcnow()
@@ -142,13 +144,20 @@ def run(job_id: int, stopping=lambda: False, echo=True) -> str:
     report.log(f"The job crashed: {error.strip().splitlines()[-1]}", level='error')
   report.flush(force=True)
 
-  job = db_session.get(Job, job_id)
-  db_session.refresh(job)
+  # locked: the stale-job reaper and cancel() change it too
+  job = db_session.query(Job).filter(Job.id == job_id).populate_existing().with_for_update().one()
   if job.status == 'cancelled':
     # an admin didn't wait for it (cancel(force=True)): it's over already
     job.log = [*(job.log or []), {"at": utcnow().isoformat() + 'Z', "level": 'info', "message": "Its worker stopped too"}][-300:]
     db_session.commit()
     return 'cancelled'
+  if job.status != 'running' or job.worker != report.worker:
+    # this worker went silent and the job was queued again, given up, or another worker runs it: theirs is what counts
+    logger.warning("job %d (%s): ended on %s, but it's %s%s now: left as it is", job_id, kind, report.worker, job.status,
+                   f" on {job.worker}" if job.worker else '', extra={"job_id": job_id, "kind": kind})
+    status = job.status
+    db_session.commit()
+    return status
   if error:
     status = 'failed'
   elif report.cancelled or job.cancel_requested:

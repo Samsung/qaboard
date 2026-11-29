@@ -13,6 +13,7 @@ them.
 - Recent outputs (more info below).
 - The outputs and artifacts of commits on the `project.reference_branch` from *qaboard.yaml*, or on a **commit/tag/branch** listed as a `project.milestones` in *qaboard.yaml*.
 - The batches saved as [milestones](/docs/user-guide/milestones) in the web app, and their commit's artifacts (to redo or compare their runs). The commit's other batches are deleted like any other.
+- Runs still pending or running, e.g. a long training on an old commit, and their commit's artifacts: a later pass deletes them once they ended.
 
 Files exported from the web app are never deleted: delete them yourself when you don't need them anymore.
 
