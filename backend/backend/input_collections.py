@@ -300,6 +300,136 @@ def clean_metadata_filters(meta) -> dict:
   return cleaned
 
 
+# `only` and `exclude`: the filters of batch files (qaboard/iterators.py `match`), as SQL. One engine for scripts
+# (qaboard.inputs.find) and, later, for the web app's filters: tests/test_match_sql.py and
+# backend/integration_tests/test_input_filters.py check that both give the same inputs.
+MAX_MATCH_LEAVES = 100
+MAX_MATCH_DEPTH = 4
+# what the SQL is written against: replaced by the expressions of the query it goes in (input_catalog.InputFilters)
+META, FULL_PATH, PATH = '@META@', '@FULL_PATH@', '@PATH@'
+COMPARISON = re.compile(r'(==?|<=?|>=?)(.*)', re.DOTALL)
+
+
+def clean_match(value, name: str) -> Optional[dict]:
+  """`only` or `exclude` from a request: JSON, a mapping of metadata keys to filters, like in batch files. None: no filter"""
+  import json
+  if value in (None, ''):
+    return None
+  if isinstance(value, str):
+    try:
+      value = json.loads(value)
+    except ValueError:
+      raise CollectionError(f'`{name}` is JSON, like a batch\'s: {{"iso": ">=800", "sensor": ["imx-a", "imx-b"]}}')
+  if not isinstance(value, dict):
+    raise CollectionError(f'`{name}` is a JSON object, like a batch\'s: {{"iso": ">=800", "sensor": ["imx-a", "imx-b"]}}')
+  return value or None
+
+
+def wildcard_regex(pattern: str) -> str:
+  """
+  The PostgreSQL regular expression of an fnmatch pattern, for `~*` (any case, like batches' filters): `*` any
+  text, `?` any character, `[abc]` and `[!abc]` sets. The whole value must match.
+  """
+  out, i = [], 0
+  while i < len(pattern):
+    c = pattern[i]
+    i += 1
+    if c == '*':
+      out.append('.*')
+    elif c == '?':
+      out.append('.')
+    elif c == '[':
+      j = i
+      if j < len(pattern) and pattern[j] == '!':
+        j += 1
+      if j < len(pattern) and pattern[j] == ']':
+        j += 1
+      while j < len(pattern) and pattern[j] != ']':
+        j += 1
+      if j >= len(pattern):
+        out.append('\\[')
+        continue
+      inside = pattern[i:j].replace('\\', '\\\\')
+      i = j + 1
+      if inside.startswith('!'):
+        inside = '^' + inside[1:]
+      elif inside.startswith('^'):
+        inside = '\\' + inside
+      out.append(f'[{inside}]')
+    else:
+      out.append('\\' + c if c in '\\.^$+{}()|[]*?' else c)
+  return '^(?:' + ''.join(out) + ')$'
+
+
+def match_sql(filters: dict, prefix: str, name: str = 'only') -> Tuple[str, dict]:
+  """
+  (SQL, its parameters): true for the inputs whose metadata matches all of `filters`, like qaboard.iterators.match:
+  a list matches any of its filters; text is a comparison of numbers (">=800", "<3", "==1") or a wildcard pattern
+  in any case ("*night*"); a mapping filters the keys of a nested mapping; other values (numbers, true, false) are equal.
+  A key the input doesn't have is "" for patterns. `input_path` and `rel_input_path` are the input's full path and
+  its path in its database. The SQL names the metadata @META@ (jsonb), and the paths @FULL_PATH@ and @PATH@.
+  Never NULL: `NOT (sql)` is what `exclude` needs.
+  """
+  import json
+  params: dict = {}
+  leaves = [0]
+
+  def param(value) -> str:
+    key = f"{prefix}_{len(params)}"
+    params[key] = value
+    return f":{key}"
+
+  def leaf() -> None:
+    leaves[0] += 1
+    if leaves[0] > MAX_MATCH_LEAVES:
+      raise CollectionError(f"`{name}` has more than {MAX_MATCH_LEAVES} filters")
+
+  def text(value: str) -> str:
+    if len(value) > MAX_METADATA_TEXT * 5:
+      raise CollectionError(f"`{name}` has a filter of more than {MAX_METADATA_TEXT * 5} characters")
+    return value
+
+  def of(value: str, wanted, depth: int) -> str:
+    """`value`: a jsonb expression, NULL when the input doesn't have the key"""
+    if depth > MAX_MATCH_DEPTH:
+      raise CollectionError(f"`{name}` is nested more than {MAX_MATCH_DEPTH} levels")
+    if isinstance(wanted, list):
+      return "(" + " OR ".join(of(value, w, depth + 1) for w in wanted) + ")" if wanted else "FALSE"
+    if isinstance(wanted, dict):
+      keys = [of(f"({value} -> {param(text(str(k)))})", w, depth + 1) for k, w in wanted.items()]
+      if not keys:
+        return "TRUE"
+      # an input without the mapping doesn't match (`if value_filter and not value: return False`)
+      return f"(coalesce(jsonb_typeof({value}) = 'object' AND {value} <> '{{}}'::jsonb, FALSE) AND " + " AND ".join(keys) + ")"
+    leaf()
+    if isinstance(wanted, str):
+      comparison = COMPARISON.match(text(wanted))
+      if comparison:
+        operator, number = comparison.groups()
+        try:
+          number = float(number)
+        except ValueError:
+          raise CollectionError(f"`{name}`: {wanted!r} compares with something that isn't a number. Patterns can't start with =, < or >.")
+        if number != number or number in (float('inf'), float('-inf')):
+          raise CollectionError(f"`{name}`: {wanted!r} isn't a number to compare with")
+        operator = '=' if operator == '==' else operator
+        # only jsonb numbers are cast: CASE evaluates the cast after the test
+        return (f"coalesce((CASE WHEN jsonb_typeof({value}) = 'number' THEN ({value} #>> '{{}}')::numeric END) "
+                f"{operator} CAST({param(number)} AS numeric), FALSE)")
+      return f"(coalesce({value} #>> '{{}}', '') ~* {param(wildcard_regex(wanted))})"
+    try:
+      return f"coalesce({value} = CAST({param(json.dumps(wanted))} AS jsonb), FALSE)"
+    except (TypeError, ValueError):
+      raise CollectionError(f"`{name}` has a filter that isn't JSON: {wanted!r}")
+
+  clauses = []
+  for key, wanted in filters.items():
+    key = text(str(key))
+    value = f"to_jsonb({FULL_PATH})" if key == 'input_path' else f"to_jsonb({PATH})" if key == 'rel_input_path' else f"({META} -> {param(key)})"
+    clauses.append(of(value, wanted, 1))
+  return ("(" + " AND ".join(clauses) + ")" if clauses else "TRUE"), params
+
+
 def clean_page(limit, offset, default_limit: int = DEFAULT_LIMIT, max_limit: int = MAX_LIMIT) -> Tuple[int, int]:
   def number(value, default):
     if value is None or value == '':

@@ -641,6 +641,13 @@ def test_resolve(apis, dummy_app):
   assert data['inputs'] == [{'id': 5, 'database': '/d', 'path': 'x.png'}]
   assert data['collection']['id'] == 3
   assert apis.sql.member_refs.call_args[0] == (11,)
+  assert 'metadata' not in data['inputs'][0]
+  # scripts ask for the inputs' metadata, `qa batch` doesn't
+  apis.sql.member_refs.return_value = [{'id': 5, 'database': '/d', 'path': 'x.png', 'metadata': {'iso': 800}}, {'id': 6, 'database': '/d', 'path': 'y.png', 'metadata': None}]
+  data = call(dummy_app, apis.collections.resolve_collection, url='/api/v1/collections/resolve?project=a/b&ref=night/hard@1&metadata=1').get_json()
+  assert [i['metadata'] for i in data['inputs']] == [{'iso': 800}, {}]
+  assert apis.sql.member_refs.call_args[1] == {'with_metadata': True}
+  apis.sql.member_refs.return_value = [{'id': 5, 'database': '/d', 'path': 'x.png'}]
   # latest
   assert call(dummy_app, apis.collections.resolve_collection, url='/api/v1/collections/resolve?project=a&ref=night/hard').get_json()['version'] == 2
 

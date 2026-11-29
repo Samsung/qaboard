@@ -8,12 +8,16 @@ and save collections of them, before runs use them.
     qa inputs add night-captures     # the inputs `qa batch night-captures` would run on
     qa inputs add 'night/*.raw'      # or paths, with globs, like `qa batch` takes them
 
+    # the project's inputs, filtered like batches filter theirs (`only`, `exclude`), with their metadata
+    for item in qaboard.inputs.find(only={"iso": ">=800", "sensor": ["imx-a", "imx-b"]}, exclude={"location": "outdoor"}):
+      item.absolute_path, item.metadata
+
 Paths are relative to their database, like runs send theirs: the inputs a run uses later are the same inputs, not
 copies. Requests go to the server `qa` sends results to, with the token it uses (qaboard/credentials.py).
 """
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import Any, Dict, Iterable, List, Optional, Tuple, Union
+from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple, Union
 
 import click
 
@@ -110,6 +114,59 @@ def add(inputs: Iterable[InputLike], *, database: Optional[Union[str, Path]] = N
     result.added += int(answer.get('added') or 0)
     result.known += int(answer.get('known') or 0)
   return result
+
+
+# inputs per page of find(): the server gives at most 5,000 (backend/input_collections.py MAX_LIMIT)
+PAGE = 2000
+
+
+def find(only: Optional[Dict[str, Any]] = None, exclude: Optional[Dict[str, Any]] = None, *, search: Optional[str] = None,
+         folder: Optional[str] = None, database: Optional[str] = None, deleted_runs: bool = False, project: Optional[str] = None,
+         limit: Optional[int] = None, server: Optional[str] = None, token: Optional[str] = None) -> Iterator[CollectionInput]:
+  """
+  The project's inputs, those its runs used and those added before any run, sorted by path, with their metadata:
+
+      find(only={"iso": ">=800", "sensor": ["imx-a", "imx-b"]}, exclude={"location": "outdoor"}, folder="/mnt/data/night")
+
+  `only`, `exclude`: filters on the inputs' metadata, written like a batch's `only` and `exclude` and matched the
+  same way: inputs that match all of `only`, minus those that match all of `exclude`. A value is a comparison for
+  numbers (">=800", "<3", "==1"), a wildcard pattern for text ("*night*", any case), or a list (any of them).
+  Like in batches, `input_path` (the full path) and `rel_input_path` are there to filter on.
+  `search`: words that the input's full path must all have. `folder`: a folder the inputs are under.
+  `database`: only inputs of this database. `deleted_runs`: also the inputs whose runs were all deleted.
+  `project`: by default the project of the current directory's qaboard.yaml. `limit`: at most this many.
+  The server filters: it knows the metadata runs and qaboard.inputs.add() sent it.
+  A generator: the server is asked page by page, as you iterate. Save the result with qaboard.collections.create().
+  """
+  from .input_collections import _call, _input_from
+  import json
+  project = project or current_project()
+  if not project:
+    raise CollectionError("Which project's inputs? qaboard.inputs.find(project=\"group/repo\"), or run from the folder of a project's qaboard.yaml.")
+  for name, value in (('only', only), ('exclude', exclude)):
+    if value is not None and not isinstance(value, dict):
+      raise CollectionError(f"`{name}` is a mapping of metadata keys to values, like in batches: {name}={{\"iso\": \">=800\"}}, not {value!r}")
+  params = {"project": project, "sort": "path", "facets": "0", "limit": PAGE, "live": "0" if deleted_runs else "1",
+            **({"q": search} if search else {}), **({"folder": folder} if folder else {}), **({"database": database} if database else {}),
+            **({"only": json.dumps(only)} if only else {}), **({"exclude": json.dumps(exclude)} if exclude else {})}
+  offset, found = 0, 0
+  while limit is None or found < limit:
+    answer, server = _call(f"list the inputs of {project}", 'inputs', params={**params, "offset": offset}, project=project, server=server, token=token)
+    for name, wanted in (('only', only), ('exclude', exclude)):
+      if wanted and name not in (answer.get('matched') or []):
+        raise CollectionError(f"QA-Board at {server} doesn't filter inputs by `{name}`: it is older than this qaboard. "
+                              "Upgrade the server, or filter without `only` and `exclude`.", project=project)
+    page = [i for i in answer.get('inputs') or [] if isinstance(i, dict) and 'path' in i]
+    for i in page:
+      data: Dict[str, Any] = i['data'] if isinstance(i.get('data'), dict) else {}
+      item = _input_from({"id": i.get('id'), "database": i.get('database'), "path": i['path'], "metadata": data.get('metadata')})
+      yield item
+      found += 1
+      if limit is not None and found >= limit:
+        return
+    offset += len(answer.get('inputs') or [])
+    if len(page) < PAGE:
+      return
 
 
 @click.group(name='inputs')

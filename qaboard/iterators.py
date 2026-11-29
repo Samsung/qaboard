@@ -226,9 +226,12 @@ def match(value, value_filter) -> bool:
       if operator == '>=': return float(value) >= value_filter
       if operator == '<=': return float(value) <= value_filter
       if operator == '>': return float(value) > value_filter
-      if operator == '>': return float(value) > value_filter
+      if operator == '<': return float(value) < value_filter
       return False
     else:
+      # numbers and booleans by their text, as JSON writes them (the server's SQL does the same: input_collections.match_sql)
+      value = '' if value is None else str(value).lower() if isinstance(value, bool) else value if isinstance(value, str) else json.dumps(value)
+      # fnmatch, not fnmatchcase: on Windows it also makes / and \ the same, for input_path and rel_input_path
       return fnmatch.fnmatch(value.casefold(), value_filter.casefold())
   elif isinstance(value_filter, dict):
     if value_filter and not value: return False
@@ -337,7 +340,9 @@ def resolve_collection(entry: CollectionEntry, batch: str | None, qatools_config
   if cache is not None and key in cache:
     return cache[key]
   # the server that started us resolved them (backend/api/tuning.py), else we ask it
-  resolver = _collection_resolver.get() or (resolver_from_file(os.environ[RESOLVED_COLLECTIONS_ENV]) if os.environ.get(RESOLVED_COLLECTIONS_ENV) else get)
+  # batches filter with the entrypoint's metadata(), not the server's: no need to send it
+  ask_server = lambda ref, project=None: get(ref, project, metadata=False)
+  resolver = _collection_resolver.get() or (resolver_from_file(os.environ[RESOLVED_COLLECTIONS_ENV]) if os.environ.get(RESOLVED_COLLECTIONS_ENV) else ask_server)
   try:
     collection = resolver(entry.ref, project)
   except CollectionError as e:

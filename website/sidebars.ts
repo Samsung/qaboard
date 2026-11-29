@@ -134,7 +134,7 @@ const sidebars: SidebarsConfig = {
           type: 'category',
           label: 'Inputs',
           link: {type: 'doc', id: 'inputs'},
-          items: ['metadata-integration-external-databases'],
+          items: ['metadata-integration-external-databases', 'data-lifecycle'],
         },
         'running-your-code',
         'specifying-configurations',

@@ -24,7 +24,7 @@ import { useMilestones } from "./milestones/hooks"
 import { milestone_name, milestone_path, milestone_location, milestones_of, prefetch_milestone } from "./milestones/api"
 import { useCollections } from "./inputs/hooks"
 import { collection_path, collections_index_path, inputs_path, pretty_name, is_pinned, organize_collections } from "./inputs/api"
-import { collections_icon } from "./inputs/icons"
+import { collections_icon, data_icon } from "./inputs/icons"
 import AuthButton from "./components/authentication/Auth"
 import { WhatsNewButton } from "./releaseNotes/ReleaseNotes"
 import { ThemeButton } from "./components/ThemeButton"
@@ -641,9 +641,11 @@ const SiderMilestones = ({ project, project_data, docs_root }) => {
   </>;
 };
 
-// Collections of inputs, next to Inputs: their page, and the pinned and favorite ones one click away
+// Data: the project's inputs and the collections saved from them, one entry with its pages under it
+// (docs/data-plan.md: annotations and imports will be pages of it too). The pinned and favorite collections are
+// one click away. Collapsed, the pages are its submenu.
 const max_sider_collections = 6;
-const SiderCollections = ({ project }) => {
+const SiderData = ({ project }) => {
   const collapsed = useContext(SiderCollapsedContext);
   const { match } = useRouter();
   const { selected } = useComparison();
@@ -651,21 +653,48 @@ const SiderCollections = ({ project }) => {
   const { pinned, favorites } = organize_collections(list, project);
   const shown = [...pinned, ...favorites];
   const current = selected.route.is_collection && match.params.collection_id ? Number(match.params.collection_id) : null;
-  const extra = { paddingLeft: 24, minHeight: 26, fontSize: 13 };
+  const page = { paddingLeft: 24, minHeight: 26, fontSize: 13 };
+  const extra = { ...page, paddingLeft: 40 };
   const hidden = shown.length - max_sider_collections;
   const index = collections_index_path(project);
-  return <>
-    <SiderHint name="Collections" content="Named, versioned sets of inputs, to run batches on: pinned for your team, your favorites, all of them.">
+  const inputs = <MenuItemLink
+    to={inputs_path(project)}
+    active={selected.route.is_inputs && !selected.route.is_collection}
+    icon="media"
+    text="Inputs"
+    title="Every input the project's runs used, and those added before any run: find some, look at them, save them as a collection"
+    style={collapsed ? undefined : page}
+  />;
+  const collections = <MenuItemLink
+    to={index}
+    icon={collections_icon}
+    text="Collections"
+    title="Named, versioned sets of inputs, to run batches on: pinned for your team, your favorites, all of them"
+    label={list.length > 0 ? String(list.length) : undefined}
+    // on the list and on each collection's page
+    active={selected.route.is_collection}
+    style={collapsed ? undefined : page}
+  />;
+  if (collapsed)
+    return <SiderHint name="Data">
       <MenuItemLink
-        to={index}
-        icon={collections_icon}
-        text="Collections"
-        label={list.length > 0 ? String(list.length) : undefined}
-        // on the list and on each collection's page
-        active={selected.route.is_collection}
-      />
+        to={inputs_path(project)}
+        icon={data_icon}
+        text="Data"
+        active={selected.route.is_inputs}
+        popoverProps={{ usePortal: true, hoverCloseDelay: 300 }}
+      >
+        {inputs}
+        {collections}
+      </MenuItemLink>
+    </SiderHint>;
+  return <>
+    <SiderHint name="Data" content="The project's inputs, and the collections saved from them.">
+      <MenuItemLink to={inputs_path(project)} icon={data_icon} text="Data"/>
     </SiderHint>
-    {!collapsed && shown.slice(0, max_sider_collections).map(c => <MenuItemLink
+    {inputs}
+    {collections}
+    {shown.slice(0, max_sider_collections).map(c => <MenuItemLink
       key={c.id}
       to={collection_path(project, c)}
       icon={<Icon icon={is_pinned(c) ? 'pin' : 'heart'} size={12} color={is_pinned(c) ? Colors.BLUE5 : Colors.RED5}/>}
@@ -674,7 +703,7 @@ const SiderCollections = ({ project }) => {
       active={current === c.id}
       style={extra}
     />)}
-    {!collapsed && hidden > 0 && <MenuItemLink
+    {hidden > 0 && <MenuItemLink
       to={index}
       text={`${hidden} more…`}
       style={{ ...extra, fontSize: 12 }}
@@ -708,10 +737,7 @@ const ProjectSideCommitList = ({ project, project_data = {}, commit = {}, ref_co
     <SiderHint name="Trends" content="Tests, benchmarks and metrics of the branch, commit after commit.">
       <MenuItemLink to={history_url} active={is_history} icon="timeline-line-chart" text="Trends"/>
     </SiderHint>
-    <SiderHint name="Inputs" content="Every input the project's runs used: find some, look at them, save them as a collection.">
-      <MenuItemLink to={inputs_path(project)} active={selected.route.is_inputs && !selected.route.is_collection} icon="media" text="Inputs"/>
-    </SiderHint>
-    <SiderCollections project={project}/>
+    <SiderData project={project}/>
     <SectionDivider />
     <IntegrationsMenus
       single_menu

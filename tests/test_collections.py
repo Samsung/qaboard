@@ -77,7 +77,7 @@ class TestGet(FakeServerTestCase):
     collection = get('night/hard-cases', project='group/repo')
     request, = server.requests
     self.assertEqual(request['url'], f"{SERVER}/api/v1/collections/resolve")
-    self.assertEqual(request['params'], {"project": "group/repo", "ref": "night/hard-cases"})
+    self.assertEqual(request['params'], {"project": "group/repo", "ref": "night/hard-cases", "metadata": "1"})
     self.assertEqual(request['headers'].get('Authorization'), 'Bearer qab_secret')
     self.assertEqual((collection.name, collection.version, collection.project, collection.id), ('night/hard-cases', 2, 'group/repo', 7))
     self.assertEqual(collection.ref, 'night/hard-cases')
@@ -253,7 +253,7 @@ class TestGet(FakeServerTestCase):
     with mock.patch.object(collections, 'current_project', side_effect=AssertionError("reads qaboard.yaml")):
       collection = collections.get('group/repo:night@2')
     self.assertEqual((collection.name, collection.version, collection.project), ('night', 2, 'group/repo'))
-    self.assertEqual(server.requests[0]['params'], {'project': 'group/repo', 'ref': 'group/repo:night@2'})
+    self.assertEqual(server.requests[0]['params'], {'project': 'group/repo', 'ref': 'group/repo:night@2', 'metadata': '1'})
     # an explicit project wins: names resolve from where users look
     server.collections[('group/repo/sub', 'group/repo:night@2')] = (200, resolved(name='night', version=2, project='group/repo'))
     collections.get('group/repo:night@2', project='group/repo/sub')
