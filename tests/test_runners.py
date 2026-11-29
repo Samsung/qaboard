@@ -339,14 +339,15 @@ class TestJobGroups(unittest.TestCase):
     from qaboard.runners.lsf import LsfRunner
     killed, done, other = make_jobs('lsf', ['a', 'b', 'c'], self.root.resolve(), queue='q')
     done.run_context.output_dir.mkdir()
-    (done.run_context.output_dir / 'metrics.json').write_text(json.dumps({"is_failed": False}))
+    (done.run_context.output_dir / 'metrics.json').write_text(json.dumps({"is_failed": False, "loss": 0.5}))
     outputs = {
       1: {"output_dir_url": dir_to_url(killed.run_context.output_dir), "is_pending": True, "is_failed": False},
       2: {"output_dir_url": dir_to_url(done.run_context.output_dir), "is_pending": True, "is_failed": False},
       3: {"output_dir_url": dir_to_url(other.run_context.output_dir), "is_pending": False, "is_failed": False},
     }
     group = JobGroup(jobs=[killed, done, other], job_options={"type": "lsf", "command_id": "abcdefgh-1234", "queue": "q"})
-    for stop in (SystemExit(1), KeyboardInterrupt()):
+    # also when waiting for the jobs fails, e.g. Celery lost a worker, or bwait gave up: else they'd stay pending forever
+    for stop in (SystemExit(1), KeyboardInterrupt(), RuntimeError("bwait gave up")):
       with mock.patch.object(LsfRunner, 'start_groups', side_effect=stop), \
            mock.patch('qaboard.runners.job.get_outputs', return_value=outputs), \
            mock.patch('qaboard.runners.job.notify_qa_database') as notify:
@@ -356,6 +357,9 @@ class TestJobGroups(unittest.TestCase):
       self.assertEqual(updates, {killed.run_context.output_dir: True, done.run_context.output_dir: False})
       for call in notify.call_args_list:
         self.assertFalse(call.kwargs['is_pending'])
+      # the metrics it saved, else the server would save none
+      sent = {call.kwargs['output_dir']: call.kwargs.get('metrics') for call in notify.call_args_list}
+      self.assertEqual(sent, {killed.run_context.output_dir: None, done.run_context.output_dir: {"is_failed": False, "loss": 0.5}})
     # `qa batch --no-wait` doesn't wait for the runs: they're still running
     with mock.patch.object(LsfRunner, 'start_groups', side_effect=KeyboardInterrupt), \
          mock.patch('qaboard.runners.job.notify_qa_database') as notify:
