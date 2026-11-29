@@ -1,6 +1,6 @@
 // The results shown on the commit page, and what the run cards and tables compute from them
 // Run with: cd webapp && npm test -- sides
-import { matrix_rows, metric_cells, settings_matrix, shown_sides, several_shown, side_runs, side_warning, spread, spread_sorter } from '../sides';
+import { delta_words, match_counts, match_summary, matrix_rows, metric_cells, settings_matrix, shown_sides, several_shown, side_runs, side_warning, sorts_by_spread, spread, spread_sorter } from '../sides';
 import { sorted_ids, change_key } from '../../selectors/sorting';
 import { side_color } from '../../sideColors';
 
@@ -21,9 +21,12 @@ const runtime = { key: 'runtime', smaller_is_better: true };
 
 describe('shown_sides', () => {
   test('new, then the references in the order of their rows; the base is the reference compared by default', () => {
-    const sides = page({ ref_index: 1, together: [other(0, 'v2.3', {}), other(2, 'best AWB', {})] });
+    const sides = page({ reference: { label: 'develop', color: side_color(1), id: 'p/dev', index: 1 }, together: [other(0, 'v2.3', {}), other(2, 'best AWB', {})] });
     expect(sides.map(side => side.label)).toEqual(['new', 'v2.3', 'develop', 'best AWB']);
     expect(sides.map(side => side.is_base)).toEqual([false, false, true, false]);
+    // their row among the references', and an id that follows them
+    expect(sides.map(side => side.index)).toEqual([undefined, 0, 1, 2]);
+    expect(sides.map(side => side.id)).toEqual(['new', 'reference-1', 'p/dev', 'reference-3']);
     expect(page({ base: 'new', together: [other(1, 'v2.3', {})] }).map(side => side.is_base)).toEqual([true, false, false]);
   });
 
@@ -51,6 +54,23 @@ describe('side_runs', () => {
 
   test('the one-line warnings: a run that differs, no run, nothing while runs load', () => {
     expect(runs.map(side_warning)).toEqual([null, '≠ config', 'no run', '≠ settings', null]);
+  });
+
+  test("a reference's row in the header counts the same runs, and says it in the cards' words", () => {
+    const new_batch = { outputs: { n1: new_run, n2: run('n2', {}) }, filtered: { outputs: ['n1', 'n2'] } };
+    const ref_batch = { outputs: { r1: run('r1', {}) } };
+    new_run.reference_id = 'r1';
+    const counts = sides.slice(1).map(side => match_counts(side, new_batch, ref_batch));
+    expect(counts.map(c => [c.total, c.same, c.differ, c.missing])).toEqual([[2, 0, 1, 1], [2, 0, 0, 2], [2, 0, 1, 1], [2, 0, 0, 2]]);
+    expect(counts[2].differences).toEqual({ configurations: 1, platform: 1, test_input_path: 0, extra_parameters: 0 });
+    expect(counts.map(match_summary)).toEqual(['1 ≠ config · 1 no run', '2 no run', '1 ≠ settings · 1 no run', '2 no run']);
+    // the words of the runs' own warnings
+    for (const [i, side] of sides.slice(1, 4).entries()) {
+      const warnings = ['n1', 'n2'].map(id => side_warning(side_runs([side], new_batch.outputs[id], ref_batch.outputs[new_batch.outputs[id].reference_id])[0]));
+      for (const warning of warnings) expect(match_summary(counts[i])).toContain(warning);
+    }
+    // runs filtered out don't count
+    expect(match_counts(sides[1], { ...new_batch, filtered: { outputs: ['n2'] } }, ref_batch)).toMatchObject({ total: 1, missing: 1 });
   });
 });
 
@@ -99,6 +119,8 @@ describe('sorting by a change', () => {
   test('a reference is the base: by the change of new vs the reference compared', () => {
     expect(spread_sorter(sides('reference'))).toBeUndefined();
     expect(spread_sorter(page({ base: 'new' }))).toBeUndefined();
+    expect(sorts_by_spread(sides('reference'))).toBe(false);
+    expect(sorts_by_spread(sides('new'))).toBe(true);
     expect(sort(undefined)).toEqual([1, 2, 3]);
   });
 
@@ -110,6 +132,13 @@ describe('sorting by a change', () => {
     expect(sort(spread_of)).toEqual([2, 1, 3]);
     expect(spread([{ output: run(1, { psnr: 'ok' }) }, { output: run(2, { psnr: 3 }) }], 'psnr')).toBeUndefined();
   });
+});
+
+test('changes in words, for tooltips', () => {
+  expect(delta_words('v2.3 release', -0.03, 'develop')).toBe('v2.3 release is 3% lower than develop, the anchor');
+  expect(delta_words('develop', 0.25, 'new')).toBe('develop is 25% higher than new, the anchor');
+  expect(delta_words('develop', 0.001, 'new')).toBe('develop is less than 0.5% higher than new, the anchor');
+  expect(delta_words('develop', 0, 'new')).toBe('develop is the same as new, the anchor');
 });
 
 test('the metrics matrix puts the longer list down the rows, unless users chose', () => {

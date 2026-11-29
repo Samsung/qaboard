@@ -26,7 +26,7 @@ import { run_name_origin_options } from "./RunInfoMenu";
 import { OutputCardDensityControl } from "./DensityControl";
 import { order_labels, run_sort_keys, default_sort_order, effective_sort_order, change_key, changed_metric, sort_label as sort_key_label } from "../selectors/sorting";
 import { useSides } from "../hooks";
-import { several_shown } from "../comparison/sides";
+import { several_shown, sorts_by_spread } from "../comparison/sides";
 
 // The commit page's View options: what the views of the runs' results show, and in which order.
 // Docked on the right of the page (see SidePanel), they only list what changes the views selected.
@@ -176,7 +176,7 @@ const ViewOptionsPanel = ({
   const setContactSheet = usePrefsStore(state => state.setImageContactSheet);
   const sides = useSides();
   const compares_several = several_shown(sides);
-  const sorts_by_spread = compares_several && sides[0].is_base;
+  const by_spread = sorts_by_spread(sides);
   const comparison_details = usePrefsStore(state => state.comparisonDetails);
   const setComparisonDetails = usePrefsStore(state => state.setComparisonDetails);
   const matrix_layout = usePrefsStore(state => state.metricsMatrixLayout);
@@ -597,7 +597,7 @@ const ViewOptionsPanel = ({
             <option value={1}>{ascending_label}</option>
           </HTMLSelect>
         </div>
-        {sorts_by_spread && changed_metric(sort_value) !== null && <Hint>{sides[0].label} is the base: there is no single change, runs are sorted by how far apart the results shown are (the largest value minus the smallest).</Hint>}
+        {by_spread && changed_metric(sort_value) !== null && <Hint>{sides[0].label} is the anchor: there is no single change, runs are sorted by how far apart the results shown are (the largest value minus the smallest).</Hint>}
       </>,
     },
   ].filter(Boolean).map(section => ({ ...section, changes: changes[section.id], isOpen: expandedSections[section.id] }));

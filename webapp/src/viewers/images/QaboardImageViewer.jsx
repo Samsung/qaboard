@@ -14,7 +14,7 @@ import { run_view } from '../runView';
 import { errorMessage, http, isAbort } from '../../api/http';
 import { track } from '../../analytics';
 import { updateSelected, useComparison, useLabels, useSelected, useSiteConfig, useUser } from '../../hooks';
-import { set_base } from '../../selection';
+import { resolved_selection, set_base } from '../../selection';
 import { usePrefsStore } from '../../stores/prefs';
 import { at_most, is_same_data } from '../../utils';
 import { doneAgainInPlace, STALE_WARNING } from '../../utils/attempts';
@@ -327,18 +327,19 @@ const ImageViewerForRuns = ({
   const reference_image = referenceImage({ output_ref, path_ref, manifests, image_servers, label: labels.reference, color: labels.colors.reference });
   const reference = identical ? null : reference_image;
   const has_reference = together ? !!reference_image : !!reference;
-  // With other references shown together: the references in the order of their tabs, each in its tile after the new
+  // With other references shown together: the references in the order of their rows, each in its tile after the new
   // image. They keep their tile whatever happens (identical, missing, loading), so that the images keep their place.
-  // The anchor is the page's base (the reference compared, or the new image): the image viewer compares the others with it.
-  const selected = useSelected();
+  // Who is shown, in which order, and which is the anchor (the others are compared with it) are the page's sides
+  // (useComparison().sides). Without a comparison (e.g. History's previews): the reference, then the others given.
   const comparison = useComparison();
-  const primary = comparison?.references?.find(r => r.is_shown);
   const sides = [];
   if (together) {
-    const tabs = [
-      { number: primary?.number ?? 0, id: primary?.id ?? 'reference', label: labels.reference, primary: true },
-      ...others.map(other => ({ number: other.number, id: other.id ?? other.key, label: other.label, other })),
-    ].sort((a, b) => a.number - b.number);
+    const tabs = comparison?.sides
+      ? comparison.sides.filter(side => !side.is_new).map(side => side.is_compared
+        ? { id: side.id, index: side.index, label: labels.reference, primary: true, is_anchor: side.is_base }
+        : { id: side.id, index: side.index, label: side.label, other: others.find(other => other.key === side.key) }
+      ).filter(tab => tab.primary || tab.other)
+      : [{ id: 'reference', label: labels.reference, primary: true }, ...others.map(other => ({ id: other.id ?? other.key, label: other.label, other }))];
     const shown_sides = [{ label: labels.new, meta: manifests?.new?.[path] }];
     for (const tab of tabs) {
       let side_image, meta;
@@ -358,15 +359,14 @@ const ImageViewerForRuns = ({
       if (meta) shown_sides.push({ label: tab.label, meta });
     }
   }
-  // the images' places in the viewer: new, then the references
-  // the anchor is the page's base: the reference compared, unless users picked the new results
-  const anchor = selected.base === 'new' ? 0 : 1 + sides.findIndex(side => side.primary);
+  // the images' places in the viewer: new, then the references. The anchor is new unless a reference is.
+  const anchor = 1 + sides.findIndex(side => side.is_anchor);
   const side_ids = ['new', ...sides.map(side => side.id)];
-  // clicking an image's name makes it the base, like its row's button in the header does
+  // clicking an image's name makes it the anchor, like its row's ⚓ in the header does
   const selectSide = index => {
-    if (index === 0) return updateSelected(set_base(selected, 'new'));
-    const side = sides[index - 1];
-    if (side) updateSelected(set_base(selected, side.number - 1));
+    if (!comparison?.sides) return;
+    const key = index === 0 ? 'new' : sides[index - 1]?.index;
+    if (key !== undefined) updateSelected(set_base(resolved_selection(comparison), key));
   };
   const show_details = usePrefsStore(state => state.imageDetails);
   const setShowDetails = usePrefsStore(state => state.setImageDetails);

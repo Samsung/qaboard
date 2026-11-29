@@ -12,6 +12,7 @@ import {
 } from "./api/queries";
 import { provenance, distinct_names } from "./comparison/provenance";
 import { shown_sides, spread_sorter } from "./comparison/sides";
+import { changed_metric } from "./selectors/sorting";
 import { errorMessage } from "./api/http";
 import { usePrefsStore } from "./stores/prefs";
 import { useSelected, updateSelected, reference_names, side_colors, is_default_name } from "./selection";
@@ -348,12 +349,21 @@ function useReferences(selected, ref_commit, milestones, enabled, together_mode,
   });
   return useMemo(() => {
     const names = reference_names(references);
+    // What we know of each reference, found once: its commit, its id and its milestone
+    const known = references.map((side, index) => {
+      const is_shown = index === ref_index;
+      const shown_together = together && !is_shown && side.together;
+      const other = is_shown ? undefined : cached_others[index < ref_index ? index : index - 1];
+      const commit = (is_shown ? ref_commit : other?.commit) ?? undefined;
+      // e.g. the default reference: the latest commit on the reference branch
+      const commit_id = side.commit_id ?? (is_shown || shown_together ? commit?.id ?? null : null);
+      const [milestone] = milestones_of(milestones, { project: side.project, commit: commit_id ?? undefined, batch: side.batch, filter: side.filter });
+      return { is_shown, shown_together, other, commit, commit_id, milestone, error: is_shown ? ref_commit?.error : other?.error };
+    });
     // what we call those users didn't name: why they are there, e.g. "develop", "a3f9c21"
-    const commit_of = index => index === ref_index ? ref_commit : cached_others[index < ref_index ? index : index - 1]?.commit;
     const origins = references.map((side, index) => {
-      const [milestone] = milestones_of(milestones, { project: side.project, commit: side.commit_id ?? commit_of(index)?.id ?? undefined, batch: side.batch, filter: side.filter });
-      const error = index === ref_index ? ref_commit?.error : cached_others[index < ref_index ? index : index - 1]?.error;
-      return provenance({ ...side, milestone, error }, { ...naming, commit: commit_of(index)?.id ? commit_of(index) : undefined });
+      const { milestone, error, commit } = known[index];
+      return provenance({ ...side, milestone, error }, { ...naming, commit: commit?.id ? commit : undefined });
     });
     // those users named aren't called by it: they don't need telling apart from the others
     const given = distinct_names(origins.map((origin, index) => is_default_name(references[index].label ?? '') ? origin.name : undefined), references, [naming?.new_label]);
@@ -362,13 +372,7 @@ function useReferences(selected, ref_commit, milestones, enabled, together_mode,
     const colors = side_colors(color_new, references).slice(1);
     const ids = reference_ids(references.map((side, index) => index === ref_index ? { ...side, commit_id: side.commit_id ?? ref_commit?.id } : side));
     return references.map((side, index) => {
-      const is_shown = index === ref_index;
-      const shown_together = together && !is_shown && side.together;
-      const other = is_shown ? undefined : cached_others[index < ref_index ? index : index - 1];
-      const commit = is_shown ? ref_commit : other?.commit;
-      // e.g. the default reference: the latest commit on the reference branch
-      const commit_id = side.commit_id ?? (is_shown || shown_together ? commit?.id ?? null : null);
-      const [milestone] = milestones_of(milestones, { project: side.project, commit: commit_id ?? undefined, batch: side.batch, filter: side.filter });
+      const { is_shown, shown_together, other, commit, commit_id, milestone } = known[index];
       const number = index + 1;
       return {
         ...side,
@@ -379,7 +383,7 @@ function useReferences(selected, ref_commit, milestones, enabled, together_mode,
         index,
         number,
         is_shown,
-        commit: commit ?? undefined,
+        commit,
         // of those shown together with the one shown: their runs aren't there yet, they could not be loaded
         loading: shown_together && !!other?.loading,
         error: other?.error,
@@ -504,14 +508,16 @@ function useComparisonState() {
   const new_label = side_label(new_milestone, selected.label_new, 'new');
   const new_color = side_color(side_colors(selected.color_new, selected.references)[0]);
   // The results shown everywhere, the new ones then the references checked, and which is the base (src/comparison/sides.js)
-  const reference_label = shown_reference.display_label, reference_color = shown_reference.color;
+  const reference_label = shown_reference.display_label, reference_color = shown_reference.color, reference_id = shown_reference.id;
   const sides = useMemo(() => shown_sides({
     new_side: { label: new_label, color: new_color },
-    reference: { label: reference_label, color: reference_color },
-    ref_index: selected.ref_index, together, base: selected.base,
-  }), [new_label, new_color, reference_label, reference_color, selected.ref_index, together, selected.base]);
-  // sorting runs by a metric's change, when the new results are the base of several references
-  const spread = useMemo(() => spread_sorter(sides), [sides]);
+    reference: { id: reference_id, index: selected.ref_index, label: reference_label, color: reference_color },
+    together, base: selected.base,
+  }), [new_label, new_color, reference_id, reference_label, reference_color, selected.ref_index, together, selected.base]);
+  // Sorting runs by a metric's change, when the new results are the anchor of several references: by how far apart
+  // the results are. Only then: the runs aren't matched and sorted again each time a reference's runs load.
+  const by_change = changed_metric(selected.sort_by) !== null;
+  const spread = useMemo(() => by_change ? spread_sorter(sides) : undefined, [by_change, sides]);
 
   // The configuration comes from the batch shown (not filtered), else its commit, else the project:
   // it changes only with the data, not when users filter or sort outputs

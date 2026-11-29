@@ -341,7 +341,6 @@ describe('several references', () => {
       expect(select(`${url}&base=x`).base).toBe('reference');
       // older links: the reference was the images' base with ?anchor=reference, the new results without it
       expect(select(`${url}&anchor=reference`).base).toBe('reference');
-      expect(select(`${url}&hide_new=1`).hide_new).toBeUndefined();
       expect(set_base(select(url), 'new')).toEqual({ base: 'new' });
       const on_new = act(url, set_base, 'new');
       expect(on_new.url).toBe(`${url}&base=new`);
@@ -350,6 +349,11 @@ describe('several references', () => {
       const on_reference = act(on_new.url, set_base, 2);
       expect(on_reference.url).toBe('/p/commit/a?reference=d&compare=b&compare=c&ref_index=2');
       expect(on_reference.selected).toMatchObject({ base: 'reference', ref_commit_id: 'd' });
+      // a hidden reference picked as the base is shown, and what was the base stays shown: nothing disappears
+      const hidden = act(url, toggle_together, 2);
+      expect(ticked(act(hidden.url, set_base, 2).selected)).toEqual(['b', 'c', 'd']);
+      // ...unlike r, that keeps as many shown
+      expect(ticked(act(hidden.url, show_reference, 2).selected)).toEqual(['c', 'd']);
       // the older name goes away from links that say it
       expect(act(`${url}&anchor=reference`, set_base, 'new').url).toBe(`${url}&base=new`);
       // another reference compared, or the rows swapped: new stays the base

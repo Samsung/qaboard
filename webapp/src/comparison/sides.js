@@ -1,33 +1,39 @@
 // The results shown on the commit page ("sides"): the new results, then the references checked in the comparison
-// header, in its order. One of them is the base: what the image viewers compare the other images with, and what the
-// metrics' changes are relative to (`base` in src/selection.js).
-// Computed once per page (shown_sides, in useComparison().sides); the run cards' strip and matrices, the Metrics Table
-// and the settings matrix all read each side's run from side_runs(): nothing else decides who is shown or the base.
+// header, in its order. One of them is the anchor (`is_base`, `base` in src/selection.js): what the other results are
+// compared to, the images and the metrics' changes alike.
+// Computed once per page (shown_sides, in useComparison().sides); the header, the image viewers, the run cards' strip
+// and matrices and the Metrics Table all read it, and each side's run from side_runs(): nothing else decides who is
+// shown, which is the anchor, or which run of a reference a new run is compared with.
 import { diff_cell, is_number } from "../utils/compare";
 import { format_value, is_hidden } from "../configurations/tokens";
 
 
-// new_side, reference: { label, color } of the new results and of the reference compared (useComparison().compared)
-// together: the other references shown (useTogether in src/hooks.js), ref_index: where the reference compared is
-// among the references' rows. base: 'new' | 'reference' (the one compared).
-// => [{ key, label, color, is_new, is_compared, is_base, loading, find }], `find(output_new)`: the run of a reference
-//    shown together a new run is compared with, and how it differs ({ output, mismatch }, see reference_matcher)
-export const shown_sides = ({ new_side, reference, ref_index = 0, together = [], base = 'reference' }) => {
-  const compared = { key: 'reference', label: reference.label, color: reference.color, is_new: false, is_compared: true, is_base: base !== 'new', loading: false };
+// new_side, reference: { label, color } of the new results and of the reference compared (useComparison().compared),
+// the reference's with its `id` and `index` among the references' rows.
+// together: the other references shown (useTogether in src/hooks.js). base: 'new' | 'reference' (the one compared).
+// => [{ key, id, index, label, color, is_new, is_compared, is_base, loading, find }]
+//    id: theirs wherever their row goes ('new' for the new results), index: their row among the references'
+//    find(output_new): the run of a reference shown together a new run is compared with, and how it differs
+//    ({ output, mismatch }, see reference_matcher)
+export const shown_sides = ({ new_side, reference, together = [], base = 'reference' }) => {
+  const index = reference.index ?? 0;
+  const compared = { key: 'reference', id: reference.id ?? 'reference', index, label: reference.label, color: reference.color, is_new: false, is_compared: true, is_base: base !== 'new', loading: false };
   const others = together.map(other => ({
-    key: other.key, label: other.label, color: other.color, is_new: false, is_compared: false, is_base: false,
-    loading: !!other.loading, find: other.find, index: other.index,
+    key: other.key, id: other.id ?? other.key, index: other.index, label: other.label, color: other.color, is_new: false, is_compared: false, is_base: false,
+    loading: !!other.loading, find: other.find,
   }));
   return [
-    { key: 'new', label: new_side.label, color: new_side.color, is_new: true, is_compared: false, is_base: base === 'new', loading: false },
-    ...others.filter(other => other.index < ref_index),
+    { key: 'new', id: 'new', label: new_side.label, color: new_side.color, is_new: true, is_compared: false, is_base: base === 'new', loading: false },
+    ...others.filter(other => other.index < index),
     compared,
-    ...others.filter(other => other.index > ref_index),
+    ...others.filter(other => other.index > index),
   ];
 };
 
-// With one reference shown, the page looks as it always did: new vs the reference
+// With one reference shown, the page looks as it always did: new vs the reference, and no anchor to choose
 export const several_shown = sides => (sides?.length ?? 0) > 2;
+// The anchor, when there is one to speak of
+export const anchor_of = sides => several_shown(sides) ? sides.find(side => side.is_base) : undefined;
 
 // Each side with its run for a new run: [{ ...side, output, mismatch }]. Without a run: `output` is undefined.
 // output_ref: the run of the reference compared (the page's ref_batch.outputs[output_new.reference_id])
@@ -37,6 +43,26 @@ export const side_runs = (sides, output_new, output_ref) => sides.map(side => {
   return { ...side, ...side.find(output_new) };
 });
 
+
+// How the new runs shown found their run in a side: { total, same, differ, missing, differences: { configurations,
+// platform, test_input_path, extra_parameters } (how many runs differ by each) }. The same runs as the cards compare.
+export const match_counts = (side, new_batch, ref_batch) => {
+  const counts = { total: 0, same: 0, differ: 0, missing: 0, differences: { configurations: 0, platform: 0, test_input_path: 0, extra_parameters: 0 } };
+  for (const id of new_batch?.filtered?.outputs ?? []) {
+    const output = new_batch.outputs[id];
+    if (!output || output.output_type === 'optim_iteration') continue;
+    counts.total += 1;
+    const [run] = side_runs([side], output, ref_batch?.outputs?.[output.reference_id]);
+    const kinds = mismatch_kinds(run.mismatch);
+    if (!run.output) counts.missing += 1;
+    else if (kinds.length === 0) counts.same += 1;
+    else {
+      counts.differ += 1;
+      for (const field of kinds) counts.differences[field] += 1;
+    }
+  }
+  return counts;
+};
 
 // How a run differs from the new run, in a word: "config", or "settings" when several things differ
 export const difference_names = { configurations: 'config', platform: 'platform', test_input_path: 'input', extra_parameters: 'parameters' };
@@ -75,15 +101,33 @@ export const metric_cells = (runs, metric) => {
   });
 };
 
+// What a reference's row says of match_counts, in the cards' words: "3 ≠ config · 1 no run". '' when all runs match.
+export const match_summary = counts => {
+  const kinds = Object.keys(difference_names).filter(field => counts.differences[field] > 0);
+  return [
+    counts.differ > 0 && `${counts.differ} ≠ ${kinds.length === 1 ? difference_names[kinds[0]] : 'settings'}`,
+    counts.missing > 0 && `${counts.missing} no run`,
+  ].filter(Boolean).join(' · ');
+};
+
+// A change in words, for tooltips: "v2.3 release is 3% lower than develop, the anchor"
+export const delta_words = (label, delta_relative, anchor_label) => {
+  if (delta_relative === 0) return `${label} is the same as ${anchor_label}, the anchor`;
+  const percent = Math.abs(100 * delta_relative);
+  const size = percent < 0.5 ? 'less than 0.5' : percent < 10 ? Number(percent.toFixed(1)) : Math.round(percent);
+  return `${label} is ${size}% ${delta_relative > 0 ? 'higher' : 'lower'} than ${anchor_label}, the anchor`;
+};
+
 // How far apart the sides' values of a metric are: max − min. Nothing with less than two numbers.
 export const spread = (runs, key) => {
   const numbers = runs.map(run => run.output?.metrics?.[key]).filter(is_number);
   return numbers.length < 2 ? undefined : Math.max(...numbers) - Math.min(...numbers);
 };
 
-// Sorting runs "by the change of a metric" when the new results are the base of several references: there is no
+// Sorting runs "by the change of a metric" when the new results are the anchor of several references: there is no
 // single change, runs are sorted by how much the results shown disagree. Else undefined: the change vs the reference.
-export const spread_sorter = sides => several_shown(sides) && sides[0].is_base
+export const sorts_by_spread = sides => several_shown(sides) && sides[0].is_base;
+export const spread_sorter = sides => sorts_by_spread(sides)
   ? (output, output_ref, key) => spread(side_runs(sides, output, output_ref), key)
   : undefined;
 

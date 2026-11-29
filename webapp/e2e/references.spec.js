@@ -66,7 +66,7 @@ test('switch between references', async ({ page }) => {
   await expect(checkboxes(page)).toHaveCount(3);
   await comparing(page, 'release 1.0');
 
-  await header(page).getByRole('button', { name: 'Make ccccccc the base' }).click();
+  await header(page).getByRole('button', { name: 'Make ccccccc the anchor' }).click();
   await comparing(page, 'ccccccc');
   await expect(page).toHaveURL(new RegExp(`reference=${c}`));
   // it stays in its row
@@ -211,7 +211,7 @@ test('a milestone picked in the Change menu replaces the reference compared, not
   await expect(page).toHaveURL(new RegExp(`compare=${c}`));
 
   // ...the first one compared: picking the milestone, a reference already, compares with it
-  await header(page).getByRole('button', { name: 'Make ccccccc the base' }).click();
+  await header(page).getByRole('button', { name: 'Make ccccccc the anchor' }).click();
   await comparing(page, 'ccccccc');
   await pick('release 1.0');
   await comparing(page, 'release 1.0');

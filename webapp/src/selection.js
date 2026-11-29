@@ -299,10 +299,11 @@ export const references_changes = (references, index, color_new) => {
 // What to change in the selection to... (pure: they take the selection, and return the changes for updateSelected)
 // ...compare the new commit with another of the references. As many stay shown together: the one it replaces takes its
 // tick (shown if it was), so that cycling through the references (r) doesn't end up showing, and loading, them all.
-export const show_reference = (selected, index) => {
+// `keep_shown`: the one it replaces stays as it was shown, e.g. when users pick a hidden reference as the anchor
+export const show_reference = (selected, index, { keep_shown = false } = {}) => {
   const { references, ref_index, color_new } = selected;
   if (!references[index]) return {};
-  const swapped = references.map((r, i) => i === ref_index ? { ...as_side(r), together: is_ticked(references[index]) } : r);
+  const swapped = references.map((r, i) => i === ref_index ? { ...as_side(r), together: keep_shown || is_ticked(references[index]) } : r);
   return references_changes(swapped, index, color_new);
 };
 
@@ -315,10 +316,15 @@ export const toggle_together = (selected, index) => {
 
 // ...make the new results ('new') or a reference (its index) the base: what the image viewers compare the other images
 // with, and what the metrics' changes are relative to. A reference that is the base is the one compared; `r` moves
-// both. The base is always shown (the reference compared is, see toggle_together).
+// both. The base is always shown (the reference compared is, see toggle_together): picking a hidden reference shows
+// it, and what was the base stays shown. The UI calls it the anchor.
 export const set_base = (selected, index) => index === 'new'
   ? { base: 'new' }
-  : { ...show_reference(selected, index), base: 'reference' };
+  : { ...show_reference(selected, index, { keep_shown: true }), base: 'reference' };
+
+// The selection the functions above need, with what the page knows: the references with the commits' ids found
+// (e.g. the default reference's), and the new commit's (useComparison())
+export const resolved_selection = ({ selected, references, new_commit }) => ({ ...selected, references, new_commit_id: selected.new_commit_id || new_commit?.id || null });
 
 // ...show the references together ('all'), or one at a time ('one'): the link says it, whatever its readers last chose.
 // Together with every other reference unticked would show nothing more: they are ticked again.
