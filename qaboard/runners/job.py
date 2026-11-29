@@ -64,6 +64,16 @@ def output_finder(outputs: dict[Any, Any]):
   return find
 
 
+def saved_metrics(run_context) -> dict:
+  """The metrics a run saved in its metrics.json, if it could"""
+  try:
+    with (run_context.output_dir / 'metrics.json').open() as f:
+      metrics = json.load(f)
+  except (OSError, ValueError):
+    return {}
+  return metrics if isinstance(metrics, dict) else {}
+
+
 @dataclass
 class JobGroup:
   jobs: list[Job] = field(default_factory=list)
@@ -119,8 +129,10 @@ class JobGroup:
     started = time.monotonic()
     try:
       self.Runner.start_groups(groups, blocking)
-    except (KeyboardInterrupt, SystemExit):
-      # The runners stop the jobs when `qa batch` is stopped (SIGINT/SIGTERM), then exit
+    except BaseException:
+      # The runners stop the jobs when `qa batch` is stopped (SIGINT/SIGTERM), then exit. When waiting for them failed
+      # (Celery lost a worker, LSF's bwait gave up...), what they didn't report stays pending forever: they're failed,
+      # until they report themselves
       if blocking:
         self.settle_pending_runs(qa_context)
       raise
@@ -197,6 +209,8 @@ class JobGroup:
       **job.run_context.obj, # for now we don't want to worry about backward compatibility, and input_path being abs vs relative...
       "is_pending": False,
       "is_failed": job_is_failed,
+      # else the server saves no metrics: those the run saved would be lost
+      **({"metrics": metrics} if (metrics := saved_metrics(job.run_context)) else {}),
     })
     return job_is_failed
 

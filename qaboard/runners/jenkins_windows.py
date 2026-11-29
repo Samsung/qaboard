@@ -349,7 +349,7 @@ class JenkinsWindowsRunner(BaseRunner):
 
   @staticmethod
   def stop_jobs(jobs: list[Job], job_options: dict[str, Any]):
-    return NotImplementedError
+    raise NotImplementedError("The Windows runner can't stop its Jenkins builds: stop them in Jenkins")
 
 
   @classmethod

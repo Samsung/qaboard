@@ -301,6 +301,44 @@ class TestQaCli(unittest.TestCase):
     self.assertEqual({k: notify.call_args.kwargs[k] for k in ('is_failed', 'is_pending', 'is_running')}, {'is_failed': True, 'is_pending': False, 'is_running': False})
     self.assertEqual(notify.call_args.kwargs['metrics'], {"is_failed": True, "partial": 1})
 
+  def test_runs_returning_numpy_metrics(self):
+    """np.float32 isn't JSON: the run used to crash after its work was done, and QA-Board showed it running"""
+    import tempfile
+    import numpy as np
+    from types import SimpleNamespace
+    from unittest import mock
+    self.qa('--help') # loads the modules
+    qa_module = import_module('qaboard.qa') # qaboard.qa is the click command
+    entrypoint = SimpleNamespace(run=lambda context: {"loss": np.float32(0.5), "frames": np.int64(3), "curve": np.arange(2), "is_failed": False})
+    with tempfile.TemporaryDirectory() as tmp, \
+         mock.patch.object(qa_module, 'entrypoint_module', return_value=entrypoint), \
+         mock.patch.object(qa_module, 'notify_qa_database') as notify:
+      output_dir = Path(tmp)
+      # the project's code wrote it half
+      (output_dir / 'metrics.json').write_text('{"partial": ')
+      result = self.qa('run', '-i', 'cli_tests/a.jpg', '-o', tmp, reload_modules=False)
+      assert result.exit_code == 0, result.output
+      metrics = json.loads((output_dir / 'metrics.json').read_text())
+      self.assertEqual({k: metrics[k] for k in ('loss', 'frames', 'curve', 'is_failed')}, {"loss": 0.5, "frames": 3, "curve": [0, 1], "is_failed": False})
+
+  def test_runs_end_when_qa_fails_to_save_their_results(self):
+    import tempfile
+    from types import SimpleNamespace
+    from unittest import mock
+    self.qa('--help') # loads the modules
+    qa_module = import_module('qaboard.qa') # qaboard.qa is the click command
+    entrypoint = SimpleNamespace(run=lambda context: {"is_failed": False})
+    with tempfile.TemporaryDirectory() as tmp, \
+         mock.patch.object(qa_module, 'entrypoint_module', return_value=entrypoint), \
+         mock.patch.object(qa_module, 'split_metrics', side_effect=RuntimeError("a bug")), \
+         mock.patch.object(qa_module, 'mark_aborted') as mark_aborted:
+      result = self.qa('run', '-i', 'cli_tests/a.jpg', '-o', tmp, reload_modules=False)
+      self.assertNotEqual(result.exit_code, 0)
+      self.assertIsInstance(result.exception, RuntimeError)
+      # it says the run failed, in metrics.json and to QA-Board (test_aborted_run_updates_qaboard)
+      mark_aborted.assert_called_once()
+      self.assertIn("could not save the run's results", mark_aborted.call_args.kwargs['message'])
+
   def test_run_saves_the_definitions_of_its_metrics(self):
     """Metric(...) definitions outlive the run: qa sync, and qa postprocess which doesn't call run(), still have them"""
     import tempfile
