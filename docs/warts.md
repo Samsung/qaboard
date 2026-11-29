@@ -578,6 +578,9 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
 - "How far apart" in the image viewer is the mean difference of the displayed views (8-bit, at screen resolution), not
   of the files: a guide, not a bit-accuracy check. Images with another aspect ratio than the anchor's are compared at
   the same width, so their bottoms don't match. [M, behaviour]
+- Run Tests / Tuning runs the JavaScript people write for the values to try in a worker, stopped after 2 s
+  (`components/tuning/code_runner.js`). The previous form (`LegacyTuningForm.jsx`) still runs it in the page, at each
+  change: code that never ends freezes the tab there. It goes away with that form. [S, behaviour]
 
 ## Deployments, services, charts
 

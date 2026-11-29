@@ -30,48 +30,21 @@ const templates = {
     null,
     2
   ),
-  "function":
-    `// you can write a javascript function that return your tuning search
+  "function": `// JavaScript that returns the values to try: {"parameter": [values]}, or a list of those.
+// Helpers: range(start, stop, step), linspace(start, stop, count), geomspace(start, stop, count)
 
-// ========================================= //
-// Example A: test 10 values from 0 to 100
-samples = 10;
-scale = 10;
-
-
-// 1. Using Iterators, return a tuning set
-range = [...Array(samples).keys()]
+// Every combination of these values: 2 x 5 x 3 = 30
 return {
-  "my_block|parameter_enable": 1,
-  "my_block|parameter": range.map(i => scale * i),
+  "my_block.enable": [0, 1],
+  "my_block.strength": linspace(0, 1, 5), // [0, 0.25, 0.5, 0.75, 1]
+  "my_block.kernel": range(3, 9, 2),      // [3, 5, 7]
 }
 
-// 2. Using Iterators, return a list of tuning sets
-return range.map(i => ({
-  "my_block|parameter": scale * i,
-  "my_block|parameter_enable": 1,
-}))
+// Values that go together: a list of parameter sets
+// return range(1, 5).map(i => ({ "my_block.min": i * 1000, "my_block.max": i * 2000 }))
 
-// 3. Using for loops
-search = []
-for (var i = 0; i <= 10; i++) {
-  search.push({
-    "my_block|parameter": scale * i,
-    "my_block|parameter_enable": 1,
-  })
-}
-return search
-
-
-
-// ========================================= //
-// Example A: test 10 values from 0 to 100
-//            for a specific matrix value
-return {
-  "my_block|parameter_enable": 1,
-  "my_block|parameter": range.map( i => [0, 0, 0, i * scale, 0])	
-}
-
+// A matrix: each value is a whole matrix
+// return { "my_block.gains": geomspace(1, 8, 4).map(g => [[g, 0], [0, g]]) }
 `
 };
 

@@ -1,6 +1,6 @@
 // The previous Run Tests / Tuning form, kept for a while: people can go back to it from the new one (FormVersion.jsx).
 // Don't add features here. Remove it once people stopped choosing it.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { DateTime } from "luxon";
 
@@ -39,6 +39,8 @@ import templates from './templates'
 import { BatchDefinitions, BatchWarnings } from './BatchReport'
 import { openInAvailableTests } from './availableTests'
 import OptimizeSetup from './OptimizeSetup'
+import { convert_register_pastes } from './registers'
+import { evaluate_code } from './code'
 import { template as optimize_template, parse as parse_optimize, check as check_optimize, continuation, from_space, grid_to_space, recommended_evaluations } from './optimize_config'
 import Learn from './learn'
 
@@ -88,177 +90,6 @@ const editor_options = {
   seedSearchStringFromSelection: true,
 };
 
-const transformCDERegisters = (text) => {
-  // Transform CDE register format to QA-Board format
-  // Remove sim|, hal|, def| prefixes and replace =X with : [X]
-  // block.a=1000
-  // # => "block.a": [1000],
-  // block.hal|b="sdfggf"
-  // # => "block.b": ["sdfggf"],
-  // block.def|a=5
-  // # => "block.a": [5]
-  // CMixer_Gains_0.hal|channels_gain=[0 0 0 0 0 0 0 0 ]
-  // #=> [[[0, 0, 0, 0, 0, 0, 0, 0, ]]]
-  // CMixer_Gains_0.hal|channels_gain=[1 2 3 4
-  //                               0 0 0 0 ]
-  // #=> [ [[1, 2, 3, 4], [0, 0, 0, 0]] ]
-  const lines = text.split('\n');
-  const transformedLines = [];
-  let i = 0;
-  
-  while (i < lines.length) {
-    const line = lines[i];
-    
-    // Skip empty lines and comments
-    if (!line.trim() || line.trim().startsWith('//') || line.trim().startsWith('#')) {
-      transformedLines.push(line);
-      i++;
-      continue;
-    }
-    
-    // Transform lines with CDE format (with or without sim|/hal|/def| prefixes)
-    if (line.includes('=')) {
-      let transformedLine = line.replace(/\.(sim|hal|def)\|/g, '.'); // Remove .sim|, .hal|, .def|
-      
-      const equalIndex = transformedLine.indexOf('=');
-      if (equalIndex > -1) {
-        const key = transformedLine.substring(0, equalIndex).trim();
-        let value = transformedLine.substring(equalIndex + 1).trim();
-        
-        // Check if this is an array/matrix (single-line or multiline)
-        if (value.startsWith('[')) {
-          // Handle single-line arrays like [18 22 32 46 67 97 99]
-          if (value.trim().endsWith(']')) {
-            const matrixValue = parseMatrixToJSON(value);
-            
-            // Determine if this is the last CDE entry
-            const remainingLines = lines.slice(i + 1);
-            const isLastEntry = remainingLines.every(l => !l.trim() || l.trim().startsWith('//') || l.trim().startsWith('#') || 
-              !l.includes('='));
-            const comma = isLastEntry ? '' : ',';
-            
-            transformedLines.push(`"${key}": [${matrixValue}]${comma}`);
-            i++;
-            continue;
-          }
-          
-          // Handle multiline matrices (starts with [ but doesn't end with ])
-          if (!value.trim().endsWith(']')) {
-            // Collect all lines until we find the closing bracket
-            let matrixLines = [value];
-            let j = i + 1;
-            let foundClosing = false;
-            
-            while (j < lines.length && !foundClosing) {
-              const nextLine = lines[j].trim();
-              matrixLines.push(nextLine);
-              if (nextLine.endsWith(']')) {
-                foundClosing = true;
-              }
-              j++;
-            }
-            
-            if (foundClosing) {
-              // Parse the matrix content - preserve newlines for proper row separation
-              const matrixContent = matrixLines.join('\n').trim();
-              // Convert matrix format: [0 0 0 0\n0 0 0 0] -> [[0,0,0,0],[0,0,0,0]]
-              const matrixValue = parseMatrixToJSON(matrixContent);
-              
-              // Determine if this is the last CDE entry
-              const remainingLines = lines.slice(j);
-              const isLastEntry = remainingLines.every(l => !l.trim() || l.trim().startsWith('//') || l.trim().startsWith('#') || 
-                !l.includes('='));
-              const comma = isLastEntry ? '' : ',';
-              
-              transformedLines.push(`"${key}": [${matrixValue}]${comma}`);
-              i = j; // Skip the processed matrix lines
-              continue;
-            }
-          }
-        }
-        
-        // Handle regular single-line values
-        const quotedKey = `"${key}"`;
-        let formattedValue;
-        
-        if (value.startsWith('"') && value.endsWith('"')) {
-          formattedValue = `[${value}]`;
-        } else if (!isNaN(value) && !isNaN(parseFloat(value))) {
-          formattedValue = `[${value}]`;
-        } else {
-          formattedValue = `["${value}"]`;
-        }
-        
-        // Check if this is the last CDE entry
-        const remainingLines = lines.slice(i + 1);
-        const isLastEntry = remainingLines.every(l => !l.trim() || l.trim().startsWith('//') || l.trim().startsWith('#') || 
-          !l.includes('='));
-        const comma = isLastEntry ? '' : ',';
-        
-        transformedLines.push(`${quotedKey}: ${formattedValue}${comma}`);
-      } else {
-        transformedLines.push(line);
-      }
-    } else {
-      transformedLines.push(line);
-    }
-    i++;
-  }
-  
-  return transformedLines.join('\n');
-};
-
-const parseMatrixToJSON = (matrixStr) => {
-  // Remove outer brackets and split by lines/rows
-  const content = matrixStr.substring(1, matrixStr.length - 1).trim();
-  const rows = content.split(/\s*\n\s*/).map(row => row.trim()).filter(row => row.length > 0);
-  
-  if (rows.length === 1) {
-    // Single row - return as 2D array with one row for consistency
-    const values = rows[0].split(/\s+/).map(val => {
-      const num = parseFloat(val);
-      return isNaN(num) ? `"${val}"` : num;
-    });
-    return `[[${values.join(', ')}]]`;
-  } else {
-    // Multiple rows - return as 2D array
-    const jsonRows = rows.map(row => {
-      // Split by whitespace and convert to numbers
-      const values = row.split(/\s+/).map(val => {
-        const num = parseFloat(val);
-        return isNaN(num) ? `"${val}"` : num;
-      });
-      return `[${values.join(', ')}]`;
-    });
-    
-    return `[${jsonRows.join(', ')}]`;
-  }
-};
-
-const calculateActualRange = (originalRange, insertedText) => {
-  // Calculate the actual range occupied by the inserted text
-  const lines = insertedText.split('\n');
-  const numNewlines = lines.length - 1;
-  
-  if (numNewlines === 0) {
-    // Single line: extend column by text length
-    return {
-      startLineNumber: originalRange.startLineNumber,
-      startColumn: originalRange.startColumn,
-      endLineNumber: originalRange.endLineNumber,
-      endColumn: originalRange.startColumn + insertedText.length
-    };
-  } else {
-    // Multi-line: calculate end position based on last line
-    const lastLine = lines[lines.length - 1];
-    return {
-      startLineNumber: originalRange.startLineNumber,
-      startColumn: originalRange.startColumn,
-      endLineNumber: originalRange.startLineNumber + numNewlines,
-      endColumn: lastLine.length + 1
-    };
-  }
-};
 
 
 const wrap_in_array = x => Array.isArray(x) ? x : [x];
@@ -267,13 +98,7 @@ const wrap_values_in_array = object => Object.fromEntries(
   Object.entries(object).map(([key, value]) => [key, wrap_in_array(value)])
 );
 
-const eval_function = text => {
-  try {
-    return Function(text)();
-  } catch {
-    return null;
-  }
-};
+const eval_function = text => evaluate_code(text).value ?? null;
 
 // Parses a string describing a tuning set into an object.
 const eval_combinations = param_search_text => {
@@ -411,7 +236,6 @@ const LegacyTuningForm = ({ project, git, config, metrics, commit, available_tes
   const [touched, setTouched] = useState({});
   const touch = name => () => setTouched(touched => touched[name] ? touched : { ...touched, [name]: true });
   const is_missing = (name, value) => !!touched[name] && !value;
-  const is_transforming = useRef(false);
 
   const default_parameter_search_auto = useMemo(() => optimize_template(metrics), [metrics]);
   const default_user = (config.runners || config).lsf?.user;
@@ -496,26 +320,8 @@ const LegacyTuningForm = ({ project, git, config, metrics, commit, available_tes
   const updateIterations = e => updateTuning(project, { search_options: { n_iter: parseFloat(e.target.value) } });
 
   // Users paste register values in the CDE format, we convert them to QA-Board's format
-  const onEditorDidMount = editor => {
-    editor.onDidChangeModelContent(e => {
-      // Avoid infinite loops from our own transformations
-      if (is_transforming.current) return;
-      const change = e.changes[0];
-      if (!change) return;
-      const addedText = change.text;
-      // Check if the added text looks like CDE register format and is significant enough to be a paste
-      if (addedText.length <= 5 || !addedText.includes('=')) return;
-      const transformedText = transformCDERegisters(addedText);
-      if (transformedText === addedText) return;
-      is_transforming.current = true;
-      // Replace the pasted content with the transformed version
-      editor.executeEdits('paste-transform', [{
-        range: calculateActualRange(change.range, addedText),
-        text: transformedText,
-      }]);
-      setTimeout(() => { is_transforming.current = false; }, 100);
-    });
-  };
+  const onEditorDidMount = editor => { convert_register_pastes(editor); };
+
 
   const onSubmit = () => {
     setSubmitted(true);

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 
 import { http, errorMessage, isArtifactsError } from "../../api/http";
@@ -35,8 +35,11 @@ import Learn from './learn'
 import BatchPicker, { parse_selection, useBatches } from './BatchPicker'
 import ParametersTable from './ParametersTable'
 import StartFrom from './StartFrom'
-import { model_from_text, model_to_parameters, count_combinations, count_runs } from './model'
-import { transformCDERegisters } from './registers'
+import { model_from_text, model_from_parameters, model_to_parameters, model_to_text, count_combinations, count_runs, is_code, with_code_result } from './model'
+import { setup_code_editor } from './code'
+import { useCodeResult } from './code_runner'
+import CodeStatus from './CodeStatus'
+import { convert_register_pastes } from './registers'
 import { form_from_request } from './history'
 import { clean_label } from './prefill'
 import { LinkPrefillNotice } from './LinkPrefill'
@@ -157,30 +160,6 @@ const editor_options = {
   seedSearchStringFromSelection: true,
 };
 
-const calculateActualRange = (originalRange, insertedText) => {
-  // Calculate the actual range occupied by the inserted text
-  const lines = insertedText.split('\n');
-  const numNewlines = lines.length - 1;
-  
-  if (numNewlines === 0) {
-    // Single line: extend column by text length
-    return {
-      startLineNumber: originalRange.startLineNumber,
-      startColumn: originalRange.startColumn,
-      endLineNumber: originalRange.endLineNumber,
-      endColumn: originalRange.startColumn + insertedText.length
-    };
-  } else {
-    // Multi-line: calculate end position based on last line
-    const lastLine = lines[lines.length - 1];
-    return {
-      startLineNumber: originalRange.startLineNumber,
-      startColumn: originalRange.startColumn,
-      endLineNumber: originalRange.startLineNumber + numNewlines,
-      endColumn: lastLine.length + 1
-    };
-  }
-};
 
 
 const default_search_options = { n_iter: 50 };
@@ -252,7 +231,6 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
   const [touched, setTouched] = useState({});
   const touch = name => () => setTouched(touched => touched[name] ? touched : { ...touched, [name]: true });
   const is_missing = (name, value) => !!touched[name] && !value;
-  const is_transforming = useRef(false);
 
   const default_parameter_search_auto = useMemo(() => optimize_template(metrics), [metrics]);
   const default_user = (config.runners || config).lsf?.user;
@@ -275,9 +253,13 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
   const user = logged_user.user_name || form.user || default_user;
 
   // the values to try: one model, that the table and the text show (model.js)
-  const model = useMemo(() => model_from_text(parameter_search), [parameter_search]);
+  const text_model = useMemo(() => model_from_text(parameter_search), [parameter_search]);
+  // code runs in a worker, stopped if it takes too long: its result comes a moment later
+  const code_result = useCodeResult(search_type !== 'optimize' && text_model.reason === 'function' ? parameter_search : null);
+  const model = useMemo(() => with_code_result(text_model, code_result), [text_model, code_result]);
   const all_combinations = useMemo(() => count_combinations(model), [model]);
-  const language = model.reason === 'function' ? 'javascript' : 'yaml'; // Monaco has no JSON mode out of the box, YAML reads it
+  // Monaco has no JSON mode out of the box, YAML reads it
+  const language = is_code(model) ? 'javascript' : 'yaml';
   const shows_table = values_mode !== 'text' && !!model.sets;
   const known_names = useMemo(() => known_parameters(commit), [commit]);
   const is_logged = logged_user.is_logged;
@@ -359,26 +341,41 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
   };
 
   // Users paste register values in the CDE format, we convert them to QA-Board's format
-  const onEditorDidMount = editor => {
-    editor.onDidChangeModelContent(e => {
-      // Avoid infinite loops from our own transformations
-      if (is_transforming.current) return;
-      const change = e.changes[0];
-      if (!change) return;
-      const addedText = change.text;
-      // Check if the added text looks like CDE register format and is significant enough to be a paste
-      if (addedText.length <= 5 || !addedText.includes('=')) return;
-      const transformedText = transformCDERegisters(addedText);
-      if (transformedText === addedText) return;
-      is_transforming.current = true;
-      // Replace the pasted content with the transformed version
-      editor.executeEdits('paste-transform', [{
-        range: calculateActualRange(change.range, addedText),
-        text: transformedText,
-      }]);
-      setTimeout(() => { is_transforming.current = false; }, 100);
-    });
+  const [editor, setEditor] = useState(null);
+  const onEditorDidMount = (mounted, monaco) => {
+    convert_register_pastes(mounted);
+    setEditor({ editor: mounted, monaco });
   };
+  // the line where the code threw, marked in the editor
+  const error_line = model.sets ? null : model.line;
+  const error_message = model.sets ? null : model.error;
+  useEffect(() => {
+    const editor_model = editor?.editor?.getModel?.();
+    if (!editor_model || !editor.monaco?.editor?.setModelMarkers) return;
+    const markers = error_line && error_line <= editor_model.getLineCount() ? [{
+      severity: editor.monaco.MarkerSeverity.Error,
+      message: error_message,
+      startLineNumber: error_line,
+      startColumn: editor_model.getLineFirstNonWhitespaceColumn(error_line) || 1,
+      endLineNumber: error_line,
+      endColumn: editor_model.getLineMaxColumn(error_line),
+    }] : [];
+    editor.monaco.editor.setModelMarkers(editor_model, 'qaboard-tuning-code', markers);
+  }, [editor, error_line, error_message, parameter_search]);
+  // what the code returns, in the table: the toast puts the code back
+  const codeToTable = () => {
+    const parameters = model_to_parameters(model);
+    if (parameters === null) return;
+    const previous = { parameter_search, values_mode };
+    updateTuning(project, { parameter_search: model_to_text(model_from_parameters(parameters)), values_mode: 'table' });
+    toaster.show({
+      message: 'The table has what the code returned.',
+      icon: 'th',
+      timeout: 8000,
+      action: { text: 'Back to the code', onClick: () => updateTuning(project, previous) },
+    }, 'tuning-code-to-table');
+  };
+
 
   const onSubmit = () => {
     setSubmitted(true);
@@ -503,7 +500,7 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
       : <>
         {values_mode !== 'text' && <Callout icon="code" style={{ marginBottom: 10 }} data-testid="tuning-text-only">
           {model.reason === 'function'
-            ? <>This is a function: the table shows lists of values. Edit it here, or <Button size="small" variant="minimal" intent={Intent.PRIMARY} text="start over with the table" onClick={() => updateParameterSearch('')}/></>
+            ? <>This is code: the table can't edit it. Edit it here, or <Button size="small" variant="minimal" intent={Intent.PRIMARY} text="start over with the table" onClick={() => updateParameterSearch('')}/></>
             : <>The table needs valid JSON: fix it below, or <Button size="small" variant="minimal" intent={Intent.PRIMARY} text="start over with the table" onClick={() => updateParameterSearch('')}/></>}
         </Callout>}
         <MonacoEditor
@@ -514,7 +511,9 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
           name="editor-tuning-set"
           onChange={updateParameterSearch}
           editorDidMount={onEditorDidMount}
+          beforeMount={setup_code_editor}
         />
+        <CodeStatus model={model} parameters={model.reason === 'function' ? model_to_parameters(model) : null} combinations={all_combinations} onToTable={codeToTable}/>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, alignItems: 'center', margin: '8px 0' }}>
           <span className={Classes.TEXT_MUTED} style={{ marginRight: 4 }}>Examples:</span>
           {examples.map(([key, label]) => <Button key={key} size="small" variant="outlined" onClick={() => updateParameterSearch(templates[key])}>{label}</Button>)}
@@ -553,7 +552,8 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
     : selection.length === 0 ? "Choose the tests to run, in step 1"
     : (tests.length === 0 && !unlisted) ? "The batch has no tests: step 1 says why"
     : search_type === "optimize" ? (optimize_errors.length > 0 ? "Fix the automated tuning's configuration first: step 2 says what's missing" : undefined)
-    : invalid ? "The values to try are not valid JSON, or the function fails: switch to Text to see why"
+    : model.pending ? "Running the code of the values to try…"
+    : invalid ? `Fix the values to try first: ${model.error ?? 'they are not valid'}`
     : total_runs > MAX_RUNS ? `Too many runs: ${total_runs} (at most ${MAX_RUNS}). Run a random sample, or fewer tests.`
     : undefined;
   const label_blocker = experiment_name.length === 0 ? 'Give the results a label, in step 3' : undefined;

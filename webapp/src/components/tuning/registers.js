@@ -86,3 +86,43 @@ export const model_from_registers = text => {
     return null;
   }
 };
+
+// A register line: `block.hal|gain=5`, `block.name="text"`, `block.mode=on`, `mixer.gain=[1 2` (a matrix that goes on)
+const register_line = /^\s*[\w.|:[\]-]+\s*=\s*("[^"]*"|[-+\w.]+|\[[^\]=;]*\]?)\s*$/;
+// the following lines of a matrix: numbers, then its closing bracket
+const matrix_line = /^\s*[-+\w.\s]*\]?\s*$/;
+
+/**
+ * Whether pasted text is register lines in the CDE format, and only that: code (`const a = 1;`, `for (let i = 0; ...`,
+ * `x => ...`) is not, so that people can paste JavaScript.
+ */
+export const looks_like_registers = text => {
+  const lines = String(text ?? '').split(/\r?\n/).filter(line => line.trim() && !/^\s*(\/\/|#)/.test(line));
+  if (lines.length === 0 || !register_line.test(lines[0])) return false;
+  let in_matrix = false;
+  for (const line of lines) {
+    if (in_matrix) {
+      if (!matrix_line.test(line)) return false;
+      in_matrix = !line.trim().endsWith(']');
+      continue;
+    }
+    if (!register_line.test(line)) return false;
+    const value = line.slice(line.indexOf('=') + 1).trim();
+    in_matrix = value.startsWith('[') && !value.endsWith(']');
+  }
+  return model_from_registers(lines.join("\n")) !== null;
+};
+
+/**
+ * In a Monaco editor, converts the register lines people paste to QA-Board's parameters. Only pastes: not the text
+ * the form sets (an example, a previous batch), nor what people type.
+ */
+export const convert_register_pastes = editor => editor.onDidPaste(({ range }) => {
+  const model = editor.getModel();
+  if (!model || !range) return;
+  const pasted = model.getValueInRange(range);
+  if (!looks_like_registers(pasted)) return;
+  const converted = transformCDERegisters(pasted);
+  if (converted === pasted) return;
+  editor.executeEdits('paste-registers', [{ range, text: converted, forceMoveMarkers: true }]);
+});
