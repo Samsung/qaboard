@@ -108,11 +108,14 @@ const MetricTag = ({ metrics_new, metrics_ref, metric_info, added_metrics }) => 
 };
 
 
-// The run's metrics, declared or not. By default, the first few.
+// The metrics run cards show: those picked, else the run's first few, declared or not
+const card_metric_keys = (selected_metrics, available_metrics, metrics_new) => selected_metrics?.length > 0
+  ? selected_metrics
+  : Object.keys(with_undeclared_metrics(available_metrics, Object.keys(metrics_new))).filter(key => metrics_new[key] !== undefined).slice(0, 6);
+
+// The run's metrics, with how they changed vs the reference run's
 const MetricsTags = memo(({ metrics_new, metrics_ref, available_metrics = {}, selected_metrics, added_metrics }) => {
-  const keys = selected_metrics?.length > 0
-    ? selected_metrics
-    : Object.keys(with_undeclared_metrics(available_metrics, Object.keys(metrics_new))).filter(key => metrics_new[key] !== undefined).slice(0, 6);
+  const keys = card_metric_keys(selected_metrics, available_metrics, metrics_new);
   return keys
     .filter(key => metrics_new[key] !== undefined)
     .map(key =>
@@ -537,6 +540,8 @@ export {
   MetricsSummary,
   MetricTag,
   MetricsTags,
+  card_metric_keys,
+  format_delta,
   MetricHeader,
   metric_formatter,
   percent_formatter,

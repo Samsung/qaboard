@@ -27,7 +27,9 @@ import { ReferenceMatchTag } from '../matching/ReferenceMatchTag'
 import { configurationSummary } from '../configurations/tokens'
 import { useOutputCardDensity, usePrefsStore } from '../stores/prefs'
 
-import { updateSelected, useReferencesTogether } from "../hooks";
+import { updateSelected, useReferencesTogether, useSides } from "../hooks";
+import { several_shown } from "../comparison/sides";
+import { RunComparison } from "../comparison/RunComparison";
 import { track } from "../analytics";
 import { http, errorMessage } from "../api/http";
 import { output_files_stale_time, invalidateOutputFiles } from "../api/queries";
@@ -358,6 +360,8 @@ const OutputCard = memo(function OutputCard(props) {
   // that matches this one, and its files. They are there before their runs and files, so that viewers keep their place.
   // Cards can be shown without a comparison, e.g. History's previews: then there are none.
   const together = useReferencesTogether();
+  // ...and the results the metrics show: the new ones and the references checked (src/comparison/sides.js)
+  const sides = useSides();
   const runs_others = matching_runs(together, output_new);
   const manifests_others = useQueries({
     combine: manifests_of,
@@ -628,14 +632,17 @@ const OutputCard = memo(function OutputCard(props) {
   } else {
     const { main_metrics, available_metrics } = metrics ?? {};
     content = <>
-      <MetricsTags
-        key="content-metrics-tags"
-        selected_metrics={main_metrics}
-        available_metrics={available_metrics}
-        metrics_new={output_new.metrics ?? {}}
-        added_metrics={output_new.added_metrics}
-        metrics_ref={output_ref?.metrics && output_ref.id !== output_new.id ? output_ref.metrics : {}}
-      />
+      {/* with one reference shown, the metrics' tags and their change; with more, a line per run and its matrices */}
+      {several_shown(sides)
+        ? <RunComparison key="content-comparison" sides={sides} output_new={output_new} output_ref={output_ref} metrics={metrics}/>
+        : <MetricsTags
+            key="content-metrics-tags"
+            selected_metrics={main_metrics}
+            available_metrics={available_metrics}
+            metrics_new={output_new.metrics ?? {}}
+            added_metrics={output_new.added_metrics}
+            metrics_ref={output_ref?.metrics && output_ref.id !== output_new.id ? output_ref.metrics : {}}
+          />}
       {/* one visualization under the other, with room between them */}
       <div className="output-card-views">{views.map(render_view)}</div>
       {/* the run's files are loaded, and there is nothing to show: say where its results are rather than an empty card */}

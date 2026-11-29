@@ -40,6 +40,10 @@ export const usePrefsStore = create()(persist(
     imageDetails: true,
     // with several references stacked, the image viewers show them all together (else one at a time), unless the page's link says
     referencesTogether: true,
+    // with 3 results or more, run cards compare them on one line ('line'), or show their metrics and settings matrices ('matrices')
+    comparisonDetails: 'line',
+    // the run cards' metrics matrix: a row per result ('results'), per metric ('metrics'), or the longer list down the rows ('auto')
+    metricsMatrixLayout: 'auto',
     // contact sheet: the image viewers show their images in one row, without their toolbar until users ask for it
     imageContactSheet: false,
     // project => what users said of the sensor of its raw images: CFA, black level... (see the image viewer's `sensor`)
@@ -96,6 +100,8 @@ export const usePrefsStore = create()(persist(
     setImageDetails: shown => set({ imageDetails: !!shown }),
     setImageContactSheet: on => set({ imageContactSheet: !!on }),
     setReferencesTogether: on => set({ referencesTogether: !!on }),
+    setComparisonDetails: details => set({ comparisonDetails: details === 'matrices' ? 'matrices' : 'line' }),
+    setMetricsMatrixLayout: layout => set({ metricsMatrixLayout: ['results', 'metrics'].includes(layout) ? layout : 'auto' }),
     setImageSensor: (project, sensor) => set(state => ({ imageSensor: { ...state.imageSensor, [project]: sensor } })),
     // choices: { [group id]: shown }, merged
     setAnnotationGroups: (source, choices) => set(state => ({ annotationGroups: { ...state.annotationGroups, [source]: { ...state.annotationGroups[source], ...choices } } })),
