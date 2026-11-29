@@ -4,6 +4,7 @@ import {
   Button,
   Callout,
   Classes,
+  Icon,
   Intent,
   Switch,
   Tag,
@@ -13,18 +14,19 @@ import {
 import { VirtualTbody } from "./VirtualTbody";
 import { PlatformTag, ConfigurationsTags, RunBadges, RunBadge, MismatchTags } from './tags'
 import { RunName, RunOriginsContext, runLabel, runNameShown } from './runNames'
-import { metric_formatter, percent_formatter } from "./metrics"
+import { metric_formatter, percent_formatter, format_metric, AnchorDelta } from "./metrics"
 import { AddedMetricMark, addedMetricsHint } from "./AddedMetricMark"
 import { diff_cell, is_number } from "../utils/compare"
 import { metric_info } from "../utils"
-import { useLabels, updateSelected } from "../hooks"
+import { useLabels, useSides, updateSelected } from "../hooks"
+import { metric_cells, several_shown, side_runs } from "../comparison/sides"
 import { copyWithToast } from "../utils/clipboard"
 import { TableArea, Toolbar, Table } from "./metricsTable/styles"
 import { TableScroller } from "./metricsTable/TableScroller"
-import { kpi_column_stats, diff_column_stats, has_changes, format_fixed, target_check } from "./metricsTable/stats"
+import { kpi_column_stats, diff_column_stats, sides_column_stats, has_changes, format_fixed, target_check } from "./metricsTable/stats"
 import { MetricColumnHeader, SortButton, DistributionSummary, ChangesSummary, sort_state, aria_sort, is_direction_unknown, has_target } from "./metricsTable/columns"
 import { change_key, changed_metric } from "../selectors/sorting";
-import { kpi_tsv, diff_tsv } from "./metricsTable/tsv"
+import { kpi_tsv, diff_tsv, sides_tsv } from "./metricsTable/tsv"
 
 
 // Cells colored by quality (App.css .heat-cell): in the light theme, light colors with dark text; in the dark theme,
@@ -427,8 +429,106 @@ const KpiRow = memo(({ output, output_ref, metrics, metrics_with_refs, rankers, 
   </tr>
 );
 
+// The Metrics Table with 2 references or more shown: each metric has a column per result, in the header's order and
+// colors. The anchor's column is tinted, the other cells say their change vs the anchor, the best value of a run is bold.
+const side_class = (side, index, extra) => ['side-cell', index === 0 && 'side-first', side.is_base && 'side-base', extra].filter(Boolean).join(' ');
+// the anchor's cells are tinted with its color
+const base_style = side => side.is_base ? { '--side-color': side.color.css } : undefined;
+const SideCell = ({ cell, side, index, metric, decimals, anchor_label }) => {
+  const { value, is_best } = cell;
+  if (value === undefined || value === null)
+    return <td className={side_class(side, index)} style={base_style(side)} aria-label="No value"><span className="empty" aria-hidden>–</span></td>;
+  return <td className={side_class(side, index, is_best && 'best')} style={base_style(side)} title={is_number(value) ? `${side.label}: ${value * (metric.scale ?? 1)}${metric.suffix}` : undefined}>
+    <span className="value">{is_number(value) ? format_metric(value, metric, { decimals, unit: false }) : <RunBadge badge={value}/>}</span>
+    <AnchorDelta cell={cell} label={side.label} anchor_label={anchor_label}/>
+  </td>;
+};
+
+const SidesRow = memo(({ output, runs, metrics, decimals, anchor_label, index, measure }) =>
+  <tr data-index={index} ref={measure} data-failed={output.is_failed ? '' : undefined}>
+    <RowHeaderCell output={output} />
+    {metrics.map(m => {
+      const cells = metric_cells(runs, m);
+      return runs.map((run, i) => <SideCell key={`${m.key} ${run.key}`} cell={cells[i]} side={run} index={i} metric={m} decimals={decimals[m.key]} anchor_label={anchor_label}/>);
+    })}
+  </tr>
+);
+
+const TableSides = ({ sides, ref_batch, outputs, metrics_, hidden_count, added_hints, input, sorting, onSort, stickyTop }) => {
+  // each run's sides' runs, found once for the rows, the summaries and the copy
+  const rows = useMemo(
+    () => outputs.map(([id, output]) => ({ id, output, runs: side_runs(sides, output, ref_batch?.outputs?.[output.reference_id]) })),
+    [outputs, sides, ref_batch],
+  );
+  // sorting gives new rows with the same numbers: they show first, then the summaries are computed again
+  const deferred_rows = useDeferredValue(rows);
+  const stats = useMemo(() => {
+    const runs = deferred_rows.map(row => row.runs);
+    return Object.fromEntries(metrics_.map(m => [m.key, sides_column_stats(runs, sides.length, m)]));
+  }, [deferred_rows, sides, metrics_]);
+  const decimals = useMemo(() => Object.fromEntries(Object.entries(stats).map(([key, s]) => [key, s.decimals])), [stats]);
+  const name = useRunNames();
+  const base = sides.find(side => side.is_base);
+  const runs_header = runs_header_cells({ sorting, onSort, shown: outputs.length, total: outputs.length, failed: outputs.filter(([, o]) => o.is_failed).length });
+  const sorted_key = onSort ? sorting?.by : undefined;
+  const side_style = side => ({ '--side-color': side.color.css });
+  return (
+    <TableArea>
+      <TableToolbar input={input}>
+        <CopyButton tsv={() => sides_tsv({ rows, metrics: metrics_, sides, name })} count={rows.length}/>
+      </TableToolbar>
+      <HiddenMetrics count={hidden_count} shown={metrics_.length}/>
+      <TableScroller stickyTop={stickyTop} label="Metrics table">
+        <Table compact>
+          <ColumnGroup metrics={metrics_} spans={() => sides.length} sorted_key={sorted_key}/>
+          <thead>
+            <tr className="stick">
+              {runs_header.name}
+              {metrics_.map(m => (
+                <MetricColumnHeader
+                  key={m.key}
+                  metric={m}
+                  colSpan={sides.length}
+                  sorting={sorting}
+                  onSort={onSort}
+                  hint={[
+                    `A column per result shown. Under each value, its change vs ${base.label}, the anchor. Each run's best value is bold.`,
+                    added_hints[m.key],
+                  ].filter(Boolean).join(' ')}
+                  sorts_by={`the ${sides[0].label} runs' values`}
+                  note={`Δ vs ${base.label}`}
+                />
+              ))}
+            </tr>
+            <tr className="stick stick-last">
+              {runs_header.count}
+              {metrics_.map(m => sides.map((side, i) =>
+                <th scope="col" key={`${m.key} ${side.key}`} className={['side-header', i === 0 && 'side-first', side.is_base && 'side-base'].filter(Boolean).join(' ')} style={side_style(side)} title={side.is_base ? `${side.label} is the anchor: the other results are compared to it` : undefined}>
+                  <span className="dot" aria-hidden/>{side.label}{side.is_base && <Icon icon="anchor" size={10} style={{ marginLeft: 4 }} aria-label="the anchor"/>}
+                </th>
+              ))}
+            </tr>
+            <tr className="summary-row">
+              <th scope="row" title="Each column's distribution (the line is the median), and how many runs meet the target. Hover a summary for the numbers.">Summary</th>
+              {metrics_.map(m => {
+                const meets = target_check(m);
+                return sides.map((side, i) => <DistributionSummary key={`${m.key} ${side.key}`} stats={stats[m.key].sides[i]} metric={m} side={side.label} decimals={decimals[m.key]} meets={meets}/>);
+              })}
+            </tr>
+          </thead>
+          <VirtualTbody items={rows} renderRow={(row, index, measure) =>
+            <SidesRow key={row.id} index={index} measure={measure} output={row.output} runs={row.runs} metrics={metrics_} decimals={decimals} anchor_label={base.label}/>
+          }/>
+        </Table>
+      </TableScroller>
+    </TableArea>
+  );
+};
+
 // sorting, onSort, stickyTop: like TableCompare's
+// sides: the results shown, by default the page's (useSides). With 2 references or more, a column per result.
 const TableKpi = ({
+  sides: sides_,
   new_batch,
   ref_batch,
   metrics = no_metrics,
@@ -441,6 +541,8 @@ const TableKpi = ({
 }) => {
   const labels = useTableLabels(labels_);
   const { outputs, metrics_, hidden_count, added_hints } = useTableData({ new_batch, metrics, available_metrics, with_refs_only: false });
+  const page_sides = useSides();
+  const sides = sides_ ?? page_sides;
   // Metrics we can't color by their target are shaded by how values rank among the new runs'
   const rankers = useMemo(() => Object.fromEntries(metrics_
     .filter(m => !has_target(m) || is_direction_unknown(m))
@@ -453,6 +555,8 @@ const TableKpi = ({
   const [label_new, label_ref] = labels;
   if (outputs.length === 0)
     return <TableArea>{input}<NoRuns new_batch={new_batch}/></TableArea>;
+  if (several_shown(sides))
+    return <TableSides {...{ sides, ref_batch, outputs, metrics_, hidden_count, added_hints, input, sorting, onSort, stickyTop }}/>;
   const with_refs = new_batch.metrics_with_refs ?? no_refs;
   const runs = runs_header_cells({ sorting, onSort, shown: outputs.length, total: outputs.length, failed: outputs.filter(([, o]) => o.is_failed).length });
   const tsv = () => kpi_tsv({

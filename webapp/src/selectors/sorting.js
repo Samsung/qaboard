@@ -75,9 +75,13 @@ export const default_sort_by = (outputs, default_metric) => {
 };
 
 // ref_outputs: the reference's runs, by id: runs' `reference_id` says which they're compared with
-export const sort_value = (output, id, sort_by, ref_outputs) => {
+// spread(output, output_ref, metric): with it, a change is how far apart the results shown are (src/comparison/sides.js)
+export const sort_value = (output, id, sort_by, ref_outputs, spread) => {
   const changed = changed_metric(sort_by);
-  if (changed !== null) return change_size(output.metrics?.[changed], ref_outputs?.[output.reference_id]?.metrics?.[changed]);
+  if (changed !== null) {
+    const output_ref = ref_outputs?.[output.reference_id];
+    return spread ? spread(output, output_ref, changed) : change_size(output.metrics?.[changed], output_ref?.metrics?.[changed]);
+  }
   const metric = output.metrics?.[sort_by];
   if (metric !== undefined && metric !== null) return metric;
   const key = run_sort_keys[sort_by];
@@ -91,10 +95,10 @@ export const compare_values = (a, b) => typeof a === 'number' && typeof b === 'n
   : collator.compare(typeof a === 'object' ? JSON.stringify(a) : String(a), typeof b === 'object' ? JSON.stringify(b) : String(b));
 
 // The ids, sorted. Runs without a value come last, whatever the order, e.g. runs without a reference run when sorting
-// by a change. ref_outputs: the reference's runs, to sort by a change.
-export const sorted_ids = (ids, outputs, sort_by, sort_order, ref_outputs) => {
+// by a change. ref_outputs: the reference's runs, to sort by a change. spread: see sort_value.
+export const sorted_ids = (ids, outputs, sort_by, sort_order, ref_outputs, spread) => {
   const order = effective_sort_order(sort_by, sort_order);
-  const values = new Map(ids.map(id => [id, sort_value(outputs[id], id, sort_by, ref_outputs)]));
+  const values = new Map(ids.map(id => [id, sort_value(outputs[id], id, sort_by, ref_outputs, spread)]));
   const names = new Map(ids.map(id => [id, runName(outputs[id])]));
   return [...ids].sort((ka, kb) => {
     const a = values.get(ka);

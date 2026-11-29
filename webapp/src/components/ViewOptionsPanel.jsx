@@ -9,6 +9,7 @@ import {
   Icon,
   InputGroup,
   PopoverNext,
+  SegmentedControl,
   Tooltip,
 } from "@blueprintjs/core";
 import { is_image } from "../viewers/images/utils";
@@ -23,7 +24,9 @@ import { FileOptionSwitches, file_options_summary } from "../viewers/bit_accurac
 import { usePrefsStore, useOutputCardDensity, useRunNameOrigin } from "../stores/prefs";
 import { run_name_origin_options } from "./RunInfoMenu";
 import { OutputCardDensityControl } from "./DensityControl";
-import { order_labels, run_sort_keys, default_sort_order, effective_sort_order, change_key, sort_label as sort_key_label } from "../selectors/sorting";
+import { order_labels, run_sort_keys, default_sort_order, effective_sort_order, change_key, changed_metric, sort_label as sort_key_label } from "../selectors/sorting";
+import { useSides } from "../hooks";
+import { several_shown, sorts_by_spread } from "../comparison/sides";
 
 // The commit page's View options: what the views of the runs' results show, and in which order.
 // Docked on the right of the page (see SidePanel), they only list what changes the views selected.
@@ -85,6 +88,16 @@ const Explained = ({ label, explanation, className }) => explanation
       <span className={[Classes.TOOLTIP_INDICATOR, className].filter(Boolean).join(' ')}>{label}</span>
     </Tooltip>
   : <span className={className}>{label}</span>;
+
+const comparison_details_options = [
+  { value: 'line', label: 'One line' },
+  { value: 'matrices', label: 'Matrices' },
+];
+const matrix_layout_options = [
+  { value: 'auto', label: 'Metrics matrix: the longer list down the rows' },
+  { value: 'results', label: 'Metrics matrix: a row per result' },
+  { value: 'metrics', label: 'Metrics matrix: a row per metric' },
+];
 
 const ViewOptionsPanel = ({
   controls,
@@ -161,6 +174,13 @@ const ViewOptionsPanel = ({
   const card_density = useOutputCardDensity();
   const contact_sheet = usePrefsStore(state => state.imageContactSheet);
   const setContactSheet = usePrefsStore(state => state.setImageContactSheet);
+  const sides = useSides();
+  const compares_several = several_shown(sides);
+  const by_spread = sorts_by_spread(sides);
+  const comparison_details = usePrefsStore(state => state.comparisonDetails);
+  const setComparisonDetails = usePrefsStore(state => state.setComparisonDetails);
+  const matrix_layout = usePrefsStore(state => state.metricsMatrixLayout);
+  const setMatrixLayout = usePrefsStore(state => state.setMetricsMatrixLayout);
   const run_name_origin = useRunNameOrigin();
   const setRunNameOrigin = usePrefsStore(state => state.setRunNameOrigin);
 
@@ -487,6 +507,32 @@ const ViewOptionsPanel = ({
             <div className="option-actions"><OutputCardDensityControl/></div>
           </OptionHeader>
         </OptionGroup>}
+        {/* with 3 results or more shown (src/comparison/sides.js) */}
+        {shows_cards && compares_several && <OptionGroup>
+          <OptionHeader>
+            <Explained
+              className="option-label"
+              label="Comparison details"
+              explanation="With several references shown, each run compares the results on one line: their main metric, and a warning when a result's run differs or is missing. Matrices show every metric of every result, and the settings that differ between their runs. Each run's Details button does it for one run."
+            />
+            <div className="option-actions">
+              <SegmentedControl
+                aria-label="Comparison details"
+                size="small"
+                options={comparison_details_options}
+                value={comparison_details}
+                onValueChange={setComparisonDetails}
+              />
+            </div>
+          </OptionHeader>
+          <HTMLSelect
+            value={matrix_layout}
+            onChange={event => setMatrixLayout(event.target.value)}
+            aria-label="Metrics matrix layout"
+            options={matrix_layout_options}
+            fill
+          />
+        </OptionGroup>}
         <OptionGroup>
           <OptionHeader>
             <Explained
@@ -558,6 +604,7 @@ const ViewOptionsPanel = ({
             <option value={1}>{ascending_label}</option>
           </HTMLSelect>
         </div>
+        {by_spread && changed_metric(sort_value) !== null && <Hint>{sides[0].label} is the anchor: there is no single change, runs are sorted by how far apart the results shown are (the largest value minus the smallest).</Hint>}
       </>,
     },
   ].filter(Boolean).map(section => ({ ...section, changes: changes[section.id], isOpen: expandedSections[section.id] }));

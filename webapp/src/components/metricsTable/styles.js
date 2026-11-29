@@ -238,4 +238,42 @@ export const Table = styled(HTMLTable)`
   && .run-label {
     display: inline-block;
   }
+
+  /* several results per metric (the Metrics Table with 2 references or more): a column per result, in its color.
+     The base's column is tinted, the other cells say their change under their value, the best value is bold. */
+  && .side-header {
+    font-weight: 600;
+  }
+  && .side-header .dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 5px;
+    border-radius: 50%;
+    background: var(--side-color);
+  }
+  && .side-first {
+    border-left: 1px solid var(--qa-border);
+  }
+  && thead th.side-base {
+    background: color-mix(in srgb, var(--side-color) 12%, var(--qa-table-surface));
+  }
+  && td.side-base {
+    background: color-mix(in srgb, var(--side-color) 9%, transparent);
+  }
+  && td.side-cell {
+    vertical-align: top;
+    font-variant-numeric: tabular-nums;
+  }
+  && td.side-cell.best .value {
+    font-weight: 700;
+  }
+  && td.side-cell .delta {
+    display: block;
+    font-size: 11px;
+    line-height: 13px;
+    color: var(--qa-text-muted);
+  }
+  && td.side-cell .delta.better { color: var(--qa-text-success); }
+  && td.side-cell .delta.worse { color: var(--qa-text-danger); }
 `;

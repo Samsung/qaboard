@@ -2,13 +2,15 @@
  * Tests for the tables and summaries of metrics.
  * Run with: cd webapp && npm test -- tables
  */
-import { screen, fireEvent } from '@testing-library/react';
+import { screen, fireEvent, within } from '@testing-library/react';
 import { Classes, Colors } from '@blueprintjs/core';
 
 import { TableCompare, TableKpi } from '../tables';
 import { MetricsSummary, MetricsTags } from '../metrics';
 import { metrics_fill_defaults, with_undeclared_metrics } from '../../utils';
 import { renderWithProviders } from '../../test-utils';
+import { shown_sides } from '../../comparison/sides';
+import { side_color } from '../../sideColors';
 
 const metric = (key, extra) => ({ key, label: key, short_label: key, scale: 1, suffix: '', smaller_is_better: true, ...extra });
 const available_metrics = { loss: metric('loss'), status: metric('status'), time: metric('time', { suffix: 's' }) };
@@ -196,6 +198,71 @@ describe('TableKpi', () => {
   });
 });
 
+
+describe('TableKpi with several references shown', () => {
+  // new, develop (the reference compared, the base), and another reference with a run for 1 only
+  const batches = () => ({
+    new_batch: {
+      outputs: {
+        1: photo(1, { psnr: 32.6, runtime: 1.2 }, { reference_id: 11 }),
+        2: photo(2, { psnr: 26, runtime: 1.5 }, { reference_id: 12, test_input_path: 'photos/night.png' }),
+      },
+      filtered: { outputs: [1, 2] },
+      used_metrics: new Set(['psnr', 'runtime']),
+      metrics_with_refs: new Set(['psnr', 'runtime']),
+    },
+    ref_batch: { outputs: { 11: photo(11, { psnr: 31.4, runtime: 1.2 }), 12: photo(12, { psnr: 27, runtime: 1.4 }) } },
+  });
+  const sides = base => shown_sides({
+    new_side: { label: 'new', color: side_color(0) },
+    reference: { label: 'develop', color: side_color(1) },
+    together: [{ key: 'reference-2', index: 1, label: 'v2.3', color: side_color(2), find: output => ({ output: output.id === 1 ? photo(21, { psnr: 30.6, runtime: 1.1 }) : undefined, mismatch: null }) }],
+    base,
+  });
+  const show = (base = 'reference') => renderWithProviders(<TableKpi {...batches()} sides={sides(base)} metrics={['psnr', 'runtime']} available_metrics={kpi_metrics}/>);
+  const cells = row => [...row.querySelectorAll('td')];
+
+  it('has a column per result for each metric, in their order, the base tinted', () => {
+    show();
+    const [metric_headers, side_headers, summary] = screen.getAllByRole('row');
+    expect(within(metric_headers).getAllByRole('columnheader').slice(1).map(th => th.colSpan)).toEqual([3, 3]);
+    expect(within(side_headers).getAllByRole('columnheader').slice(1).map(th => th.textContent)).toEqual(['new', 'develop', 'v2.3', 'new', 'develop', 'v2.3']);
+    expect(within(side_headers).getAllByRole('columnheader').slice(1).map(th => th.classList.contains('side-base'))).toEqual([false, true, false, false, true, false]);
+    // a summary per result: v2.3 has one run
+    expect(cells(summary)).toHaveLength(6);
+    expect(cells(summary)[2]).toHaveAttribute('title', expect.stringContaining('PSNR (v2.3): 1 run'));
+  });
+
+  it("says each cell's change vs the base, and the best value of each run in bold", () => {
+    show();
+    const [row_1, row_2] = screen.getAllByRole('row').slice(3);
+    expect(cells(row_1).map(td => td.textContent)).toEqual(['32.6+4%', '31.4', '30.6-3%', '1.20=', '1.20', '1.10-8%']);
+    expect(cells(row_1).map(td => td.classList.contains('best'))).toEqual([true, false, false, false, false, true]);
+    expect(cells(row_1).map(td => td.classList.contains('side-base'))).toEqual([false, true, false, false, true, false]);
+    expect(cells(row_1)[0].querySelector('.delta')).toHaveClass('better');
+    expect(cells(row_1)[2].querySelector('.delta')).toHaveClass('worse');
+    // lower is better for the runtime
+    expect(cells(row_1)[5].querySelector('.delta')).toHaveClass('better');
+    // a result without a run for this input: empty cells
+    expect(cells(row_2).map(td => td.textContent)).toEqual(['26.0-4%', '27.0', '–', '1.50+7%', '1.40', '–']);
+    expect(cells(row_2).map(td => td.classList.contains('best'))).toEqual([false, true, false, false, true, false]);
+  });
+
+  it('compares with new when it is the base', () => {
+    show('new');
+    const [row_1] = screen.getAllByRole('row').slice(3);
+    expect(cells(row_1).slice(0, 3).map(td => td.textContent)).toEqual(['32.6', '31.4-4%', '30.6-6%']);
+    expect(cells(row_1)[0]).toHaveClass('side-base');
+  });
+
+  it('with one reference shown, it is the table of two results', () => {
+    const { new_batch, ref_batch } = batches();
+    renderWithProviders(<TableKpi new_batch={new_batch} ref_batch={ref_batch} sides={sides().slice(0, 2)} metrics={['psnr']} available_metrics={kpi_metrics}/>);
+    const [row_1] = screen.getAllByRole('row').slice(3);
+    expect(cells(row_1).map(td => td.textContent)).toEqual(['32.6', '31.4']);
+    expect(row_1.querySelector('.side-cell')).toBeNull();
+  });
+});
 
 describe('MetricsSummary', () => {
   // a reference run on the same input as the new run "a"

@@ -135,6 +135,17 @@ export const kpi_column_stats = (outputs, ref_batch, metric) => {
   });
 };
 
+// The Metrics Table's with several results shown: each result's distribution, in the order of `rows`' sides.
+// rows: for each run of the table, its sides' runs (side_runs in src/comparison/sides.js)
+export const sides_column_stats = (rows, nb_sides, metric) => {
+  const columns = Array.from({ length: nb_sides }, (_, side) => rows.map(runs => runs[side].output?.metrics?.[metric.key]));
+  return {
+    sides: columns.map(values => distribution(values, metric)),
+    // the first result with numbers says how many decimals: the others are close
+    decimals: columns.map(values => column_decimals(values, metric)).find(decimals => decimals !== null) ?? null,
+  };
+};
+
 // The Metrics Diff's: how the runs changed
 export const diff_column_stats = (outputs, ref_batch, metric) => {
   const table = table_cache(outputs, ref_batch);
