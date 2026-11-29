@@ -3,11 +3,13 @@
 // A row is {key, mode, values}: the parameter as the code reads it, how to try it ('values': each value, in every
 // combination with the other rows of its set), and the values. A set is a list of rows: every combination of its
 // values runs. Several sets run one after the other ("values that go together").
-// The model is {sets: [[row]]}, or, for text the table can't show (a function, invalid JSON), {sets: null, text, reason}.
+// The model is {sets: [[row]]}, or, for text the table can't show (code, invalid JSON), {sets: null, text, reason}:
+// reason 'function' for code that returns parameters (code.js), 'invalid' with the `error` and its `line` if known.
 //
 // The form stores the text (what the JSON editor shows), the table edits the model: they are two views of it.
 // The server gets `tuning_search.parameter_search`: {key: [values]}, or a list of those (model_to_parameters).
 import { compact_json } from './values';
+import { evaluate_code } from './code';
 
 const is_object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const wrap = value => Array.isArray(value) ? value : [value];
@@ -15,14 +17,11 @@ const wrap = value => Array.isArray(value) ? value : [value];
 export const row = (key = '', values = []) => ({ key, mode: 'values', values });
 export const empty_model = () => ({ sets: [[]] });
 
-// A function that returns the parameters, like the text editor always accepted: run when the text isn't JSON
-const run_function = text => {
-  try {
-    return Function(text)();
-  } catch {
-    return undefined;
-  }
-};
+// Code that returns the parameters, like the text editor always accepted: run when the text isn't JSON
+const run_function = text => evaluate_code(text).value;
+
+// Text that is meant as JSON, not code: JSON's error says more
+const looks_like_json = text => /^\s*[[{"]/.test(text) && !/\breturn\b|=>|\bfunction\b|\b(const|let|var)\s/.test(text);
 
 const sets_of = parameters => (Array.isArray(parameters) ? parameters : [parameters])
   .filter(is_object)
@@ -34,7 +33,9 @@ const sets_of = parameters => (Array.isArray(parameters) ? parameters : [paramet
  */
 export const model_from_parameters = parameters => {
   if (parameters === null || parameters === undefined) return empty_model();
-  if (!is_object(parameters) && !(Array.isArray(parameters) && parameters.every(is_object))) return { sets: null, text: JSON.stringify(parameters), reason: 'invalid' };
+  if (!is_object(parameters) && !(Array.isArray(parameters) && parameters.every(is_object))) {
+    return { sets: null, text: JSON.stringify(parameters), reason: 'invalid', error: 'Give {"parameter": [values]}, or a list of those', line: null };
+  }
   const sets = sets_of(parameters);
   return { sets: sets.length ? sets : [[]] };
 };
@@ -55,13 +56,19 @@ export const model_from_text = text => {
   let parsed;
   try {
     parsed = JSON.parse(text);
-  } catch {
-    const result = run_function(text);
-    return { sets: null, text, reason: is_object(result) || Array.isArray(result) ? 'function' : 'invalid' };
+  } catch (json_error) {
+    const { error, line } = evaluate_code(text);
+    if (!error) return { sets: null, text, reason: 'function' };
+    return looks_like_json(text)
+      ? { sets: null, text, reason: 'invalid', error: `Not valid JSON: ${json_error.message}`, line: null }
+      : { sets: null, text, reason: 'invalid', error, line };
   }
   const model = model_from_parameters(parsed);
   return model.sets ? model : { ...model, text };
 };
+
+/** Whether the text is code, that the editor shows as JavaScript, rather than JSON */
+export const is_code = model => model?.reason === 'function' || (model?.reason === 'invalid' && !looks_like_json(model.text ?? ''));
 
 // The rows that say something: a key and values to try
 export const filled_rows = rows => rows.filter(r => r.key.trim() && r.values.length > 0);

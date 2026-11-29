@@ -164,6 +164,50 @@ describe('TuningForm', () => {
     await waitFor(() => expect(screen.getByTestId('tuning-start')).toBeDisabled());
   });
 
+  it('runs code that returns the values to try: its result, its errors, and its result in the table', async () => {
+    usePrefsStore.getState().updateTuning('proj', { experiment_name: 'exp', selected_group: 'nightly', values_mode: 'text' });
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(url => url.startsWith('/api/v1/tests/group?')
+      ? json({ tests: [{ input_path: 'a.jpg', configurations: ['base'] }] })
+      : json({}));
+    renderWithProviders(
+      <TuningForm project="proj" config={config} metrics={metrics} commit={commit} available_tests_files={{}}/>,
+      { user: { is_logged: true, user_name: 'alice' }, siteConfig: {} },
+    );
+    // the example is kept as written (it used to be converted like pasted registers)
+    fireEvent.click(screen.getByText('A function'));
+    const editor = screen.getByTestId('editor-tuning-set');
+    expect(editor.value).toContain('linspace(0, 1, 5)');
+    expect(await screen.findByTestId('tuning-code-result')).toHaveTextContent('The code returns 30 combinations.');
+    expect(screen.getByTestId('tuning-code-preview')).toHaveTextContent('"my_block.strength": [0, 0.25, 0.5, 0.75, 1]');
+    expect(await screen.findByText('Start 30 runs')).toBeInTheDocument();
+
+    // a list of parameter sets
+    fireEvent.change(editor, { target: { value: 'return range(1, 4).map(i => ({low: i, high: [i * 10, i * 20]}))' } });
+    expect(await screen.findByTestId('tuning-code-result')).toHaveTextContent('The code returns 3 parameter sets, 6 combinations.');
+
+    // an error: where, and why Start can't
+    fireEvent.change(editor, { target: { value: 'const a = 1\nreturn {x: [a, missing]}' } });
+    expect(await screen.findByTestId('tuning-code-error')).toHaveTextContent('Line 2: ReferenceError: missing is not defined');
+    expect(screen.getByTestId('tuning-start')).toBeDisabled();
+    expect(screen.getByText(/Fix the values to try first: ReferenceError/)).toBeInTheDocument();
+
+    // what it returns, sent as the parameters, with the code to start from this batch again
+    const code = 'return {threshold: linspace(0.1, 0.2, 3)}';
+    fireEvent.change(editor, { target: { value: code } });
+    fireEvent.click(await screen.findByText('Start 3 runs'));
+    await waitFor(() => expect(fetch.mock.calls.some(([url]) => url === '/api/v1/commit/abcdef12/batch?project=proj')).toBe(true));
+    const [, init] = fetch.mock.calls.find(([url]) => url === '/api/v1/commit/abcdef12/batch?project=proj');
+    expect(JSON.parse(init.body)).toMatchObject({ parameter_search_text: code, tuning_search: { parameter_search: { threshold: [0.1, 0.15, 0.2] } } });
+
+    // its result in the table, and back
+    fireEvent.click(screen.getByText('Edit the result in the table'));
+    expect(usePrefsStore.getState().tuning.proj.parameter_search).toBe('{\n  "threshold": [0.1, 0.15, 0.2]\n}');
+    expect(screen.getByTestId('parameters-table')).toBeInTheDocument();
+    const toast = toaster.show.mock.calls.find(([, key]) => key === 'tuning-code-to-table')[0];
+    act(() => toast.action.onClick());
+    expect(usePrefsStore.getState().tuning.proj.parameter_search).toBe(code);
+  });
+
   it('links to the docs of the site', () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(() => json({ tests: [] }));
     renderWithProviders(<TuningForm project="proj" config={{ inputs: {} }} metrics={metrics} commit={commit} available_tests_files={{}}/>, { siteConfig: { docs_root: '/qa/' } });
@@ -270,9 +314,9 @@ describe('TuningForm', () => {
     expect(screen.getByTestId('parameters-set-1')).toHaveTextContent('2 combinations');
     expect(screen.getByTestId('parameters-summary')).toHaveTextContent('2 parameters, 3 combinations in 2 sets');
 
-    // functions stay text
+    // code stays text
     act(() => usePrefsStore.getState().updateTuning('proj', { parameter_search: 'return {a: [1, 2]}' }));
-    expect(screen.getByTestId('tuning-text-only')).toHaveTextContent('This is a function');
+    expect(screen.getByTestId('tuning-text-only')).toHaveTextContent('This is code');
     expect(screen.queryByTestId('parameters-table')).not.toBeInTheDocument();
     expect(await screen.findByText('4 runs')).toBeInTheDocument();
     fireEvent.click(screen.getByText('start over with the table'));
