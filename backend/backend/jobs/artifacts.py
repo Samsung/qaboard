@@ -57,7 +57,8 @@ def artifacts_left():
   """A filter of CiCommit: the commits whose artifacts are there, or whose deletion had errors"""
   had_errors = and_(
     CiCommit.artifacts_deleted.is_(True),
-    text("coalesce(jsonb_array_length(CASE WHEN jsonb_typeof(ci_commits.data->'artifacts_deleted'->'errors') = 'array' THEN ci_commits.data->'artifacts_deleted'->'errors' END), 0) > 0"),
+    # ::jsonb: data is jsonb since the "moving to jsonb" migration (a no-op cast there), but older databases still have json
+    text("coalesce(jsonb_array_length(CASE WHEN jsonb_typeof(ci_commits.data::jsonb->'artifacts_deleted'->'errors') = 'array' THEN ci_commits.data::jsonb->'artifacts_deleted'->'errors' END), 0) > 0"),
   )
   return or_(CiCommit.artifacts_deleted.isnot(True), had_errors)
 
