@@ -85,6 +85,8 @@ def test_the_api(inputs, client):
     return client.get('/api/v1/inputs', query_string={"project": PROJECT, "live": "0", "sort": "path", **params})
   response = get(only=json.dumps({"iso": ">=800"}), exclude=json.dumps({"sensor": "imx-b"}))
   assert [i['path'] for i in response.get_json()['inputs']] == ['night/b.raw']
+  assert response.get_json()['matched'] == ['only', 'exclude']
+  assert get().get_json()['matched'] == []
   # with the page's own filters, and its facets
   response = get(only=json.dumps({"iso": ">=800"}), meta=json.dumps({"sensor": ["imx-b"]}))
   body = response.get_json()

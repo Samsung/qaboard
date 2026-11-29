@@ -38,6 +38,8 @@ class FakeServer:
     self.collections = {}
     self.requests = []
     self.stale = False
+    # a server from before only/exclude: it ignores them
+    self.old = False
 
   def described(self, name):
     return {"id": 1 + list(self.collections).index(name), "project": PROJECT, "name": name, "ref": name, "latest_version": len(self.collections[name]),
@@ -55,7 +57,8 @@ class FakeServer:
       searched = lambda i: {**(i['data'].get('metadata') or {}), "input_path": f"{i['database']}/{i['path']}", "rel_input_path": i['path']}
       matches = [i for i in self.inputs if (params.get('folder') or '') in f"{i['database']}/{i['path']}"
                  and (not only or match(searched(i), only)) and not (exclude and match(searched(i), exclude))]
-      return response(200, {"inputs": matches[offset:offset + limit], "total": len(matches)})
+      matched = [k for k in ('only', 'exclude') if params.get(k) and not self.old]
+      return response(200, {"inputs": matches[offset:offset + limit], "total": len(matches), **({} if self.old else {"matched": matched})})
     if (method, path) == ('GET', 'collections'):
       return response(200, {"collections": [self.described(name) for name in self.collections]})
     if (method, path) == ('POST', 'collections'):
@@ -125,6 +128,15 @@ class TestFind(DataTestCase):
     from qaboard.input_collections import CollectionError
     with self.assertRaises(CollectionError):
       self.find(only="iso>=800")
+
+  def test_an_older_server_is_refused_rather_than_ignoring_the_filters(self):
+    from qaboard.input_collections import CollectionError
+    self.server.old = True
+    with self.assertRaises(CollectionError) as e:
+      self.find(only={"iso": ">=800"})
+    self.assertIn('older than this qaboard', str(e.exception))
+    # without filters, it works as before
+    self.assertEqual(self.find(), [1, 2, 3, 4])
 
   def test_the_server_filters_paths(self):
     self.assertEqual(self.find(folder='/mnt/data/night', search='raw', database='/mnt/data', deleted_runs=True), [2, 3, 4])

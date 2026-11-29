@@ -152,6 +152,10 @@ def find(only: Optional[Dict[str, Any]] = None, exclude: Optional[Dict[str, Any]
   offset, found = 0, 0
   while limit is None or found < limit:
     answer, server = _call(f"list the inputs of {project}", 'inputs', params={**params, "offset": offset}, project=project, server=server, token=token)
+    for name, wanted in (('only', only), ('exclude', exclude)):
+      if wanted and name not in (answer.get('matched') or []):
+        raise CollectionError(f"QA-Board at {server} doesn't filter inputs by `{name}`: it is older than this qaboard. "
+                              "Upgrade the server, or filter without `only` and `exclude`.", project=project)
     page = [i for i in answer.get('inputs') or [] if isinstance(i, dict) and 'path' in i]
     for i in page:
       data: Dict[str, Any] = i['data'] if isinstance(i.get('data'), dict) else {}

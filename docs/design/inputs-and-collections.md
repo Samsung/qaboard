@@ -233,7 +233,8 @@ token: the server resolves the refs of the batch files' `collections` keys first
 Scripts do what the web app does (`docs/data-plan.md`, "The SDK"): `qaboard.inputs.find(only=, exclude=, search=,
 folder=, database=)` pages `GET /inputs`, which filters: `only`/`exclude` are batch files' filters as SQL
 (`input_collections.match_sql`, in `InputFilters` next to `meta`; `backend/integration_tests/test_input_filters.py`
-checks on PostgreSQL that it keeps the inputs `iterators.match` keeps, for every form of filter); `qaboard.collections.create(name, inputs, shared=False)`,
+checks on PostgreSQL that it keeps the inputs `iterators.match` keeps, for every form of filter. The answer's `matched` lists the filters applied: `find()` refuses a server that
+ignores them, rather than return every input); `qaboard.collections.create(name, inputs, shared=False)`,
 `save(collection, inputs)` / `Collection.save()` (the collection's version is the `base_version`: a 409 says to get
 it again) and `.list()` (a module `__getattr__`: a `def list` would replace the builtin in the module). Inputs are
 given by id or as objects with one. `CollectionInput.metadata` comes from `resolve?metadata=1`, and `absolute_path` is

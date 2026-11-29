@@ -84,8 +84,12 @@ select, **Save as collection** ([how](/docs/user-guide/inputs-and-collections#sa
   import random, qaboard
 
   night = list(qaboard.inputs.find(only={"iso": ">=800"}, exclude={"location": "outdoor"}))
-  collection = qaboard.collections.create("night/sample", random.sample(night, 100), notes="100 of iso >= 800, not outdoor")
-  collection.save([*collection, *more_inputs], notes="Added the new captures")   # version 2
+  collection = qaboard.collections.create("night/sample", random.sample(night, min(100, len(night))),
+                                          notes="100 of iso >= 800, not outdoor")
+
+  # later: add the new captures, as version 2
+  new = qaboard.inputs.find(only={"iso": ">=800"}, folder="/mnt/data/captures/2026-12")
+  collection = collection.save([*collection, *new], notes="Added December's captures")
   ```
 
   A collection made this way is yours only, like those saved in the web app; `shared=True` shares it with the
