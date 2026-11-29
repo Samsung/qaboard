@@ -22,6 +22,8 @@ import { AddedMetricMark } from "./AddedMetricMark";
 import { format, plotly_palette, match_query, metric_info, with_undeclared_metrics } from "../utils";
 import { summary_outputs, metric_values, summary_stats, mixed_parameters, changed_metrics } from "../utils/compare";
 import { useLabels, useSiteConfig } from "../hooks";
+import { format_fixed } from "./metricsTable/stats";
+import { delta_words } from "../comparison/sides";
 
 
 
@@ -38,6 +40,13 @@ const metric_formatter = (value, metric) => {
   //   maximumSignificantDigits: metric?.precision ?? 3,
   // })
 }
+// A metric's value as cards and tables show it: scaled, with the metric's precision, or the `decimals` of its column
+// so that numbers line up, and its unit unless `unit` is false
+const format_metric = (value, metric, { decimals, unit = true } = {}) => {
+  const scaled = value * (metric.scale ?? 1);
+  const text = decimals === undefined ? metric_formatter(scaled, metric) : format_fixed(scaled, decimals, v => metric_formatter(v, metric));
+  return unit ? `${text}${metric.suffix ?? ''}` : text;
+};
 const percent_formatter = new Intl.NumberFormat("en-US", {
   style: "decimal",
   minimumFractionDigits: 0,
@@ -458,6 +467,13 @@ const format_delta = delta_relative => {
   return `${percent > 0 ? "+" : ""}${percent_formatter.format(percent)}%`;
 };
 
+// How a value changed vs the anchor's, where several results are compared (metric_cells in src/comparison/sides.js):
+// "+4%", colored when better or worse, and in words on hover: which way deltas read depends on the anchor
+const AnchorDelta = ({ cell, label, anchor_label, className = 'delta' }) => cell.delta_relative === undefined ? null
+  : <span className={`${className} ${cell.change}`} title={delta_words(label, cell.delta_relative, anchor_label)}>
+    {cell.delta_relative === 0 ? '=' : format_delta(cell.delta_relative)}
+  </span>;
+
 const delta_intent = (delta_relative, smaller_is_better) => {
   if (smaller_is_better === null) return Intent.DEFAULT;
   if (delta_relative > 0.01) return smaller_is_better ? Intent.DANGER : Intent.SUCCESS;
@@ -541,8 +557,9 @@ export {
   MetricTag,
   MetricsTags,
   card_metric_keys,
-  format_delta,
+  AnchorDelta,
   MetricHeader,
   metric_formatter,
+  format_metric,
   percent_formatter,
 };

@@ -1,16 +1,16 @@
 // On a run card, with 3 results or more shown (the new results and 2 references or more): how they compare.
-//   ● new 32.6   ● develop 31.4   ● v2.3 release – no run   ● best AWB 31.7 ≠ config        Details
+//   ● new 32.6 +4%   ● develop ⚓ 31.4   ● v2.3 release  no run   ● best AWB 31.7 +1% ≠ config        Details
 // One line: each result's main metric, and a warning when its run differs from the new run's or is missing.
 // "Details" (or the View options' "Comparison details: Matrices", for all the cards) opens the metrics matrix (values,
-// the best in bold, changes vs the base) and the settings matrix (what differs between the runs).
-// Who is shown, their order, colors and the base come from useComparison().sides (./sides.js).
+// the best in bold, changes vs the anchor) and the settings matrix (what differs between the runs).
+// Who is shown, their order, colors and the anchor come from useComparison().sides (./sides.js).
 import { memo, useState } from "react";
 import styled from "styled-components";
-import { Button, Classes, Tag } from "@blueprintjs/core";
+import { Button, Classes, Icon, Tag } from "@blueprintjs/core";
 
 import { SideLabel } from "../components/SideLabel";
 import { RunBadge } from "../components/tags";
-import { card_metric_keys, format_delta, metric_formatter } from "../components/metrics";
+import { AnchorDelta, card_metric_keys, format_metric } from "../components/metrics";
 import { is_number } from "../utils/compare";
 import { metric_info } from "../utils";
 import { usePrefsStore } from "../stores/prefs";
@@ -35,11 +35,21 @@ const Wrap = styled.div`
     gap: 5px;
     white-space: nowrap;
   }
-  .qa-strip-side.is-base .qa-strip-name {
-    text-decoration: underline;
-    text-decoration-color: var(--side-color);
-    text-underline-offset: 3px;
+  .qa-anchor-mark {
+    margin-left: 4px;
+    color: var(--side-color);
+    vertical-align: middle;
   }
+  .qa-strip-side .qa-anchor-mark {
+    margin-left: 0;
+  }
+  .qa-delta {
+    font-size: 11px;
+    color: var(--qa-text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .qa-delta.better { color: var(--qa-text-success); }
+  .qa-delta.worse { color: var(--qa-text-danger); }
   .qa-dot {
     width: 8px;
     height: 8px;
@@ -95,11 +105,7 @@ const Wrap = styled.div`
   }
   td.qa-metric .qa-delta {
     display: block;
-    font-size: 11px;
-    color: var(--qa-text-muted);
   }
-  td.qa-metric .qa-delta.better { color: var(--qa-text-success); }
-  td.qa-metric .qa-delta.worse { color: var(--qa-text-danger); }
   .is-best .qa-value {
     font-weight: 700;
   }
@@ -132,44 +138,51 @@ const Wrap = styled.div`
 const side_style = side => ({ '--side-color': side.color.css });
 const Side = ({ side }) => <SideLabel color={side.color.css} label={side.label} editable={false}/>;
 
-const value_text = (value, metric) => is_number(value)
-  ? `${metric_formatter(value * (metric.scale ?? 1), metric)}${metric.suffix ?? ''}`
-  : null;
 const direction_text = metric => metric.smaller_is_better === null || metric.smaller_is_better === undefined
   ? null
   : metric.smaller_is_better ? 'lower is better' : 'higher is better';
+// ⚓ after the anchor's name
+const AnchorMark = ({ side }) => side.is_base
+  ? <span className="qa-anchor-mark" role="img" aria-label="the anchor" title={`${side.label} is the anchor: the other results are compared to it`}><Icon icon="anchor" size={10}/></span>
+  : null;
 
-// One line: each result's value of the card's first metric, and what's wrong with its run
-export const SidesStrip = ({ runs, metric }) => <>
-  {metric && <Tag minimal round title={`Each result's ${metric.label}`}>{metric.short_label ?? metric.label}</Tag>}
-  {runs.map(run => {
-    const value = run.output?.metrics?.[metric?.key];
-    const warning = side_warning(run);
-    return <span key={run.key} className={`qa-strip-side ${run.is_base ? 'is-base' : ''}`} style={side_style(run)} data-side={run.key} title={run.is_base ? `${run.label} is the base` : undefined}>
-      <span className="qa-dot" aria-hidden/>
-      <span className="qa-strip-name">{run.label}</span>
-      {metric && run.output && <span className="qa-number">{is_number(value) ? metric_formatter(value * (metric.scale ?? 1), metric) : '–'}</span>}
-      {warning && <Tag minimal intent="warning" className="qa-strip-warning">{warning}</Tag>}
-    </span>;
-  })}
-</>;
+// One line: each result's value of the card's first metric with its change vs the anchor, and what's wrong with its run
+export const SidesStrip = ({ runs, metric }) => {
+  const cells = metric ? metric_cells(runs, metric) : [];
+  const anchor = runs.find(run => run.is_base);
+  return <>
+    {metric && <Tag minimal round title={`Each result's ${metric.label}, and its change vs ${anchor.label}, the anchor`}>{metric.short_label ?? metric.label}</Tag>}
+    {runs.map((run, index) => {
+      const warning = side_warning(run);
+      return <span key={run.key} className="qa-strip-side" style={side_style(run)} data-side={run.key}>
+        <span className="qa-dot" aria-hidden/>
+        <span className="qa-strip-name">{run.label}</span>
+        <AnchorMark side={run}/>
+        {metric && run.output && <span className="qa-number">{is_number(cells[index].value) ? format_metric(cells[index].value, metric, { unit: false }) : '–'}</span>}
+        {metric && <AnchorDelta cell={cells[index]} label={run.label} anchor_label={anchor.label} className="qa-delta"/>}
+        {warning && <Tag minimal intent="warning" className="qa-strip-warning">{warning}</Tag>}
+      </span>;
+    })}
+  </>;
+};
 
-// base: the base's side, for the cells of its column (a row per metric)
-const MetricCell = ({ cell, metric, base }) => {
-  const { value, is_best, delta_relative, change } = cell;
-  const is_base = !!base;
+// in_anchor_column: with a row per metric, the cells of the anchor's column are tinted
+const MetricCell = ({ cell, metric, run, anchor, in_anchor_column = false }) => {
+  const { value, is_best } = cell;
+  const style = in_anchor_column ? side_style(run) : undefined;
   if (value === undefined || value === null)
-    return <td className={`qa-metric ${is_base ? 'is-base' : ''}`} style={base && side_style(base)} aria-label="No value"><span className={Classes.TEXT_MUTED} aria-hidden>–</span></td>;
-  return <td className={['qa-metric', is_base && 'is-base', is_best && 'is-best'].filter(Boolean).join(' ')} style={base && side_style(base)}>
-    <span className="qa-value">{value_text(value, metric) ?? <RunBadge badge={value}/>}</span>
-    {delta_relative !== undefined && <span className={`qa-delta ${change}`}>{delta_relative === 0 ? '=' : format_delta(delta_relative)}</span>}
+    return <td className={`qa-metric ${in_anchor_column ? 'is-base' : ''}`} style={style} aria-label="No value"><span className={Classes.TEXT_MUTED} aria-hidden>–</span></td>;
+  return <td className={['qa-metric', in_anchor_column && 'is-base', is_best && 'is-best'].filter(Boolean).join(' ')} style={style}>
+    <span className="qa-value">{is_number(value) ? format_metric(value, metric) : <RunBadge badge={value}/>}</span>
+    <AnchorDelta cell={cell} label={run.label} anchor_label={anchor.label} className="qa-delta"/>
   </td>;
 };
 
-// Values first, the best in bold; changes are relative to the base, under each value
+// Values first, the best in bold; changes are relative to the anchor, under each value
 // layout: 'auto' | 'results' | 'metrics' (see matrix_rows)
 export const MetricsMatrix = ({ runs, metrics, layout = 'auto' }) => {
   const cells = metrics.map(metric => metric_cells(runs, metric));
+  const anchor = runs.find(run => run.is_base);
   const metric_header = metric => <>{metric.short_label ?? metric.label}{direction_text(metric) && <small>{direction_text(metric)}</small>}</>;
   if (matrix_rows(layout, runs.length, metrics.length) === 'results')
     return <table className="qa-metrics-matrix" data-rows="results">
@@ -179,20 +192,20 @@ export const MetricsMatrix = ({ runs, metrics, layout = 'auto' }) => {
       </tr></thead>
       <tbody>
         {runs.map((run, r) => <tr key={run.key} className={run.is_base ? 'is-base' : undefined} style={side_style(run)}>
-          <th scope="row"><Side side={run}/></th>
-          {metrics.map((metric, m) => <MetricCell key={metric.key} cell={cells[m][r]} metric={metric}/>)}
+          <th scope="row"><Side side={run}/><AnchorMark side={run}/></th>
+          {metrics.map((metric, m) => <MetricCell key={metric.key} cell={cells[m][r]} metric={metric} run={run} anchor={anchor}/>)}
         </tr>)}
       </tbody>
     </table>;
   return <table className="qa-metrics-matrix" data-rows="metrics">
     <thead><tr>
       <th scope="col" aria-label="Metric"/>
-      {runs.map(run => <th scope="col" key={run.key} className={run.is_base ? 'is-base' : undefined} style={side_style(run)}><Side side={run}/></th>)}
+      {runs.map(run => <th scope="col" key={run.key} className={run.is_base ? 'is-base' : undefined} style={side_style(run)}><Side side={run}/><AnchorMark side={run}/></th>)}
     </tr></thead>
     <tbody>
       {metrics.map((metric, m) => <tr key={metric.key}>
         <th scope="row" title={metric.description}>{metric.short_label ?? metric.label}{direction_text(metric) && <small className={Classes.TEXT_MUTED}> {direction_text(metric)}</small>}</th>
-        {runs.map((run, r) => <MetricCell key={run.key} cell={cells[m][r]} metric={metric} base={run.is_base ? run : undefined}/>)}
+        {runs.map((run, r) => <MetricCell key={run.key} cell={cells[m][r]} metric={metric} run={run} anchor={anchor} in_anchor_column={run.is_base}/>)}
       </tr>)}
     </tbody>
   </table>;
@@ -212,13 +225,13 @@ export const SettingsMatrix = ({ runs, onPick }) => {
     </tr></thead>
     <tbody>
       {rows.map(row => <tr key={row.key} className={row.is_base ? 'is-base' : undefined} style={side_style(row)}>
-        <th scope="row"><Side side={row}/></th>
+        <th scope="row"><Side side={row}/><AnchorMark side={row}/></th>
         {row.cells
           ? row.cells.map((cell, index) => <td key={columns[index].key} className={`qa-setting ${cell.differs ? 'differs' : ''}`} title={cell.text}>{cell.text || <span className={Classes.TEXT_MUTED}>–</span>}</td>)
           : <td className="qa-no-run" colSpan={columns.length}>{row.loading ? 'Loading its runs…' : 'No run for this input'}</td>}
         <td>
           {side_warning(row) && row.output && <Tag minimal intent="warning" style={{ marginRight: 6 }}>{side_warning(row)}</Tag>}
-          {row.is_compared && onPick && <Button size="small" variant="minimal" intent="primary" onClick={onPick} style={{ minHeight: 18, fontSize: 12 }}>{row.output ? 'Pick another…' : 'Pick a run…'}</Button>}
+          {row.is_compared && onPick && <Button size="small" variant="minimal" intent="primary" onClick={onPick} style={{ minHeight: 18, fontSize: 12 }}>Pick {row.label}'s run…</Button>}
         </td>
       </tr>)}
     </tbody>

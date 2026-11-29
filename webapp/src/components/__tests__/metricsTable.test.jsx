@@ -7,6 +7,7 @@ import { vi } from 'vitest';
 
 import { TableCompare, TableKpi } from '../tables';
 import { distribution, changes, column_decimals, format_fixed, to_tsv } from '../metricsTable/stats';
+import { sides_tsv } from '../metricsTable/tsv';
 import { renderWithProviders } from '../../test-utils';
 import { copyWithToast } from '../../utils/clipboard';
 
@@ -77,6 +78,18 @@ describe('column statistics', () => {
 
   it('writes tab-separated values that paste into spreadsheets', () => {
     expect(to_tsv([['a\tb', 'line\nbreak'], [1, null]])).toBe('a b\tline break\n1\t');
+  });
+
+  it('copies the table of several results with a column per result of each metric, in their order', () => {
+    const psnr = metric('psnr', { label: 'PSNR', suffix: ' dB' });
+    const time = metric('time', { label: 'Time', scale: 1000, suffix: ' ms' });
+    const output = { test_input_path: 'a.png', configurations: [], metrics: { psnr: 32, time: 0.5 } };
+    const runs = [{ output }, { output: { metrics: { psnr: 31 } } }, { output: undefined }];
+    const tsv = sides_tsv({ rows: [{ output, runs }], metrics: [psnr, time], sides: [{ label: 'new' }, { label: 'develop' }, { label: 'v2.3' }], name: o => o.test_input_path });
+    expect(tsv.split('\n').map(line => line.split('\t'))).toEqual([
+      ['Run', 'Failed', 'PSNR [dB] new', 'PSNR [dB] develop', 'PSNR [dB] v2.3', 'Time [ms] new', 'Time [ms] develop', 'Time [ms] v2.3'],
+      ['a.png', '', '32', '31', '', '500', '', ''],
+    ]);
   });
 });
 

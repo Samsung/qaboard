@@ -4,6 +4,7 @@ import {
   Button,
   Callout,
   Classes,
+  Icon,
   Intent,
   Switch,
   Tag,
@@ -13,7 +14,7 @@ import {
 import { VirtualTbody } from "./VirtualTbody";
 import { PlatformTag, ConfigurationsTags, RunBadges, RunBadge, MismatchTags } from './tags'
 import { RunName, RunOriginsContext, runLabel, runNameShown } from './runNames'
-import { metric_formatter, percent_formatter, format_delta } from "./metrics"
+import { metric_formatter, percent_formatter, format_metric, AnchorDelta } from "./metrics"
 import { AddedMetricMark, addedMetricsHint } from "./AddedMetricMark"
 import { diff_cell, is_number } from "../utils/compare"
 import { metric_info } from "../utils"
@@ -428,27 +429,26 @@ const KpiRow = memo(({ output, output_ref, metrics, metrics_with_refs, rankers, 
 );
 
 // The Metrics Table with 2 references or more shown: each metric has a column per result, in the header's order and
-// colors. The base's column is tinted, the other cells say their change vs the base, the best value of a run is bold.
+// colors. The anchor's column is tinted, the other cells say their change vs the anchor, the best value of a run is bold.
 const side_class = (side, index, extra) => ['side-cell', index === 0 && 'side-first', side.is_base && 'side-base', extra].filter(Boolean).join(' ');
-// the base's cells are tinted with its color
+// the anchor's cells are tinted with its color
 const base_style = side => side.is_base ? { '--side-color': side.color.css } : undefined;
-const SideCell = ({ cell, side, index, metric, decimals }) => {
-  const { value, is_best, delta_relative, change } = cell;
+const SideCell = ({ cell, side, index, metric, decimals, anchor_label }) => {
+  const { value, is_best } = cell;
   if (value === undefined || value === null)
     return <td className={side_class(side, index)} style={base_style(side)} aria-label="No value"><span className="empty" aria-hidden>–</span></td>;
-  const scaled = is_number(value) ? value * (metric.scale ?? 1) : null;
-  return <td className={side_class(side, index, is_best && 'best')} style={base_style(side)} title={scaled === null ? undefined : `${side.label}: ${scaled}${metric.suffix}`}>
-    <span className="value">{scaled === null ? <RunBadge badge={value}/> : format_fixed(scaled, decimals, v => metric_formatter(v, metric))}</span>
-    {delta_relative !== undefined && <span className={`delta ${change}`}>{delta_relative === 0 ? '=' : format_delta(delta_relative)}</span>}
+  return <td className={side_class(side, index, is_best && 'best')} style={base_style(side)} title={is_number(value) ? `${side.label}: ${value * (metric.scale ?? 1)}${metric.suffix}` : undefined}>
+    <span className="value">{is_number(value) ? format_metric(value, metric, { decimals, unit: false }) : <RunBadge badge={value}/>}</span>
+    <AnchorDelta cell={cell} label={side.label} anchor_label={anchor_label}/>
   </td>;
 };
 
-const SidesRow = memo(({ output, runs, metrics, decimals, index, measure }) =>
+const SidesRow = memo(({ output, runs, metrics, decimals, anchor_label, index, measure }) =>
   <tr data-index={index} ref={measure} data-failed={output.is_failed ? '' : undefined}>
     <RowHeaderCell output={output} />
     {metrics.map(m => {
       const cells = metric_cells(runs, m);
-      return runs.map((run, i) => <SideCell key={`${m.key} ${run.key}`} cell={cells[i]} side={run} index={i} metric={m} decimals={decimals[m.key]}/>);
+      return runs.map((run, i) => <SideCell key={`${m.key} ${run.key}`} cell={cells[i]} side={run} index={i} metric={m} decimals={decimals[m.key]} anchor_label={anchor_label}/>);
     })}
   </tr>
 );
@@ -491,18 +491,19 @@ const TableSides = ({ sides, ref_batch, outputs, metrics_, hidden_count, added_h
                   sorting={sorting}
                   onSort={onSort}
                   hint={[
-                    `A column per result shown. Under each value, its change vs ${base.label}, the base. Each run's best value is bold.`,
+                    `A column per result shown. Under each value, its change vs ${base.label}, the anchor. Each run's best value is bold.`,
                     added_hints[m.key],
                   ].filter(Boolean).join(' ')}
                   sorts_by={`the ${sides[0].label} runs' values`}
+                  note={`Δ vs ${base.label}`}
                 />
               ))}
             </tr>
             <tr className="stick stick-last">
               {runs_header.count}
               {metrics_.map(m => sides.map((side, i) =>
-                <th scope="col" key={`${m.key} ${side.key}`} className={['side-header', i === 0 && 'side-first', side.is_base && 'side-base'].filter(Boolean).join(' ')} style={side_style(side)} title={side.is_base ? `${side.label} is the base` : undefined}>
-                  <span className="dot" aria-hidden/>{side.label}
+                <th scope="col" key={`${m.key} ${side.key}`} className={['side-header', i === 0 && 'side-first', side.is_base && 'side-base'].filter(Boolean).join(' ')} style={side_style(side)} title={side.is_base ? `${side.label} is the anchor: the other results are compared to it` : undefined}>
+                  <span className="dot" aria-hidden/>{side.label}{side.is_base && <Icon icon="anchor" size={10} style={{ marginLeft: 4 }} aria-label="the anchor"/>}
                 </th>
               ))}
             </tr>
@@ -515,7 +516,7 @@ const TableSides = ({ sides, ref_batch, outputs, metrics_, hidden_count, added_h
             </tr>
           </thead>
           <VirtualTbody items={rows} renderRow={(row, index, measure) =>
-            <SidesRow key={row.id} index={index} measure={measure} output={row.output} runs={row.runs} metrics={metrics_} decimals={decimals}/>
+            <SidesRow key={row.id} index={index} measure={measure} output={row.output} runs={row.runs} metrics={metrics_} decimals={decimals} anchor_label={base.label}/>
           }/>
         </Table>
       </TableScroller>
