@@ -444,6 +444,11 @@ def run(ctx, input_path, output_path, keep_previous, no_postprocess, forwarded_a
         except KeyboardInterrupt:
           mark_aborted(run_context)
           raise
+        except Exception:
+          # a bug of qa's, or of the project's metrics: QA-Board must still hear that the run ended
+          if not getattr(run_context, 'end_sent', False):
+            mark_aborted(run_context, message="qa could not save the run's results: marked as failed.")
+          raise
 
 
 # What the run uses of its machine (qaboard/system_metrics.py). One run per process.
@@ -701,6 +706,7 @@ def notify_run_ended(run_context, **kwargs):
   if local_changes_data():
     kwargs['data'] = {**(kwargs.get('data') or {}), **local_changes_data()}
   answer = notify_qa_database(**run_context.obj, **kwargs, is_pending=False, is_running=False)
+  run_context.end_sent = True
   obj = run_context.obj
   # runs in a shared storage keep their files: like files not sent, only uploads fail CI for it
   _run_end_lost = answer is None and sends_files(obj)
@@ -709,10 +715,10 @@ def notify_run_ended(run_context, **kwargs):
   return answer
 
 
-def mark_aborted(run_context):
+def mark_aborted(run_context, message='The run was aborted: marked as failed.'):
   """Saves that the run failed after it was interrupted, in metrics.json and in QA-Board."""
   with ignored_signals():
-    ui.error('The run was aborted: marked as failed.')
+    ui.error(message)
     metrics_path = run_context.output_dir / 'metrics.json'
     metrics = {}
     try:
@@ -733,6 +739,12 @@ def mark_aborted(run_context):
       finish_upload(run_context)
       notify_run_ended(run_context, metrics=metrics, is_failed=True)
     stop_system_metrics()
+
+
+def metric_value(value):
+  """`json.dumps`'s `default`: metrics that aren't plain JSON, e.g. numpy's"""
+  from .active_run import _jsonable
+  return _jsonable(value)
 
 
 def postprocess_(runtime_metrics, run_context, skip=False, save_manifests_in_database=False, print_summary=False):
@@ -773,17 +785,24 @@ def postprocess_(runtime_metrics, run_context, skip=False, save_manifests_in_dat
     metrics['is_failed'] = False
 
   if (run_context.output_dir / 'metrics.json').exists():
-    with (run_context.output_dir / 'metrics.json').open('r') as f:
-      previous_metrics = json.load(f)
-      metrics = {
-        **previous_metrics,
-        **metrics,
-      }
+    try:
+      with (run_context.output_dir / 'metrics.json').open('r') as f:
+        previous_metrics = json.load(f)
+    except ValueError as e:
+      # e.g. the project's code wrote it half
+      ui.warning(f"Could not read {run_context.output_dir / 'metrics.json'}, the run's code wrote it: {e}. It's replaced by the metrics run() returned.")
+      previous_metrics = {}
+    metrics = {
+      **(previous_metrics if isinstance(previous_metrics, dict) else {}),
+      **metrics,
+    }
   # The run's metrics are final: save their values, and how to show them, e.g. Metric(12.3, suffix=" ms") or
   # define_metric, only for the metrics the run returned. See qaboard/metrics.py
   metrics, inline_definitions = split_metrics(metrics)
-  with (run_context.output_dir / 'metrics.json').open('w') as f:
-      json.dump(metrics, f, sort_keys=True, indent=2, separators=(',', ': '))
+  # numpy scalars and arrays (np.float32(0.1)), paths... as JSON: else the run would end without telling QA-Board
+  metrics = json.loads(json.dumps(metrics, default=metric_value))
+  # written at once: a half-written metrics.json fails the run when `qa batch` reads it
+  (run_context.output_dir / 'metrics.json').write_text(json.dumps(metrics, sort_keys=True, indent=2, separators=(',', ': ')))
   metrics_definitions = {}
   try:
     definitions = resolve_definitions(metrics, inline_definitions, run_context.output_dir)
