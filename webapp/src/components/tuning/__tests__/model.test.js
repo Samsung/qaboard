@@ -6,12 +6,17 @@
 import {
   row, model_from_text, model_to_text, model_from_parameters, model_from_values, model_to_parameters, model_keys, set_combinations,
   count_combinations, count_runs,
+  with_code_result,
 } from '../model';
+import { evaluate_code } from '../code';
 import { parse_value, format_value, split_values, range_values, compact_json } from '../values';
 import { transformCDERegisters, model_from_registers } from '../registers';
 import { prefill_form } from '../prefill';
 import { describe_request, form_from_request, request_batches } from '../history';
 import { grid_to_space } from '../optimize_config';
+
+// code runs in a worker in the form: here, right away
+const run = text => with_code_result(model_from_text(text), evaluate_code(text));
 
 describe('the model of the values to try', () => {
   it('reads the text, and says when the table cannot show it', () => {
@@ -52,10 +57,10 @@ describe('the model of the values to try', () => {
     expect(model_to_parameters(model_from_text('[{"a": 1}, {"a": [2]}]'))).toEqual([{ a: [1] }, { a: [2] }]);
     expect(model_to_parameters(model_from_text(''))).toEqual({});
     expect(model_to_parameters(model_from_text('{}'))).toEqual({});
-    // functions run, like they always did; their result goes as the payload
-    expect(model_to_parameters(model_from_text('return {a: [1, 2], b: 3}'))).toEqual({ a: [1, 2], b: [3] });
-    expect(model_to_parameters(model_from_text('return [1, 2, 3].map(i => ({a: i}))'))).toEqual([{ a: [1] }, { a: [2] }, { a: [3] }]);
-    expect(model_to_parameters(model_from_text('throw new Error()'))).toBe(null);
+    // code runs, like it always did; its result goes as the payload
+    expect(model_to_parameters(run('return {a: [1, 2], b: 3}'))).toEqual({ a: [1, 2], b: [3] });
+    expect(model_to_parameters(run('return [1, 2, 3].map(i => ({a: i}))'))).toEqual([{ a: [1] }, { a: [2] }, { a: [3] }]);
+    expect(model_to_parameters(run('throw new Error()'))).toBe(null);
     expect(model_to_parameters(model_from_text('{"a": [1, '))).toBe(null);
   });
 
@@ -75,7 +80,7 @@ describe('the model of the values to try', () => {
     expect(count_combinations(model_from_text(''))).toBe(1);
     expect(count_combinations(model_from_text('{"a": [1, 2], "b": [1, 2, 3]}'))).toBe(6);
     expect(count_combinations(model_from_text('[{"a": 1}, {"a": [1, 2]}]'))).toBe(3);
-    expect(count_combinations(model_from_text('return {a: [1, 2, 3]}'))).toBe(3);
+    expect(count_combinations(run('return {a: [1, 2, 3]}'))).toBe(3);
     expect(count_combinations(model_from_text('not valid'))).toBe(null);
     expect(count_runs({ combinations: 6, tests: 4 })).toEqual({ combinations: 6, runs: 24 });
     expect(count_runs({ combinations: 6, tests: 4, search_type: 'sampler', n_iter: 2 })).toEqual({ combinations: 2, runs: 8 });

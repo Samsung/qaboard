@@ -35,8 +35,9 @@ import Learn from './learn'
 import BatchPicker, { parse_selection, useBatches } from './BatchPicker'
 import ParametersTable from './ParametersTable'
 import StartFrom from './StartFrom'
-import { model_from_text, model_from_parameters, model_to_parameters, model_to_text, count_combinations, count_runs, is_code } from './model'
+import { model_from_text, model_from_parameters, model_to_parameters, model_to_text, count_combinations, count_runs, is_code, with_code_result } from './model'
 import { setup_code_editor } from './code'
+import { useCodeResult } from './code_runner'
 import CodeStatus from './CodeStatus'
 import { convert_register_pastes } from './registers'
 import { form_from_request } from './history'
@@ -252,7 +253,10 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
   const user = logged_user.user_name || form.user || default_user;
 
   // the values to try: one model, that the table and the text show (model.js)
-  const model = useMemo(() => model_from_text(parameter_search), [parameter_search]);
+  const text_model = useMemo(() => model_from_text(parameter_search), [parameter_search]);
+  // code runs in a worker, stopped if it takes too long: its result comes a moment later
+  const code_result = useCodeResult(search_type !== 'optimize' && text_model.reason === 'function' ? parameter_search : null);
+  const model = useMemo(() => with_code_result(text_model, code_result), [text_model, code_result]);
   const all_combinations = useMemo(() => count_combinations(model), [model]);
   // Monaco has no JSON mode out of the box, YAML reads it
   const language = is_code(model) ? 'javascript' : 'yaml';
@@ -346,17 +350,17 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
   const error_line = model.sets ? null : model.line;
   const error_message = model.sets ? null : model.error;
   useEffect(() => {
-    const text_model = editor?.editor?.getModel?.();
-    if (!text_model || !editor.monaco?.editor?.setModelMarkers) return;
-    const markers = error_line && error_line <= text_model.getLineCount() ? [{
+    const editor_model = editor?.editor?.getModel?.();
+    if (!editor_model || !editor.monaco?.editor?.setModelMarkers) return;
+    const markers = error_line && error_line <= editor_model.getLineCount() ? [{
       severity: editor.monaco.MarkerSeverity.Error,
       message: error_message,
       startLineNumber: error_line,
-      startColumn: text_model.getLineFirstNonWhitespaceColumn(error_line) || 1,
+      startColumn: editor_model.getLineFirstNonWhitespaceColumn(error_line) || 1,
       endLineNumber: error_line,
-      endColumn: text_model.getLineMaxColumn(error_line),
+      endColumn: editor_model.getLineMaxColumn(error_line),
     }] : [];
-    editor.monaco.editor.setModelMarkers(text_model, 'qaboard-tuning-code', markers);
+    editor.monaco.editor.setModelMarkers(editor_model, 'qaboard-tuning-code', markers);
   }, [editor, error_line, error_message, parameter_search]);
   // what the code returns, in the table: the toast puts the code back
   const codeToTable = () => {
@@ -548,6 +552,7 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
     : selection.length === 0 ? "Choose the tests to run, in step 1"
     : (tests.length === 0 && !unlisted) ? "The batch has no tests: step 1 says why"
     : search_type === "optimize" ? (optimize_errors.length > 0 ? "Fix the automated tuning's configuration first: step 2 says what's missing" : undefined)
+    : model.pending ? "Running the code of the values to try…"
     : invalid ? `Fix the values to try first: ${model.error ?? 'they are not valid'}`
     : total_runs > MAX_RUNS ? `Too many runs: ${total_runs} (at most ${MAX_RUNS}). Run a random sample, or fewer tests.`
     : undefined;

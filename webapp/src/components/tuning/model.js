@@ -4,21 +4,19 @@
 // combination with the other rows of its set), and the values. A set is a list of rows: every combination of its
 // values runs. Several sets run one after the other ("values that go together").
 // The model is {sets: [[row]]}, or, for text the table can't show (code, invalid JSON), {sets: null, text, reason}:
-// reason 'function' for code that returns parameters (code.js), 'invalid' with the `error` and its `line` if known.
+// reason 'function' for code (code.js), 'invalid' with the `error` and its `line` if known. Code isn't run here: it
+// runs in a worker (code_runner.js), and with_code_result adds what it returned (`result`), or its error.
 //
 // The form stores the text (what the JSON editor shows), the table edits the model: they are two views of it.
 // The server gets `tuning_search.parameter_search`: {key: [values]}, or a list of those (model_to_parameters).
 import { compact_json } from './values';
-import { evaluate_code } from './code';
+import { check_code } from './code';
 
 const is_object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const wrap = value => Array.isArray(value) ? value : [value];
 
 export const row = (key = '', values = []) => ({ key, mode: 'values', values });
 export const empty_model = () => ({ sets: [[]] });
-
-// Code that returns the parameters, like the text editor always accepted: run when the text isn't JSON
-const run_function = text => evaluate_code(text).value;
 
 // Text that is meant as JSON, not code: JSON's error says more
 const looks_like_json = text => /^\s*[[{"]/.test(text) && !/\breturn\b|=>|\bfunction\b|\b(const|let|var)\s/.test(text);
@@ -57,14 +55,25 @@ export const model_from_text = text => {
   try {
     parsed = JSON.parse(text);
   } catch (json_error) {
-    const { error, line } = evaluate_code(text);
-    if (!error) return { sets: null, text, reason: 'function' };
-    return looks_like_json(text)
-      ? { sets: null, text, reason: 'invalid', error: `Not valid JSON: ${json_error.message}`, line: null }
-      : { sets: null, text, reason: 'invalid', error, line };
+    // code that compiles runs in a worker; else the error, JSON's for what looks like JSON
+    const invalid = check_code(text);
+    if (!invalid) return { sets: null, text, reason: 'function' };
+    const error = looks_like_json(text) ? `Not valid JSON: ${json_error.message}` : invalid.error;
+    return { sets: null, text, reason: 'invalid', error, line: null };
   }
   const model = model_from_parameters(parsed);
   return model.sets ? model : { ...model, text };
+};
+
+/**
+ * The model of code, with what it returned (useCodeResult): {...model, result}, {...model, pending: true} while it
+ * runs, or reason 'invalid' with its error. Other models are as they are.
+ */
+export const with_code_result = (model, code_result) => {
+  if (!model || model.sets || model.reason !== 'function' || !code_result) return model;
+  if (code_result.pending) return { ...model, pending: true };
+  if (code_result.error) return { ...model, reason: 'invalid', error: code_result.error, line: code_result.line ?? null };
+  return { ...model, result: code_result.value };
 };
 
 /** Whether the text is code, that the editor shows as JavaScript, rather than JSON */
@@ -89,12 +98,13 @@ export const model_to_text = model => {
 
 /**
  * What the server gets as `tuning_search.parameter_search`: {key: [values]}, a list of them, {} for no tuning, or
- * null when the text is invalid (a function is run, like before).
+ * null when the text is invalid, or code that didn't run yet.
  */
 export const model_to_parameters = model => {
   if (!model?.sets) {
-    if (model?.reason !== 'function') return null;
-    const result = run_function(model.text);
+    // code: what it returned, once it ran
+    if (model?.reason !== 'function' || !('result' in model)) return null;
+    const result = model.result;
     if (Array.isArray(result) && result.every(is_object)) return result.map(set => Object.fromEntries(Object.entries(set).map(([k, v]) => [k, wrap(v)])));
     if (is_object(result)) return Object.fromEntries(Object.entries(result).map(([k, v]) => [k, wrap(v)]));
     return null;

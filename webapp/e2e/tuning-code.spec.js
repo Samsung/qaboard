@@ -76,6 +76,13 @@ test('values to try written as JavaScript', async ({ page }) => {
   await expect(editor.locator('.squiggly-error')).not.toHaveCount(0);
   await expect(page.getByTestId('tuning-start')).toBeDisabled();
 
+  // code that never ends is stopped, and the page keeps working
+  await replace('let i = 0\nwhile (i < 10) {}\nreturn {a: [i]}');
+  await expect(page.getByTestId('tuning-code-error')).toContainText('ran for more than 2 s and was stopped');
+  await expect(page.getByTestId('tuning-start')).toBeDisabled();
+  await replace('return {a: range(3)}');
+  await expect(page.getByTestId('tuning-code-result')).toContainText('3 combinations');
+
   // pasted code is kept as it is
   const code = 'samples = 4;\nconst values = range(samples).map(i => i * 10);\nreturn {"block.gain": values}';
   await paste(code);

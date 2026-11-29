@@ -1,5 +1,5 @@
 // The values to try written as JavaScript, for people who generate them with code instead of listing them.
-// It runs in the page, like the text editor always did. What it may be:
+// It runs in a worker, stopped after a time limit (code_runner.js). What it may be:
 // - a function body that returns them: `return {gain: range(0, 10)}`, or a list of parameter sets
 // - an expression: an arrow function `() => ({...})`, a list `[...]`, an object with comments or unquoted keys
 // Helpers it can call, like numpy's: range, linspace, geomspace (`code_helpers`, described in `code_helpers_dts`).
@@ -102,67 +102,49 @@ const shape_error = value => {
   return `The code returns ${shown}: return {"parameter": [values]}, or a list of those`;
 };
 
-// Code that never ends would freeze the page each time it opens, since the form keeps the text: we remember the code
-// that is running, and don't run it again if it didn't finish
-const RUNNING_KEY = 'qaboard.tuning.code-running';
-const storage = () => {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    return null;
-  }
+// Runs the code: {value} or {error, line}
+const run = text => {
+  // a function body: `... return {...}`
+  const body = compile(text);
+  const as_body = body.run ? call(body, 0) : null;
+  if (as_body && !as_body.error && as_body.value !== undefined) return { value: as_body.value };
+  // an expression: `{a: [1, 2]}`, `[...]`, `() => ({...})`
+  const expression = compile(`return (\n${text}\n);`);
+  const as_expression = expression.run ? call(expression, 1) : null;
+  if (as_expression && !as_expression.error && as_expression.value !== undefined) return { value: as_expression.value };
+  // say what's wrong with what they most likely meant
+  const meant_body = /\breturn\b/.test(text) || !as_expression;
+  const failed = meant_body ? (as_body ?? body) : (as_expression ?? expression);
+  if (failed.error) return { error: message_of(failed.error), line: failed.line ?? null };
+  return { value: undefined };
 };
-const hash = text => {
-  let h = 5381;
-  for (let i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
-  return `${text.length}:${h.toString(36)}`;
-};
-
-const evaluate_uncached = text => {
-  const store = storage();
-  const id = hash(text);
-  try {
-    if (store?.getItem(RUNNING_KEY) === id) {
-      return { error: "This code didn't finish the last time it ran: it may loop forever. Change it to run it again." };
-    }
-  } catch { /* storage refused */ }
-  try {
-    store?.setItem(RUNNING_KEY, id);
-  } catch { /* storage refused */ }
-  try {
-    // a function body: `... return {...}`
-    const body = compile(text);
-    const as_body = body.run ? call(body, 0) : null;
-    if (as_body && !as_body.error && as_body.value !== undefined) return { value: as_body.value };
-    // an expression: `{a: [1, 2]}`, `[...]`, `() => ({...})`
-    const expression = compile(`return (\n${text}\n);`);
-    const as_expression = expression.run ? call(expression, 1) : null;
-    if (as_expression && !as_expression.error && as_expression.value !== undefined) return { value: as_expression.value };
-    // say what's wrong with what they most likely meant
-    const meant_body = /\breturn\b/.test(text) || !as_expression;
-    const failed = meant_body ? (as_body ?? body) : (as_expression ?? expression);
-    if (failed.error) return { error: message_of(failed.error), line: failed.line ?? null };
-    return { value: undefined };
-  } finally {
-    try {
-      store?.removeItem(RUNNING_KEY);
-    } catch { /* storage refused */ }
-  }
-};
-
-// The form reads the model several times per change: the code runs once per text
-let last = { text: null, result: null };
 
 /**
- * Runs the code people wrote. Returns {value} with what it returns, if it has the expected shape, or {error, line}:
- * the message, and the line of the code where it threw when the browser says.
+ * Runs the code people wrote, here and now: code_runner.js runs it in a worker, with a time limit. Returns {value}
+ * with what it returns, if it has the expected shape, or {error, line}: the message, and the line of the code where
+ * it threw when the browser says.
  */
+export const run_code = text => {
+  const { value, error, line = null } = run(text);
+  if (error) return { error, line };
+  const wrong_shape = shape_error(value);
+  return wrong_shape ? { error: wrong_shape, line: null } : { value };
+};
+
+/** Whether the code compiles, without running it (that can't hang): null, or {error} */
+export const check_code = text => {
+  const body = compile(text);
+  if (body.run) return null;
+  if (compile(`return (\n${text}\n);`).run) return null;
+  return { error: message_of(body.error), line: null };
+};
+
+// The previous form runs the code where it is, and many times per change: once per text
+let last = { text: null, result: null };
+/** run_code, remembering the last text. Only for the previous form: code that never ends freezes the page. */
 export const evaluate_code = text => {
-  if (last.text === text) return last.result;
-  const { value, error, line = null } = evaluate_uncached(text);
-  const result = error ? { error, line } : (shape_error(value) ? { error: shape_error(value), line: null } : { value });
-  last = { text, result };
-  return result;
+  if (last.text !== text) last = { text, result: run_code(text) };
+  return last.result;
 };
 
 let monaco_ready = false;

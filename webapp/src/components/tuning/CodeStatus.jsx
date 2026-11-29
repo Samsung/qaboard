@@ -12,6 +12,9 @@ const plural = (n, word, words = `${word}s`) => `${n} ${n === 1 ? word : words}`
  */
 const CodeStatus = ({ model, parameters, combinations, onToTable }) => {
   if (model?.sets || !model) return null;
+  if (model.pending) return <div className={`qa-code-status ${Classes.TEXT_MUTED}`} data-testid="tuning-code-running" role="status" style={{ margin: '6px 0' }}>
+    Running the code…
+  </div>;
   if (model.reason !== 'function') {
     if (!model.error) return null;
     return <div className="qa-code-status" data-testid="tuning-code-error" role="status" style={{ color: 'var(--qa-text-danger)', margin: '6px 0', display: 'flex', gap: 6, alignItems: 'baseline' }}>

@@ -66,8 +66,9 @@ lazily, and their CSS doesn't leak. Don't import the app from them.
   `ParallelCoordinatesPlot.jsx` loads `viewers/parallel/` lazily (canvas, no Plotly).
 - **Run Tests / Tuning**: `components/tuning/forms.jsx`. The values to try have one model (`model.js`: rows
   `{key, mode, values}`, to and from the text and the server's `tuning_search`, run counts); `values.js` reads what
-  people type (an unused `description` argument, for parameters projects will describe); `registers.js` is one site's
-  register paste, kept apart; `prefill.js` is the one way to fill the form (previous batch, Run again, Tuning
+  people type (an unused `description` argument, for parameters projects will describe); `code.js` runs the JavaScript people
+  write instead (helpers, errors), in a worker stopped after 2 s (`code_runner.js`); `registers.js` is one site's
+  register paste (only real pastes of `key=value` lines), kept apart; `prefill.js` is the one way to fill the form (previous batch, Run again, Tuning
   Analysis, a run's parameters, links with `?prefill=`: `prefill_link.js` checks them, `LinkPrefill.jsx` applies
   them). `BatchPicker.jsx` lists the batches, `BatchesForThisRun.jsx` sends changed definitions for one run
   (`batches_files`). The previous form is `LegacyTuningForm.jsx`, chosen in `FormVersion.jsx` (usage

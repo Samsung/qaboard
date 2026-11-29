@@ -570,11 +570,9 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
 - "How far apart" in the image viewer is the mean difference of the displayed views (8-bit, at screen resolution), not
   of the files: a guide, not a bit-accuracy check. Images with another aspect ratio than the anchor's are compared at
   the same width, so their bottoms don't match. [M, behaviour]
-- Run Tests / Tuning runs the JavaScript people write for the values to try in the page, synchronously, at each change
-  (`components/tuning/code.js`, like the form always did): code that never ends (`while (i < 10) {}` while typing,
-  since the editor closes braces) freezes the tab once. The form remembers code that didn't finish and doesn't run it
-  again, so the page opens. A Web Worker with a time limit would avoid the freeze, but makes the model of the values
-  asynchronous. "Start from a previous batch" also runs the code of the batches it lists. [M, behaviour]
+- Run Tests / Tuning runs the JavaScript people write for the values to try in a worker, stopped after 2 s
+  (`components/tuning/code_runner.js`). The previous form (`LegacyTuningForm.jsx`) still runs it in the page, at each
+  change: code that never ends freezes the tab there. It goes away with that form. [S, behaviour]
 
 ## Deployments, services, charts
 

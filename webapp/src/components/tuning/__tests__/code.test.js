@@ -2,16 +2,17 @@
  * The values to try written as JavaScript (code.js), and the register lines people paste (registers.js).
  * Run with: cd webapp && npm test -- tuning/__tests__/code
  */
+import { renderHook, waitFor, act, cleanup } from '@testing-library/react';
+
 import { evaluate_code, code_helpers, setup_code_editor } from '../code';
-import { model_from_text, model_to_parameters, count_combinations, is_code } from '../model';
+import { useCodeResult, reset_code_runner, TIMEOUT_MS, timeout_error } from '../code_runner';
+import { model_from_text, model_to_parameters, count_combinations, is_code, with_code_result } from '../model';
 import { looks_like_registers, convert_register_pastes } from '../registers';
 import templates from '../templates';
 
 const { range, linspace, geomspace } = code_helpers;
 
 describe('code that returns the values to try', () => {
-  afterEach(() => localStorage.clear());
-
   it('runs a function body, like the text editor always did', () => {
     expect(evaluate_code('return {a: [1, 2]}')).toEqual({ value: { a: [1, 2] } });
     // implicit globals and several returns, like the previous example
@@ -50,31 +51,25 @@ describe('code that returns the values to try', () => {
     expect(evaluate_code('return [1, 2]').error).toMatch(/returns \[1,2\]/);
   });
 
-  it("doesn't run again code that didn't finish: it would freeze the page each time the form opens", () => {
-    // code that froze the page: its marker stayed, since the page was closed while it ran
-    const text = 'return {a: 1} // as if it looped forever';
-    const setItem = vi.spyOn(Storage.prototype, 'setItem');
-    expect(evaluate_code(text).value).toEqual({ a: 1 });
-    const [key, id] = setItem.mock.calls.at(-1);
-    setItem.mockRestore();
-    expect(localStorage.getItem(key)).toBe(null);
-    // the page opens again
-    expect(evaluate_code('return {b: 1}').value).toEqual({ b: 1 });
-    localStorage.setItem(key, id);
-    expect(evaluate_code(text).error).toMatch(/didn't finish the last time/);
-    // other code runs
-    expect(evaluate_code('return {a: 2}').value).toEqual({ a: 2 });
-  });
-
   it('the example runs', () => {
-    const model = model_from_text(templates.function);
+    const model = with_code_result(model_from_text(templates.function), evaluate_code(templates.function));
     expect(model.reason).toBe('function');
     expect(count_combinations(model)).toBe(30);
     expect(model_to_parameters(model)).toEqual({ 'my_block.enable': [0, 1], 'my_block.strength': [0, 0.25, 0.5, 0.75, 1], 'my_block.kernel': [3, 5, 7] });
   });
 
   it('the model keeps the error, and the editor shows code as JavaScript', () => {
-    expect(model_from_text('return {a: [x]}')).toMatchObject({ sets: null, reason: 'invalid', error: expect.stringMatching(/x is not defined/), line: 1 });
+    // code isn't run to read the text: it runs in a worker, and its result or error comes after
+    const code = model_from_text('return {a: [x]}');
+    expect(code).toEqual({ sets: null, text: 'return {a: [x]}', reason: 'function' });
+    expect(model_to_parameters(code)).toBe(null);
+    expect(count_combinations(code)).toBe(null);
+    expect(with_code_result(code, { pending: true })).toMatchObject({ reason: 'function', pending: true });
+    expect(model_to_parameters(with_code_result(code, { pending: true }))).toBe(null);
+    expect(with_code_result(code, evaluate_code(code.text))).toMatchObject({ sets: null, reason: 'invalid', error: expect.stringMatching(/x is not defined/), line: 1 });
+    expect(model_to_parameters(with_code_result(code, { value: { a: 1 } }))).toEqual({ a: [1] });
+    // code that doesn't compile says so at once
+    expect(model_from_text('return {a: [1, 2}')).toMatchObject({ reason: 'invalid', error: expect.stringMatching(/SyntaxError/) });
     expect(model_from_text('{"a": [1, ')).toMatchObject({ reason: 'invalid', error: expect.stringMatching(/^Not valid JSON/) });
     expect(is_code(model_from_text('{"a": [1, '))).toBe(false);
     expect(is_code(model_from_text('return {a: [x]}'))).toBe(true);
@@ -86,6 +81,59 @@ describe('code that returns the values to try', () => {
     const defaults = { addExtraLib: vi.fn() };
     setup_code_editor({ typescript: { javascriptDefaults: defaults } });
     expect(defaults.addExtraLib.mock.calls[0][0]).toMatch(/declare function linspace/);
+  });
+});
+
+describe('code runs in a worker, stopped when it takes too long', () => {
+  // a Worker that answers like code.worker.js, or never: like code that loops forever
+  const fake_worker = ({ answers }) => {
+    const workers = [];
+    class FakeWorker {
+      constructor() { this.terminated = false; workers.push(this); }
+      postMessage({ id, text }) {
+        if (answers) setTimeout(() => !this.terminated && this.onmessage?.({ data: { id, result: evaluate_code(text) } }), 10);
+      }
+      terminate() { this.terminated = true; }
+    }
+    vi.stubGlobal('Worker', FakeWorker);
+    return workers;
+  };
+  afterEach(() => {
+    // unmounted first: without the fake Worker, they would run the endless code here
+    cleanup();
+    reset_code_runner();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it('gives what the code returns, after a moment', async () => {
+    fake_worker({ answers: true });
+    const { result, rerender } = renderHook(({ text }) => useCodeResult(text), { initialProps: { text: 'return {a: range(2)}' } });
+    expect(result.current).toEqual({ pending: true });
+    await waitFor(() => expect(result.current).toEqual({ value: { a: [0, 1] } }));
+    rerender({ text: null });
+    expect(result.current).toBe(null);
+  });
+
+  it('stops code that runs too long, and the page goes on', async () => {
+    vi.useFakeTimers();
+    const workers = fake_worker({ answers: false });
+    const { result } = renderHook(() => useCodeResult('while (true) {}\nreturn {a: 1}'));
+    expect(result.current).toEqual({ pending: true });
+    await act(async () => { vi.advanceTimersByTime(TIMEOUT_MS + 1); });
+    expect(result.current).toEqual({ error: timeout_error, line: null });
+    expect(workers[0].terminated).toBe(true);
+  });
+
+  it('stops the run of text people already changed', async () => {
+    vi.useFakeTimers();
+    const workers = fake_worker({ answers: false });
+    const { result, rerender } = renderHook(({ text }) => useCodeResult(text), { initialProps: { text: 'while (true) {} // 1' } });
+    rerender({ text: 'while (true) {} // 2' });
+    expect(workers[0].terminated).toBe(true);
+    expect(workers).toHaveLength(2);
+    await act(async () => { vi.advanceTimersByTime(TIMEOUT_MS + 1); });
+    expect(result.current.error).toBe(timeout_error);
   });
 });
 
