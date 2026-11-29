@@ -91,11 +91,14 @@ def oidc_callback(provider_id=None):
     user, email = oidc_account(provider, claims, linking_user=linking_user)
     if user.status == 'disabled':
       raise SignInError('user_disabled', f"{user.user_name} is disabled")
+    if linking_user is None and identities.is_unlinked(user, provider.id):
+      raise SignInError('unlinked', f"{user.user_name} unlinked {provider.name} from their account")
     groups = claims.get(provider.claim('groups'))
     # their title, department, organization and picture, at each sign-in
     profiles.from_oidc(user, provider, claims, access_token=access_token, document=oidc.metadata(provider))
     if linking_user is not None:
       identities.record(user, provider.id, claims['sub'], email=email, claims=claims, refresh_token=refresh_token)
+      identities.set_unlinked(user, provider.id, False)
       audit('identity.link', 'user', user.id, user.user_name, meta={"provider": provider.id})
       db_session.commit()
       return redirect(safe_redirect_url(saved.get('next')))
@@ -213,6 +216,10 @@ def unlink_my_identity(identity_id):
   if len(rows) == 1:
     return jsonify({"error": "It's your only way to sign in: add another one first."}), 400
   db_session.delete(row)
-  audit('identity.unlink', 'user', user.id, user.user_name, meta={"provider": row.provider_id})
+  # else the account is still found without it: a local password, an LDAP bind, SAML's user name, OIDC's match_users
+  identities.set_unlinked(user, row.provider_id, True)
+  current = g.get('session_row')
+  signed_out = sessions.revoke_provider(user.id, row.provider_id, except_id=current.id if current is not None else None)
+  audit('identity.unlink', 'user', user.id, user.user_name, meta={"provider": row.provider_id, "sessions_revoked": signed_out})
   db_session.commit()
   return jsonify({"status": "OK"})

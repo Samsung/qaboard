@@ -108,12 +108,14 @@ def revoke_all(user_id: int, except_id: Optional[int] = None) -> int:
   return query.update({"revoked_at": now}, synchronize_session=False)
 
 
-def revoke_provider(user_id: int, provider_id: str) -> int:
+def revoke_provider(user_id: int, provider_id: str, except_id: Optional[int] = None) -> int:
   """Revokes the sessions a user started with a provider, e.g. when the IdP refuses their refresh token. The caller commits."""
   from ..models import UserSession
   now = utcnow()
   query = UserSession.query.filter(UserSession.user_id == user_id, UserSession.provider_id == provider_id,
                                    UserSession.revoked_at.is_(None), UserSession.expires_at > now)
+  if except_id is not None:
+    query = query.filter(UserSession.id != except_id)
   return query.update({"revoked_at": now}, synchronize_session=False)
 
 
