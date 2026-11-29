@@ -324,10 +324,16 @@ def _collect_project_garbage(project, report, now, before, default_after, can_de
 
       nb_outputs = 0
       nb_outputs_deleted = 0
+      nb_pending = 0
       if can_delete_outputs:
           for o in outputs:
               nb_outputs += 1
               if o.deleted:
+                  continue
+              # still running, e.g. a long training on an old commit: its files are being written
+              if o.is_pending:
+                  nb_pending += 1
+                  report.log(f"  keeping {o}: it's still pending", level='debug' if not verbose else 'info')
                   continue
               if verbose:
                   report.log(f"  {o}")
@@ -345,7 +351,8 @@ def _collect_project_garbage(project, report, now, before, default_after, can_de
 
       deleted_artifacts = not artifacts_left(commit)
       summary = {"nb_deleted": 0, "errors": []}
-      if project_can_delete_artifacts and not kept_batches and artifacts_left(commit):
+      # pending runs may use the commit's build: its artifacts go with them, next time
+      if project_can_delete_artifacts and not kept_batches and not nb_pending and artifacts_left(commit):
           report.log("  Deleting artifacts", level='debug')
           # Files that the other subprojects still use are kept
           keep = gc_config_artifacts.get('keep', []) or []

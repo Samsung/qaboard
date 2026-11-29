@@ -139,9 +139,12 @@ class DatabaseReporter(Reporter):
     self.errors = []
     self.saved_errors = 0
     self.cancelled = False
+    # another worker has the job now, or an admin cancelled it without waiting: what we report is dropped
+    self.taken_over = False
     self.flushed_at = None
     with engine.begin() as connection:
       row = connection.execute(Job.__table__.select().where(Job.__table__.c.id == job_id)).mappings().one()
+    self.worker = row['worker']
     # a job that runs again (its worker stopped) keeps counting
     self.progress = dict(row['progress'] or {})
     self.nb_errors = sum((self.progress.get('errors') or {}).values())
@@ -191,14 +194,20 @@ class DatabaseReporter(Reporter):
       with self.engine.begin() as connection:
         if self.errors:
           connection.execute(JobError.__table__.insert(), self.errors)
+        # only while the job is ours: a stale worker (frozen, cut from the database) must not overwrite the progress
+        # of the worker that resumed it, nor keep it alive with heartbeats
         cancelled = connection.execute(
-          jobs.update().where(jobs.c.id == self.job_id)
+          jobs.update().where(jobs.c.id == self.job_id, jobs.c.status == 'running', jobs.c.worker.is_not_distinct_from(self.worker))
           .values(progress=self.progress, log=log_lines, heartbeat_at=now)
           .returning(jobs.c.cancel_requested)
-        ).scalar()
+        ).first()
       self.saved_errors += len(self.errors)
       self.log_lines, self.errors, self.lines = log_lines, [], []
-      self.cancelled = bool(cancelled)
+      if cancelled is None:
+        if not self.taken_over:
+          logger.warning("job %d: it's no longer this worker's (cancelled, or resumed by another worker): stopping", self.job_id, extra={"job_id": self.job_id})
+        self.taken_over = True
+      self.cancelled = self.taken_over or bool(cancelled[0])
     except Exception:
       # e.g. the database restarts: we'll try again with the next flush
       logger.warning("job %d: could not save the progress", self.job_id, exc_info=True, extra={"job_id": self.job_id})

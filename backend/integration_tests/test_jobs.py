@@ -471,6 +471,50 @@ def test_running_jobs_can_be_cancelled_without_waiting(admin, monkeypatch):
   assert done.status == 'cancelled' and done.error is None and done.log[-1]["message"] == 'Its worker stopped too'
 
 
+def test_jobs_resumed_by_another_worker_arent_overwritten(admin, monkeypatch):
+  """A worker that went silent (frozen, cut from the database) comes back after its job was queued again and resumed"""
+  from backend.database import db_session
+  from backend.models import Job
+  from backend.jobs import queue, hard_delete
+  answer = start(admin)
+  seen = {}
+  def silent(params, report):
+    db_session.query(Job).filter(Job.id == answer["id"]).update({"heartbeat_at": now() - datetime.timedelta(hours=1)})
+    db_session.commit()
+    assert queue.requeue_stale() == 1
+    assert queue.claim('other:2') == answer["id"]
+    # the old worker carries on: what it reports is dropped, and it's told to stop
+    report.log("the old worker is still going")
+    # its next flush (they're throttled) finds it isn't its job anymore
+    report.flush(force=True)
+    seen["should_stop"] = report.should_stop()
+  monkeypatch.setattr(hard_delete, 'run', silent)
+  run_jobs()
+  assert seen["should_stop"] is True
+  db_session.expire_all()
+  resumed = db_session.get(Job, answer["id"])
+  assert (resumed.status, resumed.worker, resumed.attempts, resumed.finished_at) == ('running', 'other:2', 2, None)
+  assert not any('still going' in line["message"] for line in resumed.log)
+
+
+def test_cancelling_a_job_a_worker_just_claimed(admin):
+  """The admin's page read it queued, a worker claimed it before the cancel was saved: the worker must still stop"""
+  from backend.database import db_session, engine
+  from backend.models import Job
+  from backend.jobs import queue
+  answer = start(admin)
+  db_session.expire_all()
+  seen_queued = db_session.get(Job, answer["id"])
+  assert seen_queued.status == 'queued'
+  with engine.begin() as connection:
+    connection.execute(Job.__table__.update().where(Job.__table__.c.id == answer["id"]).values(status='running', worker='w:1', heartbeat_at=now()))
+  queue.cancel(seen_queued)
+  db_session.commit()
+  db_session.expire_all()
+  claimed = db_session.get(Job, answer["id"])
+  assert claimed.status == 'running' and claimed.cancel_requested is True and claimed.finished_at is None
+
+
 def test_crashes_are_reported(admin, monkeypatch):
   from backend.jobs import hard_delete
   def crash(params, report):
@@ -710,6 +754,25 @@ def test_garbage_collection_deletes_runs_whatever_happened_to_the_artifacts(admi
   answer = start(admin, kind='garbage_collect', projects=['proj'], can_delete_reference_branch=True)
   run_jobs()
   assert live(ids.values()) == {ids['reference'], ids['milestone'], ids['recent']}
+
+
+def test_garbage_collection_keeps_pending_runs(admin, world):
+  """e.g. a long training on an old commit: its files are being written, and it may use the commit's build"""
+  from backend.models import CiCommit
+  batch = world.batch('proj', hexsha='1' * 40)
+  pending = world.run(batch, deleted=False, files=True, pending=True)
+  ended = world.run(batch, deleted=False, files=True)
+  old_commits(world, 'proj')
+  world.commit()
+  ids = [pending.id, ended.id]
+  answer = start(admin, kind='garbage_collect', projects=['proj'])
+  run_jobs()
+  assert job(admin, answer["id"])["status"] == 'done'
+  assert live(ids) == {ids[0]}
+  # the commit and its artifacts stay for the next pass
+  world.db.expire_all()
+  commit = world.db.query(CiCommit).filter(CiCommit.hexsha == '1' * 40).one()
+  assert not commit.artifacts_deleted
 
 
 def test_garbage_collection_reads_any_project_milestones(admin, world, monkeypatch, tmp_path):
