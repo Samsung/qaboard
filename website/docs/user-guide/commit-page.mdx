@@ -51,8 +51,8 @@ same way. Each shows:
   the batch's folders and actions.
 
 **⇅**, at the start of the new results' row, swaps new and the reference. **+**, at the end of the last row, adds a
-reference: with several, checkboxes say which the image viewer shows, the highlighted row is the base the images are
-compared with, and <kbd>r</kbd> picks the reference the metrics compare with. See
+reference: with several, checkboxes say which are shown, the highlighted row is the base the images and the
+metrics are compared with, and <kbd>r</kbd> moves it to the next reference. See
 [Compare with several references](/docs/user-guide/comparing-results#several-references).
 
 The **Logs**, **Available Tests** and **Run Tests / Tuning** views only concern the new commit: they show only its
@@ -194,7 +194,9 @@ The **Visualizations** view has one card per run. A card starts with:
   [Logs view](/docs/user-guide/logs#reading-a-log). Runs done again in the same folder, like those of older versions
   of `qa`, are tagged **done again**.
 - **its main metrics**, each with its change against the reference run, colored when it gets better or worse: see
-  [what the colors mean](/docs/user-guide/metrics#colors).
+  [what the colors mean](/docs/user-guide/metrics#colors). With two references or more shown, one line compares
+  the results instead, with **Details** for every metric and the settings that differ: see
+  [One line per run, and the matrices](/docs/user-guide/comparing-results#comparison-details).
 
 Then come the visualizations the project configured, new next to reference. A file identical to the reference's is
 tagged **Identical to the reference**. Cards load their files as you scroll to them.

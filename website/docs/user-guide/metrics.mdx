@@ -86,6 +86,9 @@ worse, e.g. *5 better · 2 worse*, and **Only runs that changed** hides the othe
   change, better or worse, largest first. Click again for the smallest first. Runs without a reference value come
   last. It's **Change of …** in **Sort runs**, in the [View options](/docs/user-guide/commit-page#view-options), and
   the same order applies to every view. In the Metrics Table, clicking a metric sorts by its values.
+  With [several references](/docs/user-guide/comparing-results#show-references-together) and new as the base,
+  there is no single change: **Change of …** sorts by how far apart the results shown are (the largest value minus
+  the smallest), to find the runs where they disagree most.
 
 :::tip
 The metrics box above the tables is shared by the Metrics Diff and the Metrics Table, and saved in the page's link:
@@ -108,6 +111,15 @@ and a summary of the column: the values' distribution, their median and, with a 
 - A reference cell shows `=` when it's the same as the new value.
 - Failed runs have a red **Failed** tag and a red mark, and their values are muted. Runs still running show up when
   they finish.
+
+<Anchor id="metrics-table-several" />
+
+**With several references shown**
+([see several references together](/docs/user-guide/comparing-results#show-references-together)), each metric has
+one column per result, in the order and colors of the page's header: new, then each reference checked. The base's
+column is tinted. The other cells say their change relative to the base under their value, green when better and
+red when worse, and the best value of each run is in bold. The summary row has each result's distribution. Cells
+aren't colored by their target then. Thirty columns are a lot: uncheck references, or pick fewer metrics.
 
 With many metrics, the table scrolls sideways and the runs' names stay on the left; its header stays at the top as you
 scroll down. **Copy**, next to the metrics box, copies either table to paste in a spreadsheet: the values, and the
