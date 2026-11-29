@@ -111,7 +111,17 @@ new and the reference, the colors swap too. Green and red never stand for a side
 
 ## Compare with several references {#several-references}
 To compare with the last release, a tuning experiment and the latest `main` on one page, add them. The image
-viewers and the metrics [show them all together](#show-references-together), compared with one **base**.
+viewers and the metrics [show them all together](#show-references-together), compared to one **anchor** ⚓.
+
+:::info How to read the header
+- **One row per result**: new first, then each reference, in its color, with why it's there.
+- **Checkbox**: checked rows are shown everywhere (images, run cards, Metrics Table). Unchecked rows are **hidden**,
+  not removed.
+- **⚓ anchor**: the highlighted row. Every other result is compared to it: image differences and metric changes.
+  Click a row's ⚓ to choose it, or press <kbd>r</kbd> for the next reference.
+- **≠ and no run**: a row's orange tag, like **3 ≠ config · 1 no run**, counts the runs that aren't compared
+  like-for-like.
+:::
 
 1. Click **+**, at the end of the last reference's row.
 2. Add a commit, a branch (its latest commit), a milestone, or a copy of anything on the page, new included, to
@@ -123,18 +133,18 @@ viewers and the metrics [show them all together](#show-references-together), com
   caption="Click + to compare with another commit, branch or milestone too: the reference you look at stays in the list."
 />
 
-3. One row is the **base**, highlighted: what the others are compared with. It's the first reference until you
-   choose: press <kbd>r</kbd> (next reference) and <kbd>Shift</kbd> <kbd>r</kbd> (previous), or hover a row, new
-   included, and click **Set as base**. Each keeps its row, batch, filter and name: nothing moves.
+3. One row is the **anchor**, highlighted: what the others are compared to. It's the first reference until you
+   choose: press <kbd>r</kbd> (next reference) and <kbd>Shift</kbd> <kbd>r</kbd> (previous), or click the ⚓ of a
+   row, new included. Each keeps its row, batch, filter and name: nothing moves.
 
 <Shot
   id="commit/reference-rows"
-  caption="Each reference has its row, which says why it's there. The base is highlighted: hover another row and click Set as base, or press r."
+  caption="Each reference has its row, which says why it's there. The anchor is highlighted: click another row's ⚓, or press r."
 />
 
 Every row has its batch selector and filter box: the filter of a reference filters its runs wherever
 [it is shown](#show-references-together). When some new runs are compared with a run that differs, or have none,
-a reference's row says how many, like **3 ≠ config** or **2 unmatched**: hover it for the details. The runs say it
+a reference's row says how many, like **3 ≠ config** or **2 no run**: hover it for the details. The runs say it
 with a ≠ tag: click a run's name to [pick its reference run](/docs/user-guide/reference-runs). Past four references, the rows scroll: three and a half
 show, the footer says how many are out of sight, and **Show all** lists up to twelve. While you scroll, the reference
 compared stays at the top or bottom of the list.
@@ -171,27 +181,31 @@ As soon as you compare with two references or more, the page shows new and all o
 - **each run** says how the results compare on one line, and in [matrices](#comparison-details) when you ask;
 - **the Metrics Table** has [a column per result](/docs/user-guide/metrics#metrics-table-several).
 
-Everywhere, the images and the metrics' changes are relative to the **base**: the highlighted row, tagged **base**,
-tinted in the matrices and the table.
+Everywhere, the images and the metrics' changes are relative to the **anchor**: the highlighted row, tagged
+**⚓ anchor**, tinted and marked ⚓ in the run cards and the table. Changes read "this result vs the anchor": with
+*develop* as the anchor, **+4%** on new means new is 4% higher than develop. Hover a change to read it in words.
 
-- **Choose the base**: hover a row and click **Set as base**, or click its name on an image. It's the first
+- **Choose the anchor**: click a row's ⚓, or its name on an image. It's the first
   reference at first, so the page reads "new vs that reference", as with one reference. <kbd>r</kbd> and
-  <kbd>Shift</kbd> <kbd>r</kbd> move it to the next and previous reference. Make new the base to see how each
+  <kbd>Shift</kbd> <kbd>r</kbd> move it to the next and previous reference. Make new the anchor to see how each
   reference differs from it: <kbd>r</kbd> then only changes the reference the two-result views compare new with.
 - **Leave a reference out**: uncheck its checkbox. It leaves the image viewers, the matrices and the Metrics Table,
-  and keeps its row. New is always shown, and so is the reference compared (the base, or with new as the base the
-  one <kbd>r</kbd> picks).
+  and keeps its row, dimmed and tagged **hidden**. New is always shown, and so is the reference compared (the
+  anchor, or with new as the anchor the one <kbd>r</kbd> picks): its checkbox stays checked. With one reference
+  left shown, there is no anchor to choose: the page compares new with it. Making a hidden reference the anchor
+  shows it.
 - **One at a time**: in a row's **⋯**, **Show one reference at a time** goes back to one reference at a time, as
   with one reference, and **Show the references together** back. Your browser remembers it.
 - **Reorder the results**: the tiles, the matrices' rows and the table's columns follow the rows' order, new first.
-  Drag the rows to reorder them. Choosing another base moves nothing.
+  Drag the rows to reorder them. Choosing another anchor moves nothing.
 
 Comparing with another reference keeps as many references shown: it takes the place of the one it replaces. The
-choice, the base and the hidden rows are saved in the page's link.
+choice, the anchor and the hidden rows are saved in the page's link.
 
 #### One line per run, and the matrices {#comparison-details}
 With three results or more (new and two references), a run's card replaces its metric tags with one line: each
-result in its color, with its value of the first metric, and a warning when its run isn't the same as the new run:
+result in its color, with its value of the first metric and its change vs the anchor (marked ⚓), and a warning
+when its run isn't the same as the new run:
 **≠ config** (or **≠ input**, **≠ platform**, **≠ parameters**, **≠ settings** for several) when it ran something
 else, **no run** when the reference has none for this input.
 
@@ -199,12 +213,12 @@ Click **Details** on a card for its two matrices, or choose **Comparison details
 [View options](/docs/user-guide/commit-page#view-options)' **Display** section to open them on every card:
 
 - **Metrics**: each result's value of each metric. The best value of a metric is in bold (the lowest when lower is
-  better). Under each value, its change relative to the base, green when better and red when worse; the base's row
-  is tinted. The longer list goes down the rows: results with many metrics show a row per metric. The button next
+  better). Under each value, its change relative to the anchor, green when better and red when worse; the
+  anchor's row is tinted. The longer list goes down the rows: results with many metrics show a row per metric. The button next
   to **Metrics** flips it, and the page remembers.
 - **Settings that differ**: a row per result, and a column for each setting that isn't the same in all their runs:
-  the input, the configuration, each tuning parameter, the platform. Cells that differ from the base's are tinted. A
-  reference without a run for this input has an empty row. **Pick another…**, on the reference compared, opens
+  the input, the configuration, each tuning parameter, the platform. Cells that differ from the anchor's are tinted. A
+  reference without a run for this input has an empty row. **Pick develop's run…**, on the reference compared, opens
   [its reference run picker](/docs/user-guide/reference-runs).
 
 What every run of the page shares is said once, in the View options' **Configuration** section.
@@ -213,8 +227,8 @@ What every run of the page shares is said once, in the View options' **Configura
 <summary>Limits</summary>
 
 - The views that compare two results (the wipe, text and file diffs, plots, flame graphs, the blind test, the
-  Summary and the Metrics Diff) compare new with one reference: the base, or with new as the base the reference
-  <kbd>r</kbd> picks.
+  Summary and the Metrics Diff) compare new with one reference: the anchor, or with new as the anchor the
+  reference <kbd>r</kbd> picks. The metrics' tabs name them: **Diff (new − develop)**.
 - You pick another reference run for the reference compared only: the others use the page's rules.
 - The page lists the new results' runs: a reference's run that no new run matches doesn't appear.
 - Each reference shown loads all its runs, which is slow for commits with thousands of runs, and adds images to each

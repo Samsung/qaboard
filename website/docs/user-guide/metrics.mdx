@@ -86,7 +86,7 @@ worse, e.g. *5 better · 2 worse*, and **Only runs that changed** hides the othe
   change, better or worse, largest first. Click again for the smallest first. Runs without a reference value come
   last. It's **Change of …** in **Sort runs**, in the [View options](/docs/user-guide/commit-page#view-options), and
   the same order applies to every view. In the Metrics Table, clicking a metric sorts by its values.
-  With [several references](/docs/user-guide/comparing-results#show-references-together) and new as the base,
+  With [several references](/docs/user-guide/comparing-results#show-references-together) and new as the anchor,
   there is no single change: **Change of …** sorts by how far apart the results shown are (the largest value minus
   the smallest), to find the runs where they disagree most.
 
@@ -116,8 +116,9 @@ and a summary of the column: the values' distribution, their median and, with a 
 
 **With several references shown**
 ([see several references together](/docs/user-guide/comparing-results#show-references-together)), each metric has
-one column per result, in the order and colors of the page's header: new, then each reference checked. The base's
-column is tinted. The other cells say their change relative to the base under their value, green when better and
+one column per result, in the order and colors of the page's header: new, then each reference checked. The anchor's
+column is tinted and marked ⚓, and each metric's header says **Δ vs** its name. The other cells say their change
+relative to the anchor under their value (hover it to read it in words), green when better and
 red when worse, and the best value of each run is in bold. The summary row has each result's distribution. Cells
 aren't colored by their target then. Thirty columns are a lot: uncheck references, or pick fewer metrics.
 
