@@ -1,4 +1,4 @@
-import datetime
+from backend import clock
 
 from flask_login import UserMixin
 from sqlalchemy import Column, Integer, String, Text, DateTime, ForeignKey, Boolean, LargeBinary
@@ -13,7 +13,7 @@ class User(Base, UserMixin):
   __tablename__ = 'users'
 
   id = Column(Integer, primary_key=True)
-  created_date = Column(DateTime, default=datetime.datetime.utcnow, nullable=False)
+  created_date = Column(DateTime, default=clock.utcnow, nullable=False)
 
   user_name = Column(String(), unique=True)
   full_name = Column(String(), unique=False)
@@ -93,7 +93,7 @@ class UserPicture(Base):
   source = Column(String(), nullable=True)
   # where we downloaded it, to download it again only when it changes
   source_url = Column(Text(), nullable=True)
-  updated_at = Column(DateTime, nullable=False, default=datetime.datetime.utcnow)
+  updated_at = Column(DateTime, nullable=False, default=clock.utcnow)
 
 
 
@@ -110,7 +110,8 @@ class Token(Base):
     token_hash = Column(String(64), unique=True, nullable=True, index=True)
     # shown to recognize the token, e.g. "qab_pat_Xk3f"
     prefix = Column(String(), nullable=False, default='', server_default='')
-    # personal, cli (created by `qa auth login`), service (a service account's), legacy (created before scopes)
+    # personal, cli (created by `qa auth login`), service (a service account's), legacy (created before scopes),
+    # oauth (the access token of an app the user allowed, backend/oauth.py)
     kind = Column(String(), nullable=False, default='personal', server_default='personal')
     name = Column(String(), nullable=False, default='', server_default='')
 
@@ -123,7 +124,7 @@ class Token(Base):
     # project patterns, e.g. "group/repo" or "group/*". Empty: every project the user can access
     projects = Column(JSONB(), nullable=False, default=list, server_default='[]')
 
-    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+    created_at = Column(DateTime, default=clock.utcnow)
     expires_at = Column(DateTime, nullable=True)
     # the token expires after this many days without being used
     idle_expiry_days = Column(Integer, nullable=True)
@@ -135,6 +136,9 @@ class Token(Base):
 
     # e.g. {"client": "qa CLI", "hostname": "host-12"}
     data = Column(JSONB(), nullable=False, default=dict, server_default='{}')
+    # kind oauth: what the user allowed the app (backend/oauth.py), deleted with it
+    oauth_grant_id = Column(Integer, ForeignKey('oauth_grants.id', ondelete='CASCADE'), nullable=True, index=True)
+    oauth_grant = relationship("OAuthGrant", back_populates="tokens")
 
     def __repr__(self):
       return f"<Token id={self.id} user_id={self.user_id} prefix='{self.prefix}' kind='{self.kind}'>"
@@ -158,7 +162,7 @@ class DeviceAuthorization(Base):
     scopes = Column(JSONB(), nullable=False, default=list, server_default='[]')
     # pending, approved, denied, consumed (the CLI received its token)
     status = Column(String(), nullable=False, default='pending', server_default='pending')
-    created_at = Column(DateTime, nullable=False, default=datetime.datetime.utcnow)
+    created_at = Column(DateTime, nullable=False, default=clock.utcnow)
     expires_at = Column(DateTime, nullable=False)
     last_polled_at = Column(DateTime, nullable=True)
     user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), nullable=True)

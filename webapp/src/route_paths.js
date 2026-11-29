@@ -8,6 +8,9 @@ export const route_paths = {
   latest_commit: "/:project_id+/commit",
   dashboard_branch: "/:project_id+/dashboard/:name+",
   dashboard: "/:project_id+/dashboard",
+  // Trends: tests, benchmarks and metrics over a branch's commits. /history is its old name: links keep working
+  trends_branch: "/:project_id+/trends/:name+",
+  trends: "/:project_id+/trends",
   history_branch: "/:project_id+/history/:name+",
   history: "/:project_id+/history",
   // links to milestones: /<project>/milestone/<id>-<label>
@@ -17,19 +20,23 @@ export const route_paths = {
   project_admin: "/:project_id+/admin/:section(gate|audit)",
   // who can see and change the project
   access: "/:project_id+/access",
+  // the inputs runs used, and the collections saved from them (docs/design/inputs-and-collections.md)
+  inputs: "/:project_id+/inputs",
+  collection: "/:project_id+/collections/:collection_id(\\d+)",
+  collections: "/:project_id+/collections",
   project: "/:project_id+",
 };
 
 // Pages with nothing after their name in the URL, matched exactly: /team/access/tools is the project
 // "team/access/tools", not the Access page of "team" (the other pages' URLs go on, with branches and commits)
-export const exact_route_names = ['project_admin', 'access'];
+export const exact_route_names = ['project_admin', 'access', 'inputs', 'collection', 'collections'];
 // The projects' pages, as matchRoutes reads them, in matching order
 export const project_routes = Object.entries(route_paths).map(([name, path]) => ({ name, path, exact: exact_route_names.includes(name) }));
 
 // Pages of the app itself, matched before the projects' pages, exactly: they don't take over projects that would
 // have the same name, e.g. /admin/commits stays the commits of a project named "admin".
 export const app_paths = {
-  settings: "/settings/:tab(profile|preferences|sign-in|sessions|tokens|cli|activity)?",
+  settings: "/settings/:tab(profile|preferences|sign-in|sessions|tokens|cli|apps|activity)?",
   admin_user: "/admin/users/:user_id(\\d+)",
   // group ids: whatever the server uses
   admin_group: "/admin/groups/:group_id",
@@ -40,13 +47,15 @@ export const app_paths = {
   // what waits and runs now, and what ran recently
   activity: "/activity",
   // the tabs of admin/AdminPage.jsx, its tests check they all have their URL
-  admin: "/admin/:section(overview|usage|users|groups|requests|sign-in|tokens|service-accounts|storage|audit|settings)?",
+  admin: "/admin/:section(overview|usage|users|groups|requests|sign-in|tokens|service-accounts|apps|storage|audit|settings)?",
   // the ways to sign in, ?next=<page> to go back to it (see login/LoginPage.jsx)
   login: "/login",
   // a new server's first admin (see login/SetupPage.jsx)
   setup: "/setup",
   // where `qa auth login` sends users to approve the login
   device: "/device",
+  // where apps (MCP clients) send users to allow them to use QA-Board (QA-Board's OAuth authorization endpoint)
+  oauth_consent: "/oauth/consent",
   // every project, as a tree (also at / for signed-out visitors, signed-in users get their home page there)
   explore: "/projects",
 };

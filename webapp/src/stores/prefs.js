@@ -18,14 +18,20 @@ export const usePrefsStore = create()(persist(
     // "group/repo" => true (expanded) or false (collapsed): the groups users opened or closed in Explore.
     // Others have their default (src/explore/ExplorePage.jsx)
     exploreGroups: {},
-    // project => what's in the tuning form
+    // project => what's in the form of Run Tests / Tuning, until it is started: {experiment_name, selected_group (the
+    // batches, "ci, night-*"), parameter_search (the values to try, as text), values_mode ("table" or "text")...}.
+    // What was started is remembered by the server with each batch: "Start from a previous batch" (tuning/history.js)
     tuning: {},
+    // which Run Tests / Tuning form people use: 'new' (the default) or 'previous', kept for a while (tuning/FormVersion.jsx)
+    tuningForm: 'new',
     // "system" (follows the OS), "light" or "dark", see src/theme.js
     theme: 'system',
     // how lists of commits look: "comfortable" (a few lines per commit) or "compact" (one line per commit)
     commitListDensity: 'comfortable',
     // how run cards look: "comfortable" (their tags on their own lines) or "compact" (one line of header, less space)
     outputCardDensity: 'comfortable',
+    // a branch's commit list shows its Trends (numbers and chart above the commits): closed until users open it
+    branchTrendsOpen: false,
     // what runs' names start with: their batch and database. "auto" when the runs shown come from several, "always" or "never"
     runNameOrigin: 'auto',
     // the app's sidebar shows only icons
@@ -108,6 +114,7 @@ export const usePrefsStore = create()(persist(
     setImageDiffSize: (project, size) => set(state => ({ imageDiffSize: { ...state.imageDiffSize, [project]: size } })),
     setCommitListDensity: density => set({ commitListDensity: density === 'compact' ? 'compact' : 'comfortable' }),
     setOutputCardDensity: density => set({ outputCardDensity: density === 'compact' ? 'compact' : 'comfortable' }),
+    setBranchTrendsOpen: open => set({ branchTrendsOpen: !!open }),
     setRunNameOrigin: origin => set({ runNameOrigin: run_name_origins.includes(origin) ? origin : 'auto' }),
     setGitEmails: emails => set({ git_emails: [...new Set(emails.map(e => e.trim().toLowerCase()).filter(e => e.includes('@')))] }),
     // `latest`: when the batch last got a run: it comes back if it runs again
@@ -139,6 +146,7 @@ export const usePrefsStore = create()(persist(
     }),
     toggleHideSharedSettings: () => set(state => ({ hide_shared_settings: !state.hide_shared_settings })),
     toggleShortenLongSettings: () => set(state => ({ shorten_long_settings: !state.shorten_long_settings })),
+    setTuningForm: version => set({ tuningForm: version === 'previous' ? 'previous' : 'new' }),
     updateTuning: (project, form) => set(state => ({
       tuning: { ...state.tuning, [project]: { ...state.tuning[project], ...form } },
     })),

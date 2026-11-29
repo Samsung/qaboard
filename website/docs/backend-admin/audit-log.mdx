@@ -27,9 +27,9 @@ redone or deleted...
   deleted by the projects' [retention](/docs/storage/deleting-old-data) (one event per project and cleanup).
 - **Changing results**: runs marked as failed, or whose metrics or status were edited, with their old and new values.
   Renamed and moved batches, and milestones.
-- **Access**: sign-ins (and failed ones), tokens, `qa auth login` approvals, users, groups, roles on projects,
+- **Access**: sign-ins (and failed ones), tokens, `qa auth login` approvals, [apps](/docs/backend-admin/mcp-clients) registered, allowed or revoked, users, groups, roles on projects,
   visibility and access requests.
-- **Administration**: settings, sign-in providers, storage locations, jobs and their schedules, and Celery workers
+- **Administration**: settings, sign-in providers, storage locations, data folders, jobs and their schedules, and Celery workers
   reserved for remote sessions.
 
 It never contains passwords or tokens: a changed secret is recorded as changed, never with its value, and

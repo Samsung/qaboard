@@ -30,6 +30,7 @@ import { TuningForm } from "./components/tuning/forms";
 import { BatchesEditor } from "./components/tuning/BatchesEditor";
 import TuningAnalysis from "./components/tuning/TuningAnalysis";
 import TuningBanner from "./components/tuning/TuningBanner";
+import { usePrefillLink } from "./components/tuning/LinkPrefill";
 import { useViewerControls, controls_changes, controls_defaults, config_visualizations } from "./viewers/controls";
 import { started_from_code } from "./viewers/runView";
 import { ExportPlugin } from "./plugins/ExportPlugin";
@@ -37,6 +38,7 @@ import { LegacyExportPlugin } from "./plugins/LegacyExportPlugin";
 import { ScriptPlugin } from "./plugins/ScriptPlugin";
 import { humanFileSize, file_options as file_options_list, bit_accuracy_url_defaults } from "./viewers/bit_accuracy/utils";
 import { project_web_url } from "./utils";
+import { errorStatus, errorTitle, isRetryable } from "./api/http";
 import { reference_branch_of, without_qaboard_yaml } from "./defaults";
 import { blob_url } from "./git";
 import { SHARED_BATCHES_FILE } from "./components/tuning/availableTests";
@@ -142,6 +144,8 @@ const CiCommitResults = () => {
 
   // the tab's title and icon: what the page shows, and the status of its runs
   useCommitTab();
+  // ?prefill=: a link that fills Run Tests / Tuning (components/tuning/prefill_link.js)
+  usePrefillLink(project);
 
   const [controls, setControls] = useViewerControls(config);
   // Registrations are reset when the commit or batch changes, or when the visualizations change.
@@ -323,14 +327,18 @@ const CiCommitResults = () => {
       />;
     } else if (new_commit.error) {
       hidden_views = [...results_views, 'parameters'];
+      // e.g. "404 Sorry, we could not find...": a 4xx won't change if we retry. Same title as the commit's bar
+      const status = errorStatus(new_commit.error);
+      const client_error = status >= 400 && status < 500;
+      const not_found = status === 404;
       commit_state = <NonIdealState
-        icon="error"
-        title="Could not load this commit"
+        icon={not_found ? "search" : "error"}
+        title={not_found ? "Commit not found" : errorTitle(new_commit.error, "this commit")}
         description={<p>
-          <code>{new_commit.error}</code>
-          {new_commit.error.startsWith('4') && <><br/>Check the commit id, or whether its runs belong to another project.</>}
+          {not_found ? new_commit.error.replace(/^404\s+/, '') : new_commit.error}
+          {client_error && <><br/>Check the commit id, or whether its runs belong to another project.</>}
         </p>}
-        action={<Button icon="refresh" text="Retry" onClick={() => refreshCommit(new_project, new_commit.id ?? null)}/>}
+        action={!isRetryable(new_commit.error) ? undefined : <Button icon="refresh" text="Retry" onClick={() => refreshCommit(new_project, new_commit.id ?? null)}/>}
       />;
     } else if (!new_commit.is_loaded) {
       hidden_views = [...results_views, 'parameters'];
@@ -532,6 +540,7 @@ const CiCommitResults = () => {
                     commit={new_commit}
                     available_tests_files={available_tests_files}
                     repo_file_url={repo_file_url}
+                    web_url={(git?.web_url || git?.path_with_namespace) ? project_web_url(project_data) : undefined}
                     />
                   </PrivateContent>
                 </Card>}

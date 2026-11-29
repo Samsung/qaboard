@@ -26,6 +26,8 @@
 # - The admin services (RabbitMQ, Flower, pgadmin) are only published on this host (127.0.0.1)
 # - Secrets go in .env (see website/docs/start-server.mdx), e.g. QABOARD_DB_PASSWORD. deployments/deploy.py passes
 #   those that the compose files read with ${...} to compose (it uses --env-file, so compose doesn't read .env itself)
+# - Your site's overlay, env files and config live in a site directory, e.g. a repository cloned next to this one:
+#   its paths use ${QABOARD_SITE_DIR}, see website/docs/backend-admin/site-directory.mdx and deployments/example/
 
 # General docker compose usage:
 #   docker compose up                    # start the whole stack
@@ -51,6 +53,12 @@ volumes:
   # all builds still available for smooth upgrades
   frontend_builds: {}
   website_builds: {}
+
+configs:
+  # pgAdmin's password for the database (services/pgadmin/servers.json): the database's, from .env.
+  # In a .pgpass, escape ':' and '\' as '\:' and '\\' (QABOARD_DB_PASSWORD without them is simpler)
+  pgadmin-passfile:
+    content: "db:5432:*:qaboard:${QABOARD_DB_PASSWORD:-password}\n"
 
 services:
   # For all configuration options:
@@ -95,8 +103,9 @@ services:
     - results:/mnt/qaboard
     # Secrets (SECRET_KEY, GITLAB_ACCESS_TOKEN...) come from env files, not from `environment`:
     # an entry without a value there, like `- SECRET_KEY`, would unset what env files define if the shell doesn't set it.
+    # deployments/deploy.py sets QABOARD_DOTENV to the .env next to your env file, e.g. in your site directory
     env_file:
-    - path: .env
+    - path: ${QABOARD_DOTENV:-.env}
       required: false
     environment:
     - UWSGI_PROCESSES=2
@@ -127,6 +136,14 @@ services:
     - QABOARD_RUN_MIGRATIONS
     # 0: don't run the server's jobs (Admin > Storage) next to uwsgi, if you run `qaboard-admin jobs worker` elsewhere
     - QABOARD_JOBS_WORKER
+    # The backend's logs (website/docs/backend-admin/logs.mdx): DEBUG/INFO/WARNING (default INFO), and text or json (default text)
+    - QABOARD_LOG_LEVEL=${QABOARD_LOG_LEVEL:-}
+    - QABOARD_LOG_FORMAT=${QABOARD_LOG_FORMAT:-}
+    # Metrics for Prometheus at /metrics on port 3001, which isn't published nor served by the proxy: QABOARD_METRICS=1
+    # in .env. See website/docs/backend-admin/monitoring.mdx and deployments/prometheus.example.yml
+    - QABOARD_METRICS
+    - QABOARD_METRICS_TOKEN
+    - QABOARD_METRICS_ALLOWED_NETWORKS
     # Used by docker and deployments/deploy.py to know when a replica is ready to serve traffic
     healthcheck:
       # Never through the http_proxy of the environment, it may not bypass localhost
@@ -200,6 +217,25 @@ services:
     depends_on:
         - backend
         - rabbitmq
+
+  # The MCP server for remote clients (e.g. Open WebUI): `qa mcp --http` (qaboard/mcp_http.py), from the backend's
+  # image. The proxy serves it at $QABOARD_URL/mcp. Clients get a token for each person from QA-Board with OAuth, and
+  # it answers with what that token can read. Optional: COMPOSE_PROFILES=mcp in your env file, or --profile mcp.
+  # Stateless: replicas need nothing shared. See website/docs/mcp.mdx
+  mcp:
+    image: "${QABOARD_IMAGE:-ghcr.io/samsung/qaboard}:backend${QABOARD_VERSION:+-$QABOARD_VERSION}"
+    profiles: [mcp]
+    # Through the proxy, which serves the API and the runs' files (images, logs). Links and the OAuth metadata name
+    # QABOARD_URL: set it to the URL users reach QA-Board at (https:// for remote clients)
+    command: ["qa", "mcp", "--http", "--host", "0.0.0.0", "--port", "8000", "--server", "http://proxy", "--public-url", "${QABOARD_URL:-http://localhost:5151}"]
+    expose:
+    - "8000"
+    # No depends_on the proxy: deployments/deploy.py starts the proxy after the backend (nginx needs "backend" to start)
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.build_opener(u.ProxyHandler({})).open('http://127.0.0.1:8000/health', timeout=5)"]
+      interval: 10s
+      timeout: 10s
+      retries: 3
 
   website:
     image: "${QABOARD_IMAGE:-ghcr.io/samsung/qaboard}:website${QABOARD_VERSION:+-$QABOARD_VERSION}"
@@ -291,7 +327,9 @@ services:
       - pgadmin:/root/.pgadmin
       # https://www.pgadmin.org/docs/pgadmin4/development/import_export_servers.html
       - ./services/pgadmin/servers.json:/pgadmin4/servers.json
-      - ./services/pgadmin/passfile:/pgadmin4/passfile
+    configs:
+      - source: pgadmin-passfile
+        target: /pgadmin4/passfile
     # Only on this host: it can read and change the whole database. From elsewhere: ssh -L 5050:localhost:5050 <host>,
     # or serve it through nginx (like /pgadmin4/ in deployments/sirc/nginx/qaboard.conf)
     ports:

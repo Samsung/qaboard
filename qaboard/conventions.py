@@ -6,16 +6,14 @@ import re
 import json
 import hashlib
 from pathlib import Path
-from typing import List, Dict, Union, Optional
 
 import yaml
-import click
 
 from .git import git_show
 
 
 
-def location_from_spec(spec: Union[str, Dict, os.PathLike], interpolation_vars: Optional[Dict] = None) -> Path:
+def location_from_spec(spec: str | dict | os.PathLike, interpolation_vars: dict | None = None) -> Path:
   if isinstance(spec, dict):
     # Mounts are often called differently on linux and windows
     mount_flavor = 'windows' if os.name == 'nt' else 'linux'
@@ -47,7 +45,7 @@ def is_upload_storage(storage) -> bool:
   return isinstance(storage, str) and storage.strip().lower() == UPLOAD_STORAGE
 
 
-def ci_project() -> Optional[str]:
+def ci_project() -> str | None:
   """The project of runs created without a qaboard.yaml, from the environment: QA_PROJECT, else the CI's repository"""
   return os.environ.get('QA_PROJECT') or os.environ.get('GITHUB_REPOSITORY') or os.environ.get('CI_PROJECT_PATH') or None
 
@@ -59,6 +57,9 @@ class Reason:
   api/batch.py) and qa compares them (qaboard/http_client.py `ResultsError.reason`): change them on both sides at once.
   The sign-in and access refusals (missing_scope, missing_role...) are backend/auth's, explained in qaboard/credentials.py.
   """
+  # --- projects (backend/backend/projects.py): 403s with a `hint` that says what to do ---
+  PROJECT_CREATE_DENIED = 'project_create_denied'              # the project doesn't exist, and projects.create doesn't let the sender create it
+  PROJECT_ARCHIVED = 'project_archived'                        # the project is archived: it takes no new results
   # --- the run or the project can't send files ---
   UPLOADS_DISABLED = 'uploads_disabled'                        # the server takes no files (QABOARD_UPLOAD_ROOT), or not this project's
   UPLOADS_UNSUPPORTED_PROJECT = 'uploads_unsupported_project'  # the project has a folder named like the server's runs folder
@@ -91,6 +92,8 @@ class Reason:
   BATCH_TOKEN_LIMITED = 'batch_token_limited'                  # a batch's token only changes its batch (commit + label) of its project
 
 
+# Refusals whose fix the server says (`hint`), e.g. whom to ask to create the project: qa shows it as is
+SERVER_HINTED_REFUSALS = (Reason.PROJECT_CREATE_DENIED, Reason.PROJECT_ARCHIVED)
 # Why the server refuses runs that send their files, and what to do about it (qa run, start_run(), qa upload)
 UPLOAD_REFUSALS = (Reason.UPLOADS_DISABLED, Reason.UPLOADS_UNSUPPORTED_PROJECT, Reason.INVALID_RUN)
 # Why the server takes no more file of a run: the uploader stops asking (qaboard/upload.py)
@@ -101,7 +104,21 @@ UPLOAD_FIX = ("Set `storage` in qaboard.yaml (or QA_STORAGE) to a folder the ser
               "If your organization has a site package (qaboard-site-...), install it: it says where results are saved.")
 
 
-def storage_setting(config: Optional[Dict], qa_storage: Optional[str] = None):
+def namespace_for(project_config: dict, environ=None) -> str | None:
+  """
+  The namespace to put a project.name without one in: project.namespace, else $QABOARD_NAMESPACE. None for names that
+  have one (`group/repo`), or when neither is set.
+  """
+  environ = os.environ if environ is None else environ
+  name = project_config.get('name')
+  if not isinstance(name, str) or '/' in name.strip('/'):
+    return None
+  namespace = project_config.get('namespace') or environ.get('QABOARD_NAMESPACE') or ''
+  namespace = str(namespace).strip().strip('/')
+  return namespace or None
+
+
+def storage_setting(config: dict | None, qa_storage: str | None = None):
   """
   The storage setting that applies to a project, for `qa` and the server alike: $QA_STORAGE, else `storage` in
   qaboard.yaml (or the site's), where `ci_root`, its former name, wins (like config.storage_roots). None if none.
@@ -110,7 +127,7 @@ def storage_setting(config: Optional[Dict], qa_storage: Optional[str] = None):
   return qa_storage or config.get('ci_root') or config.get('storage') or None
 
 
-def sends_files(config: Optional[Dict], qa_storage: Optional[str] = None) -> bool:
+def sends_files(config: dict | None, qa_storage: str | None = None) -> bool:
   """Whether shared runs send their files to the server over HTTP: `storage: upload`, or no storage setting at all"""
   setting = storage_setting(config, qa_storage)
   return not setting or is_upload_storage(setting)
@@ -120,8 +137,10 @@ def get_settings(inputs_type, config):
   config_inputs = config.get('inputs', {})  
   config_inputs_types = config_inputs.get('types', {})
   if inputs_type != 'default' and inputs_type not in config_inputs_types:
-    error = f'Error: Unknown input type <{inputs_type}>. It is not defined in your qaboard.yaml'
-    click.secho(error, fg='red', err=True, bold=True)
+    error = f'Unknown input type {inputs_type}: it is not defined in your qaboard.yaml'
+    from .ui import error as show_error
+    known = ', '.join(sorted(config_inputs_types)) or 'none'
+    show_error(error, hint=f"Define it in inputs.types, or use one of: {known}")
     raise ValueError(error)
   settings = {
     **config_inputs,
@@ -154,18 +173,9 @@ def batches_files(config, batch_paths, project, subproject, root_qatools):
 
   if any(['*' in str(paths)]):
     from itertools import chain
-    import sys
     from glob import iglob
-    if sys.version_info >= (3, 10):
-      # no chdir: the cwd is process-wide, the server calls us from many threads
-      paths = list(chain.from_iterable([iglob(str(path), root_dir=root_qatools) for path in paths]))
-    else:
-      prev_cwd = os.getcwd()
-      os.chdir(root_qatools)
-      try:
-        paths = list(chain.from_iterable([iglob(str(path)) for path in paths]))
-      finally:
-        os.chdir(prev_cwd)
+    # no chdir: the cwd is process-wide, the server calls us from many threads
+    paths = list(chain.from_iterable([iglob(str(path), root_dir=root_qatools) for path in paths]))
   return paths
 
 def slugify(s : str, maxlength=32):
@@ -193,10 +203,10 @@ def slugify_hash(s, maxlength=32):
   return f"{s_hash}-{slugify(s_to_slugify[-(maxlength-8):], maxlength=None)}"
 
 
-def deserialize_config(configuration: str) -> List:
+def deserialize_config(configuration: str) -> list:
   if configuration == '-':
     return []
-  configurations: List = []
+  configurations: list = []
   configuration_part = ''
 
   is_windows = os.name == 'nt'
@@ -234,7 +244,7 @@ def deserialize_config(configuration: str) -> List:
   return configurations
 
 
-def serialize_config(configurations: List) -> str:
+def serialize_config(configurations: list) -> str:
   if not configurations:
     return '-'
   if isinstance(configurations, str):
@@ -284,7 +294,7 @@ def make_hash(obj):
 
 
 
-def get_commit_dirs(commit, repo_root: Optional[Path]=None) -> Path:
+def get_commit_dirs(commit, repo_root: Path | None=None) -> Path:
   # If there is no git data we store outputs in the current working directory,
   # or at the project root if using subprojects...
   # FIXME: on Windows the trick of returning an absolute path and have some_path / get_commit_dirs()
@@ -304,7 +314,8 @@ def get_commit_dirs(commit, repo_root: Optional[Path]=None) -> Path:
         if repo_root is None:
           raise ValueError("Not enough information about the commit to know where to store its data.")
         # if we run within an artifact directory, we're not in a git repo, so "git show" will fail.
-        click.secho(f"WARNING: Could not resolve the commit locally ({commit}). Not enough information to know where to store artifacts/runs.", fg='yellow', err=True)
+        from .ui import warning
+        warning(f"Could not resolve the commit {commit} locally: qa doesn't know where to store its artifacts and runs, and uses {repo_root.resolve()}.")
         return repo_root.resolve()
   else: # likely a gitpython Commit object...
     commit_id = commit.hexsha

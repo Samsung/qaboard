@@ -22,6 +22,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { MilestonesPanel } from "./milestones/MilestonesPanel"
 import { useMilestones } from "./milestones/hooks"
 import { milestone_name, milestone_path, milestone_location, milestones_of, prefetch_milestone } from "./milestones/api"
+import { useCollections } from "./inputs/hooks"
+import { collection_path, collections_index_path, inputs_path, pretty_name, is_pinned, organize_collections } from "./inputs/api"
+import { collections_icon, data_icon } from "./inputs/icons"
 import AuthButton from "./components/authentication/Auth"
 import { WhatsNewButton } from "./releaseNotes/ReleaseNotes"
 import { ThemeButton } from "./components/ThemeButton"
@@ -271,6 +274,10 @@ const Sider = styled.div`
 
     background: var(--qa-sider-background);
     border-right: ${borders.width.thin} solid rgba(0, 0, 0, 0.3);
+    /* the dark page is almost as dark as the sidebar: a light line tells them apart */
+    .bp6-dark & {
+        border-right-color: var(--qa-border-subtle);
+    }
     color: ${colors.textPrimary};
     font-size: ${typography.base};
 
@@ -332,9 +339,23 @@ const Sider = styled.div`
         }
         .bp6-menu-item > .bp6-fill:has(.user-display) {
             flex: 0 0 auto;
+            /* Blueprint's ellipsis would cut the badge on the avatar */
+            overflow: visible;
         }
         .bp6-menu-item > .bp6-icon {
             margin-right: 0;
+        }
+        /* the user menu's count of access requests: a badge on the avatar's corner, over it */
+        .user-pending-count {
+            position: absolute;
+            top: -4px;
+            right: -6px;
+            min-width: 16px;
+            height: 16px;
+            min-height: 16px;
+            padding: 0 4px;
+            font-size: 10px;
+            box-shadow: 0 0 0 2px var(--qa-sider-background);
         }
         .bp6-menu-item > .bp6-menu-item-label,
         .bp6-menu-item > .bp6-submenu-icon,
@@ -620,6 +641,76 @@ const SiderMilestones = ({ project, project_data, docs_root }) => {
   </>;
 };
 
+// Data: the project's inputs and the collections saved from them, one entry with its pages under it
+// (docs/data-plan.md: annotations and imports will be pages of it too). The pinned and favorite collections are
+// one click away. Collapsed, the pages are its submenu.
+const max_sider_collections = 6;
+const SiderData = ({ project }) => {
+  const collapsed = useContext(SiderCollapsedContext);
+  const { match } = useRouter();
+  const { selected } = useComparison();
+  const { list } = useCollections(project);
+  const { pinned, favorites } = organize_collections(list, project);
+  const shown = [...pinned, ...favorites];
+  const current = selected.route.is_collection && match.params.collection_id ? Number(match.params.collection_id) : null;
+  const page = { paddingLeft: 24, minHeight: 26, fontSize: 13 };
+  const extra = { ...page, paddingLeft: 40 };
+  const hidden = shown.length - max_sider_collections;
+  const index = collections_index_path(project);
+  const inputs = <MenuItemLink
+    to={inputs_path(project)}
+    active={selected.route.is_inputs && !selected.route.is_collection}
+    icon="media"
+    text="Inputs"
+    title="Every input the project's runs used, and those added before any run: find some, look at them, save them as a collection"
+    style={collapsed ? undefined : page}
+  />;
+  const collections = <MenuItemLink
+    to={index}
+    icon={collections_icon}
+    text="Collections"
+    title="Named, versioned sets of inputs, to run batches on: pinned for your team, your favorites, all of them"
+    label={list.length > 0 ? String(list.length) : undefined}
+    // on the list and on each collection's page
+    active={selected.route.is_collection}
+    style={collapsed ? undefined : page}
+  />;
+  if (collapsed)
+    return <SiderHint name="Data">
+      <MenuItemLink
+        to={inputs_path(project)}
+        icon={data_icon}
+        text="Data"
+        active={selected.route.is_inputs}
+        popoverProps={{ usePortal: true, hoverCloseDelay: 300 }}
+      >
+        {inputs}
+        {collections}
+      </MenuItemLink>
+    </SiderHint>;
+  return <>
+    <SiderHint name="Data" content="The project's inputs, and the collections saved from them.">
+      <MenuItemLink to={inputs_path(project)} icon={data_icon} text="Data"/>
+    </SiderHint>
+    {inputs}
+    {collections}
+    {shown.slice(0, max_sider_collections).map(c => <MenuItemLink
+      key={c.id}
+      to={collection_path(project, c)}
+      icon={<Icon icon={is_pinned(c) ? 'pin' : 'heart'} size={12} color={is_pinned(c) ? Colors.BLUE5 : Colors.RED5}/>}
+      text={pretty_name(c.name)}
+      title={`${pretty_name(c.ref ?? c.name)}@${c.latest_version}: ${is_pinned(c) ? 'pinned' : 'your favorite'}. ${c.description ?? ''}`}
+      active={current === c.id}
+      style={extra}
+    />)}
+    {hidden > 0 && <MenuItemLink
+      to={index}
+      text={`${hidden} more…`}
+      style={{ ...extra, fontSize: 12 }}
+    />}
+  </>;
+};
+
 const ProjectSideCommitList = ({ project, project_data = {}, commit = {}, ref_commit = {}, user, docs_root, ...integrationProps }) => {
   const { selected } = useComparison();
   let integrations = branch_integrations({ project_data, commit });
@@ -627,13 +718,13 @@ const ProjectSideCommitList = ({ project, project_data = {}, commit = {}, ref_co
 
   const is_history = selected.route.is_history;
   // the project's Admin pages: Access, Quality gate
-  const is_admin = selected.route.is_access || selected.route.is_project_admin;
+  const is_admin = selected.route.is_access || selected.route.is_project_admin || selected.route.is_inputs;
   const is_branch = !!selected.branch;
   const is_project_home = selected.route.is_commits && !is_branch;
   const tag = selected.branch ?? selected.committer ?? reference_branch;
   const branch = selected.branch ?? reference_branch;
   const commits_url = branch ? `/${path_segment(project)}/commits/${path_segment(branch)}` : `/${path_segment(project)}/commits`;
-  const history_url = branch ? `/${path_segment(project)}/history/${path_segment(branch)}` : `/${path_segment(project)}/history`;
+  const history_url = branch ? `/${path_segment(project)}/trends/${path_segment(branch)}` : `/${path_segment(project)}/trends`;
   return <>
     {/* The branch's commits: highlighted on their page, a link elsewhere */}
     <SiderHint name={branch ? `Commits on ${branch}` : tag && !is_branch && !(is_project_home || is_history) ? `Commits by ${tag}` : 'All commits'}>
@@ -643,9 +734,10 @@ const ProjectSideCommitList = ({ project, project_data = {}, commit = {}, ref_co
       }
     </SiderHint>
     <CodeMenu project={project} project_data={project_data} branch={branch}/>
-    <SiderHint name="History" content="The metrics of the branch over time.">
-      <MenuItemLink to={history_url} active={is_history} icon="history" text="History"/>
+    <SiderHint name="Trends" content="Tests, benchmarks and metrics of the branch, commit after commit.">
+      <MenuItemLink to={history_url} active={is_history} icon="timeline-line-chart" text="Trends"/>
     </SiderHint>
+    <SiderData project={project}/>
     <SectionDivider />
     <IntegrationsMenus
       single_menu
@@ -773,6 +865,7 @@ const ProjectSideResults = ({ project, project_data = {}, commit, ref_commit, ne
 
     <SectionHeader>Milestones</SectionHeader>
     <SiderMilestones project={project} project_data={project_data} docs_root={docs_root}/>
+    {/* no Collections: they're the project's, not a commit's (on the project's pages) */}
   </>
 }
 
@@ -858,7 +951,7 @@ const AppSider = () => {
 
       {/* Navigation Section: views of the results on commit pages, else (commit lists, history, admin) the project's pages */}
       <SiderSection>
-        {(route.is_list || route.is_history || route.is_access || route.is_project_admin) && (
+        {(route.is_list || route.is_history || route.is_access || route.is_project_admin || route.is_inputs) && (
           <>
             <SiderMenu>
               <ProjectSideCommitList

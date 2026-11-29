@@ -1,15 +1,16 @@
 """
 APIs related to parameter tuning
 """
+import logging
 import re
 import os
-import sys
 import json
 import uuid
 import shutil
 import signal
 import fnmatch
 import datetime
+from backend import clock
 import tempfile
 import itertools
 import subprocess
@@ -18,29 +19,33 @@ from copy import deepcopy
 from shlex import quote
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Dict, List, Any
+from typing import Dict, List, Any, Optional
 
 import yaml
 from flask import request, jsonify, g, after_this_request
 from sqlalchemy.orm.exc import NoResultFound
 
 from qaboard.utils import merge
-from qaboard.iterators import iter_inputs, resolve_aliases, recording_missing_inputs, BATCH_FILE_SETTINGS
+from qaboard.iterators import iter_inputs, resolve_aliases, recording_missing_inputs, resolving_collections_with, BATCH_FILE_SETTINGS
 from qaboard.conventions import deserialize_config, location_from_spec, Reason
+from qaboard.input_collections import RESOLVED_COLLECTIONS_ENV
 
 from backend import app, db_session
-from ..models import CiCommit, Project
+from ..models import CiCommit, Project, Batch
 from ..config import qaboard_data_shared_dir
 from ..shell_utils import safe_user_name, lsf_bridge_command
 from ..storage import check_storage_path, UnsafePathError
 from ..submissions import record_submission, MAX_SUBMISSIONS, user_batch_dir, submission_dir, append_log, startup_logs # noqa: F401
+from ..submissions import submission_request, history_entry
 from ..artifacts import ArtifactsUnavailable, EXIT_TRAP, cd_lines, runner_unsupported
 from ..server_runner import server_runner, runs_in_server, refusal as runner_refusal, DOCS
 from ..runner_jobs import driver_without_storage
 from .. import tokens
 from ..audit import audit, capped, fingerprint, update_meta
 from ..notifications.batches import request_batch_notification, cancel_batch_notification
-from .auth import login_required, require_project_access, is_authorized_user, forbidden_project
+from .auth import login_required, reads_only, require_project_access, is_authorized_user, forbidden_project
+
+logger = logging.getLogger(__name__)
 
 
 # The project's batches everyone can edit in the web app. Users also have their private file, named after them.
@@ -270,7 +275,7 @@ def batches_warnings(name, files, defined, aliases, tests, missing_inputs, artif
     if f["status"] == "invalid":
       warnings.append(f"Could not read `{f['path']}`: {f['error']}")
 
-  definitions, undefined = definitions_of(resolve_aliases([name], aliases), defined)
+  definitions, undefined = definitions_of(list(resolve_aliases(name if isinstance(name, list) else [name], aliases)), defined)
   # Names that are not batches are used as input paths, like with `qa batch`
   used_as_paths = any(getattr(t, 'batch', None) is None for t in tests)
   if undefined and not used_as_paths:
@@ -298,6 +303,71 @@ def missing_inputs_from_logs(logs):
 
 # Below nginx's uwsgi_read_timeout (300s): users get our message, not a 504 from the proxy
 LIST_TESTS_TIMEOUT = 240
+
+# the `collections` of batches in batch files: at most that many are resolved for a `qa batch --list` (api/tuning.py)
+MAX_LISTED_COLLECTIONS = 100
+
+
+def collection_refs(value, refs=None) -> List[str]:
+  """
+  The references in the `collections` of batches in parsed batch files, in order, once each (like qaboard.iterators.parse_collections,
+  without its errors: `qa` reports them):
+      collections: night@2
+      collections: [night@2, {name: hdr/regression, configurations: [...]}]
+  Anywhere in the batch files: batches can be nested in other keys (YAML anchors, matrices...).
+  """
+  refs = [] if refs is None else refs
+  def add(ref):
+    if isinstance(ref, str) and ref.strip() and ref.strip() not in refs:
+      refs.append(ref.strip())
+  if isinstance(value, dict):
+    for key, v in value.items():
+      if key == 'collections':
+        for item in (v if isinstance(v, list) else [v]):
+          add(item.get('name') if isinstance(item, dict) else item)
+      else:
+        collection_refs(v, refs)
+  elif isinstance(value, list):
+    for v in value:
+      collection_refs(v, refs)
+  return refs
+
+
+def write_resolved_collections(files_batches, project_id) -> Optional[str]:
+  """
+  For `qa batch --list` with the project's code: the collections of the batch files, resolved as the current user,
+  in a temporary file (qaboard/input_collections.py:resolver_from_file reads it). Its path, None without collections.
+  The caller removes it.
+  Only the collections the project sees (its own and its ancestors'): the commit's code reads the file, and whoever
+  pushed it may not read the other projects the viewer reads (they would name them to get their inputs).
+  """
+  refs = collection_refs([batches for _, batches in files_batches if batches])[:MAX_LISTED_COLLECTIONS]
+  if not refs:
+    return None
+  from qaboard.input_collections import CollectionError
+  from ..input_collections import parse_ref, is_visible_from
+  from .collections import in_process_resolver
+  resolve = in_process_resolver(project_id)
+  resolved = {}
+  for ref in refs:
+    try:
+      named = parse_ref(ref).project
+    except Exception:
+      named = None  # resolve() says what's wrong with it
+    if named and not is_visible_from(named, project_id):
+      resolved[ref] = {"error": f"{ref}: batches of {project_id} can only use its collections and its parent projects' when the server lists them.", "status": 403}
+      continue
+    try:
+      resolved[ref] = resolve(ref).to_dict()
+    except CollectionError as e:
+      resolved[ref] = {"error": e.message, "status": e.status}
+    except Exception as e:
+      resolved[ref] = {"error": f"QA-Board could not resolve the collection {ref!r}: {e}"}
+  fd, path = tempfile.mkstemp(prefix='qaboard-collections-', suffix='.json')
+  with os.fdopen(fd, 'w', encoding='utf-8') as f:
+    json.dump({"collections": resolved}, f)
+  return path
+
 
 def run_with_timeout(cmd, cwd, timeout, env=None):
   """
@@ -348,9 +418,11 @@ def get_group():
     Besides the tests, explains what was used to find them: the batch files ("files") and their status,
     where the batch is defined ("definitions"), and what may be wrong ("warnings").
     """
-    name = request.args.get("name")
-    if not name:
+    # several batches: ?name=a&name=b, or name[]= like the web app writes lists
+    names = [n for n in [*request.args.getlist("name"), *request.args.getlist("name[]")] if n]
+    if not names:
         return jsonify({"tests": []})
+    name = names if len(names) > 1 else names[0]
 
     project_id = request.args["project"]
     # it may run `qa batch --list` in the commit's artifacts
@@ -407,7 +479,7 @@ def get_group():
     files_batches = [(f, read_batches_file(f)) for f in files]
     defined, aliases = batch_definitions(files_batches)
     batches_paths = [f["location"] for f, batches in files_batches if batches is not None]
-    print(f"[tests/group] {project_id} {commit_id} {name}: {[(f['path'], f['status']) for f in files]}", file=sys.stderr)
+    logger.debug("Tests of %s %s %s, from: %s", project_id, commit_id, names, [(f['path'], f['status']) for f in files])
 
     def as_in_qaboard_yaml(message):
         """Errors name batch files by their path in the artifacts: show them as users wrote them."""
@@ -420,7 +492,7 @@ def get_group():
         batch_warnings, definitions = batches_warnings(name, files, defined, aliases, tests, missing_inputs, artifacts_dir)
         all_warnings = [*warnings, *batch_warnings]
         for warning in all_warnings:
-            print(f"[tests/group] WARNING: {warning}", file=sys.stderr)
+            logger.info("Tests of %s %s %s: %s", project_id, commit_id, name, warning)
         return jsonify({
             "tests": [{"input_path": str(t.rel_input_path), "configurations": t.configurations} for t in tests],
             "files": [{
@@ -451,7 +523,7 @@ def get_group():
         warnings.append(
             "This project lists its inputs with its own `iter_inputs`, and this QA-Board server doesn't run projects' code "
             "itself (QABOARD_TUNING_RUNNER isn't local or celery), so it can't list the tests here. "
-            f"The batch still runs them: `qa batch` lists them where it runs. To check them, run `qa batch {name} --list`. See {docs_link(DOCS)}"
+            f"The batch still runs them: `qa batch` lists them where it runs. To check them, run `qa batch {' '.join(names)} --list`. See {docs_link(DOCS)}"
         )
         return response([], [], unlisted=True)
     if has_custom_iter_inputs:
@@ -468,21 +540,29 @@ def get_group():
             'batch',
             *list(itertools.chain.from_iterable((('--batches-file', quote(str(f))) for f in batches_paths))),
             '--list',
-            '--batch=' + quote(name),
+            *('--batch=' + quote(n) for n in names),
         ])
         cmd = '\n'.join([*envrcs, cmd])
-        print(cmd)
+        logger.debug("Listing the tests of %s %s %s: %s", project_id, commit_id, name, cmd)
+        # `qa` has no token to ask us for the batches' `collections`: we resolve them first, as the user
+        collections_file = write_resolved_collections(files_batches, project_id)
         try:
             # without the server's secrets, like the batches it starts (local_jobs.py)
             from ..local_jobs import qa_environment
             env = qa_environment(f"list-{uuid.uuid4()}", celery=False)
+            if collections_file:
+                env[RESOLVED_COLLECTIONS_ENV] = collections_file
             process = run_with_timeout(['bash', '-c', cmd], cwd=cwd, timeout=LIST_TESTS_TIMEOUT, env=env)
         except subprocess.TimeoutExpired:
             return jsonify({"error": f"Listing the tests with the project's code took more than {LIST_TESTS_TIMEOUT}s: QA-Board stopped it.", "cmd": str(cmd)}), 504
         except OSError as e:
             # e.g. the artifacts folder doesn't exist
             return jsonify({"error": f"Could not list the tests with the project's code: {e}", "cmd": str(cmd)}), 500
-        print(process.stderr)
+        finally:
+            if collections_file:
+                Path(collections_file).unlink(missing_ok=True)
+        if process.stderr:
+            logger.debug("Listing the tests of %s %s %s: stderr: %s", project_id, commit_id, name, process.stderr)
         try:
             process.check_returncode()
             runs = json.loads(process.stdout)
@@ -508,10 +588,12 @@ def get_group():
         default_configuration = get_default_configuration(input_settings)
         default_configurations = deserialize_config(default_configuration)
         default_database = commit_database(get_default_database(input_settings, commit_interpolation_vars(project)), ci_commit)
-        with recording_missing_inputs() as missing:
+        # batches' `collections` resolve here, not with a request to our own API (api/collections.py)
+        from .collections import in_process_resolver
+        with recording_missing_inputs() as missing, resolving_collections_with(in_process_resolver(project_id)):
             tests = list(
                 iter_inputs(
-                    [name],                  # batches
+                    names,                   # batches
                     batches_paths,           # batches_files,
                     default_database,        # database
                     default_configurations,  # default_configuration
@@ -522,9 +604,180 @@ def get_group():
                 )
             )
     except Exception as e:
-        print(f'Error: {e}', file=sys.stderr)
+        logger.warning("Could not list the tests of %s %s %s: %s: %s", project_id, commit_id, name, type(e).__name__, e)
         return response([], [], error=as_in_qaboard_yaml(str(e)) or f"{type(e).__name__} while listing the tests, see the server's logs")
     return response(tests, missing)
+
+
+# What makes a top-level mapping of a batch file a batch, rather than a value reused in batches, like
+# `lab-db: &lab-db {linux: /mnt/lab, windows: //lab}`
+BATCH_KEYS = (
+    'inputs', 'tests', 'configs', 'configurations', 'configuration', 'database', 'platform', 'type', 'runner',
+    'matrix', 'only', 'exclude', 'globs', 'glob', 'use_parent_folder',
+)
+
+def describe_batches(files_batches):
+    """
+    The batches and aliases people can run, from [(file, batches)] in the order `qa batch` reads the files:
+    [{"name", "kind": "batch"|"alias", "files", "sources", "inputs"?: how many it lists, "batches"?: an alias's}].
+    Like for `qa batch` the last file wins. Names that start with "." are templates, not listed.
+    """
+    defined, aliases = batch_definitions(files_batches)
+    merged: Dict[str, Any] = {}
+    for _, batches in files_batches:
+        if batches:
+            merged.update({k: v for k, v in batches.items() if isinstance(k, str)})
+    described = []
+    for name, files in defined.items():
+        definition = merged.get(name)
+        if not isinstance(definition, dict) or not any(key in definition for key in BATCH_KEYS):
+            continue
+        inputs = definition.get('inputs', definition.get('tests'))
+        configurations = next((definition[k] for k in ('configs', 'configurations', 'configuration') if k in definition), None)
+        described.append({
+            "name": name,
+            "kind": "batch",
+            "files": [f["path"] for f in files],
+            "sources": [f["source"] for f in files],
+            **({"inputs": len(inputs)} if isinstance(inputs, (list, dict)) else {"inputs": 1} if isinstance(inputs, str) else {}),
+            **({"configurations": len(configurations)} if isinstance(configurations, list) else {}),
+            **({"type": str(definition['type'])} if definition.get('type') else {}),
+        })
+    for name, members in aliases.items():
+        if not isinstance(name, str) or name.startswith('.'):
+            continue
+        members = [members] if isinstance(members, str) else members
+        if not isinstance(members, (list, tuple)):
+            continue
+        described.append({
+            "name": name,
+            "kind": "alias",
+            "batches": [str(b) for b in resolve_aliases(list(members), aliases)],
+        })
+    return described
+
+
+def batch_definition(files_batches, name):
+    """
+    A batch's definition as `qa batch` reads it, to copy it to another file: the last file defining it wins, and its
+    file's defaults (platform, database, configurations) apply when the batch doesn't set them. None if it's not a batch.
+    """
+    definition = None
+    for _, batches in files_batches:
+        if not batches or not isinstance(batches.get(name), dict):
+            continue
+        definition = dict(batches[name])
+        if definition.get('type') != 'pipeline':
+            for attr in ('platform', 'database', 'configurations', 'configs'):
+                if attr in batches and attr not in definition:
+                    definition[attr] = batches[attr]
+    return definition
+
+
+@app.route("/api/v1/tests/batches", methods=["POST"])
+@login_required
+@reads_only
+def list_batches():
+    """
+    Lists the batches people can run on a commit: those of its batch files, and of QA-Board's shared and private files
+    (`groups`). Returns {"batches": see describe_batches(), "files": the batch files and their status, "warnings"}.
+    With ?definition=name, also that batch's "definition": see batch_definition().
+    """
+    project_id = request.args["project"]
+    if forbidden := require_project_access(None, project_id):
+        return forbidden
+    data = request.get_json(silent=True) or {}
+    try:
+        files = [{"source": "qaboard", "path": f"{group}.yml", "location": get_groups_path(project_id, name=group, create=False), "exists": True} for group in list(data.get("groups") or [])]
+    except (ValueError, TypeError) as e:
+        return jsonify({"error": f"Invalid groups: {e}"}), 400
+    for f in files:
+        f["exists"] = f["location"].exists()
+    # nobody saved them yet: not an error
+    files = [f for f in files if f["exists"]]
+
+    warnings = []
+    commit_id = request.args.get("commit")
+    artifacts_dir = None
+    if commit_id:
+        try:
+            ci_commit = CiCommit.query.filter(CiCommit.project_id == project_id, CiCommit.hexsha.startswith(commit_id)).one()
+        except NoResultFound:
+            return jsonify({"error": "The commit was not found"}), 404
+        artifacts_dir = ci_commit.repo_artifacts_dir
+        files = [*commit_batches_files(ci_commit, commit_qaboard_config(ci_commit)), *files]
+    files_batches = [(f, read_batches_file(f)) for f in files]
+    not_saved = [f"`{f['path']}`" for f in files if f["source"] == "commit" and f["status"] == "missing"]
+    if not_saved:
+        warnings.append(f"Not in this commit's artifacts (`{artifacts_dir}`): {', '.join(not_saved)}. Run `qa save-artifacts` on this commit: it saves the files listed in `inputs.batches`.")
+    warnings.extend(f"Could not read `{f['path']}`: {f['error']}" for f in files if f["status"] == "invalid")
+    definition = {}
+    if request.args.get("definition"):
+        definition = {"definition": batch_definition(files_batches, request.args["definition"])}
+    return jsonify({
+        **definition,
+        "batches": describe_batches(files_batches),
+        "files": [{"source": f["source"], "path": f["path"], "status": f["status"], **{k: f[k] for k in ("error", "batches") if k in f}} for f in files],
+        "warnings": warnings,
+    })
+
+
+# How many batches with submissions we look at for a project's history, and how many submissions we return
+HISTORY_BATCHES = 200
+HISTORY_LIMIT = 50
+
+def tuning_history_entries(batches, user=None, limit=HISTORY_LIMIT):
+    """
+    The batches started from QA-Board, the most recent first, from [(batch, ci_commit)]: see history_entry().
+    With `user`, only what they started.
+    """
+    entries = []
+    for batch, ci_commit in batches:
+        submissions = (batch.data or {}).get('submissions')
+        if not isinstance(submissions, dict):
+            continue
+        for submission in submissions.values():
+            if user and (not isinstance(submission, dict) or submission.get('user') != user):
+                continue
+            entry = history_entry(
+                submission,
+                batch_label=batch.label,
+                commit_id=ci_commit.hexsha,
+                branch=ci_commit.branch,
+                message=(ci_commit.message or '').split('\n')[0][:120],
+            )
+            if entry:
+                entries.append(entry)
+    entries.sort(key=lambda e: e.get('created_at') or '', reverse=True)
+    return entries[:limit]
+
+
+@app.route("/api/v1/tuning/history", methods=["GET"])
+@login_required
+def tuning_history():
+    """
+    What people started from QA-Board in a project, on any commit, to start from it again: {"history": [...]}.
+    ?scope=mine (default): what the user started, ?scope=all: everyone's.
+    """
+    from sqlalchemy import func
+    project_id = request.args["project"]
+    if not is_authorized_user(None, project_id):
+        return forbidden_project(project_id)
+    user = None
+    if request.args.get("scope", "mine") != "all":
+        try:
+            user = safe_user_name(g.user['user_name'])
+        except (ValueError, KeyError, TypeError):
+            return jsonify({"history": []})
+    batches = (
+        db_session.query(Batch, CiCommit)
+        .join(CiCommit, Batch.ci_commit_id == CiCommit.id)
+        .filter(CiCommit.project_id == project_id, Batch.data.has_key('submissions'))  # noqa: W601
+        .order_by(func.coalesce(Batch.latest_output_datetime, Batch.created_date).desc())
+        .limit(HISTORY_BATCHES)
+        .all()
+    )
+    return jsonify({"history": tuning_history_entries(batches, user=user)})
 
 
 def _generate_batch_script(ci_commit, user, working_directory, command_id, batch_command, data):
@@ -627,7 +880,7 @@ def _dispatch_lsf(qa_batch_path, log_dir, user, ci_commit, do_optimize):
         f'mkdir -p {quote(str(log_dir))}',
         f'bsub -q {quote(str(queue))} -o {quote(f"{log_dir}/log.lsf.txt")} -sp 4000 {quote(job_command)}',
     ])
-    print(start_script)
+    logger.debug("LSF start script: %s", start_script)
 
     start_path = log_dir / "start.sh"
     with start_path.open("w") as f:
@@ -635,9 +888,9 @@ def _dispatch_lsf(qa_batch_path, log_dir, user, ci_commit, do_optimize):
 
     # raises if the user or path are not safe to use in the LSF bridge
     cmd = lsf_bridge_command(user, start_path)
-    print(cmd)
+    logger.info("Submitting to LSF: %s", cmd)
     out = subprocess.run(cmd, shell=True, encoding="utf-8", stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    print(out.stdout)
+    logger.log(logging.INFO if out.returncode == 0 else logging.WARNING, "LSF submission (exit code %s): %s", out.returncode, out.stdout)
     if out.returncode != 0:
         # Users see this log in QA-Board
         append_log(log_dir, f"ERROR: Could not submit the job to LSF (exit code {out.returncode}):\n{out.stdout}\n")
@@ -1069,12 +1322,11 @@ def start_tuning(hexsha):
 
     command_id = str(uuid.uuid4())
     # Each batch started from QA-Board has its own scripts and logs
-    created_at = datetime.datetime.utcnow()
+    created_at = clock.utcnow()
     log_dir = submission_dir(batch_dir, created_at, command_id)
     mkdir_for_everyone(log_dir)
 
     working_directory = ci_commit.artifacts_dir
-    print(working_directory)
 
     # This will make us do automated tuning, versus a single manual batch
     # one of server_runner.RUNNERS: runner_refusal() refused the others
@@ -1114,10 +1366,9 @@ def start_tuning(hexsha):
         config_option,
         f"{overwrite} --no-wait" if not do_optimize else '',
     ])
-    print(batch_command)
-
     qa_batch_script = _generate_batch_script(ci_commit, user, working_directory, command_id, batch_command, data)
-    print(qa_batch_script)
+    logger.info("Starting the batch %s of %s: %s", command_id, ci_commit, batch_command)
+    logger.debug("Its script, in %s: %s", working_directory, qa_batch_script)
     qa_batch_path = log_dir / "qa_batch.sh"
     with qa_batch_path.open("w") as f:
         f.write(qa_batch_script)
@@ -1134,12 +1385,8 @@ def start_tuning(hexsha):
         "definitions": check["definitions"],
         # what the snapshot of the batches has (SNAPSHOT_FILE in log_dir), and what the form had: to start it again
         "batches_snapshot": {**snapshot_summary, "path": SNAPSHOT_FILE},
-        "request": {
-            "selected_group": batches_names,
-            "platform": data.get("platform"),
-            "tuning_search": data["tuning_search"],
-            "overwrite": data["overwrite"] in ("on", True),
-        },
+        # what the form had, to start it again (Run again in the logs, Start from a previous batch in the form)
+        "request": submission_request({**data, "selected_group": batches_names}),
         # local/celery: `qa batch` runs detached on the server, LSF/kubernetes: `qa batch` is an LSF job/a pod
         "status": "submitting",
     }

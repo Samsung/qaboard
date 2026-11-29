@@ -11,8 +11,10 @@ Token requests never open a session. With `auth.require_sign_in`, anonymous API 
 the endpoints in PUBLIC_ENDPOINTS. Writes authenticated by cookies must come from our own origin (CSRF).
 The endpoints then check what the actor may do (api/auth.py: login_required, admin_required...).
 """
+import logging
 import os
 import datetime
+from backend import clock
 from dataclasses import dataclass
 from typing import Optional
 from urllib.parse import urlparse
@@ -22,6 +24,8 @@ from flask.sessions import SecureCookieSessionInterface
 
 from .settings import setting
 from . import tokens as tokens_lib
+
+logger = logging.getLogger(__name__)
 
 
 # How often we save when a token was last used
@@ -35,6 +39,8 @@ PUBLIC_ENDPOINTS = {
   # signing in
   'get_current_user', 'auth_post', 'signup', 'logout', 'saml_auth', 'device_code', 'device_token', 'token_exchange',
   'sign_in_providers', 'oidc_start', 'oidc_callback', 'my_access_request',
+  # apps getting tokens for users (backend/oauth.py): the consent page needs a user, the apps authenticate themselves
+  'oauth_authorize', 'oauth_token', 'oauth_revoke',
   # a new server's first admin (backend/first_admin.py)
   'setup_status', 'setup_first_admin',
   # nginx asks it whether users may read files, it answers 401 itself
@@ -196,7 +202,7 @@ def touch(token):
   """Saves when and from where tokens were used, at most every few minutes per token"""
   from backend import db_session
   from .audit import audit, client_ip
-  now = datetime.datetime.utcnow()
+  now = clock.utcnow()
   ip = client_ip()
   # /user/me says when the token was used before this request
   g.token_previous_use = token.last_used_at
@@ -210,7 +216,7 @@ def touch(token):
     db_session.commit()
   except Exception as e:
     # e.g. a concurrent update: the next request will try again
-    print(f"[auth] WARNING: could not update when {token} was last used: {type(e).__name__}")
+    logger.warning("Could not update when %s was last used: %s", token, type(e).__name__)
     db_session.rollback()
 
 
@@ -300,6 +306,8 @@ def resolve_actor():
     return error(401, 'token_in_url', "Tokens in URLs are only accepted to read: send it in the Authorization header.")
   if token_str is not None:
     token, response = resolve_token(token_str)
+    from .monitoring import token_authentication
+    token_authentication(response is None)
     if response is not None:
       return response
     g.actor = Actor(token.user, token)

@@ -1,4 +1,6 @@
+import logging
 import datetime
+from backend import clock
 import json
 import math
 import re
@@ -26,10 +28,13 @@ from ..metrics_definitions import save_metrics_definitions
 from ..notifications.batches import on_run_ended
 from ..tokens import end_batch_token
 from ..attempts import record_attempt
+from ..input_catalog import record_run_in_savepoint
 from ..access import invalid_project
 from ..audit import audit, capped, diff
 from .auth import login_required, is_authorized_user, ingest_access, forbidden_project, require_project_access
 from ..actor import batch_token_limits, output_batch_token_limits, batch_token_refused, is_batch_request, unauthenticated
+
+logger = logging.getLogger(__name__)
 
 # Keys of a run's data that only the server sets
 # - optimization_best allows `qa optimize` to replace this run (see api/batch.py)
@@ -72,6 +77,11 @@ def update_run_data(output, data: dict) -> None:
     del kept['resources']
   # as much as the server allows of how the run's code differs from its commit (backend/local_changes.py)
   local_changes.allowed_data(kept)
+  # a run started without a collection says so with nulls (qaboard/payloads.py RUN_DATA_FIELDS): it forgets the one of before
+  for key in ('collection', 'collection_version', 'collection_id'):
+    if key in kept and kept[key] is None:
+      del kept[key]
+      output.data.pop(key, None)
   output.data.update(kept)
   # an older `qa` lists the earlier attempts' logs without their runners': what a newer one listed is stale
   if 'attempt_logs' in kept and 'attempt_log_files' not in kept:
@@ -152,7 +162,15 @@ def get_output(output_id):
     return jsonify({"error": f"Cannot find output {output_id}"}), 404
   if not is_authorized_user(None, output.batch.ci_commit.project_id):
     return forbidden_project(output.batch.ci_commit.project_id)
-  return jsonify(output.to_dict())
+  # Where the run is: from a run's id alone, scripts and agents find its batch, commit and the reference's run
+  batch = output.batch
+  return jsonify({
+    **output.to_dict(),
+    'project': batch.ci_commit.project_id,
+    'commit_id': batch.ci_commit.hexsha,
+    'batch_id': batch.id,
+    'batch_label': batch.label,
+  })
 
 
 def run_label(output) -> str:
@@ -247,6 +265,11 @@ def update_output(output_id):
     if output.is_pending:
       return {"error": "Please wait for the Output to finish running before deleting it"}, 409
     soft = request.args.get('soft') == 'true'
+    # Milestones keep their runs, like when deleting their batch: only their files, or their failed runs, can be deleted
+    if not soft and not output.is_failed:
+      from .batch import milestone_names
+      if names := milestone_names(output.batch, g.user.get('user_id')):
+        return jsonify({"error": f"This run is in a milestone ({', '.join(names)}): it is kept. Delete the milestone first, or delete only its files."}), 403
     batch_id = output.batch_id
     try:
       output.delete(soft=soft)
@@ -341,7 +364,7 @@ def add_output_metrics(output_id):
       save_metrics_definitions(db_session, ci_commit, {'metrics_definitions': definitions, 'commit_branch': ci_commit.branch, 'qaboard_config': project_config})
     except Exception as e:
       db_session.rollback()
-      print(f"WARNING: could not save the metrics definitions added to output {output_id}: {e}")
+      logger.warning("Could not save the metrics definitions added to output %s: %s", output_id, e)
   return jsonify({**output.to_dict(), "added": added})
 
 
@@ -424,7 +447,7 @@ def report_output_progress(output_id):
       save_metrics_definitions(db_session, ci_commit, {'metrics_definitions': definitions, 'commit_branch': ci_commit.branch, 'qaboard_config': project_config})
     except Exception as e:
       db_session.rollback()
-      print(f"WARNING: could not save the metrics definitions of the running output {output_id}: {e}")
+      logger.warning("Could not save the metrics definitions of the running output %s: %s", output_id, e)
   return jsonify(output.to_dict())
 
 
@@ -516,7 +539,8 @@ def upload_output_file(output_id, path):
     size = uploads.save_file(Path(directory), path, request.stream, request.content_length, sha256=request.headers.get('X-Content-SHA256'), offset=offset)
   except uploads.UploadError as e:
     return jsonify({"error": str(e), "reason": e.reason, **e.details}), e.status
-  print(f"[uploads] output {output_id}: {path}, {request.content_length} bytes in {time.monotonic() - started:.1f}s", flush=True)
+  # the request's line says the rest
+  logger.debug("Uploaded to output %s: %s, %s bytes in %.1fs", output_id, path, request.content_length, time.monotonic() - started)
   return jsonify({"path": path, "size": size})
 
 
@@ -630,7 +654,7 @@ def new_output_webhook():
 
   # update the last_output times, with a crude debouncing to avoid
   # keeping locks on the tables too long
-  now = datetime.datetime.utcnow()
+  now = clock.utcnow()
   threshold = datetime.timedelta(seconds=5)
   # the column may be read back as timezone-aware (e.g. on fresh databases
   # created from the model's DateTime(timezone=True), unlike legacy
@@ -680,6 +704,8 @@ def new_output_webhook():
   if not submitted_by and (output.data or {}).get('uploads_files'):
     db_session.rollback()
     return jsonify({"error": "This run's files were sent to the server with a token: send it with a token too.", "reason": "ingest_token_required"}), 403
+  # not saved yet: a new run of the input (input_projects counts them)
+  is_new_output = getattr(output, "id", None) is None
   output.output_type = data.get('input_type', '')
   if uploads_files:
     starts = bool(data.get('is_running') and not data.get('keep_previous'))
@@ -764,6 +790,10 @@ def new_output_webhook():
 
   db_session.add(ci_commit)
   db_session.add(output)
+  # Which projects used the input, for their Inputs tab, saved with the run: in a savepoint, it never fails the run.
+  # Only new runs: the updates of a run (pending, running, done) don't count again.
+  if is_new_output:
+    record_run_in_savepoint(db_session, test_input.id, ci_commit.project_id, new_output=True)
   db_session.commit()
   if not output.is_pending:
     # maybe the batch's last run: users may want to know
@@ -776,7 +806,7 @@ def new_output_webhook():
       save_metrics_definitions(db_session, ci_commit, data, trust_branch=not from_batch)
     except Exception as e:
       db_session.rollback()
-      print(f"WARNING: could not save the metrics definitions of a run of {hexsha}: {e}")
+      logger.warning("Could not save the metrics definitions of a run of %s: %s", hexsha, e)
   # the most the run may record of its local changes: runs in a storage shared with us don't write more
   return jsonify({**output.to_dict(), "local_changes_level": local_changes.level()})
 

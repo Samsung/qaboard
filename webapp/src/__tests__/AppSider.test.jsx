@@ -1,5 +1,5 @@
 /**
- * The sidebar shows the project's navigation on commit lists and on the History page.
+ * The sidebar shows the project's navigation on commit lists and on the Trends page.
  * Run with: cd webapp && npm test -- AppSider.test
  */
 import { act, fireEvent, screen, within } from '@testing-library/react';
@@ -46,10 +46,10 @@ const renderSider = pathname => {
 };
 
 
-test("on History, the branch's commits and History are a click away, without reloading the app", async () => {
-  renderSider('/kitefin/camera-isp/history/feature/denoise');
-  const history_link = await screen.findByRole('menuitem', { name: /History/ });
-  expect(history_link).toHaveAttribute('href', '/kitefin/camera-isp/history/feature/denoise');
+test("on Trends, the branch's commits and Trends are a click away, without reloading the app", async () => {
+  renderSider('/kitefin/camera-isp/trends/feature/denoise');
+  const history_link = await screen.findByRole('menuitem', { name: /Trends/ });
+  expect(history_link).toHaveAttribute('href', '/kitefin/camera-isp/trends/feature/denoise');
   expect(history_link).toHaveClass('bp6-active');
 
   const branch_link = screen.getByRole('menuitem', { name: /feature\/denoise/ });
@@ -61,9 +61,9 @@ test("on History, the branch's commits and History are a click away, without rel
 
 test('ctrl+click still lets the browser open a new tab', async () => {
   renderSider('/kitefin/camera-isp/commits');
-  const history_link = await screen.findByRole('menuitem', { name: /History/ });
+  const history_link = await screen.findByRole('menuitem', { name: /Trends/ });
   // the project's reference branch
-  await vi.waitFor(() => expect(history_link).toHaveAttribute('href', '/kitefin/camera-isp/history/main'));
+  await vi.waitFor(() => expect(history_link).toHaveAttribute('href', '/kitefin/camera-isp/trends/main'));
   expect(fireEvent.click(history_link, { ctrlKey: true })).toBe(true);
   expect(window.location.pathname).toBe('/kitefin/camera-isp/commits');
 });
@@ -139,7 +139,7 @@ describe('the Admin menu', () => {
     const branch = await screen.findByRole('menuitem', { name: 'main' });
     expect(branch).toHaveAttribute('href', '/kitefin/camera-isp/commits/main');
     expect(branch).not.toHaveClass('bp6-active');
-    expect(screen.getByRole('menuitem', { name: /History/ })).not.toHaveClass('bp6-active');
+    expect(screen.getByRole('menuitem', { name: /Trends/ })).not.toHaveClass('bp6-active');
   });
 
   test('on the Access page, Admin and Access are highlighted', async () => {
@@ -148,6 +148,73 @@ describe('the Admin menu', () => {
     const { access, gate } = await open();
     expect(access).toHaveClass('bp6-active');
     expect(gate).not.toHaveClass('bp6-active');
+  });
+});
+
+describe('Data: Inputs and Collections under one entry', () => {
+  const pinned = { id: 7, project: 'kitefin/camera-isp', name: 'night/hard-cases', ref: 'night/hard-cases', latest_version: 2, size: 3, pinned: true, pinned_for: [{ id: null, name: null }], favorite: false };
+  const other = { ...pinned, id: 8, name: 'day', ref: 'day', pinned: false, pinned_for: [] };
+  beforeEach(() => {
+    const fetch = globalThis.fetch;
+    vi.stubGlobal('fetch', vi.fn(async (input, init) => {
+      const { pathname } = new URL(input, 'http://localhost');
+      if (pathname === '/api/v1/collections')
+        return new Response(JSON.stringify({ collections: [pinned, other] }));
+      return fetch(input, init);
+    }));
+  });
+  const entries = async () => ({
+    inputs: await screen.findByRole('menuitem', { name: /^Inputs/ }),
+    collections: await screen.findByRole('menuitem', { name: /^Collections/ }),
+    data: await screen.findByRole('menuitem', { name: 'Data' }),
+  });
+
+  test('Collections links to its page, with the pinned and favorite collections under it', async () => {
+    renderSider('/kitefin/camera-isp/commits');
+    const { data, inputs, collections } = await entries();
+    // Data opens its first page, and comes before its pages
+    expect(data).toHaveAttribute('href', '/kitefin/camera-isp/inputs');
+    expect(data.compareDocumentPosition(inputs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(inputs).toHaveAttribute('href', '/kitefin/camera-isp/inputs');
+    expect(collections).toHaveAttribute('href', '/kitefin/camera-isp/collections');
+    expect(collections).not.toHaveClass('bp6-active');
+    // right after Inputs
+    expect(inputs.compareDocumentPosition(collections) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const pinned_item = await screen.findByRole('menuitem', { name: 'night / hard-cases' });
+    expect(pinned_item).toHaveAttribute('href', '/kitefin/camera-isp/collections/7');
+    expect(screen.queryByRole('menuitem', { name: 'day' })).toBeNull();
+    expect(fireEvent.click(collections)).toBe(false);
+    expect(window.location.pathname).toBe('/kitefin/camera-isp/collections');
+  });
+
+  test('active on the Collections page and on a collection, Inputs on the Inputs page', async () => {
+    const { unmount } = renderSider('/kitefin/camera-isp/collections');
+    let found = await entries();
+    expect(found.collections).toHaveClass('bp6-active');
+    expect(found.inputs).not.toHaveClass('bp6-active');
+    unmount();
+
+    const second = renderSider('/kitefin/camera-isp/collections/7');
+    found = await entries();
+    expect(found.collections).toHaveClass('bp6-active');
+    expect(found.inputs).not.toHaveClass('bp6-active');
+    expect(await screen.findByRole('menuitem', { name: 'night / hard-cases' })).toHaveClass('bp6-active');
+    second.unmount();
+
+    renderSider('/kitefin/camera-isp/inputs');
+    found = await entries();
+    expect(found.inputs).toHaveClass('bp6-active');
+    expect(found.collections).not.toHaveClass('bp6-active');
+    // the pages say where you are, not their heading
+    expect(found.data).not.toHaveClass('bp6-active');
+  });
+
+  test("not on a commit's page: collections are the project's", async () => {
+    renderSider('/kitefin/camera-isp/commit/0123456789abcdef?batch=nightly');
+    expect(await screen.findByRole('menuitem', { name: /Milestones/ })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: /^Collections/ })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Data' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'night / hard-cases' })).toBeNull();
   });
 });
 
@@ -218,4 +285,10 @@ describe('collapsing', () => {
     fireEvent.keyDown(window, { key: '\\', metaKey: true });
     expect(nav).not.toHaveClass('collapsed');
   });
+});
+
+// History was Trends' name: its links keep working
+test("old links to History open Trends", async () => {
+  renderSider('/kitefin/camera-isp/history/main');
+  expect(await screen.findByRole('menuitem', { name: /Trends/ })).toHaveClass('bp6-active');
 });

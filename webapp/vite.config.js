@@ -23,6 +23,9 @@ const proxy = {
   '^/s/': { target: QABOARD_SERVER_URL, changeOrigin: true },
   '^/iiif/': { target: QABOARD_SERVER_URL, changeOrigin: true },
   '^/docs/': { target: QABOARD_SERVER_URL, changeOrigin: true },
+  // OAuth's metadata, and the remote MCP server (`scripts/dev.py up --mcp`): the app's URL is the OAuth issuer
+  '^/\\.well-known/oauth-': { target: QABOARD_SERVER_URL, changeOrigin: true, xfwd: true },
+  '^/mcp$': { target: QABOARD_SERVER_URL, changeOrigin: true, xfwd: true },
 }
 
 // Sentry's release: the version of the image, e.g. the commit it was built from (see Dockerfile)
@@ -137,6 +140,8 @@ export default defineConfig(({ mode }) => ({
     include: ['src/**/*.test.{js,jsx,ts,tsx}'],
     globals: true,
     setupFiles: ['./src/setupTests.js'],
+    // above the 5 s of findBy*/waitFor (src/setupTests.js), so that a test with a few of them fits under load
+    testTimeout: 20_000,
     reporters: process.env.CI ? ['default', 'junit'] : ['default'],
     outputFile: { junit: 'junit.xml' },
     // By default vitest starts one worker per core (minus one). CI hosts (LSF, shared runners) see all the

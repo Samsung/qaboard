@@ -17,25 +17,26 @@ dependencies = [
     "greenlet",
     "sqlalchemy_utils",
     "alembic",
+    # SQLAlchemy's PostgreSQL driver
     "psycopg2",
     "ujson",
-    "pandas",
     "numpy",
+    "scipy",
     "scikit-image",
     "uwsgi",
+    # a top for uWSGI, used in the container
     "uwsgitop",
-    "optuna>=4.5",
     "psutil",
-    "certifi",
     "requests",
     "celery",
     "sentry-sdk[flask]",
     "python3-saml",
-    "rich",
+    # LDAP attributes are bytes: simplejson writes them as text (api/auth.py)
     "simplejson",
     "redis",
     # kubernetes: to start and stop runs on Kubernetes (QABOARD_TUNING_RUNNER=kubernetes, backend/runner_jobs.py)
-    "qaboard[kubernetes]",
+    # mcp: the MCP server for remote clients, `qa mcp --http`, an optional service run from this image (qaboard/mcp_http.py)
+    "qaboard[kubernetes,mcp]",
     # see https://github.com/xmlsec/python-xmlsec/issues/320
     "lxml",
     "xmlsec",
@@ -43,10 +44,14 @@ dependencies = [
     # decodes videos: their metadata, pixel values and differences (the wheels bundle FFmpeg)
     "av>=14",
     "pytz>=2026.1.post1",
+    # Celery's dashboard: deployments run it from this image
     "flower>=2.1.0",
-    "authlib>=1.9.1",
+    # checks OpenID Connect ID tokens and CI jobs' tokens (sign_in/oidc.py, ci_trust.py)
+    "joserfc>=1.0",
     # Swagger UI's files, for the API docs page at /api/v1/docs (api/openapi.py)
     "flask-swagger-ui>=5.17",
+    # /metrics for Prometheus (backend/monitoring.py)
+    "prometheus-client>=0.21",
 ]
 
 [tool.setuptools.packages.find]
@@ -66,22 +71,11 @@ package = true
 # but not a good enough workaround..
 no-binary-package = ["uwsgi", "lxml", "xmlsec", "psycopg2"]
 
-# Unfortunately uv tries to resolve even extras we dont use
-# Leading to ssh issues all over the place. So we can't just
-# [project.optional-dependencies]
-# sirc = [
-#     "qaboard-site-sirc",
-#     "cde @ git+ssh://git@gitlab-srv/cde/cde-python",
-# ]
-# dsk = [
-#     "qaboard-site-dsk",
-#     'cde @ git+ssh://git@github.sec.samsung.net/CDE/cde-python',
-# ]
+# Site packages aren't extras (uv resolves every extra, and their dependencies are often on private git hosts): the
+# image installs one from the site-config build context (QABOARD_EXTRA, see Dockerfile)
 
 [tool.uv.sources]
 qaboard = { path = "../" }
-# qaboard-site-sirc = { path = "../deployments/sirc/cli" }
-# qaboard-site-dsk = { path = "../deployments/dsk/cli" }
 
 # [tool.uv.pip]
 # no-binary = ["uwsgi", "lxml", "xmlsec"]
@@ -102,8 +96,8 @@ homepage = "https://samsung.github.io/qaboard"
 
 [project.scripts]
 qaboard_clean = "backend.clean:clean"
-qaboard_clean_untracked_hwalg_artifacts = "backend.clean:clean_untracked_hwalg_artifacts"
-qaboard_clean_untracked_hwalg_outputs = "backend.clean:clean_untracked_hwalg_outputs"
+qaboard_clean_untracked_artifacts = "backend.clean:clean_untracked_artifacts"
+qaboard_clean_untracked_outputs = "backend.clean:clean_untracked_outputs"
 qaboard_init_database = "backend.scripts.init_database:init_database"
 qaboard-admin = "backend.scripts.admin:cli"
 
@@ -114,9 +108,8 @@ markers = ["real_ingest_default: the integration test keeps ingest.auth's real d
 
 [dependency-groups]
 dev = [
-    # 9.2's monkeypatch deletes the attributes it patched on the MagicMock models of conftest.py when it undoes them
-    # (pytest#10644), which breaks the next tests: until the tests stop patching shared mocks
-    "pytest>=9.0.3,<9.2",
+    # tests don't monkeypatch the shared mocks' attributes: 9.2 deletes them when it undoes it (tests/TESTING.md)
+    "pytest>=9.2",
     "pytest-cov>=7.0.0",
     "diff-cover>=9.0.0",
     "responses>=0.26.3",

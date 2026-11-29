@@ -151,6 +151,8 @@ def audit(action: str, target_type: Optional[str] = None, target_id=None, target
     meta=without_secrets(meta or {}),
   )
   db_session.add(event)
+  from .monitoring import audit_event
+  audit_event(action, project_id)
   return event
 
 
@@ -235,8 +237,9 @@ def purge(retention_days: int) -> int:
   """Deletes the events older than the retention. Returns how many."""
   import datetime
   from backend import db_session
+  from .clock import utcnow
   from .models import AuditEvent
-  cutoff = datetime.datetime.utcnow() - datetime.timedelta(days=retention_days)
+  cutoff = utcnow() - datetime.timedelta(days=retention_days)
   count = AuditEvent.query.filter(AuditEvent.created_at < cutoff).delete(synchronize_session=False)
   db_session.commit()
   return count

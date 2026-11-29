@@ -6,7 +6,8 @@ No side effects, and nothing read from the current project: callers give what th
 """
 import os
 from pathlib import Path
-from typing import Any, Dict, Mapping, Optional
+from typing import Any
+from collections.abc import Mapping
 
 
 def serialize_path(path: Any) -> str:
@@ -34,13 +35,20 @@ def serialize_paths(data: Any) -> Any:
   return data
 
 
+# Saved with the run's data on the server (outputs.data, like job_options): the collection its input comes from,
+# as the batch wrote it (`night/hard@2`, `a/b:night/hard`), the version it resolved to when the batch started, and
+# its id. `qa batch` sends them when it creates its runs, nulls for runs of plain inputs (the server then forgets the
+# collection of before); `qa run` never sends them.
+RUN_DATA_FIELDS = ('collection', 'collection_version', 'collection_id')
+
+
 # Where the client saved results: the server chooses the folder of runs that send it their files (qaboard/upload.py)
 CLIENT_FOLDERS = ('output_directory', 'artifacts_commit', 'ci_commit_dir', 'commit_ci_dir', 'outputs_commit', 'batch_dir', 'batch_conf_dir')
 
 
-def results_payload(fields: Mapping[str, Any], *, is_ci: bool, run_context: Mapping[str, Any], commit_id: Optional[str],
-                    commit: Mapping[str, Any], config: Optional[Mapping[str, Any]], metrics_file: Optional[Mapping[str, Any]],
-                    uploads_files: bool = False, default_branch: Optional[str] = None) -> Dict[str, Any]:
+def results_payload(fields: Mapping[str, Any], *, is_ci: bool, run_context: Mapping[str, Any], commit_id: str | None,
+                    commit: Mapping[str, Any], config: Mapping[str, Any] | None, metrics_file: Mapping[str, Any] | None,
+                    uploads_files: bool = False, default_branch: str | None = None) -> dict[str, Any]:
   """
   The body of a request that sends results: `fields` (the run, batch or commit), with where it comes from and what
   the server needs to create its commit, batch and project when it doesn't know them.
@@ -54,7 +62,7 @@ def results_payload(fields: Mapping[str, Any], *, is_ci: bool, run_context: Mapp
   """
   if uploads_files:
     fields = {key: value for key, value in fields.items() if key not in CLIENT_FOLDERS}
-  payload: Dict[str, Any] = {
+  payload: dict[str, Any] = {
     'job_type': 'ci' if is_ci else 'local',
     # where it runs, more precisely: older servers ignore it
     'run_context': dict(run_context),
@@ -66,6 +74,10 @@ def results_payload(fields: Mapping[str, Any], *, is_ci: bool, run_context: Mapp
     # We send it with every object type, even if it's wasteful: it makes init easier
     **serialize_paths(dict(commit)),
   }
+  # top-level fields the server doesn't read go in the run's `data`, that it keeps as they are
+  run_data = {key: payload.pop(key) for key in RUN_DATA_FIELDS if key in payload}
+  if run_data:
+    payload['data'] = {**(payload.get('data') or {}), **run_data}
   if uploads_files:
     payload['storage'] = 'upload'
   if default_branch:

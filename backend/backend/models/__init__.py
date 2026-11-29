@@ -5,6 +5,7 @@ from .Output import *
 from .Batch import *
 from .CiCommit import *
 from .Project import *
+from .Namespace import *
 from .User import *
 from .Milestone import *
 from .BatchNotification import *
@@ -20,3 +21,5 @@ from .StorageScan import *
 from .ProjectView import *
 from .UsageEvent import *
 from .StorageLocation import *
+from .Collection import *
+from .OAuth import *

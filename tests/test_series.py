@@ -5,14 +5,18 @@ The web app's parser (webapp/src/viewers/series/series.js) is tested on the same
 import ast
 import json
 import math
+import os
 import shutil
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from qaboard.series import (
-  HISTORY, SUMMARY, Downsampled, Point, SeriesWriter, as_number, flatten, read_history, read_series, series_keys,
+  HISTORY, SUMMARY, Downsampled, Point, SeriesWriter, as_number, flatten, is_series, parse_series, read_history,
+  read_series, series_keys,
 )
 
 FIXTURES = Path(__file__).resolve().parent / 'fixtures' / 'series'
@@ -32,6 +36,33 @@ class TestFixtures(unittest.TestCase):
 
   def test_downsampled(self):
     self.assertEqual(self.summary(2), json.loads((FIXTURES / 'training.downsampled.expected.json').read_text()))
+
+  def test_parse_series_reads_both_files_into_one_model(self):
+    # like parse_series in webapp/src/viewers/series/series.js
+    history = (FIXTURES / 'training.series.jsonl').read_text()
+    expected = json.loads((FIXTURES / 'training.expected.json').read_text())
+    self.assertEqual(parse_series(history), {'started_at': expected['started_at'], 'series': expected['series']})
+    self.assertEqual(parse_series(history, max_points=2)['series'], json.loads((FIXTURES / 'training.downsampled.expected.json').read_text())['series'])
+    self.assertEqual(parse_series(json.dumps(expected))['series'], expected['series'])
+
+  def test_parse_series_refuses_other_files(self):
+    for text, error in (('', 'empty file'), ('{"format": "other"}', 'not a qaboard-series file'), ('[1, 2]', 'no line is a JSON object'),
+                        ('{"name": "x"}', 'no line has a number')):
+      with self.assertRaisesRegex(ValueError, error):
+        parse_series(text)
+
+  def test_values_of_a_series_json_are_numbers_or_gaps(self):
+    # a file written by hand, or by another program: what isn't a finite number is a gap
+    text = json.dumps({'format': 'qaboard-series', 'series': {'a': {'step': [0, 1, 2, 3], 'value': [1, 'x', [2], True], 'min': [{}, 0.5, None, 1], 'max': [3, 'y', 2, 1e999]}}})
+    series = parse_series(text)['series']['a']
+    self.assertEqual((series['value'], series['min'], series['max']), ([1, None, None, None], [None, 0.5, None, 1], [3, None, 2, None]))
+
+  def test_names_like_the_web_app(self):
+    names = json.loads((FIXTURES.parent / 'file-types.json').read_text())['series']
+    for name in names['yes']:
+      self.assertTrue(is_series(name), name)
+    for name in names['no']:
+      self.assertFalse(is_series(name), name)
 
   def test_reading_skips_what_is_not_a_point(self):
     rows = list(read_history(FIXTURES / 'training.series.jsonl'))
@@ -108,6 +139,57 @@ class TestWriter(unittest.TestCase):
     self.assertFalse((self.output_dir / HISTORY).exists() or (self.output_dir / SUMMARY).exists())
     self.assertEqual(again.append({'loss': 1.0}), 0)
     again.close()
+
+  def test_append_does_not_wait_for_a_slow_write(self):
+    # on a slow network file system, flush(lock) holds the lock of append()'s callers only to copy what it writes
+    lock = threading.RLock()
+    writer = SeriesWriter(self.output_dir)
+    writing, release = threading.Event(), threading.Event()
+    real_replace = os.replace
+
+    def slow_replace(source, target):
+      if Path(target).name == SUMMARY and not writing.is_set():
+        writing.set()
+        release.wait(30)
+      return real_replace(source, target)
+
+    with lock:
+      writer.append({'loss': 1.0})
+    with mock.patch('qaboard.series.os.replace', slow_replace):
+      first = threading.Thread(target=writer.flush, args=(lock,))
+      first.start()
+      self.addCleanup(first.join, 30)
+      self.addCleanup(release.set)
+      self.assertTrue(writing.wait(30))
+      appended = threading.Event()
+
+      def append():
+        with lock:
+          writer.append({'loss': 0.5})
+        appended.set()
+      threading.Thread(target=append, daemon=True).start()
+      self.assertTrue(appended.wait(5), "append() waited for the write")
+      # a second flush waits for the first: the files never go back to older values
+      second = threading.Thread(target=writer.flush, args=(lock,))
+      second.start()
+      second.join(0.2)
+      self.assertTrue(second.is_alive())
+      release.set()
+      first.join(30)
+      second.join(30)
+    writer.close(lock)
+    self.assertEqual([(p.step, p.value) for p in read_series(self.output_dir, 'loss')], [(0, 1.0), (1, 0.5)])
+    self.assertEqual(json.loads((self.output_dir / SUMMARY).read_text())['series']['loss']['points'], 2)
+
+  def test_a_failed_flush_is_written_by_the_next(self):
+    writer = SeriesWriter(self.output_dir)
+    writer.append({'loss': 1.0}, time=100.0)
+    with mock.patch.object(writer, '_open_history', side_effect=OSError('stale file handle')):
+      with self.assertRaises(OSError):
+        writer.flush()
+    writer.append({'loss': 0.5}, time=101.0)
+    writer.close()
+    self.assertEqual(read_series(self.output_dir, 'loss'), [Point(0, 1.0, 100.0), Point(1, 0.5, 101.0)])
 
 
 class TestDownsampled(unittest.TestCase):

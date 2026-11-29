@@ -1,18 +1,19 @@
 """
 Describes a project
 """
+import logging
 import os
 import re
-import sys
 import json
 import yaml
-import traceback
 from pathlib import Path
 from functools import lru_cache
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 from sqlalchemy.orm import relationship
 from sqlalchemy import Column
-from sqlalchemy import String, DateTime
+from sqlalchemy import String, DateTime, Integer, ForeignKey
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy import or_, and_, literal, func
 from sqlalchemy.orm.exc import NoResultFound
@@ -33,11 +34,44 @@ from ..reference_branch import reference_branch_of
 from ..git_hosts.base import branch_from_ref
 from ..config import default_outputs_root, default_artifacts_root
 
+logger = logging.getLogger(__name__)
+
+
+# Within `protected_ref_commits_cache()`, the clone's git references are read once
+_protected_ref_commits_cache: ContextVar = ContextVar('protected_ref_commits_cache', default=None)
+
+@contextmanager
+def protected_ref_commits_cache():
+  """
+  Project.protected_ref_commits runs git commands (~40 ms with 3000 tags). Within this block, each clone's results
+  are computed once, e.g. for projects that share a repository. Use it only for short operations: git references
+  that change during the block are not seen.
+  """
+  if _protected_ref_commits_cache.get() is not None:  # nested: the outer block's cache
+    yield
+    return
+  token = _protected_ref_commits_cache.set({})
+  try:
+    yield
+  finally:
+    _protected_ref_commits_cache.reset(token)
+
+
 class Project(Base):
   __tablename__ = 'projects'
   id = Column(String(), primary_key=True)
   data = Column(JSONB(), nullable=False, default=dict, server_default='{}')
   latest_output_datetime = Column(DateTime())
+  # Its lifecycle (backend/projects.py). Projects from before have none of these but namespace_id.
+  # the namespace of the id's first segment
+  namespace_id = Column(Integer, ForeignKey('namespaces.id', ondelete='SET NULL'), nullable=True, index=True)
+  created_at = Column(DateTime(), nullable=True)
+  created_by_id = Column(Integer, ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+  # api (POST /api/v1/projects, listed before its first commit), ingest (the first results), webhook (a push)
+  created_via = Column(String(), nullable=True)
+  # archived projects are hidden from lists and refuse new results, until owners unarchive them
+  archived_at = Column(DateTime(), nullable=True)
+  archived_by_id = Column(Integer, ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
 
   ci_commits = relationship("CiCommit", order_by=CiCommit.authored_datetime, back_populates="project")
 
@@ -95,48 +129,73 @@ class Project(Base):
       project_url = (self.data.get('qatools_config') or {}).get('project', {}).get('url')
       return repos.get(self.id_git, git=self.data.get('git'), project_url=project_url)
     except Exception as e:
-      print(f"Could not get repo for <{self.id_git}>: {e}")
-      pass
+      logger.warning("Could not get the git repository of %s: %s", self.id_git, e)
     return None
 
 
 
   @property
+  def config_milestones(self):
+    """
+    qaboard.yaml's `project.milestones`: git references (branches, tags, commits), as strings.
+    It may be anything: a single reference, nothing (`milestones:`), numbers (commit ids YAML read as numbers)...
+    """
+    config = (self.data or {}).get("qatools_config")
+    project_config = config.get("project") if isinstance(config, dict) else None
+    milestones = project_config.get("milestones") if isinstance(project_config, dict) else None
+    if milestones is None:
+      return []
+    if not isinstance(milestones, (list, tuple)):
+      milestones = [milestones]
+    # a commit id with only digits is a number in YAML. Other values (e.g. mappings) can't be references
+    refs = [str(m).strip() for m in milestones if isinstance(m, (str, int)) and not isinstance(m, bool)]
+    return [r for r in refs if r]
+
+  @property
   def protected_refs(self):
-    # git references that are explicitely protected from deletion in qaboard.yaml
-    project_config = (self.data.get("qatools_config") or {}).get("project") or {}
-    reference_branch = reference_branch_of(self.data)
-    return [
-        reference_branch,
-        *project_config.get("milestones", []),
-    ]
+    """Git references that qaboard.yaml protects from deletion: the reference branch, and `project.milestones`"""
+    return [reference_branch_of(self.data), *self.config_milestones]
 
   @property
   def protected_ref_commits(self):
     """
     Commits qaboard.yaml protects: the latest on the reference branch, and its `project.milestones`
     (branches, tags or commits). The cleanup keeps all their results.
+    Computed once per clone and refs within `protected_ref_commits_cache()`.
     """
-    if not self.repo:
-      return []
-    def get_git_commit(repo, commit):
-        try:
-            return repo.commit(commit)
-        except:
-            return None
-    # we will save the latest commit on the protected branches
-    # FIXME: it requires git access for now, but we should query CiCommits.filter(CiCommits.branch==r)
-    protected_commit_milestones = [self.repo.commit(r).hexsha for r in self.protected_refs if get_git_commit(self.repo, r)]
-
     protected_refs = self.protected_refs
-    protected_refs = [*protected_refs, *[f'origin/{r}' for r in protected_refs]]
+    cache = _protected_ref_commits_cache.get()
+    key = (self.id_git, json.dumps(protected_refs, default=str))  # milestones may be anything in qaboard.yaml
+    if cache is not None and key in cache:
+      return list(cache[key])
+    commits = self._protected_ref_commits(protected_refs)
+    if cache is not None:
+      cache[key] = commits
+    return list(commits)
 
-    # commits store as "branch" the first branch they were seen with. So they are never listed with tags.
-    # we need to ask git for info on the milestones refs: what commit does it correspond to?
-    # FIXME: we should store tags too somehow!
-    repo_tags = {t.tag.tag for t in self.repo.tags if t.tag}
-    protected_tags_commits = [self.repo.tags[m].commit.hexsha for m in protected_refs if m in repo_tags]
-    return [*protected_commit_milestones, *protected_tags_commits]
+  def _protected_ref_commits(self, protected_refs):
+    # each access opens the clone again (and starts git processes): we open it once
+    repo = self.repo
+    if not repo:
+      return []
+    # The latest commit on the protected branches, and the commits of tags (git resolves both).
+    # Commits store as "branch" the first branch they were seen with: they are never listed with tags.
+    # FIXME: it requires git access for now, but we should query CiCommits.filter(CiCommits.branch==r)
+    commits = []
+    for ref in protected_refs:
+      try:
+        commits.append(repo.commit(ref).hexsha)
+      except Exception:
+        pass
+    # and tags named like remote branches. Only their names: reading every tag object is slow with thousands of tags
+    tag_names = {tag.name for tag in repo.tags}
+    for ref in protected_refs:
+      if f'origin/{ref}' in tag_names:
+        try:
+          commits.append(repo.tags[f'origin/{ref}'].commit.hexsha)
+        except Exception:
+          pass
+    return list(dict.fromkeys(commits))
 
   def milestones_on(self, hexsha=None):
     """The milestones of results from this project (they can be listed in another project), maybe only on a commit"""
@@ -208,8 +267,8 @@ def _storage_roots(project_id, id_git, id_relative, storage_config_json, qa_stor
       # the folders' URLs need absolute paths
       if not outputs_root.is_absolute() or not artifacts_root.is_absolute():
         raise ValueError(f"the storage isn't an absolute path: {outputs_root}, {artifacts_root}")
-  except Exception:
-    print(f"WARNING: invalid storage settings for {project_id}, we use the server's: {traceback.format_exc()}")
+  except Exception as e:
+    logger.warning("Invalid storage settings for %s, we use the server's: %s: %s", project_id, type(e).__name__, e)
     outputs_root = default_outputs_root
     artifacts_root = default_artifacts_root
     subproject_for_artifacts = Path()
@@ -251,16 +310,47 @@ def update_project(data, db_session):
   if not commit_id:
     return
 
+  # The projects of this repository (backend/projects.py): those linked to it, else the one named like it
+  from .. import projects as projects_lib
+  from ..settings import setting
+  repository = data['project']['path_with_namespace'] # eg => dvs/psp_swip
+  linked = projects_lib.projects_for_repo(data['project'].get('host'), repository)
+  from .Namespace import ProjectRepo
+  root_ids = [p.project_id for p in ProjectRepo.query.filter(ProjectRepo.project_id.in_(linked), ProjectRepo.subdir == '').all()] if linked else []
+  if not root_ids:
+    root_ids = [repository]
+  # Without a policy that lets anyone create projects, pushes only update the projects that exist: there is no one to check
+  create_new = setting('projects.create') == 'anywhere'
+  for root_project_id in root_ids:
+    update_root_project(data, db_session, branch, commit_id, repository, root_project_id, create_new)
+
+
+def update_root_project(data, db_session, branch, commit_id, repository, root_project_id, create_new):
+  from .. import projects as projects_lib
+
+  def project_of(project_id):
+    """The project, created if the policy allows it. None if not."""
+    project = db_session.get(Project, project_id)
+    if project is not None:
+      return project
+    if not create_new or not projects_lib.check_create(None, project_id).allowed:
+      logger.info("Push to %s: not creating the project %s, projects.create doesn't let pushes create projects", repository, project_id)
+      return None
+    subdir = project_id[len(root_project_id):].strip('/')
+    return projects_lib.create(None, project_id, via='webhook',
+                               repository={"git_host": data['project'].get('host') or '', "repo_path": repository, "subdir": subdir})
+
   # Update the root project - all subprojects depend on it
-  root_project_id = data['project']['path_with_namespace'] # eg => dvs/psp_swip
-  root_project = Project.get_or_create(session=db_session, id=root_project_id)
+  root_project = project_of(root_project_id)
+  if root_project is None:
+    return
   update_project_data(root_project, data, db_session)
 
   try:
-    repo = repos.get(root_project_id, git=data['project'])
+    repo = repos.get(repository, git=data['project'])
     git_pull(repo)
-  except:
-    print(f"Could not fetch the git info for {root_project_id}")
+  except Exception as e:
+    logger.warning("Could not fetch the git repository of %s: %s", repository, type(e).__name__)
     return
 
   @lru_cache(maxsize=128)
@@ -275,10 +365,8 @@ def update_project(data, db_session):
       elif str(path).endswith('json'):
         return json.loads(content)
       return yaml.load(content, Loader=yaml.SafeLoader)
-    except Exception:
-      exc_type, exc_value, exc_traceback = sys.exc_info()
-      info = ''.join(traceback.format_exception(exc_type, exc_value, exc_traceback))
-      print(info, file=sys.stderr)
+    except Exception as e:
+      logger.warning("Could not read %s at %s in %s: %s: %s", path, commit_id, root_project_id, type(e).__name__, e)
       return None
 
 
@@ -286,9 +374,11 @@ def update_project(data, db_session):
   repo_files = repo.git.ls_tree('--name-only', '-r', commit_id).splitlines()
   projects_config_paths = [Path(f) for f in repo_files if re.search(r'(/|^)qa(board|tools)\.yaml$', f)]
   for subproject_config_path in projects_config_paths:
-    project_id = str(root_project_id / subproject_config_path.parent)
+    project_id = (Path(root_project_id) / subproject_config_path.parent).as_posix()
     # Make sure the it exists in the database, with up-to-date metadata
-    project = Project.get_or_create(session=db_session, id=project_id)
+    project = project_of(project_id)
+    if project is None:
+      continue
     update_project_data(project, data, db_session)
     # we don't want to create commits ahead of time anymore
     # it started to cause issues with a huge monorepo with 100s of projects
@@ -303,7 +393,7 @@ def update_project(data, db_session):
     for config_path in config_paths:
       config = parsed_content(commit_id, config_path)
       if config is not None and not isinstance(config, dict):
-        print(f"Ignoring {config_path} in {root_project_id}@{commit_id}: not a YAML mapping", file=sys.stderr)
+        logger.warning("Ignoring %s in %s@%s: not a YAML mapping", config_path, root_project_id, commit_id)
         continue
       qatools_config = qaboard.merge(config, qatools_config)
     if "project" not in  qatools_config:

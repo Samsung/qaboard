@@ -26,6 +26,7 @@ shared storage (backend/artifacts.py), and pods without that storage fetch them 
 
 Docs: website/docs/backend-admin/uploads.mdx. API: upload_output_file and new_output_webhook in backend/api/outputs.py.
 """
+import logging
 import fcntl
 import hashlib
 import os
@@ -40,6 +41,8 @@ from qaboard.conventions import make_hash, slugify_hash, Reason
 
 from . import config, locations
 from .storage import check_inside, UnsafePathError
+
+logger = logging.getLogger(__name__)
 
 # Between a project's folder and its runs'
 RUNS_FOLDER = '-'
@@ -175,7 +178,7 @@ def unchecked_by_proxy(environ: dict) -> Optional[UploadError]:
   """
   if 'uwsgi.version' not in environ or environ.get('QABOARD_UPLOAD_CHECKED') == '1':
     return None
-  print(f"ERROR: nginx sent {environ.get('PATH_INFO')} without checking its token first: its configuration needs `include snippets/qaboard-files-server.conf;` in the server, and `include snippets/qaboard-uploads-auth.conf;` in this location")
+  logger.error("nginx sent %s without checking its token first: its configuration needs `include snippets/qaboard-files-server.conf;` in the server, and `include snippets/qaboard-uploads-auth.conf;` in this location", environ.get('PATH_INFO'))
   return UploadError(500, "The server's proxy doesn't check tokens before receiving files, so the server refuses them: its nginx configuration needs `include snippets/qaboard-files-server.conf;` in the server, and `include snippets/qaboard-uploads-auth.conf;` where files are sent. Tell your QA-Board admins.", Reason.PROXY_MISCONFIGURED)
 
 
@@ -380,10 +383,14 @@ def save_file(directory: Path, path: str, source: BinaryIO, length: int, sha256:
     check_inside(target, directory)
     if shutil.disk_usage(target.parent).free - length < config.upload_min_free_space:
       raise UploadError(507, "The server's storage for uploaded files is full: tell its administrators.", Reason.STORAGE_FULL)
+    from .monitoring import uploaded
     if offset is None:
       _replace(target, source, length, sha256)
+      uploaded(length)
       return length
-    return _append(target, source, length, sha256, offset)
+    size = _append(target, source, length, sha256, offset)
+    uploaded(length)
+    return size
   except UnsafePathError:
     raise UploadError(400, f"{path!r} is not a path inside the run's folder.", Reason.INVALID_PATH) from None
   except (IsADirectoryError, NotADirectoryError, FileExistsError):

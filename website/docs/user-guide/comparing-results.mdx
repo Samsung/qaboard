@@ -31,13 +31,13 @@ the batch with how its runs did, the filter, and actions. For a reference, the r
 Then comes the commit's message, who made it and when. ⓘ gives the rest: the full commit id (type another one there),
 the branch, the date.
 
-## The default reference {#the-default-reference}
+## The default reference {/* #the-default-reference */}
 When you open a commit, the reference is the **latest commit with results on the project's reference branch**, often
 `main` (the project sets it in *qaboard.yaml*): what your change does to the code everyone uses. Its row says
 **Latest on main** and it's called **main**. The page's link saves that commit, so a link you share today compares
 with the same commit next week: once `main` moves on, the row says **Older on main**.
 
-## Choose another reference {#picking-a-reference}
+## Choose another reference {/* #picking-a-reference */}
 To compare with a release, another branch or a colleague's commit, change the reference's row. The **new** row works the
 same way.
 
@@ -71,7 +71,7 @@ filter, the box says how many runs match, like **8 of 18**.
 
 </details>
 
-### Compare two batches of the same commit {#compare-two-batches-of-the-same-commit}
+### Compare two batches of the same commit {/* #compare-two-batches-of-the-same-commit */}
 A tuning experiment runs on the same commit as CI. To see what it changed, compare its batch with the commit's **CI**
 batch:
 
@@ -82,7 +82,7 @@ batch:
 
 Each run of the experiment is now shown against the CI run of the same input.
 
-## Compare with a milestone {#milestones}
+## Compare with a milestone {/* #milestones */}
 <Anchor id="saving-a-milestone" />
 <Anchor id="finding-milestones" />
 <Anchor id="managing-milestones" />
@@ -91,7 +91,7 @@ A milestone keeps results worth comparing with, like a release or your best tuni
 a row, then pick it in the reference's **Change** menu, or add it with **+**. Its row is named after it and shows its
 notes: write in them what makes it worth comparing with. See [Milestones](/docs/user-guide/milestones).
 
-## Name what you compare {#naming-what-you-compare}
+## Name what you compare {/* #naming-what-you-compare */}
 Click a row's name to rename it, for example `ISP v2` and `ISP v1` (or press <kbd>F2</kbd> on the row). The whole
 page then uses these names: the labels of images and videos, the legends of plots, the headers of text diffs and HTML
 outputs, the flame graphs' choices, the **Summary**, and the columns of the **Metrics Table** and **Metrics Diff**
@@ -109,7 +109,7 @@ its own color (purple, magenta, teal, violet, orange, brown, then gray). Results
 new and the reference, the colors swap too. Green and red never stand for a side: they say what got better or worse
 (see [what the colors mean](/docs/user-guide/metrics#colors)).
 
-## Compare with several references {#several-references}
+## Compare with several references {/* #several-references */}
 To compare with the last release, a tuning experiment and the latest `main` on one page, add them. The image
 viewers and the metrics [show them all together](#show-references-together), compared to one **anchor** ⚓.
 
@@ -173,7 +173,7 @@ The references are saved in the page's link: share it, and others can switch bet
 
 </details>
 
-### See several references together {#show-references-together}
+### See several references together {/* #show-references-together */}
 As soon as you compare with two references or more, the page shows new and all of them:
 
 - **the image viewer** shows the new image and every reference, each in its tile, zoomed together: see
@@ -202,7 +202,7 @@ Everywhere, the images and the metrics' changes are relative to the **anchor**: 
 Comparing with another reference keeps as many references shown: it takes the place of the one it replaces. The
 choice, the anchor and the hidden rows are saved in the page's link.
 
-#### One line per run, and the matrices {#comparison-details}
+#### One line per run, and the matrices {/* #comparison-details */}
 With three results or more (new and two references), a run's card replaces its metric tags with one line: each
 result in its color, with its value of the first metric and its change vs the anchor (marked ⚓), and a warning
 when its run isn't the same as the new run:
@@ -236,7 +236,7 @@ What every run of the page shares is said once, in the View options' **Configura
 
 </details>
 
-## How runs are matched {#how-runs-are-matched}
+## How runs are matched {/* #how-runs-are-matched */}
 Each new run is compared with one reference run: the most similar one. QA-Board looks for the same input first (or
 the same [`metadata.id`](/docs/metadata-integration-external-databases#creating-metadata)), then
 the closest configuration, the closest tuning parameters, and the same platform. The closest is the one with the
@@ -244,8 +244,8 @@ fewest different settings; between as many, the one whose values are the most si
 rather than `other`, for `gain: 3`, `gain: 4` rather than `gain: 100`.
 
 When the best match is not identical, an orange tag with a `≠` warns you on the run: **Config** or **Platform**
-(in tables, **Input** too). Hover it to see what the reference run used. **Config** shows how the configurations and
-tuning parameters differ, line by line, and says when other reference runs were as close.
+(in tables, **Input** too). Hover it to see what the reference run used. Click **Config** to see how the
+configurations and tuning parameters differ, line by line, and whether other reference runs were as close.
 
 Runs on other inputs, runs without a reference, and runs with several reference runs as close say so next to their
 name: click it to pick another reference run, or pair runs by name, like a register sweep's captures. See
@@ -262,7 +262,7 @@ matched with the reference runs its filter leaves, and the **Summary** compares 
 of the same inputs, whatever their configuration.
 :::
 
-## Read configurations {#reading-configurations}
+## Read configurations {/* #reading-configurations */}
 A run's configuration is what it ran with: configuration files like `base` or `low-light`, values like
 `isp.nr.strength: 2`, and tuning parameters. Run cards show each of these settings as a tag, compared with the
 reference run's.
@@ -293,9 +293,9 @@ many runs have each one.
 />
 
 With many runs on the page, most settings are the same for all of them. To show you what matters, each run only shows
-its **own** settings: what all the runs share hides behind a dashed tag like **··· 9 shared**. Hover it to see those
-settings, click it to show them in this run. The top of the page lists them once, next to **All 12 runs**. Hover any
-tag to see what it means and copy it.
+its **own** settings: what all the runs share hides behind a dashed tag like **··· 9 shared**. Click it to show them
+in this run, or click the caret next to it to list them. The top of the page lists them once, next to **All 12 runs**.
+Hover any tag to see what it means; click the caret next to it to copy it.
 
 - **What all the runs share** follows the filter: filter runs, and what the remaining ones share hides too. The
   **··· shared** tags sit where the settings they hide are when those come first or last
@@ -329,7 +329,7 @@ tag to see what it means and copy it.
 - A list of values is one setting. Long ones show their first values and their size:
   `tone_lut: [0, 0.016, 0.032, …] 64 values`, `ccm: [[1.6, -0.4, -0.2], …] 3×3`.
 - A list of objects has a setting per value (`layers[1].stride: 2`), so that you see which one changed.
-- To copy settings, hover them: copy a setting as text or JSON, or the run's settings as `qa` options
+- To copy settings, click the caret next to a tag: copy a setting as text or JSON, or the run's settings as `qa` options
   (`-c base -c '{"gain": 4}' --tuning '{"nr": 2}'`), as JSON, or as a tuning search space. The **Config** tag's diff
   copies the changes, or the reference's `qa` options.
 - Short configurations (one or two short settings) are never hidden, and the **Logs** view always shows full
@@ -337,7 +337,7 @@ tag to see what it means and copy it.
 
 </details>
 
-## Compare the outputs {#image-viewers}
+## Compare the outputs {/* #image-viewers */}
 <Anchor id="synced-zoom-and-pan" />
 <Anchor id="compare-with-another-file-of-the-run" />
 <Anchor id="blind-test" />

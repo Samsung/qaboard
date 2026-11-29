@@ -35,11 +35,12 @@ import { PaletteButton } from '../palette/CommandPalette'
 import Footer, { repository_url } from '../components/Footer'
 import { useProjects, useSiteConfig, useUser } from '../hooks'
 import { usePrefsStore } from '../stores/prefs'
-import { errorMessage } from "../api/http"
+import { errorMessage, errorTitle, isRetryable } from "../api/http"
 import { project_web_url } from "../utils"
 import { build_tree, filter_projects, count_projects, is_listed, quiet_tooltip } from "./tree"
 import { Sparkline } from "./Sparkline"
 import { usePageTitle, app_title } from "../pageTitle";
+import { NewProjectButton } from "../projects/NewProjectDialog";
 
 
 const activity_words = { human: 'last used', run: 'last run', commit: 'last commit' };
@@ -232,9 +233,9 @@ export const ExploreList = () => {
   if (failed)
     warnings = <NonIdealState
       icon="error"
-      title="Could not load the projects"
+      title={errorTitle(error, "the projects")}
       description={errorMessage(error)}
-      action={<Button icon="refresh" text="Retry" onClick={() => refetch()}/>}
+      action={isRetryable(error) ? <Button icon="refresh" text="Retry" onClick={() => refetch()}/> : undefined}
     />;
   if (isPending)
     warnings = <div aria-busy="true" aria-label="Loading projects">{[0, 1, 2, 3, 4].map(i => <ProjectCardSkeleton key={i}/>)}</div>;
@@ -266,7 +267,10 @@ export const ExploreList = () => {
           onChange={e => setQuery(e.target.value)}
         />
       </div>
-      {!isPending && !failed && <Tag intent={query ? Intent.PRIMARY : undefined} minimal>{nb_shown} {query ? 'filtered ' : ''}project{nb_shown === 1 ? '' : 's'}</Tag>}
+      <div style={{display: 'flex', gap: 10, alignItems: 'baseline'}}>
+        {!isPending && !failed && <Tag intent={query ? Intent.PRIMARY : undefined} minimal>{nb_shown} {query ? 'filtered ' : ''}project{nb_shown === 1 ? '' : 's'}</Tag>}
+        <NewProjectButton size="small"/>
+      </div>
     </div>
     {warnings}
     {content}
@@ -308,7 +312,7 @@ const ExplorePage = () => {
   return (
     <div style={{minHeight: '100vh', display: 'flex', flexDirection: 'column'}}>
       <SiteNavbar/>
-      <Container>
+      <Container as="main">
         <PrivateContent>
           <ExploreList/>
         </PrivateContent>

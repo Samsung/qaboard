@@ -11,6 +11,7 @@
   --qa-text-muted: #5f6b7c;
   --qa-link: #1b69b6;
   --qa-border: rgba(17, 20, 24, 0.15);
+  --qa-border-subtle: rgba(17, 20, 24, 0.1);
   --qa-hover: rgba(45, 114, 210, 0.08);
   --qa-sider-background: #1c2127;
   /* Blueprint's primary intent, e.g. what differs from the defaults */
@@ -35,16 +36,28 @@
   --qa-export-settings: #8a5d00;
   --qa-export-file: #00756a;
   --qa-export-region: #a3365f;
+  /* syntax highlighting of code snippets (components/CodeBlock.jsx) */
+  --qa-code-keyword: #8250df;
+  --qa-code-string: #0a7d3c;
+  --qa-code-comment: #6e7781;
+  --qa-code-number: #a04b00;
+  --qa-code-function: #0550ae;
+  --qa-code-key: #0550ae;
+  --qa-code-variable: #953800;
 }
+/* Dark theme: few surfaces, far enough apart to tell them at a glance. The page and its chrome (headers, the View options
+   panel) are the darkest; the results' cards are lighter and bordered; text comes in 3 levels (primary, secondary,
+   muted), brightness being what ranks things on a dark page. */
 .bp6-dark {
-  --qa-background: #1c2127;
-  --qa-surface: #252a31;
-  --qa-surface-alt: #2f343c;
-  --qa-text: #f6f7f9;
-  --qa-text-secondary: rgba(255, 255, 255, 0.72);
-  --qa-text-muted: #abb3bf;
+  --qa-background: #15181d;
+  --qa-surface: #22272e;
+  --qa-surface-alt: #2b313a;
+  --qa-text: #e6e9ed;
+  --qa-text-secondary: #b6bec9;
+  --qa-text-muted: #8f99a8;
   --qa-link: #8abbff;
   --qa-border: rgba(255, 255, 255, 0.15);
+  --qa-border-subtle: rgba(255, 255, 255, 0.09);
   --qa-hover: rgba(138, 187, 255, 0.1);
   --qa-sider-background: #111418;
   --qa-intent-primary: #4c90f0;
@@ -62,6 +75,13 @@
   --qa-export-settings: #f0b726;
   --qa-export-file: #3fd2c0;
   --qa-export-region: #ff7eb0;
+  --qa-code-keyword: #d2a8ff;
+  --qa-code-string: #7ee787;
+  --qa-code-comment: #8b949e;
+  --qa-code-number: #ffa657;
+  --qa-code-function: #79c0ff;
+  --qa-code-key: #79c0ff;
+  --qa-code-variable: #ffa657;
 }
 
 /* The content area (the window minus the sidebar) makes room for a panel docked on its right, e.g. the commit
@@ -106,6 +126,16 @@ span.bp6-popover-target {
 .bp6-card.output-card {
   padding: 5px;
   margin-bottom: 15px;
+}
+/* Dark theme: the cards stand out from the page (see the colors above) */
+.bp6-dark .bp6-card {
+  background-color: var(--qa-surface);
+  box-shadow: 0 0 0 1px var(--qa-border-subtle), 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+/* and the headers are chrome, like the page */
+.bp6-dark .bp6-navbar {
+  background-color: var(--qa-background);
+  box-shadow: inset 0 -1px 0 var(--qa-border-subtle);
 }
 /* Compact run cards (Settings → Preferences, or above the cards): less room around the visualizations */
 .bp6-card.output-card.compact {
@@ -153,3 +183,44 @@ span.bp6-popover-target {
   display: none;
 }
 
+
+/* Text for screen readers only, e.g. the name of a table column that has no visible header */
+.qa-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* Links in a sentence are underlined: their color alone doesn't tell them from the text around (WCAG 1.4.1).
+   Not buttons, menu items, tags...: Blueprint gives those a class */
+p a:not([class]) {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Contrast (WCAG 1.4.3, 4.5:1) where Blueprint's colors fall just short:
+   muted text on a striped table's grey rows (4.27:1 on the page's background, e.g. Admin → Storage locations), */
+html:not(.bp6-dark) table.bp6-html-table-striped tbody tr:nth-child(odd) .bp6-text-muted {
+  color: #55606f;
+}
+/* and the left part of danger compound tags (MetricTag in components/metrics.jsx): 4.46:1 on the page's
+   background, 4.34:1 in the dark theme */
+html:not(.bp6-dark) .bp6-compound-tag.bp6-minimal.bp6-intent-danger .bp6-compound-tag-left {
+  color: var(--bp-palette-red-1);
+}
+.bp6-dark .bp6-compound-tag.bp6-minimal.bp6-intent-danger .bp6-compound-tag-left {
+  color: var(--bp-palette-red-5);
+}
+
+/* Highlighted code (components/CodeBlock.jsx) */
+.qa-code-keyword { color: var(--qa-code-keyword); }
+.qa-code-string { color: var(--qa-code-string); }
+.qa-code-comment { color: var(--qa-code-comment); font-style: italic; }
+.qa-code-number, .qa-code-constant { color: var(--qa-code-number); }
+.qa-code-function, .qa-code-decorator { color: var(--qa-code-function); }
+.qa-code-key { color: var(--qa-code-key); }
+.qa-code-variable, .qa-code-flag { color: var(--qa-code-variable); }
+.qa-code-punctuation { color: var(--qa-code-comment); }

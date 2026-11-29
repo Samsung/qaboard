@@ -12,6 +12,7 @@ The admin panel shows, for each setting, where its value comes from and what the
 
 The database values are cached a few seconds per process, so every worker and replica sees changes quickly.
 """
+import logging
 import os
 import json
 import time
@@ -19,6 +20,8 @@ import uuid
 import threading
 from typing import Any, Callable, NamedTuple, Optional
 from urllib.parse import urlparse
+
+logger = logging.getLogger(__name__)
 
 
 def env_flag(value: str) -> bool:
@@ -99,6 +102,8 @@ class Definition(NamedTuple):
   check: Optional[Callable[[Any], None]] = None
   # a multi-line text
   multiline: bool = False
+  # edited in another admin page, e.g. "Admin → Storage → Data folders": not shown in Admin → Settings
+  edited_in: Optional[str] = None
 
 
 class Group(NamedTuple):
@@ -207,6 +212,11 @@ def _check_exports_root(value):
     raise ValueError(str(e))
 
 
+def _check_data_folders(value):
+  from .data_folders import check_setting
+  check_setting(value)
+
+
 def _email_default_sender():
   import socket
   return f"QA-Board <qaboard@{setting('email.domain') or socket.getfqdn()}>"
@@ -276,6 +286,17 @@ DEFINITIONS = {
     'developer', str, env='QABOARD_SIGNED_IN_ROLE', choices=('viewer', 'developer'),
     label="Role of signed-in users", group='access',
   ),
+  'projects.create': Definition(
+    "Who creates new projects, explicitly or with their first results: \"anywhere\" (anyone who can send results, in any namespace: as before namespaces), \"namespace-members\" (developers and owners of the namespace, e.g. `camera-algo` for camera-algo/isp, or its owner for a personal namespace), \"admins\". Existing projects aren't affected.",
+    'anywhere', str, env='QABOARD_PROJECTS_CREATE', choices=('anywhere', 'namespace-members', 'admins'),
+    label="Who creates projects", group='access', docs="/docs/backend-admin/project-access#who-creates-projects",
+    default_text="\"anywhere\": what servers did before. New servers' setup page chooses \"namespace-members\".",
+  ),
+  'namespaces.create': Definition(
+    "Who claims new top-level names (namespaces, the first part of project ids): \"anyone\" signed in (they become its owner), or \"admins\". Signed-in users always have their own namespace, named like their user name.",
+    'anyone', str, env='QABOARD_NAMESPACES_CREATE', choices=('anyone', 'admins'),
+    label="Who claims new namespaces", group='access', docs="/docs/backend-admin/project-access#who-creates-projects",
+  ),
   'storage.others_visible_to': Definition(
     "Who sees other people's storage usage (Storage usage > Everyone's, Users): \"members\" (the project's developers and owners, from a grant, a group or qaboard.yaml: not every signed-in user) or \"signed_in\" (everyone who can see the project). Admins see everything.",
     'members', str, env='QABOARD_STORAGE_OTHERS_VISIBLE_TO', choices=('members', 'signed_in'),
@@ -303,6 +324,11 @@ DEFINITIONS = {
   'tokens.ci_lifetime_minutes': Definition(
     "How long the tokens that CI jobs get without a stored secret (trusted CI jobs of service accounts) work.",
     360, int, minimum=5, maximum=1440, label="CI jobs' tokens last", group='tokens', unit='minutes',
+  ),
+  'oauth.refresh_idle_expiry_days': Definition(
+    "The apps users allow (MCP clients like Open WebUI) must ask again after this many days without getting a token: users then allow them again.",
+    90, int, minimum=1, label="Unused connected apps expire after", group='tokens', unit='days',
+    docs="/docs/backend-admin/mcp-clients",
   ),
 
   # ---- Git hosts
@@ -453,6 +479,11 @@ DEFINITIONS = {
     [], list, env='QABOARD_PROXY_HOSTS', parse_env=env_list,
     label="Other image hosts", group='web_app', placeholder="badges.example.com", check=_check_hosts,
   ),
+  'web.proxy_verify_tls': Definition(
+    "Whether the server checks the TLS certificates of the hosts it calls for the web app: images through its proxy (avatars, CI badges) and qaboard.yaml's webhooks. Off by default, as internal hosts often have certificates the server doesn't trust: before turning it on, make sure the backend's image trusts your CA (its CA_CERT_URL build argument).",
+    False, bool, env='QABOARD_PROXY_VERIFY_TLS', parse_env=env_flag,
+    label="Check the certificates of proxied hosts", group='web_app',
+  ),
   'web.maintainers_contact': Definition(
     "Whether admins wrote to QA-Board's maintainers from Admin → Overview (sent), or said no thanks (dismissed). Empty: the overview offers it. QA-Board sends them nothing by itself.",
     None, str, env='QABOARD_MAINTAINERS_CONTACT', choices=('sent', 'dismissed'), nullable=True,
@@ -486,6 +517,12 @@ DEFINITIONS = {
     "The disk space of the decoded images users read pixel values of, or compare with \"Where they differ\": the least recently used are removed. A 12 MP 16-bit RGB image takes 72 MB.",
     20, int, env='QABOARD_IMAGE_CACHE_GB', parse_env=lambda v: max(1, round(float(v))), minimum=1,
     label="Image cache size", group='storage', unit='GB',
+  ),
+  'storage.data_folders': Definition(
+    "Folders QA-Board reads but never changes: your datasets. Thumbnails and the file viewer can show files there. QA-Board never writes, deletes, cleans or counts them as its storage.",
+    [], list, label="Data folders", group='storage', placeholder="/mnt/nas/datasets",
+    check=_check_data_folders, edited_in="Admin → Storage → Data folders",
+    docs="/docs/backend-admin/storage#data-folders",
   ),
   'metrics.skip_aggregation': Definition(
     "Projects whose commit lists don't show the batches' aggregated metrics (median, average): for projects with so many runs that computing them slows the lists down. Project ids, or their start, e.g. group/ for all the projects of a group. Commit pages still show them.",
@@ -572,6 +609,13 @@ def _database():
   return f"{e('QABOARD_DB_USER') or 'qaboard'}@{e('QABOARD_DB_HOST') or 'db'}:{e('QABOARD_DB_PORT') or '5432'}/{e('QABOARD_DB_NAME') or 'qaboard'}"
 
 
+def _metrics():
+  from . import monitoring
+  if not monitoring.enabled():
+    return None
+  return "on, with a token" if monitoring.token() else "on, without a token"
+
+
 def _secret_key():
   return "set" if os.environ.get('SECRET_KEY') else None
 
@@ -592,6 +636,8 @@ SERVER_VARIABLES = [
                  RUNS_COMMANDS, _env('QA_RUNNERS_LSF_BRIDGE')),
   ServerVariable('SENTRY_DSN', "Sentry", 'server', "Where errors and performance data are reported (SENTRY_DSN, SENTRY_FRONTEND_DSN, SENTRY_ENVIRONMENT...).",
                  BOOTSTRAP, lambda: (urlparse(os.environ['SENTRY_DSN']).hostname or "set") if os.environ.get('SENTRY_DSN') else None, docs="/docs/backend-admin/monitoring"),
+  ServerVariable('QABOARD_METRICS', "Metrics for Prometheus", 'server', "Serves /metrics on the backend's own port, to private networks, or to who sends QABOARD_METRICS_TOKEN (also QABOARD_METRICS_ALLOWED_NETWORKS).",
+                 BOUNDARY, _metrics, default_text="Off", docs="/docs/backend-admin/monitoring#prometheus-metrics"),
   ServerVariable('QABOARD_VERSION', "Version", 'server', "The deployed version.", "Set by the deployment.", _env('QABOARD_VERSION')),
 
   ServerVariable('QABOARD_LOGIN_TYPE', "Sign-in method", 'sign_in', "LOCAL, LDAP or SAML. Single sign-on providers (Admin → Sign-in) come on top of any of them.",
@@ -662,7 +708,7 @@ def _database_rows() -> dict:
       rows = {key: {"value": (value or {}).get('value'), "updated_by_id": by, "updated_at": at} for key, value, by, at in result}
   except Exception as e:
     # e.g. before the migrations ran: the defaults are safe
-    print(f"[settings] WARNING: could not read the settings: {type(e).__name__}")
+    logger.warning("Could not read the settings: %s", type(e).__name__)
     rows = {}
   try:
     signature = json.dumps({k: r["value"] for k, r in rows.items()}, sort_keys=True, default=str)
@@ -723,7 +769,7 @@ def from_env(key: str):
   is_set, value, problem = _from_env(key)
   if problem:
     # the admin panel's checklist shows it (invalid_env)
-    print(f"[settings] WARNING: ignoring {problem}")
+    logger.warning("Ignoring %s", problem)
   return is_set, value
 
 
@@ -784,7 +830,7 @@ def setting(key: str):
     return value
   is_set, value, problem = _from_database(key)
   if problem:
-    print(f"[settings] ERROR: {key}: {problem} QA-Board uses the default.")
+    logger.error("%s: %s QA-Board uses the default.", key, problem)
   if is_set:
     return value
   return default(key)
@@ -1151,8 +1197,9 @@ def _variable_warning(variable: ServerVariable) -> Optional[str]:
 
 
 def describe_all() -> list:
+  """The settings of Admin → Settings: not those edited in other admin pages"""
   user_names = _user_names()
-  return [describe(key, user_names) for key in DEFINITIONS]
+  return [describe(key, user_names) for key, definition in DEFINITIONS.items() if not definition.edited_in]
 
 
 def describe_groups() -> list:

@@ -70,18 +70,49 @@ unit-tests:
   retry: 2 # solves frequent filesystem sync issues
   # The tests use this commit's code, and ignore the site package deploy:cli installed in the conda env,
   # and our QA_*/QABOARD_* variables: they expect qa's open-source defaults (see tests/__init__.py)
+  # The default branch and tags run every test, with coverage. Other pipelines compare with the target branch
+  # (.github/scripts/ci_changes.py, GitHub's mapping): no tests when the change needs none (the web app, the chart...),
+  # and the tests that send real jobs to LSF (slow, and their sample projects go on NFS) only when the change
+  # touches what they protect (`--check lsf`). When git can't tell, everything runs.
   script:
-    - green -vvv --quiet-stdout --run-coverage tests
+    - |
+      if [ "$CI_COMMIT_BRANCH" = "$CI_DEFAULT_BRANCH" ] || [ -n "$CI_COMMIT_TAG" ]; then
+        export QA_TESTS_LSF=1
+        COVERAGE=--run-coverage
+      else
+        TARGET="${CI_MERGE_REQUEST_TARGET_BRANCH_NAME:-$CI_DEFAULT_BRANCH}"
+        git fetch -q --depth=200 origin "$TARGET"
+        git merge-base HEAD FETCH_HEAD > /dev/null || git fetch -q --unshallow origin "$TARGET"
+        if ! python3 .github/scripts/ci_changes.py --base FETCH_HEAD --head HEAD --check python; then exit 0; fi
+        if python3 .github/scripts/ci_changes.py --base FETCH_HEAD --head HEAD --check lsf; then export QA_TESTS_LSF=1; fi
+        COVERAGE=
+      fi
+    - green -vvv --quiet-stdout $COVERAGE tests
 
+# Merge requests skip type-check and lint when they change none of the files these read (`changes:` compares with
+# the target branch); master (which deploys), other branches and tags always run them. unit-tests always runs: the
+# tests read files all over the repository (GitHub's mapping, with the reasons: .github/scripts/ci_changes.py)
 type-check:
   stage: test
   needs: []
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes: [qaboard/**/*, pyproject.toml, .gitlab-ci.yml]
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: never
+    - when: on_success
   script:
     - mypy -p qaboard --ignore-missing-imports
 
 lint:
   stage: test
   needs: []
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes: [backend/**/*, qaboard/**/*, .flake8, .gitlab-ci.yml]
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: never
+    - when: on_success
   script:
     - flake8 backend qaboard
 
@@ -90,8 +121,8 @@ webapp-tests:
   needs: []
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-    # the web app bundles the release notes and the batch files' schema, its tests check them
-    - changes: [webapp/**/*, website/release-notes/**/*, qaboard/schemas/**/*]
+    # the web app bundles the release notes and the batch files' schema, its tests check them and read tests/fixtures
+    - changes: [webapp/**/*, website/release-notes/**/*, qaboard/schemas/**/*, tests/fixtures/**/*, .gitlab-ci.yml]
   script:
     - cd webapp
     # node_modules is kept between jobs (GIT_CLEAN_FLAGS), so this is fast when package-lock.json didn't change

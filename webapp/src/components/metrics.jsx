@@ -98,16 +98,17 @@ const MetricTag = ({ metrics_new, metrics_ref, metric_info, added_metrics }) => 
     compare_tag = <Tag round minimal intent={intent_compare} htmlTitle="vs the reference run">{format_delta(delta_relative)}</Tag>;
   }
 
-  const intent =
+  // Colors are for what needs a look: a metric that misses its target is red, one that meets it stays neutral (it's
+  // the expected case, and most metrics are in it). How it changed vs the reference has its own colors, in compare_tag.
+  const misses_target =
     (value > metric_info.target && metric_info.smaller_is_better) ||
-    (value < metric_info.target && !metric_info.smaller_is_better)
-      ? Intent.DANGER
-      : Intent.SUCCESS;
+    (value < metric_info.target && !metric_info.smaller_is_better);
+  const has_target = !!metric_info.target && !is_direction_unknown(metric_info);
   const { key: _key, ...metric_info_rest } = metric_info;
   return <CompoundTag
     style={{margin: '3px', paddingTop: "0px", paddingBottom: "0px"}}
     minimal
-    intent={metric_info.target && !is_direction_unknown(metric_info) ? intent : null}
+    intent={has_target && misses_target ? Intent.DANGER : null}
     leftContent={<MetricHeader condensed {...metric_info_rest}/>}
   >
     {value_component}
@@ -450,6 +451,7 @@ const MetricSelect = ({ available_metrics = {}, used_metrics, selected, onChange
     onItemSelect={toggle}
     tagRenderer={({ key: _key, ...m }) => <MetricHeader {...m}/>}
     tagInputProps={{
+      inputProps: { 'aria-label': 'Add a metric' },
       onRemove: (_tag, index) => onChange(selected.filter(k => k !== shown[index]?.key)),
       rightElement: selected.length > 0 ? <Button icon="cross" aria-label="Clear" minimal onClick={() => onChange([])}/> : null,
     }}
@@ -521,11 +523,11 @@ const MetricSummary = ({ metric: m, outputs_new, outputs_ref, outputs_by_tag, si
                 <span className={Classes.TEXT_MUTED}> {sides.reference}</span>
               </h3>
             </Tooltip>
-            <h5 className={Classes.HEADING}>
+            {Number.isFinite(delta_relative) && <h5 className={Classes.HEADING}>
               <Tooltip content={`Change of the median vs the reference: ${delta_relative > 0 ? '+' : ''}${metric_formatter(100 * delta_relative)}%. ${is_direction_unknown(m) ? direction_unknown : `${m.smaller_is_better ? 'Lower' : 'Higher'} is better.`}`}>
               <Tag intent={intent} minimal round>{format_delta(delta_relative)}</Tag>
               </Tooltip>
-            </h5>
+            </h5>}
             {!!ref_pc_good && <SuccessBar success_frac={ref_pc_good} metric={m}/>}
           </MetricTile>}
           {new_values.length > 1 && <BoxPlots

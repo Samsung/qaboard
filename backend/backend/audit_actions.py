@@ -24,6 +24,7 @@ CATEGORIES = {
   'runs': Category("Runs and batches", 'play'),
   'ci': Category("CI", 'build'),
   'milestones': Category("Milestones", 'flag'),
+  'collections': Category("Collections", 'folder-close'),
   'projects': Category("Project settings", 'projects'),
   'storage': Category("Storage", 'database'),
   'jobs': Category("Jobs", 'time'),
@@ -63,6 +64,15 @@ ACTIONS = {
   # it creates a CLI token: its own token.create event follows
   'device.approve': Action("Approved a CLI sign-in", 'tokens'),
   'device.deny': Action("Denied a CLI sign-in", 'tokens'),
+  # Apps users allow to get tokens for them (backend/oauth.py)
+  'oauth_client.create': Action("Registered an app", 'tokens'),
+  'oauth_client.update': Action("Changed an app's registration", 'tokens'),
+  'oauth_client.revoke': Action("Revoked an app's registration", 'tokens'),
+  'oauth.approve': Action("Allowed an app", 'tokens'),
+  'oauth.deny': Action("Denied an app", 'tokens'),
+  # the grant's first tokens only: the app's hourly refreshes are routine, like the runs' heartbeats (backend/oauth.py)
+  'oauth.token': Action("Gave a token to an app", 'tokens'),
+  'oauth_grant.revoke': Action("Revoked an app's access", 'tokens'),
   # Users and groups
   'user.create': Action("Created a user", 'users'),
   'user.update': Action("Updated a user", 'users'),
@@ -111,6 +121,18 @@ ACTIONS = {
   'milestone.update': Action("Changed a milestone", 'milestones', project=True),
   'milestone.delete': Action("Deleted a milestone", 'milestones', project=True),
   'milestone.import': Action("Imported milestones", 'milestones', project=True),
+  # Collections of inputs (api/collections.py)
+  'input.add': Action("Added inputs", 'collections', project=True),
+  'collection.create': Action("Saved a collection", 'collections', project=True),
+  'collection.update': Action("Changed a collection", 'collections', project=True),
+  'collection.version': Action("Saved a version of a collection", 'collections', project=True),
+  'collection.pin': Action("Pinned a collection", 'collections', project=True),
+  'collection.unpin': Action("Unpinned a collection", 'collections', project=True),
+  # Projects and namespaces (backend/projects.py)
+  'project.create': Action("Created a project", 'projects', project=True),
+  'project.archive': Action("Archived a project", 'projects', project=True),
+  'project.unarchive': Action("Unarchived a project", 'projects', project=True),
+  'namespace.create': Action("Created a namespace", 'projects'),
   # Project settings
   'project_settings.update': Action("Changed the project's settings", 'projects', project=True),
   # Storage
@@ -123,6 +145,8 @@ ACTIONS = {
   'storage_location.create': Action("Added a storage location", 'storage'),
   'storage_location.update': Action("Changed a storage location", 'storage'),
   'storage_location.delete': Action("Removed a storage location", 'storage'),
+  'data_folder.add': Action("Added a data folder", 'storage'),
+  'data_folder.remove': Action("Removed a data folder", 'storage'),
   # Jobs
   'job.create': Action("Started a job", 'jobs'),
   # a Celery worker waits for an SSH connection (WebCDE remote sessions, api/tasks.py)
@@ -174,6 +198,7 @@ NOT_AUDITED = {
   'tuning.py:check_tuning': "read-only: validates a batch before it starts",
   'tuning.py:groups': "read-only: lists the batches a project defines",
   'tuning.py:get_group': "read-only: one batch definition",
+  'tuning.py:list_batches': "read-only: lists the batches people can run on a commit (POST for the list of batch files)",
   'image.py:get_rois': "read-only: an image diff",
   'video.py:get_video_diff': "read-only: a video diff",
   'storage.py:storage_preview': "read-only: what a deletion would delete",
@@ -191,6 +216,7 @@ NOT_AUDITED = {
   'api.py:post_project_view': "the user's own recently viewed projects",
   'milestones.py:favorite_milestone': "the user's own favorites",
   'milestones.py:favorite_group': "the user's own favorites",
+  'collections.py:favorite_collection': "the user's own favorites",
   'usage.py:usage_events': "usage analytics, not actions (backend/usage.py)",
   # Sign-in protocol steps: what they lead to (token.create, auth.login) is audited
   'tokens.py:device_code': "starts a CLI sign-in; device.approve and token.create are audited",

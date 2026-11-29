@@ -9,6 +9,9 @@ const CiCommitList = lazy(() => import("./CiCommitList"));
 const CiCommitResults = lazy(() => import("./CiCommitResults"));
 const Dashboard = lazy(() => import("./Dashboard"));
 const MilestonePage = lazy(() => import("./milestones/MilestonePage"));
+const InputsPage = lazy(() => import("./inputs/InputsPage"));
+const CollectionPage = lazy(() => import("./inputs/CollectionPage"));
+const CollectionsPage = lazy(() => import("./inputs/CollectionsPage"));
 const AccessPage = lazy(() => import("./access/AccessPage"));
 const ProjectAdminPage = lazy(() => import("./projectAdmin/ProjectAdminPage"));
 const SettingsPage = lazy(() => import("./settings/SettingsPage"));
@@ -16,6 +19,7 @@ const AdminPage = lazy(() => import("./admin/AdminPage"));
 const StoragePage = lazy(() => import("./storage/StoragePage"));
 const ActivityPage = lazy(() => import("./activity/ActivityPage"));
 const DevicePage = lazy(() => import("./device/DevicePage"));
+const ConsentPage = lazy(() => import("./oauth/ConsentPage"));
 const LoginPage = lazy(() => import("./login/LoginPage"));
 const SetupPage = lazy(() => import("./login/SetupPage"));
 
@@ -27,11 +31,16 @@ const pages = {
   latest_commit: CiCommitResults,
   dashboard_branch: Dashboard,
   dashboard: Dashboard,
+  trends_branch: Dashboard,
+  trends: Dashboard,
   history_branch: Dashboard,
   history: Dashboard,
   milestone: MilestonePage,
   project_admin: ProjectAdminPage,
   access: AccessPage,
+  inputs: InputsPage,
+  collection: CollectionPage,
+  collections: CollectionsPage,
   project: CiCommitList,
 };
 
@@ -48,6 +57,7 @@ const app_pages = {
   storage: StoragePage,
   activity: ActivityPage,
   device: DevicePage,
+  oauth_consent: ConsentPage,
   login: LoginPage,
   setup: SetupPage,
   explore: ExplorePage,

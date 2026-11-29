@@ -94,6 +94,34 @@ export const adminRevokeToken = async (queryClient, id) => {
 };
 
 
+// The apps users can allow to get tokens for them (OAuth, e.g. MCP clients): [{id, client_id, name, redirect_uris, status, users}]
+export const oauthClientsQuery = queryOptions({
+  queryKey: ['admin', 'oauth-clients'],
+  queryFn: async ({ signal }) => (await http.get('/api/v1/admin/oauth/clients', { signal })).data?.clients ?? [],
+  staleTime: 30 * 1000,
+});
+
+// {name, redirect_uris} => the app, with its `client_secret`: only returned now
+export const registerOAuthClient = async (queryClient, body) => {
+  const { data } = await http.post('/api/v1/admin/oauth/clients', body);
+  queryClient.invalidateQueries({ queryKey: ['admin', 'oauth-clients'] });
+  return data;
+};
+
+// {name?, redirect_uris?}
+export const updateOAuthClient = async (queryClient, id, changes) => {
+  const { data } = await http.patch(`/api/v1/admin/oauth/clients/${id}`, changes);
+  queryClient.invalidateQueries({ queryKey: ['admin', 'oauth-clients'] });
+  return data;
+};
+
+// the tokens it got stop working
+export const revokeOAuthClient = async (queryClient, id) => {
+  const { data } = await http.delete(`/api/v1/admin/oauth/clients/${id}`);
+  invalidateUsers(queryClient);
+  return data;
+};
+
 // Keyset pagination: each page gives the id to continue before
 export const audit_page_size = 100;
 // `params`: the filters, see audit/filters.js filterParams
@@ -543,5 +571,32 @@ export const saveStorageLocation = async (queryClient, { id, ...fields }) => {
 export const deleteStorageLocation = async (queryClient, id, { force = false } = {}) => {
   const { data } = await http.delete(`/api/v1/admin/storage-locations/${id}`, { params: force ? { force: 1 } : undefined });
   invalidateStorageLocations(queryClient);
+  return data;
+};
+
+
+// Admin → Storage → Data folders (backend/data_folders.py), read but never changed: {data_folders: [{path, reachable,
+// in_storage}], storage_roots}
+export const dataFoldersQuery = queryOptions({
+  queryKey: ['admin', 'data-folders'],
+  queryFn: async ({ signal }) => {
+    const { data } = await http.get('/api/v1/admin/data-folders', { signal });
+    return { data_folders: data?.data_folders ?? [], storage_roots: data?.storage_roots ?? [] };
+  },
+  staleTime: 30 * 1000,
+});
+
+const invalidateDataFolders = queryClient => queryClient.invalidateQueries({ queryKey: ['admin', 'data-folders'] });
+
+// {path, check} => {path, reachable, in_storage}
+export const addDataFolder = async (queryClient, { path, check = true }) => {
+  const { data } = await http.post('/api/v1/admin/data-folders', { path, check });
+  invalidateDataFolders(queryClient);
+  return data;
+};
+
+export const removeDataFolder = async (queryClient, path) => {
+  const { data } = await http.delete('/api/v1/admin/data-folders', { params: { path } });
+  invalidateDataFolders(queryClient);
   return data;
 };

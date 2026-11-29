@@ -1,6 +1,6 @@
 import { Fragment, memo, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useInView } from 'react-intersection-observer'
-import { queryOptions, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FullScreen, useFullScreenHandle } from "react-full-screen";
 
 import styled from "styled-components";
@@ -31,8 +31,8 @@ import { updateSelected, useReferencesTogether, useSides } from "../hooks";
 import { several_shown } from "../comparison/sides";
 import { RunComparison } from "../comparison/RunComparison";
 import { track } from "../analytics";
-import { http, errorMessage } from "../api/http";
-import { output_files_stale_time, invalidateOutputFiles } from "../api/queries";
+import { errorMessage } from "../api/http";
+import { invalidateOutputFiles, manifestQuery, manifest_url } from "../api/queries";
 import { at_most, is_same_data } from '../utils'
 import { is_image } from "./images/utils"
 import {
@@ -45,31 +45,6 @@ import {
 } from "../utils/dynamicOptions"
 
 
-const manifest_url = (output, { refresh = false } = {}) => (output?.is_running || refresh)
-  ? `/api/v1/output/${output?.id}/manifest/${refresh ? '?refresh=true' : ''}`
-  : `${output?.output_dir_url}/manifest.outputs.json`;
-
-// The manifest lists all the files created by a run, with their size and hash.
-// Many components need it: the cache lets them share it, and new outputs often share the same reference.
-const manifestQuery = output => {
-  const url = manifest_url(output);
-  return queryOptions({
-    queryKey: ['manifest', url],
-    queryFn: async ({ signal }) => {
-      const { data } = await http.get(url, { signal });
-      if (typeof data !== 'string') return data;
-      // The manifest is sometimes corrupt, e.g. when a running output updates it while it ends.
-      // We ask the server to regenerate it.
-      const { data: refreshed } = await http.get(manifest_url(output, { refresh: true }), { signal });
-      if (typeof refreshed === 'string') throw new Error('Corrupt output manifest.');
-      return refreshed;
-    },
-    enabled: !!output?.output_dir_url,
-    // the files of finished outputs don't change
-    staleTime: output?.is_running ? 0 : output_files_stale_time,
-    refetchInterval: output?.is_running ? 30 * 1000 : false,
-  });
-};
 
 const empty_manifest = {};
 const no_options = {};
@@ -358,7 +333,7 @@ const OutputCard = memo(function OutputCard(props) {
 
   // The references shown together with the one compared, for the viewers that show them (the image viewer): their run
   // that matches this one, and its files. They are there before their runs and files, so that viewers keep their place.
-  // Cards can be shown without a comparison, e.g. History's previews: then there are none.
+  // Cards can be shown without a comparison, e.g. the Trends page's previews: then there are none.
   const together = useReferencesTogether();
   // ...and the results the metrics show: the new ones and the references checked (src/comparison/sides.js)
   const sides = useSides();
@@ -392,7 +367,7 @@ const OutputCard = memo(function OutputCard(props) {
     });
   }, [together, output_new, manifests_others, has_output_dir]);
 
-  // Without onRegisterOutputOptions (e.g. on the History page), we don't show options
+  // Without onRegisterOutputOptions (e.g. on the Trends page), we don't show options
   const outputs_config = config?.outputs;
   const with_options = !!onRegisterOutputOptions;
   const { options, parse_errors, should_register } = useMemo(

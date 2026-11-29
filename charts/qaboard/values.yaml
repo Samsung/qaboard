@@ -1,4 +1,4 @@
-# Default values for QA-Board. To try it on your laptop: quickstart.yaml. A site's values: deployments/sirc/values.yaml
+# Default values for QA-Board. To try it on your laptop: quickstart.yaml. A site's values: in its site directory, like deployments/example/values.yaml
 # Docs: website/docs/backend-admin/kubernetes.mdx (https://samsung.github.io/qaboard/docs/backend-admin/kubernetes)
 
 image:
@@ -34,6 +34,9 @@ config:
   # QABOARD_EMAIL_FROM: QA-Board <qaboard-noreply@example.com>
   # QABOARD_EMAIL_DOMAIN: example.com
   # QABOARD_URL: https://qaboard.example.com
+  # The backend's logs (website/docs/backend-admin/logs.mdx): one JSON object per line for log collectors, more details
+  # QABOARD_LOG_FORMAT: json
+  # QABOARD_LOG_LEVEL: DEBUG
   # Single sign-on with OpenID Connect (website/docs/backend-admin/sign-in.mdx). QABOARD_OIDC_CLIENT_SECRET goes in the secret
   # QABOARD_OIDC_ISSUER: https://keycloak.example.com/realms/company
   # QABOARD_OIDC_CLIENT_ID: qaboard
@@ -151,6 +154,7 @@ backend:
   env: []
   # Other storage where users save outputs, besides `results`: e.g. NFS volumes, or hostPath (when nodes mount NFS
   # with autofs). Add them to config.QABOARD_STORAGE_ROOTS, and mount them in the proxy and cantaloupe too.
+  # The migrations Job mounts them too (e.g. for a QABOARD_GIT_HOSTS file).
   extraVolumes: []
   #  - name: algo
   #    nfs: {server: nas.example.com, path: /algo}
@@ -236,6 +240,23 @@ cantaloupe:
   extraVolumes: []
   extraVolumeMounts: []
 
+# The MCP server for remote clients (e.g. Open WebUI): `qa mcp --http`, from the backend's image, at <publicUrl>/mcp
+# through the proxy. Clients get a token for each person from QA-Board with OAuth, and its answers are what that token
+# can read. Stateless: add replicas as needed. See website/docs/mcp.mdx
+mcp:
+  enabled: false
+  replicas: 1
+  port: 8000
+  # QA-Board's URL as clients see it: the OAuth metadata and the links in answers name it.
+  # Default: config.QABOARD_URL, else the ingress's host. Unless set, the backend's config.QABOARD_URL defaults to it:
+  # the backend's OAuth issuer must be this URL
+  publicUrl: ""
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
 # Start the batches users ask for in the web app on Kubernetes, and stop Kubernetes batches (the kubernetes runner).
 # `qa batch` runs in a pod (a Job) as the signed-in user's UID/GID (from the backend's accounts: /etc/passwd or
 # QABOARD_ACCOUNTS_COMMAND; only for users who sign in with the directory: LDAP, SAML, OIDC), with the commit's
@@ -297,6 +318,43 @@ runners:
 # Celery workers run the commands of the tasks they get: anyone who can connect to RabbitMQ can run commands on them.
 # Flower, at /flower/ through the ingress, can revoke tasks and shut the workers down: set FLOWER_BASIC_AUTH
 # (user:password) in the secret to ask for a login.
+# Metrics for Prometheus: request rates and latency per endpoint, runs, jobs, storage, the database's connections.
+# The backend serves them at /metrics on its own HTTP port (3001), which the proxy and the ingress don't route:
+# to pods of the cluster (private addresses), or, with a QABOARD_METRICS_TOKEN in the secret, to who sends it.
+# See https://samsung.github.io/qaboard/docs/backend-admin/monitoring
+metrics:
+  enabled: false
+  # true: `secret.values` (or your existingSecret) has a QABOARD_METRICS_TOKEN, and the ServiceMonitor sends it.
+  # Without it, any pod that reaches the backend's Service reads the metrics: use a NetworkPolicy, or the token.
+  token: false
+  # For the Prometheus Operator (monitoring.coreos.com/v1). Without it, scrape the Service <release>-qaboard-backend,
+  # port 3001, path /metrics.
+  serviceMonitor:
+    enabled: false
+    # Default: the release's namespace
+    namespace: ""
+    interval: 30s
+    scrapeTimeout: 10s
+    # The labels your Prometheus selects ServiceMonitors with, e.g. {release: kube-prometheus-stack}
+    labels: {}
+    # Also Flower's metrics of the Celery workers and tasks, with celery.enabled
+    celery: true
+    relabelings: []
+    metricRelabelings: []
+  # Alerts (files/prometheus-rules.yaml): the backend or its database down, 5xx answers, slow requests, busy workers,
+  # jobs that fail or don't succeed anymore, no jobs worker, a storage almost full. To change thresholds, turn it off
+  # and load your copy of the file.
+  prometheusRule:
+    enabled: false
+    namespace: ""
+    labels: {}
+  # A ConfigMap with the Grafana dashboard (files/grafana-dashboard.json), for Grafana's dashboards sidecar
+  dashboard:
+    enabled: false
+    namespace: ""
+    labels: {grafana_dashboard: "1"}
+    annotations: {}
+
 celery:
   enabled: false
   rabbitmq:

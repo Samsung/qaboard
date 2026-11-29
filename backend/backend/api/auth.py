@@ -1,6 +1,7 @@
 """
 Authentication for qaboard - LOCAL, LDAP and SAML.
 """
+import logging
 import os
 from functools import wraps
 
@@ -11,11 +12,14 @@ import simplejson
 from flask import request, jsonify, redirect, session, g, has_request_context
 from flask_login import LoginManager, logout_user, current_user
 from werkzeug.security import generate_password_hash, check_password_hash
+
+logger = logging.getLogger(__name__)
+
 try:
   # FIXME: Unfortunately we run often into libxml mismatch version issues
   from onelogin.saml2.auth import OneLogin_Saml2_Auth
 except Exception as e:
-  print(f"WARNING: Could not import onelogin.saml2: {e}")
+  logger.warning("SAML sign-in is unavailable: could not import onelogin.saml2: %s", e)
 from backend import app, db_session
 from ..models import User
 from ..settings import setting, env_list
@@ -27,6 +31,7 @@ from ..sign_in.accounts import finish as finish_sign_in, new_user_status
 from ..sign_in.profiles import avatar_url, public as public_profile
 from .. import tokens as tokens_lib
 from ..access import can
+from ..access.policy import is_valid_project_id
 
 
 login_manager = LoginManager(app)
@@ -132,7 +137,7 @@ def signup():
     })
   except Exception as e:
     db_session.rollback()
-    print(f"[signup] Error when creating new user @{user_name}: {type(e).__name__}")
+    logger.warning("Could not create the user %s: %s", user_name, type(e).__name__)
     if type(e).__name__ == "IntegrityError": # sqlalchemy.exc, e.g. the email is already used
       return jsonify({"error": "This user name or email is already used"}), 409
     return jsonify({"error": "Could not create the user"}), 500
@@ -173,7 +178,7 @@ def auth_post():
     elif user.status == 'disabled':
       user_info = {"login_success": False, "error": user.status}
   if not user_info["login_success"]:
-    print(f"[auth] Failed Login @{username}")
+    logger.info("Sign-in failed: %s (%s)", username, user_info.get("error"))
     error = user_info.get("error")
     # linked to the account if it exists, so its owner sees the attempts
     known = user or User.query.filter_by(user_name=username).one_or_none()
@@ -189,7 +194,7 @@ def auth_post():
 
   provider_id = 'ldap' if (user.login_type or '').upper() == 'LDAP' else 'local'
   finish_sign_in(user, provider_id)
-  print(f"[auth] Login @{username}")
+  logger.info("Signed in: %s", username)
   return jsonify(sign_in_response(user_info, user))
 
 
@@ -289,7 +294,8 @@ def login_required(f):
   """
   Decorator for endpoints that need a logged-in user (session cookie, SAML session or API token).
   The user's info is available as `flask.g.user` (see get_current_user).
-  With a token, writes need the "act" scope, and the token must allow `?project=`.
+  With a token, writes need the "act" scope, and the token must allow `?project=`. POSTs that only read and compute
+  (marked with @reads_only, below @login_required) need the "read" scope.
   With `?project=`, the user must be able to see it. Endpoints that change a project check more with
   require_project_access (e.g. runs.act), on the project of the object they load.
   """
@@ -301,7 +307,7 @@ def login_required(f):
     project = request.args.get('project')
     actor = g.get('actor')
     if actor is not None and actor.token is not None:
-      scope = 'read' if request.method in ('GET', 'HEAD') else 'act'
+      scope = 'read' if request.method in ('GET', 'HEAD') or getattr(f, 'reads_only', False) is True else 'act'
       if not actor.has_scope(scope):
         return jsonify({"error": f"This token can't do this: it needs the \"{scope}\" scope.", "reason": "missing_scope", "required": scope}), 403
       if project and not actor.allows_project(project):
@@ -314,6 +320,15 @@ def login_required(f):
     g.user = user_info
     return f(*args, **kwargs)
   return wrapper
+
+
+def reads_only(f):
+  """
+  For POST endpoints that change nothing, e.g. those that compare two images with a JSON body: a token with the
+  "read" scope can call them. Put it below @login_required.
+  """
+  f.reads_only = True
+  return f
 
 
 def authenticated(f):
@@ -387,15 +402,24 @@ def ingest_access(project_id: str, require_token: bool = False):
   `submitted_by` says who really sent them (a token's user), None for unverified results.
   With ingest.auth "off" or "warn" we accept unverified results, and the X-QABoard-Warning header tells the CLI why.
   `require_token`: for endpoints without legacy anonymous clients, a token with the ingest scope is needed whatever ingest.auth says.
+  Results for a project that doesn't exist create it, if projects.create allows the sender (backend/projects.py):
+  else they're refused, whatever ingest.auth says. Archived projects refuse results.
   """
+  from .. import projects
   mode = 'token' if require_token else setting('ingest.auth')
   actor = g.get('actor')
+  project = _existing_project(project_id)
+  if project is not None and project.archived_at is not None:
+    return None, projects.archived_refusal(project_id)
+  new = project is None and is_valid_project_id(project_id, new=True)
   if actor is None or actor.user is None:
     if mode == 'token':
       return None, (jsonify({
         "error": "This server only accepts results sent with a token." if not require_token else "Sign in to do this: run `qa auth login`, or send a token with the ingest scope.",
         "reason": "ingest_token_required" if not require_token else "login_required",
       }), 401 if require_token else 403)
+    if new and (refused := _create_for_ingest(None, project_id)):
+      return None, refused
     if mode == 'warn':
       g.qaboard_warning = "Your results were saved as unverified, without a token. This server will soon require one: run `qa auth login`, or set QABOARD_TOKEN in CI."
     return None, None
@@ -404,15 +428,49 @@ def ingest_access(project_id: str, require_token: bool = False):
     problem = ("missing_scope", "This token can't send results: it needs the \"ingest\" scope.")
   elif not actor.allows_project(project_id):
     problem = ("token_project", f"This token can't send results to {project_id}.")
+  elif new and (refused := _create_for_ingest(actor, project_id)):
+    return None, refused
   elif not can('runs.ingest', project_id, actor):
     problem = ("missing_role", f"You need the developer role to send results to {project_id}.")
   if problem:
     reason, message = problem
-    if mode == 'token':
+    # unverified results don't create projects
+    if mode == 'token' or (new and projects.check_create(None, project_id).allowed is False):
       return None, (jsonify({"error": message, "reason": reason, **({"required": "ingest"} if reason == "missing_scope" else {})}), 403)
+    if new:
+      _create_for_ingest(None, project_id)
     g.qaboard_warning = f"{message} Your results were saved as unverified."
     return None, None
   return actor.submitted_by(), None
+
+
+def _existing_project(project_id):
+  from ..models import Project
+  if not is_valid_project_id(project_id):
+    return None
+  return db_session.get(Project, project_id)
+
+
+def _create_for_ingest(actor, project_id):
+  """Creates the project of the first results it gets, if the policy allows the sender: None, or the refusal"""
+  from .. import projects
+  body = request.get_json(silent=True) if request.is_json else None
+  root = body.get('project_root') if isinstance(body, dict) else None
+  check = projects.check_create(actor, project_id, root=root if isinstance(root, str) else None)
+  if check.reason == 'exists':
+    return None
+  if not check.allowed:
+    return projects.refusal(check)
+  config = (body or {}).get('qaboard_config') if isinstance(body, dict) else None
+  project_config = (config or {}).get('project') if isinstance(config, dict) else None
+  url = project_config.get('url') if isinstance(project_config, dict) else None
+  repository = projects.repo_from_url(url)
+  if repository is not None:
+    root = (body.get('project_root') or (project_config or {}).get('name') or '') if isinstance(body, dict) else ''
+    root = root if isinstance(root, str) else ''
+    repository['subdir'] = project_id[len(root):].strip('/') if root and (project_id == root or project_id.startswith(root.rstrip('/') + '/')) else ''
+  projects.create(actor, project_id, via='ingest', repository=repository, check=check)
+  return None
 
 
 @app.route('/api/v1/user/logout/', methods=['POST'])
@@ -459,7 +517,7 @@ def create_user(info):
   from ..usage import claim_events
   claim_events(user)
   db_session.commit()
-  print(f"[auth] Created the user @{user.user_name}" + (" (waiting for an admin)" if user.status == 'pending' else ""))
+  logger.info("Created the user %s%s", user.user_name, " (waiting for an admin)" if user.status == 'pending' else "")
   return user
 
 
@@ -580,7 +638,7 @@ def auth_local(username, password):
   }
 
   if is_login_restricted and not is_authorized_user(info):
-    print(f"[auth] Unauthorized login @{username}")
+    logger.info("Sign-in refused by the login rules: %s", username)
     info["error"] = not_authorized_error
     session.clear()
     return info
@@ -725,7 +783,7 @@ def auth_ldap(user_name, password):
   if user_info["login_success"]:
     if is_login_restricted and not is_authorized_user(user_info):
       user_info["login_success"] = False
-      print(f"[auth] Unauthorized login @{user_name}")
+      logger.info("Sign-in refused by the login rules: %s", user_name)
       user_info["error"] = not_authorized_error
       session.clear()
       # return user_info
@@ -804,7 +862,7 @@ def saml_auth():
               "picture": saml_picture,
               }
               if is_login_restricted and not is_authorized_user(user_info):
-                print(f"[auth] Unauthorized login @{user_info['user_name']}")
+                logger.info("Sign-in refused by the login rules: %s", user_info['user_name'])
                 errors.append(not_authorized_error)
                 session.clear()
                 return " ".join(errors), 403
@@ -837,7 +895,7 @@ def saml_auth():
 
     # Handle bad requests:
     # raise Exception(" ".join(errors))
-    print(" ".join(errors))
+    logger.warning("SAML sign-in failed: %s", " ".join(errors))
     return " ".join(errors), 403
 
 
