@@ -103,7 +103,8 @@ const to_day = date => DateTime.fromJSDate(date).toISODate();
 // without it what users last chose, see together_mode in src/hooks.js).
 // Together, users untick those they don't want to see: `together`, true by default, is the reference's own
 // (?compare[0][together]=0), it follows it when references move. The primary is always shown.
-// Together, the images are compared with the anchor: the new results, or ?anchor=reference: the primary, whichever it is.
+// Together, one of them is the base, for the images and the metrics alike: the primary, whichever it is, or the new
+// results with ?base=new (see `base` below).
 const color_from_query = value => {
   if (value === undefined || value === null || value === '') return undefined;
   const color = Number(value);
@@ -312,13 +313,12 @@ export const toggle_together = (selected, index) => {
   return references_changes(references.map((r, i) => i === index ? { ...as_side(r), together: !is_ticked(r) } : r), ref_index, color_new);
 };
 
-// ...compare the images shown together with the new results ('new'), or with the reference shown ('reference')
-export const set_anchor = (selected, anchor) => ({ anchor: anchor === 'reference' ? 'reference' : 'new' });
-// ...make the new results or a reference the base: what the images are compared with, and, for a reference, the
-// metrics too. The base is always shown (the reference compared is, see toggle_together).
+// ...make the new results ('new') or a reference (its index) the base: what the image viewers compare the other images
+// with, and what the metrics' changes are relative to. A reference that is the base is the one compared; `r` moves
+// both. The base is always shown (the reference compared is, see toggle_together).
 export const set_base = (selected, index) => index === 'new'
-  ? { anchor: 'new', hide_new: false }
-  : { ...show_reference(selected, index), anchor: 'reference' };
+  ? { base: 'new' }
+  : { ...show_reference(selected, index), base: 'reference' };
 
 // ...show the references together ('all'), or one at a time ('one'): the link says it, whatever its readers last chose.
 // Together with every other reference unticked would show nothing more: they are ticked again.
@@ -511,10 +511,10 @@ export const selection_from_url = (match, search) => {
     date_range: date_range_from_query(query),
     // several references together in the image viewer ('all'), or one at a time ('one'). null: what users last chose
     together_mode: query.together === '1' || query.together === 'true' ? 'all' : query.together === '0' || query.together === 'false' ? 'one' : null,
-    // what the images shown together are compared with: the new results ('new'), or the reference shown ('reference')
-    anchor: query.anchor === 'reference' ? 'reference' : 'new',
-    // the new images are left out of the image viewers, with references shown together (?hide_new=1)
-    hide_new: query.hide_new === '1' || query.hide_new === 'true',
+    // The base, with several references shown together: what the image viewers compare the other images with, and what
+    // the metrics' changes are relative to. 'reference': the one compared (ref_index), or 'new' (?base=new).
+    // Older links said ?anchor=reference, or nothing for the new results: they all read as the reference now.
+    base: query.base === 'new' ? 'new' : 'reference',
     // how runs find their reference run, beyond the default: ?pair= ?prefer= ?pin= (src/matching/rules.js)
     reference_rules: rules_from_query(query),
   };
@@ -538,8 +538,7 @@ const selection_defaults = {
   label_new: '',
   label_ref: '',
   hide_ci: false,
-  anchor: 'new',
-  hide_new: false,
+  base: 'reference',
   ...rules_defaults,
 };
 const same_value = (value, default_value) => Array.isArray(value) || Array.isArray(default_value)
@@ -615,6 +614,7 @@ export const url_for_selection = (selected, { pathname, search }, defaults = {})
     if (key === 'new_commit_id') continue;
     const url_key = url_keys[key] ?? key;
     if (key === 'selected_batch_new') delete query.batch_new; // legacy name
+    if (key === 'base') delete query.anchor; // legacy name
     if (value === undefined || value === null || (key in defaults && same_value(value, defaults[key])))
       delete query[url_key];
     else if (Array.isArray(value))

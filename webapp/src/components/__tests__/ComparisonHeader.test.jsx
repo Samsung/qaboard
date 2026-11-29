@@ -108,15 +108,15 @@ test('the same commit with another batch is called by its batch', async () => {
   expect(header().getByText(/Same commit as new/)).toBeInTheDocument();
 });
 
-test('the base is highlighted, any row can be it; the metrics compare with a reference, r the next one, and it stays in its row', async () => {
+test('one base, highlighted: the reference compared by default, r moves it, new can be it', async () => {
   show(`/p/commit/${a}?reference=${c}&compare=${d}`);
   await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent('release 1.0, ddddddd'));
-  // new is the base at first, the metrics compare it with the first reference
-  expect(header().getByText('base').closest('.qa-row')).toHaveTextContent('new');
-  expect(header().getByText('metrics').closest('.qa-row')).toHaveTextContent('release 1.0');
+  // the reference compared is the base at first, and nothing else is marked
+  expect(header().getByText('base').closest('.qa-row')).toHaveTextContent('release 1.0');
+  expect(header().queryByText('metrics')).not.toBeInTheDocument();
   fireEvent.click(header().getByRole('button', { name: 'Make ddddddd the base' }));
   await waitFor(() => expect(query().get('reference')).toBe(d));
-  expect(query().get('anchor')).toBe('reference');
+  expect(query().get('base')).toBe(null);
   expect(screen.getByTestId('ref_index')).toHaveTextContent('1');
   await waitFor(() => expect(header().getByText('base').closest('.qa-row')).toHaveTextContent('ddddddd'));
   expect(screen.getByTestId('names')).toHaveTextContent('release 1.0, ddddddd');
@@ -126,9 +126,22 @@ test('the base is highlighted, any row can be it; the metrics compare with a ref
   await waitFor(() => expect(query().get('reference')).toBe(c));
   expect(screen.getByTestId('ref_index')).toHaveTextContent('0');
   await waitFor(() => expect(header().getByText('base').closest('.qa-row')).toHaveTextContent('release 1.0'));
-  // new again
+  // new: it stays the base when r compares with the next reference
   fireEvent.click(header().getByRole('button', { name: 'Make new the base' }));
-  await waitFor(() => expect(query().get('anchor')).toBe(null));
+  await waitFor(() => expect(query().get('base')).toBe('new'));
+  await waitFor(() => expect(header().getByText('base').closest('.qa-row')).toHaveTextContent('new'));
+  fireEvent.keyDown(document.body, { key: 'r' });
+  await waitFor(() => expect(query().get('reference')).toBe(d));
+  expect(query().get('base')).toBe('new');
+  // ...and a reference again
+  fireEvent.click(header().getByRole('button', { name: 'Make release 1.0 the base' }));
+  await waitFor(() => expect(query().get('base')).toBe(null));
+  expect(query().get('reference')).toBe(c);
+});
+
+test('links from before: ?anchor=reference and no base both mean the reference compared', async () => {
+  show(`/p/commit/${a}?reference=${c}&compare=${d}&anchor=reference&hide_new=1`);
+  await waitFor(() => expect(header().getByText('base').closest('.qa-row')).toHaveTextContent('release 1.0'));
 });
 
 test('the swap button swaps the new results and the reference compared', async () => {
@@ -151,18 +164,16 @@ test('past 4 references, they scroll, the footer says how many are out of sight,
   fireEvent.click(header().getByRole('button', { name: 'Show fewer' }));
 });
 
-test('checkboxes hide rows from the image viewers, new too when it is not the base; references can be removed', async () => {
+test('checkboxes hide references everywhere, new and the reference compared are always shown; references can be removed', async () => {
   show(`/p/commit/${a}?reference=${b}&compare=${e}`);
-  const shown = name => header().getByRole('checkbox', { name: `Show ${name} in the image viewers` });
+  const shown = name => header().getByRole('checkbox', { name: `Show ${name}` });
   await waitFor(() => expect(shown('eeeeeee')).toBeChecked());
   fireEvent.click(shown('eeeeeee'));
   await waitFor(() => expect(shown('eeeeeee')).not.toBeChecked());
-  // the base is always shown
-  expect(shown('new')).toBeDisabled();
-  fireEvent.click(header().getByRole('button', { name: 'Make master the base' }));
-  await waitFor(() => expect(shown('new')).not.toBeDisabled());
-  fireEvent.click(shown('new'));
-  await waitFor(() => expect(query().get('hide_new')).toBe('true'));
+  // the reference compared is always shown, new has no checkbox: it can't be hidden
+  expect(shown('master')).toBeDisabled();
+  expect(header().queryByRole('checkbox', { name: 'Show new' })).not.toBeInTheDocument();
+  expect(header().getAllByRole('checkbox')).toHaveLength(2);
   fireEvent.click(header().getByRole('button', { name: 'Actions on eeeeeee' }));
   fireEvent.click(await screen.findByText('Remove'));
   await waitFor(() => expect(query().getAll('compare')).toEqual([]));

@@ -88,7 +88,7 @@ export const AddReferencePanel = ({ actions }) => {
     before={<>
       <MenuDivider title="Compare with another reference too"/>
       <li className={Classes.TEXT_MUTED} style={{ fontSize: 12, padding: '0 7px 6px', lineHeight: 1.4 }}>
-        Compare with several references: the image viewer shows them together. The metrics compare with one of them, marked “metrics”: <kbd className={Classes.KEY}>r</kbd> picks the next one. Checkboxes say which the image viewers show.
+        Compare with several references: the image viewers and the metrics show those checked together. One row is the base, what the others are compared with: <kbd className={Classes.KEY}>r</kbd> picks the next reference.
       </li>
       <li style={{ padding: '2px 0 6px' }}>
         <InputGroup

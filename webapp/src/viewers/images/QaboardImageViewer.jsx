@@ -14,7 +14,7 @@ import { run_view } from '../runView';
 import { errorMessage, http, isAbort } from '../../api/http';
 import { track } from '../../analytics';
 import { updateSelected, useComparison, useLabels, useSelected, useSiteConfig, useUser } from '../../hooks';
-import { set_anchor, show_reference } from '../../selection';
+import { set_base } from '../../selection';
 import { usePrefsStore } from '../../stores/prefs';
 import { at_most, is_same_data } from '../../utils';
 import { doneAgainInPlace, STALE_WARNING } from '../../utils/attempts';
@@ -329,7 +329,7 @@ const ImageViewerForRuns = ({
   const has_reference = together ? !!reference_image : !!reference;
   // With other references shown together: the references in the order of their tabs, each in its tile after the new
   // image. They keep their tile whatever happens (identical, missing, loading), so that the images keep their place.
-  // The anchor is the new image, or the reference selected when users pick it: the image viewer compares the others with it.
+  // The anchor is the page's base (the reference compared, or the new image): the image viewer compares the others with it.
   const selected = useSelected();
   const comparison = useComparison();
   const primary = comparison?.references?.find(r => r.is_shown);
@@ -358,18 +358,15 @@ const ImageViewerForRuns = ({
       if (meta) shown_sides.push({ label: tab.label, meta });
     }
   }
-  // the images' places in the viewer: new, then the references. Users can leave new out when a reference is the base
-  // (the header's checkboxes, ?hide_new=1): the references only.
-  const without_new = together && !!selected.hide_new && comparison?.anchor === 'reference' && sides.length > 1;
-  const first = without_new ? 0 : 1;
-  // the anchor: the new image, unless users picked the reference selected
-  const anchor = comparison?.anchor === 'reference' ? first + sides.findIndex(side => side.primary) : 0;
-  const side_ids = [...(without_new ? [] : ['new']), ...sides.map(side => side.id)];
-  // clicking an image's name makes it the anchor, like its row's base button does: a reference is selected too
+  // the images' places in the viewer: new, then the references
+  // the anchor is the page's base: the reference compared, unless users picked the new results
+  const anchor = selected.base === 'new' ? 0 : 1 + sides.findIndex(side => side.primary);
+  const side_ids = ['new', ...sides.map(side => side.id)];
+  // clicking an image's name makes it the base, like its row's button in the header does
   const selectSide = index => {
-    if (index < first) return updateSelected(set_anchor(selected, 'new'));
-    const side = sides[index - first];
-    if (side) updateSelected({ ...(side.primary ? {} : show_reference(selected, side.number - 1)), ...set_anchor(selected, 'reference') });
+    if (index === 0) return updateSelected(set_base(selected, 'new'));
+    const side = sides[index - 1];
+    if (side) updateSelected(set_base(selected, side.number - 1));
   };
   const show_details = usePrefsStore(state => state.imageDetails);
   const setShowDetails = usePrefsStore(state => state.setImageDetails);
@@ -447,9 +444,9 @@ const ImageViewerForRuns = ({
   return <ImageViewer
     className="qaboard-image-viewer"
     style={{ width: fullscreen ? '100%' : at_most(style?.width), maxWidth: '100%' }}
-    image={without_new ? sides[0].image : image}
-    reference={without_new ? sides[1].image : together ? sides[0].image : reference}
-    more={sides.slice(without_new ? 2 : 1).map(side => side.image)}
+    image={image}
+    reference={together ? sides[0].image : reference}
+    more={sides.slice(1).map(side => side.image)}
     anchor={anchor}
     onAnchorChange={value => { use('anchor'); selectSide(value); }}
     shown={side_ids.includes(page_shown) ? side_ids.indexOf(page_shown) : anchor}

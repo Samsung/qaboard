@@ -51,9 +51,9 @@ test.afterEach(async ({}, testInfo) => {
 
 // The commit page's header: a row for the new results, one per reference
 const header = page => page.getByRole('region', { name: 'What we compare' });
-// the reference the metrics compare with
+// the reference compared with new
 const comparing = (page, name) => expect(header(page).locator('.qa-row.is-compared .qa-side-text')).toHaveText(name);
-// the checkboxes of the rows shown in the image viewers: new and every reference
+// the checkboxes of the rows shown: every reference (new always is)
 const checkboxes = page => header(page).getByRole('checkbox');
 const row = (page, name) => header(page).locator('.qa-row').filter({ has: page.getByRole('button', { name: `${name}: rename`, exact: true }) });
 // the names of the rows, in order
@@ -63,7 +63,7 @@ test('switch between references', async ({ page }) => {
   await page.goto(`/${project}/commit/${a}?reference=${b}&compare=${c}&compare=${d}`);
   // a milestone is called by its name, the others by their commit
   await expect.poll(() => row_names(page)).toEqual(['new', 'release 1.0', 'ccccccc', 'ddddddd']);
-  await expect(checkboxes(page)).toHaveCount(4);
+  await expect(checkboxes(page)).toHaveCount(3);
   await comparing(page, 'release 1.0');
 
   await header(page).getByRole('button', { name: 'Make ccccccc the base' }).click();
@@ -83,7 +83,7 @@ test('add a reference, rename what we compare', async ({ page }) => {
   await page.getByRole('textbox', { name: 'Add a commit or a branch as reference' }).fill(c);
   await page.keyboard.press('Enter');
   await expect(header(page).getByText('Tuning the sharpening').first()).toBeVisible();
-  await expect(checkboxes(page)).toHaveCount(3);
+  await expect(checkboxes(page)).toHaveCount(2);
 
   await page.getByRole('button', { name: 'new: rename' }).click();
   await page.getByRole('textbox', { name: 'Name instead of “new”' }).fill('ISP v2');

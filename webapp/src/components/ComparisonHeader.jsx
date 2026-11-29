@@ -5,15 +5,16 @@
 //
 // - Every row has the same columns: the side's name, its commit, why it's there (src/comparison/provenance.js), its
 //   batch, its filter, its actions. References are called by why they're there ("develop", "v2.3 release", "a3f9c21").
-// - The first column has the actions people looked for in menus: ⇅ swaps new and the reference compared,
-//   the radio buttons say which reference the metrics and viewers compare with (r / shift r: the next / previous).
+// - With several references, each row's checkbox says if it's shown: in the image viewers, the metrics and the
+//   settings alike (src/comparison/sides.js). One row is the base, highlighted: what the images are compared with
+//   and what the metrics' changes are relative to. By default the reference compared (r / shift r: the next /
+//   previous), or the new results ("Set as base", ?base=new). The new results are always shown.
 // - With several references, each has its row and stays there: selecting one doesn't move it. Past 4 references, they
 //   scroll: 3 rows and a half show, the one compared sticks to the top or bottom edge, a footer says how many are out
 //   of sight and shows them all (layout.js).
 // - Rows are dragged by their name: on the new results to swap them, on another reference to move it there.
 //   Keyboard, on a row: F2 renames it, Delete removes it (with an undo), Alt+↑ / Alt+↓ move it.
-// - The references compared but not selected are shown in the image viewers with the selected one (`together`):
-//   their eye toggles it. Their batch and filter change once selected (they're loaded without their runs).
+// - The viewers of two results (wipe, text diffs, flame graphs...) compare new with the reference compared.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import styled from "styled-components";
 import { useQueryClient } from "@tanstack/react-query";
@@ -42,6 +43,7 @@ import { commitQuery } from "../api/queries";
 import { errorMessage } from "../api/http";
 import { is_milestone_side, owner_name, results_project } from "../milestones/api";
 import { available_batch, match_counts } from "../selectors/batches";
+import { difference_names } from "../comparison/sides";
 import { reference_branch_of } from "../defaults";
 import { toaster } from "../toaster";
 import { useCommitTitleParts, commit_title, runs_status, runs_summary } from "../pageTitle";
@@ -428,9 +430,9 @@ const ReferenceFilter = ({ reference, onChange }) => {
   />;
 };
 
-// Whether a row's images show in the image viewers. The base always does.
+// Whether a row's results show: in the image viewers, the metrics and the settings. The reference compared always does.
 const ShownCheckbox = ({ name, checked, disabled = false, why, onChange }) => <Tooltip
-  content={why ?? (checked ? `Shown in the image viewers: uncheck to hide ${name} without removing it` : `Hidden from the image viewers: check to show ${name}`)}
+  content={why ?? (checked ? `Shown in the image viewers and the metrics: uncheck to hide ${name} without removing it` : `Hidden: check to show ${name} in the image viewers and the metrics`)}
   hoverOpenDelay={300}
 >
   <input
@@ -438,30 +440,22 @@ const ShownCheckbox = ({ name, checked, disabled = false, why, onChange }) => <T
     className="qa-shown"
     checked={checked}
     disabled={disabled}
-    aria-label={`Show ${name} in the image viewers`}
+    aria-label={`Show ${name}`}
     onChange={onChange}
   />
 </Tooltip>;
 
-// After a row's name: "base" on the base, "metrics" on the reference the metrics compare with when it's not the base
-const BaseBadge = ({ name, is_base, is_metrics, new_label }) => {
-  if (is_base) return <Tooltip content={<span><b>{name}</b> is the base: the image viewers compare the other images with it{is_metrics ? `, and the metrics compare ${new_label} with it` : ''}. Hover another row to change it.</span>} hoverOpenDelay={300}>
-    <span className="qa-badge is-base">base</span>
-  </Tooltip>;
-  return <>
-    {is_metrics && <Tooltip content={<span>The metrics and the other viewers compare {new_label} with <b>{name}</b>. <kbd>r</kbd>: the next reference.</span>} hoverOpenDelay={300}>
-      <span className="qa-badge">metrics</span>
-    </Tooltip>}
-  </>;
-};
+// After the name of the base's row
+const BaseBadge = ({ name }) => <Tooltip content={<span><b>{name}</b> is the base: the image viewers compare the other images with it, and the metrics' changes are relative to it. Hover another row to change it.</span>} hoverOpenDelay={300}>
+  <span className="qa-badge is-base">base</span>
+</Tooltip>;
 // On hover, over the end of a row's context: make it the base
 const SetBaseButton = ({ name, onClick }) => <Button
   className="qa-row-hover qa-set-base" size="small" variant="outlined" icon="locate" onClick={onClick}
-  aria-label={`Make ${name} the base`} title={`Compare the other images with ${name}`}
+  aria-label={`Make ${name} the base`} title={`Compare the other images and metrics with ${name}`}
 >Set as base</Button>;
 
 // How the new runs found their run in a reference: said when some differ, e.g. another configuration
-const difference_names = { configurations: 'config', platform: 'platform', test_input_path: 'input', extra_parameters: 'parameters' };
 const MatchTag = ({ counts, name, onClick }) => {
   if (!counts || counts.total === 0 || (counts.differ === 0 && counts.missing === 0)) return null;
   const kinds = Object.entries(counts.differences).filter(([, n]) => n > 0).map(([field]) => difference_names[field]);
@@ -523,7 +517,7 @@ const OtherReference = ({ reference, new_label, fields, actions, together_mode, 
         element.current?.querySelector('.qa-row-label [role="button"]')?.click();
       }} content={<Menu>
         <MenuItem icon="selection" text="Make it the base" label="b" onClick={actions.setBase}/>
-        <MenuItem icon="chart" text="Compare the metrics with it" label="r" onClick={actions.select}/>
+        <MenuItem icon="comparison" text={`Compare ${new_label} with it`} label="r" onClick={actions.select}/>
         <MenuItem icon="swap-vertical" text={`Swap with ${new_label}`} disabled={!actions.swap} onClick={actions.swap}/>
         <MenuItem icon="duplicate" text="Compare with a copy" label="to change its batch or filter" onClick={actions.duplicate}/>
         <MenuItem icon="edit" text="Rename" label="F2" onClick={() => {
@@ -533,7 +527,7 @@ const OtherReference = ({ reference, new_label, fields, actions, together_mode, 
         <MenuItem icon="arrow-up" text="Move up" label="Alt ↑" disabled={!actions.canMove(-1)} onClick={() => actions.move(-1)} shouldDismissPopover={false}/>
         <MenuItem icon="arrow-down" text="Move down" label="Alt ↓" disabled={!actions.canMove(1)} onClick={() => actions.move(1)} shouldDismissPopover={false}/>
         <MenuDivider/>
-        <MenuItem icon={together_mode === 'all' ? 'layers' : 'grid-view'} text={together_mode === 'all' ? 'Show one reference at a time' : 'Show the references together'} label="image viewers" onClick={actions.toggleMode}/>
+        <MenuItem icon={together_mode === 'all' ? 'layers' : 'grid-view'} text={together_mode === 'all' ? 'Show one reference at a time' : 'Show the references together'} onClick={actions.toggleMode}/>
         <MenuItem icon="cross" text="Remove" label="Del" onClick={actions.remove}/>
       </Menu>}>
         <Button size="small" variant="minimal" icon="more" className={Classes.TEXT_MUTED} aria-label={`Actions on ${reference.display_label}`}/>
@@ -613,13 +607,12 @@ export const ComparisonHeader = () => {
 
   // the actions need the commits' ids, e.g. the default reference's
   const resolved = { ...selected, references, new_commit_id: selected.new_commit_id || new_commit?.id || null };
-  // r / shift r: what the metrics and viewers compare with. The image viewer's anchor stays.
+  // r / shift r: the reference compared. When a reference is the base, it's the one: the base follows.
   const show = index => updateSelected(show_reference(resolved, (index + references.length) % references.length));
-  // selecting it: together, the images are compared with it
   const select = index => updateSelected(show_reference(resolved, index));
-  // With several references shown together, the base is what the image viewers compare the other images with: the new
-  // results or the reference compared, highlighted. The metrics compare new with the reference compared.
-  const base = several && together_mode === 'all' ? (selected.anchor === 'reference' ? selected.ref_index : 'new') : null;
+  // With several references shown together, one row is the base, highlighted: the reference compared, or the new
+  // results. The images are compared with it, the metrics' changes are relative to it (src/comparison/sides.js).
+  const base = several && together_mode === 'all' ? (selected.base === 'new' ? 'new' : selected.ref_index) : null;
   const setBase = key => updateSelected(set_base(resolved, key));
   // in "one at a time", checking a reference shows them together again
   const toggleShown = index => together_mode === 'all' ? updateSelected(toggle_together(resolved, index)) : setTogetherMode('all');
@@ -796,9 +789,9 @@ export const ComparisonHeader = () => {
         side={ref_side}
         handle={handle(index)}
         slot={several
-          ? <ShownCheckbox name={ref_side.label} checked disabled why={`The metrics compare ${new_label} with ${ref_side.label}: it's always shown. r: the next reference`}/>
+          ? <ShownCheckbox name={ref_side.label} checked disabled why={`${new_label} is compared with ${ref_side.label}: it's always shown. r: the next reference`}/>
           : <span aria-hidden>vs</span>}
-        badge={base !== null && <BaseBadge name={ref_side.label} is_base={base === index} is_metrics new_label={new_label}/>}
+        badge={base === index && <BaseBadge name={ref_side.label}/>}
         match={<MatchTag counts={counts_of(reference)} name={ref_side.label}/>}
         context={reference.origin?.kind === 'error' ? undefined : <>{why_text(reference, ref_commit, new_label, fields)}{base !== null && base !== index && <SetBaseButton name={ref_side.label} onClick={() => setBase(index)}/>}</>}
         extra={<span className="qa-add-slot">{add_here}</span>}
@@ -821,16 +814,9 @@ export const ComparisonHeader = () => {
         side={new_side}
         link={link}
         handle={handle('new')}
-        slot={show_refs && (several
-          ? <ShownCheckbox
-              name={new_label}
-              checked={base === 'new' || !selected.hide_new}
-              disabled={base !== 'new' && base !== null ? false : true}
-              why={base === 'new' ? `${new_label} is the base: it's always shown` : base === null ? `${new_label} is always shown with one reference at a time` : undefined}
-              onChange={() => updateSelected({ hide_new: !selected.hide_new })}
-            />
-          : swap_button)}
-        badge={base !== null && <BaseBadge name={new_label} is_base={base === 'new'} is_metrics={false} new_label={new_label}/>}
+        // the new results are always shown: no checkbox, the slot keeps the rows aligned
+        slot={show_refs && !several && swap_button}
+        badge={base === 'new' && <BaseBadge name={new_label}/>}
         context={<><NewContext commit={new_commit} project={selected.new_project ?? project} reference_branch={reference_branch}/>{base !== null && base !== 'new' && <SetBaseButton name={new_label} onClick={() => setBase('new')}/>}</>}
         extra={show_refs ? <span className="qa-add-slot">{several ? swap_button : null}</span> : null}
       />

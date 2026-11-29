@@ -143,11 +143,19 @@ describe('references shown together with the one compared', () => {
     expect(comparison.together_mode).toBe('one');
   });
 
-  test('the anchor is the new results, unless the link says the reference', () => {
+  test('the results shown: new, then the references checked in their order; the base is the reference compared, unless the link says new', () => {
     open('compare=ccc111');
-    expect(comparison.anchor).toBe('new');
-    act(() => history.replace(`${window.location.pathname}${window.location.search}&anchor=reference`));
-    expect(comparison.anchor).toBe('reference');
+    expect(comparison.sides.map(side => side.key)).toEqual(['new', 'reference', 'reference-2']);
+    expect(comparison.sides.map(side => side.is_base)).toEqual([false, true, false]);
+    // the same array while nothing changes: run cards don't render again
+    const sides = comparison.sides;
+    act(() => history.replace(`${window.location.pathname}${window.location.search}&sort_order=1`));
+    expect(comparison.sides).toBe(sides);
+    act(() => history.replace(`${window.location.pathname}${window.location.search}&base=new`));
+    expect(comparison.sides.map(side => side.is_base)).toEqual([true, false, false]);
+    // one at a time: new and the reference compared, like with one reference
+    act(() => history.replace(`${window.location.pathname}${window.location.search}&together=0`));
+    expect(comparison.sides.map(side => side.key)).toEqual(['new', 'reference']);
   });
 
   test('with one reference there is nothing to show together', () => {
