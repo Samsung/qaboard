@@ -22,7 +22,6 @@ const with_choices = parameters => parameters.map(p => ({
 export const explore = outputs => {
   const analysis = analyze(outputs);
   if (analysis.parameters.length === 0 || analysis.sets.length < 2) return null;
-  const parameters = with_choices(analysis.parameters);
   // where each run is on the page, to show the tests in the same order
   const position = new Map((outputs ?? []).map((o, i) => [o?.id, i]));
   const tests = analysis.tests.map(test => {
@@ -32,8 +31,23 @@ export const explore = outputs => {
     const first = Math.min(...runs.map(r => position.get(r.output.id) ?? Infinity));
     return { test, name: analysis.names[test], runs, first };
   }).filter(t => t.runs.length > 0).sort((a, b) => a.first - b.first);
+  // Only the parameters a test ran with several values of: a slider for a value that changes with the test, not on
+  // it (e.g. each input has its own exposure), would only ever show "the closest run"
+  const varies = name => tests.some(t => new Set(t.runs.map(r => value_key(r.params[name]))).size > 1);
+  const parameters = with_choices(analysis.parameters.filter(p => varies(p.name)));
+  if (parameters.length === 0) return null;
   const coverage = tests.length ? tests.reduce((n, t) => n + t.runs.length, 0) / (tests.length * analysis.sets.length) : 0;
   return { parameters, tests, sets: analysis.sets, coverage, metrics: analysis.metrics };
+};
+
+// Whether a batch's Visualizations can show its runs by parameters: for the switch and the banner, once per batch
+const explorable_batches = new WeakMap();
+export const explorable = batch => {
+  const outputs = batch?.outputs;
+  if (!outputs || batch.data?.optimization) return false;
+  if (!explorable_batches.has(outputs))
+    explorable_batches.set(outputs, explore(Object.values(outputs).filter(o => o?.output_type !== 'optim_iteration')) !== null);
+  return explorable_batches.get(outputs);
 };
 
 const index_of = (parameter, value) => parameter.choices.findIndex(c => value_key(c) === value_key(value));

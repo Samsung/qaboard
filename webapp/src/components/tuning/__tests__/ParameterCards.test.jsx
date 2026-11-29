@@ -6,6 +6,7 @@ import { screen, fireEvent, within, act } from '@testing-library/react';
 import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
 import { ParameterCards } from '../ParameterCards';
+import { explore } from '../explore';
 import { history } from '../../../router';
 import { renderWithProviders } from '../../../test-utils';
 
@@ -26,7 +27,7 @@ const ref_batch = { outputs: { 1000: { id: 1000 } } };
 const metrics = { default_metric: 'psnr', available_metrics: { psnr: { label: 'PSNR' } } };
 
 const show = outputs => renderWithProviders(<HistoryRouter history={history}>
-  <ParameterCards outputs={outputs} ref_batch={ref_batch} metrics={metrics} card_props={{}}/>
+  <ParameterCards explored={explore(outputs)} ref_batch={ref_batch} metrics={metrics} card_props={{}}/>
 </HistoryRouter>, { siteConfig: {} });
 
 const card_of = name => screen.getAllByTestId('parameter-card').find(el => el.dataset.test === name);
@@ -87,8 +88,23 @@ describe('ParameterCards', () => {
     expect(runs[shown('a.png · base').match(/run (\d+)/)[1]].params).toEqual({ strength: 1, mode: 'fast' });
   });
 
-  it("says when the runs don't differ by their parameters", () => {
-    show([run('a.png', { x: 1 }, {}), run('b.png', { x: 1 }, {})]);
-    expect(screen.getByText(/don't differ by their parameters/)).toBeInTheDocument();
+  it('says which tests miss parameter sets, and nothing on the others', () => {
+    show(grid());
+    expect(within(card_of('b.png · base')).getByText('5 of 6 parameter sets')).toBeInTheDocument();
+    expect(within(card_of('a.png · base')).queryByText(/parameter sets/)).toBeNull();
+  });
+
+  it('opens on a test once, then forgets it', () => {
+    history.replace('/isp/denoise/commit/c0ffee?by_parameters=1&test=b.png%20%C2%B7%20base');
+    const scrolled = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function () { scrolled.push(this.dataset.test); };
+    try {
+      show(grid());
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+    expect(scrolled).toEqual(['b.png · base']);
+    expect(history.location.search).not.toContain('test=');
   });
 });

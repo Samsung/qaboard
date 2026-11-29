@@ -2,7 +2,7 @@
  * "By parameters": choosing a test's run by its parameters' values.
  * Run with: cd webapp && npm test -- explore
  */
-import { differences, explore, initial_values, neighbours, profile, resolve, valid_values, with_value } from '../explore';
+import { differences, explorable, explore, initial_values, neighbours, profile, resolve, valid_values, with_value } from '../explore';
 
 let next_id = 1;
 const run = (input, params, metrics, extra = {}) => ({
@@ -27,6 +27,22 @@ describe('explore', () => {
   it("is null when the runs don't differ by their parameters", () => {
     expect(explore([run('a.jpg', { x: 1 }, {}), run('b.jpg', { x: 1 }, {})])).toBeNull();
     expect(explore([])).toBeNull();
+  });
+
+  it('leaves out parameters that change with the test but not on it', () => {
+    // each image has its own exposure, and tried 2 thresholds
+    const outputs = [1, 2].flatMap(threshold => [['a.jpg', 10], ['b.jpg', 20]].map(([input, exposure]) => run(input, { threshold, exposure }, {})));
+    expect(explore(outputs).parameters.map(p => p.name)).toEqual(['threshold']);
+    // each test ran with one parameter set: nothing to choose
+    expect(explore([run('a.jpg', { exposure: 10 }, {}), run('b.jpg', { exposure: 20 }, {})])).toBeNull();
+  });
+
+  it('says once per batch whether its runs can be shown by parameters', () => {
+    const as_batch = (outputs, data = {}) => ({ data, outputs: Object.fromEntries(outputs.map(o => [o.id, o])) });
+    expect(explorable(as_batch(grid()))).toBe(true);
+    expect(explorable(as_batch([run('a.jpg', { exposure: 10 }, {}), run('b.jpg', { exposure: 20 }, {})]))).toBe(false);
+    expect(explorable(as_batch(grid(), { optimization: {} }))).toBe(false);
+    expect(explorable(null)).toBe(false);
   });
 
   it("offers the code's default when some runs don't set a parameter", () => {

@@ -163,11 +163,14 @@ for a choice between words.
   so you see what the parameter does where you were looking. Arrow keys move a slider one value at a time.
 - The values are the same for every test. Click the unlink button at the top right of a card to choose values for that
   test only.
-- Under each slider, a small curve shows the project's main metric along that parameter, the others as chosen.
+- Under each slider, a small curve shows the project's main metric along that parameter, the others as chosen. It's
+  hidden when the parameter doesn't change the metric.
 - **Compare with**: the reference, as usual, or **the values chosen now**: they're pinned, and each card compares the
   run you choose with that test's pinned run, with all the image viewer's comparison modes.
 - When a test didn't run with the values chosen, for instance after a sampling or failed runs, its card shows the
   closest run and says which values differ.
+- **By parameters** is offered only when some test ran with several values of a parameter. On other batches, or when
+  a filter leaves nothing to choose, the page shows each run as usual.
 - In Tuning Analysis, click a cell of **Test by test** to open that test's card with that parameter set.
 - The values and the pinned ones are in the link: share it, and others see the same runs.
 

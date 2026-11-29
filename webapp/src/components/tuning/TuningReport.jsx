@@ -15,6 +15,7 @@ import { updateSelected, useSelected, useSiteConfig } from "../../hooks";
 import { usePrefsStore } from "../../stores/prefs";
 import { analyze, compare, insights as get_insights, varying_metrics, pareto_front, as_search_space, set_filter } from "./analysis";
 import { from_space } from "./optimize_config";
+import { explorable } from "./explore";
 import {
   plot_config, num, value_text, plural, Code, Report, Header, Tiles, Columns, Small, Scroll, ParamTable, RangeBar,
   ImportanceBar, useTryParameters, CopyMenu, InsightList, intents,
@@ -245,7 +246,7 @@ const see_outputs = (test_name, params) => updateSelected({
 });
 
 // Each test's metric for the best parameter sets: where the best on average loses
-const TestByTest = ({ analysis, comparison, value, better }) => {
+const TestByTest = ({ analysis, comparison, value, better, onSee }) => {
   const [all, setAll] = useState(false);
   const { best, metric } = comparison;
   const columns = comparison.ranked.slice(0, 8);
@@ -262,8 +263,7 @@ const TestByTest = ({ analysis, comparison, value, better }) => {
     <header><h3 id="tuning-tests"><Icon icon="th" className={Classes.TEXT_MUTED}/>Test by test</h3></header>
     <p className={`qa-optim-how ${Classes.TEXT_MUTED}`}>
       The {columns.length === comparison.ranked.length ? '' : `${columns.length} best `}parameter sets on each test, the best on average first. A cell is darker the further it is from
-      that test's best. The tests where the best set loses the most come first: if it is dark there, look at those runs before adopting it:
-      click a cell to see its outputs, with sliders to change the parameters.
+      that test's best. The tests where the best set loses the most come first: if it is dark there, look at those runs before adopting it{onSee ? ': click a cell to see its outputs, with sliders to change the parameters' : ''}.
     </p>
     <Scroll><TestTable compact striped>
       <thead><tr>
@@ -287,10 +287,10 @@ const TestByTest = ({ analysis, comparison, value, better }) => {
               const heat = typeof v === 'number' && range > 0 ? Math.abs(v - row_best) / range : 0;
               return <td
                 key={s.id}
-                className={`qa-tuning-heat qa-tuning-see${s === best ? ' qa-tuning-best' : ''}`}
+                className={`qa-tuning-heat${onSee ? ' qa-tuning-see' : ''}${s === best ? ' qa-tuning-best' : ''}`}
                 style={{ '--heat': heat.toFixed(3), fontWeight: v === row_best ? 600 : undefined }}
-                title="See this run's outputs, with sliders for the parameters"
-                onClick={() => see_outputs(analysis.names[test], s.params)}
+                title={onSee ? "See this run's outputs, with sliders for the parameters" : undefined}
+                onClick={onSee ? () => onSee(analysis.names[test], s.params) : undefined}
               >{value(v)}</td>;
             })}
           </tr>;
@@ -629,7 +629,7 @@ const TuningReport = ({ batch, outputs, project, commit_id, available_metrics, s
 
     {second && comparison.ranked.length > 2 && <TradeOffs comparison={comparison} parameters={analysis.parameters} metrics={metrics} info_of={info_of} goal_of={goal_of} second={second} dark={dark} onRun={runSet}/>}
 
-    {best && comparison.coverage > 1 && <TestByTest analysis={analysis} comparison={comparison} value={value} better={better}/>}
+    {best && comparison.coverage > 1 && <TestByTest analysis={analysis} comparison={comparison} value={value} better={better} onSee={explorable(batch) ? see_outputs : null}/>}
 
     <SetsTable
       analysis={analysis} comparison={comparison} metrics={[metric, ...metrics.filter(m => m !== metric)].slice(0, 5)} info_of={info_of} value_of={value_of}

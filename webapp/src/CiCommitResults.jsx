@@ -30,7 +30,7 @@ import { TuningForm } from "./components/tuning/forms";
 import { BatchesEditor } from "./components/tuning/BatchesEditor";
 import TuningAnalysis from "./components/tuning/TuningAnalysis";
 import TuningBanner from "./components/tuning/TuningBanner";
-import { tuning_kind } from "./components/tuning/analysis";
+import { explorable } from "./components/tuning/explore";
 import { usePrefillLink } from "./components/tuning/LinkPrefill";
 import { useViewerControls, controls_changes, controls_defaults, config_visualizations } from "./viewers/controls";
 import { started_from_code } from "./viewers/runView";
@@ -403,7 +403,7 @@ const CiCommitResults = () => {
   // the cards can be compact, like the logs
   const cards_actions = <><OutputCardDensityControl/>{runs_actions}</>;
   // a tuning batch's runs: one card per run, or one per test with sliders for the parameters
-  const by_parameters_switch = tuning_kind(new_batch)?.kind === 'manual' && <SegmentedControl
+  const by_parameters_switch = explorable(new_batch) && <SegmentedControl
     size="small"
     value={query.by_parameters === '1' ? 'parameters' : 'runs'}
     onValueChange={value => updateSelected({ by_parameters: value === 'parameters' ? '1' : undefined }, { replace: true })}

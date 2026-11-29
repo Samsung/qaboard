@@ -4,6 +4,7 @@ import { Button, Callout, Intent } from "@blueprintjs/core";
 
 import { updateSelected, useSelected } from "../../hooks";
 import { tuning_kind } from "./analysis";
+import { explorable } from "./explore";
 import { plural } from "./report";
 
 // on_cards: the Visualizations are shown: they can show one card per test, with sliders for the parameters
@@ -19,7 +20,7 @@ const TuningBanner = ({ batch, on_cards }) => {
         ? <>This batch is an <strong>automated tuning</strong>: {plural(kind.evaluations, 'evaluation')}. The runs below are those of its best parameters.</>
         : <>This batch tried <strong>{plural(kind.sets, 'parameter set')}</strong> of {kind.parameters.slice(0, 3).map((name, i) => <span key={name}>{i > 0 && ', '}<code>{name}</code></span>)}{kind.parameters.length > 3 && ` and ${kind.parameters.length - 3} more`}{kind.tests > 1 && <> on {plural(kind.tests, 'test')}</>}.</>}
     </span>
-    {on_cards && kind.kind === 'manual' && !by_parameters && <Button size="small" icon="settings" text="See them with sliders" data-testid="by-parameters" onClick={() => updateSelected({ by_parameters: '1' }, { replace: true })}/>}
+    {on_cards && !by_parameters && explorable(batch) && <Button size="small" icon="settings" text="See them with sliders" data-testid="by-parameters" onClick={() => updateSelected({ by_parameters: '1' }, { replace: true })}/>}
     <Button size="small" intent={Intent.PRIMARY} endIcon="arrow-right" text={kind.kind === 'automated' ? 'See what it found' : kind.has_metrics ? 'See which is best' : 'Compare them'} onClick={open}/>
   </Callout>;
 };

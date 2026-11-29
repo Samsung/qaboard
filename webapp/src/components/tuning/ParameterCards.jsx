@@ -1,7 +1,7 @@
 // "By parameters": the Visualizations of a tuning batch, one card per test, with a slider (or a picker) per parameter
 // that changed. Moving one shows that run in place: the image viewer keeps its zoom, so people see what the parameter
 // does. The values are the same for all the tests unless a card is unlinked. Logic: explore.js.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useInView } from "react-intersection-observer";
 import { useQueryClient } from "@tanstack/react-query";
 import styled from "styled-components";
@@ -13,7 +13,7 @@ import { OutputCard } from "../../viewers/OutputCard";
 import { manifestQuery } from "../../api/queries";
 import { updateSelected, useSelected } from "../../hooks";
 import { format } from "../../utils";
-import { differences, explore, initial_values, neighbours, profile, resolve, valid_values, with_value } from "./explore";
+import { differences, initial_values, neighbours, profile, resolve, valid_values, with_value } from "./explore";
 import { plural, value_text } from "./report";
 
 const choice_text = (value, parameter) => value === undefined ? 'default' : value_text(value, parameter);
@@ -26,8 +26,9 @@ const parse = text => {
 const url_defaults = { by_parameters: undefined, parameters: undefined, pinned: undefined, test: undefined };
 const save = changes => updateSelected(changes, { replace: true, defaults: url_defaults });
 
+// It stays in view while people scroll through the card's images, unless it would hide them (many parameters)
 const Controls = styled.div`
-  position: sticky;
+  position: ${props => props.$sticky ? 'sticky' : 'static'};
   top: var(--qa-sticky-top, 0px);
   z-index: 5;
   display: flex;
@@ -54,6 +55,7 @@ const Toolbar = styled.div`
   gap: 8px 14px;
   margin-bottom: 12px;
   font-size: 13px;
+  .qa-pinned { display: inline-block; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 `;
 
 
@@ -63,15 +65,20 @@ const Sparkline = ({ points, label }) => {
   if (defined.length < 2) return null;
   const w = 140, h = 22, pad = 3;
   const lo = Math.min(...defined.map(p => p.metric)), hi = Math.max(...defined.map(p => p.metric));
+  // a flat line says nothing: this parameter doesn't change the metric here
+  if (hi - lo <= 0.005 * Math.max(Math.abs(hi), Math.abs(lo), 1e-12)) return null;
   const x = i => pad + (points.length === 1 ? 0 : i * (w - 2 * pad) / (points.length - 1));
   const y = v => hi === lo ? h / 2 : h - pad - (v - lo) / (hi - lo) * (h - 2 * pad);
   const path = points.map((p, i) => p.metric === undefined ? null : [x(i), y(p.metric)]).filter(Boolean);
   return <Tooltip content={`${label}: ${format(lo, { precision: 3 })} to ${format(hi, { precision: 3 })} along this parameter, the others as chosen`} hoverOpenDelay={300}>
-    <svg width={w} height={h} role="img" aria-label={`${label} along this parameter`} style={{ display: 'block', margin: '2px 8px 0', overflow: 'visible' }}>
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, margin: '2px 8px 0' }}>
+    <svg width={w} height={h} role="img" aria-label={`${label} along this parameter`} style={{ display: 'block', overflow: 'visible' }}>
       <polyline points={path.map(p => p.join(',')).join(' ')} fill="none" stroke="var(--qa-text-muted)" strokeWidth="1" opacity="0.6"/>
       {points.map((p, i) => p.metric === undefined ? null
         : <circle key={i} cx={x(i)} cy={y(p.metric)} r={p.current ? 3.5 : 2} fill={p.current ? 'var(--qa-intent-primary)' : 'var(--qa-text-muted)'}/>)}
     </svg>
+    <span className={`${Classes.TEXT_SMALL} ${Classes.TEXT_MUTED}`}>{label}</span>
+    </span>
   </Tooltip>;
 };
 
@@ -123,7 +130,7 @@ const ParameterControl = ({ parameter, value, shown, onChange, points, metric_la
 
 
 // One test: its sliders, and the card of the run they choose. The card stays, only its run changes.
-const ParameterCard = ({ test, parameters, wanted, moved, onChange, pinned, metric, metric_label, ref_batch, card_props }) => {
+const ParameterCard = ({ test, parameters, total_sets, wanted, moved, onChange, pinned, metric, metric_label, ref_batch, card_props }) => {
   const [own, setOwn] = useState(null);
   const [own_moved, setOwnMoved] = useState(null);
   const values = own ?? wanted;
@@ -149,13 +156,14 @@ const ParameterCard = ({ test, parameters, wanted, moved, onChange, pinned, metr
   }, [inView, test, parameters, values, queryClient]);
 
   const shown_differs = differences(run, parameters, values);
-  const metric_value = run.output.metrics?.[metric];
   return <div ref={ref} style={{ width: '100%', marginBottom: 24, scrollMarginTop: 'calc(var(--qa-sticky-top, 0px) + 12px)' }} data-testid="parameter-card" data-test={test.name}>
-    <Controls>
+    <Controls $sticky={parameters.length <= 4}>
       <div className="qa-test-name">
         <span className="name" title={test.name}>{test.name}</span>
-        <Tag minimal round>{plural(test.runs.length, 'parameter set')}</Tag>
-        {typeof metric_value === 'number' && <Tag minimal round icon="chart">{metric_label}: {format(metric_value, { precision: 4 })}</Tag>}
+        {/* only when it's news: this test misses some of the batch's parameter sets */}
+        {test.runs.length < total_sets && <Tooltip content="This test didn't run with every parameter set: for the others, the card shows the closest run">
+          <Tag minimal round intent={Intent.WARNING}>{test.runs.length} of {total_sets} parameter sets</Tag>
+        </Tooltip>}
         {compared && <Tooltip content={`Compared with the run of the pinned values${compared.exact ? '' : ' (the closest this test has)'}: ${values_text(compared.run.params, parameters)}`}>
           <Tag minimal round intent={compared.exact ? Intent.PRIMARY : Intent.WARNING} icon="pin">vs pinned</Tag>
         </Tooltip>}
@@ -195,14 +203,13 @@ const ParameterCard = ({ test, parameters, wanted, moved, onChange, pinned, metr
 
 
 // The list. `outputs`: the runs shown, filtered and sorted like the page's
-export const ParameterCards = ({ outputs, ref_batch, metrics, card_props }) => {
+// `explored`: explore.js's, of the runs shown (filtered and sorted like the page's)
+export const ParameterCards = ({ explored, ref_batch, metrics, card_props }) => {
   const { query } = useSelected();
-  const explored = useMemo(() => explore(outputs), [outputs]);
-
-  const from_url = explored ? valid_values(parse(query.parameters), explored.parameters) : null;
-  const [wanted, setWanted] = useState(() => from_url ?? (explored ? initial_values(explored) : {}));
+  const from_url = valid_values(parse(query.parameters), explored.parameters);
+  const [wanted, setWanted] = useState(() => from_url ?? initial_values(explored));
   const [moved, setMoved] = useState(null);
-  const pinned = explored ? valid_values(parse(query.pinned), explored.parameters) : null;
+  const pinned = valid_values(parse(query.pinned), explored.parameters);
   // in the URL, to share what is shown. Writing it re-renders the page: not at each step of a slider
   useEffect(() => {
     if (moved === null) return;
@@ -210,19 +217,14 @@ export const ParameterCards = ({ outputs, ref_batch, metrics, card_props }) => {
     return () => clearTimeout(timer);
   }, [wanted, moved]);
 
-  // opened on a test (Tuning Analysis' Test by test): its card
+  // opened on a test (Tuning Analysis' Test by test): its card, once
   const focus = query.test;
   useEffect(() => {
     if (!focus) return;
     const card = [...document.querySelectorAll('[data-testid=parameter-card]')].find(el => el.dataset.test === focus);
     card?.scrollIntoView({ block: 'start' });
+    save({ test: undefined });
   }, [focus]);
-
-  if (!explored)
-    return <Callout icon="info-sign" style={{ marginBottom: 12 }}>
-      These runs don't differ by their parameters: there is nothing to choose.{' '}
-      <Button size="small" variant="minimal" text="Show each run" onClick={() => save({ by_parameters: undefined })}/>
-    </Callout>;
 
   const { parameters, tests, coverage } = explored;
   const onChange = (name, value) => {
@@ -249,7 +251,7 @@ export const ParameterCards = ({ outputs, ref_batch, metrics, card_props }) => {
         onValueChange={v => save({ pinned: v === 'pinned' ? JSON.stringify(wanted) : undefined })}
         options={[
           { value: 'reference', label: 'the reference' },
-          { value: 'pinned', label: pinned ? `pinned: ${values_text(pinned, parameters)}` : 'the values chosen now' },
+          { value: 'pinned', label: pinned ? <span className="qa-pinned" title={values_text(pinned, parameters)}>pinned: {values_text(pinned, parameters)}</span> : 'the values chosen now' },
         ]}
         data-testid="compare-with"
       />
@@ -266,6 +268,7 @@ export const ParameterCards = ({ outputs, ref_batch, metrics, card_props }) => {
       key={test.test}
       test={test}
       parameters={parameters}
+      total_sets={explored.sets.length}
       wanted={wanted}
       moved={moved}
       onChange={onChange}
