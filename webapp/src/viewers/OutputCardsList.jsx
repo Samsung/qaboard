@@ -6,6 +6,7 @@ import { useSelected, useUrlText, updateSelected } from "../hooks";
 import { BitAccuracyForm, bit_accuracy_url_defaults } from "./bit_accuracy/utils";
 import { OutputCard } from "./OutputCard";
 import { useOutputCardDensity } from "../stores/prefs";
+import { ParameterCards } from "../components/tuning/ParameterCards";
 
 
 // Cards are light until they scroll into view: they only then fetch their files and render viewers.
@@ -39,6 +40,16 @@ function OutputCardsList({ type, project, config, metrics, new_commit, new_batch
   }, [want_more, nb_shown, outputs.length]);
 
   const incomplete = nb_shown < outputs.length;
+  // a tuning batch, one card per test with sliders for its parameters (?by_parameters=1)
+  const by_parameters = type !== 'bit_accuracy' && query.by_parameters === '1' && outputs.length > 0;
+  const shown_outputs = useMemo(() => by_parameters ? outputs.map(([, output]) => output) : null, [by_parameters, outputs]);
+  if (by_parameters)
+    return <ParameterCards
+      outputs={shown_outputs}
+      ref_batch={ref_batch}
+      metrics={metrics}
+      card_props={{ project, config, metrics, commit: new_commit, controls, onControlsChange, type, onRegisterOutputOptions, onToggleDynamicOptionSync, labels }}
+    />;
   if (outputs.length === 0) {
     const is_filtered = !!filter_batch_new && Object.keys(new_batch?.outputs ?? {}).length > 0;
     return is_filtered

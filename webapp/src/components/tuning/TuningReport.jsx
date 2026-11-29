@@ -36,6 +36,8 @@ const declared_goal = info => info?.smaller_is_better === true ? 'min' : info?.s
 const TestTable = styled(HTMLTable)`
   && td, && th { white-space: nowrap; font-variant-numeric: tabular-nums; }
   && td.qa-tuning-heat { background: color-mix(in srgb, var(--qa-tuning-bad, #c87619) calc(var(--heat) * 45%), transparent); }
+  && td.qa-tuning-see { cursor: pointer; }
+  && td.qa-tuning-see:hover { outline: 1px solid var(--qa-intent-primary); outline-offset: -1px; }
   && td.qa-tuning-test { max-width: 320px; overflow: hidden; text-overflow: ellipsis; }
   && th.qa-tuning-best, && td.qa-tuning-best { border-left: 2px solid var(--qa-intent-primary); border-right: 2px solid var(--qa-intent-primary); }
 `;
@@ -237,6 +239,11 @@ const TradeOffs = ({ comparison, parameters, metrics, info_of, goal_of, second, 
 };
 
 
+// The Visualizations, one card per test with sliders for the parameters (ParameterCards.jsx), at these values, on this test
+const see_outputs = (test_name, params) => updateSelected({
+  selected_views: 'output-list', by_parameters: '1', parameters: JSON.stringify(params), test: test_name,
+});
+
 // Each test's metric for the best parameter sets: where the best on average loses
 const TestByTest = ({ analysis, comparison, value, better }) => {
   const [all, setAll] = useState(false);
@@ -255,7 +262,8 @@ const TestByTest = ({ analysis, comparison, value, better }) => {
     <header><h3 id="tuning-tests"><Icon icon="th" className={Classes.TEXT_MUTED}/>Test by test</h3></header>
     <p className={`qa-optim-how ${Classes.TEXT_MUTED}`}>
       The {columns.length === comparison.ranked.length ? '' : `${columns.length} best `}parameter sets on each test, the best on average first. A cell is darker the further it is from
-      that test's best. The tests where the best set loses the most come first: if it is dark there, look at those runs before adopting it.
+      that test's best. The tests where the best set loses the most come first: if it is dark there, look at those runs before adopting it:
+      click a cell to see its outputs, with sliders to change the parameters.
     </p>
     <Scroll><TestTable compact striped>
       <thead><tr>
@@ -277,7 +285,13 @@ const TestByTest = ({ analysis, comparison, value, better }) => {
             {columns.map((s, i) => {
               const v = values[i];
               const heat = typeof v === 'number' && range > 0 ? Math.abs(v - row_best) / range : 0;
-              return <td key={s.id} className={`qa-tuning-heat${s === best ? ' qa-tuning-best' : ''}`} style={{ '--heat': heat.toFixed(3), fontWeight: v === row_best ? 600 : undefined }}>{value(v)}</td>;
+              return <td
+                key={s.id}
+                className={`qa-tuning-heat qa-tuning-see${s === best ? ' qa-tuning-best' : ''}`}
+                style={{ '--heat': heat.toFixed(3), fontWeight: v === row_best ? 600 : undefined }}
+                title="See this run's outputs, with sliders for the parameters"
+                onClick={() => see_outputs(analysis.names[test], s.params)}
+              >{value(v)}</td>;
             })}
           </tr>;
         })}
