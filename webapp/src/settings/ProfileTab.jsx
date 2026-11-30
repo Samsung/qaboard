@@ -6,6 +6,7 @@ import { Avatar, userAvatarUrl } from "../components/avatars";
 import { useSiteConfig } from "../hooks";
 import { AdminTag, Time, loginTypeLabel, profileLine } from "./format";
 import { usePrefsStore } from "../stores/prefs";
+import { MyGroups } from "../access/MyGroups";
 
 
 // Project pages show users their commits: those whose author's email is theirs, or one of these
@@ -61,6 +62,7 @@ export const ProfileTab = ({ user }) => {
         <tr><th scope="row">User name</th><td><code>{user.user_name}</code></td></tr>
         <tr><th scope="row">Email</th><td>{user.email || <span className={Classes.TEXT_MUTED}>Not set</span>}</td></tr>
         <tr><th scope="row">Sign-in</th><td>{loginTypeLabel(user.login_type) ?? '—'} · <Link to="/settings/sign-in" style={{ textDecoration: 'underline' }}>Sign-in methods</Link></td></tr>
+        {user.kind !== 'service' && <tr><th scope="row">Groups</th><td><MyGroups/></td></tr>}
         <tr><th scope="row">Role</th><td>{user.is_admin ? 'Admin: you can manage users and the server' : 'User'}</td></tr>
       </tbody>
     </HTMLTable>

@@ -23,6 +23,11 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   They can also replace existing runs, sent with a token or not: runs are found by what anyone can read about them
   (`Output.get_or_create`), and the anonymous request repoints the run's folder. Only runs that sent their files over
   HTTP are protected (403 `ingest_token_required`). Per-project ingest policies and CI OIDC trust are milestone M5 (docs/design/user-management.md). [M, API]
+- **Unlinked sign-in methods live in `users.data`** (`sign_in/identities.py`: `unlinked_sign_in`), which for LDAP
+  accounts is the directory's answer, a list, and which the LDAP sync and every LDAP sign-in replace wholesale. Reading
+  it tolerates the list (November 30: it made every sign-in of LDAP accounts fail with a 500), but unlinking a method
+  of an LDAP account still fails, and a mark on a dict-shaped `data` would be erased by the next LDAP sync. Move the
+  mark to its own column or to `user_identities`. [S, migration]
 - The image and webhook proxies only check certificates with `web.proxy_verify_tls` (`QABOARD_PROXY_VERIFY_TLS`), off
   by default so that existing installs keep reaching internal hosts. Turn it on for new installs: it needs a way to tell
   them apart, e.g. the setup flow (first_admin.py) saving it. [S, behaviour]
@@ -61,18 +66,8 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   job in `backend/jobs/` could delete them, and grants revoked long ago. [S, storage]
 
 - Found by an audit of the implicit state machines (November 2026), not fixed yet:
-  - **Approving a stale access request overwrites the current grant**: `decide_project_access` calls `set_grant`,
-    which replaces the role and clears `expires_at`. Approving an old "developer" request makes a 30-day grant
-    permanent, or demotes someone made owner since. Re-check the request against the current grant, or supersede
-    requests when a grant is given directly. [S, behaviour]
-  - **A deleted service account is only `disabled`** (plus `data.deleted_at`): re-enabling it in Admin → Users
-    (`admin_update_user`) brings back its `data.ci_trust`, so its CI jobs are trusted again. Needs a terminal
-    `deleted` status, or deletion dropping the trust policies. [S, behaviour]
-  - **Device-flow approval writes without a lock** (`approve_device`): two approvals at once can turn a consumed code
-    back to approved, for the second approver, and mint a second CLI token. `UPDATE ... WHERE status='pending'`. [S, no change]
   - **Deleting a web export trusts its creator alone** (`can_delete_export` for `source='web'`): others may have
     exported into the folder since, and the job doesn't check again before its `rmtree`. [M, behaviour]
-  - **The last-owner check counts expired owner grants** (`owner_grants` doesn't filter `expires_at`). [S, behaviour]
 
 ## Backend
 

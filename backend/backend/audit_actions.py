@@ -87,6 +87,7 @@ ACTIONS = {
   'group_rule.create': Action("Added a group rule", 'users'),
   'group_rule.delete': Action("Removed a group rule", 'users'),
   'groups.sync': Action("Synced groups from the directory", 'users'),
+  'groups.refresh': Action("Read their groups again from the directory", 'users'),
   'service_account.create': Action("Created a service account", 'users'),
   'service_account.delete': Action("Deleted a service account", 'users'),
   'service_account.ci_trust.create': Action("Trusted CI jobs for a service account", 'users'),
