@@ -215,6 +215,10 @@ def decide_project_access(request_id):
   project_id = request_row.resource_id
   if decision == 'approve':
     role = body.get('role') or request_row.role
+    # the request may be older than the user's current role: approving it would demote them, or drop an expiry
+    current, _ = role_of(request_row.user, project_id)
+    if role in ROLES and LEVELS[current] >= LEVELS[role]:
+      return jsonify({"error": f"{request_row.user.user_name} already has the {current} role on {project_id}: deny this request, or change their role in the members list."}), 409
     try:
       grant, _ = set_grant(g.actor, {"type": "user", "id": request_row.user_id}, role, 'project', project_id, source='request')
     except AccessError as e:

@@ -256,6 +256,20 @@ def test_projects_keep_an_owner(team):
   assert team['alice'].get(f'/api/v1/project/access?project={PROJECT}').status_code == 403
 
 
+def test_expired_owners_dont_count_as_owners(team):
+  from backend.database import db_session
+  from backend.models import RoleGrant
+  alice, bob = team['alice'], team['ids']['bob']
+  in_a_month = (clock.utcnow() + datetime.timedelta(days=30)).isoformat()
+  response = alice.post('/api/v1/project/access/grants', json={"project": PROJECT, "subject": {"type": "user", "id": bob}, "role": "owner", "expires_at": in_a_month})
+  assert response.status_code == 200, response.get_json()
+  RoleGrant.query.filter(RoleGrant.subject_id == bob).update({"expires_at": clock.utcnow() - datetime.timedelta(minutes=1)})
+  db_session.commit()
+  owner_grant = next(g for g in alice.get(f'/api/v1/project/access?project={PROJECT}').get_json()["grants"] if g["subject"]["id"] == team['ids']['alice'])
+  response = alice.delete(f'/api/v1/project/access/grants/{owner_grant["id"]}')
+  assert response.status_code == 400 and "last owner" in response.get_json()["error"]
+
+
 def test_access_requests(team):
   dave, alice = team['dave'], team['alice']
   assert dave.post('/api/v1/project/access/requests', json={"project": "nope/nope", "role": "viewer"}).status_code == 404
@@ -280,6 +294,24 @@ def test_access_requests(team):
   request_id = alice.get(f'/api/v1/project/access?project={PROJECT}').get_json()["requests"][0]["id"]
   assert alice.post(f'/api/v1/project/access/requests/{request_id}', json={"decision": "deny"}).get_json()["status"] == "denied"
   assert team['carol'].get(f'/api/v1/project/access?project={PROJECT}').get_json()["my_role"] == "viewer"
+
+
+def test_stale_requests_dont_overwrite_the_current_role(team):
+  """A request older than the user's role: approving it would demote them, or make a temporary grant permanent"""
+  from backend.models import RoleGrant
+  dave, alice, dave_id = team['dave'], team['alice'], team['ids']['dave']
+  dave.post('/api/v1/project/access/requests', json={"project": PROJECT, "role": "developer"})
+  request_id = alice.get(f'/api/v1/project/access?project={PROJECT}').get_json()["requests"][0]["id"]
+  # meanwhile, dave is made an owner for a month
+  in_a_month = (clock.utcnow() + datetime.timedelta(days=30)).isoformat()
+  response = alice.post('/api/v1/project/access/grants', json={"project": PROJECT, "subject": {"type": "user", "id": dave_id}, "role": "owner", "expires_at": in_a_month})
+  assert response.status_code == 201, response.get_json()
+  for role in ("developer", "owner"):
+    response = alice.post(f'/api/v1/project/access/requests/{request_id}', json={"decision": "approve", "role": role})
+    assert response.status_code == 409 and "already has the owner role" in response.get_json()["error"]
+  grant = RoleGrant.query.filter(RoleGrant.subject_type == 'user', RoleGrant.subject_id == dave_id).one()
+  assert grant.role == 'owner' and grant.expires_at is not None
+  assert alice.post(f'/api/v1/project/access/requests/{request_id}', json={"decision": "deny"}).get_json()["status"] == "denied"
 
 
 def test_admins_decide_project_requests(team):

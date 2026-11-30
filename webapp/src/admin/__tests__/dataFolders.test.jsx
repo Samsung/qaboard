@@ -20,7 +20,7 @@ const mockApi = routes => vi.spyOn(globalThis, 'fetch').mockImplementation((url,
 const calls = (fetch, method, path) => fetch.mock.calls.filter(([url, init]) => (init?.method ?? 'GET') === method && new URL(url, 'http://localhost').pathname === path);
 
 const datasets = { path: '/mnt/nas/datasets', reachable: true, in_storage: false };
-const old = { path: '/mnt/old', reachable: false, in_storage: true };
+const old = { path: '/mnt/old', reachable: false, in_storage: true, outside_roots: true };
 const listing = (props = {}) => ({ data_folders: [datasets, old], storage_roots: ['/mnt/qaboard'], ...props });
 
 afterEach(() => vi.restoreAllMocks());
@@ -38,6 +38,8 @@ describe('DataFolders', () => {
     expect(within(rows[1]).queryByText('Not mounted')).not.toBeInTheDocument();
     expect(within(rows[2]).getByText('Not mounted')).toBeInTheDocument();
     expect(within(rows[2]).getByText('In the storage')).toBeInTheDocument();
+    expect(within(rows[2]).getByText('Outside the data roots')).toBeInTheDocument();
+    expect(within(rows[1]).queryByText('Outside the data roots')).not.toBeInTheDocument();
   });
 
   it('says when there are none', async () => {
