@@ -233,6 +233,14 @@ def is_proxy_allowed(url):
   return parsed.scheme in ('http', 'https') and parsed.hostname in proxy_hosts()
 
 
+def is_image_response(r) -> bool:
+  """Whether a host answered with an image (or a 304 for one the browser has)"""
+  if r.status_code == 304:
+    return True
+  content_type = (r.headers.get('Content-Type') or '').split(';')[0].strip().lower()
+  return content_type.startswith('image/')
+
+
 # TODO: get password for gitlab-adm to avoid any auth and password changes
 # TODO: if expired, renew the token...
 @app.route("/api/v1/git/proxy")
@@ -261,6 +269,10 @@ def proxy_gitlab():
     url = urljoin(url, r.headers['Location'])
   else:
     return jsonify({"error": "Too many redirects"}), 502
+  if not is_image_response(r):
+    # It's for images. Other answers, read with our account's session (GitLab's pages, its API...), stay with us
+    logger.info("Refused to proxy %s: HTTP %s, not an image (%s)", url_for_logs(url), r.status_code, r.headers.get('Content-Type'))
+    return jsonify({"error": "QA-Board's server only proxies images from git hosts: this URL didn't answer with one."}), 415
   resp = make_response(r.content, r.status_code)
   for k in proxy_response_headers:
     if k in r.headers:

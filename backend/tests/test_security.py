@@ -1192,6 +1192,31 @@ def test_gitlab_proxy_response(integrations, dummy_app, monkeypatch):
   assert response.headers["X-Content-Type-Options"] == "nosniff"
 
 
+@pytest.mark.parametrize("status_code, content_type", [
+  (200, "application/json"), (200, "text/html; charset=utf-8"), (200, "text/plain"), (200, None),
+  (200, "application/octet-stream"), (404, "text/html"), (403, "application/json"),
+])
+def test_git_proxy_only_answers_images(integrations, dummy_app, monkeypatch, status_code, content_type):
+  """With the session of our GitLab account, other answers (its pages, its API) would show what our account can read"""
+  headers = {"Content-Type": content_type} if content_type else {"ETag": "abc"}
+  r = fake_response(status_code, headers, content=b'{"value": "secret"}')
+  monkeypatch.setattr(integrations.requests, "get", MagicMock(return_value=r))
+  monkeypatch.setitem(integrations.gitlab_cookies, "gitlab.example.com", "session-cookie")
+  with dummy_app.test_request_context("/api/v1/git/proxy", query_string={"url": "https://gitlab.example.com/api/v4/projects/1/variables"}):
+    response, status = integrations.proxy_gitlab()
+  assert status == 415
+  assert b"secret" not in response.get_data()
+
+
+@pytest.mark.parametrize("status_code, content_type", [(200, "image/png"), (200, "IMAGE/SVG+XML; charset=utf-8"), (404, "image/png"), (304, None)])
+def test_git_proxy_answers_images(integrations, dummy_app, monkeypatch, status_code, content_type):
+  headers = {"Content-Type": content_type} if content_type else {"ETag": "abc"}
+  monkeypatch.setattr(integrations.requests, "get", MagicMock(return_value=fake_response(status_code, headers)))
+  with dummy_app.test_request_context("/api/v1/git/proxy", query_string={"url": "https://gitlab.example.com/avatar.png"}):
+    response = integrations.proxy_gitlab()
+  assert response.status_code == status_code
+
+
 def test_git_proxy_unreachable_host(integrations, dummy_app, monkeypatch, caplog):
   # e.g. behind a proxy that blocks gravatar.com: a 502 and one line, no traceback
   monkeypatch.setattr(integrations.requests, "get", MagicMock(side_effect=integrations.requests.ConnectionError("refused, url: /avatar/abc?s=40&token=secret")))
