@@ -203,9 +203,9 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   series.json's values, min and max; the web app's (webapp/src/viewers/series/series.js) keeps what the file says. [S]
 
 - From the state machines audit (November 2026), not fixed yet: `sys.exit(1)` outside a `with qaboard.start_run()`
-  ends the SDK run as succeeded (the atexit hook can't see the exit code); `qa._local_changes_pending` isn't reset by
-  `_testing.reset_process_state()`; `qa optimize`'s `optimization_status` stays "running" after a SIGKILL, and any
-  error but `ObjectiveError` is recorded as "interrupted". [S, behaviour]
+  ends the SDK run as succeeded: Python passes no `SystemExit` to `sys.excepthook` and no exit code to atexit hooks
+  (wrapping `sys.exit` would miss `raise SystemExit` and `exit()`); `qa optimize`'s `optimization_status` stays
+  "running" after a SIGKILL. [S, behaviour]
 
 ## Runs created from code (`qaboard.start_run()`, November 2026)
 
