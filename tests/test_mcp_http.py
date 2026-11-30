@@ -278,6 +278,15 @@ class TestTokens(unittest.TestCase):
         asyncio.run(tokens.verify_token('secret'))
     self.assertEqual(tokens._answers, {})
 
+  def test_the_root_logger_is_left_alone(self):
+    # the SDK's MCPServer calls logging.basicConfig: only qa's entry point configures logging (qaboard/CLAUDE.md)
+    import logging
+    from qaboard.mcp_http import create_app
+    root = logging.getLogger()
+    before = (list(root.handlers), root.level)
+    create_app('http://qaboard', PUBLIC_URL)
+    self.assertEqual((root.handlers, root.level), before)
+
   def test_a_public_url_with_a_path(self):
     from starlette.testclient import TestClient
     from qaboard.mcp_http import create_app

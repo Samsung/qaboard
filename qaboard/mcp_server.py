@@ -15,6 +15,7 @@ same answer as text, with links to the web app.
 Needs the `mcp` extra: pip install "qaboard[mcp]".
 """
 import sys
+import logging
 import base64
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, List, Literal, Optional
@@ -166,9 +167,14 @@ def build_server(apis: Callable[[], 'Api'], *, local: bool, **options: Any):
       days: Annotated[int, Field(description="How far back to look, in days.", ge=1, le=3650)] = 90):
     return answer_result(evidence.metric_history(apis(), project, metrics, branch, label, limit, days))
 
-  # The extension's tools are read when the server is created: after the @apps.tool ones
+  # The extension's tools are read when the server is created: after the @apps.tool ones. MCPServer configures the
+  # root logger (logging.basicConfig, with no option to skip it): undone, only `qa`'s entry point configures logging
+  root = logging.getLogger()
+  handlers, level = list(root.handlers), root.level
   mcp = MCPServer('qaboard', title='QA-Board', instructions=INSTRUCTIONS, website_url='https://samsung.github.io/qaboard/docs/mcp',
                   extensions=[apps], **options)
+  root.handlers[:] = handlers
+  root.setLevel(level)
 
   @mcp.tool(name='failures', title='Why runs failed', annotations=read_only, description=(
     "Why did runs fail? The failed runs of a commit's batch, grouped by the error at the end of their logs, with a log "

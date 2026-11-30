@@ -160,9 +160,6 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   batch_log.py, the Kubernetes runner's pod script), the output of `bkill`/`scancel`... that the LSF and dask runners'
   `stop_jobs` print on stdout (the server calls them in-process), the integrations' own prefixes (`wandb: WARNING`),
   site_config.py's warnings about secrets files (read when qaboard is imported) and sentry_utils.py's. [S, no change]
-- `qa mcp` (qaboard/mcp_server.py): the MCP SDK's `MCPServer` configures logging handlers itself, against
-  qaboard/CLAUDE.md's rule: its constructor calls `logging.basicConfig` with a RichHandler on the root logger (a
-  no-op only if the root already has handlers), and has no option to skip it, only `log_level`. [S]
 - `look_at_output` (qaboard/evidence_outputs.py) reads files of a format whole up to 32 MB (decompressed too), but the
   parsers have no limit of their own: a 32 MB folded profile of short unique stacks, or a series.jsonl of many keys,
   still takes a few hundred MB while it's compared. series.py's `parse_series` keeps only numbers (or gaps) in a
