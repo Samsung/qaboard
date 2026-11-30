@@ -1,6 +1,6 @@
 """
 `qa mcp --http`: the MCP server (qaboard/mcp_server.py) for remote clients, e.g. Open WebUI, over Streamable HTTP at
-/mcp. It runs next to QA-Board's backend (its image, behind the same proxy) and is stateless: replicas need nothing
+<public URL's path>/mcp. It runs next to QA-Board's backend (its image, behind the same proxy) and is stateless: replicas need nothing
 shared. Design: docs/rfcs/mcp-server.md, "Deployment".
 
 It is an OAuth protected resource (RFC 9728) and QA-Board is its authorization server: clients find QA-Board in
@@ -16,6 +16,7 @@ import hashlib
 import datetime
 import logging
 from typing import Any, Dict, Optional, Tuple
+from urllib.parse import urlsplit
 
 import anyio.to_thread
 from mcp.server.auth.middleware.auth_context import get_access_token
@@ -25,6 +26,7 @@ from mcp.server.auth.settings import AuthSettings
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import AnyHttpUrl
 from starlette.applications import Starlette
+from starlette.types import ASGIApp, Receive, Scope, Send
 from starlette.requests import Request
 from starlette.responses import PlainTextResponse, Response
 from starlette.routing import Route
@@ -50,10 +52,34 @@ class MissingToken(Exception):
   """A tool call without the caller's token: never answered with other credentials"""
 
 
+class QABoardUnavailable(Exception):
+  """QA-Board couldn't say whether a token is good: answered 503 (AnswerUnavailable), not as a bad token"""
+
+
+class AnswerUnavailable:
+  """
+  ASGI middleware, outside the SDK's authentication middleware: when QA-Board can't check a token, a 503 and a warning,
+  not Starlette's 500 and a traceback
+  """
+
+  def __init__(self, app: ASGIApp):
+    self.app = app
+
+  async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+    try:
+      await self.app(scope, receive, send)
+    except QABoardUnavailable as e:
+      logger.warning("Can't check a token with QA-Board: %s", e)
+      response = PlainTextResponse("QA-Board can't be reached to check the access token: try again later.", status_code=503)
+      await response(scope, receive, send)
+
+
 class CallerApi(evidence.Api):
   """QA-Board's API with the token of who called the tool, for this call only"""
   # the threads that answer tool calls answer every caller's: a cookie set for one must not go with another's requests
   keep_cookies = False
+  # what's checked out where this runs isn't the caller's work
+  in_checkout = False
 
   def __init__(self, server: str, token: str, public_url: str):
     if not token:
@@ -107,8 +133,8 @@ class QABoardTokens:
     except ResultsError as e:
       if e.status in (401, 403):
         return None
-      # QA-Board is down or unreachable: a server error, not a bad token (and not remembered)
-      raise
+      # QA-Board is down or unreachable: not a bad token (and not remembered)
+      raise QABoardUnavailable(str(e)) from e
     return access_token(token, me)
 
 
@@ -139,11 +165,12 @@ def create_app(server: str, public_url: Optional[str] = None) -> Starlette:
   """
   The ASGI app. `server`: where requests to QA-Board go, can be an internal address (e.g. http://proxy).
   `public_url`: QA-Board as users and clients see it (default: `server`): links, the OAuth metadata and the resource
-  (<public_url>/mcp) name it.
+  (<public_url>/mcp, served at its path: the proxy passes it as is) name it.
   """
   server = server.rstrip('/')
   public_url = (public_url or server).rstrip('/')
   resource = AnyHttpUrl(f"{public_url}{MCP_PATH}")
+  mcp_path = mcp_path_of(public_url)
   # validated from a string, the issuer keeps its spelling ("https://host", not "https://host/"): clients compare it
   # with the authorization server's metadata as a string (RFC 8414)
   auth = AuthSettings.model_validate({
@@ -151,21 +178,27 @@ def create_app(server: str, public_url: Optional[str] = None) -> Starlette:
     # QA-Board's tokens aren't bound to an audience: the whole API accepts them, and QA-Board checks them on each request
     'validate_token_resource': False,
   })
-  mcp = build_server(lambda: caller_api(server, public_url), gate=False, auth=auth, token_verifier=QABoardTokens(server))
+  mcp = build_server(lambda: caller_api(server, public_url), local=False, auth=auth, token_verifier=QABoardTokens(server))
   # for the container's health check, not routed by the proxy
   mcp.custom_route('/health', methods=['GET'])(health)
   app = mcp.streamable_http_app(
-    streamable_http_path=MCP_PATH, stateless_http=True,
+    streamable_http_path=mcp_path, stateless_http=True,
     # Every request needs a token, which a DNS rebinding page can't have; and behind a proxy, the Host is the public one
     transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
   )
   [metadata] = create_protected_resource_routes(resource_url=resource, authorization_servers=[auth.issuer_url], scopes_supported=[SCOPE])
   app.router.routes.append(Route(PROTECTED_RESOURCE_PATH, endpoint=metadata.endpoint, methods=['GET', 'OPTIONS']))
+  app.add_middleware(AnswerUnavailable)
   return app
+
+
+def mcp_path_of(public_url: str) -> str:
+  """Where the app serves MCP: /mcp under the public URL's path, e.g. /qaboard/mcp for https://host/qaboard"""
+  return urlsplit(public_url).path.rstrip('/') + MCP_PATH
 
 
 def serve(server: str, public_url: Optional[str], host: str, port: int) -> None:
   import uvicorn
   app = create_app(server, public_url)
-  logger.info("Serving QA-Board's MCP server at http://%s:%d%s, for %s", host, port, MCP_PATH, public_url or server)
+  logger.info("Serving QA-Board's MCP server at http://%s:%d%s, for %s", host, port, mcp_path_of(public_url or server), public_url or server)
   uvicorn.run(app, host=host, port=port, server_header=False)

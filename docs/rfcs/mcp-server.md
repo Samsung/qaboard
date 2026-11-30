@@ -96,7 +96,8 @@ variables when given.
    Code, Cursor, Codex. Optional dependency: `pip install "qaboard[mcp]"`.
 2. **Remote, Streamable HTTP: `qa mcp --http`**, served at `<QA-Board's URL>/mcp` (`qaboard/mcp_http.py`). For
    clients that only take remote servers (Open WebUI, claude.ai, M365 Copilot) and for zero-install. The same tools
-   and prompts (`build_server` in `mcp_server.py`), but `check_gate`, which runs `qa gate` in a checkout.
+   and prompts (`build_server` in `mcp_server.py`), but `check_gate`, which runs `qa gate` in a checkout; without a
+   commit, the tools don't try the one checked out where the server runs.
    - **Where it runs**: its own process, from the backend's image (the backend depends on `qaboard[mcp]`), next to
      the backend: a profile of docker-compose.yml (`COMPOSE_PROFILES=mcp`, service `mcp`) and `mcp.enabled` in the
      Helm chart. Not in the backend's uWSGI workers: the SDK is ASGI (Starlette, uvicorn), and tool calls wait on the

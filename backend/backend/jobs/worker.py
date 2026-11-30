@@ -3,7 +3,9 @@ Runs the jobs: `qaboard-admin jobs worker`, started by the backend's container n
 
 - Two lanes: maintenance jobs (hard deletes, cleanups... they can take hours) run one at a time, and users' jobs
   (kinds.INTERACTIVE, e.g. deleting their runs from "Storage usage") run next to them, so users don't wait.
-- Starts the jobs of schedules when they're due, and keeps the storage usage up to date (backend/storage_usage.py).
+- Housekeeping runs in a thread of its own, so long jobs don't hold it back: it queues again the jobs of dead workers,
+  fails silent runs, starts the jobs of schedules when they're due, keeps the storage usage up to date
+  (backend/storage_usage.py)...
 - Hourly, deletes old jobs' errors and what connected apps no longer need (oauth.clean_up).
 - Several workers can run (e.g. one per replica): the database decides who runs what.
 - On SIGTERM (deploys), running jobs stop at their next check and are queued again: they resume later.
@@ -185,10 +187,20 @@ class Worker:
       db_session.remove()
     return True
 
+  def housekeeping_loop(self):
+    while not self.stopping():
+      try:
+        self.housekeeping()
+      except Exception as e:
+        # e.g. the database restarts: we try again
+        logger.error("worker %s: housekeeping failed, trying again", self.id, exc_info=True)
+        alerts.capture_exception(e)
+      finally:
+        db_session.remove()
+      self.stop_event.wait(self.poll_seconds)
+
   def tick(self, lanes=('maintenance', 'interactive')):
-    """Housekeeping, then the next job of each lane. Returns whether a job ran."""
-    if 'maintenance' in lanes:
-      self.housekeeping()
+    """The next job of each lane. Returns whether a job ran."""
     ran = False
     for lane in lanes:
       ran = self.run_next(lane) or ran
@@ -197,6 +209,8 @@ class Worker:
   def lane_loop(self, lanes, once=False):
     while not self.stopping():
       try:
+        if once:
+          self.housekeeping()  # else in its own thread: housekeeping_loop
         ran = self.tick(lanes)
       except Exception as e:
         # e.g. the database restarts: we try again
@@ -229,10 +243,13 @@ class Worker:
       if once:
         self.lane_loop(('maintenance', 'interactive'), once=True)
       else:
-        interactive = threading.Thread(target=self.lane_loop, args=(('interactive',),), daemon=True)
-        interactive.start()
+        threads = [threading.Thread(target=self.lane_loop, args=(('interactive',),), daemon=True),
+                   threading.Thread(target=self.housekeeping_loop, daemon=True)]
+        for thread in threads:
+          thread.start()
         self.lane_loop(('maintenance',))
-        interactive.join(timeout=120)
+        for thread in threads:
+          thread.join(timeout=120)
     finally:
       self.stop_event.set()
       try:
