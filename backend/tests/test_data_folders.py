@@ -211,3 +211,24 @@ def test_without_data_roots_admins_are_warned(folders, monkeypatch):
   assert str(tmp_path / "datasets") in variable.warning()
   monkeypatch.setattr(config, "data_roots", [tmp_path])
   assert variable.warning() is None
+
+
+def test_new_servers_require_data_roots(folders, monkeypatch):
+  """storage.data_roots_required (saved by the setup of new servers): without $QABOARD_DATA_ROOTS, nothing is added or read"""
+  tmp_path, current = folders
+  monkeypatch.setattr(config, "data_roots", [])
+  assert files.is_readable(str(tmp_path / "datasets/a/0001.png"))
+  monkeypatch.setenv("QABOARD_DATA_ROOTS_REQUIRED", "true")
+  assert data_folders.roots_required()
+  assert not files.is_readable(str(tmp_path / "datasets/a/0001.png"))
+  assert data_folders.serialize(str(tmp_path / "datasets"))["outside_roots"] is True
+  with pytest.raises(DataFolderError) as e:
+    data_folders.add(str(tmp_path / "elsewhere"), record=lambda action, **kwargs: None)
+  assert e.value.reason == 'forbidden' and "QABOARD_DATA_ROOTS" in str(e.value)
+  variable = next(v for v in settings.SERVER_VARIABLES if v.name == 'QABOARD_DATA_ROOTS')
+  assert "required on this server" in variable.warning()
+  # with the roots, as on any server
+  monkeypatch.setattr(config, "data_roots", [tmp_path])
+  assert files.is_readable(str(tmp_path / "datasets/a/0001.png"))
+  # only the environment changes it: not an admin's session in Admin → Settings
+  assert settings.DEFINITIONS['storage.data_roots_required'].edited_in
