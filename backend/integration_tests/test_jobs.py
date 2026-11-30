@@ -422,6 +422,43 @@ def test_interrupted_jobs_resume(admin, world, monkeypatch):
     'Starting: Hard-delete the deleted runs of *', 'Resuming: Hard-delete the deleted runs of *']
 
 
+def test_jobs_that_finish_while_their_worker_stops_are_done(admin, monkeypatch):
+  """A deploy stops the worker just as a job ends: it's done, not queued again to run twice"""
+  from backend.jobs import hard_delete
+  from backend.jobs.worker import Worker
+  answer = start(admin)
+  worker = Worker(poll_seconds=0, echo=False)
+  def finishes(params, report):
+    worker.stop()  # after its last check: it has nothing left to do
+  monkeypatch.setattr(hard_delete, 'run', finishes)
+  worker.loop(once=True)
+  done = job(admin, answer["id"])
+  assert done["status"] == 'done' and done["attempts"] == 1 and done["finished_at"]
+
+
+def test_two_jobs_of_a_kind_cant_start_at_once(admin):
+  """An admin and a schedule add a job of the same kind at the same time: the second waits for the first, and is refused"""
+  import threading
+  from backend.database import db_session
+  from backend.jobs import queue
+  first = queue.create('hard_delete', {})  # not committed yet
+  seen = {}
+  def second():
+    try:
+      seen["job"] = queue.create('hard_delete', {}).id
+    except queue.Busy as e:
+      seen["busy"] = e.job.id
+    finally:
+      db_session.remove()  # this thread's session
+  thread = threading.Thread(target=second)
+  thread.start()
+  thread.join(timeout=1)
+  assert thread.is_alive(), "it waits for the first transaction"
+  db_session.commit()
+  thread.join(timeout=10)
+  assert seen == {"busy": first.id}
+
+
 def test_jobs_of_dead_workers_are_queued_again(admin):
   from backend.database import db_session
   from backend.models import Job

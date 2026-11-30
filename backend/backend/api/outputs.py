@@ -42,7 +42,8 @@ logger = logging.getLogger(__name__)
 # - added_metrics records the metrics scripts added after the run (add_output_metrics)
 # - attempt and previous_attempts say how many times the run was done (backend/attempts.py)
 # - uploads_files says that the run sends us its files, in a folder we chose (backend/uploads.py)
-SERVER_KEYS = {'optimization_best', 'submitted_by', 'added_metrics', 'attempt', 'previous_attempts', 'uploads_files', 'heartbeat', 'silent_since'}
+# - failed_reason says why the server ended a run that didn't say it ended (stuck, silent, its batch stopped)
+SERVER_KEYS = {'optimization_best', 'submitted_by', 'added_metrics', 'attempt', 'previous_attempts', 'uploads_files', 'heartbeat', 'silent_since', 'failed_reason'}
 # Metrics that only the run itself sets
 RUN_ONLY_METRICS = {'is_failed', 'compute_time'}
 # What scripts can say about themselves when they add metrics
@@ -259,6 +260,10 @@ def update_output(output_id):
       audit('run.update', 'run', output.id, run_label(output), project_id=output.batch.ci_commit.project_id, changes=changes, meta=run_meta(output))
     db_session.add(output)
     db_session.commit()
+    if before['is_pending'] and not output.is_pending and (output.data or {}).get('root_command_id'):
+      # marked as failed, like in Activity: maybe the batch's last run, then no "batch ended" email but no wait forever
+      from ..run_activity import cancel_notifications
+      cancel_notifications([output.data['root_command_id']], f"A run was marked as failed by {g.user.get('user_name') or 'a user'}.")
     return jsonify(output.to_dict())
 
   if request.method == 'DELETE':
@@ -772,7 +777,13 @@ def new_output_webhook():
   output.output_dir_override = output_directory
 
   # We update the output's status
+  # A run the server ended (stuck, silent, its batch stopped) that reports anyway: what it says replaces the server's guess
+  ended_by_server = not output.is_pending and 'failed_reason' in output.data
   output.set_status(data.get('is_pending', False), data.get('is_running', False))
+  output.data.pop('failed_reason', None)
+  if ended_by_server and not output.is_pending:
+    # it ends now, not when the server gave up on it: Activity's durations
+    output.finished_at = now
   # runs that report at least every few minutes while they run: failed if they stay silent
   heartbeats.started(output, data)
 

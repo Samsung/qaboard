@@ -54,6 +54,12 @@ app.config.update(
     # the session's row says when it really ends (backend/sign_in/sessions.py)
     PERMANENT_SESSION_LIFETIME=365 * 24 * 3600,
 )
+# The Host names the server answers to (others get a 400), e.g. against DNS rebinding when it listens on loopback
+# (scripts/dev.py). Comma-separated, a leading dot matches subdomains; not set: any Host. No bracketed IPv6 ([::1]):
+# werkzeug never matches them.
+_trusted_hosts = [h.strip() for h in os.environ.get('QABOARD_TRUSTED_HOSTS', '').split(',') if h.strip()]
+if _trusted_hosts:
+    app.config['TRUSTED_HOSTS'] = _trusted_hosts
 
 # Errors, traces and profiles are sent to Sentry if $SENTRY_DSN is set: see backend/sentry.py
 # Under uWSGI, each worker initializes Sentry after it forks (see the end of this file)

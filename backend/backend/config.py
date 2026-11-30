@@ -23,6 +23,10 @@ default_artifacts_root = default_storage_root
 # folders (see backend/storage.py). Separated by ":" like $PATH.
 storage_roots = [Path(p) for p in os.environ.get('QABOARD_STORAGE_ROOTS', str(default_storage_root)).split(':') if p]
 
+# Data folders (backend/data_folders.py), the folders admins add for QA-Board to read, must be inside these folders.
+# Separated by ":" like $PATH. Not set: anywhere but the system's and the server's own folders.
+data_roots = [Path(p) for p in os.environ.get('QABOARD_DATA_ROOTS', '').split(':') if p]
+
 # Runs without a storage shared with the server send it their files over HTTP (`storage: upload` in qaboard.yaml):
 # it saves them in this folder, see backend/uploads.py. "off": the server doesn't accept files.
 # Not set: on a server with the default storage (no QABOARD_STORAGE_ROOTS), in it, when the server can write there

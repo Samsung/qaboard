@@ -235,6 +235,17 @@ def test_conditions_and_accounts(team, issuer, client):
   assert exchange(client, issuer.token()).get_json()["service_account"] == f"{PROJECT}/ci[bot]"
 
 
+def test_deleted_accounts_dont_trust_again_once_re_enabled(team, issuer, client):
+  alice, root = team['alice'], team['root']
+  ci = account(alice)
+  assert trust(alice, ci["id"]).status_code == 201
+  assert root.delete(f'/api/v1/service-accounts/{ci["id"]}').status_code == 200
+  # an admin enables it again in Admin → Users: its CI jobs aren't trusted anymore
+  assert root.post(f'/api/v1/admin/users/{ci["id"]}', json={"status": "active"}).status_code == 200
+  response = exchange(client, issuer.token())
+  assert response.status_code == 403, response.get_json()
+
+
 def test_the_exchange_needs_the_grant_type(client):
   response = client.post('/api/v1/auth/token-exchange', json={"subject_token": "x"})
   assert response.status_code == 400 and response.get_json()["error"] == "unsupported_grant_type"
