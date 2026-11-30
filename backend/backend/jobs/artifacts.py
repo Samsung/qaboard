@@ -138,7 +138,7 @@ class DeleteArtifacts:
         break
       last_id = commits[-1].id
       busy = {commit_id for (commit_id,) in db_session.query(Batch.ci_commit_id).join(Output, Output.batch_id == Batch.id)
-              .filter(Batch.ci_commit_id.in_([c.id for c in commits]), Output.is_pending.is_(True)).distinct()}
+              .filter(Batch.ci_commit_id.in_([c.id for c in commits]), Output.is_pending).distinct()}
       for commit in commits:
         if report.should_stop():
           return False
