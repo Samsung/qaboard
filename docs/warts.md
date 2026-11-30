@@ -482,7 +482,11 @@ Design and the list of what is left: `docs/design/bring-your-own-bucket.md` §5.
   or Ceph. What moto doesn't check is what real storages do: signatures, the signed `Content-Length` and
   `x-amz-checksum-sha256` being enforced, role assumption (`sts:AssumeRole` with an external id), virtual-host
   addressing, and `Range` on HEAD. Try each provider before telling its users it works.
-- **The image server (Cantaloupe) doesn't read buckets**: images it tiles (too large for browsers) don't open.
+- **The image server (Cantaloupe) doesn't read buckets**: the viewer falls back to the file's URL, so only what
+  browsers decode shows (PNG, JPEG, WebP). TIFF, raw, hex, dng and images too large for a browser don't; a run with
+  both `out.png` and `out.tiff` gets the TIFF picked (`build_image_name`) and shows nothing.
+- **The server still stores** logs (also of finished runs), series, manifests and commits' artifacts for projects
+  with a bucket: `bring-your-own-bucket.md` §5 items 3 and 12.
 - **Exports and the storage scan read `Output.output_dir`**: bucket files aren't in exports to a folder or zip, and
   the scan doesn't see them. Storage usage counts `data.storage` (the client's measure of all files) and doesn't
   split what the server holds from what the bucket holds.

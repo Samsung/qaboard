@@ -1,5 +1,5 @@
 // /<project>/admin/storage: bring your own bucket. The project's owners connect an S3 bucket (AWS S3, Cloudflare R2,
-// S3-compatible) where the big files of its uploaded runs go, instead of the server's storage.
+// S3-compatible) where the files of its uploaded runs go, instead of the server's storage.
 // For those who manage the project's access (its owners, and admins): the server answers 403 to the others.
 import { useQuery } from "@tanstack/react-query";
 import { Callout, Classes, Intent, NonIdealState } from "@blueprintjs/core";
@@ -57,11 +57,11 @@ const OwnersOnly = ({ project, error }) => <NonIdealState
   action={<Link to={project_admin_pages(project)[0].to}>See who has which role</Link>}
 />;
 
-// Where the big files of the project's new runs go now
+// Where the files of the project's new runs go now
 export const EffectiveStorage = ({ storage }) => {
   const { effective } = storage;
-  return <section aria-label="Where new runs' big files go">
-    <h4 className={Classes.HEADING}>Where new runs' big files go</h4>
+  return <section aria-label="Where new runs' files go">
+    <h4 className={Classes.HEADING}>Where new runs' files go</h4>
     {effective
       ? <p style={{ margin: 0, maxWidth: 760 }}>
         <strong {...mono}>{effective.url}</strong>
@@ -134,9 +134,9 @@ const Intro = ({ project }) => {
   const { docs_root } = useSiteConfig();
   const inline_max = data ? data.effective?.inline_max ?? data.server.inline_max : null;
   return <p style={{ margin: '0 0 20px', maxWidth: 760 }}>
-    Connect an S3 bucket (Amazon S3, Cloudflare R2, or any S3-compatible storage) to keep the big files of the project's
-    uploaded runs in your own storage. The server always keeps each run's log, metrics, manifest and
-    the files {inline_max != null ? <>under <strong>{binary_size(inline_max)}</strong></> : 'that are small'}; bigger files go straight
+    Connect an S3 bucket (Amazon S3, Cloudflare R2, or any S3-compatible storage) to keep the files of the project's
+    uploaded runs in your own storage. The server keeps each run's log, metrics and the list of its
+    files{inline_max ? <>, and the files under <strong>{binary_size(inline_max)}</strong></> : null}; all its other files go straight
     from <code>qa</code> to the bucket with short-lived signed URLs, and the web app shows them as before.{' '}
     <a href={docsUrl(docs_root ?? '/', DOCS)} target="_blank" rel="noopener noreferrer">Bring your own bucket docs</a>
   </p>;

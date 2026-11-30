@@ -45,7 +45,9 @@ browser  GET /s/<run folder>/big.png ─► nginx: not in the storage (404) ─�
 
 | Question | Decision | Why |
 |---|---|---|
-| What goes to the bucket | **Bulk only.** The server keeps every run's index: `log.txt`, the manifests, `metrics.json`, `run.json`, the series (`buckets.INDEX_FILES`), and files under `inline_max` (`QABOARD_INLINE_MAX`, 1 MiB; owners can lower it for their bucket, to 0) | `ingest-upload-sdk.md` §4.1: history, comparisons, the gate and bit accuracy work without the bucket and after its retention. Logs and series are appended to: S3 objects can't grow. The operator pays for a small, predictable index |
+| What goes to the bucket | **Every file of the run but its index.** The server keeps `log.txt`, the manifests, `metrics.json`, `run.json` and the series (`buckets.INDEX_FILES`), nothing else. Not a split by size: the first version kept files under 1 MiB on the server (`QABOARD_INLINE_MAX`, now 0 by default, kept for operators who want small files on their disk; not in the form) | One rule people can remember, and the server's disk doesn't grow with a project's small files (100k runs of 50 files of 200 KB are 1 TB). The index stays because the server reads it (comparisons, the gate, bit accuracy: `ingest-upload-sdk.md` §4.1) and because logs and series are appended to while runs go on: S3 objects can't grow |
+| Small files: pack them? | **No.** One object per file | Viewers, the file browser, deletes and HTML reports address files one by one; packs would need an index and ranged reads everywhere. Requests are cheap (S3: $5 per million PUTs); what costs is time, one request per file, the same as sending them to the server. `put_to_storage` reuses a connection per thread; more threads is the next lever (§5) |
+| The largest file | Per bucket (`max_file_size`, in the form), 5 GB by default and at most: a single PUT's limit. Bigger files are refused in the plan with a sentence for the person (`buckets.too_large_message`), never stored on the server instead | Most are mistakes (core dumps). Raising the cap means parts (§5 item 2): the plan's answer is per file, so nothing else changes |
 | Where a run says its bulk is | A new column, `outputs.storage_url`, next to `output_dir_override` (the index folder, unchanged) | Every reader of `Output.output_dir` keeps working. Only the readers of bulk files learned something |
 | Which bucket reaches a `storage_url` | The most specific URL match **among the buckets whose scope covers the run's project** | A bucket connected for another project never serves this project's files, whatever URL it claims. Rows are unique per (scope, url): two projects can use buckets with the same name on different storages |
 | A new table, or `storage_locations` | A new table. Locations stay "a URL prefix is mounted at this folder", managed by admins | Locations route everything a project uploads to a folder inside the storage roots; buckets hold credentials, have owners, and take bulk only. Both can apply to one project |
@@ -95,13 +97,27 @@ From their public documentation, as read in November 2026.
 ## 5. What is left
 Sizes as in `ingest-upload-sdk.md` §3: [S] an hour, [M] a day, [L] more. In order of what blocks users first.
 
-1. **The image server reads the storage only** [M-L]: images too large for browsers (tiled by Cantaloupe) don't
-   open from buckets. Cantaloupe's delegate script can choose `HttpSource` per identifier and ask
+**For a cloud instance** (the operator's disk stays small whatever projects do), the path is items 1, 3 and 12:
+the image server reads buckets, artifacts go to buckets, finished runs' logs move there. What then stays on the
+server per run is a few KB (metrics, run.json, the manifest), next to the database: a small volume, like
+PostgreSQL's. Going further, to no volume at all, means every reader of `Output.output_dir` (manifests, deletes,
+exports, the file browser, heartbeats' logs) goes through an object store, and live logs are buffered somewhere
+they can be appended to: [L+], not planned until that small volume is a problem.
+
+1. **The image server reads the storage only** [M-L]: the viewer asks it first and falls back to the file's URL,
+   so PNG, JPEG and WebP show (loaded whole), but what browsers can't decode doesn't: TIFF (also picked instead of a
+   PNG when the manifest has both, `build_image_name`), raw, hex, dng, and images too large for a browser. The
+   blocker for imaging projects. Cantaloupe's delegate script can choose `HttpSource` per identifier and ask
    `/api/v1/files/object?path=` (it signs per method: Cantaloupe sends HEAD then ranged GETs), with a secret shared
    by the image server and the backend since that request has no user. Not built: no Cantaloupe here to test it on.
-2. **Files over 5 GB** [L]: multipart, with `ingest-upload-sdk.md` §3 item 8 (parts). The plan's answer is per file,
-   so a file can get a list of part URLs and a completion call without changing the rest.
-3. **Commit artifacts** (`qa save-artifacts`) stay on the server [M]: batches the server starts fetch them from it.
+2. **Files over 5 GB** [L]: refused today (`max_file_size`). Multipart, with `ingest-upload-sdk.md` §3 item 8
+   (parts): the plan's answer is per file, so a file can get a list of part URLs and a completion call without
+   changing the rest; then `MAX_OBJECT_SIZE` and the form's choices go up.
+3. **Commit artifacts** (`qa save-artifacts`) stay on the server [M]: nothing about them changed. They are sent
+   file by file to the server's storage, and every batch the server starts (tuning, `qa batch --commit`) fetches
+   its own copy with `qa fetch-artifacts` into a temporary folder that is removed when it ends. Pods share a cache
+   by hash only when `QABOARD_ARTIFACTS_CACHE` points to a folder they share (`ingest-upload-sdk.md` §3 item 13).
+   To do: `GET .../artifacts` gives signed URLs, `fetch` downloads from the bucket, and a cache that lasts.
 4. **Thumbnails and derived data** for bucket images go through `local_copy` (a download per image, cached) [S-M
    to measure]: fine for pixel readouts, slow for a page of thumbnails of huge images.
 5. **A 302 for large downloads** [S]: videos and exports through the proxy use its bandwidth. Needs CORS on the
@@ -116,6 +132,11 @@ Sizes as in `ingest-upload-sdk.md` §3: [S] an hour, [M] a day, [L] more. In ord
 9. **Moving existing runs** into or between buckets [M]: a job that copies and then sets `storage_url`.
 10. **Re-testing buckets in the background** [S]: a daily job that runs `buckets.test` and tells owners before
     runs fail; a metric for bucket errors in `monitoring.py`.
+12. **Logs stay on the server after runs end** [M]: they must be appendable while a run goes on. When it ends, the
+    client can send the final `log.txt` and `series.jsonl` to the bucket like any file, and the server drop its
+    copy (the log viewer then reads it through the same fallback). The largest part of what the server still holds.
+13. **More uploads at once** [S]: 4 threads per run, as for the server. Buckets take far more: measure, then raise
+    it for planned files.
 11. **The proxy caches nothing**: every read of a bucket file asks the backend and the bucket. An `proxy_cache` keyed
     by path and credentials, like the image server's access checks, if it shows in latency [M].
 

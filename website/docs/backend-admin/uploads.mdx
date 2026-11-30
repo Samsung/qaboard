@@ -173,8 +173,8 @@ Whoever can send files can put any file on your server, which serves it to every
 
 ## Let projects connect their own bucket {/* #buckets */}
 A project's owners can connect an S3 bucket they own to their project, from its **Admin → Storage** page: its runs
-then send their big files straight to that bucket, and your server keeps each run's log, metrics, manifest and small
-files. What owners do: [Keep a project's files in your own bucket](/docs/storage/buckets). It is on by default, for
+then send their files straight to that bucket, and your server keeps each run's log, metrics, series and manifest
+(the list of its files). What owners do: [Keep a project's files in your own bucket](/docs/storage/buckets). It is on by default, for
 Amazon S3; nothing changes for a project until an owner connects a bucket.
 
 What you decide, in the server's environment (the `.env` file, or the chart's `config`):
@@ -183,7 +183,7 @@ What you decide, in the server's environment (the `.env` file, or the chart's `c
 |---|---|---|
 | `QABOARD_PROJECT_BUCKETS` | `owners` | Who connects buckets: `owners` (a project's owners, and admins), `admins` (owners see where their files go, you connect), or `off` |
 | `QABOARD_BUCKET_ENDPOINTS` | none | The S3-compatible storages buckets can be on, besides Amazon S3: addresses separated by spaces or commas, e.g. `https://minio.example.com https://<account id>.r2.cloudflarestorage.com`. `*` allows any public HTTPS address |
-| `QABOARD_INLINE_MAX` | `1048576` | Files smaller than this, in bytes, stay on the server whatever the bucket. Owners can lower it for their bucket, not raise it |
+| `QABOARD_INLINE_MAX` | `0` | Files smaller than this, in bytes, stay on your server instead of going to buckets. `0`: buckets take every file of a run. Raise it only to serve small files from your own disk |
 | `QABOARD_BUCKET_CACHE_MB` | `2048` | The copies the server keeps of bucket files it reads itself (pixel values, image differences), in `QABOARD_BUCKET_CACHE_DIR` (the data folder's `cache/buckets`) |
 
 - **The server and its proxy connect to the addresses you list**: list only storages you'd let any project owner
@@ -214,9 +214,9 @@ one of the two.
 <details>
 <summary>What the server does with a bucket, and what it never does</summary>
 
-- When a run starts, the server decides where its big files go, and remembers it with the run
+- When a run starts, the server decides where its files go, and remembers it with the run
   (`s3://<bucket>/<folder>/<project>/-/<commit>/output/...`).
-- `qa` asks where to send each big file. The server answers with an address signed for that one file, its size and
+- `qa` asks where to send each file. The server answers with an address signed for that one file, its size and
   its SHA-256, valid for an hour. The storage refuses anything else.
 - When someone opens a file that isn't in the server's storage, nginx asks the backend, which checks that they can
   see the project, then gives nginx an address signed for that file for 15 minutes. nginx reads the bucket and
@@ -227,8 +227,13 @@ one of the two.
 - It never changes a bucket's settings, never lists outside the folder, and never copies files between buckets.
 </details>
 
-What isn't there yet: [the list](/docs/storage/buckets#limits). The main one for you: the image server
-(Cantaloupe) reads the server's storage only.
+**What your server still stores** for projects with a bucket: each run's log, metrics, series and manifest, and
+the commits' artifacts (`qa save-artifacts`). Logs are the part that grows: plan the uploads folder for them, and
+use the [retention rules](/docs/storage/deleting-old-data). Owners set the largest file their bucket takes, 5 GB at
+most.
+
+What isn't there yet: [the list](/docs/storage/buckets#limits). The main one: the image server (Cantaloupe) reads
+the server's storage only, so TIFF, raw and very large images don't open from buckets.
 
 ## Mount object storage on the server: S3, GCS, Azure Blob {/* #object-storage */}
 The server's own storage is a file system: it writes each file under a temporary name and renames it, appends to

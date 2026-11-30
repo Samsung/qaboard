@@ -35,7 +35,7 @@ export const Buckets = () => {
       <a href={docsUrl(docs_root, DOCS)} target="_blank" rel="noopener noreferrer" style={{ marginLeft: 'auto', fontSize: 13 }}>Docs</a>
     </div>
     <p className={Classes.TEXT_MUTED} style={{ margin: '6px 0 12px', maxWidth: 760 }}>
-      S3 buckets that receive the big files of uploaded runs, straight from <code>qa</code>, instead of the server's storage.{' '}
+      S3 buckets that receive the files of uploaded runs, straight from <code>qa</code>, instead of the server's storage.{' '}
       {data && policy_text[data.server.policy]}
       {data && <> S3-compatible storages allowed (<code>QABOARD_BUCKET_ENDPOINTS</code>): {data.server.endpoints.length
         ? <span {...mono}>{data.server.endpoints.join(' ')}</span>

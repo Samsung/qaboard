@@ -154,11 +154,12 @@ def _text(r) -> str:
 _sessions = threading.local()
 
 
-def _session(keep_cookies: bool = True):
+def _session(keep_cookies: bool | str = True):
   """
   This thread's requests.Session: connections are reused (the uploader sends from several threads). Not across a fork.
   Without `keep_cookies`, the thread's session that keeps no cookies: for requests made for different people whose
   calls share threads (`qa mcp --http`), so that what the server sets for one isn't sent with another's requests.
+  'storage': the thread's session for projects' buckets (put_to_storage): apart from QA-Board's, and without cookies.
   """
   import http.cookiejar
   import requests
@@ -169,7 +170,7 @@ def _session(keep_cookies: bool = True):
     from . import __version__
     session = requests.Session()
     session.headers['User-Agent'] = f"qaboard/{__version__}"
-    if not keep_cookies:
+    if keep_cookies is not True:
       # cookies of no domain are allowed: none is kept, none is sent
       session.cookies.set_policy(http.cookiejar.DefaultCookiePolicy(allowed_domains=()))
     _sessions.by_cookies[keep_cookies] = session
@@ -316,7 +317,8 @@ def put_to_storage(url: str, data: Callable[[], Any], headers: dict[str, str], *
     body = data()
     started = time.monotonic()
     try:
-      r = requests.put(url, data=body, headers=headers, timeout=timeout or FILE_TIMEOUT, allow_redirects=False)
+      # this thread's connection to the bucket is reused: runs with thousands of small files don't pay a TLS handshake each
+      r = _session('storage').put(url, data=body, headers=headers, timeout=timeout or FILE_TIMEOUT, allow_redirects=False)
     except requests.RequestException as e:
       logger.debug("PUT %s failed after %.0fms: %s", where, (time.monotonic() - started) * 1000, type(e).__name__)
       from .ui import request_problem

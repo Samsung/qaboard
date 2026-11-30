@@ -463,6 +463,22 @@ class TestProjectsWithABucket(UploaderTestCase):
     self.assertIn('Admin → Storage', problem)
     self.assertNotIn('X-Amz-Signature', problem)
 
+  def test_files_over_the_buckets_limit_are_not_sent_and_the_run_says_why(self):
+    server = self.server(bucket_min_size=0, bucket_max_size=20)
+    uploader = self.uploader(server)
+    self.write('core.4242', b'a core dump, much too big for the bucket')
+    self.write('result.bin', b'a result')
+    self.assertFalse(uploader.finish())
+    # not to the bucket, and not to the server instead; the rest of the run is kept
+    self.assertEqual(sorted(server.bucket), ['result.bin'])
+    self.assertEqual(server.files, {})
+    self.assertEqual(uploader.problems(), ["core.4242: core.4242 is too big: the project's bucket takes files up to 20 bytes, so it wasn't kept."])
+    self.assertIsNone(uploader.refused)
+    # asked once: not again while the file is the same
+    plans = server.plans
+    self.assertFalse(uploader.sync(final=True))
+    self.assertEqual(server.plans, plans)
+
   def test_the_bucket_is_tried_again_when_it_is_busy(self):
     busy = '<Error><Code>SlowDown</Code><Message>Please reduce your request rate.</Message></Error>'
     server = self.server(bucket_min_size=10, bucket_errors={'big.bin': [(503, busy), (500, busy)]})

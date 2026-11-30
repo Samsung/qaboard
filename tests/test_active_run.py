@@ -33,10 +33,11 @@ class FakeServer:
   - bucket_min_size: the project connected a bucket (backend/buckets.py): POST /api/v1/output/<id>/upload-plan gives
     signed URLs for the files of that size or more, served here under /bucket/ and kept in `bucket`. None: a server
     from before buckets (404). False: a project without a bucket ({"direct": false})
+  - bucket_max_size: the largest file the bucket takes: bigger ones are `refused` in the plan, with why
   - bucket_errors: {path: [(status, XML body), ...]}: what the bucket answers to the next PUT of a file
   """
   def __init__(self, progress_status=200, output_status=200, output_error=None, port=0, uploads=True, file_errors=None, end_errors=None,
-               local_changes_level=None, bucket_min_size=None, bucket_errors=None, plan_errors=None):
+               local_changes_level=None, bucket_min_size=None, bucket_errors=None, plan_errors=None, bucket_max_size=None):
     self.bucket = {}
     self.bucket_errors = {path: list(errors) for path, errors in (bucket_errors or {}).items()}
     self.plan_errors = list(plan_errors or [])
@@ -98,7 +99,10 @@ class FakeServer:
           files = {f['path']: {'url': f"{server.url}/bucket/{quote(f['path'])}?X-Amz-Signature={server.plans}&size={f['size']}",
                                'headers': {'Content-Type': 'application/octet-stream', 'x-amz-checksum-sha256': base64.b64encode(bytes.fromhex(f['sha256'])).decode()}}
                    for f in body.get('files', []) if f['size'] >= bucket_min_size and f['path'] not in index}
-          return self.answer(200, {'direct': True, 'min_size': bucket_min_size, 'expires_in': 3600, 'files': files, 'refused': {}})
+          refused = {path: {'error': f"{path} is too big: the project's bucket takes files up to {bucket_max_size} bytes, so it wasn't kept.", 'reason': 'too_large'}
+                     for path in files if bucket_max_size is not None and int(parse_qs(urlsplit(files[path]['url']).query)['size'][0]) > bucket_max_size}
+          files = {path: plan for path, plan in files.items() if path not in refused}
+          return self.answer(200, {'direct': True, 'min_size': bucket_min_size, 'expires_in': 3600, 'files': files, 'refused': refused})
         if self.path.endswith('/progress'):
           return self.answer(progress_status, {'id': 42} if progress_status == 200 else {'error': 'not found'})
         self.answer(404, {'error': 'not found'})

@@ -43,8 +43,24 @@ TTL = 30.0  # seconds
 # How long the URLs we sign work. Uploads: a client asks for them just before it sends the files
 UPLOAD_URL_LIFETIME = 3600
 DOWNLOAD_URL_LIFETIME = 900
-# S3 takes at most that in one PUT. Larger files need parts: docs/design/ingest-upload-sdk.md §3 item 8
+# S3 takes at most that in one PUT: the most a bucket's `max_file_size` can be until files are sent in parts
+# (docs/design/bring-your-own-bucket.md §5). Owners choose their bucket's limit under it, in Admin → Storage
 MAX_OBJECT_SIZE = 5 * 1024 ** 3
+
+
+def human_size(size: int) -> str:
+  for unit, scale in (('GB', 1024 ** 3), ('MB', 1024 ** 2), ('KB', 1024)):
+    if size >= scale:
+      return f"{size / scale:.1f}".rstrip('0').rstrip('.') + f" {unit}"
+  return f"{size} bytes"
+
+
+def too_large_message(path: str, size: int, limit: int) -> str:
+  """Why a file isn't kept, for whoever ran the run: most files this big are there by mistake"""
+  raise_it = (f" If it belongs with the results, a project owner can raise the limit in Admin → Storage (up to {human_size(MAX_OBJECT_SIZE)})."
+              if limit < MAX_OBJECT_SIZE else "")
+  return (f"{path} is {human_size(size)}: the project's bucket takes files up to {human_size(limit)}, so it wasn't kept. "
+          f"Files this big are often there by mistake (a core dump, a cache): remove it or write it outside the run's folder.{raise_it}")
 # How many files one request plans
 MAX_PLANNED_FILES = 1000
 # Files the server always keeps, at the root of a run's folder: what it reads to show runs, compare them and check
@@ -57,7 +73,7 @@ BUCKET_NAME = re.compile(r'[a-z0-9][a-z0-9.\-_]{1,61}[a-z0-9]')
 REGION = re.compile(r'[a-z0-9][a-z0-9\-]{0,30}')
 ROLE_ARN = re.compile(r'arn:(aws|aws-cn|aws-us-gov):iam::\d{12}:role/[\w+=,.@\-/]{1,512}')
 OPTION_KEYS = ('provider', 'bucket', 'prefix', 'region', 'endpoint', 'addressing', 'credentials', 'access_key_id',
-               'role_arn', 'external_id', 'checksums', 'delete', 'inline_max')
+               'role_arn', 'external_id', 'checksums', 'delete', 'inline_max', 'max_file_size')
 
 
 class BucketError(ValueError):
@@ -88,11 +104,15 @@ def allowed_endpoints(environ=os.environ) -> List[str]:
 
 
 def inline_max(environ=os.environ) -> int:
-  """Files smaller than this stay on the server whatever the bucket: $QABOARD_INLINE_MAX, in bytes (1 MiB)"""
+  """
+  Files smaller than this stay on the server whatever the bucket: $QABOARD_INLINE_MAX, in bytes. 0 by default: the
+  bucket takes all of a run's files, the server keeps only its index (INDEX_FILES). One rule, no size to remember.
+  Operators who'd rather serve small files from their own disk (fewer requests to buckets) raise it.
+  """
   try:
-    return max(0, int(float(environ.get('QABOARD_INLINE_MAX') or 1024 * 1024)))
+    return max(0, int(float(environ.get('QABOARD_INLINE_MAX') or 0)))
   except ValueError:
-    return 1024 * 1024
+    return 0
 
 
 def normalize_endpoint(endpoint: str) -> str:
@@ -148,6 +168,12 @@ class Bucket:
   def inline_max(self) -> int:
     own = self.options.get('inline_max')
     return min(inline_max(), int(own)) if isinstance(own, int) and own >= 0 else inline_max()
+
+  @property
+  def max_file_size(self) -> int:
+    """The largest file the bucket takes, in bytes: the owners' choice, at most what one request stores"""
+    own = self.options.get('max_file_size')
+    return min(MAX_OBJECT_SIZE, int(own)) if isinstance(own, int) and not isinstance(own, bool) and own > 0 else MAX_OBJECT_SIZE
 
   @property
   def deletes(self) -> bool:
@@ -657,6 +683,11 @@ def clean_options(body: dict, existing: Optional[dict] = None, admin: bool = Fal
     if smallest > inline_max():
       raise BucketError(f"`inline_max` can't be above the server's ({inline_max()} bytes): its administrators decide how much it keeps at most.")
     options["inline_max"] = smallest
+  largest = body.get('max_file_size', existing.get('max_file_size'))
+  if largest is not None:
+    if isinstance(largest, bool) or not isinstance(largest, int) or largest < 1 or largest > MAX_OBJECT_SIZE:
+      raise BucketError(f"`max_file_size` is the largest file runs may keep in the bucket, in bytes: at most {MAX_OBJECT_SIZE} ({MAX_OBJECT_SIZE // 1024**3} GB).")
+    options["max_file_size"] = largest
   return options
 
 
@@ -796,6 +827,7 @@ def serialize(row, runs: Optional[int] = None) -> dict:
     "checksums": options.get('checksums', True) is not False,
     "delete": options.get('delete', True) is not False,
     "inline_max": options.get('inline_max'),
+    "max_file_size": min(MAX_OBJECT_SIZE, options['max_file_size']) if isinstance(options.get('max_file_size'), int) else MAX_OBJECT_SIZE,
     # never the secret: whether there is one
     "has_secret": bool(row.secret_encrypted),
     "status": row.status or None,

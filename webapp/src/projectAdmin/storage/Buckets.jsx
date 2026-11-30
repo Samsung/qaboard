@@ -161,7 +161,8 @@ const form_of = (bucket, server) => {
     role_arn: bucket?.role_arn ?? '',
     checksums: bucket?.checksums ?? true,
     delete: bucket?.delete ?? true,
-    inline_max: bucket?.inline_max ?? null,
+    // null: the most a bucket takes (server.max_object_size)
+    max_file_size: bucket?.max_file_size ?? null,
     addressing: bucket?.addressing ?? '',
   };
 };
@@ -183,11 +184,12 @@ export const body_of = (scope, form, bucket) => {
     ...(form.credentials === 'role' ? { role_arn: form.role_arn.trim() } : {}),
     checksums: form.checksums,
     delete: form.delete,
-    inline_max: form.inline_max,
+    ...(form.max_file_size != null ? { max_file_size: form.max_file_size } : {}),
   };
 };
 
-const inline_sizes = [0, 64 * 1024, 256 * 1024, 1024 * 1024, 4 * 1024 * 1024, 16 * 1024 * 1024];
+// What owners choose as their bucket's largest file, under what the server allows
+const file_sizes = [100 * 1024 ** 2, 500 * 1024 ** 2, 1024 ** 3, 2 * 1024 ** 3];
 
 // The policies for what the form holds, asked a moment after the last key stroke: {data} or {error}, null while
 // there is nothing to show
@@ -217,7 +219,7 @@ export const BucketForm = ({ scope: given_scope, scopeEditable = false, server, 
   const editing = bucket?.id != null;
   const [scope, setScope] = useState(given_scope ?? '');
   const [form, setForm] = useState(() => form_of(bucket, server));
-  const [advanced, setAdvanced] = useState(() => !!bucket && (!bucket.checksums || !bucket.delete || bucket.inline_max != null || !!bucket.addressing));
+  const [advanced, setAdvanced] = useState(() => !!bucket && (!bucket.checksums || !bucket.delete || !!bucket.addressing));
   const [busy, setBusy] = useState(null);  // test | save
   const [test, setTest] = useState(null);
   const [refused, setRefused] = useState(false);  // the server tested before saving, and didn't save
@@ -268,7 +270,7 @@ export const BucketForm = ({ scope: given_scope, scopeEditable = false, server, 
       .then(data => {
         setTest(data?.test ?? null);
         if (!data?.saved) return;
-        showSuccess(editing ? `Saved ${data.bucket?.url ?? 'the bucket'}` : `Connected ${data.bucket?.url ?? 'the bucket'}: new runs send their big files there`);
+        showSuccess(editing ? `Saved ${data.bucket?.url ?? 'the bucket'}` : `Connected ${data.bucket?.url ?? 'the bucket'}: new runs send their files there`);
         onSaved?.(data);
         onClose();
       })
@@ -286,7 +288,8 @@ export const BucketForm = ({ scope: given_scope, scopeEditable = false, server, 
     send(false);
   };
 
-  const inline_choices = [...new Set([...inline_sizes.filter(size => size < server.inline_max), ...(form.inline_max != null ? [form.inline_max] : [])])].sort((a, b) => a - b);
+  const largest = server.max_object_size ?? 5 * 1024 ** 3;
+  const size_choices = [...new Set([...file_sizes, ...(form.max_file_size != null ? [form.max_file_size] : [])])].filter(size => size < largest).sort((a, b) => a - b);
   const where = form.bucket.trim() ? `s3://${form.bucket.trim()}/${form.prefix.trim().replace(/^\/+|\/+$/g, '')}${form.prefix.trim() ? '/' : ''}` : null;
 
   return <form onSubmit={submit} noValidate aria-label={editing ? "Change the bucket" : "Connect a bucket"} autoComplete="off">
@@ -397,18 +400,18 @@ export const BucketForm = ({ scope: given_scope, scopeEditable = false, server, 
       </Step>
 
       <Button variant="minimal" size="small" icon={advanced ? 'chevron-down' : 'chevron-right'} text="Advanced" aria-expanded={advanced} onClick={() => setAdvanced(!advanced)} style={{ marginBottom: 8 }}/>
+      <FormGroup label="Largest file a run can keep" labelFor="bucket-max-file-size" helperText="Bigger files are refused, and the run says which: most are there by mistake, like core dumps. You can change it at any time.">
+        <HTMLSelect id="bucket-max-file-size" value={form.max_file_size != null && form.max_file_size < largest ? form.max_file_size : ''} onChange={e => update({ max_file_size: e.target.value === '' ? largest : Number(e.target.value) })}>
+          {size_choices.map(size => <option key={size} value={size}>{binary_size(size)}</option>)}
+          <option value="">{binary_size(largest)} (the most a bucket takes for now)</option>
+        </HTMLSelect>
+      </FormGroup>
       <Collapse isOpen={advanced}>
         <Step aria-label="Advanced">
           <Switch checked={form.checksums} onChange={e => update({ checksums: e.target.checked })} label="Check uploads with SHA-256"/>
           <p className={`${Classes.TEXT_MUTED} qa-note`}>Turn it off only if the storage refuses checksums.</p>
           <Switch checked={form.delete} onChange={e => update({ delete: e.target.checked })} label="QA-Board deletes the files of deleted runs"/>
           <p className={`${Classes.TEXT_MUTED} qa-note`}>When off, the policy has no <code>s3:DeleteObject</code>: the bucket's lifecycle rules decide what goes.</p>
-          <FormGroup label="Keep files smaller than … on the QA-Board server" labelFor="bucket-inline-max" helperText="It can only be lowered. The run's log, metrics and manifests always stay on the server.">
-            <HTMLSelect id="bucket-inline-max" value={form.inline_max ?? ''} onChange={e => update({ inline_max: e.target.value === '' ? null : Number(e.target.value) })}>
-              <option value="">{binary_size(server.inline_max)} (the server's limit)</option>
-              {inline_choices.map(size => <option key={size} value={size}>{size === 0 ? "0: only logs, metrics and manifests" : binary_size(size)}</option>)}
-            </HTMLSelect>
-          </FormGroup>
           <FormGroup label="Addressing style" labelFor="bucket-addressing">
             <HTMLSelect id="bucket-addressing" value={form.addressing} onChange={e => update({ addressing: e.target.value })} options={[
               { value: '', label: "Automatic" },
@@ -578,7 +581,7 @@ export const BucketList = ({ storage, admin = false, empty = null }) => {
     else showError(`The connection test of ${bucket.url} failed`);
   });
   const setEnabled = (bucket, enabled) => act(bucket, 'enabled', { enabled }, () => showSuccess(enabled
-    ? `New runs send their big files to ${bucket.url}`
+    ? `New runs send their files to ${bucket.url}`
     : `New runs don't go to ${bucket.url} anymore. Its runs stay readable.`));
 
   return <>
@@ -599,7 +602,7 @@ export const BucketList = ({ storage, admin = false, empty = null }) => {
             {' · '}{credentials_text(bucket)}
             {!bucket.checksums && <> · no checksums</>}
             {!bucket.delete && <> · QA-Board never deletes its files</>}
-            {bucket.inline_max != null && <> · files under {binary_size(bucket.inline_max)} stay on the server</>}
+            {bucket.max_file_size != null && <> · files up to {binary_size(bucket.max_file_size)}</>}
           </p>
           <p className="qa-bucket-line">
             <BucketStatus status={bucket.status}/>

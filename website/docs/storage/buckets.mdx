@@ -2,10 +2,10 @@
 id: buckets
 sidebar_label: Your own bucket
 title: Keep a project's files in your own bucket
-description: "Connect an S3 bucket (Amazon S3, Cloudflare R2, MinIO, Ceph, Garage...) to a project: its runs send their big files straight there, QA-Board shows them as before. Set it up from the project's Admin page in a few minutes."
+description: "Connect an S3 bucket (Amazon S3, Cloudflare R2, MinIO, Ceph, Garage...) to a project: its runs send their files straight there, QA-Board shows them as before. Set it up from the project's Admin page in a few minutes."
 ---
 
-A project's owners can connect a bucket they own to the project. From then on, the project's runs send their big
+A project's owners can connect a bucket they own to the project. From then on, the project's runs send their
 files straight to that bucket, and QA-Board shows them as before: same pages, same viewers, same links.
 
 Use it when your team should pay for and control its results' storage: its own cloud account, its own retention
@@ -95,28 +95,40 @@ The machines that run `qa` and the QA-Board server must both reach the storage's
 </details>
 
 ## What goes where {/* #what-goes-where */}
+One rule: **your bucket has the run's files, QA-Board keeps what it needs to list and compare runs.**
+
 | | Where |
 |---|---|
-| Each run's log, metrics, parameters, manifest (the list of its files with their sizes and hashes) and series | The QA-Board server, always |
-| Files under 1 MiB: test reports, benchmark files, small plots | The QA-Board server |
-| The other files: images, videos, model weights, dumps | Your bucket, at `<folder>/<project>/-/<commit>/output/...` |
+| Every file the run wrote: images, videos, reports, model weights, small or big | Your bucket, at `<folder>/<project>/-/<commit>/output/...` |
+| The run's log, metrics, parameters, series, and its manifest (the list of its files with their sizes and hashes) | The QA-Board server |
 
 So the project's history, its comparisons, the quality gate and bit-accuracy checks work without the bucket, and
 still do after the bucket's own rules deleted old files.
 
-The 1 MiB limit is the server's; under *Advanced*, you can lower it for your bucket, down to 0: then only the log,
-metrics, manifest and series stay on the server.
+### The largest file {/* #largest-file */}
+Files over **5 GB** aren't kept: the run says which file, and that it wasn't stored. Most files that big are there by
+mistake, like a core dump or a cache. In the form, **Largest file a run can keep** lowers the limit for your bucket
+(100 MB, 500 MB, 1 GB, 2 GB), and you can change it at any time. Limits above 5 GB will come with files sent in parts.
+
+```
+core.12345: core.12345 is 7.2 GB: the project's bucket takes files up to 5 GB, so it wasn't kept. Files this big
+are often there by mistake (a core dump, a cache): remove it or write it outside the run's folder.
+```
+
+In CI, a run whose files weren't all kept fails its job, like any file that couldn't be sent.
 
 ## What changes for people who run `qa` {/* #qa */}
 Nothing to set up: `qa run`, `qa batch`, [`qa upload`](/docs/upload-results) and
-[`qaboard.start_run()`](/docs/log-from-code) ask the server where each big file goes, and send it straight to the
+[`qaboard.start_run()`](/docs/log-from-code) ask the server where each file goes, and send it straight to the
 bucket. They never hold the bucket's credentials: the server gives them an address that works for that one file,
 with its exact size and SHA-256, for an hour.
 
 - **The machine that runs `qa` must reach the bucket**, not only QA-Board: check a CI runner's firewall and proxy.
   [`qa doctor`](/docs/doctor) says where the project's files go, and whether the machine gets there.
-- **Older versions of `qa`** send everything to the server, which passes the big files on to the bucket. It works,
+- **Older versions of `qa`** send everything to the server, which passes the files on to the bucket. It works,
   slower: upgrade `qaboard`.
+- **Runs with thousands of small files** take as long to send as they do to the QA-Board server: one request per
+  file, a few at a time. Write fewer, bigger files if that hurts (one archive, one report).
 
 ## Retention, costs and deleting {/* #retention */}
 - **Your bucket, your rules.** Lifecycle rules, storage classes, versioning, encryption and replication are set on
@@ -177,13 +189,17 @@ Every change is in the project's [audit log](/docs/backend-admin/audit-log), wit
   Start the run again.
 - **A file shows as missing in the web app**: it was never sent (the run's log says so), or the bucket's rules
   deleted it, or the key no longer reads it: run **Test**.
-- **Very large images don't open in the image viewer**: see [what isn't there yet](#limits).
+- **TIFF, raw or very large images don't open in the image viewer**: see [what isn't there yet](#limits).
+- ***... is 7.2 GB: the project's bucket takes files up to ...***: see [the largest file](#largest-file).
 
 ## What isn't there yet {/* #limits */}
-- **Files over 5 GB** aren't sent to buckets: they need to be sent in parts.
-- **The image server reads from the server's storage only.** Images open in the viewer as usual; the ones too large
-  for a browser, which the image server normally cuts into tiles, don't until it reads buckets.
-- **A commit's artifacts** ([`qa save-artifacts`](/docs/storage/artifacts)) stay on the QA-Board server.
+- **Files over 5 GB** are refused ([the largest file](#largest-file)), until files are sent in parts.
+- **The image server doesn't read buckets yet.** Images a browser can show by itself (PNG, JPEG, WebP...) open in
+  the image viewer as usual, loaded whole. Images that need the image server don't: TIFF, raw formats, and images
+  too large for a browser. If your runs write those, wait for this before you connect a bucket.
+- **A commit's artifacts** ([`qa save-artifacts`](/docs/storage/artifacts)) stay on the QA-Board server: batches
+  started from the web app fetch them from there, as before.
+- **Logs stay on the QA-Board server**, also after runs end.
 - **Google Cloud Storage and Azure Blob**: only through their S3-compatible access (GCS's interoperability keys).
 - **Moving a project's existing runs** into a bucket.
 - **Quotas** per project and per user are planned.

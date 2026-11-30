@@ -79,7 +79,7 @@ def answer(scope: str) -> dict:
     "can_manage": buckets.policy() != 'off' and (is_admin() or (is_project and buckets.policy() == 'owners' and can('project.access', scope))),
     "buckets": [describe(row) for row in buckets.rows(scope)],
     # where the project's new runs send their big files: one of its buckets, one of a group it is in, or the server
-    "effective": {"url": effective.url, "scope": effective.scope, "inherited": effective.scope != scope, "inline_max": effective.inline_max} if effective else None,
+    "effective": {"url": effective.url, "scope": effective.scope, "inherited": effective.scope != scope, "inline_max": effective.inline_max, "max_file_size": effective.max_file_size} if effective else None,
     # the server keeps every run's index, whatever the bucket: without uploads, nothing is sent anywhere
     "uploads": {"enabled": uploads.enabled(scope) if is_project else uploads.enabled(), "off_reason": None if (uploads.enabled(scope) if is_project else uploads.enabled()) else uploads.off_reason()},
     "server": server_info(),
@@ -120,7 +120,7 @@ def project_storage_destination():
   bucket = buckets.for_project(project_id)
   if bucket is None:
     return jsonify({"bucket": None})
-  return jsonify({"bucket": {"url": bucket.url, "endpoint": buckets.endpoint_of(bucket.options), "min_size": bucket.inline_max}})
+  return jsonify({"bucket": {"url": bucket.url, "endpoint": buckets.endpoint_of(bucket.options), "min_size": bucket.inline_max, "max_file_size": bucket.max_file_size}})
 
 
 @app.route('/api/v1/project/storage/preview', methods=['POST'])

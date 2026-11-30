@@ -539,6 +539,9 @@ def upload_output_file(output_id, path):
   bucket = buckets.of_url(output.storage_url, project_id) if output.storage_url and offset is None else None
   if output.storage_url and offset is None and bucket is None and not buckets.is_index_file(path) and request.content_length >= buckets.inline_max():
     return jsonify({"error": f"The bucket this run's files go to isn't connected anymore ({output.storage_url}): ask the project's owners (Admin → Storage).", "reason": Reason.BUCKET_REFUSED}), 409
+  # a client that doesn't ask where files go (older `qa`) gets the bucket's limit here, before we receive the file
+  if bucket is not None and offset is None and request.content_length > bucket.max_file_size and buckets.goes_to_bucket(bucket, path, request.content_length):
+    return jsonify({"error": buckets.too_large_message(path, request.content_length, bucket.max_file_size), "reason": Reason.TOO_LARGE, "max_file_size": bucket.max_file_size}), 413
   if refusal := quotas.admit(project_id, (submitted_by or {}).get('user_name'), request.content_length, 'server'):
     return jsonify({"error": refusal.message, "reason": Reason.QUOTA_EXCEEDED, **refusal.details}), 507
   started = time.monotonic()
@@ -649,8 +652,8 @@ def plan_upload(output_id):
         return jsonify({"error": "`sha256` is the file's SHA-256, in hexadecimal.", "reason": Reason.DIGEST_MISMATCH}), 400
       if not buckets.goes_to_bucket(bucket, relative, size) or local_changes.refuses_file(relative):
         continue
-      if size > buckets.MAX_OBJECT_SIZE:
-        refused_files[path] = {"error": f"{path} is larger than what one request stores in a bucket ({buckets.MAX_OBJECT_SIZE // 1024**3} GB).", "reason": Reason.TOO_LARGE}
+      if size > bucket.max_file_size:
+        refused_files[path] = {"error": buckets.too_large_message(path, size, bucket.max_file_size), "reason": Reason.TOO_LARGE, "max_file_size": bucket.max_file_size}
         continue
       total += size
       planned[path] = (relative, size, sha256)
@@ -662,7 +665,7 @@ def plan_upload(output_id):
     return jsonify({"error": str(e), "reason": e.reason, **e.details}), e.status
   except buckets.BucketError as e:
     return jsonify({"error": str(e), "reason": Reason.BUCKET_REFUSED}), e.status if e.status >= 500 else 502
-  return jsonify({"direct": True, "min_size": bucket.inline_max, "expires_in": buckets.UPLOAD_URL_LIFETIME, "files": signed, "refused": refused_files})
+  return jsonify({"direct": True, "min_size": bucket.inline_max, "max_file_size": bucket.max_file_size, "expires_in": buckets.UPLOAD_URL_LIFETIME, "files": signed, "refused": refused_files})
 
 
 @app.route('/api/v1/output/redo/<int:output_id>', methods=['POST'])

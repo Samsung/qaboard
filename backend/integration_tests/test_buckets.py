@@ -89,7 +89,7 @@ def test_owners_connect_a_bucket_and_secrets_never_come_back(team, s3):
   answer = response.get_json()
   assert answer["saved"] is True and answer["test"]["ok"] is True
   assert [step["id"] for step in answer["test"]["steps"]] == ['connect', 'write', 'read', 'list', 'delete']
-  assert answer["effective"] == {"url": f"s3://{BUCKET}/qaboard/", "scope": PROJECT, "inherited": False, "inline_max": 1024}
+  assert answer["effective"] == {"url": f"s3://{BUCKET}/qaboard/", "scope": PROJECT, "inherited": False, "inline_max": 1024, "max_file_size": 5 * 1024 ** 3}
   # the test left nothing in the bucket
   assert keys(s3) == []
   bucket = answer["buckets"][0]
@@ -142,6 +142,8 @@ def test_a_bucket_that_fails_its_test_is_not_saved(team, s3):
   ({"secret_access_key": ""}, "secret access key"),
   ({"inline_max": -1}, "inline_max"),
   ({"inline_max": 10**9}, "above the server's"),
+  ({"max_file_size": 6 * 1024 ** 3}, "max_file_size"),
+  ({"max_file_size": 0}, "max_file_size"),
   ({"checksums": "yes"}, "checksums"),
 ])
 def test_settings_are_checked(team, s3, body, message):
@@ -274,6 +276,40 @@ def test_plans_are_for_who_can_send_the_projects_results(team, s3, client):
   from backend import buckets
   answer = plan(team['bob'], token, run["id"], [{"path": "huge.bin", "size": buckets.MAX_OBJECT_SIZE + 1}, *files]).get_json()
   assert list(answer["files"]) == ['big.bin'] and answer["refused"]["huge.bin"]["reason"] == 'too_large'
+
+
+def test_owners_choose_the_largest_file_and_runs_are_told_why(team, s3):
+  """Most huge files are there by mistake (core dumps): refused with what to do, not stored, and never on the server instead"""
+  assert connect(team['alice'], max_file_size=4096).status_code == 200
+  assert storage(team['alice'])["buckets"][0]["max_file_size"] == 4096
+  token = new_token(team['bob'])["token"]
+  run = start_run(team['bob'], token)
+  answer = plan(team['bob'], token, run["id"], [{"path": "core.12345", "size": 5000}, described('big.bin', BIG)]).get_json()
+  assert list(answer["files"]) == ['big.bin'] and answer["max_file_size"] == 4096
+  refused = answer["refused"]["core.12345"]
+  assert refused["reason"] == 'too_large' and refused["max_file_size"] == 4096
+  for words in ("core.12345 is 4.9 KB", "up to 4 KB", "core dump", "Admin → Storage"):
+    assert words in refused["error"], words
+  # clients that don't ask first get the same answer, before the server takes the file
+  response = team['bob'].put(f'/api/v1/output/{run["id"]}/files/core.12345', data=b'x' * 5000, headers=bearer(token))
+  assert response.status_code == 413 and response.get_json()["reason"] == 'too_large' and "core.12345 is 4.9 KB" in response.get_json()["error"]
+  assert keys(s3) == []
+  # owners raise it without entering the key again
+  bucket = storage(team['alice'])["buckets"][0]
+  assert team['alice'].post('/api/v1/project/storage', json={"scope": PROJECT, "id": bucket["id"], "max_file_size": 8192}).status_code == 200
+  from backend import buckets
+  buckets.invalidate()
+  assert list(plan(team['bob'], token, run["id"], [{"path": "core.12345", "size": 5000}]).get_json()["files"]) == ['core.12345']
+
+
+def test_by_default_the_bucket_takes_everything_but_the_runs_index(team, s3, monkeypatch):
+  monkeypatch.delenv('QABOARD_INLINE_MAX')
+  assert connect(team['alice']).status_code == 200
+  token = new_token(team['bob'])["token"]
+  run = start_run(team['bob'], token)
+  files = [described(path, b'{}') for path in ('notes.txt', 'plots/a.png', 'log.txt', 'metrics.json', 'manifest.outputs.json', 'run.json', 'series.jsonl')]
+  answer = plan(team['bob'], token, run["id"], [*files, described('empty.txt', b'')]).get_json()
+  assert answer["min_size"] == 0 and sorted(answer["files"]) == ['empty.txt', 'notes.txt', 'plots/a.png']
 
 
 def test_projects_without_a_bucket_say_so_once(team, s3):
