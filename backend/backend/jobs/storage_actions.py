@@ -106,12 +106,16 @@ class DeletePaths:
 class DeleteExports:
   INTERACTIVE = True
   CONCURRENT = True
-  PARAMS = ('export_ids', 'requested_by', 'description')
+  # updated_at: {id: ISO date}, the latest export into each when asked. Someone may have exported into it since.
+  PARAMS = ('export_ids', 'requested_by', 'description', 'updated_at')
 
   @staticmethod
   def validate(params):
     p.known_keys(params, DeleteExports.PARAMS)
-    return {"export_ids": ids_or_paths(params, 'export_ids', int), "requested_by": params.get('requested_by'), "description": params.get('description')}
+    if not isinstance(params.get('updated_at') or {}, dict):
+      raise p.ParamsError("`updated_at` must map exports' ids to dates")
+    return {"export_ids": ids_or_paths(params, 'export_ids', int), "requested_by": params.get('requested_by'), "description": params.get('description'),
+            "updated_at": params.get('updated_at') or {}}
 
   @staticmethod
   def describe(params):
@@ -127,6 +131,11 @@ class DeleteExports:
       if export is None or export.deleted_at:
         continue
       path = Path(export.path)
+      asked = params['updated_at'].get(str(export_id))
+      if asked and export.updated_at.isoformat() != asked:
+        report.error('other', f"Someone exported into {path} since you asked to delete it: it's kept. Delete it again if you still want to.", path=path)
+        report.add(exports_failed=1)
+        continue
       try:
         check_storage_path(path)
         with quiet():
