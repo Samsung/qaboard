@@ -286,6 +286,35 @@ describe('Projects users have no access to', () => {
     expect(screen.queryByRole('button', { name: 'Request access' })).not.toBeInTheDocument();
   });
 
+  it("say what the server read of their groups, and let them ask again", async () => {
+    const refused = { ...forbidden, groups: { refreshed: false, throttled: true, changed: false, sources: ['LDAP'], groups: ['isp'], refreshed_at: '2026-11-30T10:00:00Z', errors: [] } };
+    let allowed = false;
+    const fetch = mockApi({
+      'GET /api/v1/project': () => allowed ? [{ project }, 200] : [refused, 403],
+      'POST /api/v1/user/groups/refresh': () => {
+        allowed = true;
+        return [{ groups: [{ id: 1, name: 'camera', source: 'rule' }, { id: 2, name: 'isp', source: 'rule' }], sources: ['LDAP'], refreshed_at: '2026-11-30T10:06:00Z',
+                  refresh: { refreshed: true, changed: true, added: ['camera'], removed: [], errors: [] } }, 200];
+      },
+    });
+    renderAt(`/${project}/commits`, <ProjectAccessGate><p>The commits</p></ProjectAccessGate>, { user: { is_logged: true, user_id: 3, user_name: 'bob' } });
+    const groups = await screen.findByTestId('refusal-groups');
+    expect(groups).toHaveTextContent(/We read your groups from LDAP .*: you're in isp\./);
+    fireEvent.click(within(groups).getByRole('button', { name: 'Read my groups again' }));
+    // they joined a group that can see it: the page shows
+    expect(await screen.findByText('The commits')).toBeInTheDocument();
+    expect(calls(fetch, 'POST', '/api/v1/user/groups/refresh')).toHaveLength(1);
+  });
+
+  it("don't offer to read their groups again when the server just did", async () => {
+    const refused = { ...forbidden, groups: { refreshed: true, throttled: false, changed: false, sources: ['LDAP'], groups: [], refreshed_at: '2026-11-30T10:00:00Z', errors: [] } };
+    mockApi({ 'GET /api/v1/project': () => [refused, 403] });
+    renderAt(`/${project}/commits`, <ProjectAccessGate><p>The commits</p></ProjectAccessGate>, { user: { is_logged: true, user_id: 3, user_name: 'bob' } });
+    const groups = await screen.findByTestId('refusal-groups');
+    expect(groups).toHaveTextContent("We read your groups from LDAP again just now: you're in no QA-Board group.");
+    expect(within(groups).queryByRole('button')).not.toBeInTheDocument();
+  });
+
   it('get toasts that say which role they need', () => {
     expect(errorMessage(new HttpError({ status: 403, data: forbidden }))).toBe(`You need the viewer role on ${project}. Ask an owner, or request access.`);
     expect(errorMessage(new HttpError({ status: 403, data: { ...forbidden, required: 'developer', project: 'a/b' } }))).toBe('You need the developer role on a/b. Ask an owner, or request access.');
