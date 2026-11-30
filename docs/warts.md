@@ -139,13 +139,6 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
     web app (`tags.jsx`, viewers' `refetchInterval`) read `is_running` alone. Old rows that `Batch.stop()` left
     running but not pending show a spinner and poll forever. A migration normalizing them, a check constraint, and
     one `run_status()` per side. [M, behaviour]
-  - **Fail stuck runs writes raw SQL** (`run_activity.fail_runs`): it skips `Output.set_status`, so Prometheus never
-    counts those ends, and its `failed_reason` stays on runs that later run or succeed (only the silent-run path
-    clears it; clients can also set it, it's not in `SERVER_KEYS`). [S, behaviour]
-  - Timestamps after a revival: a silent-failed run that reports again gets new `queued_at`/`started_at`; a run that
-    a batch stop ended keeps that `finished_at` when it really ends. Activity's durations are off. [S, behaviour]
-  - Batch notifications stay `waiting` when runs end through `Batch.stop` or the web app's PUT (no `on_run_ended`),
-    and `sending` forever when their worker dies after claiming them. [S, behaviour]
   - The silent-run check filters `Output.is_pending.is_(True)` (`heartbeats.py`, `jobs/artifacts.py`): `IS TRUE` may
     not use the partial index `WHERE is_pending`. Check with EXPLAIN, use `== True`. [S, no change]
 
