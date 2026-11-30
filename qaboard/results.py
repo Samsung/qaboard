@@ -322,7 +322,7 @@ class Run:
       target.write_bytes(content)
     if self.id is not None and self.server:
       try:
-        _request(self.server, f"output/{self.id}/manifest", params={'refresh': '1'}, token=self._token)
+        _request(self.server, f"output/{self.id}/manifest", method='POST', token=self._token)
       except ResultsError as e:
         from .ui import warning
         warning(f"{target} is written, but the web app may not list it yet: {e}")

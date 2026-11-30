@@ -57,6 +57,8 @@ SAFE_METHODS = {'GET', 'HEAD', 'OPTIONS'}
 # by each endpoint (batch_token_limits). They read like other tokens.
 BATCH_TOKEN_ENDPOINTS = {
   'new_output_webhook', 'report_output_progress', 'add_output_metrics', 'upload_output_file', 'authorize_upload',
+  # run.log_artifact() lists the run's files again
+  'refresh_output_manifest',
   'update_batch', 'api_ci_commit', 'append_submission_log',
   # the windows runner starts runs with Jenkins builds
   'jenkins_build_trigger', 'jenkins_build',

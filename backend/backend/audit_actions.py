@@ -191,6 +191,7 @@ NOT_AUDITED = {
   'outputs.py:report_output_progress': "ingest: a run's heartbeat",
   'outputs.py:authorize_upload': "ingest: checks a run may send its files",
   'outputs.py:upload_output_file': "ingest: a run's files",
+  'outputs.py:refresh_output_manifest': "derived data: lists a run's folder again, changes none of its outputs",
   'webhooks.py:gitlab_webhook': "git hosts' pushes: deleted branches' batches are audited as batch.delete",
   'webhooks.py:github_webhook': "git hosts' pushes: deleted branches' batches are audited as batch.delete",
   'webhooks.py:gitea_webhook': "git hosts' pushes: deleted branches' batches are audited as batch.delete",
