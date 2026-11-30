@@ -370,6 +370,50 @@ class TestCli(unittest.TestCase):
     self.assertIn("error: --tuning '{x' is not valid JSON: ", out.stderr)
     self.assertIn("hint: Give a JSON object", out.stderr)
 
+  def test_invalid_tuning_search(self):
+    with tempfile.TemporaryDirectory() as tmp:
+      root = self.project(tmp)
+      (root / 'search.txt').write_text('{}')
+      for args, message in [(('--tuning-search', '{x'), "error: --tuning-search '{x' is not valid JSON: "),
+                            (('--tuning-search-file', 'search.txt'), "error: --tuning-search-file search.txt: use a .json, .yaml or .yml file, not .txt.")]:
+        with self.subTest(args=args):
+          out = self.batch('images', '--list', *args, cwd=root)
+          self.assertEqual(out.returncode, 1, out.stderr)
+          self.assertNotIn('Traceback', out.stderr)
+          self.assertIn(message, out.stderr)
+
+  def test_invalid_actions(self):
+    with tempfile.TemporaryDirectory() as tmp:
+      out = self.batch('images', '--list', '--action-on-existing', 'nope', cwd=self.project(tmp))
+    self.assertEqual(out.returncode, 2, out.stderr)
+    self.assertIn("error: Invalid value for '--action-on-existing': 'nope' is not one of 'run', 'postprocess', 'sync', 'skip', 'assert-exists'.", out.stderr)
+
+  def test_wait(self):
+    with tempfile.TemporaryDirectory() as tmp:
+      root = self.project(tmp)
+      out = self.run_qa('wait', cwd=root)
+      self.assertEqual(out.returncode, 2, out.stderr)
+      self.assertIn("error: Missing option '--output-id'.", out.stderr)
+      out = self.run_qa('wait', '--output-id', '1', cwd=root, QABOARD_URL='http://127.0.0.1:9')
+    self.assertEqual(out.returncode, 1, out.stderr)
+    self.assertNotIn('Traceback', out.stderr)
+    self.assertIn("warning: Could not get the run 1 from QA-Board (http://127.0.0.1:9/api/v1/output/1/): connection refused", out.stderr)
+    self.assertIn("error: Could not wait for the run 1.", out.stderr)
+
+  def test_every_command_has_help(self):
+    from qaboard.qa import qa
+    ctx = click.Context(qa)
+    def commands(group, prefix):
+      for name in group.list_commands(ctx):
+        command = group.get_command(ctx, name)
+        yield f"{prefix} {name}", command
+        if isinstance(command, click.Group):
+          yield from commands(command, f"{prefix} {name}")
+    for name, command in commands(qa, 'qa'):
+      if not command.hidden:
+        with self.subTest(command=name):
+          self.assertTrue((command.help or '').strip(), name)
+
   def test_usage_error(self):
     with tempfile.TemporaryDirectory() as tmp:
       out = self.run_qa('--offline', '--platfrom', 'linux', 'run', '-i', 'a', cwd=self.project(tmp))

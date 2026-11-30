@@ -522,7 +522,8 @@ class TestGateServer(unittest.TestCase):
     self.assertIn("doesn't have the comparisons qa gate needs: upgrade it", error)
     with mock.patch('requests.get', side_effect=requests.ConnectionError('refused')):
       data, error = g.fetch_comparison('http://qa/api/v1', 'p', SHA, None, 'default', [], False, {}, True)
-    self.assertIn('could not reach QA-Board', error)
+    # in a few words, not requests' long message
+    self.assertEqual(error, 'could not reach QA-Board at http://qa/api/v1: connection refused')
 
   def result(self, verdict='fail'):
     return {'verdict': verdict, 'commit': SHA, 'reference': 'main', 'errors': [], 'batches': [{
