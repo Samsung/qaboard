@@ -32,7 +32,10 @@ def reported(output, now: Optional[datetime.datetime] = None) -> None:
     output.data = {k: v for k, v in data.items() if k not in ('silent_since', 'failed_reason')}
     flag_modified(output, 'data')
     output.is_failed = False
+    # the same attempt goes on: it keeps when it was queued and started (Activity's durations)
+    queued_at, started_at = output.queued_at, output.started_at
     output.set_status(True, True, now=now)
+    output.queued_at, output.started_at = queued_at or output.queued_at, started_at or output.started_at
   output.reported_at = now
 
 
@@ -48,8 +51,8 @@ def started(output, data: dict, now: Optional[datetime.datetime] = None) -> None
       output.data.pop("heartbeat", None)
   if output.is_running:
     reported(output, now)
-  elif output.data.pop("silent_since", None):
-    output.data.pop("failed_reason", None)
+  else:
+    output.data.pop("silent_since", None)
 
 
 def fail_silent_runs(now: Optional[datetime.datetime] = None) -> int:

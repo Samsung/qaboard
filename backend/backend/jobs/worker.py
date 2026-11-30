@@ -22,6 +22,7 @@ from ..database import db_session, engine
 from ..models import Job, JobWorker, JobSchedule
 from . import queue, alerts
 from .. import heartbeats, uploads
+from ..notifications import batches as batch_notifications
 from .report import utcnow
 
 logger = logging.getLogger(__name__)
@@ -132,6 +133,11 @@ class Worker:
     except Exception as e:
       db_session.rollback()
       logger.warning("worker %s: could not fail the silent runs: %s", self.id, e)
+    try:
+      batch_notifications.fail_stale_sending(db_session)
+    except Exception as e:
+      db_session.rollback()
+      logger.warning("worker %s: could not fail the notifications left sending: %s", self.id, e)
     queue.run_due_schedules()
     now = utcnow()
     if not self.purged_at or (now - self.purged_at).total_seconds() > PURGE_EVERY:

@@ -416,7 +416,7 @@ def outputs_api(monkeypatch, upload_root):
   ci_commit.get_or_create_batch.return_value.label = "default"
   output = SimpleNamespace(
     id=7, data={}, deleted=False, is_failed=False, is_pending=False, is_running=False, metrics={},
-    output_dir_override=None, batch=SimpleNamespace(ci_commit=ci_commit),
+    output_dir_override=None, batch=SimpleNamespace(ci_commit=ci_commit), queued_at=None, started_at=None,
   )
   output.to_dict = lambda: {"id": output.id, "output_dir": output.output_dir_override}
   output.set_status = lambda is_pending, is_running, **kwargs: output.__dict__.update(is_pending=bool(is_pending or is_running), is_running=bool(is_running))
