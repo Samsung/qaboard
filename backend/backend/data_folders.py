@@ -18,6 +18,8 @@ folders (storage.private_dirs, its code, its key file) or a folder in them, nor 
 e.g. /proc/self/environ has the server's secrets) or a folder in or around them. A data folder can contain the
 server's own folders (e.g. /home): they stay unreadable in it. This is checked again for each file, symlinks
 resolved: a data folder later replaced by a symlink to /etc reads nothing.
+That's a deny-list: with $QABOARD_DATA_ROOTS, set in the server's environment, data folders must also be inside one of
+those folders (symlinks resolved), and those added before it was set read nothing outside them.
 """
 import os
 from pathlib import Path
@@ -65,6 +67,18 @@ def own_dirs() -> List[Path]:
 def forbidden_dirs() -> List[Path]:
   """What a data folder never reads, symlinks resolved"""
   return [*own_dirs(), *system_dirs()]
+
+
+def roots() -> List[Path]:
+  """$QABOARD_DATA_ROOTS, symlinks resolved: data folders must be inside one. Empty: not set, anywhere"""
+  from . import config
+  return [_real(root) for root in config.data_roots]
+
+
+def in_roots(real: Path) -> bool:
+  """Whether `real` (symlinks resolved) is inside $QABOARD_DATA_ROOTS, when it's set"""
+  allowed = roots()
+  return not allowed or any(real.is_relative_to(root) for root in allowed)
 
 
 def check_path(path, check: bool = True) -> str:
@@ -127,7 +141,7 @@ def contains(real: Path) -> bool:
     if real == folder_real or real.is_relative_to(folder_real):
       matched = True
       break
-  if not matched:
+  if not matched or not in_roots(real):
     return False
   return not any(real == d or real.is_relative_to(d) for d in forbidden_dirs())
 
@@ -138,6 +152,12 @@ def add(path: str, check: bool = True, by=None, record: Optional[Callable] = Non
   from . import settings
   from .audit import audit
   path = check_path(path, check)
+  # only for new ones: the setting keeps those added before $QABOARD_DATA_ROOTS was set (contains() ignores them),
+  # so that admins can still remove them, or add others
+  if not in_roots(_real(path)):
+    allowed = ':'.join(str(root) for root in roots())
+    raise DataFolderError(f"{path} isn't inside the folders where data folders can be ({allowed}): add one inside them, "
+                          "or add its folder to QABOARD_DATA_ROOTS and restart the server.", 'forbidden')
   current = paths()
   if path in current:
     raise DataFolderError(f"{path} is already a data folder.", 'exists')
@@ -168,4 +188,4 @@ def in_storage(path: str) -> bool:
 
 
 def serialize(path: str) -> dict:
-  return {"path": path, "reachable": Path(path).is_dir(), "in_storage": in_storage(path)}
+  return {"path": path, "reachable": Path(path).is_dir(), "in_storage": in_storage(path), "outside_roots": not in_roots(_real(path))}

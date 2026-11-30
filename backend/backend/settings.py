@@ -595,6 +595,17 @@ def _tuning_runner_warning():
   return None
 
 
+def _data_roots_warning():
+  from . import config, data_folders
+  if config.data_roots:
+    outside = [p for p in data_folders.paths() if not data_folders.in_roots(data_folders._real(p))]
+    return f"Data folders outside it read nothing: {', '.join(outside)}." if outside else None
+  if data_folders.paths():
+    return ("Not set: data folders can be anywhere but the system's and the server's own folders, so someone who takes over "
+            "an admin's session can add one and read what the server's account reads there. Set it to the folders of your data.")
+  return None
+
+
 def _redact_url(url):
   if not url:
     return None
@@ -662,6 +673,9 @@ SERVER_VARIABLES = [
 
   ServerVariable('QABOARD_STORAGE_ROOTS', "Storage roots", 'storage', "The folders where projects store their results. The server never writes, deletes or runs code outside them.",
                  BOUNDARY, _env('QABOARD_STORAGE_ROOTS'), default_text="/mnt/qaboard"),
+  ServerVariable('QABOARD_DATA_ROOTS', "Data folders' roots", 'storage', "Data folders (Admin → Storage → Data folders), that QA-Board reads but never changes, must be inside these folders.",
+                 BOUNDARY, _env('QABOARD_DATA_ROOTS'), default_text="Anywhere but the system's and the server's own folders",
+                 docs="/docs/backend-admin/storage#data-folders", warning=_data_roots_warning),
   ServerVariable('QABOARD_UPLOAD_ROOT', "Uploads folder", 'storage', "Where the server saves the files of runs that send them over HTTP, without a storage shared with it. Not set: /mnt/qaboard when the storage roots aren't set either and the server can write there. \"off\": the server doesn't accept files.",
                  BOUNDARY, lambda: _upload_root_text(), default_text="Off: the server doesn't accept files.", docs="/docs/backend-admin/uploads"),
   ServerVariable('QABOARD_SILENT_RUN_TIMEOUT_MINUTES', "Silent runs fail after", 'storage', "Runs that say they report every few minutes are failed when they stay silent this long, e.g. their machine was killed. 0: never.",
