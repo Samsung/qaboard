@@ -81,7 +81,7 @@ def select(api: Api, url: Optional[str] = None, project: Optional[str] = None, c
   if label.lower() == 'ci' and label != 'default':
     label = 'default'
   chosen = None
-  if not commit and not branch:
+  if not commit and not branch and api.in_checkout:
     # in the project's checkout, the commit checked out, if it has results
     head = checkout_head()
     if head and has_results(api, project, head, label):

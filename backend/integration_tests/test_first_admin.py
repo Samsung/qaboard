@@ -66,18 +66,21 @@ def test_setup_creates_the_first_admin_and_signs_in(setup_on, client):
 def test_setup_saves_the_recommended_access_defaults(setup_on, client, defaults):
   """By default, or when asked: projects created by namespace members, internal, signed-in users viewers"""
   from backend import settings
-  from backend.first_admin import RECOMMENDED_SETTINGS
+  from backend.first_admin import RECOMMENDED_SETTINGS, NEW_SERVER_SETTINGS
   response = setup(client, **({"defaults": defaults} if defaults else {}))
   assert response.status_code == 201, response.get_json()
   settings.invalidate_cache()
   saved = {key: settings.source(key) for key in RECOMMENDED_SETTINGS}
+  # whatever the defaults: certificates are checked, data folders need QABOARD_DATA_ROOTS
+  assert {key: settings.setting(key) for key in NEW_SERVER_SETTINGS} == NEW_SERVER_SETTINGS
   if defaults == 'open':
     assert set(saved.values()) == {'default'}
     assert settings.setting('projects.create') == 'anywhere'
+    assert len(events('setting.update')) == len(NEW_SERVER_SETTINGS)
   else:
     assert set(saved.values()) == {'database'}
     assert {key: settings.setting(key) for key in RECOMMENDED_SETTINGS} == RECOMMENDED_SETTINGS
-    assert len(events('setting.update')) == len(RECOMMENDED_SETTINGS)
+    assert len(events('setting.update')) == len(RECOMMENDED_SETTINGS) + len(NEW_SERVER_SETTINGS)
 
 
 def test_setup_needs_the_token(setup_on, client):
@@ -180,6 +183,24 @@ def test_env_admin_is_created_once(monkeypatch, make_client):
   login(make_client(), 'admin', PASSWORD)
   [event] = events('user.create')
   assert event.actor_kind == 'system' and event.actor_label == 'QABOARD_ADMIN_PASSWORD'
+  # a new server: it gets the new servers' settings
+  from backend import settings
+  from backend.first_admin import NEW_SERVER_SETTINGS
+  settings.invalidate_cache()
+  assert {key: settings.setting(key) for key in NEW_SERVER_SETTINGS} == NEW_SERVER_SETTINGS
+  assert all(e.actor_label == 'QABOARD_ADMIN_PASSWORD' for e in events('setting.update'))
+
+
+def test_env_admin_of_an_existing_server_changes_no_setting(monkeypatch, make_user):
+  """A server with users but no admin yet (e.g. LDAP accounts) isn't new: its behaviour doesn't change"""
+  make_user('alice')
+  monkeypatch.setenv('QABOARD_ADMIN_PASSWORD', PASSWORD)
+  from backend.first_admin import create_env_admin, NEW_SERVER_SETTINGS
+  assert "Created the admin admin" in create_env_admin()
+  from backend import settings
+  settings.invalidate_cache()
+  assert {settings.source(key) for key in NEW_SERVER_SETTINGS} == {'default'}
+  assert not events('setting.update')
 
 
 def test_env_admin_user_name_and_file(monkeypatch, tmp_path, make_client):

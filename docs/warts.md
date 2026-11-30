@@ -23,19 +23,14 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   They can also replace existing runs, sent with a token or not: runs are found by what anyone can read about them
   (`Output.get_or_create`), and the anonymous request repoints the run's folder. Only runs that sent their files over
   HTTP are protected (403 `ingest_token_required`). Per-project ingest policies and CI OIDC trust are milestone M5 (docs/design/user-management.md). [M, API]
-- **Unlinked sign-in methods live in `users.data`** (`sign_in/identities.py`: `unlinked_sign_in`), which for LDAP
-  accounts is the directory's answer, a list, and which the LDAP sync and every LDAP sign-in replace wholesale. Reading
-  it tolerates the list (November 30: it made every sign-in of LDAP accounts fail with a 500), but unlinking a method
-  of an LDAP account still fails, and a mark on a dict-shaped `data` would be erased by the next LDAP sync. Move the
-  mark to its own column or to `user_identities`. [S, migration]
-- The image and webhook proxies only check certificates with `web.proxy_verify_tls` (`QABOARD_PROXY_VERIFY_TLS`), off
-  by default so that existing installs keep reaching internal hosts. Turn it on for new installs: it needs a way to tell
-  them apart, e.g. the setup flow (first_admin.py) saving it. [S, behaviour]
-- **Data folders widen what an admin session can read** (`backend/data_folders.py`) on servers without
-  `QABOARD_DATA_ROOTS`: a stolen admin session can add a folder anywhere but `/`, the system's folders (`SYSTEM_DIRS`)
-  and the server's own ones, and read what the backend's account can read there. Admin → Settings warns; making it
-  required needs a way to tell new installs apart (like the setup flow saving it). Files in a data folder follow
-  `QABOARD_LOGIN_RESTRICTED_YAML` paths and Unix permissions, not a project's visibility. [S, behaviour]
+- The image and webhook proxies only check certificates with `web.proxy_verify_tls`, saved on when a new server's first
+  admin is created (first_admin.py `NEW_SERVER_SETTINGS`). Older servers keep it off until admins turn it on. [S, behaviour]
+- **Data folders widen what an admin session can read** (`backend/data_folders.py`) on servers set up before
+  `storage.data_roots_required` existed, without `QABOARD_DATA_ROOTS` (or with `QABOARD_DATA_ROOTS_REQUIRED=false`): a stolen admin session can add a
+  folder anywhere but `/`, the system's folders (`SYSTEM_DIRS`) and the server's own ones, and read what the backend's
+  account can read there. Admin → Settings warns. Newer servers require the roots (`storage.data_roots_required`, saved
+  at setup). Files in a data folder follow `QABOARD_LOGIN_RESTRICTED_YAML` paths and Unix permissions, not a project's
+  visibility. [S, behaviour]
 - The GitLab "play job" endpoint doesn't check that the job is listed in qaboard.yaml (GitHub workflows do): left out so
   that integrations defined only on branches keep working. [S, behaviour]
 - `deployments/sirc/metabase.yml` has default passwords (`metabase`, its database and backups) and publishes Metabase's
@@ -109,11 +104,6 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   given on the prefix from a project's Access tab. A failed ingest after the creation check rolls the project back
   with it, but endpoints that commit something before failing would keep an empty project. [M, behaviour]
 
-- Jobs and runs, from the same audit (November 2026), not fixed yet:
-  - **Housekeeping waits behind maintenance jobs**: the maintenance lane runs it between jobs (`jobs/worker.py`), so
-    an hours-long hard delete also holds back the stale-job reaper, failing silent runs and schedules. A thread of
-    its own. [M, behaviour]
-
 ## CLI
 
 - Tests and `qa`'s process-wide state: what a run keeps for the process is reset by `qaboard/_testing.py`
@@ -156,12 +146,6 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   batch_log.py, the Kubernetes runner's pod script), the output of `bkill`/`scancel`... that the LSF and dask runners'
   `stop_jobs` print on stdout (the server calls them in-process), the integrations' own prefixes (`wandb: WARNING`),
   site_config.py's warnings about secrets files (read when qaboard is imported) and sentry_utils.py's. [S, no change]
-- `qa mcp --http` (qaboard/mcp_http.py): without `commit`, `evidence.select` still tries the commit checked out where
-  the server runs (`checkout_head`): meaningless remotely, harmless in the image (no git checkout there); the tools'
-  descriptions still say so. When QA-Board can't be reached to check a token, the client gets a 500 and the log a
-  traceback (Starlette's authentication middleware), not a 503. The MCP SDK's `MCPServer` configures logging handlers
-  itself, against qaboard/CLAUDE.md's rule. A public URL with a path (`https://host/qaboard`) isn't supported: the
-  app serves `/mcp`, not `<path>/mcp`. [S]
 - `look_at_output` (qaboard/evidence_outputs.py) reads files of a format whole up to 32 MB (decompressed too), but the
   parsers have no limit of their own: a 32 MB folded profile of short unique stacks, or a series.jsonl of many keys,
   still takes a few hundred MB while it's compared. series.py's `parse_series` keeps only numbers (or gaps) in a

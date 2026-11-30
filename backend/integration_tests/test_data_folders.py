@@ -26,7 +26,7 @@ def test_admins_add_and_remove_data_folders(admin, datasets):
 
   response = admin.post('/api/v1/admin/data-folders', json={"path": f"{datasets}/"})
   assert response.status_code == 201, response.get_json()
-  assert response.get_json() == {"path": str(datasets), "reachable": True, "in_storage": False}
+  assert response.get_json() == {"path": str(datasets), "reachable": True, "in_storage": False, "outside_roots": False}
   listing = admin.get('/api/v1/admin/data-folders').get_json()
   assert [f["path"] for f in listing["data_folders"]] == [str(datasets)]
   assert listing["storage_roots"]
@@ -63,6 +63,21 @@ def test_the_servers_and_systems_folders_are_refused(admin, datasets):
   assert (response.status_code, response.get_json()["reason"]) == (400, "not_a_folder")
   assert admin.post('/api/v1/admin/data-folders', json={"path": str(datasets / "missing"), "check": False}).status_code == 201
   assert events('data_folder.add')[0].target_label == str(datasets / "missing")
+
+
+def test_new_servers_require_data_roots(admin, datasets, monkeypatch):
+  """Their setup saves storage.data_roots_required: without QABOARD_DATA_ROOTS, no data folder, and admins can't undo it"""
+  from backend import config, db_session, settings
+  monkeypatch.setattr(config, "data_roots", [])
+  settings.save('storage.data_roots_required', True)
+  db_session.commit()
+  settings.invalidate_cache()
+  response = admin.post('/api/v1/admin/data-folders', json={"path": str(datasets)})
+  assert response.status_code == 400 and "QABOARD_DATA_ROOTS" in response.get_json()["error"], response.get_json()
+  for value in (False, None):
+    assert admin.post('/api/v1/admin/settings', json={"storage.data_roots_required": value}).status_code == 400
+  monkeypatch.setattr(config, "data_roots", [datasets.parent])
+  assert admin.post('/api/v1/admin/data-folders', json={"path": str(datasets)}).status_code == 201
 
 
 def test_only_admins(logged_in, client, datasets):
