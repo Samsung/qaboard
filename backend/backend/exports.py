@@ -11,7 +11,7 @@ don't account for them, and they can be big, so we track them (models/Export.py)
 - Scans track the exports they find, e.g. made before QA-Board tracked them (`found`). Deleting an export deletes its
   folder: when a scan found it in a folder QA-Board didn't make, users may have other files there, so only admins and
   whoever owns all its files delete it (`in_chosen_folder`). QA-Board itself only records exports into folders it made.
-  Others may export into an export's folder too: only admins, or whoever made all its exports, delete it (`exporters`).
+  Others may export into an export's folder too: deleting it deletes theirs, so the web app names them (`exporters`).
 """
 import logging
 import re
@@ -94,7 +94,7 @@ def record(path, project_id=None, hexsha=None, batch_label=None, user_name=None,
   if export.deleted_at:  # a new export in the folder of one that was deleted
     export.created_by, export.created_at = user_name, now
   export.updated_at = now
-  # everyone who exported there, unlike the history that keeps the latest: who may delete the folder
+  # everyone who exported there, unlike the history that keeps the latest: deleting the folder deletes their exports
   exported_by = sorted(({user_name} if user_name else set()) | (set() if export.deleted_at else exporters(export)))
   export.deleted_at, export.deleted_by = None, None
   history = list((export.data or {}).get('exports') or [])
@@ -195,5 +195,6 @@ def serialize(export: Export) -> dict:
     "measured_at": iso(export.measured_at),
     "deleted_at": iso(export.deleted_at),
     "exports": len((export.data or {}).get('exports') or []),
+    "exported_by": sorted(exporters(export)),
     "in_chosen_folder": in_chosen_folder(export),
   }
