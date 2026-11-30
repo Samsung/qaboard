@@ -208,6 +208,29 @@ class TestHttpServer(unittest.TestCase):
     self.assertIn('only reads the QA-Board it belongs to', result.content[0].text)
     self.assertEqual(fake.Handler.requests_seen, [])
 
+  def test_without_a_commit_not_the_one_checked_out_where_it_runs(self):
+    async def work(client):
+      tools = await client.list_tools()
+      return tools, await client.call_tool('compare', {'project': fake.PROJECT})
+    with mock.patch('qaboard.evidence.checkout_head', return_value=fake.NEW) as head:
+      tools, compared = self.session('alice-token', work)
+    head.assert_not_called()
+    self.assertFalse(compared.is_error, compared.content[0].text)
+    self.assertIn('pass `commit` to choose another', compared.content[0].text)
+    compare = next(t for t in tools.tools if t.name == 'compare')
+    self.assertNotIn('checked out', json.dumps(compare.input_schema))
+
+  def test_qaboard_down_is_a_503_and_a_warning(self):
+    from qaboard.http_client import ResultsError
+    with mock.patch('qaboard.mcp_http.request_json', side_effect=ResultsError('Connection refused', status=None)):
+      with self.assertLogs('qaboard.mcp_http', 'WARNING') as logs:
+        r = self.post_initialize('down-token')
+    self.assertEqual(r.status_code, 503)
+    self.assertIn("can't be reached", r.text)
+    self.assertEqual(len(logs.records), 1)
+    self.assertIsNone(logs.records[0].exc_info)
+    self.assertIn('Connection refused', logs.output[0])
+
   def test_health(self):
     self.assertEqual(self.get('/health').text, 'ok')
 
@@ -248,12 +271,24 @@ class TestTokens(unittest.TestCase):
 
   def test_qaboard_down_is_not_a_bad_token(self):
     from qaboard.http_client import ResultsError
-    from qaboard.mcp_http import QABoardTokens
+    from qaboard.mcp_http import QABoardTokens, QABoardUnavailable
     tokens = QABoardTokens('http://qaboard')
     with mock.patch('qaboard.mcp_http.request_json', side_effect=ResultsError('502', status=502)):
-      with self.assertRaises(ResultsError):
+      with self.assertRaises(QABoardUnavailable):
         asyncio.run(tokens.verify_token('secret'))
     self.assertEqual(tokens._answers, {})
+
+  def test_a_public_url_with_a_path(self):
+    from starlette.testclient import TestClient
+    from qaboard.mcp_http import create_app
+    public_url = 'https://example.com/qaboard'
+    client = TestClient(create_app('http://qaboard', public_url))
+    r = client.post('/qaboard/mcp', json={'jsonrpc': '2.0', 'method': 'initialize', 'params': {}, 'id': 1})
+    self.assertEqual(r.status_code, 401)
+    metadata_url = 'https://example.com/.well-known/oauth-protected-resource/qaboard/mcp'
+    self.assertIn(f'resource_metadata="{metadata_url}"', r.headers['WWW-Authenticate'])
+    self.assertEqual(client.get(metadata_url.removeprefix('https://example.com')).json()['resource'], f"{public_url}/mcp")
+    self.assertEqual(client.post('/mcp', json={}).status_code, 404)
 
 
 @unittest.skipUnless(has_mcp, 'needs the mcp extra')

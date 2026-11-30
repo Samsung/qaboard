@@ -87,7 +87,8 @@ It only sends them to your QA-Board server: links to other servers need a `qa au
 on other hosts get no token.
 
 Without a commit, the tools use the commit checked out where `qa mcp` runs if it has results, else the project's
-latest commit with results, and say which.
+latest commit with results, and say which. Remote clients (`qa mcp --http`) get the project's latest commit with
+results.
 
 ## What to ask {/* #what-to-ask */}
 - *"Did my change improve the detector? Check with QA-Board before saying so."*
