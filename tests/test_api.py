@@ -152,6 +152,8 @@ class TestGetBatchStorageScript(unittest.TestCase):
   def test_requests_have_a_timeout_and_go_to_the_server_qa_uses(self):
     import os
     from qaboard.scripts import get_batch_storage
+    # imported before the patches: imported under them, qaboard.results would keep the mock of default_server
+    import qaboard.results  # noqa: F401
     response = mock.Mock(status_code=200)
     response.json.return_value = {"batches": {}}
     session = mock.Mock()
