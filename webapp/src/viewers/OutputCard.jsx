@@ -1,4 +1,5 @@
 import { Fragment, memo, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { is_running } from "../runStatus";
 import { useInView } from 'react-intersection-observer'
 import { keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FullScreen, useFullScreenHandle } from "react-full-screen";
@@ -419,7 +420,7 @@ const OutputCard = memo(function OutputCard(props) {
   }
 
 
-  if (!output_new || (output_new.is_pending && !output_new.is_running))
+  if (!output_new || (output_new.is_pending && !is_running(output_new)))
     return <span key="loading" />
 
   const style = {
@@ -641,7 +642,7 @@ const OutputCard = memo(function OutputCard(props) {
     minWidth: 'min-content',
     marginBottom: "250px !important",
   }
-  const maybe_style_skeleton = output_new.is_running ? style_skeleton : {};
+  const maybe_style_skeleton = is_running(output_new) ? style_skeleton : {};
 
   return <div style={container_style} className="output-card" data-output-id={output_new.id} ref={in_view_ref}>
     <FullScreenableSlimCard
@@ -688,7 +689,7 @@ const OutputCard = memo(function OutputCard(props) {
         type={type}
         style={condensed_header_style}
         compact={compact}
-        prefix={output_new.is_running && <StatusTag output={output_new} style={compact ? undefined : { marginRight: '5px' }}/>}
+        prefix={is_running(output_new) && <StatusTag output={output_new} style={compact ? undefined : { marginRight: '5px' }}/>}
       />}
       {/* History shows cards as hover previews, without a logs view */}
       {output_new.is_failed && (no_header

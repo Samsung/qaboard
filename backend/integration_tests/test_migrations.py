@@ -301,3 +301,27 @@ def test_unlinked_sign_in_methods_leave_users_data(make_user, alembic):
   ]
   alembic('downgrade', 'f1a3c5e7b9d2')
   assert sql("SELECT data FROM users WHERE user_name = 'alice'") == [({"kept": 1, "unlinked_sign_in": ["local"]},)]
+
+
+def test_running_runs_are_pending(alembic):
+  """c1e3a5b7d9f0: runs that older Batch.stop() ended but left running stop running, and a constraint keeps it so"""
+  from sqlalchemy.exc import IntegrityError
+  sql("INSERT INTO projects (id, data) VALUES ('p', '{}')")
+  sql("INSERT INTO ci_commits (hexsha, project_id, authored_datetime, committer_name, data) VALUES ('a', 'p', now(), 'Bob', '{}')")
+  sql("INSERT INTO batches (ci_commit_id, label, created_date, data) VALUES ((SELECT id FROM ci_commits), 'default', now(), '{}')")
+  def insert(is_pending, is_running):
+    sql("INSERT INTO outputs (batch_id, created_date, data, configurations, extra_parameters, is_pending, is_running, is_failed) "
+        "VALUES ((SELECT id FROM batches), now(), '{}', '[]', '{}', :is_pending, :is_running, false)", is_pending=is_pending, is_running=is_running)
+  with pytest.raises(IntegrityError):
+    insert(False, True)
+  alembic('downgrade', 'a7c9e1b3d5f8')
+  for status in [(False, True), (None, True), (True, True), (True, False), (False, False), (None, None)]:
+    insert(*status)
+  alembic('upgrade', 'head')
+  assert sql("SELECT is_pending, is_running FROM outputs ORDER BY id") == [
+    (False, False), (None, False), (True, True), (True, False), (False, False), (None, None)]
+  with pytest.raises(IntegrityError):
+    sql("UPDATE outputs SET is_pending = false WHERE is_running")
+  # it runs again on a database already fixed
+  alembic('stamp', 'a7c9e1b3d5f8')
+  alembic('upgrade', 'head')

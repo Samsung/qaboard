@@ -8,7 +8,7 @@ import fnmatch
 from urllib.parse import quote
 from backend import clock
 
-from sqlalchemy import Column, ForeignKey, Index, event, DDL
+from sqlalchemy import CheckConstraint, Column, ForeignKey, Index, event, DDL
 from sqlalchemy.orm import relationship
 from sqlalchemy.orm.attributes import flag_modified
 from sqlalchemy.orm.exc import NoResultFound, MultipleResultsFound
@@ -169,6 +169,8 @@ class Output(Base):
   # CREATE INDEX CONCURRENTLY idx_outputs_configurations ON outputs (configurations)
   # CREATE INDEX CONCURRENTLY idx_outputs_extra_parameters ON outputs (extra_parameters)
   __table_args__ = (
+    # A running run is pending (set_status). Created by the migration c1e3a5b7d9f0.
+    CheckConstraint("is_running IS NOT TRUE OR is_pending IS TRUE", name='ck_outputs_running_is_pending'),
     # https://stackoverflow.com/questions/30885846/how-to-create-jsonb-index-using-gin-on-sqlalchemy
     # https://www.postgresql.org/docs/8.3/indexes-opclass.html
     # CREATE INDEX idx_outputs_data_user ON outputs((data -> 'user'));
@@ -208,7 +210,7 @@ class Output(Base):
 
   #### How good we ran
   is_pending = Column(Boolean(), default=False)
-  is_running = Column(Boolean(), default=False) # a running output is still pending...
+  is_running = Column(Boolean(), default=False) # a running run is pending too: set_status, and a check constraint
   # when a running run last told us something: runs that send heartbeats are failed when they stay silent (backend/heartbeats.py)
   reported_at = Column(DateTime, nullable=True)
   is_failed = Column(Boolean(), default=False)

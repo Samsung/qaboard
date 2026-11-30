@@ -84,7 +84,7 @@ describe('SeriesViewer', () => {
   });
 
   it('says that a running run follows', async () => {
-    renderWithProviders(<SeriesViewer path="series.json" output_new={{ ...output_new, is_running: true }}/>);
+    renderWithProviders(<SeriesViewer path="series.json" output_new={{ ...output_new, is_pending: true, is_running: true }}/>);
     expect(await screen.findByText('Live')).toBeInTheDocument();
   });
 

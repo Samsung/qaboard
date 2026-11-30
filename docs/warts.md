@@ -104,12 +104,6 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   given on the prefix from a project's Access tab. A failed ingest after the creation check rolls the project back
   with it, but endpoints that commit something before failing would keep an empty project. [M, behaviour]
 
-- Jobs and runs, from the same audit (November 2026), not fixed yet:
-  - **"Running" is computed two ways**: the backend's counts need `is_pending AND is_running`, `Batch` counts and the
-    web app (`tags.jsx`, viewers' `refetchInterval`) read `is_running` alone. Old rows that `Batch.stop()` left
-    running but not pending show a spinner and poll forever. A migration normalizing them, a check constraint, and
-    one `run_status()` per side. [M, behaviour]
-
 ## CLI
 
 - Tests and `qa`'s process-wide state: what a run keeps for the process is reset by `qaboard/_testing.py`
