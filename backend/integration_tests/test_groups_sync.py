@@ -158,6 +158,66 @@ def test_sso_and_ldap_dont_undo_each_other(idp, root, make_user, make_client, di
   assert members(root, camera) == [('alice', 'rule')] and members(root, sso) == [('alice', 'rule')]
 
 
+@pytest.fixture
+def ldap_binds(directory, monkeypatch):
+  """Password sign-ins with LDAP, through the real code, to the fake directory. Everyone's password: ldap-password"""
+  import ldap
+  from backend.api import auth
+  class Connection:
+    def set_option(self, *args):
+      pass
+    def unbind_s(self):
+      pass
+    def simple_bind_s(self, dn, password):
+      if password != 'ldap-password':
+        raise ldap.INVALID_CREDENTIALS()
+    def search_s(self, base, scope, query, attributes):
+      user_name = query[len('(uid='):-1]
+      if user_name not in directory:
+        return []
+      dn, values = ldap_entry(user_name, *directory[user_name])[0]
+      return [(dn, {name: [v.encode() for v in vs] for name, vs in values.items()})]
+  monkeypatch.setattr(auth, 'ldap_connection', Connection)
+  monkeypatch.setattr(auth, 'ldap_user_base', 'DC=example,DC=com', raising=False)
+  monkeypatch.setattr(auth, 'ldap_user_filter', '(uid={login})', raising=False)
+  monkeypatch.setattr(auth, 'ldap_attr_common_name', 'cn', raising=False)
+  monkeypatch.setattr(auth, 'ldap_attr_email', 'mail', raising=False)
+  monkeypatch.setattr(auth, 'ldap_group_attributes', ['memberOf'], raising=False)
+
+
+def test_ldap_accounts_unlink_sign_in_methods(idp, root, make_client, directory, ldap_binds, monkeypatch):
+  """Their users.data is LDAP's answer, a list: unlinking a method doesn't touch it, and LDAP doesn't undo it"""
+  monkeypatch.setenv('QABOARD_OIDC_MATCH_USERS', 'username')
+  from backend.database import db_session
+  from backend.models import User
+  def alice():
+    db_session.expire_all()
+    return User.query.filter_by(user_name='alice').one()
+  directory.update(alice=['camera-algo'])
+  client = login(make_client(), 'alice', 'ldap-password')
+  ldap_data = ldap_entry('alice', 'camera-algo')
+  assert alice().data == ldap_data
+  # single sign-on finds the LDAP account
+  assert idp.sign_in(make_client()).headers['Location'] == '/group/repo/commits'
+  ids = {i["provider_id"]: i["id"] for i in client.get('/api/v1/user/identities').get_json()["identities"]}
+  assert client.delete(f'/api/v1/user/identities/{ids["ldap"]}').status_code == 200
+  response = make_client().post('/api/v1/user/auth/', data={"username": "alice", "password": "ldap-password"})
+  assert response.status_code == 403 and response.get_json()["reason"] == "unlinked"
+  # the refused sign-in and the daily sync keep both
+  from backend.jobs import queue
+  queue.create('sync_groups', {})
+  db_session.commit()
+  run_jobs()
+  assert alice().data == ldap_data and alice().unlinked_sign_in == ['ldap']
+  users = {u["user_name"]: u for u in root.get('/api/v1/admin/users').get_json()["users"]}
+  assert users["alice"]["unlinked_sign_in"] == ["ldap"]
+  # an admin allows it again
+  response = root.post(f'/api/v1/admin/users/{users["alice"]["id"]}', json={"allow_sign_in": "ldap"})
+  assert response.status_code == 200 and response.get_json()["unlinked_sign_in"] == []
+  login(make_client(), 'alice', 'ldap-password')
+  assert alice().data == ldap_data
+
+
 def test_sso_groups_refresh_daily(idp, root, make_client, monkeypatch):
   monkeypatch.setenv('QABOARD_OIDC_REFRESH_GROUPS', '1')
   monkeypatch.setenv('QABOARD_ENCRYPTION_KEY', 'a key for tests')

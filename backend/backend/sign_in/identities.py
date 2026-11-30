@@ -51,15 +51,11 @@ def record(user, provider_id: str, subject: str, email: Optional[str] = None, cl
   return identity
 
 
-# The sign-in methods a user unlinked: signing in with them is refused, even when they would still find the account
-# (a local password, an LDAP bind, SAML's user name, OIDC's match_users). Linking it again (OIDC) or an admin allows it.
-UNLINKED = 'unlinked_sign_in'
-
-
+# The sign-in methods a user unlinked (users.unlinked_sign_in): signing in with them is refused, even when they would
+# still find the account (a local password, an LDAP bind, SAML's user name, OIDC's match_users). Linking it again
+# (OIDC) or an admin allows it.
 def unlinked(user) -> list:
-  # LDAP accounts' data is the directory's answer, a list [[dn, attributes]]: they have nothing unlinked there
-  data = user.data
-  return list(data.get(UNLINKED) or []) if isinstance(data, dict) else []
+  return list(user.unlinked_sign_in or [])
 
 
 def is_unlinked(user, provider_id: str) -> bool:
@@ -71,10 +67,8 @@ def set_unlinked(user, provider_id: str, value: bool) -> bool:
   providers = unlinked(user)
   if (provider_id in providers) == value:
     return False
-  providers = [*providers, provider_id] if value else [p for p in providers if p != provider_id]
-  data = {k: v for k, v in (user.data or {}).items() if k != UNLINKED}
-  # a new dict: the column is JSONB, without mutation tracking
-  user.data = {**data, UNLINKED: providers} if providers else data
+  # a new list: the column is JSONB, without mutation tracking
+  user.unlinked_sign_in = [*providers, provider_id] if value else [p for p in providers if p != provider_id]
   return True
 
 
