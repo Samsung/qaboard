@@ -21,7 +21,7 @@ from backend import app, db_session
 from ..models import TestInput, CiCommit, Output
 from ..origins import run_origin, run_user, claim_batch
 from ..storage import check_storage_path, UnsafePathError
-from .. import heartbeats, local_changes, locations, uploads, tokens
+from .. import buckets, heartbeats, local_changes, locations, quotas, uploads, tokens
 from ..metrics_definitions import MAX_KEY_LENGTH, FORBIDDEN_KEYS
 from ..redo import redo_response
 from ..metrics_definitions import save_metrics_definitions
@@ -42,7 +42,8 @@ logger = logging.getLogger(__name__)
 # - added_metrics records the metrics scripts added after the run (add_output_metrics)
 # - attempt and previous_attempts say how many times the run was done (backend/attempts.py)
 # - uploads_files says that the run sends us its files, in a folder we chose (backend/uploads.py)
-SERVER_KEYS = {'optimization_best', 'submitted_by', 'added_metrics', 'attempt', 'previous_attempts', 'uploads_files', 'heartbeat', 'silent_since'}
+# - storage_bucket (bytes) and bucket_left are what we measured of the run's files in its project's bucket (backend/buckets.py)
+SERVER_KEYS = {'optimization_best', 'submitted_by', 'added_metrics', 'attempt', 'previous_attempts', 'uploads_files', 'heartbeat', 'silent_since', 'storage_bucket', 'storage_bucket_files', 'bucket_left'}
 # Metrics that only the run itself sets
 RUN_ONLY_METRICS = {'is_failed', 'compute_time'}
 # What scripts can say about themselves when they add metrics
@@ -534,14 +535,134 @@ def upload_output_file(output_id, path):
     return jsonify({"error": "The run has ended: its files don't change anymore.", "reason": Reason.NOT_RUNNING}), 409
   if local_changes.refuses_file(path):
     return jsonify({"error": "This server doesn't keep the code of the runs' local changes (runs.local_changes): only their summary.", "reason": Reason.LOCAL_CHANGES_NOT_ALLOWED}), 422
+  # the run's big files belong in its project's bucket: when it isn't connected anymore, they don't land here instead
+  bucket = buckets.of_url(output.storage_url, project_id) if output.storage_url and offset is None else None
+  if output.storage_url and offset is None and bucket is None and not buckets.is_index_file(path) and request.content_length >= buckets.inline_max():
+    return jsonify({"error": f"The bucket this run's files go to isn't connected anymore ({output.storage_url}): ask the project's owners (Admin → Storage).", "reason": Reason.BUCKET_REFUSED}), 409
+  if refusal := quotas.admit(project_id, (submitted_by or {}).get('user_name'), request.content_length, 'server'):
+    return jsonify({"error": refusal.message, "reason": Reason.QUOTA_EXCEEDED, **refusal.details}), 507
   started = time.monotonic()
   try:
     size = uploads.save_file(Path(directory), path, request.stream, request.content_length, sha256=request.headers.get('X-Content-SHA256'), offset=offset)
   except uploads.UploadError as e:
     return jsonify({"error": str(e), "reason": e.reason, **e.details}), e.status
+  # A client that doesn't know about buckets (older `qa`) sent us a file that belongs in the project's: we pass it on,
+  # so that where files are never depends on who sent them. Recent clients send those straight there (plan_upload)
+  if bucket is not None and buckets.goes_to_bucket(bucket, path, size):
+    saved = Path(directory) / path
+    try:
+      buckets.upload_file(bucket, buckets.key_of(output.storage_url, path), saved)
+    except buckets.BucketError as e:
+      return jsonify({"error": str(e), "reason": Reason.BUCKET_REFUSED}), e.status
+    finally:
+      try:
+        saved.unlink()
+      except OSError:
+        pass
   # the request's line says the rest
   logger.debug("Uploaded to output %s: %s, %s bytes in %.1fs", output_id, path, request.content_length, time.monotonic() - started)
   return jsonify({"path": path, "size": size})
+
+
+def bucket_url_for(project_id: str, upload_dir: Path) -> Optional[str]:
+  """Where a new run's big files go when its project connected a bucket: the run's folder, in the bucket"""
+  bucket = buckets.for_project(project_id)
+  if bucket is None:
+    return None
+  runs_dir = uploads.project_runs_dir(project_id)
+  relative = Path(project_id.strip('/')) / uploads.RUNS_FOLDER / upload_dir.relative_to(runs_dir)
+  return buckets.run_storage_url(bucket, relative.as_posix())
+
+
+def clean_bucket_files(project_id: str, storage_urls) -> None:
+  """Removes what a run that starts again left in its project's bucket, like clean_run_dir in the server's storage. Never raises"""
+  for storage_url in filter(None, storage_urls):
+    try:
+      bucket = buckets.of_url(storage_url, project_id)
+      if bucket is not None and bucket.deletes:
+        buckets.delete_prefix(bucket, buckets.key_of(storage_url))
+    except Exception as e:
+      logger.warning("Could not remove the previous files in %s: %s", storage_url, e)
+
+
+def measure_bucket_files(output, project_id: str) -> None:
+  """
+  When a run ends: what it has in its project's bucket (data.storage_bucket, bytes), as the bucket says, not the
+  client. What storage usage, and later quotas, count. Never raises: the run ends whatever the bucket answers.
+  """
+  try:
+    bucket = buckets.of_url(output.storage_url, project_id)
+    if bucket is None:
+      return
+    measured = buckets.usage(bucket, buckets.key_of(output.storage_url))
+    output.data = {**(output.data or {}), "storage_bucket": measured['bytes'], "storage_bucket_files": measured['files']}
+    flag_modified(output, "data")
+  except Exception as e:
+    logger.warning("Could not measure the files of output %s in %s: %s", output.id, output.storage_url, e)
+
+
+@app.route("/api/v1/output/<int:output_id>/upload-plan", methods=['POST'])
+@app.route("/api/v1/output/<int:output_id>/upload-plan/", methods=['POST'])
+def plan_upload(output_id):
+  """
+  Where a run that sends its files sends them: {"files": [{"path", "size", "sha256"}]} gets, for the files that go
+  to the project's bucket, a URL to PUT each one to, signed for that file, its size and its SHA-256:
+    {"direct": true, "min_size": 1048576, "expires_in": 3600,
+     "files": {"<path>": {"url": "https://...", "headers": {...}}}}
+  The files it doesn't list are sent to the server (PUT .../files/<path>), like the files that grow.
+  {"direct": false} when the project has no bucket: nothing to ask again for this run.
+  Same rules as sending the server a file: a token that can send the project's results, a run that hasn't ended.
+  """
+  output = Output.query.filter(Output.id==output_id).one_or_none()
+  project_id = output.batch.ci_commit.project_id if output is not None else None
+  if project_id is None or not is_authorized_user(None, project_id):
+    if project_id is not None:
+      return forbidden_project(project_id)
+    return jsonify({"error": f"Cannot find output {output_id}"}), 404
+  submitted_by, error = ingest_access(project_id, require_token=True)
+  if error:
+    return error
+  if refused := output_batch_token_limits(output, what="send files of this run"):
+    return refused
+  directory = locations.local_path(output.output_dir_override) if output.output_dir_override else None
+  if not directory or not (output.data or {}).get('uploads_files') or not uploads.is_run_dir(directory, project_id):
+    return jsonify({"error": "This run saves its files in a storage shared with the server: it doesn't upload them.", "reason": Reason.NOT_UPLOADED}), 409
+  if not output.is_pending:
+    return jsonify({"error": "The run has ended: its files don't change anymore.", "reason": Reason.NOT_RUNNING}), 409
+  bucket = buckets.of_url(output.storage_url, project_id) if output.storage_url else None
+  if bucket is None:
+    if output.storage_url:
+      return jsonify({"error": f"The bucket this run's files go to isn't connected anymore ({output.storage_url}): ask the project's owners (Admin → Storage).", "reason": Reason.BUCKET_REFUSED}), 409
+    return jsonify({"direct": False})
+  body = request.get_json(silent=True) or {}
+  files = body.get('files')
+  if not isinstance(files, list) or len(files) > buckets.MAX_PLANNED_FILES:
+    return jsonify({"error": f"`files` is a list of at most {buckets.MAX_PLANNED_FILES} {{path, size, sha256}}."}), 400
+  planned, refused_files, total = {}, {}, 0
+  try:
+    for file in files:
+      if not isinstance(file, dict) or isinstance(file.get('size'), bool) or not isinstance(file.get('size'), int) or file['size'] < 0:
+        return jsonify({"error": "Each file is {path, size, sha256}, with its size in bytes.", "reason": Reason.INVALID_SIZE}), 400
+      path, size, sha256 = file.get('path'), file['size'], file.get('sha256')
+      relative = uploads.clean_path(path).as_posix()
+      if sha256 is not None and (not isinstance(sha256, str) or not re.fullmatch(r'[0-9a-fA-F]{64}', sha256)):
+        return jsonify({"error": "`sha256` is the file's SHA-256, in hexadecimal.", "reason": Reason.DIGEST_MISMATCH}), 400
+      if not buckets.goes_to_bucket(bucket, relative, size) or local_changes.refuses_file(relative):
+        continue
+      if size > buckets.MAX_OBJECT_SIZE:
+        refused_files[path] = {"error": f"{path} is larger than what one request stores in a bucket ({buckets.MAX_OBJECT_SIZE // 1024**3} GB).", "reason": Reason.TOO_LARGE}
+        continue
+      total += size
+      planned[path] = (relative, size, sha256)
+    if refusal := quotas.admit(project_id, (submitted_by or {}).get('user_name'), total, 'bucket'):
+      return jsonify({"error": refusal.message, "reason": Reason.QUOTA_EXCEEDED, **refusal.details}), 507
+    signed = {path: buckets.sign_upload(bucket, buckets.key_of(output.storage_url, relative), size, sha256.lower() if sha256 else None)
+              for path, (relative, size, sha256) in planned.items()}
+  except uploads.UploadError as e:
+    return jsonify({"error": str(e), "reason": e.reason, **e.details}), e.status
+  except buckets.BucketError as e:
+    return jsonify({"error": str(e), "reason": Reason.BUCKET_REFUSED}), e.status if e.status >= 500 else 502
+  return jsonify({"direct": True, "min_size": bucket.inline_max, "expires_in": buckets.UPLOAD_URL_LIFETIME, "files": signed, "refused": refused_files})
 
 
 @app.route('/api/v1/output/redo/<int:output_id>', methods=['POST'])
@@ -707,12 +828,15 @@ def new_output_webhook():
   # not saved yet: a new run of the input (input_projects counts them)
   is_new_output = getattr(output, "id", None) is None
   output.output_type = data.get('input_type', '')
+  # where the files the server doesn't keep go: the project's bucket, if it connected one (backend/buckets.py)
+  storage_url = None
   if uploads_files:
     starts = bool(data.get('is_running') and not data.get('keep_previous'))
     current = output.output_dir_override if (output.data or {}).get('uploads_files') else None
     if current and not starts and uploads.is_run_dir(locations.local_path(current), ci_commit.project_id):
       # a run that goes on or ends stays where it sent its files, even if the project's new runs now go elsewhere
       output_directory = current
+      storage_url = output.storage_url
     else:
       try:
         upload_dir = uploads.run_dir(ci_commit.project_id, ci_commit.hexsha, batch.label, platform, configurations, data['extra_parameters'], test_input_path, database=data['database'])
@@ -725,6 +849,9 @@ def new_output_webhook():
       # Not when `qa batch` only says the run is pending, nor for runs that continue (--keep-previous, resume=True)
       if starts:
         uploads.clean_run_dir(upload_dir, ci_commit.project_id)
+      storage_url = bucket_url_for(ci_commit.project_id, upload_dir)
+      if starts:
+        clean_bucket_files(ci_commit.project_id, {output.storage_url, storage_url})
   # A run that is done again, in a new directory or in place: we remember the attempt it replaces
   record_attempt(output, output_directory, is_pending=bool(data.get('is_pending') or data.get('is_running')))
 
@@ -770,6 +897,7 @@ def new_output_webhook():
   if not from_batch:
     ci_commit.commit_dir_override = artifacts_commit
   output.output_dir_override = output_directory
+  output.storage_url = storage_url
 
   # We update the output's status
   output.set_status(data.get('is_pending', False), data.get('is_running', False))
@@ -788,6 +916,8 @@ def new_output_webhook():
     # False when the metrics don't say: batches count NULL as neither valid nor failed
     output.is_failed = bool(data.get('is_failed', False) or metrics.get('is_failed'))
 
+  if storage_url and not output.is_pending:
+    measure_bucket_files(output, ci_commit.project_id)
   db_session.add(ci_commit)
   db_session.add(output)
   # Which projects used the input, for their Inputs tab, saved with the run: in a savepoint, it never fails the run.

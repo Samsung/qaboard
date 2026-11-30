@@ -558,6 +558,11 @@ def backend_env(state: dict) -> Dict[str, str]:
     'QABOARD_METRICS': '1',
     'QABOARD_METRICS_DIR': str(STATE_DIR / 'metrics'),
   }
+  # buckets projects bring (backend/buckets.py): which S3-compatible endpoints they may use, e.g. a local one to try
+  # the feature: `QABOARD_BUCKET_ENDPOINTS=http://127.0.0.1:5999 uv run scripts/dev.py up` (.claude/skills/dev-server)
+  for name in ('QABOARD_BUCKET_ENDPOINTS', 'QABOARD_PROJECT_BUCKETS', 'QABOARD_INLINE_MAX'):
+    if os.environ.get(name):
+      env[name] = os.environ[name]
   if state.get('redis_port'):
     env.update({'REDIS_HOST': '127.0.0.1', 'REDIS_PORT': str(state['redis_port'])})
   else:

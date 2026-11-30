@@ -19,6 +19,11 @@ While the run goes on, only what people look at then is sent: the files that gro
 media.jsonl) by what was added, the small files the run rewrites (series.json, run.json), the media the run logged
 (media/, qaboard/media.py: before the lines of media.jsonl that list them), and the files matching the project's
 `outputs.live` patterns. The rest goes at the end.
+
+When the project connected a bucket (its Admin → Storage page, backend/buckets.py), the server keeps the run's log,
+metrics, manifest and small files, and the others go straight from here to the bucket: before sending whole files we
+ask the server where (`_plan`, POST /api/v1/output/<id>/upload-plan), and get for each a URL signed for that file,
+its size and its SHA-256. We never hold the bucket's credentials. Servers without buckets say so once per run.
 """
 import hashlib
 import logging
@@ -33,7 +38,7 @@ from collections.abc import Callable, Iterator, Sequence
 from urllib.parse import quote
 
 from .conventions import Reason, RUN_FILES_REFUSALS
-from .http_client import ResultsError, FILE_TIMEOUT, FINAL_RETRY_DELAYS, RETRY_DELAYS, request
+from .http_client import ResultsError, FILE_TIMEOUT, FINAL_RETRY_DELAYS, RETRY_DELAYS, put_to_storage, request, request_json
 
 # Files runs add to, at the root of their folder: we send what was added
 APPENDED_FILES = ('log.txt', 'series.jsonl', 'media.jsonl')
@@ -54,6 +59,8 @@ SYNC_INTERVAL = 10.0
 TIMEOUT = FILE_TIMEOUT
 # Why the server won't take any file of the run: we stop asking
 FATAL_REASONS = RUN_FILES_REFUSALS
+# How many files we ask the server about at once (backend/buckets.py MAX_PLANNED_FILES)
+PLAN_CHUNK = 500
 # How much of the end of what we sent of a growing file we remember, to know it is still the same file
 TAIL_SIZE = 64
 
@@ -133,6 +140,11 @@ class Uploader:
     self._final = False
     # a file still failed after the longest retries: the others don't wait as long
     self._unreachable = False
+    # Whether the run's big files go straight to its project's bucket: None until the server said, then the size from
+    # which they do. `sent_to_bucket`: how many bytes went there
+    self._direct: bool | None = None
+    self._direct_min = 0
+    self.sent_to_bucket = 0
     # links to files outside the folder, not sent (warned once each)
     self.outside_links: set[str] = set()
     self._new_links: list[str] = []
@@ -220,7 +232,8 @@ class Uploader:
     index = self._stat(self.directory / MEDIA_INDEX)
     files = [(path, stat) for path, stat in self._files(final) if self._sent.get(path) != stat]
     if files and not self.refused:
-      ok = all(_in_parallel(lambda file: self._put(*file), files)) and ok
+      plans = self._plan(files)
+      ok = all(_in_parallel(lambda file: self._put(*file, plan=plans.get(file[0])), files)) and ok
     ok = self._append(MEDIA_INDEX, up_to=None if final else (index[0] if index else 0)) and ok
     return ok and not self.refused
 
@@ -281,25 +294,109 @@ class Uploader:
     return (stat.st_size, stat.st_mtime_ns) if stat_module.S_ISREG(stat.st_mode) else None
 
   # --- sending -------------------------------------------------------------------------------------------------------
-  def _put(self, path: str, stat: Stat) -> bool:
-    """Sends a whole file. `stat`: what it was when we decided to send it; if it changes meanwhile, we send it again later."""
+  def _plan(self, files: Sequence[tuple[str, Stat]]) -> dict[str, dict]:
+    """
+    Where the server wants these whole files: {path: {"url", "headers"}} for those that go straight to the project's
+    bucket; the others go to the server. Never raises: a file whose plan failed is in `_rejected` or sent to the
+    server, which passes it on or refuses it.
+    """
+    if self._direct is False:
+      return {}
+    try:
+      if self._direct is None:
+        # once per run: most projects have no bucket, and we hash nothing to learn it
+        self._learn(self._ask_plan([]))
+        if not self._direct:
+          return {}
+      # not the small files the run rewrites: the server keeps them, whatever their size
+      candidates = [(path, stat) for path, stat in files if stat[0] >= self._direct_min and path not in LIVE_FILES]
+      candidates = [(path, stat) for path, stat in candidates if not (path in self._rejected and self._rejected[path][0] == stat)]
+      plans: dict[str, dict] = {}
+      for start in range(0, len(candidates), PLAN_CHUNK):
+        chunk = candidates[start:start + PLAN_CHUNK]
+        described = []
+        for path, stat in chunk:
+          try:
+            described.append({"path": path, "size": stat[0], "sha256": self._sha256(self.directory / path)})
+          except OSError:
+            continue  # the run removed it
+        answer = self._ask_plan(described)
+        self._learn(answer)
+        stats = dict(chunk)
+        for path, plan in (answer.get('files') or {}).items():
+          if path in stats and isinstance(plan, dict) and plan.get('url'):
+            plans[path] = {**plan, "sha256": next(d["sha256"] for d in described if d["path"] == path)}
+        for path, why in (answer.get('refused') or {}).items():
+          if path in stats:
+            self._rejected[path] = (stats[path], str((why or {}).get('error') or 'refused by the server'))
+      return plans
+    except ResultsError as e:
+      if e.status in (404, 405) and not e.reason:
+        # a server from before buckets: everything goes to it
+        self._direct = False
+      elif e.status in (401, 403) or e.reason in FATAL_REASONS:
+        self.refused = str(e)
+      else:
+        logger.debug("run %s: no upload plan: %s", self.run_id, e)
+        if e.reason == Reason.BUCKET_REFUSED:
+          # the server can't sign for the bucket: sending it the files instead would fail the same way
+          for path, stat in files:
+            if stat[0] >= self._direct_min and path not in LIVE_FILES:
+              self._rejected[path] = (stat, str(e))
+      return {}
+
+  def _ask_plan(self, files: list[dict]) -> dict:
+    final = self._final
+    return request_json(self.server, f"output/{self.run_id}/upload-plan", method='POST', json={"files": files}, token=self._token,
+                        retries=FINAL_RETRY_DELAYS if final else RETRY_DELAYS, give_up=lambda: bool(self.refused) or (final and self._unreachable))
+
+  def _learn(self, answer: dict) -> None:
+    self._direct = bool(answer.get('direct'))
+    if self._direct and isinstance(answer.get('min_size'), int):
+      self._direct_min = answer['min_size']
+
+  @staticmethod
+  def _sha256(file: Path) -> str:
+    digest = hashlib.sha256()
+    with open(file, 'rb') as f:
+      for chunk in iter(lambda: f.read(1024 * 1024), b''):
+        digest.update(chunk)
+    return digest.hexdigest()
+
+  def _put(self, path: str, stat: Stat, plan: dict | None = None) -> bool:
+    """
+    Sends a whole file: to the server, or with a `plan` (see _plan) straight to the project's bucket.
+    `stat`: what it was when we decided to send it; if it changes meanwhile, we send it again later.
+    """
     if path in self._rejected and self._rejected[path][0] == stat:
       return self._fail(path, self._rejected[path][1])
     file = self.directory / path
     try:
-      digest = hashlib.sha256()
-      with open(file, 'rb') as f:
-        for chunk in iter(lambda: f.read(1024 * 1024), b''):
-          digest.update(chunk)
-      self._request(path, lambda: open(file, 'rb'), headers={'X-Content-SHA256': digest.hexdigest()})
+      if plan is not None:
+        final = self._final
+        # the URL is for these bytes only: their size and SHA-256 are signed, the bucket refuses anything else
+        # small files as bytes: requests sends an empty file object chunked, and the signed size is exact
+        body = (lambda: file.read_bytes()) if stat[0] < 1024 * 1024 else (lambda: open(file, 'rb'))
+        put_to_storage(plan['url'], body, dict(plan.get('headers') or {}), timeout=TIMEOUT,
+                       retries=FINAL_RETRY_DELAYS if final else RETRY_DELAYS, give_up=lambda: bool(self.refused) or (final and self._unreachable))
+      else:
+        self._request(path, lambda: open(file, 'rb'), headers={'X-Content-SHA256': self._sha256(file)})
     except FileNotFoundError:
       return True  # the run removed it: nothing to send
     except (OSError, ResultsError) as e:
+      if plan is not None and isinstance(e, ResultsError):
+        # not `_failed`: the bucket's 403s (an expired URL, a clock) say nothing about the run's other files, and the
+        # next sync asks for a new URL
+        if e.is_transient and self._final:
+          self._unreachable = True
+        return self._fail(path, str(e))
       return self._failed(path, stat, e)
     with self._state_lock:
       self._sent[path] = stat
       self.sent_files += 1
       self.sent_bytes += stat[0]
+      if plan is not None:
+        self.sent_to_bucket += stat[0]
     return True
 
   def _append(self, path: str, up_to: int | None = None) -> bool:

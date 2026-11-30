@@ -16,8 +16,9 @@ export const route_paths = {
   // links to milestones: /<project>/milestone/<id>-<label>
   milestone: "/:project_id+/milestone/:name+",
   // the project's Admin pages, next to Access: /<project>/admin/gate (docs/rfcs/project-admin.md),
+  // /<project>/admin/storage (the bucket its uploaded runs' big files go to),
   // /<project>/admin/audit (who ran, deleted or changed what in the project)
-  project_admin: "/:project_id+/admin/:section(gate|audit)",
+  project_admin: "/:project_id+/admin/:section(gate|storage|audit)",
   // who can see and change the project
   access: "/:project_id+/access",
   // the inputs runs used, and the collections saved from them (docs/design/inputs-and-collections.md)

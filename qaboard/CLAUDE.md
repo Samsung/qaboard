@@ -38,6 +38,8 @@ are theirs), `local_changes.py`, `system_metrics.py` (+ `.series`). The web app 
 - Reference branch: `reference_branch()` in `config.py`, in sync with the backend and web app (root `CLAUDE.md`).
 - **No shared storage needed**: without `storage` in qaboard.yaml (or `storage: upload`), `qa run` and `start_run()`
   save runs in the project's `output/` and send their files (`upload.py`) to the server's `QABOARD_UPLOAD_ROOT`.
+- When the project connected a bucket (`docs/design/bring-your-own-bucket.md`), the uploader asks the server where
+  each big file goes (`Uploader._plan`) and sends it there with `http_client.put_to_storage`: never with our token.
 - `qa upload` (`upload_command.py`) is `start_run()` from the shell, for files other tools wrote; `junit.py` and
   `benchmarks.py` read their metrics, by the file names the web app's viewers recognize.
 - Everything a run tells the server besides its results (files, heartbeats): `reporting.py` `RunReporter`, used by

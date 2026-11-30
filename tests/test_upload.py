@@ -381,3 +381,114 @@ class TestQaRun(UploaderTestCase):
       # the server didn't take how the run ended: it still takes its log, with why
       self.assertIsNone(qa.notify_run_ended(run_context, metrics={}))
       self.assertTrue(server.files['log.txt'].endswith(b"refused the results: metrics are numbers\n"))
+
+
+class TestProjectsWithABucket(UploaderTestCase):
+  """The project connected a bucket (backend/buckets.py): big files go straight there, with URLs the server signs"""
+  def test_big_files_go_to_the_bucket_and_the_rest_to_the_server(self):
+    server = self.server(bucket_min_size=10)
+    uploader = self.uploader(server)
+    self.write('log.txt', b'a long enough log\n')
+    self.write('metrics.json', b'{"loss": 0.123456}')
+    self.write('small.txt', b'small')
+    self.write('plots/big.png', b'a big enough image')
+    self.write('empty.bin', b'')
+    self.assertTrue(uploader.finish())
+    self.assertEqual(server.bucket, {'plots/big.png': b'a big enough image'})
+    self.assertEqual(server.files, {'log.txt': b'a long enough log\n', 'metrics.json': b'{"loss": 0.123456}', 'small.txt': b'small', 'empty.bin': b''})
+    self.assertEqual((uploader.sent_files, uploader.sent_to_bucket), (4, 18))
+    # the bucket never sees QA-Board's token (the fake one refuses it), the server always does
+    to_bucket = [headers for method, url, _, headers in server.requests if url.startswith('/bucket/')]
+    self.assertEqual(len(to_bucket), 1)
+    self.assertNotIn('Authorization', to_bucket[0])
+    # what is unchanged isn't sent, or asked about, again
+    plans = server.plans
+    self.assertTrue(uploader.sync(final=True))
+    self.assertEqual((len(to_bucket), server.plans), (1, plans))
+
+  def test_everything_but_the_index_with_a_bucket_that_takes_all(self):
+    server = self.server(bucket_min_size=0)
+    uploader = self.uploader(server)
+    for path in ('log.txt', 'run.json', 'series.json', 'manifest.outputs.json', 'notes.txt', 'empty.bin'):
+      self.write(path, b'' if path == 'empty.bin' else b'{}')
+    self.assertTrue(uploader.finish())
+    self.assertEqual(sorted(server.bucket), ['empty.bin', 'notes.txt'])
+    self.assertEqual(sorted(server.files), ['log.txt', 'manifest.outputs.json', 'run.json', 'series.json'])
+
+  def test_projects_without_a_bucket_are_asked_once(self):
+    for bucket_min_size in (False, None):  # no bucket; a server from before buckets
+      server = self.server(bucket_min_size=bucket_min_size)
+      uploader = self.uploader(server, live=['*.png'])
+      self.write('a.png', b'a big enough image')
+      self.assertTrue(uploader.sync())
+      self.write('b.png', b'another big image')
+      self.assertTrue(uploader.finish())
+      self.assertEqual(sorted(server.files), ['a.png', 'b.png'])
+      self.assertEqual(len([1 for method, url, _, _ in server.requests if url.endswith('/upload-plan')]), 1)
+
+  def test_live_files_go_to_the_bucket_too(self):
+    server = self.server(bucket_min_size=10)
+    uploader = self.uploader(server, live=['*.png'])
+    self.write('preview.png', b'a big enough image')
+    self.write('model.bin', b'weights, not sent before the end')
+    self.assertTrue(uploader.sync())
+    self.assertEqual(server.bucket, {'preview.png': b'a big enough image'})
+    self.assertTrue(uploader.finish())
+    self.assertEqual(sorted(server.bucket), ['model.bin', 'preview.png'])
+
+  def test_a_file_the_bucket_refuses_is_tried_again_with_a_new_url(self):
+    expired = '<Error><Code>AccessDenied</Code><Message>Request has expired</Message></Error>'
+    server = self.server(bucket_min_size=10, bucket_errors={'big.bin': [(403, expired)]})
+    uploader = self.uploader(server)
+    self.write('big.bin', b'a big enough file')
+    self.write('other.bin', b'another big file')
+    # the last sync tries once more, and asks for new URLs
+    self.assertTrue(uploader.finish())
+    self.assertEqual(sorted(server.bucket), ['big.bin', 'other.bin'])
+    self.assertIsNone(uploader.refused)
+
+  def test_what_the_bucket_says_is_shown(self):
+    denied = '<Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>'
+    server = self.server(bucket_min_size=10, bucket_errors={'big.bin': [(403, denied)] * 4})
+    uploader = self.uploader(server)
+    self.write('big.bin', b'a big enough file')
+    self.write('log.txt', b'log\n')
+    self.assertFalse(uploader.finish())
+    # the run's other files still reach the server: a bucket's refusal isn't the server's
+    self.assertIsNone(uploader.refused)
+    self.assertEqual(server.files['log.txt'], b'log\n')
+    problem = uploader.problems()[0]
+    self.assertIn('big.bin', problem)
+    self.assertIn('AccessDenied', problem)
+    self.assertIn('Admin → Storage', problem)
+    self.assertNotIn('X-Amz-Signature', problem)
+
+  def test_the_bucket_is_tried_again_when_it_is_busy(self):
+    busy = '<Error><Code>SlowDown</Code><Message>Please reduce your request rate.</Message></Error>'
+    server = self.server(bucket_min_size=10, bucket_errors={'big.bin': [(503, busy), (500, busy)]})
+    uploader = self.uploader(server)
+    self.write('big.bin', b'a big enough file')
+    self.assertTrue(uploader.finish())
+    self.assertEqual(server.bucket, {'big.bin': b'a big enough file'})
+
+  def test_a_server_that_cant_sign_fails_the_big_files_only(self):
+    refused = (502, {'error': "The server couldn't assume the role arn:aws:iam::1:role/qaboard", 'reason': 'bucket_refused'})
+    server = self.server(bucket_min_size=10)
+    uploader = self.uploader(server, live=['small.txt'])
+    self.write('small.txt', b'small')
+    self.write('big.bin', b'a big enough file')
+    self.assertTrue(uploader.sync())  # learns that the project has a bucket
+    server.plan_errors.extend([refused] * 8)
+    self.assertFalse(uploader.finish())
+    self.assertEqual(sorted(server.files), ['small.txt'])
+    self.assertEqual(server.bucket, {})
+    self.assertIn("assume the role", '\n'.join(uploader.problems()))
+
+  def test_a_quota_stops_the_run_s_files(self):
+    quota = (507, {'error': "The project group/repo used its 500 GB of storage.", 'reason': 'quota_exceeded', 'scope': 'project'})
+    server = self.server(bucket_min_size=10, plan_errors=[quota])
+    uploader = self.uploader(server)
+    self.write('big.bin', b'a big enough file')
+    self.assertFalse(uploader.finish())
+    self.assertIn('500 GB', uploader.refused)
+    self.assertEqual(uploader.problems(), [f"the server doesn't take the run's files: {uploader.refused}"])

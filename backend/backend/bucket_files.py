@@ -1,0 +1,175 @@
+"""
+The files of runs that are in a project's bucket (backend/buckets.py), for what reads files by their path under /s/:
+- nginx, when a file isn't in the server's storage (api/files.py `object_location`)
+- the file browser's listings (`merge_listing`)
+- the server's own readers: pixel values, image and video differences... get a copy (`local_copy`), kept in a small
+  cache ($QABOARD_BUCKET_CACHE_DIR, at most $QABOARD_BUCKET_CACHE_MB)
+
+A file is in a bucket when it is under the folder of a run that says so (outputs.storage_url): nothing here trusts a
+path to say which bucket, or which key.
+"""
+import hashlib
+import logging
+import os
+import threading
+import uuid
+from pathlib import Path
+from typing import NamedTuple, Optional
+
+from . import buckets, config, locations
+from .files import folder_and_parents, normalize
+
+logger = logging.getLogger(__name__)
+
+
+class BucketFile(NamedTuple):
+  bucket: buckets.Bucket
+  key: str         # the object's key; for a folder, the prefix of what it contains, ending with "/"
+  relative: str    # its path in the run's folder, "" for the folder itself
+  project_id: str
+  storage_url: str
+
+
+def cache_dir() -> Path:
+  return Path(os.environ.get('QABOARD_BUCKET_CACHE_DIR') or config.qaboard_data_dir / 'cache' / 'buckets')
+
+
+def cache_max_bytes() -> int:
+  try:
+    return int(float(os.environ.get('QABOARD_BUCKET_CACHE_MB') or 2048) * 1024 * 1024)
+  except ValueError:
+    return 2048 * 1024 * 1024
+
+
+def find(path: str) -> Optional[BucketFile]:
+  """Where `path` (a file or folder in the server's storage, as /s/ names it) is in a bucket, when its run keeps files in one"""
+  # read for every file the storage doesn't have: no query on servers without buckets
+  if not buckets.buckets():
+    return None
+  from .models import Output
+  path = normalize(path)
+  folders = {*folder_and_parents(path), *folder_and_parents(os.path.realpath(path))}
+  folders |= {locations.location_of(folder) for folder in folders}
+  outputs = Output.query.filter(Output.output_dir_override.in_(folders), Output.storage_url.isnot(None)).all()
+  if not outputs:
+    return None
+  output = max(outputs, key=lambda o: (len(str(locations.local_path(o.output_dir_override))), o.id))
+  folder = normalize(str(locations.local_path(output.output_dir_override)))
+  relative = '' if path == folder else os.path.relpath(path if path.startswith(f"{folder}/") else os.path.realpath(path), folder)
+  if relative.startswith('..'):
+    return None
+  project_id = output.batch.ci_commit.project_id
+  bucket = buckets.of_url(output.storage_url, project_id)
+  if bucket is None:
+    return None
+  return BucketFile(bucket, buckets.key_of(output.storage_url, relative), relative, project_id, output.storage_url)
+
+
+def merge_listing(path: str, listing: Optional[dict], max_entries: int) -> Optional[dict]:
+  """
+  A folder's listing (files.list_directory, or None when the server's storage has no such folder) with what the
+  run's bucket has there. None when neither has it. Entries from the bucket say so: "storage": "bucket".
+  """
+  found = find(path)
+  if found is None:
+    return listing
+  prefix = found.key if found.key.endswith('/') else f"{found.key}/"
+  entries = {entry["name"]: entry for entry in (listing or {}).get("entries", [])}
+  truncated = bool((listing or {}).get("truncated"))
+  try:
+    for item in buckets.list_objects(found.bucket, prefix, delimiter='/', limit=max_entries):
+      if len(entries) >= max_entries:
+        truncated = True
+        break
+      if 'prefix' in item:
+        name = item['prefix'][len(prefix):].rstrip('/')
+        if name and name not in entries and not name.startswith('.qaboard-'):
+          entries[name] = {"name": name, "type": "directory", "storage": "bucket"}
+        continue
+      name = item['key'][len(prefix):]
+      if name and name not in entries:
+        entries[name] = {"name": name, "type": "file", "size": item['size'], "storage": "bucket",
+                         **({"mtime": int(item['modified'].timestamp())} if item.get('modified') else {})}
+  except Exception as e:
+    logger.warning("Could not list %s in %s: %s", prefix, found.bucket.url, buckets.describe(e))
+    if listing is None:
+      return None
+    return {**listing, "bucket_error": f"The project's bucket ({found.bucket.url}) couldn't be listed: its files aren't shown."}
+  if listing is None and not entries:
+    return None
+  return {"path": path, "entries": list(entries.values()), "truncated": truncated, "bucket": found.bucket.url}
+
+
+_cache_lock = threading.Lock()
+
+
+def local_copy(path: str) -> Optional[Path]:
+  """
+  A copy on the server of a file that is in a run's bucket, to read it as a file: None when `path` isn't in one.
+  Raises buckets.BucketError when the bucket doesn't give it. Copies are named by the object's ETag: a run that
+  started again never reads its previous attempt's file.
+  """
+  found = find(path)
+  if found is None or not found.relative:
+    return None
+  try:
+    head = buckets.client(found.bucket).head_object(Bucket=found.bucket.name, Key=found.key)
+  except buckets.BucketError:
+    raise
+  except Exception as e:
+    missing = buckets.error_code(e) in ('404', 'NoSuchKey', 'NotFound')
+    raise buckets.BucketError(f"{path} isn't in the project's bucket (anymore)." if missing else f"The project's bucket didn't give the file: {buckets.describe(e)}",
+                              'not_found' if missing else 'bucket_refused', 404 if missing else 502)
+  name = hashlib.sha256(f"{found.bucket.url}\0{found.key}\0{head.get('ETag')}\0{head.get('ContentLength')}".encode()).hexdigest()
+  # readers look at the extension
+  target = cache_dir() / name[:2] / f"{name}{Path(found.key).suffix[:16]}"
+  if target.is_file():
+    try:
+      os.utime(target)
+    except OSError:
+      pass
+    return target
+  target.parent.mkdir(parents=True, exist_ok=True)
+  temporary = target.with_name(f".{uuid.uuid4().hex}.tmp")
+  try:
+    buckets.download_file(found.bucket, found.key, temporary)
+    os.replace(temporary, target)
+  finally:
+    try:
+      os.unlink(temporary)
+    except OSError:
+      pass
+  evict(keep=target)
+  return target
+
+
+def evict(keep: Optional[Path] = None) -> int:
+  """Removes the copies read the longest ago until the cache is under its size. Returns how many"""
+  if not _cache_lock.acquire(blocking=False):
+    return 0
+  try:
+    files = []
+    for folder, _, names in os.walk(cache_dir()):
+      for name in names:
+        file = Path(folder) / name
+        try:
+          st = file.stat()
+        except OSError:
+          continue
+        files.append((st.st_mtime, st.st_size, file))
+    total = sum(size for _, size, _ in files)
+    removed = 0
+    for _, size, file in sorted(files, key=lambda f: f[0]):
+      if total <= cache_max_bytes():
+        break
+      if file == keep:
+        continue
+      try:
+        file.unlink()
+        total -= size
+        removed += 1
+      except OSError:
+        pass
+    return removed
+  finally:
+    _cache_lock.release()

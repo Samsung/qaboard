@@ -145,6 +145,9 @@ ACTIONS = {
   'storage_location.create': Action("Added a storage location", 'storage'),
   'storage_location.update': Action("Changed a storage location", 'storage'),
   'storage_location.delete': Action("Removed a storage location", 'storage'),
+  'bucket.create': Action("Connected a bucket", 'storage', project=True),
+  'bucket.update': Action("Changed a bucket", 'storage', project=True),
+  'bucket.delete': Action("Disconnected a bucket", 'storage', project=True),
   'data_folder.add': Action("Added a data folder", 'storage'),
   'data_folder.remove': Action("Removed a data folder", 'storage'),
   # Jobs
@@ -190,6 +193,8 @@ NOT_AUDITED = {
   'outputs.py:report_output_progress': "ingest: a run's heartbeat",
   'outputs.py:authorize_upload': "ingest: checks a run may send its files",
   'outputs.py:upload_output_file': "ingest: a run's files",
+  'outputs.py:plan_upload': "ingest: where a run sends its big files; nothing changes",
+  'project_storage.py:preview_project_bucket': "reads: the policies to copy for a bucket's settings; nothing is saved or requested",
   'webhooks.py:gitlab_webhook': "git hosts' pushes: deleted branches' batches are audited as batch.delete",
   'webhooks.py:github_webhook': "git hosts' pushes: deleted branches' batches are audited as batch.delete",
   'webhooks.py:gitea_webhook': "git hosts' pushes: deleted branches' batches are audited as batch.delete",

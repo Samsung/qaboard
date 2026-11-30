@@ -476,6 +476,32 @@ object storage mount.
   on image servers hosted elsewhere (`QABOARD_IMAGE_SERVERS`, e.g. SIRC's). nginx keeps the backend's answer for an
   image a minute per image and credentials: access removed takes up to a minute to apply to images. [S]
 
+## Buckets projects bring (`backend/buckets.py`, November 2026)
+Design and the list of what is left: `docs/design/bring-your-own-bucket.md` §5. Known when it shipped:
+- **Tested on moto only** (in the tests, and through the real nginx configuration by hand): never on AWS, R2, MinIO
+  or Ceph. What moto doesn't check is what real storages do: signatures, the signed `Content-Length` and
+  `x-amz-checksum-sha256` being enforced, role assumption (`sts:AssumeRole` with an external id), virtual-host
+  addressing, and `Range` on HEAD. Try each provider before telling its users it works.
+- **The image server (Cantaloupe) doesn't read buckets**: images it tiles (too large for browsers) don't open.
+- **Exports and the storage scan read `Output.output_dir`**: bucket files aren't in exports to a folder or zip, and
+  the scan doesn't see them. Storage usage counts `data.storage` (the client's measure of all files) and doesn't
+  split what the server holds from what the bucket holds.
+- **The server's readers download whole files** from the bucket into a cache (`bucket_files.local_copy`) for pixel
+  values and differences: slow the first time for huge images; the cache is capped by size only.
+- **`*` in `QABOARD_BUCKET_ENDPOINTS`** checks that a host resolves to public addresses when the bucket is saved or
+  previewed, not at each request: DNS that changes later isn't caught.
+- **Every 404 under `/s/` now asks the backend** (it answers without a query when no bucket exists), and bucket
+  files ask it for every read: nothing is cached in nginx. nginx no longer logs missing files (`log_not_found off`).
+- **A run that starts again while its previous attempt still sends** can leave that attempt's objects in the
+  bucket, like files on the server (`ingest-upload-sdk.md` §3 item 6). With `delete: false`, restarted runs always
+  leave their previous objects: names that the new attempt doesn't rewrite still show in the file browser.
+- **Measuring a run's objects when it ends** is a listing per run, in the request that ends it: a slow or unreachable
+  bucket slows the end of runs (20 s timeout, 2 tries), then is skipped.
+- **Old clients' big files** cross the server and hold one of its threads during the copy to the bucket.
+- **No metric and no background re-test**: a key that stops working shows when runs fail, or when an owner clicks Test.
+- **The chart and docker compose weren't run** with these changes: the proxy's `resolver` comes from the pod's or
+  container's `/etc/resolv.conf` (`configure.sh`); check `helm-e2e` and the compose smoke tests.
+
 ## Runners (Kubernetes, Dask on any scheduler, `qa doctor`, November 2026)
 
 Design and follow-ups: [docs/design/kubernetes-runner.md](docs/design/kubernetes-runner.md). Security boundaries are

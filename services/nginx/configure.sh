@@ -19,6 +19,12 @@ case "$(printf %s "${QABOARD_SANDBOX_HTML:-true}" | tr '[:upper:]' '[:lower:]')"
   *) sandbox_html=on ;;
 esac
 echo "map \$host \$qaboard_sandbox_html { default $sandbox_html; }" > /etc/nginx.new/conf.d/qaboard-sandbox-html.conf
+# The DNS servers nginx asks for the hosts it only learns with a request: projects' buckets (/__qaboard/object in
+# snippets/qaboard-files-server.conf). The container's own (Docker's, the cluster's), or $NGINX_RESOLVER
+resolvers="${NGINX_RESOLVER:-$(awk '$1 == "nameserver" { print ($2 ~ /:/ ? "[" $2 "]" : $2) }' /etc/resolv.conf | tr '\n' ' ')}"
+if [ -n "$resolvers" ]; then
+  echo "resolver $resolvers valid=30s;" > /etc/nginx.new/conf.d/qaboard-resolver.conf
+fi
 # Without IPv6 (disabled in the kernel), nginx can't start with "listen [::]:80"
 if [ ! -e /proc/net/if_inet6 ]; then
   sed -i '/^\s*listen\s*\[::\]/d' /etc/nginx.new/conf.d/*.conf

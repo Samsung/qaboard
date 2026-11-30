@@ -86,6 +86,54 @@ class Handler(BaseHTTPRequestHandler):
     if self.command != 'HEAD':
       self.wfile.write(body)
 
+  def bucket_file(self, path):
+    """
+    Like nginx's @qaboard_object (services/nginx/snippets/qaboard-files-server.conf): a file the storage doesn't have
+    may be in its project's bucket. The backend says where (a signed URL), we relay it, without the user's credentials.
+    """
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+      def redirect_request(self, *args, **kwargs):
+        return None
+    headers = {k: v for k, v in self.headers.items() if k.lower() in ('cookie', 'authorization')}
+    ask = urllib.request.Request(f"{self.backend}/api/v1/files/object?path={urllib.parse.quote(path)}", headers=headers, method=self.command)
+    try:
+      urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect).open(ask, timeout=30)
+      return self.error(404, "Not found")
+    except urllib.error.HTTPError as e:
+      if e.code != 302 or not e.headers.get('Location'):
+        return self.error(404 if e.code == 404 else e.code, "Not found" if e.code == 404 else e.read().decode(errors='replace')[:500])
+      location = e.headers['Location']
+    except Exception as e:  # backend down
+      return self.error(502, f"backend: {e}")
+    relayed = {k: v for k, v in self.headers.items() if k.lower() in ('range', 'if-none-match', 'if-modified-since', 'if-range')}
+    try:
+      response = urllib.request.urlopen(urllib.request.Request(location, headers=relayed, method=self.command), timeout=60)
+    except urllib.error.HTTPError as e:
+      if e.code == 304:
+        self.send_response(304)
+        self.cors()
+        self.end_headers()
+        return
+      return self.error(404 if e.code in (403, 404) else 502, "Not found" if e.code in (403, 404) else f"bucket: HTTP {e.code}")
+    except Exception as e:
+      return self.error(502, f"bucket: {e}")
+    with response:
+      self.send_response(response.status)
+      self.cors()
+      for name in ('Content-Type', 'Content-Length', 'Content-Range', 'ETag', 'Last-Modified', 'Accept-Ranges'):
+        if response.headers.get(name):
+          self.send_header(name, response.headers[name])
+      self.send_header('X-Content-Type-Options', 'nosniff')
+      self.end_headers()
+      try:
+        while self.command != 'HEAD':
+          chunk = response.read(1 << 16)
+          if not chunk:
+            break
+          self.wfile.write(chunk)
+      except (BrokenPipeError, ConnectionResetError):
+        self.close_connection = True
+
   def do_GET(self):
     url = urllib.parse.urlsplit(self.path)
     if not url.path.startswith('/s/'):
@@ -103,7 +151,10 @@ class Handler(BaseHTTPRequestHandler):
       if 'application/json' in self.headers.get('Accept', '') or 'view=nginx' not in url.query:
         return self.proxy_listing()
     if not real.is_file():
-      return self.error(404, "Not found")
+      if not real.exists() and 'application/json' in self.headers.get('Accept', ''):
+        # maybe a folder that only the run's bucket has
+        return self.proxy_listing()
+      return self.bucket_file(path)
     size = real.stat().st_size
     start, end = 0, size - 1
     status = 200

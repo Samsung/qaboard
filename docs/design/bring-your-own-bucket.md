@@ -1,0 +1,158 @@
+# Bring your own bucket: projects' files in object storage they own
+
+Status (2026-11-30): built, experimental, announced in the February 2027 notes. This implements option A of
+`docs/design/ingest-upload-sdk.md` §4 ("If the server ever talks to object storage itself"), for what speaks S3's
+API. §1 is what exists and where, §2 the decisions, §3 the threat model, §4 what other tools do and what we took,
+§5 what is left, §6 the plan for quotas (designed, hooks built, nothing enforced).
+User docs: `website/docs/storage/buckets.mdx`; admins: `website/docs/backend-admin/uploads.mdx#buckets`.
+
+## 1. What is built
+
+A project's owners connect a bucket in the project's Admin → Storage. From then on:
+
+```
+qa (CI, laptop)                 QA-Board server                         the project's bucket
+  POST /output/ (storage: upload) ──► chooses the run's folder; remembers
+                                      outputs.storage_url = s3://bucket/prefix/<project>/-/<commit>/output/.../
+  PUT  /output/<id>/files/log.txt ──► index files and small files: the server's storage, as before
+  POST /output/<id>/upload-plan   ──► for each big file: a URL signed for that key, size and SHA-256 (1 h)
+  PUT  <signed URL> ───────────────────────────────────────────────────► the bytes never cross the server
+  POST /output/ (ended)           ──► lists the run's prefix: data.storage_bucket (bytes, as the bucket says)
+
+browser  GET /s/<run folder>/big.png ─► nginx: not in the storage (404) ─► backend /api/v1/files/object:
+                                        access check, then X-Accel-Redirect + a URL signed for that file (15 min)
+                                      ◄─ nginx proxies the bucket: same origin, Range, sandbox headers ◄──────────
+```
+
+| Piece | Where |
+|---|---|
+| The `buckets` table: `scope` (a project, `group/`, `*`), `url` (`s3://bucket/prefix/`), `options` (provider, region, endpoint, credentials kind, role, flags), `secret_encrypted`, `enabled`, `status` (the last test). `outputs.storage_url` | `backend/models/Bucket.py`, `models/Output.py`, migration `b8d0f2a4c6e9` |
+| Everything about a bucket: who may (`policy`), which endpoints (`check_endpoint`), settings (`clean_options`), clients and role credentials (`client_for`), signing (`sign_upload`, `sign_download`), the connection test (`check`), the policies owners copy (`iam_policy`, `trust_policy`), listing, deleting a run's prefix, save/enable/remove with audit events | `backend/buckets.py` |
+| A run's files in a bucket, by their path under `/s/`: which run, which key (`find`), the file browser's listings (`merge_listing`), copies for the server's own readers (`local_copy`, a size-capped cache) | `backend/bucket_files.py` |
+| The API of Admin → Storage: list, preview (policies, no request leaves the server), test, save (tests first), enable/disable, remove; where a project's files go, for `qa doctor`; all buckets, for admins | `backend/api/project_storage.py` |
+| Runs: `storage_url` chosen when the run starts, the previous attempt's objects removed, the upload plan, big files from clients that don't plan passed on to the bucket, the measure when the run ends | `backend/api/outputs.py` (`bucket_url_for`, `plan_upload`, `upload_output_file`, `measure_bucket_files`) |
+| Reads: `/api/v1/files/object` (for nginx, and a 302 for others), listings, `readable_file` (pixel values, differences, videos) | `backend/api/files.py` |
+| Deletes: a run's objects with the run, soft deletes' `ignore`/`filter` applied to keys | `Output.delete_bucket_files` |
+| nginx: `error_page 404 = @qaboard_object` on files, `/__qaboard/object` (internal: proxies the signed URL without the user's headers), the CSP for proxied HTML, the `resolver` | `services/nginx/snippets/qaboard-files.conf`, `qaboard-files-server.conf`, `conf.d/qaboard-files.conf`, `configure.sh` |
+| The client: asks for a plan before whole files, sends planned files with `http_client.put_to_storage` (no token, no cookies, no redirects), shows what the storage said | `qaboard/upload.py` (`_plan`, `_put`), `qaboard/http_client.py` |
+| `qa doctor`: where the project's files go, and whether this machine reaches the bucket | `qaboard/doctor.py` `check_bucket` |
+| The web app: a project's Admin → Storage, Admin → Storage → Buckets | `webapp/src/projectAdmin/` |
+| The admission point of every stored byte, for quotas (§6): returns "yes" today | `backend/quotas.py` |
+| The dev server relays bucket files like nginx; `QABOARD_BUCKET_ENDPOINTS=http://127.0.0.1:5999 uv run scripts/dev.py up` with `moto_server -p 5999` tries it all locally | `docs-media/demo/local-stack/fileserver.py`, `scripts/dev.py` |
+| Tests: the API, runs, reads, deletes and scopes on moto (`backend/integration_tests/test_buckets.py`); the uploader against the fake server, which plans and plays the bucket (`tests/test_upload.py`, `tests/test_active_run.py`); `qa doctor` (`tests/test_doctor.py`); the web app's page | |
+
+## 2. Decisions
+
+| Question | Decision | Why |
+|---|---|---|
+| What goes to the bucket | **Bulk only.** The server keeps every run's index: `log.txt`, the manifests, `metrics.json`, `run.json`, the series (`buckets.INDEX_FILES`), and files under `inline_max` (`QABOARD_INLINE_MAX`, 1 MiB; owners can lower it for their bucket, to 0) | `ingest-upload-sdk.md` §4.1: history, comparisons, the gate and bit accuracy work without the bucket and after its retention. Logs and series are appended to: S3 objects can't grow. The operator pays for a small, predictable index |
+| Where a run says its bulk is | A new column, `outputs.storage_url`, next to `output_dir_override` (the index folder, unchanged) | Every reader of `Output.output_dir` keeps working. Only the readers of bulk files learned something |
+| Which bucket reaches a `storage_url` | The most specific URL match **among the buckets whose scope covers the run's project** | A bucket connected for another project never serves this project's files, whatever URL it claims. Rows are unique per (scope, url): two projects can use buckets with the same name on different storages |
+| A new table, or `storage_locations` | A new table. Locations stay "a URL prefix is mounted at this folder", managed by admins | Locations route everything a project uploads to a folder inside the storage roots; buckets hold credentials, have owners, and take bulk only. Both can apply to one project |
+| How files get to the bucket | Presigned `PUT`, one per file, asked for in batches of 500 (`upload-plan`). The size (`Content-Length`) and the SHA-256 (`x-amz-checksum-sha256`) are signed headers | The bytes don't cross the server; clients hold no credentials; a URL can't be used to store something else or bigger. Not presigned POST: R2 has none. `checksums: false` for storages without them |
+| Old clients | The server takes their big files and passes them on (`upload_file`), then removes its copy | Where files are must not depend on who sent them. No version handshake needed |
+| How files are read | Through nginx, at the same URLs: `X-Accel-Redirect` to an internal location that proxies a short-lived signed URL | Same origin: no CORS to set on buckets (the first thing that goes wrong in other tools' setups), `Range` works, HTML is sandboxed like the storage's, access is checked by the same code, the browser never sees a signed URL. Cost: the bytes cross the proxy. A 302 for large downloads is possible later |
+| Credentials | An access key (encrypted with `backend/encryption.py`, part of key rotation, never returned); or a role the server assumes (AWS), with an external id derived from the server's secret, the scope and the URL; or the server's own identity, for admins only | Roles are the cloud providers' recommendation and leave no long-lived key with us; keys are what on-prem storages and R2 have. The external id is ours and per scope: knowing a role's ARN isn't enough to have the server assume it for another project (confused deputy). The server's own identity would let an owner read whatever it reads |
+| Where the settings live | The boundary in the server's environment (`QABOARD_PROJECT_BUCKETS`, `QABOARD_BUCKET_ENDPOINTS`); the routing in the database, changed by owners | Same rule as storage roots and locations: a stolen session must not move the boundary. Owners type no endpoint: they choose among the listed ones |
+| qaboard.yaml | **No key for buckets** | Whoever can push a commit would move where a project's files go, and the file can't hold a secret. Admins who script use the API |
+| Saving | Always after the test passes; the test does what `qa` and the server will do (a signed PUT with checksum, a ranged GET, a list, a delete) | A bucket that is saved works. Each step that fails says what to fix |
+| Changing bucket | The bucket and prefix of a row never change. A new row takes the new runs (`enabled`, one per scope); the old one stays to read its runs. Removing a row with runs needs `force` | Runs store URLs: nothing is stranded, nothing is copied |
+| Deleting | Runs' objects are deleted with the runs; `delete: false` leaves that to the bucket's lifecycle rules (and removes `s3:DeleteObject` from the policy). A run that starts again removes its previous attempt's objects | Owners choose whether we may delete. Failures never block deleting the run (`data.bucket_left` says why) |
+| The library | boto3 | `ingest-upload-sdk.md` §4.4 named OpenDAL or obstore. For S3 only, boto3 has what we need that they don't make simple: STS role assumption, signing arbitrary headers into a URL, and moto to test against. `buckets.py` keeps to a few calls (sign, put, get, head, list, delete): GCS and Azure with their own APIs would be another implementation of them |
+| Self-hosted S3 for tests | moto, in process and as a server | CI needs no service. Not a quickstart default: the quickstart keeps the server's storage |
+
+## 3. Threat model
+
+| Threat | What stops it |
+|---|---|
+| The server is made to send requests to an internal address (SSRF), through an endpoint | Owners can't type endpoints: AWS's are computed from a validated region, others come from `QABOARD_BUCKET_ENDPOINTS`. With `*`, only HTTPS hosts that resolve to public addresses (checked when saved: DNS that changes later is a known limit, so `*` is for servers whose network is already closed) |
+| nginx is made to proxy somewhere | The URL comes from the backend only (`$upstream_http_x_qaboard_object_url`, in an `internal` location); clients can't set it |
+| The user's session or token leaks to the bucket | The proxy location sends no request headers but Range and conditionals; `put_to_storage` sends no token, no cookies, follows no redirect |
+| A signed URL leaks | It reads one object for 15 minutes, or writes one object of one size and hash for an hour. Never logged (clients log the host only; nginx's access log has no query strings and is off for files) |
+| A project reads another's files by naming its bucket or key | Keys are built by the server from the run's folder (`uploads.run_dir`), never from client text; buckets are looked up per project scope; plans and reads go through the same token and access checks as files on the server |
+| An owner makes the server use credentials it shouldn't | The server's own identity is for admins; roles need our external id in their trust policy |
+| A secret key is read back | Never serialized; encrypted at rest with a key that isn't in the database; audit events record that it changed, not its value |
+| A client stores something else than what it declared | Size and SHA-256 are signed. Content type is forced to `application/octet-stream` at upload and derived from the file's name when served, with `nosniff` and the HTML sandbox |
+| A run fills the bucket | The owner's bill, by the owner's choice; quotas (§6) are where limits will go. The server's own storage only receives files under `inline_max` and the index |
+| The bucket's owner changes objects behind us | They can: it is their storage. Manifests (on the server) still say what the run produced; the SHA-256 of a file read back can be checked against them |
+
+## 4. What other tools do, and what we took
+From their public documentation, as read in November 2026.
+
+- **Weights & Biases (BYOB)**: a bucket per instance or per team, set when the team is created and not changed after;
+  access by cross-account bucket policy (AWS), with a KMS key policy; clients upload and download with presigned
+  URLs; the bucket needs a CORS policy for the web app's origin. *Taken*: presigned transfers, scopes (instance,
+  team, here also project), "test before you save". *Changed*: buckets can be replaced without losing runs; no CORS,
+  since reads are proxied; the policy is generated for the owner's bucket and prefix instead of a template to edit.
+- **MLflow**: the artifact root is a URI per experiment; clients need the cloud credentials themselves, or go
+  through the tracking server's proxy. *Avoided*: credentials on every client; all bytes through the server.
+- **Hugging Face, Comet, Neptune, ClearML**: storage per organization or per upload, with access keys entered in
+  settings or held by clients. *Taken*: nothing new.
+- **Cloud providers' guidance**: roles with an external id for third parties (AWS's confused deputy note), short
+  lifetimes for signed URLs, least-privilege policies scoped to a prefix, checksums on upload, no public buckets.
+  All applied.
+
+## 5. What is left
+Sizes as in `ingest-upload-sdk.md` §3: [S] an hour, [M] a day, [L] more. In order of what blocks users first.
+
+1. **The image server reads the storage only** [M-L]: images too large for browsers (tiled by Cantaloupe) don't
+   open from buckets. Cantaloupe's delegate script can choose `HttpSource` per identifier and ask
+   `/api/v1/files/object?path=` (it signs per method: Cantaloupe sends HEAD then ranged GETs), with a secret shared
+   by the image server and the backend since that request has no user. Not built: no Cantaloupe here to test it on.
+2. **Files over 5 GB** [L]: multipart, with `ingest-upload-sdk.md` §3 item 8 (parts). The plan's answer is per file,
+   so a file can get a list of part URLs and a completion call without changing the rest.
+3. **Commit artifacts** (`qa save-artifacts`) stay on the server [M]: batches the server starts fetch them from it.
+4. **Thumbnails and derived data** for bucket images go through `local_copy` (a download per image, cached) [S-M
+   to measure]: fine for pixel readouts, slow for a page of thumbnails of huge images.
+5. **A 302 for large downloads** [S]: videos and exports through the proxy use its bandwidth. Needs CORS on the
+   bucket for `fetch`, so opt-in per bucket.
+6. **Exports, the storage scan and usage pages** [M]: exports (`api/export_files.py`, `export_to_folder.py`) read
+   `output_dir` and miss bucket files; storage usage shows `data.storage` (what the client measured, all files) and
+   doesn't yet split the server's bytes from the bucket's (`data.storage_bucket` is recorded for it).
+7. **GCS and Azure with their own APIs** [L each]: workload identity federation, signed URLs (V4) and SAS. Today
+   only GCS's S3-compatible access with HMAC keys.
+8. **Server-side encryption options** (SSE-KMS key id per bucket) [S]: buckets' default encryption already applies;
+   a per-bucket key needs the header signed in uploads and `kms:GenerateDataKey`/`Decrypt` in the policy.
+9. **Moving existing runs** into or between buckets [M]: a job that copies and then sets `storage_url`.
+10. **Re-testing buckets in the background** [S]: a daily job that runs `buckets.test` and tells owners before
+    runs fail; a metric for bucket errors in `monitoring.py`.
+11. **The proxy caches nothing**: every read of a bucket file asks the backend and the bucket. An `proxy_cache` keyed
+    by path and credentials, like the image server's access checks, if it shows in latency [M].
+
+## 6. Quotas: the plan
+Not built. What is built for it: one admission point with exact sizes (`backend/quotas.py` `admit`, called by both
+ways a file reaches a run), a refusal code clients already handle (`Reason.QUOTA_EXCEEDED`: 507, shown as is, the
+run's other files stop), and the bucket's own measure of each run (`data.storage_bucket`).
+
+**What a quota is.** A limit in bytes on what a *subject* stores in a *place*:
+
+| | |
+|---|---|
+| Subject | a user, a project, or a group of projects (`team-a/`: the sum of its projects, sub-projects included; `*`: the server) |
+| Place | `server` (the operator's storage: indexes, small files, projects without a bucket) or `bucket` (a project's own: its owners' choice) |
+| Who sets it | admins for `server` quotas of anything, and defaults per user and per project; owners for their project's `bucket` quota and for per-user limits inside their project |
+| Hierarchy | a file is admitted when every subject above it has room: the user, the user in the project, the project, each group above it, the server. The first that refuses is named in the answer (`scope`, `id`, `limit`, `used`) |
+
+**Data model.** A `storage_quotas` table: `subject_type` (user, project, group, user_in_project), `subject_id`,
+`place`, `limit_bytes`, `warn_at` (a fraction), `updated_by`. Usage comes from `storage_usage`, which already
+aggregates per batch and per user and is refreshed by the jobs worker: add `bucket_bytes` (from
+`data.storage_bucket`) next to `bytes`, and derive `server` bytes as `bytes - bucket_bytes` once clients' measure and
+ours agree, else have the server measure the index folder when a run ends.
+
+**Enforcement.**
+- At admission (`quotas.admit`): usage per subject kept in memory per process, refreshed every minute from
+  `storage_usage`, plus what this process admitted since. Soft by design: several processes and runs in flight can
+  overshoot by what they admit in a minute. Good enough to stop a runaway batch; exact accounting would need a
+  reservation row per plan, not worth it first.
+- Plans are admitted as a whole (the sum of their files), so a run isn't half sent.
+- At 80% (`warn_at`): a notice on the project's Storage page and to its owners, through the notifications that exist.
+- Over quota: new files refused with what to do (delete old runs: `storage.garbage` in qaboard.yaml, the Storage
+  usage page; or ask for more). Reads and deletes always work.
+
+**What to decide before building** (for the maintainer):
+1. Whether `server` quotas count deleted runs' leftovers (`deleted_bytes`): yes seems right, they use the disk.
+2. Per-user quotas across projects need users' identity on runs to be the token's (`data.submitted_by`), not the
+   name clients claim (`data.user`): with `ingest.auth: token` it is.
+3. Whether a group's quota is a hard cap or a budget its projects' quotas must fit in.
+4. Shared-storage projects write without asking the server: quotas there can only alert (the storage scan knows
+   their sizes), unless file-system quotas are set by the site.

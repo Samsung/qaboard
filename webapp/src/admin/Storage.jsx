@@ -16,6 +16,7 @@ import { KindsBar } from "./ScanExplorer";
 import { JobDialog, ScheduleDialog, kind_icons } from "./JobForm";
 import { StorageLocations } from "./StorageLocations";
 import { DataFolders } from "./DataFolders";
+import { Buckets } from "./Buckets";
 
 
 // Jobs only run if a worker does: admins must know when none does
@@ -328,6 +329,7 @@ export const Storage = () => {
     </section>
     {starting && <JobDialog kind={starting.kind} initial={starting.initial} title={starting.title} isOpen onClose={() => setStarting(null)}/>}
     <StorageLocations/>
+    <Buckets/>
     <DataFolders/>
     <Scans/>
     <Schedules/>

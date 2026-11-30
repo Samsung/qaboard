@@ -477,6 +477,9 @@ UNAUTHENTICATED_ENDPOINTS = {
   # runs without a storage shared with the server send their files (backend/uploads.py): a token that can send results
   # to the project is always required (ingest_access(require_token=True)), only for runs that are running
   ("outputs.py", "upload_output_file"),
+  # and ask where to send the big ones when their project connected a bucket (backend/buckets.py): the same token,
+  # always (ingest_access(require_token=True)), only for runs that are running
+  ("outputs.py", "plan_upload"),
   # `qa save-artifacts` without a shared storage sends a commit's artifacts (api/commit_artifacts.py): the same token,
   # always, into a folder the server chooses for a commit it already knows
   ("commit_artifacts.py", "upload_commit_artifact"),
@@ -1560,6 +1563,8 @@ PROJECT_CHECKS = {
   "is_authorized_user", "require_project_access", "forbidden_project", "ingest_access", "can", "authorize", "may_manage",
   # who creates projects (backend/projects.py)
   "check_create",
+  # a project's buckets (api/project_storage.py): project.access for a project's, admins for groups' and everyone's
+  "scope_param",
   "get_milestone", "get_collection", "resolved", "managed_account", "check_read_access", "readable_file", "_video_path", "input_path", "github_workflow", "gitlab_project", "jenkins_trigger_access",
 }
 UNCHECKED_PROJECT_ROUTES = {

@@ -1,0 +1,815 @@
+"""
+Buckets projects bring: the big files of their uploaded runs go to an object storage they own and pay for (AWS S3,
+Cloudflare R2, MinIO, Ceph, Garage... what speaks S3's API), not to the server's storage.
+Design, threat model and what's next (quotas): docs/design/bring-your-own-bucket.md.
+
+- **The server keeps the index** of every run in its own storage, as before (backend/uploads.py): log.txt, the
+  manifest, metrics, series, and the files under `inline_max`. Only the other files go to the bucket, at the same
+  relative path: <prefix>/<project>/-/<commit>/output/.../<file>. The run says where: outputs.storage_url.
+- **Clients send files to the bucket themselves**, with URLs the server signs for one file, its size and its SHA-256
+  (plan_upload): the bytes never cross the server, credentials never leave it.
+- **Reads keep their URLs**, /s/<the run's folder>/<file>: when the file isn't in the server's storage, nginx asks
+  where it is (api/files.py `object_location`) and proxies the bucket. Same origin, same access checks, Range works,
+  no CORS to set up on the bucket.
+- **Who**: a project's owners connect a bucket for their project (and its sub-projects), admins for a group or for
+  everyone ("*"). The most specific one takes a project's new runs; the others stay to read the runs already there.
+- **Credentials**: an access key (encrypted, backend/encryption.py, never sent back), or an IAM role the server
+  assumes with an external id it chose (AWS), or the server's own identity (admins only: owners could otherwise make
+  the server read buckets they can't).
+- **Endpoints**: AWS's, and the ones admins list in $QABOARD_BUCKET_ENDPOINTS. Never one a user typed: the server and
+  its proxy send requests there.
+"""
+import base64
+import datetime
+import ipaddress
+import logging
+import mimetypes
+import os
+import re
+import socket
+import threading
+import time
+import uuid
+from dataclasses import dataclass, field
+from typing import Callable, Dict, Iterable, Iterator, List, Optional, Tuple
+from urllib.parse import quote, unquote, urlsplit
+
+from . import clock, encryption
+
+logger = logging.getLogger(__name__)
+
+# Rows are edited rarely and read for every file: each process reads them again after this
+TTL = 30.0  # seconds
+# How long the URLs we sign work. Uploads: a client asks for them just before it sends the files
+UPLOAD_URL_LIFETIME = 3600
+DOWNLOAD_URL_LIFETIME = 900
+# S3 takes at most that in one PUT. Larger files need parts: docs/design/ingest-upload-sdk.md §3 item 8
+MAX_OBJECT_SIZE = 5 * 1024 ** 3
+# How many files one request plans
+MAX_PLANNED_FILES = 1000
+# Files the server always keeps, at the root of a run's folder: what it reads to show runs, compare them and check
+# bit accuracy, and the files runs append to (S3 objects can't grow). qaboard/upload.py APPENDED_FILES, LIVE_FILES
+INDEX_FILES = frozenset({'log.txt', 'series.jsonl', 'media.jsonl', 'series.json', 'run.json', 'metrics.json',
+                         'manifest.outputs.json', 'manifest.inputs.json'})
+PROVIDERS = ('aws', 'r2', 's3')
+CREDENTIALS = ('keys', 'role', 'server')
+BUCKET_NAME = re.compile(r'[a-z0-9][a-z0-9.\-_]{1,61}[a-z0-9]')
+REGION = re.compile(r'[a-z0-9][a-z0-9\-]{0,30}')
+ROLE_ARN = re.compile(r'arn:(aws|aws-cn|aws-us-gov):iam::\d{12}:role/[\w+=,.@\-/]{1,512}')
+OPTION_KEYS = ('provider', 'bucket', 'prefix', 'region', 'endpoint', 'addressing', 'credentials', 'access_key_id',
+               'role_arn', 'external_id', 'checksums', 'delete', 'inline_max')
+
+
+class BucketError(ValueError):
+  """Something about a bucket we refuse or that failed, with what to do"""
+  def __init__(self, message: str, reason: str = 'invalid', status: int = 400):
+    super().__init__(message)
+    self.reason = reason
+    self.status = status
+
+
+# ==========================================
+# What the server's environment decides: the boundary. Routing (the rows) is in the database.
+def policy(environ=os.environ) -> str:
+  """Who connects buckets: `owners` (a project's owners, and admins), `admins`, or `off`. $QABOARD_PROJECT_BUCKETS"""
+  value = (environ.get('QABOARD_PROJECT_BUCKETS') or 'owners').strip().lower()
+  if value in ('off', 'false', 'no', '0', 'none'):
+    return 'off'
+  return value if value in ('owners', 'admins') else 'owners'
+
+
+def allowed_endpoints(environ=os.environ) -> List[str]:
+  """
+  The endpoints of S3-compatible storages buckets can use besides AWS's: $QABOARD_BUCKET_ENDPOINTS, URLs separated by
+  commas or spaces, e.g. "https://minio.example.com https://<account>.r2.cloudflarestorage.com". "*": any public
+  HTTPS endpoint.
+  """
+  return [normalize_endpoint(e) if e != '*' else e for e in re.split(r'[\s,]+', environ.get('QABOARD_BUCKET_ENDPOINTS') or '') if e]
+
+
+def inline_max(environ=os.environ) -> int:
+  """Files smaller than this stay on the server whatever the bucket: $QABOARD_INLINE_MAX, in bytes (1 MiB)"""
+  try:
+    return max(0, int(float(environ.get('QABOARD_INLINE_MAX') or 1024 * 1024)))
+  except ValueError:
+    return 1024 * 1024
+
+
+def normalize_endpoint(endpoint: str) -> str:
+  parts = urlsplit(endpoint.strip())
+  if parts.scheme not in ('http', 'https') or not parts.hostname or parts.username or parts.password or parts.query or parts.fragment or parts.path not in ('', '/'):
+    raise BucketError(f"{endpoint!r} isn't an endpoint like https://s3.example.com: a scheme and a host, nothing else.")
+  return f"{parts.scheme}://{parts.netloc.lower()}"
+
+
+def is_public_host(host: str) -> bool:
+  """Whether a host only resolves to public addresses: not the server's own network, its metadata service..."""
+  try:
+    addresses = {info[4][0] for info in socket.getaddrinfo(host, None)}
+  except (OSError, KeyError):
+    return False
+  return bool(addresses) and all(ipaddress.ip_address(a.split('%')[0]).is_global for a in addresses)
+
+
+def check_endpoint(endpoint: str) -> str:
+  """An endpoint admins allowed, normalized, or a BucketError that says how to allow it"""
+  endpoint = normalize_endpoint(endpoint)
+  allowed = allowed_endpoints()
+  if endpoint in allowed:
+    return endpoint
+  if '*' in allowed and endpoint.startswith('https://') and is_public_host(urlsplit(endpoint).hostname or ''):
+    return endpoint
+  raise BucketError(f"This server doesn't connect to {endpoint}. Its administrators list the S3-compatible storages projects can use in "
+                    "QABOARD_BUCKET_ENDPOINTS; Amazon S3 needs no endpoint.", 'endpoint_not_allowed')
+
+
+# ==========================================
+# Rows, as the rest of the server uses them
+@dataclass(frozen=True)
+class Bucket:
+  id: Optional[int]
+  scope: str
+  url: str
+  options: dict
+  secret_encrypted: Optional[str] = field(default=None, repr=False)
+  enabled: bool = True
+  version: str = ''  # changes when the row does: clients are cached per version
+
+  @property
+  def name(self) -> str:
+    return self.options['bucket']
+
+  @property
+  def prefix(self) -> str:
+    """Where our files are in the bucket: "" or "some/folder/" """
+    return self.options.get('prefix') or ''
+
+  @property
+  def inline_max(self) -> int:
+    own = self.options.get('inline_max')
+    return min(inline_max(), int(own)) if isinstance(own, int) and own >= 0 else inline_max()
+
+  @property
+  def deletes(self) -> bool:
+    return self.options.get('delete', True) is not False
+
+
+_cache = {"expires": 0.0, "buckets": ()}
+_clients: Dict[tuple, tuple] = {}
+_clients_lock = threading.Lock()
+
+
+def invalidate() -> None:
+  _cache["expires"] = 0.0
+
+
+def of_row(row) -> Bucket:
+  return Bucket(id=row.id, scope=row.scope, url=row.url, options=dict(row.options or {}), secret_encrypted=row.secret_encrypted,
+                enabled=bool(row.enabled), version=str(row.updated_at))
+
+
+def buckets() -> Tuple[Bucket, ...]:
+  now = time.monotonic()
+  if now >= _cache["expires"]:
+    try:
+      from .models import Bucket as Row
+      loaded = tuple(of_row(row) for row in Row.query.all())
+    except Exception as e:  # e.g. before the migration: the server works without
+      logger.warning("Could not read the buckets: %s", e)
+      try:
+        from .database import db_session
+        db_session.rollback()
+      except Exception:
+        pass
+      loaded = ()
+    _cache.update(expires=now + TTL, buckets=loaded)
+  return _cache["buckets"]
+
+
+def covers(scope: str, project_id: str) -> int:
+  """How specifically a bucket's scope names a project: 0 when it doesn't. Like locations.matches"""
+  from .locations import matches
+  return matches(scope, project_id.strip('/'))
+
+
+def for_project(project_id: str) -> Optional[Bucket]:
+  """Where the big files of the project's new runs go: the most specific enabled bucket, None for the server's storage"""
+  if policy() == 'off' or not project_id:
+    return None
+  scored = [(covers(b.scope, project_id), b.id or 0, b) for b in buckets() if b.enabled]
+  scored = [s for s in scored if s[0]]
+  return max(scored, key=lambda s: s[:2])[2] if scored else None
+
+
+def of_url(storage_url: Optional[str], project_id: str) -> Optional[Bucket]:
+  """
+  The bucket that reaches a run's storage_url. Only among those for the run's project: a bucket someone connects for
+  another project never serves this one's files, whatever URL it claims.
+  """
+  if not storage_url:
+    return None
+  found = [b for b in buckets() if storage_url.startswith(b.url) and covers(b.scope, project_id)]
+  return max(found, key=lambda b: (len(b.url), b.enabled, covers(b.scope, project_id), b.id or 0), default=None)
+
+
+def run_storage_url(bucket: Bucket, relative_dir: str) -> str:
+  """What a run stores: its folder in the bucket, as a URL ending with "/". `relative_dir`: its folder in the server's storage, from its root"""
+  return f"{bucket.url}{quote(relative_dir.strip('/'))}/"
+
+
+def key_of(storage_url: str, path: str = '') -> str:
+  """The key of a run's file (or with no `path`, the prefix of its files, ending with "/") from the run's storage_url"""
+  parts = urlsplit(storage_url)
+  return f"{unquote(parts.path).lstrip('/')}{path}"
+
+
+def is_index_file(path: str) -> bool:
+  return path in INDEX_FILES
+
+
+def goes_to_bucket(bucket: Bucket, path: str, size: int) -> bool:
+  """Whether a run's whole file is kept in the bucket rather than by the server"""
+  return not is_index_file(path) and size >= bucket.inline_max
+
+
+# ==========================================
+# Talking to the storage
+def secret_of(bucket: Bucket) -> Optional[str]:
+  if not bucket.secret_encrypted:
+    return None
+  try:
+    return encryption.decrypt(bucket.secret_encrypted)
+  except Exception as e:
+    raise BucketError(f"The server can't read the bucket's secret key anymore ({e}). Enter it again in the project's Admin → Storage.", 'secret_unreadable', 500)
+
+
+def _config(options: dict, **more):
+  from botocore.config import Config
+  return Config(
+    signature_version='s3v4',
+    s3={'addressing_style': options.get('addressing') or ('virtual' if options.get('provider') == 'aws' else 'path')},
+    # only checksums we ask for: other storages than AWS refuse the ones recent SDKs add
+    request_checksum_calculation='when_required', response_checksum_validation='when_required',
+    connect_timeout=5, read_timeout=20, retries={'max_attempts': 2, 'mode': 'standard'},
+    **more,
+  )
+
+
+def _session_credentials(options: dict, secret: Optional[str]) -> Tuple[dict, Optional[float]]:
+  """(what boto3.client takes as credentials, when they expire: a timestamp or None)"""
+  kind = options.get('credentials')
+  if kind == 'keys':
+    return {"aws_access_key_id": options.get('access_key_id'), "aws_secret_access_key": secret}, None
+  if kind == 'role':
+    import boto3
+    sts = boto3.client('sts', region_name=options.get('region') or 'us-east-1', config=_config({}))
+    try:
+      assumed = sts.assume_role(RoleArn=options['role_arn'], ExternalId=options['external_id'], RoleSessionName='qaboard', DurationSeconds=3600)['Credentials']
+    except Exception as e:
+      raise BucketError(f"The server couldn't assume the role {options.get('role_arn')}: {describe(e)}", 'role_not_assumed', 502)
+    return ({"aws_access_key_id": assumed['AccessKeyId'], "aws_secret_access_key": assumed['SecretAccessKey'], "aws_session_token": assumed['SessionToken']},
+            assumed['Expiration'].timestamp())
+  return {}, None  # the server's own identity: boto3's default chain
+
+
+def client_for(options: dict, secret: Optional[str] = None, cache_key: Optional[tuple] = None):
+  """
+  An S3 client for a bucket's options. Kept per row version: signing is local, but clients are slow to make, and a
+  role's credentials take a request. Role credentials are renewed while the URLs we sign can still live.
+  """
+  import boto3
+  now = time.time()
+  if cache_key is not None:
+    with _clients_lock:
+      cached = _clients.get(cache_key)
+    if cached and (cached[1] is None or cached[1] - now > UPLOAD_URL_LIFETIME / 2):
+      return cached[0]
+  credentials, expires = _session_credentials(options, secret)
+  client = boto3.client('s3', region_name=options.get('region') or 'us-east-1', endpoint_url=options.get('endpoint') or None,
+                        config=_config(options), **credentials)
+  if cache_key is not None:
+    with _clients_lock:
+      for key in [k for k in _clients if k[0] == cache_key[0] and k != cache_key]:
+        del _clients[key]
+      _clients[cache_key] = (client, expires)
+  return client
+
+
+def client(bucket: Bucket):
+  return client_for(bucket.options, secret_of(bucket), cache_key=(bucket.id, bucket.version) if bucket.id is not None else None)
+
+
+def describe(error: Exception) -> str:
+  """An S3 error in one line, without anything secret"""
+  response = getattr(error, 'response', None)
+  if isinstance(response, dict) and response.get('Error'):
+    code, message = response['Error'].get('Code'), response['Error'].get('Message')
+    return f"{code}: {message}" if message else str(code)
+  return f"{type(error).__name__}: {error}"
+
+
+def error_code(error: Exception) -> Optional[str]:
+  response = getattr(error, 'response', None)
+  return str(response['Error'].get('Code')) if isinstance(response, dict) and response.get('Error') else None
+
+
+def content_type_of(path: str) -> str:
+  """What browsers are told a file is: from its name, like nginx does for the server's files, never from what was uploaded"""
+  return mimetypes.guess_type(path)[0] or 'application/octet-stream'
+
+
+def sign_upload(bucket: Bucket, key: str, size: int, sha256: Optional[str] = None) -> dict:
+  """
+  {"url", "headers"} to PUT one object: exactly `size` bytes (signed: the storage refuses another size), and with
+  `sha256` (hexadecimal) the storage checks what it received. Nothing else can be written with it.
+  """
+  params = {"Bucket": bucket.name, "Key": key, "ContentLength": size, "ContentType": 'application/octet-stream'}
+  headers = {"Content-Type": 'application/octet-stream'}
+  if sha256 and bucket.options.get('checksums', True) is not False:
+    params["ChecksumSHA256"] = base64.b64encode(bytes.fromhex(sha256)).decode()
+    headers["x-amz-checksum-sha256"] = params["ChecksumSHA256"]
+  url = client(bucket).generate_presigned_url('put_object', Params=params, ExpiresIn=UPLOAD_URL_LIFETIME)
+  return {"url": url, "headers": headers}
+
+
+def sign_download(bucket: Bucket, key: str, method: str = 'GET', lifetime: int = DOWNLOAD_URL_LIFETIME) -> str:
+  """A URL that reads one object (GET, or HEAD: URLs are signed per method)"""
+  if method == 'HEAD':
+    return client(bucket).generate_presigned_url('head_object', Params={"Bucket": bucket.name, "Key": key}, ExpiresIn=lifetime)
+  params = {"Bucket": bucket.name, "Key": key, "ResponseContentType": content_type_of(key)}
+  return client(bucket).generate_presigned_url('get_object', Params=params, ExpiresIn=lifetime)
+
+
+def upload_file(bucket: Bucket, key: str, path) -> None:
+  """Sends a file the server received to the bucket: for clients that don't know about buckets"""
+  try:
+    client(bucket).upload_file(str(path), bucket.name, key, ExtraArgs={"ContentType": 'application/octet-stream'})
+  except BucketError:
+    raise
+  except Exception as e:
+    raise BucketError(f"The project's bucket refused the file: {describe(e)}", 'bucket_refused', 502)
+
+
+def download_file(bucket: Bucket, key: str, path) -> None:
+  try:
+    client(bucket).download_file(bucket.name, key, str(path))
+  except BucketError:
+    raise
+  except Exception as e:
+    missing = error_code(e) in ('404', 'NoSuchKey', 'NotFound')
+    raise BucketError(f"The file isn't in the project's bucket (anymore): {key}" if missing else f"The project's bucket didn't give the file: {describe(e)}",
+                      'not_found' if missing else 'bucket_refused', 404 if missing else 502)
+
+
+def list_objects(bucket: Bucket, prefix: str, delimiter: Optional[str] = None, limit: int = 100_000) -> Iterator[dict]:
+  """The objects under a prefix: {"key", "size", "modified"}; with a delimiter, also {"prefix"} for the "folders" """
+  paginator = client(bucket).get_paginator('list_objects_v2')
+  params = {"Bucket": bucket.name, "Prefix": prefix, **({"Delimiter": delimiter} if delimiter else {})}
+  count = 0
+  for page in paginator.paginate(**params):
+    for folder in page.get('CommonPrefixes') or []:
+      yield {"prefix": folder['Prefix']}
+    for item in page.get('Contents') or []:
+      yield {"key": item['Key'], "size": item['Size'], "modified": item.get('LastModified')}
+      count += 1
+      if count >= limit:
+        return
+
+
+def usage(bucket: Bucket, prefix: str) -> dict:
+  """{"files", "bytes"} under a prefix"""
+  files = size = 0
+  for item in list_objects(bucket, prefix):
+    files += 1
+    size += item['size']
+  return {"files": files, "bytes": size}
+
+
+def delete_prefix(bucket: Bucket, prefix: str, keep: Optional[Callable[[str], bool]] = None) -> int:
+  """
+  Deletes the objects under a prefix (a run's files), except those `keep(path under the prefix)` says to. Returns how
+  many. Never a whole bucket or project: prefixes are runs' or commits' folders, as the server made them.
+  """
+  if not prefix.endswith('/') or prefix.count('/') < 3:
+    raise BucketError(f"Not deleting {prefix!r}: not a run's folder.")
+  s3 = client(bucket)
+  deleted = 0
+  batch: List[dict] = []
+
+  def flush():
+    nonlocal deleted, batch
+    if batch:
+      answer = s3.delete_objects(Bucket=bucket.name, Delete={"Objects": batch, "Quiet": True})
+      errors = answer.get('Errors') or []
+      if errors:
+        raise BucketError(f"The bucket refused to delete {len(errors)} files: {errors[0].get('Code')}: {errors[0].get('Message')}", 'bucket_refused', 502)
+      deleted += len(batch)
+      batch = []
+
+  for item in list_objects(bucket, prefix):
+    if keep is not None and keep(item['key'][len(prefix):]):
+      continue
+    batch.append({"Key": item['key']})
+    if len(batch) == 1000:
+      flush()
+  flush()
+  return deleted
+
+
+# ==========================================
+# The connection test: what Admin → Storage runs before it saves, step by step, each with what to fix
+def check(options: dict, secret: Optional[str]) -> dict:
+  """
+  Tries everything QA-Board does with the bucket, on a temporary object under its prefix: write it through a signed
+  URL like `qa` does, read part of it, list it, delete it. Returns {"ok", "at", "steps": [{"id", "label", "ok",
+  "error", "hint"}]}: the first step that fails stops the test.
+  """
+  import requests
+  steps: List[dict] = []
+  probe = Bucket(id=None, scope='', url=url_of(options), options=options, secret_encrypted=None)
+  key = f"{probe.prefix}.qaboard-connection-test/{uuid.uuid4().hex}.txt"
+  body = b"QA-Board connection test: safe to delete.\n"
+  import hashlib
+  sha256 = hashlib.sha256(body).hexdigest()
+  state: dict = {}
+
+  def step(id_: str, label: str, run: Callable[[], None], hint: Callable[[Exception], str]) -> bool:
+    try:
+      run()
+    except Exception as e:
+      message = str(e) if isinstance(e, BucketError) else describe(e)
+      steps.append({"id": id_, "label": label, "ok": False, "error": message, "hint": hint(e)})
+      return False
+    steps.append({"id": id_, "label": label, "ok": True})
+    return True
+
+  def connect():
+    state['s3'] = client_for(options, secret)
+
+  def write():
+    probe_client = state['s3']
+    params = {"Bucket": probe.name, "Key": key, "ContentLength": len(body), "ContentType": 'application/octet-stream'}
+    headers = {"Content-Type": 'application/octet-stream'}
+    if options.get('checksums', True) is not False:
+      params["ChecksumSHA256"] = base64.b64encode(bytes.fromhex(sha256)).decode()
+      headers["x-amz-checksum-sha256"] = params["ChecksumSHA256"]
+    url = probe_client.generate_presigned_url('put_object', Params=params, ExpiresIn=300)
+    answer = requests.put(url, data=body, headers=headers, timeout=(5, 20), allow_redirects=False)
+    if answer.status_code >= 300:
+      raise BucketError(f"HTTP {answer.status_code}: {s3_error_text(answer.text)}")
+    state['written'] = True
+
+  def read():
+    url = state['s3'].generate_presigned_url('get_object', Params={"Bucket": probe.name, "Key": key}, ExpiresIn=300)
+    answer = requests.get(url, headers={"Range": "bytes=0-7"}, timeout=(5, 20), allow_redirects=False)
+    if answer.status_code != 206 or answer.content != body[:8]:
+      raise BucketError(f"HTTP {answer.status_code} for a Range request" + (f": {s3_error_text(answer.text)}" if answer.status_code >= 300 else " (expected 206 with the first 8 bytes)"))
+
+  def listing():
+    found = [item for item in state['s3'].list_objects_v2(Bucket=probe.name, Prefix=key, MaxKeys=5).get('Contents') or []]
+    if not any(item['Key'] == key for item in found):
+      raise BucketError("The file we just wrote isn't listed.")
+
+  def delete():
+    state['s3'].delete_object(Bucket=probe.name, Key=key)
+    state['written'] = False
+
+  where = f"arn:aws:s3:::{probe.name}/{probe.prefix}*"
+  denied = lambda action: lambda e: (  # noqa: E731
+    f"Allow {action} on {where} for these credentials: copy the policy below." if 'AccessDenied' in str(e) or '403' in str(e)
+    else "Check the bucket's name and region." if any(code in str(e) for code in ('NoSuchBucket', 'PermanentRedirect', '301', 'AuthorizationHeaderMalformed', 'IllegalLocationConstraint'))
+    else "Check the access key and its secret." if any(code in str(e) for code in ('InvalidAccessKeyId', 'SignatureDoesNotMatch'))
+    else "Check that the server reaches the storage (its endpoint, the server's network and proxy)."
+  )
+  try:
+    ok = (
+      step('connect', "Get credentials", connect, lambda e: "Check the role's trust policy: it must allow the server's identity, with the external id shown here." if options.get('credentials') == 'role' else "Check the credentials.")
+      and step('write', "Write a file with a signed URL, like `qa` does", write, lambda e: (
+        "The storage refused the SHA-256 checksum: turn off \"Check uploads with SHA-256\" if it doesn't support them." if 'checksum' in str(e).lower() and options.get('checksums', True) is not False
+        else denied('s3:PutObject')(e)))
+      and step('read', "Read part of it (Range)", read, denied('s3:GetObject'))
+      and step('list', "List the files", listing, denied('s3:ListBucket'))
+    )
+    if ok and options.get('delete', True) is not False:
+      ok = step('delete', "Delete it", delete, denied('s3:DeleteObject'))
+  finally:
+    if state.get('written'):
+      try:
+        state['s3'].delete_object(Bucket=probe.name, Key=key)
+      except Exception:
+        pass  # the bucket's owner sees .qaboard-connection-test/, which says what it is
+  return {"ok": bool(ok), "at": clock.utcnow().isoformat() + 'Z', "steps": steps}
+
+
+def s3_error_text(text: str) -> str:
+  """<Code> and <Message> of S3's XML errors"""
+  code = re.search(r'<Code>([^<]*)</Code>', text or '')
+  message = re.search(r'<Message>([^<]*)</Message>', text or '')
+  if code:
+    return f"{code.group(1)}: {message.group(1)}" if message else code.group(1)
+  return (text or '').strip()[:200]
+
+
+# ==========================================
+# What owners copy into their cloud's console
+def iam_policy(options: dict) -> dict:
+  """The least the credentials need: the files under the prefix, and listing them"""
+  bucket, prefix = options['bucket'], options.get('prefix') or ''
+  actions = ["s3:PutObject", "s3:GetObject", *(["s3:DeleteObject"] if options.get('delete', True) is not False else [])]
+  listing = {"Sid": "QABoardList", "Effect": "Allow", "Action": ["s3:ListBucket", "s3:GetBucketLocation"], "Resource": f"arn:aws:s3:::{bucket}"}
+  if prefix:
+    listing["Condition"] = {"StringLike": {"s3:prefix": [f"{prefix}*"]}}
+    # GetBucketLocation takes no prefix
+    listing["Action"] = ["s3:ListBucket"]
+  return {"Version": "2012-10-17", "Statement": [
+    {"Sid": "QABoardFiles", "Effect": "Allow", "Action": actions, "Resource": f"arn:aws:s3:::{bucket}/{prefix}*"},
+    listing,
+  ]}
+
+
+def trust_policy(options: dict, principal: Optional[str]) -> dict:
+  """Who can assume the role: this server, and only saying the external id we made for this bucket (no confused deputy)"""
+  return {"Version": "2012-10-17", "Statement": [{
+    "Effect": "Allow", "Principal": {"AWS": principal or "<the QA-Board server's AWS identity: ask its administrators>"},
+    "Action": "sts:AssumeRole", "Condition": {"StringEquals": {"sts:ExternalId": options.get('external_id')}},
+  }]}
+
+
+_identity = {"expires": 0.0, "arn": None}
+
+
+def server_identity() -> Optional[str]:
+  """The server's own AWS identity (an ARN), what roles must trust: None when it has none. Asked at most every 10 minutes"""
+  now = time.monotonic()
+  if now < _identity["expires"]:
+    return _identity["arn"]
+  arn = None
+  try:
+    import boto3
+    from botocore.config import Config
+    arn = boto3.client('sts', region_name=os.environ.get('AWS_REGION') or os.environ.get('AWS_DEFAULT_REGION') or 'us-east-1',
+                       config=Config(connect_timeout=2, read_timeout=3, retries={'max_attempts': 1})).get_caller_identity().get('Arn')
+    # "arn:aws:sts::123:assumed-role/name/session" is trusted as the role itself
+    assumed = re.fullmatch(r'arn:([\w-]+):sts::(\d+):assumed-role/([^/]+)/.*', arn or '')
+    if assumed:
+      arn = f"arn:{assumed.group(1)}:iam::{assumed.group(2)}:role/{assumed.group(3)}"
+  except Exception as e:
+    logger.debug("The server has no AWS identity: %s", e)
+  _identity.update(expires=now + 600, arn=arn)
+  return arn
+
+
+# ==========================================
+# Changes, from the project's Admin → Storage and the admin API. Callers commit.
+def url_of(options: dict) -> str:
+  return f"s3://{options['bucket']}/{options.get('prefix') or ''}"
+
+
+def endpoint_of(options: dict) -> str:
+  """Where clients send the bucket's files: the storage's endpoint, AWS's for the bucket's region"""
+  if options.get('endpoint'):
+    return options['endpoint']
+  region = options.get('region') or 'us-east-1'
+  return f"https://s3.{region}.amazonaws.com{'.cn' if region.startswith('cn-') else ''}"
+
+
+def check_scope(scope) -> str:
+  if not isinstance(scope, str) or not scope.strip():
+    raise BucketError("Which projects is the bucket for? A project's id, a group's (`team-a/`) or \"*\".")
+  scope = scope.strip()
+  if scope != '*' and (scope.startswith('/') or '//' in scope or any(part in ('.', '..') for part in scope.split('/'))):
+    raise BucketError(f"{scope!r} isn't a project's id, a group's (`team-a/`) or \"*\".")
+  return scope
+
+
+def clean_options(body: dict, existing: Optional[dict] = None, admin: bool = False, scope: str = '', preview: bool = False) -> dict:
+  """
+  A bucket's options from what the form sent, checked. `existing`: the row's, when it is changed: what identifies
+  where runs are (bucket, prefix) can't change, and its external id stays.
+  """
+  if not isinstance(body, dict):
+    raise BucketError("The bucket's settings are an object.")
+  existing = existing or {}
+  provider = str(body.get('provider') or existing.get('provider') or 'aws').lower()
+  if provider not in PROVIDERS:
+    raise BucketError(f"Unknown provider {provider!r}: one of {', '.join(PROVIDERS)}.")
+  bucket = str(body.get('bucket') or existing.get('bucket') or '').strip()
+  if not BUCKET_NAME.fullmatch(bucket):
+    raise BucketError("The bucket's name is missing or isn't a valid one: 3 to 63 lowercase letters, digits, \"-\" and \".\". Just the name, without s3://.")
+  prefix = str(body.get('prefix') if 'prefix' in body else existing.get('prefix') or '').strip().strip('/')
+  if prefix and (len(prefix) > 512 or '\\' in prefix or any(part in ('', '.', '..') for part in prefix.split('/')) or not re.fullmatch(r"[\w\-./=@+ ]+", prefix)):
+    raise BucketError("The folder in the bucket (prefix) is like `qaboard` or `teams/vision/qaboard`: letters, digits, \"-\", \"_\", \".\" and \"/\".")
+  prefix = f"{prefix}/" if prefix else ''
+  if existing and (bucket != existing.get('bucket') or prefix != (existing.get('prefix') or '')):
+    raise BucketError("Runs say which bucket and folder their files are in: they can't change. Connect another bucket instead: this one stays to read its runs.")
+  region = str(body.get('region') if 'region' in body else existing.get('region') or '').strip().lower()
+  endpoint = str(body.get('endpoint') if 'endpoint' in body else existing.get('endpoint') or '').strip()
+  if provider == 'aws':
+    if endpoint:
+      raise BucketError("Amazon S3 needs no endpoint: choose \"S3-compatible\" for another storage.")
+    if not REGION.fullmatch(region):
+      raise BucketError("Which AWS region is the bucket in? e.g. eu-west-1.")
+  else:
+    if not endpoint:
+      raise BucketError("The storage's endpoint is missing, e.g. https://<account id>.r2.cloudflarestorage.com or https://minio.example.com.")
+    endpoint = check_endpoint(endpoint)
+    region = region or ('auto' if provider == 'r2' else 'us-east-1')
+    if not REGION.fullmatch(region):
+      raise BucketError(f"{region!r} isn't a region's name.")
+  addressing = str(body.get('addressing') if 'addressing' in body else existing.get('addressing') or '').strip().lower()
+  if addressing not in ('', 'path', 'virtual'):
+    raise BucketError("Addressing is `path` (https://endpoint/bucket/key) or `virtual` (https://bucket.endpoint/key).")
+  credentials = str(body.get('credentials') or existing.get('credentials') or 'keys').lower()
+  if credentials not in CREDENTIALS:
+    raise BucketError(f"Credentials are one of {', '.join(CREDENTIALS)}.")
+  options = {"provider": provider, "bucket": bucket, "prefix": prefix, "region": region, "credentials": credentials}
+  if endpoint:
+    options["endpoint"] = endpoint
+  if addressing:
+    options["addressing"] = addressing
+  if credentials == 'keys':
+    access_key_id = str(body.get('access_key_id') or existing.get('access_key_id') or '').strip()
+    if not re.fullmatch(r'[\w\-+=/.]{3,128}', access_key_id) and not (preview and not access_key_id):
+      raise BucketError("The access key id is missing.")
+    options["access_key_id"] = access_key_id
+  elif credentials == 'role':
+    if provider != 'aws':
+      raise BucketError("Roles are for Amazon S3: other storages take an access key.")
+    role_arn = str(body.get('role_arn') or existing.get('role_arn') or '').strip()
+    # the form shows the trust policy (which needs no ARN) before the role exists
+    if not ROLE_ARN.fullmatch(role_arn) and not (preview and not role_arn):
+      raise BucketError("The role's ARN is like arn:aws:iam::123456789012:role/qaboard.")
+    options["role_arn"] = role_arn
+    # ours, never the user's: who knows a role's ARN can't make the server assume it for another project
+    options["external_id"] = existing.get('external_id') or external_id_for(scope, url_of(options))
+  elif not admin:
+    raise BucketError("Only the server's administrators connect buckets with the server's own identity.", 'forbidden', 403)
+  for flag in ('checksums', 'delete'):
+    value = body.get(flag, existing.get(flag, True))
+    if not isinstance(value, bool):
+      raise BucketError(f"`{flag}` is true or false.")
+    if not value:
+      options[flag] = False
+  smallest = body.get('inline_max', existing.get('inline_max'))
+  if smallest is not None:
+    if isinstance(smallest, bool) or not isinstance(smallest, int) or smallest < 0:
+      raise BucketError("`inline_max` is a size in bytes: the server keeps the files smaller than it. 0: only the run's log, metrics and manifest.")
+    if smallest > inline_max():
+      raise BucketError(f"`inline_max` can't be above the server's ({inline_max()} bytes): its administrators decide how much it keeps at most.")
+    options["inline_max"] = smallest
+  return options
+
+
+def external_id_for(scope: str, url: str) -> str:
+  """
+  The external id a role must require of the server, for a bucket of a scope: the same before and after it is
+  saved (owners write it in the role's trust policy, then test), different for every scope, and not guessable.
+  """
+  import hashlib
+  import hmac
+  from backend import app
+  key = str(app.config.get('SECRET_KEY') or '').encode()
+  return f"qaboard-{hmac.new(key, f'bucket-external-id\0{scope}\0{url}'.encode(), hashlib.sha256).hexdigest()[:32]}"
+
+
+def rows(scope: Optional[str] = None):
+  from .models import Bucket as Row
+  query = Row.query
+  if scope is not None:
+    query = query.filter(Row.scope == scope)
+  return query.order_by(Row.enabled.desc(), Row.id.desc()).all()
+
+
+def runs_in(row) -> int:
+  """How many runs say their files are in a bucket"""
+  from .models import Output
+  return Output.query.filter(Output.storage_url.startswith(row.url, autoescape=True)).count()
+
+
+def save(scope: str, body: dict, user: Optional[str] = None, admin: bool = False, row=None, record: Optional[Callable] = None):
+  """
+  Connects a bucket for `scope` (or changes `row`), after testing it: (row, the test's result). Not saved when the test
+  fails. The scope's other buckets stop taking new runs.
+  """
+  from backend import db_session
+  from .models import Bucket as Row
+  from .audit import audit
+  scope = check_scope(scope)
+  existing = dict(row.options or {}) if row is not None else None
+  options = clean_options(body, existing, admin=admin, scope=scope)
+  secret = body.get('secret_access_key')
+  if options['credentials'] == 'keys':
+    if secret is not None and not isinstance(secret, str):
+      raise BucketError("The secret access key is text.")
+    if not secret or not secret.strip():
+      # kept when the key it goes with didn't change
+      if row is None or not row.secret_encrypted or options.get('access_key_id') != (existing or {}).get('access_key_id') or options.get('endpoint') != (existing or {}).get('endpoint'):
+        raise BucketError("The secret access key is missing.")
+      secret = encryption.decrypt(row.secret_encrypted)
+    secret = secret.strip()
+  else:
+    secret = None
+  url = url_of(options)
+  if row is None and Row.query.filter(Row.scope == scope, Row.url == url).one_or_none() is not None:
+    raise BucketError(f"{url} is already connected for {scope}: change it instead.", 'exists', 409)
+  result = check(options, secret)
+  if not result['ok']:
+    return None, result
+  encrypted = encryption.encrypt(secret) if secret else None
+  if row is None:
+    row = Row(scope=scope, url=url, options=options, secret_encrypted=encrypted, enabled=True, status=result, created_by=user)
+    db_session.add(row)
+    db_session.flush()
+    action, changes = 'bucket.create', None
+  else:
+    changes = {key: {"from": existing.get(key), "to": options.get(key)} for key in OPTION_KEYS if (existing or {}).get(key) != options.get(key)}
+    if encrypted and secret != (encryption.decrypt(row.secret_encrypted) if row.secret_encrypted else None):
+      changes["secret_access_key"] = {"from": "(hidden)", "to": "(changed)"}
+    if not row.enabled:
+      changes["enabled"] = {"from": False, "to": True}
+    row.options, row.secret_encrypted, row.status, row.enabled = options, encrypted, result, True
+    row.updated_at = clock.utcnow()
+    action = 'bucket.update'
+  # one bucket per scope takes the new runs
+  for other in Row.query.filter(Row.scope == scope, Row.id != row.id, Row.enabled.is_(True)).all():
+    other.enabled = False
+    (record or audit)('bucket.update', target_type='bucket', target_id=other.id, target_label=other.url, project_id=_project(scope),
+           changes={"enabled": {"from": True, "to": False}}, meta={"scope": scope, "replaced_by": url})
+  if action == 'bucket.create' or changes:
+    (record or audit)(action, target_type='bucket', target_id=row.id, target_label=url, project_id=_project(scope),
+           **({"changes": changes} if changes else {}), meta={"scope": scope, **{k: options.get(k) for k in ('provider', 'region', 'endpoint', 'credentials') if options.get(k)}})
+  invalidate()
+  return row, result
+
+
+def set_enabled(row, enabled: bool, record: Optional[Callable] = None) -> None:
+  """Whether the scope's new runs go to the bucket. Its runs stay readable either way"""
+  from .models import Bucket as Row
+  from .audit import audit
+  if bool(row.enabled) == enabled:
+    return
+  if enabled:
+    for other in Row.query.filter(Row.scope == row.scope, Row.id != row.id, Row.enabled.is_(True)).all():
+      other.enabled = False
+  row.enabled = enabled
+  (record or audit)('bucket.update', target_type='bucket', target_id=row.id, target_label=row.url, project_id=_project(row.scope),
+                    changes={"enabled": {"from": not enabled, "to": enabled}}, meta={"scope": row.scope})
+  invalidate()
+
+
+def remove(row, force: bool = False, record: Optional[Callable] = None) -> int:
+  """Forgets a bucket, not its files. Refused while runs are in it, unless `force`: the web app couldn't show their files"""
+  from backend import db_session
+  from .audit import audit
+  runs = runs_in(row)
+  if runs and not force:
+    raise BucketError(f"{runs} runs have files in {row.url}: QA-Board couldn't show them anymore. Stop sending new runs there instead, "
+                      "or remove it anyway.", 'has_runs', 409)
+  (record or audit)('bucket.delete', target_type='bucket', target_id=row.id, target_label=row.url, project_id=_project(row.scope),
+                    meta={"scope": row.scope, "runs": runs})
+  db_session.delete(row)
+  invalidate()
+  return runs
+
+
+def test(row) -> dict:
+  """Tests a saved bucket again, and remembers the result"""
+  result = check(dict(row.options or {}), encryption.decrypt(row.secret_encrypted) if row.secret_encrypted else None)
+  row.status = result
+  invalidate()
+  return result
+
+
+def _project(scope: str) -> Optional[str]:
+  """The project whose audit log shows a bucket's events: none for groups' and everyone's"""
+  return None if scope == '*' or scope.endswith('/') else scope
+
+
+def serialize(row, runs: Optional[int] = None) -> dict:
+  options = dict(row.options or {})
+  return {
+    "id": row.id,
+    "scope": row.scope,
+    "url": row.url,
+    "enabled": bool(row.enabled),
+    **{key: options[key] for key in OPTION_KEYS if key in options},
+    "checksums": options.get('checksums', True) is not False,
+    "delete": options.get('delete', True) is not False,
+    "inline_max": options.get('inline_max'),
+    # never the secret: whether there is one
+    "has_secret": bool(row.secret_encrypted),
+    "status": row.status or None,
+    "created_by": row.created_by,
+    "created_at": row.created_at.isoformat() + 'Z' if isinstance(row.created_at, datetime.datetime) else None,
+    "updated_at": row.updated_at.isoformat() + 'Z' if isinstance(row.updated_at, datetime.datetime) else None,
+    **({"runs": runs} if runs is not None else {}),
+  }
+
+
+def stored_secrets() -> Iterable:
+  """For `qaboard-admin encryption rotate` and its status (backend/encryption.py)"""
+  from .models import Bucket as Row
+  for row in Row.query.filter(Row.secret_encrypted.isnot(None)).all():
+    def replace(value, row=row):
+      row.secret_encrypted = value
+    yield encryption.StoredSecret('bucket', f"Bucket {row.url} ({row.scope}): secret access key", row.secret_encrypted, replace)

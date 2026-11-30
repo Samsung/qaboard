@@ -4,6 +4,7 @@ Tests for qaboard/active_run.py: runs created from code with `qaboard.start_run(
 Each test runs a script like a user's, in a temporary project, against a small HTTP server that answers like
 QA-Board and records what it gets: what is tested is what the server and the storage see.
 """
+import base64
 import hashlib
 import json
 import os
@@ -15,7 +16,7 @@ import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -29,9 +30,17 @@ class FakeServer:
   - end_errors: [(status, body), ...]: what it answers to the next requests that end a run, before accepting one
   - served: {URL path: bytes}: files it serves, like nginx under /s/
   - local_changes_level: the most runs may record of their local changes, as it answers (backend/api/outputs.py)
+  - bucket_min_size: the project connected a bucket (backend/buckets.py): POST /api/v1/output/<id>/upload-plan gives
+    signed URLs for the files of that size or more, served here under /bucket/ and kept in `bucket`. None: a server
+    from before buckets (404). False: a project without a bucket ({"direct": false})
+  - bucket_errors: {path: [(status, XML body), ...]}: what the bucket answers to the next PUT of a file
   """
   def __init__(self, progress_status=200, output_status=200, output_error=None, port=0, uploads=True, file_errors=None, end_errors=None,
-               local_changes_level=None):
+               local_changes_level=None, bucket_min_size=None, bucket_errors=None, plan_errors=None):
+    self.bucket = {}
+    self.bucket_errors = {path: list(errors) for path, errors in (bucket_errors or {}).items()}
+    self.plan_errors = list(plan_errors or [])
+    self.plans = 0
     self.requests = []
     self.files = {}
     self.file_errors = {path: list(errors) for path, errors in (file_errors or {}).items()}
@@ -77,6 +86,19 @@ class FakeServer:
           if body.get('storage') == 'upload' and body.get('is_running') and not body.get('keep_previous'):
             server.files.clear()
           return self.answer(200, {'id': 42, **({'local_changes_level': local_changes_level} if local_changes_level else {})})
+        if self.path.endswith('/upload-plan') and bucket_min_size is not None:
+          if server.plan_errors:
+            return self.answer(*server.plan_errors.pop(0))
+          if server.finished:
+            return self.answer(409, {'error': 'The run has ended', 'reason': 'not_running'})
+          if bucket_min_size is False:
+            return self.answer(200, {'direct': False})
+          server.plans += 1
+          index = ('log.txt', 'series.jsonl', 'media.jsonl', 'series.json', 'run.json', 'metrics.json', 'manifest.outputs.json', 'manifest.inputs.json')
+          files = {f['path']: {'url': f"{server.url}/bucket/{quote(f['path'])}?X-Amz-Signature={server.plans}&size={f['size']}",
+                               'headers': {'Content-Type': 'application/octet-stream', 'x-amz-checksum-sha256': base64.b64encode(bytes.fromhex(f['sha256'])).decode()}}
+                   for f in body.get('files', []) if f['size'] >= bucket_min_size and f['path'] not in index}
+          return self.answer(200, {'direct': True, 'min_size': bucket_min_size, 'expires_in': 3600, 'files': files, 'refused': {}})
         if self.path.endswith('/progress'):
           return self.answer(progress_status, {'id': 42} if progress_status == 200 else {'error': 'not found'})
         self.answer(404, {'error': 'not found'})
@@ -84,6 +106,27 @@ class FakeServer:
       def do_PUT(self):
         content = self.rfile.read(int(self.headers.get('Content-Length') or 0))
         url = urlsplit(self.path)
+        if url.path.startswith('/bucket/'):
+          # the bucket: it checks what was signed (the size, the SHA-256), and knows nothing of QA-Board's tokens
+          path = unquote(url.path)[len('/bucket/'):]
+          server.requests.append(('PUT', self.path, content, dict(self.headers)))
+          if server.bucket_errors.get(path):
+            status, text = server.bucket_errors[path].pop(0)
+            self.send_response(status)
+            self.send_header('Content-Length', str(len(text.encode())))
+            self.end_headers()
+            self.wfile.write(text.encode())
+            return
+          signed = parse_qs(url.query)
+          if 'Authorization' in self.headers or 'Cookie' in self.headers or 'X-Amz-Signature' not in signed:
+            return self.answer(403, {'error': 'credentials sent to the bucket'})
+          if int(signed['size'][0]) != len(content) or self.headers.get('x-amz-checksum-sha256') != base64.b64encode(hashlib.sha256(content).digest()).decode():
+            return self.answer(400, {'error': 'BadDigest'})
+          server.bucket[path] = content
+          self.send_response(200)
+          self.send_header('Content-Length', '0')
+          self.end_headers()
+          return
         path = unquote(url.path).split('/files/', 1)[-1]
         offset = parse_qs(url.query).get('offset', [None])[0]
         server.requests.append(('PUT', self.path, content, dict(self.headers)))
@@ -122,7 +165,7 @@ class FakeServer:
     """The files' requests, as (path, ?offset or None, content)"""
     requests = []
     for method, url, content, _ in self.requests:
-      if method == 'PUT':
+      if method == 'PUT' and '/files/' in url:
         parts = urlsplit(url)
         requests.append((unquote(parts.path).split('/files/', 1)[-1], parse_qs(parts.query).get('offset', [None])[0], content))
     return [r for r in requests if path is None or r[0] == path]

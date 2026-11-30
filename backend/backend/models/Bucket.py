@@ -1,0 +1,38 @@
+"""
+Buckets projects bring: object storage (S3 and what speaks its API) where the big files of their uploaded runs go,
+instead of the server's own storage. See backend/buckets.py, docs/design/bring-your-own-bucket.md.
+
+A row says how the server reaches the files under its `url`, and for which projects (`scope`). Runs store where
+their files are in full (outputs.storage_url, e.g. "s3://team-a/qaboard/<project>/-/<commit>/output/.../"), never a
+row's id: changing a row's credentials or endpoint changes how we reach its runs, not what they say.
+"""
+from backend import clock
+
+from sqlalchemy import Boolean, Column, Integer, String, DateTime, UniqueConstraint
+from sqlalchemy.dialects.postgresql import JSONB
+
+from backend.models import Base
+
+
+class Bucket(Base):
+  __tablename__ = 'buckets'
+  __table_args__ = (UniqueConstraint('scope', 'url', name='uq_buckets_scope_url'),)
+
+  id = Column(Integer, primary_key=True)
+  # whose runs it is for: a project's id (its sub-projects too), a group's ("team-a/"), or "*". Owners manage their
+  # project's, admins the others
+  scope = Column(String(), nullable=False, index=True)
+  # what the runs' storage_url start with, ending with "/": "s3://team-a-results/qaboard/"
+  url = Column(String(), nullable=False)
+  # how to reach it, nothing secret: provider, bucket, prefix, region, endpoint, addressing, credentials (keys | role
+  # | server), access_key_id, role_arn, external_id, checksums, delete, inline_max
+  options = Column(JSONB(), nullable=False, default=dict, server_default='{}')
+  # the secret access key, encrypted (backend/encryption.py). Never sent back by the API
+  secret_encrypted = Column(String(), nullable=True)
+  # whether the scope's new runs go there: one per scope. The others stay, to read the runs already there
+  enabled = Column(Boolean(), nullable=False, default=True, server_default='true')
+  # the last connection test: {"ok": bool, "at": iso date, "steps": [...]}
+  status = Column(JSONB(), nullable=False, default=dict, server_default='{}')
+  created_by = Column(String(), nullable=True)
+  created_at = Column(DateTime, nullable=False, default=clock.utcnow)
+  updated_at = Column(DateTime, nullable=False, default=clock.utcnow, onupdate=clock.utcnow)

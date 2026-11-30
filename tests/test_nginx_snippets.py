@@ -92,12 +92,44 @@ class TestNginxSnippets(unittest.TestCase):
   def test_xml_files_are_sandboxed(self):
     csp = (SNIPPETS.parent / "conf.d" / "qaboard-files.conf").read_text()
     pattern = re.findall(r'^\s*"(~\*\^on[^"]*)"', csp, re.M)
-    self.assertEqual(len(pattern), 2)
+    # the storage's files ($qaboard_files_csp), and the same for the files proxied from projects' buckets
+    # ($qaboard_object_csp: no path, $uri is the internal location's)
+    self.assertEqual(len(pattern), 4)
+    self.assertEqual([r'/s/' in regex for regex in pattern], [True, True, False, False])
     for regex in pattern:
+      key = "on|iframe|/s/a/b|{}" if '/s/' in regex else "on|iframe|{}"
       for content_type in ("text/html", "application/xhtml+xml", "image/svg+xml", "text/xml", "application/xml", "text/xsl", "application/rss+xml", "text/xml; charset=utf-8"):
-        self.assertTrue(re.search(regex[2:], f"on|iframe|/s/a/b|{content_type}", re.I), (regex, content_type))
+        self.assertTrue(re.search(regex[2:], key.format(content_type), re.I), (regex, content_type))
       for content_type in ("application/pdf", "image/png", "text/plain", "application/json"):
-        self.assertFalse(re.search(regex[2:], f"on|iframe|/s/a/b|{content_type}", re.I), (regex, content_type))
+        self.assertFalse(re.search(regex[2:], key.format(content_type), re.I), (regex, content_type))
+
+  def test_files_in_buckets_are_proxied_without_the_users_credentials(self):
+    """Runs' files in their project's bucket (backend/buckets.py): the storage's 404 asks the backend, which checks who asks"""
+    files = (SNIPPETS / "qaboard-files.conf").read_text()
+    server = (SNIPPETS / "qaboard-files-server.conf").read_text()
+    self.assertIn("error_page 404 = @qaboard_object;", files)
+    # the bucket's own errors get an error page too: we got there through one
+    self.assertIn("recursive_error_pages on;", files)
+    ask = server[server.index("location @qaboard_object {"):server.index("location = /__qaboard/object {")]
+    self.assertIn("uwsgi_param PATH_INFO /api/v1/files/object;", ask)
+    self.assertIn("uwsgi_param QABOARD_ORIGINAL_URI $request_uri;", ask)
+    self.assertIn("uwsgi_param QABOARD_ORIGINAL_METHOD $request_method;", ask)
+    proxy = server[server.index("location = /__qaboard/object {"):server.index("location @qaboard_object_missing {")]
+    # only the backend's answer says where: clients can't reach the location, nor name a URL
+    self.assertIn("internal;", proxy)
+    self.assertIn("set $qaboard_object_url $upstream_http_x_qaboard_object_url;", proxy)
+    self.assertIn("proxy_pass $qaboard_object_url;", proxy)
+    # no cookie, no token to the bucket; its errors (bucket names, keys) and headers don't come back
+    self.assertIn("proxy_pass_request_headers off;", proxy)
+    self.assertIn("proxy_intercept_errors on;", proxy)
+    self.assertIn("proxy_hide_header Set-Cookie;", proxy)
+    self.assertIn('add_header "X-Content-Type-Options" nosniff always;', proxy)
+    self.assertIn('add_header "Content-Security-Policy" $qaboard_object_csp always;', proxy)
+    # the same header and endpoint as the backend's
+    api = (SNIPPETS.parent.parent.parent / "backend" / "backend" / "api" / "files.py").read_text()
+    self.assertIn("OBJECT_REDIRECT = '/__qaboard/object'", api)
+    self.assertIn("'X-QABoard-Object-URL': url", api)
+    self.assertIn("resolver $resolvers", (SNIPPETS.parent / "configure.sh").read_text())
 
 
 if __name__ == '__main__':

@@ -298,3 +298,57 @@ def download(server: str, path: str, file: Path, *, sha256: str | None = None, t
       raise DigestMismatch(f"{path} doesn't have the SHA-256 the server listed: it was replaced while we fetched it? Try again.")
     return digest.hexdigest()
   return retried(attempt, retries)
+
+
+def put_to_storage(url: str, data: Callable[[], Any], headers: dict[str, str], *, timeout: Timeout | None = None,
+                   retries: Sequence[float] = (), give_up: Callable[[], bool] | None = None) -> None:
+  """
+  Sends a file to the URL the server signed for it in the project's bucket (qaboard/upload.py, backend/buckets.py):
+  not QA-Board, so without our token, cookies or session, and never following redirects. `data()` opens the file for
+  each try. Raises ResultsError (reason `bucket_refused`) with what the storage said.
+  """
+  import requests
+  from urllib.parse import urlsplit
+  # the query is the signature: never logged or shown
+  where = f"{urlsplit(url).scheme}://{urlsplit(url).netloc}"
+
+  def attempt() -> None:
+    body = data()
+    started = time.monotonic()
+    try:
+      r = requests.put(url, data=body, headers=headers, timeout=timeout or FILE_TIMEOUT, allow_redirects=False)
+    except requests.RequestException as e:
+      logger.debug("PUT %s failed after %.0fms: %s", where, (time.monotonic() - started) * 1000, type(e).__name__)
+      from .ui import request_problem
+      error = ResultsError(f"Could not reach the project's bucket at {where}: {request_problem(e)}. Files go straight from this machine to the bucket: "
+                           "its network (and proxy) must allow it.", reason=Reason.BUCKET_REFUSED)
+      error.unreachable = isinstance(e, requests.ConnectionError) and not isinstance(e, requests.Timeout)
+      raise error from e
+    finally:
+      close = getattr(body, 'close', None)
+      if callable(close):
+        close()
+    logger.debug("PUT %s -> %s in %.0fms", where, r.status_code, (time.monotonic() - started) * 1000)
+    if r.status_code >= 300:
+      raise ResultsError(f"The project's bucket ({where}) refused the file: HTTP {r.status_code} {storage_error(r.text)}",
+                         status=r.status_code, reason=Reason.BUCKET_REFUSED, retry_after=_retry_after(r))
+  retried(attempt, retries, give_up)
+
+
+def storage_error(text: str) -> str:
+  """What S3's XML errors say: "<Code>: <Message>", with what to do for the ones users can fix"""
+  import re
+  code = re.search(r'<Code>([^<]*)</Code>', text or '')
+  message = re.search(r'<Message>([^<]*)</Message>', text or '')
+  if not code:
+    return (text or '').strip()[:200]
+  hints = {
+    'RequestTimeTooSkewed': "this machine's clock is wrong: set it (NTP)",
+    'AccessDenied': "the bucket's credentials or policy changed: tell the project's owners (Admin → Storage → Test)",
+    'InvalidAccessKeyId': "the bucket's access key was removed: tell the project's owners (Admin → Storage)",
+    'BadDigest': "the file changed while it was sent, or was damaged on the way",
+    'XAmzContentSHA256Mismatch': "the file changed while it was sent, or was damaged on the way",
+  }
+  said = f"{code.group(1)}: {message.group(1)}" if message else code.group(1)
+  return f"{said} ({hints[code.group(1)]})" if code.group(1) in hints else said
+

@@ -154,6 +154,9 @@ class Output(Base):
   # we let people override this to use disk with different quotas
   # or even random folder (like for the CIS projects) 
   output_dir_override = Column(String(), index=True)
+  # For runs that sent their files to a project's bucket (backend/buckets.py): where the files the server doesn't
+  # keep in output_dir are, e.g. "s3://team-a/qaboard/<project>/-/<commit>/output/.../". Set by the server only.
+  storage_url = Column(String())
   #### What we ran
   # Different output types (slam/6dof, cis/siemens...) are visualized differently
   output_type = Column(String())
@@ -230,6 +233,7 @@ class Output(Base):
     o.batch = self.batch
     o.created_date = self.created_date
     o.output_dir_override = self.output_dir_override
+    o.storage_url = self.storage_url
     o.output_type = self.output_type
     o.test_input_id = self.test_input_id
     o.test_input = self.test_input
@@ -376,6 +380,8 @@ class Output(Base):
     Raises UnsafePathError if the output directory is outside the storage folders.
     """
     output_dir = check_storage_path(self.output_dir)
+    if self.storage_url and not dryrun:
+      self.delete_bucket_files(soft=soft, ignore=ignore, filter=filter)
     if not output_dir.exists():
       self.deleted = True
       if not dryrun:
@@ -436,6 +442,40 @@ class Output(Base):
       # only some files were deleted: the run stays, with its new size
       self.measure_left(output_dir, partial=True)
 
+
+  def delete_bucket_files(self, soft=True, ignore=None, filter=None):
+    """
+    Deletes the run's files in its project's bucket (backend/buckets.py), like `delete` does in the server's storage:
+    all of them, or with `soft` not those `ignore` matches, and with `filter` only those it matches.
+    Never raises: a bucket that is gone, or that QA-Board may not delete from, leaves its files to its owners
+    (data.bucket_left says why), and the run is deleted all the same.
+    """
+    from backend import buckets
+    data = dict(self.data or {})
+    try:
+      project_id = self.batch.ci_commit.project_id
+      bucket = buckets.of_url(self.storage_url, project_id)
+      if bucket is None:
+        data['bucket_left'] = 'no bucket is connected for this run anymore'
+      elif not bucket.deletes:
+        data['bucket_left'] = "QA-Board doesn't delete from this bucket"
+      else:
+        def keep(path):
+          if not soft:
+            return False
+          if ignore and any(fnmatch.fnmatch(path, i) for i in ignore):
+            return True
+          return bool(filter and not fnmatch.fnmatch(path, filter))
+        deleted = buckets.delete_prefix(bucket, buckets.key_of(self.storage_url), keep=keep)
+        logger.debug("Deleted %s files of output %s in %s", deleted, self.id, self.storage_url)
+        left = buckets.usage(bucket, buckets.key_of(self.storage_url)) if (soft and (ignore or filter)) else {"bytes": 0}
+        data['storage_bucket'] = left['bytes']
+        data.pop('bucket_left', None)
+    except Exception as e:
+      logger.warning("Could not delete the files of output %s in %s: %s", self.id, self.storage_url, e)
+      data['bucket_left'] = str(e)[:300]
+    self.data = data
+    flag_modified(self, "data")
 
   def update_manifest(self, compute_hashes=True):
     qatools_config = self.batch.ci_commit.project.data.get('qatools_config', {})
