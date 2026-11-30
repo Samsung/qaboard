@@ -399,16 +399,18 @@ def test_jobs_worker_serves_its_metrics(metrics, monkeypatch):
   monkeypatch.setenv('QABOARD_METRICS_JOBS_ADDRESS', '127.0.0.1')
   monkeypatch.setenv('QABOARD_METRICS_TOKEN', 's3cret')
   server = monitoring.start_jobs_worker()
+  # Not through http_proxy: a corporate proxy answers for loopback itself (400 'Request on loopback from external IP')
+  opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
   try:
     monitoring.job_finished('scan_storage', 'done', 3)
     with pytest.raises(urllib.error.HTTPError) as refused:
-      urllib.request.urlopen(f'http://127.0.0.1:{port}/metrics', timeout=10)
+      opener.open(f'http://127.0.0.1:{port}/metrics', timeout=10)
     assert refused.value.code == 401
     request = urllib.request.Request(f'http://127.0.0.1:{port}/metrics', headers={'Authorization': 'Bearer s3cret'})
-    text = urllib.request.urlopen(request, timeout=10).read().decode()
+    text = opener.open(request, timeout=10).read().decode()
     assert value('qaboard_jobs_finished_total', text, kind='scan_storage', status='done') == 1
     with pytest.raises(urllib.error.HTTPError) as missing:
-      urllib.request.urlopen(f'http://127.0.0.1:{port}/', timeout=10)
+      opener.open(f'http://127.0.0.1:{port}/', timeout=10)
     assert missing.value.code == 404
   finally:
     server.shutdown()
