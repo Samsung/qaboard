@@ -37,6 +37,16 @@ export function batchSubmissions(batch) {
 }
 
 
+// `qa batch`, started from QA-Board, hasn't started runs yet: its submission waits or runs, no runs are pending,
+// and `qa batch` didn't record its command in the batch (it does when it starts, before it starts runs)
+export function isStarting(batch) {
+  const submission = batchSubmissions(batch)[0]
+  return !(batch?.pending_outputs > 0)
+    && ['submitting', 'submitted'].includes(submission?.status)
+    && !batch?.data?.commands?.[submission.id]
+}
+
+
 /**
  * Where is `qa batch` at, for a batch started from QA-Board?
  * - queued: LSF didn't start the job yet

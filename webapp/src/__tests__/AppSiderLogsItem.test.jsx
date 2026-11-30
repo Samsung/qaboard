@@ -28,8 +28,10 @@ describe('logsHint', () => {
     expect(logsHint({ failed_outputs: 0, data: { submissions } })).toMatchObject({ intent: 'danger', tag: 'failed' })
     expect(logsHint({ failed_outputs: 2, data: { submissions } }).title).toBe('2 runs failed and qa batch failed: see why in the logs')
     // An older failure was fixed by a new submission
-    submissions.c = { created_at: '2026-10-05T12:00:00Z', status: 'submitted' }
-    expect(logsHint({ failed_outputs: 0, data: { submissions } })).toBeNull()
+    submissions.c = { id: 'c', created_at: '2026-10-05T12:00:00Z', status: 'submitted' }
+    expect(logsHint({ failed_outputs: 0, data: { submissions } }).tag).toBe('starting')
+    // `qa batch` started (it recorded its command) and its runs ended
+    expect(logsHint({ failed_outputs: 0, data: { submissions, commands: { c: {} } } })).toBeNull()
   })
 
   it('shows runs in progress', () => {

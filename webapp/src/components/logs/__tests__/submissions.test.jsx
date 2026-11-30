@@ -4,7 +4,7 @@
  */
 import { render, screen, renderHook, waitFor, fireEvent } from '@testing-library/react';
 
-import { batchSubmissions, is_final, lastErrorLine, parseExitMarker, submissionState, useSubmissionStatus, whereItRuns } from '../submissions';
+import { batchSubmissions, isStarting, is_final, lastErrorLine, parseExitMarker, submissionState, useSubmissionStatus, whereItRuns } from '../submissions';
 import { SubmissionCallout, failureSummary, waitingHint } from '../BatchSubmissions';
 import { parseLsfReport } from '../lsf';
 
@@ -53,6 +53,19 @@ describe('submissionState', () => {
     const batch = { data: { submissions: { a: { id: 'a', created_at: '2026-10-01T00:00:00Z' }, b: { id: 'b', created_at: '2026-10-05T00:00:00Z' } } } }
     expect(batchSubmissions(batch).map(s => s.id)).toEqual(['b', 'a'])
     expect(batchSubmissions({ data: {} })).toEqual([])
+  })
+
+  it('knows when qa batch, started from QA-Board, has not started runs yet', () => {
+    const batch = (status, more = {}) => ({ pending_outputs: 0, data: { submissions: { a: { id: 'a', status, created_at: '2026-10-05T00:00:00Z' } } }, ...more })
+    expect(isStarting(batch('submitting'))).toBe(true)
+    // LSF and Kubernetes submissions stay "submitted": `qa batch` records its command when it starts
+    expect(isStarting(batch('submitted'))).toBe(true)
+    expect(isStarting(batch('submitted', { data: { ...batch('submitted').data, commands: { a: {} } } }))).toBe(false)
+    expect(isStarting(batch('submitted', { pending_outputs: 3 }))).toBe(false)
+    expect(isStarting(batch('done'))).toBe(false)
+    expect(isStarting(batch('failed'))).toBe(false)
+    expect(isStarting({ pending_outputs: 0, data: {} })).toBe(false)
+    expect(isStarting(undefined)).toBe(false)
   })
 
   it('says where qa batch runs', () => {

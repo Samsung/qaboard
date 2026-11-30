@@ -13,7 +13,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { useComparison } from './hooks'
 import { commitSummaryQuery } from './api/queries'
-import { batchSubmissions } from './components/logs/submissions'
+import { batchSubmissions, isStarting } from './components/logs/submissions'
 import { pretty_label } from './utils'
 import { useFavicon } from './favicon'
 
@@ -65,7 +65,7 @@ export const runs_status = batch => {
   const valid = batch.valid_outputs ?? 0
   const total = valid + failed + pending
   const submission = batchSubmissions(batch)[0]
-  const starting = pending === 0 && submission?.status === 'submitting'
+  const starting = isStarting(batch)
   const failed_to_start = total === 0 && submission?.status === 'failed'
   if (total === 0 && !starting && !failed_to_start) return null
   return { pending, running, failed, done: valid + failed, total, starting, failed_to_start }
