@@ -31,11 +31,10 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
 - The image and webhook proxies only check certificates with `web.proxy_verify_tls` (`QABOARD_PROXY_VERIFY_TLS`), off
   by default so that existing installs keep reaching internal hosts. Turn it on for new installs: it needs a way to tell
   them apart, e.g. the setup flow (first_admin.py) saving it. [S, behaviour]
-- **Data folders widen what an admin session can read** (`backend/data_folders.py`): a stolen admin session can add a
-  folder and read, through the file endpoints, what the backend's account can read there. `/`, the system's folders
-  (`SYSTEM_DIRS`) and the server's own ones are refused, but it's a deny-list: secrets elsewhere (a site's
-  `/mnt/secrets`, other services' data) aren't. An allow-list of parents set in the environment
-  (`QABOARD_DATA_ROOTS`?) would make it a boundary like `QABOARD_STORAGE_ROOTS`. Files in a data folder follow
+- **Data folders widen what an admin session can read** (`backend/data_folders.py`) on servers without
+  `QABOARD_DATA_ROOTS`: a stolen admin session can add a folder anywhere but `/`, the system's folders (`SYSTEM_DIRS`)
+  and the server's own ones, and read what the backend's account can read there. Admin → Settings warns; making it
+  required needs a way to tell new installs apart (like the setup flow saving it). Files in a data folder follow
   `QABOARD_LOGIN_RESTRICTED_YAML` paths and Unix permissions, not a project's visibility. [S, behaviour]
 - The GitLab "play job" endpoint doesn't check that the job is listed in qaboard.yaml (GitHub workflows do): left out so
   that integrations defined only on branches keep working. [S, behaviour]
@@ -50,10 +49,8 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   `WEBSERVER_SHARED_SECRET` (nginx sends it in `X-Pgadmin-Webserver-Secret`, services/nginx/snippets/pgadmin.conf). [S, no change]
 - **`scripts/dev.py` servers can be signed in to by others**: they listen on loopback only, but with fixed credentials
   (admin `admin`/`qaboard-dev`, PostgreSQL `qaboard`/`password`): other users of a shared machine can sign in as
-  admin. Fine on a laptop or a container. The proxy (`:5151`) refuses Hosts other than localhost/127.0.0.1/[::1]
-  (DNS rebinding), flask (`:5152`) doesn't yet: the backend counts the request's own Host as a same-origin one
-  (`actor.own_origins`); it needs `TRUSTED_HOSTS` set from an environment variable. Next: a random admin password
-  saved in `.dev/` (0600) and shown by `status`, once agents' docs stop relying on the fixed one. [S, dev only]
+  admin. Fine on a laptop or a container. Next: a random admin password saved in `.dev/` (0600) and shown by
+  `status`, once agents' docs stop relying on the fixed one. [S, dev only]
 - **`json_typeof(jsonb)` in the `public` schema** (migration `d3f5b7c9e1a4`), for older versions' queries during a
   rolling deploy or after a rollback. It doesn't shadow the built-in (other argument type), but on PostgreSQL < 15
   every role can create functions in `public`: databases shared with other roles (e.g. a BI tool's) should

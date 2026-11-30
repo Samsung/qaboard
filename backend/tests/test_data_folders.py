@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from backend import data_folders, files, storage, settings
+from backend import config, data_folders, files, storage, settings
 from backend.data_folders import DataFolderError, check_path
 
 
@@ -165,6 +165,49 @@ def test_add_and_remove_record_audit_events(folders, monkeypatch):
 def test_serialize(folders, monkeypatch):
   tmp_path, _ = folders
   monkeypatch.setattr(storage, "all_storage_roots", lambda: [tmp_path / "storage"])
-  assert data_folders.serialize(str(tmp_path / "datasets")) == {"path": str(tmp_path / "datasets"), "reachable": True, "in_storage": False}
+  assert data_folders.serialize(str(tmp_path / "datasets")) == {"path": str(tmp_path / "datasets"), "reachable": True, "in_storage": False, "outside_roots": False}
   assert data_folders.serialize(str(tmp_path / "storage/project"))["in_storage"] is True
   assert data_folders.serialize(str(tmp_path / "missing"))["reachable"] is False
+
+
+def test_data_roots_limit_where_data_folders_can_be(folders, monkeypatch):
+  """$QABOARD_DATA_ROOTS: new data folders must be inside, and those added before read nothing outside"""
+  tmp_path, current = folders
+  (tmp_path / "nas/datasets").mkdir(parents=True)
+  (tmp_path / "nas/datasets/0001.png").write_bytes(b"png")
+  (tmp_path / "nas/escape").symlink_to(tmp_path / "elsewhere")
+  current.append(str(tmp_path / "nas/datasets"))
+  monkeypatch.setattr(config, "data_roots", [tmp_path / "nas"])
+  assert files.is_readable(str(tmp_path / "nas/datasets/0001.png"))
+  # added before the roots were set: ignored, but still listed so that admins can remove it
+  assert not files.is_readable(str(tmp_path / "datasets/a/0001.png"))
+  assert data_folders.serialize(str(tmp_path / "datasets"))["outside_roots"] is True
+  assert data_folders.serialize(str(tmp_path / "nas/datasets"))["outside_roots"] is False
+  # the stored setting stays valid, with folders outside the roots
+  assert settings.validate(data_folders.KEY, list(current)) == list(current)
+  monkeypatch.setattr(settings, "save", lambda key, value, by=None: current.__setitem__(slice(None), value or []))
+  record = lambda action, **kwargs: None
+  for path in ("elsewhere", "nas/escape", "nas-other"):
+    with pytest.raises(DataFolderError) as e:
+      data_folders.add(str(tmp_path / path), check=False, record=record)
+    assert e.value.reason == 'forbidden'
+  current.remove(str(tmp_path / "nas/datasets"))
+  assert data_folders.add(str(tmp_path / "nas/datasets"), record=record) == str(tmp_path / "nas/datasets")
+  # a folder of a root that's a symlink, the roots resolved too
+  (tmp_path / "nas-link").symlink_to(tmp_path / "nas")
+  monkeypatch.setattr(config, "data_roots", [tmp_path / "nas-link"])
+  assert files.is_readable(str(tmp_path / "nas/datasets/0001.png"))
+
+
+def test_without_data_roots_admins_are_warned(folders, monkeypatch):
+  tmp_path, current = folders
+  variable = next(v for v in settings.SERVER_VARIABLES if v.name == 'QABOARD_DATA_ROOTS')
+  monkeypatch.setattr(config, "data_roots", [])
+  assert "Not set" in variable.warning()
+  current.clear()
+  assert variable.warning() is None
+  current.append(str(tmp_path / "datasets"))
+  monkeypatch.setattr(config, "data_roots", [tmp_path / "nas"])
+  assert str(tmp_path / "datasets") in variable.warning()
+  monkeypatch.setattr(config, "data_roots", [tmp_path])
+  assert variable.warning() is None
