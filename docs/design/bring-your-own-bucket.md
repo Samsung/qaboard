@@ -118,6 +118,17 @@ they can be appended to: [L+], not planned until that small volume is a problem.
    its own copy with `qa fetch-artifacts` into a temporary folder that is removed when it ends. Pods share a cache
    by hash only when `QABOARD_ARTIFACTS_CACHE` points to a folder they share (`ingest-upload-sdk.md` §3 item 13).
    To do: `GET .../artifacts` gives signed URLs, `fetch` downloads from the bucket, and a cache that lasts.
+   **Plan for a bucket of their own.** Artifacts and runs' files want different policies: artifacts are small in
+   number, read by every batch of their commit, and must outlive the runs (tuning a commit months later needs its
+   binaries); runs' files are many, read by people, and are what retention rules delete first. Sites we've seen need
+   several policies. So a bucket row gets a **purpose** (`runs`, `artifacts`, or both: today's rows are `runs`), and
+   the lookup becomes "the most specific enabled bucket of the scope *for that purpose*": a project can connect one
+   bucket for both, or a second one for artifacts with its own lifecycle rules, credentials, `delete` flag and
+   largest file. Same table, same form (a choice of what the bucket is for), same test; `enabled` is one per scope
+   and purpose. A project with only a `runs` bucket keeps its artifacts on the server, as now, until its owners say
+   otherwise: connecting a runs bucket must never move artifacts by surprise. Commits store where their artifacts
+   are (a `storage_url` on the commit, like runs'), so changing the artifacts bucket strands nothing either.
+   Open: whether the generated policy for an artifacts bucket should leave out `s3:DeleteObject` by default.
 4. **Thumbnails and derived data** for bucket images go through `local_copy` (a download per image, cached) [S-M
    to measure]: fine for pixel readouts, slow for a page of thumbnails of huge images.
 5. **A 302 for large downloads** [S]: videos and exports through the proxy use its bandwidth. Needs CORS on the
