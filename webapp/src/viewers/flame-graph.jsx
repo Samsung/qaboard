@@ -5,6 +5,7 @@
 // We could also embed speedscope (http://jamie-wong.com/post/speedscope/), but it has no diffs
 // (https://github.com/jlfwong/speedscope/issues/228).
 import { useQuery } from "@tanstack/react-query";
+import { is_running } from "../runStatus";
 
 import { fileQuery } from "../api/queries";
 import { ViewerError, ViewerLoading } from "./ViewerStates";
@@ -26,9 +27,9 @@ const FlameGraphViewer = ({ output_new, output_ref, path, labels: labels_, unit 
   const labels = useLabels(labels_);
   const url_new = output_new?.output_dir_url && path ? `${output_new.output_dir_url}/${path}` : undefined;
   const url_ref = url_new && output_ref?.output_dir_url ? `${output_ref.output_dir_url}/${path}` : undefined;
-  const query_new = useQuery(profileQuery(url_new, output_new?.is_running));
+  const query_new = useQuery(profileQuery(url_new, is_running(output_new)));
   // without the reference's profile, we show the new one alone
-  const query_ref = useQuery(profileQuery(url_ref, output_ref?.is_running));
+  const query_ref = useQuery(profileQuery(url_ref, is_running(output_ref)));
 
   if (query_new.isError) return <ViewerError path={path} error={query_new.error}/>;
   if (!url_new || query_new.isPending || (url_ref && query_ref.isPending)) return <ViewerLoading/>;

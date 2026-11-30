@@ -23,19 +23,14 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   They can also replace existing runs, sent with a token or not: runs are found by what anyone can read about them
   (`Output.get_or_create`), and the anonymous request repoints the run's folder. Only runs that sent their files over
   HTTP are protected (403 `ingest_token_required`). Per-project ingest policies and CI OIDC trust are milestone M5 (docs/design/user-management.md). [M, API]
-- **Unlinked sign-in methods live in `users.data`** (`sign_in/identities.py`: `unlinked_sign_in`), which for LDAP
-  accounts is the directory's answer, a list, and which the LDAP sync and every LDAP sign-in replace wholesale. Reading
-  it tolerates the list (November 30: it made every sign-in of LDAP accounts fail with a 500), but unlinking a method
-  of an LDAP account still fails, and a mark on a dict-shaped `data` would be erased by the next LDAP sync. Move the
-  mark to its own column or to `user_identities`. [S, migration]
-- The image and webhook proxies only check certificates with `web.proxy_verify_tls` (`QABOARD_PROXY_VERIFY_TLS`), off
-  by default so that existing installs keep reaching internal hosts. Turn it on for new installs: it needs a way to tell
-  them apart, e.g. the setup flow (first_admin.py) saving it. [S, behaviour]
-- **Data folders widen what an admin session can read** (`backend/data_folders.py`) on servers without
-  `QABOARD_DATA_ROOTS`: a stolen admin session can add a folder anywhere but `/`, the system's folders (`SYSTEM_DIRS`)
-  and the server's own ones, and read what the backend's account can read there. Admin → Settings warns; making it
-  required needs a way to tell new installs apart (like the setup flow saving it). Files in a data folder follow
-  `QABOARD_LOGIN_RESTRICTED_YAML` paths and Unix permissions, not a project's visibility. [S, behaviour]
+- The image and webhook proxies only check certificates with `web.proxy_verify_tls`, saved on when a new server's first
+  admin is created (first_admin.py `NEW_SERVER_SETTINGS`). Older servers keep it off until admins turn it on. [S, behaviour]
+- **Data folders widen what an admin session can read** (`backend/data_folders.py`) on servers set up before
+  `storage.data_roots_required` existed, without `QABOARD_DATA_ROOTS` (or with `QABOARD_DATA_ROOTS_REQUIRED=false`): a stolen admin session can add a
+  folder anywhere but `/`, the system's folders (`SYSTEM_DIRS`) and the server's own ones, and read what the backend's
+  account can read there. Admin → Settings warns. Newer servers require the roots (`storage.data_roots_required`, saved
+  at setup). Files in a data folder follow `QABOARD_LOGIN_RESTRICTED_YAML` paths and Unix permissions, not a project's
+  visibility. [S, behaviour]
 - The GitLab "play job" endpoint doesn't check that the job is listed in qaboard.yaml (GitHub workflows do): left out so
   that integrations defined only on branches keep working. [S, behaviour]
 - `deployments/sirc/metabase.yml` has default passwords (`metabase`, its database and backups) and publishes Metabase's
@@ -104,12 +99,6 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   New project (old webhooks created many commitless sub-projects); namespaces have no page of their own: members are
   given on the prefix from a project's Access tab. A failed ingest after the creation check rolls the project back
   with it, but endpoints that commit something before failing would keep an empty project. [M, behaviour]
-
-- Jobs and runs, from the same audit (November 2026), not fixed yet:
-  - **"Running" is computed two ways**: the backend's counts need `is_pending AND is_running`, `Batch` counts and the
-    web app (`tags.jsx`, viewers' `refetchInterval`) read `is_running` alone. Old rows that `Batch.stop()` left
-    running but not pending show a spinner and poll forever. A migration normalizing them, a check constraint, and
-    one `run_status()` per side. [M, behaviour]
 
 ## CLI
 

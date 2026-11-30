@@ -4,6 +4,7 @@
 // Query keys start with the resource, then the project, so that we can invalidate e.g. all the
 // commit lists of a project with queryClient.invalidateQueries({ queryKey: ['commits', project] })
 import { queryOptions, infiniteQueryOptions, replaceEqualDeep } from "@tanstack/react-query";
+import { is_running } from "../runStatus";
 
 import { http, errorMessage, errorReason, errorStatus } from "./http";
 import { normalize_projects, normalize_project, normalize_commit } from "./normalize";
@@ -332,7 +333,7 @@ export const fileQuery = (url, { is_running = false, responseType } = {}) => que
   staleTime: is_running ? 0 : output_files_stale_time,
 });
 
-export const manifest_url = output => output?.is_running
+export const manifest_url = output => is_running(output)
   ? `/api/v1/output/${output?.id}/manifest/`
   : `${output?.output_dir_url}/manifest.outputs.json`;
 
@@ -359,8 +360,8 @@ export const manifestQuery = output => {
     },
     enabled: !!output?.output_dir_url,
     // the files of finished outputs don't change
-    staleTime: output?.is_running ? 0 : output_files_stale_time,
-    refetchInterval: output?.is_running ? 30 * 1000 : false,
+    staleTime: is_running(output) ? 0 : output_files_stale_time,
+    refetchInterval: is_running(output) ? 30 * 1000 : false,
   });
 };
 

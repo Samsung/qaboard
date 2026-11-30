@@ -30,6 +30,7 @@ def setup_first_admin():
   {token, user_name, password, full_name?, email?, defaults?: recommended (default) | open}: creates the first admin,
   and signs them in. "recommended" saves first_admin.RECOMMENDED_SETTINGS: projects are created by the members of
   their namespace, and are internal, with signed-in users as viewers. "open" keeps the defaults, what servers did before.
+  Either way, first_admin.NEW_SERVER_SETTINGS are saved.
   """
   body = request.get_json(silent=True) or {}
   if not first_admin.setup_open():
@@ -64,6 +65,7 @@ def setup_first_admin():
 
   user = first_admin.new_local_user(user_name, password, full_name=full_name, email=email, is_admin=True)
   audit('setup.first_admin', 'user', user.id, user.user_name, user=user, meta={"login_type": "LOCAL", "defaults": defaults})
+  first_admin.save_new_server_settings(user)
   if defaults == 'recommended':
     first_admin.save_recommended_settings(user)
   db_session.commit()
