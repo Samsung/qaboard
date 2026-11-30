@@ -46,7 +46,9 @@ docker compose exec backend qaboard-admin setup-token
 Until the setup is done, nobody can sign up for a local account: the first account is the admin's. Once it's done,
 the admin adds people in **Admin → Users** (see [Local accounts](#local-accounts)), connects
 [single sign-on or LDAP](/docs/backend-admin/sign-in), and the **Overview** says what to look at next. The setup page
-closes as soon as the server has an account: from then on, admins come from the ways below.
+closes as soon as the server has an account: from then on, admins come from the ways below. Creating the first admin
+also saves [safer settings for new servers](/docs/backend-admin/settings#new-servers): the image proxy checks
+certificates, and data folders need `QABOARD_DATA_ROOTS`.
 
 <details>
 <summary>Automated installs: create the first admin from the environment</summary>

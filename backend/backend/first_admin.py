@@ -135,14 +135,38 @@ RECOMMENDED_SETTINGS = {
 }
 
 
-def save_recommended_settings(user):
-  """In the current session, audited, as the first admin: the caller commits"""
+# What every new server saves when its first admin is created, by the setup page or QABOARD_ADMIN_PASSWORD, whatever
+# defaults they chose: safer behaviours that existing servers can't get by default without breaking. The environment
+# still wins over them (QABOARD_PROXY_VERIFY_TLS=false, QABOARD_DATA_ROOTS_REQUIRED=false).
+NEW_SERVER_SETTINGS = {
+  # the image and webhook proxies check certificates
+  'web.proxy_verify_tls': True,
+  # data folders only inside QABOARD_DATA_ROOTS (backend/data_folders.py)
+  'storage.data_roots_required': True,
+}
+
+
+def save_settings(values: dict, user=None):
+  """In the current session, audited, as the first admin (or the environment's): the caller commits"""
   from . import settings
-  from .audit import audit
-  for key, value in RECOMMENDED_SETTINGS.items():
+  from .audit import audit, system_audit
+  for key, value in values.items():
     before = settings.setting(key)
     settings.save(key, value, by=user)
-    audit('setting.update', 'setting', key, key, user=user, changes={key: {"from": before, "to": value}}, meta={"from": "setup"})
+    changes = {key: {"from": before, "to": value}}
+    if user is not None:
+      audit('setting.update', 'setting', key, key, user=user, changes=changes, meta={"from": "setup"})
+    else:
+      system_audit('setting.update', label='QABOARD_ADMIN_PASSWORD', target_type='setting', target_id=key, target_label=key,
+                   changes=changes, meta={"from": "setup"})
+
+
+def save_recommended_settings(user):
+  save_settings(RECOMMENDED_SETTINGS, user)
+
+
+def save_new_server_settings(user=None):
+  save_settings(NEW_SERVER_SETTINGS, user)
 
 
 # ——— QABOARD_ADMIN_PASSWORD ———
@@ -198,9 +222,13 @@ def create_env_admin() -> Optional[str]:
   if User.query.filter(User.user_name == user_name).one_or_none() is not None:
     db_session.rollback()
     return None
+  # not a server whose users have no admin yet, e.g. with LDAP accounts
+  new_server = User.query.filter(User.kind == 'human').first() is None
   user = new_local_user(user_name, password, is_admin=True)
   system_audit('user.create', label='QABOARD_ADMIN_PASSWORD', target_type='user', target_id=user.id, target_label=user.user_name,
                meta={"login_type": "LOCAL", "is_admin": True, "from": "QABOARD_ADMIN_PASSWORD"})
+  if new_server:
+    save_new_server_settings()
   db_session.commit()
   return f"Created the admin {user_name}, with the password of QABOARD_ADMIN_PASSWORD"
 

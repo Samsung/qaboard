@@ -19,7 +19,8 @@ e.g. /proc/self/environ has the server's secrets) or a folder in or around them.
 server's own folders (e.g. /home): they stay unreadable in it. This is checked again for each file, symlinks
 resolved: a data folder later replaced by a symlink to /etc reads nothing.
 That's a deny-list: with $QABOARD_DATA_ROOTS, set in the server's environment, data folders must also be inside one of
-those folders (symlinks resolved), and those added before it was set read nothing outside them.
+those folders (symlinks resolved), and those added before it was set read nothing outside them. New servers require it
+(`storage.data_roots_required`, saved by their setup, backend/first_admin.py): without it, nothing can be added or read.
 """
 import os
 from pathlib import Path
@@ -75,10 +76,21 @@ def roots() -> List[Path]:
   return [_real(root) for root in config.data_roots]
 
 
+def roots_required() -> bool:
+  """Whether data folders need $QABOARD_DATA_ROOTS (storage.data_roots_required): only the environment turns it off"""
+  from .settings import setting
+  try:
+    return bool(setting('storage.data_roots_required'))
+  except Exception:  # e.g. no database: no data folders either (paths())
+    return True
+
+
 def in_roots(real: Path) -> bool:
-  """Whether `real` (symlinks resolved) is inside $QABOARD_DATA_ROOTS, when it's set"""
+  """Whether `real` (symlinks resolved) is inside $QABOARD_DATA_ROOTS, when it's set. Not set: anywhere, unless required"""
   allowed = roots()
-  return not allowed or any(real.is_relative_to(root) for root in allowed)
+  if not allowed:
+    return not roots_required()
+  return any(real.is_relative_to(root) for root in allowed)
 
 
 def check_path(path, check: bool = True) -> str:
@@ -152,6 +164,9 @@ def add(path: str, check: bool = True, by=None, record: Optional[Callable] = Non
   from . import settings
   from .audit import audit
   path = check_path(path, check)
+  if not roots() and roots_required():
+    raise DataFolderError("This server requires QABOARD_DATA_ROOTS for data folders: set it in the backend's environment to "
+                          "the folders of your data, separated by \":\" (e.g. /mnt/nas:/data), and restart the server.", 'forbidden')
   # only for new ones: the setting keeps those added before $QABOARD_DATA_ROOTS was set (contains() ignores them),
   # so that admins can still remove them, or add others
   if not in_roots(_real(path)):
