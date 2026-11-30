@@ -69,18 +69,8 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   job in `backend/jobs/` could delete them, and grants revoked long ago. [S, storage]
 
 - Found by an audit of the implicit state machines (November 2026), not fixed yet:
-  - **Approving a stale access request overwrites the current grant**: `decide_project_access` calls `set_grant`,
-    which replaces the role and clears `expires_at`. Approving an old "developer" request makes a 30-day grant
-    permanent, or demotes someone made owner since. Re-check the request against the current grant, or supersede
-    requests when a grant is given directly. [S, behaviour]
-  - **A deleted service account is only `disabled`** (plus `data.deleted_at`): re-enabling it in Admin → Users
-    (`admin_update_user`) brings back its `data.ci_trust`, so its CI jobs are trusted again. Needs a terminal
-    `deleted` status, or deletion dropping the trust policies. [S, behaviour]
-  - **Device-flow approval writes without a lock** (`approve_device`): two approvals at once can turn a consumed code
-    back to approved, for the second approver, and mint a second CLI token. `UPDATE ... WHERE status='pending'`. [S, no change]
   - **Deleting a web export trusts its creator alone** (`can_delete_export` for `source='web'`): others may have
     exported into the folder since, and the job doesn't check again before its `rmtree`. [M, behaviour]
-  - **The last-owner check counts expired owner grants** (`owner_grants` doesn't filter `expires_at`). [S, behaviour]
 
 ## Backend
 
