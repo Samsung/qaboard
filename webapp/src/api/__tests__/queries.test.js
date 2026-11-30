@@ -130,15 +130,40 @@ describe('commits refreshed with their ETag', () => {
   });
 });
 
-test('a corrupt manifest is listed again with a POST, never a GET that writes', async () => {
-  const fetch = vi.fn()
-    .mockResolvedValueOnce(new Response('{"out.png": {"st_si'))
-    .mockResolvedValueOnce(new Response('{"out.png": {"st_size": 3}}'));
-  vi.stubGlobal('fetch', fetch);
-  const manifest = await queryClient.fetchQuery(manifestQuery({ id: 7, output_dir_url: '/s/run', is_running: false }));
-  expect(manifest).toEqual({ 'out.png': { st_size: 3 } });
-  expect(fetch.mock.calls.map(([url, { method }]) => [method, url])).toEqual([
-    ['GET', '/s/run/manifest.outputs.json'],
-    ['POST', '/api/v1/output/7/manifest/'],
-  ]);
+describe("a finished run's manifest", () => {
+  const files = '{"out.png": {"st_size": 3}}';
+  // the server's answers, in order: what was asked?
+  const fetchManifest = async (...answers) => {
+    const fetch = vi.fn();
+    for (const answer of answers) fetch.mockResolvedValueOnce(answer);
+    vi.stubGlobal('fetch', fetch);
+    const manifest = await queryClient.fetchQuery(manifestQuery({ id: 7, output_dir_url: '/s/run', is_running: false }));
+    return [manifest, fetch.mock.calls.map(([url, { method }]) => `${method} ${url}`)];
+  };
+
+  test('is read from its folder', async () => {
+    expect(await fetchManifest(new Response(files))).toEqual([{ 'out.png': { st_size: 3 } }, ['GET /s/run/manifest.outputs.json']]);
+  });
+
+  test('when corrupt, or missing (runs that crashed), is listed again and saved with a POST', async () => {
+    for (const saved of [new Response('{"out.png": {"st_si'), new Response('Not found', { status: 404 })]) {
+      queryClient.clear();
+      expect(await fetchManifest(saved, new Response(files))).toEqual([
+        { 'out.png': { st_size: 3 } },
+        ['GET /s/run/manifest.outputs.json', 'POST /api/v1/output/7/manifest/'],
+      ]);
+    }
+  });
+
+  test("is listed without saving it for people who aren't signed in", async () => {
+    const refused = new Response('{"error": "Sign in to do this."}', { status: 401 });
+    expect(await fetchManifest(new Response('', { status: 404 }), refused, new Response(files))).toEqual([
+      { 'out.png': { st_size: 3 } },
+      ['GET /s/run/manifest.outputs.json', 'POST /api/v1/output/7/manifest/', 'GET /api/v1/output/7/manifest/'],
+    ]);
+  });
+
+  test('other errors are errors', async () => {
+    await expect(fetchManifest(new Response('', { status: 500 }))).rejects.toThrow('500');
+  });
 });

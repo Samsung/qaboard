@@ -5,7 +5,7 @@
 // commit lists of a project with queryClient.invalidateQueries({ queryKey: ['commits', project] })
 import { queryOptions, infiniteQueryOptions, replaceEqualDeep } from "@tanstack/react-query";
 
-import { http, errorMessage, errorReason } from "./http";
+import { http, errorMessage, errorReason, errorStatus } from "./http";
 import { normalize_projects, normalize_project, normalize_commit } from "./normalize";
 import { setPathMappings, setDefaultGitHostname } from "../utils";
 
@@ -340,13 +340,19 @@ export const manifestQuery = output => {
   return queryOptions({
     queryKey: ['manifest', url],
     queryFn: async ({ signal }) => {
-      const { data } = await http.get(url, { signal });
-      if (typeof data !== 'string') return data;
-      // The manifest is sometimes corrupt, e.g. when a running output updates it while it ends.
-      // We ask the server to list the run's files again.
-      const { data: refreshed } = await http.post(`/api/v1/output/${output.id}/manifest/`, undefined, { signal });
-      if (typeof refreshed === 'string') throw new Error('Corrupt output manifest.');
-      return refreshed;
+      const saved = await http.get(url, { signal }).then(r => r.data, error => {
+        if (errorStatus(error) !== 404) throw error;
+      });
+      if (saved !== undefined && typeof saved !== 'string') return saved;
+      // Missing (runs that crashed before saving it) or corrupt (e.g. a running output updated it while it ended):
+      // the server lists the run's files again and saves them. For people who aren't signed in, it lists them only.
+      const api_url = `/api/v1/output/${output.id}/manifest/`;
+      const { data } = await http.post(api_url, undefined, { signal, background: true }).catch(error => {
+        if (![401, 403].includes(errorStatus(error))) throw error;
+        return http.get(api_url, { signal });
+      });
+      if (typeof data === 'string') throw new Error('Corrupt output manifest.');
+      return data;
     },
     enabled: !!output?.output_dir_url,
     // the files of finished outputs don't change
