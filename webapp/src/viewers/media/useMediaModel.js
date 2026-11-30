@@ -1,6 +1,7 @@
 // A run's logged media (its media.jsonl, read by media.js), fetched once for the whole card: the "Logged media" section
 // and the series plots' step cursor (viewers/series.jsx) share the query. While the run goes on, it's fetched again.
 import { useMemo } from "react";
+import { is_running } from "../../runStatus";
 import { useQuery } from "@tanstack/react-query";
 
 import { fileQuery } from "../../api/queries";
@@ -15,8 +16,8 @@ export const useRunText = (output, path) => {
   const { fileUrl } = useMediaContext();
   const url = output && path ? fileUrl(output, path) : undefined;
   return useQuery({
-    ...fileQuery(url, { is_running: output?.is_running, responseType: 'text' }),
-    refetchInterval: output?.is_running ? REFRESH_INTERVAL : false,
+    ...fileQuery(url, { is_running: is_running(output), responseType: 'text' }),
+    refetchInterval: is_running(output) ? REFRESH_INTERVAL : false,
   });
 };
 

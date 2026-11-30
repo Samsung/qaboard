@@ -419,7 +419,7 @@ def report_output_progress(output_id):
   except NoResultFound:
     return jsonify({"error": f"Cannot find output {output_id}"}), 404
   # a run we failed because it was silent is running again (backend/heartbeats.py)
-  if not (output.is_pending and output.is_running) and 'silent_since' not in (output.data or {}):
+  if not output.is_running and 'silent_since' not in (output.data or {}):
     return jsonify({"error": "The run isn't running: only running runs report their progress", "reason": Reason.NOT_RUNNING}), 409
   heartbeats.reported(output)
 

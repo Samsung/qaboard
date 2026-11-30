@@ -15,6 +15,7 @@ import {
   Button,
 } from "@blueprintjs/core";
 
+import { run_status } from "../runStatus";
 import { http, errorMessage, isAbort, isArtifactsError } from "../api/http";
 import { useRefreshCommit, useSiteConfig, useUser } from "../hooks";
 import { LoginMenuItem } from "./authentication/login";
@@ -46,18 +47,16 @@ const style_skeleton = {
 
 // A run's status, quiet when it went fine. The same width for all statuses: the names next to it line up.
 const status_style = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none', width: 26 };
+const status_icons = {
+  failed: <Tag minimal intent={Intent.DANGER} icon="cross" aria-label="Failed"/>,
+  running: <Spinner size={12} aria-label="Running"/>,
+  pending: <Icon icon="time" size={12} className={Classes.TEXT_MUTED} title="Pending"/>,
+  succeeded: <Icon icon="tick-circle" size={12} intent={Intent.SUCCESS} title="Succeeded"/>,
+};
+const status_titles = { failed: "Failed", running: "Running", pending: "Pending", succeeded: "Succeeded" };
 const StatusTag = ({output, style}) => {
-  let status;
-  if (output.is_failed)
-    status = <Tag minimal intent={Intent.DANGER} icon="cross" aria-label="Failed"/>;
-  else if (output.is_running)
-    status = <Spinner size={12} aria-label="Running"/>;
-  else if (output.is_pending)
-    status = <Icon icon="time" size={12} className={Classes.TEXT_MUTED} title="Pending"/>;
-  else
-    status = <Icon icon="tick-circle" size={12} intent={Intent.SUCCESS} title="Succeeded"/>;
-  const title = output.is_failed ? "Failed" : output.is_running ? "Running" : output.is_pending ? "Pending" : "Succeeded";
-  return <span title={title} style={{ ...status_style, ...style }}>{status}</span>;
+  const status = run_status(output);
+  return <span title={status_titles[status]} style={{ ...status_style, ...style }}>{status_icons[status]}</span>;
 }
 
 const PlatformTag = ({ platform, inverted }) => {
