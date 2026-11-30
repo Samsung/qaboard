@@ -5,7 +5,7 @@ it is a list ([[dn, {attribute: [values]}]]), that can't hold them, and the next
 Moves those already there. Also declared in the models, for databases created by the app.
 
 Revision ID: a7c9e1b3d5f8
-Revises: e2f4a6c8b0d1
+Revises: f1a3c5e7b9d2
 Create Date: 2026-11-30 10:00:00.000000
 """
 from alembic import op
@@ -15,7 +15,7 @@ from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
 revision = 'a7c9e1b3d5f8'
-down_revision = 'e2f4a6c8b0d1'
+down_revision = 'f1a3c5e7b9d2'
 branch_labels = None
 depends_on = None
 

@@ -288,7 +288,7 @@ def test_unlinked_sign_in_methods_leave_users_data(make_user, alembic):
   """a7c9e1b3d5f8: users.data.unlinked_sign_in moves to its own column; LDAP's lists are left alone"""
   for name in ('alice', 'bob', 'carol'):
     make_user(name)
-  alembic('downgrade', 'e2f4a6c8b0d1')
+  alembic('downgrade', 'f1a3c5e7b9d2')
   sql("""UPDATE users SET data = CASE user_name
            WHEN 'alice' THEN '{"unlinked_sign_in": ["local"], "kept": 1}'::jsonb
            WHEN 'bob' THEN '[["CN=bob,DC=example,DC=com", {"mail": ["bob@example.com"]}]]'::jsonb
@@ -299,5 +299,5 @@ def test_unlinked_sign_in_methods_leave_users_data(make_user, alembic):
     ('bob', [["CN=bob,DC=example,DC=com", {"mail": ["bob@example.com"]}]], []),
     ('carol', {}, []),
   ]
-  alembic('downgrade', 'e2f4a6c8b0d1')
+  alembic('downgrade', 'f1a3c5e7b9d2')
   assert sql("SELECT data FROM users WHERE user_name = 'alice'") == [({"kept": 1, "unlinked_sign_in": ["local"]},)]

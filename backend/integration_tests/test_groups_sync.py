@@ -38,7 +38,7 @@ def directory(monkeypatch):
   """A fake LDAP: {user_name: [group names]}. Users missing from it aren't found."""
   from backend.api import auth
   known = {}
-  def lookups(user_names):
+  def lookups(user_names, timeout=None):
     for user_name in user_names:
       if user_name in known:
         yield user_name, {"user_name": user_name, "full_name": user_name.title(), "email": f"{user_name}@example.com",
