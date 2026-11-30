@@ -60,10 +60,6 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   refresh token at once (an app without a lock) revoke the grant: RFC 9700 asks for it, a short grace period would be
   kinder. No dynamic client registration (RFC 7591) yet: MCP clients that require it can't connect. [M, API]
 
-- Found by an audit of the implicit state machines (November 2026), not fixed yet:
-  - **Deleting a web export trusts its creator alone** (`can_delete_export` for `source='web'`): others may have
-    exported into the folder since, and the job doesn't check again before its `rmtree`. [M, behaviour]
-
 ## Backend
 
 - **celery is held at 5.6** in backend/uv.lock, with kombu, amqp, billiard and click-repl: 5.7 still pulls

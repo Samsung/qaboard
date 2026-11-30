@@ -149,6 +149,39 @@ def test_exports(alice, logged_in, admin, world, storage):
   assert deletions[0]["kind"] == 'delete_exports' and deletions[0]["status"] == 'done'
 
 
+def test_exports_others_exported_into(alice, logged_in, admin, world, storage):
+  """Deleting an export deletes its folder: not if others exported into it, even after the user asked to delete it"""
+  from backend.exports import record
+  from backend.models import Export
+  from backend.database import db_session
+  folder = storage / 'exports' / 'alice' / 'two'
+  folder.mkdir(parents=True)
+  (folder / '0.qa.url').write_text('[InternetShortcut]')
+  export_id = record(folder, project_id='proj', user_name='alice').id
+  db_session.commit()
+  assert alice.post('/api/v1/storage/exports/delete', json={"ids": [export_id]}).status_code == 201
+  # bob exports into it before the job runs: the job checks again
+  record(folder, project_id='proj', user_name='bob')
+  db_session.commit()
+  run_jobs()
+  assert folder.exists(), "bob exported there since alice asked"
+  assert alice.get('/api/v1/storage/jobs').get_json()["jobs"][0]["progress"]["exports_failed"] == 1
+  listed = {e["id"]: e for e in alice.get('/api/v1/storage/exports').get_json()["exports"]}
+  assert listed[export_id]["can_delete"] is False
+  refused = alice.post('/api/v1/storage/exports/delete', json={"ids": [export_id]})
+  assert refused.status_code == 403 and "Other people exported into" in refused.get_json()["error"]
+  # exports recorded before `exported_by`: their history says who exported
+  export = db_session.get(Export, export_id)
+  assert export.data["exported_by"] == ['alice', 'bob']
+  export.data = {k: v for k, v in export.data.items() if k != 'exported_by'}
+  db_session.commit()
+  assert alice.post('/api/v1/storage/exports/delete', json={"ids": [export_id]}).status_code == 403
+  # admins can
+  assert admin.post('/api/v1/storage/exports/delete', json={"ids": [export_id]}).status_code == 201
+  run_jobs()
+  assert not folder.exists()
+
+
 def test_exports_root(admin, monkeypatch, storage):
   from backend.exports import default_dir, made_by_qaboard
   assert default_dir('alice', 'group/proj', 'abcdef123456') is None
@@ -293,7 +326,7 @@ def test_exports_in_folders_someone_chose(admin, alice, world, storage):
   listed = {e["id"]: e for e in alice.get('/api/v1/storage/exports').get_json()["exports"]}
   assert listed[chosen]["can_delete"] is False and listed[shared]["can_delete"] is True, "QA-Board made the shared one's folder"
   refused = alice.post('/api/v1/storage/exports/delete', json={"ids": [chosen]})
-  assert refused.status_code == 403 and "other people's files" in refused.get_json()["error"]
+  assert refused.status_code == 403 and "have files there" in refused.get_json()["error"]
   assert paths["chosen"].exists()
   # admins can, and so can who owns all the files
   assert {e["id"]: e for e in admin.get('/api/v1/storage/exports?scope=all').get_json()["exports"]}[chosen]["can_delete"] is True

@@ -237,10 +237,15 @@ def is_theirs(export) -> bool:
 
 
 def can_delete_export(export) -> bool:
-  """Deleting an export deletes its folder: in a folder someone chose, only if all its files are the user's"""
-  from ..exports import in_chosen_folder
-  if is_admin() or not in_chosen_folder(export):
-    return is_theirs(export)
+  """
+  Deleting an export deletes its folder: only if the user made all the exports into it, and in a folder someone chose,
+  only if all its files are theirs. Admins can delete any.
+  """
+  from ..exports import in_chosen_folder, exporters
+  if is_admin():
+    return True
+  if not in_chosen_folder(export):
+    return is_theirs(export) and exporters(export) <= {me()}
   owners = set(accounts.resolve_keys((export.data or {}).get('owners')))
   return bool(owners) and owners <= {me()}
 
@@ -256,7 +261,7 @@ def storage_delete_exports():
   exports = Export.query.filter(Export.id.in_(ids), Export.deleted_at.is_(None)).all()
   refused = [e for e in exports if not can_delete_export(e)]
   if refused and is_theirs(refused[0]):
-    return jsonify({"error": f"{refused[0].path} has other people's files, and deleting an export deletes its folder: ask them, or an admin."}), 403
+    return jsonify({"error": f"Other people exported into {refused[0].path} or have files there, and deleting an export deletes its folder: ask them, or an admin."}), 403
   if refused:
     return jsonify({"error": f"You can only delete your exports: {refused[0].path} isn't yours."}), 403
   if not exports:
@@ -264,6 +269,8 @@ def storage_delete_exports():
   size = sum(e.bytes or 0 for e in exports)
   job = queue.create('delete_exports', {
     "export_ids": [e.id for e in exports], "requested_by": me(),
+    # the job deletes them as they are now: not if someone exported into them since
+    "updated_at": {str(e.id): e.updated_at.isoformat() for e in exports},
     "description": f"{len(exports)} export{'s' if len(exports) > 1 else ''} ({human(size)})",
   }, user=g.actor.user)
   audit('storage.delete_exports', 'job', job.id, job.params['description'], meta={"paths": [e.path for e in exports][:50], "bytes": size})
