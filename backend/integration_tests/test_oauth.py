@@ -381,6 +381,36 @@ def test_used_codes_and_revoked_refresh_tokens_are_deleted(app_client, logged_in
   assert OAuthRefreshToken.query.count() == 0
 
 
+def test_the_jobs_worker_cleans_up_what_idle_and_revoked_grants_leave(app_client, logged_in, make_client):
+  from backend.database import db_session
+  from backend.models import AuditEvent, OAuthAuthorizationCode, OAuthGrant, OAuthRefreshToken, Token
+  from backend.jobs.worker import Worker
+  app = make_client()
+  active = tokens_of(app, app_client, logged_in('alice'))
+  tokens_of(app, app_client, logged_in('bob'))
+  revoked = tokens_of(app, app_client, logged_in('carol'))
+  carol = OAuthGrant.query.filter(OAuthGrant.user.has(user_name='carol')).one().id
+  refresh(app, app_client, revoked["refresh_token"])
+  assert app.post('/api/v1/oauth/revoke', headers=basic(app_client), data={"token": revoked["access_token"]}).status_code == 200
+  now = clock.utcnow()
+  # bob's app wasn't used for too long, carol revoked hers long ago, and the codes expired
+  OAuthGrant.query.filter(OAuthGrant.user.has(user_name='bob')).update({"refreshed_at": now - datetime.timedelta(days=91)}, synchronize_session=False)
+  OAuthGrant.query.filter(OAuthGrant.id == carol).update({"revoked_at": now - datetime.timedelta(days=91)})
+  OAuthAuthorizationCode.query.update({"expires_at": now - datetime.timedelta(days=1, seconds=1)})
+  Token.query.filter(Token.oauth_grant_id.isnot(None)).update({"expires_at": now - datetime.timedelta(seconds=1)})
+  db_session.commit()
+
+  Worker(poll_seconds=0, echo=False).housekeeping()
+  db_session.expire_all()
+  assert [g.user.user_name for g in OAuthGrant.query.order_by(OAuthGrant.id)] == ["alice", "bob"]
+  assert OAuthAuthorizationCode.query.count() == 0 and Token.query.filter(Token.kind == 'oauth').count() == 0
+  # alice's app refreshes as usual
+  assert [r.grant.user.user_name for r in OAuthRefreshToken.query] == ["alice"]
+  assert refresh(app, app_client, active["refresh_token"]).status_code == 200
+  # the audit log keeps what happened to carol's grant
+  assert AuditEvent.query.filter(AuditEvent.action == 'oauth_grant.revoke', AuditEvent.target_id == str(carol)).count() == 1
+
+
 def test_disabled_users_apps_stop(app_client, logged_in, make_client):
   from backend.database import db_session
   from backend.models import User

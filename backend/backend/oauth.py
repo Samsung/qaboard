@@ -10,11 +10,12 @@ website/docs/backend-admin/mcp-clients.mdx.
 - Access tokens are ordinary API tokens (kind "oauth", the "read" scope, an hour, Token.oauth_grant): the whole API
   accepts them, and their `data` says which app and grant they are for. Each refresh mints a new one: the previous one
   works until it expires, so that an app's call isn't cut when it refreshes for another. Expired ones are deleted at
-  the next refresh: a grant has one or two.
+  the next refresh, or by clean_up: a grant has one or two.
 - Refresh tokens rotate. One that comes twice was stolen, like a code that comes twice: the grant is revoked.
 - One grant per user and app: allowing the app again replaces the earlier grant (replace_earlier_grants).
 - Revoking the grant (Settings → Connected apps), one of its tokens (Admin → Tokens) or the app's registration (Admin →
   Connected apps) stops all its access tokens and its refresh tokens.
+- The flow deletes what it no longer needs as it goes; clean_up, hourly, deletes what idle and revoked grants leave.
 """
 import re
 import hmac
@@ -39,6 +40,8 @@ CODE_LIFETIME = datetime.timedelta(minutes=2)
 # Used codes are kept that long after they expire: one that comes back still revokes what it gave (exchange_code)
 EXPIRED_CODES_KEPT = datetime.timedelta(days=1)
 ACCESS_TOKEN_LIFETIME = datetime.timedelta(hours=1)
+# Revoked grants are deleted that long after, with their access tokens: until then Admin → Tokens shows those
+REVOKED_GRANTS_KEPT = datetime.timedelta(days=90)
 MAX_NAME_LENGTH = 100
 MAX_REDIRECT_URIS = 10
 # as urlsplit().hostname spells them
@@ -317,13 +320,18 @@ def answer(req: AuthorizationRequest, user, approve: bool, issuer: str) -> str:
     return redirect_url(req.redirect_uri, error='access_denied', error_description="The user didn't allow the app.", state=req.state, iss=issuer)
   code = secrets.token_urlsafe(32)
   now = utcnow()
-  # no job needed: each new code deletes the old ones, which can't give tokens anymore
-  OAuthAuthorizationCode.query.filter(OAuthAuthorizationCode.expires_at < now - EXPIRED_CODES_KEPT).delete(synchronize_session=False)
+  delete_expired_codes(now)
   db_session.add(OAuthAuthorizationCode(
     code_hash=tokens_lib.hash_token(code), oauth_client_id=req.client.id, user_id=user.id, redirect_uri=req.redirect_uri,
     code_challenge=req.code_challenge, scopes=req.scopes, resource=req.resource, created_at=now, expires_at=now + CODE_LIFETIME,
   ))
   return redirect_url(req.redirect_uri, code=code, state=req.state, iss=issuer)
+
+
+def delete_expired_codes(now: datetime.datetime) -> int:
+  """Codes can't give tokens once expired: deleted at each new code, and by clean_up"""
+  from .models import OAuthAuthorizationCode
+  return OAuthAuthorizationCode.query.filter(OAuthAuthorizationCode.expires_at < now - EXPIRED_CODES_KEPT).delete(synchronize_session=False)
 
 
 # ==========================================
@@ -574,4 +582,25 @@ def serialize_client(client, nb_users: int = 0) -> dict:
     "status": 'revoked' if client.revoked_at else 'active',
     # who allowed it, and can use it now
     "users": nb_users,
+  }
+
+
+def clean_up(now: Optional[datetime.datetime] = None) -> dict:
+  """
+  Deletes what the flow leaves behind (the jobs worker calls it hourly): expired codes and access tokens, the refresh
+  tokens of grants that are revoked or idle, and grants revoked over REVOKED_GRANTS_KEPT ago, with their tokens.
+  Nothing here works anymore, and the audit log keeps its own events: not audited, like the deletes of the flow.
+  Returns how many of each, the caller commits.
+  """
+  from sqlalchemy import or_
+  from .models import OAuthGrant, OAuthRefreshToken, Token
+  now = now or utcnow()
+  # the database deletes their tokens and refresh tokens (ondelete CASCADE)
+  grants = OAuthGrant.query.filter(OAuthGrant.revoked_at < now - REVOKED_GRANTS_KEPT).delete(synchronize_session=False)
+  inactive = OAuthGrant.query.with_entities(OAuthGrant.id).filter(or_(OAuthGrant.revoked_at.isnot(None), OAuthGrant.refreshed_at < now - idle_expiry()))
+  return {
+    "grants": grants,
+    "codes": delete_expired_codes(now),
+    "access_tokens": Token.query.filter(Token.oauth_grant_id.isnot(None), Token.expires_at < now).delete(synchronize_session=False),
+    "refresh_tokens": OAuthRefreshToken.query.filter(OAuthRefreshToken.grant_id.in_(inactive.scalar_subquery())).delete(synchronize_session=False),
   }
