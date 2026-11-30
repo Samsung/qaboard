@@ -59,8 +59,8 @@ describe('images', () => {
 
     it("shows the plain image when the IIIF service can't serve it", async () => {
       vi.stubGlobal('fetch', vi.fn(async () => new Response('Not found', { status: 404, statusText: 'Not Found' })));
-      vi.stubGlobal('Image', class {
-        set src(value) { this.value = value; if (value) queueMicrotask(() => value === '/a.png' ? (this.naturalWidth = 8, this.naturalHeight = 6, this.onload()) : this.onerror()); }
+      vi.stubGlobal('Image', class extends EventTarget {
+        set src(value) { this.value = value; if (value) queueMicrotask(() => value === '/a.png' ? (this.naturalWidth = 8, this.naturalHeight = 6, this.dispatchEvent(new Event('load'))) : this.dispatchEvent(new Event('error'))); }
       });
       const { width, height, tileSource } = await openImage({ iiif: '/iiif/2/a', url: '/a.png' });
       expect({ width, height, url: tileSource.url }).toEqual({ width: 8, height: 6, url: '/a.png' });

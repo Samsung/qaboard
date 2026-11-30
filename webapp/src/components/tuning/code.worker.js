@@ -11,6 +11,6 @@ const as_data = result => {
   }
 };
 
-self.onmessage = ({ data: { id, text } }) => {
+self.addEventListener('message', ({ data: { id, text } }) => {
   self.postMessage({ id, result: as_data(run_code(text)) });
-};
+});

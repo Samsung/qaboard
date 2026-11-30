@@ -102,7 +102,7 @@ describe('copyLink', () => {
     return write
   }
   // jsdom's blobs are not Node's: read them like a browser
-  const blobText = blob => new Promise(resolve => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.readAsText(blob); })
+  const blobText = blob => new Promise(resolve => { const reader = new FileReader(); reader.addEventListener('load', () => resolve(reader.result)); reader.readAsText(blob); })
 
   it('copies the link as HTML, with the URL as plain text, and says how it pastes', async () => {
     const write = secureHtmlClipboard()
