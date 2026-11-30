@@ -60,6 +60,30 @@ test("without a picture, uses the site's template, else initials", async () => {
   expect(profile.queryByTestId('profile-source')).not.toBeInTheDocument();
 });
 
+test('shows their groups, and reads them again from the directory when they ask', async () => {
+  let mine = { groups: [{ id: 2, name: 'qa', source: 'manual' }], sources: ['LDAP'], refreshed_at: '2026-11-01T10:00:00Z' };
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(url => {
+    if (url.includes('/api/v1/user/groups/refresh')) {
+      mine = { groups: [{ id: 1, name: 'camera', source: 'rule' }, ...mine.groups], sources: ['LDAP'], refreshed_at: new Date().toISOString() };
+      return json({ ...mine, refresh: { refreshed: true, changed: true, added: ['camera'], removed: [], errors: [] } });
+    }
+    if (url.includes('/api/v1/user/groups'))
+      return json(mine);
+    // new groups can open pages: everything is fetched again
+    if (url.includes('/api/v1/user/me'))
+      return json({ ...alice, is_authenticated: true, user_id: 1 });
+    return json({ tokens: [] });
+  });
+  renderAt('/settings');
+  const groups = within(await screen.findByLabelText('Your groups'));
+  expect(groups.getByText('qa')).toBeInTheDocument();
+  expect(groups.getByText(/From LDAP, read/)).toBeInTheDocument();
+  fireEvent.click(groups.getByRole('button', { name: 'Read my groups again' }));
+  expect(await groups.findByRole('status')).toHaveTextContent('You joined camera.');
+  expect(await groups.findByText('camera')).toBeInTheDocument();
+  expect(fetch.mock.calls.filter(([url, init]) => url.includes('/groups/refresh') && init?.method === 'POST')).toHaveLength(1);
+});
+
 // else /settings/<tab> would be a project's page
 test('each tab has its URL', () => {
   for (const { id } of tabs)
