@@ -106,9 +106,6 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   with it, but endpoints that commit something before failing would keep an empty project. [M, behaviour]
 
 - Jobs and runs, from the same audit (November 2026), not fixed yet:
-  - **Housekeeping waits behind maintenance jobs**: the maintenance lane runs it between jobs (`jobs/worker.py`), so
-    an hours-long hard delete also holds back the stale-job reaper, failing silent runs and schedules. A thread of
-    its own. [M, behaviour]
   - **"Running" is computed two ways**: the backend's counts need `is_pending AND is_running`, `Batch` counts and the
     web app (`tags.jsx`, viewers' `refetchInterval`) read `is_running` alone. Old rows that `Batch.stop()` left
     running but not pending show a spinner and poll forever. A migration normalizing them, a check constraint, and
@@ -156,12 +153,6 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   batch_log.py, the Kubernetes runner's pod script), the output of `bkill`/`scancel`... that the LSF and dask runners'
   `stop_jobs` print on stdout (the server calls them in-process), the integrations' own prefixes (`wandb: WARNING`),
   site_config.py's warnings about secrets files (read when qaboard is imported) and sentry_utils.py's. [S, no change]
-- `qa mcp --http` (qaboard/mcp_http.py): without `commit`, `evidence.select` still tries the commit checked out where
-  the server runs (`checkout_head`): meaningless remotely, harmless in the image (no git checkout there); the tools'
-  descriptions still say so. When QA-Board can't be reached to check a token, the client gets a 500 and the log a
-  traceback (Starlette's authentication middleware), not a 503. The MCP SDK's `MCPServer` configures logging handlers
-  itself, against qaboard/CLAUDE.md's rule. A public URL with a path (`https://host/qaboard`) isn't supported: the
-  app serves `/mcp`, not `<path>/mcp`. [S]
 - `look_at_output` (qaboard/evidence_outputs.py) reads files of a format whole up to 32 MB (decompressed too), but the
   parsers have no limit of their own: a 32 MB folded profile of short unique stacks, or a series.jsonl of many keys,
   still takes a few hundred MB while it's compared. series.py's `parse_series` keeps only numbers (or gaps) in a

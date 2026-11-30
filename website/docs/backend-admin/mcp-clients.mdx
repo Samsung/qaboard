@@ -18,6 +18,10 @@ clients to the backend's OAuth metadata, and clients refuse it unless its issuer
 - **Helm**: set `mcp.enabled: true`, and `config.QABOARD_URL` (or `mcp.publicUrl`) when your ingress doesn't give the
   URL users reach QA-Board at. The chart gives the backend and the MCP server the same URL.
 
+When QA-Board's URL has a path (`https://example.com/qaboard`), the MCP server answers at `/qaboard/mcp`, and its
+OAuth metadata at `/.well-known/oauth-protected-resource/qaboard/mcp`: your proxy passes both as they are. If QA-Board
+can't be reached to check a token, clients get a 503.
+
 It keeps no state: add replicas as you need. It calls QA-Board with each user's own token, so users see exactly what
 they can see in the web app.
 

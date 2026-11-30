@@ -15,6 +15,7 @@ same answer as text, with links to the web app.
 Needs the `mcp` extra: pip install "qaboard[mcp]".
 """
 import sys
+import logging
 import base64
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, List, Literal, Optional
@@ -73,14 +74,14 @@ def create_server(server_url: Optional[str] = None, token: Optional[str] = None)
   """The MCP server over stdio. `server_url`: the QA-Board server, by default the one qa uses, with qa's credentials."""
   from . import evidence
   api = evidence.Api(server_url, token)
-  return build_server(lambda: api, gate=True)
+  return build_server(lambda: api, local=True)
 
 
-def build_server(apis: Callable[[], 'Api'], *, gate: bool, **options: Any):
+def build_server(apis: Callable[[], 'Api'], *, local: bool, **options: Any):
   """
   The tools, prompts and app, for both transports. `apis()`: the evidence.Api a tool call uses: over stdio always the
-  same one, over HTTP one with the caller's token. `gate`: offer check_gate, which runs `qa gate` in the checkout where
-  the server runs. `options`: MCPServer's, e.g. `auth` and `token_verifier`.
+  same one, over HTTP one with the caller's token. `local`: the server runs where the person works (over stdio): offer
+  check_gate, which runs `qa gate` in its checkout, and say that a commit defaults to the one checked out there. `options`: MCPServer's, e.g. `auth` and `token_verifier`.
   """
   from typing import Annotated
   from pydantic import Field
@@ -112,7 +113,8 @@ def build_server(apis: Callable[[], 'Api'], *, gate: bool, **options: Any):
 
   Url = Annotated[Optional[str], Field(description="A QA-Board web app URL, e.g. a commit's page: it gives the project, commit, label and reference. Other arguments override it.")]
   Project = Annotated[Optional[str], Field(description="The project, e.g. group/repo.")]
-  Commit = Annotated[Optional[str], Field(description="A commit sha, or a branch (its latest commit with results). Default: the URL's, else the commit checked out where `qa mcp` runs if it has results, else the project's latest commit with results (the answer says which).")]
+  checked_out = "the commit checked out where `qa mcp` runs if it has results, else " if local else ""
+  Commit = Annotated[Optional[str], Field(description=f"A commit sha, or a branch (its latest commit with results). Default: the URL's, else {checked_out}the project's latest commit with results (the answer says which).")]
   Label = Annotated[Optional[str], Field(description="The batch's label (`qa --label`). `default` is the CI's. Default: the URL's, else default.")]
   Reference = Annotated[Optional[str], Field(description="Compare with this branch, milestone or commit. Default: the URL's, else the project's (gate.reference, else project.reference_branch).")]
   ReferenceLabel = Annotated[Optional[str], Field(description="The reference's label. Default: the same label, else the reference's CI runs (`default`) when it has none with that label.")]
@@ -165,9 +167,14 @@ def build_server(apis: Callable[[], 'Api'], *, gate: bool, **options: Any):
       days: Annotated[int, Field(description="How far back to look, in days.", ge=1, le=3650)] = 90):
     return answer_result(evidence.metric_history(apis(), project, metrics, branch, label, limit, days))
 
-  # The extension's tools are read when the server is created: after the @apps.tool ones
+  # The extension's tools are read when the server is created: after the @apps.tool ones. MCPServer configures the
+  # root logger (logging.basicConfig, with no option to skip it): undone, only `qa`'s entry point configures logging
+  root = logging.getLogger()
+  handlers, level = list(root.handlers), root.level
   mcp = MCPServer('qaboard', title='QA-Board', instructions=INSTRUCTIONS, website_url='https://samsung.github.io/qaboard/docs/mcp',
                   extensions=[apps], **options)
+  root.handlers[:] = handlers
+  root.setLevel(level)
 
   @mcp.tool(name='failures', title='Why runs failed', annotations=read_only, description=(
     "Why did runs fail? The failed runs of a commit's batch, grouped by the error at the end of their logs, with a log "
@@ -232,7 +239,7 @@ def build_server(apis: Callable[[], 'Api'], *, gate: bool, **options: Any):
     selection = evidence.select(a, url, project, commit, label)
     return answer_result(evidence.runs_table(a, selection, metrics, max_rows))
 
-  if gate:
+  if local:
     @mcp.tool(name='check_gate', title='Quality gate verdict', annotations=read_only, description=(
       "The project's quality gate on a commit (`qa gate --json`): pass, fail or undecidable, rule by rule; the verdict "
       "CI trusts. Local only: needs `qa mcp` to run in the project's checkout (where qaboard.yaml is)."))
