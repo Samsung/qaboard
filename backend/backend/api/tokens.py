@@ -263,14 +263,14 @@ def device_token():
   })
 
 
-def find_pending_device(code):
+def find_pending_device(code, lock=False):
   user_code = normalize_user_code(code)
   if len(user_code) != 8:
     return None
-  return (DeviceAuthorization.query
-          .filter(DeviceAuthorization.user_code == user_code)
-          .order_by(DeviceAuthorization.created_at.desc())
-          .first())
+  query = (DeviceAuthorization.query
+           .filter(DeviceAuthorization.user_code == user_code)
+           .order_by(DeviceAuthorization.created_at.desc()))
+  return (query.with_for_update() if lock else query).first()
 
 
 def serialize_device(device) -> dict:
@@ -302,11 +302,13 @@ def get_device():
 @session_required
 def approve_device():
   body = request.get_json(silent=True) or {}
-  device = find_pending_device(body.get('code'))
+  # locked until the commit: two approvals at once would both see it pending
+  device = find_pending_device(body.get('code'), lock=True)
   if device is None:
     return jsonify({"error": "This code is unknown: check it, or run `qa auth login` again to get a new one."}), 404
   status = device_status(device)
   if status != 'pending':
+    db_session.rollback()
     messages = {
       'expired': "This code expired: run `qa auth login` again to get a new one.",
       'approved': "This request was already approved.",

@@ -4,6 +4,7 @@ Runs the jobs: `qaboard-admin jobs worker`, started by the backend's container n
 - Two lanes: maintenance jobs (hard deletes, cleanups... they can take hours) run one at a time, and users' jobs
   (kinds.INTERACTIVE, e.g. deleting their runs from "Storage usage") run next to them, so users don't wait.
 - Starts the jobs of schedules when they're due, and keeps the storage usage up to date (backend/storage_usage.py).
+- Hourly, deletes old jobs' errors and what connected apps no longer need (oauth.clean_up).
 - Several workers can run (e.g. one per replica): the database decides who runs what.
 - On SIGTERM (deploys), running jobs stop at their next check and are queued again: they resume later.
 - A heartbeat says it's alive: if it's killed, its jobs are queued again after a few minutes (queue.STALE_AFTER).
@@ -21,7 +22,8 @@ from sqlalchemy import update, text
 from ..database import db_session, engine
 from ..models import Job, JobWorker, JobSchedule
 from . import queue, alerts
-from .. import heartbeats, uploads
+from .. import heartbeats, uploads, oauth
+from ..notifications import batches as batch_notifications
 from .report import utcnow
 
 logger = logging.getLogger(__name__)
@@ -132,11 +134,24 @@ class Worker:
     except Exception as e:
       db_session.rollback()
       logger.warning("worker %s: could not fail the silent runs: %s", self.id, e)
+    try:
+      batch_notifications.fail_stale_sending(db_session)
+    except Exception as e:
+      db_session.rollback()
+      logger.warning("worker %s: could not fail the notifications left sending: %s", self.id, e)
     queue.run_due_schedules()
     now = utcnow()
     if not self.purged_at or (now - self.purged_at).total_seconds() > PURGE_EVERY:
       queue.purge_old_errors(now)
       self.purged_at = now
+      try:
+        deleted = oauth.clean_up(now)
+        db_session.commit()
+        if any(deleted.values()):
+          logger.info("worker %s: deleted what connected apps no longer need: %s", self.id, deleted, extra=deleted)
+      except Exception as e:
+        db_session.rollback()
+        logger.warning("worker %s: could not clean up the connected apps' tokens: %s", self.id, e)
     if not self.swept_at or (now - self.swept_at).total_seconds() > SWEEP_EVERY:
       self.swept_at = now
       try:

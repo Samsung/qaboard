@@ -23,14 +23,18 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   They can also replace existing runs, sent with a token or not: runs are found by what anyone can read about them
   (`Output.get_or_create`), and the anonymous request repoints the run's folder. Only runs that sent their files over
   HTTP are protected (403 `ingest_token_required`). Per-project ingest policies and CI OIDC trust are milestone M5 (docs/design/user-management.md). [M, API]
+- **Unlinked sign-in methods live in `users.data`** (`sign_in/identities.py`: `unlinked_sign_in`), which for LDAP
+  accounts is the directory's answer, a list, and which the LDAP sync and every LDAP sign-in replace wholesale. Reading
+  it tolerates the list (November 30: it made every sign-in of LDAP accounts fail with a 500), but unlinking a method
+  of an LDAP account still fails, and a mark on a dict-shaped `data` would be erased by the next LDAP sync. Move the
+  mark to its own column or to `user_identities`. [S, migration]
 - The image and webhook proxies only check certificates with `web.proxy_verify_tls` (`QABOARD_PROXY_VERIFY_TLS`), off
   by default so that existing installs keep reaching internal hosts. Turn it on for new installs: it needs a way to tell
   them apart, e.g. the setup flow (first_admin.py) saving it. [S, behaviour]
-- **Data folders widen what an admin session can read** (`backend/data_folders.py`): a stolen admin session can add a
-  folder and read, through the file endpoints, what the backend's account can read there. `/`, the system's folders
-  (`SYSTEM_DIRS`) and the server's own ones are refused, but it's a deny-list: secrets elsewhere (a site's
-  `/mnt/secrets`, other services' data) aren't. An allow-list of parents set in the environment
-  (`QABOARD_DATA_ROOTS`?) would make it a boundary like `QABOARD_STORAGE_ROOTS`. Files in a data folder follow
+- **Data folders widen what an admin session can read** (`backend/data_folders.py`) on servers without
+  `QABOARD_DATA_ROOTS`: a stolen admin session can add a folder anywhere but `/`, the system's folders (`SYSTEM_DIRS`)
+  and the server's own ones, and read what the backend's account can read there. Admin → Settings warns; making it
+  required needs a way to tell new installs apart (like the setup flow saving it). Files in a data folder follow
   `QABOARD_LOGIN_RESTRICTED_YAML` paths and Unix permissions, not a project's visibility. [S, behaviour]
 - The GitLab "play job" endpoint doesn't check that the job is listed in qaboard.yaml (GitHub workflows do): left out so
   that integrations defined only on branches keep working. [S, behaviour]
@@ -45,10 +49,8 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   `WEBSERVER_SHARED_SECRET` (nginx sends it in `X-Pgadmin-Webserver-Secret`, services/nginx/snippets/pgadmin.conf). [S, no change]
 - **`scripts/dev.py` servers can be signed in to by others**: they listen on loopback only, but with fixed credentials
   (admin `admin`/`qaboard-dev`, PostgreSQL `qaboard`/`password`): other users of a shared machine can sign in as
-  admin. Fine on a laptop or a container. The proxy (`:5151`) refuses Hosts other than localhost/127.0.0.1/[::1]
-  (DNS rebinding), flask (`:5152`) doesn't yet: the backend counts the request's own Host as a same-origin one
-  (`actor.own_origins`); it needs `TRUSTED_HOSTS` set from an environment variable. Next: a random admin password
-  saved in `.dev/` (0600) and shown by `status`, once agents' docs stop relying on the fixed one. [S, dev only]
+  admin. Fine on a laptop or a container. Next: a random admin password saved in `.dev/` (0600) and shown by
+  `status`, once agents' docs stop relying on the fixed one. [S, dev only]
 - **`json_typeof(jsonb)` in the `public` schema** (migration `d3f5b7c9e1a4`), for older versions' queries during a
   rolling deploy or after a rollback. It doesn't shadow the built-in (other argument type), but on PostgreSQL < 15
   every role can create functions in `public`: databases shared with other roles (e.g. a BI tool's) should
@@ -57,25 +59,10 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   token works on the whole API (with the `read` scope), not only on the MCP server. Two refreshes with the same
   refresh token at once (an app without a lock) revoke the grant: RFC 9700 asks for it, a short grace period would be
   kinder. No dynamic client registration (RFC 7591) yet: MCP clients that require it can't connect. [M, API]
-- **Connected apps' rows are only cleaned up as the flow goes**: new codes delete those expired over a day ago,
-  refreshes delete the grant's expired access tokens and old used refresh tokens, revoking a grant deletes its refresh
-  tokens. A grant that goes idle (`oauth.refresh_idle_expiry_days`) without being revoked or replaced keeps its
-  refresh tokens and its last, expired access token, and revoked grants stay, for Settings and the audit log. A daily
-  job in `backend/jobs/` could delete them, and grants revoked long ago. [S, storage]
 
 - Found by an audit of the implicit state machines (November 2026), not fixed yet:
-  - **Approving a stale access request overwrites the current grant**: `decide_project_access` calls `set_grant`,
-    which replaces the role and clears `expires_at`. Approving an old "developer" request makes a 30-day grant
-    permanent, or demotes someone made owner since. Re-check the request against the current grant, or supersede
-    requests when a grant is given directly. [S, behaviour]
-  - **A deleted service account is only `disabled`** (plus `data.deleted_at`): re-enabling it in Admin → Users
-    (`admin_update_user`) brings back its `data.ci_trust`, so its CI jobs are trusted again. Needs a terminal
-    `deleted` status, or deletion dropping the trust policies. [S, behaviour]
-  - **Device-flow approval writes without a lock** (`approve_device`): two approvals at once can turn a consumed code
-    back to approved, for the second approver, and mint a second CLI token. `UPDATE ... WHERE status='pending'`. [S, no change]
   - **Deleting a web export trusts its creator alone** (`can_delete_export` for `source='web'`): others may have
     exported into the folder since, and the job doesn't check again before its `rmtree`. [M, behaviour]
-  - **The last-owner check counts expired owner grants** (`owner_grants` doesn't filter `expires_at`). [S, behaviour]
 
 ## Backend
 
@@ -129,25 +116,10 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   - **Housekeeping waits behind maintenance jobs**: the maintenance lane runs it between jobs (`jobs/worker.py`), so
     an hours-long hard delete also holds back the stale-job reaper, failing silent runs and schedules. A thread of
     its own. [M, behaviour]
-  - A job that ends normally while its worker is stopping is queued again and runs twice (`queue.run` checks
-    `stopping()` after `module.run` returned); deploys use up attempts. [S, behaviour]
-  - `queue.create`'s "one active job per kind" is check-then-insert: two can start (an API call and a schedule).
-    An advisory lock per kind. [S, no change]
-  - A storage scan whose job dies before its first flush stays `running` in the database, its resumed job makes a
-    second one (`jobs/scan.py`). Reads repair what's shown. [S, no change]
   - **"Running" is computed two ways**: the backend's counts need `is_pending AND is_running`, `Batch` counts and the
     web app (`tags.jsx`, viewers' `refetchInterval`) read `is_running` alone. Old rows that `Batch.stop()` left
     running but not pending show a spinner and poll forever. A migration normalizing them, a check constraint, and
     one `run_status()` per side. [M, behaviour]
-  - **Fail stuck runs writes raw SQL** (`run_activity.fail_runs`): it skips `Output.set_status`, so Prometheus never
-    counts those ends, and its `failed_reason` stays on runs that later run or succeed (only the silent-run path
-    clears it; clients can also set it, it's not in `SERVER_KEYS`). [S, behaviour]
-  - Timestamps after a revival: a silent-failed run that reports again gets new `queued_at`/`started_at`; a run that
-    a batch stop ended keeps that `finished_at` when it really ends. Activity's durations are off. [S, behaviour]
-  - Batch notifications stay `waiting` when runs end through `Batch.stop` or the web app's PUT (no `on_run_ended`),
-    and `sending` forever when their worker dies after claiming them. [S, behaviour]
-  - The silent-run check filters `Output.is_pending.is_(True)` (`heartbeats.py`, `jobs/artifacts.py`): `IS TRUE` may
-    not use the partial index `WHERE is_pending`. Check with EXPLAIN, use `== True`. [S, no change]
 
 ## CLI
 

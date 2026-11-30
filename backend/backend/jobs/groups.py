@@ -7,6 +7,7 @@ Updates users' groups, daily (the worker schedules it), and after admins change 
    refuses the token (the user was disabled, or revoked QA-Board), the identity's claims are forgotten, and the
    user's sessions from that provider end: signing in again gives the groups back.
 3. Every user's rule memberships, from what we know now (backend/access/groups.py).
+Users refused access, or who ask, get theirs read the same way, one at a time (backend/access/refresh.py).
 """
 from ..database import db_session
 from ..models import User, UserIdentity, Group, GroupRule
@@ -35,6 +36,17 @@ def describe(params: dict) -> str:
   return "Update users' groups from LDAP and single sign-on"
 
 
+def apply_ldap(user, info: dict) -> None:
+  """What LDAP says of a user now (api/auth.py: ldap_lookups). Doesn't commit."""
+  user.data = info['data']
+  if info.get('full_name'):
+    user.full_name = info['full_name']
+  if info.get('email'):
+    user.email = info['email']
+  profiles.apply(user, info.get('profile'), info.get('picture'), 'ldap')
+  user.groups_refreshed_at = utcnow()
+
+
 def sync_ldap(report: Reporter) -> None:
   from ..api.auth import login_type, ldap_lookups
   if login_type != 'LDAP':
@@ -59,58 +71,80 @@ def sync_ldap(report: Reporter) -> None:
       report.log(f"LDAP doesn't know {user.user_name} anymore: their directory groups end", level='warning')
       user.data = []
       continue
-    user.data = info['data']
-    if info.get('full_name'):
-      user.full_name = info['full_name']
-    if info.get('email'):
-      user.email = info['email']
-    profiles.apply(user, info.get('profile'), info.get('picture'), 'ldap')
+    apply_ldap(user, info)
   report.add(ldap_accounts=len(users) - len(missing), ldap_unknown=len(missing))
   db_session.commit()
 
 
-def sync_oidc(report: Reporter) -> None:
-  from ..sign_in import providers as providers_lib, oidc, sessions
+def oidc_sources(user_id=None) -> list:
+  """[(provider, identity)]: the identities whose claims we can read again, with the refresh tokens of providers with `refresh_groups`"""
+  from ..sign_in import providers as providers_lib
+  providers = [provider for provider in providers_lib.all_providers() if provider.type == 'oidc' and provider.enabled and provider.config.get('refresh_groups')]
+  found = []
+  for provider in providers:
+    query = UserIdentity.query.filter(UserIdentity.provider_id == provider.id, UserIdentity.refresh_token_encrypted.isnot(None))
+    if user_id is not None:
+      query = query.filter(UserIdentity.user_id == user_id)
+    found += [(provider, identity) for identity in query.order_by(UserIdentity.id).all()]
+  return found
+
+
+def refresh_identity(provider, identity) -> bool:
+  """
+  Reads an identity's claims again with its refresh token. False if the IdP refused the token: the identity's claims
+  are forgotten, and the user's sessions from that provider end. Raises when the IdP can't answer. Doesn't commit.
+  """
+  from ..sign_in import oidc, sessions
   from ..sign_in.identities import store_refresh_token, kept_claims
   from ..sign_in.profiles import from_oidc
   from ..sign_in.accounts import refresh_name
-  from ..sign_in.crypto import can_encrypt, decrypt
-  providers = [provider for provider in providers_lib.all_providers() if provider.type == 'oidc' and provider.enabled and provider.config.get('refresh_groups')]
-  if not providers:
+  from ..sign_in.crypto import decrypt
+  try:
+    claims, refresh_token = oidc.refresh_claims(provider, identity.subject, decrypt(identity.refresh_token_encrypted))
+  except oidc.RefreshRefused:
+    identity.claims = {}
+    store_refresh_token(identity, None)
+    sessions.revoke_provider(identity.user_id, provider.id)
+    raise
+  identity.claims = kept_claims(claims)
+  identity.claims_refreshed_at = utcnow()
+  # their title, department... (pictures are refreshed at sign-ins: they need the access token)
+  from_oidc(identity.user, provider, claims, pictures=False)
+  refresh_name(identity.user, provider, claims)
+  store_refresh_token(identity, refresh_token)
+  return True
+
+
+def sync_oidc(report: Reporter) -> None:
+  from ..sign_in import oidc
+  from ..sign_in.crypto import can_encrypt
+  from ..sign_in import providers as providers_lib
+  if not any(p.type == 'oidc' and p.enabled and p.config.get('refresh_groups') for p in providers_lib.all_providers()):
     return
   if not can_encrypt():
     report.error_message("Single sign-on providers refresh groups, but $QABOARD_ENCRYPTION_KEY isn't set: there are no refresh tokens to use")
     return
-  for provider in providers:
-    identities = (UserIdentity.query.filter(UserIdentity.provider_id == provider.id, UserIdentity.refresh_token_encrypted.isnot(None))
-                  .order_by(UserIdentity.id).all())
-    report.log(f"Refreshing the claims of {len(identities)} {provider.name} accounts")
-    for identity in identities:
-      if report.should_stop():
-        return
-      try:
-        claims, refresh_token = oidc.refresh_claims(provider, identity.subject, decrypt(identity.refresh_token_encrypted))
-      except oidc.RefreshRefused as e:
-        report.log(f"{provider.name} refused the refresh token of {identity.user.user_name} ({e}): their groups from it end, and their sessions from it", level='warning')
-        report.add(sso_refused=1)
-        identity.claims = {}
-        store_refresh_token(identity, None)
-        sessions.revoke_provider(identity.user_id, provider.id)
-        db_session.commit()
-        continue
-      except Exception as e:
-        # the IdP is down, or misconfigured: nothing changes, we try again next time
-        report.error_message(f"Could not refresh the claims of {identity.user.user_name} with {provider.name}: {e}")
-        db_session.rollback()
-        continue
-      report.add(sso_refreshed=1)
-      identity.claims = kept_claims(claims)
-      identity.claims_refreshed_at = utcnow()
-      # their title, department... (pictures are refreshed at sign-ins: they need the access token)
-      from_oidc(identity.user, provider, claims, pictures=False)
-      refresh_name(identity.user, provider, claims)
-      store_refresh_token(identity, refresh_token)
+  sources = oidc_sources()
+  for provider in {provider.id: provider for provider, _ in sources}.values():
+    report.log(f"Refreshing the claims of {sum(1 for p, _ in sources if p.id == provider.id)} {provider.name} accounts")
+  for provider, identity in sources:
+    if report.should_stop():
+      return
+    try:
+      refresh_identity(provider, identity)
+    except oidc.RefreshRefused as e:
+      report.log(f"{provider.name} refused the refresh token of {identity.user.user_name} ({e}): their groups from it end, and their sessions from it", level='warning')
+      report.add(sso_refused=1)
       db_session.commit()
+      continue
+    except Exception as e:
+      # the IdP is down, or misconfigured: nothing changes, we try again next time
+      report.error_message(f"Could not refresh the claims of {identity.user.user_name} with {provider.name}: {e}")
+      db_session.rollback()
+      continue
+    report.add(sso_refreshed=1)
+    identity.user.groups_refreshed_at = utcnow()
+    db_session.commit()
 
 
 def sync_memberships(report: Reporter) -> list:
