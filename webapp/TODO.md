@@ -8,7 +8,6 @@ Check items off or delete them when done, add new ones with enough context for s
 - [ ] **Old plotly figures**: plotly.js@3 dropped deprecated attributes. `src/components/PlotlyPlot.jsx` upgrades string titles and `titlefont`, but figures with other removed attributes (`bardir`, `annotation.ref`, `autotick`, `heatmapgl`/`pointcloud` traces...) may render differently. Extend `upgradeFigure` if users report it. plotly.js@4 (November 2026) also changed: Mapbox traces are upgraded to MapLibre's, but not splom axes (matched by default), overlaying axes (`tickmode: 'sync'` by default) or colors (see "plotly.js 4 colors" below).
 - [ ] **Node on SIRC GitLab runners** is 22.14 (`deployments/sirc/.envrc`), close to the minimum the toolchain supports (22.12). Move them to Node 24 LTS like Docker and GitHub Actions.
 - [ ] **Lazy tooltips** (`src/components/LazyPopover.jsx`, the commit lists' rows): checked in Chromium only. Check in Firefox and Safari that a tooltip created under the pointer closes when it leaves, and on a real touch screen that tapping a tag shows its tooltip.
-- [ ] **ToF viewer's pointer-lock mode** shows a blank view (also before October 2026): its camera rig is never added to the scene, and the orbit controls stay attached.
 - [ ] Viewers not covered by automated tests with real data: ToF and point clouds (three.js), SLAM, flame graphs (images and videos have Playwright tests: `e2e/images.spec.js` with a mocked IIIF server, `e2e/videos.spec.js`). Check them manually on staging after deploys that touch them.
 
 ## UX
