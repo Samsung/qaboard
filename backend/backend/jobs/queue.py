@@ -9,6 +9,8 @@ import logging
 import traceback
 from typing import Optional
 
+from sqlalchemy import text
+
 from ..database import db_session
 from ..models import Job, JobError, JobSchedule, JobWorker
 from . import kinds, alerts
@@ -43,9 +45,12 @@ def create(kind: str, params: dict, user=None, label: Optional[str] = None, sche
   """Queues a job. Raises ParamsError if the parameters are invalid, Busy if a job of the kind is active. The caller commits."""
   params = kinds.validate(kind, params)
   # Jobs of the same kind would do the same work twice, and fight over the same files
-  busy = None if getattr(kinds.get(kind), 'CONCURRENT', False) else active_job(kind)
-  if busy:
-    raise Busy(busy)
+  if not getattr(kinds.get(kind), 'CONCURRENT', False):
+    # one transaction at a time checks and adds a job of the kind (e.g. an admin and a schedule), until it commits
+    db_session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": f"qaboard-job-kind:{kind}"})
+    busy = active_job(kind)
+    if busy:
+      raise Busy(busy)
   job = Job(
     kind=kind,
     params=params,
@@ -162,8 +167,9 @@ def run(job_id: int, stopping=lambda: False, echo=True) -> str:
     status = 'failed'
   elif report.cancelled or job.cancel_requested:
     status = 'cancelled'
-  elif stopping():
-    # the worker is shutting down (e.g. a deploy): another worker resumes it
+  elif report.interrupted:
+    # it stopped early because the worker is shutting down (e.g. a deploy): another worker resumes it.
+    # A job that finished while the worker was stopping is done: it doesn't run again.
     status = 'queued'
   else:
     status = 'done_with_errors' if report.nb_errors else 'done'

@@ -129,12 +129,6 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   - **Housekeeping waits behind maintenance jobs**: the maintenance lane runs it between jobs (`jobs/worker.py`), so
     an hours-long hard delete also holds back the stale-job reaper, failing silent runs and schedules. A thread of
     its own. [M, behaviour]
-  - A job that ends normally while its worker is stopping is queued again and runs twice (`queue.run` checks
-    `stopping()` after `module.run` returned); deploys use up attempts. [S, behaviour]
-  - `queue.create`'s "one active job per kind" is check-then-insert: two can start (an API call and a schedule).
-    An advisory lock per kind. [S, no change]
-  - A storage scan whose job dies before its first flush stays `running` in the database, its resumed job makes a
-    second one (`jobs/scan.py`). Reads repair what's shown. [S, no change]
   - **"Running" is computed two ways**: the backend's counts need `is_pending AND is_running`, `Batch` counts and the
     web app (`tags.jsx`, viewers' `refetchInterval`) read `is_running` alone. Old rows that `Batch.stop()` left
     running but not pending show a spinner and poll forever. A migration normalizing them, a check constraint, and
@@ -146,8 +140,6 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
     a batch stop ended keeps that `finished_at` when it really ends. Activity's durations are off. [S, behaviour]
   - Batch notifications stay `waiting` when runs end through `Batch.stop` or the web app's PUT (no `on_run_ended`),
     and `sending` forever when their worker dies after claiming them. [S, behaviour]
-  - The silent-run check filters `Output.is_pending.is_(True)` (`heartbeats.py`, `jobs/artifacts.py`): `IS TRUE` may
-    not use the partial index `WHERE is_pending`. Check with EXPLAIN, use `== True`. [S, no change]
 
 ## CLI
 

@@ -350,6 +350,20 @@ def test_scans_stop_inside_big_folders(admin, storage, monkeypatch):
   assert admin.get('/api/v1/admin/scans').get_json()["scans"] == []
 
 
+def test_scans_whose_job_died_before_saving_them_are_over(admin, storage):
+  """The worker died before the job saved which scan was its own: its resumed job starts another one and ends that one"""
+  from backend.database import db_session
+  from backend.models import StorageScan
+  write(storage / 'data')
+  answer = start(admin, kind='scan_storage', roots=[str(storage)], min_size_mb=0, threads=1)
+  db_session.add(StorageScan(job_id=answer["id"], roots=[str(storage)], status='running'))
+  db_session.commit()
+  run_jobs()
+  assert job(admin, answer["id"])["status"] == 'done'
+  db_session.expire_all()
+  assert [s.status for s in StorageScan.query.filter(StorageScan.job_id == answer["id"]).order_by(StorageScan.id)] == ['failed', 'done']
+
+
 def test_running_scans_cant_be_deleted(admin, storage):
   start(admin, kind='scan_storage', roots=[str(storage)])
   from backend.database import db_session

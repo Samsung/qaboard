@@ -60,9 +60,10 @@ def fail_silent_runs(now: Optional[datetime.datetime] = None) -> int:
     return 0
   now = now or clock.utcnow()
   limit = now - datetime.timedelta(minutes=config.silent_run_timeout_minutes)
-  # only runs that said they send heartbeats: those of older clients are never locked or loaded here
+  # only runs that said they send heartbeats: those of older clients are never locked or loaded here.
+  # `is_pending`, not `is_pending IS TRUE`: PostgreSQL matches it with the partial indexes `WHERE is_pending`
   silent = (Output.query
-    .filter(Output.is_pending.is_(True), Output.is_running.is_(True), Output.reported_at < limit,
+    .filter(Output.is_pending, Output.is_running.is_(True), Output.reported_at < limit,
             text("(outputs.data->>'heartbeat') = 'true'"))
     # only the runs' rows: Output.test_input is loaded with an outer join, which PostgreSQL can't lock
     .with_for_update(skip_locked=True, of=Output).all())
