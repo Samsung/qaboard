@@ -3,7 +3,7 @@ Authentication for qaboard - LOCAL, LDAP and SAML.
 """
 import logging
 import os
-from functools import wraps
+from functools import wraps, lru_cache
 from typing import Optional
 
 import yaml
@@ -515,8 +515,7 @@ def create_user(info):
     # is_ldap=info["is_ldap"],
     # is_sso=info["is_sso"],
     data=info["data"],
-    # TODO: use a slower hash, currently the default is pbkdf2:sha256
-    # https://werkzeug.palletsprojects.com/en/1.0.x/utils/#werkzeug.security.generate_password_hash
+    # werkzeug's default (scrypt). Older hashes are upgraded when their users sign in: upgrade_password_hash
     password=generate_password_hash(info["password"]) if "password" in info else None,
     # active, or waiting for an admin (auth.access_policy)
     status=new_user_status(info.get("email"), verified=info["login_type"] != "LOCAL"),
@@ -661,12 +660,29 @@ def auth_local(username, password):
     info["error"] = "invalid-password"
   else:
     info["login_success"] = True
+    upgrade_password_hash(user, password)
     info["id"] = user.id
     info["full_name"] = user.full_name
     info["user_name"] = user.user_name
     info["email"] = user.email
     info["data"] = user.data
   return info
+
+@lru_cache(maxsize=1)
+def password_hash_method() -> str:
+  """werkzeug's default method for new hashes, with its parameters, e.g. scrypt:32768:8:1"""
+  return generate_password_hash('qaboard').split('$', 1)[0]
+
+
+def upgrade_password_hash(user, password: str):
+  """
+  After a successful sign-in, replaces a hash made with an older method (e.g. pbkdf2:sha256 with fewer iterations, the
+  default before werkzeug 2.3) by one with werkzeug's current default. The sign-in commits it.
+  """
+  if user.password and user.password.split('$', 1)[0] != password_hash_method():
+    user.password = generate_password_hash(password)
+    logger.info("Upgraded the password hash of %s", user.user_name)
+
 
 def ldap_connection(timeout: Optional[float] = None):
   """

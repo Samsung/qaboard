@@ -451,6 +451,28 @@ def test_unauthorized_login_error_has_no_user_info(auth, dummy_app, monkeypatch)
   assert info["error"] == auth.not_authorized_error
 
 
+def test_sign_in_upgrades_old_password_hashes(auth, dummy_app, monkeypatch):
+  """Hashes of older werkzeug defaults keep working, and become werkzeug's current default at the next sign-in"""
+  from werkzeug.security import generate_password_hash, check_password_hash
+  monkeypatch.setattr(auth, "is_login_restricted", False)
+  old_hash = generate_password_hash("correct horse", method="pbkdf2:sha256:150000")
+  user = SimpleNamespace(user_name="arthurf", kind="human", password=old_hash, id=1, full_name=None, email=None, data={})
+  monkeypatch.setattr(auth, "User", MagicMock())
+  auth.User.query.filter_by.return_value.one_or_none.return_value = user
+  with dummy_app.test_request_context("/api/v1/user/auth/", method="POST"):
+    # a wrong password changes nothing
+    assert not auth.auth_local("arthurf", "wrong")["login_success"]
+    assert user.password == old_hash
+    assert auth.auth_local("arthurf", "correct horse")["login_success"]
+    new_hash = user.password
+    assert new_hash != old_hash and new_hash.startswith("scrypt:")
+    assert new_hash.split("$")[0] == generate_password_hash("x").split("$")[0]
+    assert check_password_hash(new_hash, "correct horse")
+    # current hashes stay as they are
+    assert auth.auth_local("arthurf", "correct horse")["login_success"]
+    assert user.password == new_hash
+
+
 # ==========================================
 # Endpoints that change things need a logged-in user
 # ==========================================
