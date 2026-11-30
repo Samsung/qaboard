@@ -222,9 +222,12 @@ def test_starting_soon(alice, world):
   assert [s["id"] for s in everyone] == ['bobs', 'queued']
 
 
-def test_users_mark_their_runs_as_failed(alice, world):
+def test_users_mark_their_runs_as_failed(alice, world, monkeypatch):
+  from backend import monitoring
   from backend.database import db_session
   from backend.models import Output, BatchNotification, Batch
+  counted = []
+  monkeypatch.setattr(monitoring, 'runs_failed', lambda by_project: counted.append(dict(by_project)))
   ids = setup_runs(world)
   batch = world.db.get(Batch, ids["tuning"])
   world.db.add(BatchNotification(command_id='cmd-1', ci_commit_id=batch.ci_commit_id, batch_id=batch.id, user_name='alice', status='waiting'))
@@ -242,6 +245,8 @@ def test_users_mark_their_runs_as_failed(alice, world):
   assert (waiting.is_pending, waiting.is_running, waiting.is_failed) == (False, False, True)
   assert waiting.finished_at is not None and 'Marked as failed by alice' in waiting.data["failed_reason"]
   assert db_session.get(Output, ids["stuck"]).is_pending
+  # counted for Prometheus, like the runs that end through Output.set_status
+  assert counted == [{"proj/a": 2}]
   # no run of the command is pending: the email it waited for won't come
   assert db_session.query(BatchNotification).filter_by(command_id='cmd-1').one().status == 'cancelled'
   # it's audited
@@ -283,17 +288,23 @@ def test_fail_stuck_runs_job(admin, world):
   assert admin.post('/api/v1/admin/jobs', json={"kind": "fail_stuck_runs", "params": {"older_than": "soon"}}).status_code == 400
 
 
-def test_runs_say_when_they_were_queued_started_and_ended(client):
-  """What `qa batch` and `qa run` send: queued, running, then ended"""
+def sent(client, **status):
+  """What the server saved of a run after `qa` sent its status"""
   from backend.database import db_session
   from backend.models import Output
+  response = client.post('/api/v1/output/', json=output_payload(**status))
+  assert response.status_code == 200, response.get_json()
+  db_session.remove()
+  output = db_session.get(Output, response.get_json()["id"])
+  # the app uses the same session: a copy, so that the next requests don't change it
+  return SimpleNamespace(id=output.id, queued_at=output.queued_at, started_at=output.started_at, finished_at=output.finished_at,
+                         is_failed=output.is_failed, data=dict(output.data))
+
+
+def test_runs_say_when_they_were_queued_started_and_ended(client):
+  """What `qa batch` and `qa run` send: queued, running, then ended"""
   def send(**status):
-    response = client.post('/api/v1/output/', json=output_payload(**status))
-    assert response.status_code == 200, response.get_json()
-    db_session.remove()
-    output = db_session.get(Output, response.get_json()["id"])
-    # the app uses the same session: a copy, so that the next requests don't change it
-    return SimpleNamespace(queued_at=output.queued_at, started_at=output.started_at, finished_at=output.finished_at)
+    return sent(client, **status)
   queued = send(is_pending=True)
   assert queued.queued_at and not queued.started_at and not queued.finished_at
   running = send(is_pending=True, is_running=True)
@@ -306,6 +317,60 @@ def test_runs_say_when_they_were_queued_started_and_ended(client):
   # `qa run` alone: it runs right away
   direct = send(is_pending=True, is_running=True, rel_input_path='inputs/b.txt')
   assert direct.queued_at == direct.started_at
+
+
+def test_a_run_the_server_ended_says_when_it_really_ended(client):
+  """Failed as stuck, or its batch stopped, but it went on: what it says when it ends replaces the server's guess"""
+  from backend.database import db_session
+  from backend.models import Output
+  running = sent(client, is_pending=True, is_running=True)
+  output = db_session.get(Output, running.id)
+  output.is_failed = True
+  output.set_status(False, False)
+  output.data = {**output.data, "failed_reason": "Its batch was stopped."}
+  db_session.commit()
+  failed_at = output.finished_at
+  # clients can't say why it failed: only the server does
+  ended = sent(client, is_pending=False, data={"failed_reason": "made up"})
+  assert (ended.queued_at, ended.started_at) == (running.queued_at, running.started_at)
+  assert ended.finished_at > failed_at and not ended.is_failed and "failed_reason" not in ended.data
+  # a run that ended by itself and sends its results again keeps when it ended
+  assert sent(client, is_pending=False).finished_at == ended.finished_at
+
+
+def test_runs_marked_failed_in_the_web_app_end_their_batch(alice, world):
+  """Like in Activity: the email users asked for when the batch ends is cancelled, instead of waiting forever"""
+  from backend.database import db_session
+  from backend.models import BatchNotification, Batch
+  ids = setup_runs(world)
+  batch = world.db.get(Batch, ids["tuning"])
+  world.db.add(BatchNotification(command_id='cmd-1', ci_commit_id=batch.ci_commit_id, batch_id=batch.id, user_name='alice', status='waiting'))
+  world.commit()
+  def status():
+    db_session.expire_all()
+    return db_session.query(BatchNotification).filter_by(command_id='cmd-1').one().status
+  mark_failed = {"is_pending": False, "is_running": False, "is_failed": True}
+  assert alice.put(f'/api/v1/output/{ids["waiting"]}/', json=mark_failed).status_code == 200
+  # a run of the command still runs
+  assert status() == 'waiting'
+  assert alice.put(f'/api/v1/output/{ids["running"]}/', json=mark_failed).status_code == 200
+  # the user knows: no "batch ended" email
+  assert status() == 'cancelled'
+
+
+def test_notifications_left_sending_fail(world):
+  """Their process died after it claimed them: not `sending` forever"""
+  from backend.database import db_session
+  from backend.models import BatchNotification
+  from backend.notifications.batches import fail_stale_sending
+  batch = world.batch('proj/a')
+  for command_id, claimed in (('dead', ago(hours=2)), ('now', ago(seconds=5))):
+    world.db.add(BatchNotification(command_id=command_id, ci_commit_id=batch.ci_commit_id, batch_id=batch.id, status='sending', finished_at=claimed))
+  world.commit()
+  assert fail_stale_sending(db_session) == 1
+  db_session.expire_all()
+  statuses = {n.command_id: (n.status, n.error) for n in db_session.query(BatchNotification)}
+  assert statuses == {'dead': ('failed', "The server stopped while sending it."), 'now': ('sending', None)}
 
 
 def test_older_runs_count_from_when_they_were_created(alice, world):

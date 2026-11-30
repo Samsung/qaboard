@@ -10,6 +10,7 @@ How we know a batch is over, cheaply even for batches with thousands of runs:
   the pending runs only. When none are left, we claim the notification and send it, exactly once.
 """
 import logging
+import datetime
 from backend import clock
 from urllib.parse import urljoin
 
@@ -107,6 +108,25 @@ def on_run_ended(session, root_command_id):
     # Notifications never get in the way of saving results
     logger.warning("Could not notify about the end of command %s: %s: %s", root_command_id, type(e).__name__, e)
     session.rollback()
+
+
+# Sending an email takes seconds: a notification `sending` for longer lost the process that claimed it
+SENDING_TIMEOUT = datetime.timedelta(hours=1)
+
+
+def fail_stale_sending(session, now=None) -> int:
+  """
+  Called by the jobs worker: the notifications whose process died while sending them (e.g. a deploy) are failed
+  rather than `sending` forever. Not sent again: the email may have left. Returns how many.
+  """
+  now = now or clock.utcnow()
+  failed = (session
+    .query(BatchNotification)
+    .filter(BatchNotification.status == 'sending', BatchNotification.finished_at < now - SENDING_TIMEOUT)
+    .update({'status': 'failed', 'error': "The server stopped while sending it."}, synchronize_session=False)
+  )
+  session.commit()
+  return failed
 
 
 def command_runs(session, notification):

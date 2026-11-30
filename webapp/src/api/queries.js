@@ -8,6 +8,7 @@ import { queryOptions, infiniteQueryOptions, replaceEqualDeep } from "@tanstack/
 import { http, errorMessage, errorReason, errorStatus } from "./http";
 import { normalize_projects, normalize_project, normalize_commit } from "./normalize";
 import { setPathMappings, setDefaultGitHostname } from "../utils";
+import { isStarting } from "../components/logs/submissions";
 
 
 export const default_site_config = {
@@ -207,6 +208,9 @@ const pendingRefetchInterval = (query, interval = 15 * 1000) => {
   return Math.min(Math.max(interval, unchanged_for), 5 * 60 * 1000);
 };
 
+// Runs wait or run, or `qa batch` started from QA-Board will start some
+const is_pending = batch => batch.pending_outputs > 0 || isStarting(batch);
+
 // Batches, the latest first, with their commit: what users ran. Without `project`, the user's in every project (scope "mine").
 // Pages are {batches, has_more}. Refreshed while some of their runs wait or run.
 export const batches_page_size = 50;
@@ -223,7 +227,7 @@ export const batchesPagesQuery = ({ project, branch, scope, origin, metrics, vie
   getNextPageParam: (last_page, pages, last_offset) => last_page.has_more ? last_offset + last_page.batches.length : undefined,
   placeholderData: (previous, previous_query) => previous_query?.queryKey[1] === (project ?? null) ? previous : undefined,
   staleTime: 15 * 1000,
-  refetchInterval: query => (query.state.data?.pages?.length ?? 0) === 1 && query.state.data.pages[0].batches.some(b => b.pending_outputs > 0) ? pendingRefetchInterval(query) : false,
+  refetchInterval: query => (query.state.data?.pages?.length ?? 0) === 1 && query.state.data.pages[0].batches.some(is_pending) ? pendingRefetchInterval(query) : false,
 });
 
 // Lists of commits, whether they are paginated or not. Other queries share their key, like the counts: no commits.
@@ -269,8 +273,7 @@ export const commitQuery = ({ project, id, branch, batch }) => queryOptions({
   // keep up to date while outputs are running. Refreshes that bring something new download all the outputs: 15s per thousand of them at least
   refetchInterval: query => {
     const commit = query.state.data;
-    const is_pending = Object.values(commit?.batches ?? {}).some(b => b.pending_outputs > 0);
-    return is_pending ? pendingRefetchInterval(query, Math.max(15 * 1000, 15 * nb_outputs(commit))) : false;
+    return Object.values(commit?.batches ?? {}).some(is_pending) ? pendingRefetchInterval(query, Math.max(15 * 1000, 15 * nb_outputs(commit))) : false;
   },
 });
 

@@ -59,11 +59,6 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   token works on the whole API (with the `read` scope), not only on the MCP server. Two refreshes with the same
   refresh token at once (an app without a lock) revoke the grant: RFC 9700 asks for it, a short grace period would be
   kinder. No dynamic client registration (RFC 7591) yet: MCP clients that require it can't connect. [M, API]
-- **Connected apps' rows are only cleaned up as the flow goes**: new codes delete those expired over a day ago,
-  refreshes delete the grant's expired access tokens and old used refresh tokens, revoking a grant deletes its refresh
-  tokens. A grant that goes idle (`oauth.refresh_idle_expiry_days`) without being revoked or replaced keeps its
-  refresh tokens and its last, expired access token, and revoked grants stay, for Settings and the audit log. A daily
-  job in `backend/jobs/` could delete them, and grants revoked long ago. [S, storage]
 
 - Found by an audit of the implicit state machines (November 2026), not fixed yet:
   - **Deleting a web export trusts its creator alone** (`can_delete_export` for `source='web'`): others may have
@@ -122,13 +117,6 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
     web app (`tags.jsx`, viewers' `refetchInterval`) read `is_running` alone. Old rows that `Batch.stop()` left
     running but not pending show a spinner and poll forever. A migration normalizing them, a check constraint, and
     one `run_status()` per side. [M, behaviour]
-  - **Fail stuck runs writes raw SQL** (`run_activity.fail_runs`): it skips `Output.set_status`, so Prometheus never
-    counts those ends, and its `failed_reason` stays on runs that later run or succeed (only the silent-run path
-    clears it; clients can also set it, it's not in `SERVER_KEYS`). [S, behaviour]
-  - Timestamps after a revival: a silent-failed run that reports again gets new `queued_at`/`started_at`; a run that
-    a batch stop ended keeps that `finished_at` when it really ends. Activity's durations are off. [S, behaviour]
-  - Batch notifications stay `waiting` when runs end through `Batch.stop` or the web app's PUT (no `on_run_ended`),
-    and `sending` forever when their worker dies after claiming them. [S, behaviour]
 
 ## CLI
 
@@ -184,9 +172,9 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   series.json's values, min and max; the web app's (webapp/src/viewers/series/series.js) keeps what the file says. [S]
 
 - From the state machines audit (November 2026), not fixed yet: `sys.exit(1)` outside a `with qaboard.start_run()`
-  ends the SDK run as succeeded (the atexit hook can't see the exit code); `qa._local_changes_pending` isn't reset by
-  `_testing.reset_process_state()`; `qa optimize`'s `optimization_status` stays "running" after a SIGKILL, and any
-  error but `ObjectiveError` is recorded as "interrupted". [S, behaviour]
+  ends the SDK run as succeeded: Python passes no `SystemExit` to `sys.excepthook` and no exit code to atexit hooks
+  (wrapping `sys.exit` would miss `raise SystemExit` and `exit()`); `qa optimize`'s `optimization_status` stays
+  "running" after a SIGKILL. [S, behaviour]
 
 ## Runs created from code (`qaboard.start_run()`, November 2026)
 
@@ -605,11 +593,6 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
 - Run Tests / Tuning runs the JavaScript people write for the values to try in a worker, stopped after 2 s
   (`components/tuning/code_runner.js`). The previous form (`LegacyTuningForm.jsx`) still runs it in the page, at each
   change: code that never ends freezes the tab there. It goes away with that form. [S, behaviour]
-
-- From the state machines audit (November 2026): Run Tests / Tuning's Start button shows, and checks `MAX_RUNS`
-  against, the previous selection's run count while the new one loads (`keepPreviousData`, `forms.jsx`); runs of a
-  batch started from the web app may only show once `qa batch` ends (polling starts from `pending_outputs`, not from
-  the submission's state); `RunLogs.jsx` never looks for `log.lsf.txt` again after resetting it to unknown. [S, behaviour]
 
 ## Deployments, services, charts
 

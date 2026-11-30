@@ -983,6 +983,15 @@ class TestQaCli(unittest.TestCase):
       assert objective.call_count == 2
       assert [n['data']['iteration'] for n in notified if n.get('object_type') == 'batch'][1:-1] == [4, 5]
 
+      # an error fails the search, Ctrl-C interrupts it
+      for raised, status in ((RuntimeError('boom'), 'failed'), (KeyboardInterrupt(), 'interrupted')):
+        with mock.patch('qaboard.optimization.run_optimization', side_effect=raised):
+          result, _, notified = optimize('--checkpoint', str(checkpoint))
+        assert result.exit_code != 0
+        end = [n['data'] for n in notified if n.get('object_type') == 'batch'][-1]
+        assert end['optimization_status'] == status, end
+        assert ('boom' in end.get('optimization_error', '')) == (status == 'failed')
+
       # a pickle from scikit-optimize where the search is saved: we say what to do
       old = Path(tmp) / 'old.log'
       old.write_bytes(b'\x80\x04pickle')
