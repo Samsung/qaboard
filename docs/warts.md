@@ -23,6 +23,11 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   They can also replace existing runs, sent with a token or not: runs are found by what anyone can read about them
   (`Output.get_or_create`), and the anonymous request repoints the run's folder. Only runs that sent their files over
   HTTP are protected (403 `ingest_token_required`). Per-project ingest policies and CI OIDC trust are milestone M5 (docs/design/user-management.md). [M, API]
+- **Unlinked sign-in methods live in `users.data`** (`sign_in/identities.py`: `unlinked_sign_in`), which for LDAP
+  accounts is the directory's answer, a list, and which the LDAP sync and every LDAP sign-in replace wholesale. Reading
+  it tolerates the list (November 30: it made every sign-in of LDAP accounts fail with a 500), but unlinking a method
+  of an LDAP account still fails, and a mark on a dict-shaped `data` would be erased by the next LDAP sync. Move the
+  mark to its own column or to `user_identities`. [S, migration]
 - The image and webhook proxies only check certificates with `web.proxy_verify_tls` (`QABOARD_PROXY_VERIFY_TLS`), off
   by default so that existing installs keep reaching internal hosts. Turn it on for new installs: it needs a way to tell
   them apart, e.g. the setup flow (first_admin.py) saving it. [S, behaviour]

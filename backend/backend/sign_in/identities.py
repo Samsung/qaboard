@@ -57,7 +57,9 @@ UNLINKED = 'unlinked_sign_in'
 
 
 def unlinked(user) -> list:
-  return list((user.data or {}).get(UNLINKED) or [])
+  # LDAP accounts' data is the directory's answer, a list [[dn, attributes]]: they have nothing unlinked there
+  data = user.data
+  return list(data.get(UNLINKED) or []) if isinstance(data, dict) else []
 
 
 def is_unlinked(user, provider_id: str) -> bool:

@@ -113,6 +113,12 @@ single sign-on the groups the identity provider sent.
 **When rules apply**: when users sign in, when you add or delete a rule (for everyone, in a minute), and every day,
 with the *Users' groups* schedule the jobs worker creates (**Admin → Storage → Schedules**, `QABOARD_GROUPS_SYNC_AUTO=0`
 to manage it yourself). **Update now** in **Admin → Groups** runs it at once.
+**Users just added to a directory group don't have to sign out and in again**: when QA-Board refuses them a project,
+or its files, it reads their groups again first (only theirs: one LDAP query, or one refresh of their single sign-on
+claims) and lets them in if a group now allows it. It does that at most every 5 minutes per user, so a page of
+refused images is one query. Users can also ask from **Settings → Profile** (**Read my groups again**), and refusals
+say which groups they're in and when they were read. Local and SAML accounts have nothing to read again: SAML sends
+groups only at sign-in.
 A rule for one sign-in method reads what it last said, a rule for any reads them all: users who sign in with LDAP
 one day and single sign-on the next keep the groups both give.
 
