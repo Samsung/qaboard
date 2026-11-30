@@ -62,6 +62,8 @@ services:
       # or run code anywhere else, e.g. in folders sent by a client. Separated by ":"
       # Datasets it only reads: Admin > Storage > Data folders instead
       # - QABOARD_STORAGE_ROOTS=/mnt/qaboard:/algo/results
+      # Where admins can add those data folders. Not set: anywhere but the system's and the server's folders
+      # - QABOARD_DATA_ROOTS=/mnt/nas/datasets
 
       # What scripts install besides qaboard to use `qa` here (the web app's Script snippets): your site package,
       # from your site repository

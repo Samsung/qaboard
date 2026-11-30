@@ -4,6 +4,7 @@ Authentication for qaboard - LOCAL, LDAP and SAML.
 import logging
 import os
 from functools import wraps
+from typing import Optional
 
 import yaml
 import ldap
@@ -30,7 +31,7 @@ from ..sign_in import sessions, identities
 from ..sign_in.accounts import finish as finish_sign_in, new_user_status
 from ..sign_in.profiles import avatar_url, public as public_profile
 from .. import tokens as tokens_lib
-from ..access import can
+from ..access import can, authorize, regained, groups_hint
 from ..access.policy import is_valid_project_id
 
 
@@ -439,8 +440,9 @@ def ingest_access(project_id: str, require_token: bool = False):
     problem = ("token_project", f"This token can't send results to {project_id}.")
   elif new and (refused := _create_for_ingest(actor, project_id)):
     return None, refused
-  elif not can('runs.ingest', project_id, actor):
-    problem = ("missing_role", f"You need the developer role to send results to {project_id}.")
+  elif not (decision := authorize(actor, 'runs.ingest', project_id)).allowed and not regained(actor, decision):
+    # (they may have joined a group since we last read theirs: regained reads them again)
+    problem = ("missing_role", f"You need the developer role to send results to {project_id}.{groups_hint(decision.groups)}")
   if problem:
     reason, message = problem
     # unverified results don't create projects
@@ -666,14 +668,20 @@ def auth_local(username, password):
     info["data"] = user.data
   return info
 
-def ldap_connection():
-  """Bound with the service account. QABOARD_LDAP_HOST can be ldaps://host, or set QABOARD_LDAP_START_TLS=true."""
+def ldap_connection(timeout: Optional[float] = None):
+  """
+  Bound with the service account. QABOARD_LDAP_HOST can be ldaps://host, or set QABOARD_LDAP_START_TLS=true.
+  `timeout` (seconds): to connect, and for each search, when a request waits for the answer.
+  """
   if ldap_host.startswith(('ldap://', 'ldaps://')):
     ldap_uri = ldap_host if not os.environ.get('QABOARD_LDAP_PORT') else f"{ldap_host}:{ldap_port}"
   else:
     ldap_uri = f"ldap://{ldap_host}" if not ldap_port else f"ldap://{ldap_host}:{ldap_port}"
   ldap_connect = ldap.initialize(ldap_uri)
   ldap_connect.set_option(ldap.OPT_REFERRALS, 0)
+  if timeout is not None:
+    ldap_connect.set_option(ldap.OPT_NETWORK_TIMEOUT, timeout)
+    ldap_connect.set_option(ldap.OPT_TIMEOUT, timeout)
   if env_flag('QABOARD_LDAP_START_TLS'):
     ldap_connect.start_tls_s()
   ldap_connect.simple_bind_s(ldap_bind_dn, ldap_password)
@@ -734,9 +742,12 @@ def ldap_user_info(details, user_info):
   return user_info
 
 
-def ldap_lookups(user_names):
-  """(user_name, user_info or None if the directory doesn't know them), with one connection of the service account"""
-  ldap_connect = ldap_connection()
+def ldap_lookups(user_names, timeout: Optional[float] = None):
+  """
+  (user_name, user_info or None if the directory doesn't know them), with one connection of the service account.
+  `timeout`: see ldap_connection.
+  """
+  ldap_connect = ldap_connection(timeout=timeout)
   try:
     for user_name in user_names:
       details = ldap_details(ldap_connect, user_name)

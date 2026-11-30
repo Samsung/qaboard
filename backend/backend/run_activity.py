@@ -17,6 +17,7 @@ Nothing here depends on the web framework: api/activity.py is a thin layer over 
 """
 import logging
 import datetime
+from collections import Counter
 from backend import clock
 from typing import Dict, List, Optional
 
@@ -533,11 +534,15 @@ def fail_runs(filters: Filters, reason: str, before: Optional[datetime.datetime]
             "ids": [r[0] for r in rows], "commands": sorted({r[3] for r in rows if r[3]})}
   if dry_run or not rows:
     return answer
-  db_session.execute(text("""
+  # one UPDATE, not Output.set_status, for the thousands of runs of dead batches
+  failed = set(db_session.execute(text("""
     UPDATE outputs SET is_pending = false, is_running = false, is_failed = true, finished_at = :now,
            data = (coalesce(data::jsonb, '{}'::jsonb) || jsonb_build_object('failed_reason', CAST(:reason AS text)))::json
-    WHERE id = ANY(:ids) AND is_pending"""), {"ids": answer['ids'], "now": utcnow(), "reason": reason})
+    WHERE id = ANY(:ids) AND is_pending RETURNING id"""), {"ids": answer['ids'], "now": utcnow(), "reason": reason}).scalars())
   db_session.commit()
+  # counted for Prometheus like the runs that end through Output.set_status
+  from .monitoring import runs_failed
+  runs_failed(Counter(project_id for run_id, _, project_id, _ in rows if run_id in failed))
   cancel_notifications(answer['commands'], reason)
   return answer
 

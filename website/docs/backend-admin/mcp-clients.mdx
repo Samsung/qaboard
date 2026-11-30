@@ -71,7 +71,8 @@ QA-Board doesn't support dynamic client registration yet: clients that require i
 - **Revoke an app** in **Admin → Connected apps**: it can't get tokens anymore, and those it has stop working at once.
 
 Every registration, approval, denial, first token and revocation is in the [audit log](/docs/backend-admin/audit-log),
-under *Tokens*. The hourly refreshes aren't.
+under *Tokens*. The hourly refreshes aren't. The jobs worker deletes the apps' expired tokens, and what users revoked
+over 90 days ago: the audit log keeps its events.
 
 <details>
 <summary>The OAuth endpoints, for other clients</summary>

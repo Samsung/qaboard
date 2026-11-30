@@ -1,6 +1,7 @@
 """
 What users manage about themselves: their preferences (they follow them from browser to browser),
-and their own security events (sign-ins, tokens, devices).
+their own security events (sign-ins, tokens, devices), and their groups, which they can have read again from the
+directory or the IdP when they were just added to one (backend/access/refresh.py).
 """
 import json
 
@@ -65,6 +66,45 @@ def my_audit_events():
   ))
   answer, error = page_of_events(query)
   return error or jsonify(answer)
+
+
+def groups_answer(user, refreshed=None):
+  from ..models import Group, GroupMember
+  from ..access import refresh
+  rows = (db_session.query(Group, GroupMember).join(GroupMember, GroupMember.group_id == Group.id)
+          .filter(GroupMember.user_id == user.id).order_by(Group.name).all())
+  return {
+    "groups": [{"id": group.id, "name": group.name, "source": member.source} for group, member in rows],
+    # where we read them from, when: nothing for local and SAML accounts (admins add them, or they sign in again)
+    "sources": refresh.source_names(user) if refresh.refreshable_user(g.actor) else [],
+    "refreshed_at": tokens_lib.iso(user.groups_refreshed_at),
+    **({"refresh": refreshed.as_json()} if refreshed is not None else {}),
+  }
+
+
+@app.route('/api/v1/user/groups', methods=['GET'])
+@app.route('/api/v1/user/groups/', methods=['GET'])
+@login_required
+def my_groups():
+  return jsonify(groups_answer(g.actor.user))
+
+
+@app.route('/api/v1/user/groups/refresh', methods=['POST'])
+@app.route('/api/v1/user/groups/refresh/', methods=['POST'])
+@login_required
+def refresh_my_groups():
+  """Reads the user's groups again from LDAP and the IdPs that refresh groups, without signing out and in"""
+  from ..access import refresh
+  user = refresh.refreshable_user(g.actor)
+  if user is None:
+    return jsonify({"error": "Only people's accounts have groups to refresh.", "reason": "not_refreshable"}), 400
+  refreshed = refresh.refresh(user, refresh.ASKED_EVERY, 'asked')
+  if refreshed is None:
+    return jsonify({"error": "Your groups don't come from a directory QA-Board can read again: admins add you to groups, or sign out and in again.",
+                    "reason": "not_refreshable", **groups_answer(user)}), 400
+  if refreshed.throttled:
+    return jsonify({"error": "Your groups were read again a moment ago: try again in a minute.", "reason": "throttled", **groups_answer(user, refreshed)}), 429
+  return jsonify(groups_answer(user, refreshed))
 
 
 @app.route('/api/v1/users/<int:user_id>/picture', methods=['GET'])
