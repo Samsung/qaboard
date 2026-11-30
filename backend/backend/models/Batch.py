@@ -6,7 +6,7 @@ import logging
 from backend import clock
 from pathlib import Path
 
-from sqlalchemy import ForeignKey, Integer, String, DateTime, Float, Numeric, Text, text, literal_column
+from sqlalchemy import ForeignKey, Integer, String, DateTime, Float, Numeric, text, literal_column
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy import UniqueConstraint, Column, Index
 from sqlalchemy.orm import relationship
@@ -277,7 +277,8 @@ def batches_stats(session, batch_ids, metrics_to_aggregate=None):
   # We only aggregate numbers (not strings, booleans...), from valid outputs (not failed, pending or deleted),
   # that fit in floats. Aggregates ignore NULLs. Like backend/metrics_aggregation.py, in the same query as the counts.
   def as_float(value):
-    number = cast(cast(value, Text), Numeric)
+    # jsonb numbers cast to numeric directly: through text, it costs a third of the query's time
+    number = cast(value, Numeric)
     # nested CASEs: postgres evaluates them in order, but not the terms of AND
     return case((func.jsonb_typeof(value) == 'number', case((func.abs(number) < literal_column('1e308::numeric'), cast(number, Float)))))
   values = (session

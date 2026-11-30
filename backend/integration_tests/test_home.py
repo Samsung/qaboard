@@ -118,3 +118,23 @@ def test_my_projects(logged_in, client):
   assert projects['third/repo']['my_latest_activity'] is None
   # only for signed-in users
   assert 'my_latest_activity' not in client.get('/api/v1/projects?summary=true').get_json()[PROJECT]
+
+
+def test_aggregated_metrics_are_numbers_that_fit_in_floats(logged_in, client):
+  """Batches' metrics aggregate the numbers of the valid runs: not strings, booleans, objects, nor numbers too big for floats"""
+  from sqlalchemy import text
+  from backend.database import db_session
+  alice = logged_in('alice')
+  values = [1, 2.5, -4, 1e100, "3", True, None, {"a": 1}, [1]]
+  for index, value in enumerate(values):
+    run(client, batch_label='mixed', user='alice', rel_input_path=f'inputs/{index}.txt', metrics={"m": value})
+  run(client, batch_label='mixed', user='alice', rel_input_path='inputs/failed.txt', metrics={"m": 1000}, is_failed=True)
+  # JSON can't say it, numeric can: e.g. from another client
+  run(client, batch_label='mixed', user='alice', rel_input_path='inputs/huge.txt', metrics={"m": 0})
+  db_session.execute(text("""UPDATE outputs SET metrics = '{"m": 1e400}' WHERE metrics->'m' = '0'"""))
+  db_session.commit()
+  batches = alice.get('/api/v1/batches', query_string={"project": PROJECT, "metrics": '{"m": 0}'}).get_json()
+  assert [b['label'] for b in batches] == ['mixed']
+  aggregated = batches[0]['aggregated_metrics']
+  numbers = [1, 2.5, -4, 1e100]
+  assert aggregated == {'m_median': (1 + 2.5) / 2, 'm_average': sum(numbers) / 4, 'm_sum': sum(numbers)}
