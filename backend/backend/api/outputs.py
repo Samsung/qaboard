@@ -575,9 +575,7 @@ def get_output_manifest(output_id):
   output, error = manifest_output(output_id)
   if error:
     return error
-  if request.args.get('refresh'):
-    # older `qa` (run.log_artifact) refreshed with a GET: say why the web app may not list its file
-    return jsonify({"error": f"Refresh a run's manifest with POST /api/v1/output/{output_id}/manifest: upgrade qa (pip install --upgrade qaboard)."}), 400
+  # older `qa` asked for ?refresh=1: ignored, POST refreshes
   manifest_path = output.output_dir / "manifest.outputs.json"
   if output.is_running or not manifest_path.exists():
     try:
@@ -602,6 +600,9 @@ def refresh_output_manifest(output_id):
   # it changes the run's files: signed-in users only
   if g.get('actor') is None or g.actor.user is None:
     return unauthenticated()
+  # run.log_artifact() in batches the server started: their own runs only
+  if refused := output_batch_token_limits(output, what="list the files of this run again"):
+    return refused
   # uploaded runs that ended sent their manifest, with hashes: it stays as they sent it
   if (output.data or {}).get('uploads_files') and not output.is_running:
     return get_output_manifest(output_id)

@@ -540,7 +540,8 @@ paths:
       summary: List a run's files again
       description: >-
         Lists the run's folder again and saves the list, without hashes, for example after adding a file to it.
-        Signed-in users only. Runs that sent their files keep the list they sent, with hashes: this returns it.
+        Signed-in users only; the tokens of batches QA-Board started, for their batch's runs only. Runs that sent
+        their files keep the list they sent, with hashes: this returns it.
       parameters:
         - $ref: "#/components/parameters/outputId"
       responses:

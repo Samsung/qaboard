@@ -836,11 +836,9 @@ def test_reading_a_manifest_writes_nothing(manifest_api, dummy_app):
   assert set(get_manifest(manifest_api, dummy_app)[0]) == {"out.txt", "manifest.outputs.json"}
   output.is_running = False
   assert get_manifest(manifest_api, dummy_app)[0] == {"saved": {}}
-  output.update_manifest.assert_not_called()
-  # GETs from older qa that asked for a refresh: told to upgrade
+  # older qa refreshed with a GET: ignored
   user = SimpleNamespace(user="alice", token=None)
-  body, status = get_manifest(manifest_api, dummy_app, "?refresh=1", actor=user)
-  assert status == 400 and "POST" in body["error"]
+  assert get_manifest(manifest_api, dummy_app, "?refresh=1", actor=user) == ({"saved": {}}, 200)
   output.update_manifest.assert_not_called()
 
 
@@ -851,6 +849,19 @@ def test_only_signed_in_users_refresh_manifests(manifest_api, dummy_app):
   manifest_api.test_output.update_manifest.assert_not_called()
   assert get_manifest(manifest_api, dummy_app, actor=user, method="POST") == ({"rewritten": {}}, 200)
   manifest_api.test_output.update_manifest.assert_called_once_with(compute_hashes=False)
+
+
+def test_batch_tokens_refresh_their_batchs_manifests_only(manifest_api, dummy_app):
+  """run.log_artifact() in a batch the server started"""
+  output = manifest_api.test_output
+  output.batch.label = "default"
+  output.batch.ci_commit.project_id, output.batch.ci_commit.hexsha = "group/repo", COMMIT
+  own = SimpleNamespace(user="alice", token=a_batch_token())
+  assert get_manifest(manifest_api, dummy_app, actor=own, method="POST") == ({"rewritten": {}}, 200)
+  other = SimpleNamespace(user="alice", token=a_batch_token("nightly"))
+  body, status = get_manifest(manifest_api, dummy_app, actor=other, method="POST")
+  assert status == 403 and body["reason"] == "batch_token_limited"
+  output.update_manifest.assert_called_once()
 
 
 def test_manifests_of_uploaded_runs_that_ended_stay_as_sent(manifest_api, dummy_app):
