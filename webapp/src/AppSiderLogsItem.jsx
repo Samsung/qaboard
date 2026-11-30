@@ -1,6 +1,6 @@
 import { Intent, MenuItem, Tag } from "@blueprintjs/core";
 
-import { batchSubmissions } from "./components/logs/submissions";
+import { batchSubmissions, isStarting } from "./components/logs/submissions";
 
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`
@@ -32,7 +32,7 @@ export function logsHint(batch) {
     }
   }
 
-  if (running > 0 || pending > 0 || submission?.status === 'submitting') {
+  if (running > 0 || pending > 0 || isStarting(batch)) {
     const states = [
       running > 0 && `${running} running`,
       pending > 0 && `${pending} pending`,

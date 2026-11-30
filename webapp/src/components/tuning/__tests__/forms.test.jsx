@@ -147,6 +147,32 @@ describe('TuningForm', () => {
     expect(JSON.parse(init.body)).toEqual({ groups: ['extra-batches', 'arjun'] });
   });
 
+  it("doesn't count or start the previous selection's runs while the new one's tests load", async () => {
+    usePrefsStore.getState().updateTuning('proj', { experiment_name: 'exp', selected_group: 'nightly', parameter_search: '{"a": [1, 2]}', values_mode: 'text' });
+    let answer_smoke;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(url => {
+      if (url.startsWith('/api/v1/tests/group?') && url.includes('name=smoke'))
+        return new Promise(resolve => { answer_smoke = resolve; });
+      return url.startsWith('/api/v1/tests/group?')
+        ? json({ tests: [{ input_path: 'a.jpg', configurations: ['base'] }, { input_path: 'b.jpg', configurations: ['base'] }] })
+        : json({});
+    });
+    renderWithProviders(
+      <TuningForm project="proj" config={config} metrics={metrics} commit={commit} available_tests_files={{}}/>,
+      { user: { is_logged: true, user_name: 'alice' }, siteConfig: {} },
+    );
+    expect(await screen.findByText('Start 4 runs')).toBeEnabled();
+
+    act(() => usePrefsStore.getState().updateTuning('proj', { selected_group: 'smoke' }));
+    expect(await screen.findByText('Counting the runs…')).toBeInTheDocument();
+    expect(screen.getByText('Counting the tests…')).toBeInTheDocument();
+    expect(screen.getByTestId('tuning-start')).toHaveTextContent('Start runs');
+    expect(screen.getByTestId('tuning-start')).toBeDisabled();
+
+    await act(async () => answer_smoke(new Response(JSON.stringify({ tests: [{ input_path: 'a.jpg', configurations: ['base'] }] }), { headers: { 'Content-Type': 'application/json' } })));
+    expect(await screen.findByText('Start 2 runs')).toBeEnabled();
+  });
+
   it("lets users start batches whose tests the server can't list without running the project's code", async () => {
     usePrefsStore.getState().updateTuning('proj', { experiment_name: 'exp', selected_group: 'nightly', parameter_search: '{"a": [1, 2]}', values_mode: 'text' });
     vi.spyOn(globalThis, 'fetch').mockImplementation(url => url.startsWith('/api/v1/tests/group?')

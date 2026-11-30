@@ -184,10 +184,12 @@ const useGroupInfo = ({ project, selection, commit_id, available_tests_files, is
     staleTime: 60 * 1000,
   });
   if (!selected_group)
-    return { group_info: no_tests, loading: false, error: null };
+    return { group_info: no_tests, loading: false, counting: false, error: null };
   return {
     group_info: query.error ? no_tests : (query.data ?? no_tests),
     loading: query.isFetching,
+    // the tests shown are the previous selection's until the server lists the new one's
+    counting: query.isPlaceholderData,
     error: query.error ? errorMessage(query.error) : (query.data?.error ?? null),
   };
 };
@@ -265,7 +267,7 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
   const is_logged = logged_user.is_logged;
   // the batches to run, as people would type them: "ci, night-*"
   const selection = useMemo(() => parse_selection(selected_group), [selected_group]);
-  const { group_info: selected_group_info, loading: selected_group_info_loading, error } = useGroupInfo({
+  const { group_info: selected_group_info, loading: selected_group_info_loading, counting, error } = useGroupInfo({
     project, selection, commit_id: commit?.id, available_tests_files, is_logged, batches_files,
   });
   const changed = useMemo(() => changed_batches(batches_files), [batches_files]);
@@ -550,6 +552,7 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
   // the one reason Start is disabled, said next to it
   const blocker = !user ? "Sign in first"
     : selection.length === 0 ? "Choose the tests to run, in step 1"
+    : counting ? "Counting the tests…"
     : (tests.length === 0 && !unlisted) ? "The batch has no tests: step 1 says why"
     : search_type === "optimize" ? (optimize_errors.length > 0 ? "Fix the automated tuning's configuration first: step 2 says what's missing" : undefined)
     : model.pending ? "Running the code of the values to try…"
@@ -558,8 +561,9 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
     : undefined;
   const label_blocker = experiment_name.length === 0 ? 'Give the results a label, in step 3' : undefined;
   const hint = blocker ?? label_blocker ?? (check_errors.length > 0 ? 'Fix what step 3 lists first' : undefined) ?? (search_type !== 'optimize' && total_runs >= 1000 ? "Over 1000 runs: check the cluster has room" : undefined);
-  const hint_intent = (invalid || total_runs > MAX_RUNS) && search_type !== "optimize" ? Intent.DANGER : undefined;
+  const hint_intent = !counting && (invalid || total_runs > MAX_RUNS) && search_type !== "optimize" ? Intent.DANGER : undefined;
   const disabled = submitted ||
+    counting ||
     !is_logged ||
     check_errors.length > 0 ||
     !user ||
@@ -728,6 +732,8 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
           ? <><strong>Automated tuning</strong>{tests.length > 0 && <span className={Classes.TEXT_MUTED}> on {tests.length} test{tests.length === 1 ? '' : 's'}</span>}</>
           : invalid
             ? <strong className="qa-text-danger">The values to try are not valid</strong>
+            : counting
+              ? <strong className={Classes.TEXT_MUTED}>Counting the runs…</strong>
             : unlisted
               ? <><strong>{combinations} combination{combinations === 1 ? '' : 's'}</strong> <span className={Classes.TEXT_MUTED}>on each test: QA-Board can't count the tests here</span></>
               : <>
@@ -749,9 +755,9 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
           disabled={disabled}
           large
           icon="play"
-          intent={search_type !== "optimize" ? (total_runs < 1000 ? Intent.PRIMARY : Intent.DANGER) : Intent.PRIMARY}
+          intent={search_type !== "optimize" ? (counting || total_runs < 1000 ? Intent.PRIMARY : Intent.DANGER) : Intent.PRIMARY}
         >
-          {search_type === "optimize" ? "Start automated tuning" : (!unlisted && Number.isFinite(total_runs) && total_runs > 0) ? `Start ${total_runs} run${total_runs === 1 ? '' : 's'}` : "Start runs"}
+          {search_type === "optimize" ? "Start automated tuning" : (!unlisted && !counting && Number.isFinite(total_runs) && total_runs > 0) ? `Start ${total_runs} run${total_runs === 1 ? '' : 's'}` : "Start runs"}
         </Button>
       </div>
       {(hint || (email_notifications && search_type !== "optimize")) && <div className={`qa-tuning-hint ${Classes.TEXT_MUTED}`}>

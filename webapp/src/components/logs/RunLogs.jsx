@@ -185,6 +185,8 @@ const emptyHints = output => ({
 export const RunLogs = memo(function RunLogs({ id, output, project, commit, expanded, onToggle, title }) {
   const { ref, inView } = useInView({ triggerOnce: true, rootMargin: '300px 0px' })
   const [lsf, setLsf] = useState({ status: 'unknown', report: null })
+  // pending runs look again for log.lsf.txt: each look has a new number
+  const [lsf_look, setLsfLook] = useState(0)
   const [other_logs, setOtherLogs] = useState([])
   const [file, setFile] = useState('log.txt')
   const [plotted, setPlotted] = useState(false)
@@ -212,14 +214,14 @@ export const RunLogs = memo(function RunLogs({ id, output, project, commit, expa
           setLsf(lsf => error.status === 404 ? { status: 'missing', report: null } : lsf)
       })
     return () => controller.abort()
-  }, [wants_lsf, base, is_failed])
+  }, [wants_lsf, base, is_failed, lsf_look])
 
-  // LSF jobs create log.lsf.txt when they start
+  // LSF jobs create log.lsf.txt when they start: we look again 10s after each look that didn't find it
   useEffect(() => {
     if (!expanded || !is_pending || lsf.status !== 'missing') return
-    const timer = setTimeout(() => setLsf({ status: 'unknown', report: null }), 10000)
+    const timer = setTimeout(() => setLsfLook(look => look + 1), 10000)
     return () => clearTimeout(timer)
-  }, [expanded, is_pending, lsf.status])
+  }, [expanded, is_pending, lsf])
 
   // The dask and kubernetes runners save logs too
   useEffect(() => {
