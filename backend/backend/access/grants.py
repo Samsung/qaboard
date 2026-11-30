@@ -53,8 +53,13 @@ def parse_expiry(value) -> Optional[datetime.datetime]:
 
 
 def owner_grants(resource_id: str) -> list:
+  """The project's owner grants that haven't expired"""
   from ..models import RoleGrant
-  return RoleGrant.query.filter(RoleGrant.resource_type == 'project', RoleGrant.resource_id == resource_id, RoleGrant.role == 'owner').all()
+  from sqlalchemy import or_
+  return (RoleGrant.query
+          .filter(RoleGrant.resource_type == 'project', RoleGrant.resource_id == resource_id, RoleGrant.role == 'owner')
+          .filter(or_(RoleGrant.expires_at.is_(None), RoleGrant.expires_at > clock.utcnow()))
+          .all())
 
 
 def check_keeps_an_owner(grant, actor, new_role: Optional[str] = None):
