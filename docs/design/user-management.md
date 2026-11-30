@@ -224,6 +224,9 @@ The permissions live in code, in one table, so a reviewer reads them in one plac
   - LDAP can also re-sync on a schedule, to remove people who left. A failed lookup never removes anything.
   - IdP group claims are recorded in the sign-in audit event, so admins see what they could map.
 - **Groups make revocation lag**: until the next sign-in or sync, a user keeps the memberships of their last sign-in.
+  Grants lag the other way too: a user just added to a directory group is refused until then. So a refused user's
+  groups are read again first (theirs only, at most every 5 minutes, `backend/access/refresh.py`), and users can ask
+  from their profile. Removals still wait for the daily sync: we only read again on refusals.
   So SSO sessions are re-validated after `auth.reauthenticate_after` (default 7 days, sliding), and disabling a user
   is immediate.
 
