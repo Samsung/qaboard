@@ -56,16 +56,22 @@ describe('submissionState', () => {
   })
 
   it('knows when qa batch, started from QA-Board, has not started runs yet', () => {
-    const batch = (status, more = {}) => ({ pending_outputs: 0, data: { submissions: { a: { id: 'a', status, created_at: '2026-10-05T00:00:00Z' } } }, ...more })
-    expect(isStarting(batch('submitting'))).toBe(true)
+    const now = Date.parse('2026-10-05T01:00:00Z')
+    const isStarting_ = batch => isStarting(batch, now)
+    const batch = (status, more = {}) => ({ pending_outputs: 0, data: { submissions: { a: { id: 'a', status, created_at: '2026-10-05T00:00:00.123456Z' } } }, ...more })
+    expect(isStarting_(batch('submitting'))).toBe(true)
     // LSF and Kubernetes submissions stay "submitted": `qa batch` records its command when it starts
-    expect(isStarting(batch('submitted'))).toBe(true)
-    expect(isStarting(batch('submitted', { data: { ...batch('submitted').data, commands: { a: {} } } }))).toBe(false)
-    expect(isStarting(batch('submitted', { pending_outputs: 3 }))).toBe(false)
-    expect(isStarting(batch('done'))).toBe(false)
-    expect(isStarting(batch('failed'))).toBe(false)
-    expect(isStarting({ pending_outputs: 0, data: {} })).toBe(false)
-    expect(isStarting(undefined)).toBe(false)
+    expect(isStarting_(batch('submitted'))).toBe(true)
+    expect(isStarting_(batch('submitted', { data: { ...batch('submitted').data, commands: { a: {} } } }))).toBe(false)
+    expect(isStarting_(batch('submitted', { pending_outputs: 3 }))).toBe(false)
+    expect(isStarting_(batch('done'))).toBe(false)
+    expect(isStarting_(batch('failed'))).toBe(false)
+    expect(isStarting_({ pending_outputs: 0, data: {} })).toBe(false)
+    expect(isStarting_(undefined)).toBe(false)
+    // a `qa batch` that didn't start after 3 days (it died, or doesn't record its command) never will
+    expect(isStarting(batch('submitted'), Date.parse('2026-10-07T23:00:00Z'))).toBe(true)
+    expect(isStarting(batch('submitted'), Date.parse('2026-10-08T01:00:00Z'))).toBe(false)
+    expect(isStarting_({ pending_outputs: 0, data: { submissions: { a: { id: 'a', status: 'submitted' } } } })).toBe(false)
   })
 
   it('says where qa batch runs', () => {

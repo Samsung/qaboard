@@ -625,11 +625,6 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
   (`components/tuning/code_runner.js`). The previous form (`LegacyTuningForm.jsx`) still runs it in the page, at each
   change: code that never ends freezes the tab there. It goes away with that form. [S, behaviour]
 
-- A batch started from the web app counts as starting, and its commit is polled, until `qa batch` records its command
-  (`isStarting`, `components/logs/submissions.js`). LSF and Kubernetes submissions stay "submitted" (the server doesn't
-  follow them): when `qa batch` dies before it records its command, an open page keeps polling, every 5 minutes once
-  nothing changes. [S, behaviour]
-
 ## Deployments, services, charts
 
 - **PostgreSQL 12 is EOL** (compose, production.yml): upgrade with dump/restore (known-issues.md). [M, behaviour]

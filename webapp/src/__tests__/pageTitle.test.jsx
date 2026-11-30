@@ -84,7 +84,7 @@ describe('the status of the runs', () => {
     expect(runs_summary(passed)).toBe('1 run: 1 passed');
   });
   it('knows when qa batch is still starting, or failed to', () => {
-    const submissions = status => ({ data: { submissions: { 1: { status, created_at: '2026-11-01' } } } });
+    const submissions = status => ({ data: { submissions: { 1: { status, created_at: new Date().toISOString() } } } });
     expect(status_badge(runs_status(batch(submissions('submitting'))))).toEqual({ prefix: '', state: 'running' });
     // LSF and Kubernetes submissions stay "submitted", until `qa batch` records its command
     expect(status_badge(runs_status(batch(submissions('submitted'))))).toEqual({ prefix: '', state: 'running' });

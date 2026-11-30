@@ -53,14 +53,14 @@ test('so are lists of batches with runs waiting', async () => {
 });
 
 test('so are those with a batch started from the web app whose runs did not show yet', async () => {
-  const starting = { default: { valid_outputs: 0, pending_outputs: 0, outputs: {}, data: { submissions: { s1: { id: 's1', status: 'submitted' } } } } };
+  const starting = { default: { valid_outputs: 0, pending_outputs: 0, outputs: {}, data: { submissions: { s1: { id: 's1', status: 'submitted', created_at: new Date(0).toISOString() } } } } };
   const options = commitQuery({ project: 'p', id: 'abc' });
   expect(await refreshAt(options, 0, { ...commit(), batches: starting })).toBe(15 * 1000);
   // `qa batch` started, and its runs ended
   const started = { default: { ...starting.default, valid_outputs: 3, data: { ...starting.default.data, commands: { s1: {} } } } };
   expect(await refreshAt(options, 1 * minutes, { ...commit(), batches: started })).toBe(false);
   const batches = batchesPagesQuery({ project: 'p' });
-  expect(await refreshAt(batches, 0, [{ id: 1, pending_outputs: 0, data: { submissions: { s1: { id: 's1', status: 'submitting' } } } }])).toBe(15 * 1000);
+  expect(await refreshAt(batches, 0, [{ id: 1, pending_outputs: 0, data: { submissions: { s1: { id: 's1', status: 'submitting', created_at: new Date(0).toISOString() } } } }])).toBe(15 * 1000);
 });
 
 // Lists of commits share ['commits', project] with the counts, which are no list

@@ -37,13 +37,18 @@ export function batchSubmissions(batch) {
 }
 
 
-// `qa batch`, started from QA-Board, hasn't started runs yet: its submission waits or runs, no runs are pending,
-// and `qa batch` didn't record its command in the batch (it does when it starts, before it starts runs)
-export function isStarting(batch) {
+// After this long, a `qa batch` that didn't start probably never will (the backend's SUBMISSIONS_MAX_AGE, run_activity.py)
+export const STARTING_MAX_AGE = 3 * 24 * 60 * 60 * 1000
+
+// `qa batch`, started from QA-Board, hasn't started runs yet: its recent submission waits or runs, no runs are
+// pending, and `qa batch` didn't record its command in the batch (it does when it starts, before it starts runs)
+export function isStarting(batch, now = Date.now()) {
   const submission = batchSubmissions(batch)[0]
+  const age = now - Date.parse(submission?.created_at)
   return !(batch?.pending_outputs > 0)
     && ['submitting', 'submitted'].includes(submission?.status)
     && !batch?.data?.commands?.[submission.id]
+    && age < STARTING_MAX_AGE
 }
 
 
