@@ -110,9 +110,6 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   with it, but endpoints that commit something before failing would keep an empty project. [M, behaviour]
 
 - Jobs and runs, from the same audit (November 2026), not fixed yet:
-  - **Housekeeping waits behind maintenance jobs**: the maintenance lane runs it between jobs (`jobs/worker.py`), so
-    an hours-long hard delete also holds back the stale-job reaper, failing silent runs and schedules. A thread of
-    its own. [M, behaviour]
   - **"Running" is computed two ways**: the backend's counts need `is_pending AND is_running`, `Batch` counts and the
     web app (`tags.jsx`, viewers' `refetchInterval`) read `is_running` alone. Old rows that `Batch.stop()` left
     running but not pending show a spinner and poll forever. A migration normalizing them, a check constraint, and
