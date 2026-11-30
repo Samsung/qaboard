@@ -21,6 +21,7 @@ from ..hybrid_cache import hybrid_cache
 from .auth import admin_required, is_login_restricted
 from . import audit_log
 from ..sign_in.profiles import avatar_url, public as public_profile
+from ..sign_in import identities
 
 
 USER_STATUSES = ('active', 'pending', 'disabled')
@@ -49,7 +50,7 @@ def serialize_user(user, active_tokens=None) -> dict:
     "active_tokens": active_tokens,
     "avatar_url": avatar_url(user),
     # the sign-in methods they unlinked: POST {"allow_sign_in": <provider id>} allows one again
-    "unlinked_sign_in": list((user.data or {}).get('unlinked_sign_in') or []),
+    "unlinked_sign_in": identities.unlinked(user),
   }
 
 
@@ -477,7 +478,6 @@ def admin_update_user(user_id):
     return error
   body = request.get_json(silent=True) or {}
   me = g.actor.user
-  from ..sign_in import identities
   state = lambda: {"status": user.status, "is_admin": bool(user.is_admin), "unlinked_sign_in": identities.unlinked(user)}
   before = state()
   if 'status' in body:

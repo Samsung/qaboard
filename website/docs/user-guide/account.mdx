@@ -28,7 +28,8 @@ Open **Settings** from your account menu, at the bottom of the sidebar (or the t
 **Runs activity** and **Storage usage**:
 - **Profile**: your name, email and user name, as your server knows them. Your picture and job title come from your
   company's sign-in (single sign-on, LDAP or SAML), updated each time you sign in. Add **Your other git emails**, so
-  that the commits you made with them count as yours.
+  that the commits you made with them count as yours. **Groups** lists the groups that give you access to projects,
+  and when they were read from your company's directory or sign-in ([just added to a group?](#just-added-to-a-group)).
 - **Preferences**: the theme (**Same as your system**, **Light** or **Dark**), **Compact** or **Comfortable** commit
   lists and run cards, whether runs' names start with their batch and database, the values written on the pixels,
   the runs' settings... When you're signed in, your preferences and pinned
@@ -50,6 +51,13 @@ Open **Settings** from your account menu, at the bottom of the sidebar (or the t
   and the CLI logins you approved. If you see something you didn't do, revoke your tokens and tell your admins.
 
 <Shot id="account/preferences" />
+
+### Just added to a group?
+You don't need to sign out and in again. When QA-Board refuses you a project, it first reads your groups again from
+your company's directory (LDAP) or single sign-on, and lets you in if one of them now gives you access. It does that
+at most every 5 minutes: the refusal says which groups you're in and when they were read. To ask again sooner, use
+**Read my groups again** on the refusal or in **Settings → Profile**. Directory changes can take a few minutes to
+reach QA-Board's directory server. Still refused? The project's owners decide who can see it: request access.
 
 ## Access tokens
 Scripts and CI jobs use tokens to act as you. Create one in **Settings → Access tokens**:

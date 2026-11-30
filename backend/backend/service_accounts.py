@@ -135,7 +135,7 @@ def set_role(actor, user, role: Optional[str]):
 
 
 def delete(actor, user):
-  """Disables the account, revokes its tokens, removes its grants and group memberships. The caller commits."""
+  """Disables the account, revokes its tokens, removes its grants, group memberships and CI trust. The caller commits."""
   from backend import db_session
   from .models import RoleGrant, GroupMember
   from .audit import audit
@@ -147,10 +147,13 @@ def delete(actor, user):
   grants = RoleGrant.query.filter(RoleGrant.subject_type == 'user', RoleGrant.subject_id == user.id).delete()
   GroupMember.query.filter(GroupMember.user_id == user.id).delete()
   user.status = 'disabled'
-  user.data = {**(user.data or {}), "deleted_at": tokens_lib.iso(tokens_lib.utcnow())}
+  # its CI trust policies go too: re-enabling the account in Admin → Users mustn't trust its CI jobs again
+  data = dict(user.data or {})
+  policies = data.pop('ci_trust', None) or []
+  user.data = {**data, "deleted_at": tokens_lib.iso(tokens_lib.utcnow())}
   db_session.add(user)
   audit('service_account.delete', 'user', user.id, user.user_name, project_id=project_of(user),
-        meta={"revoked_tokens": revoked, "removed_grants": grants}, actor=actor)
+        meta={"revoked_tokens": revoked, "removed_grants": grants, "removed_ci_trust": len(policies)}, actor=actor)
 
 
 def serialize(user, with_tokens: bool = False) -> dict:

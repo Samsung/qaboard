@@ -31,6 +31,9 @@ class Decision:
   # why not: sign_in_required, missing_role, missing_scope, token_project, invalid_project
   reason: Optional[str] = None
   required: Optional[str] = None
+  # refusals: what reading the user's groups again found (access/refresh.py), once `groups_checked`
+  groups: Optional[object] = None
+  groups_checked: bool = False
 
 
 @dataclass
@@ -219,10 +222,59 @@ def invalid_project(project_id):
   return denied(Decision(allowed=False, permission='runs.ingest', project_id=None, reason='invalid_project'))
 
 
+def regained(actor, decision: Decision) -> Optional[Decision]:
+  """
+  A refused user may have joined a group since we last read theirs: we read them again (access/refresh.py, at most
+  every few minutes) and decide again. Returns the new decision if it allows, else None; `decision.groups` says
+  what we read, for the refusal's message.
+  """
+  if decision.allowed or decision.reason != 'missing_role':
+    return None
+  from .refresh import after_refusal
+  refreshed = after_refusal(actor)
+  decision.groups, decision.groups_checked = refreshed, True
+  if refreshed is None or not refreshed.refreshed or not refreshed.changed:
+    return None
+  again = authorize(actor, decision.permission, decision.project_id)
+  return again if again.allowed else None
+
+
+def retry_request():
+  """The same request again, now that it's allowed: 307 keeps the method and the body, browsers and `qa` follow it"""
+  from flask import request, redirect
+  from werkzeug.urls import iri_to_uri
+  query = request.query_string.decode()
+  return redirect(iri_to_uri(request.script_root + request.path + (f"?{query}" if query else '')), code=307)
+
+
+def groups_hint(refreshed) -> str:
+  """What we know of the refused user's groups, for refusals"""
+  if refreshed is None:
+    return ""
+  sources = " and ".join(refreshed.sources) or "your sign-in"
+  groups = f"you're in {', '.join(refreshed.groups)}" if refreshed.groups else "you're in no QA-Board group"
+  if refreshed.refreshed:
+    said = f" We read your groups from {sources} again just now: {groups}."
+  elif refreshed.refreshed_at is not None:
+    minutes = max(1, round((now() - refreshed.refreshed_at).total_seconds() / 60))
+    said = f" We read your groups from {sources} {minutes} minute{'s' if minutes > 1 else ''} ago: {groups}."
+  else:
+    said = f" We couldn't read your groups from {sources}."
+  if refreshed.errors:
+    said += f" ({'; '.join(refreshed.errors)}.)"
+  return said
+
+
 def denied(decision: Decision):
-  """The response of a refused decision: 401 to sign in, 403 with whom to ask"""
+  """
+  The response of a refused decision: 401 to sign in, 403 with whom to ask. Refused users have their groups read
+  again first: if they now have access, the same request again (307).
+  """
   from ..actor import error
   project = decision.project_id or 'this project'
+  if decision.reason == 'missing_role' and not decision.groups_checked and has_request_context():
+    if regained(current_actor(), decision) is not None:
+      return retry_request()
   if decision.reason == 'invalid_project':
     return error(400, 'invalid_project', "This isn't a valid project: send it like group/repo, without . or .. or empty parts.")
   if decision.reason == 'missing_scope':
@@ -236,9 +288,11 @@ def denied(decision: Decision):
     message = f"You don't have access to {project}."
   else:
     message = f"You need the {decision.required} role to {verb} {project}: you're a {decision.role}."
+  refreshed = decision.groups
   body = {
-    "error": message, "reason": "missing_role", "required": decision.required, "role": decision.role,
+    "error": message + groups_hint(refreshed), "reason": "missing_role", "required": decision.required, "role": decision.role,
     "project": decision.project_id, "owners": owners(decision.project_id) if decision.project_id else [],
     "can_request": bool(decision.project_id),
+    **({"groups": refreshed.as_json()} if refreshed is not None else {}),
   }
   return jsonify(body), 403
