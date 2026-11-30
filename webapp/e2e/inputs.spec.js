@@ -89,12 +89,12 @@ test('a collection', async ({ page }) => {
 
 test('the Collections page, from the sidebar', async ({ page }) => {
   await page.goto(`/${project}/inputs`);
-  const entry = page.getByRole('menuitem', { name: /^Collections/ });
+  const entry = page.getByRole('navigation', { name: 'Navigation' }).getByRole('link', { name: /^Collections/ });
   await expect(entry).toHaveAttribute('href', `/${project}/collections`);
   await entry.click();
   await expect(page.getByRole('heading', { name: 'Collections', exact: true })).toBeVisible();
   await expect(entry).toHaveClass(/bp6-active/);
-  await expect(page.getByRole('menuitem', { name: /^Inputs/ })).not.toHaveClass(/bp6-active/);
+  await expect(page.getByRole('navigation', { name: 'Navigation' }).getByRole('link', { name: /^Inputs/ })).not.toHaveClass(/bp6-active/);
   await page.getByRole('searchbox', { name: 'Search collections' }).fill('hard');
   await expect(page.getByRole('link', { name: 'hard-cases' })).toBeVisible();
   await page.getByRole('button', { name: 'New collection' }).click();

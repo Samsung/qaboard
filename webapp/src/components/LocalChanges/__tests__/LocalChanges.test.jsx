@@ -250,25 +250,25 @@ describe('LocalChangesView', () => {
 
 describe('the Code menu', () => {
   it("says when the git host doesn't have the commit yet", async () => {
-    const { Menu } = await import('@blueprintjs/core');
+    const { NavList } = await import('../../SiderNav');
     const { CodeMenu } = await import('../../../AppSider');
     const project_data = { data: { git: { web_url: 'https://github.com/kitefin/isp', path_with_namespace: 'kitefin/isp' } } };
-    renderWithProviders(<Menu><CodeMenu project="kitefin/isp" project_data={project_data} commit={{ id: '0123456789abcdef' }} unpushed={{ sha: '0123456789abcdef' }}/></Menu>);
-    fireEvent.mouseEnter(screen.getByRole('menuitem', { name: /Code/ }));
+    renderWithProviders(<NavList><CodeMenu project="kitefin/isp" project_data={project_data} commit={{ id: '0123456789abcdef' }} unpushed={{ sha: '0123456789abcdef' }}/></NavList>);
+    fireEvent.click(screen.getByRole('button', { name: 'More links to the code' }));
     expect(await screen.findByText(/Not pushed: the git host doesn't have/)).toHaveTextContent("Not pushed: the git host doesn't have 01234567 yet");
     // links to the commit would 404: the menu goes to the repository, and to the last pushed commit
-    expect(screen.getByRole('menuitem', { name: /Changes in/ })).toHaveAttribute('aria-disabled', 'true');
-    const code = screen.getByRole('menuitem', { name: /^Code/ });
-    expect((code.closest('a') ?? code.querySelector('a')).getAttribute('href')).toBe('https://github.com/kitefin/isp');
+    expect(screen.getByText(/Changes in/).closest('.bp6-menu-item')).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.queryByRole('link', { name: /Changes in/ })).toBeNull();
+    expect(screen.getByRole('link', { name: /^Code/ })).toHaveAttribute('href', 'https://github.com/kitefin/isp');
   });
 
   it('links to the last pushed commit', async () => {
-    const { Menu } = await import('@blueprintjs/core');
+    const { NavList } = await import('../../SiderNav');
     const { CodeMenu } = await import('../../../AppSider');
     const project_data = { data: { git: { web_url: 'https://github.com/kitefin/isp', path_with_namespace: 'kitefin/isp' } } };
-    renderWithProviders(<Menu><CodeMenu project="kitefin/isp" project_data={project_data} commit={{ id: '0123456789abcdef' }} unpushed={{ sha: '0123456789abcdef', base: 'bbbbbbbbcccc' }}/></Menu>);
-    fireEvent.mouseEnter(screen.getByRole('menuitem', { name: /Code/ }));
-    const item = await screen.findByRole('menuitem', { name: /Last pushed commit, bbbbbbbb/ });
-    expect((item.closest('a') ?? item.querySelector('a')).getAttribute('href')).toBe('https://github.com/kitefin/isp/commit/bbbbbbbbcccc');
+    renderWithProviders(<NavList><CodeMenu project="kitefin/isp" project_data={project_data} commit={{ id: '0123456789abcdef' }} unpushed={{ sha: '0123456789abcdef', base: 'bbbbbbbbcccc' }}/></NavList>);
+    fireEvent.click(screen.getByRole('button', { name: 'More links to the code' }));
+    const item = await screen.findByRole('link', { name: /Last pushed commit, bbbbbbbb/ });
+    expect(item).toHaveAttribute('href', 'https://github.com/kitefin/isp/commit/bbbbbbbbcccc');
   });
 });

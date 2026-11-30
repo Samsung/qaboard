@@ -13,6 +13,8 @@ const RULES = [
   'label', 'button-name', 'link-name', 'image-alt', 'input-button-name', 'select-name', 'aria-input-field-name',
   // structure, colors
   'list', 'listitem', 'link-in-text-block', 'color-contrast',
+  // roles: the sidebar's links, lists and disclosure buttons (they were menu items outside menus)
+  'aria-required-parent', 'aria-allowed-role', 'presentation-role-conflict',
 ];
 
 const project = 'group/repo';
