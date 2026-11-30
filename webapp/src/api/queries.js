@@ -329,8 +329,8 @@ export const fileQuery = (url, { is_running = false, responseType } = {}) => que
   staleTime: is_running ? 0 : output_files_stale_time,
 });
 
-export const manifest_url = (output, { refresh = false } = {}) => (output?.is_running || refresh)
-  ? `/api/v1/output/${output?.id}/manifest/${refresh ? '?refresh=true' : ''}`
+export const manifest_url = output => output?.is_running
+  ? `/api/v1/output/${output?.id}/manifest/`
   : `${output?.output_dir_url}/manifest.outputs.json`;
 
 // The manifest lists all the files created by a run, with their size and hash.
@@ -343,8 +343,8 @@ export const manifestQuery = output => {
       const { data } = await http.get(url, { signal });
       if (typeof data !== 'string') return data;
       // The manifest is sometimes corrupt, e.g. when a running output updates it while it ends.
-      // We ask the server to regenerate it.
-      const { data: refreshed } = await http.get(manifest_url(output, { refresh: true }), { signal });
+      // We ask the server to list the run's files again.
+      const { data: refreshed } = await http.post(`/api/v1/output/${output.id}/manifest/`, undefined, { signal });
       if (typeof refreshed === 'string') throw new Error('Corrupt output manifest.');
       return refreshed;
     },

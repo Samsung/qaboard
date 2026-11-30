@@ -89,9 +89,6 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   outputs were serialized from SQL rows, `outputs_of_batches` in models/Output.py). What's left: aggregating 6 metrics
   (~0.7 s, see "Aggregated metrics" below), serializing (~0.4 s) and `ujson.dumps` (~0.15 s). Trimming what's sent, or
   paginating outputs, needs the web app's history to change. [M, API]
-- `GET .../manifest` writes manifests (api/outputs.py `get_output_manifest`: for running or manifest-less runs, and
-  with `?refresh=true` for signed-in users; never for uploaded runs that ended): make the refresh a POST, with
-  `manifestQuery`'s in webapp/src/api/queries.js (it refreshes corrupt manifests). [S, API]
 - `trigger_jenkins_build` holds a uwsgi worker for 5-30 s (sleeps, then polls Jenkins' queue), and `jenkins_build` retries
   with nested bare `except`s. The status check fails with a 500 while a build is queued (no `building` in a queue item). [M]
 - Commit search uses `ILIKE` over the project's commits (~40 ms for 5k commits). For projects with 100k+ commits, add

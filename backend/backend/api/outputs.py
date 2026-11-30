@@ -557,40 +557,58 @@ def output_redo(output_id):
   return redo_response(output.batch, [output], g.user)
 
 
-@app.route("/api/v1/output/<int:output_id>/manifest", methods=['GET'])
-@app.route("/api/v1/output/<int:output_id>/manifest/", methods=['GET'])
-def get_output_manifest(output_id):
+def manifest_output(output_id):
+  """The run whose manifest is asked for, else the error to answer"""
   try:
     output = Output.query.filter(Output.id==output_id).one()
   except NoResultFound:
-    return jsonify({"error": f"Cannot find output {output_id}"}), 404
+    return None, (jsonify({"error": f"Cannot find output {output_id}"}), 404)
   if not is_authorized_user(None, output.batch.ci_commit.project_id):
-    return forbidden_project(output.batch.ci_commit.project_id)
-  refresh = request.args.get('refresh')
-  # rewriting it (without hashes) changes the run's files: signed-in users only
-  if refresh and (g.get('actor') is None or g.actor.user is None):
-    return unauthenticated()
+    return None, forbidden_project(output.batch.ci_commit.project_id)
+  return output, None
+
+
+@app.route("/api/v1/output/<int:output_id>/manifest", methods=['GET'])
+@app.route("/api/v1/output/<int:output_id>/manifest/", methods=['GET'])
+def get_output_manifest(output_id):
+  """The run's files: its saved manifest, else (while it runs, or none was saved) its folder listed now, not saved"""
+  output, error = manifest_output(output_id)
+  if error:
+    return error
+  if request.args.get('refresh'):
+    # older `qa` (run.log_artifact) refreshed with a GET: say why the web app may not list its file
+    return jsonify({"error": f"Refresh a run's manifest with POST /api/v1/output/{output_id}/manifest: upgrade qa (pip install --upgrade qaboard)."}), 400
   manifest_path = output.output_dir / "manifest.outputs.json"
-  # uploaded runs that ended sent their manifest, with hashes: it stays as they sent it
-  uploaded_and_done = (output.data or {}).get('uploads_files') and not output.is_running
-  if uploaded_and_done and not manifest_path.exists():
+  if output.is_running or not manifest_path.exists():
     try:
       check_storage_path(output.output_dir)
     except UnsafePathError as e:
       return jsonify({"error": f"{e}"}), 400
     return jsonify(outputs_manifest(output.output_dir, output.batch.ci_commit.project.data.get('qatools_config', {}), compute_hashes=False))
-  if not uploaded_and_done and (output.is_running or refresh or not manifest_path.exists()):
-    try:
-      manifest = output.update_manifest(compute_hashes=False)
-    except UnsafePathError as e:
-      return jsonify({"error": f"{e}"}), 400
-    return jsonify(manifest)
-  else:
-    # We return the manifest's content instead of redirecting to dir_to_url(manifest_path):
-    # in dev, redirects pointed to http://backend/, which the frontend cannot reach.
-    response = make_response(manifest_path.read_text())
-    response.headers['Content-Type'] = 'application/json'
-    return response
+  # We return the manifest's content instead of redirecting to dir_to_url(manifest_path):
+  # in dev, redirects pointed to http://backend/, which the frontend cannot reach.
+  response = make_response(manifest_path.read_text())
+  response.headers['Content-Type'] = 'application/json'
+  return response
+
+
+@app.route("/api/v1/output/<int:output_id>/manifest", methods=['POST'])
+@app.route("/api/v1/output/<int:output_id>/manifest/", methods=['POST'])
+def refresh_output_manifest(output_id):
+  """Lists the run's folder again and saves it as its manifest, without hashes: after run.log_artifact(), or when corrupt"""
+  output, error = manifest_output(output_id)
+  if error:
+    return error
+  # it changes the run's files: signed-in users only
+  if g.get('actor') is None or g.actor.user is None:
+    return unauthenticated()
+  # uploaded runs that ended sent their manifest, with hashes: it stays as they sent it
+  if (output.data or {}).get('uploads_files') and not output.is_running:
+    return get_output_manifest(output_id)
+  try:
+    return jsonify(output.update_manifest(compute_hashes=False))
+  except UnsafePathError as e:
+    return jsonify({"error": f"{e}"}), 400
 
 
 @app.route('/api/v1/output', methods=['POST'])

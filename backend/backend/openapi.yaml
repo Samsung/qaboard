@@ -520,29 +520,35 @@ paths:
       summary: List a run's files
       description: >-
         The files in the run's folder, by path relative to it. Download them from
-        `<server><output_dir_url>/<path>`.
+        `<server><output_dir_url>/<path>`. The list the run saved, else (while it runs, or when it saved none)
+        the folder listed now. It changes nothing: to save the list again, `POST` here.
       parameters:
         - $ref: "#/components/parameters/outputId"
-        - name: refresh
-          in: query
-          description: List the folder again, instead of reading the saved list.
-          schema: {type: boolean}
       responses:
         "200":
           description: The files.
           content:
             application/json:
-              schema:
-                type: object
-                additionalProperties:
-                  type: object
-                  properties:
-                    st_size: {type: integer, description: Size in bytes.}
-                    md5: {type: string, description: Present when the run's files were hashed.}
-                  required: [st_size]
-              example:
-                output.png: {st_size: 1843211, md5: 9b2c1e0f4f6d3a8c7e5b1a2d3c4e5f60}
-                detections.json: {st_size: 20480, md5: 2f1e0d9c8b7a6f5e4d3c2b1a09f8e7d6}
+              schema: {$ref: "#/components/schemas/RunFiles"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+    post:
+      tags: [Runs]
+      operationId: refreshRunFiles
+      summary: List a run's files again
+      description: >-
+        Lists the run's folder again and saves the list, without hashes, for example after adding a file to it.
+        Signed-in users only. Runs that sent their files keep the list they sent, with hashes: this returns it.
+      parameters:
+        - $ref: "#/components/parameters/outputId"
+      responses:
+        "200":
+          description: The files.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/RunFiles"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
@@ -2583,6 +2589,18 @@ components:
                 - $ref: "#/components/schemas/MetricDefinition"
                 - type: "null"
 
+    RunFiles:
+      description: A run's files, by path relative to its folder.
+      type: object
+      additionalProperties:
+        type: object
+        properties:
+          st_size: {type: integer, description: Size in bytes.}
+          md5: {type: string, description: Present when the run's files were hashed.}
+        required: [st_size]
+      example:
+        output.png: {st_size: 1843211, md5: 9b2c1e0f4f6d3a8c7e5b1a2d3c4e5f60}
+        detections.json: {st_size: 20480, md5: 2f1e0d9c8b7a6f5e4d3c2b1a09f8e7d6}
     Run:
       type: object
       description: A run of the code on an input with configurations (an *output* in the API).

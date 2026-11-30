@@ -1,7 +1,7 @@
 // How often what shows runs waiting or running is refreshed
 import { QueryClient } from '@tanstack/react-query';
 
-import { batchesPagesQuery, commitQuery, commitCountsQuery, commitsQuery, findCachedCommit } from '../queries';
+import { batchesPagesQuery, commitQuery, commitCountsQuery, commitsQuery, findCachedCommit, manifestQuery } from '../queries';
 
 const minutes = 60 * 1000;
 const commit = ({ pending = 1, valid = 9 } = {}) => ({
@@ -128,4 +128,17 @@ describe('commits refreshed with their ETag', () => {
     fetch_answers(new Response(null, { status: 304 }));
     await expect(refresh()).rejects.toThrow('304');
   });
+});
+
+test('a corrupt manifest is listed again with a POST, never a GET that writes', async () => {
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(new Response('{"out.png": {"st_si'))
+    .mockResolvedValueOnce(new Response('{"out.png": {"st_size": 3}}'));
+  vi.stubGlobal('fetch', fetch);
+  const manifest = await queryClient.fetchQuery(manifestQuery({ id: 7, output_dir_url: '/s/run', is_running: false }));
+  expect(manifest).toEqual({ 'out.png': { st_size: 3 } });
+  expect(fetch.mock.calls.map(([url, { method }]) => [method, url])).toEqual([
+    ['GET', '/s/run/manifest.outputs.json'],
+    ['POST', '/api/v1/output/7/manifest/'],
+  ]);
 });
