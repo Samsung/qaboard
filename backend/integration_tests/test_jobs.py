@@ -436,6 +436,32 @@ def test_jobs_that_finish_while_their_worker_stops_are_done(admin, monkeypatch):
   assert done["status"] == 'done' and done["attempts"] == 1 and done["finished_at"]
 
 
+def test_housekeeping_runs_while_a_long_job_runs(admin, monkeypatch):
+  """An hours-long hard delete doesn't hold back the stale-job reaper, failing silent runs, schedules..."""
+  import threading
+  from backend.jobs import hard_delete
+  from backend.jobs.worker import Worker
+  answer = start(admin)
+  worker = Worker(poll_seconds=0.05, echo=False)
+  started, housekept, seen = threading.Event(), threading.Event(), {}
+  real_housekeeping = worker.housekeeping
+  def housekeeping():
+    real_housekeeping()
+    if started.is_set():
+      housekept.set()
+  worker.housekeeping = housekeeping
+  def blocks(params, report):
+    started.set()
+    seen["housekept"] = housekept.wait(30)
+    worker.stop()
+  monkeypatch.setattr(hard_delete, 'run', blocks)
+  loop = threading.Thread(target=worker.loop)  # not in the main thread: it would handle SIGTERM
+  loop.start()
+  loop.join(60)
+  assert not loop.is_alive() and seen["housekept"]
+  assert job(admin, answer["id"])["status"] == 'done'
+
+
 def test_two_jobs_of_a_kind_cant_start_at_once(admin):
   """An admin and a schedule add a job of the same kind at the same time: the second waits for the first, and is refused"""
   import threading
