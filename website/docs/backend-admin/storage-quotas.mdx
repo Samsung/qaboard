@@ -7,21 +7,22 @@ description: "Limit what projects and people store on your QA-Board server: defa
 
 Give each project and each person a share of the storage, and let projects organize themselves inside theirs: you set
 the defaults and the projects' limits, projects' owners set their people's, and everyone can ask for more from the web
-app. Files over a limit are refused before they are sent. What people see: [Storage quotas](/docs/user-guide/storage-quotas)
+app. A server only reports who is over until you choose to enforce: files over a limit are then refused before they
+are sent. What people see: [Storage quotas](/docs/user-guide/storage-quotas)
 in the user guide.
 
 ## Set them up
 Everything is in **Admin → Storage → Storage quotas**. A good first setup, in this order:
 
-1. **Try before you enforce**: in **Admin → Settings**, set **Storage quotas** to `report`. Nothing is refused; the
-   pages show who would be over.
+1. Nothing to turn on: servers start in **report** mode. Limits you set refuse nothing; the pages show who is over.
 2. Set the three **defaults**:
    - **Each project**: what a project stores in the server's storage.
    - **Each person, in each project**: what one person stores in one project. Owners can change it for their project.
    - **Each person, all projects together**: a ceiling per person.
 3. Look at the **Projects** and **People** tabs: usage next to the limit each would get. **Change** the ones that need
    more, or **No limit** to exempt them.
-4. Set **Storage quotas** back to `enforce`, and tell people where to look (**Storage usage → Quotas**).
+4. When the limits look right, tell people where to look (**Storage usage → Quotas**), then set **Storage quotas**
+   to `enforce` in **Admin → Settings** (or `QABOARD_STORAGE_QUOTA_MODE=enforce`).
 
 No limit is set until you set one, and a server without limits checks nothing.
 
@@ -82,7 +83,7 @@ them through their API, and a bill also depends on storage classes, discounts, r
 ## Settings
 | Setting | Environment variable | Default | |
 |---|---|---|---|
-| `storage.quota_mode` | `QABOARD_STORAGE_QUOTA_MODE` | `enforce` | `report`: show who is over, refuse nothing |
+| `storage.quota_mode` | `QABOARD_STORAGE_QUOTA_MODE` | `report` | `report`: show who is over, refuse nothing. `enforce`: refuse files over a limit |
 | `storage.quota_warn_at` | `QABOARD_STORAGE_QUOTA_WARN_AT` | `80` % | From how full a quota is shown as nearly full |
 | `storage.price_per_tb_month` | `QABOARD_STORAGE_PRICE_PER_TB_MONTH` | none | For cost estimates |
 | `storage.currency` | `QABOARD_STORAGE_CURRENCY` | `USD` | Shown next to cost estimates |

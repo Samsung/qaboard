@@ -12,8 +12,11 @@ KB = 1000
 
 
 @pytest.fixture(autouse=True)
-def fresh_quotas():
-  from backend import quotas
+def fresh_quotas(monkeypatch):
+  """Servers only report until their admins choose to enforce: these tests' server enforces"""
+  from backend import quotas, settings
+  monkeypatch.setenv('QABOARD_STORAGE_QUOTA_MODE', 'enforce')
+  settings.invalidate_cache()
   quotas.invalidate()
   quotas._pending.clear()
   yield
@@ -161,9 +164,11 @@ def test_owners_ask_admins_for_their_project(team, s3):
   assert [(r["subject"], r["scope"], r["default"]) for r in rows] == [('project', 'group/', True), ('project', PROJECT, False), ('user', '', True)]
 
 
-def test_report_mode_refuses_nothing(team, s3):
+def test_servers_only_report_until_admins_enforce(team, s3, monkeypatch):
+  from backend import settings
+  monkeypatch.delenv('QABOARD_STORAGE_QUOTA_MODE')
+  settings.invalidate_cache()
   assert set_quota(team['root'], 'project', 1 * KB).status_code == 200
-  setting('storage.quota_mode', 'report')
   token = new_token(team['bob'])["token"]
   run = start_run(team['bob'], token)
   assert send(team['bob'], token, run["id"]).status_code == 200

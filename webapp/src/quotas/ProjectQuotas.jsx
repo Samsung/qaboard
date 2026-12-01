@@ -46,8 +46,7 @@ export const ProjectQuotas = ({ project }) => {
   return <section aria-label="Quotas">
     <h4 className={Classes.HEADING}>Quotas</h4>
     <p style={{ margin: '0 0 12px', maxWidth: 760 }}>
-      How much the project and each of its people can store. When a limit is full, QA-Board refuses the files of new runs
-      until there is room. <a href={docsUrl(docs_root, DOCS)} target="_blank" rel="noopener noreferrer">Storage quotas docs</a>
+      How much the project and each of its people can store.{data.mode === 'enforce' && ' When a limit is full, QA-Board refuses the files of new runs until there is room.'} <a href={docsUrl(docs_root, DOCS)} target="_blank" rel="noopener noreferrer">Storage quotas docs</a>
     </p>
     {data.mode === 'report' && <Callout compact icon="eye-open" style={{ marginBottom: 12, maxWidth: 760 }}>
       This server only reports quotas for now: nothing is refused when one is full.

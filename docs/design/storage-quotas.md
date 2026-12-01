@@ -69,12 +69,21 @@ size the run said).
 - A refusal is `507`, `reason: quota_exceeded`, with `scope` (member, user, project, group), `id`, `place`, `limit`,
   `used`, `needed` and a message that says who is full and the two ways out. `qa` and the SDK already show it and
   stop sending the run's files; the run itself goes on.
-- `storage.quota_mode: report` admits everything and only shows who is over: to try limits before they bite.
+- `storage.quota_mode` is `report` by default: everything is admitted (and counted), the pages show who is over.
+  Admins turn on `enforce` once their limits look right: setting a limit never starts refusing files by surprise.
 - A database error admits: quotas never break ingestion.
 
 **How exact.** Several processes can each admit up to what fits, within the 2 s before they see each other's
 admissions, and usage read up to 60 s ago: a limit can be overshot by what is sent in that window. It stops a runaway
 batch, it isn't a reservation system.
+
+**What it costs** (measured on the dev server, one process, December 2026):
+- no limit set on the server: nothing (one cached check, no query; the limits are re-read every 30 s);
+- limits set: ~11 µs per file, no query; per process, 2 small queries per subject a minute (indexed, but for groups:
+  `docs/warts.md`), and one upsert of what it admitted every 2 s while runs send files;
+- the first file after the caches expire: ~10 ms (9 queries);
+- the usage refresh the jobs worker already ran: one more `EXISTS` per run on the buckets' URLs, one `DELETE` on
+  `storage_admissions` (a row per running run), two more columns.
 
 ## 5. Costs
 An estimate: `bytes × price`. The price is what people tell us, per TB per month: `storage.price_per_tb_month` for

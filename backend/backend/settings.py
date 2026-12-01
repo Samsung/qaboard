@@ -523,8 +523,8 @@ DEFINITIONS = {
     default_text="A share/ folder next to each commit's runs.",
   ),
   'storage.quota_mode': Definition(
-    "What happens when a run's files would go over a storage quota: \"enforce\" refuses them (the run continues, without its other files), \"report\" only shows who is over, e.g. to try limits before they bite. Quotas are set in Admin → Storage and in projects' Admin → Storage.",
-    'enforce', str, env='QABOARD_STORAGE_QUOTA_MODE', choices=('enforce', 'report'),
+    "What happens when a run's files would go over a storage quota: \"report\" only shows who is over, to try limits before they bite; \"enforce\" refuses the files (the run continues, without them). Quotas are set in Admin → Storage and in projects' Admin → Storage.",
+    'report', str, env='QABOARD_STORAGE_QUOTA_MODE', choices=('report', 'enforce'),
     label="Storage quotas", group='storage', docs="/docs/backend-admin/storage-quotas",
   ),
   'storage.quota_warn_at': Definition(

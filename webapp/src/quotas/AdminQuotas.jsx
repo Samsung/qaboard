@@ -85,7 +85,7 @@ export const AdminQuotas = () => {
     {heading}
     <p style={{ margin: '0 0 12px', maxWidth: 820 }}>
       Limit what projects and people store in the storage this server provides. You give projects their share; their owners split it
-      among their people, and decide their requests for more. Files over a limit are refused before they are sent.{' '}
+      among their people, and decide their requests for more.{data.mode === 'enforce' && ' Files over a limit are refused before they are sent.'}{' '}
       <a href={docsUrl(docs_root, DOCS)} target="_blank" rel="noopener noreferrer">Storage quotas docs</a>
     </p>
     {data.mode === 'report' && <Callout compact icon="eye-open" intent={Intent.PRIMARY} style={{ marginBottom: 12, maxWidth: 820 }}>

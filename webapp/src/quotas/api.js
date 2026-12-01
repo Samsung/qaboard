@@ -17,14 +17,14 @@ export const invalidateQuotas = queryClient => queryClient.invalidateQueries({ q
 //  requests: [request]}
 const no_meter = { used: 0, limit: null, ratio: null, state: 'unlimited', source: null };
 // What the calls answer, with defaults for what a server doesn't say
-const asMine = data => ({ mode: 'enforce', currency: 'USD', limited: false, ...data, user: data?.user ?? no_meter, projects: data?.projects ?? [], requests: data?.requests ?? [] });
+const asMine = data => ({ mode: 'report', currency: 'USD', limited: false, ...data, user: data?.user ?? no_meter, projects: data?.projects ?? [], requests: data?.requests ?? [] });
 const asProject = data => ({
-  mode: 'enforce', currency: 'USD', can_manage: false, is_admin: false, own_bucket: null, sees_members: false, unknown: null, ...data,
+  mode: 'report', currency: 'USD', can_manage: false, is_admin: false, own_bucket: null, sees_members: false, unknown: null, ...data,
   places: data?.places ?? ['server'], limits: { server: no_meter, ...data?.limits }, groups: data?.groups ?? [],
   member_default: data?.member_default ?? {}, members: data?.members ?? [], costs: data?.costs ?? {}, requests: data?.requests ?? [],
 });
 const asAdmin = data => ({
-  mode: 'enforce', currency: 'USD', price_per_tb_month: null, ...data, server: { ...no_meter, monthly: null, ...data?.server },
+  mode: 'report', currency: 'USD', price_per_tb_month: null, ...data, server: { ...no_meter, monthly: null, ...data?.server },
   defaults: data?.defaults ?? {}, rows: data?.rows ?? [], projects: data?.projects ?? [], users: data?.users ?? [], requests: data?.requests ?? [],
 });
 

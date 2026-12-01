@@ -221,12 +221,14 @@ def used(subject: str, scope: str = '', user_name: str = '', fresh: bool = False
 
 def _count(project_id: str, user_name: str, size: int, place: str, output_id: Optional[int]):
   """This process' view of usage grows with what it admits; other processes see it at the next flush"""
+  # only the subjects this file counts for: never a walk of everything cached
+  keys = [('project', project_id, ''), ('member', project_id, user_name), ('user', '', user_name),
+          *(('group', row.scope, '') for row in groups_of(project_id))]
   with _lock:
-    for key, (expires, usage) in list(_usage.items()):
-      subject, scope, user = key
-      if ((subject == 'project' and scope == project_id) or (subject == 'member' and scope == project_id and user == user_name)
-          or (subject == 'user' and user == user_name) or (subject == 'group' and covers(scope, project_id))):
-        _usage[key] = (expires, usage._replace(**{place: usage.of(place) + size}))
+    for key in keys:
+      cached = _usage.get(key)
+      if cached is not None:
+        _usage[key] = (cached[0], cached[1]._replace(**{place: cached[1].of(place) + size}))
     if output_id is not None:
       entry = _pending.setdefault(output_id, [project_id, user_name, 0, 0])
       entry[2 if place == 'server' else 3] += size
@@ -277,12 +279,12 @@ def settle(where: str, params: dict):
 # ==========================================
 # Admission
 def mode() -> str:
-  """enforce (refuse files over quota) or report (show who is over, refuse nothing: to try limits before they bite)"""
+  """report (the default: show who is over, refuse nothing) or enforce (refuse files over quota)"""
   try:
     from .settings import setting
-    return setting('storage.quota_mode') or 'enforce'
+    return setting('storage.quota_mode') or 'report'
   except Exception:
-    return 'enforce'
+    return 'report'
 
 
 def warn_at() -> float:
