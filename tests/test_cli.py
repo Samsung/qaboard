@@ -1,6 +1,7 @@
 import os
 import shutil
 import json
+import re
 from importlib import import_module, reload
 from pathlib import Path
 
@@ -90,6 +91,21 @@ class TestQaCli(unittest.TestCase):
     assert result.exit_code == 0
     # joblib's n_jobs=-1 uses all CPUs
     assert '-1=one per CPU' in ' '.join(result.output.split())
+    # options by section, each runner's apart, each option once
+    qa_module = import_module('qaboard.qa')
+    titles = [title for title, *_ in qa_module.BATCH_HELP_SECTIONS]
+    lines = result.output.splitlines()
+    self.assertEqual([line[:-1] for line in lines if line[:-1] in titles], titles)
+    self.assertIn('Options:', lines)
+    self.assertLess(lines.index('LSF runner (--runner lsf):'), next(i for i, line in enumerate(lines) if line.strip().startswith('--lsf-queue')))
+    command = qa_module.qa.commands['batch']
+    in_sections = [name for _, names, *_ in qa_module.BATCH_HELP_SECTIONS for name in names]
+    self.assertEqual(len(in_sections), len(set(in_sections)))
+    self.assertLessEqual(set(in_sections), {p.name for p in command.params})
+    for param in command.params:
+      if isinstance(param, click.Option) and not param.hidden:
+        row = re.compile(rf'^  (-[\w-]+, )*{re.escape(max(param.opts, key=len))}( |$)')
+        self.assertEqual(sum(bool(row.match(line)) for line in lines), 1, param.opts)
 
   def test_run(self):
     result = self.qa('run', '-i', 'cli_tests/a.jpg', 'echo "{input_path} => {output_dir}"')

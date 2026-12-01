@@ -41,7 +41,7 @@ export const RegionsTriage = ({ path, path_ref, provider: provider_id, onProvide
   const provider = providers.find(p => p.id === provider_id) ?? providers[0];
   const [diff_size, setDiffSize] = useDiffSize();
   const size_key = JSON.stringify(sizeKey(diff_size));
-  // oxlint-disable-next-line react/exhaustive-deps -- by its value
+  // oxlint-disable-next-line react/exhaustive-deps, react/memo-dependencies -- by its value
   const contexts = useMemo(() => pairs.map(pair => ({ ...pair, path, path_ref, diff_size })), [pairs, path, path_ref, size_key]);
   const queryClient = useQueryClient();
   const results = useQueries({ queries: contexts.map(context => ({ ...regionsQuery(provider, context), enabled: false })) });

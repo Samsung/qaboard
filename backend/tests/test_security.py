@@ -451,6 +451,28 @@ def test_unauthorized_login_error_has_no_user_info(auth, dummy_app, monkeypatch)
   assert info["error"] == auth.not_authorized_error
 
 
+def test_sign_in_upgrades_old_password_hashes(auth, dummy_app, monkeypatch):
+  """Hashes of older werkzeug defaults keep working, and become werkzeug's current default at the next sign-in"""
+  from werkzeug.security import generate_password_hash, check_password_hash
+  monkeypatch.setattr(auth, "is_login_restricted", False)
+  old_hash = generate_password_hash("correct horse", method="pbkdf2:sha256:150000")
+  user = SimpleNamespace(user_name="arthurf", kind="human", password=old_hash, id=1, full_name=None, email=None, data={})
+  monkeypatch.setattr(auth, "User", MagicMock())
+  auth.User.query.filter_by.return_value.one_or_none.return_value = user
+  with dummy_app.test_request_context("/api/v1/user/auth/", method="POST"):
+    # a wrong password changes nothing
+    assert not auth.auth_local("arthurf", "wrong")["login_success"]
+    assert user.password == old_hash
+    assert auth.auth_local("arthurf", "correct horse")["login_success"]
+    new_hash = user.password
+    assert new_hash != old_hash and new_hash.startswith("scrypt:")
+    assert new_hash.split("$")[0] == generate_password_hash("x").split("$")[0]
+    assert check_password_hash(new_hash, "correct horse")
+    # current hashes stay as they are
+    assert auth.auth_local("arthurf", "correct horse")["login_success"]
+    assert user.password == new_hash
+
+
 # ==========================================
 # Endpoints that change things need a logged-in user
 # ==========================================
@@ -1190,6 +1212,31 @@ def test_gitlab_proxy_response(integrations, dummy_app, monkeypatch):
   assert "Content-Encoding" not in response.headers
   assert "sandbox" in response.headers["Content-Security-Policy"]
   assert response.headers["X-Content-Type-Options"] == "nosniff"
+
+
+@pytest.mark.parametrize("status_code, content_type", [
+  (200, "application/json"), (200, "text/html; charset=utf-8"), (200, "text/plain"), (200, None),
+  (200, "application/octet-stream"), (404, "text/html"), (403, "application/json"),
+])
+def test_git_proxy_only_answers_images(integrations, dummy_app, monkeypatch, status_code, content_type):
+  """With the session of our GitLab account, other answers (its pages, its API) would show what our account can read"""
+  headers = {"Content-Type": content_type} if content_type else {"ETag": "abc"}
+  r = fake_response(status_code, headers, content=b'{"value": "secret"}')
+  monkeypatch.setattr(integrations.requests, "get", MagicMock(return_value=r))
+  monkeypatch.setitem(integrations.gitlab_cookies, "gitlab.example.com", "session-cookie")
+  with dummy_app.test_request_context("/api/v1/git/proxy", query_string={"url": "https://gitlab.example.com/api/v4/projects/1/variables"}):
+    response, status = integrations.proxy_gitlab()
+  assert status == 415
+  assert b"secret" not in response.get_data()
+
+
+@pytest.mark.parametrize("status_code, content_type", [(200, "image/png"), (200, "IMAGE/SVG+XML; charset=utf-8"), (404, "image/png"), (304, None)])
+def test_git_proxy_answers_images(integrations, dummy_app, monkeypatch, status_code, content_type):
+  headers = {"Content-Type": content_type} if content_type else {"ETag": "abc"}
+  monkeypatch.setattr(integrations.requests, "get", MagicMock(return_value=fake_response(status_code, headers)))
+  with dummy_app.test_request_context("/api/v1/git/proxy", query_string={"url": "https://gitlab.example.com/avatar.png"}):
+    response = integrations.proxy_gitlab()
+  assert response.status_code == status_code
 
 
 def test_git_proxy_unreachable_host(integrations, dummy_app, monkeypatch, caplog):

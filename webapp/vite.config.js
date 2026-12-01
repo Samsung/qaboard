@@ -93,10 +93,6 @@ export default defineConfig(({ mode }) => ({
   resolve: {
     alias: [
       { find: 'qaboard-schemas', replacement: schemas },
-      // monaco-editor ships its own copy of DOMPurify (esm/vs/base/browser/dompurify/), which only gets security
-      // fixes when monaco releases. We use the dompurify package instead, kept up to date by package.json's overrides.
-      // Only monaco imports that path. To check: `npm run build && grep -o 'version=.3[.0-9]*' build/assets/editor.api-*.js`
-      { find: /^\.\/dompurify\/dompurify\.js$/, replacement: 'dompurify' },
     ],
   },
   define: {
