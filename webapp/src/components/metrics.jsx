@@ -570,6 +570,7 @@ const MetricSummary = ({ metric: m, outputs_new, outputs_ref, outputs_by_tag, co
   if (new_values.length === 0) return null;
   const ref_values = breakdown_by_tag ? [] : metric_values(outputs_ref, m.key);
   const { new_med, ref_med, delta_relative, new_pc_good, ref_pc_good } = summary_stats(new_values, ref_values, m);
+  const delta_absolute = ref_values.length > 0 ? new_med - ref_med : NaN;
   const runs = count => `${count} run${count === 1 ? '' : 's'}`;
   const { key: _key, ...header } = m;
   const direction = is_direction_unknown(m) ? undefined : `${m.smaller_is_better ? 'Lower' : 'Higher'} is better.`;
@@ -589,6 +590,10 @@ const MetricSummary = ({ metric: m, outputs_new, outputs_ref, outputs_by_tag, co
         <td className="change">
           {Number.isFinite(delta_relative) && <Tooltip content={`Change of the median vs ${sides.reference}: ${delta_relative > 0 ? '+' : ''}${metric_formatter(100 * delta_relative)}%. ${direction ?? direction_unknown}`}>
             <Tag intent={delta_intent(delta_relative, m.smaller_is_better)} minimal round>{format_delta(delta_relative)}</Tag>
+          </Tooltip>}
+          {/* from 0 a relative change means nothing (0.5 failed tests vs 0): the difference then */}
+          {!Number.isFinite(delta_relative) && Number.isFinite(delta_absolute) && <Tooltip content={`Change of the median vs ${sides.reference}, from 0: ${delta_absolute > 0 ? '+' : ''}${format_metric(delta_absolute, m)}. ${direction ?? direction_unknown}`}>
+            <Tag intent={delta_intent(Math.sign(delta_absolute), m.smaller_is_better)} minimal round>{delta_absolute === 0 ? '=' : `${delta_absolute > 0 ? '+' : ''}${format_metric(delta_absolute, m)}`}</Tag>
           </Tooltip>}
         </td>
         <td className="reference number">
@@ -622,6 +627,7 @@ const MetricSummary = ({ metric: m, outputs_new, outputs_ref, outputs_by_tag, co
             metric={m}
             labels={[sides.new, sides.reference]}
             colors={[sides.colors.new.css, sides.colors.reference.css]}
+            show_labels
           />}
       </td>
     </tr>

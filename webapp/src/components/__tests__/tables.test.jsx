@@ -328,6 +328,12 @@ describe('MetricsSummary', () => {
     expect(screen.getByText('-25%').closest(`.${Classes.TAG}`)).not.toHaveClass(Classes.INTENT_DANGER);
   });
 
+  it('gives the difference when the reference is 0, where a relative change means nothing', () => {
+    const ref_zero = { outputs: { r1: output('r1', { loss: 0 }, { test_input_path: 'a.jpg' }) }, filtered: { outputs: ['r1'] } };
+    renderWithProviders(<MetricsSummary metrics={{ available_metrics, summary_metrics: ['loss'] }} new_batch={new_batch} ref_batch={ref_zero}/>);
+    expect([...screen.getAllByRole('row')[1].querySelectorAll('td')].slice(0, 3).map(td => td.textContent)).toEqual(['1.5', '+1.5', '0']);
+  });
+
   it('draws box plots of the new and reference runs, with their numbers on hover', () => {
     renderWithProviders(<MetricsSummary metrics={{ available_metrics, summary_metrics: ['loss'] }} new_batch={new_batch} ref_batch={ref_a}/>);
     const plot = screen.getByRole('img', { name: 'Box plots of loss' });
