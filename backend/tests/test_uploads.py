@@ -347,6 +347,21 @@ def test_append_at_the_wrong_offset_says_the_size(run_dir, offset):
   assert (run_dir / "log.txt").read_bytes() == b"one\n"
 
 
+def test_append_to_a_file_removed_while_it_waited_is_refused(run_dir, monkeypatch):
+  """The file moved to the run's bucket (backend/bucket_moves.py) while the append waited for its lock: nothing is lost"""
+  send(run_dir, "log.txt", b"one\n")
+  flock = uploads.fcntl.flock
+
+  def moved_meanwhile(f, operation):
+    os.unlink(run_dir / "log.txt")
+    flock(f, operation)
+
+  monkeypatch.setattr(uploads.fcntl, "flock", moved_meanwhile)
+  with pytest.raises(UploadError) as e:
+    send(run_dir, "log.txt", b"two\n", offset=4)
+  assert e.value.status == 409 and e.value.reason == 'offset_mismatch' and e.value.details == {"size": 0}
+
+
 def test_append_that_fails_leaves_the_file_as_it_was(run_dir):
   send(run_dir, "log.txt", b"one\n")
   with pytest.raises(UploadError):

@@ -150,12 +150,13 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
     not use the partial index `WHERE is_pending`. Check with EXPLAIN, use `== True`. [S, no change]
 
 ## CLI
-- **Two tests depend on the order they run in**: `tests.test_collections.TestGet.test_resolves_with_the_server_and_token_qa_uses`
-  and `tests.test_inputs.TestAdd.test_adds_paths_of_a_database` fail when `tests.test_api` ran before them in the
-  same process ("Not sending QABOARD_TOKEN ... it is for https://qa.example": state `test_api` leaves). Seen once in
-  two full runs of `uv run green tests` (December 2026); `uv run green -s 1 tests.test_api tests.test_collections
-  tests.test_inputs` shows it. Not fixed: find what `reset_process_state()` (`qaboard/_testing.py`) misses. [S]
-
+- **Four tests depend on the order they run in**: `tests.test_collections.TestGet.test_resolves_with_the_server_and_token_qa_uses`,
+  `tests.test_inputs.TestAdd.test_adds_paths_of_a_database` and `tests.test_mcp_server.TestToken` (two tests) fail
+  when `tests.test_api` ran before them in the same process ("Not sending QABOARD_TOKEN ... it is for
+  https://qa.example": state `test_api` leaves). `uv run green -s 1 tests.test_api tests.test_collections
+  tests.test_inputs tests.test_mcp_server` shows it every time, also on master before the buckets work (December
+  2026); with 4 processes, `uv run green tests` fails 0 to 3 of them depending on how tests are spread. Not fixed:
+  find what `reset_process_state()` (`qaboard/_testing.py`) misses. [S]
 - Tests and `qa`'s process-wide state: what a run keeps for the process is reset by `qaboard/_testing.py`
   `reset_process_state()`, which the tests' in-process `qa` helpers call. A new global still has to be added there by
   hand (rule in `qaboard/CLAUDE.md`), and `qaboard.config`, `qaboard.api` and `qaboard.qa` still read the project and
@@ -510,8 +511,20 @@ Design and the list of what is left: `docs/design/bring-your-own-bucket.md` §5.
   tiles until they expire (as for the server's files; nothing purges Cantaloupe's cache).
 - **Missing bucket files** under a run's folder: the backend redirects anyway (it doesn't ask the bucket first),
   the bucket answers 404 (or 403 for credentials without `s3:ListBucket`), and Cantaloupe says the same.
-- **The server still stores** logs (also of finished runs), series and manifests for projects with a bucket, and
-  commits' artifacts unless a bucket is for them: `bring-your-own-bucket.md` §5 item 12.
+- **The server still stores** the logs and series of runs in progress, every run's manifests, `metrics.json` and
+  `run.json`, and commits' artifacts unless a bucket is for them. Finished runs' other files move to their bucket
+  (`backend/bucket_moves.py`, December 2026). Its limits: the backoff of runs whose bucket doesn't answer is in the
+  worker's memory (a restarted worker tries them all again at once); the move runs only in the
+  jobs worker (a server without one keeps the logs); a server reader that opened a file's path just before it
+  moved (`readable_file`) can fail once; files under `QABOARD_INLINE_MAX` stay; a run that continues
+  (`--keep-previous`) shows the bucket's older log until it sends its own again, whole (clients never append to a
+  log the server moved). Not tried on real S3, R2 or MinIO.
+- **`system.series.json` and named series** (`<name>.series.jsonl`, `qaboard/series.py`) aren't sent while uploaded
+  runs go on: only `series.jsonl`, `media.jsonl`, `log.txt`, `series.json`, `run.json` and `media/` are
+  (`qaboard/upload.py` `APPENDED_FILES`, `LIVE_FILES`). The machine's metrics plot of an uploaded run is empty until
+  it ends, unless `outputs.live` lists the file. At the end they go to the bucket like any file.
+- **Hard deletes before December 2026 left bucket files**: soft deletes with `ignore` kept some objects, and
+  `hard_delete` never deleted in buckets. It does now (`jobs/hard_delete.py`), for the runs it deletes from then on.
 - **Exports download bucket files in the web request**: at most `QABOARD_EXPORT_DOWNLOAD_MAX_MB` (2 GB) per export,
   and files not downloaded after 200 s are left (`TooSlow` in the report), since harakiri and nginx stop requests
   after 300 s; one stream per file, one file at a time; an export again into its folder downloads everything again.

@@ -45,8 +45,10 @@ details: a new action needs no frontend change. Docs: `website/docs/backend-admi
 - **Buckets**: a project's owners connect an S3 bucket (Admin → Storage); the server keeps each run's index, the
   big files go to the bucket with URLs the server signs, and are read back through nginx (`backend/buckets.py`,
   `bucket_files.py`, `outputs.storage_url`). Code that reads a run's files by path must go through `readable_file`
-  or `bucket_files`: the file may not be in `Output.output_dir`. Quotas' admission point: `backend/quotas.py`.
-  Buckets have purposes (runs, artifacts): commits' artifacts in one are in `ci_commits.storage_url`, the server
+  or `bucket_files`: the file may not be in `Output.output_dir`. Once such a run ended, the jobs worker moves all
+  but `bucket_moves.KEPT_FILES` (manifests, `metrics.json`, `run.json`) to the bucket, the log included: server code
+  that reads another file of ended runs goes through `bucket_files` (a ranged GET for a log's tail, not a whole copy), or adds it there.
+  Quotas' admission point: `backend/quotas.py`. Buckets have purposes (runs, artifacts): commits' artifacts in one are in `ci_commits.storage_url`, the server
   keeps what it reads (`api/commit_artifacts.py` `server_keeps`).
   Design, threat model, what's left: `docs/design/bring-your-own-bucket.md`.
 - **Heartbeats**: runs report at least every 2 minutes and are failed when silent (`backend/heartbeats.py`).

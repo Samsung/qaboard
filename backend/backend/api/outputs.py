@@ -22,7 +22,7 @@ from backend import app, db_session
 from ..models import TestInput, CiCommit, Output
 from ..origins import run_origin, run_user, claim_batch
 from ..storage import check_storage_path, UnsafePathError
-from .. import buckets, heartbeats, local_changes, locations, quotas, uploads, tokens
+from .. import buckets, bucket_files, heartbeats, local_changes, locations, quotas, uploads, tokens
 from ..metrics_definitions import MAX_KEY_LENGTH, FORBIDDEN_KEYS
 from ..redo import redo_response
 from ..metrics_definitions import save_metrics_definitions
@@ -44,7 +44,8 @@ logger = logging.getLogger(__name__)
 # - attempt and previous_attempts say how many times the run was done (backend/attempts.py)
 # - uploads_files says that the run sends us its files, in a folder we chose (backend/uploads.py)
 # - storage_bucket (bytes) and bucket_left are what we measured of the run's files in its project's bucket (backend/buckets.py)
-SERVER_KEYS = {'optimization_best', 'submitted_by', 'added_metrics', 'attempt', 'previous_attempts', 'uploads_files', 'heartbeat', 'silent_since', 'storage_bucket', 'storage_bucket_files', 'bucket_left'}
+# - files_moved says the files the server kept while the run went on moved to its bucket (backend/bucket_moves.py)
+SERVER_KEYS = {'optimization_best', 'submitted_by', 'added_metrics', 'attempt', 'previous_attempts', 'uploads_files', 'heartbeat', 'silent_since', 'storage_bucket', 'storage_bucket_files', 'bucket_left', 'files_moved'}
 # Metrics that only the run itself sets
 RUN_ONLY_METRICS = {'is_failed', 'compute_time'}
 # What scripts can say about themselves when they add metrics
@@ -582,9 +583,7 @@ def clean_bucket_files(project_id: str, storage_urls) -> None:
   """Removes what a run that starts again left in its project's bucket, like clean_run_dir in the server's storage. Never raises"""
   for storage_url in filter(None, storage_urls):
     try:
-      bucket = buckets.of_url(storage_url, project_id)
-      if bucket is not None and bucket.deletes:
-        buckets.delete_prefix(bucket, buckets.key_of(storage_url))
+      buckets.delete_run_files(storage_url, project_id)
     except Exception as e:
       logger.warning("Could not remove the previous files in %s: %s", storage_url, e)
 
@@ -593,6 +592,7 @@ def measure_bucket_files(output, project_id: str) -> None:
   """
   When a run ends: what it has in its project's bucket (data.storage_bucket, bytes), as the bucket says, not the
   client. What storage usage, and later quotas, count. Never raises: the run ends whatever the bucket answers.
+  Measured again once the files the server kept move there too (backend/bucket_moves.py).
   """
   try:
     bucket = buckets.of_url(output.storage_url, project_id)
@@ -820,7 +820,11 @@ def get_output_manifest(output_id):
       check_storage_path(output.output_dir)
     except UnsafePathError as e:
       return jsonify({"error": f"{e}"}), 400
-    return jsonify(outputs_manifest(output.output_dir, output.batch.ci_commit.project.data.get('qatools_config', {}), compute_hashes=False))
+    config = output.batch.ci_commit.project.data.get('qatools_config', {})
+    # e.g. a run failed for being silent: its files are in its bucket too (moved there when it ended)
+    if output.storage_url:
+      return jsonify(bucket_files.run_manifest(output, config))
+    return jsonify(outputs_manifest(output.output_dir, config, compute_hashes=False))
   if not uploaded_and_done and (output.is_running or refresh or not manifest_path.exists()):
     try:
       manifest = output.update_manifest(compute_hashes=False)

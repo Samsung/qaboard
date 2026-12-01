@@ -3,9 +3,10 @@ Buckets projects bring: the big files of their uploaded runs go to an object sto
 Cloudflare R2, MinIO, Ceph, Garage... what speaks S3's API), not to the server's storage.
 Design, threat model and what's next (quotas): docs/design/bring-your-own-bucket.md.
 
-- **The server keeps the index** of every run in its own storage, as before (backend/uploads.py): log.txt, the
+- **The server keeps the index** of every run in its own storage while it runs (backend/uploads.py): log.txt, the
   manifest, metrics, series, and the files under `inline_max`. Only the other files go to the bucket, at the same
-  relative path: <prefix>/<project>/-/<commit>/output/.../<file>. The run says where: outputs.storage_url.
+  relative path: <prefix>/<project>/-/<commit>/output/.../<file>. The run says where: outputs.storage_url. When the
+  run ends, all but what the server reads (the manifests, metrics.json, run.json) move there too: bucket_moves.py.
 - **Clients send files to the bucket themselves**, with URLs the server signs for one file, its size and its SHA-256
   (plan_upload): the bytes never cross the server, credentials never leave it.
 - **Reads keep their URLs**, /s/<the run's folder>/<file>: when the file isn't in the server's storage, nginx asks
@@ -82,8 +83,9 @@ def too_large_message(path: str, size: int, limit: int) -> str:
           f"Files this big are often there by mistake (a core dump, a cache): remove it or write it outside the run's folder.{raise_it}")
 # How many files one request plans
 MAX_PLANNED_FILES = 1000
-# Files the server always keeps, at the root of a run's folder: what it reads to show runs, compare them and check
-# bit accuracy, and the files runs append to (S3 objects can't grow). qaboard/upload.py APPENDED_FILES, LIVE_FILES
+# Files the server keeps while runs go on, at the root of a run's folder: what it reads to show runs, compare them and
+# check bit accuracy, and the files runs append to (S3 objects can't grow). qaboard/upload.py APPENDED_FILES,
+# LIVE_FILES. When runs end, all but bucket_moves.KEPT_FILES move to the bucket
 INDEX_FILES = frozenset({'log.txt', 'series.jsonl', 'media.jsonl', 'series.json', 'run.json', 'metrics.json',
                          'manifest.outputs.json', 'manifest.inputs.json'})
 PROVIDERS = ('aws', 'r2', 's3')
@@ -526,14 +528,41 @@ def parts_token(run_id: int, key: str, upload_id: str, size: int, part_size: int
   return hmac.new(secret, f'bucket-parts\0{run_id}\0{key}\0{upload_id}\0{size}\0{part_size}'.encode(), hashlib.sha256).hexdigest()
 
 
-def upload_file(bucket: Bucket, key: str, path) -> None:
-  """Sends a file the server received to the bucket: for clients that don't know about buckets"""
+def upload_file(bucket: Bucket, key: str, path, checksum: bool = False) -> None:
+  """
+  Sends a file the server has to the bucket: for clients that don't know about buckets, and runs' files that move
+  when they end (backend/bucket_moves.py). With `checksum`, the storage checks a SHA-256 of each request (of each
+  part, for big files), unless the bucket has `checksums: false`
+  """
+  extra = {"ContentType": 'application/octet-stream'}
+  if checksum and bucket.options.get('checksums', True) is not False:
+    extra["ChecksumAlgorithm"] = 'SHA256'
   try:
-    client(bucket).upload_file(str(path), bucket.name, key, ExtraArgs={"ContentType": 'application/octet-stream'})
+    client(bucket).upload_file(str(path), bucket.name, key, ExtraArgs=extra)
   except BucketError:
     raise
   except Exception as e:
     raise BucketError(f"The project's bucket refused the file: {describe(e)}", 'bucket_refused', 502)
+
+
+def head(bucket: Bucket, key: str) -> dict:
+  """An object's metadata (ContentLength, ETag...), or a BucketError"""
+  try:
+    return client(bucket).head_object(Bucket=bucket.name, Key=key)
+  except BucketError:
+    raise
+  except Exception as e:
+    missing = error_code(e) in ('404', 'NoSuchKey', 'NotFound')
+    raise BucketError(f"The file isn't in the project's bucket: {key}" if missing else f"The project's bucket didn't describe the file: {describe(e)}",
+                      'not_found' if missing else 'bucket_refused', 404 if missing else 502)
+
+
+def delete_run_files(storage_url: str, project_id: str) -> int:
+  """Deletes all of a run's files in its bucket, when QA-Board may: how many. Raises BucketError when the bucket refuses"""
+  bucket = of_url(storage_url, project_id)
+  if bucket is None or not bucket.deletes:
+    return 0
+  return delete_prefix(bucket, key_of(storage_url))
 
 
 def download_file(bucket: Bucket, key: str, path) -> None:

@@ -106,12 +106,17 @@ The machines that run `qa` and the QA-Board server must both reach the storage's
 ## What goes where {/* #what-goes-where */}
 One rule: **your bucket has the run's files, QA-Board keeps what it needs to list and compare runs.**
 
-| | Where |
-|---|---|
-| Every file the run wrote: images, videos, reports, model weights, small or big | Your bucket, at `<folder>/<project>/-/<commit>/output/...` |
-| The run's log, metrics, parameters, series, and its manifest (the list of its files with their sizes and hashes) | The QA-Board server |
-| A commit's artifacts: its build, code and data, with a bucket **for artifacts** | Your bucket, at `<folder>/<project>/-/<commit>/artifacts/...` |
-| A commit's *qaboard.yaml* files, its batch files (`inputs.batches`), its entrypoint, and the artifacts' manifests | The QA-Board server, which reads them to list the tests and start tunings |
+| | While the run goes on | Once it ended |
+|---|---|---|
+| Every file the run wrote: images, videos, reports, model weights, the media it logged (`media/`), small or big | Your bucket, at `<folder>/<project>/-/<commit>/output/...` | Your bucket |
+| The run's log, its logged series and the list of its media (`log.txt`, `series.jsonl`, `series.json`, `media.jsonl`): they grow while the run goes on, and a bucket's files can't | The QA-Board server | Your bucket: the server moves them there within a minute |
+| Its metrics, parameters and manifest (the list of its files with their sizes and hashes: `metrics.json`, `run.json`, `manifest.outputs.json`) | The QA-Board server | The QA-Board server, a few KB per run |
+| A commit's artifacts: its build, code and data, with a bucket **for artifacts** | Your bucket, at `<folder>/<project>/-/<commit>/artifacts/...` | |
+| A commit's *qaboard.yaml* files, its batch files (`inputs.batches`), its entrypoint, and the artifacts' manifests | The QA-Board server, which reads them to list the tests and start tunings | |
+
+Files keep their address when they move: the web app follows a log while the run writes it, and shows the same
+log from the bucket once it ended. When the bucket doesn't answer, they wait on the server and move later. A run
+that goes on later (`qa run --keep-previous`, `start_run(resume=True)`) sends its log again, whole.
 
 So the project's history, its comparisons, the quality gate and bit-accuracy checks work without the bucket, and
 still do after the bucket's own rules deleted old files.
@@ -153,7 +158,8 @@ with its exact size and SHA-256, for an hour. Big files get an address per part 
 ## Retention, costs and deleting {/* #retention */}
 - **Your bucket, your rules.** Lifecycle rules, storage classes, versioning, encryption and replication are set on
   the bucket, and QA-Board doesn't change them. When a rule deletes a file, QA-Board says the file is gone; the
-  run's metrics and log stay.
+  run's metrics and manifest stay. Logs are files of the run too: a rule that deletes everything after 90 days
+  deletes them, while comparisons and the quality gate keep working.
 - **Deleting runs in QA-Board deletes their files in the bucket**, like in the server's storage
   ([deleting old data](/docs/storage/deleting-old-data)), and so does deleting a commit's artifacts. To leave that
   to the bucket's rules, turn off **QA-Board deletes the files of deleted runs** under *Advanced*: the policy then
@@ -245,7 +251,7 @@ server, with a link signed for each file (copies are written as you).
   images for a few days, as for files on the server.
 - **Projects that list their tests with their own `iter_inputs`**, on servers that run projects' code: the server
   lists them in its copy of the artifacts, which lacks the files in the bucket. The batch still finds them when it runs.
-- **Logs stay on the QA-Board server**, also after runs end.
+- **The logs of runs that are going on stay on the QA-Board server** until they end: a bucket's files can't grow.
 - **Exports download through the server, up to 2 GB each** by default, within the 5 minutes of a web request:
   bigger exports are refused, and a slow bucket can leave files out (the export says which). Their files are copies,
   even when you export links.

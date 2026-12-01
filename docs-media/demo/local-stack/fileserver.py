@@ -109,9 +109,13 @@ class Handler(BaseHTTPRequestHandler):
     try:
       response = urllib.request.urlopen(urllib.request.Request(location, headers=relayed, method=self.command), timeout=60)
     except urllib.error.HTTPError as e:
-      if e.code == 304:
-        self.send_response(304)
+      if e.code in (304, 416):
+        # 416: a range past the end, like a log's tail that has nothing new (nginx passes it on too)
+        self.send_response(e.code)
         self.cors()
+        if e.headers.get('Content-Range'):
+          self.send_header('Content-Range', e.headers['Content-Range'])
+        self.send_header('Content-Length', '0')
         self.end_headers()
         return
       return self.error(404 if e.code in (403, 404) else 502, "Not found" if e.code in (403, 404) else f"bucket: HTTP {e.code}")

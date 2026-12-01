@@ -200,7 +200,10 @@ What you decide, in the server's environment (the `.env` file, or the chart's `c
 - **Secret keys are encrypted** with the server's [encryption key](/docs/backend-admin/settings): set
   `QABOARD_ENCRYPTION_KEY` on servers with several replicas, and back it up apart from the database.
   `qaboard-admin encryption rotate` covers them.
-- **The server still needs its uploads folder** ([above](#enable)): every run's index is saved there.
+- **The server still needs its uploads folder** ([above](#enable)): every run's index is saved there, and the
+  logs of the runs that are going on.
+- **The jobs worker moves finished runs' logs to their bucket** (`qaboard-admin jobs worker`, started next to the
+  web server): without it, they stay on your disk.
 - **Network**: the backend, the proxy and the [image server](#buckets-images) need to reach the buckets (HTTPS,
   out). People's browsers don't: files are read through the proxy. The machines that run `qa` do.
 
@@ -225,7 +228,9 @@ one of the two.
   see the project, then gives nginx an address signed for that file for 15 minutes. nginx reads the bucket and
   answers, without the person's cookies or token, and without showing them the address.
 - When a run ends, the server lists what the bucket has for it, and records the size: storage usage counts what is
-  there, not what clients say.
+  there, not what clients say. Then the jobs worker sends the run's log and series to the bucket, checks each file
+  there (its size, and the storage checks a SHA-256 of what it received), and only then removes it from your disk:
+  the file is readable at its address all along. A run that goes on again keeps its files until it ends again.
 - Deleting a run deletes its files in the bucket, unless the owners turned that off, and cancels the uploads in
   parts it left unfinished; so does a run that starts again.
 - With a bucket **for commits' artifacts**, `qa save-artifacts` asks the same way and sends there everything but
@@ -235,12 +240,20 @@ one of the two.
   have no folder condition in AWS's policies), and never copies files between buckets.
 </details>
 
-**What your server still stores** for projects with a bucket: each run's log, metrics, series and manifest, and
-the commits' artifacts (`qa save-artifacts`) unless a bucket is connected for them (a bucket says what it is for:
-runs' files, artifacts, or both; buckets connected before are for runs). Logs are the part that grows: plan the
-uploads folder for them, and use the [retention rules](/docs/storage/deleting-old-data). Owners set the largest
-file their bucket takes: 5 GB unless they choose more, up to 1 TB in the form. Big files never cross your server:
-only clients from before buckets send them to it, within `QABOARD_UPLOAD_MAX_FILE_MB`, and it passes them on.
+**What your server still stores** for projects with a bucket:
+
+| | While a run goes on | Once it ended |
+|---|---|---|
+| Its log, logged series and list of media (`log.txt`, `series.jsonl`, `series.json`, `media.jsonl`): they grow, and a bucket's files can't | Your uploads folder | The project's bucket, moved by the jobs worker within a minute |
+| Its manifest, metrics and parameters (`manifest.*.json`, `metrics.json`, `run.json`): what the server reads to list, compare, gate, check bit accuracy and delete runs | Your uploads folder | Your uploads folder, a few KB |
+| Its other files | The bucket | The bucket |
+| Commits' artifacts (`qa save-artifacts`) | Your uploads folder, unless a bucket is connected for them (a bucket says what it is for: runs' files, artifacts, or both; buckets connected before are for runs) | |
+
+So your disk grows with the logs of the runs in progress and with a few KB per run, next to the database. When a
+bucket doesn't answer, finished runs' files wait on your disk and move once it does; `QABOARD_INLINE_MAX` keeps
+smaller files on your disk, before and after. Owners set the largest file their bucket takes: 5 GB unless they
+choose more, up to 1 TB in the form. Big files never cross your server: only clients from before buckets send them
+to it, within `QABOARD_UPLOAD_MAX_FILE_MB`, and it passes them on.
 
 What isn't there yet: [the list](/docs/storage/buckets#limits).
 
