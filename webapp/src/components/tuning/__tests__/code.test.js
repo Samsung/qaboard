@@ -88,10 +88,10 @@ describe('code runs in a worker, stopped when it takes too long', () => {
   // a Worker that answers like code.worker.js, or never: like code that loops forever
   const fake_worker = ({ answers }) => {
     const workers = [];
-    class FakeWorker {
-      constructor() { this.terminated = false; workers.push(this); }
+    class FakeWorker extends EventTarget {
+      constructor() { super(); this.terminated = false; workers.push(this); }
       postMessage({ id, text }) {
-        if (answers) setTimeout(() => !this.terminated && this.onmessage?.({ data: { id, result: evaluate_code(text) } }), 10);
+        if (answers) setTimeout(() => !this.terminated && this.dispatchEvent(new MessageEvent('message', { data: { id, result: evaluate_code(text) } })), 10);
       }
       terminate() { this.terminated = true; }
     }

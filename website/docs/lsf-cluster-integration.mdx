@@ -136,17 +136,17 @@ qa batch --help
 
 ```text
 [...]
-  --lsf-max-threads INTEGER    restrict number of lsf threads to use. 0=no
-                               restriction
-  --lsf-max-memory INTEGER     restrict memory (MB) to use. 0=no restriction
-  --lsf-queue TEXT             LSF queue (-q)
-  --lsf-resources TEXT         LSF resources restrictions (-R)
-  --lsf-priority INTEGER       LSF priority (-sp)
-  --lsf-options TEXT           Other LSF options (as 1 string, like '-W
-                               24:00') that bsub can understand. Will be added
-                               after all other CLI flags.
-  --lsf-concurrency INTEGER    Max number of LSF jobs from this batch running
-                               at the same time. 0=unlimited
+LSF runner (--runner lsf):
+  --lsf-queue TEXT           LSF queue (-q)
+  --lsf-resources TEXT       LSF resource requirements (-R)
+  --lsf-max-threads INTEGER  How many threads each job may use. 0=no limit
+  --lsf-max-memory INTEGER   How much memory (MB) each job may use. 0=no limit
+  --lsf-priority INTEGER     LSF priority (-sp)
+  --lsf-concurrency INTEGER  How many LSF jobs of this batch run at the same
+                             time. 0=no limit
+  --lsf-options TEXT         Other bsub options, as one string, e.g. '-W
+                             24:00'. Added after the others.
+  Defaults: runners.lsf in qaboard.yaml.
 ```
 
 :::note

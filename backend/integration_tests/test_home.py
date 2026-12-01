@@ -138,3 +138,31 @@ def test_aggregated_metrics_are_numbers_that_fit_in_floats(logged_in, client):
   aggregated = batches[0]['aggregated_metrics']
   numbers = [1, 2.5, -4, 1e100]
   assert aggregated == {'m_median': (1 + 2.5) / 2, 'm_average': sum(numbers) / 4, 'm_sum': sum(numbers)}
+
+
+def test_batches_across_projects_load_their_projects_together(logged_in, client):
+  """Each batch's folder needs its commit's project: they're loaded in one query, not one per project"""
+  from sqlalchemy import event
+  from backend.database import engine, db_session
+  alice = logged_in('alice')
+  def project_queries():
+    statements = []
+    listen = lambda conn, cursor, statement, *args: statements.append(statement)
+    db_session.remove()
+    event.listen(engine, 'before_cursor_execute', listen)
+    try:
+      response = alice.get('/api/v1/batches', query_string={"scope": "mine"})
+    finally:
+      event.remove(engine, 'before_cursor_execute', listen)
+    assert response.status_code == 200, response.get_data(as_text=True)
+    return len([s for s in statements if 'FROM projects' in s])
+  def run_in(project):
+    label = f'@alice| {project}'
+    run(client, project=project, batch_label=label, user='alice')
+    # batches without a folder of their own: under their commit's, which depends on the project
+    set_batch(label, batch_dir_override=None)
+  run_in(PROJECT)
+  few = project_queries()
+  for project in ('a/one', 'b/two', 'c/three', 'd/four'):
+    run_in(project)
+  assert project_queries() == few

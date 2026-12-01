@@ -182,13 +182,15 @@ const useImageStatus = url => {
     if (!url) return;
     let alive = true;
     const image = new Image();
-    image.onload = () => alive && setStatus({ url, status: 'ok' });
-    image.onerror = () => alive && setStatus({ url, status: 'error' });
+    const loaded = () => alive && setStatus({ url, status: 'ok' });
+    const failed = () => alive && setStatus({ url, status: 'error' });
+    image.addEventListener('load', loaded);
+    image.addEventListener('error', failed);
     image.src = url;
     return () => {
       alive = false;
-      image.onload = null;
-      image.onerror = null;
+      image.removeEventListener('load', loaded);
+      image.removeEventListener('error', failed);
     };
   }, [url]);
   return !url ? 'error' : status.url === url ? status.status : 'loading';

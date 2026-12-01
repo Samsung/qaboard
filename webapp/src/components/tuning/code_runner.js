@@ -25,6 +25,27 @@ const stop_worker = () => {
   worker = null;
 };
 
+const finish = (id, result) => {
+  if (!running || running.id !== id) return;
+  clearTimeout(running.timer);
+  const { resolve } = running;
+  running = null;
+  resolve(result);
+};
+
+// The worker is reused from run to run: it answers the run that is `running`
+const start_worker = () => {
+  const started = new Worker(new URL('./code.worker.js', import.meta.url), { type: 'module' });
+  started.addEventListener('message', ({ data }) => finish(data?.id, data?.result));
+  started.addEventListener('error', event => {
+    event.preventDefault?.();
+    const id = running?.id;
+    stop_worker();
+    finish(id, { error: event.message || 'The code failed', line: null });
+  });
+  return started;
+};
+
 /** Runs the code in the worker: resolves with its result, or null if newer code replaced it before it ended */
 const run_in_worker = text => new Promise(resolve => {
   // one run at a time: the one still running is for text people already changed
@@ -35,32 +56,20 @@ const run_in_worker = text => new Promise(resolve => {
     stop_worker();
   }
   try {
-    worker ??= new Worker(new URL('./code.worker.js', import.meta.url), { type: 'module' });
+    worker ??= start_worker();
   } catch {
     // no workers here: run it in the page
     resolve(evaluate_code(text));
     return;
   }
   const id = ++last_id;
-  const done = result => {
-    if (running?.id !== id) return;
-    clearTimeout(running.timer);
-    running = null;
-    resolve(result);
-  };
   running = {
     id,
     resolve,
     timer: setTimeout(() => {
       stop_worker();
-      done({ error: timeout_error, line: null });
+      finish(id, { error: timeout_error, line: null });
     }, TIMEOUT_MS),
-  };
-  worker.onmessage = ({ data }) => data?.id === id && done(data.result);
-  worker.onerror = event => {
-    event.preventDefault?.();
-    stop_worker();
-    done({ error: event.message || 'The code failed', line: null });
   };
   worker.postMessage({ id, text });
 });

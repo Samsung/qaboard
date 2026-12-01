@@ -278,6 +278,32 @@ def _styled(e: click.UsageError) -> click.UsageError:
   return UsageError(e)
 
 
+class SectionedCommand(click.Command):
+  """
+  A click.Command whose --help lists options by section, e.g. one per runner: `sections` is a list of
+  (title, option names, an optional line said after them). Options of no section are listed last, under "Options".
+  """
+  def __init__(self, *args, sections=(), **kwargs):
+    super().__init__(*args, **kwargs)
+    self.sections = sections
+
+  def format_options(self, ctx, formatter):
+    params = [p for p in self.get_params(ctx) if not isinstance(p, click.Argument)]
+    records = {p.name: p.get_help_record(ctx) for p in params}
+    in_sections = {name for _, names, *_ in self.sections for name in names}
+    for title, names, *text in self.sections:
+      rows = [records[name] for name in names if records.get(name)]
+      if rows:
+        with formatter.section(title):
+          formatter.write_dl(rows)
+          if text:
+            formatter.write_text(text[0])
+    others = [record for p in params if p.name not in in_sections and (record := records.get(p.name))]
+    if others:
+      with formatter.section("Options"):
+        formatter.write_dl(others)
+
+
 class Group(click.Group):
   """
   A click.Group whose usage errors, and those of its commands, are shown in our style. `qa` uses it: subcommands and
