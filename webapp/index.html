@@ -13,7 +13,8 @@
       try {
         var prefs = JSON.parse(localStorage.getItem('qaboard-prefs') || '{}').state || {};
         var theme = prefs.theme;
-        if (prefs.siderCollapsed) document.documentElement.style.setProperty('--qa-sider-width', '48px');
+        // collapsed on phones too: narrow_screen_query in src/AppSider.jsx
+        if (prefs.siderCollapsed || window.matchMedia('(max-width: 640px)').matches) document.documentElement.style.setProperty('--qa-sider-width', '48px');
         if (theme === 'dark' || (theme !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
           document.documentElement.classList.add('bp6-dark');
           document.documentElement.style.colorScheme = 'dark';

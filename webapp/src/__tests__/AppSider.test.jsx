@@ -270,6 +270,24 @@ describe('collapsing', () => {
     expect(document.documentElement.style.getPropertyValue('--qa-sider-width')).toBe('200px');
   });
 
+  test('starts collapsed on phones, and expanding it there leaves the preference alone', async () => {
+    const matchMedia = window.matchMedia;
+    window.matchMedia = query => ({ matches: query === '(max-width: 640px)', media: query, addEventListener: () => {}, removeEventListener: () => {} });
+    try {
+      renderSider('/kitefin/camera-isp/commits');
+      const nav = await screen.findByRole('navigation');
+      expect(nav).toHaveClass('collapsed');
+      fireEvent.click(screen.getByRole('button', { name: 'Expand the sidebar' }));
+      expect(nav).not.toHaveClass('collapsed');
+      expect(usePrefsStore.getState().siderCollapsed).toBe(false);
+      fireEvent.click(screen.getByRole('button', { name: 'Collapse the sidebar' }));
+      expect(nav).toHaveClass('collapsed');
+      expect(usePrefsStore.getState().siderCollapsed).toBe(false);
+    } finally {
+      window.matchMedia = matchMedia;
+    }
+  });
+
   test('Ctrl+\\ toggles it, but not while typing', async () => {
     renderSider('/kitefin/camera-isp/commits');
     const nav = await screen.findByRole('navigation');
