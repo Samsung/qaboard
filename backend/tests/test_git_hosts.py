@@ -770,6 +770,45 @@ def test_jenkins_build_trigger_only_sends_credentials_to_jenkins(integrations, d
     assert integrations.trigger_jenkins_build({"build_url": "ftp://jenkins/job/x"}, declared=True)[1] == 403
 
 
+def test_jenkins_build_trigger_only_starts_jobs(integrations, dummy_app, monkeypatch):
+  """The credentials go to the job's /buildWithParameters: not to other Jenkins endpoints, e.g. its script console"""
+  from types import SimpleNamespace
+  monkeypatch.setattr(integrations, "jenkins_credentials", lambda: {"jenkins": {"user": "u", "token": "t", "crumb": "c"}})
+  monkeypatch.setattr(integrations, "_declared_jenkins_jobs", {"at": float("inf"), "build_urls": {"https://jenkins/ci/job/${project.name}", "https://jenkins/${x}/job/y"}})
+  monkeypatch.setattr(integrations.time, "sleep", lambda seconds: None)
+  trigger = response(status_code=201)
+  trigger.headers = {"location": "http://jenkins/queue/item/7/"}
+  requests = MagicMock()
+  requests.post.return_value = trigger
+  requests.get.return_value = response(json_data={"url": "queue/item/7/", "executable": {"url": "http://jenkins/job/x/12/"}})
+  monkeypatch.setattr(integrations, "requests", requests)
+  def start(build_url, **data):
+    requests.post.reset_mock()
+    with dummy_app.test_request_context("/api/v1/jenkins/build/trigger/", method="POST"):
+      result = integrations.trigger_jenkins_build({"build_url": build_url, **data})
+    status = result[1] if isinstance(result, tuple) else 200
+    assert requests.post.called == (status == 200)
+    return status
+
+  for build_url in ["http://jenkins/job/x", "http://jenkins/job/x/", "http://jenkins/job/team/job/WindowsExecutor",
+                    "http://jenkins/view/All/job/x", "http://jenkins/job/my%20job",
+                    # under a context path that the projects' jobs use
+                    "https://jenkins/ci/job/camera"]:
+    assert start(build_url) == 200, build_url
+  assert requests.post.call_args.args[0] == "https://jenkins/ci/job/camera/buildWithParameters"
+  for build_url in ["http://jenkins/scriptText?script=println(1)//", "http://jenkins/job/x?delay=0", "http://jenkins/job/x#y",
+                    "http://jenkins/job/x;y", "http://jenkins/job/x/../../scriptText", "http://jenkins/job/x/%2e%2e/%2E%2E/script",
+                    "http://jenkins/job/a%2f..%2f..%2fscript", "http://jenkins/scriptText", "http://jenkins/", "http://jenkins",
+                    "http://jenkins/job/", "http://jenkins/job/x/doDelete/y",
+                    # a context path no project's job uses (templated ones don't count)
+                    "http://jenkins/scriptText/job/x", "http://jenkins/manage/job/x", "http://jenkins/${x}/job/y"]:
+    assert start(build_url) == 403, build_url
+  # the project's own jobs give their context path
+  integrations.Project.projects["group/context"] = SimpleNamespace(id="group/context", data={"qatools_config": {"runners": {"jenkins": {"build_url": "http://jenkins/jenkins/job/x"}}}})
+  assert start("http://jenkins/jenkins/job/x", project="group/context") == 200
+  assert start("http://jenkins/jenkins/job/x") == 403
+
+
 def test_jenkins_build_trigger_errors_dont_show_the_token(integrations, dummy_app, monkeypatch, capsys):
   """requests' errors have the URL with its query string: the job's token, maybe the server's JENKINS_BUILD_TOKEN"""
   import requests as real_requests
