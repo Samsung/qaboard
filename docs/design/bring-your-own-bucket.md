@@ -134,7 +134,7 @@ they can be appended to: [L+], not planned until that small volume is a problem.
 5. **A 302 for large downloads** [S]: videos and exports through the proxy use its bandwidth. Needs CORS on the
    bucket for `fetch`, so opt-in per bucket.
 6. **Exports, the storage scan and usage pages** [M]: exports (`api/export_files.py`, `export_to_folder.py`) read
-   `output_dir` and miss bucket files; storage usage shows `data.storage` (what the client measured, all files) and
+   `output_dir` and miss bucket files: they say so in their report (`in_bucket_note`), they don't download them yet; storage usage shows `data.storage` (what the client measured, all files) and
    doesn't yet split the server's bytes from the bucket's (`data.storage_bucket` is recorded for it).
 7. **GCS and Azure with their own APIs** [L each]: workload identity federation, signed URLs (V4) and SAS. Today
    only GCS's S3-compatible access with HMAC keys.

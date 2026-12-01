@@ -61,6 +61,20 @@ def test_plan_reports_what_it_cant_do(export_api, tmp_path):
     export_api.check_pattern('**.png/x')
 
 
+def test_runs_with_files_in_a_bucket_say_what_isnt_exported(export_api, tmp_path):
+  """Their files are in their project's bucket (backend/buckets.py): the export has what the server holds, and says so"""
+  run = stored_run(tmp_path, 1, 'a.raw', files=('log.txt',))
+  run.storage_url = 's3://team-results/qaboard/proj/-/aa/aaa/output/x/a/'
+  other = stored_run(tmp_path, 2, 'b.raw', files=('log.txt', 'out.png'))
+  other.storage_url = None
+  plan = export_api.make_plan([export_api.Item(run, 'new', {'run': '1'}), export_api.Item(other, 'new', {'run': '2'})], '*', '{run}_{file}', '_')
+  assert sorted(f['to'] for f in plan['files']) == ['1_log.txt', '2_log.txt', '2_out.png']
+  errors = list(plan['errors'])
+  assert len(errors) == 1 and "s3://team-results/..." in errors[0] and "don't include those files yet" in errors[0]
+  # not the key, which says the project and the commit to whoever reads the export's report: the bucket only
+  assert 'proj/-/' not in errors[0]
+
+
 def test_folders_are_exported_with_their_files(export_api, tmp_path):
   """A pattern that matches a folder, e.g. "dma_out": the folder is named like a file, its files keep their names"""
   new = stored_run(tmp_path, 1, 'scenes/night.dng', files=('dma_out/frame_0.bin', 'dma_out/sub/frame:1.bin', 'out.png'))

@@ -487,8 +487,8 @@ Design and the list of what is left: `docs/design/bring-your-own-bucket.md` §5.
   both `out.png` and `out.tiff` gets the TIFF picked (`build_image_name`) and shows nothing.
 - **The server still stores** logs (also of finished runs), series, manifests and commits' artifacts for projects
   with a bucket: `bring-your-own-bucket.md` §5 items 3 and 12.
-- **Exports and the storage scan read `Output.output_dir`**: bucket files aren't in exports to a folder or zip, and
-  the scan doesn't see them. Storage usage counts `data.storage` (the client's measure of all files) and doesn't
+- **Exports and the storage scan read `Output.output_dir`**: bucket files aren't in exports to a folder (the export
+  says so, `export_files.in_bucket_note`, rather than exporting less without a word), and the scan doesn't see them. Storage usage counts `data.storage` (the client's measure of all files) and doesn't
   split what the server holds from what the bucket holds.
 - **The server's readers download whole files** from the bucket into a cache (`bucket_files.local_copy`) for pixel
   values and differences: slow the first time for huge images; the cache is capped by size only.

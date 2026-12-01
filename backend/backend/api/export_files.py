@@ -233,6 +233,19 @@ def folder_files(folder):
   return found
 
 
+def in_bucket_note(output):
+  """
+  Runs of projects that connected a bucket keep their files there (backend/buckets.py): exports only see what the
+  server holds, their log and metrics. Said with the export, rather than exporting less without a word.
+  """
+  storage_url = getattr(output, 'storage_url', None)
+  if not isinstance(storage_url, str) or not storage_url:
+    return None
+  bucket = '/'.join(storage_url.split('/')[:3])
+  return (f"Some runs keep their files in their project's bucket ({bucket}/...): exports don't include those files yet, "
+          "only the runs' logs and metrics. Get them from the bucket, or from each run's page.")
+
+
 def list_runs(items, pattern, listing):
   """Lists each run's files once, in `listing`: {run id: (files, folders, error)}, see list_files"""
   for item in items:
@@ -241,7 +254,7 @@ def list_runs(items, pattern, listing):
       continue
     try:
       files, folders = list_files(output, pattern)
-      listing[output.id] = (files, folders, None)
+      listing[output.id] = (files, folders, in_bucket_note(output))
     except (OSError, ValueError) as e:
       listing[output.id] = ([], [], f"Could not list the files of run {output.id}: {e}")
   return listing
