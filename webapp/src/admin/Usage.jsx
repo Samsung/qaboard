@@ -9,7 +9,7 @@ import styled from "styled-components";
 
 import { history, Link } from "../router";
 import Plot, { hoverPlot, unhoverPlot } from "../components/Plot";
-import { Loading } from "../settings/states";
+import { Loading } from "../components/states";
 import { Time } from "../settings/format";
 import { formatNumber } from "../activity/format";
 import { project_url } from "../selection";

@@ -35,12 +35,12 @@ import { PaletteButton } from '../palette/CommandPalette'
 import Footer, { repository_url } from '../components/Footer'
 import { useProjects, useSiteConfig, useUser } from '../hooks'
 import { usePrefsStore } from '../stores/prefs'
-import { errorMessage, errorTitle, isRetryable } from "../api/http"
 import { project_web_url } from "../utils"
 import { build_tree, filter_projects, count_projects, is_listed, quiet_tooltip } from "./tree"
 import { Sparkline } from "./Sparkline"
 import { usePageTitle, app_title } from "../pageTitle";
 import { NewProjectButton } from "../projects/NewProjectDialog";
+import { ViewError } from "../components/states";
 
 
 const activity_words = { human: 'last used', run: 'last run', commit: 'last commit' };
@@ -231,12 +231,7 @@ export const ExploreList = () => {
   const failed = !!error && Object.keys(projects).length === 0;
   let warnings;
   if (failed)
-    warnings = <NonIdealState
-      icon="error"
-      title={errorTitle(error, "the projects")}
-      description={errorMessage(error)}
-      action={isRetryable(error) ? <Button icon="refresh" text="Retry" onClick={() => refetch()}/> : undefined}
-    />;
+    warnings = <ViewError error={error} refetch={refetch} what="the projects"/>;
   if (isPending)
     warnings = <div aria-busy="true" aria-label="Loading projects">{[0, 1, 2, 3, 4].map(i => <ProjectCardSkeleton key={i}/>)}</div>;
 

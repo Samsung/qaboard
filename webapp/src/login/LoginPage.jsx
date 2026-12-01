@@ -15,7 +15,7 @@ import { userQuery, logged_out_user } from "../api/queries";
 import { useSiteConfig } from "../hooks";
 import { toaster } from "../toaster";
 import { PageShell } from "../components/PageShell";
-import { QueryError } from "../settings/states";
+import { QueryError } from "../components/states";
 import { SignInError } from "./SignInError";
 import { PendingAccount } from "./PendingAccount";
 import { providersQuery, redirectProviders, safeNext, loginUrl, goTo, signIn, signUp } from "./api";

@@ -11,7 +11,6 @@ import { Link } from "../router";
 import { CodeBlock } from "../components/CodeBlock";
 import { useSelected } from "../selection";
 import { useUser } from "../hooks";
-import { errorMessage } from "../api/http";
 import { match_query } from "../utils";
 import { usePageTitle, join_title, project_name } from "../pageTitle";
 import { usePrefsStore } from "../stores/prefs";
@@ -23,6 +22,7 @@ import { useCollections, useCollectionActions } from "./hooks";
 import { collection_icon } from "./CollectionsPanel";
 import { collections_icon } from "./icons";
 import { Page, who_can_create } from "./InputsPage";
+import { ViewError } from "../components/states";
 
 
 const Ways = styled.div`
@@ -233,7 +233,7 @@ const CollectionsPage = () => {
   const [explain_new, setExplainNew] = useState(false);
   const { list, isPending, error, refetch, can_create, archived_count } = useCollections(project, { archived });
   const { toggleFavorite } = useCollectionActions(project);
-  if (error) return <Page><NonIdealState icon="error" title="Could not load the collections" description={errorMessage(error)} action={<Button icon="refresh" text="Retry" onClick={() => refetch()}/>}/></Page>;
+  if (error) return <Page><ViewError error={error} refetch={refetch} what="the collections"/></Page>;
   if (isPending) return <Page aria-busy="true"><h1 className={`${Classes.HEADING} ${Classes.SKELETON}`}>Collections</h1><p className={Classes.SKELETON}>Loading the collections</p></Page>;
   const own = list.filter(c => !is_inherited(c, project));
   if (own.length === 0 && !archived) return <Page><EmptyCollections project={project} inherited={list.filter(c => is_inherited(c, project))}/></Page>;

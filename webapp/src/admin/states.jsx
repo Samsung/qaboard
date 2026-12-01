@@ -3,7 +3,7 @@ import { NonIdealState } from "@blueprintjs/core";
 
 import { Link } from "../router";
 import { errorReason } from "../api/http";
-import { QueryError } from "../settings/states";
+import { QueryError } from "../components/states";
 
 
 export const NotAdmin = () => <NonIdealState

@@ -18,7 +18,7 @@ import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { loginUrl } from "../login/api";
 import { Time, formatDate } from "../settings/format";
-import { Loading, QueryError } from "../settings/states";
+import { Loading, QueryError } from "../components/states";
 import { RequestMessage } from "../admin/AccessRequests";
 import { SubjectPicker } from "./SubjectPicker";
 import { ServiceAccounts } from "./ServiceAccounts";

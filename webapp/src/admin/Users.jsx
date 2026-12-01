@@ -7,7 +7,7 @@ import { useLocation } from "react-router";
 import { history, Link } from "../router";
 import { UserAvatar } from "../components/avatars";
 import { Time, AdminTag, loginTypeLabel } from "../settings/format";
-import { Loading } from "../settings/states";
+import { Loading } from "../components/states";
 import { AdminError } from "./states";
 import { usersQuery, users_page_size } from "./api";
 import { CreateUserDialog } from "./CreateUserDialog";

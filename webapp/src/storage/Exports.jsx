@@ -7,7 +7,7 @@ import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { Link } from "../router";
 import { Time } from "../settings/format";
-import { Loading, QueryError } from "../settings/states";
+import { Loading, QueryError } from "../components/states";
 import { copyWithToast } from "../utils/clipboard";
 import { exportsQuery, deleteExports, measureExport } from "./api";
 import { formatBytes, formatNumber, plural, SizeBar, Path } from "./format";

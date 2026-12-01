@@ -31,6 +31,7 @@ import { InputViewer } from "./InputViewer";
 import { Page } from "./InputsPage";
 import { empty_selection } from "./gridSelection";
 import { CodeBlock } from "../components/CodeBlock";
+import { ViewError } from "../components/states";
 
 
 const Columns = styled.div`
@@ -450,7 +451,7 @@ const CollectionPage = () => {
               {paged.isPending ? '' : search ? `${plural(paged.count, 'input')} match` : plural(paged.count, 'input')}
             </span>
           </div>
-          {paged.error ? <NonIdealState icon="error" title="Could not load its inputs" description={errorMessage(paged.error)} action={<Button icon="refresh" text="Retry" onClick={() => paged.refetch()}/>}/>
+          {paged.error ? <ViewError error={paged.error} refetch={paged.refetch} what="its inputs"/>
             : !paged.isPending && paged.count === 0
               ? <NonIdealState
                   icon={search ? 'search' : 'folder-close'}

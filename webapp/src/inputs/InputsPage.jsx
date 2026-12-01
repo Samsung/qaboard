@@ -37,6 +37,7 @@ import { collections_icon } from "./icons";
 import { useCollections } from "./hooks";
 import { empty_selection, toggle_selection, select_matching, selected_inputs } from "./gridSelection";
 import { toaster } from "../toaster";
+import { ViewError } from "../components/states";
 
 
 // Saving collections needs the collections.write permission: developers and owners of the project
@@ -602,12 +603,7 @@ const InputsPage = () => {
           />
         </div>
 
-        {error ? <NonIdealState
-          icon="error"
-          title="Could not load the inputs"
-          description={errorMessage(error)}
-          action={<Button icon="refresh" text="Retry" onClick={() => refetch()}/>}
-        /> : !isPending && count === 0 ? (filtered || filters.live === false
+        {error ? <ViewError error={error} refetch={refetch} what="the inputs"/> : !isPending && count === 0 ? (filtered || filters.live === false
           ? <NonIdealState
               icon="search"
               title="No inputs match"
