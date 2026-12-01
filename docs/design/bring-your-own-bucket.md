@@ -22,6 +22,11 @@ qa (CI, laptop)                 QA-Board server                         the proj
 browser  GET /s/<run folder>/big.png ─► nginx: not in the storage (404) ─► backend /api/v1/files/object:
                                         access check, then X-Accel-Redirect + a URL signed for that file (15 min)
                                       ◄─ nginx proxies the bucket: same origin, Range, sandbox headers ◄──────────
+
+browser  GET /iiif/2/<path%2Fimage.tiff>/... ─► nginx: who asks (/api/v1/files/authorize, the path) ─► Cantaloupe:
+           delegates.rb: in /repository? FilesystemSource. Else HttpSource ─► backend:3001 /api/v1/files/image-server
+           ?path=&expires=&signature= (HMAC with QABOARD_IMAGE_SERVER_SECRET) ─► 302 to a URL signed for the file
+           and the method ─► Cantaloupe follows: HEAD, then ranged GETs of 2 MB ──────────────────────────────────────►
 ```
 
 | Piece | Where |
@@ -32,6 +37,7 @@ browser  GET /s/<run folder>/big.png ─► nginx: not in the storage (404) ─�
 | The API of Admin → Storage: list, preview (policies, no request leaves the server), test, save (tests first), enable/disable, remove; where a project's files go, for `qa doctor`; all buckets, for admins | `backend/api/project_storage.py` |
 | Runs: `storage_url` chosen when the run starts, the previous attempt's objects removed, the upload plan, big files from clients that don't plan passed on to the bucket, the measure when the run ends | `backend/api/outputs.py` (`bucket_url_for`, `plan_upload`, `upload_output_file`, `measure_bucket_files`) |
 | Reads: `/api/v1/files/object` (for nginx, and a 302 for others), listings, `readable_file` (pixel values, differences, videos) | `backend/api/files.py` |
+| The image server: a delegate script that picks the storage or HttpSource per image, the backend's route for it (`image_server_object`, signed requests, no user), the secret's checks; the properties (`HttpSource.*`), compose, the chart (a generated `QABOARD_IMAGE_SERVER_SECRET`), nginx refusing the route | `services/cantaloupe/delegates.rb`, `cantaloupe.properties`, `backend/image_server.py`, `backend/api/files.py` |
 | Deletes: a run's objects with the run, soft deletes' `ignore`/`filter` applied to keys | `Output.delete_bucket_files` |
 | nginx: `error_page 404 = @qaboard_object` on files, `/__qaboard/object` (internal: proxies the signed URL without the user's headers), the CSP for proxied HTML, the `resolver` | `services/nginx/snippets/qaboard-files.conf`, `qaboard-files-server.conf`, `conf.d/qaboard-files.conf`, `configure.sh` |
 | The client: asks for a plan before whole files, sends planned files with `http_client.put_to_storage` (no token, no cookies, no redirects), shows what the storage said | `qaboard/upload.py` (`_plan`, `_put`), `qaboard/http_client.py` |
@@ -39,7 +45,7 @@ browser  GET /s/<run folder>/big.png ─► nginx: not in the storage (404) ─�
 | The web app: a project's Admin → Storage, Admin → Storage → Buckets | `webapp/src/projectAdmin/` |
 | The admission point of every stored byte, for quotas (§6): returns "yes" today | `backend/quotas.py` |
 | The dev server relays bucket files like nginx; `QABOARD_BUCKET_ENDPOINTS=http://127.0.0.1:5999 uv run scripts/dev.py up` with `moto_server -p 5999` tries it all locally | `docs-media/demo/local-stack/fileserver.py`, `scripts/dev.py` |
-| Tests: the API, runs, reads, deletes and scopes on moto (`backend/integration_tests/test_buckets.py`); the uploader against the fake server, which plans and plays the bucket (`tests/test_upload.py`, `tests/test_active_run.py`); `qa doctor` (`tests/test_doctor.py`); the web app's page | |
+| Tests: the API, runs, reads, deletes and scopes on moto (`backend/integration_tests/test_buckets.py`); the uploader against the fake server, which plans and plays the bucket (`tests/test_upload.py`, `tests/test_active_run.py`); `qa doctor` (`tests/test_doctor.py`); the web app's page; the delegate script run with `ruby`, and its signature checked against the backend's (`tests/test_cantaloupe_config.py`) | |
 
 ## 2. Decisions
 
@@ -77,6 +83,7 @@ browser  GET /s/<run folder>/big.png ─► nginx: not in the storage (404) ─�
 | A client stores something else than what it declared | Size and SHA-256 are signed. Content type is forced to `application/octet-stream` at upload and derived from the file's name when served, with `nosniff` and the HTML sandbox |
 | A run fills the bucket | The owner's bill, by the owner's choice; quotas (§6) are where limits will go. The server's own storage only receives files under `inline_max` and the index |
 | The bucket's owner changes objects behind us | They can: it is their storage. Manifests (on the server) still say what the run produced; the SHA-256 of a file read back can be checked against them |
+| The image server's requests have no user: someone reads any bucket image by asking the backend like it does | They need a signature made with `QABOARD_IMAGE_SERVER_SECRET` (HMAC-SHA256 of the path and an expiry, at most 1 h), which only the image server and the backend have; without it set, the backend refuses them all. nginx doesn't serve that route (404), and checks the person on `/iiif/` before the image server is asked, from the path, wherever the file is. The secret is never sent: Cantaloupe logs what its delegate returns (TRACE) and the URLs it asks (DEBUG), so they hold only a signature for one file, for 15 minutes. HttpSource follows the redirect to the bucket without the request's headers (OkHttp drops `Authorization` across hosts; we send none) |
 
 ## 4. What other tools do, and what we took
 From their public documentation, as read in November 2026.
@@ -97,19 +104,23 @@ From their public documentation, as read in November 2026.
 ## 5. What is left
 Sizes as in `ingest-upload-sdk.md` §3: [S] an hour, [M] a day, [L] more. In order of what blocks users first.
 
-**For a cloud instance** (the operator's disk stays small whatever projects do), the path is items 1, 3 and 12:
-the image server reads buckets, artifacts go to buckets, finished runs' logs move there. What then stays on the
+**For a cloud instance** (the operator's disk stays small whatever projects do), the path is items 1 (done), 3 and
+12: the image server reads buckets, artifacts go to buckets, finished runs' logs move there. What then stays on the
 server per run is a few KB (metrics, run.json, the manifest), next to the database: a small volume, like
 PostgreSQL's. Going further, to no volume at all, means every reader of `Output.output_dir` (manifests, deletes,
 exports, the file browser, heartbeats' logs) goes through an object store, and live logs are buffered somewhere
 they can be appended to: [L+], not planned until that small volume is a problem.
 
-1. **The image server reads the storage only** [M-L]: the viewer asks it first and falls back to the file's URL,
-   so PNG, JPEG and WebP show (loaded whole), but what browsers can't decode doesn't: TIFF (also picked instead of a
-   PNG when the manifest has both, `build_image_name`), raw, hex, dng, and images too large for a browser. The
-   blocker for imaging projects. Cantaloupe's delegate script can choose `HttpSource` per identifier and ask
-   `/api/v1/files/object?path=` (it signs per method: Cantaloupe sends HEAD then ranged GETs), with a secret shared
-   by the image server and the backend since that request has no user. Not built: no Cantaloupe here to test it on.
+1. **The image server reads buckets** (done, December 2026): Cantaloupe's delegate script (`delegates.rb`) keeps
+   FilesystemSource for what is in `/repository`, and gives HttpSource the backend's
+   `/api/v1/files/image-server`, signed with a secret the two share; the backend redirects to a URL signed for the
+   file and the method. Chosen over the delegate fetching a signed URL itself: HttpSource sends HEAD then ranged GETs
+   and its content length comes from the HEAD (with `send_head_request: false` it is the first range's), and S3 signs
+   per method; redirects give each request its own. Chosen over reading `/s/` through nginx: no change to
+   `check_read_access`, and nginx keeps checking people only. Run for real with Cantaloupe 5.0.8 on moto
+   (`docs/warts.md`). Left: chunks cost a backend request each (2 MB chunks; a `proxy_cache`-like reuse of the
+   signed URL per image would cut them), image servers other than ours (raw formats at some sites) don't read
+   buckets, and real S3, R2 and MinIO weren't tried.
 2. **Files over 5 GB** [L]: refused today (`max_file_size`). Multipart, with `ingest-upload-sdk.md` §3 item 8
    (parts): the plan's answer is per file, so a file can get a list of part URLs and a completion call without
    changing the rest; then `MAX_OBJECT_SIZE` and the form's choices go up.

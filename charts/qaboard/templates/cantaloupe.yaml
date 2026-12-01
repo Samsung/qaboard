@@ -23,6 +23,12 @@ spec:
           env:
             - {name: CANTALOUPE_MEM_START, value: {{ .Values.cantaloupe.memory.start | quote }}}
             - {name: CANTALOUPE_MEM_MAX, value: {{ .Values.cantaloupe.memory.max | quote }}}
+            # Images in projects' buckets: it asks the backend where they are, signing with the secret the backend has
+            # too (services/cantaloupe/delegates.rb). Without it (an existingSecret without the key): the storage only
+            - name: QABOARD_IMAGE_SERVER_SECRET
+              valueFrom: {secretKeyRef: {name: {{ include "qaboard.secretName" . }}, key: QABOARD_IMAGE_SERVER_SECRET, optional: true}}
+            # the backend's plain HTTP port, not the proxy
+            - {name: QABOARD_IMAGE_SERVER_BACKEND_URL, value: {{ printf "http://%s-backend:3001" (include "qaboard.fullname" .) | quote }}}
           ports: [{name: http, containerPort: 8182}]
           readinessProbe:
             tcpSocket: {port: http}

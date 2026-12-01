@@ -21,6 +21,26 @@ export const iiif_url = (output_dir_url, path, manifest = null, preferTiff = tru
   return url
 }
 
+// Without an image server (or one that can't read the file), what browsers decode is shown as it is
+const BROWSER_IMAGES = /\.(png|jpe?g|gif|webp|avif|bmp)$/i;
+const file_href = (output_dir_url, name) => `${output_dir_url}/${name.split('/').map(encodeURIComponent).join('/')}`;
+
+// The URLs of a run's image (`path`, as its visualization names it) for the image viewer (image-viewer/sources.js):
+// - iiif: the image server's, of the TIFF next to a PNG when there is one (build_image_name)
+// - url: what the viewer shows when the image server can't serve it: the file itself, if browsers decode it. When the
+//   image server was asked for the TIFF, that is still the PNG the visualization named, not the TIFF
+// - href (a link to open it) and file (the server's pixel values): the file the image server reads
+export const run_image_urls = (output_dir_url, path, manifest = null, imageServers = undefined) => {
+  const name = build_image_name(path, manifest);
+  const fallback = BROWSER_IMAGES.test(name) ? name : BROWSER_IMAGES.test(path) ? path : null;
+  return {
+    iiif: iiif_url(output_dir_url, path, manifest, true, imageServers),
+    url: fallback === null ? undefined : file_href(output_dir_url, fallback),
+    href: file_href(output_dir_url, name),
+    file: `${output_dir_url}/${name}`,
+  };
+}
+
 export const build_image_name = (path, manifest = null, preferTiff = true) => {
   // Prefer TIFF over PNG when available
   if (preferTiff && manifest && path.endsWith('.png')) {

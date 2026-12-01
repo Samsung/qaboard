@@ -45,6 +45,8 @@ PUBLIC_ENDPOINTS = {
   'setup_status', 'setup_first_admin',
   # nginx asks it whether users may read files, it answers 401 itself
   'authorize_files',
+  # the image server, with its own secret (backend/image_server.py)
+  'image_server_object',
 }
 # The `qa` CLI sends results there: open unless ingest.auth is "token"
 INGEST_ENDPOINTS = {

@@ -18,7 +18,7 @@ import { resolved_selection, set_base } from '../../selection';
 import { usePrefsStore } from '../../stores/prefs';
 import { at_most, is_same_data, same_pixels_only } from '../../utils';
 import { doneAgainInPlace, STALE_WARNING } from '../../utils/attempts';
-import { build_image_name, iiif_url } from './utils';
+import { run_image_urls } from './utils';
 import { COMPARE_SCOPES, comparedFor, compareCandidates, pickCompared } from './compareWith';
 import { annotationProvider, isGroupShown, regionProviders } from './regionProviders';
 import { AnnotationGroups } from './AnnotationGroups';
@@ -29,16 +29,12 @@ import { differenceProviders, RegionsTriage, usePagePairs } from './RegionsTriag
 import './image-viewer-theme.css';
 
 
-// An image of a run, served by the site's IIIF image server
-// Without an image server (or one that can't read the file), what browsers decode is shown as it is
-const BROWSER_IMAGES = /\.(png|jpe?g|gif|webp|avif|bmp)$/i;
+// An image of a run, served by the site's IIIF image server, else as browsers decode it (run_image_urls)
 const runImage = (output, path, manifest, image_servers, label, color) => {
-  const name = build_image_name(path, manifest);
-  const file = `${output.output_dir_url}/${name}`;
-  const href = `${output.output_dir_url}/${name.split('/').map(encodeURIComponent).join('/')}`;
+  const { iiif, url, href, file } = run_image_urls(output.output_dir_url, path, manifest, image_servers);
   return {
-    iiif: iiif_url(output.output_dir_url, path, manifest, true, image_servers),
-    url: BROWSER_IMAGES.test(name) ? href : undefined,
+    iiif,
+    url,
     label,
     color: color?.hex,
     textColor: color?.text,

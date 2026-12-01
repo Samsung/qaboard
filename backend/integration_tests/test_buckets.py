@@ -383,6 +383,66 @@ def test_files_in_the_bucket_are_read_like_the_servers(team, s3, client):
     assert error.value.status == 404
 
 
+def test_the_image_server_reads_bucket_images_with_requests_it_signs(team, s3, client, monkeypatch):
+  """Cantaloupe asks where an image is without a user (services/cantaloupe/delegates.rb, backend/image_server.py)"""
+  import time
+  from urllib.parse import quote
+  from backend import image_server
+  run_id, folder, prefix = uploaded_run(team, s3)
+  path, url, key = f"{folder}/plots/big.bin", '/api/v1/files/image-server', 'image-server-secret-for-tests'
+  signed = {"path": path, "expires": str(int(time.time()) + 900)}
+  signed["signature"] = image_server.signature(key, path, int(signed["expires"]))
+  # without the secret, the server refuses them all: the image server reads the storage only
+  monkeypatch.delenv('QABOARD_IMAGE_SERVER_SECRET', raising=False)
+  assert client.get(url, query_string=signed).status_code == 403
+  # a secret anyone could guess is ignored
+  monkeypatch.setenv('QABOARD_IMAGE_SERVER_SECRET', 'short')
+  assert client.get(url, query_string={**signed, "signature": image_server.signature('short', path, int(signed["expires"]))}).status_code == 403
+
+  monkeypatch.setenv('QABOARD_IMAGE_SERVER_SECRET', key)
+  # no user, a private project: the signature is what lets it through (nginx checked the user on /iiif/)
+  response = client.get(url, query_string=signed)
+  assert response.status_code == 302 and response.headers['Cache-Control'] == 'no-store'
+  assert requests.get(response.headers['Location']).content == BIG
+  # signed for the method Cantaloupe uses: HEAD first, then ranged GETs
+  head = client.head(url, query_string=signed)
+  assert head.status_code == 302 and head.headers['Location'] != response.headers['Location']
+  assert 'response-content-type' not in head.headers['Location'] and 'response-content-type' in response.headers['Location']
+  assert requests.get(response.headers['Location'], headers={"Range": "bytes=10-19"}).content == BIG[10:20]
+
+  # what isn't signed with the secret, for this path, for now, is refused
+  refused = [
+    {"path": path},
+    {**signed, "path": f"{folder}/other.bin"},
+    {**signed, "signature": "0" * 64},
+    {**signed, "signature": image_server.signature('another-secret-of-length', path, int(signed["expires"]))},
+    image_server.sign(path, now=time.time() - 1000),
+    # longer than the server accepts
+    image_server.sign(path, lifetime=image_server.MAX_LIFETIME + 60),
+    {**signed, "expires": "soon"},
+  ]
+  for query in refused:
+    assert client.get(url, query_string=query).status_code == 403, query
+  # a user's credentials are no signature
+  assert team['carol'].get(url, query_string={"path": path}).status_code == 403
+  # only files of runs in buckets
+  assert client.get(url, query_string=image_server.sign(f"{folder.parent}/elsewhere.bin")).status_code == 404
+  assert client.get(url, query_string=image_server.sign(str(folder))).status_code == 404
+  assert client.get(url, query_string=image_server.sign('relative/big.bin')).status_code == 400
+  # in a run's folder but not in the bucket: the bucket says so, and Cantaloupe with it (404; 403 from storages that
+  # don't let our credentials list, and from moto here)
+  response = client.get(url, query_string=image_server.sign(f"{folder}/missing.bin"))
+  assert response.status_code == 302 and requests.get(response.headers['Location']).status_code in (403, 404)
+
+  # Who sees the image is nginx's check on /iiif/ (snippets/qaboard-iiif-auth.conf): for a file that is only in the
+  # bucket, the same answers as for the server's files, from the path alone
+  iiif = {"QABOARD_ORIGINAL_URI": f"/iiif/2/{quote(path.lstrip('/'), safe='')}/0,0,512,512/max/0/default.jpg"}
+  assert not (folder / 'plots/big.bin').exists()
+  assert client.get('/api/v1/files/authorize', environ_overrides=iiif).status_code == 401
+  assert team['dave'].get('/api/v1/files/authorize', environ_overrides=iiif).status_code == 403
+  assert team['carol'].get('/api/v1/files/authorize', environ_overrides=iiif).status_code == 204
+
+
 def test_another_projects_bucket_never_serves_a_runs_files(team, s3):
   """Runs say a URL: it is only looked up among the buckets of their own project"""
   from backend import buckets

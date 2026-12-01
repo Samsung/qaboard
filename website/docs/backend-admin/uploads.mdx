@@ -200,8 +200,8 @@ What you decide, in the server's environment (the `.env` file, or the chart's `c
   `QABOARD_ENCRYPTION_KEY` on servers with several replicas, and back it up apart from the database.
   `qaboard-admin encryption rotate` covers them.
 - **The server still needs its uploads folder** ([above](#enable)): every run's index is saved there.
-- **Network**: the backend and the proxy need to reach the buckets (HTTPS, out). People's browsers don't: files
-  are read through the proxy. The machines that run `qa` do.
+- **Network**: the backend, the proxy and the [image server](#buckets-images) need to reach the buckets (HTTPS,
+  out). People's browsers don't: files are read through the proxy. The machines that run `qa` do.
 
 :::note[Upgrading a server with its own nginx configuration]
 Files in buckets are served by two locations of `snippets/qaboard-files-server.conf`, which
@@ -232,8 +232,41 @@ the commits' artifacts (`qa save-artifacts`). Logs are the part that grows: plan
 use the [retention rules](/docs/storage/deleting-old-data). Owners set the largest file their bucket takes, 5 GB at
 most.
 
-What isn't there yet: [the list](/docs/storage/buckets#limits). The main one: the image server (Cantaloupe) reads
-the server's storage only, so TIFF, raw and very large images don't open from buckets.
+What isn't there yet: [the list](/docs/storage/buckets#limits).
+
+### The image server and buckets {/* #buckets-images */}
+TIFF and images too large for a browser are shown tile by tile by the image server (Cantaloupe). It reads your
+storage, and asks the backend where an image is when its run keeps it in a bucket: the backend answers with an
+address signed for that file, and the image server reads it in parts. Without this, only PNG and JPEG open from
+buckets.
+
+1. Set a secret shared by the image server and the backend, of at least 16 characters:
+   - **docker compose**: `QABOARD_IMAGE_SERVER_SECRET=$(openssl rand -hex 32)` in `.env`. The backend reads it
+     there, and `deployments/deploy.py` passes it to the image server. Restart both.
+   - **Helm chart**: nothing to do, the chart generates it with its other secrets (`QABOARD_IMAGE_SERVER_SECRET` in
+     the secret). With `secret.existingSecret`, add that key to your secret.
+2. **The image server needs to reach the buckets** (out, HTTPS), as the backend and the proxy do. Java doesn't read
+   `HTTPS_PROXY`: behind a proxy, set `HttpSource.proxy.http.host` and `.port` in `cantaloupe.properties`.
+3. It reaches the backend at `http://backend:3001`, its own HTTP port, not the proxy
+   (`QABOARD_IMAGE_SERVER_BACKEND_URL` on the image server changes it). Kubernetes network policies must allow it,
+   as the chart's do.
+
+- **Who sees an image doesn't change**: nginx checks the person on `/iiif/` before the image server is asked, with
+  the same rules as for the file, whether it's in your storage or in a bucket.
+- **The secret never leaves the two**: the image server signs each request (the file, for 15 minutes) with it,
+  rather than sending it, and nginx doesn't serve that backend address. Treat it like `SECRET_KEY`.
+- **Without the secret**, or with a different one on each side, images in buckets don't open from the image server
+  and the viewer shows what browsers decode, as before. Images in your storage are never affected.
+- **Its caches** keep tiles 5 days, by the file's path, as they do for files in your storage.
+- A bucket image's first tiles cost a few requests to the backend and the bucket (one per 2 MB read); then they come
+  from the image server's cache.
+
+:::note[Upgrading an image server you configured yourself]
+The image server's image now has a delegate script (`/etc/qaboard-delegates.rb`), enabled in its
+`cantaloupe.properties`. If you mount your own `cantaloupe.properties`, it keeps working as before; to read buckets,
+copy the `delegate_script`, `source.delegate` and `HttpSource` keys from ours. Cantaloupe answers every image with
+an error when the script it is told to load is missing.
+:::
 
 ## Mount object storage on the server: S3, GCS, Azure Blob {/* #object-storage */}
 The server's own storage is a file system: it writes each file under a temporary name and renames it, appends to

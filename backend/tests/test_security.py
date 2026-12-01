@@ -1570,6 +1570,9 @@ PROJECT_CHECKS = {
 UNCHECKED_PROJECT_ROUTES = {
   # the first admin of a new server saves the recommended projects.* settings: no project yet, the setup token checks
   ("setup.py", "setup_first_admin"),
+  # the image server, for images in projects' buckets: no user, requests signed with its secret
+  # (backend/image_server.py); nginx checked the user on /iiif/ first, and doesn't serve this route
+  ("files.py", "image_server_object"),
   # admins: admin_required
   ("admin.py", "admin_audit"), ("admin_access.py", "admin_grants"), ("admin_access.py", "admin_delete_grant"),
   ("admin_jobs.py", "admin_estimate_job"), ("admin_jobs.py", "admin_jobs_projects"), ("admin_jobs.py", "admin_job_errors"),

@@ -482,9 +482,29 @@ Design and the list of what is left: `docs/design/bring-your-own-bucket.md` §5.
   or Ceph. What moto doesn't check is what real storages do: signatures, the signed `Content-Length` and
   `x-amz-checksum-sha256` being enforced, role assumption (`sts:AssumeRole` with an external id), virtual-host
   addressing, and `Range` on HEAD. Try each provider before telling its users it works.
-- **The image server (Cantaloupe) doesn't read buckets**: the viewer falls back to the file's URL, so only what
-  browsers decode shows (PNG, JPEG, WebP). TIFF, raw, hex, dng and images too large for a browser don't; a run with
-  both `out.png` and `out.tiff` gets the TIFF picked (`build_image_name`) and shows nothing.
+- **The image server reads buckets only with `QABOARD_IMAGE_SERVER_SECRET`** (`services/cantaloupe/delegates.rb`,
+  `backend/image_server.py`; the chart generates it, compose sites set it in `.env`). Without it, or when the image
+  server can't reach the bucket, the viewer falls back to the file's URL: PNG, JPEG and WebP show (when the TIFF
+  next to a PNG was asked for, the PNG: `run_image_urls`), TIFF and huge images don't. What was run, December 2026:
+  Cantaloupe 5.0.8 (the release zip, the logback patch, Java 21) with our `cantaloupe.properties` (storage prefix,
+  caches and logs moved), the dev server with a project's bucket on `moto_server` behind a relay that logged each
+  request, and the real nginx configuration (`services/nginx`, rewritten for local ports) in front of the backend
+  under uwsgi. info.json and regions of a PNG, a non-ASCII-named PNG, two TIFFs and an 8000x6000 LZW TIFF from the
+  bucket, compared with the sources by pixel (regions identical; downscaled views within 0.2 of a level), a local
+  image, a missing one (404); through nginx with the project private: 401 anonymous, 403 non-member, 200 member. The
+  bucket only saw requests signed for their method, never an `Authorization` header; the secret and the bucket's
+  signed URLs never appear in Cantaloupe's logs (its level is `all`). No secret, a short one, another one, an
+  unreachable backend: bucket images 404/403/500, local ones unaffected. Not run: the Docker image, compose, the
+  chart (no Docker daemon or helm here), real S3/R2/MinIO, image servers other than ours (raw formats at some sites).
+- **A delegate script that doesn't load breaks every image** (Cantaloupe answers 500, it has no fallback):
+  `tests/test_cantaloupe_config.py` runs it with `ruby` (skipped without ruby) and the image copies it where the
+  properties say. Sites that mount their own `cantaloupe.properties` keep the filesystem only.
+- **Bucket images cost a backend request per 2 MB read** by Cantaloupe (HEAD, then ranged GETs, each redirected):
+  ~75 for the full view of an 83 MB TIFF (5 s on moto), and ~2.5 ms more per uncached tile of a local image for the
+  delegate. Tiles are then cached 5 days by path, like local ones: a run that starts again shows its previous
+  tiles until they expire (as for the server's files; nothing purges Cantaloupe's cache).
+- **Missing bucket files** under a run's folder: the backend redirects anyway (it doesn't ask the bucket first),
+  the bucket answers 404 (or 403 for credentials without `s3:ListBucket`), and Cantaloupe says the same.
 - **The server still stores** logs (also of finished runs), series, manifests and commits' artifacts for projects
   with a bucket: `bring-your-own-bucket.md` §5 items 3 and 12.
 - **Exports and the storage scan read `Output.output_dir`**: bucket files aren't in exports to a folder (the export

@@ -189,14 +189,18 @@ Every change is in the project's [audit log](/docs/backend-admin/audit-log), wit
   Start the run again.
 - **A file shows as missing in the web app**: it was never sent (the run's log says so), or the bucket's rules
   deleted it, or the key no longer reads it: run **Test**.
-- **TIFF, raw or very large images don't open in the image viewer**: see [what isn't there yet](#limits).
+- **TIFF or very large images don't open in the image viewer** (PNG and JPEG do): the server's image server can't
+  read the bucket. Ask your QA-Board admin to [set its secret](/docs/backend-admin/uploads#buckets-images); it also
+  needs to reach the bucket's address, as `qa` does. Images your site sends to another image server (e.g. raw
+  formats) are [not read from buckets yet](#limits).
 - ***... is 7.2 GB: the project's bucket takes files up to ...***: see [the largest file](#largest-file).
 
 ## What isn't there yet {/* #limits */}
 - **Files over 5 GB** are refused ([the largest file](#largest-file)), until files are sent in parts.
-- **The image server doesn't read buckets yet.** Images a browser can show by itself (PNG, JPEG, WebP...) open in
-  the image viewer as usual, loaded whole. Images that need the image server don't: TIFF, raw formats, and images
-  too large for a browser. If your runs write those, wait for this before you connect a bucket.
+- **Image servers other than QA-Board's**: QA-Board's own image server reads TIFF, PNG, JPEG and very large images
+  from buckets, tile by tile. Formats your site sends to another image server (often raw formats) don't show from
+  a bucket yet, unless that server reads it. A run that starts again under the same name may show its previous
+  images for a few days, as for files on the server.
 - **A commit's artifacts** ([`qa save-artifacts`](/docs/storage/artifacts)) stay on the QA-Board server: batches
   started from the web app fetch them from there, as before.
 - **Logs stay on the QA-Board server**, also after runs end.

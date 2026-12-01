@@ -31,7 +31,7 @@ from ..files import normalize, path_from_url, is_image_server_url, image_server_
 from .auth import get_current_user, restrictions, matches_rules, is_authorized_user
 from ..access import authorize, current_actor, effective_visibility
 from ..settings import setting
-from .. import bucket_files, buckets, locations, uploads
+from .. import bucket_files, buckets, image_server, locations, uploads
 from ..files import MAX_ENTRIES
 
 logger = logging.getLogger(__name__)
@@ -230,6 +230,32 @@ def object_location():
   if original_uri:
     # nginx keeps some of this answer's headers for the file (Content-Type, Cache-Control...): nothing to keep
     return '', 200, {'X-Accel-Redirect': OBJECT_REDIRECT, 'X-QABoard-Object-URL': url, 'Content-Type': buckets.content_type_of(found.key)}
+  return '', 302, {'Location': url, 'Cache-Control': 'no-store'}
+
+
+@app.route('/api/v1/files/image-server', methods=['GET', 'HEAD'])
+def image_server_object():
+  """
+  For the image server only (backend/image_server.py): where ?path=/the/run/folder/image.tiff is, when its run keeps
+  it in its project's bucket. A redirect to a URL signed for this file and this method (Cantaloupe sends HEAD, then
+  ranged GETs, and follows redirects), 404 when it isn't in a bucket.
+  No user check: the request has no user. nginx checked who asks for the image on /iiif/ before the image server
+  asked us, and only the image server can sign the request (&expires=&signature=, with its secret).
+  """
+  path = request.args.get('path')
+  if not image_server.verify(path or '', request.args.get('expires'), request.args.get('signature')):
+    return jsonify({"error": "Only the image server can ask this, signed with $QABOARD_IMAGE_SERVER_SECRET.", "reason": "forbidden"}), 403
+  if not path.startswith('/'):
+    return jsonify({"error": "Which file? ?path=/its/absolute/path is missing"}), 400
+  path = normalize(path)
+  found = bucket_files.find(path)
+  if found is None or not found.relative or found.relative.split('/')[-1].startswith(uploads.TEMPORARY_PREFIX):
+    return jsonify({"error": f"{path} isn't in a project's bucket.", "reason": "not-found"}), 404
+  try:
+    url = buckets.sign_download(found.bucket, found.key, method='HEAD' if request.method == 'HEAD' else 'GET')
+  except Exception as e:
+    logger.warning("Could not sign a URL for %s in %s: %s", found.key, found.bucket.url, buckets.describe(e))
+    return jsonify({"error": "The project's bucket can't be reached.", "reason": "bucket_refused"}), 502
   return '', 302, {'Location': url, 'Cache-Control': 'no-store'}
 
 

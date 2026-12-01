@@ -306,6 +306,13 @@ services:
     environment:
       CANTALOUPE_MEM_START: 1g
       CANTALOUPE_MEM_MAX: 2g
+      # Images in projects' buckets: the image server asks the backend where they are, with requests signed with a
+      # secret the backend also has. Set QABOARD_IMAGE_SERVER_SECRET in .env (e.g. `openssl rand -hex 32`): the backend
+      # reads it there, deployments/deploy.py passes it here. Without it, images come from the storage only
+      # (services/cantaloupe/delegates.rb, website/docs/backend-admin/uploads.mdx#buckets)
+      QABOARD_IMAGE_SERVER_SECRET: ${QABOARD_IMAGE_SERVER_SECRET:-}
+      # the backend's plain HTTP port (backend/uwsgi.ini http-socket), not the proxy's
+      QABOARD_IMAGE_SERVER_BACKEND_URL: http://backend:3001
     command: sh -c 'java -Dcantaloupe.config=/etc/cantaloupe.properties -Dcom.sun.media.jai.disableMediaLib=true -Xms$${CANTALOUPE_MEM_START} -Xmx$${CANTALOUPE_MEM_MAX} -jar /usr/local/cantaloupe/cantaloupe-$${VERSION}.jar'
 
 
