@@ -1,4 +1,6 @@
 """/metrics for Prometheus (backend/monitoring.py) in the real app, against PostgreSQL: hooks' order, runs, the queries"""
+import os
+
 from prometheus_client.parser import text_string_to_metric_families
 
 from .conftest import bearer, login
@@ -14,7 +16,9 @@ def scrape(client, **kwargs) -> dict:
 
 def test_metrics_are_answered_before_the_app_authenticates(client, monkeypatch):
   # the test client connects from 127.0.0.1
-  assert ('qaboard_build_info', (('version', 'unknown'),)) in scrape(client)
+  # the image's QABOARD_VERSION, else unknown
+  version = os.environ.get('QABOARD_VERSION') or 'unknown'
+  assert ('qaboard_build_info', (('version', version),)) in scrape(client)
   # a server that requires signing in, and a bearer token that isn't a user's: still ours to answer
   monkeypatch.setenv('QABOARD_LOGIN_REQUIRED', 'true')
   monkeypatch.setenv('QABOARD_METRICS_TOKEN', 'metrics-secret')
