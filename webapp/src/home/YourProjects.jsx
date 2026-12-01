@@ -11,7 +11,7 @@ import { ProjectAvatar } from "../components/avatars";
 import { LastActivity } from "../explore/ExplorePage";
 import { Sparkline } from "../explore/Sparkline";
 import { my_projects, my_projects_days } from "./logic";
-import { Empty, LoadError, Section } from "./parts";
+import { Empty, LoadError, MoreLink, Section } from "./parts";
 import { NewProjectButton } from "../projects/NewProjectDialog";
 
 
@@ -95,8 +95,8 @@ export const YourProjects = ({ query, projects }) => {
       onClick={() => setShowAll(s => !s)}
       style={{ marginTop: 4 }}
     />}
-    <p style={{ margin: '10px 0 2px' }}>
+    <MoreLink>
       <Link to="/projects">Explore all projects <Icon icon="arrow-right" size={12}/></Link>
-    </p>
+    </MoreLink>
   </Section>;
 };

@@ -160,7 +160,8 @@ const TreeNode = ({ node }) => {
 };
 
 const NodeList = ({ nodes, quiet_nodes, word }) => {
-  const [show_quiet, setShowQuiet] = useState(false);
+  // when all are quiet, folding them would leave nothing to see
+  const [show_quiet, setShowQuiet] = useState(nodes.length === 0);
   const nb_quiet = count_projects(quiet_nodes);
   return <>
     <PagedNodes nodes={nodes} render={node => <TreeNode key={node.id} node={node}/>}/>
@@ -250,7 +251,8 @@ export const ExploreList = () => {
 
   const nb_shown = query ? matches.length : nb_projects;
   return <>
-    <div style={{display: "flex", flexWrap: 'wrap', gap: '0 10px', justifyContent: "space-between", alignItems: "baseline", marginTop: '30px', marginBottom: '10px'}}>
+    <h2 className={Classes.HEADING} style={{margin: '30px 0 12px'}}>Explore</h2>
+    <div style={{display: "flex", flexWrap: 'wrap', gap: '0 10px', justifyContent: "space-between", alignItems: "baseline", marginBottom: '10px'}}>
       <div style={{width: '300px', maxWidth: '100%'}}>
         <InputGroup
           intent={query ? Intent.PRIMARY : undefined}
