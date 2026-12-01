@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { box_stats, linear_ticks, jittered_points } from "../boxPlots";
+import { box_stats, linear_ticks, jittered_points, spaced_ticks } from "../boxPlots";
 
 describe("the Summary's box plots", () => {
   it("have Plotly's quartiles, whiskers and mean", () => {
@@ -8,6 +8,13 @@ describe("the Summary's box plots", () => {
     // quartiles between two values are interpolated
     expect(box_stats([1, 2, 3, 4])).toMatchObject({ q1: 1.5, median: 2.5, q3: 3.5, lower: 1, upper: 4 });
     expect(box_stats([3])).toEqual({ q1: 3, median: 3, q3: 3, lower: 3, upper: 3, mean: 3 });
+  });
+
+  it("label ticks only where their labels don't overlap", () => {
+    // 1 pixel per unit, from the bottom at 100: 50 and 52 are 2 pixels apart
+    const y = v => 100 - v;
+    expect(spaced_ticks([32, 50, 52], y, 14)).toEqual([32, 50]);
+    expect(spaced_ticks([52, 10, 30], y, 14)).toEqual([10, 30, 52]);
   });
 
   it("have a few round ticks on linear scales", () => {

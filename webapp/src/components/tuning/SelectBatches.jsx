@@ -223,16 +223,20 @@ const SelectBatchesNav = ({ commit, onChange, batch, milestone_batches, compact 
         style={{ maxWidth: 'var(--batch-select-max-width, 360px)', marginLeft: '5px' }}
       >
         <span className="qa-sr-only">Batch: </span>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '8px', lineHeight: '1.3', width: '100%' }}>
-          <div style={{ flex: 1, textAlign: 'left' }}>
+        {/* one line, as high as the bar's other controls: the batch, its runs, who started it */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '8px', width: '100%', minWidth: 0 }}>
+          <div style={{ flex: '0 1 auto', minWidth: 0, textAlign: 'left' }}>
             {selectedBatch
-              ? <BatchLabel item={selectedBatch} />
+              ? <span style={{ display: 'flex', alignItems: 'baseline', minWidth: 0 }}>
+                  {selectedBatch.is_milestone && <Icon icon="star" size={12} color={Colors.GOLD5} title="Milestone" style={{ marginRight: '4px', flex: 'none' }}/>}
+                  <BatchLine item={selectedBatch} />
+                </span>
               : loading
                 ? <div className={Classes.SKELETON}>{pretty_label(batch)}</div>
                 : <div className={Classes.TEXT_MUTED}>{pretty_label(batch)} (no results)</div>
             }
           </div>
-          {selectedBatch && <Username item={selectedBatch} style={{ marginRight: '8px' }} />}
+          {selectedBatch && <Username item={selectedBatch} style={{ marginRight: '4px' }} />}
         </div>
       </Button>}
     </Select>
