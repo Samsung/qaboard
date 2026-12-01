@@ -124,11 +124,12 @@ async function openForm(ui: Ui, { send = false } = {}) {
   const label = ui.page.getByPlaceholder('my-tuning-experiment');
   await label.fill('');
   await ui.type(label, EXPERIMENT);
-  // the tests to run: found in the list of batches, Enter ticks the match
+  // the tests to run: found as we type in the field of batches, Enter adds the match, Escape closes the list
   const clear = ui.page.getByTestId('batch-picker').getByRole('button', { name: 'Clear', exact: true });
   if (await clear.count()) await clear.click();
   await ui.type(ui.page.getByLabel('Find a batch, or type a name'), 'quant-search');
   await ui.press('Enter');
+  await ui.press('Escape');
   await ui.page.getByTestId('batch-tests').getByText(/^2 tests$/).waitFor();
   await ui.settle();
 }

@@ -79,7 +79,7 @@ lazily, and their CSS doesn't leak. Don't import the app from them.
   write instead (helpers, errors), in a worker stopped after 2 s (`code_runner.js`); `registers.js` is one site's
   register paste (only real pastes of `key=value` lines), kept apart; `prefill.js` is the one way to fill the form (previous batch, Run again, Tuning
   Analysis, a run's parameters, links with `?prefill=`: `prefill_link.js` checks them, `LinkPrefill.jsx` applies
-  them). `BatchPicker.jsx` lists the batches, `BatchesForThisRun.jsx` sends changed definitions for one run
+  them). `BatchPicker.jsx` is the field of batches to run (finding them as people type: `batchSearch.js`), `BatchesForThisRun.jsx` sends changed definitions for one run
   (`batches_files`). The previous form is `LegacyTuningForm.jsx`, chosen in `FormVersion.jsx` (usage
   events `tuning_form_feedback`): don't add features to it, remove it once nobody chooses it.
 - **Transcripts** (conversations with LLMs): `viewers/transcript/`: `parse.js` reads Inspect's JSON logs and chat
