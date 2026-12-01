@@ -4,7 +4,7 @@
 //                  └ the commit part: the branch's recent commits       └ the person part: recent batches
 //
 // - The commit part lists the branch's latest commits with runs, and takes a commit id, a link to a commit page or a
-//   branch name, checked against the server: typed, or pasted anywhere on the page (it opens the new row's picker).
+//   branch name, checked against the server: typed or pasted in it.
 // - The person part lists your recent batches (else the project's), without the CI's unless asked, and says which
 //   are already on the page, as new or as which reference.
 // Both are comboboxes: ↑ ↓ Home End move, Enter picks, Esc closes. Picking puts it in the row they opened from.

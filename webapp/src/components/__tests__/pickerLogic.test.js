@@ -1,6 +1,6 @@
 // What the commit page header's pickers list: recent batches, where they already are, what users paste
 import {
-  batch_counts, commit_counts, filter_batches, is_ci, next_index, own_label, parse_go, pasted_commit, places_of,
+  batch_counts, commit_counts, filter_batches, is_ci, next_index, own_label, parse_go, places_of,
 } from '../pickerLogic';
 
 const sha = '7e3b91c0a1b2c3d4e5f60718293a4b5c6d7e8f90';
@@ -48,15 +48,6 @@ test('reads commit ids, links to commit pages and branch names', () => {
   expect(parse_go('two words')).toBe(null);
   expect(parse_go(`https://qa.example.com/group/my%20repo/commit/${sha}?reference=abc`)).toEqual({ sha, project: 'group/my repo' });
   expect(parse_go('/group/repo/commit/7e3b91c')).toEqual({ sha: '7e3b91c', project: 'group/repo' });
-});
-
-test('pasted on the page, only what is surely a commit opens the picker', () => {
-  expect(pasted_commit('7e3b91c')).toEqual({ sha: '7e3b91c' });
-  expect(pasted_commit(sha)).toEqual({ sha });
-  expect(pasted_commit('http://qa/group/repo/commit/7e3b91c')).toEqual({ sha: '7e3b91c', project: 'group/repo' });
-  // words that are hexadecimal, short ids, branch names, text
-  for (const text of ['defaced', 'added', '7e3b', 'feature/denoise', 'some text', ''])
-    expect(pasted_commit(text)).toBe(null);
 });
 
 test('moves in the list with the keys, wrapping around with the arrows', () => {

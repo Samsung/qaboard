@@ -70,13 +70,6 @@ export const parse_go = input => {
   return { branch: text.replace(/^origin\//, '') };
 };
 
-// Pasted on the page, outside a text field: a commit id or a link to a commit page opens the commit picker.
-// Not words that happen to be hexadecimal ("added", "facade"): ids have 7 characters or more, with a digit.
-export const pasted_commit = text => {
-  const parsed = parse_go(text);
-  return parsed?.sha && (parsed.project || (parsed.sha.length >= 7 && /\d/.test(parsed.sha))) ? parsed : null;
-};
-
 // The next option, for ↑ ↓ Home End PageUp PageDown, from `index` among `count`
 export const next_index = (key, index, count, page = 8) => {
   if (count === 0) return -1;

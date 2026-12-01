@@ -30,8 +30,7 @@ import { CommitId } from "./CommitId";
 import { SideLabel } from "./SideLabel";
 import { CommitAvatar } from "./avatars";
 import { AddReferencePanel, removeReference, useAddMenu, usePrefetchNeighbors } from "./AddReference";
-import { BatchesPick, CommitPick, PickerRow, usePickerStore } from "./HeaderPickers";
-import { pasted_commit } from "./pickerLogic";
+import { BatchesPick, CommitPick, PickerRow } from "./HeaderPickers";
 import { is_typing } from "./HelpSheet";
 import { SelectBatchesNav } from "./tuning/SelectBatches";
 import {
@@ -784,21 +783,6 @@ export const ComparisonHeader = () => {
     }),
   ];
   const picker_row = key => ({ ...picker_rows.find(row => row.key === key), rows: picker_rows });
-
-  // A commit id, or a link to a commit page, pasted on the page (not in a text field): the new row's commit picker opens
-  // with it, to check it and go there with Enter
-  const setPicker = usePickerStore(state => state.setOpen);
-  useEffect(() => {
-    const onPaste = event => {
-      if (event.defaultPrevented || is_typing(event.target)) return;
-      const text = (event.clipboardData?.getData('text') ?? '').trim();
-      if (!pasted_commit(text)) return;
-      event.preventDefault();
-      setPicker({ row: 'new', kind: 'commits', text });
-    };
-    window.addEventListener('paste', onPaste);
-    return () => window.removeEventListener('paste', onPaste);
-  }, [setPicker]);
 
   // r / shift r: the next / previous reference
   useEffect(() => {

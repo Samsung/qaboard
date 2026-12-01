@@ -140,31 +140,6 @@ test('takes a commit id, checked by the server, or a branch name', async () => {
   await waitFor(() => expect(requests).toContain('/api/v1/commit/?project=p&branch=feature%2Fother'));
 });
 
-test('a commit id pasted on the page opens the new row’s picker with it; not in a text field', async () => {
-  show(`/p/commit/${a}?reference=${b}`);
-  await header().findByRole('button', { name: /Commit aaa.*other commits/ });
-  const paste = (target, text) => {
-    const event = new Event('paste', { bubbles: true, cancelable: true });
-    event.clipboardData = { getData: () => text };
-    act(() => target.dispatchEvent(event));
-    return event;
-  };
-  // in a text field, it's the field's
-  const filter = header().getAllByRole('textbox', { name: 'Filter runs' })[0];
-  expect(paste(filter, '/p/commit/ccccccc').defaultPrevented).toBe(false);
-  // not a commit
-  expect(paste(document.body, 'some words').defaultPrevented).toBe(false);
-  expect(screen.queryByRole('combobox', { name: /A commit id/ })).toBeNull();
-  // a word, not an id
-  expect(paste(document.body, 'ccccccc').defaultPrevented).toBe(false);
-  // a link to a commit page
-  expect(paste(document.body, 'http://qa.example.com/p/commit/ccccccc?reference=x').defaultPrevented).toBe(true);
-  const input = await screen.findByRole('combobox', { name: /A commit id/ });
-  expect(input).toHaveValue('http://qa.example.com/p/commit/ccccccc?reference=x');
-  fireEvent.click(await screen.findByRole('option', { name: /Commit ccc/ }));
-  await waitFor(() => expect(window.location.pathname).toBe(`/p/commit/${c}`));
-});
-
 test('the person part lists your recent batches, without the CI’s unless asked, and says where they are on the page', async () => {
   show(`/p/commit/${a}?reference=${b}`);
   await waitFor(() => expect(header().getAllByRole('button', { name: /Ada, .*recent batches/ })).toHaveLength(2));
