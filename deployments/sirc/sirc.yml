@@ -215,6 +215,15 @@ services:
   flower:
     image: "gitlab-srv:4567/common-infrastructure/qaboard:backend${QABOARD_VERSION:+-$QABOARD_VERSION}"
 
+  # The MCP server for remote clients (COMPOSE_PROFILES=mcp in production.env), from the backend image. That image has
+  # HTTP(S)_PROXY=webproxy baked in (x-sirc-build-args): without "proxy" in NO_PROXY, its calls to QA-Board
+  # (--server http://proxy) would go to the corporate proxy, which can't reach the container.
+  mcp:
+    image: "gitlab-srv:4567/common-infrastructure/qaboard:backend${QABOARD_VERSION:+-$QABOARD_VERSION}"
+    environment:
+    - NO_PROXY=proxy,gitlab-srv,gitlab-srv.transchip.com,localhost,aospt-dt,sentry,sentry.transchip.com
+    - no_proxy=proxy,gitlab-srv,gitlab-srv.transchip.com,localhost,aospt-dt,sentry,sentry.transchip.com
+
   # QA-Board's admins are signed in by nginx (services/nginx/snippets/pgadmin.conf): pgAdmin trusts the header it sets.
   # So pgAdmin is only reachable through nginx, at https://qa/pgadmin4/: no published port.
   # Break-glass: docker compose exec pgadmin ... or temporarily add "internal" back to AUTHENTICATION_SOURCES.
