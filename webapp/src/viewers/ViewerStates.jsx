@@ -3,7 +3,7 @@ import { Callout, Intent, Spinner } from "@blueprintjs/core";
 import { errorMessage } from "../api/http";
 
 
-// While a viewer's code or files load. It takes about the viewer's space, so the card doesn't jump when it arrives.
+// While a viewer's code or files load (the in-card variant of components/states.jsx). It takes about the viewer's space, so the card doesn't jump when it arrives.
 export const ViewerLoading = ({ height }) => <div
   aria-busy="true"
   style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: height || '100px' }}

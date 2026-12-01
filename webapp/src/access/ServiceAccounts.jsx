@@ -12,7 +12,7 @@ import {
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { Time, scopes } from "../settings/format";
-import { Loading, QueryError } from "../settings/states";
+import { Loading, QueryError } from "../components/states";
 import { TokensTable } from "../settings/tokens";
 import { CreateTokenDialog } from "../settings/CreateTokenDialog";
 import { roles, roleLabel, role_options } from "./roles";

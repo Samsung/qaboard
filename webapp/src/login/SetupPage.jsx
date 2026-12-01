@@ -9,7 +9,7 @@ import { history, Link } from "../router";
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { PageShell } from "../components/PageShell";
-import { QueryError } from "../settings/states";
+import { QueryError } from "../components/states";
 import { setupQuery, setUp } from "./api";
 
 

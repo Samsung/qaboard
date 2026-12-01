@@ -8,7 +8,7 @@ import { history } from "../router";
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { sessionsQuery, revokeSession, revokeOtherSessions, loginUrl } from "../login/api";
-import { QueryError, Loading } from "./states";
+import { QueryError, Loading } from "../components/states";
 import { Time } from "./format";
 
 

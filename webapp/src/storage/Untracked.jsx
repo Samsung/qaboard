@@ -8,7 +8,7 @@ import { Alert, Button, Callout, Checkbox, Classes, HTMLTable, Icon, Intent, Non
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { Time } from "../settings/format";
-import { Loading, QueryError } from "../settings/states";
+import { Loading, QueryError } from "../components/states";
 import { KindTag, KindsBar, kindLabel } from "../admin/ScanExplorer";
 import { untrackedQuery, deleteUntracked } from "./api";
 import { formatBytes, plural, Path } from "./format";

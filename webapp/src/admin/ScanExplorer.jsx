@@ -12,7 +12,7 @@ import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { history, Link } from "../router";
 import { Time } from "../settings/format";
-import { Loading } from "../settings/states";
+import { Loading } from "../components/states";
 import { AdminError } from "./states";
 import { scanQuery, scanEntriesQuery, deleteScanPaths, importScanRuns, deleteScan } from "./api";
 import { formatBytes, number, JobStatus } from "./jobs";

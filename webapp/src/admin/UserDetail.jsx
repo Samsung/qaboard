@@ -8,7 +8,7 @@ import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { UserAvatar } from "../components/avatars";
 import { Time, loginTypeLabel, profileLine } from "../settings/format";
-import { Loading } from "../settings/states";
+import { Loading } from "../components/states";
 import { TokensTable } from "../settings/tokens";
 import { AuditEvents } from "../settings/AuditEvents";
 import { AdminError } from "./states";

@@ -1,12 +1,12 @@
 // The home page's building blocks: its cards, their loading and error states, and the rows of batches
-import { Button, Classes, Icon } from "@blueprintjs/core";
+import { Classes, Icon } from "@blueprintjs/core";
 import styled from "styled-components";
 
 import { Link } from "../router";
 import { path_segment } from "../selection";
-import { errorMessage } from "../api/http";
 import { batch_name, batch_url, OriginTag } from "../BatchList";
 import { Time } from "../settings/format";
+import { QueryError } from "../components/states";
 
 
 const SectionCard = styled.section`
@@ -76,11 +76,8 @@ export const SkeletonRows = ({ count = 3, label }) => <Rows aria-busy="true" ari
   </Row>)}
 </Rows>;
 
-export const LoadError = ({ what, error, onRetry }) => <div role="alert" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: '8px 0' }}>
-  <Icon icon="error" intent="danger"/>
-  <span>Could not load {what}: <span className={Classes.TEXT_MUTED}>{errorMessage(error)}</span></span>
-  <Button size="small" icon="refresh" text="Retry" onClick={onRetry}/>
-</div>;
+// The cards' errors: the callout used inside pages (components/states.jsx), compact to fit a card
+export const LoadError = ({ what, error, onRetry }) => <QueryError compact error={error} what={what} refetch={onRetry}/>;
 
 export const Empty = ({ children }) => <p className={Classes.TEXT_MUTED} style={{ margin: '6px 0' }}>{children}</p>;
 

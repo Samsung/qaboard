@@ -26,7 +26,6 @@ import { useBranches, useCommitsList, useProjectData, useSelected, useSiteConfig
 import { branches_limit } from './api/queries'
 import { Link } from './router'
 import { path_segment } from './selection'
-import { errorMessage, errorTitle, isRetryable } from './api/http'
 import { useCommitListDensity } from './stores/prefs'
 import { CommitListDensityControl } from './components/DensityControl'
 import { RulesButton } from './storage/Rules'
@@ -34,6 +33,7 @@ import { ListScopeToolbar } from './components/ListScope'
 import { BatchList, useBatchesList } from './BatchList'
 import { SubprojectsCard } from './explore/SubprojectsCard'
 import { usePageTitle, list_title } from "./pageTitle";
+import { ViewError, ViewLoading } from "./components/states";
 
 
 
@@ -213,16 +213,10 @@ const CiCommitList = () => {
         />}
       />}
       {!!search && <SearchHeader search={search} nb_commits={commits.length} has_more={hasNextPage} isFetching={loading}/>}
-      {error && <NonIdealState
-        icon="error"
-        title={errorTitle(error, "the commits")}
-        description={<p style={{ overflowWrap: 'anywhere' }}>
-          <code>{errorMessage(error)}</code>
-          {error.response?.status >= 500 && <><br/>If it persists, contact your QA-Board administrators.</>}
-        </p>}
-        action={isRetryable(error) ? <Button icon="refresh" text="Retry" onClick={() => refetch()}/> : undefined}
-      />}
-      {isPending && !error && <NonIdealState title="Loading commits…" icon={<Spinner />} />}
+      {error && <ViewError error={error} refetch={refetch} what="the commits">
+        {error.response?.status >= 500 && <p>If it persists, contact your QA-Board administrators.</p>}
+      </ViewError>}
+      {isPending && !error && <ViewLoading label="Loading the commits"/>}
       {isSuccess && !loading && !error && !some_commits_loaded && !!search &&
         <NonIdealState title="No commit matches your search" icon="search" />}
       {nothing_shown && unknown_branch &&

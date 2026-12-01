@@ -10,7 +10,7 @@ import { UserAvatar } from "../components/avatars";
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { Time } from "../settings/format";
-import { Loading } from "../settings/states";
+import { Loading } from "../components/states";
 import { AdminError } from "./states";
 import { accessRequestsQuery, updateUser } from "./api";
 import { decideRequest } from "../access/api";

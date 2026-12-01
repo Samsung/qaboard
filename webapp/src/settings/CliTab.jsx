@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Classes, NonIdealState } from "@blueprintjs/core";
 
 import { copyWithToast } from "../utils/clipboard";
-import { QueryError, Loading } from "./states";
+import { QueryError, Loading } from "../components/states";
 import { tokensQuery, revokeToken } from "./api";
 import { TokensTable } from "./tokens";
 import { CodeBlock } from "../components/CodeBlock";

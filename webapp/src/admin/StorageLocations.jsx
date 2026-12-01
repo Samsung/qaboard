@@ -8,7 +8,7 @@ import { Alert, Button, Callout, Classes, Dialog, DialogBody, DialogFooter, Form
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { useSiteConfig } from "../hooks";
-import { Loading } from "../settings/states";
+import { Loading } from "../components/states";
 import { AdminError } from "./states";
 import { docsUrl } from "./settings/SettingRow";
 import { storageLocationsQuery, saveStorageLocation, deleteStorageLocation } from "./api";

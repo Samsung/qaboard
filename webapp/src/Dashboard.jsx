@@ -24,9 +24,9 @@ import { TableCompare, TableKpi } from "./components/tables";
 
 import { useCommitsList, useComparison, updateSelected, used_metrics_signature, with_used_metrics } from "./hooks";
 import { order_labels, run_sort_keys } from "./selectors/sorting";
-import { errorMessage, errorTitle, isRetryable } from "./api/http";
 import { metric_info, with_undeclared_metrics } from "./utils";
 import { usePageTitle, history_title } from "./pageTitle";
+import { ViewError, ViewLoading } from "./components/states";
 
 
 // Like the views of the commit pages: the title on a row above the card
@@ -105,17 +105,12 @@ const Dashboard = () => {
   const [selected_tab, setSelectedTab] = useState(undefined);
 
   if (!!error && commits.length === 0) return <Container style={{paddingTop: '50px'}}>
-    <NonIdealState
-      title={errorTitle(error, "the trends")}
-      icon='error'
-      description={<p style={{ overflowWrap: 'anywhere' }}><code>{errorMessage(error)}</code></p>}
-      action={isRetryable(error) ? <Button icon="refresh" text="Retry" onClick={() => refetch()}/> : undefined}
-    />
+    <ViewError error={error} refetch={refetch} what="the trends"/>
   </Container>
   if (isPending || (isFetching && commits.length === 0))
     return (
       <Container style={{paddingTop: '50px'}}>
-        <NonIdealState title={`Loading the trends${selected.branch ? ` of ${selected.branch}` : ''}…`} icon={<Spinner />} />
+        <ViewLoading label={`Loading the trends${selected.branch ? ` of ${selected.branch}` : ''}`}/>
       </Container>
     );
   const show_older = () => updateSelected({ from: DateTime.fromJSDate(date_range[0]).minus({ days: 30 }).toJSDate() }, { replace: true });

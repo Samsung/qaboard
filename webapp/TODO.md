@@ -41,8 +41,9 @@ axe (WCAG 2.1 AA + best practices) on every page of a seeded server, light and d
 - [ ] Re-run: a seeded server (`docs-media/seed.py`, e.g. `--story docs-media/tests/fixture/story.yaml` and `--project software-quality`), then `@axe-core/playwright` over the app's routes (`src/route_paths.js`) and the commit page's views (`?selected_views=`). `e2e/accessibility.spec.js` checks the rules fixed (landmarks, names, lists, links in text, contrast, the sidebar's roles) on a few pages of the mocked API, light and dark: add a rule there once it's fixed everywhere. `AXE_ALL=1 npm run e2e -- accessibility` lists all of them on those pages.
 
 ## Loading, empty and error states
-Mostly consistent within an area, not across: settings/admin/storage use `settings/states.jsx` (`Loading`: a small spinner, `QueryError`: a callout with **Retry**), viewers `viewers/ViewerStates.jsx`, the commit page and lists `NonIdealState` (big icon, title, **Retry**), page code `EmptyLoading` (spinner after 400 ms).
-- [ ] One set of components for all: `NonIdealState`-style for a page or view with nothing else on it, the callout inside a page. Some spinners say what loads (*Loading the commit's results…*), most don't: pick one.
+One set, `components/states.jsx`: `ViewLoading`/`ViewError` (`NonIdealState`) for a page or view with nothing else on it, `Loading`/`QueryError` (small spinner, callout) inside a page, `viewers/ViewerStates.jsx` inside a viewer's card, `EmptyLoading` while code downloads. Spinners say what loads.
+- [x] One set of components for all, spinners that say what loads.
+- [ ] Other hand-written `NonIdealState` errors (tuning forms, `FileBrowser`, `MilestonePage`, `PageShell`) and the not-found states (admin job/scan/group/user say *No such…* or *This … doesn't exist*, with a link or a button): one wording and one kind of action.
 
 ## Dependencies left behind
 Last reviewed in November 2026 (`npm outdated`, `npm audit`).

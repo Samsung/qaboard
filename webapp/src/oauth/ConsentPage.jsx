@@ -10,7 +10,7 @@ import { http, errorMessage } from "../api/http";
 import { Link } from "../router";
 import { goTo } from "../login/api";
 import { PageShell, RequireLogin } from "../components/PageShell";
-import { Loading } from "../settings/states";
+import { Loading } from "../components/states";
 
 
 // `request`: the authorization request's query string, as the app sent it
