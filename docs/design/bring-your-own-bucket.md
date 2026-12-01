@@ -44,6 +44,7 @@ browser  GET /iiif/2/<path%2Fimage.tiff>/... ─► nginx: who asks (/api/v1/fil
 | Reads: `/api/v1/files/object` (for nginx, and a 302 for others), listings, `readable_file` (pixel values, differences, videos) | `backend/api/files.py` |
 | The image server: a delegate script that picks the storage or HttpSource per image, the backend's route for it (`image_server_object`, signed requests, no user), the secret's checks; the properties (`HttpSource.*`), compose, the chart (a generated `QABOARD_IMAGE_SERVER_SECRET`), nginx refusing the route | `services/cantaloupe/delegates.rb`, `cantaloupe.properties`, `backend/image_server.py`, `backend/api/files.py` |
 | Deletes: a run's objects with the run, soft deletes' `ignore`/`filter` applied to keys | `Output.delete_bucket_files` |
+| Exports: a run's bucket files listed with the server's (one listing per run under the pattern's literal prefix, at most 100,000 objects, the glob matched on keys like `Path.glob`, the server's copy first), downloaded from a GET signed per file (as the user for copies, in their process: no credentials there), to a temporary name then renamed; copies even for links (`exported_as` in `0.export.csv`); crops read `local_copy`; the preview's count and bytes, a cap per export (`QABOARD_EXPORT_DOWNLOAD_MAX_MB`, 2 GB) and a deadline (200 s) since exports run in the request; problems grouped as step `download` | `backend/api/export_files.py` (`list_bucket`, `glob_match`, `download`, `fetch`), `export_to_folder.py`, `export_problems.py` |
 | nginx: `error_page 404 = @qaboard_object` on files, `/__qaboard/object` (internal: proxies the signed URL without the user's headers), the CSP for proxied HTML, the `resolver` | `services/nginx/snippets/qaboard-files.conf`, `qaboard-files-server.conf`, `conf.d/qaboard-files.conf`, `configure.sh` |
 | The client: asks for a plan before whole files, sends planned files with `http_client.put_to_storage` (no token, no cookies, no redirects), big ones in parts from its threads, shows what the storage said | `qaboard/upload.py` (`_plan`, `_put`, `_put_parts`, `FilePart`), `qaboard/http_client.py` |
 | `qa doctor`: where the project's files go, and whether this machine reaches the bucket | `qaboard/doctor.py` `check_bucket` |
@@ -163,9 +164,18 @@ they can be appended to: [L+], not planned until that small volume is a problem.
    to measure]: fine for pixel readouts, slow for a page of thumbnails of huge images.
 5. **A 302 for large downloads** [S]: videos and exports through the proxy use its bandwidth. Needs CORS on the
    bucket for `fetch`, so opt-in per bucket.
-6. **Exports, the storage scan and usage pages** [M]: exports (`api/export_files.py`, `export_to_folder.py`) read
-   `output_dir` and miss bucket files: they say so in their report (`in_bucket_note`), they don't download them yet; storage usage shows `data.storage` (what the client measured, all files) and
-   doesn't yet split the server's bytes from the bucket's (`data.storage_bucket` is recorded for it).
+6. **Exports, the storage scan and usage pages** [M]: exports are **done** (December 2026, §1): bucket files are
+   listed with the server's and downloaded, copies even for links, as the user for copies (a URL signed for one
+   file goes to the user's process, never the keys), with crops from `local_copy`. A run whose bucket isn't
+   connected or can't be listed keeps a note (`in_bucket_note`). Left for exports: they run in the request, so
+   downloads are capped (2 GB, `QABOARD_EXPORT_DOWNLOAD_MAX_MB`) and stop after 200 s; a background export (a job in
+   `jobs/` that writes the files and its report, the dialog polling it, the same `execute` run by the worker with the
+   user's identity for `as_user`) would lift both [M]. Downloads are one stream per file, one file at a time
+   (boto3's ranged parallel transfer isn't available to the user's process, which has no credentials); an export
+   again into its folder downloads again; above 100,000 objects in a run's prefix the rest isn't considered (a note
+   says so). Left besides exports: the storage scan doesn't see bucket files, and storage usage shows `data.storage`
+   (what the client measured, all files) without splitting the server's bytes from the bucket's
+   (`data.storage_bucket` is recorded for it).
 7. **GCS and Azure with their own APIs** [L each]: workload identity federation, signed URLs (V4) and SAS. Today
    only GCS's S3-compatible access with HMAC keys.
 8. **Server-side encryption options** (SSE-KMS key id per bucket) [S]: buckets' default encryption already applies;

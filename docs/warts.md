@@ -512,9 +512,14 @@ Design and the list of what is left: `docs/design/bring-your-own-bucket.md` §5.
   the bucket answers 404 (or 403 for credentials without `s3:ListBucket`), and Cantaloupe says the same.
 - **The server still stores** logs (also of finished runs), series and manifests for projects with a bucket, and
   commits' artifacts unless a bucket is for them: `bring-your-own-bucket.md` §5 item 12.
-- **Exports and the storage scan read `Output.output_dir`**: bucket files aren't in exports to a folder (the export
-  says so, `export_files.in_bucket_note`, rather than exporting less without a word), and the scan doesn't see them. Storage usage counts `data.storage` (the client's measure of all files) and doesn't
-  split what the server holds from what the bucket holds.
+- **Exports download bucket files in the web request**: at most `QABOARD_EXPORT_DOWNLOAD_MAX_MB` (2 GB) per export,
+  and files not downloaded after 200 s are left (`TooSlow` in the report), since harakiri and nginx stop requests
+  after 300 s; one stream per file, one file at a time; an export again into its folder downloads everything again.
+  A background export would lift it (`bring-your-own-bucket.md` §5 item 6). Runs with over 100,000 objects under the
+  pattern's prefix: the rest isn't considered (a note says so). moto doesn't check signatures: the tests don't show
+  that the URL given to the user's process reads only its file.
+- **The storage scan reads `Output.output_dir`**: it doesn't see bucket files. Storage usage counts `data.storage`
+  (the client's measure of all files) and doesn't split what the server holds from what the bucket holds.
 - **The server's readers download whole files** from the bucket into a cache (`bucket_files.local_copy`) for pixel
   values and differences: slow the first time for huge images; the cache is capped by size only.
 - **`*` in `QABOARD_BUCKET_ENDPOINTS`** checks that a host resolves to public addresses when the bucket is saved or

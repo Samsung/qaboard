@@ -496,6 +496,25 @@ export const preset_fit = (preset_settings, { new_batch, ref_batch, labels }) =>
 // `folders`: export the folders the pattern matches, with their files (the default).
 export const SAVED_KEYS = [...Object.keys(default_naming), 'files', 'type', 'folder_mode', 'folder_path', 'crops', 'crop_sources', 'crop_max', 'whole_files', 'folders'];
 export const saved_settings = settings => Object.fromEntries(SAVED_KEYS.filter(k => settings[k] !== undefined).map(k => [k, settings[k]]));
+// Sizes like the server says them (backend/buckets.py human_size): "1.5 GB"
+export const human_size = bytes => {
+  for (const [unit, scale] of [['TB', 1024 ** 4], ['GB', 1024 ** 3], ['MB', 1024 ** 2], ['KB', 1024]]) {
+    if (bytes >= scale) return `${(bytes / scale).toFixed(1).replace(/\.0$/, '')} ${unit}`;
+  }
+  return `${bytes} bytes`;
+};
+// What the preview says about the files runs keep in their project's bucket: they're downloaded, even for links.
+// `preview`: the server's preview (backend/api/export_files.py: nb_downloads, download_bytes, download_error)
+export const bucket_downloads = (preview, type) => {
+  if (!preview?.nb_downloads) return null;
+  const files = preview.nb_downloads === 1 ? '1 file' : `${preview.nb_downloads} files`;
+  const verb = preview.nb_downloads === 1 ? 'comes' : 'come';
+  const copies = type === 'link' ? ': they will be copies, not links, and take space' : '';
+  return {
+    text: `${files} (${human_size(preview.download_bytes ?? 0)}) ${verb} from the project's bucket and will be downloaded${copies}.`,
+    error: preview.download_error ?? null,
+  };
+};
 // the presets that apply to a project, theirs first
 export const presets_for = (presets, project) => (presets ?? [])
   .filter(p => !p.project || p.project === project)

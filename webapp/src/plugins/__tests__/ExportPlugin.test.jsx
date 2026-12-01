@@ -223,6 +223,23 @@ describe('ExportPlugin', () => {
     expect(result).toHaveTextContent('4 files are symbolic links');
   });
 
+  it("says which files come from the project's bucket, and that they're downloaded", async () => {
+    const in_bucket = { files: [{ ...plan().files[0], storage: 'bucket', size: 3 * 1024 ** 2 }, plan().files[1]], nb_downloads: 1, download_bytes: 3 * 1024 ** 2 };
+    server({ preview: plan(in_bucket), exported: { ...plan(in_bucket), nb_files_exported: 4, nb_downloaded: 1, downloaded_bytes: 3 * 1024 ** 2, mapping: '0.export.csv', skipped: [], nb_skipped: 0 } });
+    open();
+    expect(await screen.findByText("1 file (3 MB) comes from the project's bucket and will be downloaded: they will be copies, not links, and take space.")).toBeInTheDocument();
+    expect(within(await screen.findByRole('list', { name: 'Exported files' })).getByTitle("In the project's bucket: downloaded")).toHaveTextContent('3 MB');
+    fireEvent.click(await screen.findByRole('button', { name: 'Export 4 files' }));
+    expect(await screen.findByRole('region', { name: 'Last export' })).toHaveTextContent("1 file was downloaded from the project's bucket (3 MB): they are copies, not links.");
+  });
+
+  it('refuses exports that would download more than the server allows', async () => {
+    server({ preview: plan({ nb_downloads: 2, download_bytes: 5 * 1024 ** 3, download_error: 'This export would download 5 GB (2 files) from the project\'s bucket' }) });
+    open();
+    expect(await screen.findByText(/This export would download 5 GB/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Export 4 files' })).toBeDisabled();
+  });
+
   it("doesn't export names used by several files, and says how to fix them", async () => {
     server({ preview: plan({ nb_collisions: 1, collisions: [{ to: 'out.png', count: 4, sources: [{ run: 1, side: 'new', file: 'out.png' }, { run: 2, side: 'new', file: 'out.png' }] }] }) });
     open();

@@ -40,6 +40,7 @@ import {
   LAYOUTS, SEPARATORS, SETTINGS_FORMATS, SETTINGS_ASSIGN, SETTINGS_JOIN, CONFIGURATIONS, PLATFORM, BATCH, DATABASE, ABSENT,
   default_naming, layout_of, export_runs, request_runs, item_fields, example_file, guess_file_in_names, crop_template,
   saved_settings, presets_for, preset_fit, may_be_images, SIDE_SEPARATORS, side_separator, with_side_separator,
+  bucket_downloads, human_size,
 } from "../export/plan";
 import { reportUrl } from "../errors";
 import { FieldDot, NameAnatomy, NameParts } from "../export/NameParts";
@@ -559,7 +560,9 @@ const ExportDialog = ({
   const finding = crops_enabled ? crops.finding : [];
   // copies are made as the user: the server checks what their account can do (copy_check)
   const copy_check = type === 'copy' ? p?.copy_check : null;
-  const can_export = can_preview && is_current && !preview.isFetching && !preview.error && p && p.nb_files > 0 && p.nb_collisions === 0 && !(p.nb_too_long > 0) && finding.length === 0 && !copy_check?.folder_error;
+  // files runs keep in their project's bucket are downloaded, up to a limit per export
+  const downloads = bucket_downloads(p, type);
+  const can_export = can_preview && is_current && !preview.isFetching && !preview.error && p && p.nb_files > 0 && p.nb_collisions === 0 && !(p.nb_too_long > 0) && finding.length === 0 && !copy_check?.folder_error && !downloads?.error;
   const doExport = () => {
     setExporting(true);
     http.post('/api/v1/exports', body, { params: { project } })
@@ -760,6 +763,8 @@ const ExportDialog = ({
         {p.folder_exists ? 'the folder' : 'a new folder'} <code style={{ wordBreak: 'break-all' }}>{p.folder}</code>
         {type === 'link' ? ', as links to the runs\' files.' : ', as copies.'}
       </p>
+      {downloads && !downloads.error && <p className={Classes.TEXT_MUTED} style={{ marginBottom: 6 }}>{downloads.text}</p>}
+      {downloads?.error && <Callout intent="danger" icon="cloud-download" title="Too much to download" style={{ marginBottom: 8 }}>{downloads.error}</Callout>}
       {p.runs_without_files > 0 && <p className={Classes.TEXT_MUTED} style={{ marginBottom: 6 }}>
         {plural(p.runs_without_files, 'run has', 'runs have')} no file matching <code>{path}</code>.
       </p>}
@@ -811,6 +816,7 @@ const ExportDialog = ({
             <span style={{ flex: 1, minWidth: 0, wordBreak: 'break-all', paddingLeft: f.region ? 12 : 0 }}>{parts ? <NameParts parts={parts} side={f.side} sides={sides}/> : f.to}</span>
             {collided.has(same_name(f.to)) && <Tag minimal intent="danger">same name</Tag>}
             {too_long.has(f.to) && <Tag minimal intent="danger">too long</Tag>}
+            {f.storage === 'bucket' && <Tag minimal title="In the project's bucket: downloaded">{human_size(f.size ?? 0)}</Tag>}
             {f.exists && <Tag minimal intent={p.existing_policy === 'replace' ? 'warning' : 'primary'}>{p.existing_policy === 'replace' ? 'replaced' : 'kept'}</Tag>}
           </div>;
         })}
@@ -840,6 +846,9 @@ const ExportDialog = ({
           <Paths folder={result.folder}/>
           {result.mapping && <p style={{ margin: '6px 0 0' }}><code>{result.mapping}</code> in the folder lists each file and where it comes from: its run, input and settings (with the runs' configurations in <code>{result.mapping.replace(/\.csv$/, '.json')}</code>).</p>}
           {result.type === 'link' && <p style={{ margin: '4px 0 0' }} className={Classes.TEXT_MUTED}>The files are links to the runs' files, not copies: don't edit them.</p>}
+          {result.nb_downloaded > 0 && <p style={{ margin: '4px 0 0' }}>
+            {plural(result.nb_downloaded, 'file was', 'files were')} downloaded from the project's bucket ({human_size(result.downloaded_bytes ?? 0)}){result.type === 'link' ? ': they are copies, not links' : ''}.
+          </p>}
           {result.nb_symlinks > 0 && <p style={{ margin: '4px 0 0' }}>
             {plural(result.nb_symlinks, 'file is a symbolic link', 'files are symbolic links')}: the runs' files are on another filesystem, where hard links can't go. Windows often can't open symbolic links: if they don't open, export copies.
           </p>}

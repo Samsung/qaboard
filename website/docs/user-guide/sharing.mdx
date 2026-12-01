@@ -126,6 +126,12 @@ you'd edit the runs' files. To copy them, or export into a folder you choose, op
 links, that open on Windows too. When the runs' files are on another filesystem, they can only be symbolic links, which
 Windows often can't open ("Disk read error"): the export says so, export copies then.
 
+Runs of projects that keep their files in [their own bucket](/docs/storage/buckets) are exported too: their files
+can't be linked, so they're downloaded into the folder, as copies even when you export links. The preview shows their
+size, and how many files and how much will be downloaded. An export downloads at most 2 GB (your QA-Board admins can
+change it): export fewer runs or files, or use a narrower pattern like `plots/*.png`. If the bucket can't be read, the
+export has the rest and says so.
+
 Copies are made as you: you need to read the runs' files, and to write in the folder. The preview checks it, and says
 what your account can't do, e.g. read the reference's files: export links instead. If files fail, the dialog says why,
 once per kind of problem, with what to do. To ask your QA-Board admins, **Copy the details**: the reference in them leads

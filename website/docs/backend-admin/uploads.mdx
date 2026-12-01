@@ -185,6 +185,7 @@ What you decide, in the server's environment (the `.env` file, or the chart's `c
 | `QABOARD_BUCKET_ENDPOINTS` | none | The S3-compatible storages buckets can be on, besides Amazon S3: addresses separated by spaces or commas, e.g. `https://minio.example.com https://<account id>.r2.cloudflarestorage.com`. `*` allows any public HTTPS address |
 | `QABOARD_INLINE_MAX` | `0` | Files smaller than this, in bytes, stay on your server instead of going to buckets. `0`: buckets take every file of a run. Raise it only to serve small files from your own disk |
 | `QABOARD_BUCKET_CACHE_MB` | `2048` | The copies the server keeps of bucket files it reads itself (pixel values, image differences), in `QABOARD_BUCKET_CACHE_DIR` (the data folder's `cache/buckets`) |
+| `QABOARD_EXPORT_DOWNLOAD_MAX_MB` | `2048` | What one [export](/docs/user-guide/sharing#exporting-files) downloads at most from buckets. Exports run in the web request, which stops after 5 minutes: raise it only if the server downloads fast from the buckets |
 
 - **The server and its proxy connect to the addresses you list**: list only storages you'd let any project owner
   make the server talk to. Never an address inside the server's own network that isn't a storage. With `*`,

@@ -221,6 +221,19 @@ Every change is in the project's [audit log](/docs/backend-admin/audit-log), wit
   formats) are [not read from buckets yet](#limits).
 - ***... is 7.2 GB: the project's bucket takes files up to ...***: see [the largest file](#largest-file).
 
+**Exports**
+
+[Exports](/docs/user-guide/sharing#exporting-files) download the files runs keep in the bucket through the QA-Board
+server, with a link signed for each file (copies are written as you).
+- ***Some files aren't in the project's bucket anymore***: the bucket's lifecycle rules deleted them, or someone did.
+- ***The project's bucket refused to give the files***: the key or the policy changed: run **Test**.
+- ***QA-Board couldn't reach the project's bucket***: the server can't connect to it, or the bucket was too busy. Try
+  again; if it lasts, run **Test**, or ask your QA-Board admins about the server's network.
+- ***This export would download 5 GB***: an export downloads at most 2 GB, unless your QA-Board admins
+  [changed it](/docs/backend-admin/uploads#buckets). Export fewer runs or files.
+- ***...which couldn't be listed***, ***...which isn't connected to their project anymore***: the export has what the
+  server keeps (logs, metrics), not the bucket's files. Run **Test**, or connect the bucket again.
+
 ## What isn't there yet {/* #limits */}
 - **Files over 1 TB**: the form's largest choice ([the largest file](#largest-file)). Sending one takes a day at
   100 Mbit/s. The bucket's largest file applies to artifacts too: `qa save-artifacts` stops and says which file.
@@ -233,6 +246,9 @@ Every change is in the project's [audit log](/docs/backend-admin/audit-log), wit
 - **Projects that list their tests with their own `iter_inputs`**, on servers that run projects' code: the server
   lists them in its copy of the artifacts, which lacks the files in the bucket. The batch still finds them when it runs.
 - **Logs stay on the QA-Board server**, also after runs end.
+- **Exports download through the server, up to 2 GB each** by default, within the 5 minutes of a web request:
+  bigger exports are refused, and a slow bucket can leave files out (the export says which). Their files are copies,
+  even when you export links.
 - **Google Cloud Storage and Azure Blob**: only through their S3-compatible access (GCS's interoperability keys).
 - **Moving a project's existing runs** into a bucket.
 - **Quotas** per project and per user are planned.

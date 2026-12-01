@@ -4,6 +4,9 @@ where the caller says how to name files. Its behavior doesn't change until its c
 deprecated (`Deprecation` header), with a link to the new API.
 One fix: folders matching the pattern are real folders with links (or copies) of their files, not a symbolic link to
 the run's folder, that Windows shares can't open ("wide links" are off by default in Samba). Their names are the same.
+Runs that keep their files in their project's bucket (backend/buckets.py): those files are downloaded, like
+/api/v1/exports does (export_files.list_bucket, fetch), even for links, up to the same
+limit per export (QABOARD_EXPORT_DOWNLOAD_MAX_MB): files past it are errors.
 """
 import logging
 import os
@@ -29,6 +32,8 @@ from backend.storage import check_storage_path, UnsafePathError
 from ..models import CiCommit, Batch, slugify_hash
 from ..config import qaboard_url
 from .auth import login_required, require_project_access
+from .export_files import list_bucket, fetch, download_max
+from ..buckets import human_size
 from ..actor import is_same_origin, error as error_response
 
 logger = logging.getLogger(__name__)
@@ -273,6 +278,17 @@ def export_to_folder():
   glob = request.args.get('path', '*')
   nb_files_exported = 0
   errors = []
+  export_type = request.args.get('export_type', "link")
+  # runs with a bucket (backend/buckets.py): what they keep there, listed once per run, downloaded up to a limit
+  in_buckets = {}
+  budget = {"left": download_max()}
+  def bucket_of(output):
+    if output.id not in in_buckets:
+      objects, matched, note = list_bucket(output, glob)
+      in_buckets[output.id] = (objects, matched)
+      if note and f"WARNING: {note}" not in errors:
+        errors.append(f"WARNING: {note}")
+    return in_buckets[output.id]
   for output in new_outputs:
     output_ref = output_refs[output.id]
     if not output_ref:
@@ -318,23 +334,46 @@ def export_to_folder():
     label_new = get_labels(output, label_mappings)
     label_ref = get_labels(output_ref, label_mappings)
 
-    export_type = request.args.get('export_type', "link")
+    def export_reference(output_path_rel):
+      """The reference's file at the same path: on the server, or in its bucket. How many files were exported"""
+      if not output_ref or output_ref.id == output.id:
+        return 0
+      output_path_ref = output_ref.output_dir / output_path_rel
+      copied_to_rel = copy_path_rel(output_ref, output_path_ref, label=label_ref)
+      if output_path_ref.exists():
+        export_to(export_dir / copied_to_rel, output_path_ref, type=export_type, user=g.actor.user, replace=ours)
+        return 1
+      objects, matched = bucket_of(output_ref)
+      relative = output_path_rel.as_posix()
+      is_folder = next((folder for path, folder in matched if path == relative), None)
+      if is_folder is None:
+        return 0
+      return export_from_bucket(export_dir / copied_to_rel, objects, relative, is_folder, export_type, user=g.actor.user, replace=ours, budget=budget)
+
     for output_path in output.output_dir.glob(glob):
       try:
         output_path_rel = output_path.relative_to(output.output_dir)
         copied_to_rel = copy_path_rel(output, output_path, label=label_new)
         export_to(export_dir / copied_to_rel, output_path, type=export_type, user=g.actor.user, replace=ours)
-        if output_ref and output_ref.id != output.id:
-          output_path_ref = output_ref.output_dir / output_path_rel
-          if output_path_ref.exists():
-            copied_to_rel = copy_path_rel(output_ref, output_path_ref, label=label_ref)
-            export_to(export_dir / copied_to_rel, output_path_ref, type=export_type, user=g.actor.user, replace=ours)
-            nb_files_exported += 1
+        nb_files_exported += export_reference(output_path_rel)
         nb_files_exported += 1
       except Exception as e:
         error = f"WARNING: Error when trying to export {output_path.name}: {e}"
         logger.warning("Could not export %s: %s", output_path, e)
         errors.append(error)
+    # the files only the run's bucket has: downloaded, even for links
+    objects, matched = bucket_of(output)
+    for relative, is_folder in matched:
+      output_path = output.output_dir / relative
+      if os.path.lexists(output_path):
+        continue  # the server's, exported above
+      try:
+        copied_to_rel = copy_path_rel(output, output_path, label=label_new)
+        nb_files_exported += export_from_bucket(export_dir / copied_to_rel, objects, relative, is_folder, export_type, user=g.actor.user, replace=ours, budget=budget)
+        nb_files_exported += export_reference(Path(relative))
+      except Exception as e:
+        logger.warning("Could not export %s: %s", output_path, e)
+        errors.append(f"WARNING: Error when trying to export {output_path.name}: {e}")
 
   if label_mappings['configurations'] or label_mappings['extra_parameters']:
     write_new(export_dir / '0.mappings.json', json.dumps(label_mappings, indent=4, sort_keys=True))
@@ -453,6 +492,50 @@ def export_folder_to(path_from, path_to, type, user=None, replace=False):
         errors.append(f"{Path(root) / name}: {e}")
   if errors:
     raise Exception(f"{len(errors)} files of the folder failed, e.g. {errors[0]}")
+
+
+def export_from_bucket(path_from, objects, relative, is_folder, type, user=None, replace=False, budget=None):
+  """
+  A run's file (or folder) only its bucket has (export_files.list_bucket): downloaded at `path_from`, as the user for
+  copies (export_files.fetch). Folders are real folders with their files. Returns how many files were exported.
+  """
+  if not is_folder:
+    download_to(path_from, objects[relative], type, user=user, replace=replace, budget=budget)
+    return 1
+  done, errors = 0, []
+  for name, item in sorted(objects.items()):
+    if not name.startswith(f"{relative}/"):
+      continue
+    dest = path_from / name[len(relative) + 1:]
+    try:
+      if not dest.parent.is_dir():
+        if type == 'copy':
+          if user is None:
+            raise Exception("Need Login")
+          as_user(user.user_name, mkdir_shared, dest.parent)
+        else:
+          mkdir_shared(dest.parent)
+      download_to(dest, item, type, user=user, replace=replace, budget=budget)
+      done += 1
+    except Exception as e:
+      errors.append(f"{name}: {e}")
+  if errors:
+    raise Exception(f"{len(errors)} files of the folder failed, e.g. {errors[0]}")
+  return done
+
+
+def download_to(path_from, item, type, user=None, replace=False, budget=None):
+  """What's there is only replaced if it's a file, and `replace`. `budget`: {"left": bytes} the export may still download"""
+  if budget is not None:
+    if item.size > budget["left"]:
+      raise Exception(f"Not downloaded from the project's bucket: QA-Board downloads at most {human_size(download_max())} per export "
+                      "(QABOARD_EXPORT_DOWNLOAD_MAX_MB, set by its admins)")
+    budget["left"] -= item.size
+  if os.path.lexists(path_from):
+    if not replace or (path_from.is_dir() and not path_from.is_symlink()):
+      raise FileExistsError(f"{path_from} already exists, QA-Board doesn't replace it")
+    path_from.unlink()
+  fetch(item, path_from, type, user=user)
 
 
 def copy_path_rel(output, output_path, label):
