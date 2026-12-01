@@ -152,7 +152,7 @@ export const inputsQuery = (project, filters) => {
   });
 };
 
-// The metadata of what the filters match: {metadata: [facets], total} (and one input, not used), the slowest to count.
+// The metadata of what the filters match: {metadata: [facets], total} (`inputs` is empty), the slowest to count.
 // The count and the folders are asked for apart (foldersQuery), and come sooner. The previous filters' stay shown
 // while it loads.
 export const facetsQuery = (project, filters) => {
@@ -265,6 +265,22 @@ export const full_path = input => {
   const database = String(input.database ?? ''), path = String(input.path ?? '');
   if (database === '' || database === '.') return path;
   return `${database.replace(/\/+$/, '')}/${path.replace(/^\/+/, '')}`;
+};
+
+// Inputs whose database is relative ("tests/data"): in the project's repository, relative to its qaboard.yaml's
+// folder, as it was at each run's commit. The server doesn't read them (no thumbnail, no file). Not "/data/...",
+// "C:/...", nor "//server/share".
+export const in_repository = input => {
+  const path = full_path(input);
+  return !!path && !/^([\\/]|[A-Za-z]:)/.test(path);
+};
+
+// Why a run's commit doesn't have its input as it is (qaboard/git.py INPUT_GIT_STATES): it can't be reproduced from it
+export const input_git_labels = {
+  outside: ['input outside the repository', "Its input isn't in the repository: the commit doesn't have it."],
+  ignored: ['input not in git', "Its input is ignored by git (.gitignore): the commit doesn't have it."],
+  untracked: ['input not committed', "Its input wasn't committed: the commit doesn't have it."],
+  modified: ['input changed', "Its input had changes that weren't committed: the commit has another version of it."],
 };
 
 // "night/IMG_0042.raw" => "IMG_0042.raw"

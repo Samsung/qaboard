@@ -23,6 +23,10 @@ qa run --input charts/slanted-edge.png
 
 - `database` is relative to the project's root, where *qaboard.yaml* is, or absolute, e.g. `/mnt/datasets`. Give a
   `linux` and a `windows` path when the folder is mounted at different places. Without `database`, it's `/`.
+- A relative `database` keeps inputs in your repository: QA-Board doesn't keep them, a run's commit does. `qa run`
+  warns when an input isn't committed as it is (untracked, ignored by git, changed, or outside the repository): that
+  run can't be reproduced from its commit, and the web app tags it. Commit the inputs, or keep large data in an
+  absolute `database`, which also gives them thumbnails on the Inputs page.
 - `{project}`, `{subproject}` and environment variables like `$DATASETS` are replaced in it.
 - An absolute input path works too: `qa run --input /mnt/datasets/images/A.jpg`.
 - `qa --database <folder> run ...` uses another database for one command.

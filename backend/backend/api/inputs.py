@@ -99,8 +99,10 @@ def list_inputs():
     # Every match, not a page: as many as a collection's version can have. More: the web app asks to narrow the filters.
     found = catalog.list_input_ids(readable_scope(project_id), filters, sort, cap=MAX_INPUTS)
     return jsonify({**found, "max": MAX_INPUTS})
+  # facets=folders|metadata: the counts only, the web app asks for pages apart
   found = catalog.list_inputs(readable_scope(project_id), filters, sort, limit, offset, with_facets=with_facets,
-                              with_metadata=not only_folders, with_folders=not only_metadata)
+                              with_metadata=not only_folders, with_folders=not only_metadata,
+                              with_page=not (only_folders or only_metadata), cached=True)
   # which batch-file filters were applied: scripts check it, servers before them ignored `only`/`exclude` (qaboard.inputs.find)
   matched = [name for name in ('only', 'exclude') if getattr(filters, name)]
   return jsonify({**found, "inputs": [serialize_input(row, project_id) for row in found['inputs']], "limit": limit, "offset": offset, "matched": matched})
@@ -157,6 +159,9 @@ def add_inputs():
       "databases": sorted({row['database'] for row in new})[:10], "paths": [row['path'] for row in new[:20]],
     })
   db_session.commit()
+  if with_metadata:
+    # the Inputs page's cached facets: after the commit (input_catalog.metadata_changed)
+    catalog.metadata_changed(project_id)
   # their grid thumbnails, in the background: the first visit of their folder doesn't wait for decodes
   warm_thumbnails(new)
   return jsonify({
@@ -200,6 +205,8 @@ def serialize_run(row) -> dict:
     'is_pending': bool(row.get('is_pending')),
     'is_running': bool(row.get('is_running')),
     'output_dir_url': output_dir_url,
+    # its input is in the repository, and its commit doesn't have it as it is (qaboard/git.py INPUT_GIT_STATES)
+    'input_git': row.get('input_git'),
   }
 
 
@@ -303,7 +310,7 @@ def input_path(input_id):
     return None, None, input_not_found(project_id)
   absolute = input_file(row['database'], row['path'])
   if absolute is None:
-    return None, None, (jsonify({"error": "This input isn't a file the server reads: its database isn't an absolute path.", "reason": "not_a_file"}), 404)
+    return None, None, (jsonify({"error": "This input is in the project's repository (its database is relative): the server doesn't read it.", "reason": "not_a_file"}), 404)
   # the file browser's rules: only files in the storage, that the user can read
   path, denied = readable_file(f"/s{quote(absolute)}")
   if denied:

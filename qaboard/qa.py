@@ -376,13 +376,14 @@ def run(ctx, input_path, output_path, keep_previous, no_postprocess, forwarded_a
           # what the run uses of its machine, sent with heartbeats and its end, plotted from system.series.json
           start_system_metrics(run_context)
           start_local_changes(run_context)
+          input_git = input_in_git(ctx.obj["database"], run_context)
           qa_run_data = None
           if not ctx.obj['offline']:
               # heartbeat: we say every few minutes that the run still runs, else the server fails it (qaboard/heartbeat.py)
               # The collection of the run's input: `qa batch` says it (or that there's none) when it creates the run
               # (run_context.obj). Runs send nothing about it, not to erase it, whatever the runner forwards.
               qa_run_data = notify_qa_database(**{k: v for k, v in ctx.obj.items() if k not in RUN_DATA_FIELDS}, is_pending=True, is_running=True, keep_previous=keep_previous, heartbeat=True,
-                                               data={**attempts.kept_logs_data(run_context.output_dir), **local_changes_data()})
+                                               data={**attempts.kept_logs_data(run_context.output_dir), **local_changes_data(), **input_git})
               if qa_run_data:
                 run_context.id = qa_run_data["id"]
                 run_reporter(run_context).start(run_context.id)
@@ -604,6 +605,21 @@ def restore_local_changes(previous):
     os.environ.pop(local_changes.ENV_STATE, None)
   else:
     os.environ[local_changes.ENV_STATE] = previous
+
+
+def input_in_git(database, run_context) -> dict:
+  """
+  For inputs in the repository (a relative database): warns when the run's commit doesn't have the input as it is
+  (git.input_git_state), and what the server keeps as data.input_git, null when it does (it forgets an older state)
+  """
+  from .config import is_in_git_repo, repo_root
+  from .git import input_git_state, input_git_warning
+  if database is None or Path(database).is_absolute() or not is_in_git_repo:
+    return {}
+  state = input_git_state(Path(run_context.database) / run_context.rel_input_path, repo_root)
+  if state:
+    ui.warning(input_git_warning(state, run_context.rel_input_path))
+  return {"input_git": state}
 
 
 def local_changes_data() -> dict:

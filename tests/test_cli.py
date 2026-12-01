@@ -586,6 +586,30 @@ class TestQaCli(unittest.TestCase):
     assert result.exit_code == 0, result.output
     assert sent and all(s == {} for s in sent), sent
 
+  def test_runs_say_when_their_commit_lacks_their_input(self):
+    """Inputs in the repository (a relative database) that aren't committed: qa warns, and tells the server"""
+    import sys
+    import tempfile
+    from unittest import mock
+    sent = []
+    def notify(**kwargs):
+      if 'input_git' in (kwargs.get('data') or {}):
+        sent.append(kwargs['data']['input_git'])
+      return None
+    untracked = Path('cli_tests/untracked.jpg')
+    shutil.copy('cli_tests/a.jpg', untracked)
+    self.addCleanup(untracked.unlink)
+    with tempfile.TemporaryDirectory() as storage, self.bit_accuracy_env(storage, QA_OFFLINE='false', QABOARD_URL='http://127.0.0.1:9'):
+      self.qa('get', 'project') # loads the modules we patch
+      with mock.patch.object(sys.modules['qaboard.qa'], 'notify_qa_database', side_effect=notify):
+        committed = self.qa('--share', 'run', '-i', 'cli_tests/a.jpg', 'echo hi', reload_modules=False)
+        new = self.qa('--share', 'run', '-i', str(untracked), 'echo hi', reload_modules=False)
+    assert committed.exit_code == 0 and new.exit_code == 0, (committed.output, new.output)
+    assert "can't be reproduced" not in committed.output
+    assert "untracked.jpg isn't committed" in new.output and "can't be reproduced from its commit" in new.output
+    # null: the server forgets what an earlier run of the input said
+    self.assertEqual(sent, [None, 'untracked'])
+
   def test_batch_runs_file(self):
     import tempfile
     database = str(Path().resolve())

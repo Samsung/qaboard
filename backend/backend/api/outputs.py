@@ -28,7 +28,7 @@ from ..metrics_definitions import save_metrics_definitions
 from ..notifications.batches import on_run_ended
 from ..tokens import end_batch_token
 from ..attempts import record_attempt
-from ..input_catalog import record_run_in_savepoint
+from ..input_catalog import record_run_in_savepoint, metadata_changed as input_metadata_changed_in
 from ..access import invalid_project
 from ..audit import audit, capped, diff
 from .auth import login_required, is_authorized_user, ingest_access, forbidden_project, require_project_access
@@ -71,6 +71,10 @@ def checked_resources(resources) -> Optional[dict]:
     return None
 
 
+# qaboard/git.py INPUT_GIT_STATES: why a run's commit doesn't have its input, when the input is in the repository
+INPUT_GIT_STATES = ('outside', 'ignored', 'untracked', 'modified')
+
+
 def update_run_data(output, data: dict) -> None:
   """Saves what a run says in `data`, but what only the server sets. Ignores a `resources` that doesn't look like one"""
   kept = {k: v for k, v in data.items() if k not in SERVER_KEYS}
@@ -78,8 +82,11 @@ def update_run_data(output, data: dict) -> None:
     del kept['resources']
   # as much as the server allows of how the run's code differs from its commit (backend/local_changes.py)
   local_changes.allowed_data(kept)
+  # whether the run's commit has its input (in the repository) as it is: one of qaboard/git.py INPUT_GIT_STATES, null when it does
+  if kept.get('input_git') is not None and kept['input_git'] not in INPUT_GIT_STATES:
+    del kept['input_git']
   # a run started without a collection says so with nulls (qaboard/payloads.py RUN_DATA_FIELDS): it forgets the one of before
-  for key in ('collection', 'collection_version', 'collection_id'):
+  for key in ('collection', 'collection_version', 'collection_id', 'input_git'):
     if key in kept and kept[key] is None:
       del kept[key]
       output.data.pop(key, None)
@@ -701,7 +708,9 @@ def new_output_webhook():
     database=data['database'],
     autocommit=True,
   )
-  if data.get('input_metadata'):
+  # Runs send their input's metadata every time: written only when it changes (else a write, and a dead row, per run)
+  input_metadata_changed = bool(data.get('input_metadata')) and (test_input.data or {}).get('metadata') != data['input_metadata']
+  if input_metadata_changed:
     test_input.data['metadata'] = data['input_metadata']
     flag_modified(test_input, "data")
 
@@ -825,6 +834,9 @@ def new_output_webhook():
   if is_new_output:
     record_run_in_savepoint(db_session, test_input.id, ci_commit.project_id, new_output=True)
   db_session.commit()
+  if input_metadata_changed:
+    # the Inputs page's cached facets (input_catalog.facets_version). Other projects with the input: FACETS_TTL late.
+    input_metadata_changed_in(ci_commit.project_id)
   if not output.is_pending:
     # maybe the batch's last run: users may want to know
     on_run_ended(db_session, output.data.get('root_command_id'))

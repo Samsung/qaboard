@@ -1074,7 +1074,7 @@ paths:
         - {name: database, in: query, description: Only the inputs of this database., schema: {type: string}}
         - {name: live, in: query, description: "`1` (default): hides the inputs whose runs were all deleted (inputs added without runs stay). `0`: all.", schema: {type: string, enum: ["0", "1"], default: "1"}}
         - {name: sort, in: query, description: "`last_run`: the latest used first (default). `first_run`: the latest first used or added first. `runs`: the most runs first. `path`, `path_desc`: by full path. `name`: by file name. `meta:<key>`, `meta_desc:<key>`: by a key of the metadata, numbers (also written as text) in their order, then text, the inputs without the key last.", schema: {type: string, default: last_run}, example: "meta_desc:iso"}
-        - {name: facets, in: query, description: "`1`: count `total`, `databases`, `folders` and `metadata`. Default: on the first page only. `folders`: `total`, `root`, `location`, `here` and `folders` only (`databases` and `metadata` are null): cheaper, for a tree that asks for the folders of each folder it opens. `metadata`: all but `folders` and `here`. Counting reads every matching input (its metadata is the slowest): clients that show the inputs first ask for pages with `0`, and for the counts apart.", schema: {type: string, enum: ["0", "1", folders, metadata]}}
+        - {name: facets, in: query, description: "`1`: count `total`, `databases`, `folders` and `metadata`. Default: on the first page only. `folders`: `total`, `root`, `location`, `here` and `folders` only (`databases` and `metadata` are null): cheaper, for a tree that asks for the folders of each folder it opens. `metadata`: all but `folders` and `here`. With `folders` or `metadata`, `inputs` is empty: the counts only. Counting reads every matching input (its metadata is the slowest): clients that show the inputs first ask for pages with `0`, and for the counts apart.", schema: {type: string, enum: ["0", "1", folders, metadata]}}
         - {name: fields, in: query, description: "`id`: only the ids of every input that matches, not a page (see above).", schema: {type: string, enum: [id]}}
         - $ref: "#/components/parameters/pageLimit"
         - $ref: "#/components/parameters/offset"
@@ -2913,6 +2913,7 @@ components:
         is_pending: {type: boolean}
         is_running: {type: boolean}
         output_dir_url: {type: [string, "null"]}
+        input_git: {type: [string, "null"], enum: [outside, ignored, untracked, modified, null], description: "The input is in the repository (a relative database) and the run's commit doesn't have it as it is: the run can't be reproduced from its commit. `null` otherwise."}
 
     UserRef:
       type: [object, "null"]

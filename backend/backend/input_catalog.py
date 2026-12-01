@@ -14,6 +14,7 @@ import datetime
 import math
 from typing import Dict, Iterable, List, Optional, Sequence, Union
 
+from .hybrid_cache import hybrid_cache, redis_client
 from .input_collections import like_escape, MAX_RUNS
 
 
@@ -113,6 +114,14 @@ def scope_sql(projects: Sequence[str]) -> str:
   """
 
 
+# The inputs of the scope `s`, as `ti`: one lookup by id per input of the scope (OFFSET 0 keeps PostgreSQL from turning
+# it into a join). Joined, PostgreSQL read every input of every project (test_inputs is global) and filtered them
+# before keeping the scope's: the cost grew with the whole server's inputs, not the project's (~100 ms for 220k).
+SCOPE_INPUTS = """s CROSS JOIN LATERAL (
+  SELECT t.id, t.database, t.path, t.data, t.meta, t.full_path FROM test_inputs t WHERE t.id = s.test_input_id OFFSET 0
+) ti"""
+
+
 def projects_params(projects: Sequence[str]) -> dict:
   return {"projects": list(projects), "project_0": projects[0]}
 
@@ -121,21 +130,31 @@ def projects_params(projects: Sequence[str]) -> dict:
 # the partial index ix_outputs_live_test_input_id_batch_id (test_input_id, batch_id) WHERE deleted IS NOT TRUE, index only.
 # Never by outputs.test_input_id alone: an input with millions of runs in other projects would read them all (seconds).
 # Measured on 7.6M outputs, an input with 2.3M runs elsewhere and only deleted runs in scope: 3 ms (2.2 s by test_input_id).
-LIVE = """EXISTS (
+# On the scope's `s.test_input_id`, not the input's `ti.id`: PostgreSQL then checks it on the scope's rows, before it
+# looks up their inputs (SCOPE_INPUTS). On `ti.id`, once per input after the lookup: 25 times slower (20k inputs: 1.5 s).
+def live_sql(test_input_id: str = 's.test_input_id') -> str:
+  """Whether runs of the scope that weren't deleted used the input `test_input_id` (see above)"""
+  return f"""EXISTS (
   SELECT 1 FROM ci_commits c JOIN batches b ON b.ci_commit_id = c.id JOIN outputs o ON o.batch_id = b.id
-  WHERE c.project_id = ANY(:projects) AND o.test_input_id = ti.id AND o.deleted IS NOT TRUE
+  WHERE c.project_id = ANY(:projects) AND o.test_input_id = {test_input_id} AND o.deleted IS NOT TRUE
 )"""
 
 
-# The full path of an input of `ti`, what users see: its database and its path joined (input_collections.full_path)
+LIVE = live_sql()
+
+
+# The full path of an input of `ti`, what users see: its database and its path joined (input_collections.full_path).
+# A stored column (models/TestInput.py): computed again for every row and pass, it cost ~4 times more.
 def full_path_sql(alias: str = 'ti') -> str:
-  return (f"(CASE WHEN {alias}.database IN ('', '.') THEN {alias}.path "
-          f"ELSE rtrim({alias}.database, '/') || '/' || ltrim({alias}.path, '/') END)")
+  return f"{alias}.full_path"
 
 
 def metadata_sql(alias: str = 'ti') -> str:
-  """data.metadata of `ti`, as jsonb"""
-  return f"({alias}.data::jsonb -> 'metadata')"
+  """
+  data.metadata of `ti`, as jsonb, NULL unless it's an object: a stored column (models/TestInput.py). `data` is json:
+  `data::jsonb` parsed every input's data again in every pass, ~6 times slower.
+  """
+  return f"{alias}.meta"
 
 
 class InputFilters:
@@ -169,6 +188,17 @@ class InputFilters:
     self.metadata = dict(metadata or {})
     self.meta_keys = list(self.metadata)
 
+  def key(self) -> str:
+    """The filters as JSON, e.g. to cache what they match (from_key gives them back)"""
+    import json
+    return json.dumps({"tokens": self.tokens, "folder": self.folder, "database": self.database, "live": self.live,
+                       "metadata": self.metadata, "prefix": self.prefix, "only": self.only, "exclude": self.exclude}, sort_keys=True)
+
+  @classmethod
+  def from_key(cls, key: str) -> 'InputFilters':
+    import json
+    return cls(**json.loads(key))
+
   def params(self) -> dict:
     params = {f"token_{i}": f"%{like_escape(token)}%" for i, token in enumerate(self.tokens)}
     if self.folder:
@@ -189,10 +219,11 @@ class InputFilters:
         params[f'{p}_values_{i}'] = list(wanted)
     return {**params, **self.match_params}
 
-  def search(self) -> List[str]:
+  def search(self, live: bool = True) -> List[str]:
+    """The search and the live filter. Without `live`: the search only (list_inputs checks it after sorting)"""
     # the full path: users search what they see, the database's folders too
     clauses = [f"{full_path_sql()} ILIKE :token_{i} ESCAPE '\\'" for i in range(len(self.tokens))]
-    if self.live:
+    if self.live and live:
       # on the scope `s`: inputs added before any run have none to delete
       clauses.append(f"(s.fewest_runs = 0 OR {LIVE})")
     return clauses
@@ -313,7 +344,8 @@ METADATA_LOG_RATIO = 10
 
 
 def list_inputs(projects: Sequence[str], filters: InputFilters, sort: str = 'last_run', limit: int = 100, offset: int = 0,
-                with_facets: Optional[bool] = None, with_metadata: bool = True, with_folders: bool = True) -> dict:
+                with_facets: Optional[bool] = None, with_metadata: bool = True, with_folders: bool = True,
+                with_page: bool = True, cached: bool = False) -> dict:
   """
   {inputs, total, root, location, here, folders: [{folder, name, count}], databases: [{database, count}], metadata}:
   a page of the inputs of the projects, and what to narrow them with.
@@ -326,25 +358,91 @@ def list_inputs(projects: Sequence[str], filters: InputFilters, sort: str = 'las
   only (`with_facets` None: offset == 0), and are None on the next ones. Without `with_metadata`, `databases` and
   `metadata` are None: the folders only, for a tree of folders that asks for each folder it opens. Without
   `with_folders`, `folders` and `here` are None: the web app asks for the count and the folders (fast) apart from
-  the metadata (slow).
+  the metadata (slow). Without `with_page`, `inputs` is empty: the facets only (a page sorts every match: with
+  subprojects, as long as the facets). `cached`: the facets may come from cached_facets (the API's).
   """
   order, order_params = order_sql(sort)
   params = {**projects_params(projects), **filters.params(), "limit": limit, "offset": offset}
   scope = scope_sql(projects)
-  page = rows_of(f"""
-    WITH s AS ({scope})
-    SELECT {INPUT_COLUMNS}
-    FROM s JOIN test_inputs ti ON ti.id = s.test_input_id
-    {where(filters.search() + filters.narrow())}
-    ORDER BY {order}
-    LIMIT :limit OFFSET :offset
-  """, {**params, **order_params})
+  if not with_page:
+    page = []
+  elif not filters.live:
+    page = rows_of(f"""
+      WITH s AS ({scope})
+      SELECT {INPUT_COLUMNS}
+      FROM {SCOPE_INPUTS}
+      {where(filters.search() + filters.narrow())}
+      ORDER BY {order}
+      LIMIT :limit OFFSET :offset
+    """, {**params, **order_params})
+  else:
+    # Sorted first, then the live filter on the sorted inputs until the page is full: the filter costs a lookup per
+    # input, and the sort needs every input in scope (with subprojects, they're aggregated first): filtered first,
+    # every input was looked up (20k inputs: 0.3 s for a page of 200). OFFSET 0 keeps the filter out of the subquery,
+    # whose order the filter and the LIMIT keep.
+    page = rows_of(f"""
+      WITH s AS ({scope})
+      SELECT p.id, p.database, p.path, p.data, p.first_run_at, p.last_run_at, p.runs FROM (
+        SELECT {INPUT_COLUMNS}, s.fewest_runs, s.test_input_id
+        FROM {SCOPE_INPUTS}
+        {where(filters.search(live=False) + filters.narrow())}
+        ORDER BY {order}
+        OFFSET 0
+      ) p
+      WHERE p.fewest_runs = 0 OR {live_sql('p.test_input_id')}
+      LIMIT :limit OFFSET :offset
+    """, {**params, **order_params})
   if with_facets is None:
     with_facets = offset == 0
   if not with_facets:
     return {"inputs": page, "total": None, "databases": None, "folders": None, "root": None, "location": None,
             "here": None, "metadata": None}
-  return {"inputs": page, **facets_of(scope, params, filters, with_metadata, with_folders)}
+  if cached:
+    facets = cached_facets(tuple(projects), filters.key(), with_metadata, with_folders, facets_version(projects))
+  else:
+    facets = facets_of(scope, params, filters, with_metadata, with_folders)
+  return {"inputs": page, **facets}
+
+
+# Facets are cached a few minutes, for the same filters on the same inputs: users come back to the page, to filters
+# they had, and everyone starts from the same unfiltered page, whose metadata facets are the slowest to count (they
+# count every key and value of every input, ~0.7 s for 20k inputs with 15 keys). `facets_version` says when they
+# change: inputs added (counted by id, not by run: a project's CI runs every few minutes on the same inputs), and
+# metadata changed (metadata_changed, a counter per project in Redis). Not when runs are deleted: the live filter's
+# counts are up to FACETS_TTL late.
+FACETS_TTL = 300
+METADATA_GENERATION = "qaboard:inputs:metadata-generation:{}"
+
+
+def facets_version(projects: Sequence[str]) -> tuple:
+  """What the facets of the projects' inputs depend on, besides the filters: cheap (an index scan of input_projects)"""
+  row = one_of("SELECT count(*) AS n, max(test_input_id) AS last FROM input_projects WHERE project_id = ANY(:projects)",
+               {"projects": list(projects)}) or {}
+  generations: Optional[tuple] = None
+  try:
+    generations = tuple(redis_client.mget([METADATA_GENERATION.format(p) for p in projects]))
+  except Exception:
+    # without Redis, only this thread caches: for FACETS_TTL, without seeing metadata changes
+    pass
+  return (int(row.get('n') or 0), row.get('last'), generations)
+
+
+def metadata_changed(project_id: str):
+  """
+  The metadata of inputs of the project changed: their cached facets are stale. After the change is committed, else
+  a request in between would cache what was there before. Best effort: without Redis, they're stale for FACETS_TTL.
+  """
+  try:
+    redis_client.incr(METADATA_GENERATION.format(project_id))
+  except Exception:
+    pass
+
+
+@hybrid_cache(ttl=FACETS_TTL, maxsize=64)
+def cached_facets(projects: tuple, filters_key: str, with_metadata: bool, with_folders: bool, version: tuple) -> dict:
+  """facets_of, cached: the arguments are the key (`version`: facets_version)"""
+  filters = InputFilters.from_key(filters_key)
+  return facets_of(scope_sql(projects), {**projects_params(projects), **filters.params()}, filters, with_metadata, with_folders)
 
 
 def matches_sql(scope: str, filters: InputFilters, with_meta: bool = True) -> str:
@@ -353,31 +451,80 @@ def matches_sql(scope: str, filters: InputFilters, with_meta: bool = True) -> st
   `with_meta` False: without their metadata (NULL), for queries that neither count nor filter by it: reading the
   inputs' JSON is the costly part (60k inputs: ~150 ms of ~250).
   """
-  meta = f"CASE WHEN jsonb_typeof({metadata_sql()}) = 'object' THEN {metadata_sql()} END" if with_meta else "CAST(NULL AS jsonb)"
+  meta = metadata_sql() if with_meta else "CAST(NULL AS jsonb)"
   return f"""
     WITH s AS ({scope}),
     m AS MATERIALIZED (
       SELECT ti.id, ti.database, ti.path, {full_path_sql()} AS full_path,
              {meta} AS meta
-      FROM s JOIN test_inputs ti ON ti.id = s.test_input_id
+      FROM {SCOPE_INPUTS}
       {where(filters.search())}
     )
   """
 
 
+# The deepest folder of the matches in the folder filter, in SQL (common_folder of the smallest and largest full
+# paths, bytewise), never above an absolute folder filter (:facet_folder, '' for none): the folders are counted under
+# it in the same query, which reads the matches once. Then `rest`: a match's full path under that location.
+LOCATION_CTES = """
+  ends AS (SELECT min(m.full_path COLLATE "C") AS a, max(m.full_path COLLATE "C") AS b FROM m {narrow}),
+  prefix AS (
+    SELECT CASE WHEN a = b THEN a ELSE left(a, (
+      SELECT coalesce(max(n), 0) FROM generate_series(1, least(length(a), length(b))) n WHERE left(a, n) = left(b, n)
+    )) END AS p FROM ends
+  ),
+  common AS (SELECT CASE WHEN p IS NULL OR strpos(p, '/') = 0 THEN '' ELSE regexp_replace(p, '/[^/]*$', '') END AS location FROM prefix),
+  loc AS (
+    SELECT CASE WHEN length(location) < length(CAST(:facet_folder AS text)) THEN CAST(:facet_folder AS text) ELSE location END AS location
+    FROM common
+  ),
+  under AS (
+    SELECT m.full_path, CASE WHEN loc.location = '' THEN ltrim(m.full_path, '/') ELSE substr(m.full_path, length(loc.location) + 2) END AS rest
+    FROM m CROSS JOIN loc
+    {under}
+  )
+"""
+
+
+def location_ctes(narrow: List[str]) -> str:
+  """LOCATION_CTES for the matches the filters `narrow` keep"""
+  under = narrow + ["(loc.location = '' OR left(m.full_path, length(loc.location) + 1) = loc.location || '/')"]
+  return LOCATION_CTES.format(narrow=where(narrow), under=where(under))
+
+
+def no_jit():
+  """
+  These queries are estimated costly (they read every input in scope), above jit_above_cost: PostgreSQL then compiles
+  them, every time, which costs more than it saves (~60-90 ms of ~800). For the rest of the request's transaction.
+  """
+  execute("SELECT set_config('jit', 'off', true)", {})
+
+
 def facets_of(scope: str, params: dict, filters: InputFilters, with_metadata: bool = True, with_folders: bool = True) -> dict:
-  # The search and live filters once, then the counts
-  matches = matches_sql(scope, filters)
-  # the queries that don't count the metadata read it only to filter by it
-  reads_meta = bool(filters.meta_keys or filters.matches)
-  light = matches if reads_meta else matches_sql(scope, filters, with_meta=False)
+  """
+  The facets in one query: the matches of the search and live filters are read once (the live filter costs one lookup
+  per input in scope), then counted for the total, the folders, the metadata and each filtered key.
+  """
+  reads_meta = with_metadata or bool(filters.meta_keys or filters.matches)
+  narrow = filters.narrow('m')
   # bytewise: the common prefix of the smallest and largest paths is that of every path (not with a language's collation)
   columns = [
-    f"(SELECT count(*) FROM m {where(filters.narrow('m'))}) AS total",
+    f"(SELECT count(*) FROM m {where(narrow)}) AS total",
     f"""(SELECT json_build_array(min(m.full_path COLLATE "C"), max(m.full_path COLLATE "C")) FROM m
          {where(filters.in_database('m') + filters.in_metadata('m'))}) AS root""",
-    f"""(SELECT json_build_array(min(m.full_path COLLATE "C"), max(m.full_path COLLATE "C")) FROM m {where(filters.narrow('m'))}) AS location""",
+    "(SELECT location FROM loc) AS location",
   ]
+  if with_folders:
+    # at the root (''): '/data/a.png' is in '/data', a relative database's 'inputs/a.png' in 'inputs'
+    columns += [
+      f"""(SELECT coalesce(json_agg(f), '[]') FROM (
+            SELECT split_part(u.rest, '/', 1) AS name, bool_or(u.full_path LIKE '/%') AS absolute, count(*) AS count FROM under u
+            WHERE strpos(u.rest, '/') > 0
+            GROUP BY 1, u.full_path LIKE '/%' ORDER BY 1 LIMIT {MAX_FOLDERS}
+          ) f) AS folders""",
+      "(SELECT count(*) FROM under u WHERE strpos(u.rest, '/') = 0) AS here",
+    ]
+  extra: dict = {"facet_folder": filters.folder if filters.folder.startswith('/') else ''}
   if with_metadata:
     columns += [
       f"""(SELECT coalesce(json_agg(d), '[]') FROM (
@@ -386,41 +533,31 @@ def facets_of(scope: str, params: dict, filters: InputFilters, with_metadata: bo
           ) d) AS databases""",
       f"(SELECT coalesce(json_agg(r), '[]') FROM (WITH {metadata_values_sql(filters)}) r) AS metadata",
     ]
-  facets = one_of(f"{matches if with_metadata else light} SELECT {', '.join(columns)}", params) or {}
+    # each filtered key's facet, counted without its own filter, on the same matches
+    for i, key in enumerate(filters.meta_keys):
+      sql, key_params = key_facet_sql(filters, key, f"k{i}")
+      columns.append(f"(SELECT coalesce(json_agg(r), '[]') FROM (WITH {sql}) r) AS key_facet_{i}")
+      extra.update(key_params)
+  no_jit()
+  facets = one_of(f"{matches_sql(scope, filters, with_meta=reads_meta)}, {location_ctes(narrow)} SELECT {', '.join(columns)}",
+                  {**params, **extra}) or {}
   root = common_folder(*(facets.get('root') or [None, None]))
-  location = common_folder(*(facets.get('location') or [None, None]))
-  # never above the folder users picked (a relative one has no full path: the location says where it is)
-  if filters.folder.startswith('/') and len(location) < len(filters.folder):
-    location = filters.folder
-  # at the root (''): '/data/a.png' is in '/data', a relative database's 'inputs/a.png' in 'inputs'
-  if location:
-    level = {**params, "location_like": like_escape(location) + '/%', "location_length": len(location) + 1}
-    rest, under = "substr(m.full_path, :location_length + 1)", ["m.full_path LIKE :location_like ESCAPE '\\'"]
-  else:
-    level, rest, under = params, "ltrim(m.full_path, '/')", []
-  folders = {} if not with_folders else one_of(f"""{light}
-    SELECT
-      (SELECT coalesce(json_agg(f), '[]') FROM (
-        SELECT split_part({rest}, '/', 1) AS name, bool_or(m.full_path LIKE '/%') AS absolute, count(*) AS count FROM m
-        {where(filters.narrow('m') + under + [f"strpos({rest}, '/') > 0"])}
-        GROUP BY 1, m.full_path LIKE '/%' ORDER BY 1 LIMIT {MAX_FOLDERS}
-      ) f) AS folders,
-      (SELECT count(*) FROM m {where(filters.narrow('m') + under + [f"strpos({rest}, '/') = 0"])}) AS here
-  """, level) or {}
+  location = facets.get('location') or ''
   def folder_of(f):
     return f"{location}/{f['name']}" if location else f"/{f['name']}" if f['absolute'] else f['name']
+  key_facets = {key: (facets.get(f'key_facet_{i}') or [None])[0] for i, key in enumerate(filters.meta_keys)} if with_metadata else {}
   return {
     "total": int(facets.get('total') or 0),
     "root": root,
     "location": location,
-    "here": int(folders.get('here') or 0) if with_folders else None,
-    "folders": [{"folder": folder_of(f), "name": f['name'], "count": int(f['count'])} for f in folders.get('folders') or []] if with_folders else None,
+    "here": int(facets.get('here') or 0) if with_folders else None,
+    "folders": [{"folder": folder_of(f), "name": f['name'], "count": int(f['count'])} for f in facets.get('folders') or []] if with_folders else None,
     "databases": [{"database": d['database'], "count": int(d['count'])} for d in facets.get('databases') or []] if with_metadata else None,
-    "metadata": metadata_facets(matches, params, filters, facets.get('metadata') or []) if with_metadata else None,
+    "metadata": metadata_facets(filters, facets.get('metadata') or [], key_facets) if with_metadata else None,
   }
 
 
-def metadata_values_sql(filters: InputFilters, key: bool = False, search: bool = False) -> str:
+def metadata_values_sql(filters: InputFilters, key: bool = False, search: bool = False, key_param: str = 'facet_key') -> str:
   """
   The CTEs (to follow a WITH) and the SELECT of one row per key of the data.metadata of `m`, the most common keys:
   (key, count, distinct, type, min, max, low, high, bins, values: [{value, count}] the most common, histogram: [{bin, count}]).
@@ -428,7 +565,7 @@ def metadata_values_sql(filters: InputFilters, key: bool = False, search: bool =
   (NUMERIC_TEXT) counts as a number, and `numbers_as_text` says some are. Numbers have their min and max, and a
   histogram of `bins` bins from `low` to `high` (the empty ones missing): from the distinct values, in the same pass.
   Positive numbers spanning decades (METADATA_LOG_RATIO) also have `log_histogram`, bins evenly spaced in log(value). With `key`, only the key :facet_key (`filters` are then the other keys' filters); with `search`, only its
-  values that contain :facet_like.
+  values that contain :facet_like. `key_param`: the name of the key's parameter, for several keys in one query.
   """
   clauses = filters.in_folder('m') + filters.in_database('m') + filters.in_metadata('m')
   # then, on the distinct values only: their text and their type
@@ -450,8 +587,8 @@ def metadata_values_sql(filters: InputFilters, key: bool = False, search: bool =
       {where(clauses)} GROUP BY 1, 2, 3
   """
   one_key = f"""
-      SELECT CAST(:facet_key AS text) AS key, m.meta ->> :facet_key AS value, jsonb_typeof(m.meta -> :facet_key) AS type, count(*) AS count
-      FROM m {where(clauses + ["jsonb_exists(m.meta, :facet_key)"])} GROUP BY 2, 3
+      SELECT CAST(:{key_param} AS text) AS key, m.meta ->> :{key_param} AS value, jsonb_typeof(m.meta -> :{key_param}) AS type, count(*) AS count
+      FROM m {where(clauses + [f"jsonb_exists(m.meta, :{key_param})"])} GROUP BY 2, 3
   """
   return f"""
     t AS ({one_key if key else every_key}),
@@ -557,31 +694,39 @@ def facet_of(row: dict) -> dict:
   return facet
 
 
-def key_facet(matches: str, params: dict, filters: InputFilters, key: str, search: Optional[str] = None) -> Optional[dict]:
+def key_facet_sql(filters: InputFilters, key: str, name: str, search: Optional[str] = None) -> tuple:
   """
-  The facet of `key` counted on the inputs the other keys' filters keep (users add values, or move their range); with
-  `search`, of its values that contain it. None when no input has it.
+  (CTEs and SELECT to follow a WITH, their parameters) of the facet of `key`, counted on the matches `m` that the other
+  keys' filters keep (users add values, or move their range); with `search`, of its values that contain it.
+  `name` makes its parameters unique in a query.
   """
-  others = InputFilters(folder=filters.folder, database=filters.database, prefix='other', only=filters.only, exclude=filters.exclude,
-                        metadata={k: v for k, v in filters.metadata.items() if k != key})
-  extra: dict = {"facet_key": key}
+  others = InputFilters(folder=filters.folder, database=filters.database, prefix=f'other_{name}', only=filters.only,
+                        exclude=filters.exclude, metadata={k: v for k, v in filters.metadata.items() if k != key})
+  params: dict = {**others.params(), f"facet_key_{name}": key}
   if search:
-    extra["facet_like"] = f"%{like_escape(search)}%"
-  sql = metadata_values_sql(others, key=True, search=bool(search))
-  rows = rows_of(f"{matches}, {sql}", {**params, **others.params(), **extra})
+    params["facet_like"] = f"%{like_escape(search)}%"
+  return metadata_values_sql(others, key=True, search=bool(search), key_param=f"facet_key_{name}"), params
+
+
+def key_facet(matches: str, params: dict, filters: InputFilters, key: str, search: Optional[str] = None) -> Optional[dict]:
+  """The facet of `key` (key_facet_sql) in a query of its own. None when no input has it."""
+  sql, key_params = key_facet_sql(filters, key, 'search', search)
+  no_jit()
+  rows = rows_of(f"{matches}, {sql}", {**params, **key_params})
   return facet_of(rows[0]) if rows else None
 
 
-def metadata_facets(matches: str, params: dict, filters: InputFilters, rows: List[dict]) -> List[dict]:
+def metadata_facets(filters: InputFilters, rows: List[dict], key_facets: Dict[str, Optional[dict]]) -> List[dict]:
   """
   [{key, count, distinct, type, values: [{value, count}], (numbers) min, max, histogram}]: the keys of the matches'
   data.metadata, the most common first, with their most common values, from `rows` (metadata_values_sql, counted with
-  every filter). A key with a filter is counted without it (key_facet: one more query per filtered key).
+  every filter). A key with a filter is counted without it: `key_facets` (key_facet_sql's rows, None when no input has it).
   """
   facets: Dict[str, dict] = {row['key']: facet_of(row) for row in rows}
   for key in filters.meta_keys:
     # the filtered keys too, when nothing has them anymore: users can remove their filter
-    facets[key] = key_facet(matches, params, filters, key) or {"key": key, "count": 0, "distinct": 0, "type": "mixed", "values": []}
+    row = key_facets.get(key)
+    facets[key] = facet_of(row) if row else {"key": key, "count": 0, "distinct": 0, "type": "mixed", "values": []}
   return sorted(facets.values(), key=lambda f: (-f['count'], f['key']))
 
 
@@ -606,7 +751,7 @@ def list_input_ids(projects: Sequence[str], filters: InputFilters, sort: str = '
   rows = rows_of(f"""
     WITH s AS ({scope_sql(projects)})
     SELECT ti.id
-    FROM s JOIN test_inputs ti ON ti.id = s.test_input_id
+    FROM {SCOPE_INPUTS}
     {where(filters.search() + filters.narrow())}
     ORDER BY {order}
     LIMIT :limit
@@ -706,7 +851,7 @@ def input_runs(input_id: int, projects: Sequence[str], limit: int = MAX_RUNS) ->
            o.data->>'user' AS "user", coalesce(o.data->>'origin', b.origin) AS origin, o.created_date,
            coalesce(o.deleted, false) AS deleted, coalesce(o.is_failed, false) AS is_failed,
            coalesce(o.is_pending, false) AS is_pending, coalesce(o.is_running, false) AS is_running,
-           o.platform, o.configurations, o.output_dir_override
+           o.platform, o.configurations, o.output_dir_override, o.data->>'input_git' AS input_git
     FROM outputs o JOIN batches b ON b.id = o.batch_id JOIN ci_commits c ON c.id = b.ci_commit_id
     WHERE o.test_input_id = :id AND c.project_id = ANY(:projects)
     ORDER BY o.created_date DESC NULLS LAST, o.id DESC

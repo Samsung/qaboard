@@ -74,7 +74,7 @@ latest last run and the most runs: the app may have recorded runs before the mig
 of `input_projects` rows for the project or its subprojects (`project_id = P or project_id LIKE 'P/%'`, escaped).
 
 "Has live runs" (the default filter) is `EXISTS (ci_commits c JOIN batches JOIN outputs o WHERE project in scope AND
-o.test_input_id = ... AND NOT o.deleted)`, driven by the scope's batches: one index-only probe each in the partial
+o.test_input_id = s.test_input_id AND NOT o.deleted)` (see "Cost" below), driven by the scope's batches: one index-only probe each in the partial
 index `ix_outputs_live_test_input_id_batch_id` (`outputs (test_input_id, batch_id) WHERE deleted IS NOT TRUE`, built
 CONCURRENTLY by the migration). Measured on 7.6M outputs: an input with 2.3M runs in other projects and only deleted
 ones in scope answers in 3 ms (2.2 s when driven by `outputs.test_input_id`); a first page with 50k inputs in scope ~0.4 s.
@@ -170,9 +170,23 @@ without their database.
   sets the range to its bin); numbers with 3 values or fewer, text and true/false as values to tick (0/1 flags or two
   exposures are faster ticked than dragged); a filter in the URL decides (a link may tick numbers). The whole extent
   is no filter. Keys with more values than listed have a search box.
-- Cost: the facets read the matches twice and parse every input's `data` (json): ~0.4 s on 31k inputs, on the first
-  page only. The types and histograms add ~30 ms there: grouped by `jsonb_each_text` and `jsonb_typeof(meta -> key)`;
-  grouping by the jsonb values (`jsonb_each`) cost +50%, by their JSON text (`::text`) +130%.
+- Cost, measured on 20k inputs with 15 metadata keys in a project, 200k inputs and 2.3M runs in others (PostgreSQL 16):
+  - `test_inputs` stores `meta` (data.metadata as jsonb) and `full_path`, generated columns: `data` is `json`, and
+    `data::jsonb` parsed every input again in every pass (~300 ms per pass), the full path rebuilt per row ~150 ms.
+  - The scope drives the lookups (`SCOPE_INPUTS`, one by id per input of the scope): joined, PostgreSQL read every
+    input of every project, so the cost grew with the server, not the project.
+  - The live filter is on `s.test_input_id`, not `ti.id` (25 times faster, PostgreSQL then hashes the project's
+    live runs or checks the scope's rows first); pages sort first and check it until they're full.
+  - One query per facets request (the folders' location is computed in SQL, each filtered key's facet is a column),
+    without JIT (`no_jit`: these queries are estimated above `jit_above_cost`, compiling cost ~60-90 ms each time).
+    `facets=folders|metadata` answer no page.
+  - Then: a page 0.06-0.15 s, the count and folders 0.12-0.3 s, the metadata 0.2-0.6 s (1.2 s unfiltered with a
+    subproject: expanding and grouping 300k keys and values is ~0.5 s of it). Before: 1-1.6 s each.
+  - The facets are cached for 5 minutes (`cached_facets`), keyed by the filters and `facets_version`: how many
+    inputs the scope has, its latest input id, and a counter per project bumped when metadata changes (`POST
+    /inputs`, runs that send other metadata; other projects with the input see it within the TTL). Cached: ~20 ms.
+  - The metadata's types and histograms: grouped by `jsonb_each`'s text and type; grouping by the jsonb values cost
+    +50%, by their JSON text (`::text`) +130%.
 `Collection`: `{id, project, name, description, created_by: {id, user_name, full_name}, updated_by (who saved the latest version), created_at, updated_at,
 archived, latest_version, size, favorite, pinned_for, ref}` (`ref`: `name` or `project:name` when inherited).
 

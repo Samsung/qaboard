@@ -13,7 +13,7 @@ import { Button, Callout, Checkbox, Classes, Colors, Icon, Intent, Tag } from "@
 import { Link } from "../router";
 import { useUser, useSiteConfig } from "../hooks";
 import { click_selection, toggle_selection, select_all, move_focus, empty_selection } from "./gridSelection";
-import { input_name, thumbnail_url, full_path } from "./api";
+import { input_name, thumbnail_url, full_path, in_repository } from "./api";
 
 
 const min_tile = 168;
@@ -312,6 +312,8 @@ export const ThumbnailNotice = ({ problems }) => {
 const folder_label = input => full_path(input).split('/').slice(0, -1).filter(Boolean).slice(-2).join('/');
 // `folder: false`: without where it is (the page says it another way)
 export const default_input_meta = (input, { folder = true } = {}) => [
+  // relative paths: people don't guess they're in the project's repository
+  in_repository(input) ? 'in the repository' : null,
   // inputs added before any run: `qa inputs add`
   input.runs === 0 ? 'no runs yet' : input.runs !== undefined && input.runs !== null ? `${input.runs} run${input.runs === 1 ? '' : 's'}` : null,
   folder ? folder_label(input) : null,

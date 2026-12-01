@@ -10,7 +10,7 @@ import { Link } from "../router";
 import { errorMessage } from "../api/http";
 import { is_typing } from "../components/HelpSheet";
 import { path_segment, stringify_query } from "../selection";
-import { inputQuery, input_name, input_file_url, thumbnail_url, is_browser_image, full_path, collection_path, pretty_name } from "./api";
+import { inputQuery, input_name, input_file_url, thumbnail_url, is_browser_image, full_path, collection_path, pretty_name, in_repository, input_git_labels } from "./api";
 import { CopyPathButtons } from "./CopyPaths";
 import { thumbnail_retry, no_preview_reasons } from "./InputGrid";
 
@@ -323,6 +323,7 @@ const Runs = ({ project, input, onNavigate }) => {
           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{run.batch || 'default'}</span>
           {run.is_failed && <Tag minimal intent="danger">failed</Tag>}
           {run.deleted && <Tag minimal>deleted</Tag>}
+          {!!input_git_labels[run.input_git] && <Tag minimal intent="warning" title={`${input_git_labels[run.input_git][1]} This run can't be reproduced from its commit.`}>{input_git_labels[run.input_git][0]}</Tag>}
         </span>
         <span className="qa-viewer-run-meta" title={full_date(run.created_date)}>
           {[run.project !== project ? run.project : null, run.branch, run.user, run.origin, relative(run.created_date)].filter(Boolean).join(' · ')}
@@ -410,7 +411,7 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
         <span style={{ flex: 1 }}/>
         {!!onToggleSelected && input && <Checkbox style={{ margin: 0 }} checked={!!selected} onChange={() => onToggleSelected(index)} label="Selected"/>}
         {input && <CopyPathButtons paths={[full_path(input)]} variant="minimal"/>}
-        {input && <AnchorButton icon="download" text="File" variant="minimal" href={input_file_url(project, input)} target="_blank" rel="noopener noreferrer" title="Open the input's file"/>}
+        {input && !in_repository(input) && <AnchorButton icon="download" text="File" variant="minimal" href={input_file_url(project, input)} target="_blank" rel="noopener noreferrer" title="Open the input's file"/>}
       </header>
       <div className="qa-viewer-body">
         <div className="qa-viewer-main">
@@ -431,7 +432,13 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
           <section>
             <h2>Details</h2>
             <dl>
-              <dt>Path</dt><dd><code>{full_path(input).split(/(?<=[/\\])/).map((part, i) => <span key={i} className="qa-path-part">{part}</span>)}</code></dd>
+              <dt>Path</dt><dd>
+                <code>{full_path(input).split(/(?<=[/\\])/).map((part, i) => <span key={i} className="qa-path-part">{part}</span>)}</code>
+                {in_repository(input) && <p className={Classes.TEXT_MUTED} style={{ margin: '4px 0 0', fontSize: 12 }}>
+                  <Tag minimal icon="git-repo">in the repository</Tag> Relative to the folder of the project's <code>qaboard.yaml</code>, as it
+                  was at each run's commit. QA-Board doesn't keep these files: runs whose input wasn't committed can't be reproduced.
+                </p>}
+              </dd>
               {runs_count(input) !== null && <><dt>Runs</dt><dd>{runs_count(input).toLocaleString()}</dd></>}
               {/* added before any run (`qa inputs add`): its dates are when it was added */}
               {runs_count(input) === 0

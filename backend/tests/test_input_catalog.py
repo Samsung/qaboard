@@ -34,7 +34,11 @@ def db(monkeypatch):
       CREATE TEMPORARY TABLE users (id serial PRIMARY KEY, user_name text, full_name text) ON COMMIT DROP;
       CREATE TEMPORARY TABLE groups (id serial PRIMARY KEY, name text) ON COMMIT DROP;
       CREATE TEMPORARY TABLE group_members (id serial PRIMARY KEY, group_id integer, user_id integer) ON COMMIT DROP;
-      CREATE TEMPORARY TABLE test_inputs (id serial PRIMARY KEY, path text NOT NULL, database text NOT NULL, data json NOT NULL DEFAULT '{}', UNIQUE (database, path)) ON COMMIT DROP;
+      CREATE TEMPORARY TABLE test_inputs (
+        id serial PRIMARY KEY, path text NOT NULL, database text NOT NULL, data json NOT NULL DEFAULT '{}', UNIQUE (database, path),
+        meta jsonb GENERATED ALWAYS AS (CASE WHEN json_typeof(data -> 'metadata') = 'object' THEN (data -> 'metadata')::jsonb END) STORED,
+        full_path text GENERATED ALWAYS AS (CASE WHEN database IN ('', '.') THEN path ELSE rtrim(database, '/') || '/' || ltrim(path, '/') END) STORED
+      ) ON COMMIT DROP;
       CREATE TEMPORARY TABLE ci_commits (id serial PRIMARY KEY, hexsha text, project_id text REFERENCES projects (id), branch text) ON COMMIT DROP;
       CREATE TEMPORARY TABLE batches (id serial PRIMARY KEY, ci_commit_id integer, label text, origin text) ON COMMIT DROP;
       CREATE TEMPORARY TABLE outputs (
@@ -456,6 +460,53 @@ def test_only_the_folders(db, inputs):
   assert (found['metadata'], found['databases']) == (None, None)
   assert (found['total'], found['location'], found['here']) == (3, '/data/night', 1)
   assert found['folders'] == [{'folder': '/data/night/rain', 'name': 'rain', 'count': 2}]
+  # the web app asks for the counts apart from the pages: the same counts, without a page
+  counts = catalog.list_inputs(['a'], InputFilters(folder='/data/night'), limit=1, with_facets=True, with_metadata=False, with_page=False)
+  assert counts['inputs'] == [] and {k: v for k, v in counts.items() if k != 'inputs'} == {k: v for k, v in found.items() if k != 'inputs'}
+
+
+def test_pages_with_the_live_filter_keep_their_order(db, inputs):
+  """The live filter applies after the sort (list_inputs): pages are the sorted live inputs, with subprojects too"""
+  every = catalog.list_inputs(['a', 'a/b'], InputFilters(), sort='path', limit=100)['inputs']
+  paths = [f"{row['database']}/{row['path']}" for row in every]
+  assert paths == sorted(paths) and '/data/day/sun.png' not in paths and len(paths) == 5
+  pages = [catalog.list_inputs(['a', 'a/b'], InputFilters(), sort='path', limit=2, offset=offset)['inputs'] for offset in (0, 2, 4)]
+  assert [row['id'] for page in pages for row in page] == [row['id'] for row in every]
+
+
+def test_filters_are_a_key(db, inputs):
+  filters = InputFilters(tokens=['night'], folder='/data', live=False, metadata={'iso': {'min': 100, 'max': None}, 'city': ['Paris']},
+                         only={'iso': 100})
+  again = InputFilters.from_key(filters.key())
+  assert again.key() == filters.key()
+  assert (again.tokens, again.folder, again.live, again.metadata, again.only, again.exclude) == (['night'], '/data', False, filters.metadata, {'iso': 100}, None)
+
+
+class NoRedis:
+  """Redis, down: fails at once (unreachable, every call would wait for its timeout)"""
+  def __getattr__(self, name):
+    def fail(*args, **kwargs):
+      import redis
+      raise redis.ConnectionError("no redis in these tests")
+    return fail
+
+
+def test_cached_facets_follow_the_inputs(db, inputs, monkeypatch):
+  """The API's facets are cached for the same filters on the same inputs: new inputs change them at once"""
+  from backend import hybrid_cache
+  monkeypatch.setattr(hybrid_cache, 'redis_client', NoRedis())
+  monkeypatch.setattr(catalog, 'redis_client', NoRedis())
+  catalog.cached_facets.cache_clear()
+  try:
+    found = catalog.list_inputs(['a'], InputFilters(), limit=1, with_facets=True, cached=True)
+    assert found['total'] == 4
+    assert catalog.list_inputs(['a'], InputFilters(), limit=1, with_facets=True, cached=True) == found
+    add_run(db.cursor, 'a', add_input(db.cursor, 'night/new.png'))
+    assert catalog.list_inputs(['a'], InputFilters(), limit=1, with_facets=True, cached=True)['total'] == 5
+    # other filters: other facets
+    assert catalog.list_inputs(['a'], InputFilters(tokens=['rain']), limit=1, with_facets=True, cached=True)['total'] == 2
+  finally:
+    catalog.cached_facets.cache_clear()
 
 
 def test_what_uses_an_input(db, inputs):

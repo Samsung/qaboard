@@ -232,11 +232,27 @@ Design: `docs/design/inputs-and-collections.md`.
   again when a filter changes): fine for a few open folders, slow with dozens on 100k inputs. [S, perf]
 - `?database=` still filters (older links), but the web app no longer offers it, nor shows databases: only full
   paths and their folders. Remove the parameter and the `databases` facet once no link uses them. [S, API]
-- Counting is slow because every matching input's `data` json is parsed: on 60k inputs with 7 keys, a page takes
-  0.15 s, the count and folders 0.5 s, the metadata facets 1.2 s (0.35 s to read the inputs, 0.55 s to expand and
-  group their keys, the rest for the histograms), and each filtered key 0.3 s more. The web app shows the inputs,
-  then the count, then the metadata, each when it's there. Past ~100k inputs: metadata keys in their own table
-  (key, value, input), or facets cached per filters. [M, perf]
+- The metadata facets count every key and value of every match on each request (~0.5 s for 20k inputs with 15 keys,
+  most of the 1.2 s of an unfiltered first visit with a subproject; then cached 5 minutes, `cached_facets`). Past
+  ~100k inputs: precount per project (key, value, count) when inputs and metadata change, or an index-backed table
+  (key, value, input). Keys whose values are all different (capture ids) are listed like others: 20 values of 1 input
+  each, and most of the grouping's cost. Mark them (`distinct` = `count`) and offer only the search. [M, perf]
+- Cached facets (5 minutes) don't see runs deleted meanwhile (the live filter's counts), nor metadata changed by
+  another project on a shared input. [S, behaviour]
+- Inputs whose database is relative (`database: tests/data`, relative to the project's qaboard.yaml folder in the
+  repository) have no thumbnail or viewer (the server reads absolute paths only); the web app says they're "in the
+  repository", and `qa run` warns when the commit doesn't have the input as it is (`git.input_git_state`, the run's
+  `data.input_git`, a tag in the viewer's runs). Left: their identity is (database, path) across every project, and
+  across commits. Two repositories' `tests/data/a.png` are one input, with one metadata (global); one path is one input
+  at every commit, whatever its content then, so runs compared across commits may have run on different files.
+  Fix: name relative inputs by their project (a `database` like `repo:<project>/tests/data`, or a project column in
+  the unique key), with a migration that splits the shared rows by the projects that ran them, and collections'
+  members with them; and record the input's git blob id with each run (`git ls-files -s`, free) to tell when the
+  content changed between two runs compared. `qa` doesn't check LFS files that weren't fetched. [M, behaviour]
+- Inputs are never removed: `test_inputs` and `input_projects` rows stay when their runs are deleted, hard deletes
+  too. Projects that generate inputs (a new file, a unique name per run) pile up inputs nobody can run again, hidden
+  by the live filter but counted by it on every request: the facets' cost grows with the project's history, not
+  with what it has. Prune `input_projects` rows whose runs are all gone (not those of collections). [M, perf]
 - Metadata facets and the web app's ranges read text that looks like a number (`"800"`, `input_catalog.NUMERIC_TEXT`)
   as one, but batch files' `only: {iso: '>=800'}` (`match_sql`, like `qa batch`'s `iterators.match`) compare JSON
   numbers only: the same comparison gives two answers. Keys with a few other values (`"n/a"` among numbers) stay

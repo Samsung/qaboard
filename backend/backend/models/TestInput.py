@@ -3,7 +3,8 @@ Describes the inputs that runs use: a path relative to a database (a folder).
 """
 from pathlib import Path
 
-from sqlalchemy import Column, Integer, String, JSON
+from sqlalchemy import Column, Integer, String, JSON, Text, Computed
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy import UniqueConstraint
 from sqlalchemy.orm import relationship
 from sqlalchemy.orm.exc import NoResultFound
@@ -50,6 +51,11 @@ class TestInput(Base):
     return self.path.split('/')[-1]
 
   data = Column(JSON(), nullable=False, default=dict, server_default='{}')
+  # Stored, for the Inputs page's filters and facets (backend/input_catalog.py): data.metadata as jsonb (NULL unless
+  # it's an object), and the full path users see (database/path). PostgreSQL computes them: never write them.
+  # Same expressions as the migration d2f4a6c8e0b1.
+  meta = Column(JSONB(), Computed("CASE WHEN json_typeof(data -> 'metadata') = 'object' THEN (data -> 'metadata')::jsonb END", persisted=True))
+  full_path = Column(Text(), Computed("CASE WHEN database IN ('', '.') THEN path ELSE rtrim(database, '/') || '/' || ltrim(path, '/') END", persisted=True))
 
   @property
   def abs_path(self):

@@ -13,7 +13,7 @@ import { renderWithProviders, code } from '../../test-utils';
 import { toaster } from '../../toaster';
 import {
   inputsQuery, inputs_params, inputs_filters_from_query, collectionQuery, collectionInputsQuery, fetchMemberIds,
-  folder_children, in_folder, meta_sort, parse_meta_sort, sort_label, folder_from, foldersQuery, facetsQuery, exclude_meta, invert_meta, is_excluded, is_range, full_path, toggle_meta, stringify_meta, describe_filters, set_meta_range, describe_meta, format_number, parse_meta, normalize_folder, normalize_name, name_problem, collection_ref, parse_ref,
+  folder_children, in_folder, meta_sort, parse_meta_sort, sort_label, folder_from, foldersQuery, facetsQuery, exclude_meta, invert_meta, is_excluded, is_range, full_path, toggle_meta, stringify_meta, describe_filters, set_meta_range, describe_meta, format_number, parse_meta, normalize_folder, normalize_name, name_problem, collection_ref, parse_ref, in_repository,
   python_snippet, yaml_snippet, batch_name, next_members, organize_collections, collections_tree, pin_key, pin_label,
   is_pinned_for, thumbnail_url, input_file_url, is_browser_image, input_name, collection_path, inputs_path, database_label, setPin,
   selection_provenance, filters_key, fetchMatchingIds,
@@ -147,6 +147,7 @@ describe('helpers', () => {
     expect(default_input_meta({ runs: 0, database: '/data' })).toMatch(/^no runs yet · /);
     expect(default_input_meta({ runs: 1, database: '/data' })).toMatch(/^1 run · /);
     expect(default_input_meta({ runs: 3 })).toBe('3 runs');
+    expect(default_input_meta({ runs: 3, database: 'tests/data', path: 'a.png' }, { folder: false })).toBe('in the repository · 3 runs');
   });
 
   test("a selection's provenance, for its version's notes", () => {
@@ -187,6 +188,11 @@ describe('helpers', () => {
     expect(full_path({ database: '/data/', path: '/night/a.png' })).toBe('/data/night/a.png');
     expect(full_path({ database: '.', path: 'a.png' })).toBe('a.png');
     expect(full_path({ full_path: '/x/a.png', database: '/y', path: 'a.png' })).toBe('/x/a.png');
+    // relative databases: in the project's repository
+    expect(in_repository({ database: 'tests/data', path: 'a.png' })).toBe(true);
+    expect(in_repository({ database: '.', path: 'a.png' })).toBe(true);
+    for (const database of ['/data', 'C:/data', '//server/share', '\\\\server\\share']) expect(in_repository({ database, path: 'a.png' })).toBe(false);
+    expect(in_repository({})).toBe(false);
     expect(folder_from('/data/x/night/cam0/1.png', '/data/x')).toBe('night/cam0');
     expect(folder_from('/data/x/1.png', '/data/x')).toBe('');
     expect(folder_from('/data/x/1.png', '')).toBe('data/x');
