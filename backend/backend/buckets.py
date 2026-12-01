@@ -950,7 +950,9 @@ def external_id_for(scope: str, url: str) -> str:
   import hmac
   from backend import app
   key = str(app.config.get('SECRET_KEY') or '').encode()
-  return f"qaboard-{hmac.new(key, f'bucket-external-id\0{scope}\0{url}'.encode(), hashlib.sha256).hexdigest()[:32]}"
+  # (not one f-string: Python 3.11 takes no backslash inside an f-string's expression)
+  message = f"bucket-external-id\0{scope}\0{url}".encode()
+  return f"qaboard-{hmac.new(key, message, hashlib.sha256).hexdigest()[:32]}"
 
 
 def rows(scope: Optional[str] = None):
