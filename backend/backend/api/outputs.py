@@ -556,7 +556,9 @@ def upload_output_file(output_id, path):
   # a client that doesn't ask where files go (older `qa`) gets the bucket's limit here, before we receive the file
   if bucket is not None and offset is None and request.content_length > bucket.max_file_size and buckets.goes_to_bucket(bucket, path, request.content_length):
     return jsonify({"error": buckets.too_large_message(path, request.content_length, bucket.max_file_size), "reason": Reason.TOO_LARGE, "max_file_size": bucket.max_file_size}), 413
-  if refusal := quotas.admit(project_id, (submitted_by or {}).get('user_name'), request.content_length, 'server'):
+  # older `qa` send big files here, and we pass them on to the bucket: they count where they end up
+  relayed = bucket is not None and buckets.goes_to_bucket(bucket, path, request.content_length)
+  if refusal := quotas.admit(project_id, (submitted_by or {}).get('user_name'), request.content_length, 'bucket' if relayed else 'server', bucket=bucket if relayed else None, output_id=output.id):
     return jsonify({"error": refusal.message, "reason": Reason.QUOTA_EXCEEDED, **refusal.details}), 507
   started = time.monotonic()
   try:
@@ -661,7 +663,7 @@ def plan_upload(output_id):
         continue
       total += size
       planned[path] = (relative, size, sha256)
-    if refusal := quotas.admit(project_id, (submitted_by or {}).get('user_name'), total, 'bucket'):
+    if refusal := quotas.admit(project_id, (submitted_by or {}).get('user_name'), total, 'bucket', bucket=bucket, output_id=output.id):
       return jsonify({"error": refusal.message, "reason": Reason.QUOTA_EXCEEDED, **refusal.details}), 507
     signed, budget = {}, buckets.PLAN_MAX_PARTS
     for path, (relative, size, sha256) in planned.items():

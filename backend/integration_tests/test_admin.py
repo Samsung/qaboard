@@ -560,6 +560,7 @@ def test_settings_list(admin):
     'email.from', 'email.reply_to', 'email.domain', 'email.timezone', 'web.support_url', 'web.docs_root', 'web.avatar_url',
     'web.cli_requirements', 'web.webcde_installer', 'web.proxy_hosts', 'web.proxy_verify_tls', 'web.maintainers_contact', 'analytics.posthog_api_key', 'analytics.posthog_host',
     'storage.image_cache_gb', 'metrics.skip_aggregation', 'runs.local_changes', 'projects.create', 'namespaces.create',
+    'storage.quota_mode', 'storage.quota_warn_at', 'storage.price_per_tb_month', 'storage.currency',
   }
   groups = {g["id"] for g in admin.get('/api/v1/admin/settings').get_json()["groups"]}
   assert {s["group"] for s in settings.values()} <= groups

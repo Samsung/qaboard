@@ -78,7 +78,7 @@ class Reason:
   DIGEST_MISMATCH = 'digest_mismatch'
   TOO_LARGE = 'too_large'                                      # 413, with `max_file_size`
   STORAGE_FULL = 'storage_full'                                # 507
-  QUOTA_EXCEEDED = 'quota_exceeded'                            # 507: a storage quota of the project, its group or the user, with `scope`, `limit`, `used`
+  QUOTA_EXCEEDED = 'quota_exceeded'                            # 507: a storage quota of the user in the project, the user, the project or its group, with `scope` (member, user, project, group), `place`, `limit`, `used`, `needed`
   BUCKET_REFUSED = 'bucket_refused'                            # the project's bucket (Admin → Storage) refused a file, or can't be reached
   PATH_CONFLICT = 'path_conflict'                              # a file where there is a folder, or the other way
   OFFSET_MISMATCH = 'offset_mismatch'                          # 409 with the file's `size`: send it whole, or from there

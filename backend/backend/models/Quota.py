@@ -1,0 +1,75 @@
+"""
+Storage quotas: limits in bytes on what a project, a group of projects, a user, or a user in a project stores.
+Logic, who sets what and how limits combine: backend/quotas.py; design: docs/design/storage-quotas.md.
+"""
+from backend import clock
+
+from sqlalchemy.orm import relationship
+from sqlalchemy import Column, BigInteger, Integer, String, Text, DateTime, ForeignKey, UniqueConstraint, Index
+
+from backend.models import Base
+
+
+class StorageQuota(Base):
+  """One limit. Without a row, the most specific default applies (a row whose scope is a group or `*`)."""
+  __tablename__ = 'storage_quotas'
+  __table_args__ = (UniqueConstraint('subject', 'scope', 'user_name', 'place', name='uq_storage_quotas_subject'),)
+
+  id = Column(Integer, primary_key=True)
+  # project: each project `scope` names (a project id: that project; `team/` or `*`: the default of each project there)
+  # group:   the sum of the projects under `scope` (`team/`, or `*` for the server)
+  # user:    what `user_name` stores in all projects (`*`: the default for each user); scope is ''
+  # member:  what `user_name` stores in the project `scope` (`*`: the default for each of its users; with a scope
+  #          `team/` or `*`: the default for each user of each project there)
+  subject = Column(String(), nullable=False)
+  scope = Column(String(), nullable=False, default='', server_default='')
+  user_name = Column(String(), nullable=False, default='', server_default='')
+  # server: the storage the server provides (its disk, the buckets admins connected for a group or all projects)
+  # bucket: the bucket the project connected itself
+  place = Column(String(), nullable=False, default='server', server_default='server')
+  # NULL: no limit, whatever the defaults say
+  limit_bytes = Column(BigInteger, nullable=True)
+  note = Column(Text(), nullable=False, default='', server_default='')
+  updated_by = Column(String(), nullable=True)
+  updated_at = Column(DateTime, nullable=False, default=clock.utcnow)
+
+
+class StorageAdmission(Base):
+  """
+  What a run was allowed to send and storage_usage doesn't count yet: runs count there once they ended and said their
+  size. Kept by quotas.admit, removed when the run is counted (quotas.settle). Runs that never say their size
+  (crashed) keep theirs: an estimate of what they left.
+  """
+  __tablename__ = 'storage_admissions'
+
+  output_id = Column(Integer, ForeignKey('outputs.id', ondelete='CASCADE'), primary_key=True)
+  project_id = Column(String(), nullable=False)
+  user_name = Column(String(), nullable=False, default='', server_default='')
+  server_bytes = Column(BigInteger, nullable=False, default=0, server_default='0')
+  bucket_bytes = Column(BigInteger, nullable=False, default=0, server_default='0')
+  updated_at = Column(DateTime, nullable=False, default=clock.utcnow)
+
+  __table_args__ = (Index('ix_storage_admissions_project', 'project_id'), Index('ix_storage_admissions_user', 'user_name'))
+
+
+class QuotaRequest(Base):
+  """Someone asks for a bigger quota: owners decide for their project's users, admins for the rest"""
+  __tablename__ = 'quota_requests'
+
+  id = Column(Integer, primary_key=True)
+  user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+  user = relationship("User", foreign_keys=[user_id])
+  # the quota asked for: like StorageQuota's
+  subject = Column(String(), nullable=False)
+  scope = Column(String(), nullable=False, default='', server_default='')
+  user_name = Column(String(), nullable=False, default='', server_default='')
+  place = Column(String(), nullable=False, default='server', server_default='server')
+  requested_bytes = Column(BigInteger, nullable=False)
+  message = Column(Text(), nullable=False, default='', server_default='')
+  # pending, approved, denied, cancelled
+  status = Column(String(), nullable=False, default='pending', server_default='pending', index=True)
+  granted_bytes = Column(BigInteger, nullable=True)
+  answer = Column(Text(), nullable=False, default='', server_default='')
+  decided_by_id = Column(Integer, ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+  decided_at = Column(DateTime, nullable=True)
+  created_at = Column(DateTime, nullable=False, default=clock.utcnow)

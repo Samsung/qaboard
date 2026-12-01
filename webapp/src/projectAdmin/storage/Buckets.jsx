@@ -163,6 +163,8 @@ const form_of = (bucket, server) => {
     delete: bucket?.delete ?? true,
     // null: the server's default (server.default_max_file_size)
     max_file_size: bucket?.max_file_size ?? null,
+    // what a TB costs per month there, as text while it is typed: for cost estimates (the project's quotas)
+    price_per_tb_month: bucket?.price_per_tb_month != null ? String(bucket.price_per_tb_month) : '',
     addressing: bucket?.addressing ?? '',
     // runs' files, commits' artifacts, or both: buckets from before purposes are for runs
     purposes: bucket?.purposes ?? ['runs'],
@@ -179,6 +181,12 @@ const purposes = [
   { value: 'artifacts', label: "Commits' artifacts", help: <>What <code>qa save-artifacts</code> sends: the code and binaries batches started from QA-Board run. They usually need to stay longer than runs' files.</> },
   { value: 'both', label: "Both" },
 ];
+
+// null without a price: no cost estimate
+const price_of = text => {
+  const price = Number(String(text ?? '').trim().replace(',', '.'));
+  return String(text ?? '').trim() === '' || !Number.isFinite(price) || price < 0 ? null : price;
+};
 
 // What the server gets. A secret left empty isn't sent: the server keeps the one it has.
 export const body_of = (scope, form, bucket) => {
@@ -198,6 +206,8 @@ export const body_of = (scope, form, bucket) => {
     checksums: form.checksums,
     delete: form.delete,
     ...(form.max_file_size != null ? { max_file_size: form.max_file_size } : {}),
+    // null removes a price the bucket had
+    ...(price_of(form.price_per_tb_month) != null || bucket?.price_per_tb_month != null ? { price_per_tb_month: price_of(form.price_per_tb_month) } : {}),
     purposes: form.purposes,
   };
 };
@@ -438,6 +448,9 @@ export const BucketForm = ({ scope: given_scope, scopeEditable = false, server, 
           <p className={`${Classes.TEXT_MUTED} qa-note`}>Turn it off only if the storage refuses checksums.</p>
           <Switch checked={form.delete} onChange={e => update({ delete: e.target.checked })} label={purpose_choice(form.purposes) === 'runs' ? "QA-Board deletes the files of deleted runs" : purpose_choice(form.purposes) === 'artifacts' ? "QA-Board deletes the files of deleted artifacts" : "QA-Board deletes the files of deleted runs and artifacts"}/>
           <p className={`${Classes.TEXT_MUTED} qa-note`}>When off, the policy has no <code>s3:DeleteObject</code>: the bucket's lifecycle rules decide what goes.</p>
+          <FormGroup label="Price per TB per month" labelFor="bucket-price" labelInfo="(optional)" helperText={<>What 1000 GB cost you per month in this bucket, to show an estimate of what the project's files cost next to its quotas: QA-Board can't see your bill. List prices, for reference: about 23 USD on Amazon S3 Standard (us-east-1), 15 USD on Cloudflare R2.</>}>
+            <InputGroup id="bucket-price" value={form.price_per_tb_month} onChange={e => update({ price_per_tb_month: e.target.value })} inputMode="decimal" placeholder="e.g. 23" style={{ width: 140 }}/>
+          </FormGroup>
           <FormGroup label="Addressing style" labelFor="bucket-addressing">
             <HTMLSelect id="bucket-addressing" value={form.addressing} onChange={e => update({ addressing: e.target.value })} options={[
               { value: '', label: "Automatic" },

@@ -82,7 +82,8 @@ def run(params: dict, report: Reporter):
       milestones[project_id] = db_session.get(Project, project_id).milestone_batches
     runs = (db_session.query(Output).filter(Output.batch_id == batch_id, Output.deleted.isnot(True)))
     if owner is not None:
-      runs = runs.filter(func.coalesce(Output.data['user'].as_string(), '') == owner)
+      # like storage_usage.RUN_USER: the account that sent the run when the server knows it, else who it says
+      runs = runs.filter(func.coalesce(Output.data['submitted_by']['user_name'].as_string(), Output.data['user'].as_string(), '') == owner)
     runs = runs.all()
     context = {"project_id": project_id, "batch_id": batch_id}
     if batch.label in milestones[project_id].of_commit(project_id, commit.hexsha):

@@ -1,0 +1,103 @@
+# Storage quotas
+Limits on what projects and people store, set by admins and by projects' owners, with requests for more.
+Code: `backend/backend/quotas.py` (what a quota is, admission, usage), `backend/backend/api/quotas.py` (who sees and
+sets what), `backend/backend/models/Quota.py`, `webapp/src/quotas/`. User docs: `website/docs/user-guide/storage-quotas.mdx`,
+`website/docs/backend-admin/storage-quotas.mdx`. It replaces the plan in `bring-your-own-bucket.md` §6.
+
+## 1. What a quota is
+A limit in bytes on what a **subject** stores in a **place** (table `storage_quotas`: `subject`, `scope`, `user_name`,
+`place`, `limit_bytes`).
+
+| Subject | Counts | Rows |
+|---|---|---|
+| `project` | one project | `scope` = its id. A scope `team/` or `*` is the **default of each** project there |
+| `group` | the sum of the projects under `team/`, or `*` for the server | `scope` ends with `/`, or is `*` |
+| `user` | one person, all projects together | `user_name`, or `*`: the default of each person |
+| `member` | one person in one project | `scope` = the project, `user_name` or `*` (the project's default); with a scope `team/` or `*`, the admins' default for each person of each project there |
+
+| Place | Is | Whose limits |
+|---|---|---|
+| `server` | what the server provides: its disk, and the buckets admins connected for a group or all projects | admins |
+| `bucket` | the bucket a project connected itself (a `buckets` row whose scope is a project) | the project's owners |
+
+- **The most specific row wins**: a member's own limit, else their project's default, else the closest group's, else
+  `*`. `limit_bytes` NULL is "no limit", and wins over defaults too (to exempt a project). No row at all: no limit.
+- **A file must fit everywhere above it** (`quotas.checks`): the member, the user, the project, each group. The first
+  that is full is named in the refusal.
+
+## 2. Who decides: the self-service model
+Admins hand out shares, owners split theirs, and everyone can ask for more where they are limited.
+
+| | Admins | A project's owners (`project.access`) | Anyone who sends results |
+|---|---|---|---|
+| Defaults for every project and person, groups' limits | set | | |
+| A project's limit in the server's storage | set | **ask** admins | |
+| A person's limit for all their projects | set | | **ask** admins |
+| The default of the project's people, a person's limit in the project | set | **set**, and decide requests | **ask** owners |
+| The project's limit in its own bucket | set | **set** | |
+
+Owners can give a member more than the admins' default: the project's limit is what bounds the project. That is the
+point: admins size projects, they don't arbitrate between colleagues.
+
+Requests (`quota_requests`) name the limit wanted, not a difference; one pending request per person and limit; the
+decider approves that or another size, with a word. Emails go through `sign_in.access.notify` (owners, or admins and the
+access-request webhook), as for project access. Everything is in the audit log (`quota.*`, `quota_request.*`).
+
+## 3. Usage: what is counted
+`storage_usage` (per batch and user, kept by the jobs worker) gained `bucket_bytes` and `deleted_bucket_bytes`: what
+runs have in their project's own bucket (`data.storage_bucket`, measured by the server once files moved; before, the
+size the run said).
+
+- `server` usage = `bytes - bucket_bytes` (clamped at 0) `+ deleted_bytes`: live runs, and what deleted runs left on disk.
+- `bucket` usage = `bucket_bytes + deleted_bucket_bytes`.
+- Runs in a bucket admins provide count as `server`: the operator pays for it.
+- **Running runs**: a run only says its size when it ends. Until then, what it was allowed to send is in
+  `storage_admissions` (one row per run, written by the processes that admit, at most every 2 s each). The usage
+  refresh deletes the row once the run is counted (`quotas.settle`, in the same transaction). Runs that never say
+  their size (killed) keep their row: it is our only estimate of what they left.
+- **Whose a run is**: the account that sent it when the server knows it (`data.submitted_by`), else the name it
+  claims (`data.user`): `storage_usage.RUN_USER`. Admission knows the sender's account: counting by the claimed name
+  would let people spend a colleague's quota. The Storage usage page and "delete my runs" use the same rule.
+
+## 4. Admission
+`quotas.admit(project, user, size, where, bucket, output_id)`, called with exact sizes before any byte is received
+(the four call sites: a run's file, a run's upload plan, and the same for commits' artifacts).
+- No rows: returns at once, reads nothing.
+- Rows: per process, limits are cached 30 s and each subject's usage 60 s; what the process admits is added to its
+  view at once. Before refusing, usage is read again (someone may have deleted runs).
+- Plans are admitted as a whole (up to 1000 files): a run isn't half sent to a bucket.
+- A refusal is `507`, `reason: quota_exceeded`, with `scope` (member, user, project, group), `id`, `place`, `limit`,
+  `used`, `needed` and a message that says who is full and the two ways out. `qa` and the SDK already show it and
+  stop sending the run's files; the run itself goes on.
+- `storage.quota_mode` is `report` by default: everything is admitted (and counted), the pages show who is over.
+  Admins turn on `enforce` once their limits look right: setting a limit never starts refusing files by surprise.
+- A database error admits: quotas never break ingestion.
+
+**How exact.** Several processes can each admit up to what fits, within the 2 s before they see each other's
+admissions, and usage read up to 60 s ago: a limit can be overshot by what is sent in that window. It stops a runaway
+batch, it isn't a reservation system.
+
+**What it costs** (measured on the dev server, one process, December 2026):
+- no limit set on the server: nothing (one cached check, no query; the limits are re-read every 30 s);
+- limits set: ~11 µs per file, no query; per process, 2 small queries per subject a minute (indexed, but for groups:
+  `docs/warts.md`), and one upsert of what it admitted every 2 s while runs send files;
+- the first file after the caches expire: ~10 ms (9 queries);
+- the usage refresh the jobs worker already ran: one more `EXISTS` per run on the buckets' URLs, one `DELETE` on
+  `storage_admissions` (a row per running run), two more columns.
+
+## 5. Costs
+An estimate: `bytes × price`. The price is what people tell us, per TB per month: `storage.price_per_tb_month` for
+the server's storage, `price_per_tb_month` on each bucket (the form suggests list prices). We don't ask buckets:
+S3's API has no price, and a bill depends on storage classes, discounts, requests and egress we can't see. The UI says
+"an estimate, of storage alone".
+
+## 6. What isn't there
+- **Shared-storage runs** write without asking the server: quotas show them over, nothing refuses them. The storage's
+  own quotas do that.
+- **Commits' artifacts** are refused when a limit is full, but their size isn't counted (no size is kept per commit).
+- **Inputs, exports, thumbnails** aren't counted.
+- **No email when a quota gets nearly full**: people see it on Storage usage, owners on the project's Storage page,
+  admins on theirs. A Prometheus metric per project would let sites alert.
+- **Limits per group of people** (LDAP groups), and limits in time ("until March").
+- **`qa` doesn't show quotas**: only the refusal, when it happens.
+- Storage classes and lifecycle rules of buckets aren't read (cost estimates assume one price).

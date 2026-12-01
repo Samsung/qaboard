@@ -25,6 +25,7 @@ import { Rules } from "./Rules";
 import { ExportsView } from "./Exports";
 import { UntrackedView } from "./Untracked";
 import { UsersView } from "./Users";
+import { MyQuotas, QuotaBanner } from "../quotas/MyQuotas";
 
 
 export const views = [
@@ -36,6 +37,8 @@ export const views = [
   { id: 'folders', title: 'Folders', icon: 'folder-close' },
   { id: 'exports', title: 'Exports', icon: 'export' },
   { id: 'untracked', title: 'Not tracked', icon: 'search' },
+  // what the user can store, and asking for more (src/quotas/)
+  { id: 'quotas', title: 'Quotas', icon: 'dashboard' },
 ];
 
 const filter_keys = ['scope', 'user', 'project', 'folder', 'branch', 'older', 'search', 'sort', 'page', 'path'];
@@ -541,6 +544,7 @@ export const StorageUsage = ({ me, view, filters }) => {
       </Card>}
     </Summary>}
 
+    {view !== 'quotas' && <QuotaBanner project={filters.project} quotasUrl={storageUrl('quotas', { project: filters.project })}/>}
     <Deletions/>
     <Rules project={filters.project}/>
 
@@ -565,6 +569,7 @@ export const StorageUsage = ({ me, view, filters }) => {
       {selected_view.id === 'folders' && <FoldersView filters={filters} setFilters={setFilters} go={go} overview={overview} onDelete={setDeleting}/>}
       {selected_view.id === 'exports' && <ExportsView filters={filters} me={me}/>}
       {selected_view.id === 'untracked' && <UntrackedView me={me} filters={filters}/>}
+      {selected_view.id === 'quotas' && <MyQuotas project={filters.project} storageUrl={storageUrl}/>}
     </div>
 
     {group && (selection.all || selection.keys.size > 0) && <SelectionBar as="section" className={`${Classes.CARD} ${Classes.ELEVATION_3}`} aria-label="Selection">

@@ -1,27 +1,546 @@
 """
-Where storage quotas will be enforced: the one place every byte a run stores is admitted, before it is received.
-Nothing is limited yet. Design: docs/design/bring-your-own-bucket.md ("Quotas").
+Storage quotas: limits in bytes on what projects and people store, and the one place every byte a run stores is
+admitted, before it is received. Design: docs/design/storage-quotas.md.
 
-Both ways a file reaches a run pass here with its exact size, known before the first byte:
+A quota limits a *subject* in a *place*:
+- subjects: a project, a group of projects (`team/`, or `*`: the sum of its projects), a user (all their projects),
+  or a member (a user in one project)
+- places: `server` (what the server provides: its disk, and the buckets admins connected for a group or all
+  projects) or `bucket` (the bucket a project connected itself: its owners' bill)
+Admins set anything; a project's owners set its members' limits, and the limit of their own bucket. Without a row of
+its own, a subject gets the most specific default: a row whose scope is a group or `*`, whose user is `*`.
+A file is admitted when every subject above it has room: the member, the user, the project, each group.
+
+Usage is storage_usage (ended runs, what deleted runs left) plus what running runs were allowed to send
+(storage_admissions): exact sizes, known before the first byte.
 - PUT /api/v1/output/<id>/files/<path>: the server's own storage (Content-Length, checked by save_file)
 - POST /api/v1/output/<id>/upload-plan: the project's bucket (the size is signed in the URL: the storage refuses another)
-- a commit's artifacts, the same two ways (api/commit_artifacts.py: PUT .../artifacts/files/<path>, POST .../artifacts/upload-plan)
-`where` says who pays: quotas on the server's storage protect the operator, quotas on a bucket are the project's own
-choice. Clients show refusals as they are and stop sending the run's files (qaboard.conventions.Reason.QUOTA_EXCEEDED).
+- a commit's artifacts, the same two ways (api/commit_artifacts.py): refused over quota, but not counted (no size is
+  kept for artifacts: docs/warts.md)
+Clients show refusals as they are and stop sending the run's files (qaboard.conventions.Reason.QUOTA_EXCEEDED).
+Shared-storage runs write without asking the server: quotas only show them over (the storage's own quotas stop them).
 """
-from typing import NamedTuple, Optional
+import logging
+import threading
+import time
+from typing import Dict, List, NamedTuple, Optional, Tuple
+
+from sqlalchemy import text
+
+logger = logging.getLogger(__name__)
+
+
+SUBJECTS = ('project', 'group', 'user', 'member')
+PLACES = ('server', 'bucket')
+ANYONE = '*'
+EVERYTHING = '*'
+# how long a process trusts what it read: rows change rarely, usage every few minutes (the jobs worker)
+ROWS_TTL = 30
+USAGE_TTL = 60
+# what a process admitted is written at most this often (seconds): other processes see it then
+FLUSH_EVERY = 2
+MAX_LIMIT = 10 ** 18
+
+
+class QuotaError(Exception):
+  def __init__(self, message: str, status: int = 400, reason: Optional[str] = None):
+    super().__init__(message)
+    self.status, self.reason = status, reason
 
 
 class Refusal(NamedTuple):
   message: str
-  # what was exceeded, for programs: {"scope": "project" | "user" | "group", "id": ..., "limit": bytes, "used": bytes}
+  # what was exceeded, for programs: {"scope": "member" | "user" | "project" | "group", "id", "place", "limit", "used", "needed"}
   details: dict
 
 
-def admit(project_id: str, user_name: Optional[str], size: int, where: str) -> Optional[Refusal]:
+class Quota(NamedTuple):
+  id: Optional[int]
+  subject: str
+  scope: str
+  user_name: str
+  place: str
+  limit: Optional[int]
+  note: str = ''
+  updated_by: Optional[str] = None
+  updated_at: Optional[str] = None
+
+  @property
+  def is_default(self) -> bool:
+    return self.user_name == ANYONE or (self.subject in ('project', 'member') and is_group(self.scope))
+
+
+class Usage(NamedTuple):
+  server: int = 0
+  bucket: int = 0
+
+  def of(self, place: str) -> int:
+    return self.bucket if place == 'bucket' else self.server
+
+
+def is_group(scope: str) -> bool:
+  return scope == EVERYTHING or scope.endswith('/')
+
+
+def is_own_bucket(bucket) -> bool:
+  """A bucket connected for one project (and its sub-projects), not by admins for a group or every project"""
+  return bucket is not None and not is_group(bucket.scope)
+
+
+def human(size) -> str:
+  """Decimal units, like the Storage usage page and IT's reports"""
+  size = float(size or 0)
+  for unit in ('B', 'KB', 'MB', 'GB', 'TB', 'PB'):
+    if size < 1000 or unit == 'PB':
+      return f"{size:.0f} {unit}" if unit == 'B' else f"{size:.1f}".rstrip('0').rstrip('.') + f" {unit}"
+    size /= 1000
+  return ''
+
+
+# ==========================================
+# The rows
+_lock = threading.Lock()
+_rows: dict = {"expires": 0.0, "rows": ()}
+_usage: Dict[tuple, Tuple[float, Usage]] = {}
+# output id => [project, user, server bytes, bucket bytes] admitted here and not written yet
+_pending: Dict[int, list] = {}
+_flushed_at = 0.0
+
+
+def invalidate():
+  with _lock:
+    _rows["expires"] = 0.0
+    _usage.clear()
+
+
+def _engine():
+  from .database import engine
+  return engine
+
+
+def of_row(row) -> Quota:
+  return Quota(row.id, row.subject, row.scope, row.user_name, row.place, row.limit_bytes, row.note or '', row.updated_by,
+               row.updated_at.isoformat() if getattr(row, 'updated_at', None) else None)
+
+
+def quotas() -> Tuple[Quota, ...]:
+  """Every limit. Read on its own connection: admission never flushes or ends the request's transaction."""
+  now = time.monotonic()
+  if now >= _rows["expires"]:
+    try:
+      with _engine().connect() as connection:
+        loaded = tuple(of_row(row) for row in connection.execute(text(
+          "SELECT id, subject, scope, user_name, place, limit_bytes, note, updated_by, updated_at FROM storage_quotas")))
+    except Exception as e:  # e.g. before the migration: the server works without
+      logger.warning("Could not read the storage quotas: %s", e)
+      loaded = ()
+    _rows.update(expires=now + ROWS_TTL, rows=loaded)
+  return _rows["rows"]
+
+
+def covers(scope: str, project_id: str) -> int:
+  """How specifically a scope names a project: 0 when it doesn't"""
+  if scope == EVERYTHING:
+    return 1
+  if scope.endswith('/'):
+    return 1 + len(scope) if f"{project_id}/".startswith(scope) else 0
+  return 10_000 if scope == project_id else 0
+
+
+def effective(subject: str, project_id: str = '', user_name: str = '', place: str = 'server', rows=None) -> Optional[Quota]:
+  """The row that limits a project, a user, or a member: its own, else the most specific default. None: no limit."""
+  best, best_score = None, 0
+  for row in (quotas() if rows is None else rows):
+    if row.subject != subject or row.place != place:
+      continue
+    if subject == 'user':
+      score = 2 if row.user_name == user_name else 1 if row.user_name == ANYONE else 0
+    elif subject == 'project':
+      score = covers(row.scope, project_id)
+    elif subject == 'member':
+      specific = covers(row.scope, project_id)
+      # a member's own limit names the project: defaults for a group's projects are for everyone there
+      score = 0 if not specific or (row.user_name != ANYONE and (row.user_name != user_name or is_group(row.scope))) else 2 * specific + (row.user_name == user_name)
+    else:
+      score = 0
+    if score > best_score:
+      best, best_score = row, score
+  return best
+
+
+def groups_of(project_id: str, rows=None) -> List[Quota]:
+  """The group limits above a project, the closest first"""
+  found = [row for row in (quotas() if rows is None else rows) if row.subject == 'group' and row.place == 'server' and covers(row.scope, project_id)]
+  return sorted(found, key=lambda row: -covers(row.scope, project_id))
+
+
+# ==========================================
+# Usage
+USED = """
+  SELECT coalesce(sum(greatest(bytes - bucket_bytes, 0) + deleted_bytes), 0), coalesce(sum(bucket_bytes + deleted_bucket_bytes), 0)
+  FROM storage_usage WHERE {where}"""
+IN_FLIGHT = "SELECT coalesce(sum(server_bytes), 0), coalesce(sum(bucket_bytes), 0) FROM storage_admissions WHERE {where}"
+
+
+def _where(subject: str, scope: str, user_name: str) -> Tuple[str, dict]:
+  from .storage_usage import like_escape
+  if subject == 'user':
+    return "user_name = :user", {"user": user_name}
+  if subject == 'member':
+    return "project_id = :project AND user_name = :user", {"project": scope, "user": user_name}
+  if subject == 'project':
+    return "project_id = :project", {"project": scope}
+  if scope == EVERYTHING:
+    return "TRUE", {}
+  return "project_id LIKE :prefix ESCAPE '\\'", {"prefix": like_escape(scope) + '%'}
+
+
+def measure(connection, subject: str, scope: str = '', user_name: str = '') -> Usage:
+  where, params = _where(subject, scope, user_name)
+  counted = connection.execute(text(USED.format(where=where)), params).one()
+  sending = connection.execute(text(IN_FLIGHT.format(where=where)), params).one()
+  return Usage(int(counted[0]) + int(sending[0]), int(counted[1]) + int(sending[1]))
+
+
+def used(subject: str, scope: str = '', user_name: str = '', fresh: bool = False) -> Usage:
+  """What a subject stores, with what this process admitted since it last looked"""
+  key = (subject, scope, user_name)
+  now = time.monotonic()
+  cached = _usage.get(key)
+  if cached and cached[0] > now and not fresh:
+    return cached[1]
+  flush(force=True)
+  with _engine().connect() as connection:
+    usage = measure(connection, subject, scope, user_name)
+  with _lock:
+    if len(_usage) > 20_000:
+      _usage.clear()
+    _usage[key] = (now + USAGE_TTL, usage)
+  return usage
+
+
+def _count(project_id: str, user_name: str, size: int, place: str, output_id: Optional[int]):
+  """This process' view of usage grows with what it admits; other processes see it at the next flush"""
+  # only the subjects this file counts for: never a walk of everything cached
+  keys = [('project', project_id, ''), ('member', project_id, user_name), ('user', '', user_name),
+          *(('group', row.scope, '') for row in groups_of(project_id))]
+  with _lock:
+    for key in keys:
+      cached = _usage.get(key)
+      if cached is not None:
+        _usage[key] = (cached[0], cached[1]._replace(**{place: cached[1].of(place) + size}))
+    if output_id is not None:
+      entry = _pending.setdefault(output_id, [project_id, user_name, 0, 0])
+      entry[2 if place == 'server' else 3] += size
+
+
+def flush(force: bool = False):
+  """Writes what this process admitted, for the other processes. It never fails a request."""
+  global _flushed_at
+  now = time.monotonic()
+  with _lock:
+    if not _pending or (not force and now - _flushed_at < FLUSH_EVERY):
+      return
+    batch = [{"output_id": output_id, "project_id": p, "user_name": u, "server": s, "bucket": b} for output_id, (p, u, s, b) in _pending.items()]
+    _pending.clear()
+    _flushed_at = now
+  try:
+    with _engine().begin() as connection:
+      # Our own connection: a request that locked its run's row would make us wait for itself. Give up instead.
+      connection.execute(text("SET LOCAL lock_timeout = '2s'"))
+      # runs deleted meanwhile have nothing to count
+      connection.execute(text("""
+        INSERT INTO storage_admissions (output_id, project_id, user_name, server_bytes, bucket_bytes, updated_at)
+        SELECT :output_id, :project_id, :user_name, :server, :bucket, now() WHERE EXISTS (SELECT 1 FROM outputs WHERE id = :output_id)
+        ON CONFLICT (output_id) DO UPDATE SET
+          server_bytes = storage_admissions.server_bytes + EXCLUDED.server_bytes,
+          bucket_bytes = storage_admissions.bucket_bytes + EXCLUDED.bucket_bytes, updated_at = now()"""), batch)
+  except Exception as e:
+    logger.warning("Could not save what runs were allowed to send: %s", e)
+    # this process still counts them; the others will at a later flush
+    with _lock:
+      for entry in batch:
+        pending = _pending.setdefault(entry["output_id"], [entry["project_id"], entry["user_name"], 0, 0])
+        pending[2] += entry["server"]
+        pending[3] += entry["bucket"]
+
+
+def settle(where: str, params: dict):
   """
-  None if `size` more bytes can be stored for a run of the project sent by `user_name`, in `where` ("server" or
-  "bucket"), else why not. Called for every file: must not query per call once it limits (keep usage in memory, per
-  process, refreshed from storage_usage).
+  With storage_usage counting the runs `where` selects (on outputs `o`), in its transaction: those that said their
+  size, or were deleted, don't count twice. Runs that never say their size keep what they sent as their estimate.
   """
+  from .database import db_session
+  db_session.execute(text(f"""
+    DELETE FROM storage_admissions a USING outputs o
+    WHERE a.output_id = o.id AND ({where}) AND (o.deleted IS TRUE OR (o.is_pending IS NOT TRUE AND (o.data->>'storage') IS NOT NULL))"""), params)
+
+
+# ==========================================
+# Admission
+def mode() -> str:
+  """report (the default: show who is over, refuse nothing) or enforce (refuse files over quota)"""
+  try:
+    from .settings import setting
+    return setting('storage.quota_mode') or 'report'
+  except Exception:
+    return 'report'
+
+
+def warn_at() -> float:
+  try:
+    from .settings import setting
+    return max(1, min(100, int(setting('storage.quota_warn_at') or 80))) / 100
+  except Exception:
+    return 0.8
+
+
+def checks(project_id: str, user_name: Optional[str], place: str, rows=None) -> List[Tuple[str, str, Quota]]:
+  """The limits a file of this project's run sent by this user must fit in: (scope for clients, its id, the row), the closest first"""
+  found = []
+  if user_name:
+    if (row := effective('member', project_id, user_name, place, rows)) is not None:
+      found.append(('member', f"{user_name} in {project_id}", row))
+    if place == 'server' and (row := effective('user', '', user_name, place, rows)) is not None:
+      found.append(('user', user_name, row))
+  if (row := effective('project', project_id, '', place, rows)) is not None:
+    found.append(('project', project_id, row))
+  if place == 'server':
+    found += [('group', row.scope, row) for row in groups_of(project_id, rows)]
+  return [found_row for found_row in found if found_row[2].limit is not None]
+
+
+def usage_of(scope: str, project_id: str, user_name: Optional[str], row: Quota, fresh: bool = False) -> Usage:
+  if scope == 'member':
+    return used('member', project_id, user_name or '', fresh)
+  if scope == 'user':
+    return used('user', '', user_name or '', fresh)
+  if scope == 'project':
+    return used('project', project_id, '', fresh)
+  return used('group', row.scope, '', fresh)
+
+
+def public_url() -> str:
+  import os
+  return (os.environ.get('QABOARD_URL') or '').rstrip('/')
+
+
+def refusal_message(scope: str, project_id: str, user_name: Optional[str], row: Quota, place: str, usage: int, size: int) -> str:
+  where = "its own bucket" if place == 'bucket' else "QA-Board's storage"
+  limit = human(row.limit)
+  page = f"{public_url()}/storage"
+  if scope == 'member':
+    what = f"{user_name} can store {limit} in {project_id} ({where}) and uses {human(usage)}"
+    ask = f"ask the project's owners for more ({page}/quotas?project={project_id})"
+    free = f"delete runs you don't need ({page}/batches?project={project_id})"
+  elif scope == 'user':
+    what = f"{user_name} can store {limit} in {where}, all projects together, and uses {human(usage)}"
+    ask = f"ask QA-Board's administrators for more ({page}/quotas)"
+    free = f"delete runs you don't need ({page})"
+  elif scope == 'project':
+    what = f"The project {project_id} can store {limit} in {where} and uses {human(usage)}"
+    ask = ("its owners can raise the limit (Admin → Storage)" if place == 'bucket' else
+           f"its owners can ask QA-Board's administrators for more ({page}/quotas?project={project_id})")
+    free = f"delete runs nobody needs ({page}/batches?scope=all&project={project_id})"
+  else:
+    group = "All projects together" if row.scope == EVERYTHING else f"The projects of {row.scope}"
+    what = f"{group} can store {limit} in {where} and use {human(usage)}"
+    ask = "ask QA-Board's administrators"
+    free = f"delete runs nobody needs ({page})"
+  return f"{what}: no room for {human(size)} more. To continue, {free}, or {ask}."
+
+
+def admit(project_id: str, user_name: Optional[str], size: int, where: str, bucket=None, output_id: Optional[int] = None) -> Optional[Refusal]:
+  """
+  None if `size` more bytes can be stored for a run of the project sent by `user_name`, else why not.
+  `where` is "server", or "bucket" with the `bucket` the bytes go to: only a bucket the project connected itself is
+  its own place, the buckets admins provide count as the server's storage.
+  Called for every file: it reads the database at most every USAGE_TTL per subject, and writes at most every FLUSH_EVERY.
+  """
+  rows = quotas()
+  if not rows:
+    return None
+  place = 'bucket' if where == 'bucket' and (bucket is None or is_own_bucket(bucket)) else 'server'
+  size = max(0, int(size or 0))
+  try:
+    for scope, subject_id, row in checks(project_id, user_name, place, rows):
+      usage = usage_of(scope, project_id, user_name, row).of(place)
+      if usage + size > row.limit:
+        # before refusing, look again: runs may have been deleted since
+        usage = usage_of(scope, project_id, user_name, row, fresh=True).of(place)
+      if usage + size > row.limit:
+        details = {"scope": scope, "id": subject_id, "place": place, "limit": row.limit, "used": usage, "needed": size}
+        if mode() != 'enforce':
+          logger.info("Over quota, not refused (storage.quota_mode: report)", extra={"quota": details, "project": project_id})
+          break
+        return Refusal(refusal_message(scope, project_id, user_name, row, place, usage, size), details)
+    _count(project_id, user_name or '', size, place, output_id)
+    flush()
+  except Exception as e:
+    # quotas never break ingestion: a database hiccup admits
+    logger.warning("Could not check the storage quotas of %s: %s: %s", project_id, type(e).__name__, e)
   return None
+
+
+# ==========================================
+# What people see
+def meter(scope: str, subject_id: str, place: str, usage: int, row: Optional[Quota], own: bool = True) -> dict:
+  """A usage and its limit, as the web app shows them. `own`: the limit is this subject's, not a default."""
+  limit = row.limit if row is not None else None
+  ratio = (usage / limit if limit else (1.0 if usage > 0 else 0.0)) if limit is not None else None
+  state = 'unlimited' if limit is None else 'over' if usage >= limit else 'warning' if ratio >= warn_at() else 'ok'
+  return {
+    "subject": scope, "id": subject_id, "place": place, "used": int(usage), "limit": limit, "ratio": ratio, "state": state,
+    "source": None if row is None else {"id": row.id, "subject": row.subject, "scope": row.scope, "user_name": row.user_name, "default": not own,
+                                         "note": row.note, "updated_by": row.updated_by, "updated_at": row.updated_at},
+  }
+
+
+def is_own(row: Optional[Quota], subject: str, scope: str = '', user_name: str = '') -> bool:
+  return row is not None and row.subject == subject and row.scope == scope and row.user_name == user_name
+
+
+def project_meter(project_id: str, place: str = 'server', rows=None) -> dict:
+  row = effective('project', project_id, '', place, rows)
+  return meter('project', project_id, place, used('project', project_id).of(place), row, is_own(row, 'project', project_id))
+
+
+def member_meter(project_id: str, user_name: str, place: str = 'server', rows=None, usage: Optional[int] = None) -> dict:
+  row = effective('member', project_id, user_name, place, rows)
+  usage = used('member', project_id, user_name).of(place) if usage is None else usage
+  return {**meter('member', user_name, place, usage, row, is_own(row, 'member', project_id, user_name)), "project": project_id}
+
+
+def user_meter(user_name: str, rows=None, usage: Optional[int] = None) -> dict:
+  row = effective('user', '', user_name, 'server', rows)
+  usage = used('user', '', user_name).server if usage is None else usage
+  return meter('user', user_name, 'server', usage, row, is_own(row, 'user', '', user_name))
+
+
+def group_meters(project_id: str, rows=None) -> list:
+  return [meter('group', row.scope, 'server', used('group', row.scope).server, row) for row in groups_of(project_id, rows)]
+
+
+def usage_by(column: str, where: str, params: dict, limit: int = 500) -> List[Tuple[str, Usage]]:
+  """Usage per project or per user (`column`), the biggest first, with what running runs sent"""
+  assert column in ('project_id', 'user_name')
+  from .database import db_session
+  rows = db_session.execute(text(f"""
+    SELECT key, sum(server)::bigint, sum(bucket)::bigint FROM (
+      SELECT {column} AS key, greatest(bytes - bucket_bytes, 0) + deleted_bytes AS server, bucket_bytes + deleted_bucket_bytes AS bucket
+      FROM storage_usage WHERE {where}
+      UNION ALL
+      SELECT {column}, server_bytes, bucket_bytes FROM storage_admissions WHERE {where}
+    ) both_sources GROUP BY key ORDER BY sum(server) + sum(bucket) DESC LIMIT :limit"""), {**params, "limit": limit}).all()
+  return [(key, Usage(int(server), int(bucket))) for key, server, bucket in rows]
+
+
+# ==========================================
+# Changes. Callers check who asks, audit and commit.
+def parse_limit(value) -> Optional[int]:
+  """Bytes, or None for "no limit" """
+  if value is None:
+    return None
+  if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0 or value > MAX_LIMIT:
+    raise QuotaError("`limit` is a size in bytes, or null for no limit.")
+  return int(value)
+
+
+def clean_subject(subject, scope, user_name, place) -> Tuple[str, str, str, str]:
+  """A valid (subject, scope, user, place), or a QuotaError saying what is wrong"""
+  from .access.policy import is_valid_project_id
+  if subject not in SUBJECTS:
+    raise QuotaError(f"`subject` is one of {', '.join(SUBJECTS)}.")
+  place = place or 'server'
+  if place not in PLACES:
+    raise QuotaError(f"`place` is one of {', '.join(PLACES)}.")
+  scope = (scope or '').strip() if isinstance(scope, str) else ''
+  user_name = (user_name or '').strip() if isinstance(user_name, str) else ''
+  if subject == 'user':
+    scope = ''
+    if not user_name:
+      raise QuotaError("Whose limit? `user_name` is a user's name, or * for everyone's default.")
+  else:
+    if not scope:
+      raise QuotaError("`scope` is a project, a group of projects (team/), or * for all projects.")
+    if scope != EVERYTHING:
+      trailing = scope.endswith('/')
+      scope = scope.strip('/')
+      if not is_valid_project_id(scope):
+        raise QuotaError(f"{scope} isn't a project's or a group's name.")
+      scope += '/' if trailing else ''
+    if subject == 'group' and not is_group(scope):
+      raise QuotaError("A group's limit is for the sum of its projects: name it with a final slash (team/), or * for all projects. For one project, set the project's limit.")
+    if subject in ('project', 'group'):
+      user_name = ''
+    elif not user_name:
+      raise QuotaError("Whose limit? `user_name` is a user's name, or * for the default of everyone in the project.")
+    elif user_name != ANYONE and is_group(scope):
+      raise QuotaError("For several projects, only the default of everyone can be set (`user_name`: *): a person's limit is set per project, or for all their projects (subject: user).")
+  if place == 'bucket' and (subject in ('group', 'user') or is_group(scope)):
+    raise QuotaError("Limits on a project's own bucket are set per project: for the project, or its members.")
+  if len(user_name) > 200 or len(scope) > 500:
+    raise QuotaError("That name is too long.")
+  return subject, scope, user_name, place
+
+
+def describe(subject: str, scope: str, user_name: str, place: str = 'server') -> str:
+  """A limit's subject, for people: emails, the audit log"""
+  where = " (own bucket)" if place == 'bucket' else ''
+  group = "all projects" if scope == EVERYTHING else f"the projects of {scope}"
+  if subject == 'user':
+    return ("each user, all projects together" if user_name == ANYONE else f"{user_name}, all projects together") + where
+  if subject == 'group':
+    return f"{group}, together" + where
+  if subject == 'project':
+    return (f"each project of {'the server' if scope == EVERYTHING else scope}" if is_group(scope) else scope) + where
+  if user_name == ANYONE:
+    return (f"each user in each of {group}" if is_group(scope) else f"each user in {scope}") + where
+  return f"{user_name} in {scope}" + where
+
+
+def set_quota(session, subject: str, scope: str, user_name: str, place: str, limit: Optional[int], by: Optional[str] = None, note: Optional[str] = None, remove: bool = False):
+  """Sets, or removes, one limit. Returns (before, after) as {"limit", "note"} or None."""
+  from .models import StorageQuota
+  from . import clock
+  row = StorageQuota.query.filter_by(subject=subject, scope=scope, user_name=user_name, place=place).one_or_none()
+  before = {"limit": row.limit_bytes, "note": row.note} if row is not None else None
+  if remove:
+    if row is not None:
+      session.delete(row)
+    return before, None
+  if row is None:
+    row = StorageQuota(subject=subject, scope=scope, user_name=user_name, place=place)
+    session.add(row)
+  row.limit_bytes = limit
+  if note is not None:
+    row.note = str(note).strip()[:500]
+  row.updated_by, row.updated_at = by, clock.utcnow()
+  return before, {"limit": row.limit_bytes, "note": row.note or ''}
+
+
+# ==========================================
+# Costs: an estimate, from the price admins and owners give. We can't know a bucket's bill: storage classes,
+# discounts, requests and egress aren't ours to see.
+def price_of(bucket=None) -> Optional[float]:
+  """Per TB (1000⁴ bytes) and month: the bucket's own price, else the server's"""
+  try:
+    if bucket is not None and (bucket.options or {}).get('price_per_tb_month') is not None:
+      return float(bucket.options['price_per_tb_month'])
+    from .settings import setting
+    value = setting('storage.price_per_tb_month')
+    return float(value) if value not in (None, '') else None
+  except Exception:
+    return None
+
+
+def currency() -> str:
+  try:
+    from .settings import setting
+    return setting('storage.currency') or 'USD'
+  except Exception:
+    return 'USD'
+
+
+def monthly_cost(size: int, price: Optional[float]) -> Optional[float]:
+  return None if price is None else round(size / 1000 ** 4 * price, 2)

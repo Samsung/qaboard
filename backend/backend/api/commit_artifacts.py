@@ -288,7 +288,7 @@ def plan_commit_artifacts(commit_id):
         continue
       total += size
       planned[path] = (relative, size, sha256.lower())
-    if refusal := quotas.admit(project_id, submitted_by, total, 'bucket'):
+    if refusal := quotas.admit(project_id, submitted_by, total, 'bucket', bucket=bucket):
       return jsonify({"error": refusal.message, "reason": Reason.QUOTA_EXCEEDED, **refusal.details}), 507
     signed = {path: buckets.sign_upload(bucket, buckets.key_of(ci_commit.storage_url, relative), size, sha256)
               for path, (relative, size, sha256) in planned.items()}
@@ -336,7 +336,7 @@ def upload_commit_artifact(commit_id, path):
   if to_bucket and request.content_length > bucket.max_file_size:
     db_session.rollback()
     return jsonify({"error": buckets.too_large_message(path, request.content_length, bucket.max_file_size), "reason": Reason.TOO_LARGE, "max_file_size": bucket.max_file_size}), 413
-  if refusal := quotas.admit(project_id, submitted_by, request.content_length, 'bucket' if to_bucket else 'server'):
+  if refusal := quotas.admit(project_id, submitted_by, request.content_length, 'bucket' if to_bucket else 'server', bucket=bucket if to_bucket else None):
     db_session.rollback()
     return jsonify({"error": refusal.message, "reason": Reason.QUOTA_EXCEEDED, **refusal.details}), 507
 

@@ -44,7 +44,7 @@ export const app_paths = {
   admin_job: "/admin/storage/jobs/:job_id(\\d+)",
   admin_scan: "/admin/storage/scans/:scan_id(\\d+)",
   // how much storage runs use, and deleting their files
-  storage: "/storage/:view(projects|users|batches|commits|branches|folders|exports|untracked)?",
+  storage: "/storage/:view(projects|users|batches|commits|branches|folders|exports|untracked|quotas)?",
   // what waits and runs now, and what ran recently
   activity: "/activity",
   // the tabs of admin/AdminPage.jsx, its tests check they all have their URL

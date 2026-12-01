@@ -3,7 +3,7 @@
 deleting the files of many runs at once. A thin layer over backend/storage_usage.py, and jobs (backend/jobs/) for
 the deletions.
 
-Users delete only their own runs (Output.data.user), admins anyone's. Milestones and running runs are kept.
+Users delete only their own runs (storage_usage.RUN_USER: the account that sent them, else Output.data.user), admins anyone's. Milestones and running runs are kept.
 """
 from collections import defaultdict
 

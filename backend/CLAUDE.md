@@ -48,7 +48,8 @@ details: a new action needs no frontend change. Docs: `website/docs/backend-admi
   or `bucket_files`: the file may not be in `Output.output_dir`. Once such a run ended, the jobs worker moves all
   but `bucket_moves.KEPT_FILES` (manifests, `metrics.json`, `run.json`) to the bucket, the log included: server code
   that reads another file of ended runs goes through `bucket_files` (a ranged GET for a log's tail, not a whole copy), or adds it there.
-  Quotas' admission point: `backend/quotas.py`. Buckets have purposes (runs, artifacts): commits' artifacts in one are in `ci_commits.storage_url`, the server
+  Quotas (limits per project, group, user, member; admission before any byte; requests for more): `backend/quotas.py`,
+  `api/quotas.py`, design `docs/design/storage-quotas.md`. A new way for files to reach the server calls `quotas.admit`. Buckets have purposes (runs, artifacts): commits' artifacts in one are in `ci_commits.storage_url`, the server
   keeps what it reads (`api/commit_artifacts.py` `server_keeps`).
   Design, threat model, what's left: `docs/design/bring-your-own-bucket.md`.
 - **Heartbeats**: runs report at least every 2 minutes and are failed when silent (`backend/heartbeats.py`).

@@ -16,6 +16,7 @@ import { ProjectAdminTabs, project_admin_pages } from "./ProjectAdminTabs";
 import { project_audit_page } from "./api";
 import { projectStorageQuery, binary_size, scope_text } from "./storage/api";
 import { BucketList } from "./storage/Buckets";
+import { ProjectQuotas } from "../quotas/ProjectQuotas";
 
 
 const DOCS = '/docs/storage/buckets';
@@ -126,6 +127,7 @@ const ProjectStorage = ({ project }) => {
       />
     </section>
     <GoodToKnow project={project}/>
+    <ProjectQuotas project={project}/>
   </>;
 };
 

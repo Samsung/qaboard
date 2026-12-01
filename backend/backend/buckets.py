@@ -96,7 +96,7 @@ BUCKET_NAME = re.compile(r'[a-z0-9][a-z0-9.\-_]{1,61}[a-z0-9]')
 REGION = re.compile(r'[a-z0-9][a-z0-9\-]{0,30}')
 ROLE_ARN = re.compile(r'arn:(aws|aws-cn|aws-us-gov):iam::\d{12}:role/[\w+=,.@\-/]{1,512}')
 OPTION_KEYS = ('provider', 'bucket', 'prefix', 'region', 'endpoint', 'addressing', 'credentials', 'access_key_id',
-               'role_arn', 'external_id', 'checksums', 'delete', 'inline_max', 'max_file_size')
+               'role_arn', 'external_id', 'checksums', 'delete', 'inline_max', 'max_file_size', 'price_per_tb_month')
 
 
 class BucketError(ValueError):
@@ -938,6 +938,12 @@ def clean_options(body: dict, existing: Optional[dict] = None, admin: bool = Fal
     if isinstance(largest, bool) or not isinstance(largest, int) or largest < 1 or largest > MAX_OBJECT_SIZE:
       raise BucketError(f"`max_file_size` is the largest file runs may keep in the bucket, in bytes: at most {MAX_OBJECT_SIZE} ({human_size(MAX_OBJECT_SIZE)}).")
     options["max_file_size"] = largest
+  # what a TB costs per month there, for cost estimates (backend/quotas.py): the owners' to tell, we can't know their bill
+  price = body.get('price_per_tb_month', existing.get('price_per_tb_month'))
+  if price not in (None, ''):
+    if isinstance(price, bool) or not isinstance(price, (int, float)) or not 0 <= price < 1e9:
+      raise BucketError("`price_per_tb_month` is what a terabyte costs per month in the bucket, a number: e.g. 23.")
+    options["price_per_tb_month"] = price
   return options
 
 

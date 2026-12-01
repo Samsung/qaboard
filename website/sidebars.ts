@@ -100,7 +100,7 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'Share and manage files',
       collapsed: false,
-      items: ['user-guide/sharing', 'user-guide/files', 'user-guide/storage-usage'],
+      items: ['user-guide/sharing', 'user-guide/files', 'user-guide/storage-usage', 'user-guide/storage-quotas'],
     },
     {
       // A project's Admin pages (Access, Quality gate) and your own account
@@ -270,7 +270,7 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'Runs and storage',
       collapsed: false,
-      items: ['backend-admin/runners', 'backend-admin/uploads', 'backend-admin/storage', 'backend-admin/annotations', 'backend-admin/thumbnails'],
+      items: ['backend-admin/runners', 'backend-admin/uploads', 'backend-admin/storage', 'backend-admin/storage-quotas', 'backend-admin/annotations', 'backend-admin/thumbnails'],
     },
     {
       type: 'category',
