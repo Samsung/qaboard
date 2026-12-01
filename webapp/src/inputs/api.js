@@ -2,7 +2,7 @@
 // - The Inputs tab lists every input the project's runs (and its subprojects') used: /<project>/inputs
 // - Collections are named, versioned lists of inputs of a project: /<project>/collections/<id>
 // The API is backend/backend/api/inputs.py and collections.py, documented in backend/backend/openapi.yaml.
-import { queryOptions, infiniteQueryOptions } from "@tanstack/react-query";
+import { queryOptions, infiniteQueryOptions, keepPreviousData } from "@tanstack/react-query";
 
 import { http } from "../api/http";
 import { path_segment, stringify_query } from "../selection";
@@ -12,18 +12,37 @@ import { path_segment, stringify_query } from "../selection";
 
 // What the Inputs page asks for, from its URL: ?q=&folder=&database=&meta=&live=0&sort=path
 // `folder`: a folder of the inputs' full paths (/data/night), `meta`: filters on their metadata (JSON in the URL), each
-// key {key: [values]} (any of them, compared as text) or {key: {min, max}} (numbers in the range, inclusive; a bound
-// can be null)
+// key {key: [values]} (any of them, compared as text), {key: {not: [values]}} (none of them: the inputs without the key
+// stay) or {key: {min, max}} (numbers in the range, inclusive; a bound can be null)
 export const inputs_defaults = { q: '', folder: '', database: '', meta: {}, live: true, sort: 'last_run' };
 export const inputs_sorts = [
   { value: 'last_run', label: 'Last used', title: 'The inputs runs used most recently first' },
-  { value: 'path', label: 'Path', title: 'In alphabetical order of their path' },
+  { value: 'first_run', label: 'Newest', title: 'The inputs first used, or added, most recently first' },
+  { value: 'runs', label: 'Most runs', title: 'The inputs with the most runs first' },
+  { value: 'path', label: 'Path, A to Z', title: 'In alphabetical order of their full path' },
+  { value: 'path_desc', label: 'Path, Z to A', title: 'In reverse alphabetical order of their full path' },
+  { value: 'name', label: 'File name', title: 'In alphabetical order of their file name, whatever their folder' },
 ];
+// ...and by a key of their metadata: "meta:iso" (lowest first), "meta_desc:iso" (highest first). Numbers, also written
+// as text, in their order; the inputs without the key last.
+export const meta_sort = (key, descending = false) => `${descending ? 'meta_desc' : 'meta'}:${key}`;
+// "meta_desc:iso" => {key: "iso", descending: true}, null for the other sorts
+export const parse_meta_sort = sort => {
+  const match = /^(meta|meta_desc):(.+)$/s.exec(sort ?? '');
+  return match ? { key: match[2], descending: match[1] === 'meta_desc' } : null;
+};
+export const sort_label = sort => {
+  const meta = parse_meta_sort(sort);
+  return meta ? `${meta.key}, ${meta.descending ? 'highest' : 'lowest'} first` : inputs_sorts.find(s => s.value === sort)?.label ?? sort;
+};
+const is_sort = sort => inputs_sorts.some(s => s.value === sort) || !!parse_meta_sort(sort);
 
 const text = value => typeof value === 'string' ? value : '';
 const finite = value => typeof value === 'number' && Number.isFinite(value);
+// a metadata filter that leaves values out: {not: [values]}
+export const is_excluded = filter => !!filter && typeof filter === 'object' && !Array.isArray(filter) && 'not' in filter;
 // a metadata filter that is a range, {min, max}, not a list of values
-export const is_range = filter => !!filter && typeof filter === 'object' && !Array.isArray(filter);
+export const is_range = filter => !!filter && typeof filter === 'object' && !Array.isArray(filter) && !is_excluded(filter);
 // {min: 200} => {min: 200, max: null}; null without any bound
 const clean_range = range => {
   const min = finite(range.min) ? range.min : null;
@@ -41,16 +60,32 @@ export const parse_meta = value => {
 };
 const clean_values = values => (Array.isArray(values) ? values : [values])
   .filter(v => v !== null && v !== undefined).map(v => typeof v === 'string' ? v : JSON.stringify(v));
+const clean_excluded = filter => {
+  const values = clean_values(filter.not);
+  return values.length > 0 ? { not: values } : null;
+};
 const clean_meta = meta => !meta || typeof meta !== 'object' || Array.isArray(meta) ? {} : Object.fromEntries(Object.entries(meta)
-  .map(([key, filter]) => [key, is_range(filter) ? clean_range(filter) : clean_values(filter)])
-  .filter(([key, filter]) => key && filter && (is_range(filter) || filter.length > 0)));
+  .map(([key, filter]) => [key, is_excluded(filter) ? clean_excluded(filter) : is_range(filter) ? clean_range(filter) : clean_values(filter)])
+  .filter(([key, filter]) => key && filter && (is_range(filter) || is_excluded(filter) || filter.length > 0)));
 // ...and back, for the URL and the API: '' without filters
 export const stringify_meta = meta => Object.keys(clean_meta(meta)).length ? JSON.stringify(clean_meta(meta)) : '';
-// a value added or removed (it replaces a range on the key)
+// a value to keep, added or removed (it replaces a range or left-out values on the key)
 export const toggle_meta = (meta, key, value) => {
-  const values = is_range(meta[key]) ? [] : meta[key] ?? [];
+  const values = Array.isArray(meta[key]) ? meta[key] : [];
   const next = values.includes(value) ? values.filter(v => v !== value) : [...values, value];
   return clean_meta({ ...meta, [key]: next });
+};
+// a value to leave out, added or removed (it replaces a range or kept values on the key)
+export const exclude_meta = (meta, key, value) => {
+  const values = is_excluded(meta[key]) ? meta[key].not : [];
+  const next = values.includes(value) ? values.filter(v => v !== value) : [...values, value];
+  return clean_meta({ ...meta, [key]: { not: next } });
+};
+// the key's kept values become the ones left out, and back: "all but these"
+export const invert_meta = (meta, key) => {
+  const filter = meta[key];
+  if (is_excluded(filter)) return clean_meta({ ...meta, [key]: filter.not });
+  return Array.isArray(filter) ? clean_meta({ ...meta, [key]: { not: filter } }) : clean_meta(meta);
 };
 // the key's range, {min, max} (null: no bound), or null to remove its filter
 export const set_meta_range = (meta, key, range) => clean_meta({ ...meta, [key]: range ? { min: range.min ?? null, max: range.max ?? null } : [] });
@@ -59,8 +94,9 @@ export const set_meta_range = (meta, key, range) => clean_meta({ ...meta, [key]:
 export const format_number = n => !finite(n) ? '' : Math.abs(n) >= 1 || n === 0
   ? n.toLocaleString('en-US', { maximumFractionDigits: 2 })
   : Number(n.toPrecision(3)).toString();
-// a key's filter in words: "weather rain or snow", "iso 200 to 800", "iso ≥ 200"
+// a key's filter in words: "weather rain or snow", "weather not rain or snow", "iso 200 to 800", "iso ≥ 200"
 export const describe_meta = (key, filter) => {
+  if (is_excluded(filter)) return `${key} not ${filter.not.join(' or ')}`;
   if (!is_range(filter)) return `${key} ${filter.join(' or ')}`;
   const { min, max } = filter;
   if (min !== null && max !== null) return min === max ? `${key} ${format_number(min)}` : `${key} ${format_number(min)} to ${format_number(max)}`;
@@ -73,7 +109,7 @@ export const inputs_filters_from_query = query => ({
   database: text(query.database),
   meta: parse_meta(query.meta),
   live: query.live !== '0' && query.live !== 'false',
-  sort: inputs_sorts.some(s => s.value === query.sort) ? query.sort : inputs_defaults.sort,
+  sort: is_sort(query.sort) ? query.sort : inputs_defaults.sort,
 });
 
 // Pages of inputs: the grid loads them as users scroll
@@ -90,8 +126,10 @@ export const inputs_params = (project, { q, folder, database, meta, live, sort }
   sort: sort || inputs_defaults.sort,
 });
 
-// {inputs: [Input], total, databases: [{database, count}], folders: [{folder, count}]}, by pages.
-// The server counts total, databases and folders for the first page only (null or missing on the next ones): read them on pages[0].
+// {inputs: [Input]}, by pages, without what the server counts (facets=0: total, folders and metadata are null): counting
+// reads every matching input's metadata, seconds for 60k inputs, when a page takes 0.1 s. The page shows the inputs at
+// once and asks for the counts apart (facetsQuery).
+// Other servers' pages may have a total on pages[0]:
 export const inputs_total = pages => pages?.[0]?.total ?? null;
 export const inputs_next_offset = (last, pages) => {
   const loaded = pages.reduce((n, page) => n + (page.inputs?.length ?? 0), 0);
@@ -104,13 +142,57 @@ export const inputsQuery = (project, filters) => {
   const params = inputs_params(project, filters);
   return infiniteQueryOptions({
     queryKey: ['inputs', project, { ...params, project: undefined }],
-    queryFn: async ({ pageParam, signal }) => (await http.get('/api/v1/inputs', { params: { ...params, limit: inputs_page_size, offset: pageParam }, signal })).data,
+    queryFn: async ({ pageParam, signal }) => (await http.get('/api/v1/inputs', { params: { ...params, facets: 0, limit: inputs_page_size, offset: pageParam }, signal })).data,
     initialPageParam: 0,
     getNextPageParam: inputs_next_offset,
     enabled: !!project,
     staleTime: 60 * 1000,
+    // other filters: the list shown stays until the next one is there, so the page doesn't jump (isPlaceholderData)
+    placeholderData: keepPreviousData,
   });
 };
+
+// The metadata of what the filters match: {metadata: [facets], total} (and one input, not used), the slowest to count.
+// The count and the folders are asked for apart (foldersQuery), and come sooner. The previous filters' stay shown
+// while it loads.
+export const facetsQuery = (project, filters) => {
+  const params = { ...inputs_params(project, filters), sort: undefined, facets: 'metadata', limit: 1 };
+  return queryOptions({
+    queryKey: ['inputs', project, 'facets', { ...params, project: undefined }],
+    queryFn: async ({ signal }) => (await http.get('/api/v1/inputs', { params, signal })).data,
+    enabled: !!project,
+    staleTime: 60 * 1000,
+    placeholderData: keepPreviousData,
+  });
+};
+
+// The folders in `folder` ('' for all the inputs' folders) that have inputs matching the other filters:
+// {root, location, folders: [{folder, name, count}], here, total}, for the tree of folders, which asks for each folder
+// users open, and for the page's count (the folder shown). `location`: the deepest folder all of them are in (chains of single folders are skipped).
+export const foldersQuery = (project, filters, folder) => {
+  const params = { ...inputs_params(project, { ...filters, folder }), sort: undefined, facets: 'folders', limit: 1 };
+  return queryOptions({
+    queryKey: ['inputs', project, 'folders', { ...params, project: undefined }],
+    queryFn: async ({ signal }) => (await http.get('/api/v1/inputs', { params, signal })).data,
+    enabled: !!project,
+    staleTime: 60 * 1000,
+    placeholderData: keepPreviousData,
+  });
+};
+// The rows under a folder of the tree: its subfolders, named from it ("night", or "2024/night" when single folders
+// were skipped); when its inputs are all in one deeper folder, that one. [{folder, name, count}]
+export const folder_children = (folder, data) => {
+  if (!data) return [];
+  const from = normalize_folder(folder);
+  const relative = path => from && path.startsWith(`${from}/`) ? path.slice(from.length + 1) : path;
+  const location = normalize_folder(data.location);
+  // only folders in it: a row is never its own child, whatever the server answers
+  const inside = (data.folders ?? []).filter(f => !from || (f.folder !== from && f.folder.startsWith(`${from}/`)));
+  if (inside.length > 0) return inside.map(f => ({ folder: f.folder, name: from ? relative(f.folder) : location ? f.name : f.folder, count: f.count }));
+  return location && location !== from && location.startsWith(`${from}/`) ? [{ folder: location, name: relative(location), count: data.total ?? 0 }] : [];
+};
+// Whether `folder` is `ancestor` or in it
+export const in_folder = (folder, ancestor) => !!folder && (folder === ancestor || folder.startsWith(`${ancestor}/`));
 
 // A metadata key's values that contain `search`, counted with the page's filters but the key's own:
 // {key, count, distinct, type, values: [{value, count}]}, for a facet with more values than the 20 it lists
@@ -202,25 +284,6 @@ export const normalize_folder = folder => {
   const raw = String(folder ?? '').trim();
   const parts = raw.split(/[\\/]/).map(part => part.trim()).filter(Boolean).join('/');
   return /^[\\/]/.test(raw) && parts ? `/${parts}` : parts;
-};
-
-// The breadcrumb from `root`, where every input is, to `location`, the folder shown:
-//   ("/mnt/data/x", "/mnt/data/x/night/cam0") => [{name: "/mnt/data/x", folder: ""}, {name: "night", folder: "/mnt/data/x/night"}, {name: "cam0", ...}]
-// The root is one crumb, its full path: it's what tells where the inputs are. A location outside the root (a relative
-// folder of an older link) is a crumb after it.
-export const folder_breadcrumb = (root, location) => {
-  root = normalize_folder(root);
-  location = normalize_folder(location);
-  const absolute = location.startsWith('/') || root.startsWith('/');
-  const crumbs = [{ name: root || (absolute ? '/' : 'All folders'), folder: '' }];
-  if (!location || location === root) return crumbs;
-  if (root && !location.startsWith(`${root}/`)) return [...crumbs, { name: location, folder: location }];
-  const parts = location.slice(root.length).split('/').filter(Boolean);
-  const start = root || (absolute ? '' : null);
-  return [...crumbs, ...parts.map((name, i) => {
-    const below = parts.slice(0, i + 1).join('/');
-    return { name, folder: start === null ? below : `${start}/${below}` };
-  })];
 };
 
 // Where an input is from the folder shown: ("/data/x/night/cam0/1.png", "/data/x") => "night/cam0"

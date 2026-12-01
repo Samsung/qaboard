@@ -366,6 +366,13 @@ def test_metadata_ranges_histograms_and_search(db, inputs):
   assert total({'exposure': {'min': 0, 'max': 100}}) == 6
   assert total({'lux': {'min': 1.25, 'max': 1.25}}) == 1
   assert total({'iso': {'min': 200, 'max': 800}, 'people': ['0', '1']}) == 3
+  # leaving values out keeps the inputs without the key (x.png and y.png have no "people")
+  assert total({'people': {'not': ['0']}}) == 6
+  assert total({'people': {'not': ['0', '1', '2']}}) == 2
+  assert total({'people': {'not': ['0']}, 'iso': {'min': 200, 'max': 800}}) == 3
+  # ...and the key's facet still counts every value: users bring one back
+  left_out = {f['key']: f for f in catalog.list_inputs(['range'], InputFilters(metadata={'people': {'not': ['0']}}))['metadata']}
+  assert [v['value'] for v in left_out['people']['values']] == ['0', '1', '2'] and left_out['city']['count'] == 4
   assert catalog.list_input_ids(['range'], InputFilters(metadata={'iso': {'min': 1600, 'max': None}}))['total'] == 2
   # a key with a range keeps its histogram and extent: users move the range
   found = catalog.list_inputs(['range'], InputFilters(metadata={'lux': {'min': 1, 'max': 2}}))
@@ -412,6 +419,68 @@ def test_numbers_written_as_text_and_log_histograms(db, inputs):
   assert total({'iso': {'min': 3000, 'max': None}}) == 1
   # a range on text that isn't all numbers: the numbers in it, the rest left out and never cast
   assert total({'code': {'min': 0, 'max': 12}}) == 2
+
+
+def test_sorts(db, inputs):
+  c = db.cursor
+  for n, (path, iso) in enumerate([('b/2.png', "800"), ('a/9.png', 100), ('c/1.png', "n/a"), ('d/5.png', None), ('e/3.png', 3200)]):
+    i = add_input(c, path)
+    c.execute("UPDATE test_inputs SET data = %s WHERE id = %s", (json.dumps({"metadata": {} if iso is None else {"iso": iso}}), i))
+    for run in range(n + 1):
+      add_run(c, 'sorted', i, days_ago=10 - n)
+  def names(sort):
+    return [row['path'] for row in catalog.list_inputs(['sorted'], InputFilters(), sort=sort)['inputs']]
+  assert names('path') == ['a/9.png', 'b/2.png', 'c/1.png', 'd/5.png', 'e/3.png']
+  assert names('path_desc') == names('path')[::-1]
+  # the file's name, whatever its folder
+  assert names('name') == ['c/1.png', 'b/2.png', 'e/3.png', 'd/5.png', 'a/9.png']
+  assert names('runs') == ['e/3.png', 'd/5.png', 'c/1.png', 'a/9.png', 'b/2.png']
+  assert names('first_run') == names('last_run') == ['e/3.png', 'd/5.png', 'c/1.png', 'a/9.png', 'b/2.png']
+  # by a metadata key: numbers (also as text) in their order, then text, the inputs without it last both ways
+  assert names('meta:iso') == ['a/9.png', 'b/2.png', 'e/3.png', 'c/1.png', 'd/5.png']
+  assert names('meta_desc:iso') == ['e/3.png', 'b/2.png', 'a/9.png', 'c/1.png', 'd/5.png']
+  # a key nobody has, or that looks like SQL: a parameter, every input by path
+  assert names("meta:x' OR 1=1 --") == names('path')
+  assert catalog.list_input_ids(['sorted'], InputFilters(), sort='meta_desc:iso')['total'] == 5
+
+
+def test_only_the_metadata(db, inputs):
+  """facets=metadata: what's slow to count, without the folders"""
+  found = catalog.list_inputs(['a'], InputFilters(), limit=1, with_facets=True, with_folders=False)
+  assert (found['folders'], found['here']) == (None, None) and found['total'] == 4 and found['metadata'] == []
+
+
+def test_only_the_folders(db, inputs):
+  """facets=folders, for the tree of folders: no metadata, no databases"""
+  found = catalog.list_inputs(['a'], InputFilters(folder='/data/night'), limit=1, with_facets=True, with_metadata=False)
+  assert (found['metadata'], found['databases']) == (None, None)
+  assert (found['total'], found['location'], found['here']) == (3, '/data/night', 1)
+  assert found['folders'] == [{'folder': '/data/night/rain', 'name': 'rain', 'count': 2}]
+
+
+def test_what_uses_an_input(db, inputs):
+  c = db.cursor
+  c.execute("INSERT INTO users (id, user_name, full_name) VALUES (1, 'alice', 'Alice A'), (2, 'bob', 'Bob B')")
+  add_run(c, 'a', inputs.street, days_ago=2, label='nightly')
+  add_run(c, 'a/b', inputs.street, days_ago=7, label='nightly')
+  # the batches of the projects that ran on it, the latest first, deleted runs included
+  batches = catalog.input_batches(inputs.street, ['a', 'a/b'])
+  assert [(b['batch'], b['project'], b['runs']) for b in batches] == [('default', 'a', 2), ('nightly', 'a', 1), ('nightly', 'a/b', 1)]
+  assert batches[0]['last_run_at'] == NOW - datetime.timedelta(days=1) and batches[0]['commit'] == 'sha-a'
+  assert [b['project'] for b in catalog.input_batches(inputs.street, ['a/b'])] == ['a/b']
+  # the collections that have it: those whose latest version does first; not archived ones, not others' personal ones
+  hard = catalog.create_collection('a', 'night/hard', '', [inputs.street], '', 1, NOW)
+  was = catalog.create_collection('a', 'was', '', [inputs.street, inputs.rain1], '', 1, NOW)
+  catalog.add_version(was, 1, [inputs.rain1], '', 1, NOW)
+  archived = catalog.create_collection('a', 'archived', '', [inputs.street], '', 1, NOW)
+  catalog.update_collection(archived, {"archived": True}, NOW)
+  c.execute("INSERT INTO collections (project_id, name, created_by, created_at, updated_at, shared) VALUES ('a', 'bobs', 2, %s, %s, false) RETURNING id", (NOW, NOW))
+  bobs = c.fetchone()['id']
+  catalog.insert_version(bobs, 1, [inputs.street], '', 2, NOW)
+  found = catalog.input_collections(inputs.street, ['a'], user_id=1)
+  assert [(f['id'], f['name'], f['in_latest'], f['versions'], f['latest_version']) for f in found] == [(hard, 'night/hard', True, 1, 1), (was, 'was', False, 1, 2)]
+  assert [f['name'] for f in catalog.input_collections(inputs.street, ['a'], user_id=2)] == ['bobs', 'night/hard', 'was']
+  assert catalog.input_collections(inputs.street, ['other'], user_id=1) == []
 
 
 def test_databases_ignore_their_own_filter(db, inputs):

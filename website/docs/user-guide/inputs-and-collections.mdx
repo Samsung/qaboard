@@ -22,9 +22,10 @@ Open **Inputs**, under **Data** in the project's sidebar. It lists the inputs of
 most recently used first, and the inputs you [added before any run](#add-inputs).
 
 - **Search** paths, e.g. `night street`: every word must match, anywhere in the input's full path.
-- Go into a **Folder**: the list shows the folders under the current one, with how many inputs each has. Folders
-  start where your inputs are, e.g. `/mnt/data/projectX`, not at `/`, and folders with a single subfolder are
-  skipped. The breadcrumb goes back up; its copy button copies the folder's path.
+- Pick a **Folder** in the tree: click a folder's name to show its inputs, or its arrow to look at its subfolders
+  without changing what's shown. Each folder says how many inputs match in it. The tree starts where your inputs
+  are, e.g. `/mnt/data/projectX`, not at `/`; folders with a single subfolder are skipped (`2024/night` is one
+  row). Its first row shows every folder again, and the buttons above it copy the folder's path, for Linux or Windows.
 - Filter by **Metadata**, like a dataset browser: each key has an icon for its type (number, text, true/false).
   - Numbers show a histogram over a range slider: drag the handles, type the bounds, or click a bar to keep its
     inputs. Numbers with 3 values or fewer are values to tick. Numbers written as text (`"800"`) count as numbers.
@@ -32,19 +33,22 @@ most recently used first, and the inputs you [added before any run](#add-inputs)
     default when the key's name or its values suggest it. Switch to **Linear** above the histogram; the web app
     remembers your choice per project and key.
   - Text and true/false keys list their most common values with how many inputs have them: tick values to keep the
-    inputs with any of them. A key with more values than listed has a search box to find the others.
+    inputs with any of them, or use the ⊘ button next to a value to leave its inputs out (inputs without the key
+    stay). **Invert** turns the ticked values into the ones left out, and back: tick two values, invert, and you see
+    all but those. A key with more values than listed has a search box to find the others.
   - Filters in several keys keep the inputs that match them all. Inputs get metadata when runs send it or when you
     [add them](#add-inputs).
 - **Hide inputs whose runs were deleted** is on by default. Inputs added before any run stay: see [add inputs before any run](#add-inputs).
-- **Sort by** path instead of last use.
+- **Sort** by last use, newest, number of runs, path or file name, or by a metadata key (lowest or highest first;
+  inputs without the key come last).
 
 The page's link keeps the search, folder and metadata filters: copy it to share what you see.
 
 Inputs show by their **full path**: their database's folder and their path in it, joined. Each tile says where the
 input is from the folder you're in, so `frame_0001.jpg` in two folders can be told apart. **Copy path** copies full
 paths, one per line; **Windows** copies them as Windows paths when your administrators set how Linux folders map to
-Windows shares (`path_mappings`). Batch files and scripts still name inputs by a database and a path in it: the
-viewer shows both under **In runs**.
+Windows shares (`path_mappings`). Batch files and scripts still name inputs by a database and a path in it; the
+web app only shows full paths.
 
 ### Add inputs before any run {/* #add-inputs */}
 New data doesn't need runs to show here. From the project's folder, add the inputs a batch would run on, or paths
@@ -60,8 +64,11 @@ From Python: `qaboard.inputs.add(["night/0001.raw"], database="/mnt/data", metad
 inputs needs the [developer role](/docs/user-guide/project-access). They're the same inputs your runs use later, not
 copies: their runs show next to them.
 
-Double-click an input, or press <kbd>Enter</kbd>, to open it full screen. Arrows (or <kbd>←</kbd> <kbd>→</kbd>) go to the
-previous and next inputs, and **Used in runs** lists the latest runs that used it, with links to them. **Files with
+To open an input full screen, double-click it, press <kbd>Enter</kbd>, or use the button that shows on it under
+the pointer. Arrows (or <kbd>←</kbd> <kbd>→</kbd>) go to the
+previous and next inputs. The side panel says what uses the input: the **collections** that have it, the
+**batches that ran it** (with how many runs and when last; batches are the ones your batch files name), and its
+**recent runs**, the 50 latest, with links to them. **Files with
 it** lists the files that come with it, like `0001.metadata.yaml` next to `0001.raw`, and those your site configured
 ([sidecar files](/docs/backend-admin/thumbnails#sidecars)); scripts get them as `item.sidecars`.
 

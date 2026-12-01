@@ -1068,13 +1068,13 @@ paths:
         - $ref: "#/components/parameters/project"
         - {name: q, in: query, description: "Words the input's full path contains, all of them, case-insensitively.", schema: {type: string, maxLength: 500}}
         - {name: folder, in: query, description: "Only the inputs under this folder of their full path, e.g. `/data/night/street`. Relative (`night/street`): of their path in their database.", schema: {type: string}}
-        - {name: meta, in: query, description: "Metadata filters, JSON, for every key either `[values]`: inputs whose `data.metadata[key]` is one of the values (compared as text: `3`, `true`, `rain`), or `{min, max}`: inputs whose `data.metadata[key]` is a JSON number in the range (inclusive; a bound left out or null is none; other values never match). E.g. `{\"weather\": [\"rain\", \"snow\"], \"iso\": {\"min\": 200, \"max\": 800}}`. At most 10 keys.", schema: {type: string}}
+        - {name: meta, in: query, description: "Metadata filters, JSON, for every key either `[values]`: inputs whose `data.metadata[key]` is one of the values (compared as text: `3`, `true`, `rain`), `{not: [values]}`: inputs whose `data.metadata[key]` is none of the values (those without the key too), or `{min, max}`: inputs whose `data.metadata[key]` is a number, or text that reads as one, in the range (inclusive; a bound left out or null is none; other values never match). E.g. `{\"weather\": [\"rain\", \"snow\"], \"iso\": {\"min\": 200, \"max\": 800}}`. At most 10 keys.", schema: {type: string}}
         - {name: only, in: query, description: "Filters on the inputs' metadata, JSON, written and matched like a batch file's `only`: for every key a comparison of numbers (`\">=800\"`, `\"<3\"`, `\"==1\"`), a wildcard pattern in any case (`\"*night*\"`), a list (any of them), a value (`true`, `800`), or a mapping for nested metadata. Inputs must match all the keys. `input_path` is the full path, `rel_input_path` the path in the database.", schema: {type: string}, example: '{"iso": ">=800", "sensor": ["imx-a", "imx-b"]}'}
         - {name: exclude, in: query, description: "Like `only`: the inputs that match all of its keys are left out.", schema: {type: string}, example: '{"location": "outdoor"}'}
         - {name: database, in: query, description: Only the inputs of this database., schema: {type: string}}
         - {name: live, in: query, description: "`1` (default): hides the inputs whose runs were all deleted (inputs added without runs stay). `0`: all.", schema: {type: string, enum: ["0", "1"], default: "1"}}
-        - {name: sort, in: query, description: "`last_run`: the latest used first (default). `path`.", schema: {type: string, enum: [last_run, path], default: last_run}}
-        - {name: facets, in: query, description: "`1`: count `total`, `databases` and `folders`. Default: on the first page only.", schema: {type: string, enum: ["0", "1"]}}
+        - {name: sort, in: query, description: "`last_run`: the latest used first (default). `first_run`: the latest first used or added first. `runs`: the most runs first. `path`, `path_desc`: by full path. `name`: by file name. `meta:<key>`, `meta_desc:<key>`: by a key of the metadata, numbers (also written as text) in their order, then text, the inputs without the key last.", schema: {type: string, default: last_run}, example: "meta_desc:iso"}
+        - {name: facets, in: query, description: "`1`: count `total`, `databases`, `folders` and `metadata`. Default: on the first page only. `folders`: `total`, `root`, `location`, `here` and `folders` only (`databases` and `metadata` are null): cheaper, for a tree that asks for the folders of each folder it opens. `metadata`: all but `folders` and `here`. Counting reads every matching input (its metadata is the slowest): clients that show the inputs first ask for pages with `0`, and for the counts apart.", schema: {type: string, enum: ["0", "1", folders, metadata]}}
         - {name: fields, in: query, description: "`id`: only the ids of every input that matches, not a page (see above).", schema: {type: string, enum: [id]}}
         - $ref: "#/components/parameters/pageLimit"
         - $ref: "#/components/parameters/offset"
@@ -1200,8 +1200,9 @@ paths:
       operationId: getInput
       summary: Get an input and its latest runs
       description: >-
-        The input, with the 50 latest runs on it of the project and of its subprojects, deleted or not. Inputs of
-        collections the project sees are found even if its runs never used them.
+        The input, with the 50 latest runs on it of the project and of its subprojects, deleted or not, the batches
+        that ran on it and the collections that have it. Inputs of collections the project sees are found even if
+        its runs never used them.
       parameters:
         - $ref: "#/components/parameters/inputId"
         - $ref: "#/components/parameters/project"
@@ -1215,7 +1216,33 @@ paths:
                   - $ref: "#/components/schemas/Input"
                   - type: object
                     properties:
-                      runs: {type: array, items: {$ref: "#/components/schemas/InputRun"}}
+                      runs: {type: array, description: "The latest runs on it, `runs_limit` at most (here `runs` is this list: the count is `runs_count`).", items: {$ref: "#/components/schemas/InputRun"}}
+                      runs_count: {type: integer, description: "How many runs of the project (and its subprojects) used it."}
+                      runs_limit: {type: integer, description: "The most runs listed."}
+                      batches:
+                        type: array
+                        description: "The batches that ran on it, the latest first (30 at most): batches are named in batch files."
+                        items:
+                          type: object
+                          properties:
+                            batch: {type: string}
+                            project: {type: string}
+                            runs: {type: integer}
+                            last_run_at: {type: [string, "null"], format: date-time}
+                            commit: {type: [string, "null"], description: "The commit of its latest run on the input."}
+                            branch: {type: [string, "null"]}
+                      collections:
+                        type: array
+                        description: "The collections the project sees that have it (not the archived ones): those whose latest version has it first."
+                        items:
+                          type: object
+                          properties:
+                            id: {type: integer}
+                            name: {type: string}
+                            project: {type: string}
+                            latest_version: {type: integer}
+                            versions: {type: integer, description: "How many of its versions have the input."}
+                            in_latest: {type: boolean}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}

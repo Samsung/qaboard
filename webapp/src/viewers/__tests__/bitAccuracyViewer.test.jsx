@@ -40,6 +40,21 @@ describe('BitAccuracyViewer', () => {
     expect(screen.queryByText('Bit-accurate')).not.toBeInTheDocument();
   });
 
+  it("doesn't list QA-Board's own files: they are in Logs", () => {
+    const own = {
+      'log.txt': { md5: 'l' }, 'log.lsf.txt': { md5: 'f' }, 'log.attempt1.txt': { md5: 'a' }, 'log.attempt1.lsf.txt': { md5: 'b' },
+      'latest_attempt.txt': { md5: 'n' }, 'system.series.json': { md5: 's' }, '.system.series.json.tmp': { md5: 't' },
+    };
+    const ref = Object.fromEntries(Object.keys(own).map(path => [path, { md5: 'other' }]));
+    render(<BitAccuracyViewer
+      manifests={{ new: { ...manifests.new, ...own, 'log.mine.txt': { md5: 'x' } }, reference: { ...manifests.reference, ...ref } }}
+      output_new={output_new} output_ref={output_ref} show_all_files expand_all
+    />);
+    Object.keys(own).forEach(path => expect(screen.queryByText(path)).not.toBeInTheDocument());
+    expect(screen.getByText('log.mine.txt')).toBeInTheDocument();
+    expect(screen.getByText('same.txt')).toBeInTheDocument();
+  });
+
   it('expands folders', () => {
     const { container } = render(<BitAccuracyViewer manifests={manifests} output_new={output_new} output_ref={output_ref} />);
     fireEvent.click(container.querySelector('.bp6-tree-node-caret'));

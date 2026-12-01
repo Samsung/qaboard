@@ -21,7 +21,8 @@ import { errorMessage } from "../api/http";
 import { is_typing } from "../components/HelpSheet";
 import { usePageTitle, join_title, project_name } from "../pageTitle";
 import {
-  inputsQuery, inputQuery, inputs_filters_from_query, inputs_defaults, inputs_sorts, folder_breadcrumb, folder_from,
+  inputsQuery, inputQuery, inputs_filters_from_query, inputs_defaults, inputs_sorts, folder_from, foldersQuery, folder_children, in_folder,
+  meta_sort, parse_meta_sort, sort_label, facetsQuery,
   database_label, collection_path, pretty_name, collectionQuery, fetchMatchingIds, filters_key, full_path,
   max_collection_inputs, selection_provenance, stringify_meta, describe_meta,
 } from "./api";
@@ -29,7 +30,7 @@ import { Metadata } from "./Metadata";
 import { default_input_meta } from "./InputGrid";
 import { usePagedInputs } from "./usePaged";
 import { InputGrid } from "./InputGrid";
-import { CopyPathButtons, copyPaths } from "./CopyPaths";
+import { CopyPathButtons } from "./CopyPaths";
 import { InputViewer } from "./InputViewer";
 import { SaveCollectionDialog, AddToCollectionDialog } from "./CollectionDialogs";
 import { CollectionsPanel } from "./CollectionsPanel";
@@ -102,32 +103,68 @@ const Layout = styled.div`
     text-transform: uppercase;
     letter-spacing: 0.04em;
   }
-  .qa-breadcrumb {
+  .qa-folder-title {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: 2px;
+    justify-content: space-between;
     margin-bottom: 4px;
-    font-size: 12px;
   }
-  .qa-breadcrumb button {
-    font: inherit;
+  .qa-folder-title .qa-facet-title {
+    margin: 0;
+  }
+  .qa-tree-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .qa-folder-tree {
+    max-height: 45vh;
+    overflow-y: auto;
+  }
+  .qa-tree-row {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+  }
+  .qa-tree-toggle, .qa-tree-name {
     border: 0;
-    padding: 1px 3px;
-    border-radius: 2px;
+    border-radius: 3px;
     background: transparent;
-    color: ${Colors.BLUE3};
+    color: inherit;
+    font: inherit;
+    font-size: 13px;
     cursor: pointer;
   }
-  .${Classes.DARK} & .qa-breadcrumb button {
-    color: ${Colors.BLUE5};
+  .qa-tree-toggle {
+    flex: none;
+    display: inline-flex;
+    padding: 5px 3px;
+    color: ${Colors.GRAY3};
   }
-  .qa-breadcrumb button:hover {
-    text-decoration: underline;
+  .qa-tree-toggle:disabled {
+    cursor: default;
   }
-  .qa-breadcrumb [aria-current] {
+  .qa-tree-name {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 6px;
+    text-align: left;
+  }
+  .qa-tree-name .${Classes.MONOSPACE_TEXT} {
+    font-size: 12px;
+  }
+  .qa-tree-root {
+    margin-left: 2px;
+  }
+  .qa-tree-toggle:not(:disabled):hover, .qa-tree-toggle:focus-visible, .qa-tree-name:hover, .qa-tree-name:focus-visible {
+    background: rgba(143, 153, 168, 0.15);
+  }
+  .qa-tree-name[aria-pressed="true"] {
+    background: rgba(45, 114, 210, 0.15);
     font-weight: 600;
-    padding: 1px 3px;
   }
   .qa-facet-list {
     list-style: none;
@@ -167,21 +204,9 @@ const Layout = styled.div`
     font-size: 12px;
     font-variant-numeric: tabular-nums;
   }
-  .qa-folder-list-long {
-    max-height: 300px;
-    overflow-y: auto;
-    box-shadow: inset 0 -8px 8px -8px rgba(17, 20, 24, 0.25);
-  }
   .qa-facet-note {
     margin: 4px 6px 0;
     font-size: 12px;
-  }
-  .qa-crumb {
-    display: inline-flex;
-    align-items: center;
-    gap: 2px;
-    min-width: 0;
-    overflow-wrap: anywhere;
   }
   .qa-meta-list {
     display: flex;
@@ -231,13 +256,7 @@ const Layout = styled.div`
       display: none;
     }
   }
-  /* wide: the databases are a list with counts on the side, the select would say the same */
-  @container inputs (min-width: 641px) {
-    .qa-database-select.qa-has-facet {
-      display: none;
-    }
-  }
-  /* narrow: the folders are chips above the grid, the databases only the select */
+  /* narrow: the filters are above the grid */
   @container inputs (max-width: 640px) {
     .qa-inputs-aside {
       flex: 1 1 100%;
@@ -256,11 +275,8 @@ const Layout = styled.div`
     .qa-meta-toggle {
       display: inline;
     }
-    .qa-database-facet {
-      display: none;
-    }
-    .qa-folder-list-long {
-      max-height: 120px;
+    .qa-folder-tree {
+      max-height: 160px;
     }
     .qa-facet-list {
       display: flex;
@@ -343,73 +359,91 @@ const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`
 
 // The first time: what collections are for, in three steps
 const HowItWorks = ({ onDismiss }) => <Guide aria-label="How collections work">
-  <div className="qa-step"><span className="qa-step-number">1</span><div><strong>Find</strong><div className={Classes.TEXT_MUTED}>Search, or pick a folder. Press <kbd className={Classes.KEY}>/</kbd> to search, double-click an input to see it full size.</div></div></div>
+  <div className="qa-step"><span className="qa-step-number">1</span><div><strong>Find</strong><div className={Classes.TEXT_MUTED}>Search, or pick a folder. Press <kbd className={Classes.KEY}>/</kbd> to search. To see an input full size, double-click it or use the <Icon icon="maximize" size={12}/> button on it.</div></div></div>
   <div className="qa-step"><span className="qa-step-number">2</span><div><strong>Select</strong><div className={Classes.TEXT_MUTED}>Click, <kbd className={Classes.KEY}>Shift</kbd>+click for a range, <kbd className={Classes.KEY}>Ctrl</kbd>+click to add, then <strong>Save as collection</strong>.</div></div></div>
   <div className="qa-step"><span className="qa-step-number">3</span><div><strong>Use it</strong><div className={Classes.TEXT_MUTED}>One line in a batch file, one call in Python: everyone runs on the same inputs.</div></div></div>
   <Button variant="minimal" icon="cross" aria-label="Hide how collections work" onClick={onDismiss} style={{ alignSelf: 'flex-start', marginLeft: 'auto' }}/>
 </Guide>;
 
-const FacetRow = ({ name, count, pressed, onClick, icon, title }) => <li>
-  <button type="button" className="qa-facet-row" aria-pressed={pressed} onClick={onClick} title={title}>
-    {icon && <Icon icon={icon} size={12} className={Classes.TEXT_MUTED}/>}
-    <span className="qa-facet-name">{name}</span>
-    {count !== undefined && <span className={`qa-facet-count ${Classes.TEXT_MUTED}`}>{count.toLocaleString()}</span>}
-  </button>
-</li>;
-
-// Where the inputs are: a breadcrumb from the folder every input is in (one crumb, its full path) to the folder shown,
-// and its subfolders. Chains of single folders are skipped by the server: users don't click through /mnt, /mnt/data...
+// Where the inputs are: a tree of the folders of their full paths, from the folder every input is in. The arrow opens a
+// folder to look at what's inside (its subfolders are asked for then, counted with the page's other filters); its name
+// filters the inputs to it. Neither moves the tree: users stay where they are. Chains of single folders are skipped
+// by the server (a row can be "2024/night"): users don't click through /mnt, /mnt/data...
 const many_folders = 12;
-const Folders = ({ root, location, here, folders, setFilters, loading }) => {
-  const all_crumbs = folder_breadcrumb(root ?? '', location ?? '');
-  const current = all_crumbs.at(-1);
-  // deep folders: the root, "…", and the last ones
-  const [expanded, setExpanded] = useState(false);
-  const hidden = !expanded && all_crumbs.length > 5 ? all_crumbs.slice(1, -3) : [];
-  const crumbs = hidden.length ? [all_crumbs[0], { name: '…', more: true }, ...all_crumbs.slice(-3)] : all_crumbs;
-  // many folders: a filter, and a list that scrolls, so the metadata stays in view below
+const FolderNode = ({ node, depth, project, filters, opened, setOpened }) => {
+  const selected = filters.folder;
+  const is_selected = selected === node.folder;
+  // the folder shown is in it: open, unless users closed it
+  const open = opened[node.folder] ?? (in_folder(selected, node.folder) && !is_selected);
+  const { data, isPending } = useQuery({ ...foldersQuery(project, filters, node.folder), enabled: open });
+  const children = folder_children(node.folder, data);
+  const empty = open && !isPending && children.length === 0;
+  return <li>
+    <div className="qa-tree-row" style={{ paddingLeft: depth * 14 }}>
+      <button
+        type="button" className="qa-tree-toggle" aria-expanded={open} disabled={empty}
+        aria-label={`${open ? 'Hide' : 'Show'} the folders in ${node.name}`}
+        title={empty ? 'No subfolders' : open ? 'Hide its folders' : 'Show its folders'}
+        onClick={() => setOpened({ ...opened, [node.folder]: !open })}
+      >
+        <Icon icon={empty ? 'dot' : open ? 'chevron-down' : 'chevron-right'} size={12}/>
+      </button>
+      <button type="button" className="qa-tree-name" aria-pressed={is_selected} title={`Show the inputs in ${node.folder}`} onClick={() => node.onSelect(node.folder)}>
+        <Icon icon={open ? 'folder-open' : 'folder-close'} size={12} className={Classes.TEXT_MUTED}/>
+        <span className={`qa-facet-name ${Classes.MONOSPACE_TEXT}`}>{node.name}</span>
+        <span className={`qa-facet-count ${Classes.TEXT_MUTED}`}>{node.count.toLocaleString()}</span>
+      </button>
+    </div>
+    {open && isPending && <p className={`qa-facet-note ${Classes.SKELETON}`} style={{ marginLeft: (depth + 1) * 14 + 18 }}>folders</p>}
+    {open && children.length > 0 && <ul className="qa-tree-list">
+      {children.map(child => <FolderNode key={child.folder} node={{ ...child, onSelect: node.onSelect }} depth={depth + 1} project={project} filters={filters} opened={opened} setOpened={setOpened}/>)}
+    </ul>}
+  </li>;
+};
+
+// Its first folders are those of the page's count when no folder is picked (the same request), and stay known when one is
+const Folders = ({ project, filters, setFilters }) => {
+  const { data, isPending } = useQuery(foldersQuery(project, filters, ''));
+  const folders = folder_children('', data);
+  // where every input is: the tree's first row, which shows them all
+  const root = data?.location ?? '';
+  // folder => open or closed, as users chose
+  const [opened, setOpened] = useState({});
+  // many folders: a filter, and a tree that scrolls, so the metadata stays in view below
   const [folder_search, setFolderSearch] = useState('');
   const shown_folders = folder_search.trim()
     ? folders.filter(f => f.name.toLowerCase().includes(folder_search.trim().toLowerCase()))
     : folders;
+  const onSelect = folder => setFilters({ folder });
+  const copied = filters.folder || root;
   return <nav aria-label="Folders">
-    <h2 className={`qa-facet-title ${Classes.TEXT_MUTED}`}>Folder</h2>
-    {loading
+    <div className="qa-folder-title">
+      <h2 className={`qa-facet-title ${Classes.TEXT_MUTED}`}>Folder</h2>
+      {!!copied && <CopyPathButtons paths={[copied]} text="" label="Copy the folder's path" what="the folder" variant="minimal" size="small"/>}
+    </div>
+    {isPending
       ? <p className={Classes.SKELETON}>/data/project/folder</p>
-      : <div className="qa-breadcrumb">
-          {crumbs.map((crumb, i) => <span key={`${i}-${crumb.folder}`} className="qa-crumb">
-            {i > 0 && crumbs[i - 1].name !== '/' && <span className={Classes.TEXT_MUTED} aria-hidden>/</span>}
-            {crumb.more
-              ? <button type="button" onClick={() => setExpanded(true)} title={hidden.map(c => c.name).join('/')} aria-label="Show the whole path">…</button>
-              : crumb === current
-              ? <span aria-current="location" className={Classes.MONOSPACE_TEXT}>{crumb.name}</span>
-              : <button type="button" className={Classes.MONOSPACE_TEXT} onClick={() => setFilters({ folder: crumb.folder })} title={i === 0 ? 'Every folder' : crumb.folder}>{crumb.name}</button>}
-          </span>)}
-          {!!(location ?? root) && <Button
-            variant="minimal" size="small" icon="duplicate" className="qa-copy-folder"
-            aria-label="Copy the folder's path" title={`Copy ${location || root}`}
-            onClick={() => copyPaths([location || root], { what: 'the folder' })}
-          />}
-        </div>}
-    {!loading && folders.length > many_folders && <InputGroup
-      small type="search" leftIcon="filter" placeholder={`Filter ${folders.length.toLocaleString()} folders`}
-      aria-label="Filter the folders" value={folder_search} onChange={e => setFolderSearch(e.target.value)}
-      style={{ margin: '4px 0' }}
-    />}
-    {!loading && shown_folders.length > 0 && <ul className={`qa-facet-list${folders.length > many_folders ? ' qa-folder-list-long' : ''}`}>
-      {shown_folders.map(f => <FacetRow
-        key={f.folder}
-        icon="folder-close"
-        name={<span className={Classes.MONOSPACE_TEXT} style={{ fontSize: 12 }}>{f.name}</span>}
-        title={f.folder}
-        count={f.count}
-        onClick={() => setFilters({ folder: f.folder })}
-      />)}
-    </ul>}
-    {!loading && folder_search && shown_folders.length === 0 && <p className={`qa-facet-note ${Classes.TEXT_MUTED}`}>No folder matches “{folder_search}”</p>}
-    {!loading && folders.length > 0 && here > 0 && <p className={`qa-facet-note ${Classes.TEXT_MUTED}`}>and {plural(here, 'input')} right in this folder</p>}
-    {!loading && folders.length >= 1000 && <p className={`qa-facet-note ${Classes.TEXT_MUTED}`}>The first 1,000 folders: search to find the others.</p>}
-    {!loading && folders.length === 0 && !!current?.folder && <p className={`qa-facet-note ${Classes.TEXT_MUTED}`}>No subfolders</p>}
+      : <>
+        {folders.length > many_folders && <InputGroup
+          small type="search" leftIcon="filter" placeholder={`Filter ${folders.length.toLocaleString()} folders`}
+          aria-label="Filter the folders" value={folder_search} onChange={e => setFolderSearch(e.target.value)}
+          style={{ margin: '4px 0' }}
+        />}
+        <ul className="qa-tree-list qa-folder-tree">
+          <li>
+            <div className="qa-tree-row">
+              <button type="button" className="qa-tree-name qa-tree-root" aria-pressed={!filters.folder} title={root ? `Show the inputs of every folder of ${root}` : 'Show the inputs of every folder'} onClick={() => onSelect('')}>
+                <Icon icon="folder-open" size={12} className={Classes.TEXT_MUTED}/>
+                <span className={`qa-facet-name ${root ? Classes.MONOSPACE_TEXT : ''}`}>{root || 'All folders'}</span>
+                <span className={`qa-facet-count ${Classes.TEXT_MUTED}`}>{(data?.total ?? 0).toLocaleString()}</span>
+              </button>
+            </div>
+          </li>
+          {shown_folders.map(f => <FolderNode key={f.folder} node={{ ...f, onSelect }} depth={0} project={project} filters={filters} opened={opened} setOpened={setOpened}/>)}
+        </ul>
+        {folder_search && shown_folders.length === 0 && <p className={`qa-facet-note ${Classes.TEXT_MUTED}`}>No folder matches “{folder_search}”</p>}
+        {folders.length >= 1000 && <p className={`qa-facet-note ${Classes.TEXT_MUTED}`}>The first 1,000 folders: search to find the others.</p>}
+      </>}
   </nav>;
 };
 
@@ -444,12 +478,17 @@ const InputsPage = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const paged = usePagedInputs(inputsQuery(project, filters));
-  const { first, count, items, item_at, loadMore, isPending, error, refetch } = paged;
-  const folders = first?.folders ?? [];
-  const metadata = first?.metadata ?? [];
+  // Three requests, each shown when it's there: the inputs by pages (0.1 s), how many match and where (their count and
+  // folders: reads every match), and their metadata (the slowest: reads every match's JSON)
+  const counts = useQuery(foldersQuery(project, filters, filters.folder));
+  const facets = useQuery(facetsQuery(project, filters));
+  // ...of these filters (not the previous ones', shown while the next load)
+  const counted = counts.data && !counts.isPlaceholderData ? counts.data : null;
+  const paged = usePagedInputs(inputsQuery(project, filters), { total: counted?.total ?? null });
+  const { count, items, item_at, loadMore, isPending, error, refetch, isPlaceholderData } = paged;
+  const metadata = facets.data?.metadata ?? [];
   // the folder shown: the server's, deeper than the filter when it skipped single folders
-  const location = first?.location ?? filters.folder;
+  const location = counted?.location ?? filters.folder;
   const collections = useCollections(project);
 
   const [selection, setSelection] = useState(empty_selection);
@@ -462,7 +501,7 @@ const InputsPage = () => {
   const current_key = useRef(key);
   useEffect(() => { current_key.current = key; }, [key]);
   const matching_now = { key, filters: { q: filters.q, folder: filters.folder, database: filters.database, meta: filters.meta, live: filters.live } };
-  const all_loaded = !isPending && count > 0 && items.length >= count;
+  const all_loaded = !!counted && !isPending && !isPlaceholderData && count > 0 && items.length >= count;
   // A selection of every input the filters match, whichever way users made it (Ctrl+A when all are loaded): says so
   const changeSelection = next => {
     if (!next.matching && all_loaded && next.selected.size === count && items.every(i => next.selected.has(i.id))) {
@@ -517,10 +556,13 @@ const InputsPage = () => {
   };
 
   const meta_filters = Object.entries(filters.meta);
+  // the metadata keys to sort by: those that tell inputs apart
+  const sorted_by = parse_meta_sort(filters.sort)?.key;
+  const sort_keys = [...new Set([...metadata.filter(f => f.distinct > 1).map(f => f.key).sort((a, b) => a.localeCompare(b)), ...(sorted_by ? [sorted_by] : [])])];
   const filtered = !!(filters.q || filters.folder || filters.database || meta_filters.length);
   const clearFilters = () => setFilters({ q: '', folder: '', database: '', meta: '' });
   // on the tiles: where the input is, from the folder shown
-  const tile_meta = input => [middle(folder_from(full_path(input), location), 36), default_input_meta({ ...input, database: undefined })].filter(Boolean).join(' · ');
+  const tile_meta = input => [middle(folder_from(full_path(input), location), 36), default_input_meta(input, { folder: false })].filter(Boolean).join(' · ');
   const show_guide = !guide_hidden && !collections.isPending && collections.list.length === 0 && count > 0;
 
   return <Page aria-labelledby="inputs-title">
@@ -557,8 +599,8 @@ const InputsPage = () => {
 
     <Layout>
       <aside className="qa-inputs-aside" aria-label="Filters">
-        <Folders root={first?.root} location={location} here={first?.here ?? 0} folders={folders} setFilters={setFilters} loading={isPending}/>
-        <Metadata metadata={metadata} project={project} filters={filters} setFilters={setFilters} loading={isPending} docs_root={docs_root}/>
+        <Folders project={project} filters={filters} setFilters={setFilters}/>
+        <Metadata metadata={metadata} project={project} filters={filters} setFilters={setFilters} loading={facets.isPending} docs_root={docs_root}/>
       </aside>
 
       <div className="qa-inputs-main">
@@ -582,25 +624,26 @@ const InputsPage = () => {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13, flexWrap: 'wrap' }} aria-live="polite">
-          {isPending ? <span className={Classes.SKELETON}>1,000 inputs</span>
+          {!counted && !(counts.isError && !isPending) ? <span className={Classes.SKELETON}>1,000 inputs</span>
             : <span><strong style={{ fontSize: 15 }}>{count.toLocaleString()}</strong> <span className={Classes.TEXT_MUTED}>input{count === 1 ? '' : 's'}{filtered ? ' match' : ''}</span></span>}
+          {filters.folder && <Tag minimal icon="folder-close" onRemove={() => setFilters({ folder: '' })} title={`In ${filters.folder}`}>{middle(filters.folder, 40)}</Tag>}
           {filters.database && <Tag minimal icon="database" onRemove={() => setFilters({ database: '' })} title={filters.database}>{database_label(filters.database)}</Tag>}
           {meta_filters.map(([key, filter]) => <Tag key={key} minimal icon="tag" onRemove={() => setFilters({ meta: stringify_meta({ ...filters.meta, [key]: [] }) })} title={describe_meta(key, filter)}>{describe_meta(key, filter)}</Tag>)}
           {filtered && <Button variant="minimal" size="small" icon="filter-remove" text="Clear filters" onClick={clearFilters}/>}
           {count > 0 && <Button variant="minimal" size="small" text={all_loaded ? 'Select all' : `Select the ${items.length.toLocaleString()} shown`} onClick={() => changeSelection({ selected: new Map(items.map(i => [i.id, i])), anchor: null })} title={all_loaded ? `Selects the ${count.toLocaleString()} inputs (Ctrl+A in the grid)` : `Selects the ${items.length.toLocaleString()} inputs loaded so far (Ctrl+A in the grid)`}/>}
-          {count > 0 && !all_loaded && !isPending && (too_many
+          {count > 0 && !all_loaded && !isPending && !!counted && (too_many
             ? <Tooltip content={`A collection holds at most ${max_collection_inputs.toLocaleString()} inputs: narrow the filters to select every match.`} placement="bottom">
                 <AnchorButton variant="minimal" size="small" text={`Select all ${count.toLocaleString()} matching`} disabled/>
               </Tooltip>
             : <Button variant="minimal" size="small" text={`Select all ${count.toLocaleString()} matching`} loading={selecting_all} disabled={all_matching_selected} onClick={selectAllMatching} title="Selects every input these filters match, also those not loaded yet"/>)}
           <span style={{ marginLeft: 'auto' }} className={Classes.TEXT_MUTED}>Sort</span>
-          <HTMLSelect
-            aria-label="Sort by"
-            minimal
-            value={filters.sort}
-            onChange={e => setFilters({ sort: e.target.value })}
-            options={inputs_sorts.map(({ value, label }) => ({ value, label }))}
-          />
+          <HTMLSelect aria-label="Sort by" minimal value={filters.sort} onChange={e => setFilters({ sort: e.target.value })} title={inputs_sorts.find(s => s.value === filters.sort)?.title}>
+            {inputs_sorts.map(({ value, label, title }) => <option key={value} value={value} title={title}>{label}</option>)}
+            {/* by a key of the metadata: the keys of the inputs shown, and the one of the link */}
+            {sort_keys.length > 0 && <optgroup label="Metadata">
+              {sort_keys.flatMap(key => [false, true].map(descending => <option key={meta_sort(key, descending)} value={meta_sort(key, descending)}>{sort_label(meta_sort(key, descending))}</option>))}
+            </optgroup>}
+          </HTMLSelect>
         </div>
 
         {error ? <ViewError error={error} refetch={refetch} what="the inputs"/> : !isPending && count === 0 ? (filtered || filters.live === false
@@ -631,6 +674,8 @@ const InputsPage = () => {
             </MatchingBanner>}
             <InputGrid
               project={project}
+              // other filters: the inputs shown stay, dimmed, until the next ones are there
+              busy={isPlaceholderData}
               label={`Inputs of ${project}`}
               count={isPending ? 24 : count}
               item_at={item_at}

@@ -13,7 +13,7 @@ import { renderWithProviders, code } from '../../test-utils';
 import { toaster } from '../../toaster';
 import {
   inputsQuery, inputs_params, inputs_filters_from_query, collectionQuery, collectionInputsQuery, fetchMemberIds,
-  folder_breadcrumb, folder_from, full_path, toggle_meta, stringify_meta, describe_filters, set_meta_range, describe_meta, format_number, parse_meta, normalize_folder, normalize_name, name_problem, collection_ref, parse_ref,
+  folder_children, in_folder, meta_sort, parse_meta_sort, sort_label, folder_from, foldersQuery, facetsQuery, exclude_meta, invert_meta, is_excluded, is_range, full_path, toggle_meta, stringify_meta, describe_filters, set_meta_range, describe_meta, format_number, parse_meta, normalize_folder, normalize_name, name_problem, collection_ref, parse_ref,
   python_snippet, yaml_snippet, batch_name, next_members, organize_collections, collections_tree, pin_key, pin_label,
   is_pinned_for, thumbnail_url, input_file_url, is_browser_image, input_name, collection_path, inputs_path, database_label, setPin,
   selection_provenance, filters_key, fetchMatchingIds,
@@ -25,7 +25,7 @@ import { facet_kind } from '../Metadata';
 import CollectionPage from '../CollectionPage';
 import CollectionsPage from '../CollectionsPage';
 import { CollectionsPanel } from '../CollectionsPanel';
-import { InputViewer, run_location } from '../InputViewer';
+import { InputViewer, run_location, runs_count } from '../InputViewer';
 import { SaveCollectionDialog, AddToCollectionDialog } from '../CollectionDialogs';
 import { copyWithToast } from '../../utils/clipboard';
 import { usePrefsStore } from '../../stores/prefs';
@@ -93,7 +93,8 @@ describe('the API', () => {
   test('inputs: the defaults stay out of the cache key, pages follow the total', async () => {
     const options = inputsQuery('p', inputs_filters_from_query({}));
     expect(options.queryKey).toEqual(['inputs', 'p', { project: undefined, q: undefined, folder: undefined, database: undefined, meta: undefined, live: 1, sort: 'last_run' }]);
-    const filtered = inputsQuery('p', inputs_filters_from_query({ q: ' night ', folder: '/data//night/', live: '0', sort: 'path', database: '/data/a', meta: '{"weather":["rain"]}' }));
+    const filtered_filters = inputs_filters_from_query({ q: ' night ', folder: '/data//night/', live: '0', sort: 'path', database: '/data/a', meta: '{"weather":["rain"]}' });
+    const filtered = inputsQuery('p', filtered_filters);
     expect(filtered.queryKey[2]).toEqual({ project: undefined, q: 'night', folder: '/data/night', database: '/data/a', meta: '{"weather":["rain"]}', live: 0, sort: 'path' });
     expect(inputs_params('p', { live: false })).toMatchObject({ project: 'p', live: 0 });
     expect(options.getNextPageParam({ inputs: [1, 2], total: 5 }, [{ inputs: [1, 2], total: 5 }])).toBe(2);
@@ -109,7 +110,9 @@ describe('the API', () => {
     const calls = stubApi({ 'GET /api/v1/inputs': { inputs: [input(1)], total: 1, databases: [], folders: [] } });
     const queryClient = new QueryClient();
     await queryClient.fetchInfiniteQuery(filtered);
-    expect(calls[0].url).toBe('/api/v1/inputs?project=p&q=night&folder=%2Fdata%2Fnight&database=%2Fdata%2Fa&meta=%7B%22weather%22%3A%5B%22rain%22%5D%7D&live=0&sort=path&limit=200&offset=0');
+    expect(calls[0].url).toBe('/api/v1/inputs?project=p&q=night&folder=%2Fdata%2Fnight&database=%2Fdata%2Fa&meta=%7B%22weather%22%3A%5B%22rain%22%5D%7D&live=0&sort=path&facets=0&limit=200&offset=0');
+    // the counts are asked for apart: the folders with the count, and the metadata
+    expect([foldersQuery('p', filtered_filters, '/data/night').queryKey[3], facetsQuery('p', filtered_filters).queryKey[3]].map(k => [k.facets, k.folder, k.sort, k.limit])).toEqual([['folders', '/data/night', undefined, 1], ['metadata', '/data/night', undefined, 1]]);
   });
 
   test('unknown sorts and folders are normalized from the URL', () => {
@@ -162,15 +165,25 @@ describe('helpers', () => {
     expect(normalize_folder(' /data//night/ ')).toBe('/data/night');
     expect(normalize_folder('night//street/')).toBe('night/street');
     expect(normalize_folder('/')).toBe('');
-    // the root is one crumb: its full path
-    expect(folder_breadcrumb('/mnt/x', '/mnt/x/night/cam0')).toEqual([
-      { name: '/mnt/x', folder: '' }, { name: 'night', folder: '/mnt/x/night' }, { name: 'cam0', folder: '/mnt/x/night/cam0' },
-    ]);
-    expect(folder_breadcrumb('/mnt/x', '/mnt/x')).toEqual([{ name: '/mnt/x', folder: '' }]);
-    expect(folder_breadcrumb('', '/data/a')).toEqual([{ name: '/', folder: '' }, { name: 'data', folder: '/data' }, { name: 'a', folder: '/data/a' }]);
-    expect(folder_breadcrumb('', '')).toEqual([{ name: 'All folders', folder: '' }]);
-    // a relative folder from an older link
-    expect(folder_breadcrumb('/mnt/x', 'night')).toEqual([{ name: '/mnt/x', folder: '' }, { name: 'night', folder: 'night' }]);
+    // the tree's rows under a folder: its subfolders, named from it
+    const night = { folder: '/mnt/x/night', name: 'night', count: 3 };
+    expect(folder_children('', { location: '/mnt/x', folders: [night], total: 5 })).toEqual([night]);
+    // inputs in absolute and relative folders: no common folder, the rows say which
+    expect(folder_children('', { location: '', folders: [{ folder: '/mnt', name: 'mnt', count: 3 }, { folder: 'inputs', name: 'inputs', count: 2 }] }).map(f => f.name)).toEqual(['/mnt', 'inputs']);
+    // single folders are skipped: "2024/night"
+    expect(folder_children('/mnt/x', { location: '/mnt/x/2024', folders: [{ folder: '/mnt/x/2024/night', name: 'night', count: 3 }] })).toEqual([{ folder: '/mnt/x/2024/night', name: '2024/night', count: 3 }]);
+    // every input in one deeper folder: that one
+    expect(folder_children('/mnt/x', { location: '/mnt/x/a/b', folders: [], total: 7 })).toEqual([{ folder: '/mnt/x/a/b', name: 'a/b', count: 7 }]);
+    expect(folder_children('/mnt/x', { location: '/mnt/x', folders: [], total: 7 })).toEqual([]);
+    expect(folder_children('/mnt/x', undefined)).toEqual([]);
+    expect([in_folder('/a/b/c', '/a/b'), in_folder('/a/b', '/a/b'), in_folder('/a/bc', '/a/b'), in_folder('', '/a')]).toEqual([true, true, false, false]);
+    // sorts: by a metadata key too
+    expect(inputs_filters_from_query({ sort: 'meta_desc:iso' }).sort).toBe('meta_desc:iso');
+    expect(inputs_filters_from_query({ sort: 'nope' }).sort).toBe('last_run');
+    expect([meta_sort('iso'), meta_sort('a:b', true)]).toEqual(['meta:iso', 'meta_desc:a:b']);
+    expect(parse_meta_sort('meta_desc:a:b')).toEqual({ key: 'a:b', descending: true });
+    expect(parse_meta_sort('path')).toBeNull();
+    expect([sort_label('meta:iso'), sort_label('meta_desc:iso'), sort_label('path')]).toEqual(['iso, lowest first', 'iso, highest first', 'Path, A to Z']);
     expect(full_path({ database: '/data/', path: '/night/a.png' })).toBe('/data/night/a.png');
     expect(full_path({ database: '.', path: 'a.png' })).toBe('a.png');
     expect(full_path({ full_path: '/x/a.png', database: '/y', path: 'a.png' })).toBe('/x/a.png');
@@ -186,6 +199,20 @@ describe('helpers', () => {
     expect(stringify_meta({})).toBe('');
     expect(stringify_meta({ iso: ['800'] })).toBe('{"iso":["800"]}');
     expect(describe_filters({ meta: { weather: ['rain', 'snow'] }, live: false })).toEqual(['weather rain or snow']);
+    // values to leave out: {not: [values]}
+    expect(exclude_meta({}, 'weather', 'rain')).toEqual({ weather: { not: ['rain'] } });
+    expect(exclude_meta({ weather: { not: ['rain'] } }, 'weather', 'snow')).toEqual({ weather: { not: ['rain', 'snow'] } });
+    expect(exclude_meta({ weather: { not: ['rain'] } }, 'weather', 'rain')).toEqual({});
+    // keeping a value replaces those left out, and the other way
+    expect(toggle_meta({ weather: { not: ['rain'] } }, 'weather', 'snow')).toEqual({ weather: ['snow'] });
+    expect(exclude_meta({ weather: ['snow'], iso: { min: 1, max: null } }, 'weather', 'rain')).toEqual({ weather: { not: ['rain'] }, iso: { min: 1, max: null } });
+    expect(invert_meta({ weather: ['rain', 'snow'] }, 'weather')).toEqual({ weather: { not: ['rain', 'snow'] } });
+    expect(invert_meta({ weather: { not: ['rain'] } }, 'weather')).toEqual({ weather: ['rain'] });
+    expect(invert_meta({ iso: { min: 1, max: 2 } }, 'iso')).toEqual({ iso: { min: 1, max: 2 } });
+    expect(parse_meta('{"weather": {"not": ["rain", 3]}, "x": {"not": []}}')).toEqual({ weather: { not: ['rain', '3'] } });
+    expect(stringify_meta({ weather: { not: ['rain'] } })).toBe('{"weather":{"not":["rain"]}}');
+    expect([is_excluded({ not: ['a'] }), is_range({ not: ['a'] }), is_range({ min: 1, max: null }), is_excluded(['a'])]).toEqual([true, false, true, false]);
+    expect(describe_filters({ meta: { weather: { not: ['rain', 'snow'] } }, live: false })).toEqual(['weather not rain or snow']);
   });
 
   test('metadata ranges', () => {
@@ -449,17 +476,28 @@ describe('the Inputs page', () => {
     const calls = stubApi({ 'GET /api/v1/inputs?': inputs_answer(), 'GET /api/v1/collections': { collections: [] } });
     renderAt('inputs', '/p/inputs?folder=%2Fdata%2Fcaptures%2Fnight', <InputsPage/>);
     expect(await screen.findByRole('gridcell', { name: 'IMG_0001.raw' })).toBeInTheDocument();
-    expect(calls.find(c => c.url.startsWith('/api/v1/inputs?')).url).toContain('folder=%2Fdata%2Fcaptures%2Fnight');
+    expect(calls.find(c => c.url.startsWith('/api/v1/inputs?') && !c.url.includes('facets=folders')).url).toContain('folder=%2Fdata%2Fcaptures%2Fnight');
 
-    // from the folder every input is in, by its full path
+    // a tree from the folder every input is in, by its full path, asked without the folder filter
     const folders = screen.getByRole('navigation', { name: 'Folders' });
-    expect(within(folders).getByText('night')).toHaveAttribute('aria-current', 'location');
-    fireEvent.click(within(folders).getByRole('button', { name: /street/ }));
+    const root = await within(folders).findByTitle('Show the inputs of every folder of /data/captures/night');
+    expect(root).toHaveAttribute('aria-pressed', 'false');
+    expect(calls.find(c => c.url.includes('facets=folders')).url).not.toContain('folder=');
+    // the arrow looks inside a folder: its subfolders are asked for, the inputs shown don't change
+    fireEvent.click(within(folders).getByRole('button', { name: 'Show the folders in street' }));
+    await waitFor(() => expect(calls.some(c => c.url.includes('facets=folders') && c.url.includes('folder=%2Fdata%2Fcaptures%2Fnight%2Fstreet'))).toBe(true));
+    expect(query_of().folder).toBe('/data/captures/night');
+    expect(within(folders).getByRole('button', { name: 'Hide the folders in street' })).toHaveAttribute('aria-expanded', 'true');
+    // its name shows its inputs; the tree stays where it is
+    fireEvent.click(within(folders).getByTitle('Show the inputs in /data/captures/night/street'));
     await waitFor(() => expect(query_of().folder).toBe('/data/captures/night/street'));
-    fireEvent.click(await within(screen.getByRole('navigation', { name: 'Folders' })).findByRole('button', { name: 'captures' }));
-    await waitFor(() => expect(query_of().folder).toBe('/data/captures'));
-    fireEvent.click(await within(screen.getByRole('navigation', { name: 'Folders' })).findByRole('button', { name: '/data' }));
+    expect(await within(folders).findByTitle('Show the inputs in /data/captures/night/street')).toHaveAttribute('aria-pressed', 'true');
+    expect(root).toBeInTheDocument();
+    // the filter is also a tag next to the count
+    expect(screen.getByTitle('In /data/captures/night/street')).toBeInTheDocument();
+    fireEvent.click(root);
     await waitFor(() => expect(query_of().folder).toBeUndefined());
+    expect(root).toHaveAttribute('aria-pressed', 'true');
     // where each input is, from the folder shown
     expect(await screen.findByRole('gridcell', { name: 'IMG_0001.raw' })).toHaveTextContent('street');
 
@@ -544,14 +582,75 @@ describe('the Inputs page', () => {
     expect(usePrefsStore.getState().metadataScales).toEqual({ p: {} });
   });
 
+  test('open an input from its tile, sort by a metadata key, copy the folder', async () => {
+    const metadata = [
+      { key: 'iso', count: 6, distinct: 6, type: 'number', min: 100, max: 565, integers: true, histogram: [{ start: 100, end: 565, count: 6 }], values: [] },
+      { key: 'sensor', count: 6, distinct: 1, type: 'string', values: [{ value: 'imx', count: 6 }] },
+    ];
+    const calls = stubApi({ 'GET /api/v1/inputs?': inputs_answer(inputs, { metadata }), 'GET /api/v1/collections': { collections: [] } });
+    renderAt('inputs', '/p/inputs', <InputsPage/>);
+    // the button on a tile opens it, without selecting it
+    fireEvent.click(await screen.findByRole('button', { name: 'Open IMG_0002.raw' }));
+    await waitFor(() => expect(query_of().input).toBe('2'));
+    expect(screen.queryByRole('region', { name: 'Selection' })).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Close the viewer' }));
+    await waitFor(() => expect(query_of().input).toBeUndefined());
+
+    // the keys that tell inputs apart, both ways
+    const sort = screen.getByRole('combobox', { name: 'Sort by' });
+    expect(within(sort).getAllByRole('option').map(o => o.textContent)).toEqual(['Last used', 'Newest', 'Most runs', 'Path, A to Z', 'Path, Z to A', 'File name', 'iso, lowest first', 'iso, highest first']);
+    fireEvent.change(sort, { target: { value: 'meta_desc:iso' } });
+    await waitFor(() => expect(query_of().sort).toBe('meta_desc:iso'));
+    await waitFor(() => expect(calls.some(c => c.url.includes('sort=meta_desc%3Aiso'))).toBe(true));
+    // the previous inputs stay while the next ones load: no skeletons
+    expect(screen.getByRole('gridcell', { name: 'IMG_0001.raw' })).toBeInTheDocument();
+
+    fireEvent.click(await screen.findByRole('button', { name: "Copy the folder's path" }));
+    expect(copyWithToast).toHaveBeenCalledWith('/data/captures/night', expect.objectContaining({ what: 'the folder' }));
+  });
+
+  test('metadata: leave values out, invert, clear', async () => {
+    const calls = stubApi({ 'GET /api/v1/inputs?': inputs_answer(), 'GET /api/v1/collections': { collections: [] } });
+    renderAt('inputs', '/p/inputs', <InputsPage/>);
+    const metadata = () => screen.findByRole('region', { name: 'Metadata' });
+    fireEvent.click(await within(await metadata()).findByRole('button', { name: 'Leave out weather rain' }));
+    await waitFor(() => expect(JSON.parse(query_of().meta)).toEqual({ weather: { not: ['rain'] } }));
+    await waitFor(() => expect(calls.some(c => c.url.includes('facets=0') && c.url.includes(`meta=${encodeURIComponent('{"weather":{"not":["rain"]}}')}`))).toBe(true));
+    expect(await screen.findByText('weather not rain')).toBeInTheDocument();
+    expect(await within(await metadata()).findByRole('button', { name: 'Leave out weather rain' })).toHaveAttribute('aria-pressed', 'true');
+    // all but rain => only rain
+    fireEvent.click(within(await metadata()).getByRole('button', { name: 'Invert' }));
+    await waitFor(() => expect(JSON.parse(query_of().meta)).toEqual({ weather: ['rain'] }));
+    expect(await within(await metadata()).findByRole('checkbox', { name: /rain/ })).toBeChecked();
+    fireEvent.click(within(await metadata()).getByRole('button', { name: 'Clear' }));
+    await waitFor(() => expect(query_of().meta).toBeUndefined());
+  });
+
+  test('the inputs show before they are counted', async () => {
+    let count;
+    const counted = new Promise(resolve => { count = resolve; });
+    vi.stubGlobal('fetch', vi.fn(async url => {
+      // the page of inputs answers at once, the counts when the test says
+      if (!String(url).includes('facets=0') && String(url).startsWith('/api/v1/inputs?')) await counted;
+      return new Response(JSON.stringify(String(url).startsWith('/api/v1/inputs?') ? (String(url).includes('facets=0') ? { inputs, total: null, folders: null, metadata: null } : inputs_answer()) : { collections: [] }), { status: 200 });
+    }));
+    renderAt('inputs', '/p/inputs', <InputsPage/>);
+    expect(await screen.findByRole('gridcell', { name: 'IMG_0001.raw' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Metadata' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Select all/ })).not.toBeInTheDocument();
+    count();
+    expect(await screen.findByRole('region', { name: 'Metadata' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Select all' })).toBeInTheDocument();
+  });
+
   test('many folders: a filter, the metadata still in view', async () => {
     const folders = Array.from({ length: 40 }, (_, i) => ({ folder: `/data/captures/night/drive_${String(i).padStart(3, '0')}`, name: `drive_${String(i).padStart(3, '0')}`, count: 3 }));
     stubApi({ 'GET /api/v1/inputs?': inputs_answer(inputs, { folders }), 'GET /api/v1/collections': { collections: [] } });
     renderAt('inputs', '/p/inputs', <InputsPage/>);
     const nav = await screen.findByRole('navigation', { name: 'Folders' });
-    await within(nav).findByRole('button', { name: /drive_039/ });
+    await within(nav).findByTitle('Show the inputs in /data/captures/night/drive_039');
     fireEvent.change(within(nav).getByRole('searchbox', { name: 'Filter the folders' }), { target: { value: '_01' } });
-    expect(within(nav).getAllByRole('button', { name: /drive_/ })).toHaveLength(10);
+    expect(within(nav).getAllByTitle(/Show the inputs in .*drive_/)).toHaveLength(10);
     expect(screen.getByRole('region', { name: 'Metadata' })).toBeInTheDocument();
   });
 
@@ -1039,6 +1138,38 @@ describe('the viewer', () => {
     expect(file.tagName).toBe('A');
     expect(file).toHaveAttribute('href', '/api/v1/inputs/1/file?project=p');
     expect(file).toHaveAttribute('target', '_blank');
+  });
+
+  test('what uses the input: its collections, the batches that ran it, and its latest runs, said to be partial', async () => {
+    const run = n => ({ id: n, project: 'p', batch: 'nightly', commit: `abcdef12345${n}`, branch: 'main', user: 'bob', origin: 'ci', created_date: '2026-11-01T10:00:00Z', deleted: false, is_failed: false });
+    stubApi({ 'GET /api/v1/inputs/1': {
+      ...input(1), runs: [run(1), run(2)], runs_count: 1234, runs_limit: 50,
+      batches: [{ batch: 'nightly', project: 'p', runs: 1200, last_run_at: '2026-11-01T10:00:00Z', commit: 'abcdef123451', branch: 'main' }, { batch: 'tune', project: 'p/sub', runs: 34, last_run_at: '2026-10-01T10:00:00Z', commit: 'fedcba', branch: 'dev' }],
+      collections: [{ id: 7, name: 'night/hard', project: 'p', latest_version: 3, versions: 2, in_latest: true }, { id: 8, name: 'old', project: 'p', latest_version: 2, versions: 1, in_latest: false }],
+    } });
+    renderAt('inputs', '/p/inputs', <InputViewer project="p" count={3} item_at={i => ({ ...inputs[i], runs: 1234 })} index={0} onIndexChange={vi.fn()} onClose={vi.fn()}/>);
+    // only the full path: no database + path
+    const about = screen.getByRole('complementary', { name: 'About this input' });
+    expect(within(about).queryByText('In runs')).not.toBeInTheDocument();
+    expect(about).toHaveTextContent('/data/captures/night/street/IMG_0001.raw');
+    expect(within(about).getByText('Recent runs')).toBeInTheDocument();
+    expect(await within(about).findByText('The 2 latest of 1,234 runs.')).toBeInTheDocument();
+    const batches = within(about).getByRole('list', { name: 'Batches that ran it' });
+    expect(within(batches).getByRole('link', { name: /nightly.*1,200 runs/ })).toHaveAttribute('href', '/p/commit/abcdef123451?batch=nightly&filter=night%2Fstreet%2FIMG_0001.raw');
+    expect(within(batches).getByRole('link', { name: /tune.*p\/sub.*34 runs/ })).toHaveAttribute('href', expect.stringContaining('/p/sub/commit/fedcba'));
+    const collections = within(about).getByRole('list', { name: 'Collections that have it' });
+    expect(within(collections).getByRole('link', { name: 'night / hard' })).toHaveAttribute('href', '/p/collections/7');
+    expect(within(collections).getByRole('link', { name: /old.*older versions/ })).toBeInTheDocument();
+  });
+
+  test('an input opened by its link, not in the list: its runs are a list there', async () => {
+    const alone = { ...input(1), runs: [{ id: 11, project: 'p', batch: 'nightly', commit: 'abcdef123456', branch: 'main', created_date: '2026-11-01T10:00:00Z' }], runs_count: 1 };
+    stubApi({ 'GET /api/v1/inputs/1': alone });
+    renderAt('inputs', '/p/inputs', <InputViewer project="p" count={1} item_at={() => alone} index={0} onIndexChange={vi.fn()} onClose={vi.fn()}/>);
+    expect(runs_count(alone)).toBe(1);
+    expect(runs_count(input(2))).toBe(3);
+    expect(await screen.findByRole('link', { name: /abcdef12/ })).toBeInTheDocument();
+    expect(screen.queryByText(/latest of/)).not.toBeInTheDocument();
   });
 
   test('the files that come with the input', async () => {

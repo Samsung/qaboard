@@ -15,6 +15,7 @@ import { aggregation_metrics, useUser } from "./hooks";
 import { LoadMore } from "./components/LoadMore";
 import { format, metric_info, shortId } from "./utils";
 import { ViewError, ViewLoading } from "./components/states";
+import { headlineAggregate } from "./metricGroups";
 
 
 export const origins = {
@@ -94,10 +95,10 @@ export const DefaultMetric = ({ batch, qatools_metrics }) => {
   const { available_metrics = {}, default_metric } = qatools_metrics ?? {};
   if (!default_metric || !batch.valid_outputs) return null;
   const info = metric_info(available_metrics, default_metric);
-  const value = batch.aggregated_metrics?.[`${info.key}_average`];
-  if (value === undefined || value === null) return null;
-  return <Tooltip content={`${info.label ?? info.key}: average over the ${batch.valid_outputs} finished runs`}>
-    <Tag minimal><strong>{format(info.scale * value, { precision: 3 })}{info.suffix}</strong> avg {info.short_label}</Tag>
+  const headline = headlineAggregate(info, batch.aggregated_metrics);
+  if (!headline) return null;
+  return <Tooltip content={`${info.label ?? info.key}: ${headline.sum ? 'total' : 'average'} over the ${batch.valid_outputs} finished runs`}>
+    <Tag minimal><strong>{format(info.scale * headline.value, { precision: 3 })}{info.suffix}</strong> {headline.sum ? '' : 'avg '}{info.short_label}</Tag>
   </Tooltip>;
 };
 
