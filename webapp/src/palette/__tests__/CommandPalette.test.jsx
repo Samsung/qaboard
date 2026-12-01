@@ -118,7 +118,7 @@ describe('the command palette', () => {
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
     press('Escape');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Search Ctrl K' }));
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
   });
 
