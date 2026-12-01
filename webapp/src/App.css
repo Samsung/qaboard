@@ -224,3 +224,70 @@ html:not(.bp6-dark) .bp6-compound-tag.bp6-minimal.bp6-intent-danger .bp6-compoun
 .qa-code-key { color: var(--qa-code-key); }
 .qa-code-variable, .qa-code-flag { color: var(--qa-code-variable); }
 .qa-code-punctuation { color: var(--qa-code-comment); }
+
+/* The sidebar's navigation (src/components/SiderNav.jsx): buttons drawn like Blueprint's menu items */
+.qa-nav-button {
+  width: 100%;
+  border: 0;
+  background-color: transparent;
+  /* not `font`: it would reset the menu item's line-height */
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+/* an entry's link, and the caret that shows its pages */
+.qa-nav-row {
+  display: flex;
+  align-items: stretch;
+}
+.qa-nav-row > .bp6-menu-item {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.qa-nav-toggle {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  margin-left: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: inherit;
+  opacity: 0.7;
+  cursor: pointer;
+}
+.qa-nav-toggle:hover,
+.qa-nav-toggle.bp6-active {
+  opacity: 1;
+  background: rgba(128, 128, 128, 0.18);
+}
+.qa-nav-toggle:focus-visible {
+  outline: 2px solid #4c90f0;
+  outline-offset: -2px;
+}
+.qa-nav-toggle .bp6-submenu-icon {
+  margin: 0;
+}
+/* the panels next to the sidebar: they scroll when longer than the window */
+.qa-nav-popover .bp6-popover-content {
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+}
+/* the sidebar's user menu has its own chevron */
+.user-menu-trigger .qa-nav-caret {
+  display: none;
+}
+/* an integration's status, which can link to its job: next to its entry */
+.qa-nav-status {
+  display: flex;
+  align-items: center;
+  margin: 0 4px;
+}
+.qa-nav-inline > .qa-nav-list {
+  padding-left: 16px;
+}

@@ -177,7 +177,7 @@ async function withEntropyTry(ui: Ui) {
 // The sidebar's Milestones menu
 const milestonesMenu = (page: Page) => page.getByRole('menu', { name: 'Milestones' });
 async function openMilestonesMenu(ui: Ui) {
-  await ui.click(ui.page.getByRole('menuitem', { name: /^Milestones/ }).first());
+  await ui.click(ui.page.getByRole('navigation', { name: 'Navigation' }).getByRole('button', { name: /^Milestones/ }).first());
   await milestonesMenu(ui.page).getByText('entropy-try').waitFor();
 }
 
@@ -193,9 +193,9 @@ shot('commits/milestones-menu', {
     await openMilestonesMenu(ui);
     await ui.settle();
   },
-  // the sidebar's menu item and the menu
+  // the sidebar's entry and the menu
   target: page => [
-    page.getByRole('menuitem', { name: /^Milestones/ }).first(),
+    page.getByRole('navigation', { name: 'Navigation' }).getByRole('button', { name: /^Milestones/ }).first(),
     page.getByRole('menu', { name: 'Milestones' }),
   ],
   padding: 8,

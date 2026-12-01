@@ -8,7 +8,7 @@ import { diffMax, imagePoint, newImage, preset, stableBox } from './imageViewer'
 const IQ = 'image-quality';
 
 // The sidebar's views
-const sidebar = (page: Page, view: string) => page.getByRole('menuitem', { name: view, exact: true }).first();
+const sidebar = (page: Page, view: string) => page.getByRole('navigation', { name: 'Navigation' }).getByRole('link', { name: view, exact: true }).first();
 const cards = (page: Page) => page.locator('.output-card.bp6-card');
 const viewer = (scope: Page | Locator, index = 0) => scope.locator(`[id="${index}-0"]`).first();
 // The View options, docked on the right of the commit page (the user's choice is remembered: controls-panel-expanded)
@@ -62,15 +62,15 @@ clip('landing/hero', {
     await ui.hold(2200);
 
     await ui.caption('PSNR is up, and so is the edge overshoot');
-    // the sidebar's Metrics entry lists Summary, Metrics Table and Metrics Diff when hovered
-    await ui.hover(ui.page.getByRole('menuitem', { name: /^Metrics( Open sub menu)?$/ }).first());
+    // the caret next to the sidebar's Metrics entry lists Summary, Metrics Table and Metrics Diff
+    await ui.click(ui.page.getByRole('button', { name: 'Metrics views' }).first());
     await ui.click(sidebar(ui.page, 'Metrics Diff'));
     await ui.settle();
     // as it started: no cursor, the mouse on nothing, no focus ring on the sidebar
     await ui.page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await ui.page.mouse.move(1300, 860);
     await ui.cursor.hide();
-    // the Metrics submenu closed
+    // the Metrics panel closed, once a view was picked
     await sidebar(ui.page, 'Metrics Diff').waitFor({ state: 'hidden' });
     await ui.settle();
     await ui.hold(1400);
