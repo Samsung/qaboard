@@ -17,7 +17,7 @@ import { analyze, compare, insights as get_insights, varying_metrics, pareto_fro
 import { from_space } from "./optimize_config";
 import { explorable } from "./explore";
 import {
-  plot_config, num, value_text, plural, Code, Report, Header, Tiles, Columns, Small, Scroll, ParamTable, RangeBar,
+  plot_config, num, value_text, distinct_label, plural, Code, Report, Header, Tiles, Columns, Small, Scroll, ParamTable, RangeBar,
   ImportanceBar, useTryParameters, CopyMenu, InsightList, intents,
 } from "./report";
 import Learn from "./learn";
@@ -562,7 +562,7 @@ const TuningReport = ({ batch, outputs, project, commit_id, available_metrics, s
           <tbody>
             {by_importance.map(p => <tr key={p.name}>
               <td className="qa-optim-name"><Code>{p.name}</Code></td>
-              {best && <td className="qa-optim-best">{best.params[p.name] === undefined ? <span className={Classes.TEXT_MUTED}>default</span> : value_text(best.params[p.name], p)}</td>}
+              {best && <td className="qa-optim-best" title={best.params[p.name] === undefined ? undefined : value_text(best.params[p.name], p)}>{best.params[p.name] === undefined ? <span className={Classes.TEXT_MUTED}>default</span> : distinct_label(best.params[p.name], p)}</td>}
               <td><RangeBar dimension={p} values={comparison.ranked.map(s => s.params[p.name]).filter(v => v !== undefined)} best={best?.params[p.name]}/></td>
               <td><ImportanceBar value={importances[p.name]} missing="Needs 2 parameters or more, and enough parameter sets"/></td>
             </tr>)}

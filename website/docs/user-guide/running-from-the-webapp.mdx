@@ -171,6 +171,12 @@ for a choice between words.
   closest run and says which values differ.
 - **By parameters** is offered only when some test ran with several values of a parameter. On other batches, or when
   a filter leaves nothing to choose, the page shows each run as usual.
+- What says which input runs isn't a parameter, even when it changes: settings named like a region of the input
+  (`roi`, `crop`, `bbox`, `region`, and their coordinates like `roi.x`), and settings other than numbers whose values
+  are each used by a single test, like a command line written for each image with its crop. They're part of the test:
+  each crop gets its own card. If nothing else changes, there are no sliders, no blue message, and Tuning Analysis says
+  the runs differ only by what they run on.
+- Long values, like command lines, show what tells them apart (`…--crop 0,0,640,480 …`), in full in their tooltip.
 - In Tuning Analysis, click a cell of **Test by test** to open that test's card with that parameter set.
 - The values and the pinned ones are in the link: share it, and others see the same runs.
 
