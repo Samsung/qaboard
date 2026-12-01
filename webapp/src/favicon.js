@@ -17,8 +17,8 @@ let base_image = null
 
 const load_base_image = href => new Promise((resolve, reject) => {
   const image = new Image()
-  image.onload = () => resolve(image)
-  image.onerror = reject
+  image.addEventListener('load', () => resolve(image))
+  image.addEventListener('error', reject)
   image.src = href
 })
 

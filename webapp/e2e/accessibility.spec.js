@@ -11,6 +11,7 @@ const RULES = [
   'landmark-main-is-top-level', 'landmark-complementary-is-top-level', 'landmark-contentinfo-is-top-level',
   // names
   'label', 'button-name', 'link-name', 'image-alt', 'input-button-name', 'select-name', 'aria-input-field-name',
+  'label-content-name-mismatch',
   // structure, colors
   'list', 'listitem', 'link-in-text-block', 'color-contrast',
   // roles: the sidebar's links, lists and disclosure buttons (they were menu items outside menus)

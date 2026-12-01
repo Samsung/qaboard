@@ -183,7 +183,7 @@ def inputs():
 @click.pass_context
 def add_command(ctx, batches, batches_files, project, batch_names):
   """
-  Adds to QA-Board the inputs `qa batch` would run on, without running: batch names, or paths (with globs) relative
+  Add to QA-Board the inputs `qa batch` would run on, without running: batch names, or paths (with globs) relative
   to the database, e.g. `qa inputs add night-captures` or `qa inputs add 'night/*.raw'`. The project's Inputs page
   lists them, and collections can have them. With `qa --dryrun`, only prints them.
   """

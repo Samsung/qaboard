@@ -8,7 +8,7 @@ import html
 import time
 import json
 import datetime
-from urllib.parse import urlparse, urljoin
+from urllib.parse import urlparse, urljoin, unquote
 
 from flask import request, jsonify, make_response, g
 import requests
@@ -233,6 +233,14 @@ def is_proxy_allowed(url):
   return parsed.scheme in ('http', 'https') and parsed.hostname in proxy_hosts()
 
 
+def is_image_response(r) -> bool:
+  """Whether a host answered with an image (or a 304 for one the browser has)"""
+  if r.status_code == 304:
+    return True
+  content_type = (r.headers.get('Content-Type') or '').split(';')[0].strip().lower()
+  return content_type.startswith('image/')
+
+
 # TODO: get password for gitlab-adm to avoid any auth and password changes
 # TODO: if expired, renew the token...
 @app.route("/api/v1/git/proxy")
@@ -261,6 +269,10 @@ def proxy_gitlab():
     url = urljoin(url, r.headers['Location'])
   else:
     return jsonify({"error": "Too many redirects"}), 502
+  if not is_image_response(r):
+    # It's for images. Other answers, read with our account's session (GitLab's pages, its API...), stay with us
+    logger.info("Refused to proxy %s: HTTP %s, not an image (%s)", url_for_logs(url), r.status_code, r.headers.get('Content-Type'))
+    return jsonify({"error": "QA-Board's server only proxies images from git hosts: this URL didn't answer with one."}), 415
   resp = make_response(r.content, r.status_code)
   for k in proxy_response_headers:
     if k in r.headers:
@@ -1054,6 +1066,51 @@ def jenkins_build_url_allowed(build_url, project_id=None, commit_id=None) -> boo
   return isinstance(project_id, str) and bool(project_id) and is_declared_jenkins_job(build_url, project_id, commit_id)
 
 
+# A job's URL: .../job/<name>, maybe in folders (/job/a/job/b) or views (/view/v/job/a), after Jenkins' root URL (its
+# context path, e.g. /jenkins in https://ci/jenkins/job/x)
+JENKINS_JOB_PATH = re.compile(r'(?P<root>(?:/[^/]+)*?)(?:/view/[^/]+)*(?:/job/[^/]+)+/?')
+
+
+def jenkins_job_root(path: str):
+  """The context path before a Jenkins job's path ('' at the server's root), None if `path` isn't a job's"""
+  match = JENKINS_JOB_PATH.fullmatch(path or '')
+  return match.group('root') if match else None
+
+
+def jenkins_roots(project_id=None, commit_id=None) -> set:
+  """The context paths of the Jenkins jobs projects list ('' for jobs at the server's root)"""
+  urls = set(declared_jenkins_jobs())
+  if isinstance(project_id, str) and project_id:
+    urls |= {url for _, config in configs_of(project_id, commit_id if isinstance(commit_id, str) else None) for url in jenkins_jobs(config) if isinstance(url, str)}
+  roots = {''}
+  for url in urls:
+    root = jenkins_job_root(urlparse(url.strip()).path)
+    if root and '${' not in root:
+      roots.add(root)
+  return roots
+
+
+def jenkins_job_url_problem(build_url, project_id=None, commit_id=None):
+  """
+  None if `build_url` is a Jenkins job's URL, else why not. We add /buildWithParameters (or /build) and POST there with
+  the server's Jenkins credentials: anything else (a query string, `..`, a path that isn't a job's) would reach other
+  Jenkins endpoints with them, e.g. the script console. Jobs under a context path (/jenkins/job/x) need a project's
+  qaboard.yaml to list a job under it.
+  """
+  parsed = urlparse(build_url.strip())
+  if parsed.query or parsed.fragment or parsed.params or '?' in build_url or '#' in build_url or '\\' in build_url:
+    return "it has a query string or a fragment: Jenkins jobs' parameters go in `params`"
+  segments = [unquote(segment) for segment in parsed.path.split('/')]
+  if any(segment in ('.', '..') or '/' in segment or '\\' in segment for segment in segments):
+    return "its path has . or .. segments"
+  root = jenkins_job_root(parsed.path)
+  if root is None:
+    return "it's not a Jenkins job's URL (…/job/<name>)"
+  if root not in jenkins_roots(project_id, commit_id):
+    return f"QA-Board knows no Jenkins jobs under {root}/: list one in a project's qaboard.yaml (runners.jenkins.build_url, or a jenkins integration)"
+  return None
+
+
 def trigger_jenkins_build(data, declared=False):
   """
   Triggers a Jenkins build, waits a little for Jenkins to start it, and returns the response and its status code.
@@ -1070,6 +1127,8 @@ def trigger_jenkins_build(data, declared=False):
   # the credentials only go to the Jenkins servers, not to other services on the same hosts
   if not (url_origin(data['build_url']) is not None if declared else jenkins_build_url_allowed(data['build_url'], data.get('project'), data.get('commit'))):
     return jsonify({"error": f"ERROR: {data['build_url']} is not a Jenkins job QA-Board can start: use http(s) on the default port, or the scheme and port of the Jenkins jobs in the projects' qaboard.yaml."}), 403
+  if not declared and (problem := jenkins_job_url_problem(data['build_url'], data.get('project'), data.get('commit'))):
+    return jsonify({"error": f"ERROR: {data['build_url']} is not a Jenkins job QA-Board can start: {problem}."}), 403
   build_url = re.sub("/$", "", data['build_url'])
   params = {
     "cause": data.get('cause', "Triggered via QA-Board"),

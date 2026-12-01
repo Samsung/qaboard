@@ -486,7 +486,7 @@ def collections():
 @click.option('--json', 'as_json', is_flag=True, help="Print the collection as JSON: {id, ref, project, name, version, inputs: [{id, database, path}]}")
 def show(ref, project, as_json):
   """
-  Prints the inputs of a collection, one "database<TAB>path" per line, e.g. `qa collections show night/hard-cases@2`.
+  Print the inputs of a collection, one "database<TAB>path" per line, e.g. `qa collections show night/hard-cases@2`.
   REF: name (the latest version), name@3, name@latest, or project:name@3.
   """
   collection = get(ref, project=project)

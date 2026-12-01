@@ -6,7 +6,7 @@ import logging
 from backend import clock
 from pathlib import Path
 
-from sqlalchemy import ForeignKey, Integer, String, DateTime, Float, Numeric, Text, text, literal_column
+from sqlalchemy import ForeignKey, Integer, String, DateTime, Float, Numeric, text, literal_column
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy import UniqueConstraint, Column, Index
 from sqlalchemy.orm import relationship
@@ -275,11 +275,14 @@ def batches_stats(session, batch_ids, metrics_to_aggregate=None):
     .subquery()
   ) if metrics else rows
   # We only aggregate numbers (not strings, booleans...), from valid outputs (not failed, pending or deleted),
-  # that fit in floats. Aggregates ignore NULLs. Like backend/metrics_aggregation.py, in the same query as the counts.
+  # well within floats: one value whose sum overflows would fail the query, and every batch would lose its metrics.
+  # Below 1e300, sums overflow only past 1e8 values, and medians stay finite. jsonb can't hold Infinity or NaN.
+  # Aggregates ignore NULLs. Like backend/metrics_aggregation.py, in the same query as the counts.
   def as_float(value):
-    number = cast(cast(value, Text), Numeric)
+    # jsonb numbers cast to numeric directly: through text, it costs a third of the query's time
+    number = cast(value, Numeric)
     # nested CASEs: postgres evaluates them in order, but not the terms of AND
-    return case((func.jsonb_typeof(value) == 'number', case((func.abs(number) < literal_column('1e308::numeric'), cast(number, Float)))))
+    return case((func.jsonb_typeof(value) == 'number', case((func.abs(number) < literal_column('1e300::numeric'), cast(number, Float)))))
   values = (session
     .query(
       outputs,
@@ -299,12 +302,14 @@ def batches_stats(session, batch_ids, metrics_to_aggregate=None):
   for index in range(len(metrics)):
     value = values.c[f'value_{index}']
     columns.append(func.percentile_cont(0.5).within_group(value))
-    columns.append(func.avg(value))
+    # not avg(): over floats it also sums the squares, which overflow from 1e154. Over the same rows, sum()
+    # adds them in the same order as avg(): the same float.
+    columns.append(func.sum(value) / cast(func.count(value), Float))
     columns.append(func.sum(value))
   query = session.query(*columns).group_by(values.c.batch_id)
   if metrics:
     try:
-      # e.g. numbers too big for floats: we'd rather show batches without metrics than an error
+      # if anything still fails: we'd rather show batches without metrics than an error
       with session.begin_nested():
         rows = query.all()
     except DataError as e:

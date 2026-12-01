@@ -748,7 +748,9 @@ def fetch_comparison(api_prefix: str, project: str, commit: str, reference: str 
     r = requests.get(url, params=params, headers=headers, verify=verify, timeout=300, hooks=LOG_HOOKS)
   except requests.RequestException as e:
     # e.g. requests' InvalidHeader quotes the header, with the token
-    return None, redact(f"could not reach QA-Board at {url}: {e}", headers.get('Authorization'))
+    from .ui import request_problem, is_connection_error
+    problem = request_problem(e) if is_connection_error(e) else str(e)
+    return None, redact(f"could not reach QA-Board at {api_prefix}: {problem}", headers.get('Authorization'))
   if r.status_code == 404:
     # The endpoint says why in JSON. A server from before October 2026 doesn't have it: its 404 is a web page,
     # waiting for results would never end

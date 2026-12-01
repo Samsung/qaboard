@@ -112,7 +112,6 @@ class TofOutputCard extends Component {
       focus: 'new',
 
       show_pointcloud: false,
-      control: 'orbit',
       pointclouds: {
         [last_frame_id]: { is_loaded: false },
       },
@@ -352,11 +351,12 @@ class TofOutputCard extends Component {
           pointcloud.visible = false;
         else if (label === "new") {
           var center = pointcloud.geometry.boundingSphere.center;
-          if (use_intensity)
+          // with pointer lock, the camera stays where people flew it
+          if (this.controls === this.orbit) {
+            if (use_intensity)
               this.camera.position.z = -10.0;
-          else
-            this.camera.position.z = center.y;
-          if (this.state.control==='orbit') {
+            else
+              this.camera.position.z = center.y;
             if (use_intensity)
                 this.controls.target.set(0, 0, 80.0);
             else
@@ -392,24 +392,70 @@ class TofOutputCard extends Component {
       this.stopPointCloud();
   }
 
+  // "orbit": OrbitControls, made once. "pointerlock": PointerLockControls, made each time: the orbit controls are
+  // disabled meanwhile, and come back when the pointer is unlocked (Escape) or with "c".
   setControls(control) {
     if (control === 'orbit') {
-      if (!!this.controls && !!this.controls.unlock) this.controls.unlock();
-      // https://threejs.org/docs/#examples/controls/OrbitControls
-      this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-      this.controls.enableDamping = true;
-      this.controls.dampingFactor = 0.25;
-      this.controls.screenSpacePanning = false;
-      this.controls.minDistance = 1;
-      this.controls.maxDistance = 5 * 1000;
-      this.controls.addEventListener('change', this.requestRender);
-    } else {
-      this.controls = new PointerLockControls(this.camera, this.renderer.domElement);
-      this.controls.lock();
+      if (this.controls && this.controls !== this.orbit) this.leavePointerLock();
+      if (!this.orbit) {
+        // https://threejs.org/docs/#examples/controls/OrbitControls
+        this.orbit = new OrbitControls(this.camera, this.renderer.domElement);
+        this.orbit.enableDamping = true;
+        this.orbit.dampingFactor = 0.25;
+        this.orbit.screenSpacePanning = false;
+        this.orbit.minDistance = 1;
+        this.orbit.maxDistance = 5 * 1000;
+        this.orbit.addEventListener('change', this.requestRender);
+      }
+      this.orbit.enabled = true;
+      this.controls = this.orbit;
+    } else if (this.controls === this.orbit) {
+      this.orbit.enabled = false;
+      this.orbit_distance = this.camera.position.distanceTo(this.orbit.target);
+      // The camera hangs from the controls' rig (yaw, then pitch), which goes where the camera is, looking the same way.
+      // The rig is in a frame turned upside down like the camera (camera.up is -y), so moves aren't mirrored.
+      this.flip = new THREE.Object3D();
+      this.flip.rotation.z = Math.PI;
+      this.flip.updateMatrixWorld();
+      this.camera.updateMatrixWorld();
+      const local = this.camera.matrixWorld.clone().premultiply(this.flip.matrixWorld.clone().invert());
+      const position = new THREE.Vector3().setFromMatrixPosition(local);
+      const angles = new THREE.Euler().setFromRotationMatrix(local, 'YXZ');
+      const lock = new PointerLockControls(this.camera, this.renderer.domElement);
+      const rig = lock.getObject();
+      rig.position.copy(position);
+      rig.rotation.y = angles.y;
+      this.camera.parent.rotation.x = angles.x;
+      this.camera.position.set(0, 0, 0);
+      this.camera.rotation.set(0, 0, angles.z);
+      this.flip.add(rig);
+      this.scene.add(this.flip);
+      lock.addEventListener('unlock', this.onUnlock);
+      this.controls = lock;
+      lock.lock();
       this.prevTime = performance.now();
     }
     this.requestRender();
-  } 
+  }
+
+  onUnlock = () => {
+    if (this.renderer && this.controls !== this.orbit) this.setControls('orbit');
+  };
+
+  // The camera leaves the rig where it is, looking the same way; the orbit controls turn around what it looks at
+  leavePointerLock() {
+    const lock = this.controls;
+    lock.removeEventListener('unlock', this.onUnlock);
+    lock.dispose();
+    if (document.pointerLockElement === this.renderer.domElement) lock.unlock();
+    this.scene.attach(this.camera);
+    this.scene.remove(this.camera);
+    this.scene.remove(this.flip);
+    this.flip = null;
+    const ahead = this.camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(this.orbit_distance || 1);
+    this.orbit.target.copy(this.camera.position).add(ahead);
+    this.orbit.update();
+  }
 
   addShadowedLight( x, y, z, color, intensity ) {
 
@@ -457,6 +503,8 @@ class TofOutputCard extends Component {
     this.renderer.domElement.addEventListener("keydown", this.keydown);
     this.renderer.domElement.addEventListener("keyup", this.keyup);
     this.renderer.domElement.addEventListener("click", this.click);
+    this.controls = null;
+    this.orbit = null;
     this.setControls('orbit')
 
     while (this.threeRoot.hasChildNodes()) {
@@ -485,7 +533,12 @@ class TofOutputCard extends Component {
   stopPointCloud() {
     cancelAnimationFrame(this.frameId);
     this.frameId = null;
-    this.controls.dispose();
+    if (this.controls !== this.orbit) {
+      this.controls.removeEventListener('unlock', this.onUnlock);
+      this.controls.dispose();
+      if (document.pointerLockElement === this.renderer.domElement) this.controls.unlock();
+    }
+    this.orbit.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
     this.renderer = null;
@@ -498,7 +551,7 @@ class TofOutputCard extends Component {
 
   animate = () => {
     this.frameId = null;
-    if (this.state.control === 'orbit') {
+    if (this.controls === this.orbit) {
       // after a drag the camera slows down (damping): it moves, says it changed, and we render again
       this.controls.update();
     } else {
@@ -790,10 +843,7 @@ class TofOutputCard extends Component {
           break;
         case 67: // c
         case 16: // 16
-          let control = this.state.control === "pointerlock" ? 'orbit' : 'pointerlock';
-          console.log(`... change controls to ${control}`)
-          this.setControls(control)
-          this.setState({control})
+          this.setControls(this.controls === this.orbit ? 'pointerlock' : 'orbit')
           break;
         default:
           return;

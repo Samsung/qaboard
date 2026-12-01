@@ -189,7 +189,7 @@ export function ParallelCoordinates({
   const analyzed = useMemo(() => (columns ?? []).map(c => analyzeColumn(c, rows ?? [])), [columns, rows]);
   const ordered = useMemo(() => orderColumns(analyzed, order), [analyzed, order]);
   const is_hidden = c => hidden[c.key] ?? c.constant;
-  const visible = ordered.filter(c => !is_hidden(c));
+  const visible = useMemo(() => ordered.filter(c => !(hidden[c.key] ?? c.constant)), [ordered, hidden]);
   const hidden_columns = ordered.filter(is_hidden);
   const has_marks = Object.keys(marks).length > 0;
   const layout = useMemo(() => {
@@ -202,9 +202,7 @@ export function ParallelCoordinates({
     // oxlint-disable-next-line react/purity
     onTiming?.({ what: 'layout', ms: performance.now() - t0 });
     return result;
-    // `visible` is derived from what's listed
-    // oxlint-disable-next-line react/exhaustive-deps
-  }, [ordered, hidden, options, size.width, height, has_marks, n]);
+  }, [visible, options, size.width, height, has_marks, n, onTiming]);
   const axes = layout?.axes;
   const color_column = analyzed.find(c => c.key === color_key) ?? null;
   const color_log = color_column ? (options[color_column.key]?.log ?? !!color_column.log) : false;
