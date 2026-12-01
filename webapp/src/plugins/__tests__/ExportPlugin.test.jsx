@@ -2,7 +2,7 @@
  * The export dialog: the web app names the runs, the server previews what the export does, then exports.
  * Run with: cd webapp && npm test -- ExportPlugin
  */
-import { screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
 import { ExportPlugin } from '../ExportPlugin';
@@ -326,7 +326,8 @@ describe('ExportPlugin', () => {
     await waitFor(() => expect(previews(fetch).at(-1)?.runs.map(r => r.fields.settings)).toEqual(['night', 'day']));
   });
 
-  it("starts with the last export's settings, saves presets, and disables those that don't fit", async () => {
+  // Two tests, not one: together they ran over the 5 s limit on CI's slower machines
+  it("starts with the last export's settings and saves presets", async () => {
     server();
     usePrefsStore.setState({ exportLast: { p: { template: '{side}/{input}__{file}', separator: '_', files: '*.tif', windows: false } } });
     open();
@@ -338,11 +339,17 @@ describe('ExportPlugin', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Only for this project' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(usePrefsStore.getState().exportPresets).toMatchObject([{ name: 'For my script', project: 'p', settings: { files: '*.tif', windows: false } }]);
+  });
+
+  it("applies presets, and disables those that don't fit", async () => {
+    server();
+    usePrefsStore.getState().saveExportPreset({ name: 'For my script', project: 'p', settings: { template: '{side}/{input}__{file}', separator: '_', files: '*.tif', windows: false } });
+    open();
     // another layout, then the preset again
-    fireEvent.click(screen.getByRole('radio', { name: 'One folder' }));
+    fireEvent.click(await screen.findByRole('radio', { name: 'One folder' }));
     expect(screen.getByLabelText('Template')).toHaveValue('{input}__{settings}__{file}__{region}__{side}');
     // a preset whose names don't tell new and reference apart doesn't fit, and says why
-    usePrefsStore.getState().saveExportPreset({ name: 'No side', project: null, settings: { template: '{input}__{file}', separator: '_' } });
+    act(() => usePrefsStore.getState().saveExportPreset({ name: 'No side', project: null, settings: { template: '{input}__{file}', separator: '_' } }));
     fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
     const no_side = await screen.findByRole('menuitem', { name: /No side/ });
     expect(no_side).toHaveAttribute('aria-disabled', 'true');
