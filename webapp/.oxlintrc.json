@@ -16,6 +16,8 @@
     "preserve-caught-error": "error",
     "react/jsx-no-comment-textnodes": "error",
     "unicorn/prefer-array-find": "error",
+    "unicorn/prefer-add-event-listener": "error",
+    "react/memo-dependencies": "error",
     "jsx-a11y/no-autofocus": "off",
     "jsx-a11y/prefer-tag-over-role": "off",
     "jsx-a11y/label-has-associated-control": ["error", { "controlComponents": ["HTMLSelect"] }],
