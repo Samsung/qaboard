@@ -89,20 +89,20 @@ export const AdminQuotas = () => {
       <a href={docsUrl(docs_root, DOCS)} target="_blank" rel="noopener noreferrer">Storage quotas docs</a>
     </p>
     {data.mode === 'report' && <Callout compact icon="eye-open" intent={Intent.PRIMARY} style={{ marginBottom: 12, maxWidth: 820 }}>
-      Quotas are only reported: nothing is refused. Enforce them in <Link to="/admin/settings?q=quota">Settings → Storage quotas</Link> once the limits look right.
+      Quotas are only reported: nothing is refused. Enforce them in <Link to="/admin/settings?q=quota" style={{ textDecoration: 'underline' }}>Settings → Storage quotas</Link> once the limits look right.
     </Callout>}
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12, marginBottom: 16 }}>
       <Card compact data-testid="quota-server">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, marginBottom: 6 }}>
           <strong>All projects together</strong>
-          <Button size="small" variant="minimal" icon="edit" text={data.server.source ? 'Change' : 'Set a limit'} aria-label="Change the limit of all projects together"
+          <Button size="small" variant="minimal" icon="edit" text={data.server.source ? 'Change' : 'Set a limit'} aria-label={`${data.server.source ? 'Change' : 'Set a limit'}: all projects together`}
             onClick={() => setEditing({ title: 'Storage limit of all projects together', about: 'all projects together', used: data.server.used,
               target: { subject: 'group', scope: '*' }, current: data.server.source ? { limit: data.server.limit, own: true, note: data.server.source.note } : null })}/>
         </div>
         <QuotaMeter meter={data.server} label="All projects together"/>
         <div className={Classes.TEXT_MUTED} style={{ fontSize: 12, marginTop: 6 }}>
           What runs keep in the storage this server provides.
-          {cost ? <> {cost} at {data.price_per_tb_month} {data.currency} per TB.</> : <> Set a price per TB in <Link to="/admin/settings?q=price">Settings</Link> to show what it costs.</>}
+          {cost ? <> {cost} at {data.price_per_tb_month} {data.currency} per TB.</> : <> Set a price per TB in <Link to="/admin/settings?q=price" style={{ textDecoration: 'underline' }}>Settings</Link> to show what it costs.</>}
         </div>
       </Card>
       {defaults.map(item => <Card compact key={item.key} data-testid={`quota-default-${item.key}`}>

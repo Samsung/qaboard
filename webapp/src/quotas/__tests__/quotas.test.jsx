@@ -113,8 +113,8 @@ describe("A project's quotas", () => {
     // what the administrators give the project isn't the owners' to change
     const card = screen.getByTestId('quota-server');
     expect(card).toHaveTextContent('≈ 6.00 USD / month');
-    expect(within(card).queryByRole('button', { name: /Change the limit/ })).not.toBeInTheDocument();
-    expect(within(card).getByRole('button', { name: 'Ask the administrators for more' })).toBeInTheDocument();
+    expect(within(card).queryByRole('button', { name: /^(Change|Set a limit):/ })).not.toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: 'Ask for more for the project' })).toBeInTheDocument();
     expect(screen.getByTestId('member-default')).toHaveTextContent("50.0 GB (the server's default)");
 
     fireEvent.click(screen.getByRole('button', { name: 'Change the limit of alice' }));

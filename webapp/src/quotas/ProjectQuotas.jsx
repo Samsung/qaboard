@@ -61,7 +61,7 @@ export const ProjectQuotas = ({ project }) => {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, marginBottom: 6 }}>
             <strong>{place_names[p]}</strong>
             {data.can_manage && (mine
-              ? <Button size="small" variant="minimal" icon="edit" text={limited(meter) ? 'Change' : 'Set a limit'} aria-label={`Change the limit of the project in ${place_names[p]}`}
+              ? <Button size="small" variant="minimal" icon="edit" text={limited(meter) ? 'Change' : 'Set a limit'} aria-label={`${limited(meter) ? 'Change' : 'Set a limit'}: the project in ${place_names[p]}`}
                 onClick={() => setEditing({
                   title: `Storage limit of the project`, about: `${project}${p === 'bucket' ? ' (its bucket)' : ''}`, used: meter.used,
                   target: { subject: 'project', scope: project, place: p },
@@ -70,7 +70,7 @@ export const ProjectQuotas = ({ project }) => {
                 })}/>
               : limited(meter) && (asked
                 ? <Tag minimal intent={Intent.WARNING}>Asked the administrators</Tag>
-                : <Button size="small" variant="minimal" icon="envelope" text="Ask for more" aria-label="Ask the administrators for more"
+                : <Button size="small" variant="minimal" icon="envelope" text="Ask for more" aria-label="Ask for more for the project"
                   onClick={() => setAsking({ target: { subject: 'project', scope: project, place: p }, about: project, meter, decides: "QA-Board's administrators" })}/>))}
           </div>
           <QuotaMeter meter={meter} label={`The project in ${place_names[p]}`}/>
@@ -134,7 +134,7 @@ export const ProjectQuotas = ({ project }) => {
       <Button type="submit" text="Set their limit…" disabled={!someone}/>
     </form>}
     <p className={Classes.TEXT_MUTED} style={{ marginTop: 12, maxWidth: 760 }}>
-      People see their quotas in <Link to={`/storage/quotas?project=${encodeURIComponent(project)}`}>Storage usage → Quotas</Link>, and ask you for more from there.
+      People see their quotas in <Link to={`/storage/quotas?project=${encodeURIComponent(project)}`} style={{ textDecoration: 'underline' }}>Storage usage → Quotas</Link>, and ask you for more from there.
     </p>
     {editing && <LimitDialog {...editing} onClose={() => setEditing(null)}/>}
     {asking && <AskDialog {...asking} onClose={() => setAsking(null)}/>}

@@ -37,7 +37,7 @@ export const QuotaBanner = ({ project, quotasUrl }) => {
     title={over ? `${worst.text} is full` : `${worst.text} is ${percent(worst.meter)} full`}>
     {formatBytes(worst.meter.used)} of {formatBytes(worst.meter.limit)}.{' '}
     {over && data.mode === 'enforce' ? "QA-Board refuses the files of new runs there. " : over ? "Nothing is refused yet: the server only reports. " : ''}
-    Delete runs you don't need below, or <Link to={quotasUrl}>ask for more</Link>.
+    Delete runs you don't need below, or <Link to={quotasUrl} style={{ textDecoration: 'underline' }}>ask for more</Link>.
   </Callout>;
 };
 
