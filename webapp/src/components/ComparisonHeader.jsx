@@ -517,10 +517,11 @@ const OtherReference = ({ reference, new_label, fields, actions, together_mode, 
   const batch_label = reference.commit?.batches ? available_batch(reference.commit, reference.batch) : reference.batch;
   // users named it; else what we call it
   const label = reference.label && !is_default_name(reference.label) && !reference.milestone ? reference.label : '';
-  // "Rename": its name field opens once the menu has closed, the menu doesn't take the focus back
+  // "Rename": its name field opens once the menu has closed
   const [rename_after_close, setRenameAfterClose] = useState(false);
   const [menu_open, setMenuOpen] = useState(false);
   const element = useRef(null);
+  const menu_button = useRef(null);
   // unchecked: still on the page. One at a time, the others just wait for their turn
   const hidden = together_mode === 'all' && !shown;
   return <div
@@ -553,10 +554,16 @@ const OtherReference = ({ reference, new_label, fields, actions, together_mode, 
       <PopoverNext placement="bottom-end" isOpen={menu_open} onInteraction={open => {
         if (open) setRenameAfterClose(false);
         setMenuOpen(open);
-      }} shouldReturnFocusOnClose={!rename_after_close} onClosed={() => {
-        if (!rename_after_close) return;
-        setRenameAfterClose(false);
-        element.current?.querySelector('.qa-row-label [role="button"]')?.click();
+      }} shouldReturnFocusOnClose={false} onClosed={node => {
+        if (rename_after_close) {
+          setRenameAfterClose(false);
+          element.current?.querySelector('.qa-row-label [role="button"]')?.click();
+          return;
+        }
+        // The menu fades out for 300 ms: it takes the focus back only if it still has it. Else a name field opened
+        // meanwhile, e.g. right after "Compare with a copy", would lose the focus and close.
+        const focused = document.activeElement;
+        if (!focused || focused === document.body || node?.contains(focused)) menu_button.current?.focus();
       }} content={<Menu>
         <MenuItem icon="anchor" text="Make it the anchor" onClick={actions.setBase}/>
         <MenuItem icon="comparison" text={`Compare ${new_label} with it`} label="r" onClick={actions.select}/>
@@ -572,7 +579,7 @@ const OtherReference = ({ reference, new_label, fields, actions, together_mode, 
         <MenuItem icon={together_mode === 'all' ? 'layers' : 'grid-view'} text={together_mode === 'all' ? 'Show one reference at a time' : 'Show the references together'} onClick={actions.toggleMode}/>
         <MenuItem icon="cross" text="Remove" label="Del" onClick={actions.remove}/>
       </Menu>}>
-        <Button size="small" variant="minimal" icon="more" className={Classes.TEXT_MUTED} aria-label={`Actions on ${reference.display_label}`}/>
+        <Button ref={menu_button} size="small" variant="minimal" icon="more" className={Classes.TEXT_MUTED} aria-label={`Actions on ${reference.display_label}`}/>
       </PopoverNext>
       <span className="qa-add-slot">{add_button}</span>
     </span>
