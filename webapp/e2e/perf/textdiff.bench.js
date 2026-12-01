@@ -64,11 +64,12 @@ for (const [name, open] of Object.entries(scenarios))
       const context = await browser.newContext();
       const page = await context.newPage();
       await setup(page);
-      await page.goto(`/${project}/commit/c0000?reference=c0001`);
+      // the page opens on the Logs of a batch with failed runs, like this one's: start from the Summary
+      await page.goto(`/${project}/commit/c0000?reference=c0001&selected_views=summary`);
       await page.getByText(/^PSNR/).first().waitFor({ timeout: 60_000 });
-    // the Summary's plots load Plotly: don't count it
-    await page.waitForLoadState('networkidle');
-    await page.waitForTimeout(1500);
+      // the Summary's plots load Plotly: don't count it
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(1500);
       const t0 = performance.now();
       await open(page);
       times.push(Math.round(performance.now() - t0));
