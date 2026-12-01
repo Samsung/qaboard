@@ -189,7 +189,7 @@ def default_input(paths: list[Path]) -> str:
 @click.pass_context
 def upload(ctx, paths, input_name, each, rename, batch_name, metric_pairs, metrics_file, no_read, failed, project, commit):
   """
-  Saves files as a run in QA-Board, without a run() function: test reports, benchmark files, profiles, any file.
+  Save files as a run in QA-Board, without a run() function: test reports, benchmark files, profiles, any file.
 
   \b
       qa upload junit.xml

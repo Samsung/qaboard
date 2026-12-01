@@ -318,7 +318,7 @@ which tests moved, and `failures` if runs failed. End with the History link, and
                                    "and the OAuth metadata name it, and clients reach this server at <public URL>/mcp. Default: --server.")
 def mcp_command(server, http, host, port, public_url):
   """
-  Serves QA-Board to coding agents and chat clients, over MCP (stdio). Experimental, read-only.
+  Serve QA-Board to coding agents and chat clients, over MCP (stdio). Experimental, read-only.
 
   \b
       claude mcp add qaboard -- qa mcp

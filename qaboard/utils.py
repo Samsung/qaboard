@@ -598,14 +598,23 @@ def load_tuning_search(tuning_search: str, tuning_search_file: Path) -> tuple[di
       tuning_search_dict = yaml.load(tuning_search, Loader=yaml.SafeLoader)
       filetype = 'yaml'
     elif suffix == '.json':
-      tuning_search_dict = json.loads(tuning_search)
+      tuning_search_dict = _tuning_search_json(tuning_search, f"--tuning-search-file {tuning_search_file}")
       filetype = 'json'
     else:
-      raise ValueError(f"Unsupported --tuning-search-file format: {suffix}")
+      from .ui import fail
+      fail(f"--tuning-search-file {tuning_search_file}: use a .json, .yaml or .yml file, not {suffix or 'a file without extension'}.")
   else:
-    tuning_search_dict = json.loads(tuning_search) if tuning_search else None
+    tuning_search_dict = _tuning_search_json(tuning_search, f"--tuning-search '{tuning_search}'") if tuning_search else None
     filetype = 'json' # we default to json
   return tuning_search_dict, filetype
+
+
+def _tuning_search_json(text: str, what: str):
+  try:
+    return json.loads(text)
+  except ValueError as e:
+    from .ui import fail
+    fail(f"{what} is not valid JSON: {e}", hint='e.g. --tuning-search \'{"parameter_search": {"threshold": [0.1, 0.5]}}\'')
 
 
 
