@@ -14,7 +14,7 @@ import { errorMessage, errorReason, isAbort } from "../../api/http";
 import { toaster } from "../../toaster";
 import { copyWithToast } from "../../utils/clipboard";
 import { Time } from "../../settings/format";
-import { Loading, QueryError } from "../../settings/states";
+import { Loading, QueryError } from "../../components/states";
 import { projectStorageQuery, previewBucket, saveBucket, changeBucket, disconnectBucket, binary_size, scope_text, is_project_scope } from "./api";
 
 

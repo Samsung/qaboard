@@ -4,10 +4,12 @@
 // Query keys start with the resource, then the project, so that we can invalidate e.g. all the
 // commit lists of a project with queryClient.invalidateQueries({ queryKey: ['commits', project] })
 import { queryOptions, infiniteQueryOptions, replaceEqualDeep } from "@tanstack/react-query";
+import { is_running } from "../runStatus";
 
-import { http, errorMessage, errorReason } from "./http";
+import { http, errorMessage, errorReason, errorStatus } from "./http";
 import { normalize_projects, normalize_project, normalize_commit } from "./normalize";
 import { setPathMappings, setDefaultGitHostname } from "../utils";
+import { isStarting } from "../components/logs/submissions";
 
 
 export const default_site_config = {
@@ -207,6 +209,9 @@ const pendingRefetchInterval = (query, interval = 15 * 1000) => {
   return Math.min(Math.max(interval, unchanged_for), 5 * 60 * 1000);
 };
 
+// Runs wait or run, or `qa batch` started from QA-Board will start some
+const is_pending = batch => batch.pending_outputs > 0 || isStarting(batch);
+
 // Batches, the latest first, with their commit: what users ran. Without `project`, the user's in every project (scope "mine").
 // Pages are {batches, has_more}. Refreshed while some of their runs wait or run.
 export const batches_page_size = 50;
@@ -223,7 +228,7 @@ export const batchesPagesQuery = ({ project, branch, scope, origin, metrics, vie
   getNextPageParam: (last_page, pages, last_offset) => last_page.has_more ? last_offset + last_page.batches.length : undefined,
   placeholderData: (previous, previous_query) => previous_query?.queryKey[1] === (project ?? null) ? previous : undefined,
   staleTime: 15 * 1000,
-  refetchInterval: query => (query.state.data?.pages?.length ?? 0) === 1 && query.state.data.pages[0].batches.some(b => b.pending_outputs > 0) ? pendingRefetchInterval(query) : false,
+  refetchInterval: query => (query.state.data?.pages?.length ?? 0) === 1 && query.state.data.pages[0].batches.some(is_pending) ? pendingRefetchInterval(query) : false,
 });
 
 // Lists of commits, whether they are paginated or not. Other queries share their key, like the counts: no commits.
@@ -269,8 +274,7 @@ export const commitQuery = ({ project, id, branch, batch }) => queryOptions({
   // keep up to date while outputs are running. Refreshes that bring something new download all the outputs: 15s per thousand of them at least
   refetchInterval: query => {
     const commit = query.state.data;
-    const is_pending = Object.values(commit?.batches ?? {}).some(b => b.pending_outputs > 0);
-    return is_pending ? pendingRefetchInterval(query, Math.max(15 * 1000, 15 * nb_outputs(commit))) : false;
+    return Object.values(commit?.batches ?? {}).some(is_pending) ? pendingRefetchInterval(query, Math.max(15 * 1000, 15 * nb_outputs(commit))) : false;
   },
 });
 
@@ -329,8 +333,8 @@ export const fileQuery = (url, { is_running = false, responseType } = {}) => que
   staleTime: is_running ? 0 : output_files_stale_time,
 });
 
-export const manifest_url = (output, { refresh = false } = {}) => (output?.is_running || refresh)
-  ? `/api/v1/output/${output?.id}/manifest/${refresh ? '?refresh=true' : ''}`
+export const manifest_url = output => is_running(output)
+  ? `/api/v1/output/${output?.id}/manifest/`
   : `${output?.output_dir_url}/manifest.outputs.json`;
 
 // The manifest lists all the files created by a run, with their size and hash.
@@ -340,18 +344,24 @@ export const manifestQuery = output => {
   return queryOptions({
     queryKey: ['manifest', url],
     queryFn: async ({ signal }) => {
-      const { data } = await http.get(url, { signal });
-      if (typeof data !== 'string') return data;
-      // The manifest is sometimes corrupt, e.g. when a running output updates it while it ends.
-      // We ask the server to regenerate it.
-      const { data: refreshed } = await http.get(manifest_url(output, { refresh: true }), { signal });
-      if (typeof refreshed === 'string') throw new Error('Corrupt output manifest.');
-      return refreshed;
+      const saved = await http.get(url, { signal }).then(r => r.data, error => {
+        if (errorStatus(error) !== 404) throw error;
+      });
+      if (saved !== undefined && typeof saved !== 'string') return saved;
+      // Missing (runs that crashed before saving it) or corrupt (e.g. a running output updated it while it ended):
+      // the server lists the run's files again and saves them. For people who aren't signed in, it lists them only.
+      const api_url = `/api/v1/output/${output.id}/manifest/`;
+      const { data } = await http.post(api_url, undefined, { signal, background: true }).catch(error => {
+        if (![401, 403].includes(errorStatus(error))) throw error;
+        return http.get(api_url, { signal });
+      });
+      if (typeof data === 'string') throw new Error('Corrupt output manifest.');
+      return data;
     },
     enabled: !!output?.output_dir_url,
     // the files of finished outputs don't change
-    staleTime: output?.is_running ? 0 : output_files_stale_time,
-    refetchInterval: output?.is_running ? 30 * 1000 : false,
+    staleTime: is_running(output) ? 0 : output_files_stale_time,
+    refetchInterval: is_running(output) ? 30 * 1000 : false,
   });
 };
 

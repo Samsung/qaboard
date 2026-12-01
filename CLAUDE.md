@@ -56,17 +56,19 @@ Iterate on the tests your change touches, then run the suites once before you pu
 `npx vitest run --changed origin/master`), `pytest tests/test_<area>.py` in `backend/`. More: `docs/ci.md`.
 CI also checks that merged Alembic migrations are never changed (`.github/scripts/check_migrations.py`) and that
 `backend/uv.lock` is up to date (`uv lock --check --directory backend`).
+From change to pull request (CI checks, `gh api`, reading `ci-ok`, merge conflicts): skill `ship-pr`. A hook
+(`.claude/settings.json`) lints each file you edit with oxlint or flake8.
 
 ## Rules that apply everywhere
 - **Release notes in the same PR as any user-visible change** (web app, `qa` CLI, qaboard.yaml, server/admin): update
   the current month's `website/release-notes/YYYY-MM.md` (create it with
   `website/release-notes/release_notes.py draft YYYY-MM --write`), edit the feature's bullet rather than append, then
   run `release_notes.py check` and fix its warnings. Skip refactors, CI-only and typo changes. How to write them:
-  `website/CLAUDE.md`.
+  `website/CLAUDE.md`, skill `release-notes`.
 - **Docs in the same PR**: a change to how people use the web app updates its `website/docs/user-guide/` page; a change
   to qaboard.yaml keys, `qa` options or the `Run` object also updates `skills/` (CI checks their docs links).
 - **Audit log**: an endpoint or job that runs code, deletes or changes something records an `audit(...)` event,
-  registered in `backend/backend/audit_actions.py` (or listed in `NOT_AUDITED` with why). Details: `backend/CLAUDE.md`.
+  registered in `backend/backend/audit_actions.py` (or listed in `NOT_AUDITED` with why). Details: `backend/CLAUDE.md`, skill `new-endpoint`.
 - **The repo and website are public**: no internal hostnames, paths, emails, people, commit shas or ticket ids in
   `website/` or release notes. Site-specific pages: `website/site-docs/<site>/`; runbooks: `deployments/<site>/runbooks/`.
 - **Attribution**: end commits and PR descriptions with the attribution lines your session gives. Never put a model

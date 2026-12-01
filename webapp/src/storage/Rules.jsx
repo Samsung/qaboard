@@ -85,7 +85,7 @@ export const RulesButton = ({ project }) => {
       <div style={{ marginTop: 10 }}><Link to={`/storage/batches?project=${encodeURIComponent(project)}`}>How much storage your runs use here</Link></div>
     </div>}
   >
-    <Button variant="minimal" size="small" icon={garbage ? 'time' : 'automatic-updates'} text={text} aria-label="Deletion rules"/>
+    <Button variant="minimal" size="small" icon={garbage ? 'time' : 'automatic-updates'} text={text}/>
   </PopoverNext>;
 };
 

@@ -27,9 +27,9 @@ from flask import request, jsonify
 from backend import app
 from ..models import Project, Output
 from ..config import files_unix_permissions_roots
-from ..files import normalize, path_from_url, is_image_server_url, image_server_path, is_readable, longest_prefix, folder_for, folder_and_parents, list_directory, unix_account, unix_can_read, USER_PLACEHOLDER
+from ..files import normalize, path_from_url, is_image_server_url, image_server_path, is_readable, not_readable, longest_prefix, folder_for, folder_and_parents, list_directory, unix_account, unix_can_read, USER_PLACEHOLDER
 from .auth import get_current_user, restrictions, matches_rules, is_authorized_user
-from ..access import authorize, current_actor, effective_visibility
+from ..access import authorize, current_actor, effective_visibility, regained, groups_hint
 from ..settings import setting
 from .. import bucket_files, buckets, image_server, locations, uploads
 from ..files import MAX_ENTRIES
@@ -122,11 +122,13 @@ def check_read_access(path: str):
         if (actor is None or actor.token is None) and effective_visibility(project_id)['effective'] == 'public':
           continue
         decision = authorize(actor, 'project.read', project_id)
-        if decision.allowed:
+        # they may have joined a group since we last read theirs: read them again, at most every few minutes
+        if decision.allowed or regained(actor, decision):
           continue
         if decision.reason == 'sign_in_required':
           return jsonify({"error": f"Only some users can see the project {project_id}. Log in to see these files.", "reason": "login"}), 401
-        return jsonify({"error": f"Only some users can see the project {project_id}.", "reason": "forbidden", "project": project_id}), 403
+        return jsonify({"error": f"Only some users can see the project {project_id}.{groups_hint(decision.groups)}", "reason": "forbidden", "project": project_id,
+                        **({"groups": decision.groups.as_json()} if decision.groups is not None else {})}), 403
       continue
     if not is_authenticated:
       return jsonify({"error": f"Only some users can see {description}. Log in to see these files.", "reason": "login"}), 401
@@ -149,7 +151,7 @@ def readable_file(url, *parts):
   if path is None:
     return None, (jsonify({"error": "File URLs start with /s/"}), 400)
   if not is_readable(path):
-    return None, (jsonify({"error": NOT_READABLE, "reason": "not-listable"}), 403)
+    return None, (jsonify(not_readable(path)), 403)
   denied = check_read_access(path)
   if denied:
     return None, denied

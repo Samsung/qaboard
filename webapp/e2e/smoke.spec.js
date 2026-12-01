@@ -218,22 +218,25 @@ test('trends page navigation', async ({ page }) => {
   await page.goto(`/${project}/commits/master`);
   await expect(page.getByText('Hello world').first()).toBeVisible();
   await page.evaluate(() => { window.not_reloaded = true; });
-  await page.getByRole('menuitem', { name: 'Trends', exact: true }).click();
+  const nav = page.getByRole('navigation', { name: 'Navigation' });
+  await nav.getByRole('link', { name: 'Trends', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/${project}/trends/master`));
   await expect(page.getByText('Performance over time')).toBeVisible();
-  // a link to the git host, with a submenu of other links
-  await expect(page.getByRole('menuitem', { name: 'Code' }).locator('a').first()).toHaveAttribute('target', '_blank');
-  await expect(page.getByRole('menuitem', { name: 'Milestones' })).toBeVisible();
+  // a link to the git host, and a caret that shows other links
+  await expect(nav.getByRole('link', { name: 'Code' })).toHaveAttribute('target', '_blank');
+  await expect(nav.getByRole('button', { name: 'More links to the code' })).toHaveAttribute('aria-expanded', 'false');
+  await expect(nav.getByRole('button', { name: 'Milestones' })).toBeVisible();
   // back to the branch's commits
-  await page.getByRole('menuitem', { name: 'master', exact: true }).click();
+  await nav.getByRole('link', { name: 'master', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/${project}/commits/master`));
   await expect(page.getByText('Hello world').first()).toBeVisible();
   expect(await page.evaluate(() => window.not_reloaded)).toBe(true);
   await page.waitForLoadState('networkidle');
 });
 
-// The sidebar's submenus open next to it, in view: not off-screen on its left, nor cut off by it
-test('sidebar submenus open in view', async ({ page }) => {
+// The sidebar's entries with pages show them next to it on click, in view: not off-screen on its left, nor cut off by
+// it. They're disclosure buttons: plain links in a list, that the keyboard reaches next
+test('sidebar panels open in view', async ({ page }) => {
   // the "What's new" dialog would cover the page
   await page.addInitScript(() => localStorage.setItem('qaboard.release-notes.last-seen', '9999-12-31'));
   // a small laptop's window: the sidebar scrolls
@@ -241,10 +244,14 @@ test('sidebar submenus open in view', async ({ page }) => {
   await page.goto(`/${project}/commit/abc123`);
   const nav = page.getByRole('navigation', { name: 'Navigation' });
   const viewport = page.viewportSize();
-  const expect_submenu_in_view = async (item, link_name) => {
-    await item.hover();
-    const submenu = page.getByRole('menu').filter({ has: page.getByRole('menuitem', { name: link_name }) });
+  const expect_submenu_in_view = async (button, link_name) => {
+    await expect(button).toHaveAttribute('aria-expanded', 'false');
+    await button.click();
+    await expect(button).toHaveAttribute('aria-expanded', 'true');
+    const submenu = nav.locator('.qa-nav-panel').filter({ has: page.getByRole('link', { name: link_name }) });
     await expect(submenu).toBeVisible();
+    // the entry, with its link and caret
+    const item = button.locator('xpath=ancestor::li[1]');
     const item_box = await item.boundingBox();
     const box = await submenu.boundingBox();
     expect(box.x).toBeGreaterThanOrEqual(item_box.x + item_box.width - 1);
@@ -252,7 +259,7 @@ test('sidebar submenus open in view', async ({ page }) => {
     expect(box.y).toBeGreaterThanOrEqual(0);
     expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
     // toBeVisible ignores what the sidebar clips: each link must be what's under the mouse
-    for (const link of await submenu.getByRole('menuitem').all()) {
+    for (const link of await submenu.getByRole('link').all()) {
       await expect(link).toBeVisible();
       const hit = await link.evaluate(el => {
         const { x, y, width, height } = el.getBoundingClientRect();
@@ -260,20 +267,38 @@ test('sidebar submenus open in view', async ({ page }) => {
       });
       expect(hit, `"${await link.textContent()}" can be seen and clicked`).toBe(true);
     }
-    // and closes soon once the mouse leaves
-    await page.mouse.move(viewport.width - 10, viewport.height / 2);
-    await expect(submenu).toBeHidden({ timeout: 1000 });
+    // the keyboard goes from the button into the panel, Escape goes back and closes it
+    await button.focus();
+    await page.keyboard.press('Tab');
+    await expect(submenu.locator(':focus')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(submenu).toBeHidden();
+    await expect(button).toBeFocused();
+    await expect(button).toHaveAttribute('aria-expanded', 'false');
+    // Enter and Space open it too, a click outside closes it
+    await page.keyboard.press('Enter');
+    await expect(submenu).toBeVisible();
+    await page.mouse.click(viewport.width - 10, viewport.height / 2);
+    await expect(submenu).toBeHidden();
+    await button.focus();
+    await page.keyboard.press(' ');
+    await expect(submenu).toBeVisible();
+    await page.keyboard.press(' ');
+    await expect(submenu).toBeHidden();
   };
   // links to the commit on the git host
-  await expect_submenu_in_view(nav.getByRole('menuitem', { name: 'Code' }), 'Repository');
-  await expect_submenu_in_view(nav.getByRole('menuitem', { name: 'Integrations' }), /learn how to link/);
+  await expect_submenu_in_view(nav.getByRole('button', { name: 'More links to the code' }), 'Repository');
+  await expect_submenu_in_view(nav.getByRole('button', { name: 'Integrations' }), /learn how to link/);
   // collapsed to icons, the items keep their names
-  await nav.getByRole('menuitem', { name: 'Collapse the sidebar' }).click();
-  await expect(nav.getByRole('menuitem', { name: 'Expand the sidebar' })).toBeVisible();
-  for (const name of ['Metrics', 'Visualizations', 'Artifacts & Configs', 'Integrations', 'Tuning Analysis'])
-    await expect(nav.getByRole('menuitem', { name, exact: true })).toBeVisible();
-  expect(await nav.ariaSnapshot()).not.toMatch(/- menuitem:?\s*$/m);
-  await expect_submenu_in_view(nav.getByRole('menuitem', { name: 'Code', exact: true }), 'Repository');
+  await nav.getByRole('button', { name: 'Collapse the sidebar' }).click();
+  await expect(nav.getByRole('button', { name: 'Expand the sidebar' })).toBeVisible();
+  for (const name of ['Visualizations', 'Artifacts & Configs', 'Tuning Analysis'])
+    await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
+  // the entries with pages: their icon shows them
+  for (const name of ['Metrics', 'Integrations', 'Code'])
+    await expect(nav.getByRole('button', { name, exact: true })).toBeVisible();
+  expect(await nav.ariaSnapshot()).not.toMatch(/- (link|button):?\s*$/m);
+  await expect_submenu_in_view(nav.getByRole('button', { name: 'Code', exact: true }), 'Repository');
   await page.waitForLoadState('networkidle');
 });
 
@@ -407,7 +432,7 @@ test.describe('user management pages', () => {
     await page.goto(`/${project}/access`);
     await expect(page.getByRole('table', { name: 'Members' }).getByText('camera-team')).toBeVisible();
     // Access is one of the project's Admin pages: the sidebar highlights Admin, the page's tabs say which one
-    await expect(page.getByRole('navigation', { name: 'Navigation' }).getByRole('menuitem', { name: /^Admin/ }).locator('a')).toHaveClass(/active/);
+    await expect(page.getByRole('navigation', { name: 'Navigation' }).getByRole('link', { name: /^Admin/ })).toHaveClass(/active/);
     await expect(page.getByRole('navigation', { name: 'Project admin' }).getByRole('link', { name: 'Access' })).toHaveAttribute('aria-current', 'page');
     await expect(page.getByText('I run the benchmarks.')).toBeVisible();
     await page.getByRole('button', { name: 'Add member' }).click();
@@ -418,9 +443,10 @@ test.describe('user management pages', () => {
 
   test('project quality gate', async ({ page }) => {
     await page.goto(`/${project}/access`);
-    // from the sidebar's Admin menu
-    await page.getByRole('navigation', { name: 'Navigation' }).getByRole('menuitem', { name: /^Admin/ }).hover();
-    await page.getByRole('menuitem', { name: 'Quality gate' }).click();
+    // from the sidebar's Admin pages
+    const nav = page.getByRole('navigation', { name: 'Navigation' });
+    await nav.getByRole('button', { name: 'Admin pages' }).click();
+    await nav.getByRole('link', { name: 'Quality gate' }).click();
     await expect(page).toHaveURL(new RegExp(`/${project}/admin/gate$`));
     await expect(page.getByRole('navigation', { name: 'Project admin' }).getByRole('link', { name: 'Quality gate' })).toHaveAttribute('aria-current', 'page');
     await expect(page.getByRole('table', { name: 'Rules in qaboard.yaml' }).getByText('median may get worse by at most')).toBeVisible();

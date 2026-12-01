@@ -1,6 +1,7 @@
 // What a run logged while it ran, e.g. a training's loss at each step (run.log() in Python, see qaboard/series.py):
 // one plot per series, the reference run's on the same axes, dashed. While the run goes on, the plots follow it.
 import { lazy, Suspense, useMemo, useState } from "react";
+import { is_running } from "../runStatus";
 import { useQuery } from "@tanstack/react-query";
 import { Button, Callout, Classes, InputGroup, Tag } from "@blueprintjs/core";
 
@@ -90,13 +91,13 @@ const SeriesViewer = ({ output_new, output_ref, path, path_ref, labels: labels_,
   const url_new = output_new?.output_dir_url && path ? `${output_new.output_dir_url}/${path}` : undefined;
   const url_ref = url_new && output_ref?.output_dir_url ? `${output_ref.output_dir_url}/${path_ref ?? path}` : undefined;
   const query_new = useQuery({
-    ...fileQuery(url_new, { is_running: output_new?.is_running, responseType: 'text' }),
-    refetchInterval: output_new?.is_running ? REFRESH_INTERVAL : false,
+    ...fileQuery(url_new, { is_running: is_running(output_new), responseType: 'text' }),
+    refetchInterval: is_running(output_new) ? REFRESH_INTERVAL : false,
   });
   // without the reference's file, we show the new one alone
   const query_ref = useQuery({
-    ...fileQuery(url_ref, { is_running: output_ref?.is_running, responseType: 'text' }),
-    refetchInterval: output_ref?.is_running ? REFRESH_INTERVAL : false,
+    ...fileQuery(url_ref, { is_running: is_running(output_ref), responseType: 'text' }),
+    refetchInterval: is_running(output_ref) ? REFRESH_INTERVAL : false,
   });
   // runs that logged media: the plots show the step their media show, the reference's media steps included, like the
   // section's (media/LoggedMedia.jsx reads the same files)
@@ -129,7 +130,7 @@ const SeriesViewer = ({ output_new, output_ref, path, path_ref, labels: labels_,
   const model_ref = is_other_run ? parsed_ref.model : null;
   const keys = sorted_keys(Object.keys(model_new.series));
   if (keys.length === 0)
-    return <Callout compact icon="info-sign">{output_new?.is_running ? "The run hasn't logged anything yet." : "The run logged no series."}</Callout>;
+    return <Callout compact icon="info-sign">{is_running(output_new) ? "The run hasn't logged anything yet." : "The run logged no series."}</Callout>;
 
   // runs that logged media: the plots and the media share their step (by step, the series of the run itself)
   const linked = has_media && options.x === 'step';
@@ -146,7 +147,7 @@ const SeriesViewer = ({ output_new, output_ref, path, path_ref, labels: labels_,
 
   return <div data-testid="series-viewer">
     <div style={toolbar_style}>
-      {output_new?.is_running && <Tag minimal intent="primary" icon="pulse">Live</Tag>}
+      {is_running(output_new) && <Tag minimal intent="primary" icon="pulse">Live</Tag>}
       <span className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>
         {keys.length} series{last > 0 && <>, logged over {format_duration(last)}</>}
       </span>

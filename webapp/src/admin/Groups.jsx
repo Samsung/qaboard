@@ -12,7 +12,7 @@ import { history, Link } from "../router";
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { Time } from "../settings/format";
-import { Loading } from "../settings/states";
+import { Loading } from "../components/states";
 import { SubjectPicker } from "../access/SubjectPicker";
 import { SubjectName } from "../access/roles";
 import { AdminError } from "./states";

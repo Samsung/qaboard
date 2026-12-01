@@ -78,14 +78,23 @@ class TestHttpServer(unittest.TestCase):
   @classmethod
   def setUpClass(cls):
     import uvicorn
-    from qaboard.mcp_http import create_app
+    from qaboard import mcp_http
     cls.qaboard = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
     threading.Thread(target=cls.qaboard.serve_forever, daemon=True).start()
     cls.qaboard_url = f"http://127.0.0.1:{cls.qaboard.server_address[1]}"
     cls.socket = free_socket()
     cls.url = f"http://127.0.0.1:{cls.socket.getsockname()[1]}"
     # requests go to the fake QA-Board's address, links name the public one
-    cls.uvicorn = uvicorn.Server(uvicorn.Config(create_app(cls.qaboard_url, PUBLIC_URL), log_level='warning'))
+    # the server keeps its token checks a while: each test starts without them (see setUp)
+    cls.verifiers = []
+    class Verifier(mcp_http.QABoardTokens):
+      def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        cls.verifiers.append(self)
+    with mock.patch.object(mcp_http, 'QABoardTokens', Verifier):
+      app = mcp_http.create_app(cls.qaboard_url, PUBLIC_URL)
+    assert cls.verifiers, "create_app no longer builds its QABoardTokens"
+    cls.uvicorn = uvicorn.Server(uvicorn.Config(app, log_level='warning'))
     cls.thread = threading.Thread(target=cls.uvicorn.run, kwargs={'sockets': [cls.socket]}, daemon=True)
     cls.thread.start()
     while not cls.uvicorn.started:
@@ -103,6 +112,8 @@ class TestHttpServer(unittest.TestCase):
     fake.Handler.requests_seen.clear()
     Handler.checked.clear()
     Handler.cookies.clear()
+    for verifier in self.verifiers:
+      verifier._answers.clear()
     # this machine's credentials must never be used: a token in the environment, and one `qa auth login` saved
     patcher = mock.patch.dict(os.environ, {'QABOARD_TOKEN': 'machine-token', 'QABOARD_URL': self.qaboard_url})
     patcher.start()
@@ -208,6 +219,29 @@ class TestHttpServer(unittest.TestCase):
     self.assertIn('only reads the QA-Board it belongs to', result.content[0].text)
     self.assertEqual(fake.Handler.requests_seen, [])
 
+  def test_without_a_commit_not_the_one_checked_out_where_it_runs(self):
+    async def work(client):
+      tools = await client.list_tools()
+      return tools, await client.call_tool('compare', {'project': fake.PROJECT})
+    with mock.patch('qaboard.evidence.checkout_head', return_value=fake.NEW) as head:
+      tools, compared = self.session('alice-token', work)
+    head.assert_not_called()
+    self.assertFalse(compared.is_error, compared.content[0].text)
+    self.assertIn('pass `commit` to choose another', compared.content[0].text)
+    compare = next(t for t in tools.tools if t.name == 'compare')
+    self.assertNotIn('checked out', json.dumps(compare.input_schema))
+
+  def test_qaboard_down_is_a_503_and_a_warning(self):
+    from qaboard.http_client import ResultsError
+    with mock.patch('qaboard.mcp_http.request_json', side_effect=ResultsError('Connection refused', status=None)):
+      with self.assertLogs('qaboard.mcp_http', 'WARNING') as logs:
+        r = self.post_initialize('down-token')
+    self.assertEqual(r.status_code, 503)
+    self.assertIn("can't be reached", r.text)
+    self.assertEqual(len(logs.records), 1)
+    self.assertIsNone(logs.records[0].exc_info)
+    self.assertIn('Connection refused', logs.output[0])
+
   def test_health(self):
     self.assertEqual(self.get('/health').text, 'ok')
 
@@ -248,12 +282,33 @@ class TestTokens(unittest.TestCase):
 
   def test_qaboard_down_is_not_a_bad_token(self):
     from qaboard.http_client import ResultsError
-    from qaboard.mcp_http import QABoardTokens
+    from qaboard.mcp_http import QABoardTokens, QABoardUnavailable
     tokens = QABoardTokens('http://qaboard')
     with mock.patch('qaboard.mcp_http.request_json', side_effect=ResultsError('502', status=502)):
-      with self.assertRaises(ResultsError):
+      with self.assertRaises(QABoardUnavailable):
         asyncio.run(tokens.verify_token('secret'))
     self.assertEqual(tokens._answers, {})
+
+  def test_the_root_logger_is_left_alone(self):
+    # the SDK's MCPServer calls logging.basicConfig: only qa's entry point configures logging (qaboard/CLAUDE.md)
+    import logging
+    from qaboard.mcp_http import create_app
+    root = logging.getLogger()
+    before = (list(root.handlers), root.level)
+    create_app('http://qaboard', PUBLIC_URL)
+    self.assertEqual((root.handlers, root.level), before)
+
+  def test_a_public_url_with_a_path(self):
+    from starlette.testclient import TestClient
+    from qaboard.mcp_http import create_app
+    public_url = 'https://example.com/qaboard'
+    client = TestClient(create_app('http://qaboard', public_url))
+    r = client.post('/qaboard/mcp', json={'jsonrpc': '2.0', 'method': 'initialize', 'params': {}, 'id': 1})
+    self.assertEqual(r.status_code, 401)
+    metadata_url = 'https://example.com/.well-known/oauth-protected-resource/qaboard/mcp'
+    self.assertIn(f'resource_metadata="{metadata_url}"', r.headers['WWW-Authenticate'])
+    self.assertEqual(client.get(metadata_url.removeprefix('https://example.com')).json()['resource'], f"{public_url}/mcp")
+    self.assertEqual(client.post('/mcp', json={}).status_code, 404)
 
 
 @unittest.skipUnless(has_mcp, 'needs the mcp extra')

@@ -102,7 +102,7 @@ describe('LoggedMedia: what runs logged', () => {
 
   it('teaches how to log media when there are none yet', async () => {
     files['/s/empty/media.jsonl'] = '';
-    renderWithProviders(<OutputViewer type="media" path="media.jsonl" output_new={{ id: 4, output_dir_url: '/s/empty', is_running: true }}/>);
+    renderWithProviders(<OutputViewer type="media" path="media.jsonl" output_new={{ id: 4, output_dir_url: '/s/empty', is_pending: true, is_running: true }}/>);
     expect(await screen.findByText("The run hasn't logged media yet")).toBeInTheDocument();
     expect(screen.getByText(/qaboard.Image\(img/)).toBeInTheDocument();
   });

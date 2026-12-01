@@ -552,6 +552,9 @@ def backend_env(state: dict) -> Dict[str, str]:
     # the links in the server's answers (what `qa` prints) go to the web app
     'QABOARD_URL': urls(state)['web'],
     'QABOARD_HOST': f"localhost:{ports['web']}",
+    # flask refuses other Hosts (DNS rebinding), like the proxy: everything here listens on 127.0.0.1 only, and Vite
+    # and the proxy send Host 127.0.0.1:<port> or the browser's localhost:<port>
+    'QABOARD_TRUSTED_HOSTS': 'localhost,127.0.0.1',
     # audit() refuses actions missing from backend/audit_actions.py, as in the integration tests
     'QABOARD_AUDIT_STRICT': '1',
     # metrics for Prometheus, at the backend's /metrics (backend/monitoring.py)

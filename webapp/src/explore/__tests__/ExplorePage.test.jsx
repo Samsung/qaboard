@@ -179,6 +179,11 @@ describe('ExplorePage tree', () => {
     expect(shown_projects()).toEqual(['kitefin']);
   });
 
+  it('shows the quiet projects when all are quiet, instead of an empty page', () => {
+    renderProjects({ 'old/one': ci_only, 'old/two': ci_only });
+    expect(shown_projects()).toEqual(['old', 'one', 'two']);
+  });
+
   it('links to projects, with their full id', () => {
     renderProjects(tree);
     expect(screen.getByRole('link', { name: 'k5' })).toHaveAttribute('href', '/kitefin/k5');

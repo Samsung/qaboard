@@ -217,6 +217,10 @@ def optimize(ctx, on_commit, batches, batches_files, config_file, checkpoint, pa
       status = "failed"
   except ObjectiveError as e:
     status, error = "failed", str(e)
+  except Exception as e:
+    # a bug or a broken setup: only KeyboardInterrupt (SIGINT) and the like leave the search "interrupted"
+    status, error = "failed", f"{type(e).__name__}: {e}"
+    raise
   finally:
     try:
       update_batch(

@@ -8,7 +8,7 @@ import { Button, Classes, Dialog, DialogBody, HTMLTable } from "@blueprintjs/cor
 import { Link } from "../router";
 import { path_segment } from "../selection";
 import { useSiteConfig } from "../hooks";
-import { Loading } from "../settings/states";
+import { Loading } from "../components/states";
 import { AdminError } from "./states";
 import { docsUrl } from "./settings/SettingRow";
 import { adminBucketsQuery, is_project_scope, scope_text } from "../projectAdmin/storage/api";

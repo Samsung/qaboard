@@ -35,12 +35,12 @@ import { PaletteButton } from '../palette/CommandPalette'
 import Footer, { repository_url } from '../components/Footer'
 import { useProjects, useSiteConfig, useUser } from '../hooks'
 import { usePrefsStore } from '../stores/prefs'
-import { errorMessage, errorTitle, isRetryable } from "../api/http"
 import { project_web_url } from "../utils"
 import { build_tree, filter_projects, count_projects, is_listed, quiet_tooltip } from "./tree"
 import { Sparkline } from "./Sparkline"
 import { usePageTitle, app_title } from "../pageTitle";
 import { NewProjectButton } from "../projects/NewProjectDialog";
+import { ViewError } from "../components/states";
 
 
 const activity_words = { human: 'last used', run: 'last run', commit: 'last commit' };
@@ -160,7 +160,8 @@ const TreeNode = ({ node }) => {
 };
 
 const NodeList = ({ nodes, quiet_nodes, word }) => {
-  const [show_quiet, setShowQuiet] = useState(false);
+  // when all are quiet, folding them would leave nothing to see
+  const [show_quiet, setShowQuiet] = useState(nodes.length === 0);
   const nb_quiet = count_projects(quiet_nodes);
   return <>
     <PagedNodes nodes={nodes} render={node => <TreeNode key={node.id} node={node}/>}/>
@@ -231,12 +232,7 @@ export const ExploreList = () => {
   const failed = !!error && Object.keys(projects).length === 0;
   let warnings;
   if (failed)
-    warnings = <NonIdealState
-      icon="error"
-      title={errorTitle(error, "the projects")}
-      description={errorMessage(error)}
-      action={isRetryable(error) ? <Button icon="refresh" text="Retry" onClick={() => refetch()}/> : undefined}
-    />;
+    warnings = <ViewError error={error} refetch={refetch} what="the projects"/>;
   if (isPending)
     warnings = <div aria-busy="true" aria-label="Loading projects">{[0, 1, 2, 3, 4].map(i => <ProjectCardSkeleton key={i}/>)}</div>;
 
@@ -255,7 +251,8 @@ export const ExploreList = () => {
 
   const nb_shown = query ? matches.length : nb_projects;
   return <>
-    <div style={{display: "flex", flexWrap: 'wrap', gap: '0 10px', justifyContent: "space-between", alignItems: "baseline", marginTop: '30px', marginBottom: '10px'}}>
+    <h2 className={Classes.HEADING} style={{margin: '30px 0 12px'}}>Explore</h2>
+    <div style={{display: "flex", flexWrap: 'wrap', gap: '0 10px', justifyContent: "space-between", alignItems: "baseline", marginBottom: '10px'}}>
       <div style={{width: '300px', maxWidth: '100%'}}>
         <InputGroup
           intent={query ? Intent.PRIMARY : undefined}

@@ -36,7 +36,8 @@ same way. Each shows:
   they're there, like **main** for the latest commit of the reference branch;
 - the short **commit hash**: click it to copy the full hash;
 - for a reference, why it's there (**Latest on main**, a milestone and its notes...), then the commit message, author
-  and date;
+  and date. Click the message for the branch's other commits, the author and date for your recent batches: see
+  [Go to another commit or batch](#another-commit-or-batch) below;
 - the **batch selector**, with how its runs did: the CI batch, your local runs, tuning experiments... See
   [Batches](/docs/user-guide/finding-results#batches);
 - a **filter** box, to keep only some runs: it says how many match. See the
@@ -54,6 +55,21 @@ same way. Each shows:
 reference: with several, checkboxes say which are shown, the highlighted row is the anchor ⚓ the images and the
 metrics are compared with, and <kbd>r</kbd> moves it to the next reference. See
 [Compare with several references](/docs/user-guide/comparing-results#several-references).
+
+<Anchor id="another-commit-or-batch" />
+
+**Go to another commit or batch** from the row you want to change, without leaving the page:
+- Click the commit's message (or **Latest on main**) for its branch's latest commits that have runs: their message,
+  author, date, batches and how their runs did. **Latest on _branch_** is at the top. The box at the top takes a
+  commit hash (or its start), a link to a commit page, or a branch name: the server checks it as you type, and
+  <kbd>Enter</kbd> goes there.
+- Click the author and date (e.g. *Lin Okafor, 2 hours ago*) for your recent batches, in every project: their label,
+  project, branch, commit, when they ran and how their runs did, and **new** or **reference** when they're already on
+  the page. CI batches are hidden until you switch **CI batches** on; **This project** lists everyone's in the project.
+  Type to filter them.
+
+Both lists work with the keyboard: <kbd>↑</kbd> <kbd>↓</kbd> move, <kbd>Enter</kbd> puts the commit or batch in the
+row they opened from, <kbd>Esc</kbd> closes.
 
 The **Logs**, **Available Tests** and **Run Tests / Tuning** views only concern the new commit: they show only its
 row. While runs are pending, the page refreshes by itself every 15 seconds.
@@ -149,7 +165,7 @@ The sidebar lists the views, grouped by what they're about. Each one answers a d
 
 | View | Use it to... | |
 |---|---|---|
-| <Anchor id="metrics" />**Metrics** | See the runs' metrics. Switch between its three views at the top of the page, or hover **Metrics** in the sidebar. It opens the last one you used | [Reading metrics](/docs/user-guide/metrics) |
+| <Anchor id="metrics" />**Metrics** | See the runs' metrics. Switch between its three views at the top of the page, or click the arrow ▸ next to **Metrics** in the sidebar. It opens the last one you used | [Reading metrics](/docs/user-guide/metrics) |
 | <Anchor id="summary" />&emsp;**Summary** | Get the big picture: how the main metrics changed | [Reading metrics](/docs/user-guide/metrics#summary) |
 | <Anchor id="metrics-table" />&emsp;**Metrics Table** | Check each run's metrics against their targets | [Reading metrics](/docs/user-guide/metrics#metrics-table) |
 | <Anchor id="metrics-diff" />&emsp;**Metrics Diff** | Find the runs that improved or regressed vs the reference | [Reading metrics](/docs/user-guide/metrics#metrics-diff) |
@@ -244,7 +260,8 @@ tables.
 
 ## Output Files {/* #output-files */}
 Every file each run created, as a tree, compared with the reference run's files. Next to the view's title, the storage
-the runs shown use.
+the runs shown use. The files QA-Board writes itself, the runs' logs and what they used of their machine
+(*system.series.json*), aren't listed: they are in [Logs](/docs/user-guide/logs).
 
 <Shot
   id="commit/output-files"

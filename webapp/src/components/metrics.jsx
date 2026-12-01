@@ -1,4 +1,4 @@
-import { Fragment, memo, useDeferredValue, useMemo, useState } from "react";
+import { Fragment, memo, useDeferredValue, useLayoutEffect, useMemo, useRef, useState } from "react";
 import styled from "styled-components";
 
 import {
@@ -12,15 +12,16 @@ import {
   Colors,
   CompoundTag,
   Tooltip,
+  Icon,
 } from "@blueprintjs/core";
 import { MultiSelect } from "@blueprintjs/select";
 
 import { logTickValues } from "./logTicks";
-import { box_stats, linear_ticks, jittered_points } from "./boxPlots";
+import { box_stats, linear_ticks, jittered_points, spaced_ticks } from "./boxPlots";
 import { RunBadge } from "./tags";
 import { AddedMetricMark } from "./AddedMetricMark";
 import { format, plotly_palette, match_query, metric_info, with_undeclared_metrics } from "../utils";
-import { summary_outputs, metric_values, summary_stats, mixed_parameters, changed_metrics } from "../utils/compare";
+import { summary_outputs, metric_values, summary_stats, mixed_parameters, changed_metrics, is_number } from "../utils/compare";
 import { useLabels, useSiteConfig } from "../hooks";
 import { format_fixed } from "./metricsTable/stats";
 import { delta_words } from "../comparison/sides";
@@ -141,43 +142,93 @@ const MetricsTags = memo(({ metrics_new, metrics_ref, available_metrics = {}, se
 
 
 
-const MetricRow = styled.div`
-  display: flex;
-  align-items: center;
-  &:first-child {
-    margin-top: 10px;
+// The Summary: a table with a row per metric, so that many metrics can be scanned. The number that matters first
+// (new's median) and its change, then the reference's, the target, and the runs' distribution, each in its column.
+const SummaryTable = styled.table`
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 12px;
+  font-variant-numeric: tabular-nums;
+  & th, & td {
+    padding: 4px 10px;
+    vertical-align: middle;
+    text-align: left;
+    white-space: nowrap;
   }
-  // justify-content: space-between;
-`;
-const MetricTile = styled.div`
-  flex: 0.1 0.1 auto;
-  text-align: center;
-  align-self: start;
-  padding: 10px;
-  // fits the largest title on wide pages, and leaves room for the box plot on narrow ones
-  min-width: clamp(250px, 30%, 355px);
+  & thead th {
+    padding-top: 0;
+    padding-bottom: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--qa-text-muted);
+    border-bottom: 1px solid var(--qa-border);
+  }
+  & tbody tr { border-bottom: 1px solid var(--qa-border-subtle); }
+  & tbody tr:last-child { border-bottom: none; }
+  & tbody tr:hover { background: var(--qa-hover); }
+  & .number { text-align: right; }
+  & th.metric-name {
+    max-width: 200px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--qa-text);
+  }
+  & td.new .value { font-size: 16px; font-weight: 600; color: var(--qa-text); }
+  & td.reference .value { color: var(--qa-text-secondary); }
+  & td.change { padding-left: 0; }
+  & td.target { font-size: 13px; color: var(--qa-text-muted); }
+  & td.target .misses { color: var(--qa-text-danger); font-weight: 600; }
+  & td.target .other { display: block; max-width: 240px; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
+  & td.target .${Classes.ICON} { margin-right: 4px; vertical-align: -1px; }
+  & td.plots { width: 100%; padding-top: 2px; padding-bottom: 2px; }
 `;
 
-const plot_margin = { left: 40, right: 30, top: 8, bottom: 25 };
-const plot_style = {
-  // next to the numbers, even when the card is much wider
-  marginLeft: 24,
-  flex: "0 1 auto",
-  // long tick labels can be wider than the margin
-  overflow: "visible",
+// The box plots fill their column: its width, without letting the plots widen it
+const useWidth = () => {
+  const ref = useRef(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element) return undefined;
+    setWidth(element.clientWidth);
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(entries => setWidth(Math.round(entries[0].contentRect.width)));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return [ref, width];
 };
 
-// Box plots of each series of values (the new and reference runs, or the inputs' tags): the box spans the quartiles,
-// with the median, the mean (dashed) and whiskers, and the values are drawn on its left. Hovering a box gives its numbers.
+// Horizontal box plots, a lane per series, on the metric's axis
+const lane_height = 16;
+const box_half = 5;
+const plot_top = 4;
+const axis_height = 18;
+// tick labels closer than this overlap ("1.25" next to "1.3")
+const tick_gap = 56;
+
+// Box plots of each series of values (the new and reference runs, or the inputs' tags), a lane each: the box spans the
+// quartiles, with the median, the mean (dashed) and whiskers, over the values. Hovering a box gives its numbers.
 // Not Plotly: loading it, and drawing every value of thousands of runs for each metric, took most of the time the commit
 // page needed to show the Summary, and to update it when switching references or filtering runs.
-// `colors`: CSS colors of the series, e.g. the side colors' `css` (src/sideColors.js)
-const BoxPlots = ({ series: series_, labels: labels_, colors: colors_, metric, width = 300, height = 100, label_size = 12 }) => {
+// `colors`: CSS colors of the series, e.g. the side colors' `css` (src/sideColors.js). `show_labels`: names the lanes,
+// when the table's header doesn't (tags)
+const BoxPlots = ({ series: series_, labels: labels_, colors: colors_, metric, show_labels = false }) => {
+  const [ref, measured] = useWidth();
+  // jsdom has no layout
+  const width = Math.min(measured || 360, 960);
   // drawn after the rest of the Summary, that shows first, e.g. when the page loads or switches references.
   // The values change with their names and colors.
   const shown = useDeferredValue({ series: series_, labels: labels_, colors: colors_ }, null);
-  if (shown === null) return <svg width={width} height={height} style={plot_style}/>;
-  const { series, labels, colors } = shown;
+  const height = plot_top + series_.length * lane_height + axis_height;
+  return <div ref={ref} style={{ position: 'relative', height }}>
+    {shown !== null && <BoxPlotsSvg {...shown} metric={metric} width={width} show_labels={show_labels}/>}
+  </div>;
+};
+
+const BoxPlotsSvg = ({ series, labels, colors, metric, width, show_labels }) => {
   const scaled = series.map(values => values.map(x => metric.scale * x).filter(Number.isFinite));
   const all = scaled.flat();
   if (all.length === 0) return null;
@@ -188,8 +239,8 @@ const BoxPlots = ({ series: series_, labels: labels_, colors: colors_, metric, w
   if (metric.target && !is_direction_unknown(metric)) {
     const target = metric.target * metric.scale;
     const [miss, meet] = metric.smaller_is_better ? [[target, max], [min, target]] : [[min, target], [target, max]];
-    if (miss[0] < miss[1]) zones.push({ range: miss, fill: Colors.RED5, opacity: 0.2 });
-    if (meet[0] < meet[1]) zones.push({ range: meet, fill: Colors.GREEN2, opacity: 0.15 });
+    if (miss[0] < miss[1]) zones.push({ range: miss, fill: Colors.RED5, opacity: 0.16 });
+    if (meet[0] < meet[1]) zones.push({ range: meet, fill: Colors.GREEN2, opacity: 0.1 });
   }
   const low = Math.min(min, ...zones.map(zone => zone.range[0]));
   const high = Math.max(max, ...zones.map(zone => zone.range[1]));
@@ -199,95 +250,93 @@ const BoxPlots = ({ series: series_, labels: labels_, colors: colors_, metric, w
   const to_scale = log ? Math.log10 : v => v;
   // a margin around the values, also when they're all the same (in decades on a log scale)
   const pad = 0.05 * (to_scale(high) - to_scale(low)) || (log ? 0.05 : 0.1 * Math.abs(low)) || 1;
-  const [bottom, top] = [to_scale(low) - pad, to_scale(high) + pad];
-  const plot_height = height - plot_margin.top - plot_margin.bottom;
-  const y = v => plot_margin.top + plot_height * (top - to_scale(v)) / (top - bottom);
+  const [left, right] = [to_scale(low) - pad, to_scale(high) + pad];
+  const label_width = show_labels ? Math.min(140, 12 + 6.5 * Math.max(...labels.map(label => `${label}`.length))) : 0;
+  const margin = { left: Math.max(20, label_width + 8), right: 20 };
+  const plot_width = Math.max(width - margin.left - margin.right, 40);
+  const x = v => margin.left + plot_width * (to_scale(v) - left) / (right - left);
+  const axis = plot_top + scaled.length * lane_height;
   // values close together may have no round log tick on the axis: round linear values label it then
-  const log_ticks = log ? (logTickValues([low, high]) ?? []).filter(tick => to_scale(tick) >= bottom && to_scale(tick) <= top) : [];
-  const ticks = log_ticks.length > 0 ? log_ticks : linear_ticks(low, high);
-  // where Plotly drew them: the boxes centered on their label, the values on their left
-  const plot_width = width - plot_margin.left - plot_margin.right;
-  const step = plot_width / scaled.length;
-  const half = 0.245 * step;
-  const caps = 0.3 * half;
+  const log_ticks = log ? (logTickValues([low, high]) ?? []).filter(tick => to_scale(tick) >= left && to_scale(tick) <= right) : [];
+  // labels too close overlap ("52" over "50"): keep the first of them, from the left
+  // a single tick doesn't give the scale: round linear values then too
+  const ticks = spaced_ticks(log_ticks.length > 1 ? log_ticks : linear_ticks(low, high), v => -x(v), tick_gap);
   const number = v => `${metric_formatter(v, metric)}${metric.suffix ?? ''}`;
 
-  return <svg width={width} height={height} role="img" aria-label={`Box plots of ${metric.label}`} style={plot_style}>
+  return <svg width={width} height={axis + axis_height} role="img" aria-label={`Box plots of ${metric.label}`}
+    style={{ position: 'absolute', left: 0, top: 0, overflow: 'visible' }}>
     {zones.map(({ range: [from, to], fill, opacity }) =>
-      <rect key={fill} x={plot_margin.left} width={plot_width} y={y(to)} height={y(from) - y(to)} fill={fill} opacity={opacity}/>
+      <rect key={fill} x={x(from)} width={x(to) - x(from)} y={plot_top} height={axis - plot_top} fill={fill} opacity={opacity}/>
     )}
-    <g fill="var(--qa-text)" stroke="var(--qa-text)" fontSize={12}>
+    <g fill="var(--qa-text-muted)" stroke="var(--qa-border)" fontSize={11}>
+      <line x1={margin.left} x2={margin.left + plot_width} y1={axis} y2={axis}/>
       {ticks.map(tick => <Fragment key={tick}>
-        <line x1={plot_margin.left - 5} x2={plot_margin.left} y1={y(tick)} y2={y(tick)}/>
-        <text x={plot_margin.left - 7} y={y(tick)} stroke="none" textAnchor="end" dominantBaseline="central">{format(tick)}</text>
+        <line x1={x(tick)} x2={x(tick)} y1={axis} y2={axis + 3}/>
+        <text className="tick" x={x(tick)} y={axis + 4} stroke="none" textAnchor="middle" dominantBaseline="hanging">{format(tick)}</text>
       </Fragment>)}
-      {scaled.map((_, i) =>
-        <text key={i} x={plot_margin.left + (i + 0.5) * step} y={height - 8} stroke="none" fontSize={label_size} textAnchor="middle">{labels[i]}</text>
+      {show_labels && scaled.map((_, i) =>
+        <text key={i} x={margin.left - 8} y={plot_top + (i + 0.5) * lane_height} stroke="none" fill="var(--qa-text-secondary)"
+          textAnchor="end" dominantBaseline="central">{labels[i]}</text>
       )}
     </g>
     {scaled.map((values, i) => {
       if (values.length === 0) return null;
       const { q1, median, q3, lower, upper, mean } = box_stats(values);
-      const center = plot_margin.left + (i + 0.5) * step;
-      return <g key={i} style={{ fill: colors[i], stroke: colors[i] }} strokeWidth={2}>
+      const center = plot_top + (i + 0.5) * lane_height;
+      const [top, bottom] = [center - box_half, center + box_half];
+      return <g key={i} style={{ fill: colors[i], stroke: colors[i] }} strokeWidth={1.5}>
         <title>{[
           `${labels[i]}: ${values.length} run${values.length === 1 ? '' : 's'}`,
           `median ${number(median)}, mean ${number(mean)}`,
           `quartiles ${number(q1)} to ${number(q3)}`,
           `whiskers ${number(lower)} to ${number(upper)}`,
         ].join('\n')}</title>
-        <g stroke="none" fillOpacity={0.4}>
-          {jittered_points(values, center - 1.5 * half, half, y).map(([cx, cy], k) => <circle key={k} cx={cx} cy={cy} r={4}/>)}
+        <g stroke="none" fillOpacity={0.45}>
+          {jittered_points(values, center, 2 * box_half, x).map(([cy, cx], k) => <circle key={k} cx={cx} cy={cy} r={2.5}/>)}
         </g>
-        <rect x={center - half} width={2 * half} y={y(q3)} height={y(q1) - y(q3)} fillOpacity={0.4}/>
-        <path fill="none" d={`M${center - half},${y(median)}H${center + half}`
-          + `M${center},${y(q3)}V${y(upper)}M${center - caps},${y(upper)}H${center + caps}`
-          + `M${center},${y(q1)}V${y(lower)}M${center - caps},${y(lower)}H${center + caps}`}/>
-        <path fill="none" strokeDasharray="4 2" d={`M${center - half},${y(mean)}H${center + half}`}/>
+        <rect x={x(q1)} width={x(q3) - x(q1)} y={top} height={2 * box_half} fillOpacity={0.25}/>
+        <path fill="none" d={`M${x(median)},${top}V${bottom}`
+          + `M${x(q3)},${center}H${x(upper)}M${x(upper)},${center - 3}V${center + 3}`
+          + `M${x(q1)},${center}H${x(lower)}M${x(lower)},${center - 3}V${center + 3}`}/>
+        <path fill="none" strokeWidth={1} strokeDasharray="3 2" d={`M${x(mean)},${top}V${bottom}`}/>
       </g>;
     })}
   </svg>;
 };
 
-// The runs that meet the target, then those that miss it. Not a Plotly plot: there are two per metric,
-// and drawing them took a good part of the time the summary needs to update, e.g. when switching references.
-const SuccessBarTrack = styled.span`
-  display: inline-flex;
-  width: 150px;
-  height: 20px;
-  margin: 2px 0 3px;
-  vertical-align: middle;
-  font-size: 12px;
-  line-height: 20px;
-  color: #fff;
-  white-space: nowrap;
-  & > :first-child {
-    background: ${Colors.GREEN3};
-    text-align: center;
-    overflow: hidden;
-  }
-  & > :last-child {
-    flex: 1;
-    background: ${Colors.RED5};
-    opacity: 0.8;
-  }
-`;
+const has_target = m => is_number(m.target) && !is_direction_unknown(m);
+// e.g. "≥ 32 dB"
+const target_words = m => `${m.smaller_is_better ? '≤' : '≥'} ${format_metric(m.target, m)}`;
+// e.g. "80% of new's runs meet the target (≤ 10ms)"
+const success_words = (success_frac, side, m) =>
+  `${percent_formatter.format(100 * success_frac)}% of ${side}'s runs meet the target (${target_words(m)})`;
+// e.g. "all 8 meet", "3 of 8 miss"
+const success_count = (success_frac, count) => {
+  const met = Math.round(success_frac * count);
+  if (met === count) return count === 1 ? 'meets' : `all ${count} meet`;
+  if (met === 0) return count === 1 ? 'misses' : `all ${count} miss`;
+  return `${count - met} of ${count} miss`;
+};
+const capitalized = text => text.charAt(0).toUpperCase() + text.slice(1);
 
-// e.g. "80% of runs meet the target (≤ 10ms)"
-const success_tooltip = (success_frac, m) =>
-  `${percent_formatter.format(100 * success_frac)}% of runs meet the target (${m.smaller_is_better ? '≤' : '≥'} ${metric_formatter(m.target * m.scale, m)}${m.suffix ?? ''})`;
-
-const SuccessBar = ({ success_frac, metric }) => (
-  <Tooltip content={success_tooltip(success_frac, metric)}>
-    <SuccessBarTrack>
-      <span style={{ width: `${100 * success_frac}%` }}>
-        {success_frac > 0.4 && `${percent_formatter.format(100 * success_frac)}% met`}
-      </span>
-      {/* no label: it doesn't fit, the tooltip says it */}
-      <span/>
-    </SuccessBarTrack>
-  </Tooltip>
-);
+// Quiet when the runs meet the target, the expected case; in red with how many miss it otherwise.
+// The reference's under it, unless both sides meet it.
+const TargetStatus = ({ metric: m, new_pc_good, new_count, ref_pc_good, ref_count, sides }) => {
+  const misses = new_pc_good < 1;
+  const shows_reference = ref_pc_good !== null && (misses || ref_pc_good < 1);
+  return <Tooltip content={<span>
+    {success_words(new_pc_good, sides.new, m)}
+    {ref_pc_good !== null && <><br/>{success_words(ref_pc_good, sides.reference, m)}</>}
+  </span>}>
+    <span>
+      {misses
+        ? <span className="misses"><Icon icon="warning-sign" size={12}/>{capitalized(success_count(new_pc_good, new_count))}</span>
+        : <><Icon icon="tick" size={12}/>{capitalized(success_count(new_pc_good, new_count))}</>}
+      {' '}{target_words(m)}
+      {shows_reference && <span className="other">{sides.reference}: {success_count(ref_pc_good, ref_count)}</span>}
+    </span>
+  </Tooltip>;
+};
 
 
 const tags_breakdown = outputs => {
@@ -345,6 +394,11 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
     title={is_filtered && !has_runs ? "No finished run matches the filter" : "No finished run to summarize yet"}
     description={has_runs ? "The summary appears once runs finish." : undefined}
   />;
+  // the same columns on every row. Broken down by tag, the reference isn't shown
+  const columns = {
+    reference: !breakdown_by_tag && outputs_ref.length > 0,
+    target: selected_metrics.some(has_target),
+  };
   return (
     <div>
       {/* only the runs we aggregate: e.g. not after filtering on one configuration */}
@@ -367,16 +421,37 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
         count={default_keys.length}
         has_reference={outputs_ref.length > 0}
       />}
-      {!no_runs_state && selected_metrics.map(m =>
-        <MetricSummary
-          key={m.key}
-          metric={m}
-          outputs_new={outputs_new}
-          outputs_ref={outputs_ref}
-          outputs_by_tag={breakdown_by_tag ? outputs_by_tag : undefined}
-          sides={labels}
-        />
-      )}
+      {!no_runs_state && selected_metrics.length > 0 && <SummaryTable aria-label="Summary of the metrics">
+        <thead>
+          <tr>
+            <th scope="col">Metric</th>
+            <th scope="col" className="number" title={`The median of ${labels.new}'s runs`}>
+              <span aria-hidden style={swatch(labels.colors.new.css)}/>{labels.new} median
+            </th>
+            {columns.reference && <>
+              <th scope="col">Change</th>
+              <th scope="col" className="number" title={`The median of ${labels.reference}'s runs`}>
+                <span aria-hidden style={swatch(labels.colors.reference.css)}/>{labels.reference} median
+              </th>
+            </>}
+            {columns.target && <th scope="col">Target</th>}
+            <th scope="col">{breakdown_by_tag ? 'Runs by tag' : 'Runs'}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {selected_metrics.map(m =>
+            <MetricSummary
+              key={m.key}
+              metric={m}
+              outputs_new={outputs_new}
+              outputs_ref={outputs_ref}
+              outputs_by_tag={breakdown_by_tag ? outputs_by_tag : undefined}
+              columns={columns}
+              sides={labels}
+            />
+          )}
+        </tbody>
+      </SummaryTable>}
       {!no_runs_state && <UndeclaredMetricsNote metrics={selected_metrics}/>}
     </div>
   );
@@ -449,7 +524,7 @@ const MetricSelect = ({ available_metrics = {}, used_metrics, selected, onChange
     itemPredicate={filterMetric}
     itemRenderer={renderMetric}
     onItemSelect={toggle}
-    tagRenderer={({ key: _key, ...m }) => <MetricHeader {...m}/>}
+    tagRenderer={({ key: _key, ...m }) => <MetricHeader condensed {...m}/>}
     tagInputProps={{
       inputProps: { 'aria-label': 'Add a metric' },
       onRemove: (_tag, index) => onChange(selected.filter(k => k !== shown[index]?.key)),
@@ -486,70 +561,76 @@ const delta_intent = (delta_relative, smaller_is_better) => {
 // A side's color in the plots, next to its numbers
 const swatch = color => ({ display: 'inline-block', width: 8, height: 8, borderRadius: 2, background: color, marginRight: 8, verticalAlign: 'middle' });
 
-// sides: the names and colors of what we compare (useComparison().labels)
-const MetricSummary = ({ metric: m, outputs_new, outputs_ref, outputs_by_tag, sides }) => {
+// sides: the names and colors of what we compare (useComparison().labels). columns: those of the table, the same on
+// every row
+const MetricSummary = ({ metric: m, outputs_new, outputs_ref, outputs_by_tag, columns, sides }) => {
   const breakdown_by_tag = outputs_by_tag !== undefined;
   // The same numbers as GET /api/v1/commit/<sha>/compare, see utils/compare.js
   const new_values = metric_values(outputs_new, m.key);
   if (new_values.length === 0) return null;
-  const ref_values = metric_values(outputs_ref, m.key);
+  const ref_values = breakdown_by_tag ? [] : metric_values(outputs_ref, m.key);
   const { new_med, ref_med, delta_relative, new_pc_good, ref_pc_good } = summary_stats(new_values, ref_values, m);
-  const intent = delta_intent(delta_relative, m.smaller_is_better);
+  const delta_absolute = ref_values.length > 0 ? new_med - ref_med : NaN;
+  const runs = count => `${count} run${count === 1 ? '' : 's'}`;
+  const { key: _key, ...header } = m;
+  const direction = is_direction_unknown(m) ? undefined : `${m.smaller_is_better ? 'Lower' : 'Higher'} is better.`;
 
   return (
-    <MetricRow>
-      <MetricTile>
-        <Tooltip content={`${m.label}: median ${m.scale * new_med}${m.suffix ?? ''} over ${new_values.length} run${new_values.length === 1 ? '' : 's'}`}>
-          <h3 className={Classes.HEADING}>
-            {metric_formatter(m.scale * new_med, m)}{m.suffix}
-            <span className={Classes.TEXT_MUTED}> median</span>
-          </h3>
+    <tr>
+      <th scope="row" className="metric-name">
+        <MetricHeader condensed {...header} hint={direction}/>
+      </th>
+      {/* oxlint-disable-next-line jsx-a11y/control-has-associated-label -- the value is in the tooltip's target */}
+      <td className="new number">
+        <Tooltip content={`${m.label}: median ${m.scale * new_med}${m.suffix ?? ''} over ${runs(new_values.length)}`}>
+          <span className="value">{format_metric(new_med, m)}</span>
         </Tooltip>
-        <br/>
-        <Tooltip content={<span>{m.label}</span>}>
-          <h5 className={Classes.HEADING}>{m.short_label}</h5>
-        </Tooltip>
-        <br/>
-        {new_pc_good !== null && <SuccessBar success_frac={new_pc_good} metric={m}/>}
-      </MetricTile>
-
-      {!breakdown_by_tag && (
-        <>
-          {ref_values.length > 0 && <MetricTile>
-            <Tooltip content={`Reference median: ${m.scale * ref_med}${m.suffix ?? ''} over ${ref_values.length} run${ref_values.length === 1 ? '' : 's'}`}>
-              <h3 className={Classes.HEADING} style={{ fontSize: 18 }}>
-                <span aria-hidden style={swatch(sides.colors.reference.css)}/>
-                {metric_formatter(m.scale * ref_med, m)}{m.suffix}
-                <span className={Classes.TEXT_MUTED}> {sides.reference}</span>
-              </h3>
-            </Tooltip>
-            {Number.isFinite(delta_relative) && <h5 className={Classes.HEADING}>
-              <Tooltip content={`Change of the median vs the reference: ${delta_relative > 0 ? '+' : ''}${metric_formatter(100 * delta_relative)}%. ${is_direction_unknown(m) ? direction_unknown : `${m.smaller_is_better ? 'Lower' : 'Higher'} is better.`}`}>
-              <Tag intent={intent} minimal round>{format_delta(delta_relative)}</Tag>
-              </Tooltip>
-            </h5>}
-            {!!ref_pc_good && <SuccessBar success_frac={ref_pc_good} metric={m}/>}
-          </MetricTile>}
-          {new_values.length > 1 && <BoxPlots
+      </td>
+      {columns.reference && <>
+        <td className="change">
+          {Number.isFinite(delta_relative) && <Tooltip content={`Change of the median vs ${sides.reference}: ${delta_relative > 0 ? '+' : ''}${metric_formatter(100 * delta_relative)}%. ${direction ?? direction_unknown}`}>
+            <Tag intent={delta_intent(delta_relative, m.smaller_is_better)} minimal round>{format_delta(delta_relative)}</Tag>
+          </Tooltip>}
+          {/* from 0 a relative change means nothing (0.5 failed tests vs 0): the difference then */}
+          {!Number.isFinite(delta_relative) && Number.isFinite(delta_absolute) && <Tooltip content={`Change of the median vs ${sides.reference}, from 0: ${delta_absolute > 0 ? '+' : ''}${format_metric(delta_absolute, m)}. ${direction ?? direction_unknown}`}>
+            <Tag intent={delta_intent(Math.sign(delta_absolute), m.smaller_is_better)} minimal round>{delta_absolute === 0 ? '=' : `${delta_absolute > 0 ? '+' : ''}${format_metric(delta_absolute, m)}`}</Tag>
+          </Tooltip>}
+        </td>
+        <td className="reference number">
+          {ref_values.length > 0 && <Tooltip content={`${sides.reference}'s median: ${m.scale * ref_med}${m.suffix ?? ''} over ${runs(ref_values.length)}`}>
+            <span className="value">{format_metric(ref_med, m)}</span>
+          </Tooltip>}
+        </td>
+      </>}
+      {columns.target && <td className="target">
+        {new_pc_good !== null && <TargetStatus
+          metric={m}
+          new_pc_good={new_pc_good}
+          new_count={new_values.length}
+          ref_pc_good={ref_pc_good}
+          ref_count={ref_values.length}
+          sides={sides}
+        />}
+      </td>}
+      <td className="plots">
+        {breakdown_by_tag
+          // in the colors of the tags' counts
+          ? <BoxPlots
+            series={Object.values(outputs_by_tag).map(outputs => metric_values(outputs, m.key))}
+            metric={m}
+            labels={Object.keys(outputs_by_tag).map(tag => `@${tag}`)}
+            colors={Object.keys(outputs_by_tag).map((_, i) => plotly_palette(i))}
+            show_labels
+          />
+          : <BoxPlots
             series={ref_values.length > 0 ? [new_values, ref_values] : [new_values]}
             metric={m}
             labels={[sides.new, sides.reference]}
             colors={[sides.colors.new.css, sides.colors.reference.css]}
+            show_labels
           />}
-        </>
-      )}
-      {/* in the colors of the tags' counts */}
-      {breakdown_by_tag && (
-        <BoxPlots
-          series={Object.values(outputs_by_tag).map(outputs => metric_values(outputs, m.key))}
-          metric={m}
-          labels={Object.keys(outputs_by_tag)}
-          colors={Object.keys(outputs_by_tag).map((_, i) => plotly_palette(i))}
-          width={850}
-          label_size={8}
-        />
-      )}
-    </MetricRow>
+      </td>
+    </tr>
   );
 };
 

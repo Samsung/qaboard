@@ -37,6 +37,7 @@ def reset_process_state() -> None:
           pass
     qa._system_metrics = None
     qa._local_changes = None
+    qa._local_changes_pending = None
     qa._reporter = None
     qa._run_end_lost = False
 

@@ -74,7 +74,7 @@ latest last run and the most runs: the app may have recorded runs before the mig
 of `input_projects` rows for the project or its subprojects (`project_id = P or project_id LIKE 'P/%'`, escaped).
 
 "Has live runs" (the default filter) is `EXISTS (ci_commits c JOIN batches JOIN outputs o WHERE project in scope AND
-o.test_input_id = ... AND NOT o.deleted)`, driven by the scope's batches: one index-only probe each in the partial
+o.test_input_id = s.test_input_id AND NOT o.deleted)` (see "Cost" below), driven by the scope's batches: one index-only probe each in the partial
 index `ix_outputs_live_test_input_id_batch_id` (`outputs (test_input_id, batch_id) WHERE deleted IS NOT TRUE`, built
 CONCURRENTLY by the migration). Measured on 7.6M outputs: an input with 2.3M runs in other projects and only deleted
 ones in scope answers in 3 ms (2.2 s when driven by `outputs.test_input_id`); a first page with 50k inputs in scope ~0.4 s.
@@ -118,10 +118,11 @@ Project ids contain slashes, so they're passed as `?project=`.
 
 | Method | Path | What |
 |---|---|---|
-| GET | `/inputs?project=&q=&folder=&meta=&only=&exclude=&database=&live=1&sort=last_run\|path&limit=100&offset=0&facets=` | `{inputs: [Input], total, root, location, here, folders: [{folder, name, count}], databases: [{database, count}], metadata: [{key, count, distinct, values}]}`, see "Full paths" below. The facets are counted on the first page only (null after, unless `facets=1`) |
+| GET | `/inputs?project=&q=&folder=&meta=&only=&exclude=&database=&live=1&missing=hide\|show\|only&sort=last_run\|first_run\|runs\|path\|path_desc\|name\|meta:<key>\|meta_desc:<key>&limit=100&offset=0&facets=` (`facets=folders`: the count and folders only; `facets=metadata`: without the folders. The web app asks for pages with `facets=0`, shown at once, and for these two apart) | `{inputs: [Input], total, root, location, here, folders: [{folder, name, count}], databases: [{database, count}], metadata: [{key, count, distinct, values}], missing}`, see "Full paths" below; `missing`: how many match but for their missing file (see "Missing files"). The facets are counted on the first page only (null after, unless `facets=1`) |
 | GET | `/inputs?...&fields=id` | the same filters, `{ids, total, too_many, max}`: the ids of every match in the list's order, for "Select all matching" (no page, no facets). At most 50,000 (`max`, a version's limit): more, and `ids` is empty, `total` null, `too_many` true |
 | POST | `/inputs` `{project, inputs: [{database, path, metadata?}]}` | adds inputs before any run: `{inputs: [{id, database, path, new}], added, known}`. `path` relative to `database` like runs send them, `metadata` merged into `data.metadata` (where runs write theirs; inputs are shared by projects, see docs/warts.md). `database` normalized like runs send it (`/mnt//data/` is `/mnt/data`). 10,000 per request, `collections.write` |
-| GET | `/inputs/<id>?project=` | `Input` + `runs`: the 50 latest outputs of the project using it (`id, batch, commit, branch, user, origin, created_date, deleted, is_failed, output_dir_url`) |
+| POST | `/inputs/check-files?<GET /inputs' filters>` `{after}` | checks the files of the inputs that match (`missing` ignored), a chunk of 500 by id per request (at most 10 s): `{checked, found, missing, unknown, marked, cleared, after, done, unreachable: [{folder, count}]}`. Signed in, `project.read`; audited (`input.check_files`) when it marks or clears. See "Missing files" |
+| GET | `/inputs/<id>?project=` | `Input` + `runs`: the 50 latest outputs of the project using it (`id, batch, commit, branch, user, origin, created_date, deleted, is_failed, output_dir_url`), `runs_count`, `batches` (those that ran on it: `batch, project, runs, last_run_at, commit, branch`) and `collections` (those that have it: `id, name, project, latest_version, versions, in_latest`) |
 | GET | `/inputs/<id>/thumbnail?project=&size=256` | a JPEG, cached; 404 when no decoder reads the input (the web app shows a placeholder). Visible inputs only, see below |
 | GET | `/inputs/<id>/file?project=` | redirect/serve the input's file for the image viewer, when it is an image format the viewer reads. Visible inputs only |
 | GET | `/collections?project=&archived=0` | `{collections: [Collection]}`: the project's and its ancestors', with `favorite`, `pinned_for: [group]` |
@@ -170,9 +171,23 @@ without their database.
   sets the range to its bin); numbers with 3 values or fewer, text and true/false as values to tick (0/1 flags or two
   exposures are faster ticked than dragged); a filter in the URL decides (a link may tick numbers). The whole extent
   is no filter. Keys with more values than listed have a search box.
-- Cost: the facets read the matches twice and parse every input's `data` (json): ~0.4 s on 31k inputs, on the first
-  page only. The types and histograms add ~30 ms there: grouped by `jsonb_each_text` and `jsonb_typeof(meta -> key)`;
-  grouping by the jsonb values (`jsonb_each`) cost +50%, by their JSON text (`::text`) +130%.
+- Cost, measured on 20k inputs with 15 metadata keys in a project, 200k inputs and 2.3M runs in others (PostgreSQL 16):
+  - `test_inputs` stores `meta` (data.metadata as jsonb) and `full_path`, generated columns: `data` is `json`, and
+    `data::jsonb` parsed every input again in every pass (~300 ms per pass), the full path rebuilt per row ~150 ms.
+  - The scope drives the lookups (`SCOPE_INPUTS`, one by id per input of the scope): joined, PostgreSQL read every
+    input of every project, so the cost grew with the server, not the project.
+  - The live filter is on `s.test_input_id`, not `ti.id` (25 times faster, PostgreSQL then hashes the project's
+    live runs or checks the scope's rows first); pages sort first and check it until they're full.
+  - One query per facets request (the folders' location is computed in SQL, each filtered key's facet is a column),
+    without JIT (`no_jit`: these queries are estimated above `jit_above_cost`, compiling cost ~60-90 ms each time).
+    `facets=folders|metadata` answer no page.
+  - Then: a page 0.06-0.15 s, the count and folders 0.12-0.3 s, the metadata 0.2-0.6 s (1.2 s unfiltered with a
+    subproject: expanding and grouping 300k keys and values is ~0.5 s of it). Before: 1-1.6 s each.
+  - The facets are cached for 5 minutes (`cached_facets`), keyed by the filters and `facets_version`: how many
+    inputs the scope has, its latest input id, and a counter per project bumped when metadata changes (`POST
+    /inputs`, runs that send other metadata; other projects with the input see it within the TTL). Cached: ~20 ms.
+  - The metadata's types and histograms: grouped by `jsonb_each`'s text and type; grouping by the jsonb values cost
+    +50%, by their JSON text (`::text`) +130%.
 `Collection`: `{id, project, name, description, created_by: {id, user_name, full_name}, updated_by (who saved the latest version), created_at, updated_at,
 archived, latest_version, size, favorite, pinned_for, ref}` (`ref`: `name` or `project:name` when inherited).
 
@@ -181,8 +196,8 @@ Limits: 50,000 inputs per version (413 above), names 200 characters, description
 ### Thumbnails
 
 `backend/backend/thumbnails.py`: decoders are tried in order: site decoders from the entry point group
-`qaboard.thumbnails` (a callable `(abs_path: str, size: int) -> PIL.Image | None`: SIRC reads its raws with `cde`
-there), then Pillow for the formats it opens, then the first frame of videos with `av`. Thumbnails up to 256 px (the grid's)
+`qaboard.thumbnails` (a callable `(abs_path: str, size: int) -> PIL.Image | None`; `from_pixels()` makes the image
+from a reader's values, raw sensor data included: SIRC reads its .raw and .hex with `cde` there), then Pillow for the formats it opens, then the first frame of videos with `av`. Thumbnails up to 256 px (the grid's)
 are cached for a day in the hybrid cache keyed by (path, mtime, size); bigger ones (the viewer's) aren't, browsers keep
 them (ETag, a week). Unreadable or missing inputs answer 404 quickly (negative cache). At most 4 decodes at a time per
 process (`QABOARD_THUMBNAIL_DECODES`): others wait 5 s, then get 503 with Retry-After (the grid tries again).
@@ -190,6 +205,28 @@ The input must be visible from the project asked about (Permissions), and its fi
 (same check as the file endpoints: `files.is_readable`, the storage and the data folders admins add,
 `backend/data_folders.py`). These checks run before the ETag's: a few queries per thumbnail, 304s included. Warming
 (`warm_thumbnails`, after `POST /inputs`) decodes in the server's process, with no user and no request.
+
+### Missing files
+
+`test_inputs.file_missing_since` (migration e3a5c7e9f1b2: a nullable column, no rewrite) says when the server found
+an input's file missing; the Inputs page hides those (`missing=hide`, the default of `GET /inputs`, of the `fields=id`
+selection and of `qaboard.inputs.find()`), counts them (`missing` in the facets) and shows them on demand.
+`backend/backend/input_files.py` decides, with one rule for every caller: **missing** only when the file isn't there
+(ENOENT, or a parent is a file) and its folder is reachable: the input's database exists and isn't empty, and the
+deepest folder that still exists between the file and its database isn't empty. Otherwise **unknown**, never marked:
+an unmounted volume is usually an empty mount point (or no folder at all), and marking it would hide a whole folder of
+inputs. Other errors (permissions, stale NFS handles) are unknown too, as are files the user can't read (the file
+rules): we don't tell whether those exist.
+- Who marks: the thumbnail endpoint (the inputs people scroll past; not audited: it records the disk's state, changes
+  no user data) and `POST /inputs/check-files`. They clear the mark when they find the file.
+- Who revives: a run on the input (`api/outputs.py`, a write only when it was marked), `POST /inputs` (`qa inputs add`),
+  the thumbnail or a check finding the file. Nothing is deleted: runs and collection members keep their rows.
+- The checks' file rules run in the request's thread (they read the user and the database); only the `stat`s run in 16
+  threads (network shares: 1-10 ms each).
+- Cached facets: a change bumps the project's generation (`input_catalog.metadata_changed`, in Redis and in the
+  process). Other projects that have the input see it within `FACETS_TTL`.
+- Collections: `GET /collections/<id>/inputs` says how many of a version's inputs are missing (`missing`, first page):
+  the page warns that batches on it would fail on them.
 
 ## CLI and qaboard.yaml
 

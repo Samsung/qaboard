@@ -7,7 +7,7 @@ import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { Link } from "../router";
 import { Time } from "../settings/format";
-import { Loading, QueryError } from "../settings/states";
+import { Loading, QueryError } from "../components/states";
 import { copyWithToast } from "../utils/clipboard";
 import { exportsQuery, deleteExports, measureExport } from "./api";
 import { formatBytes, formatNumber, plural, SizeBar, Path } from "./format";
@@ -62,6 +62,8 @@ export const ExportsView = ({ filters, me }) => {
   const picked_bytes = picked.reduce((sum, e) => sum + (e.bytes ?? 0), 0);
   const picked_linked = picked.reduce((sum, e) => sum + (e.linked_bytes ?? 0), 0);
   const picked_chosen = picked.filter(e => e.in_chosen_folder);
+  // others exported into these folders too: deleting them deletes their exports
+  const picked_others = [...new Set(picked.flatMap(e => e.exported_by ?? []))].filter(user => user !== me.user_name).sort();
   const remove = () => {
     setBusy(true);
     deleteExports(queryClient, picked.map(e => e.id))
@@ -151,6 +153,7 @@ export const ExportsView = ({ filters, me }) => {
     >
       <p>Delete {plural(picked.length, 'export')} ({formatBytes(picked_bytes)})? People you shared them with lose them. The runs are not deleted.</p>
       {picked_linked > 0 && <p className={Classes.TEXT_MUTED}>{formatBytes(picked_linked)} are links to runs' files: that space is freed only once the runs are deleted too.</p>}
+      {picked_others.length > 0 && <p data-testid="others-exported"><strong>Others exported into {picked.length > 1 ? 'these folders' : 'this folder'} too: {picked_others.join(', ')}.</strong> Their exports are deleted as well: check with them first.</p>}
       {picked_chosen.length > 0 && <p><strong>{plural(picked_chosen.length, 'export')} {picked_chosen.length > 1 ? 'are' : 'is'} in a folder someone chose:</strong> everything in {picked_chosen.length > 1 ? 'these folders' : 'it'} is deleted, not only what was exported.</p>}
     </Alert>
   </>;

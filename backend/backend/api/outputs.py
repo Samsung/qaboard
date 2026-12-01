@@ -29,7 +29,7 @@ from ..metrics_definitions import save_metrics_definitions
 from ..notifications.batches import on_run_ended
 from ..tokens import end_batch_token
 from ..attempts import record_attempt
-from ..input_catalog import record_run_in_savepoint
+from ..input_catalog import record_run_in_savepoint, metadata_changed as input_metadata_changed_in
 from ..access import invalid_project
 from ..audit import audit, capped, diff
 from .auth import login_required, is_authorized_user, ingest_access, forbidden_project, require_project_access
@@ -45,7 +45,8 @@ logger = logging.getLogger(__name__)
 # - uploads_files says that the run sends us its files, in a folder we chose (backend/uploads.py)
 # - storage_bucket (bytes) and bucket_left are what we measured of the run's files in its project's bucket (backend/buckets.py)
 # - files_moved says the files the server kept while the run went on moved to its bucket (backend/bucket_moves.py)
-SERVER_KEYS = {'optimization_best', 'submitted_by', 'added_metrics', 'attempt', 'previous_attempts', 'uploads_files', 'heartbeat', 'silent_since', 'storage_bucket', 'storage_bucket_files', 'bucket_left', 'files_moved'}
+# - failed_reason says why the server ended a run that didn't say it ended (stuck, silent, its batch stopped)
+SERVER_KEYS = {'optimization_best', 'submitted_by', 'added_metrics', 'attempt', 'previous_attempts', 'uploads_files', 'heartbeat', 'silent_since', 'storage_bucket', 'storage_bucket_files', 'bucket_left', 'files_moved', 'failed_reason'}
 # Metrics that only the run itself sets
 RUN_ONLY_METRICS = {'is_failed', 'compute_time'}
 # What scripts can say about themselves when they add metrics
@@ -73,6 +74,10 @@ def checked_resources(resources) -> Optional[dict]:
     return None
 
 
+# qaboard/git.py INPUT_GIT_STATES: why a run's commit doesn't have its input, when the input is in the repository
+INPUT_GIT_STATES = ('outside', 'ignored', 'untracked', 'modified')
+
+
 def update_run_data(output, data: dict) -> None:
   """Saves what a run says in `data`, but what only the server sets. Ignores a `resources` that doesn't look like one"""
   kept = {k: v for k, v in data.items() if k not in SERVER_KEYS}
@@ -80,8 +85,11 @@ def update_run_data(output, data: dict) -> None:
     del kept['resources']
   # as much as the server allows of how the run's code differs from its commit (backend/local_changes.py)
   local_changes.allowed_data(kept)
+  # whether the run's commit has its input (in the repository) as it is: one of qaboard/git.py INPUT_GIT_STATES, null when it does
+  if kept.get('input_git') is not None and kept['input_git'] not in INPUT_GIT_STATES:
+    del kept['input_git']
   # a run started without a collection says so with nulls (qaboard/payloads.py RUN_DATA_FIELDS): it forgets the one of before
-  for key in ('collection', 'collection_version', 'collection_id'):
+  for key in ('collection', 'collection_version', 'collection_id', 'input_git'):
     if key in kept and kept[key] is None:
       del kept[key]
       output.data.pop(key, None)
@@ -262,6 +270,10 @@ def update_output(output_id):
       audit('run.update', 'run', output.id, run_label(output), project_id=output.batch.ci_commit.project_id, changes=changes, meta=run_meta(output))
     db_session.add(output)
     db_session.commit()
+    if before['is_pending'] and not output.is_pending and (output.data or {}).get('root_command_id'):
+      # marked as failed, like in Activity: maybe the batch's last run, then no "batch ended" email but no wait forever
+      from ..run_activity import cancel_notifications
+      cancel_notifications([output.data['root_command_id']], f"A run was marked as failed by {g.user.get('user_name') or 'a user'}.")
     return jsonify(output.to_dict())
 
   if request.method == 'DELETE':
@@ -417,7 +429,7 @@ def report_output_progress(output_id):
   except NoResultFound:
     return jsonify({"error": f"Cannot find output {output_id}"}), 404
   # a run we failed because it was silent is running again (backend/heartbeats.py)
-  if not (output.is_pending and output.is_running) and 'silent_since' not in (output.data or {}):
+  if not output.is_running and 'silent_since' not in (output.data or {}):
     return jsonify({"error": "The run isn't running: only running runs report their progress", "reason": Reason.NOT_RUNNING}), 409
   heartbeats.reported(output)
 
@@ -782,44 +794,64 @@ def output_redo(output_id):
   return redo_response(output.batch, [output], g.user)
 
 
-@app.route("/api/v1/output/<int:output_id>/manifest", methods=['GET'])
-@app.route("/api/v1/output/<int:output_id>/manifest/", methods=['GET'])
-def get_output_manifest(output_id):
+def manifest_output(output_id):
+  """The run whose manifest is asked for, else the error to answer"""
   try:
     output = Output.query.filter(Output.id==output_id).one()
   except NoResultFound:
-    return jsonify({"error": f"Cannot find output {output_id}"}), 404
+    return None, (jsonify({"error": f"Cannot find output {output_id}"}), 404)
   if not is_authorized_user(None, output.batch.ci_commit.project_id):
-    return forbidden_project(output.batch.ci_commit.project_id)
-  refresh = request.args.get('refresh')
-  # rewriting it (without hashes) changes the run's files: signed-in users only
-  if refresh and (g.get('actor') is None or g.actor.user is None):
-    return unauthenticated()
+    return None, forbidden_project(output.batch.ci_commit.project_id)
+  return output, None
+
+
+@app.route("/api/v1/output/<int:output_id>/manifest", methods=['GET'])
+@app.route("/api/v1/output/<int:output_id>/manifest/", methods=['GET'])
+def get_output_manifest(output_id):
+  """The run's files: its saved manifest, else (while it runs, or none was saved) its folder listed now, not saved"""
+  output, error = manifest_output(output_id)
+  if error:
+    return error
+  # older `qa` asked for ?refresh=1: ignored, POST refreshes
   manifest_path = output.output_dir / "manifest.outputs.json"
-  # uploaded runs that ended sent their manifest, with hashes: it stays as they sent it
-  uploaded_and_done = (output.data or {}).get('uploads_files') and not output.is_running
-  if uploaded_and_done and not manifest_path.exists():
+  if output.is_running or not manifest_path.exists():
     try:
       check_storage_path(output.output_dir)
     except UnsafePathError as e:
       return jsonify({"error": f"{e}"}), 400
     config = output.batch.ci_commit.project.data.get('qatools_config', {})
-    # e.g. a run failed for being silent: its files are in its bucket too (moved there when it ended)
+    # runs that keep files in their project's bucket: what they have now in both places, never rebuilt from the folder
+    # alone (e.g. a run failed for being silent: its files moved to its bucket when it ended)
     if output.storage_url:
       return jsonify(bucket_files.run_manifest(output, config))
     return jsonify(outputs_manifest(output.output_dir, config, compute_hashes=False))
-  if not uploaded_and_done and (output.is_running or refresh or not manifest_path.exists()):
-    try:
-      manifest = output.update_manifest(compute_hashes=False)
-    except UnsafePathError as e:
-      return jsonify({"error": f"{e}"}), 400
-    return jsonify(manifest)
-  else:
-    # We return the manifest's content instead of redirecting to dir_to_url(manifest_path):
-    # in dev, redirects pointed to http://backend/, which the frontend cannot reach.
-    response = make_response(manifest_path.read_text())
-    response.headers['Content-Type'] = 'application/json'
-    return response
+  # We return the manifest's content instead of redirecting to dir_to_url(manifest_path):
+  # in dev, redirects pointed to http://backend/, which the frontend cannot reach.
+  response = make_response(manifest_path.read_text())
+  response.headers['Content-Type'] = 'application/json'
+  return response
+
+
+@app.route("/api/v1/output/<int:output_id>/manifest", methods=['POST'])
+@app.route("/api/v1/output/<int:output_id>/manifest/", methods=['POST'])
+def refresh_output_manifest(output_id):
+  """Lists the run's folder again and saves it as its manifest, without hashes: after run.log_artifact(), or when corrupt"""
+  output, error = manifest_output(output_id)
+  if error:
+    return error
+  # it changes the run's files: signed-in users only
+  if g.get('actor') is None or g.actor.user is None:
+    return unauthenticated()
+  # run.log_artifact() in batches the server started: their own runs only
+  if refused := output_batch_token_limits(output, what="list the files of this run again"):
+    return refused
+  # uploaded runs that ended sent their manifest, with hashes: it stays as they sent it
+  if (output.data or {}).get('uploads_files') and not output.is_running:
+    return get_output_manifest(output_id)
+  try:
+    return jsonify(output.update_manifest(compute_hashes=False))
+  except UnsafePathError as e:
+    return jsonify({"error": f"{e}"}), 400
 
 
 @app.route('/api/v1/output', methods=['POST'])
@@ -906,7 +938,13 @@ def new_output_webhook():
     database=data['database'],
     autocommit=True,
   )
-  if data.get('input_metadata'):
+  # A run on it: its file is back (the Inputs page hid it, backend/input_files.py). A write only when it was marked
+  input_file_back = test_input.file_missing_since is not None
+  if input_file_back:
+    test_input.file_missing_since = None
+  # Runs send their input's metadata every time: written only when it changes (else a write, and a dead row, per run)
+  input_metadata_changed = bool(data.get('input_metadata')) and (test_input.data or {}).get('metadata') != data['input_metadata']
+  if input_metadata_changed:
     test_input.data['metadata'] = data['input_metadata']
     flag_modified(test_input, "data")
 
@@ -1008,7 +1046,13 @@ def new_output_webhook():
   output.storage_url = storage_url
 
   # We update the output's status
+  # A run the server ended (stuck, silent, its batch stopped) that reports anyway: what it says replaces the server's guess
+  ended_by_server = not output.is_pending and 'failed_reason' in output.data
   output.set_status(data.get('is_pending', False), data.get('is_running', False))
+  output.data.pop('failed_reason', None)
+  if ended_by_server and not output.is_pending:
+    # it ends now, not when the server gave up on it: Activity's durations
+    output.finished_at = now
   # runs that report at least every few minutes while they run: failed if they stay silent
   heartbeats.started(output, data)
 
@@ -1033,6 +1077,9 @@ def new_output_webhook():
   if is_new_output:
     record_run_in_savepoint(db_session, test_input.id, ci_commit.project_id, new_output=True)
   db_session.commit()
+  if input_metadata_changed or input_file_back:
+    # the Inputs page's cached facets (input_catalog.facets_version). Other projects with the input: FACETS_TTL late.
+    input_metadata_changed_in(ci_commit.project_id)
   if not output.is_pending:
     # maybe the batch's last run: users may want to know
     on_run_ended(db_session, output.data.get('root_command_id'))

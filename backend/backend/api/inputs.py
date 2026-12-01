@@ -2,15 +2,18 @@
 The inputs of a project, that runs used or that were added before any run, for a project's Inputs tab (docs/design/inputs-and-collections.md).
 The rules are in backend/input_collections.py, the SQL in backend/input_catalog.py, thumbnails in backend/thumbnails.py.
 
-GET /api/v1/inputs?project=&q=&folder=&database=&meta=&live=1&sort=last_run|path&limit=100&offset=0&facets=
+GET /api/v1/inputs?project=&q=&folder=&database=&meta=&live=1&missing=hide|show|only&sort=last_run|first_run|runs|path|path_desc|name|meta:<key>|meta_desc:<key>&limit=100&offset=0&facets=
 GET /api/v1/inputs?...&fields=id         only the ids of every input that matches (up to MAX_INPUTS), for "Select all matching"
 GET /api/v1/inputs/metadata-values?...&key=&search=   a key's values that contain the search, for a metadata facet's search
 POST /api/v1/inputs {project, inputs: [{database, path, metadata?}]}   adds inputs before any run (`qa inputs add`)
 GET /api/v1/inputs/<id>?project=         an input, with the project's latest runs on it, and its sidecar files
 GET /api/v1/inputs/<id>/thumbnail?project=&size=  a JPEG, 404 when no decoder reads the input
 GET /api/v1/inputs/<id>/file?project=             the input's file, when browsers read its format
+POST /api/v1/inputs/check-files {project, filters, after?}   whether the files of the inputs that match are still there,
+                                         a chunk per request (backend/input_files.py)
 """
 import hashlib
+import logging
 import os
 from pathlib import Path
 from typing import List, Optional
@@ -24,15 +27,18 @@ from backend import app, db_session
 from .. import input_catalog as catalog
 from ..input_collections import (
   CollectionError, clean_project, search_tokens, normalize_folder, clean_page, clean_sort, flag, thumbnail_size,
-  serialize_input, thumbnail_url, input_file, iso, clean_new_inputs, clean_metadata_filters, clean_match, MAX_INPUTS,
+  serialize_input, thumbnail_url, input_file, iso, clean_new_inputs, clean_metadata_filters, clean_match, MAX_INPUTS, MAX_RUNS,
 )
 from ..access import can
 from ..access.policy import prefixes
 from .. import locations
 from ..audit import audit
+from .. import input_files
 from .auth import get_current_user, require_project_access, login_required
 from .files import readable_file
 
+
+logger = logging.getLogger(__name__)
 
 # Formats browsers show, served as they are to the image viewer. Not SVG: it can run scripts.
 BROWSER_IMAGES = {'.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.avif'}
@@ -70,7 +76,16 @@ def filters_from_args() -> catalog.InputFilters:
     metadata=clean_metadata_filters(request.args.get('meta')),
     only=clean_match(request.args.get('only'), 'only'),
     exclude=clean_match(request.args.get('exclude'), 'exclude'),
+    missing=clean_missing(request.args.get('missing')),
   )
+
+
+def clean_missing(value) -> str:
+  """`missing`: what to do with inputs whose file is missing: hide (the default), show, only"""
+  value = value or 'hide'
+  if value not in catalog.MISSING_FILTERS:
+    raise CollectionError(f"`missing` is one of: {', '.join(catalog.MISSING_FILTERS)}")
+  return value
 
 
 @app.route("/api/v1/inputs", methods=['GET'])
@@ -86,7 +101,11 @@ def list_inputs():
       raise CollectionError("`fields` can only be `id`")
     limit, offset = clean_page(request.args.get('limit'), request.args.get('offset'))
     # total, databases and folders: by default on the first page only (offset=0), null on the next ones
-    with_facets = flag(request.args.get('facets'), offset == 0)
+    # facets=folders: the folders only (the web app's tree of folders, for each folder it opens)
+    # facets=metadata: all but the folders. The web app asks for the count and folders, fast, apart from the metadata
+    only_folders = request.args.get('facets') == 'folders'
+    only_metadata = request.args.get('facets') == 'metadata'
+    with_facets = only_folders or only_metadata or flag(request.args.get('facets'), offset == 0)
   except CollectionError as e:
     return error_response(e)
   if forbidden := require_project_access(None, project_id, 'project.read'):
@@ -95,7 +114,10 @@ def list_inputs():
     # Every match, not a page: as many as a collection's version can have. More: the web app asks to narrow the filters.
     found = catalog.list_input_ids(readable_scope(project_id), filters, sort, cap=MAX_INPUTS)
     return jsonify({**found, "max": MAX_INPUTS})
-  found = catalog.list_inputs(readable_scope(project_id), filters, sort, limit, offset, with_facets=with_facets)
+  # facets=folders|metadata: the counts only, the web app asks for pages apart
+  found = catalog.list_inputs(readable_scope(project_id), filters, sort, limit, offset, with_facets=with_facets,
+                              with_metadata=not only_folders, with_folders=not only_metadata,
+                              with_page=not (only_folders or only_metadata), cached=True)
   # which batch-file filters were applied: scripts check it, servers before them ignored `only`/`exclude` (qaboard.inputs.find)
   matched = [name for name in ('only', 'exclude') if getattr(filters, name)]
   return jsonify({**found, "inputs": [serialize_input(row, project_id) for row in found['inputs']], "limit": limit, "offset": offset, "matched": matched})
@@ -144,6 +166,8 @@ def add_inputs():
   if not catalog.project_exists(project_id):
     return jsonify({"error": f"The project {project_id} doesn't exist yet: it does once it has runs.", "reason": "project_not_found"}), 404
   added = catalog.add_inputs(project_id, inputs)
+  # added again: their files are back (a file still missing is found missing again by its thumbnail or "Check files")
+  back = input_files.unmark(row['id'] for row in added)
   new = [row for row in added if row['new']]
   with_metadata = sum(1 for i in inputs if i.get('metadata'))
   if new or with_metadata:
@@ -152,6 +176,9 @@ def add_inputs():
       "databases": sorted({row['database'] for row in new})[:10], "paths": [row['path'] for row in new[:20]],
     })
   db_session.commit()
+  if with_metadata or back:
+    # the Inputs page's cached facets: after the commit (input_catalog.metadata_changed)
+    catalog.metadata_changed(project_id)
   # their grid thumbnails, in the background: the first visit of their folder doesn't wait for decodes
   warm_thumbnails(new)
   return jsonify({
@@ -195,6 +222,8 @@ def serialize_run(row) -> dict:
     'is_pending': bool(row.get('is_pending')),
     'is_running': bool(row.get('is_running')),
     'output_dir_url': output_dir_url,
+    # its input is in the repository, and its commit doesn't have it as it is (qaboard/git.py INPUT_GIT_STATES)
+    'input_git': row.get('input_git'),
   }
 
 
@@ -218,7 +247,17 @@ def get_input(input_id):
   if not in_scope:
     row = {**row, **catalog.input_stats(input_id, scope)}
   runs = catalog.input_runs(input_id, scope)
-  return jsonify({**serialize_input(row, project_id), "runs": [serialize_run(r) for r in runs], "sidecars": sidecars_of(row)})
+  _, user_id = current_user_info()
+  # what uses it, beyond the latest runs: the batches that ran on it, the collections that have it
+  batches = [{"batch": b['batch'], "project": b['project'], "runs": int(b['runs']), "last_run_at": iso(b['last_run_at']),
+              "commit": b['commit'], "branch": b['branch']} for b in catalog.input_batches(input_id, scope)]
+  collections = [{"id": c['id'], "name": c['name'], "project": c['project'], "latest_version": c['latest_version'],
+                  "versions": int(c['versions']), "in_latest": bool(c['in_latest'])}
+                 for c in catalog.input_collections(input_id, prefixes(project_id), user_id)]
+  return jsonify({**serialize_input(row, project_id), "runs": [serialize_run(r) for r in runs], "runs_limit": MAX_RUNS,
+                  # `runs` is the list here: how many there are in all (Input's `runs`)
+                  "runs_count": int(row.get('runs') or 0),
+                  "batches": batches, "collections": collections, "sidecars": sidecars_of(row)})
 
 
 def input_seen_from(input_id: int, project_id: str, scope: List[str]):
@@ -273,27 +312,109 @@ def sidecars_of(row) -> Optional[List[dict]]:
 
 def input_path(input_id):
   """
-  (Path, project, None) of an input's file the user can read, else (None, None, an error response).
+  (Path, project, None, the input's row) of an input's file the user can read, else (None, None, an error response, None).
   The project is required: ids are sequential, so the file rules alone would show any project's inputs. The input must
   be one the project sees, like GET /inputs/<id>, and its file one the user can read (the file browser's rules).
   """
   try:
     project_id = clean_project(request.args.get('project'))
   except CollectionError as e:
-    return None, None, error_response(e)
+    return None, None, error_response(e), None
   if forbidden := require_project_access(None, project_id, 'project.read'):
-    return None, None, forbidden
+    return None, None, forbidden, None
   row, _ = input_seen_from(input_id, project_id, readable_scope(project_id))
   if row is None:
-    return None, None, input_not_found(project_id)
+    return None, None, input_not_found(project_id), None
   absolute = input_file(row['database'], row['path'])
   if absolute is None:
-    return None, None, (jsonify({"error": "This input isn't a file the server reads: its database isn't an absolute path.", "reason": "not_a_file"}), 404)
+    return None, None, (jsonify({"error": "This input is in the project's repository (its database is relative): the server doesn't read it.", "reason": "not_a_file"}), 404), None
   # the file browser's rules: only files in the storage, that the user can read
   path, denied = readable_file(f"/s{quote(absolute)}")
   if denied:
-    return None, None, denied
-  return path, project_id, None
+    return None, None, denied, None
+  return path, project_id, None, row
+
+
+# "Check files": inputs per request, and how long a request may check (network shares: 1-10 ms per file, 16 at a time)
+CHECK_CHUNK = 500
+CHECK_SECONDS = 10
+
+
+@app.route("/api/v1/inputs/check-files", methods=['POST'])
+@login_required
+def check_files():
+  """
+  Whether the files of the inputs that match the filters (the query string of GET /inputs) are still there: marks
+  those missing (when their folder is reachable, backend/input_files.py) and clears those found again. One chunk per
+  request, by id: {after} => {checked, found, missing, unknown, marked, cleared, after, done, unreachable}: call again
+  with `after` until `done`. `unreachable`: a few folders whose inputs weren't checked, as they look unmounted.
+  The `missing` filter is ignored: the inputs already marked are checked too, to find those that are back.
+  """
+  body = request.get_json(silent=True) or {}
+  try:
+    project_id = clean_project(request.args.get('project'))
+    filters = filters_from_args()
+    filters.missing = 'show'
+    after = body.get('after') or 0
+    if not isinstance(after, int) or isinstance(after, bool) or after < 0:
+      raise CollectionError("`after` is the id of the last input checked, a positive integer")
+  except CollectionError as e:
+    return error_response(e)
+  if forbidden := require_project_access(None, project_id, 'project.read'):
+    return forbidden
+  import time
+  deadline = time.monotonic() + CHECK_SECONDS
+  rows = catalog.input_refs_after(readable_scope(project_id), filters, after, CHECK_CHUNK)
+  # the file rules, as for thumbnails: we don't tell whether files the user can't read exist
+  resolve = input_files.resolver(lambda absolute: readable_file(f"/s{quote(absolute)}")[0])
+  reach = input_files.Reachability()
+  states: dict = {}
+  last = after
+  for start in range(0, len(rows), 100):
+    chunk = rows[start:start + 100]
+    states.update(input_files.check(chunk, resolve, reach))
+    last = chunk[-1]['id']
+    if time.monotonic() > deadline:
+      break
+  done = len(rows) < CHECK_CHUNK and last == (rows[-1]['id'] if rows else after)
+  saved = input_files.save(states)
+  counts = input_files.summary(states)
+  unreachable: dict = {}
+  for row in rows:
+    if states.get(row['id']) != input_files.UNKNOWN:
+      continue
+    folder = (input_file(row['database'], row['path']) or row['database']).rpartition('/')[0]
+    if folder in unreachable or len(unreachable) < 5:
+      unreachable[folder] = unreachable.get(folder, 0) + 1
+  if saved['marked'] or saved['cleared']:
+    audit('input.check_files', 'project', project_id, project_id, project_id=project_id, meta={
+      **saved, "checked": len(states), "unknown": counts[input_files.UNKNOWN],
+    })
+  db_session.commit()
+  if saved['marked'] or saved['cleared']:
+    # the page's cached facets count them (after the commit, input_catalog.metadata_changed)
+    catalog.metadata_changed(project_id)
+  return jsonify({"checked": len(states), **counts, **saved, "after": last, "done": done,
+                  "unreachable": [{"folder": f, "count": n} for f, n in unreachable.items()]})
+
+
+def remember_file_state(row, project_id: str, state: str):
+  """
+  What a thumbnail found about the input's file, when it changes what the database says: missing (and its folder
+  reachable), or found again. Not audited: it records what's on the disk, like a cache, and changes no data of users.
+  Best effort: a thumbnail doesn't fail for it.
+  """
+  missing = row.get('file_missing_since') is not None
+  if (state == input_files.MISSING) == missing or state == input_files.UNKNOWN:
+    return
+  try:
+    input_files.save({row['id']: state})
+    db_session.commit()
+    # the page's cached facets count them. Other projects that have the input: within input_catalog.FACETS_TTL
+    catalog.metadata_changed(project_id)
+  except Exception as e:
+    db_session.rollback()
+    logger.warning("could not record that the file of input %s is %s: %s", row['id'], state, e)
 
 
 def busy_response():
@@ -307,15 +428,19 @@ def busy_response():
 @app.route("/api/v1/inputs/<int:input_id>/thumbnail", methods=['GET'])
 def input_thumbnail(input_id):
   from ..thumbnails import thumbnail_of, is_cached, Busy
-  path, _, error = input_path(input_id)
+  path, project_id, error, row = input_path(input_id)
   if error:
     return error
   try:
     stat = Path(path).stat()
   except OSError:
+    # the inputs people scroll past are checked on the way (input_files: not when its folder is unreachable)
+    remember_file_state(row, project_id, input_files.file_state(str(path), str(row['database']), input_files.Reachability()))
     response = make_response(jsonify({"error": "The input's file doesn't exist (anymore?).", "reason": "missing_file"}), 404)
     response.headers['Cache-Control'] = 'private, max-age=300'
     return response
+  if row.get('file_missing_since') is not None:
+    remember_file_state(row, project_id, input_files.FOUND)
   size = thumbnail_size(request.args.get('size'))
   etag = hashlib.sha1(f"{path}:{stat.st_mtime_ns}:{size}".encode()).hexdigest()
   if etag in request.if_none_match:
@@ -341,7 +466,7 @@ def input_thumbnail(input_id):
 @app.route("/api/v1/inputs/<int:input_id>/file", methods=['GET'])
 def input_file_content(input_id):
   """The file, for the image viewer, when browsers read its format: else 415 (show the thumbnail instead)"""
-  path, project_id, error = input_path(input_id)
+  path, project_id, error, _ = input_path(input_id)
   if error:
     return error
   suffix = Path(path).suffix.lower()

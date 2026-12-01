@@ -337,12 +337,12 @@ def get_output(output_id):
       return None
     r.raise_for_status()
     return r.json()
-  except Exception:
-    from .ui import warning
+  except Exception as e:
+    from .ui import warning, request_problem, is_connection_error
     try:
       answer = f'{r.status_code}: {r.text[:300]}'
     except Exception:
-      answer = None
+      answer = request_problem(e) if is_connection_error(e) else str(e)
     warning(f"Could not get the run {output_id} from QA-Board ({url}){f': {answer}' if answer else ''}")
 
 

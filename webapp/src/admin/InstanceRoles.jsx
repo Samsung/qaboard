@@ -9,7 +9,7 @@ import styled from "styled-components";
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { Time } from "../settings/format";
-import { Loading } from "../settings/states";
+import { Loading } from "../components/states";
 import { SubjectPicker } from "../access/SubjectPicker";
 import { RoleTag, SubjectName, subjectText, role_options, roleLabel, visibilities } from "../access/roles";
 import { SettingValue, SourceTag } from "./Settings";

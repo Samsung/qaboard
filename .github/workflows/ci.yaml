@@ -247,10 +247,20 @@ jobs:
         run: |
           mkdir -p ../qaboard-site && cp -r deployments/example ../qaboard-site/example
           ./deployments/deploy.py ../qaboard-site/example/production.env compose config --quiet
-          docker buildx build -f backend/Dockerfile --target site --load -t qaboard-site-example:backend \
-            --build-context site-config=../qaboard-site/example --build-arg QABOARD_EXTRA=example .
-          docker run --rm -e PYTHONPATH=/opt/site-packages qaboard-site-example:backend \
-            python -c "import qaboard_site_example; print(qaboard_site_example.defaults['QABOARD_URL'])"
+          # CDE_PACKAGE: a stand-in for SIRC's cde, which needs pandas (the backend doesn't have it): the image installs
+          # the site packages' dependencies, but not again those the backend has (numpy), and its build imports them
+          mkdir -p ../qaboard-site/example/fake-cde/cde && touch ../qaboard-site/example/fake-cde/cde/__init__.py
+          printf '[project]\nname = "cde"\nversion = "0.1"\ndependencies = ["numpy", "pandas"]\n[build-system]\nrequires = ["hatchling"]\nbuild-backend = "hatchling.build"\n' > ../qaboard-site/example/fake-cde/pyproject.toml
+          printf 'import numpy\nimport pandas\nImageType = None\n' > ../qaboard-site/example/fake-cde/cde/image.py
+          docker buildx build -f backend/Dockerfile --target production --load -t qaboard-site-example:backend \
+            --build-context site-config=../qaboard-site/example --build-arg QABOARD_EXTRA=example \
+            --build-arg "CDE_PACKAGE=cde @ file:///qaboard/site-config/fake-cde" .
+          docker run --rm qaboard-site-example:backend python -c "
+          import numpy, pandas, qaboard_site_example
+          print(qaboard_site_example.defaults['QABOARD_URL'])
+          assert pandas.__file__.startswith('/opt/site-packages/'), pandas.__file__
+          assert not numpy.__file__.startswith('/opt/site-packages/'), numpy.__file__
+          "
           docker buildx build -f website/Dockerfile --target build --load -t qaboard-site-example:website \
             --build-context site-config=../qaboard-site/example --build-arg QABOARD_SITE=example .
           docker run --rm qaboard-site-example:website sh -c 'find build/site -name "*.html" | grep installation'

@@ -9,7 +9,7 @@ import styled from "styled-components";
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { copyWithToast } from "../utils/clipboard";
-import { Loading } from "../settings/states";
+import { Loading } from "../components/states";
 import { AdminError } from "./states";
 import { SettingsTable } from "./Settings";
 import { ProviderDialog, match_users_options } from "./ProviderDialog";

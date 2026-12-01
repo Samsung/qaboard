@@ -61,6 +61,8 @@ BATCH_TOKEN_ENDPOINTS = {
   'new_output_webhook', 'report_output_progress', 'add_output_metrics', 'upload_output_file', 'authorize_upload',
   # where the run's files go when its project has a bucket, and its files sent in parts
   'plan_upload', 'plan_upload_parts', 'complete_upload_parts', 'abort_upload_parts',
+  # run.log_artifact() lists the run's files again
+  'refresh_output_manifest',
   'update_batch', 'api_ci_commit', 'append_submission_log',
   # the windows runner starts runs with Jenkins builds
   'jenkins_build_trigger', 'jenkins_build',

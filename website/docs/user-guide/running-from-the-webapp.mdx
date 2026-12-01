@@ -171,6 +171,12 @@ for a choice between words.
   closest run and says which values differ.
 - **By parameters** is offered only when some test ran with several values of a parameter. On other batches, or when
   a filter leaves nothing to choose, the page shows each run as usual.
+- What says which input runs isn't a parameter, even when it changes: settings named like a region of the input
+  (`roi`, `crop`, `bbox`, `region`, and their coordinates like `roi.x`), and settings other than numbers whose values
+  are each used by a single test, like a command line written for each image with its crop. They're part of the test:
+  each crop gets its own card. If nothing else changes, there are no sliders, no blue message, and Tuning Analysis says
+  the runs differ only by what they run on.
+- Long values, like command lines, show what tells them apart (`…--crop 0,0,640,480 …`), in full in their tooltip.
 - In Tuning Analysis, click a cell of **Test by test** to open that test's card with that parameter set.
 - The values and the pinned ones are in the link: share it, and others see the same runs.
 
@@ -255,7 +261,7 @@ The email says:
 - the commit, the batch and the inputs, with links to them in QA-Board.
 
 Good to know:
-- You get **one email per batch**, when no run is left pending: not when the first run fails. If you stop the batch from QA-Board, there is no email.
+- You get **one email per batch**, when no run is left pending: not when the first run fails. If you stop the batch from QA-Board, or mark its last runs as failed, there is no email.
 - For **pipelines**, whose steps start other batches, you get one email when the whole pipeline is done, not one per step.
 - QA-Board emails the address of your account, or the one your administrators configured for your username. The confirmation message after you start says where.
 - Your QA-Board server must be configured to send emails. There is no email for automated tuning yet.
@@ -264,7 +270,7 @@ Good to know:
 </details>
 
 ## Start CI jobs and open your tools {/* #integrations */}
-The sidebar's **Integrations** menu (hover it to open it) has what your project added: links to reports, docs and dashboards, badges like the pipeline status, CI jobs (GitHub Actions workflows, GitLab CI manual jobs, Jenkins builds) and webhooks that call other tools. Click a job or a webhook to start it for this commit: a tag then shows whether it's pending, running, successful or failed. Click the tag to open the job's page and its logs.
+The sidebar's **Integrations** menu (click it to open it) has what your project added: links to reports, docs and dashboards, badges like the pipeline status, CI jobs (GitHub Actions workflows, GitLab CI manual jobs, Jenkins builds) and webhooks that call other tools. Click a job or a webhook to start it for this commit: a tag then shows whether it's pending, running, successful or failed. Click the tag to open the job's page and its logs.
 
 <Shot
   id="integrations/menu"

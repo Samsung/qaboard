@@ -42,6 +42,13 @@ class User(Base, UserMixin):
   # what the sign-in methods say about them, refreshed at each sign-in and daily (backend/sign_in/profiles.py):
   # {title, department, organization, source, updated_at, picture: {sha256, source, updated_at}}
   profile = Column(JSONB(), nullable=False, default=dict, server_default='{}')
+  # the sign-in methods they unlinked, that no longer sign in (backend/sign_in/identities.py). Not in data: LDAP and
+  # SAML sign-ins replace it with the directory's attributes.
+  unlinked_sign_in = Column(JSONB(), nullable=False, default=list, server_default='[]')
+  # when the directory (LDAP) or the IdPs were last read for their groups: at sign-in, daily, and when they're refused
+  # or ask (backend/access/refresh.py). `attempted_at` throttles those reads, even when they fail.
+  groups_refreshed_at = Column(DateTime(), nullable=True)
+  groups_refresh_attempted_at = Column(DateTime(), nullable=True)
 
 
   def __repr__(self):

@@ -10,7 +10,7 @@ import styled from "styled-components";
 import { history } from "../router";
 import { useSiteConfig } from "../hooks";
 import { WithCode } from "../settings/format";
-import { Loading } from "../settings/states";
+import { Loading } from "../components/states";
 import { AdminError } from "./states";
 import { settingsDataQuery } from "./api";
 import { filters, organize, readSettingsUrl, settingsUrl } from "./settings/model";

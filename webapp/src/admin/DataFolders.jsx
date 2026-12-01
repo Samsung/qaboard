@@ -8,7 +8,7 @@ import { Alert, Button, Callout, Classes, HTMLTable, InputGroup, Intent, Switch,
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { useSiteConfig } from "../hooks";
-import { Loading } from "../settings/states";
+import { Loading } from "../components/states";
 import { AdminError } from "./states";
 import { docsUrl } from "./settings/SettingRow";
 import { dataFoldersQuery, addDataFolder, removeDataFolder } from "./api";
@@ -20,6 +20,9 @@ const mono = { className: Classes.MONOSPACE_TEXT, style: { overflowWrap: 'anywhe
 const Status = ({ folder }) => <span style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
   {!folder.reachable && <Tooltip content="The server doesn't see this folder: mount it there, in the backend, the proxy and the image server.">
     <Tag intent={Intent.DANGER} icon="error">Not mounted</Tag>
+  </Tooltip>}
+  {folder.outside_roots && <Tooltip content="QA-Board ignores it: it's outside QABOARD_DATA_ROOTS, where data folders can be. Remove it, or add its folder there and restart the server.">
+    <Tag intent={Intent.WARNING} icon="warning-sign">Outside the data roots</Tag>
   </Tooltip>}
   {folder.in_storage && <Tooltip content="QA-Board already reads it: it's in the storage it manages.">
     <Tag minimal icon="info-sign">In the storage</Tag>

@@ -1,6 +1,6 @@
 [project]
 name = "qaboard-site-sirc"
-version = "1.1.0"
+version = "1.2.0"
 description = "QABoard site defaults for Samsung SIRC"
 requires-python = ">=3.11"
 dependencies = [
@@ -17,6 +17,10 @@ fix_permissions = "qaboard_site_sirc.hooks:fix_permissions"
 # The image viewer shows IQE's annotations
 [project.entry-points."qaboard.annotations"]
 iqe = "qaboard_site_sirc.iqe"
+
+# Thumbnails of raw images (.raw, .hex) in the Inputs tab, read with cde
+[project.entry-points."qaboard.thumbnails"]
+cde = "qaboard_site_sirc.thumbnails:thumbnail"
 
 [build-system]
 requires = ["hatchling"]

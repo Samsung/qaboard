@@ -18,6 +18,9 @@ folders (storage.private_dirs, its code, its key file) or a folder in them, nor 
 e.g. /proc/self/environ has the server's secrets) or a folder in or around them. A data folder can contain the
 server's own folders (e.g. /home): they stay unreadable in it. This is checked again for each file, symlinks
 resolved: a data folder later replaced by a symlink to /etc reads nothing.
+That's a deny-list: with $QABOARD_DATA_ROOTS, set in the server's environment, data folders must also be inside one of
+those folders (symlinks resolved), and those added before it was set read nothing outside them. New servers require it
+(`storage.data_roots_required`, saved by their setup, backend/first_admin.py): without it, nothing can be added or read.
 """
 import os
 from pathlib import Path
@@ -65,6 +68,29 @@ def own_dirs() -> List[Path]:
 def forbidden_dirs() -> List[Path]:
   """What a data folder never reads, symlinks resolved"""
   return [*own_dirs(), *system_dirs()]
+
+
+def roots() -> List[Path]:
+  """$QABOARD_DATA_ROOTS, symlinks resolved: data folders must be inside one. Empty: not set, anywhere"""
+  from . import config
+  return [_real(root) for root in config.data_roots]
+
+
+def roots_required() -> bool:
+  """Whether data folders need $QABOARD_DATA_ROOTS (storage.data_roots_required): only the environment turns it off"""
+  from .settings import setting
+  try:
+    return bool(setting('storage.data_roots_required'))
+  except Exception:  # e.g. no database: no data folders either (paths())
+    return True
+
+
+def in_roots(real: Path) -> bool:
+  """Whether `real` (symlinks resolved) is inside $QABOARD_DATA_ROOTS, when it's set. Not set: anywhere, unless required"""
+  allowed = roots()
+  if not allowed:
+    return not roots_required()
+  return any(real.is_relative_to(root) for root in allowed)
 
 
 def check_path(path, check: bool = True) -> str:
@@ -127,9 +153,40 @@ def contains(real: Path) -> bool:
     if real == folder_real or real.is_relative_to(folder_real):
       matched = True
       break
-  if not matched:
+  if not matched or not in_roots(real):
     return False
   return not any(real == d or real.is_relative_to(d) for d in forbidden_dirs())
+
+
+# What admins do when a file can't be read, for the error responses (`files.not_readable`): the folders aren't named,
+# only the setting to change, since users who aren't admins see them too.
+SET_DATA_ROOTS = ("set QABOARD_DATA_ROOTS in the backend's environment to the folders of your data, separated by \":\" "
+                  "(e.g. /mnt/nas:/data), and restart the server")
+
+
+def why_not_read(real: Path) -> tuple:
+  """(detail, message): why no data folder lets the server read `real` (symlinks resolved), for a file contains() refuses"""
+  if any(real == d or real.is_relative_to(d) for d in forbidden_dirs()):
+    return 'server_folder', ("QA-Board reads only its storage and the data folders admins add, never the server's own "
+                                    "folders or the system's: this file is in one.")
+  in_folder = False
+  for folder in paths():
+    try:
+      folder_real = _real(folder)
+    except (OSError, ValueError):
+      continue
+    if str(folder_real) not in TOO_WIDE and (real == folder_real or real.is_relative_to(folder_real)):
+      in_folder = True
+      break
+  if not roots() and roots_required():
+    return 'data_roots_unset', (
+      f"QA-Board reads only its storage and the data folders admins add, and this server requires QABOARD_DATA_ROOTS for "
+      f"data folders, which isn't set. An admin should {SET_DATA_ROOTS}, then add this file's folder in Admin → Storage → Data folders.")
+  if in_folder:
+    return 'outside_data_roots', ("A data folder contains this file, but it is outside QABOARD_DATA_ROOTS: an admin adds its "
+                                  "folder to QABOARD_DATA_ROOTS in the backend's environment and restarts the server.")
+  return 'no_data_folder', ("No data folder contains this file: QA-Board reads only its storage and the data folders admins add "
+                            "(Admin → Storage → Data folders).")
 
 
 # ==========================================
@@ -138,6 +195,15 @@ def add(path: str, check: bool = True, by=None, record: Optional[Callable] = Non
   from . import settings
   from .audit import audit
   path = check_path(path, check)
+  if not roots() and roots_required():
+    raise DataFolderError("This server requires QABOARD_DATA_ROOTS for data folders: set it in the backend's environment to "
+                          "the folders of your data, separated by \":\" (e.g. /mnt/nas:/data), and restart the server.", 'forbidden')
+  # only for new ones: the setting keeps those added before $QABOARD_DATA_ROOTS was set (contains() ignores them),
+  # so that admins can still remove them, or add others
+  if not in_roots(_real(path)):
+    allowed = ':'.join(str(root) for root in roots())
+    raise DataFolderError(f"{path} isn't inside the folders where data folders can be ({allowed}): add one inside them, "
+                          "or add its folder to QABOARD_DATA_ROOTS and restart the server.", 'forbidden')
   current = paths()
   if path in current:
     raise DataFolderError(f"{path} is already a data folder.", 'exists')
@@ -168,4 +234,4 @@ def in_storage(path: str) -> bool:
 
 
 def serialize(path: str) -> dict:
-  return {"path": path, "reachable": Path(path).is_dir(), "in_storage": in_storage(path)}
+  return {"path": path, "reachable": Path(path).is_dir(), "in_storage": in_storage(path), "outside_roots": not in_roots(_real(path))}

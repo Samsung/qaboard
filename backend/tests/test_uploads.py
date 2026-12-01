@@ -431,7 +431,8 @@ def outputs_api(monkeypatch, upload_root):
   ci_commit.get_or_create_batch.return_value.label = "default"
   output = SimpleNamespace(
     id=7, data={}, deleted=False, is_failed=False, is_pending=False, is_running=False, metrics={},
-    output_dir_override=None, storage_url=None, batch=SimpleNamespace(ci_commit=ci_commit),
+    output_dir_override=None, storage_url=None, batch=SimpleNamespace(ci_commit=ci_commit), queued_at=None,
+    started_at=None,
   )
   output.to_dict = lambda: {"id": output.id, "output_dir": output.output_dir_override}
   output.set_status = lambda is_pending, is_running, **kwargs: output.__dict__.update(is_pending=bool(is_pending or is_running), is_running=bool(is_running))
@@ -832,25 +833,51 @@ def manifest_api(outputs_api, tmp_path, monkeypatch):
   return outputs_api
 
 
-def get_manifest(api, dummy_app, query="", actor=None):
+def get_manifest(api, dummy_app, query="", actor=None, method="GET"):
   from flask import g
-  with dummy_app.test_request_context(f"/api/v1/output/7/manifest{query}"):
+  with dummy_app.test_request_context(f"/api/v1/output/7/manifest{query}", method=method):
     g.actor = actor
-    response = api.get_output_manifest(7)
+    response = (api.refresh_output_manifest if method == "POST" else api.get_output_manifest)(7)
   response, status = response if isinstance(response, tuple) else (response, 200)
   return response.get_json(), status
 
 
+def test_reading_a_manifest_writes_nothing(manifest_api, dummy_app):
+  output = manifest_api.test_output
+  manifest_path = output.output_dir / "manifest.outputs.json"
+  # none saved, or while it runs: its folder listed now
+  assert get_manifest(manifest_api, dummy_app) == ({"out.txt": {"st_size": 3}}, 200)
+  output.is_running = True
+  manifest_path.write_text('{"saved": {}}')
+  assert set(get_manifest(manifest_api, dummy_app)[0]) == {"out.txt", "manifest.outputs.json"}
+  output.is_running = False
+  assert get_manifest(manifest_api, dummy_app)[0] == {"saved": {}}
+  # older qa refreshed with a GET: ignored
+  user = SimpleNamespace(user="alice", token=None)
+  assert get_manifest(manifest_api, dummy_app, "?refresh=1", actor=user) == ({"saved": {}}, 200)
+  output.update_manifest.assert_not_called()
+
+
 def test_only_signed_in_users_refresh_manifests(manifest_api, dummy_app):
   user = SimpleNamespace(user="alice", token=None)
-  body, status = get_manifest(manifest_api, dummy_app, "?refresh=1")
-  assert status == 401
+  assert get_manifest(manifest_api, dummy_app, method="POST")[1] == 401
+  assert get_manifest(manifest_api, dummy_app, actor=SimpleNamespace(user=None, token=None), method="POST")[1] == 401
   manifest_api.test_output.update_manifest.assert_not_called()
-  assert get_manifest(manifest_api, dummy_app, "?refresh=1", actor=SimpleNamespace(user=None, token=None))[1] == 401
-  assert get_manifest(manifest_api, dummy_app, "?refresh=1", actor=user) == ({"rewritten": {}}, 200)
-  # runs saved in a shared storage, without a manifest: as before
-  manifest_api.test_output.update_manifest.reset_mock()
-  assert get_manifest(manifest_api, dummy_app)[0] == {"rewritten": {}}
+  assert get_manifest(manifest_api, dummy_app, actor=user, method="POST") == ({"rewritten": {}}, 200)
+  manifest_api.test_output.update_manifest.assert_called_once_with(compute_hashes=False)
+
+
+def test_batch_tokens_refresh_their_batchs_manifests_only(manifest_api, dummy_app):
+  """run.log_artifact() in a batch the server started"""
+  output = manifest_api.test_output
+  output.batch.label = "default"
+  output.batch.ci_commit.project_id, output.batch.ci_commit.hexsha = "group/repo", COMMIT
+  own = SimpleNamespace(user="alice", token=a_batch_token())
+  assert get_manifest(manifest_api, dummy_app, actor=own, method="POST") == ({"rewritten": {}}, 200)
+  other = SimpleNamespace(user="alice", token=a_batch_token("nightly"))
+  body, status = get_manifest(manifest_api, dummy_app, actor=other, method="POST")
+  assert status == 403 and body["reason"] == "batch_token_limited"
+  output.update_manifest.assert_called_once()
 
 
 def test_manifests_of_uploaded_runs_that_ended_stay_as_sent(manifest_api, dummy_app):
@@ -858,15 +885,34 @@ def test_manifests_of_uploaded_runs_that_ended_stay_as_sent(manifest_api, dummy_
   output.data["uploads_files"] = True
   user = SimpleNamespace(user="alice", token=None)
   # none sent: listed, not written
-  body, status = get_manifest(manifest_api, dummy_app, "?refresh=1", actor=user)
+  body, status = get_manifest(manifest_api, dummy_app, actor=user, method="POST")
   assert status == 200 and set(body) == {"out.txt"}
   assert not (output.output_dir / "manifest.outputs.json").exists()
   (output.output_dir / "manifest.outputs.json").write_text('{"out.txt": {"md5": "sent"}}')
-  assert get_manifest(manifest_api, dummy_app, "?refresh=1", actor=user)[0] == {"out.txt": {"md5": "sent"}}
+  assert get_manifest(manifest_api, dummy_app, actor=user, method="POST")[0] == {"out.txt": {"md5": "sent"}}
   output.update_manifest.assert_not_called()
-  # while it runs: from its files
+  # while it runs: rewritten from its files
   output.is_running = True
-  assert get_manifest(manifest_api, dummy_app)[0] == {"rewritten": {}}
+  assert get_manifest(manifest_api, dummy_app, actor=user, method="POST")[0] == {"rewritten": {}}
+
+
+def test_manifests_of_runs_with_a_bucket_list_both_places_and_save_nothing(manifest_api, dummy_app, monkeypatch):
+  """Runs that keep files in their project's bucket: never listed from the folder alone (backend/CLAUDE.md, Buckets)"""
+  output = manifest_api.test_output
+  output.storage_url = "s3://bucket/runs/7/"
+  listed = MagicMock(return_value={"out.txt": {"st_size": 3}, "big.bin": {"st_size": 10 ** 9}})
+  monkeypatch.setattr(manifest_api.bucket_files, "run_manifest", listed)
+  # none saved, or while it runs: the folder's and the bucket's files
+  assert get_manifest(manifest_api, dummy_app)[0] == listed.return_value
+  output.is_running = True
+  assert get_manifest(manifest_api, dummy_app)[0] == listed.return_value
+  assert not (output.output_dir / "manifest.outputs.json").exists()
+  # uploaded runs that ended: what they sent, else both places, still not saved
+  output.is_running, output.data["uploads_files"] = False, True
+  user = SimpleNamespace(user="alice", token=None)
+  assert get_manifest(manifest_api, dummy_app, actor=user, method="POST")[0] == listed.return_value
+  assert not (output.output_dir / "manifest.outputs.json").exists()
+  output.update_manifest.assert_not_called()
 
 
 def test_a_run_that_starts_again_during_an_upload_isnt_a_server_error(run_dir, monkeypatch):

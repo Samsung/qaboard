@@ -1,7 +1,7 @@
 """Buckets projects bring, and where a run's big files are (outputs.storage_url)
 
 Revision ID: b8d0f2a4c6e9
-Revises: e2f4a6c8b0d1
+Revises: e3a5c7e9f1b2
 Create Date: 2026-11-30 12:00:00.000000
 
 """
@@ -12,7 +12,7 @@ from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
 revision = 'b8d0f2a4c6e9'
-down_revision = 'e2f4a6c8b0d1'
+down_revision = 'e3a5c7e9f1b2'
 branch_labels = None
 depends_on = None
 

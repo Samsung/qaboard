@@ -10,8 +10,9 @@ import { Link } from "../router";
 import { errorMessage } from "../api/http";
 import { is_typing } from "../components/HelpSheet";
 import { path_segment, stringify_query } from "../selection";
-import { inputQuery, input_name, input_file_url, thumbnail_url, is_browser_image, full_path } from "./api";
+import { inputQuery, input_name, input_file_url, thumbnail_url, is_browser_image, full_path, collection_path, pretty_name, in_repository, input_git_labels } from "./api";
 import { CopyPathButtons } from "./CopyPaths";
+import { thumbnail_retry, no_preview_reasons } from "./InputGrid";
 
 const InputImage = lazy(() => import("./InputImage"));
 
@@ -182,16 +183,38 @@ const useImageStatus = url => {
     if (!url) return;
     let alive = true;
     const image = new Image();
-    image.onload = () => alive && setStatus({ url, status: 'ok' });
-    image.onerror = () => alive && setStatus({ url, status: 'error' });
+    const loaded = () => alive && setStatus({ url, status: 'ok' });
+    const failed = () => alive && setStatus({ url, status: 'error' });
+    image.addEventListener('load', loaded);
+    image.addEventListener('error', failed);
     image.src = url;
     return () => {
       alive = false;
-      image.onload = null;
-      image.onerror = null;
+      image.removeEventListener('load', loaded);
+      image.removeEventListener('error', failed);
     };
   }, [url]);
   return !url ? 'error' : status.url === url ? status.status : 'loading';
+};
+
+// Why there is no preview, in the server's words when it says (a folder it doesn't read, a file it doesn't find...)
+const NoPreview = ({ input, url }) => {
+  const [problem, setProblem] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    if (url) thumbnail_retry(url, 0).then(answer => alive && !answer.retry && setProblem(answer));
+    return () => { alive = false; };
+  }, [url]);
+  const [title] = no_preview_reasons[problem?.reason] ?? ['No preview'];
+  const about_format = !problem || problem.reason === 'no_thumbnail';
+  return <NonIdealState
+    className={Classes.DARK}
+    icon={about_format ? 'media' : 'lock'}
+    title={about_format ? 'No preview' : title}
+    description={about_format
+      ? <>The server has no decoder for this file{input.path?.includes('.') ? ` (.${input.path.split('.').pop()})` : ''}. Sites add decoders for their formats: see <em>Thumbnails</em> in the admin docs.</>
+      : problem.error ?? no_preview_reasons[problem.reason]?.[1] ?? `The server answered HTTP ${problem.status ?? '?'}.`}
+  />;
 };
 
 // The file when browsers decode its format and it loads, else the server's preview
@@ -205,12 +228,7 @@ const InputPicture = ({ project, input }) => {
   const preview_status = useImageStatus(preview);
   const status = use_preview ? preview_status : file_status;
   if (status === 'loading') return <Spinner size={32} aria-label="Loading the image"/>;
-  if (status === 'error') return <NonIdealState
-    className={Classes.DARK}
-    icon="media"
-    title="No preview"
-    description={<>The server has no decoder for this file{input.path?.includes('.') ? ` (.${input.path.split('.').pop()})` : ''}, or can't read it. Sites add decoders for their formats: see <em>Thumbnails</em> in the admin docs.</>}
-  />;
+  if (status === 'error') return <NoPreview input={input} url={preview}/>;
   const url = use_preview ? preview : file;
   return <Suspense fallback={<Spinner size={32}/>}>
     <InputImage
@@ -237,13 +255,67 @@ const metadata_of = input => {
   return metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? metadata : {};
 };
 
+// How many runs used it. Inputs of a list have the count in `runs`; an input asked for alone (GET /inputs/<id>) has the
+// list of its latest runs there, and the count in `runs_count`
+export const runs_count = input => typeof input?.runs_count === 'number' ? input.runs_count : typeof input?.runs === 'number' ? input.runs : null;
+
+const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
+
+// Which batches ran on it (their names are those of the batch files), the latest first: more telling than a list of runs
+const Batches = ({ project, input, onNavigate }) => {
+  const { data } = useQuery(inputQuery(project, input.id));
+  const batches = data?.batches ?? [];
+  if (batches.length === 0) return null;
+  return <section>
+    <h2>Batches that ran it</h2>
+    <ul className="qa-viewer-runs" aria-label="Batches that ran it">
+      {batches.map(batch => <li key={`${batch.project}:${batch.batch}`}>
+        <Link to={run_location(batch.project || project, batch, data)} onClick={onNavigate} title="Its latest run on this input">
+          <span className="qa-viewer-run-line">
+            <Icon icon="layers" size={12}/>
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{batch.batch || 'default'}</span>
+          </span>
+          <span className="qa-viewer-run-meta" title={full_date(batch.last_run_at)}>
+            {[batch.project !== project ? batch.project : null, plural(batch.runs, 'run'), `last ${relative(batch.last_run_at)}`, batch.branch].filter(Boolean).join(' · ')}
+          </span>
+        </Link>
+      </li>)}
+    </ul>
+  </section>;
+};
+
+// The collections that have it
+const InCollections = ({ project, input, onNavigate }) => {
+  const { data } = useQuery(inputQuery(project, input.id));
+  const collections = data?.collections ?? [];
+  if (collections.length === 0) return null;
+  return <section>
+    <h2>In collections</h2>
+    <ul className="qa-viewer-runs" aria-label="Collections that have it">
+      {collections.map(collection => <li key={collection.id}>
+        <Link to={collection_path(project, collection)} onClick={onNavigate}>
+          <span className="qa-viewer-run-line">
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{pretty_name(collection.name)}</span>
+            {!collection.in_latest && <Tag minimal title={`Its latest version (${collection.latest_version}) no longer has it`}>older versions</Tag>}
+          </span>
+          {collection.project !== project && <span className="qa-viewer-run-meta">{collection.project}</span>}
+        </Link>
+      </li>)}
+    </ul>
+  </section>;
+};
+
+// The latest runs on it: the server lists `runs_limit` at most, and the list says when there are more
 const Runs = ({ project, input, onNavigate }) => {
   const { data, isPending, error } = useQuery(inputQuery(project, input.id));
   if (isPending) return <p className={Classes.SKELETON}>Loading the runs that used it</p>;
   if (error) return <p style={{ color: Colors.RED5 }}>Could not load its runs: {errorMessage(error)}</p>;
   const runs = data?.runs ?? [];
-  if (runs.length === 0) return <p className={Classes.TEXT_MUTED}>{input.runs === 0 ? 'Not run yet: it was added before any run (qa inputs add).' : 'No runs of this project used it, or they were deleted.'}</p>;
-  return <ul className="qa-viewer-runs" aria-label="Runs that used it">
+  if (runs.length === 0) return <p className={Classes.TEXT_MUTED}>{runs_count(input) === 0 ? 'Not run yet: it was added before any run (qa inputs add).' : 'No runs of this project used it, or they were deleted.'}</p>;
+  const total = Math.max(data?.runs_count ?? runs_count(input) ?? 0, runs.length);
+  return <>
+  {total > runs.length && <p className={Classes.TEXT_MUTED} style={{ margin: '0 0 4px', fontSize: 12 }}>The {runs.length} latest of {total.toLocaleString()} runs.</p>}
+  <ul className="qa-viewer-runs" aria-label="Recent runs on it">
     {runs.map(run => <li key={run.id}>
       <Link to={run_location(run.project || project, run, data)} onClick={onNavigate}>
         <span className="qa-viewer-run-line">
@@ -251,13 +323,15 @@ const Runs = ({ project, input, onNavigate }) => {
           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{run.batch || 'default'}</span>
           {run.is_failed && <Tag minimal intent="danger">failed</Tag>}
           {run.deleted && <Tag minimal>deleted</Tag>}
+          {!!input_git_labels[run.input_git] && <Tag minimal intent="warning" title={`${input_git_labels[run.input_git][1]} This run can't be reproduced from its commit.`}>{input_git_labels[run.input_git][0]}</Tag>}
         </span>
         <span className="qa-viewer-run-meta" title={full_date(run.created_date)}>
           {[run.project !== project ? run.project : null, run.branch, run.user, run.origin, relative(run.created_date)].filter(Boolean).join(' · ')}
         </span>
       </Link>
     </li>)}
-  </ul>;
+  </ul>
+  </>;
 };
 
 // The files that come with the input, next to it (`0001.raw` has `0001.imgprops`): the server finds them when asked
@@ -337,7 +411,7 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
         <span style={{ flex: 1 }}/>
         {!!onToggleSelected && input && <Checkbox style={{ margin: 0 }} checked={!!selected} onChange={() => onToggleSelected(index)} label="Selected"/>}
         {input && <CopyPathButtons paths={[full_path(input)]} variant="minimal"/>}
-        {input && <AnchorButton icon="download" text="File" variant="minimal" href={input_file_url(project, input)} target="_blank" rel="noopener noreferrer" title="Open the input's file"/>}
+        {input && !in_repository(input) && <AnchorButton icon="download" text="File" variant="minimal" href={input_file_url(project, input)} target="_blank" rel="noopener noreferrer" title="Open the input's file"/>}
       </header>
       <div className="qa-viewer-body">
         <div className="qa-viewer-main">
@@ -358,14 +432,16 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
           <section>
             <h2>Details</h2>
             <dl>
-              <dt>Path</dt><dd><code>{full_path(input).split(/(?<=[/\\])/).map((part, i) => <span key={i} className="qa-path-part">{part}</span>)}</code></dd>
-              {/* how runs and batch files name it: a path in a database (qaboard.yaml inputs.database) */}
-              {!!input.database && <><dt title="How runs and batch files name it: a path relative to a database">In runs</dt><dd className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>
-                <Icon icon="database" size={12}/> <code title={input.database}>{input.database}</code> + <code>{input.path}</code>
-              </dd></>}
-              {input.runs !== undefined && <><dt>Runs</dt><dd>{input.runs}</dd></>}
+              <dt>Path</dt><dd>
+                <code>{full_path(input).split(/(?<=[/\\])/).map((part, i) => <span key={i} className="qa-path-part">{part}</span>)}</code>
+                {in_repository(input) && <p className={Classes.TEXT_MUTED} style={{ margin: '4px 0 0', fontSize: 12 }}>
+                  <Tag minimal icon="git-repo">in the repository</Tag> Relative to the folder of the project's <code>qaboard.yaml</code>, as it
+                  was at each run's commit. QA-Board doesn't keep these files: runs whose input wasn't committed can't be reproduced.
+                </p>}
+              </dd>
+              {runs_count(input) !== null && <><dt>Runs</dt><dd>{runs_count(input).toLocaleString()}</dd></>}
               {/* added before any run (`qa inputs add`): its dates are when it was added */}
-              {input.runs === 0
+              {runs_count(input) === 0
                 ? !!input.first_run_at && <><dt>Added</dt><dd title={full_date(input.first_run_at)}>{relative(input.first_run_at)}</dd></>
                 : <>
                   {!!input.first_run_at && <><dt>First used</dt><dd title={full_date(input.first_run_at)}>{relative(input.first_run_at)}</dd></>}
@@ -382,8 +458,10 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
             </dl>
           </section>}
           <Sidecars project={project} input={input}/>
+          <InCollections project={project} input={input} onNavigate={onClose}/>
+          <Batches project={project} input={input} onNavigate={onClose}/>
           <section>
-            <h2>Used in runs</h2>
+            <h2>Recent runs</h2>
             <Runs project={project} input={input} onNavigate={onClose}/>
           </section>
         </aside>}

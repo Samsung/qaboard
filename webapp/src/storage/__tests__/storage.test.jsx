@@ -379,7 +379,7 @@ describe('Leftovers, rules, exports and untracked files', () => {
   const exports = {
     exports: [
       { id: 1, path: '/algo/proj/outputs/aa/bbb/share/1234abcd', project_id: 'proj/a', hexsha: 'a'.repeat(40), batch_label: 'big', created_by: 'alice', owner: 'alice', source: 'web',
-        created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-02T00:00:00Z', bytes: 3 * GB, linked_bytes: 3 * GB, files: 30, measured_at: '2026-10-02T00:00:00Z', exports: 2,
+        created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-02T00:00:00Z', bytes: 3 * GB, linked_bytes: 3 * GB, files: 30, measured_at: '2026-10-02T00:00:00Z', exports: 2, exported_by: ['alice', 'bob'],
         in_chosen_folder: false, can_delete: true },
       { id: 2, path: '/algo/exports/bob/x', project_id: null, created_by: 'bob', owner: 'bob', source: 'scan', bytes: GB, linked_bytes: 0, files: 3, exports: 0,
         in_chosen_folder: false, can_delete: false },
@@ -407,6 +407,8 @@ describe('Leftovers, rules, exports and untracked files', () => {
     fireEvent.click(within(mine).getByRole('checkbox'));
     fireEvent.click(screen.getByRole('button', { name: 'Delete…' }));
     expect(await screen.findByText(/that space is freed only once the runs are deleted too/)).toBeInTheDocument();
+    // bob exported into alice's folder too: deleting it deletes his export
+    expect(screen.getByTestId('others-exported')).toHaveTextContent('Others exported into this folder too: bob.');
     fireEvent.click(screen.getByRole('button', { name: 'Delete 1 export' }));
     await waitFor(() => expect(calls(fetch, 'POST', '/api/v1/storage/exports/delete')).toHaveLength(1));
     expect(lastBody(fetch, 'POST', '/api/v1/storage/exports/delete')).toEqual({ ids: [1] });

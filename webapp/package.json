@@ -44,7 +44,7 @@
     "idb-keyval": "^6.3.0",
     "js-md5": "^0.10.0",
     "luxon": "^3.7.2",
-    "monaco-editor": "^0.57.0",
+    "monaco-editor": "^0.58.0",
     "normalize.css": "^8.0.1",
     "openseadragon": "^6.1.1",
     "path-to-regexp": "^6.3.0",
@@ -91,7 +91,6 @@
     "react-popper": {
       "react": "$react",
       "react-dom": "$react-dom"
-    },
-    "dompurify": "^3.4.18"
+    }
   }
 }

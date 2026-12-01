@@ -7,7 +7,7 @@ import { Button, Classes, HTMLTable, InputGroup, NonIdealState, Tag, Tooltip } f
 import { Link } from "../router";
 import { Avatar } from "../components/avatars";
 import { Time } from "../settings/format";
-import { Loading, QueryError } from "../settings/states";
+import { Loading, QueryError } from "../components/states";
 import { usersQuery } from "./api";
 import { formatBytes, formatNumber, plural, SizeBar, Ellipsis } from "./format";
 

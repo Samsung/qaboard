@@ -283,35 +283,38 @@ describe('MetricsSummary', () => {
     // the summary compares runs on the same inputs
     const ref_batch = { outputs: { r1: output('a', { loss: 2 }) }, filtered: { outputs: ['r1'] } };
     const { unmount } = renderWithProviders(<MetricsSummary metrics={metrics} new_batch={new_batch} ref_batch={ref_batch}/>);
-    expect(screen.getByRole('heading', { name: /^2\s*reference$/ })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'reference median' })).toBeInTheDocument();
     unmount();
     const labels = { new: 'ISP v2', reference: 'v1.4', colors: { new: { css: 'var(--qa-side-0)', hex: '#2d72d2' }, reference: { css: 'var(--qa-side-2)', hex: '#cf0494' } } };
     renderWithProviders(<MetricsSummary metrics={metrics} new_batch={new_batch} ref_batch={ref_batch} labels={labels}/>);
-    const heading = screen.getByRole('heading', { name: /^2\s*v1.4$/ });
-    expect(heading.querySelector('[aria-hidden]')).toHaveStyle({ background: 'var(--qa-side-2)' });
+    expect(screen.getByRole('columnheader', { name: 'ISP v2 median' }).querySelector('[aria-hidden]')).toHaveStyle({ background: 'var(--qa-side-0)' });
+    const header = screen.getByRole('columnheader', { name: 'v1.4 median' });
+    expect(header.querySelector('[aria-hidden]')).toHaveStyle({ background: 'var(--qa-side-2)' });
+    // the medians, then how new changed, next to its value
+    expect([...screen.getAllByRole('row')[1].querySelectorAll('td')].slice(0, 3).map(td => td.textContent)).toEqual(['1.5', '-25%', '2']);
   });
 
   it("shows the metrics that changed the most when projects don't choose", () => {
     // loss changed, time has no reference, status is not a number
     renderWithProviders(<MetricsSummary metrics={{ available_metrics, summary_metrics: [] }} new_batch={new_batch} ref_batch={ref_a}/>, { siteConfig: {} });
-    expect(screen.getAllByRole('heading', { level: 5, name: /^(loss|time)$/ }).map(h => h.textContent)).toEqual(['loss', 'time']);
+    expect(screen.getAllByRole('rowheader').map(th => th.textContent)).toEqual(['loss', 'time']);
     expect(screen.getByText(/The 2 metrics that changed the most vs the reference/)).toBeInTheDocument();
   });
 
   it('keeps the metrics users pick while runs finish, and when nothing is configured', () => {
     const { rerender } = renderWithProviders(<MetricsSummary metrics={{ available_metrics, summary_metrics: [] }} new_batch={new_batch} ref_batch={ref_a}/>, { siteConfig: {} });
     fireEvent.click(screen.getAllByLabelText('Remove tag')[0]);
-    expect(screen.queryByRole('heading', { level: 5, name: 'loss' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('rowheader', { name: 'loss' })).not.toBeInTheDocument();
     // a refetch: new runs, with other changes
     const refetched = { ...new_batch, outputs: { ...new_batch.outputs, b: { ...new_batch.outputs.b, metrics: { loss: 9, time: 1 } } } };
     rerender(<MetricsSummary metrics={{ available_metrics, summary_metrics: [] }} new_batch={refetched} ref_batch={ref_a}/>);
-    expect(screen.queryByRole('heading', { level: 5, name: 'loss' })).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 5, name: 'time' })).toBeInTheDocument();
+    expect(screen.queryByRole('rowheader', { name: 'loss' })).not.toBeInTheDocument();
+    expect(screen.getByRole('rowheader', { name: 'time' })).toBeInTheDocument();
   });
 
   it('shows nothing when users clear the selection', () => {
     renderWithProviders(<MetricsSummary metrics={{ available_metrics, summary_metrics: [] }} selected_metrics={[]} new_batch={new_batch} ref_batch={ref_a}/>, { siteConfig: {} });
-    expect(screen.queryByRole('heading', { level: 5 })).not.toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(screen.queryByText('No metrics to summarize')).not.toBeInTheDocument();
   });
 
@@ -323,6 +326,12 @@ describe('MetricsSummary', () => {
     // the change is neutral: neither green nor red
     expect(screen.getByText('-25%').closest(`.${Classes.TAG}`)).not.toHaveClass(Classes.INTENT_SUCCESS);
     expect(screen.getByText('-25%').closest(`.${Classes.TAG}`)).not.toHaveClass(Classes.INTENT_DANGER);
+  });
+
+  it('gives the difference when the reference is 0, where a relative change means nothing', () => {
+    const ref_zero = { outputs: { r1: output('r1', { loss: 0 }, { test_input_path: 'a.jpg' }) }, filtered: { outputs: ['r1'] } };
+    renderWithProviders(<MetricsSummary metrics={{ available_metrics, summary_metrics: ['loss'] }} new_batch={new_batch} ref_batch={ref_zero}/>);
+    expect([...screen.getAllByRole('row')[1].querySelectorAll('td')].slice(0, 3).map(td => td.textContent)).toEqual(['1.5', '+1.5', '0']);
   });
 
   it('draws box plots of the new and reference runs, with their numbers on hover', () => {
@@ -354,15 +363,15 @@ describe('MetricsSummary', () => {
       const batch = { ...new_batch, outputs: Object.fromEntries(values.map((value, i) => [ids[i], output(ids[i], { loss: value })])), filtered: { outputs: ids } };
       const metrics = { available_metrics: { ...available_metrics, loss: metric('loss', loss) }, summary_metrics: ['loss'] };
       const { unmount } = renderWithProviders(<MetricsSummary metrics={metrics} new_batch={batch} ref_batch={null}/>);
-      const labels = [...screen.getByRole('img', { name: 'Box plots of loss' }).querySelectorAll('text[text-anchor="end"]')];
-      const ticks = labels.map(label => [label.textContent, Number(label.getAttribute('y'))]);
+      const labels = [...screen.getByRole('img', { name: 'Box plots of loss' }).querySelectorAll('text.tick')];
+      const ticks = labels.map(label => [label.textContent, Number(label.getAttribute('x'))]);
       unmount();
       return ticks;
     };
     // on a log scale there's no round value between them: the single one was drawn far outside the plot
     const close = ticks([35.12, 35.125, 35.13], {});
     expect(close.map(([label]) => label)).toEqual(['35.12', '35.125', '35.13']);
-    expect(close.every(([, y]) => y >= 8 && y <= 75)).toBe(true);
+    expect(close.every(([, x]) => x >= 20 && x <= 340)).toBe(true);
     // they were rounded: 1000, 1010, 1010
     expect(ticks([1000, 1004, 1010], { plot_scale: 'linear' }).map(([label]) => label)).toEqual(['1000', '1005', '1010']);
   });
@@ -370,17 +379,50 @@ describe('MetricsSummary', () => {
   it('shows the summary metrics, until users choose others', () => {
     const metrics = { available_metrics, summary_metrics: ['loss'] };
     const { rerender } = renderWithProviders(<MetricsSummary metrics={metrics} new_batch={new_batch} ref_batch={ref_batch}/>);
-    expect(screen.getByRole('heading', { name: 'loss' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'time' })).not.toBeInTheDocument();
+    expect(screen.getByRole('rowheader', { name: 'loss' })).toBeInTheDocument();
+    expect(screen.queryByRole('rowheader', { name: 'time' })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByLabelText('Remove tag'));
-    expect(screen.queryByRole('heading', { name: 'loss' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('rowheader', { name: 'loss' })).not.toBeInTheDocument();
     // re-rendering with the same metrics keeps the user's choice
     rerender(<MetricsSummary metrics={{ ...metrics }} new_batch={new_batch} ref_batch={ref_batch}/>);
-    expect(screen.queryByRole('heading', { name: 'loss' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('rowheader', { name: 'loss' })).not.toBeInTheDocument();
     // new defaults replace it
     rerender(<MetricsSummary metrics={{ available_metrics, summary_metrics: ['time'] }} new_batch={new_batch} ref_batch={ref_batch}/>);
-    expect(screen.getByRole('heading', { name: 'time' })).toBeInTheDocument();
+    expect(screen.getByRole('rowheader', { name: 'time' })).toBeInTheDocument();
+  });
+
+  it('says quietly when the runs meet the target, in red how many miss it, and the reference', () => {
+    const status = loss => {
+      const metrics = { available_metrics: { ...available_metrics, loss: metric('loss', loss) }, summary_metrics: ['loss'] };
+      const { container, unmount } = renderWithProviders(<MetricsSummary metrics={metrics} new_batch={new_batch} ref_batch={ref_a}/>);
+      const cell = container.querySelector('td.target');
+      const result = [cell.textContent, !!cell.querySelector('.misses')];
+      unmount();
+      return result;
+    };
+    // new: 1 and 2, the reference: 2
+    expect(status({ target: 2 })).toEqual(['All 2 meet ≤ 2', false]);
+    expect(status({ target: 1.5 })).toEqual(['1 of 2 miss ≤ 1.5reference: misses', true]);
+    expect(status({ target: 0.5 })).toEqual(['All 2 miss ≤ 0.5reference: misses', true]);
+    // the reference misses, new doesn't
+    expect(status({ target: 1.5, smaller_is_better: false, suffix: 's' })).toEqual(['1 of 2 miss ≥ 1.5sreference: meets', true]);
+  });
+
+  it('has no reference columns without a reference, and no target column without targets', () => {
+    renderWithProviders(<MetricsSummary metrics={{ available_metrics, summary_metrics: ['loss', 'time'] }} new_batch={new_batch} ref_batch={null}/>);
+    expect(screen.getAllByRole('columnheader').map(th => th.textContent)).toEqual(['Metric', 'new median', 'Runs']);
+    expect(screen.getAllByRole('img', { name: /^Box plots of/ })[0].querySelectorAll('g[style] title')).toHaveLength(1);
+  });
+
+  it('breaks the runs down by tag, a lane each', () => {
+    const tagged = (id, loss, tags) => output(id, { loss }, { test_input_metadata: { tags } });
+    const batch = { ...new_batch, outputs: { a: tagged('a', 1, ['day']), b: tagged('b', 2, ['day', 'night']) }, filtered: { outputs: ['a', 'b'] } };
+    renderWithProviders(<MetricsSummary breakdown_by_tag metrics={{ available_metrics, summary_metrics: ['loss'] }} new_batch={batch} ref_batch={ref_a}/>);
+    expect(screen.getAllByRole('columnheader').map(th => th.textContent)).toEqual(['Metric', 'new median', 'Runs by tag']);
+    const plot = screen.getByRole('img', { name: 'Box plots of loss' });
+    expect([...plot.querySelectorAll('title')].map(title => title.textContent.split('\n')[0])).toEqual(['@day: 2 runs', '@night: 1 run']);
+    expect(within(plot).getByText('@night')).toBeInTheDocument();
   });
 });
 

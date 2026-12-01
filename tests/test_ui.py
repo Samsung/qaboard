@@ -327,6 +327,21 @@ class TestCli(unittest.TestCase):
     self.assertEqual(lines[1], 'hint: Run `qa` in your project, or `qa init` to start a new one.')
     self.assertEqual(len(lines), 2, out.stderr)
 
+  def test_help_uses_wide_terminals(self):
+    """Help fills up to 120 columns (Click stops at 80, cutting commands' summaries), and no more than the terminal"""
+    def summary(out, command):
+      return next(line for line in out.stdout.splitlines() if line.startswith(f'  {command} '))
+    with tempfile.TemporaryDirectory() as tmp:
+      narrow, wide = (self.run_qa('--help', cwd=tmp, COLUMNS=str(columns)) for columns in (80, 120))
+      batch = self.run_qa('batch', '--help', cwd=tmp, COLUMNS='120')
+    self.assertEqual(narrow.returncode, 0, narrow.stderr)
+    self.assertTrue(summary(narrow, 'auth').endswith('...'), narrow.stdout)
+    self.assertLessEqual(len(summary(narrow, 'auth')), 80)
+    self.assertTrue(summary(wide, 'auth').endswith('signed as yours.'), wide.stdout)
+    self.assertIn('--platform TEXT                 The platform the runs are for, e.g. linux or windows. Default: this', wide.stdout)
+    # subcommands too
+    self.assertIn('Run your code on the inputs of batches, with a runner (local, LSF, Celery, Kubernetes...).', batch.stdout)
+
   def project(self, tmp):
     root = Path(tmp)
     (root / 'qaboard.yaml').write_text("project:\n  name: group/repo\n  url: https://example.com/group/repo\n  entrypoint: main.py\n"
@@ -369,6 +384,50 @@ class TestCli(unittest.TestCase):
     self.assertNotIn('Traceback', out.stderr)
     self.assertIn("error: --tuning '{x' is not valid JSON: ", out.stderr)
     self.assertIn("hint: Give a JSON object", out.stderr)
+
+  def test_invalid_tuning_search(self):
+    with tempfile.TemporaryDirectory() as tmp:
+      root = self.project(tmp)
+      (root / 'search.txt').write_text('{}')
+      for args, message in [(('--tuning-search', '{x'), "error: --tuning-search '{x' is not valid JSON: "),
+                            (('--tuning-search-file', 'search.txt'), "error: --tuning-search-file search.txt: use a .json, .yaml or .yml file, not .txt.")]:
+        with self.subTest(args=args):
+          out = self.batch('images', '--list', *args, cwd=root)
+          self.assertEqual(out.returncode, 1, out.stderr)
+          self.assertNotIn('Traceback', out.stderr)
+          self.assertIn(message, out.stderr)
+
+  def test_invalid_actions(self):
+    with tempfile.TemporaryDirectory() as tmp:
+      out = self.batch('images', '--list', '--action-on-existing', 'nope', cwd=self.project(tmp))
+    self.assertEqual(out.returncode, 2, out.stderr)
+    self.assertIn("error: Invalid value for '--action-on-existing': 'nope' is not one of 'run', 'postprocess', 'sync', 'skip', 'assert-exists'.", out.stderr)
+
+  def test_wait(self):
+    with tempfile.TemporaryDirectory() as tmp:
+      root = self.project(tmp)
+      out = self.run_qa('wait', cwd=root)
+      self.assertEqual(out.returncode, 2, out.stderr)
+      self.assertIn("error: Missing option '--output-id'.", out.stderr)
+      out = self.run_qa('wait', '--output-id', '1', cwd=root, QABOARD_URL='http://127.0.0.1:9')
+    self.assertEqual(out.returncode, 1, out.stderr)
+    self.assertNotIn('Traceback', out.stderr)
+    self.assertIn("warning: Could not get the run 1 from QA-Board (http://127.0.0.1:9/api/v1/output/1/): connection refused", out.stderr)
+    self.assertIn("error: Could not wait for the run 1.", out.stderr)
+
+  def test_every_command_has_help(self):
+    from qaboard.qa import qa
+    ctx = click.Context(qa)
+    def commands(group, prefix):
+      for name in group.list_commands(ctx):
+        command = group.get_command(ctx, name)
+        yield f"{prefix} {name}", command
+        if isinstance(command, click.Group):
+          yield from commands(command, f"{prefix} {name}")
+    for name, command in commands(qa, 'qa'):
+      if not command.hidden:
+        with self.subTest(command=name):
+          self.assertTrue((command.help or '').strip(), name)
 
   def test_usage_error(self):
     with tempfile.TemporaryDirectory() as tmp:

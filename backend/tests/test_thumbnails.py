@@ -238,3 +238,93 @@ def test_concurrent_decodes_are_capped(tmp_path, monkeypatch):
   # the slots are free again
   monkeypatch.setattr(thumbnails, 'decode_thumbnail', lambda path, size: b'ok')
   assert thumbnails.make_thumbnail(str(tmp_path / 'a.png'), 64, wait_s=0.05) == b'ok'
+
+
+def mosaic(height, width, colors, pattern='GRBG', block=1, black=0):
+  """A raw image of a scene: colors[y, x] = (r, g, b) per CFA period"""
+  import numpy as np
+  period = 2 * block
+  raw = np.zeros((height, width), dtype=np.uint16)
+  for index, color in enumerate(pattern):
+    i, j = divmod(index, 2)
+    channel = 'RGB'.index(color)
+    for di in range(block):
+      for dj in range(block):
+        raw[i * block + di::period, j * block + dj::period] = black + colors[:, :, channel]
+  return raw
+
+
+def test_raw_bayer_values_keep_their_colors():
+  import numpy as np
+  # a red object on the left, a gray wall on the right as a green-heavy sensor sees it: 12 bits, black level 64
+  colors = np.zeros((200, 300, 3), dtype=np.uint16)
+  colors[:, :150] = (3000, 1000, 300)
+  colors[:, 150:] = (1000, 2000, 1000)
+  raw = mosaic(400, 600, colors, black=64)
+  raw[5, 5] = 4095  # a hot pixel
+  image = thumbnails.from_pixels(raw, {"pattern": "GRBG", "pedestal": 64}, 64)
+  assert image.mode == 'RGB' and image.size == (150, 100)
+  r, g, b = image.getpixel((30, 50))
+  assert r > 200 and r > g + 50 and r > b + 50
+  # white-balanced: the wall isn't green anymore
+  r_wall, g_wall, b_wall = image.getpixel((120, 50))
+  assert g_wall < 1.5 * max(r_wall, b_wall)
+  # no mosaic: neighbours are alike
+  assert max(abs(x - y) for x, y in zip(image.getpixel((31, 50)), (r, g, b))) < 3
+
+
+def test_raw_tetra_and_unknown_cfa():
+  import numpy as np
+  # Tetra (Quad Bayer): each color on 2x2 pixels, a 4x4 period
+  colors = np.zeros((16, 16, 3), dtype=np.uint16)
+  colors[:, :8] = (4000, 1000, 100)
+  colors[:, 8:] = (1000, 1000, 1000)
+  raw = mosaic(64, 64, colors, block=2)
+  image = thumbnails.from_pixels(raw, {"bayer_pattern": "GRBG", "cfa_block": 2}, 256)
+  assert image.size == (16, 16)
+  r, g, b = image.getpixel((3, 3))
+  assert r > g > b
+  # read as Bayer, the colors would be mixed up
+  r, g, b = thumbnails.from_pixels(raw, {"bayer_pattern": "GRBG"}, 256).getpixel((3, 3))
+  assert not r > g > b
+  # without CFA: gray, without the mosaic
+  raw = mosaic(64, 64, np.full((32, 32, 3), (1000, 2000, 500), dtype=np.uint16))
+  image = thumbnails.from_pixels(raw, None, 256)
+  assert image.mode == 'L' and image.size == (32, 32) and len(np.unique(np.asarray(image))) == 1
+  # mono sensors aren't averaged
+  assert thumbnails.from_pixels(raw, {"isBW": True}, 256).size == (64, 64)
+
+
+def test_from_pixels_of_big_and_other_images():
+  import numpy as np
+  # subsampled before anything is computed
+  image = thumbnails.from_pixels(np.zeros((4000, 6000), dtype=np.uint16), {}, 256)
+  assert max(image.size) <= 1024
+  # 8-bit values as they are
+  rgb = np.zeros((10, 20, 3), dtype=np.uint8)
+  rgb[..., 2] = 250
+  assert thumbnails.from_pixels(rgb).getpixel((1, 1)) == (0, 0, 250)
+  assert thumbnails.from_pixels(np.full((10, 20), 7, dtype=np.uint8)).getpixel((1, 1)) == 7
+  # 16-bit color: stretched
+  wide = np.zeros((10, 20, 3), dtype=np.uint16)
+  wide[:, 10:] = 500
+  assert thumbnails.from_pixels(wide).getpixel((15, 5))[0] > 240
+  # NaNs, flat and empty images
+  floats = np.full((20, 20), np.nan, dtype=np.float32)
+  assert thumbnails.from_pixels(floats).size == (10, 10)
+  assert thumbnails.from_pixels(np.zeros((0, 4), dtype=np.uint16)) is None
+  assert thumbnails.from_pixels(np.zeros((4, 4, 2), dtype=np.uint16)) is None
+  assert thumbnails.from_pixels(np.zeros((1, 9), dtype=np.uint16)) is None
+
+
+def test_a_site_decoder_with_from_pixels(tmp_path, monkeypatch):
+  import numpy as np
+  raw = np.full((300, 300), 2000, dtype=np.uint16)
+  (tmp_path / 'a.raw').write_bytes(raw.tobytes())
+  def decoder(path, size):
+    if not path.endswith('.raw'):
+      return None
+    return thumbnails.from_pixels(np.fromfile(path, dtype=np.uint16).reshape(300, 300), {}, size)
+  monkeypatch.setattr(thumbnails, 'site_decoders', lambda: (('raw', decoder),))
+  image = decoded(thumbnails.make_thumbnail(str(tmp_path / 'a.raw'), 64))
+  assert image.format == 'JPEG' and image.size == (64, 64)

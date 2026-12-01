@@ -28,30 +28,32 @@ describe('logsHint', () => {
     expect(logsHint({ failed_outputs: 0, data: { submissions } })).toMatchObject({ intent: 'danger', tag: 'failed' })
     expect(logsHint({ failed_outputs: 2, data: { submissions } }).title).toBe('2 runs failed and qa batch failed: see why in the logs')
     // An older failure was fixed by a new submission
-    submissions.c = { created_at: '2026-10-05T12:00:00Z', status: 'submitted' }
-    expect(logsHint({ failed_outputs: 0, data: { submissions } })).toBeNull()
+    submissions.c = { id: 'c', created_at: new Date().toISOString(), status: 'submitted' }
+    expect(logsHint({ failed_outputs: 0, data: { submissions } }).tag).toBe('starting')
+    // `qa batch` started (it recorded its command) and its runs ended
+    expect(logsHint({ failed_outputs: 0, data: { submissions, commands: { c: {} } } })).toBeNull()
   })
 
   it('shows runs in progress', () => {
     // pending_outputs includes the running ones
     expect(logsHint({ pending_outputs: 3, running_outputs: 1 })).toMatchObject({ intent: 'none', tag: '1 running' })
     expect(logsHint({ pending_outputs: 3, running_outputs: 0 }).tag).toBe('3 pending')
-    expect(logsHint({ data: { submissions: { a: { status: 'submitting' } } } }).tag).toBe('starting')
+    expect(logsHint({ data: { submissions: { a: { status: 'submitting', created_at: new Date().toISOString() } } } }).tag).toBe('starting')
   })
 })
 
 
 describe('LogsMenuItem', () => {
   it('shows the failures on the Logs entry', () => {
-    render(<LogsMenuItem batch={{ failed_outputs: 3, pending_outputs: 0, running_outputs: 0 }} />)
+    render(<LogsMenuItem href="/logs" batch={{ failed_outputs: 3, pending_outputs: 0, running_outputs: 0 }} />)
     expect(screen.getByText('3 failed').closest('.bp6-tag')).toHaveClass('bp6-intent-danger')
-    expect(screen.getByRole('menuitem')).toHaveAttribute('title', '3 runs failed: see why in the logs')
-    expect(screen.getByRole('menuitem')).toHaveTextContent('Logs')
+    expect(screen.getByRole('link')).toHaveAttribute('title', '3 runs failed: see why in the logs')
+    expect(screen.getByRole('link')).toHaveTextContent('Logs')
   })
 
   it('stays plain when all is well', () => {
-    render(<LogsMenuItem batch={{ failed_outputs: 0, pending_outputs: 0, running_outputs: 0 }} />)
-    expect(screen.getByRole('menuitem')).toHaveTextContent(/^Logs$/)
-    expect(screen.getByRole('menuitem')).not.toHaveAttribute('title')
+    render(<LogsMenuItem href="/logs" batch={{ failed_outputs: 0, pending_outputs: 0, running_outputs: 0 }} />)
+    expect(screen.getByRole('link')).toHaveTextContent(/^Logs$/)
+    expect(screen.getByRole('link')).not.toHaveAttribute('title')
   })
 })

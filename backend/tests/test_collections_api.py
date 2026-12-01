@@ -68,7 +68,7 @@ def apis(monkeypatch):
   # every SQL function is a mock, configured by the tests
   fake = SimpleNamespace()
   for name in ('scope_projects', 'project_exists', 'list_inputs', 'list_input_ids', 'input_by_id', 'input_in_scope', 'input_stats', 'in_collections_of',
-               'input_runs', 'inputs_outside', 'collections_of', 'collection_by_id', 'find_collection', 'name_taken',
+               'input_runs', 'input_batches', 'input_collections', 'inputs_outside', 'collections_of', 'collection_by_id', 'find_collection', 'name_taken',
                'create_collection', 'add_version', 'update_collection', 'versions_of', 'version_of', 'members', 'member_ids',
                'member_refs', 'favorite_ids', 'set_favorite', 'pins_of', 'set_pin', 'group_ids_of', 'groups_of', 'group_exists', 'add_inputs', 'clear_pins', 'archived_count', 'metadata_values'):
     mock = MagicMock(name=name)
@@ -114,7 +114,7 @@ def test_inputs_of_the_subprojects_the_user_can_read(apis, dummy_app):
   assert projects == ['a', 'a/b']
   assert (filters.tokens, filters.folder, filters.live, filters.database, sort, limit, offset) == (['night'], '/n', False, None, 'path', 10, 20)
   # not the first page: no facets
-  assert apis.sql.list_inputs.call_args.kwargs == {'with_facets': False}
+  assert apis.sql.list_inputs.call_args.kwargs == {'with_facets': False, 'with_metadata': True, 'with_folders': True, 'with_page': True, 'cached': True}
   assert data['inputs'][0]['full_path'] == '/d/n/a.png' and filters.metadata == {}
   call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a&meta=%7B%22weather%22%3A%5B%22rain%22%5D%7D')
   assert apis.sql.list_inputs.call_args[0][1].metadata == {'weather': ['rain']}
@@ -138,15 +138,21 @@ def test_metadata_values_with_the_filters(apis, dummy_app):
 def test_inputs_facets_on_the_first_page_only(apis, dummy_app):
   apis.sql.list_inputs.return_value = {"inputs": [], "total": None, "databases": None, "folders": None}
   call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a')
-  assert apis.sql.list_inputs.call_args.kwargs == {'with_facets': True}
+  assert apis.sql.list_inputs.call_args.kwargs == {'with_facets': True, 'with_metadata': True, 'with_folders': True, 'with_page': True, 'cached': True}
   data = call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a&offset=200').get_json()
-  assert apis.sql.list_inputs.call_args.kwargs == {'with_facets': False}
+  assert apis.sql.list_inputs.call_args.kwargs == {'with_facets': False, 'with_metadata': True, 'with_folders': True, 'with_page': True, 'cached': True}
   assert (data['total'], data['databases'], data['folders']) == (None, None, None)
   # asked for
   call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a&offset=200&facets=1')
-  assert apis.sql.list_inputs.call_args.kwargs == {'with_facets': True}
+  assert apis.sql.list_inputs.call_args.kwargs == {'with_facets': True, 'with_metadata': True, 'with_folders': True, 'with_page': True, 'cached': True}
+  # the folders only: the tree of folders; no page, the counts only
+  call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a&folder=/n&facets=folders&limit=1')
+  assert apis.sql.list_inputs.call_args.kwargs == {'with_facets': True, 'with_metadata': False, 'with_folders': True, 'with_page': False, 'cached': True}
+  # ...and the metadata without them
+  call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a&facets=metadata&limit=1')
+  assert apis.sql.list_inputs.call_args.kwargs == {'with_facets': True, 'with_metadata': True, 'with_folders': False, 'with_page': False, 'cached': True}
   call(dummy_app, apis.inputs.list_inputs, url='/api/v1/inputs?project=a&facets=0')
-  assert apis.sql.list_inputs.call_args.kwargs == {'with_facets': False}
+  assert apis.sql.list_inputs.call_args.kwargs == {'with_facets': False, 'with_metadata': True, 'with_folders': True, 'with_page': True, 'cached': True}
 
 
 def test_ids_of_every_matching_input(apis, dummy_app):
@@ -220,13 +226,24 @@ def test_an_input_with_its_runs(apis, dummy_app):
   apis.sql.input_runs.return_value = [{
     'id': 9, 'project': 'a/b', 'batch': 'default', 'commit': 'abc', 'branch': 'main', 'user': 'bob', 'origin': 'ci', 'platform': 'linux',
     'configurations': ['base'], 'created_date': DATE, 'deleted': False, 'is_failed': True, 'is_pending': False, 'is_running': False,
-    'output_dir_override': '/storage/run',
+    'output_dir_override': '/storage/run', 'input_git': 'untracked',
   }]
+  apis.sql.input_batches.return_value = [{'batch': 'default', 'project': 'a/b', 'runs': 3, 'last_run_at': DATE, 'commit': 'abc', 'branch': 'main'}]
+  apis.sql.input_collections.return_value = [{'id': 4, 'name': 'night', 'project': 'a', 'latest_version': 2, 'versions': 1, 'in_latest': False}]
   data = call(dummy_app, apis.inputs.get_input, 1, url='/api/v1/inputs/1?project=a').get_json()
+  # what uses it: the batches of the projects the user reads, the collections the project sees (the user's too)
+  assert data['batches'] == [{'batch': 'default', 'project': 'a/b', 'runs': 3, 'last_run_at': "2026-11-20T10:30:00Z", 'commit': 'abc', 'branch': 'main'}]
+  assert data['collections'] == [{'id': 4, 'name': 'night', 'project': 'a', 'latest_version': 2, 'versions': 1, 'in_latest': False}]
+  assert apis.sql.input_batches.call_args[0] == (1, ['a', 'a/b'])
+  assert apis.sql.input_collections.call_args[0] == (1, ['a'], 2)
+  # `runs` is the list of the latest: how many in all, and how many are listed at most
+  assert (data['runs_count'], data['runs_limit']) == (1, 50)
   assert data['id'] == 1 and data['runs'] == [{
     'id': 9, 'project': 'a/b', 'batch': 'default', 'commit': 'abc', 'branch': 'main', 'user': 'bob', 'origin': 'ci', 'platform': 'linux',
     'configurations': ['base'], 'created_date': "2026-11-20T10:30:00Z", 'deleted': False, 'is_failed': True, 'is_pending': False,
     'is_running': False, 'output_dir_url': '/s/storage/run',
+    # its input is in the repository, and its commit doesn't have it: it can't be reproduced from it
+    'input_git': 'untracked',
   }]
   assert apis.sql.input_runs.call_args[0] == (1, ['a', 'a/b'])
 

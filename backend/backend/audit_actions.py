@@ -87,6 +87,7 @@ ACTIONS = {
   'group_rule.create': Action("Added a group rule", 'users'),
   'group_rule.delete': Action("Removed a group rule", 'users'),
   'groups.sync': Action("Synced groups from the directory", 'users'),
+  'groups.refresh': Action("Read their groups again from the directory", 'users'),
   'service_account.create': Action("Created a service account", 'users'),
   'service_account.delete': Action("Deleted a service account", 'users'),
   'service_account.ci_trust.create': Action("Trusted CI jobs for a service account", 'users'),
@@ -123,6 +124,7 @@ ACTIONS = {
   'milestone.import': Action("Imported milestones", 'milestones', project=True),
   # Collections of inputs (api/collections.py)
   'input.add': Action("Added inputs", 'collections', project=True),
+  'input.check_files': Action("Checked inputs' files", 'collections', project=True),
   'collection.create': Action("Saved a collection", 'collections', project=True),
   'collection.update': Action("Changed a collection", 'collections', project=True),
   'collection.version': Action("Saved a version of a collection", 'collections', project=True),
@@ -199,6 +201,7 @@ NOT_AUDITED = {
   'outputs.py:complete_upload_parts': "ingest: a run's file sent in parts",
   'outputs.py:abort_upload_parts': "ingest: drops what a run sent of a file in parts, when it gives up",
   'project_storage.py:preview_project_bucket': "reads: the policies to copy for a bucket's settings; nothing is saved or requested",
+  'outputs.py:refresh_output_manifest': "derived data: lists a run's folder again, changes none of its outputs",
   'webhooks.py:gitlab_webhook': "git hosts' pushes: deleted branches' batches are audited as batch.delete",
   'webhooks.py:github_webhook': "git hosts' pushes: deleted branches' batches are audited as batch.delete",
   'webhooks.py:gitea_webhook': "git hosts' pushes: deleted branches' batches are audited as batch.delete",

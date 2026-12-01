@@ -52,6 +52,8 @@ class Api:
   """
   # Whether the cookies the server sets are sent back with the next requests (qaboard/http_client.py)
   keep_cookies = True
+  # Whether this runs where the person works (`qa mcp`): without a commit, the one checked out here is a good guess
+  in_checkout = True
 
   def __init__(self, server: Optional[str] = None, token: Optional[str] = None, public_url: Optional[str] = None):
     self.server = (server or default_server()[0]).rstrip('/')

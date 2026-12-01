@@ -264,6 +264,8 @@ def storage_delete_exports():
   size = sum(e.bytes or 0 for e in exports)
   job = queue.create('delete_exports', {
     "export_ids": [e.id for e in exports], "requested_by": me(),
+    # the job deletes them as they are now: not if someone exported into them since
+    "updated_at": {str(e.id): e.updated_at.isoformat() for e in exports},
     "description": f"{len(exports)} export{'s' if len(exports) > 1 else ''} ({human(size)})",
   }, user=g.actor.user)
   audit('storage.delete_exports', 'job', job.id, job.params['description'], meta={"paths": [e.path for e in exports][:50], "bytes": size})

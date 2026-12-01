@@ -187,6 +187,8 @@ curl -H "Authorization: Bearer $QABOARD_TOKEN" "$QABOARD_URL/api/v1/output/18446
 }
 ```
 
+After adding files to a run's folder yourself, list them again with `POST` on the same URL (signed-in users only).
+
 ### 3. Download a file {/* #download */}
 The `*_url` fields are paths on your server. Add your server's address before them, and the file's path after:
 

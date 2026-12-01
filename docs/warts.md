@@ -23,15 +23,14 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   They can also replace existing runs, sent with a token or not: runs are found by what anyone can read about them
   (`Output.get_or_create`), and the anonymous request repoints the run's folder. Only runs that sent their files over
   HTTP are protected (403 `ingest_token_required`). Per-project ingest policies and CI OIDC trust are milestone M5 (docs/design/user-management.md). [M, API]
-- The image and webhook proxies only check certificates with `web.proxy_verify_tls` (`QABOARD_PROXY_VERIFY_TLS`), off
-  by default so that existing installs keep reaching internal hosts. Turn it on for new installs: it needs a way to tell
-  them apart, e.g. the setup flow (first_admin.py) saving it. [S, behaviour]
-- **Data folders widen what an admin session can read** (`backend/data_folders.py`): a stolen admin session can add a
-  folder and read, through the file endpoints, what the backend's account can read there. `/`, the system's folders
-  (`SYSTEM_DIRS`) and the server's own ones are refused, but it's a deny-list: secrets elsewhere (a site's
-  `/mnt/secrets`, other services' data) aren't. An allow-list of parents set in the environment
-  (`QABOARD_DATA_ROOTS`?) would make it a boundary like `QABOARD_STORAGE_ROOTS`. Files in a data folder follow
-  `QABOARD_LOGIN_RESTRICTED_YAML` paths and Unix permissions, not a project's visibility. [S, behaviour]
+- The image and webhook proxies only check certificates with `web.proxy_verify_tls`, saved on when a new server's first
+  admin is created (first_admin.py `NEW_SERVER_SETTINGS`). Older servers keep it off until admins turn it on. [S, behaviour]
+- **Data folders widen what an admin session can read** (`backend/data_folders.py`) on servers set up before
+  `storage.data_roots_required` existed, without `QABOARD_DATA_ROOTS` (or with `QABOARD_DATA_ROOTS_REQUIRED=false`): a stolen admin session can add a
+  folder anywhere but `/`, the system's folders (`SYSTEM_DIRS`) and the server's own ones, and read what the backend's
+  account can read there. Admin → Settings warns. Newer servers require the roots (`storage.data_roots_required`, saved
+  at setup). Files in a data folder follow `QABOARD_LOGIN_RESTRICTED_YAML` paths and Unix permissions, not a project's
+  visibility. [S, behaviour]
 - The GitLab "play job" endpoint doesn't check that the job is listed in qaboard.yaml (GitHub workflows do): left out so
   that integrations defined only on branches keep working. [S, behaviour]
 - `deployments/sirc/metabase.yml` has default passwords (`metabase`, its database and backups) and publishes Metabase's
@@ -45,10 +44,8 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   `WEBSERVER_SHARED_SECRET` (nginx sends it in `X-Pgadmin-Webserver-Secret`, services/nginx/snippets/pgadmin.conf). [S, no change]
 - **`scripts/dev.py` servers can be signed in to by others**: they listen on loopback only, but with fixed credentials
   (admin `admin`/`qaboard-dev`, PostgreSQL `qaboard`/`password`): other users of a shared machine can sign in as
-  admin. Fine on a laptop or a container. The proxy (`:5151`) refuses Hosts other than localhost/127.0.0.1/[::1]
-  (DNS rebinding), flask (`:5152`) doesn't yet: the backend counts the request's own Host as a same-origin one
-  (`actor.own_origins`); it needs `TRUSTED_HOSTS` set from an environment variable. Next: a random admin password
-  saved in `.dev/` (0600) and shown by `status`, once agents' docs stop relying on the fixed one. [S, dev only]
+  admin. Fine on a laptop or a container. Next: a random admin password saved in `.dev/` (0600) and shown by
+  `status`, once agents' docs stop relying on the fixed one. [S, dev only]
 - **`json_typeof(jsonb)` in the `public` schema** (migration `d3f5b7c9e1a4`), for older versions' queries during a
   rolling deploy or after a rollback. It doesn't shadow the built-in (other argument type), but on PostgreSQL < 15
   every role can create functions in `public`: databases shared with other roles (e.g. a BI tool's) should
@@ -57,25 +54,6 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   token works on the whole API (with the `read` scope), not only on the MCP server. Two refreshes with the same
   refresh token at once (an app without a lock) revoke the grant: RFC 9700 asks for it, a short grace period would be
   kinder. No dynamic client registration (RFC 7591) yet: MCP clients that require it can't connect. [M, API]
-- **Connected apps' rows are only cleaned up as the flow goes**: new codes delete those expired over a day ago,
-  refreshes delete the grant's expired access tokens and old used refresh tokens, revoking a grant deletes its refresh
-  tokens. A grant that goes idle (`oauth.refresh_idle_expiry_days`) without being revoked or replaced keeps its
-  refresh tokens and its last, expired access token, and revoked grants stay, for Settings and the audit log. A daily
-  job in `backend/jobs/` could delete them, and grants revoked long ago. [S, storage]
-
-- Found by an audit of the implicit state machines (November 2026), not fixed yet:
-  - **Approving a stale access request overwrites the current grant**: `decide_project_access` calls `set_grant`,
-    which replaces the role and clears `expires_at`. Approving an old "developer" request makes a 30-day grant
-    permanent, or demotes someone made owner since. Re-check the request against the current grant, or supersede
-    requests when a grant is given directly. [S, behaviour]
-  - **A deleted service account is only `disabled`** (plus `data.deleted_at`): re-enabling it in Admin → Users
-    (`admin_update_user`) brings back its `data.ci_trust`, so its CI jobs are trusted again. Needs a terminal
-    `deleted` status, or deletion dropping the trust policies. [S, behaviour]
-  - **Device-flow approval writes without a lock** (`approve_device`): two approvals at once can turn a consumed code
-    back to approved, for the second approver, and mint a second CLI token. `UPDATE ... WHERE status='pending'`. [S, no change]
-  - **Deleting a web export trusts its creator alone** (`can_delete_export` for `source='web'`): others may have
-    exported into the folder since, and the job doesn't check again before its `rmtree`. [M, behaviour]
-  - **The last-owner check counts expired owner grants** (`owner_grants` doesn't filter `expires_at`). [S, behaviour]
 
 ## Backend
 
@@ -89,9 +67,6 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   outputs were serialized from SQL rows, `outputs_of_batches` in models/Output.py). What's left: aggregating 6 metrics
   (~0.7 s, see "Aggregated metrics" below), serializing (~0.4 s) and `ujson.dumps` (~0.15 s). Trimming what's sent, or
   paginating outputs, needs the web app's history to change. [M, API]
-- `GET .../manifest` writes manifests (api/outputs.py `get_output_manifest`: for running or manifest-less runs, and
-  with `?refresh=true` for signed-in users; never for uploaded runs that ended): make the refresh a POST, with
-  `manifestQuery`'s in webapp/src/api/queries.js (it refreshes corrupt manifests). [S, API]
 - `trigger_jenkins_build` holds a uwsgi worker for 5-30 s (sleeps, then polls Jenkins' queue), and `jenkins_build` retries
   with nested bare `except`s. The status check fails with a 500 while a build is queued (no `building` in a queue item). [M]
 - Commit search uses `ILIKE` over the project's commits (~40 ms for 5k commits). For projects with 100k+ commits, add
@@ -125,38 +100,7 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   given on the prefix from a project's Access tab. A failed ingest after the creation check rolls the project back
   with it, but endpoints that commit something before failing would keep an empty project. [M, behaviour]
 
-- Jobs and runs, from the same audit (November 2026), not fixed yet:
-  - **Housekeeping waits behind maintenance jobs**: the maintenance lane runs it between jobs (`jobs/worker.py`), so
-    an hours-long hard delete also holds back the stale-job reaper, failing silent runs and schedules. A thread of
-    its own. [M, behaviour]
-  - A job that ends normally while its worker is stopping is queued again and runs twice (`queue.run` checks
-    `stopping()` after `module.run` returned); deploys use up attempts. [S, behaviour]
-  - `queue.create`'s "one active job per kind" is check-then-insert: two can start (an API call and a schedule).
-    An advisory lock per kind. [S, no change]
-  - A storage scan whose job dies before its first flush stays `running` in the database, its resumed job makes a
-    second one (`jobs/scan.py`). Reads repair what's shown. [S, no change]
-  - **"Running" is computed two ways**: the backend's counts need `is_pending AND is_running`, `Batch` counts and the
-    web app (`tags.jsx`, viewers' `refetchInterval`) read `is_running` alone. Old rows that `Batch.stop()` left
-    running but not pending show a spinner and poll forever. A migration normalizing them, a check constraint, and
-    one `run_status()` per side. [M, behaviour]
-  - **Fail stuck runs writes raw SQL** (`run_activity.fail_runs`): it skips `Output.set_status`, so Prometheus never
-    counts those ends, and its `failed_reason` stays on runs that later run or succeed (only the silent-run path
-    clears it; clients can also set it, it's not in `SERVER_KEYS`). [S, behaviour]
-  - Timestamps after a revival: a silent-failed run that reports again gets new `queued_at`/`started_at`; a run that
-    a batch stop ended keeps that `finished_at` when it really ends. Activity's durations are off. [S, behaviour]
-  - Batch notifications stay `waiting` when runs end through `Batch.stop` or the web app's PUT (no `on_run_ended`),
-    and `sending` forever when their worker dies after claiming them. [S, behaviour]
-  - The silent-run check filters `Output.is_pending.is_(True)` (`heartbeats.py`, `jobs/artifacts.py`): `IS TRUE` may
-    not use the partial index `WHERE is_pending`. Check with EXPLAIN, use `== True`. [S, no change]
-
 ## CLI
-- **Four tests depend on the order they run in**: `tests.test_collections.TestGet.test_resolves_with_the_server_and_token_qa_uses`,
-  `tests.test_inputs.TestAdd.test_adds_paths_of_a_database` and `tests.test_mcp_server.TestToken` (two tests) fail
-  when `tests.test_api` ran before them in the same process ("Not sending QABOARD_TOKEN ... it is for
-  https://qa.example": state `test_api` leaves). `uv run green -s 1 tests.test_api tests.test_collections
-  tests.test_inputs tests.test_mcp_server` shows it every time, also on master before the buckets work (December
-  2026); with 4 processes, `uv run green tests` fails 0 to 3 of them depending on how tests are spread. Not fixed:
-  find what `reset_process_state()` (`qaboard/_testing.py`) misses. [S]
 - Tests and `qa`'s process-wide state: what a run keeps for the process is reset by `qaboard/_testing.py`
   `reset_process_state()`, which the tests' in-process `qa` helpers call. A new global still has to be added there by
   hand (rule in `qaboard/CLAUDE.md`), and `qaboard.config`, `qaboard.api` and `qaboard.qa` still read the project and
@@ -197,21 +141,15 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   batch_log.py, the Kubernetes runner's pod script), the output of `bkill`/`scancel`... that the LSF and dask runners'
   `stop_jobs` print on stdout (the server calls them in-process), the integrations' own prefixes (`wandb: WARNING`),
   site_config.py's warnings about secrets files (read when qaboard is imported) and sentry_utils.py's. [S, no change]
-- `qa mcp --http` (qaboard/mcp_http.py): without `commit`, `evidence.select` still tries the commit checked out where
-  the server runs (`checkout_head`): meaningless remotely, harmless in the image (no git checkout there); the tools'
-  descriptions still say so. When QA-Board can't be reached to check a token, the client gets a 500 and the log a
-  traceback (Starlette's authentication middleware), not a 503. The MCP SDK's `MCPServer` configures logging handlers
-  itself, against qaboard/CLAUDE.md's rule. A public URL with a path (`https://host/qaboard`) isn't supported: the
-  app serves `/mcp`, not `<path>/mcp`. [S]
 - `look_at_output` (qaboard/evidence_outputs.py) reads files of a format whole up to 32 MB (decompressed too), but the
   parsers have no limit of their own: a 32 MB folded profile of short unique stacks, or a series.jsonl of many keys,
   still takes a few hundred MB while it's compared. series.py's `parse_series` keeps only numbers (or gaps) in a
   series.json's values, min and max; the web app's (webapp/src/viewers/series/series.js) keeps what the file says. [S]
 
 - From the state machines audit (November 2026), not fixed yet: `sys.exit(1)` outside a `with qaboard.start_run()`
-  ends the SDK run as succeeded (the atexit hook can't see the exit code); `qa._local_changes_pending` isn't reset by
-  `_testing.reset_process_state()`; `qa optimize`'s `optimization_status` stays "running" after a SIGKILL, and any
-  error but `ObjectiveError` is recorded as "interrupted". [S, behaviour]
+  ends the SDK run as succeeded: Python passes no `SystemExit` to `sys.excepthook` and no exit code to atexit hooks
+  (wrapping `sys.exit` would miss `raise SystemExit` and `exit()`); `qa optimize`'s `optimization_status` stays
+  "running" after a SIGKILL. [S, behaviour]
 
 ## Runs created from code (`qaboard.start_run()`, November 2026)
 
@@ -283,16 +221,51 @@ Design: `docs/design/inputs-and-collections.md`.
 - Pages are `OFFSET`s of a list that moves (new runs bring inputs to the top of "Last used"): inputs can show twice or
   be skipped while scrolling. Jumping to the end of 30k inputs loads every page before it (the grid now asks for the
   pages up to the rows in view, one after the other). Keyset cursors, and pages fetched by the rows in view. [M, perf]
-- `input_runs` (the viewer's "Used in runs") reads every run of the input in every project, by `outputs.test_input_id`:
-  seconds for an input with millions of runs elsewhere. Drive it from the scope's batches, like `LIVE`. [S, perf]
-- Facets cost ~0.4 s on the first page of 31k inputs (the matches read twice, every input's `data` json parsed for
-  the metadata): fine to ~100k inputs, then cache them per filters or keep metadata keys in their own table. [M, perf]
-- Metadata ranges need JSON numbers: numbers sent as text (`"800"`, as YAML often gives them) and keys with a few
-  other values (`"n/a"` among numbers) are values to tick, without histogram (a range in the URL still filters their
-  numbers). Convert numeric strings when inputs are added, or a histogram of a mixed key's numbers. Histograms are
-  linear: `iso` 100-3200 bunches on the left; a log scale for positive keys spanning decades. [S, feature]
+- `input_runs` and `input_batches` (the viewer's "Recent runs" and "Batches that ran it") each read every run of the
+  input in every project, by `outputs.test_input_id`: seconds for an input with millions of runs elsewhere. Drive
+  them from the scope's batches, like `LIVE`, in one query. [S, perf]
+- "Batches that ran it" tells which batches *ran* on an input, not which batch files *list* it: a batch that never ran,
+  or shared batch files of another repository, don't show. Saying "used in `qa/batches.yaml`, batch `night`" needs the
+  server to read each commit's batch files (it has them for commits with artifacts) and resolve their inputs. [M, feature]
+- The Inputs page's tree asks for a folder's subfolders when it's opened (`facets=folders`, one query per open folder,
+  again when a filter changes): fine for a few open folders, slow with dozens on 100k inputs. [S, perf]
+- `?database=` still filters (older links), but the web app no longer offers it, nor shows databases: only full
+  paths and their folders. Remove the parameter and the `databases` facet once no link uses them. [S, API]
+- The metadata facets count every key and value of every match on each request (~0.5 s for 20k inputs with 15 keys,
+  most of the 1.2 s of an unfiltered first visit with a subproject; then cached 5 minutes, `cached_facets`). Past
+  ~100k inputs: precount per project (key, value, count) when inputs and metadata change, or an index-backed table
+  (key, value, input). Keys whose values are all different (capture ids) are listed like others: 20 values of 1 input
+  each, and most of the grouping's cost. Mark them (`distinct` = `count`) and offer only the search. [M, perf]
+- Cached facets (5 minutes) don't see runs deleted meanwhile (the live filter's counts), nor metadata changed by
+  another project on a shared input. [S, behaviour]
+- Inputs whose database is relative (`database: tests/data`, relative to the project's qaboard.yaml folder in the
+  repository) have no thumbnail or viewer (the server reads absolute paths only); the web app says they're "in the
+  repository", and `qa run` warns when the commit doesn't have the input as it is (`git.input_git_state`, the run's
+  `data.input_git`, a tag in the viewer's runs). Left: their identity is (database, path) across every project, and
+  across commits. Two repositories' `tests/data/a.png` are one input, with one metadata (global); one path is one input
+  at every commit, whatever its content then, so runs compared across commits may have run on different files.
+  Fix: name relative inputs by their project (a `database` like `repo:<project>/tests/data`, or a project column in
+  the unique key), with a migration that splits the shared rows by the projects that ran them, and collections'
+  members with them; and record the input's git blob id with each run (`git ls-files -s`, free) to tell when the
+  content changed between two runs compared. `qa` doesn't check LFS files that weren't fetched. [M, behaviour]
+- Inputs are never removed: `test_inputs` and `input_projects` rows stay when their runs are deleted, hard deletes
+  too. Projects that generate inputs (a new file, a unique name per run) pile up inputs nobody can run again, hidden
+  by the live filter but counted by it on every request: the facets' cost grows with the project's history, not
+  with what it has. Prune `input_projects` rows whose runs are all gone (not those of collections). [M, perf]
+- Metadata facets and the web app's ranges read text that looks like a number (`"800"`, `input_catalog.NUMERIC_TEXT`)
+  as one, but batch files' `only: {iso: '>=800'}` (`match_sql`, like `qa batch`'s `iterators.match`) compare JSON
+  numbers only: the same comparison gives two answers. Keys with a few other values (`"n/a"` among numbers) stay
+  values to tick, without histogram (a range in the URL still filters their numbers): a histogram of a mixed key's
+  numbers. [S, behaviour]
 - Windows runs that send `a\b.png`, and UNC databases (`//server/share`), aren't normalized like `qa inputs add`
   does: the same file can be two inputs, and its folders are one name. [M, data]
+- Missing files (`file_missing_since`, `backend/input_files.py`): only the thumbnails of inputs people scroll past and
+  "Check files" mark them; nothing checks in the background, so a deleted folder nobody opens stays listed. A
+  scheduled job per data folder would. The reachability rule (database and deepest existing folder not empty) can be
+  fooled by a mount point that has a stray file, or by a nested mount whose parent has other folders and whose own
+  mount point is gone: those files are marked missing, then cleared once found again. `qa batch` on a collection
+  still tries the missing members and fails on each, instead of skipping them or refusing up front. The "file
+  missing" date is when the server first saw it gone, not when it was deleted. [S, behaviour]
 
 ## Local changes (`data.local_changes`, `qa restore`, November 2026)
 Design: `docs/rfcs/local-changes.md` ("Later" lists the features left out).
@@ -744,10 +717,12 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
   (`components/tuning/code_runner.js`). The previous form (`LegacyTuningForm.jsx`) still runs it in the page, at each
   change: code that never ends freezes the tab there. It goes away with that form. [S, behaviour]
 
-- From the state machines audit (November 2026): Run Tests / Tuning's Start button shows, and checks `MAX_RUNS`
-  against, the previous selection's run count while the new one loads (`keepPreviousData`, `forms.jsx`); runs of a
-  batch started from the web app may only show once `qa batch` ends (polling starts from `pending_outputs`, not from
-  the submission's state); `RunLogs.jsx` never looks for `log.lsf.txt` again after resetting it to unknown. [S, behaviour]
+- Tuning: what describes the input, not a parameter (`input_like` in `webapp/src/components/tuning/analysis.js`,
+  December 2026) is guessed: names like `roi`/`crop`/`bbox`/`region`, or values other than numbers each used by a
+  single test. Left: no way for a project to say it (a qaboard.yaml list of parameters, or of input settings), so a
+  batch on one image with many command lines still shows as a tuning.
+  Long categorical values are shortened in By parameters' pickers and the Parameters table
+  (`distinct_texts`), not yet on the Plotly axes ("How each parameter affects") nor the parallel coordinates.
 
 ## Deployments, services, charts
 

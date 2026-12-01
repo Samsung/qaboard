@@ -639,3 +639,31 @@ def test_clients_cant_say_their_patch_is_allowed(outputs_api, dummy_app, monkeyp
   monkeypatch.setattr(local_changes, "setting", lambda key: "summary" if key == "runs.local_changes" else None)
   post(outputs_api, dummy_app, data={"local_changes": {**LOCAL_CHANGES, "level": "off"}})
   assert outputs_api.test_output.data["local_changes"]["patch"] == {"bytes": 10, "omitted": "level"}
+
+
+def test_a_runs_input_metadata_is_written_when_it_changes(outputs_api, dummy_app, monkeypatch):
+  """Runs send their input's metadata every time: written (and the Inputs page's cached facets told) only when it changes"""
+  test_input = SimpleNamespace(id=1, data={"metadata": {"iso": 100}}, file_missing_since=None)
+  outputs_api.TestInput.get_or_create.return_value = test_input
+  written, told = [], []
+  monkeypatch.setattr(outputs_api, "flag_modified", lambda instance, key: written.append(key) if instance is test_input else None)
+  monkeypatch.setattr(outputs_api, "input_metadata_changed_in", told.append)
+  notify(outputs_api, dummy_app, is_pending=False, metrics={}, input_metadata={"iso": 100})
+  assert (written, told) == ([], [])
+  notify(outputs_api, dummy_app, is_pending=False, metrics={}, input_metadata={"iso": 800})
+  assert test_input.data == {"metadata": {"iso": 800}} and written == ["data"] and len(told) == 1
+  # nothing sent: nothing changes
+  notify(outputs_api, dummy_app, is_pending=False, metrics={})
+  assert test_input.data == {"metadata": {"iso": 800}} and len(told) == 1
+
+
+def test_runs_say_when_their_commit_lacks_their_input(outputs_api, dummy_app):
+  """qa says it of inputs in the repository (qaboard/git.py input_git_state): null when committed, it forgets the state of before"""
+  output = outputs_api.test_output
+  notify(outputs_api, dummy_app, is_pending=False, metrics={}, data={"input_git": "untracked"})
+  assert output.data["input_git"] == "untracked"
+  notify(outputs_api, dummy_app, is_pending=False, metrics={}, data={"input_git": None})
+  assert "input_git" not in output.data
+  # only what qa says
+  notify(outputs_api, dummy_app, is_pending=False, metrics={}, data={"input_git": "<script>"})
+  assert "input_git" not in output.data

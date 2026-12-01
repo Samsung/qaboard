@@ -5,7 +5,22 @@
 // - unless its path starts with one of `bit_accuracy.ignore`, or with one of the files that change at each run.
 
 // files that change from run to run, always ignored
-export const IGNORED_FILES = ['manifest.inputs.json', 'run.json', 'log.txt', 'log.lsf.txt', 'log.attempt', 'metrics.json', 'metrics_definitions.json', 'latest_attempt.txt', '.nfs000*'];
+export const IGNORED_FILES = ['manifest.inputs.json', 'run.json', 'log.txt', 'log.lsf.txt', 'log.attempt', 'metrics.json', 'metrics_definitions.json', 'latest_attempt.txt', 'system.series.json', '.system.series.json.', '.nfs000*'];
+
+// Files QA-Board writes in the run's folder that have their own page, Logs: the run's log, its runner's (LSF, Dask,
+// Kubernetes, why it was pending), those of its earlier attempts (LOG, RUNNER_LOGS, ATTEMPT_LOG in qaboard/attempts.py),
+// and what it used of its machine (qaboard/system_metrics.py, and the file that replaces it while it's written).
+// The Output Files view doesn't list them.
+const QABOARD_FILES = [
+  /^log(\.attempt[1-9][0-9]*)?(\.(lsf|dask|k8s|pending))?\.txt$/,
+  /^latest_attempt\.txt$/,
+  /^system\.series\.json$/,
+  /^\.system\.series\.json\./,
+];
+export const is_qaboard_file = path => QABOARD_FILES.some(r => r.test(path));
+
+// The manifest without QA-Board's own files
+export const withoutQaboardFiles = manifest => manifest && Object.fromEntries(Object.entries(manifest).filter(([path]) => !is_qaboard_file(path)));
 
 const escapeRegExp = s => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 

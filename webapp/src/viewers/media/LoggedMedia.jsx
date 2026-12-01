@@ -7,6 +7,7 @@
 //   on, and the evolution strip, are the card's (controls.media_focus, with the run's id): the address shares them
 // While the run goes on, new steps show up.
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { is_running } from "../../runStatus";
 import { useInView } from "react-intersection-observer";
 import { Button, Callout, Classes, Dialog, DialogBody, Tag, Tooltip } from "@blueprintjs/core";
 
@@ -158,7 +159,7 @@ const LoggedMedia = ({ output_new, output_ref, path = 'media.jsonl', path_ref, l
   // isLoading, not isPending: a reference whose file can't be asked for (no URL) is never fetched, and stays pending
   if (!model_new || (compared && query_ref.isLoading)) return <ViewerLoading height={style?.height}/>;
   const new_keys = Object.keys(model_new.keys);
-  if (new_keys.length === 0) return <EmptyState running={output_new?.is_running}/>;
+  if (new_keys.length === 0) return <EmptyState running={is_running(output_new)}/>;
   // the keys of both runs: those only the reference logged are shown too, they're what the new run stopped logging
   const ref_only = Object.keys(model_ref?.keys ?? {}).filter(key => !model_new.keys[key]);
   const keys = [...new_keys, ...ref_only];
@@ -224,7 +225,7 @@ const LoggedMedia = ({ output_new, output_ref, path = 'media.jsonl', path_ref, l
     {...keys_props}
   >
     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12, marginBottom: 4 }}>
-      {output_new?.is_running && <Tag minimal intent="primary" icon="pulse">Live</Tag>}
+      {is_running(output_new) && <Tag minimal intent="primary" icon="pulse">Live</Tag>}
       <span className={Classes.TEXT_MUTED} data-testid="media-summary">{summary(model_new)}</span>
       {compared && !model_ref?.items.length && <span className={Classes.TEXT_MUTED}>· nothing logged in {names.reference}</span>}
       {ref_only.length > 0 && <Tooltip content={ref_only.join(', ')} compact>

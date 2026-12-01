@@ -1,7 +1,7 @@
 // How often what shows runs waiting or running is refreshed
 import { QueryClient } from '@tanstack/react-query';
 
-import { batchesPagesQuery, commitQuery, commitCountsQuery, commitsQuery, findCachedCommit } from '../queries';
+import { batchesPagesQuery, commitQuery, commitCountsQuery, commitsQuery, findCachedCommit, manifestQuery } from '../queries';
 
 const minutes = 60 * 1000;
 const commit = ({ pending = 1, valid = 9 } = {}) => ({
@@ -50,6 +50,17 @@ test('so are lists of batches with runs waiting', async () => {
   expect(await refreshAt(options, 0, batches)).toBe(15 * 1000);
   expect(await refreshAt(options, 3 * minutes, batches)).toBe(3 * minutes);
   expect(await refreshAt(options, 4 * minutes, [{ id: 1, pending_outputs: 0 }])).toBe(false);
+});
+
+test('so are those with a batch started from the web app whose runs did not show yet', async () => {
+  const starting = { default: { valid_outputs: 0, pending_outputs: 0, outputs: {}, data: { submissions: { s1: { id: 's1', status: 'submitted', created_at: new Date(0).toISOString() } } } } };
+  const options = commitQuery({ project: 'p', id: 'abc' });
+  expect(await refreshAt(options, 0, { ...commit(), batches: starting })).toBe(15 * 1000);
+  // `qa batch` started, and its runs ended
+  const started = { default: { ...starting.default, valid_outputs: 3, data: { ...starting.default.data, commands: { s1: {} } } } };
+  expect(await refreshAt(options, 1 * minutes, { ...commit(), batches: started })).toBe(false);
+  const batches = batchesPagesQuery({ project: 'p' });
+  expect(await refreshAt(batches, 0, [{ id: 1, pending_outputs: 0, data: { submissions: { s1: { id: 's1', status: 'submitting', created_at: new Date(0).toISOString() } } } }])).toBe(15 * 1000);
 });
 
 // Lists of commits share ['commits', project] with the counts, which are no list
@@ -127,5 +138,43 @@ describe('commits refreshed with their ETag', () => {
   test('a 304 without a cached ETag is an error', async () => {
     fetch_answers(new Response(null, { status: 304 }));
     await expect(refresh()).rejects.toThrow('304');
+  });
+});
+
+describe("a finished run's manifest", () => {
+  const files = '{"out.png": {"st_size": 3}}';
+  // the server's answers, in order: what was asked?
+  const fetchManifest = async (...answers) => {
+    const fetch = vi.fn();
+    for (const answer of answers) fetch.mockResolvedValueOnce(answer);
+    vi.stubGlobal('fetch', fetch);
+    const manifest = await queryClient.fetchQuery(manifestQuery({ id: 7, output_dir_url: '/s/run', is_running: false }));
+    return [manifest, fetch.mock.calls.map(([url, { method }]) => `${method} ${url}`)];
+  };
+
+  test('is read from its folder', async () => {
+    expect(await fetchManifest(new Response(files))).toEqual([{ 'out.png': { st_size: 3 } }, ['GET /s/run/manifest.outputs.json']]);
+  });
+
+  test('when corrupt, or missing (runs that crashed), is listed again and saved with a POST', async () => {
+    for (const saved of [new Response('{"out.png": {"st_si'), new Response('Not found', { status: 404 })]) {
+      queryClient.clear();
+      expect(await fetchManifest(saved, new Response(files))).toEqual([
+        { 'out.png': { st_size: 3 } },
+        ['GET /s/run/manifest.outputs.json', 'POST /api/v1/output/7/manifest/'],
+      ]);
+    }
+  });
+
+  test("is listed without saving it for people who aren't signed in", async () => {
+    const refused = new Response('{"error": "Sign in to do this."}', { status: 401 });
+    expect(await fetchManifest(new Response('', { status: 404 }), refused, new Response(files))).toEqual([
+      { 'out.png': { st_size: 3 } },
+      ['GET /s/run/manifest.outputs.json', 'POST /api/v1/output/7/manifest/', 'GET /api/v1/output/7/manifest/'],
+    ]);
+  });
+
+  test('other errors are errors', async () => {
+    await expect(fetchManifest(new Response('', { status: 500 }))).rejects.toThrow('500');
   });
 });

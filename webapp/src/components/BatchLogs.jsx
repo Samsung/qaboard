@@ -37,8 +37,11 @@ const SectionHeading = styled.div`
   flex-wrap: wrap;
   gap: 2px;
   margin: 28px 0 10px 0;
+  /* sections of the Logs view: smaller than its title (CiCommitResults' ViewTitle, 20px), not Blueprint's 22px */
   h3 {
     margin: 0 6px 0 0;
+    font-size: 16px;
+    line-height: 24px;
   }
   .spacer {
     flex: 1;

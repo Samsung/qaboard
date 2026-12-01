@@ -6,7 +6,7 @@ import styled from "styled-components";
 
 import { Link } from "../router";
 import { Time } from "../settings/format";
-import { Loading, QueryError } from "../settings/states";
+import { Loading, QueryError } from "../components/states";
 import { formatNumber } from "../activity/format";
 import { project_url } from "../selection";
 

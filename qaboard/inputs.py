@@ -121,7 +121,8 @@ PAGE = 2000
 
 
 def find(only: Optional[Dict[str, Any]] = None, exclude: Optional[Dict[str, Any]] = None, *, search: Optional[str] = None,
-         folder: Optional[str] = None, database: Optional[str] = None, deleted_runs: bool = False, project: Optional[str] = None,
+         folder: Optional[str] = None, database: Optional[str] = None, deleted_runs: bool = False, missing_files: bool = False,
+         project: Optional[str] = None,
          limit: Optional[int] = None, server: Optional[str] = None, token: Optional[str] = None) -> Iterator[CollectionInput]:
   """
   The project's inputs, those its runs used and those added before any run, sorted by path, with their metadata:
@@ -134,6 +135,7 @@ def find(only: Optional[Dict[str, Any]] = None, exclude: Optional[Dict[str, Any]
   Like in batches, `input_path` (the full path) and `rel_input_path` are there to filter on.
   `search`: words that the input's full path must all have. `folder`: a folder the inputs are under.
   `database`: only inputs of this database. `deleted_runs`: also the inputs whose runs were all deleted.
+  `missing_files`: also the inputs whose file the server found missing (deleted, or moved), left out by default.
   `project`: by default the project of the current directory's qaboard.yaml. `limit`: at most this many.
   The server filters: it knows the metadata runs and qaboard.inputs.add() sent it.
   A generator: the server is asked page by page, as you iterate. Save the result with qaboard.collections.create().
@@ -147,6 +149,7 @@ def find(only: Optional[Dict[str, Any]] = None, exclude: Optional[Dict[str, Any]
     if value is not None and not isinstance(value, dict):
       raise CollectionError(f"`{name}` is a mapping of metadata keys to values, like in batches: {name}={{\"iso\": \">=800\"}}, not {value!r}")
   params = {"project": project, "sort": "path", "facets": "0", "limit": PAGE, "live": "0" if deleted_runs else "1",
+            "missing": "show" if missing_files else "hide",
             **({"q": search} if search else {}), **({"folder": folder} if folder else {}), **({"database": database} if database else {}),
             **({"only": json.dumps(only)} if only else {}), **({"exclude": json.dumps(exclude)} if exclude else {})}
   offset, found = 0, 0
@@ -183,7 +186,7 @@ def inputs():
 @click.pass_context
 def add_command(ctx, batches, batches_files, project, batch_names):
   """
-  Adds to QA-Board the inputs `qa batch` would run on, without running: batch names, or paths (with globs) relative
+  Add to QA-Board the inputs `qa batch` would run on, without running: batch names, or paths (with globs) relative
   to the database, e.g. `qa inputs add night-captures` or `qa inputs add 'night/*.raw'`. The project's Inputs page
   lists them, and collections can have them. With `qa --dryrun`, only prints them.
   """

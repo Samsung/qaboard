@@ -133,32 +133,43 @@ describe('Access page, for owners', () => {
   });
 
   it('adds a member picked in the directory', async () => {
+    // the directory's matches for what was typed. The picker lists it (q='') once it opens: nobody matches nothing
     const fetch = mockApi({
       'GET /api/v1/project/access': manager_access(),
-      'GET /api/v1/directory': { users: [{ id: 5, user_name: 'carol', full_name: 'Carol', avatar_url: '/api/v1/users/5/picture?v=1' }], groups: [{ id: 9, name: 'carol-fans' }] },
+      'GET /api/v1/directory': url => [new URL(url, 'http://localhost').searchParams.get('q') === 'car'
+        ? { users: [{ id: 5, user_name: 'carol', full_name: 'Carol', avatar_url: '/api/v1/users/5/picture?v=1' }], groups: [{ id: 9, name: 'carol-fans' }] }
+        : { users: [], groups: [] }, 200],
       'POST /api/v1/project/access/grants': grant({ id: 10 }),
     });
-    renderAt(`/${project}/access`, <AccessPage/>, { user: alice });
-    fireEvent.click(await screen.findByRole('button', { name: 'Add member' }));
-    const dialog = within(await screen.findByRole('dialog'));
-    const input = dialog.getByLabelText('User or group');
-    act(() => input.focus());
-    fireEvent.change(input, { target: { value: 'car' } });
-    // searched a moment after typing
-    const carol = await screen.findByRole('option', { name: /Carol/ });
-    expect(carol.querySelector('img')).toHaveAttribute('src', '/api/v1/users/5/picture?v=1');
-    fireEvent.click(within(await screen.findByRole('option', { name: /carol-fans/ })).getByText('carol-fans'));
-    expect(input).toHaveValue('carol-fans');
-    await waitFor(() => expect(calls(fetch, 'GET', '/api/v1/directory?q=car').length).toBeGreaterThan(0));
-    fireEvent.click(dialog.getByLabelText(/^Developer/));
-    fireEvent.change(dialog.getByLabelText(/Expires/), { target: { value: '2027-01-31' } });
-    fireEvent.click(dialog.getByRole('button', { name: 'Add member' }));
-    await waitFor(() => expect(calls(fetch, 'POST', '/api/v1/project/access/grants')).toHaveLength(1));
-    const sent = body(calls(fetch, 'POST', '/api/v1/project/access/grants')[0]);
-    expect(sent).toMatchObject({ project, subject: { type: 'group', id: 9 }, role: 'developer' });
-    expect(sent.expires_at).toMatch(/^2027-0[12]-/);
-    await waitFor(() => expect(toaster.show).toHaveBeenCalledWith(expect.objectContaining({ message: 'Added the group carol-fans as developer' })));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    // the search waits for users to stop typing, the dialog fades out: don't wait for them
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderAt(`/${project}/access`, <AccessPage/>, { user: alice });
+      fireEvent.click(await screen.findByRole('button', { name: 'Add member' }));
+      const dialog = within(await screen.findByRole('dialog'));
+      const input = dialog.getByLabelText('User or group');
+      act(() => input.focus());
+      fireEvent.change(input, { target: { value: 'car' } });
+      // searched a moment after typing
+      await act(() => vi.advanceTimersByTimeAsync(250));
+      const carol = await screen.findByRole('option', { name: /Carol/ });
+      expect(calls(fetch, 'GET', '/api/v1/directory?q=car')).toHaveLength(1);
+      expect(carol.querySelector('img')).toHaveAttribute('src', '/api/v1/users/5/picture?v=1');
+      fireEvent.click(within(screen.getByRole('option', { name: /carol-fans/ })).getByText('carol-fans'));
+      expect(input).toHaveValue('carol-fans');
+      fireEvent.click(dialog.getByLabelText(/^Developer/));
+      fireEvent.change(dialog.getByLabelText(/Expires/), { target: { value: '2027-01-31' } });
+      fireEvent.click(dialog.getByRole('button', { name: 'Add member' }));
+      await waitFor(() => expect(toaster.show).toHaveBeenCalledWith(expect.objectContaining({ message: 'Added the group carol-fans as developer' })));
+      const sent = calls(fetch, 'POST', '/api/v1/project/access/grants');
+      expect(sent).toHaveLength(1);
+      expect(body(sent[0])).toMatchObject({ project, subject: { type: 'group', id: 9 }, role: 'developer' });
+      expect(body(sent[0]).expires_at).toMatch(/^2027-0[12]-/);
+      await act(() => vi.advanceTimersByTimeAsync(300));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('changes a role', async () => {
@@ -284,6 +295,35 @@ describe('Projects users have no access to', () => {
     renderAt(`/${project}/commits`, <NoProjectAccess project={project} error={error}/>, { user: { is_logged: false } });
     expect(screen.getByRole('button', { name: 'Sign in' })).toHaveAttribute('href', `/login?next=${encodeURIComponent(`/${project}/commits`)}`);
     expect(screen.queryByRole('button', { name: 'Request access' })).not.toBeInTheDocument();
+  });
+
+  it("say what the server read of their groups, and let them ask again", async () => {
+    const refused = { ...forbidden, groups: { refreshed: false, throttled: true, changed: false, sources: ['LDAP'], groups: ['isp'], refreshed_at: '2026-11-30T10:00:00Z', errors: [] } };
+    let allowed = false;
+    const fetch = mockApi({
+      'GET /api/v1/project': () => allowed ? [{ project }, 200] : [refused, 403],
+      'POST /api/v1/user/groups/refresh': () => {
+        allowed = true;
+        return [{ groups: [{ id: 1, name: 'camera', source: 'rule' }, { id: 2, name: 'isp', source: 'rule' }], sources: ['LDAP'], refreshed_at: '2026-11-30T10:06:00Z',
+                  refresh: { refreshed: true, changed: true, added: ['camera'], removed: [], errors: [] } }, 200];
+      },
+    });
+    renderAt(`/${project}/commits`, <ProjectAccessGate><p>The commits</p></ProjectAccessGate>, { user: { is_logged: true, user_id: 3, user_name: 'bob' } });
+    const groups = await screen.findByTestId('refusal-groups');
+    expect(groups).toHaveTextContent(/We read your groups from LDAP .*: you're in isp\./);
+    fireEvent.click(within(groups).getByRole('button', { name: 'Read my groups again' }));
+    // they joined a group that can see it: the page shows
+    expect(await screen.findByText('The commits')).toBeInTheDocument();
+    expect(calls(fetch, 'POST', '/api/v1/user/groups/refresh')).toHaveLength(1);
+  });
+
+  it("don't offer to read their groups again when the server just did", async () => {
+    const refused = { ...forbidden, groups: { refreshed: true, throttled: false, changed: false, sources: ['LDAP'], groups: [], refreshed_at: '2026-11-30T10:00:00Z', errors: [] } };
+    mockApi({ 'GET /api/v1/project': () => [refused, 403] });
+    renderAt(`/${project}/commits`, <ProjectAccessGate><p>The commits</p></ProjectAccessGate>, { user: { is_logged: true, user_id: 3, user_name: 'bob' } });
+    const groups = await screen.findByTestId('refusal-groups');
+    expect(groups).toHaveTextContent("We read your groups from LDAP again just now: you're in no QA-Board group.");
+    expect(within(groups).queryByRole('button')).not.toBeInTheDocument();
   });
 
   it('get toasts that say which role they need', () => {

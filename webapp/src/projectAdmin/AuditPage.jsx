@@ -9,7 +9,7 @@ import { useSelected } from "../selection";
 import { usePageTitle, join_title, project_name } from "../pageTitle";
 import { AuditLog } from "../audit/AuditLog";
 import { useAuditRegistry } from "../settings/AuditEvents";
-import { QueryError } from "../settings/states";
+import { QueryError } from "../components/states";
 import { ProjectAdminTabs, project_admin_pages } from "./ProjectAdminTabs";
 import { projectAuditQuery, projectAuditExportUrl } from "./api";
 

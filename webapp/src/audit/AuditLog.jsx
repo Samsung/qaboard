@@ -7,7 +7,7 @@ import { useLocation } from "react-router";
 
 import { history } from "../router";
 import { actionLabel } from "../settings/format";
-import { Loading, QueryError } from "../settings/states";
+import { Loading, QueryError } from "../components/states";
 import { AuditEvents, useAuditRegistry } from "../settings/AuditEvents";
 import { readFilters, filtersSearch, filterParams, formatTarget, is_filtered } from "./filters";
 

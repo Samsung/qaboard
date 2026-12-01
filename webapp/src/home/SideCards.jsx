@@ -1,15 +1,15 @@
 // The home page's right column: what's new, the user's storage, and docs for what they haven't tried yet
 import { useQuery } from "@tanstack/react-query";
-import { Button, Classes, Icon, Tag } from "@blueprintjs/core";
+import { Classes, Icon, Tag } from "@blueprintjs/core";
 
 import { Link } from "../router";
 import { useSiteConfig } from "../hooks";
 import { useReleaseNotes } from "../releaseNotes/ReleaseNotes";
-import { isPreview, resolveLink } from "../releaseNotes/logic";
+import { HASH, isPreview, resolveLink } from "../releaseNotes/logic";
 import { overviewQuery } from "../storage/api";
 import { formatBytes } from "../storage/format";
 import { learn } from "./logic";
-import { Section } from "./parts";
+import { MoreLink, Section } from "./parts";
 
 
 const list_style = { listStyle: 'none', margin: 0, padding: 0 };
@@ -39,7 +39,10 @@ export const WhatsNew = () => {
         </li>;
       })}
     </ul>
-    <Button size="small" variant="outlined" icon="list" text="See all changes" onClick={() => open("home")} style={{ marginTop: 4 }}/>
+    <MoreLink>
+      {/* the link that opens the panel anywhere (#whats-new), opened in place here */}
+      <a href={HASH} onClick={event => { event.preventDefault(); open("home"); }}>See all changes <Icon icon="arrow-right" size={12}/></a>
+    </MoreLink>
   </Section>;
 };
 
@@ -56,9 +59,9 @@ export const YourStorage = () => {
     {biggest && overview.totals.projects > 1 && <div className={`${Classes.TEXT_MUTED} ${Classes.TEXT_SMALL}`} style={{ overflowWrap: 'anywhere' }}>
       The biggest: {biggest.project_id}, {formatBytes(biggest.bytes)}
     </div>}
-    <p style={{ margin: '8px 0 2px' }}>
+    <MoreLink>
       <Link to="/storage">See it and clean up <Icon icon="arrow-right" size={12}/></Link>
-    </p>
+    </MoreLink>
   </Section>;
 };
 
@@ -73,6 +76,6 @@ export const Learn = ({ usage }) => {
         <span className={`${Classes.TEXT_MUTED} ${Classes.TEXT_SMALL}`}>{link.description}</span>
       </li>)}
     </ul>
-    <p style={{ margin: '6px 0 2px' }}><a href={`${docs_root}docs/user-guide/overview`} className={Classes.TEXT_SMALL}>The user guide</a></p>
+    <MoreLink><a href={`${docs_root}docs/user-guide/overview`}>The user guide <Icon icon="arrow-right" size={12}/></a></MoreLink>
   </Section>;
 };

@@ -34,7 +34,12 @@ def db(monkeypatch):
       CREATE TEMPORARY TABLE users (id serial PRIMARY KEY, user_name text, full_name text) ON COMMIT DROP;
       CREATE TEMPORARY TABLE groups (id serial PRIMARY KEY, name text) ON COMMIT DROP;
       CREATE TEMPORARY TABLE group_members (id serial PRIMARY KEY, group_id integer, user_id integer) ON COMMIT DROP;
-      CREATE TEMPORARY TABLE test_inputs (id serial PRIMARY KEY, path text NOT NULL, database text NOT NULL, data json NOT NULL DEFAULT '{}', UNIQUE (database, path)) ON COMMIT DROP;
+      CREATE TEMPORARY TABLE test_inputs (
+        id serial PRIMARY KEY, path text NOT NULL, database text NOT NULL, data json NOT NULL DEFAULT '{}', UNIQUE (database, path),
+        meta jsonb GENERATED ALWAYS AS (CASE WHEN json_typeof(data -> 'metadata') = 'object' THEN (data -> 'metadata')::jsonb END) STORED,
+        full_path text GENERATED ALWAYS AS (CASE WHEN database IN ('', '.') THEN path ELSE rtrim(database, '/') || '/' || ltrim(path, '/') END) STORED,
+        file_missing_since timestamp
+      ) ON COMMIT DROP;
       CREATE TEMPORARY TABLE ci_commits (id serial PRIMARY KEY, hexsha text, project_id text REFERENCES projects (id), branch text) ON COMMIT DROP;
       CREATE TEMPORARY TABLE batches (id serial PRIMARY KEY, ci_commit_id integer, label text, origin text) ON COMMIT DROP;
       CREATE TEMPORARY TABLE outputs (
@@ -366,6 +371,13 @@ def test_metadata_ranges_histograms_and_search(db, inputs):
   assert total({'exposure': {'min': 0, 'max': 100}}) == 6
   assert total({'lux': {'min': 1.25, 'max': 1.25}}) == 1
   assert total({'iso': {'min': 200, 'max': 800}, 'people': ['0', '1']}) == 3
+  # leaving values out keeps the inputs without the key (x.png and y.png have no "people")
+  assert total({'people': {'not': ['0']}}) == 6
+  assert total({'people': {'not': ['0', '1', '2']}}) == 2
+  assert total({'people': {'not': ['0']}, 'iso': {'min': 200, 'max': 800}}) == 3
+  # ...and the key's facet still counts every value: users bring one back
+  left_out = {f['key']: f for f in catalog.list_inputs(['range'], InputFilters(metadata={'people': {'not': ['0']}}))['metadata']}
+  assert [v['value'] for v in left_out['people']['values']] == ['0', '1', '2'] and left_out['city']['count'] == 4
   assert catalog.list_input_ids(['range'], InputFilters(metadata={'iso': {'min': 1600, 'max': None}}))['total'] == 2
   # a key with a range keeps its histogram and extent: users move the range
   found = catalog.list_inputs(['range'], InputFilters(metadata={'lux': {'min': 1, 'max': 2}}))
@@ -379,6 +391,189 @@ def test_metadata_ranges_histograms_and_search(db, inputs):
   assert [v['value'] for v in values['values']] == ['city-0', 'city-3', 'city-6']
   assert catalog.metadata_values(['range'], InputFilters(), 'city', '%')['values'] == []
   assert catalog.metadata_values(['range'], InputFilters(), 'nothing', '')['count'] == 0
+
+
+def test_numbers_written_as_text_and_log_histograms(db, inputs):
+  c = db.cursor
+  isos = ["100", "200", "400", 800, "800", " 1600 ", "3.2e3"]
+  for n, iso in enumerate(isos):
+    i = add_input(c, f'{n}.png')
+    metadata = {"iso": iso, "exposure": [0.000125, 0.001, 0.004, 0.0167, 0.25, 1, 15][n], "small": n + 1,
+                "code": ["007", "1,000", "NaN", "1e999999", "0x10", "12", "13"][n]}
+    c.execute("UPDATE test_inputs SET data = %s WHERE id = %s", (json.dumps({"metadata": metadata}), i))
+    add_run(c, 'text', i)
+  facets = {f['key']: f for f in catalog.list_inputs(['text'], InputFilters())['metadata']}
+  # text that reads as a number counts as one (the metadata stays as it is): a range, a histogram
+  iso = facets['iso']
+  assert (iso['type'], iso['numbers_as_text'], iso['min'], iso['max'], iso['integers']) == ('number', True, 100, 3200, True)
+  assert sum(b['count'] for b in iso['histogram']) == 7
+  # "800" and 800 are one value, like the ticks compare them
+  assert {'value': '800', 'count': 2} in iso['values']
+  # 100-3200: log-spaced bins too, from the min to the max
+  log = iso['log_histogram']
+  assert (len(log), log[0]['start'], log[-1]['end'], sum(b['count'] for b in log)) == (20, 100, 3200, 7)
+  assert [b['count'] for b in log if b['count']] == [1, 1, 1, 2, 1, 1]
+  assert facets['exposure']['log_histogram'] and 'numbers_as_text' not in facets['exposure']
+  # 1-7: not decades, no log bins
+  assert 'log_histogram' not in facets['small']
+  # "1,000", NaN, hex and exponents PostgreSQL can't hold aren't numbers
+  assert facets['code']['type'] == 'string'
+  def total(meta):
+    return catalog.list_inputs(['text'], InputFilters(metadata=meta))['total']
+  assert total({'iso': {'min': 800, 'max': 1600}}) == 3
+  assert total({'iso': {'min': 3000, 'max': None}}) == 1
+  # a range on text that isn't all numbers: the numbers in it, the rest left out and never cast
+  assert total({'code': {'min': 0, 'max': 12}}) == 2
+
+
+def test_sorts(db, inputs):
+  c = db.cursor
+  for n, (path, iso) in enumerate([('b/2.png', "800"), ('a/9.png', 100), ('c/1.png', "n/a"), ('d/5.png', None), ('e/3.png', 3200)]):
+    i = add_input(c, path)
+    c.execute("UPDATE test_inputs SET data = %s WHERE id = %s", (json.dumps({"metadata": {} if iso is None else {"iso": iso}}), i))
+    for run in range(n + 1):
+      add_run(c, 'sorted', i, days_ago=10 - n)
+  def names(sort):
+    return [row['path'] for row in catalog.list_inputs(['sorted'], InputFilters(), sort=sort)['inputs']]
+  assert names('path') == ['a/9.png', 'b/2.png', 'c/1.png', 'd/5.png', 'e/3.png']
+  assert names('path_desc') == names('path')[::-1]
+  # the file's name, whatever its folder
+  assert names('name') == ['c/1.png', 'b/2.png', 'e/3.png', 'd/5.png', 'a/9.png']
+  assert names('runs') == ['e/3.png', 'd/5.png', 'c/1.png', 'a/9.png', 'b/2.png']
+  assert names('first_run') == names('last_run') == ['e/3.png', 'd/5.png', 'c/1.png', 'a/9.png', 'b/2.png']
+  # by a metadata key: numbers (also as text) in their order, then text, the inputs without it last both ways
+  assert names('meta:iso') == ['a/9.png', 'b/2.png', 'e/3.png', 'c/1.png', 'd/5.png']
+  assert names('meta_desc:iso') == ['e/3.png', 'b/2.png', 'a/9.png', 'c/1.png', 'd/5.png']
+  # a key nobody has, or that looks like SQL: a parameter, every input by path
+  assert names("meta:x' OR 1=1 --") == names('path')
+  assert catalog.list_input_ids(['sorted'], InputFilters(), sort='meta_desc:iso')['total'] == 5
+
+
+def test_only_the_metadata(db, inputs):
+  """facets=metadata: what's slow to count, without the folders"""
+  found = catalog.list_inputs(['a'], InputFilters(), limit=1, with_facets=True, with_folders=False)
+  assert (found['folders'], found['here']) == (None, None) and found['total'] == 4 and found['metadata'] == []
+
+
+def test_only_the_folders(db, inputs):
+  """facets=folders, for the tree of folders: no metadata, no databases"""
+  found = catalog.list_inputs(['a'], InputFilters(folder='/data/night'), limit=1, with_facets=True, with_metadata=False)
+  assert (found['metadata'], found['databases']) == (None, None)
+  assert (found['total'], found['location'], found['here']) == (3, '/data/night', 1)
+  assert found['folders'] == [{'folder': '/data/night/rain', 'name': 'rain', 'count': 2}]
+  # the web app asks for the counts apart from the pages: the same counts, without a page
+  counts = catalog.list_inputs(['a'], InputFilters(folder='/data/night'), limit=1, with_facets=True, with_metadata=False, with_page=False)
+  assert counts['inputs'] == [] and {k: v for k, v in counts.items() if k != 'inputs'} == {k: v for k, v in found.items() if k != 'inputs'}
+
+
+def test_pages_with_the_live_filter_keep_their_order(db, inputs):
+  """The live filter applies after the sort (list_inputs): pages are the sorted live inputs, with subprojects too"""
+  every = catalog.list_inputs(['a', 'a/b'], InputFilters(), sort='path', limit=100)['inputs']
+  paths = [f"{row['database']}/{row['path']}" for row in every]
+  assert paths == sorted(paths) and '/data/day/sun.png' not in paths and len(paths) == 5
+  pages = [catalog.list_inputs(['a', 'a/b'], InputFilters(), sort='path', limit=2, offset=offset)['inputs'] for offset in (0, 2, 4)]
+  assert [row['id'] for page in pages for row in page] == [row['id'] for row in every]
+
+
+def test_inputs_whose_file_is_missing(db, inputs, people, monkeypatch):
+  from backend import input_files
+  monkeypatch.setattr(input_files, "execute", catalog.execute)
+  assert input_files.save({inputs.rain1: input_files.MISSING, inputs.rain2: input_files.UNKNOWN, inputs.street: input_files.FOUND}, now=NOW) == {"marked": 1, "cleared": 0}
+  # marked once: the date it was first found missing stays
+  assert input_files.save({inputs.rain1: input_files.MISSING}, now=NOW + datetime.timedelta(days=1)) == {"marked": 0, "cleared": 0}
+  assert one(db.cursor, "SELECT file_missing_since FROM test_inputs WHERE id = %s", inputs.rain1)['file_missing_since'] == NOW
+  # hidden by default, and counted
+  found = catalog.list_inputs(['a'], InputFilters(), sort='path')
+  assert ('/data', 'night/rain/1.png') not in paths(found)
+  assert (found['total'], found['missing']) == (3, 1)
+  assert found['databases'] == [{'database': '/data', 'count': 2}, {'database': '/other', 'count': 1}]
+  assert catalog.list_input_ids(['a'], InputFilters())['total'] == 3
+  # shown, or only them
+  shown = catalog.list_inputs(['a'], InputFilters(missing='show'), sort='path')
+  assert ('/data', 'night/rain/1.png') in paths(shown) and (shown['total'], shown['missing']) == (4, 1)
+  assert [r['file_missing_since'] for r in shown['inputs'] if r['id'] == inputs.rain1] == [NOW]
+  assert paths(catalog.list_inputs(['a'], InputFilters(missing='only'))) == [('/data', 'night/rain/1.png')]
+  # the count follows the other filters
+  assert catalog.list_inputs(['a'], InputFilters(tokens=['street']))['missing'] == 0
+  # "Check files" reads every match, by id, a chunk at a time
+  refs = catalog.input_refs_after(['a'], InputFilters(missing='show'), after=0, limit=2)
+  assert [r['id'] for r in refs] == sorted([inputs.street, inputs.rain1, inputs.rain2, inputs.other])[:2]
+  rest = catalog.input_refs_after(['a'], InputFilters(missing='show'), after=refs[-1]['id'], limit=10)
+  assert len(rest) == 2 and set(r['id'] for r in refs + rest) == {inputs.street, inputs.rain1, inputs.rain2, inputs.other}
+  # in a collection: counted
+  collection_id = catalog.create_collection('a', 'rain', '', [inputs.rain1, inputs.rain2], '', 1, NOW)
+  assert catalog.members(catalog.version_of(collection_id, 1)['id'], ['a'])['missing'] == 1
+  # found again, or a run on it (api/outputs.py) or `qa inputs add` (input_files.unmark): back
+  assert input_files.save({inputs.rain1: input_files.FOUND}) == {"marked": 0, "cleared": 1}
+  assert catalog.list_inputs(['a'], InputFilters())['missing'] == 0
+  input_files.save({inputs.rain1: input_files.MISSING}, now=NOW)
+  assert input_files.unmark([inputs.rain1, inputs.rain2]) == 1 and input_files.unmark([]) == 0
+
+
+def test_the_missing_filter(db):
+  with pytest.raises(ValueError):
+    InputFilters(missing='maybe')
+  assert InputFilters.from_key(InputFilters(missing='only').key()).missing == 'only'
+
+
+def test_filters_are_a_key(db, inputs):
+  filters = InputFilters(tokens=['night'], folder='/data', live=False, metadata={'iso': {'min': 100, 'max': None}, 'city': ['Paris']},
+                         only={'iso': 100})
+  again = InputFilters.from_key(filters.key())
+  assert again.key() == filters.key()
+  assert (again.tokens, again.folder, again.live, again.metadata, again.only, again.exclude) == (['night'], '/data', False, filters.metadata, {'iso': 100}, None)
+
+
+class NoRedis:
+  """Redis, down: fails at once (unreachable, every call would wait for its timeout)"""
+  def __getattr__(self, name):
+    def fail(*args, **kwargs):
+      import redis
+      raise redis.ConnectionError("no redis in these tests")
+    return fail
+
+
+def test_cached_facets_follow_the_inputs(db, inputs, monkeypatch):
+  """The API's facets are cached for the same filters on the same inputs: new inputs change them at once"""
+  from backend import hybrid_cache
+  monkeypatch.setattr(hybrid_cache, 'redis_client', NoRedis())
+  monkeypatch.setattr(catalog, 'redis_client', NoRedis())
+  catalog.cached_facets.cache_clear()
+  try:
+    found = catalog.list_inputs(['a'], InputFilters(), limit=1, with_facets=True, cached=True)
+    assert found['total'] == 4
+    assert catalog.list_inputs(['a'], InputFilters(), limit=1, with_facets=True, cached=True) == found
+    add_run(db.cursor, 'a', add_input(db.cursor, 'night/new.png'))
+    assert catalog.list_inputs(['a'], InputFilters(), limit=1, with_facets=True, cached=True)['total'] == 5
+    # other filters: other facets
+    assert catalog.list_inputs(['a'], InputFilters(tokens=['rain']), limit=1, with_facets=True, cached=True)['total'] == 2
+  finally:
+    catalog.cached_facets.cache_clear()
+
+
+def test_what_uses_an_input(db, inputs):
+  c = db.cursor
+  c.execute("INSERT INTO users (id, user_name, full_name) VALUES (1, 'alice', 'Alice A'), (2, 'bob', 'Bob B')")
+  add_run(c, 'a', inputs.street, days_ago=2, label='nightly')
+  add_run(c, 'a/b', inputs.street, days_ago=7, label='nightly')
+  # the batches of the projects that ran on it, the latest first, deleted runs included
+  batches = catalog.input_batches(inputs.street, ['a', 'a/b'])
+  assert [(b['batch'], b['project'], b['runs']) for b in batches] == [('default', 'a', 2), ('nightly', 'a', 1), ('nightly', 'a/b', 1)]
+  assert batches[0]['last_run_at'] == NOW - datetime.timedelta(days=1) and batches[0]['commit'] == 'sha-a'
+  assert [b['project'] for b in catalog.input_batches(inputs.street, ['a/b'])] == ['a/b']
+  # the collections that have it: those whose latest version does first; not archived ones, not others' personal ones
+  hard = catalog.create_collection('a', 'night/hard', '', [inputs.street], '', 1, NOW)
+  was = catalog.create_collection('a', 'was', '', [inputs.street, inputs.rain1], '', 1, NOW)
+  catalog.add_version(was, 1, [inputs.rain1], '', 1, NOW)
+  archived = catalog.create_collection('a', 'archived', '', [inputs.street], '', 1, NOW)
+  catalog.update_collection(archived, {"archived": True}, NOW)
+  c.execute("INSERT INTO collections (project_id, name, created_by, created_at, updated_at, shared) VALUES ('a', 'bobs', 2, %s, %s, false) RETURNING id", (NOW, NOW))
+  bobs = c.fetchone()['id']
+  catalog.insert_version(bobs, 1, [inputs.street], '', 2, NOW)
+  found = catalog.input_collections(inputs.street, ['a'], user_id=1)
+  assert [(f['id'], f['name'], f['in_latest'], f['versions'], f['latest_version']) for f in found] == [(hard, 'night/hard', True, 1, 1), (was, 'was', False, 1, 2)]
+  assert [f['name'] for f in catalog.input_collections(inputs.street, ['a'], user_id=2)] == ['bobs', 'night/hard', 'was']
+  assert catalog.input_collections(inputs.street, ['other'], user_id=1) == []
 
 
 def test_databases_ignore_their_own_filter(db, inputs):
@@ -468,8 +663,8 @@ def test_members_in_their_order_with_their_runs(db, inputs, people):
   assert found['total'] == 3 and found['inputs'][1]['last_run_at'] is None
   assert [r['id'] for r in catalog.members(version_id, ['a'], ['street'])['inputs']] == [inputs.street]
   page = catalog.members(version_id, ['a'], limit=1, offset=5)
-  assert page == {'inputs': [], 'total': 3}
-  assert catalog.members(version_id, ['a'], ['nothing'], offset=1) == {'inputs': [], 'total': 0}
+  assert page == {'inputs': [], 'total': 3, 'missing': None}
+  assert catalog.members(version_id, ['a'], ['nothing'], offset=1) == {'inputs': [], 'total': 0, 'missing': None}
 
 
 def test_names_are_unique_per_project(db, inputs, people):

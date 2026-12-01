@@ -22,6 +22,7 @@ import { history } from "../../router";
 import { toaster } from "./../../toaster"
 import { Avatar, userAvatarUrl } from '../avatars';
 import { colors, spacing, typography, borders, shadows, transitions } from '../../design/tokens';
+import { NavDisclosure, NavItem, NavPanelList } from '../SiderNav';
 
 // Modern styled components for user menu  
 const UserMenuTrigger = styled.div`
@@ -154,31 +155,6 @@ const UserInfo = styled.div`
   }
 `;
 
-// Hide Blueprint's default submenu caret since we have our own
-const UserMenuItemWrapper = styled.div`
-  /* Hide the list marker bullet from the submenu li element */
-  li.bp6-submenu {
-    list-style: none !important;
-  }
-  
-  /* Hide the submenu icon completely */
-  .bp6-submenu-icon {
-    display: none !important;
-  }
-  
-  .user-menu-trigger {
-    /* Hide Blueprint's default submenu caret */
-    &::after {
-      display: none !important;
-    }
-    
-    /* Hide Blueprint's default submenu icon */
-    .bp6-icon-caret-right {
-      display: none !important;
-    }
-  }
-`;
-
 // Signs users out. With single sign-on, the identity provider signs them out too: `onLeave` while the page goes there.
 export const useSignOut = ({ onLeave } = {}) => {
   const queryClient = useQueryClient();
@@ -213,10 +189,10 @@ const AuthButton = ({ appSider }) => {
   const logout = useSignOut({ onLeave: () => setLoading(true) });
 
   if (is_loading)
-    return <Button loading={true}/>;
+    return appSider ? <li><Button loading={true}/></li> : <Button loading={true}/>;
   if (user_pending)
     return appSider
-      ? <MenuItem icon="log-in" text="Sign in" className={Classes.SKELETON} disabled/>
+      ? <NavItem icon="log-in" text="Sign in" className={Classes.SKELETON} disabled/>
       : <Button icon="log-in" text="Sign in" className={Classes.SKELETON} disabled/>;
   return user.is_logged
     ? <UserMenu user={user} logout={logout} avatar_url_template={avatar_url_template} appSider={appSider}/>
@@ -231,7 +207,7 @@ const navigate = path => event => {
   history.push(path);
 };
 
-// In the sidebar, a submenu that opens on hover. On the dark top bar of the projects list and the settings, a menu
+// In the sidebar (an item of its list), a panel on its right, that a click opens. On the dark top bar of the projects list and the settings, a menu
 // that opens on click, under its button, so that it doesn't hide it.
 const UserMenu = ({ user, logout, avatar_url_template, appSider = false }) => {
   const display_name = user.full_name || user.user_name;
@@ -246,18 +222,16 @@ const UserMenu = ({ user, logout, avatar_url_template, appSider = false }) => {
     {pending_tag}
     <Icon icon="chevron-down" className="chevron-icon" size={10} />
   </UserMenuTrigger>;
+  const entries = [
+    { text: "Settings", icon: "cog", href: "/settings" },
+    { text: "Runs activity", icon: "pulse", href: "/activity" },
+    { text: "Storage usage", icon: "database", href: "/storage" },
+    user.is_admin && { text: "Admin", icon: "shield", href: nb_pending > 0 ? "/admin/requests" : "/admin", labelElement: pending_tag || undefined },
+  ].filter(Boolean);
+  const Item = appSider ? NavItem : MenuItem;
   const items = <>
-    <MenuItem text="Settings" icon="cog" href="/settings" onClick={navigate("/settings")}/>
-    <MenuItem text="Runs activity" icon="pulse" href="/activity" onClick={navigate("/activity")}/>
-    <MenuItem text="Storage usage" icon="database" href="/storage" onClick={navigate("/storage")}/>
-    {user.is_admin && <MenuItem
-      text="Admin"
-      icon="shield"
-      href={nb_pending > 0 ? "/admin/requests" : "/admin"}
-      onClick={navigate(nb_pending > 0 ? "/admin/requests" : "/admin")}
-      labelElement={pending_tag || undefined}
-    />}
-    <MenuItem text="Sign out" icon="log-out" onClick={logout}/>
+    {entries.map(({ href, ...entry }) => <Item key={href} {...entry} href={href} onClick={navigate(href)}/>)}
+    <Item text="Sign out" icon="log-out" onClick={logout}/>
   </>;
   const header = <UserProfileHeader>
     <Avatar src={avatarUrl} name={display_name} size="36px" alt=""/>
@@ -277,33 +251,14 @@ const UserMenu = ({ user, logout, avatar_url_template, appSider = false }) => {
       <Button variant="minimal" aria-label={`${display_name}: your account`} style={{ padding: `0 ${spacing.sm}` }}>{trigger}</Button>
     </PopoverNext>;
 
-  return (
-    <UserMenuItemWrapper>
-      <MenuItem
-        text={trigger}
-        popoverProps={{
-          usePortal: true,
-          hoverCloseDelay: 1000,
-          transitionDuration: 200,
-          // MenuItem's submenu already stays within the viewport
-          placement: "right-start",
-          popoverClassName: "user-menu-popover"
-        }}
-        style={{ 
-          padding: `${spacing.sm} ${spacing.md}`,
-          background: "transparent",
-          border: "none",
-          borderRadius: borders.radius.md
-        }}
-        className="user-menu-trigger"
-      >
-        <UserDropdownMenu>
-          {header}
-          {items}
-        </UserDropdownMenu>
-      </MenuItem>
-    </UserMenuItemWrapper>
-  );
+  return <NavDisclosure
+    text={trigger}
+    title={`${display_name}: your account`}
+    aria-label={`${display_name}: your account`}
+    panelClassName="user-menu-popover"
+    content={<UserDropdownMenu>{header}<NavPanelList>{items}</NavPanelList></UserDropdownMenu>}
+    className="user-menu-trigger"
+  />;
 };
 
 
@@ -324,7 +279,7 @@ const LoginButton = ({ user, appSider }) => {
     ? { icon: user.reason === "user_pending" ? "time" : "blocked-person", intent: user.reason === "user_pending" ? Intent.WARNING : Intent.DANGER, text: user.reason === "user_pending" ? "Account pending" : "Account disabled", title: user.error || reason_messages[user.reason] }
     : { icon: "log-in", intent: Intent.PRIMARY, text: "Sign in" };
   return appSider
-    ? <MenuItem {...button_props} href={href} onClick={onClick}/>
+    ? <NavItem {...button_props} href={href} onClick={onClick}/>
     : <AnchorButton {...button_props} href={href} onClick={onClick}/>;
 };
 

@@ -480,9 +480,9 @@ DEFINITIONS = {
     label="Other image hosts", group='web_app', placeholder="badges.example.com", check=_check_hosts,
   ),
   'web.proxy_verify_tls': Definition(
-    "Whether the server checks the TLS certificates of the hosts it calls for the web app: images through its proxy (avatars, CI badges) and qaboard.yaml's webhooks. Off by default, as internal hosts often have certificates the server doesn't trust: before turning it on, make sure the backend's image trusts your CA (its CA_CERT_URL build argument).",
+    "Whether the server checks the TLS certificates of the hosts it calls for the web app: images through its proxy (avatars, CI badges) and qaboard.yaml's webhooks. New servers' setup turns it on; older servers have it off, as internal hosts often have certificates the server doesn't trust: before turning it on, make sure the backend's image trusts your CA (its CA_CERT_URL build argument).",
     False, bool, env='QABOARD_PROXY_VERIFY_TLS', parse_env=env_flag,
-    label="Check the certificates of proxied hosts", group='web_app',
+    label="Check the certificates of proxied hosts", group='web_app', default_text="Off, but the setup of new servers turns it on",
   ),
   'web.maintainers_contact': Definition(
     "Whether admins wrote to QA-Board's maintainers from Admin → Overview (sent), or said no thanks (dismissed). Empty: the overview offers it. QA-Board sends them nothing by itself.",
@@ -523,6 +523,12 @@ DEFINITIONS = {
     [], list, label="Data folders", group='storage', placeholder="/mnt/nas/datasets",
     check=_check_data_folders, edited_in="Admin → Storage → Data folders",
     docs="/docs/backend-admin/storage#data-folders",
+  ),
+  'storage.data_roots_required': Definition(
+    "Data folders can only be added inside QABOARD_DATA_ROOTS: without it, none can be added, and those added before read nothing. Saved by the setup of new servers. Only the environment changes it: an admin's session can't turn it off.",
+    False, bool, env='QABOARD_DATA_ROOTS_REQUIRED', parse_env=env_flag,
+    label="Data folders need QABOARD_DATA_ROOTS", group='storage', edited_in="the server's environment (QABOARD_DATA_ROOTS_REQUIRED)",
+    default_text="Off, but the setup of new servers turns it on", docs="/docs/backend-admin/storage#data-folders",
   ),
   'metrics.skip_aggregation': Definition(
     "Projects whose commit lists don't show the batches' aggregated metrics (median, average): for projects with so many runs that computing them slows the lists down. Project ids, or their start, e.g. group/ for all the projects of a group. Commit pages still show them.",
@@ -595,6 +601,20 @@ def _tuning_runner_warning():
   return None
 
 
+def _data_roots_warning():
+  from . import config, data_folders
+  if config.data_roots:
+    outside = [p for p in data_folders.paths() if not data_folders.in_roots(data_folders._real(p))]
+    return f"Data folders outside it read nothing: {', '.join(outside)}." if outside else None
+  if data_folders.roots_required():
+    return ("Not set, and required on this server (storage.data_roots_required): data folders can't be added, and "
+            "those added before read nothing. Set it to the folders of your data.") if data_folders.paths() else None
+  if data_folders.paths():
+    return ("Not set: data folders can be anywhere but the system's and the server's own folders, so someone who takes over "
+            "an admin's session can add one and read what the server's account reads there. Set it to the folders of your data.")
+  return None
+
+
 def _redact_url(url):
   if not url:
     return None
@@ -662,6 +682,9 @@ SERVER_VARIABLES = [
 
   ServerVariable('QABOARD_STORAGE_ROOTS', "Storage roots", 'storage', "The folders where projects store their results. The server never writes, deletes or runs code outside them.",
                  BOUNDARY, _env('QABOARD_STORAGE_ROOTS'), default_text="/mnt/qaboard"),
+  ServerVariable('QABOARD_DATA_ROOTS', "Data folders' roots", 'storage', "Data folders (Admin → Storage → Data folders), that QA-Board reads but never changes, must be inside these folders.",
+                 BOUNDARY, _env('QABOARD_DATA_ROOTS'), default_text="Anywhere but the system's and the server's own folders",
+                 docs="/docs/backend-admin/storage#data-folders", warning=_data_roots_warning),
   ServerVariable('QABOARD_UPLOAD_ROOT', "Uploads folder", 'storage', "Where the server saves the files of runs that send them over HTTP, without a storage shared with it. Not set: /mnt/qaboard when the storage roots aren't set either and the server can write there. \"off\": the server doesn't accept files.",
                  BOUNDARY, lambda: _upload_root_text(), default_text="Off: the server doesn't accept files.", docs="/docs/backend-admin/uploads"),
   ServerVariable('QABOARD_SILENT_RUN_TIMEOUT_MINUTES', "Silent runs fail after", 'storage', "Runs that say they report every few minutes are failed when they stay silent this long, e.g. their machine was killed. 0: never.",

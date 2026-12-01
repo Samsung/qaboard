@@ -15,7 +15,7 @@ import { useSiteConfig } from "../hooks";
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { parseDate } from "../settings/format";
-import { Loading, QueryError } from "../settings/states";
+import { Loading, QueryError } from "../components/states";
 import { usePageTitle, join_title, project_name } from "../pageTitle";
 import { ProjectAdminTabs } from "./ProjectAdminTabs";
 import { projectSettingsQuery, saveGate } from "./api";

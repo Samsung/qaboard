@@ -7,7 +7,7 @@ description: "Did this commit make things better, and where? The Summary, the Me
 Did this commit make things better, and where? The three **Metrics** views of the [commit page](/docs/user-guide/commit-page)
 answer it from the top down: the **Summary** for the big picture, the **Metrics Diff** for the runs that changed, the
 **Metrics Table** for each value against its target. Click **Metrics** in the sidebar, then switch between
-**Summary**, **Table** and **Diff** at the top of the view; hover **Metrics** to go straight to one. The **Docs** and
+**Summary**, **Table** and **Diff** at the top of the view; the arrow ▸ next to **Metrics** goes straight to one. The **Docs** and
 **Script** buttons next to **Export** link here and give a script to read or add metrics to the runs shown.
 
 When the runs have no metrics yet, besides how long they took, the view says how to add some: return them from your code,
@@ -50,15 +50,17 @@ The verdict: int8 isn't ready to ship. The next commits fix the indoor slice: se
 [detection use case](/docs/use-cases/detection-eval).
 
 ## Summary {/* #summary */}
-For each **summary metric**:
+A table with a row per **summary metric**:
 
-- the new runs' **median**, and the reference's, with the change in percent, green when it improves, red when it gets
-  worse;
-- when the metric has a [target](#targets), a bar with the share of runs that meet it, for each side;
-- box plots of the new and reference values, over the target's zone in green and red.
+- the new runs' **median**, then its change vs the reference's median in percent, green when it improves, red when it
+  gets worse, and the reference's median;
+- when the metric has a [target](#targets), how many runs miss it: a quiet ✓ when they all meet it, in red otherwise
+  (e.g. *3 of 8 miss ≥ 32 dB*), with the reference's count under it unless both sides meet it;
+- box plots of the new and reference values, a lane each in their colors, over the target's zone in green and red.
 
-Hover a median for its exact value and the number of runs, the change for which way is better, and a box plot for its
-quartiles, mean and whiskers.
+Hover a metric's name for its full name, its description and which way is better, a median for its exact value and
+the number of runs, the target for the share of each side's runs that meet it, and a box plot for its quartiles, mean
+and whiskers. On the Trends page, `dashboard_breakdown_by_tag` draws a lane per tag of the inputs instead.
 
 Pick other metrics in the box at the top of the view. When the project doesn't choose its summary metrics, the
 Summary shows up to 8: those that changed the most vs the reference.

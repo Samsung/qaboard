@@ -2,7 +2,7 @@
  * The export dialog: the web app names the runs, the server previews what the export does, then exports.
  * Run with: cd webapp && npm test -- ExportPlugin
  */
-import { screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
 import { ExportPlugin } from '../ExportPlugin';
@@ -57,7 +57,8 @@ const open = (props, options) => {
   </HistoryRouter>, options);
   fireEvent.click(screen.getByRole('button', { name: 'Export files' }));
 };
-const moreOptions = () => fireEvent.click(screen.getByRole('button', { name: /More options/ }));
+// the dialog loads lazily: the first test to open it waits for it
+const moreOptions = async () => fireEvent.click(await screen.findByRole('button', { name: /More options/ }));
 
 describe('ExportPlugin', () => {
   beforeEach(() => usePrefsStore.setState({ exportLast: {}, exportPresets: [] }));
@@ -134,7 +135,7 @@ describe('ExportPlugin', () => {
           unreadable: [{ side: 'reference', error: "Permission denied: '/runs/ref/out.png'" }] } })
       : plan() });
     open();
-    moreOptions();
+    await moreOptions();
     fireEvent.click(await screen.findByRole('radio', { name: 'Copies' }));
     expect(await screen.findByText("You can't write in this folder")).toBeInTheDocument();
     expect(screen.getByText("Your account can't read some runs' files")).toBeInTheDocument();
@@ -258,7 +259,7 @@ describe('ExportPlugin', () => {
     expect(await screen.findByText('4 paths are too long for Windows')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Export 4 files' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: /Turn off Windows-compatible names/ }));
-    moreOptions();
+    await moreOptions();
     expect(screen.getByRole('checkbox', { name: 'Windows-compatible names' })).not.toBeChecked();
     expect(screen.getByRole('button', { name: /More options/ })).toHaveTextContent('1 changed');
     // the preview comes back without the problem
@@ -343,7 +344,8 @@ describe('ExportPlugin', () => {
     await waitFor(() => expect(previews(fetch).at(-1)?.runs.map(r => r.fields.settings)).toEqual(['night', 'day']));
   });
 
-  it("starts with the last export's settings, saves presets, and disables those that don't fit", async () => {
+  // Two tests, not one: together they ran over the 5 s limit on CI's slower machines
+  it("starts with the last export's settings and saves presets", async () => {
     server();
     usePrefsStore.setState({ exportLast: { p: { template: '{side}/{input}__{file}', separator: '_', files: '*.tif', windows: false } } });
     open();
@@ -355,11 +357,17 @@ describe('ExportPlugin', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Only for this project' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(usePrefsStore.getState().exportPresets).toMatchObject([{ name: 'For my script', project: 'p', settings: { files: '*.tif', windows: false } }]);
+  });
+
+  it("applies presets, and disables those that don't fit", async () => {
+    server();
+    usePrefsStore.getState().saveExportPreset({ name: 'For my script', project: 'p', settings: { template: '{side}/{input}__{file}', separator: '_', files: '*.tif', windows: false } });
+    open();
     // another layout, then the preset again
-    fireEvent.click(screen.getByRole('radio', { name: 'One folder' }));
+    fireEvent.click(await screen.findByRole('radio', { name: 'One folder' }));
     expect(screen.getByLabelText('Template')).toHaveValue('{input}__{settings}__{file}__{region}__{side}');
     // a preset whose names don't tell new and reference apart doesn't fit, and says why
-    usePrefsStore.getState().saveExportPreset({ name: 'No side', project: null, settings: { template: '{input}__{file}', separator: '_' } });
+    act(() => usePrefsStore.getState().saveExportPreset({ name: 'No side', project: null, settings: { template: '{input}__{file}', separator: '_' } }));
     fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
     const no_side = await screen.findByRole('menuitem', { name: /No side/ });
     expect(no_side).toHaveAttribute('aria-disabled', 'true');

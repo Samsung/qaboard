@@ -210,28 +210,33 @@ const SelectBatchesNav = ({ commit, onChange, batch, milestone_batches, compact 
         endIcon="caret-down"
         size="small"
         variant="minimal"
-        aria-label={`Batch: ${selectedBatch?.title ?? pretty_label(batch)}`}
         disabled={!has_batches}
         style={{ maxWidth: '100%', minWidth: 0 }}
       >
+        {/* named by what it shows (WCAG 2.5.3), after what it picks */}
+        <span className="qa-sr-only">Batch: </span>
         {selectedBatch ? <BatchLine item={selectedBatch}/>
           : <span className={loading ? Classes.SKELETON : Classes.TEXT_MUTED}>{pretty_label(batch)}{loading ? '' : ' (no results)'}</span>}
       </Button> : <Button
         endIcon="double-caret-vertical"
-        aria-label={`Batch: ${selectedBatch?.title ?? pretty_label(batch)}`}
         disabled={!has_batches}
         style={{ maxWidth: 'var(--batch-select-max-width, 360px)', marginLeft: '5px' }}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '8px', lineHeight: '1.3', width: '100%' }}>
-          <div style={{ flex: 1, textAlign: 'left' }}>
+        <span className="qa-sr-only">Batch: </span>
+        {/* one line, as high as the bar's other controls: the batch, its runs, who started it */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '8px', width: '100%', minWidth: 0 }}>
+          <div style={{ flex: '0 1 auto', minWidth: 0, textAlign: 'left' }}>
             {selectedBatch
-              ? <BatchLabel item={selectedBatch} />
+              ? <span style={{ display: 'flex', alignItems: 'baseline', minWidth: 0 }}>
+                  {selectedBatch.is_milestone && <Icon icon="star" size={12} color={Colors.GOLD5} title="Milestone" style={{ marginRight: '4px', flex: 'none' }}/>}
+                  <BatchLine item={selectedBatch} />
+                </span>
               : loading
                 ? <div className={Classes.SKELETON}>{pretty_label(batch)}</div>
                 : <div className={Classes.TEXT_MUTED}>{pretty_label(batch)} (no results)</div>
             }
           </div>
-          {selectedBatch && <Username item={selectedBatch} style={{ marginRight: '8px' }} />}
+          {selectedBatch && <Username item={selectedBatch} style={{ marginRight: '4px' }} />}
         </div>
       </Button>}
     </Select>

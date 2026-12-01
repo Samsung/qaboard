@@ -500,8 +500,7 @@ class TestLogArtifact(unittest.TestCase):
       self.assertEqual(target, folder / 'sharpness' / 'map.png')
       self.assertEqual(target.read_bytes(), b'PNG')
       method, url = request.call_args[0]
-      self.assertEqual((method, url), ('GET', 'https://qaboard/api/v1/output/1/manifest'))
-      self.assertEqual(request.call_args[1]['params'], {'refresh': '1'})
+      self.assertEqual((method, url), ('POST', 'https://qaboard/api/v1/output/1/manifest'))
       self.assertEqual(request.call_args[1]['headers'], {'Authorization': 'Bearer tok'})
       # bytes are written; nothing is overwritten unless asked
       with mock.patch('requests.Session.request', return_value=refreshed):

@@ -1,4 +1,5 @@
 import { Fragment, memo, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { is_running } from "../runStatus";
 import { useInView } from 'react-intersection-observer'
 import { keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FullScreen, useFullScreenHandle } from "react-full-screen";
@@ -18,7 +19,8 @@ import {
 import { OutputViewer } from "./OutputViewer";
 import { config_visualizations } from "./controls";
 import { is_visualization_shown, run_shown, with_run_files } from "./runView";
-import { MetricsTags } from "../components/metrics";
+import { MetricsTags, card_metric_keys } from "../components/metrics";
+import { is_junit } from "./fileTypes";
 import { ConfigurationsTags, OutputTags, PlatformTag, StatusTag, RunBadges, style_skeleton } from '../components/tags'
 import { runTime } from '../components/RunInfoMenu'
 import { RunName } from '../components/runNames'
@@ -169,6 +171,9 @@ const CompactHeader = styled.div`
 const configuration_popover_style = { padding: 8, maxWidth: 600 };
 // like the batch Summary's "Logged series" (SeriesComparison.jsx)
 const automatic_heading_style = { margin: "14px 0 4px", fontSize: 14 };
+
+// The metrics junit_metrics() gives a report (qaboard/junit.py): in the group "Tests", or "Tests/<report>"
+const is_tests_metric = info => !!info?.group && (info.group === 'Tests' || info.group.startsWith('Tests/'));
 
 const OutputHeader = ({ project, commit, output, output_ref, type, manifests, style, prefix, viewable, compact }) => {
   const tags = <OutputTags
@@ -419,7 +424,7 @@ const OutputCard = memo(function OutputCard(props) {
   }
 
 
-  if (!output_new || (output_new.is_pending && !output_new.is_running))
+  if (!output_new || (output_new.is_pending && !is_running(output_new)))
     return <span key="loading" />
 
   const style = {
@@ -609,13 +614,17 @@ const OutputCard = memo(function OutputCard(props) {
     />
   } else {
     const { main_metrics, available_metrics } = metrics ?? {};
+    // a JUnit report shows its tests' counts and time in tiles: the card's tags don't say them again
+    const shows_junit = views.some(view => is_shown(view) && is_junit(view.path));
+    const card_keys = card_metric_keys(main_metrics, available_metrics ?? {}, output_new.metrics ?? {});
+    const tag_keys = shows_junit ? card_keys.filter(key => !is_tests_metric(available_metrics?.[key])) : card_keys;
     content = <>
       {/* with one reference shown, the metrics' tags and their change; with more, a line per run and its matrices */}
       {several_shown(sides)
         ? <RunComparison key="content-comparison" sides={sides} output_new={output_new} output_ref={output_ref} metrics={metrics}/>
-        : <MetricsTags
+        : tag_keys.length > 0 && <MetricsTags
             key="content-metrics-tags"
-            selected_metrics={main_metrics}
+            selected_metrics={tag_keys}
             available_metrics={available_metrics}
             metrics_new={output_new.metrics ?? {}}
             added_metrics={output_new.added_metrics}
@@ -641,7 +650,7 @@ const OutputCard = memo(function OutputCard(props) {
     minWidth: 'min-content',
     marginBottom: "250px !important",
   }
-  const maybe_style_skeleton = output_new.is_running ? style_skeleton : {};
+  const maybe_style_skeleton = is_running(output_new) ? style_skeleton : {};
 
   return <div style={container_style} className="output-card" data-output-id={output_new.id} ref={in_view_ref}>
     <FullScreenableSlimCard
@@ -688,7 +697,7 @@ const OutputCard = memo(function OutputCard(props) {
         type={type}
         style={condensed_header_style}
         compact={compact}
-        prefix={output_new.is_running && <StatusTag output={output_new} style={compact ? undefined : { marginRight: '5px' }}/>}
+        prefix={is_running(output_new) && <StatusTag output={output_new} style={compact ? undefined : { marginRight: '5px' }}/>}
       />}
       {/* History shows cards as hover previews, without a logs view */}
       {output_new.is_failed && (no_header

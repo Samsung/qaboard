@@ -3,7 +3,10 @@ Runs the jobs: `qaboard-admin jobs worker`, started by the backend's container n
 
 - Two lanes: maintenance jobs (hard deletes, cleanups... they can take hours) run one at a time, and users' jobs
   (kinds.INTERACTIVE, e.g. deleting their runs from "Storage usage") run next to them, so users don't wait.
-- Starts the jobs of schedules when they're due, and keeps the storage usage up to date (backend/storage_usage.py).
+- Housekeeping runs in a thread of its own, so long jobs don't hold it back: it queues again the jobs of dead workers,
+  fails silent runs, starts the jobs of schedules when they're due, keeps the storage usage up to date
+  (backend/storage_usage.py)...
+- Hourly, deletes old jobs' errors and what connected apps no longer need (oauth.clean_up).
 - Several workers can run (e.g. one per replica): the database decides who runs what.
 - On SIGTERM (deploys), running jobs stop at their next check and are queued again: they resume later.
 - A heartbeat says it's alive: if it's killed, its jobs are queued again after a few minutes (queue.STALE_AFTER).
@@ -23,7 +26,8 @@ from sqlalchemy import update, text
 from ..database import db_session, engine
 from ..models import Job, JobWorker, JobSchedule
 from . import queue, alerts
-from .. import bucket_moves, heartbeats, uploads
+from .. import bucket_moves, heartbeats, uploads, oauth
+from ..notifications import batches as batch_notifications
 from .report import utcnow
 
 logger = logging.getLogger(__name__)
@@ -135,11 +139,24 @@ class Worker:
     except Exception as e:
       db_session.rollback()
       logger.warning("worker %s: could not fail the silent runs: %s", self.id, e)
+    try:
+      batch_notifications.fail_stale_sending(db_session)
+    except Exception as e:
+      db_session.rollback()
+      logger.warning("worker %s: could not fail the notifications left sending: %s", self.id, e)
     queue.run_due_schedules()
     now = utcnow()
     if not self.purged_at or (now - self.purged_at).total_seconds() > PURGE_EVERY:
       queue.purge_old_errors(now)
       self.purged_at = now
+      try:
+        deleted = oauth.clean_up(now)
+        db_session.commit()
+        if any(deleted.values()):
+          logger.info("worker %s: deleted what connected apps no longer need: %s", self.id, deleted, extra=deleted)
+      except Exception as e:
+        db_session.rollback()
+        logger.warning("worker %s: could not clean up the connected apps' tokens: %s", self.id, e)
     if not self.swept_at or (now - self.swept_at).total_seconds() > SWEEP_EVERY:
       self.swept_at = now
       try:
@@ -188,10 +205,20 @@ class Worker:
       db_session.remove()
     return True
 
+  def housekeeping_loop(self):
+    while not self.stopping():
+      try:
+        self.housekeeping()
+      except Exception as e:
+        # e.g. the database restarts: we try again
+        logger.error("worker %s: housekeeping failed, trying again", self.id, exc_info=True)
+        alerts.capture_exception(e)
+      finally:
+        db_session.remove()
+      self.stop_event.wait(self.poll_seconds)
+
   def tick(self, lanes=('maintenance', 'interactive')):
-    """Housekeeping, then the next job of each lane. Returns whether a job ran."""
-    if 'maintenance' in lanes:
-      self.housekeeping()
+    """The next job of each lane. Returns whether a job ran."""
     ran = False
     for lane in lanes:
       ran = self.run_next(lane) or ran
@@ -200,6 +227,8 @@ class Worker:
   def lane_loop(self, lanes, once=False):
     while not self.stopping():
       try:
+        if once:
+          self.housekeeping()  # else in its own thread: housekeeping_loop
         ran = self.tick(lanes)
       except Exception as e:
         # e.g. the database restarts: we try again
@@ -233,13 +262,14 @@ class Worker:
         self.lane_loop(('maintenance', 'interactive'), once=True)
         self.move_files()
       else:
-        interactive = threading.Thread(target=self.lane_loop, args=(('interactive',),), daemon=True)
-        interactive.start()
-        files = threading.Thread(target=self.files_loop, daemon=True)
-        files.start()
+        threads = [threading.Thread(target=self.lane_loop, args=(('interactive',),), daemon=True),
+                   threading.Thread(target=self.housekeeping_loop, daemon=True),
+                   threading.Thread(target=self.files_loop, daemon=True)]
+        for thread in threads:
+          thread.start()
         self.lane_loop(('maintenance',))
-        interactive.join(timeout=120)
-        files.join(timeout=120)
+        for thread in threads:
+          thread.join(timeout=120)
     finally:
       self.stop_event.set()
       try:

@@ -397,7 +397,7 @@ def read_marker(folder: Path) -> dict[str, Any] | None:
 @click.option('--root', 'repository_root', is_flag=True, help="Print the folder of the repository, not the project's.")
 def fetch_artifacts(project, commit, repository_root):
   """
-  Downloads a commit's artifacts from QA-Board, once per cache ($QABOARD_ARTIFACTS_CACHE), and prints their folder.
+  Download a commit's artifacts from QA-Board, once per cache ($QABOARD_ARTIFACTS_CACHE), and print their folder.
   For pods and machines without the storage the server keeps them in: cd "$(qa fetch-artifacts --project P --commit C)"
   """
   from .api import qaboard_url

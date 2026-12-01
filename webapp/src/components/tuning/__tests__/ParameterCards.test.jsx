@@ -94,6 +94,19 @@ describe('ParameterCards', () => {
     expect(within(card_of('a.png · base')).queryByText(/parameter sets/)).toBeNull();
   });
 
+  it('keeps long values in their card: no segments, cut in the middle, the full value in the tooltip', () => {
+    // a command line tried on both images, with a threshold
+    const long = n => `--pipeline full --denoise nlm --sharpen unsharp --tonemap filmic --gamma 2.2 --variant ${n}`;
+    show(['a.png', 'b.png'].flatMap(input => [1, 2].flatMap(variant => [1, 2, 3].map(t => run(input, { args: long(variant), t }, { psnr: t })))));
+    const control = within(card_of('a.png · base')).getByTestId('parameter-args');
+    const select = within(control).getByRole('combobox', { name: 'args' });
+    expect(select).toHaveAttribute('title', long(1));
+    const labels = within(select).getAllByRole('option').map(o => o.textContent);
+    expect(labels.every(l => l.length <= 48)).toBe(true);
+    // what tells them apart
+    expect(labels).toEqual(['…--variant 1', '…--variant 2']);
+  });
+
   it('opens on a test once, then forgets it', () => {
     history.replace('/isp/denoise/commit/c0ffee?by_parameters=1&test=b.png%20%C2%B7%20base');
     const scrolled = [];

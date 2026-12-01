@@ -8,7 +8,7 @@ import { useLocation } from "react-router";
 import { http, errorMessage } from "../api/http";
 import { history, Link } from "../router";
 import { PageShell, RequireLogin } from "../components/PageShell";
-import { Loading } from "../settings/states";
+import { Loading } from "../components/states";
 import { ScopeTags, Time } from "../settings/format";
 
 

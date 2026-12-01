@@ -27,6 +27,8 @@ def finish(user, provider_id: str, subject: Optional[str] = None, email: Optiona
   try:
     with db_session.begin_nested():
       groups = sync_groups(user, provider_id, claims).groups
+      # a sign-in reads them fresh: see backend/access/refresh.py
+      user.groups_refreshed_at = utcnow()
   except Exception as e:
     # a sign-in never fails because of groups: the memberships stay as they were
     logger.warning("Could not update the groups of %s: %s: %s", user.user_name, type(e).__name__, e)

@@ -108,6 +108,9 @@ def empty_database(app, monkeypatch, request):
   # the admin overview keeps its usage-based items for a few minutes, Admin > Usage its tables
   admin.usage_items.cache_clear()
   usage.cached_usage.cache_clear()
+  # the Inputs page's facets: the next test's inputs have the same ids (RESTART IDENTITY)
+  from backend import input_catalog
+  input_catalog.cached_facets.cache_clear()
 
 
 @pytest.fixture

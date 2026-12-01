@@ -14,7 +14,7 @@ import { toaster } from "../toaster";
 import { history, Link } from "../router";
 import { PageShell, RequireLogin } from "../components/PageShell";
 import { Time } from "../settings/format";
-import { Loading, QueryError } from "../settings/states";
+import { Loading, QueryError } from "../components/states";
 import { useSubmissionStatus, whereItRuns } from "../components/logs/submissions";
 import { JobDialog, ScheduleDialog } from "../admin/JobForm";
 import { overviewQuery, itemsQuery, runsQuery, failRuns, stopBatch, items_page_size, runs_page_size, match_keys } from "./api";

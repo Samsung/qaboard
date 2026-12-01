@@ -19,22 +19,19 @@ import { MetricsSummary, MetricSelect } from "./components/metrics";
 import { CommitWarningMessages, BatchStatusMessages } from "./components/messages";
 
 import { TableCompare, TableKpi } from "./components/tables";
-import { BatchLogs } from "./components/BatchLogs";
 import { CommitParameters } from "./components/Parameters";
 import { OutputCardsList } from "./viewers/OutputCardsList";
 import { useComparison, useRefreshCommit, useSelected, useSiteConfig, useUser, updateSelected } from "./hooks";
 import { useDynamicOptions } from "./useDynamicOptions";
 
 
-import { TuningForm } from "./components/tuning/forms";
-import { BatchesEditor } from "./components/tuning/BatchesEditor";
-import TuningAnalysis from "./components/tuning/TuningAnalysis";
 import TuningBanner from "./components/tuning/TuningBanner";
 import { explorable } from "./components/tuning/explore";
 import { usePrefillLink } from "./components/tuning/LinkPrefill";
 import { useViewerControls, controls_changes, controls_defaults, config_visualizations } from "./viewers/controls";
 import { started_from_code } from "./viewers/runView";
 import { ExportPlugin } from "./plugins/ExportPlugin";
+import EmptyLoading from "./components/EmptyLoading";
 import { LegacyExportPlugin } from "./plugins/LegacyExportPlugin";
 import { ScriptPlugin } from "./plugins/ScriptPlugin";
 import { humanFileSize, file_options as file_options_list, bit_accuracy_url_defaults } from "./viewers/bit_accuracy/utils";
@@ -59,10 +56,17 @@ import { batch_facts, has_result_metrics, is_metrics_view } from "./defaultViews
 import { default_sort_order } from "./selectors/sorting";
 import { several_shown } from "./comparison/sides";
 import { usePrefsStore } from "./stores/prefs";
+import { ViewLoading } from "./components/states";
 
 // what the runs logged while they ran, all on the same plots: Plotly is only loaded for batches that have some
 const SeriesComparison = lazy(() => import("./viewers/SeriesComparison"));
 const LocalChangesView = lazy(() => import("./components/LocalChanges/LocalChangesView"));
+// The views only some people open (editing batches, Run Tests / Tuning, Logs, Tuning Analysis) load when they're shown:
+// the default views don't download them (with yaml, the log viewer...)
+const BatchesEditor = lazy(() => import("./components/tuning/BatchesEditor").then(module => ({ default: module.BatchesEditor })));
+const TuningForm = lazy(() => import("./components/tuning/forms").then(module => ({ default: module.TuningForm })));
+const BatchLogs = lazy(() => import("./components/BatchLogs").then(module => ({ default: module.BatchLogs })));
+const TuningAnalysis = lazy(() => import("./components/tuning/TuningAnalysis"));
 
 
 // Every view of the commit: its title (and maybe a few muted details) on one row above its content
@@ -343,7 +347,7 @@ const CiCommitResults = () => {
       />;
     } else if (!new_commit.is_loaded) {
       hidden_views = [...results_views, 'parameters'];
-      commit_state = <NonIdealState icon={<Spinner/>} title="Loading the commit's results…"/>;
+      commit_state = <ViewLoading label="Loading the commit's results"/>;
     } else {
       hidden_views = results_views;
       commit_state = <NonIdealState
@@ -516,15 +520,17 @@ const CiCommitResults = () => {
             {views.includes('groups') && <ViewSection style={{ width: 'auto', minWidth: 0 }}>
               <ViewTitle title="Available Tests"/>
               <PrivateContent enabled={true}>
-                <BatchesEditor
-                  project={project}
-                  git={git}
-                  web_url={(git?.web_url || git?.path_with_namespace) ? project_web_url(project_data) : undefined}
-                  commit={new_commit}
-                  config={config}
-                  available_tests_files={available_tests_files}
-                  docs_root={docs_root}
-                />
+                <Suspense fallback={<EmptyLoading/>}>
+                  <BatchesEditor
+                    project={project}
+                    git={git}
+                    web_url={(git?.web_url || git?.path_with_namespace) ? project_web_url(project_data) : undefined}
+                    commit={new_commit}
+                    config={config}
+                    available_tests_files={available_tests_files}
+                    docs_root={docs_root}
+                  />
+                </Suspense>
               </PrivateContent>
             </ViewSection>}
 
@@ -541,16 +547,18 @@ const CiCommitResults = () => {
                   />
                 : <Card>
                   <PrivateContent enabled={true}>
-                    <TuningForm
-                    project={project}
-                    git={git}
-                    config={config}
-                    metrics={metrics}
-                    commit={new_commit}
-                    available_tests_files={available_tests_files}
-                    repo_file_url={repo_file_url}
-                    web_url={(git?.web_url || git?.path_with_namespace) ? project_web_url(project_data) : undefined}
-                    />
+                    <Suspense fallback={<EmptyLoading/>}>
+                      <TuningForm
+                      project={project}
+                      git={git}
+                      config={config}
+                      metrics={metrics}
+                      commit={new_commit}
+                      available_tests_files={available_tests_files}
+                      repo_file_url={repo_file_url}
+                      web_url={(git?.web_url || git?.path_with_namespace) ? project_web_url(project_data) : undefined}
+                      />
+                    </Suspense>
                   </PrivateContent>
                 </Card>}
             </ViewSection>}
@@ -558,15 +566,17 @@ const CiCommitResults = () => {
             {/* as wide as the page, not as its widest log line or run configuration */}
             {views.includes('logs') && <ViewSection style={{ width: 'auto', minWidth: 0 }}>
                 <ViewTitle title="Logs"/>
-                <BatchLogs
-                  project={new_project}
-                  commit={new_commit}
-                  batch={new_batch}
-                  ref_batch={ref_batch}
-                  available_tests_files={available_tests_files}
-                  repo_file_url={repo_file_url}
-                  batch_label={new_batch.label}
-                />
+                <Suspense fallback={<EmptyLoading/>}>
+                  <BatchLogs
+                    project={new_project}
+                    commit={new_commit}
+                    batch={new_batch}
+                    ref_batch={ref_batch}
+                    available_tests_files={available_tests_files}
+                    repo_file_url={repo_file_url}
+                    batch_label={new_batch.label}
+                  />
+                </Suspense>
              </ViewSection>}
 
             {views.includes('output-list') && <ViewSection>
@@ -600,14 +610,16 @@ const CiCommitResults = () => {
             {views.includes('optimization') && <ViewSection>
               <ViewTitle title="Tuning Analysis"/>
               <Card>
-                <TuningAnalysis
-                  project={new_project}
-                  commit={new_commit}
-                  commit_id={new_commit?.id}
-                  available_metrics={available_metrics}
-                  selected_metrics={selected_metrics_keys}
-                  batch={new_batch}
-                />
+                <Suspense fallback={<EmptyLoading/>}>
+                  <TuningAnalysis
+                    project={new_project}
+                    commit={new_commit}
+                    commit_id={new_commit?.id}
+                    available_metrics={available_metrics}
+                    selected_metrics={selected_metrics_keys}
+                    batch={new_batch}
+                  />
+                </Suspense>
               </Card>
              </ViewSection>}
 

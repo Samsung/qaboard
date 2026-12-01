@@ -10,7 +10,7 @@ import { errorMessage } from "../api/http";
 import { useSelected } from "../selection";
 import { useSiteConfig, useUser } from "../hooks";
 import { usePageTitle, join_title, project_name } from "../pageTitle";
-import { Loading, QueryError } from "../settings/states";
+import { Loading, QueryError } from "../components/states";
 import { docsUrl } from "../admin/settings/SettingRow";
 import { ProjectAdminTabs, project_admin_pages } from "./ProjectAdminTabs";
 import { project_audit_page } from "./api";

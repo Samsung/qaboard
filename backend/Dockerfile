@@ -4,7 +4,7 @@
 # Stages:
 # - base: Python, git, the shared libraries the dependencies link to, uv
 # - build-deps: + compilers and headers, the Python dependencies (some are compiled: uwsgi, lxml, xmlsec, python-ldap, psycopg2)
-# - site: site-specific packages (QABOARD_EXTRA, CDE_PACKAGE)
+# - site: site-specific packages (QABOARD_EXTRA, CDE_PACKAGE) and their dependencies the backend doesn't have
 # - dev: used by development.yml, which mounts the code: the compilers stay, for `uv run`
 # - production (default): base + the dependencies + the code, without the compilers and headers
 # Named build context:
@@ -157,8 +157,11 @@ RUN --mount=type=ssh \
 
 
 # Install the site package (QABOARD_EXTRA=mysite: qaboard-site-mysite, in the site-config context's cli/) in its own
-# stage: it's installed again only when the site's folder or the args change, not with each change of the code
-FROM base AS site
+# stage: it's installed again only when the site's folder, the args or the backend's dependencies change, not with
+# each change of the code. With their dependencies (e.g. cde's pandas), pinned to the versions the backend has
+# (constraints), and without those the backend already has: /opt/site-packages comes first on PYTHONPATH, it must not
+# shadow the backend's packages.
+FROM build-deps AS site
 WORKDIR /qaboard/backend
 ARG QABOARD_EXTRA=""
 ARG CDE_PACKAGE=""
@@ -175,8 +178,10 @@ RUN --mount=type=ssh \
       fi; \
       ## Cannot work as uv requires to resolve even extras...
       # uv sync --extra "$QABOARD_EXTRA" --refresh-package qaboard; \
-      uv pip install --no-deps --target /opt/site-packages \
-        "qaboard-site-$QABOARD_EXTRA @ file:///qaboard/site-config/cli" ${CDE_PACKAGE:+"$CDE_PACKAGE"}; \
+      uv pip freeze --python /usr/local/bin/python | grep -E '^[A-Za-z0-9_.-]+==' > /tmp/backend-packages.txt && \
+      uv pip install --python /usr/local/bin/python --target /opt/site-packages --constraint /tmp/backend-packages.txt \
+        "qaboard-site-$QABOARD_EXTRA @ file:///qaboard/site-config/cli" ${CDE_PACKAGE:+"$CDE_PACKAGE"} && \
+      uv pip uninstall --python /usr/local/bin/python --target /opt/site-packages $(cut -d= -f1 /tmp/backend-packages.txt); \
     fi
 
 
@@ -224,6 +229,12 @@ COPY --from=site /opt/site-packages /opt/site-packages
 ENV PYTHONPATH="/opt/site-packages:${PYTHONPATH}"
 ARG QABOARD_EXTRA=""
 ARG CDE_PACKAGE=""
+# The site's plugins and cde import: else the image builds, and the server silently goes without them (e.g. raw
+# images read with Pillow, no thumbnails), when a dependency is missing
+RUN if [ -n "$QABOARD_EXTRA" ]; then \
+      python -c "from importlib.metadata import entry_points; [ep.load() for group in ('qaboard.site', 'qaboard.hooks', 'qaboard.annotations', 'qaboard.thumbnails') for ep in entry_points(group=group)]"; \
+    fi && \
+    if [ -n "$CDE_PACKAGE" ]; then python -c "import cde.image"; fi
 # Useful if we need to dev...
 ENV CDE_PACKAGE=${CDE_PACKAGE}
 ENV QABOARD_EXTRA=${QABOARD_EXTRA}

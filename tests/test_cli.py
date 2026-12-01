@@ -1,6 +1,7 @@
 import os
 import shutil
 import json
+import re
 from importlib import import_module, reload
 from pathlib import Path
 
@@ -90,6 +91,21 @@ class TestQaCli(unittest.TestCase):
     assert result.exit_code == 0
     # joblib's n_jobs=-1 uses all CPUs
     assert '-1=one per CPU' in ' '.join(result.output.split())
+    # options by section, each runner's apart, each option once
+    qa_module = import_module('qaboard.qa')
+    titles = [title for title, *_ in qa_module.BATCH_HELP_SECTIONS]
+    lines = result.output.splitlines()
+    self.assertEqual([line[:-1] for line in lines if line[:-1] in titles], titles)
+    self.assertIn('Options:', lines)
+    self.assertLess(lines.index('LSF runner (--runner lsf):'), next(i for i, line in enumerate(lines) if line.strip().startswith('--lsf-queue')))
+    command = qa_module.qa.commands['batch']
+    in_sections = [name for _, names, *_ in qa_module.BATCH_HELP_SECTIONS for name in names]
+    self.assertEqual(len(in_sections), len(set(in_sections)))
+    self.assertLessEqual(set(in_sections), {p.name for p in command.params})
+    for param in command.params:
+      if isinstance(param, click.Option) and not param.hidden:
+        row = re.compile(rf'^  (-[\w-]+, )*{re.escape(max(param.opts, key=len))}( |$)')
+        self.assertEqual(sum(bool(row.match(line)) for line in lines), 1, param.opts)
 
   def test_run(self):
     result = self.qa('run', '-i', 'cli_tests/a.jpg', 'echo "{input_path} => {output_dir}"')
@@ -570,6 +586,30 @@ class TestQaCli(unittest.TestCase):
     assert result.exit_code == 0, result.output
     assert sent and all(s == {} for s in sent), sent
 
+  def test_runs_say_when_their_commit_lacks_their_input(self):
+    """Inputs in the repository (a relative database) that aren't committed: qa warns, and tells the server"""
+    import sys
+    import tempfile
+    from unittest import mock
+    sent = []
+    def notify(**kwargs):
+      if 'input_git' in (kwargs.get('data') or {}):
+        sent.append(kwargs['data']['input_git'])
+      return None
+    untracked = Path('cli_tests/untracked.jpg')
+    shutil.copy('cli_tests/a.jpg', untracked)
+    self.addCleanup(untracked.unlink)
+    with tempfile.TemporaryDirectory() as storage, self.bit_accuracy_env(storage, QA_OFFLINE='false', QABOARD_URL='http://127.0.0.1:9'):
+      self.qa('get', 'project') # loads the modules we patch
+      with mock.patch.object(sys.modules['qaboard.qa'], 'notify_qa_database', side_effect=notify):
+        committed = self.qa('--share', 'run', '-i', 'cli_tests/a.jpg', 'echo hi', reload_modules=False)
+        new = self.qa('--share', 'run', '-i', str(untracked), 'echo hi', reload_modules=False)
+    assert committed.exit_code == 0 and new.exit_code == 0, (committed.output, new.output)
+    assert "can't be reproduced" not in committed.output
+    assert "untracked.jpg isn't committed" in new.output and "can't be reproduced from its commit" in new.output
+    # null: the server forgets what an earlier run of the input said
+    self.assertEqual(sent, [None, 'untracked'])
+
   def test_batch_runs_file(self):
     import tempfile
     database = str(Path().resolve())
@@ -982,6 +1022,15 @@ class TestQaCli(unittest.TestCase):
       assert result.exit_code == 0, result.output
       assert objective.call_count == 2
       assert [n['data']['iteration'] for n in notified if n.get('object_type') == 'batch'][1:-1] == [4, 5]
+
+      # an error fails the search, Ctrl-C interrupts it
+      for raised, status in ((RuntimeError('boom'), 'failed'), (KeyboardInterrupt(), 'interrupted')):
+        with mock.patch('qaboard.optimization.run_optimization', side_effect=raised):
+          result, _, notified = optimize('--checkpoint', str(checkpoint))
+        assert result.exit_code != 0
+        end = [n['data'] for n in notified if n.get('object_type') == 'batch'][-1]
+        assert end['optimization_status'] == status, end
+        assert ('boom' in end.get('optimization_error', '')) == (status == 'failed')
 
       # a pickle from scikit-optimize where the search is saved: we say what to do
       old = Path(tmp) / 'old.log'

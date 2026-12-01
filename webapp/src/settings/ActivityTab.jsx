@@ -2,7 +2,7 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Button, Classes, NonIdealState } from "@blueprintjs/core";
 
-import { QueryError, Loading } from "./states";
+import { QueryError, Loading } from "../components/states";
 import { userAuditQuery, userUsageQuery } from "./api";
 import { AuditEvents } from "./AuditEvents";
 import { UsageCard } from "../admin/UsageCard";
