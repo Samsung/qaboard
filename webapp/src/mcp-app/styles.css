@@ -1,0 +1,110 @@
+/* The app of `qa mcp`. Colors and fonts are the host's when it gives them (MCP Apps' style variables), so that the
+   app looks like the conversation it's in. After Blueprint's stylesheet, which the standalone viewers need. */
+:root {
+  color-scheme: light dark;
+  --qa-bg: var(--color-background-primary, light-dark(#ffffff, #1c1c1c));
+  --qa-bg2: var(--color-background-secondary, light-dark(#f5f5f4, #262626));
+  --qa-fg: var(--color-text-primary, light-dark(#1c1917, #f5f5f4));
+  --qa-fg2: var(--color-text-secondary, light-dark(#57534e, #a8a29e));
+  --qa-border: var(--color-border-secondary, light-dark(#e7e5e4, #3f3f46));
+  --qa-better: var(--color-text-success, light-dark(#15803d, #4ade80));
+  --qa-worse: var(--color-text-danger, light-dark(#b91c1c, #f87171));
+  --qa-accent: var(--color-text-info, light-dark(#1d4ed8, #93c5fd));
+  --qa-radius: var(--border-radius-md, 6px);
+  --qa-font: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif);
+  --qa-mono: var(--font-mono, ui-monospace, "SF Mono", Menlo, monospace);
+  /* the web app's colors of the new results and of the reference (App.css) */
+  --qa-side-0: #2d72d2;
+  --qa-side-1: #9752fe;
+  --qa-added: light-dark(#dcfce7, #14532d);
+  --qa-removed: light-dark(#fee2e2, #7f1d1d);
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; --qa-side-0: #4c90f0; --qa-side-1: #9c4bf5; }
+
+* { box-sizing: border-box; }
+body, body.bp6-dark { margin: 0; padding: 12px 14px; font: 13px/1.45 var(--qa-font); color: var(--qa-fg); background: var(--qa-bg); }
+#app h2 { font-size: 14px; line-height: 1.45; margin: 0 0 4px; font-weight: 600; color: var(--qa-fg); }
+#app h3 { font-size: 13px; line-height: 1.45; margin: 14px 0 6px; font-weight: 600; color: var(--qa-fg); }
+#app pre { font: 12px/1.4 var(--qa-mono); background: var(--qa-bg2); color: var(--qa-fg); padding: 8px; border-radius: var(--qa-radius); overflow: auto;
+  max-height: 420px; white-space: pre-wrap; margin: 6px 0; box-shadow: none; }
+#app code { font: 12px var(--qa-mono); background: var(--qa-bg2); color: inherit; padding: 0 3px; border-radius: 3px; box-shadow: none; }
+
+.qa-sub { color: var(--qa-fg2); margin-bottom: 8px; }
+.qa-muted { color: var(--qa-fg2); }
+.qa-small { font-size: 11px; font-weight: normal; }
+.qa-better { color: var(--qa-better); }
+.qa-worse { color: var(--qa-worse); }
+.qa-empty { color: var(--qa-fg2); padding: 20px 0; text-align: center; }
+.qa-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.qa-spread { justify-content: space-between; }
+.qa-links { margin: 6px 0 8px; }
+.qa-badge { display: inline-block; padding: 0 6px; border-radius: 9px; font-size: 11px; border: 1px solid var(--qa-border); }
+.qa-scroll { overflow-x: auto; }
+.qa-output { margin-top: 12px; }
+
+/* the app's buttons (the viewers have Blueprint's, and their own) */
+.qa-button { font: inherit; border: 1px solid var(--qa-border); background: var(--qa-bg2); color: var(--qa-fg); border-radius: var(--qa-radius); padding: 3px 9px; cursor: pointer; }
+.qa-button:hover { border-color: var(--qa-accent); }
+.qa-button[aria-pressed="true"] { border-color: var(--qa-accent); color: var(--qa-accent); background: var(--qa-bg); }
+/* a choice between buttons: joined */
+.qa-group { gap: 0; }
+.qa-group .qa-button:not(:first-child) { border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: -1px; }
+.qa-group .qa-button:not(:last-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.qa-group .qa-button[aria-pressed="true"] { position: relative; }
+.qa-button.qa-link { border: 0; background: none; padding: 0 4px; color: var(--qa-accent); text-decoration: underline; }
+/* at the top right, what's next to it flows around */
+.qa-button.qa-fullscreen-toggle { float: right; margin: -2px 0 4px 10px; font-size: 12px; }
+
+.qa-scroll > table, .qa-text table { border-collapse: collapse; width: 100%; margin-top: 6px; }
+.qa-scroll th, .qa-scroll td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--qa-border); white-space: nowrap; }
+.qa-scroll th { color: var(--qa-fg2); font-weight: 500; font-size: 12px; }
+.qa-scroll .qa-num { text-align: right; font-variant-numeric: tabular-nums; }
+.qa-scroll td.qa-name { white-space: normal; word-break: break-all; }
+.qa-clickable { cursor: pointer; }
+.qa-clickable:hover td, .qa-clickable[aria-selected="true"] td { background: var(--qa-bg2); }
+.qa-bar { display: inline-flex; width: 90px; height: 8px; border-radius: 4px; overflow: hidden; background: var(--qa-bg2); vertical-align: middle; }
+.qa-bar span { display: block; height: 100%; }
+
+.qa-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; margin-top: 10px; }
+.qa-chart { border: 1px solid var(--qa-border); border-radius: var(--qa-radius); padding: 8px; position: relative; min-width: 0; }
+.qa-chart svg { width: 100%; height: 170px; display: block; overflow: visible; }
+.qa-tip { position: absolute; pointer-events: none; background: var(--qa-bg); border: 1px solid var(--qa-border); border-radius: var(--qa-radius);
+  padding: 4px 6px; font-size: 12px; max-width: 260px; box-shadow: 0 2px 8px rgba(0, 0, 0, .15); z-index: 2; }
+.qa-legend { font-size: 11px; color: var(--qa-fg2); }
+.qa-legend span::before { content: ""; display: inline-block; width: 14px; height: 2px; margin: 0 4px 3px 8px; vertical-align: middle; background: var(--qa-accent); }
+.qa-legend span.qa-legend-ref::before { background: var(--qa-fg2); }
+
+/* images */
+.qa-images-bar { margin-bottom: 8px; }
+.qa-pair { margin-bottom: 10px; }
+.qa-pair-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.qa-pair figure { margin: 0; min-width: 0; }
+.qa-pair img { width: 100%; image-rendering: pixelated; border: 1px solid var(--qa-border); border-radius: 4px; display: block; }
+.qa-swap { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: pointer; text-align: left; }
+/* one image: no wider than the two were together, small ones not blown up to the page */
+.qa-pair-single img { max-width: min(100%, 720px); }
+.qa-pair figcaption { font-size: 11px; color: var(--qa-fg2); margin-top: 3px; }
+.qa-side-new { color: var(--qa-side-0); border-color: var(--qa-side-0); }
+.qa-side-reference { color: var(--qa-side-1); border-color: var(--qa-side-1); }
+
+/* the text viewer */
+.qa-text-bar { margin: 6px 0; }
+.qa-text-body { overflow: auto; border: 1px solid var(--qa-border); border-radius: var(--qa-radius); background: var(--qa-bg); }
+.qa-text table { margin: 0; font: 12px/1.5 var(--qa-mono); }
+.qa-text td { padding: 0 6px; vertical-align: top; white-space: pre; border: 0; }
+.qa-text-wrap td.qa-text-line { white-space: pre-wrap; word-break: break-all; }
+.qa-text td.qa-text-n { width: 1%; text-align: right; color: var(--qa-fg2); user-select: none; opacity: .7; }
+.qa-text td.qa-text-sign { width: 1%; padding: 0 2px; color: var(--qa-fg2); user-select: none; }
+.qa-text-split td.qa-text-line { width: 50%; }
+.qa-text tr.qa-text-added, .qa-text td.qa-text-added { background: var(--qa-added); }
+.qa-text tr.qa-text-removed, .qa-text td.qa-text-removed { background: var(--qa-removed); }
+.qa-text td.qa-text-none { background: var(--qa-bg2); }
+.qa-text mark { color: inherit; border-radius: 2px; }
+.qa-text mark.qa-text-added { background: light-dark(#86efac, #15803d); }
+.qa-text mark.qa-text-removed { background: light-dark(#fca5a5, #b91c1c); }
+.qa-text tr.qa-text-fold td { background: var(--qa-bg2); color: var(--qa-fg2); font: 12px var(--qa-font); padding: 3px 8px; white-space: normal; }
+.qa-text tr.qa-text-fold .qa-button { margin-left: 8px; padding: 0 6px; font-size: 11px; }
+
+/* fullscreen: the page is the window, viewers get its height (outputs.jsx) */
+.qa-fullscreen body { padding: 16px 20px; }

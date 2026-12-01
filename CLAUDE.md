@@ -90,6 +90,8 @@ Pieces in different directories that must agree; each side's `CLAUDE.md` points 
 - **Local changes** (`data.local_changes`): written by `qaboard/local_changes.py`, capped to known fields by
   `backend/backend/local_changes.py`, shown by `webapp/src/components/LocalChanges/`.
 - **What `qa` and the SDK send with results** is built in one place: `qaboard/payloads.py`.
+- **The app of `qa mcp`**: `webapp/src/mcp-app/` shows what `qaboard/evidence.py` answers (`data.view`, `read_output`'s
+  content), and is built into `qaboard/mcp_app.html`, committed (`cd webapp && npm run build:mcp-app`).
 - **Links that open Run Tests / Tuning filled in** (`?selected_views=tuning&prefill=<JSON>`): built by
   `prepare_tuning` in `qaboard/evidence_work.py`, read by `webapp/src/components/tuning/prefill_link.js`.
 

@@ -388,6 +388,72 @@ class TestOutputs(FakeServer):
       evidence.look_at_output(self.api, 2, 'outputs.png')
 
 
+class TestOutputContent(FakeServer):
+  """Whole files, for the viewers of the app (webapp/src/mcp-app/)"""
+  def test_a_file_and_the_references(self):
+    answer = evidence.output_content(self.api, 2, 'kitefin.benchmarks.json', 12)
+    self.assertEqual(answer.data['new'], fake.benchmarks_of_new())
+    self.assertEqual(answer.data['reference'], fake.fixture('benchmarks/kitefin.benchmarks.json'))
+    self.assertEqual((answer.data['kind'], answer.data['declared'], answer.data['truncated'], answer.data['notes']), ('benchmarks', None, False, []))
+    self.assertEqual((answer.data['run_id'], answer.data['reference_run_id']), (2, 12))
+    self.assertIn('filter=id%3A2%24', answer.data['links']['run'])
+    # the files aren't in what models read
+    self.assertNotIn('export/png', answer.text)
+
+  def test_the_type_from_qaboard_yaml(self):
+    answer = evidence.output_content(self.api, 2, 'timings.txt', 12)
+    self.assertEqual((answer.data['kind'], answer.data['declared']), ('benchmarks', 'benchmarks/go'))
+
+  def test_without_a_reference(self):
+    answer = evidence.output_content(self.api, 2, 'junit.xml')
+    self.assertIsNone(answer.data['reference'])
+    self.assertIsNone(answer.data['reference_run_id'])
+    # the runs asked for, and no search for a reference
+    self.assertFalse([r for r in fake.Handler.requests_seen if '/compare' in r[1]])
+
+  def test_logs_are_read_alone(self):
+    answer = evidence.output_content(self.api, 7, 'log.txt', 12)
+    self.assertIn('Killed: out of memory', answer.data['new'])
+    self.assertIsNone(answer.data['reference'])
+
+  def test_a_reference_that_cant_be_read(self):
+    answer = evidence.output_content(self.api, 2, 'junit.xml', 999)
+    self.assertIn('<testsuite', answer.data['new'])
+    self.assertIsNone(answer.data['reference'])
+    self.assertRegex(answer.data['notes'][0], "Without the reference's: No run 999")
+
+  def test_gzipped_files_are_decompressed(self):
+    profile = gzip.compress(fake.profile_of_new().encode(), mtime=0)
+    with mock.patch.dict(fake.TEXTS, {'cpu.folded.gz': (profile, profile)}):
+      answer = evidence.output_content(self.api, 2, 'cpu.folded.gz', 12)
+    self.assertEqual((answer.data['kind'], answer.data['new'], answer.data['reference']), ('flame', fake.profile_of_new(), fake.profile_of_new()))
+
+  def test_files_too_large_for_a_chat(self):
+    with mock.patch.object(evidence, 'APP_BYTES', 100):
+      # formats are read whole or not at all
+      with self.assertRaisesRegex(evidence.EvidenceError, r"junit.xml of run 2 is larger than 100 B: open it from http.*/junit.xml$"):
+        evidence.output_content(self.api, 2, 'junit.xml', 12)
+      # once decompressed too
+      with mock.patch.dict(fake.TEXTS, {'cpu.folded.gz': (gzip.compress(b'main;work 1\n' * 1000, mtime=0),) * 2}):
+        with self.assertRaisesRegex(evidence.EvidenceError, 'larger than 100 B'):
+          evidence.output_content(self.api, 2, 'cpu.folded.gz')
+    # text is cut, and says so
+    with mock.patch.object(evidence, 'APP_BYTES', 10):
+      answer = evidence.output_content(self.api, 2, 'detections.json', 12)
+    self.assertEqual((len(answer.data['new']), answer.data['truncated']), (10, True))
+
+  def test_binary_files(self):
+    with mock.patch.dict(fake.TEXTS, {'weights.bin': (b'\x00\x01\x02',) * 2}):
+      with self.assertRaisesRegex(evidence.EvidenceError, 'weights.bin of run 2 is a binary file'):
+        evidence.output_content(self.api, 2, 'weights.bin')
+
+  def test_unknown_runs_and_files(self):
+    with self.assertRaisesRegex(evidence.EvidenceError, 'No run 999'):
+      evidence.output_content(self.api, 999, 'junit.xml')
+    with self.assertRaisesRegex(evidence.EvidenceError, "Can't read nope.txt of run 2"):
+      evidence.output_content(self.api, 2, 'nope.txt')
+
+
 class TestOutputTypes(unittest.TestCase):
   """The viewer the web app opens for a file (webapp/src/viewers/OutputViewer.jsx)"""
   def kind(self, path, visualizations=()):
@@ -631,10 +697,12 @@ class TestMcp(FakeServer):
   def test_tools(self):
     tools = self.run_client(lambda c: c.list_tools()).tools
     names = {t.name: t for t in tools}
-    self.assertEqual(set(names), {'compare', 'failures', 'look_at_output', 'metric_history', 'find_results', 'my_work', 'prepare_tuning', 'runs_table', 'check_gate'})
+    self.assertEqual(set(names), {'compare', 'failures', 'look_at_output', 'metric_history', 'find_results', 'my_work', 'prepare_tuning', 'runs_table', 'check_gate', 'read_output'})
     self.assertTrue(all(t.annotations.read_only_hint for t in tools))
     with_app = {t.name for t in tools if (t.meta or {}).get('ui', {}).get('resourceUri') == 'ui://qaboard/results.html'}
-    self.assertEqual(with_app, {'compare', 'look_at_output', 'metric_history'})
+    self.assertEqual(with_app, {'compare', 'look_at_output', 'metric_history', 'read_output'})
+    # whole files are for the app's viewers: hosts don't offer the tool to models
+    self.assertEqual({t.name for t in tools if (t.meta or {}).get('ui', {}).get('visibility') == ['app']}, {'read_output'})
 
   def test_app(self):
     resource = self.run_client(lambda c: c.read_resource('ui://qaboard/results.html')).contents[0]
@@ -653,6 +721,16 @@ class TestMcp(FakeServer):
     result = self.run_client(lambda c: c.call_tool('look_at_output', {'run_id': 2, 'path': 'output.png', 'where': 'whole'}))
     self.assertEqual([c.type for c in result.content], ['text', 'text', 'image', 'text', 'image'])
     self.assertEqual(result.content[1].text, 'new — whole image')
+
+  def test_files_for_the_apps_viewers(self):
+    result = self.run_client(lambda c: c.call_tool('read_output', {'run_id': 2, 'path': 'junit.xml', 'reference_run_id': 12}))
+    self.assertFalse(result.is_error)
+    self.assertEqual(result.structured_content['kind'], 'junit')
+    self.assertIn('<testsuite', result.structured_content['new'])
+    # a model that calls it anyway reads one line, not the files
+    self.assertEqual(len(result.content), 1)
+    self.assertIn('call `look_at_output`', result.content[0].text)
+    self.assertNotIn('<testsuite', result.content[0].text)
 
   def test_my_work_and_prepare_tuning(self):
     result = self.run_client(lambda c: c.call_tool('my_work', {}))

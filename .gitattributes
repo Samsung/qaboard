@@ -3,3 +3,5 @@
 # Certificates stay byte for byte as IT gave them
 *.crt -text
 *.pem -text
+# Built from webapp/src/mcp-app/ (npm run build:mcp-app): one long line, not for diffs or reviews
+qaboard/mcp_app.html -diff linguist-generated=true

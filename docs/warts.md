@@ -745,6 +745,19 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
   Long categorical values are shortened in By parameters' pickers and the Parameters table
   (`distinct_texts`), not yet on the Plotly axes ("How each parameter affects") nor the parallel coordinates.
 
+### The app of `qa mcp` (`webapp/src/mcp-app/`, December 2026)
+- **Half of the file is Blueprint's stylesheet** (510 of 1100 kB), most of it for components the bundled viewers don't
+  use. It loads in a quarter of a second anyway; pruning it by the classes the bundle names would halve it. [S, MCP]
+- **A dependency's upgrade doesn't rebuild `qaboard/mcp_app.html`**: the check is on our sources, on purpose (CI
+  doesn't fail on Dependabot's PRs). The file gets React's or Blueprint's fixes at its next build. [S, MCP]
+- **`read_output` is listed to models by clients without MCP Apps** (they ignore `_meta.ui.visibility`). Its text says
+  to call `look_at_output` and the files are only in `structuredContent`; a client that hands that to the model puts
+  up to 8 MB in its context. No client capability says reliably that a host renders apps. [S, MCP]
+- **The check in a real host (`tests/mcp_app/`) isn't in CI**: it needs Python, Node and a browser in one job. The
+  protocol's messages are only checked by hand. [M, CI]
+- **Series, Plotly figures and logged media show a table and thinned curves**, not their viewers, which draw with
+  Plotly (4 MB). Audio and video don't open. Images don't zoom: design in `docs/rfcs/mcp-server.md`. [L, MCP]
+
 ## Deployments, services, charts
 
 - **PostgreSQL 12 is EOL** (compose, production.yml): upgrade with dump/restore (known-issues.md). [M, behaviour]

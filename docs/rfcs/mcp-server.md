@@ -1,6 +1,7 @@
 # RFC: an MCP server for QA-Board (`qa mcp`)
 
-Status: a first version is implemented, November 2026, as experimental: see "What ships" at the end. Owner: the
+Status: implemented, as experimental: a first version in November 2026 ("What ships"), the app's second version in
+December 2026 ("The app, second version"). Owner: the
 maintainers. Related: the roadmap's "Agents" section (`website/docs/roadmap.mdx`), item F of
 `docs/quality-ledger-plan.md` (an evidence pack), the skills in `skills/`, `website/docs/agents.mdx`.
 
@@ -85,9 +86,10 @@ results do reach the model in Claude Code.
 Prompts: `did_my_change_help`, `review_results`, `nightly_report`.
 
 App: one `ui://qaboard/results.html` resource, bound to `compare`, `metric_history` and `look_at_output`: a metrics
-table with the regressions, a line chart with the step changes, images side by side. Clicking opens the web app page
-(`ui/open-link`); "Ask about this" posts a question to the chat (`ui/message`); a click on a test asks the server
-for its images (`tools/call`). Self-contained HTML (no CDN: QA-Board runs in air-gapped networks), host theme
+table with the regressions, a line chart with the step changes, images side by side or swapped in place, and the web
+app's viewers for the outputs that have a standalone one (see "The app, second version"). Clicking opens the web app
+page (`ui/open-link`); "Ask about this" posts a question to the chat (`ui/message`); a click on a test asks the server
+for its outputs (`tools/call`). Self-contained HTML (no CDN: QA-Board runs in air-gapped networks), host theme
 variables when given.
 
 ## Deployment
@@ -157,7 +159,90 @@ reference's CI runs when the reference has none; without a commit, the checkout'
 logs are readable (they aren't in manifests); crops never upscale; `metric_history` asks for enough commits, shows the
 typical step and flags steps where runs changed; unknown metrics are errors; lists in `data` are cut.
 
+## The app, second version (December 2026)
+The first app was one hand-written file: fine for a table and a chart, far from the web app's viewers. What changed:
+
+- **Built from the web app's sources.** `webapp/src/mcp-app/` (React) is built by `npm run build:mcp-app`
+  (`webapp/vite.mcp-app.config.js`) into one HTML file, `qaboard/mcp_app.html`, scripts and styles inside: about
+  1.1 MB, 260 kB gzipped, shown about 250 ms after the host loads it. It bundles the standalone viewers (benchmarks,
+  flame graphs, JUnit reports, conversations: they import nothing from the web app, which is what makes this
+  possible; the JUnit viewer was split from its adapter for it) and Blueprint, with only the icons the sources name.
+- **The built file is committed.** `pip install` from the repository, the sdist and the backend's image have no npm,
+  and a build hook would put Node in every Python build. The file says what it was built from (a hash of its sources):
+  `src/mcp-app/__tests__/built.test.js` fails when they changed since, and when a file of the web app got in the
+  bundle. A hash of our sources, not a rebuild compared byte for byte: a dependency's upgrade doesn't fail CI, the
+  next build picks it up.
+- **Whole files for the viewers: `read_output`**, a tool only the app sees (`_meta.ui.visibility: ["app"]`). The web
+  app's viewers read whole files; `look_at_output` answers summaries, for models. `read_output` gives a run's file
+  and the reference run's as text, at most 4 MB each (formats whole or not at all, text and logs cut), gzip
+  decompressed. Clients without MCP Apps list every tool: a model that calls it reads one line that says to use
+  `look_at_output`, the files are in `structuredContent` only.
+- **Summary first, viewer when it's there.** For a `look_at_output` answer the app shows the table the model got at
+  once, asks for the files, and swaps the viewer in; when the files can't be had (too large, a host without tool
+  calls) the table stays, with why. Under a comparison, files with a viewer are asked for directly: one call.
+- **A text viewer** of its own: a line diff (Myers, capped: texts too different are shown as replaced), unified or
+  side by side, unchanged lines folded, the changed part of a line marked. Not Monaco: several MB.
+- **Fullscreen** (`ui/request-display-mode`) when the host lists it: the viewers get the window's height.
+- **What the person looks at** (`ui/update-model-context`): the comparison, the test, the file, a diff, images
+  swapped in place. Each update replaces the last, sent once the person stops moving; names from runs are quoted,
+  on one line, short, like in questions.
+- **Images swap in place** instead of the "Flicker" button, which alternated them for a few seconds without saying
+  which was shown: one image, a badge that names it, a click swaps. The web app's "Single" mode.
+- **React escapes everything.** The first app built HTML strings and escaped by hand; results of unexpected shapes
+  (an object where a name should be) are turned to text, and a view that still fails shows the answer's text.
+
+Not in it: series, Plotly figures and logged media (their viewers draw with Plotly: 4 MB), audio and video (binary
+files), and the image viewer (next section). They keep the first version's table and curves.
+
+## A zoomable image viewer in the app (design, not built)
+What people miss most next to the web app: zooming on a 50 MP output, new and reference in sync. Today the app shows
+PNGs of at most 768 px and three crops that the server picked.
+
+What stands in the way:
+- The app's frame has **no cookies** (a sandboxed frame, another origin) and by default **no network**: hosts apply
+  a Content-Security-Policy, opened only to the domains the resource declares (`_meta.ui.csp`).
+- QA-Board's images need the person's session (nginx asks the backend: `qaboard-iiif-auth.conf`). **A token must
+  never reach the frame**: it reads everything the person can.
+- Hosts' pages are HTTPS: a QA-Board served over plain HTTP, as some on-premise ones are, is mixed content there.
+- The frame runs in the person's browser, so it could reach an on-premise QA-Board that the host's cloud can't.
+
+Two ways, and we'd build the first:
+
+**A. The viewport through a tool (recommended).** Not tiles: tiles mean 20 to 30 requests per gesture, each through
+the host. One app-only tool, `image_view(run_id, path, reference_run_id, region, width)`, answers the region the
+person looks at, for new and reference together, at the size of their window: one round trip per gesture.
+- The image servers do the work already (IIIF's region and size; `Image.png` in `evidence.py` crops and scales).
+  JPEG below 100% zoom, PNG from 100% (pixels matter there, shown with `image-rendering: pixelated`). At most
+  2048 px wide and about 1.5 MB per answer.
+- In the app: a pan/zoom component (wheel, drag, pinch, keys) that moves and scales the picture it has at once, with
+  CSS, then asks for the sharp one when the person pauses (120 ms). One request in flight, the latest wins, late
+  answers are dropped; the last 30 views are kept. Side by side or swapped in place, always in sync. Buttons: fit,
+  100%, and "difference #n" for the regions `look_at_output` found.
+- The model follows: `ui/update-model-context` says the region in view, in pixels, and `look_at_output(region=...)`
+  shows the model the same crop. The person points, the model looks.
+- Works everywhere `qa mcp` does (stdio, remote, HTTP-only servers, air-gapped), and the token stays on the server.
+- Cost: about 250 lines in the app, 40 on the server, tests on the fake image server. No new dependency.
+- What it won't be: as fluid as the web app (a blurry picture for the time of a round trip), and the viewer's
+  levels, pixel values and regions of interest. 16-bit outputs stay tone-mapped to 8 bits; a `levels` argument is
+  possible later where the image server takes one.
+
+**B. Tiles straight from QA-Board, with signed links (only if A is too slow).** The server signs a link to one
+image for a few minutes (an HMAC of the image, the expiry and the person; nginx's `auth_request` accepts it instead
+of the session), the resource declares QA-Board's origin in `resourceDomains`, and the real image viewer
+(`webapp/src/image-viewer/`, standalone, OpenSeadragon) loads tiles as in the web app. The image's size and tile
+layout come with the tool's answer, so the frame makes no `fetch` (no CORS, no `connectDomains`).
+- As fast as the web app, and it is the same viewer.
+- But: a new way in to the files (a signature to design, review and expire), 300 kB more in the app, nothing for
+  HTTP-only servers under an HTTPS host, nothing when the host ignores the declared domains. It needs A as its
+  fallback anyway: the app would try one signed image and keep A when it doesn't load.
+
+**How to decide**: build A, then measure a viewport's round trip in Claude Desktop (stdio) and in a chat client
+on the remote server. Under about 300 ms at the median, A is enough and B's new way in isn't worth it. Over it,
+B where it loads, A elsewhere.
+
 ## Left for later
+- The app: viewers for series, Plotly figures and logged media without Plotly; the check in a real host
+  (`tests/mcp_app/`) in CI; Blueprint's stylesheet is half of the file, most of it unused.
 - `my_work` per input or per parameter ("the values I tried for threshold"), across tunings.
 - Links filled in for other forms: a milestone to save, a comparison, failed runs to redo.
 - Provenance: mark what agents started (`run_context.agent`, from the variables coding agents set), shown as a badge.

@@ -140,16 +140,26 @@ Have the agent label its runs, `qa --label agent/denoise batch --commit <sha> ci
 reference's CI runs when the reference has none with that label, and says so; to compare two experiments, give the
 other one as `reference` (its commit) and `reference_label`. `metric_history` with `label` follows them over commits.
 
-## Charts and images in the conversation {/* #apps */}
+## Charts, images and viewers in the conversation {/* #apps */}
 Clients that render MCP Apps (Claude, Claude Desktop, VS Code GitHub Copilot, Microsoft 365 Copilot, Open WebUI,
-Goose...) show the answers of `compare`, `metric_history` and `look_at_output` in an interactive view: the metrics
-table with the tests that moved most, charts of metrics over commits, images side by side, tables and curves of the
-other outputs. Click a test to see its images, a point
-to open its commit, and **Ask about...** to send the question to the chat. Other clients, such as Claude Code in a
-terminal, get the same answer as text, and the agent sees the images.
+Goose...) show the answers of `compare`, `metric_history` and `look_at_output` in an interactive view. Other
+clients, such as Claude Code in a terminal, get the same answer as text, and the agent sees the images.
 
-The view loads nothing from the internet. Images are converted to 8-bit PNG by your server's image server: small
-differences of high bit-depth outputs may not show, check them in the [image viewer](/docs/user-guide/image-viewer).
+- **A comparison**: the metrics table and the tests that moved most. Click a test to see its outputs under the table.
+- **Metrics over commits**: a chart per metric. Click a point to open its commit, shift-click to ask why it moved.
+- **Outputs, in the web app's viewers**: benchmarks, flame graphs, JUnit test reports and conversations with LLMs
+  open in the same viewers as in QA-Board, next to the reference's, with their filters, search and keyboard
+  shortcuts. Text files open as a diff, unified or side by side, with the unchanged lines folded.
+- **Images**: new next to the reference, whole and where they differ most. **Swap in place** shows one image at a
+  time: click it to swap new and reference, small changes jump out. For zooming and pixel values, **Open in the
+  image viewer**.
+- **Fullscreen**, where the client has it: more room for the viewers, the button is at the top right.
+- **Ask about...** sends a question to the chat. Without asking, the model also knows what you are looking at (the
+  test, the file, a diff): "why did this one fail?" is enough.
+
+The view loads nothing from the internet. Files larger than 4 MB don't open in the viewers: you get their summary,
+and the link to the web app. Images are converted to 8-bit PNG by your server's image server: small differences of
+high bit-depth outputs may not show, check them in the [image viewer](/docs/user-guide/image-viewer).
 
 ## What agents can't do with it {/* #limits */}
 - **Change or start anything.** Every tool only reads. `prepare_tuning` gives you a link to the form filled in,

@@ -9,8 +9,8 @@ with the person's credentials (`qa auth login`, QABOARD_TOKEN): a token with the
 The tools are read-only and answer tasks (qaboard/evidence.py): compare a commit with its reference, explain
 failures, look at outputs next to the reference's, follow metrics over commits; find the person's own work, and give
 them a link to start a tuning, filled in (qaboard/evidence_work.py). Hosts that render MCP Apps show
-`compare`, `metric_history` and `look_at_output` in an interactive view (qaboard/mcp_app.html); the others get the
-same answer as text, with links to the web app.
+`compare`, `metric_history` and `look_at_output` in an interactive view (qaboard/mcp_app.html, built from
+webapp/src/mcp-app/); the others get the same answer as text, with links to the web app.
 
 Needs the `mcp` extra: pip install "qaboard[mcp]".
 """
@@ -153,6 +153,18 @@ def build_server(apis: Callable[[], 'Api'], *, local: bool, **options: Any):
       max_size: Annotated[int, Field(description="Largest side of the images returned, in pixels.", ge=128, le=2048)] = 768,
       top: Annotated[int, Field(description="How many rows of a compared output to show (benchmarks, functions, tests...), the biggest changes first.", ge=1, le=50)] = 10):
     return answer_result(evidence.look_at_output(apis(), run_id, path, reference_run_id, compare_with_reference, reference, where, region, max_size, top))
+
+  # For the app's viewers, which read whole files like the web app's. Hosts don't offer it to models (visibility);
+  # in clients without MCP Apps a model can call it: the files are in the data, the text says to use look_at_output.
+  @apps.tool(resource_uri=APP_URI, name='read_output', title='Read an output (for the app)', annotations=read_only, visibility=['app'], description=(
+    "For QA-Board's app, not for models: a run's file and the reference run's, whole, for the app's viewers. To look "
+    "at an output, call look_at_output."))
+  @guarded
+  def read_output(
+      run_id: Annotated[int, Field(description="The run's id.")],
+      path: Annotated[str, Field(description="The file, relative to the run's folder.")],
+      reference_run_id: Annotated[Optional[int], Field(description="The run to compare with. Default: none.")] = None):
+    return answer_result(evidence.output_content(apis(), run_id, path, reference_run_id))
 
   @apps.tool(resource_uri=APP_URI, name='metric_history', title='Metrics over commits', annotations=read_only, description=(
     "How did metrics evolve over the commits of a branch (e.g. the nightly, or your own experiments with a label)? "
