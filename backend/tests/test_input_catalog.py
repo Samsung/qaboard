@@ -37,7 +37,8 @@ def db(monkeypatch):
       CREATE TEMPORARY TABLE test_inputs (
         id serial PRIMARY KEY, path text NOT NULL, database text NOT NULL, data json NOT NULL DEFAULT '{}', UNIQUE (database, path),
         meta jsonb GENERATED ALWAYS AS (CASE WHEN json_typeof(data -> 'metadata') = 'object' THEN (data -> 'metadata')::jsonb END) STORED,
-        full_path text GENERATED ALWAYS AS (CASE WHEN database IN ('', '.') THEN path ELSE rtrim(database, '/') || '/' || ltrim(path, '/') END) STORED
+        full_path text GENERATED ALWAYS AS (CASE WHEN database IN ('', '.') THEN path ELSE rtrim(database, '/') || '/' || ltrim(path, '/') END) STORED,
+        file_missing_since timestamp
       ) ON COMMIT DROP;
       CREATE TEMPORARY TABLE ci_commits (id serial PRIMARY KEY, hexsha text, project_id text REFERENCES projects (id), branch text) ON COMMIT DROP;
       CREATE TEMPORARY TABLE batches (id serial PRIMARY KEY, ci_commit_id integer, label text, origin text) ON COMMIT DROP;
@@ -474,6 +475,47 @@ def test_pages_with_the_live_filter_keep_their_order(db, inputs):
   assert [row['id'] for page in pages for row in page] == [row['id'] for row in every]
 
 
+def test_inputs_whose_file_is_missing(db, inputs, people, monkeypatch):
+  from backend import input_files
+  monkeypatch.setattr(input_files, "execute", catalog.execute)
+  assert input_files.save({inputs.rain1: input_files.MISSING, inputs.rain2: input_files.UNKNOWN, inputs.street: input_files.FOUND}, now=NOW) == {"marked": 1, "cleared": 0}
+  # marked once: the date it was first found missing stays
+  assert input_files.save({inputs.rain1: input_files.MISSING}, now=NOW + datetime.timedelta(days=1)) == {"marked": 0, "cleared": 0}
+  assert one(db.cursor, "SELECT file_missing_since FROM test_inputs WHERE id = %s", inputs.rain1)['file_missing_since'] == NOW
+  # hidden by default, and counted
+  found = catalog.list_inputs(['a'], InputFilters(), sort='path')
+  assert ('/data', 'night/rain/1.png') not in paths(found)
+  assert (found['total'], found['missing']) == (3, 1)
+  assert found['databases'] == [{'database': '/data', 'count': 2}, {'database': '/other', 'count': 1}]
+  assert catalog.list_input_ids(['a'], InputFilters())['total'] == 3
+  # shown, or only them
+  shown = catalog.list_inputs(['a'], InputFilters(missing='show'), sort='path')
+  assert ('/data', 'night/rain/1.png') in paths(shown) and (shown['total'], shown['missing']) == (4, 1)
+  assert [r['file_missing_since'] for r in shown['inputs'] if r['id'] == inputs.rain1] == [NOW]
+  assert paths(catalog.list_inputs(['a'], InputFilters(missing='only'))) == [('/data', 'night/rain/1.png')]
+  # the count follows the other filters
+  assert catalog.list_inputs(['a'], InputFilters(tokens=['street']))['missing'] == 0
+  # "Check files" reads every match, by id, a chunk at a time
+  refs = catalog.input_refs_after(['a'], InputFilters(missing='show'), after=0, limit=2)
+  assert [r['id'] for r in refs] == sorted([inputs.street, inputs.rain1, inputs.rain2, inputs.other])[:2]
+  rest = catalog.input_refs_after(['a'], InputFilters(missing='show'), after=refs[-1]['id'], limit=10)
+  assert len(rest) == 2 and set(r['id'] for r in refs + rest) == {inputs.street, inputs.rain1, inputs.rain2, inputs.other}
+  # in a collection: counted
+  collection_id = catalog.create_collection('a', 'rain', '', [inputs.rain1, inputs.rain2], '', 1, NOW)
+  assert catalog.members(catalog.version_of(collection_id, 1)['id'], ['a'])['missing'] == 1
+  # found again, or a run on it (api/outputs.py) or `qa inputs add` (input_files.unmark): back
+  assert input_files.save({inputs.rain1: input_files.FOUND}) == {"marked": 0, "cleared": 1}
+  assert catalog.list_inputs(['a'], InputFilters())['missing'] == 0
+  input_files.save({inputs.rain1: input_files.MISSING}, now=NOW)
+  assert input_files.unmark([inputs.rain1, inputs.rain2]) == 1 and input_files.unmark([]) == 0
+
+
+def test_the_missing_filter(db):
+  with pytest.raises(ValueError):
+    InputFilters(missing='maybe')
+  assert InputFilters.from_key(InputFilters(missing='only').key()).missing == 'only'
+
+
 def test_filters_are_a_key(db, inputs):
   filters = InputFilters(tokens=['night'], folder='/data', live=False, metadata={'iso': {'min': 100, 'max': None}, 'city': ['Paris']},
                          only={'iso': 100})
@@ -621,8 +663,8 @@ def test_members_in_their_order_with_their_runs(db, inputs, people):
   assert found['total'] == 3 and found['inputs'][1]['last_run_at'] is None
   assert [r['id'] for r in catalog.members(version_id, ['a'], ['street'])['inputs']] == [inputs.street]
   page = catalog.members(version_id, ['a'], limit=1, offset=5)
-  assert page == {'inputs': [], 'total': 3}
-  assert catalog.members(version_id, ['a'], ['nothing'], offset=1) == {'inputs': [], 'total': 0}
+  assert page == {'inputs': [], 'total': 3, 'missing': None}
+  assert catalog.members(version_id, ['a'], ['nothing'], offset=1) == {'inputs': [], 'total': 0, 'missing': None}
 
 
 def test_names_are_unique_per_project(db, inputs, people):

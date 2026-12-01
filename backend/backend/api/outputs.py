@@ -708,6 +708,10 @@ def new_output_webhook():
     database=data['database'],
     autocommit=True,
   )
+  # A run on it: its file is back (the Inputs page hid it, backend/input_files.py). A write only when it was marked
+  input_file_back = test_input.file_missing_since is not None
+  if input_file_back:
+    test_input.file_missing_since = None
   # Runs send their input's metadata every time: written only when it changes (else a write, and a dead row, per run)
   input_metadata_changed = bool(data.get('input_metadata')) and (test_input.data or {}).get('metadata') != data['input_metadata']
   if input_metadata_changed:
@@ -834,7 +838,7 @@ def new_output_webhook():
   if is_new_output:
     record_run_in_savepoint(db_session, test_input.id, ci_commit.project_id, new_output=True)
   db_session.commit()
-  if input_metadata_changed:
+  if input_metadata_changed or input_file_back:
     # the Inputs page's cached facets (input_catalog.facets_version). Other projects with the input: FACETS_TTL late.
     input_metadata_changed_in(ci_commit.project_id)
   if not output.is_pending:

@@ -382,6 +382,8 @@ def collection_inputs(collection_id):
   found = catalog.members(version['id'], readable_scope(project_id), search_tokens(request.args.get('q')), limit, offset)
   return jsonify({
     "inputs": [serialize_input(r, project_id) for r in found['inputs']], "total": found['total'],
+    # how many of its inputs have a missing file: batches on it would fail on them (first page only)
+    "missing": found.get('missing'),
     "version": version['version'], "limit": limit, "offset": offset,
   })
 

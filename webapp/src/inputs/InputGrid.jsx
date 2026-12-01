@@ -279,8 +279,9 @@ export const summarize_problems = problems => {
 const plural_thumbnails = n => `${n.toLocaleString()} thumbnail${n === 1 ? '' : 's'}`;
 
 // Above the grid, once thumbnails fail because of the server's setup: why, an example, and what to do. The tiles say it
-// too, one by one, in a tooltip that nobody finds.
-export const ThumbnailNotice = ({ problems }) => {
+// too, one by one, in a tooltip that nobody finds. `onCheckFiles`: when files aren't found, checks them all ("Check
+// files" on the Inputs page): the deleted ones are then hidden.
+export const ThumbnailNotice = ({ problems, onCheckFiles }) => {
   const user = useUser();
   const { docs_root = '/' } = useSiteConfig() ?? {};
   const [dismissed, setDismissed] = useState(false);
@@ -306,6 +307,10 @@ export const ThumbnailNotice = ({ problems }) => {
         {o.count.toLocaleString()} more: {problem_words(o.problem)} e.g. <code style={{ wordBreak: 'break-all' }}>{full_path(o.input)}</code>
       </li>)}
     </ul>}
+    {reason === 'missing_file' && onCheckFiles && <p style={{ margin: '6px 0 0' }}>
+      Deleted? <Button variant="minimal" size="small" icon="search-template" text="Check files" onClick={onCheckFiles} style={{ verticalAlign: 'baseline' }}/>{' '}
+      hides the inputs whose file is gone. Folders that look unmounted are skipped.
+    </p>}
     {about_folders && <p style={{ margin: '6px 0 0' }}>
       {user?.is_admin
         ? <><Link to="/admin/storage">Open the data folders</Link> · </>
@@ -315,6 +320,11 @@ export const ThumbnailNotice = ({ problems }) => {
     <Button variant="minimal" size="small" icon="cross" aria-label="Hide this message" title="Hide" onClick={() => setDismissed(true)} style={{ position: 'absolute', top: 8, right: 8 }}/>
   </Callout>;
 };
+
+// On the tiles of inputs whose file the server found missing (shown with ?missing=show|only)
+export const missing_badge = input => input.file_missing_since
+  ? <Tag minimal intent={Intent.WARNING} icon="search" title={`Its file was missing on ${new Date(input.file_missing_since).toLocaleDateString()}`}>file missing</Tag>
+  : null;
 
 // "/data/captures/night/street/1.raw" => "night/street": the end of its folder says where an input is
 const folder_label = input => full_path(input).split('/').slice(0, -1).filter(Boolean).slice(-2).join('/');
@@ -330,9 +340,10 @@ export const default_input_meta = (input, { folder = true } = {}) => [
 // `count`: how many inputs (some may not be loaded yet), `item_at(index)`: an input, undefined until loaded.
 // `loadMore`: asks for the next page, when rows near the end show. `removed`: ids shown as removed (edit mode).
 // `project`: the one the inputs are seen from, for their thumbnails.
+// `onCheckFiles`: offered when thumbnails say files are missing (ThumbnailNotice).
 export const InputGrid = ({
   count, item_at, loadMore, selection = empty_selection, onSelectionChange, onOpen, removed, badge, meta = default_input_meta,
-  label = 'Inputs', selectable = true, project, busy = false,
+  label = 'Inputs', selectable = true, project, busy = false, onCheckFiles,
 }) => {
   // TanStack Virtual's API isn't compatible with the React Compiler's memoization
   "use no memo";
@@ -343,7 +354,11 @@ export const InputGrid = ({
   // input id => {input, problem}: the thumbnails the server didn't make, for the notice above the grid. Tiles come and go
   // as users scroll: by id, each counts once
   const [problems, setProblems] = useState(() => new Map());
-  const onProblem = (input, problem) => setProblems(previous => previous.has(input.id) ? previous : new Map(previous).set(input.id, { input, problem }));
+  const onProblem = (input, problem) => {
+    // known: its file was found missing, and its tile says so (missing_badge)
+    if (input.file_missing_since && problem.reason === 'missing_file') return;
+    setProblems(previous => previous.has(input.id) ? previous : new Map(previous).set(input.id, { input, problem }));
+  };
   // the tile to focus once it's rendered, after a keyboard move
   const pending_focus = useRef(null);
 
@@ -444,7 +459,7 @@ export const InputGrid = ({
 
   const has_selection = selection.selected.size > 0;
   return <>
-    <ThumbnailNotice problems={problems}/>
+    <ThumbnailNotice problems={problems} onCheckFiles={onCheckFiles}/>
     <Grid
       ref={container}
       role="grid"

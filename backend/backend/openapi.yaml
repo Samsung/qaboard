@@ -1075,6 +1075,7 @@ paths:
         - {name: exclude, in: query, description: "Like `only`: the inputs that match all of its keys are left out.", schema: {type: string}, example: '{"location": "outdoor"}'}
         - {name: database, in: query, description: Only the inputs of this database., schema: {type: string}}
         - {name: live, in: query, description: "`1` (default): hides the inputs whose runs were all deleted (inputs added without runs stay). `0`: all.", schema: {type: string, enum: ["0", "1"], default: "1"}}
+        - {name: missing, in: query, description: "The inputs whose file the server found missing (`file_missing_since`): `hide` them (default), `show` them, or `only` them.", schema: {type: string, enum: [hide, show, only], default: hide}}
         - {name: sort, in: query, description: "`last_run`: the latest used first (default). `first_run`: the latest first used or added first. `runs`: the most runs first. `path`, `path_desc`: by full path. `name`: by file name. `meta:<key>`, `meta_desc:<key>`: by a key of the metadata, numbers (also written as text) in their order, then text, the inputs without the key last.", schema: {type: string, default: last_run}, example: "meta_desc:iso"}
         - {name: facets, in: query, description: "`1`: count `total`, `databases`, `folders` and `metadata`. Default: on the first page only. `folders`: `total`, `root`, `location`, `here` and `folders` only (`databases` and `metadata` are null): cheaper, for a tree that asks for the folders of each folder it opens. `metadata`: all but `folders` and `here`. With `folders` or `metadata`, `inputs` is empty: the counts only. Counting reads every matching input (its metadata is the slowest): clients that show the inputs first ask for pages with `0`, and for the counts apart.", schema: {type: string, enum: ["0", "1", folders, metadata]}}
         - {name: fields, in: query, description: "`id`: only the ids of every input that matches, not a page (see above).", schema: {type: string, enum: [id]}}
@@ -1093,6 +1094,7 @@ paths:
                   max: {type: integer, description: "With `fields=id`: the most ids answered, 50,000."}
                   inputs: {type: array, items: {$ref: "#/components/schemas/Input"}}
                   total: {type: [integer, "null"], description: "How many inputs match the filters (null without facets, or with `fields=id` when `too_many`)."}
+                  missing: {type: [integer, "null"], description: "How many inputs match the other filters and have a missing file, shown or not (null without facets)."}
                   databases:
                     type: [array, "null"]
                     items: {type: object, properties: {database: {type: string}, count: {type: integer}}}
@@ -1187,12 +1189,62 @@ paths:
         - {name: meta, in: query, description: "As in `GET /inputs` (the filter on `key` is ignored).", schema: {type: string}}
         - {name: database, in: query, description: "As in `GET /inputs`.", schema: {type: string}}
         - {name: live, in: query, description: "As in `GET /inputs`.", schema: {type: string, enum: ["0", "1"], default: "1"}}
+        - {name: missing, in: query, description: "As in `GET /inputs`.", schema: {type: string, enum: [hide, show, only], default: hide}}
       responses:
         "200":
           description: The key's values that match.
           content:
             application/json:
               schema: {$ref: "#/components/schemas/MetadataFacet"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+  /inputs/check-files:
+    post:
+      tags: [Inputs]
+      operationId: checkInputFiles
+      summary: Check whether inputs' files are still there
+      description: >-
+        Checks the files of the inputs that match the filters of `GET /inputs` (its query parameters, `missing`
+        ignored: those already marked are checked too). Marks those missing, so the Inputs page hides them, and clears
+        those found again. A file is marked missing only when its folder is reachable: its database exists and isn't
+        empty, nor is the deepest folder left on its way (an empty folder is likely an unmounted volume). Those are
+        `unknown`, as are the files you can't read. One chunk of inputs per request, by id: call again with `after`
+        until `done`. Runs on an input, and `POST /inputs`, also clear its mark.
+      parameters:
+        - $ref: "#/components/parameters/project"
+        - {name: q, in: query, description: "As in `GET /inputs`.", schema: {type: string, maxLength: 500}}
+        - {name: folder, in: query, description: "As in `GET /inputs`.", schema: {type: string}}
+        - {name: meta, in: query, description: "As in `GET /inputs`.", schema: {type: string}}
+        - {name: database, in: query, description: "As in `GET /inputs`.", schema: {type: string}}
+        - {name: live, in: query, description: "As in `GET /inputs`.", schema: {type: string, enum: ["0", "1"], default: "1"}}
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                after: {type: integer, minimum: 0, description: "The `after` of the previous answer: the id of the last input checked."}
+      responses:
+        "200":
+          description: What this chunk found.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  checked: {type: integer}
+                  found: {type: integer}
+                  missing: {type: integer}
+                  unknown: {type: integer, description: "Not checked: their folder looks unmounted, or you can't read them."}
+                  marked: {type: integer, description: "Newly marked missing."}
+                  cleared: {type: integer, description: "Found again."}
+                  after: {type: integer}
+                  done: {type: boolean}
+                  unreachable:
+                    type: array
+                    description: "A few folders whose inputs weren't checked, with how many."
+                    items: {type: object, properties: {folder: {type: string}, count: {type: integer}}}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
@@ -1496,6 +1548,7 @@ paths:
                           properties:
                             position: {type: integer, description: "From 0, in the version's order."}
                   total: {type: integer}
+                  missing: {type: [integer, "null"], description: "How many of the version's inputs have a missing file: batches on it would fail on them (the first page only)."}
                   version: {type: integer}
                   limit: {type: integer}
                   offset: {type: integer}
@@ -2901,6 +2954,7 @@ components:
         first_run_at: {type: [string, "null"], format: date-time}
         last_run_at: {type: [string, "null"], format: date-time}
         thumbnail_url: {type: string, description: "`/api/v1/inputs/<id>/thumbnail?project=<the project asked about>`: add `&size=`."}
+        file_missing_since: {type: [string, "null"], format: date-time, description: "When the server found its file missing (its folder reachable). `null`: found, or not checked."}
         url: {type: [string, "null"], description: "The file under `/s/`, like runs' `output_dir_url`. `null` when the database isn't an absolute path."}
 
     InputRun:

@@ -13,13 +13,14 @@ import { renderWithProviders, code } from '../../test-utils';
 import { toaster } from '../../toaster';
 import {
   inputsQuery, inputs_params, inputs_filters_from_query, collectionQuery, collectionInputsQuery, fetchMemberIds,
-  folder_children, in_folder, meta_sort, parse_meta_sort, sort_label, folder_from, foldersQuery, facetsQuery, exclude_meta, invert_meta, is_excluded, is_range, full_path, toggle_meta, stringify_meta, describe_filters, set_meta_range, describe_meta, format_number, parse_meta, normalize_folder, normalize_name, name_problem, collection_ref, parse_ref, in_repository,
+  checkFiles, add_checks, folder_children, in_folder, meta_sort, parse_meta_sort, sort_label, folder_from, foldersQuery, facetsQuery, exclude_meta, invert_meta, is_excluded, is_range, full_path, toggle_meta, stringify_meta, describe_filters, set_meta_range, describe_meta, format_number, parse_meta, normalize_folder, normalize_name, name_problem, collection_ref, parse_ref, in_repository,
   python_snippet, yaml_snippet, batch_name, next_members, organize_collections, collections_tree, pin_key, pin_label,
   is_pinned_for, thumbnail_url, input_file_url, is_browser_image, input_name, collection_path, inputs_path, database_label, setPin,
   selection_provenance, filters_key, fetchMatchingIds,
 } from '../api';
 import { click_selection, toggle_selection, select_all, move_focus, empty_selection, select_matching, selected_inputs } from '../gridSelection';
 import { grid_layout, default_input_meta, thumbnail_retry, Thumbnail, InputGrid, ThumbnailNotice } from '../InputGrid';
+import { check_summary } from '../CheckFiles';
 import InputsPage from '../InputsPage';
 import { facet_kind } from '../Metadata';
 import CollectionPage from '../CollectionPage';
@@ -116,8 +117,28 @@ describe('the API', () => {
   });
 
   test('unknown sorts and folders are normalized from the URL', () => {
-    expect(inputs_filters_from_query({ sort: 'size', folder: ' a//b/ ', live: 'false', meta: 'not json' })).toEqual({ q: '', folder: 'a/b', database: '', meta: {}, live: false, sort: 'last_run' });
+    expect(inputs_filters_from_query({ sort: 'size', folder: ' a//b/ ', live: 'false', meta: 'not json' })).toEqual({ q: '', folder: 'a/b', database: '', meta: {}, live: false, missing: 'hide', sort: 'last_run' });
     expect(inputs_filters_from_query({ meta: '{"iso": [800, true], "x": [], "w": "rain"}' }).meta).toEqual({ iso: ['800', 'true'], w: ['rain'] });
+  });
+
+  test('inputs whose file is missing: hidden by default, and checked a chunk at a time', async () => {
+    expect(inputs_filters_from_query({}).missing).toBe('hide');
+    expect(inputs_filters_from_query({ missing: 'only' }).missing).toBe('only');
+    expect(inputs_filters_from_query({ missing: 'maybe' }).missing).toBe('hide');
+    // the default stays out of the URL and the cache keys
+    expect(inputs_params('p', { missing: 'hide' }).missing).toBeUndefined();
+    expect(inputs_params('p', { missing: 'show' }).missing).toBe('show');
+    expect(describe_filters({ live: false, missing: 'only' })).toEqual(['only inputs whose file is missing']);
+    expect(describe_filters({ live: false, missing: 'hide' })).toEqual([]);
+
+    const calls = stubApi({ 'POST /api/v1/inputs/check-files': { checked: 2, found: 1, missing: 1, unknown: 0, marked: 1, cleared: 0, after: 9, done: true, unreachable: [] } });
+    await checkFiles('p', { q: 'night', missing: 'only', live: true, sort: 'path' }, 4);
+    expect(calls[0]).toMatchObject({ method: 'POST', url: '/api/v1/inputs/check-files?project=p&q=night&live=1', body: { after: 4 } });
+    const first = add_checks(null, { checked: 500, found: 480, missing: 10, unknown: 10, marked: 10, cleared: 0, after: 500, done: false, unreachable: [{ folder: '/data/usb', count: 10 }] });
+    const total = add_checks(first, { checked: 20, found: 18, missing: 0, unknown: 2, marked: 0, cleared: 3, after: 530, done: true, unreachable: [{ folder: '/data/usb', count: 2 }] });
+    expect(total).toEqual({ checked: 520, found: 498, missing: 10, unknown: 12, marked: 10, cleared: 3, after: 530, done: true, unreachable: [{ folder: '/data/usb', count: 12 }] });
+    expect(check_summary(total)).toBe('Checked 520 inputs: 10 files are missing (10 newly hidden), 3 files are back');
+    expect(check_summary({ checked: 1, missing: 0, cleared: 0 })).toBe('Checked 1 input: no file is missing');
   });
 
   test('collections: keys, the project users look from, every member', async () => {
@@ -391,6 +412,40 @@ const matching_api = (total, { too_many = false } = {}) => (url) => {
 };
 
 describe('the Inputs page', () => {
+  test('inputs whose file is missing: hidden, counted, shown on demand, and checked', async () => {
+    let checks = 0;
+    const calls = stubApi({
+      'GET /api/v1/inputs?': url => {
+        const params = new URL(url, 'http://x').searchParams;
+        const shown = params.get('missing') === 'show' ? [...inputs, input(7, { file_missing_since: '2026-11-30T10:00:00Z' })] : inputs;
+        return [200, inputs_answer(shown, { missing: checks ? 3 : 1 })];
+      },
+      'GET /api/v1/collections': { collections: [] },
+      'POST /api/v1/inputs/check-files': () => {
+        checks += 1;
+        return [200, checks === 1
+          ? { checked: 4, found: 3, missing: 1, unknown: 0, marked: 1, cleared: 0, after: 4, done: false, unreachable: [] }
+          : { checked: 3, found: 0, missing: 1, unknown: 2, marked: 1, cleared: 0, after: 7, done: true, unreachable: [{ folder: '/data/usb', count: 2 }] }];
+      },
+    });
+    renderAt('inputs', '/p/inputs', <InputsPage/>);
+    await screen.findByRole('gridcell', { name: 'IMG_0001.raw' });
+    fireEvent.click(await screen.findByRole('button', { name: '1 hidden: file missing' }));
+    await waitFor(() => expect(query_of().missing).toBe('show'));
+    const tile = await screen.findByRole('gridcell', { name: 'IMG_0007.raw' });
+    expect(within(tile).getByText('file missing')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Check files' }));
+    const status = await screen.findByText(/Checked 7 inputs: 2 files are missing \(2 newly hidden\)/);
+    expect(status.closest('[role=status]')).toHaveTextContent('2 inputs not checked: their folder looks unmounted');
+    expect(status.closest('[role=status]')).toHaveTextContent('/data/usb (2)');
+    expect(calls.filter(c => c.method === 'POST').map(c => c.body)).toEqual([{ after: 0 }, { after: 4 }]);
+    // the list and its counts are asked for again
+    expect(await screen.findByText('with 3 whose file is missing')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show only the missing ones' }));
+    await waitFor(() => expect(query_of().missing).toBe('only'));
+  });
+
   test('select all matching, beyond those loaded, then save them with where they came from', async () => {
     const calls = stubApi({
       'GET /api/v1/inputs?': matching_api(450),
@@ -822,6 +877,19 @@ const versions = [
 const collection_answer = (fields = {}) => ({ ...collection(), version: versions[0], versions, ...fields });
 
 describe('a collection', () => {
+  test('says how many of its inputs have a missing file', async () => {
+    stubApi({
+      'GET /api/v1/collections/7/inputs': { inputs: [inputs[0], input(2, { file_missing_since: '2026-11-30T10:00:00Z' })], total: 2, missing: 1 },
+      'GET /api/v1/collections/7': collection_answer(),
+      'GET /api/v1/collections': { collections: [collection()] },
+    });
+    renderAt('collection', '/p/collections/7', <CollectionPage/>);
+    expect(await screen.findByText('1 input of this version has a missing file')).toBeInTheDocument();
+    const tile = await screen.findByRole('gridcell', { name: 'IMG_0002.raw' });
+    expect(within(tile).getByText('file missing')).toBeInTheDocument();
+    expect(within(screen.getByRole('gridcell', { name: 'IMG_0001.raw' })).queryByText('file missing')).toBeNull();
+  });
+
   test('its header, versions, inputs, and how to use it', async () => {
     stubApi({
       'GET /api/v1/collections/7/inputs': { inputs: inputs.slice(0, 3), total: 3 },

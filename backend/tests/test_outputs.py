@@ -643,7 +643,7 @@ def test_clients_cant_say_their_patch_is_allowed(outputs_api, dummy_app, monkeyp
 
 def test_a_runs_input_metadata_is_written_when_it_changes(outputs_api, dummy_app, monkeypatch):
   """Runs send their input's metadata every time: written (and the Inputs page's cached facets told) only when it changes"""
-  test_input = SimpleNamespace(id=1, data={"metadata": {"iso": 100}})
+  test_input = SimpleNamespace(id=1, data={"metadata": {"iso": 100}}, file_missing_since=None)
   outputs_api.TestInput.get_or_create.return_value = test_input
   written, told = [], []
   monkeypatch.setattr(outputs_api, "flag_modified", lambda instance, key: written.append(key) if instance is test_input else None)

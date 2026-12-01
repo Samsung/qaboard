@@ -260,6 +260,13 @@ Design: `docs/design/inputs-and-collections.md`.
   numbers. [S, behaviour]
 - Windows runs that send `a\b.png`, and UNC databases (`//server/share`), aren't normalized like `qa inputs add`
   does: the same file can be two inputs, and its folders are one name. [M, data]
+- Missing files (`file_missing_since`, `backend/input_files.py`): only the thumbnails of inputs people scroll past and
+  "Check files" mark them; nothing checks in the background, so a deleted folder nobody opens stays listed. A
+  scheduled job per data folder would. The reachability rule (database and deepest existing folder not empty) can be
+  fooled by a mount point that has a stray file, or by a nested mount whose parent has other folders and whose own
+  mount point is gone: those files are marked missing, then cleared once found again. `qa batch` on a collection
+  still tries the missing members and fails on each, instead of skipping them or refusing up front. The "file
+  missing" date is when the server first saw it gone, not when it was deleted. [S, behaviour]
 
 ## Local changes (`data.local_changes`, `qa restore`, November 2026)
 Design: `docs/rfcs/local-changes.md` ("Later" lists the features left out).

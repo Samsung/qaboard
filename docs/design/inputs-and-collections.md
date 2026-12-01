@@ -118,9 +118,10 @@ Project ids contain slashes, so they're passed as `?project=`.
 
 | Method | Path | What |
 |---|---|---|
-| GET | `/inputs?project=&q=&folder=&meta=&only=&exclude=&database=&live=1&sort=last_run\|first_run\|runs\|path\|path_desc\|name\|meta:<key>\|meta_desc:<key>&limit=100&offset=0&facets=` (`facets=folders`: the count and folders only; `facets=metadata`: without the folders. The web app asks for pages with `facets=0`, shown at once, and for these two apart) | `{inputs: [Input], total, root, location, here, folders: [{folder, name, count}], databases: [{database, count}], metadata: [{key, count, distinct, values}]}`, see "Full paths" below. The facets are counted on the first page only (null after, unless `facets=1`) |
+| GET | `/inputs?project=&q=&folder=&meta=&only=&exclude=&database=&live=1&missing=hide\|show\|only&sort=last_run\|first_run\|runs\|path\|path_desc\|name\|meta:<key>\|meta_desc:<key>&limit=100&offset=0&facets=` (`facets=folders`: the count and folders only; `facets=metadata`: without the folders. The web app asks for pages with `facets=0`, shown at once, and for these two apart) | `{inputs: [Input], total, root, location, here, folders: [{folder, name, count}], databases: [{database, count}], metadata: [{key, count, distinct, values}], missing}`, see "Full paths" below; `missing`: how many match but for their missing file (see "Missing files"). The facets are counted on the first page only (null after, unless `facets=1`) |
 | GET | `/inputs?...&fields=id` | the same filters, `{ids, total, too_many, max}`: the ids of every match in the list's order, for "Select all matching" (no page, no facets). At most 50,000 (`max`, a version's limit): more, and `ids` is empty, `total` null, `too_many` true |
 | POST | `/inputs` `{project, inputs: [{database, path, metadata?}]}` | adds inputs before any run: `{inputs: [{id, database, path, new}], added, known}`. `path` relative to `database` like runs send them, `metadata` merged into `data.metadata` (where runs write theirs; inputs are shared by projects, see docs/warts.md). `database` normalized like runs send it (`/mnt//data/` is `/mnt/data`). 10,000 per request, `collections.write` |
+| POST | `/inputs/check-files?<GET /inputs' filters>` `{after}` | checks the files of the inputs that match (`missing` ignored), a chunk of 500 by id per request (at most 10 s): `{checked, found, missing, unknown, marked, cleared, after, done, unreachable: [{folder, count}]}`. Signed in, `project.read`; audited (`input.check_files`) when it marks or clears. See "Missing files" |
 | GET | `/inputs/<id>?project=` | `Input` + `runs`: the 50 latest outputs of the project using it (`id, batch, commit, branch, user, origin, created_date, deleted, is_failed, output_dir_url`), `runs_count`, `batches` (those that ran on it: `batch, project, runs, last_run_at, commit, branch`) and `collections` (those that have it: `id, name, project, latest_version, versions, in_latest`) |
 | GET | `/inputs/<id>/thumbnail?project=&size=256` | a JPEG, cached; 404 when no decoder reads the input (the web app shows a placeholder). Visible inputs only, see below |
 | GET | `/inputs/<id>/file?project=` | redirect/serve the input's file for the image viewer, when it is an image format the viewer reads. Visible inputs only |
@@ -204,6 +205,28 @@ The input must be visible from the project asked about (Permissions), and its fi
 (same check as the file endpoints: `files.is_readable`, the storage and the data folders admins add,
 `backend/data_folders.py`). These checks run before the ETag's: a few queries per thumbnail, 304s included. Warming
 (`warm_thumbnails`, after `POST /inputs`) decodes in the server's process, with no user and no request.
+
+### Missing files
+
+`test_inputs.file_missing_since` (migration e3a5c7e9f1b2: a nullable column, no rewrite) says when the server found
+an input's file missing; the Inputs page hides those (`missing=hide`, the default of `GET /inputs`, of the `fields=id`
+selection and of `qaboard.inputs.find()`), counts them (`missing` in the facets) and shows them on demand.
+`backend/backend/input_files.py` decides, with one rule for every caller: **missing** only when the file isn't there
+(ENOENT, or a parent is a file) and its folder is reachable: the input's database exists and isn't empty, and the
+deepest folder that still exists between the file and its database isn't empty. Otherwise **unknown**, never marked:
+an unmounted volume is usually an empty mount point (or no folder at all), and marking it would hide a whole folder of
+inputs. Other errors (permissions, stale NFS handles) are unknown too, as are files the user can't read (the file
+rules): we don't tell whether those exist.
+- Who marks: the thumbnail endpoint (the inputs people scroll past; not audited: it records the disk's state, changes
+  no user data) and `POST /inputs/check-files`. They clear the mark when they find the file.
+- Who revives: a run on the input (`api/outputs.py`, a write only when it was marked), `POST /inputs` (`qa inputs add`),
+  the thumbnail or a check finding the file. Nothing is deleted: runs and collection members keep their rows.
+- The checks' file rules run in the request's thread (they read the user and the database); only the `stat`s run in 16
+  threads (network shares: 1-10 ms each).
+- Cached facets: a change bumps the project's generation (`input_catalog.metadata_changed`, in Redis and in the
+  process). Other projects that have the input see it within `FACETS_TTL`.
+- Collections: `GET /collections/<id>/inputs` says how many of a version's inputs are missing (`missing`, first page):
+  the page warns that batches on it would fail on them.
 
 ## CLI and qaboard.yaml
 
