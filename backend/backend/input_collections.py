@@ -542,6 +542,8 @@ def serialize_input(row, project_id: str) -> dict:
     'runs': int(row.get('runs') or 0),
     'first_run_at': iso(row.get('first_run_at')),
     'last_run_at': iso(row.get('last_run_at')),
+    # when the server found its file missing (backend/input_files.py), None if it's there or wasn't checked
+    'file_missing_since': iso(row.get('file_missing_since')),
     'thumbnail_url': thumbnail_url(row['id'], project_id),
     # the file, under /s/ like runs' output_dir_url: the image viewer and file browser read it from there
     'url': quote(f"/s{absolute}") if absolute else None,

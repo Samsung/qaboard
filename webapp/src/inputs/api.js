@@ -10,11 +10,13 @@ import { path_segment, stringify_query } from "../selection";
 
 // -- Inputs
 
-// What the Inputs page asks for, from its URL: ?q=&folder=&database=&meta=&live=0&sort=path
+// What the Inputs page asks for, from its URL: ?q=&folder=&database=&meta=&live=0&missing=show|only&sort=path
 // `folder`: a folder of the inputs' full paths (/data/night), `meta`: filters on their metadata (JSON in the URL), each
 // key {key: [values]} (any of them, compared as text), {key: {not: [values]}} (none of them: the inputs without the key
 // stay) or {key: {min, max}} (numbers in the range, inclusive; a bound can be null)
-export const inputs_defaults = { q: '', folder: '', database: '', meta: {}, live: true, sort: 'last_run' };
+export const inputs_defaults = { q: '', folder: '', database: '', meta: {}, live: true, missing: 'hide', sort: 'last_run' };
+// what to do with the inputs whose file the server found missing (Input.file_missing_since): hide them, show them, only them
+export const missing_filters = ['hide', 'show', 'only'];
 export const inputs_sorts = [
   { value: 'last_run', label: 'Last used', title: 'The inputs runs used most recently first' },
   { value: 'first_run', label: 'Newest', title: 'The inputs first used, or added, most recently first' },
@@ -109,6 +111,7 @@ export const inputs_filters_from_query = query => ({
   database: text(query.database),
   meta: parse_meta(query.meta),
   live: query.live !== '0' && query.live !== 'false',
+  missing: missing_filters.includes(query.missing) ? query.missing : inputs_defaults.missing,
   sort: is_sort(query.sort) ? query.sort : inputs_defaults.sort,
 });
 
@@ -116,15 +119,35 @@ export const inputs_filters_from_query = query => ({
 export const inputs_page_size = 200;
 
 // The parameters of GET /inputs: only those that aren't the defaults, so that equal filters share their cache
-export const inputs_params = (project, { q, folder, database, meta, live, sort } = {}) => ({
+export const inputs_params = (project, { q, folder, database, meta, live, missing, sort } = {}) => ({
   project,
   q: q?.trim() || undefined,
   folder: folder || undefined,
   database: database || undefined,
   meta: stringify_meta(meta) || undefined,
   live: live === false ? 0 : 1,
+  missing: missing && missing !== 'hide' ? missing : undefined,
   sort: sort || inputs_defaults.sort,
 });
+
+// "Check files": whether the files of the inputs that match the filters are still there, a chunk per request (POST
+// /inputs/check-files). {checked, found, missing, unknown, marked, cleared, after, done, unreachable: [{folder, count}]}
+export const checkFiles = async (project, filters, after = 0, { signal } = {}) => {
+  const { missing: _, sort: __, ...params } = inputs_params(project, filters);
+  return (await http.post('/api/v1/inputs/check-files', { after }, { params, signal })).data;
+};
+
+// The answers of every chunk, added up
+export const add_checks = (total, chunk) => {
+  const unreachable = new Map((total?.unreachable ?? []).map(u => [u.folder, u.count]));
+  for (const { folder, count } of chunk.unreachable ?? []) unreachable.set(folder, (unreachable.get(folder) ?? 0) + count);
+  const sum = key => (total?.[key] ?? 0) + (chunk[key] ?? 0);
+  return {
+    checked: sum('checked'), found: sum('found'), missing: sum('missing'), unknown: sum('unknown'), marked: sum('marked'), cleared: sum('cleared'),
+    after: chunk.after, done: chunk.done,
+    unreachable: [...unreachable].map(([folder, count]) => ({ folder, count })).sort((a, b) => b.count - a.count).slice(0, 5),
+  };
+};
 
 // {inputs: [Input]}, by pages, without what the server counts (facets=0: total, folders and metadata are null): counting
 // reads every matching input's metadata, seconds for 60k inputs, when a page takes 0.1 s. The page shows the inputs at
@@ -220,12 +243,13 @@ export const fetchMatchingIds = async (project, filters, { signal } = {}) => {
 export const filters_key = filters => JSON.stringify({ ...inputs_params('', filters), project: undefined, sort: undefined });
 
 // The filters in words: ['search "night"', 'folder /data/night/street', 'weather rain or snow', 'hiding inputs whose runs were deleted']
-export const describe_filters = ({ q, folder, database, meta, live } = {}) => [
+export const describe_filters = ({ q, folder, database, meta, live, missing } = {}) => [
   q?.trim() && `search "${q.trim()}"`,
   folder && `folder ${folder}`,
   database && `database ${database}`,
   ...Object.entries(clean_meta(meta)).map(([key, filter]) => describe_meta(key, filter)),
   live !== false && 'hiding inputs whose runs were deleted',
+  missing === 'only' && 'only inputs whose file is missing',
 ].filter(Boolean);
 
 const count_inputs = n => `${n.toLocaleString('en-US')} input${n === 1 ? '' : 's'}`;

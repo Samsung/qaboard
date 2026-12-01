@@ -26,7 +26,7 @@ import {
 import { useCollections, useCollectionActions } from "./hooks";
 import { collections_icon } from "./icons";
 import { usePagedInputs } from "./usePaged";
-import { InputGrid } from "./InputGrid";
+import { InputGrid, missing_badge } from "./InputGrid";
 import { InputViewer } from "./InputViewer";
 import { Page } from "./InputsPage";
 import { empty_selection } from "./gridSelection";
@@ -451,6 +451,11 @@ const CollectionPage = () => {
               {paged.isPending ? '' : search ? `${plural(paged.count, 'input')} match` : plural(paged.count, 'input')}
             </span>
           </div>
+          {/* deleted files: batches on this version would fail on them (the server checks them: backend/input_files.py) */}
+          {paged.first?.missing > 0 && <Callout intent={Intent.WARNING} icon="search" role="status" title={`${plural(paged.first.missing, 'input')} of this version ${paged.first.missing === 1 ? 'has' : 'have'} a missing file`}>
+            Batches on it would fail on {paged.first.missing === 1 ? 'it' : 'them'}: {can_write ? 'remove them in a new version, or bring their files back' : 'bring their files back, or ask its owners for a new version without them'}.
+            Their tiles say <em>file missing</em>.
+          </Callout>}
           {paged.error ? <ViewError error={paged.error} refetch={paged.refetch} what="its inputs"/>
             : !paged.isPending && paged.count === 0
               ? <NonIdealState
@@ -469,6 +474,7 @@ const CollectionPage = () => {
                   onSelectionChange={setSelection}
                   onOpen={openViewer}
                   removed={removed}
+                  badge={missing_badge}
                 />}
         </>}
 

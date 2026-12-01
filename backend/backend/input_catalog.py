@@ -118,7 +118,7 @@ def scope_sql(projects: Sequence[str]) -> str:
 # it into a join). Joined, PostgreSQL read every input of every project (test_inputs is global) and filtered them
 # before keeping the scope's: the cost grew with the whole server's inputs, not the project's (~100 ms for 220k).
 SCOPE_INPUTS = """s CROSS JOIN LATERAL (
-  SELECT t.id, t.database, t.path, t.data, t.meta, t.full_path FROM test_inputs t WHERE t.id = s.test_input_id OFFSET 0
+  SELECT t.id, t.database, t.path, t.data, t.meta, t.full_path, t.file_missing_since FROM test_inputs t WHERE t.id = s.test_input_id OFFSET 0
 ) ti"""
 
 
@@ -157,6 +157,10 @@ def metadata_sql(alias: str = 'ti') -> str:
   return f"{alias}.meta"
 
 
+# InputFilters' `missing`: what to do with the inputs whose file is missing
+MISSING_FILTERS = ('hide', 'show', 'only')
+
+
 class InputFilters:
   """
   The WHERE clauses of the Inputs tab's filters, on test_inputs `ti`, or on `m` (columns id, database, path, full_path, meta).
@@ -164,12 +168,14 @@ class InputFilters:
   `metadata`: {key: [values as text]}: inputs whose data.metadata[key] is one of the values, {key: {not: [values]}}:
   inputs whose data.metadata[key] is none of them (those without the key too), or {key: {min, max}} (either can be
   None): inputs whose data.metadata[key] is a number between them (inclusive), for each key.
+  `missing`: the inputs whose file the server found missing (test_inputs.file_missing_since, backend/input_files.py):
+  'hide' them (the default), 'show' them with the others, or 'only' them.
   `only`, `exclude`: batch files' filters (input_collections.match_sql): the inputs that match all of `only`, minus
   those that match all of `exclude`. Raises CollectionError when they can't be filters.
   """
   def __init__(self, tokens: Iterable[str] = (), folder: str = '', database: Optional[str] = None, live: bool = True,
                metadata: Optional[Dict[str, Union[List[str], Dict[str, Optional[float]]]]] = None, prefix: str = 'meta',
-               only: Optional[dict] = None, exclude: Optional[dict] = None):
+               only: Optional[dict] = None, exclude: Optional[dict] = None, missing: str = 'hide'):
     from .input_collections import match_sql
     self.only, self.exclude = only or None, exclude or None
     self.matches: List[str] = []
@@ -185,6 +191,9 @@ class InputFilters:
     self.folder = folder or ''
     self.database = database or None
     self.live = live
+    if missing not in MISSING_FILTERS:
+      raise ValueError(f"missing: one of {', '.join(MISSING_FILTERS)}")
+    self.missing = missing
     self.metadata = dict(metadata or {})
     self.meta_keys = list(self.metadata)
 
@@ -192,7 +201,8 @@ class InputFilters:
     """The filters as JSON, e.g. to cache what they match (from_key gives them back)"""
     import json
     return json.dumps({"tokens": self.tokens, "folder": self.folder, "database": self.database, "live": self.live,
-                       "metadata": self.metadata, "prefix": self.prefix, "only": self.only, "exclude": self.exclude}, sort_keys=True)
+                       "metadata": self.metadata, "prefix": self.prefix, "only": self.only, "exclude": self.exclude,
+                       "missing": self.missing}, sort_keys=True)
 
   @classmethod
   def from_key(cls, key: str) -> 'InputFilters':
@@ -264,9 +274,17 @@ class InputFilters:
     clauses += [sql.replace(META, meta).replace(FULL_PATH, full).replace(PATH, f"{alias}.path") for sql in self.matches]
     return clauses
 
-  def narrow(self, alias: str = 'ti') -> List[str]:
-    """All the filters but the search: folder, database, metadata"""
-    return self.in_folder(alias) + self.in_database(alias) + self.in_metadata(alias)
+  def in_files(self, alias: str = 'ti') -> List[str]:
+    """Whether the server found their file missing (`missing`)"""
+    if self.missing == 'hide':
+      return [f"{alias}.file_missing_since IS NULL"]
+    if self.missing == 'only':
+      return [f"{alias}.file_missing_since IS NOT NULL"]
+    return []
+
+  def narrow(self, alias: str = 'ti', files: bool = True) -> List[str]:
+    """All the filters but the search: folder, database, metadata, missing files (unless not `files`)"""
+    return self.in_folder(alias) + self.in_database(alias) + self.in_metadata(alias) + (self.in_files(alias) if files else [])
 
 
 # Text the facets and the web app's ranges read as a number ("800", " 1e-3 ", "-0.5"), as YAML and CSVs often give them.
@@ -302,7 +320,7 @@ def common_folder(first: Optional[str], last: Optional[str]) -> str:
   return first[:n].rpartition('/')[0]
 
 
-INPUT_COLUMNS = "ti.id, ti.database, ti.path, ti.data, s.first_run_at, s.last_run_at, s.runs"
+INPUT_COLUMNS = "ti.id, ti.database, ti.path, ti.data, ti.file_missing_since, s.first_run_at, s.last_run_at, s.runs"
 ORDERS = {
   'last_run': "s.last_run_at DESC, ti.id DESC",
   'first_run': "s.first_run_at DESC, ti.id DESC",
@@ -382,7 +400,7 @@ def list_inputs(projects: Sequence[str], filters: InputFilters, sort: str = 'las
     # whose order the filter and the LIMIT keep.
     page = rows_of(f"""
       WITH s AS ({scope})
-      SELECT p.id, p.database, p.path, p.data, p.first_run_at, p.last_run_at, p.runs FROM (
+      SELECT p.id, p.database, p.path, p.data, p.file_missing_since, p.first_run_at, p.last_run_at, p.runs FROM (
         SELECT {INPUT_COLUMNS}, s.fewest_runs, s.test_input_id
         FROM {SCOPE_INPUTS}
         {where(filters.search(live=False) + filters.narrow())}
@@ -408,7 +426,7 @@ def list_inputs(projects: Sequence[str], filters: InputFilters, sort: str = 'las
 # they had, and everyone starts from the same unfiltered page, whose metadata facets are the slowest to count (they
 # count every key and value of every input, ~0.7 s for 20k inputs with 15 keys). `facets_version` says when they
 # change: inputs added (counted by id, not by run: a project's CI runs every few minutes on the same inputs), and
-# metadata changed (metadata_changed, a counter per project in Redis). Not when runs are deleted: the live filter's
+# metadata or missing files changed (metadata_changed, a counter per project in Redis, and in this process). Not when runs are deleted: the live filter's
 # counts are up to FACETS_TTL late.
 FACETS_TTL = 300
 METADATA_GENERATION = "qaboard:inputs:metadata-generation:{}"
@@ -422,9 +440,14 @@ def facets_version(projects: Sequence[str]) -> tuple:
   try:
     generations = tuple(redis_client.mget([METADATA_GENERATION.format(p) for p in projects]))
   except Exception:
-    # without Redis, only this thread caches: for FACETS_TTL, without seeing metadata changes
+    # without Redis, only this thread caches: for FACETS_TTL, seeing only the changes this process made
     pass
-  return (int(row.get('n') or 0), row.get('last'), generations)
+  local = tuple(local_generations.get(p, 0) for p in projects)
+  return (int(row.get('n') or 0), row.get('last'), generations, local)
+
+
+# metadata_changed in this process: without Redis, its own changes still reach its cached facets
+local_generations: Dict[str, int] = {}
 
 
 def metadata_changed(project_id: str):
@@ -432,6 +455,7 @@ def metadata_changed(project_id: str):
   The metadata of inputs of the project changed: their cached facets are stale. After the change is committed, else
   a request in between would cache what was there before. Best effort: without Redis, they're stale for FACETS_TTL.
   """
+  local_generations[project_id] = local_generations.get(project_id, 0) + 1
   try:
     redis_client.incr(METADATA_GENERATION.format(project_id))
   except Exception:
@@ -456,7 +480,7 @@ def matches_sql(scope: str, filters: InputFilters, with_meta: bool = True) -> st
     WITH s AS ({scope}),
     m AS MATERIALIZED (
       SELECT ti.id, ti.database, ti.path, {full_path_sql()} AS full_path,
-             {meta} AS meta
+             {meta} AS meta, ti.file_missing_since
       FROM {SCOPE_INPUTS}
       {where(filters.search())}
     )
@@ -511,7 +535,9 @@ def facets_of(scope: str, params: dict, filters: InputFilters, with_metadata: bo
   columns = [
     f"(SELECT count(*) FROM m {where(narrow)}) AS total",
     f"""(SELECT json_build_array(min(m.full_path COLLATE "C"), max(m.full_path COLLATE "C")) FROM m
-         {where(filters.in_database('m') + filters.in_metadata('m'))}) AS root""",
+         {where(filters.in_database('m') + filters.in_metadata('m') + filters.in_files('m'))}) AS root""",
+    # the inputs the filters would show but for their missing file: the page says how many it hides
+    f"(SELECT count(*) FROM m {where(filters.narrow('m', files=False) + ['m.file_missing_since IS NOT NULL'])}) AS missing",
     "(SELECT location FROM loc) AS location",
   ]
   if with_folders:
@@ -528,7 +554,7 @@ def facets_of(scope: str, params: dict, filters: InputFilters, with_metadata: bo
   if with_metadata:
     columns += [
       f"""(SELECT coalesce(json_agg(d), '[]') FROM (
-            SELECT m.database, count(*) AS count FROM m {where(filters.in_folder('m') + filters.in_metadata('m'))}
+            SELECT m.database, count(*) AS count FROM m {where(filters.in_folder('m') + filters.in_metadata('m') + filters.in_files('m'))}
             GROUP BY m.database ORDER BY count(*) DESC, m.database LIMIT {MAX_DATABASES}
           ) d) AS databases""",
       f"(SELECT coalesce(json_agg(r), '[]') FROM (WITH {metadata_values_sql(filters)}) r) AS metadata",
@@ -548,6 +574,8 @@ def facets_of(scope: str, params: dict, filters: InputFilters, with_metadata: bo
   key_facets = {key: (facets.get(f'key_facet_{i}') or [None])[0] for i, key in enumerate(filters.meta_keys)} if with_metadata else {}
   return {
     "total": int(facets.get('total') or 0),
+    # how many inputs match but for their missing file (shown or not, see `missing` in InputFilters)
+    "missing": int(facets.get('missing') or 0),
     "root": root,
     "location": location,
     "here": int(facets.get('here') or 0) if with_folders else None,
@@ -567,7 +595,7 @@ def metadata_values_sql(filters: InputFilters, key: bool = False, search: bool =
   Positive numbers spanning decades (METADATA_LOG_RATIO) also have `log_histogram`, bins evenly spaced in log(value). With `key`, only the key :facet_key (`filters` are then the other keys' filters); with `search`, only its
   values that contain :facet_like. `key_param`: the name of the key's parameter, for several keys in one query.
   """
-  clauses = filters.in_folder('m') + filters.in_database('m') + filters.in_metadata('m')
+  clauses = filters.in_folder('m') + filters.in_database('m') + filters.in_metadata('m') + filters.in_files('m')
   # then, on the distinct values only: their text and their type
   texts = [f"length(t.value) <= {MAX_METADATA_VALUE_LENGTH}"]
   if search:
@@ -761,6 +789,22 @@ def list_input_ids(projects: Sequence[str], filters: InputFilters, sort: str = '
   return {"ids": [int(row['id']) for row in rows], "total": len(rows), "too_many": False}
 
 
+def input_refs_after(projects: Sequence[str], filters: InputFilters, after: int = 0, limit: int = 500) -> List[dict]:
+  """
+  [{id, database, path}]: the next `limit` inputs that match the filters, by id after `after`, for "Check files"
+  (api/inputs.py check_files), a chunk per request
+  """
+  params = {**projects_params(projects), **filters.params(), "after": after, "limit": limit}
+  return rows_of(f"""
+    WITH s AS ({scope_sql(projects)})
+    SELECT ti.id, ti.database, ti.path
+    FROM {SCOPE_INPUTS}
+    {where(filters.search() + filters.narrow() + ["s.test_input_id > :after"])}
+    ORDER BY ti.id
+    LIMIT :limit
+  """, params)
+
+
 # Adding inputs before any run (api/inputs.py add_inputs): `qa inputs add`, qaboard.inputs.add()
 
 ADD_TEST_INPUTS = """
@@ -814,7 +858,7 @@ def add_inputs(project_id: str, inputs: Sequence[dict], now: Optional[datetime.d
 
 
 def input_by_id(input_id: int) -> Optional[dict]:
-  return one_of("SELECT id, database, path, data FROM test_inputs WHERE id = :id", {"id": input_id})
+  return one_of("SELECT id, database, path, data, file_missing_since FROM test_inputs WHERE id = :id", {"id": input_id})
 
 
 def input_in_scope(input_id: int, projects: Sequence[str]) -> Optional[dict]:
@@ -1053,16 +1097,19 @@ def version_of(collection_id: int, version: int) -> Optional[dict]:
 
 
 def members(version_id: int, projects: Sequence[str], tokens: Iterable[str] = (), limit: int = 100, offset: int = 0) -> dict:
-  """{inputs, total}: the inputs of a version, in their order, with their runs in the projects"""
+  """
+  {inputs, total, missing}: the inputs of a version, in their order, with their runs in the projects. `missing`: how
+  many of the version's inputs have a missing file (the first page only, else None)
+  """
   tokens = list(tokens)
   params = {"version_id": version_id, "projects": list(projects), "limit": limit, "offset": offset,
             **{f"token_{i}": f"%{like_escape(token)}%" for i, token in enumerate(tokens)}}
   search = "".join(f" AND {full_path_sql()} ILIKE :token_{i} ESCAPE '\\'" for i in range(len(tokens)))
   # the page first, then its runs: the total counts members, not their runs (versions have up to MAX_MEMBERS)
   rows = rows_of(f"""
-    SELECT p.position, p.id, p.database, p.path, p.data, s.first_run_at, s.last_run_at, coalesce(s.runs, 0) AS runs, p.total
+    SELECT p.position, p.id, p.database, p.path, p.data, p.file_missing_since, s.first_run_at, s.last_run_at, coalesce(s.runs, 0) AS runs, p.total
     FROM (
-      SELECT m.position, ti.id, ti.database, ti.path, ti.data, count(*) OVER () AS total
+      SELECT m.position, ti.id, ti.database, ti.path, ti.data, ti.file_missing_since, count(*) OVER () AS total
       FROM collection_members m JOIN test_inputs ti ON ti.id = m.test_input_id
       WHERE m.version_id = :version_id{search}
       ORDER BY m.position
@@ -1085,7 +1132,15 @@ def members(version_id: int, projects: Sequence[str], tokens: Iterable[str] = ()
     """, params) or {}).get('total') or 0)
   for row in rows:
     row.pop('total', None)
-  return {"inputs": rows, "total": total}
+  return {"inputs": rows, "total": total, "missing": missing_members(version_id) if offset == 0 else None}
+
+
+def missing_members(version_id: int) -> int:
+  """How many inputs of a version the server found missing (backend/input_files.py): batches on it would fail on them"""
+  return int((one_of("""
+    SELECT count(*) AS n FROM collection_members m JOIN test_inputs ti ON ti.id = m.test_input_id
+    WHERE m.version_id = :version_id AND ti.file_missing_since IS NOT NULL
+  """, {"version_id": version_id}) or {}).get('n') or 0)
 
 
 def member_ids(version_id: int) -> set:

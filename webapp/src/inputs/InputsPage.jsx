@@ -1,7 +1,8 @@
 // /<project>/inputs: every input the project's runs (and its subprojects') used, to find some and save them as a
 // collection. The URL says what's shown, so links can be shared:
 //   ?q=<search>&folder=<folder of the full paths>&meta=<{key: [values]}, JSON>&database=<database>&live=0 (also inputs
-//   whose runs were all deleted)&sort=path&input=<id> (the viewer)
+//   whose runs were all deleted)&missing=show|only (inputs whose file the server found missing: hidden by default)
+//   &sort=path&input=<id> (the viewer)
 // Users see full paths (database/path joined): the folders start at the deepest one every input is in.
 //   &add_to=<collection id>: users came from a collection to add inputs to it
 // Selecting: by hand in the grid, "Select all loaded", or "Select all N matching" (the ids of every match, up to what a
@@ -27,7 +28,8 @@ import {
   max_collection_inputs, selection_provenance, stringify_meta, describe_meta,
 } from "./api";
 import { Metadata } from "./Metadata";
-import { default_input_meta } from "./InputGrid";
+import { default_input_meta, missing_badge } from "./InputGrid";
+import { useCheckFiles, CheckFilesStatus } from "./CheckFiles";
 import { usePagedInputs } from "./usePaged";
 import { InputGrid } from "./InputGrid";
 import { CopyPathButtons } from "./CopyPaths";
@@ -464,6 +466,7 @@ const InputsPage = () => {
     replace,
     defaults: { ...inputs_defaults, meta: '', live: '1', input: '' },
   });
+  const setMissing = missing => setFilters({ missing });
   // the switch: live=0 when off
   const setLive = live => setFilters({ live: live ? '1' : '0' });
   const [search, onSearch] = useUrlText(filters.q, q => setFilters({ q }, { replace: true }), 300);
@@ -500,7 +503,7 @@ const InputsPage = () => {
   const key = filters_key(filters);
   const current_key = useRef(key);
   useEffect(() => { current_key.current = key; }, [key]);
-  const matching_now = { key, filters: { q: filters.q, folder: filters.folder, database: filters.database, meta: filters.meta, live: filters.live } };
+  const matching_now = { key, filters: { q: filters.q, folder: filters.folder, database: filters.database, meta: filters.meta, live: filters.live, missing: filters.missing } };
   const all_loaded = !!counted && !isPending && !isPlaceholderData && count > 0 && items.length >= count;
   // A selection of every input the filters match, whichever way users made it (Ctrl+A when all are loaded): says so
   const changeSelection = next => {
@@ -559,8 +562,11 @@ const InputsPage = () => {
   // the metadata keys to sort by: those that tell inputs apart
   const sorted_by = parse_meta_sort(filters.sort)?.key;
   const sort_keys = [...new Set([...metadata.filter(f => f.distinct > 1).map(f => f.key).sort((a, b) => a.localeCompare(b)), ...(sorted_by ? [sorted_by] : [])])];
-  const filtered = !!(filters.q || filters.folder || filters.database || meta_filters.length);
-  const clearFilters = () => setFilters({ q: '', folder: '', database: '', meta: '' });
+  const filtered = !!(filters.q || filters.folder || filters.database || meta_filters.length || filters.missing === 'only');
+  const clearFilters = () => setFilters({ q: '', folder: '', database: '', meta: '', missing: filters.missing === 'only' ? 'hide' : filters.missing });
+  // inputs whose file the server found missing, that match the other filters (hidden by default)
+  const missing_count = counted?.missing ?? 0;
+  const check = useCheckFiles(project, filters);
   // on the tiles: where the input is, from the folder shown
   const tile_meta = input => [middle(folder_from(full_path(input), location), 36), default_input_meta(input, { folder: false })].filter(Boolean).join(' · ');
   const show_guide = !guide_hidden && !collections.isPending && collections.list.length === 0 && count > 0;
@@ -621,7 +627,12 @@ const InputsPage = () => {
           <Tooltip content="Leave out the inputs whose runs were all deleted" placement="bottom">
             <Switch role="switch" aria-checked={filters.live} checked={filters.live} onChange={e => setLive(e.target.checked)} label="Hide inputs whose runs were deleted"/>
           </Tooltip>
+          <Tooltip content="Whether the files of the inputs that match are still there: those deleted are hidden, until their file is back or a run uses them. Folders that look unmounted are skipped." placement="bottom">
+            <Button icon="search-template" text="Check files" loading={check.running} disabled={!count && !missing_count} onClick={check.start}/>
+          </Tooltip>
         </div>
+
+        <CheckFilesStatus check={check} onShowMissing={() => setMissing('only')}/>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13, flexWrap: 'wrap' }} aria-live="polite">
           {!counted && !(counts.isError && !isPending) ? <span className={Classes.SKELETON}>1,000 inputs</span>
@@ -629,6 +640,15 @@ const InputsPage = () => {
           {filters.folder && <Tag minimal icon="folder-close" onRemove={() => setFilters({ folder: '' })} title={`In ${filters.folder}`}>{middle(filters.folder, 40)}</Tag>}
           {filters.database && <Tag minimal icon="database" onRemove={() => setFilters({ database: '' })} title={filters.database}>{database_label(filters.database)}</Tag>}
           {meta_filters.map(([key, filter]) => <Tag key={key} minimal icon="tag" onRemove={() => setFilters({ meta: stringify_meta({ ...filters.meta, [key]: [] }) })} title={describe_meta(key, filter)}>{describe_meta(key, filter)}</Tag>)}
+          {filters.missing === 'only' && <Tag minimal icon="search" intent={Intent.WARNING} onRemove={() => setMissing('hide')} title="Only the inputs whose file the server found missing">file missing</Tag>}
+          {filters.missing === 'hide' && missing_count > 0 && <Button
+            variant="minimal" size="small" icon="eye-off" onClick={() => setMissing('show')}
+            text={`${missing_count.toLocaleString()} hidden: file missing`}
+            title="Their file was deleted (or moved): show them too"
+          />}
+          {filters.missing === 'show' && <Tag minimal icon="eye-open" onRemove={() => setMissing('hide')} title="Inputs whose file is missing are shown too">
+            {missing_count > 0 ? `with ${missing_count.toLocaleString()} whose file is missing` : 'with those whose file is missing'}
+          </Tag>}
           {filtered && <Button variant="minimal" size="small" icon="filter-remove" text="Clear filters" onClick={clearFilters}/>}
           {count > 0 && <Button variant="minimal" size="small" text={all_loaded ? 'Select all' : `Select the ${items.length.toLocaleString()} shown`} onClick={() => changeSelection({ selected: new Map(items.map(i => [i.id, i])), anchor: null })} title={all_loaded ? `Selects the ${count.toLocaleString()} inputs (Ctrl+A in the grid)` : `Selects the ${items.length.toLocaleString()} inputs loaded so far (Ctrl+A in the grid)`}/>}
           {count > 0 && !all_loaded && !isPending && !!counted && (too_many
@@ -646,14 +666,15 @@ const InputsPage = () => {
           </HTMLSelect>
         </div>
 
-        {error ? <ViewError error={error} refetch={refetch} what="the inputs"/> : !isPending && count === 0 ? (filtered || filters.live === false
+        {error ? <ViewError error={error} refetch={refetch} what="the inputs"/> : !isPending && count === 0 ? (filtered || filters.live === false || missing_count > 0
           ? <NonIdealState
               icon="search"
               title="No inputs match"
-              description={<>No input {filters.q ? <>matches “{filters.q}”</> : 'is there'}{filters.folder ? <> under <code>{filters.folder}</code></> : ''}{filters.database ? <> in {database_label(filters.database)}</> : ''}{meta_filters.length ? <> with {meta_filters.map(([key, filter]) => describe_meta(key, filter)).join(', ')}</> : ''}{filters.live ? ', among those with runs left' : ''}.</>}
+              description={<>No input {filters.q ? <>matches “{filters.q}”</> : 'is there'}{filters.folder ? <> under <code>{filters.folder}</code></> : ''}{filters.database ? <> in {database_label(filters.database)}</> : ''}{meta_filters.length ? <> with {meta_filters.map(([key, filter]) => describe_meta(key, filter)).join(', ')}</> : ''}{filters.live ? ', among those with runs left' : ''}{filters.missing === 'hide' && missing_count > 0 ? `, among those whose file is there (${missing_count.toLocaleString()} missing)` : ''}.</>}
               action={<div style={{ display: 'flex', gap: 8 }}>
                 <Button icon="filter-remove" text="Clear the filters" onClick={clearFilters}/>
                 {filters.live && <Button text="Show inputs whose runs were deleted" onClick={() => setLive(false)}/>}
+                {filters.missing === 'hide' && missing_count > 0 && <Button text={`Show the ${missing_count.toLocaleString()} whose file is missing`} onClick={() => setMissing('show')}/>}
               </div>}
             />
           : <NonIdealState
@@ -684,6 +705,8 @@ const InputsPage = () => {
               onSelectionChange={changeSelection}
               onOpen={openViewer}
               meta={tile_meta}
+              badge={missing_badge}
+              onCheckFiles={check.running ? undefined : check.start}
             />
           </>}
 

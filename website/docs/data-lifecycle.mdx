@@ -93,7 +93,8 @@ select, **Save as collection** ([how](/docs/user-guide/inputs-and-collections#sa
   ```
 
   A collection made this way is yours only, like those saved in the web app; `shared=True` shares it with the
-  project. `find()` also takes `search` (words of the path), `folder` and `database`.
+  project. `find()` also takes `search` (words of the path), `folder` and `database`. It leaves out the inputs
+  whose file was deleted ([missing files](/docs/user-guide/inputs-and-collections#missing-files)): `missing_files=True` keeps them.
 
 ## 4. Run on them {/* #run */}
 In a batch, next to `inputs` ([details](/docs/batches-running-on-multiple-inputs#collections)):

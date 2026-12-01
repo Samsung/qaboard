@@ -3,7 +3,7 @@ Describes the inputs that runs use: a path relative to a database (a folder).
 """
 from pathlib import Path
 
-from sqlalchemy import Column, Integer, String, JSON, Text, Computed
+from sqlalchemy import Column, Integer, String, JSON, Text, Computed, DateTime
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy import UniqueConstraint
 from sqlalchemy.orm import relationship
@@ -56,6 +56,10 @@ class TestInput(Base):
   # Same expressions as the migration d2f4a6c8e0b1.
   meta = Column(JSONB(), Computed("CASE WHEN json_typeof(data -> 'metadata') = 'object' THEN (data -> 'metadata')::jsonb END", persisted=True))
   full_path = Column(Text(), Computed("CASE WHEN database IN ('', '.') THEN path ELSE rtrim(database, '/') || '/' || ltrim(path, '/') END", persisted=True))
+
+  # When the server found the input's file missing, while its folder was reachable (backend/input_files.py): the Inputs
+  # page hides these inputs. NULL: found, or never checked. Cleared when the file is found again or a run records it.
+  file_missing_since = Column(DateTime(), nullable=True)
 
   @property
   def abs_path(self):

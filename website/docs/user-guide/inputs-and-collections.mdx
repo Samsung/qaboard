@@ -39,6 +39,7 @@ most recently used first, and the inputs you [added before any run](#add-inputs)
   - Filters in several keys keep the inputs that match them all. Inputs get metadata when runs send it or when you
     [add them](#add-inputs).
 - **Hide inputs whose runs were deleted** is on by default. Inputs added before any run stay: see [add inputs before any run](#add-inputs).
+- Inputs whose file was deleted are hidden, once QA-Board noticed: see [missing files](#missing-files).
 - **Sort** by last use, newest, number of runs, path or file name, or by a metadata key (lowest or highest first;
   inputs without the key come last).
 
@@ -56,6 +57,24 @@ They show **in the repository** under their name, and their path is relative to 
 *qaboard.yaml*, as it was at each run's commit. The server doesn't read them: no thumbnail, no file to open. A run
 whose input wasn't committed as it was (not committed, ignored by git, changed) is tagged in **Recent runs**: its
 commit doesn't have that input, so the run can't be reproduced from it ([inputs in qaboard.yaml](/docs/inputs)).
+
+### Missing files {/* #missing-files */}
+When an input's file is deleted or moved, QA-Board notices it as you scroll past its thumbnail, or when you click
+**Check files**: that checks every input that matches the page's filters and says what it
+found. The inputs whose file is gone are then hidden: the count above the grid says how many, e.g. **12 hidden: file
+missing**; click it to show them too, tagged *file missing*. **Show only the missing ones** lists just those, e.g. to
+copy their paths or remove them from a collection.
+
+An input comes back by itself when its file does: when its thumbnail or a check finds it again, when a run uses it,
+or when you [add it](#add-inputs) again. Nothing is deleted: its runs and its place in collections stay.
+
+QA-Board doesn't mistake an unmounted folder for deleted files: a file counts as missing only if its folder is
+reachable, that is, its database's folder exists and isn't empty, and neither is the deepest folder left on the way
+to the file (an empty folder is likely a mount point). The others are skipped, and the check says which folders:
+check again once they're mounted.
+
+A collection with inputs whose file is missing says so: batches on it would fail on them. Remove them in a new
+version, or bring their files back.
 
 ### Add inputs before any run {/* #add-inputs */}
 New data doesn't need runs to show here. From the project's folder, add the inputs a batch would run on, or paths

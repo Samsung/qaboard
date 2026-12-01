@@ -142,6 +142,10 @@ class TestFind(DataTestCase):
     self.assertEqual(self.find(folder='/mnt/data/night', search='raw', database='/mnt/data', deleted_runs=True), [2, 3, 4])
     params = self.server.requests[-1]['params']
     self.assertEqual((params['folder'], params['q'], params['database'], params['live']), ('/mnt/data/night', 'raw', '/mnt/data', '0'))
+    # inputs whose file the server found missing: left out, unless asked
+    self.assertEqual(params['missing'], 'hide')
+    self.find(missing_files=True)
+    self.assertEqual(self.server.requests[-1]['params']['missing'], 'show')
 
   def test_pages_and_limit(self):
     with mock.patch('qaboard.inputs.PAGE', 3):
