@@ -260,30 +260,30 @@ describe('TuningForm', () => {
       <TuningForm project="proj" config={config} metrics={metrics} commit={commit} available_tests_files={{ gr: 'extra-batches', usr: 'alice' }}/>,
       { user: { is_logged: true, user_name: 'alice' }, siteConfig: {} },
     );
-    // grouped by who can change them, with what they hold
+    // the field lists them when people look for a batch: grouped by who can change them, with what they hold
+    const search = screen.getByLabelText('Find a batch, or type a name');
+    fireEvent.focus(search);
     const smoke = await screen.findByTestId('batch-smoke');
     expect(smoke).toHaveTextContent('2 inputs');
     expect(screen.getByTestId('batch-nightly')).toHaveTextContent('2 batches');
     expect(screen.getByText('Yours')).toBeInTheDocument();
     expect(screen.getByText('From the code')).toBeInTheDocument();
-    expect(screen.getByText('Choose what to run')).toBeInTheDocument();
     expect(fetch.mock.calls.find(([url]) => url.startsWith('/api/v1/tests/batches?'))[0]).toBe('/api/v1/tests/batches?project=proj&commit=abcdef12');
 
-    fireEvent.click(within(smoke).getByRole('checkbox'));
+    fireEvent.click(smoke);
     expect(usePrefsStore.getState().tuning.proj.selected_group).toBe('smoke');
     expect(await screen.findByText('1 test')).toBeInTheDocument();
-    fireEvent.click(within(screen.getByTestId('batch-nightly')).getByRole('checkbox'));
+    fireEvent.click(screen.getByTestId('batch-nightly'));
     expect(usePrefsStore.getState().tuning.proj.selected_group).toBe('smoke, nightly');
     expect(await screen.findByText('2 tests')).toBeInTheDocument();
     expect(fetch.mock.calls.map(([url]) => url)).toContain('/api/v1/tests/group?project=proj&name%5B%5D=smoke&name%5B%5D=nightly&commit=abcdef12');
 
     // a pattern, or a name the list doesn't have
-    const search = screen.getByLabelText('Find a batch, or type a name');
     fireEvent.change(search, { target: { value: 'night-*' } });
-    expect(screen.getByTestId('batch-use-typed')).toHaveTextContent('every batch it matches');
+    expect(screen.getByTestId('batch-use-typed')).toHaveTextContent('0 batches match');
     fireEvent.keyDown(search, { key: 'Enter' });
     expect(usePrefsStore.getState().tuning.proj.selected_group).toBe('smoke, nightly, night-*');
-    expect(screen.getByTestId('batch-night-*')).toHaveTextContent('pattern');
+    expect(screen.getByTestId('batch-chip-night-*')).toBeInTheDocument();
 
     fireEvent.click(await screen.findByText('Start 3 runs'));
     await waitFor(() => expect(fetch.mock.calls.some(([url]) => url === '/api/v1/commit/abcdef12/batch?project=proj')).toBe(true));
