@@ -215,12 +215,16 @@ def object_location():
     path = normalize(request.args['path']) if request.args.get('path') else None
   if path is None:
     return jsonify({"error": "Which file? ?path= is missing"}), 400
+  missing = jsonify({"error": f"{path} doesn't exist (yet, or anymore).", "reason": "not-found"}), 404
+  if not buckets.buckets():
+    # most servers: nginx asks for every missing file. Said to anyone, it says nothing: no file is in a bucket
+    return missing
   denied = check_read_access(path)
   if denied:
     return denied
   found = bucket_files.find(path)
   if found is None or not found.relative or found.relative.split('/')[-1].startswith(uploads.TEMPORARY_PREFIX):
-    return jsonify({"error": f"{path} doesn't exist (yet, or anymore).", "reason": "not-found"}), 404
+    return missing
   method = request.environ.get('QABOARD_ORIGINAL_METHOD') or request.method
   try:
     url = buckets.sign_download(found.bucket, found.key, method='HEAD' if method == 'HEAD' else 'GET')

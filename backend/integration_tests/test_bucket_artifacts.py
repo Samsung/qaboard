@@ -127,11 +127,46 @@ def test_artifacts_go_to_their_bucket_and_the_server_keeps_what_it_reads(team, s
   # an older client sends everything to the server: what belongs in the bucket is passed on
   assert put(team['bob'], token, 'build/lib.so', BIG + b'2').status_code == 200
   assert not (folder / 'build/lib.so').exists() and f"{prefix}build/lib.so" in keys(s3)
-  # a file sent to the server before, now sent to the bucket: the server's older copy goes
+  # a file sent to the server before, now sent to the bucket: the server's older copy goes once the manifest that
+  # lists the new one is sent, not before (the client may fail to send it)
   assert put(team['bob'], token, 'build/old', b'old' * 10).status_code == 200
-  assert (folder / 'build/old').exists()
-  assert list(plan(team['bob'], token, [described('build/old', BIG)]).get_json()["files"]) == ['build/old']
+  assert put(team['bob'], token, 'manifests/build.json', manifest({**FILES, 'build/old': b'old' * 10})).status_code == 200
+  answer = plan(team['bob'], token, [described('build/old', BIG)]).get_json()
+  assert list(answer["files"]) == ['build/old'] and (folder / 'build/old').exists()
+  signed = answer["files"]['build/old']
+  assert requests.put(signed["url"], data=BIG, headers=signed["headers"]).status_code == 200
+  # until then, the listing serves the server's copy, as the manifest says
+  listed = team['carol'].get(ARTIFACTS, query_string={"project": PROJECT}).get_json()["files"]['build/old']
+  assert listed["size"] == 30 and 'download' not in listed
+  assert put(team['bob'], token, 'manifests/build.json', manifest({**FILES, 'build/old': BIG})).status_code == 200
   assert not (folder / 'build/old').exists()
+  listed = team['carol'].get(ARTIFACTS, query_string={"project": PROJECT}).get_json()["files"]['build/old']
+  assert listed["sha256"] == hashlib.sha256(BIG).hexdigest() and requests.get(listed["download"]).content == BIG
+
+
+def test_a_save_that_fails_leaves_the_previous_artifacts(team, s3):
+  """Artifacts saved on the server, then the project connects a bucket: a save whose PUT to it fails keeps what was there"""
+  with_config()
+  token = new_token(team['bob'])["token"]
+  save_artifacts(team['bob'], token)
+  folder = the_commit().uploaded_artifacts_dir
+  assert (folder / 'build/tool').read_bytes() == BIG
+  assert connect(team['alice'], purposes=["artifacts"]).status_code == 200
+  newer = BIG + b'new'
+  answer = plan(team['bob'], token, [described('build/tool', newer)]).get_json()
+  assert list(answer["files"]) == ['build/tool']
+  # the client's PUT fails: it never sends the manifest. The previous file is still there, listed, fetchable
+  listing = team['carol'].get(ARTIFACTS, query_string={"project": PROJECT}).get_json()
+  tool = listing["files"]['build/tool']
+  assert tool["sha256"] == hashlib.sha256(BIG).hexdigest() and 'download' not in tool
+  assert (folder / 'build/tool').read_bytes() == BIG
+  # a stale server copy never shadows the bucket's newer file: the manifest's size says which is current
+  signed = answer["files"]['build/tool']
+  assert requests.put(signed["url"], data=newer, headers=signed["headers"]).status_code == 200
+  manifest_path = folder / 'manifests/build.json'
+  manifest_path.write_bytes(manifest({**FILES, 'build/tool': newer}))
+  tool = team['carol'].get(ARTIFACTS, query_string={"project": PROJECT}).get_json()["files"]['build/tool']
+  assert tool["size"] == len(newer) and requests.get(tool["download"]).content == newer
 
 
 def test_plans_are_for_who_sends_the_projects_results(team, s3, client):
@@ -149,6 +184,18 @@ def test_plans_are_for_who_sends_the_projects_results(team, s3, client):
   assert list(answer["files"]) == ['build/tool'] and answer["refused"]["core.1"]["reason"] == 'too_large'
   response = put(team['bob'], token, 'core.1', b'c' * 5000)
   assert response.status_code == 413 and response.get_json()["reason"] == 'too_large'
+  assert 'Admin → Storage' in answer["refused"]["core.1"]["error"]
+
+
+def test_artifacts_above_one_request_are_refused_with_why(team, s3):
+  from backend import buckets
+  assert connect(team['alice'], purposes=["artifacts"]).status_code == 200
+  token = new_token(team['bob'])["token"]
+  huge = {"path": "build/huge.bin", "size": buckets.SINGLE_PUT_MAX + 1, "sha256": "0" * 64}
+  refused = plan(team['bob'], token, [huge]).get_json()["refused"]["build/huge.bin"]
+  # raising the bucket's limit wouldn't help: artifacts go in one request each
+  assert refused["reason"] == 'too_large' and refused["max_file_size"] == buckets.SINGLE_PUT_MAX
+  assert 'one request, at most 5 GB' in refused["error"] and 'Admin → Storage' not in refused["error"]
 
 
 def test_deleting_artifacts_deletes_them_in_the_bucket(team, s3):

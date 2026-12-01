@@ -3,11 +3,12 @@ The files of runs that are in a project's bucket (backend/buckets.py), for what 
 - nginx, when a file isn't in the server's storage (api/files.py `object_location`)
 - the file browser's listings (`merge_listing`)
 - the server's own readers: pixel values, image and video differences... get a copy (`local_copy`), kept in a small
-  cache ($QABOARD_BUCKET_CACHE_DIR, at most $QABOARD_BUCKET_CACHE_MB)
+  cache ($QABOARD_BUCKET_CACHE_DIR, at most $QABOARD_BUCKET_CACHE_MB, files up to $QABOARD_BUCKET_CACHE_MAX_FILE_MB)
 
 A file is in a bucket when it is under the folder of a run that says so (outputs.storage_url): nothing here trusts a
 path to say which bucket, or which key.
 """
+import fcntl
 import hashlib
 import logging
 import os
@@ -39,6 +40,15 @@ def cache_max_bytes() -> int:
     return int(float(os.environ.get('QABOARD_BUCKET_CACHE_MB') or 2048) * 1024 * 1024)
   except ValueError:
     return 2048 * 1024 * 1024
+
+
+def cache_max_file_bytes() -> int:
+  """The largest file the server copies from a bucket to read it: a pixel readout never downloads 100 GB. Never above the cache"""
+  try:
+    limit = int(float(os.environ.get('QABOARD_BUCKET_CACHE_MAX_FILE_MB') or 1024) * 1024 * 1024)
+  except ValueError:
+    limit = 1024 * 1024 * 1024
+  return min(limit, cache_max_bytes())
 
 
 def find(path: str) -> Optional[BucketFile]:
@@ -156,7 +166,8 @@ def local_copy(path: str) -> Optional[Path]:
   """
   A copy on the server of a file that is in a run's bucket, to read it as a file: None when `path` isn't in one.
   Raises buckets.BucketError when the bucket doesn't give it. Copies are named by the object's ETag: a run that
-  started again never reads its previous attempt's file.
+  started again never reads its previous attempt's file. Files above `cache_max_file_bytes()` are refused (413);
+  one download of a file at a time, the others wait for it.
   """
   found = find(path)
   if found is None or not found.relative:
@@ -169,37 +180,70 @@ def local_copy(path: str) -> Optional[Path]:
     missing = buckets.error_code(e) in ('404', 'NoSuchKey', 'NotFound')
     raise buckets.BucketError(f"{path} isn't in the project's bucket (anymore)." if missing else f"The project's bucket didn't give the file: {buckets.describe(e)}",
                               'not_found' if missing else 'bucket_refused', 404 if missing else 502)
+  size = int(head.get('ContentLength') or 0)
+  limit = cache_max_file_bytes()
+  if size > limit:
+    raise buckets.BucketError(f"{path} is too big to be read by the server: {buckets.human_size(size)}, it reads files of buckets up to "
+                              f"{buckets.human_size(limit)} ($QABOARD_BUCKET_CACHE_MAX_FILE_MB). Download it instead.", 'too_large', 413)
   name = hashlib.sha256(f"{found.bucket.url}\0{found.key}\0{head.get('ETag')}\0{head.get('ContentLength')}".encode()).hexdigest()
   # readers look at the extension
   target = cache_dir() / name[:2] / f"{name}{Path(found.key).suffix[:16]}"
-  if target.is_file():
-    try:
-      os.utime(target)
-    except OSError:
-      pass
+  if _touch(target):
     return target
   target.parent.mkdir(parents=True, exist_ok=True)
-  temporary = target.with_name(f".{uuid.uuid4().hex}.tmp")
+  # one download per file, whatever the process: the others wait, then find it. Removed once done (with names that
+  # start with ".", the eviction leaves it and the temporary files): who opened it before waits on it all the same
+  lock = target.with_name(f".{target.name}.lock")
+  fd = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
   try:
-    buckets.download_file(found.bucket, found.key, temporary)
-    os.replace(temporary, target)
-  finally:
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    if _touch(target):
+      return target
+    # room first: the cache never holds more than its size plus the downloads in progress
+    evict(reserve=size)
+    temporary = target.with_name(f".{uuid.uuid4().hex}.tmp")
     try:
-      os.unlink(temporary)
+      buckets.download_file(found.bucket, found.key, temporary)
+      os.replace(temporary, target)
+    finally:
+      try:
+        os.unlink(temporary)
+      except OSError:
+        pass
+    try:
+      os.unlink(lock)
     except OSError:
       pass
+  finally:
+    os.close(fd)
   evict(keep=target)
   return target
 
 
-def evict(keep: Optional[Path] = None) -> int:
-  """Removes the copies read the longest ago until the cache is under its size. Returns how many"""
+def _touch(target: Path) -> bool:
+  """Whether a copy is in the cache, marked as read now (the eviction removes the copies read the longest ago)"""
+  if not target.is_file():
+    return False
+  try:
+    os.utime(target)
+  except OSError:
+    pass
+  return True
+
+
+def evict(keep: Optional[Path] = None, reserve: int = 0) -> int:
+  """
+  Removes the copies read the longest ago until the cache is under its size, with room for `reserve` bytes more
+  (a download to come). Not the locks and temporary files of downloads (names starting with "."). Returns how many
+  """
   if not _cache_lock.acquire(blocking=False):
     return 0
   try:
     files = []
     for folder, _, names in os.walk(cache_dir()):
       for name in names:
+        if name.startswith('.'):
+          continue
         file = Path(folder) / name
         try:
           st = file.stat()
@@ -209,7 +253,7 @@ def evict(keep: Optional[Path] = None) -> int:
     total = sum(size for _, size, _ in files)
     removed = 0
     for _, size, file in sorted(files, key=lambda f: f[0]):
-      if total <= cache_max_bytes():
+      if total + reserve <= cache_max_bytes():
         break
       if file == keep:
         continue

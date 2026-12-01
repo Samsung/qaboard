@@ -151,7 +151,28 @@ def is_public_host(host: str) -> bool:
     addresses = {info[4][0] for info in socket.getaddrinfo(host, None)}
   except (OSError, KeyError):
     return False
-  return bool(addresses) and all(ipaddress.ip_address(a.split('%')[0]).is_global for a in addresses)
+  return bool(addresses) and all(is_public_address(a) for a in addresses)
+
+
+# NAT64 prefixes: they reach IPv4 addresses, those of the server's own network too
+NAT64 = (ipaddress.ip_network('64:ff9b::/96'), ipaddress.ip_network('64:ff9b:1::/48'))
+
+
+def is_public_address(address: str) -> bool:
+  """A global address, also when it is IPv6 that carries an IPv4 one (mapped, 6to4, Teredo): then that one must be too"""
+  try:
+    ip = ipaddress.ip_address(address.split('%')[0])
+  except ValueError:
+    return False
+  if not ip.is_global:
+    return False
+  if isinstance(ip, ipaddress.IPv6Address):
+    if any(ip in network for network in NAT64):
+      return False
+    embedded = [ip.ipv4_mapped, ip.sixtofour, *(ip.teredo or ())]
+    if any(v4 is not None and not v4.is_global for v4 in embedded):
+      return False
+  return True
 
 
 def check_endpoint(endpoint: str) -> str:
@@ -1022,6 +1043,10 @@ def save(scope: str, body: dict, user: Optional[str] = None, admin: bool = False
     action = 'bucket.update'
   # one bucket per scope and purpose takes the new files
   _take_over(row, purposes, record or audit)
+  # runs whose files had no bucket left to move to (bucket_moves.NO_BUCKET): this one may be theirs. Not needed in
+  # set_enabled: disabled buckets still take the files of the runs already in them (of_url)
+  from .bucket_moves import retry_without_bucket
+  retry_without_bucket(db_session, url)
   if action == 'bucket.create' or changes:
     (record or audit)(action, target_type='bucket', target_id=row.id, target_label=url, project_id=_project(scope),
            **({"changes": changes} if changes else {}), meta={"scope": scope, "purposes": purposes, **{k: options.get(k) for k in ('provider', 'region', 'endpoint', 'credentials') if options.get(k)}})

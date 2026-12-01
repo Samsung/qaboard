@@ -44,6 +44,10 @@ def upgrade():
     op.create_index('ix_buckets_scope', 'buckets', ['scope'])
   # no index: runs are found by their folder (output_dir_override), then say where their big files are
   if not has_column('outputs', 'storage_url'):
+    # nullable without a default: PostgreSQL only changes its catalog. It still needs a short exclusive lock on a
+    # big table: we give up after a few seconds rather than wait behind long queries (and block every query queued
+    # behind us). If it times out, run the migration again.
+    op.execute("SET LOCAL lock_timeout = '10s'")
     op.add_column('outputs', sa.Column('storage_url', sa.String(), nullable=True))
 
 

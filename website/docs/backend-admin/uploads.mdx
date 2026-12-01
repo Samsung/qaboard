@@ -175,7 +175,8 @@ Whoever can send files can put any file on your server, which serves it to every
 A project's owners can connect an S3 bucket they own to their project, from its **Admin → Storage** page: its runs
 then send their files straight to that bucket, and your server keeps each run's log, metrics, series and manifest
 (the list of its files). What owners do: [Keep a project's files in your own bucket](/docs/storage/buckets). It is on by default, for
-Amazon S3; nothing changes for a project until an owner connects a bucket.
+Amazon S3; nothing changes for a project until an owner connects a bucket. **After upgrading, project owners can
+connect Amazon S3 buckets** unless you set `QABOARD_PROJECT_BUCKETS` to `admins` or `off`.
 
 What you decide, in the server's environment (the `.env` file, or the chart's `config`):
 
@@ -185,6 +186,7 @@ What you decide, in the server's environment (the `.env` file, or the chart's `c
 | `QABOARD_BUCKET_ENDPOINTS` | none | The S3-compatible storages buckets can be on, besides Amazon S3: addresses separated by spaces or commas, e.g. `https://minio.example.com https://<account id>.r2.cloudflarestorage.com`. `*` allows any public HTTPS address |
 | `QABOARD_INLINE_MAX` | `0` | Files smaller than this, in bytes, stay on your server instead of going to buckets. `0`: buckets take every file of a run. Raise it only to serve small files from your own disk |
 | `QABOARD_BUCKET_CACHE_MB` | `2048` | The copies the server keeps of bucket files it reads itself (pixel values, image differences), in `QABOARD_BUCKET_CACHE_DIR` (the data folder's `cache/buckets`) |
+| `QABOARD_BUCKET_CACHE_MAX_FILE_MB` | `1024` | The largest bucket file the server copies to read it (never more than the cache): bigger ones are refused, e.g. a pixel readout of a huge image. People still open and download them |
 | `QABOARD_EXPORT_DOWNLOAD_MAX_MB` | `2048` | What one [export](/docs/user-guide/sharing#exporting-files) downloads at most from buckets. Exports run in the web request, which stops after 5 minutes: raise it only if the server downloads fast from the buckets |
 
 - **The server and its proxy connect to the addresses you list**: list only storages you'd let any project owner
@@ -208,11 +210,13 @@ What you decide, in the server's environment (the `.env` file, or the chart's `c
   out). People's browsers don't: files are read through the proxy. The machines that run `qa` do.
 
 :::note[Upgrading a server with its own nginx configuration]
-Files in buckets are served by two locations of `snippets/qaboard-files-server.conf`, which
-`snippets/qaboard-files.conf` uses for the files it doesn't find. The default configuration and the Helm chart
-include both. They look up the bucket's host when a request comes: `configure.sh` writes nginx's `resolver` from the
-container's DNS servers (`NGINX_RESOLVER` overrides it). If your `http` block already sets a `resolver`, remove
-one of the two.
+**A file missing under `/s/` now asks the backend**: `snippets/qaboard-files.conf` sends the files it doesn't find to
+a location of `snippets/qaboard-files-server.conf`, which asks whether they are in a bucket (a 404 otherwise, also
+when the backend is down). Every `server` that includes the first must include the second: without it, nginx starts
+but answers 500 for every missing file. The default configuration and the Helm chart include both. The bucket's
+host is looked up when a request comes: `configure.sh` writes the container's DNS servers in
+`snippets/qaboard-resolver.conf`, used by that location only (`NGINX_RESOLVER` overrides them). On servers without
+buckets, the backend answers these requests at once.
 :::
 
 <details>
@@ -227,10 +231,14 @@ one of the two.
 - When someone opens a file that isn't in the server's storage, nginx asks the backend, which checks that they can
   see the project, then gives nginx an address signed for that file for 15 minutes. nginx reads the bucket and
   answers, without the person's cookies or token, and without showing them the address.
-- When a run ends, the server lists what the bucket has for it, and records the size: storage usage counts what is
-  there, not what clients say. Then the jobs worker sends the run's log and series to the bucket, checks each file
-  there (its size, and the storage checks a SHA-256 of what it received), and only then removes it from your disk:
-  the file is readable at its address all along. A run that goes on again keeps its files until it ends again.
+- When a run ends, the jobs worker sends the run's log and series to the bucket, checks each file there (its size,
+  and the storage checks a SHA-256 of what it received), and only then removes it from your disk: the file is
+  readable at its address all along. Then it lists what the bucket has for the run, and records the size: storage
+  usage counts what is there, not what clients say. A run that goes on again keeps its files until it ends again.
+  Runs whose files can't move are left as they are, said once in the worker's log and in the run's data
+  (`files_moved.skipped`): `no_bucket` (its bucket was removed: tried again when a bucket is connected again for it)
+  or `cant_remove` (the server can't remove a file from its disk, e.g. a read-only folder: tried again if the run
+  goes on).
 - Deleting a run deletes its files in the bucket, unless the owners turned that off, and cancels the uploads in
   parts it left unfinished; so does a run that starts again.
 - With a bucket **for commits' artifacts**, `qa save-artifacts` asks the same way and sends there everything but

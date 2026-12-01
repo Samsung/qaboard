@@ -75,8 +75,8 @@ def uploaded_files(ci_commit, in_bucket: Optional[dict] = None) -> dict:
         continue
       file = root / relative
       info = info if isinstance(info, dict) else {}
-      if not file.is_file() or file.is_symlink():
-        posix = Path(relative).as_posix()
+      posix = Path(relative).as_posix()
+      if not file.is_file() or file.is_symlink() or is_stale_server_copy(file, info, in_bucket and in_bucket.get(posix)):
         sha256 = info.get('sha256')
         if in_bucket and posix in in_bucket and isinstance(sha256, str) and re.fullmatch(r'[0-9a-f]{64}', sha256):
           files[posix] = {"sha256": sha256, "size": in_bucket[posix], "executable": info.get('executable') is True, "bucket": True}
@@ -166,17 +166,55 @@ def server_keeps(ci_commit, path: str) -> bool:
   return bool(entrypoint) and os.path.normpath(str(entrypoint)) == path
 
 
-def remove_server_copy(ci_commit, relative: str) -> None:
-  """A file that now goes to the bucket: the server's older copy would be read instead of it"""
-  directory = ci_commit.uploaded_artifacts_dir
-  if directory is None:
-    return
-  file = directory / relative
+def is_stale_server_copy(file: Path, info: dict, bucket_size: Optional[int]) -> bool:
+  """
+  Whether the server's copy of a file is older than the bucket's, as the manifest says: the bucket has the size the
+  manifest lists and the server's copy doesn't. Without a size to tell, the server's copy is the one read, as before
+  """
+  size = info.get('st_size')
+  if bucket_size is None or not isinstance(size, int) or bucket_size != size:
+    return False
   try:
-    if file.is_file() and not file.is_symlink():
+    return file.stat().st_size != size
+  except OSError:
+    return False
+
+
+def remove_stale_server_copies(ci_commit, root: Path, manifest_path: Path) -> int:
+  """
+  When a manifest is sent (last, once its files are where they go): the server's copies (in `root`) of the files it
+  lists that are older than the bucket's go. Not when files are planned: if the client then fails to send one, the
+  manifest sent before still lists the server's copy. Kept: copies the manifest says are current (same SHA-256).
+  Never raises.
+  """
+  try:
+    bucket = commit_bucket(ci_commit)
+    if bucket is None:
+      return 0
+    listed = read_manifest(manifest_path)
+    in_bucket = bucket_objects(ci_commit, bucket)
+  except Exception as e:
+    logger.warning("Could not check the server's copies of the artifacts of %s: %s", ci_commit, buckets.describe(e))
+    return 0
+  removed = 0
+  for path, info in (listed or {}).items():
+    relative = os.path.normpath(str(path))
+    info = info if isinstance(info, dict) else {}
+    if relative.startswith(('/', '..')) or relative == '.' or not isinstance(info.get('st_size'), int):
+      continue
+    posix = Path(relative).as_posix()
+    file = root / relative
+    if in_bucket.get(posix) != info['st_size'] or server_keeps(ci_commit, posix) or not file.is_file() or file.is_symlink():
+      continue
+    try:
+      # a copy of the same size may still be the current one (sent to the server since): its SHA-256 says
+      if file.stat().st_size == info['st_size'] and sha256_of(file) == info.get('sha256'):
+        continue
       file.unlink()
-  except OSError as e:
-    logger.warning("Could not remove the previous copy of %s: %s", file, e)
+      removed += 1
+    except OSError as e:
+      logger.warning("Could not remove the previous copy of %s: %s", file, e)
+  return removed
 
 
 def check_sender(commit_id: str, project_id: Optional[str]):
@@ -242,7 +280,11 @@ def plan_commit_artifacts(commit_id):
       # artifacts go in one request each (not in parts, like runs' big files): the bucket's limit, and that request's
       limit = min(bucket.max_file_size, buckets.SINGLE_PUT_MAX)
       if size > limit:
-        refused_files[path] = {"error": buckets.too_large_message(path, size, limit), "reason": Reason.TOO_LARGE, "max_file_size": limit}
+        # raising the bucket's limit can't help above one request's
+        message = (buckets.too_large_message(path, size, limit) if limit < buckets.SINGLE_PUT_MAX else
+                   f"{path} is {buckets.human_size(size)}: artifacts are sent in one request, at most {buckets.human_size(limit)} each. "
+                   "Leave it out of `artifacts` in qaboard.yaml, or split it.")
+        refused_files[path] = {"error": message, "reason": Reason.TOO_LARGE, "max_file_size": limit}
         continue
       total += size
       planned[path] = (relative, size, sha256.lower())
@@ -256,8 +298,7 @@ def plan_commit_artifacts(commit_id):
   except buckets.BucketError as e:
     db_session.rollback()
     return jsonify({"error": str(e), "reason": Reason.BUCKET_REFUSED}), e.status if e.status >= 500 else 502
-  for relative, _, _ in planned.values():
-    remove_server_copy(ci_commit, relative)
+  # the server's older copies stay until the manifest that lists the new files is sent (remove_stale_server_copies)
   db_session.add(ci_commit)
   db_session.commit()
   return jsonify({"direct": True, "max_file_size": bucket.max_file_size, "min_size": bucket.inline_max, "expires_in": buckets.UPLOAD_URL_LIFETIME,
@@ -323,6 +364,9 @@ def upload_commit_artifact(commit_id, path):
         saved.unlink()
       except OSError:
         pass
+  parts = relative.split('/')
+  if len(parts) >= 2 and parts[-2] == 'manifests' and parts[-1].endswith('.json'):
+    remove_stale_server_copies(ci_commit, directory, directory / relative)
   location = locations.location_of(directory)
   if (ci_commit.data or {}).get(UPLOADED_ARTIFACTS) != location:
     ci_commit.data = {**(ci_commit.data or {}), UPLOADED_ARTIFACTS: location}

@@ -102,6 +102,30 @@ def test_crops_of_images_in_a_bucket(team, run, folder):
     assert crop.size == (20, 10) and list(crop.getdata()) == list(image.crop((10, 5, 30, 15)).getdata())
 
 
+def test_crops_never_read_what_the_user_downloaded(team, run, folder, monkeypatch, tmp_path):
+  """The whole image downloaded in the export's folder is the user's: replaced by a link to an image only the server reads, crops ignore it"""
+  from PIL import Image
+  from backend.api import export_files
+  run_id, _, _ = run
+  secret = tmp_path / 'secret.png'
+  Image.new('RGB', (64, 64), (255, 0, 0)).save(secret)
+  fetch = export_files.fetch
+
+  def swapped(remote, dest, type, user=None):
+    fetch(remote, dest, type, user=user)
+    os.unlink(dest)
+    os.symlink(secret, dest)
+
+  monkeypatch.setattr(export_files, 'fetch', swapped)
+  regions = [{"name": "roi", "x": 10, "y": 5, "w": 20, "h": 10}]
+  response = export(team['alice'], run_id, folder, files='*.png', runs=[{"id": run_id, "side": "new", "fields": {}, "regions": regions}])
+  assert response.status_code == 200, response.get_json()
+  result = response.get_json()
+  assert result["nb_crops"] == 1 and result["nb_downloaded"] == 1, result
+  with Image.open(folder / 'image__roi.png') as crop, Image.open(io.BytesIO(IMAGE)) as image:
+    assert list(crop.getdata()) == list(image.crop((10, 5, 30, 15)).getdata())
+
+
 def test_files_the_bucket_lost_and_buckets_that_cant_be_read(team, run, folder, s3, monkeypatch):
   from backend.api import export_files
   run_id, _, prefix = run

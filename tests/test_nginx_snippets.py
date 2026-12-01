@@ -11,6 +11,18 @@ SNIPPETS = Path(__file__).parent.parent / "services" / "nginx" / "snippets"
 PROXY_CHECKED_HEADER = 'X-QABoard-Upload-Checked'
 
 
+def server_blocks(text: str):
+  """The text of each `server { ... }` of an nginx configuration, without its comments"""
+  text = re.sub(r'#[^\n]*', '', text)
+  for match in re.finditer(r'(^|[;{}\s])server\s*\{', text):
+    depth, end = 0, match.end() - 1
+    for end in range(match.end() - 1, len(text)):
+      depth += {'{': 1, '}': -1}.get(text[end], 0)
+      if depth == 0:
+        break
+    yield text[match.end():end]
+
+
 class TestNginxSnippets(unittest.TestCase):
   def test_checks_refuse_without_their_server_snippet(self):
     """The checks nginx makes are locations of snippets/qaboard-files-server.conf: without it, they'd say yes to all"""
@@ -103,6 +115,19 @@ class TestNginxSnippets(unittest.TestCase):
       for content_type in ("application/pdf", "image/png", "text/plain", "application/json"):
         self.assertFalse(re.search(regex[2:], key.format(content_type), re.I), (regex, content_type))
 
+  def test_servers_that_serve_files_include_the_server_snippet(self):
+    """snippets/qaboard-files.conf sends the storage's 404 to @qaboard_object, a location of the server snippet. nginx
+    can't make that error_page depend on it: without the snippet, nginx -t passes and every missing file is a 500"""
+    root = SNIPPETS.parent.parent.parent
+    confs = [*(SNIPPETS.parent / "conf.d").glob("*.conf"), *root.glob("deployments/*/nginx/*.conf"), *root.glob("charts/qaboard/files/*.conf")]
+    checked = 0
+    for conf in confs:
+      for server in server_blocks(conf.read_text()):
+        if "include snippets/qaboard-files.conf;" in server:
+          self.assertIn("include snippets/qaboard-files-server.conf;", server, conf)
+          checked += 1
+    self.assertGreaterEqual(checked, 4)
+
   def test_files_in_buckets_are_proxied_without_the_users_credentials(self):
     """Runs' files in their project's bucket (backend/buckets.py): the storage's 404 asks the backend, which checks who asks"""
     files = (SNIPPETS / "qaboard-files.conf").read_text()
@@ -129,6 +154,8 @@ class TestNginxSnippets(unittest.TestCase):
     # nor the browser: no redirect, no header that acts on our origin, and the type the backend said, not the bucket's
     intercepted = re.search(r'error_page ([\d ]+)= @qaboard_object_missing;', proxy).group(1).split()
     self.assertLessEqual({"301", "302", "303", "307", "308", "403", "404"}, set(intercepted))
+    # its failures are a short 502 of ours, not its XML (which names the bucket and the key)
+    self.assertRegex(proxy, r'error_page 500 501 502 503 504 = @qaboard_object_unavailable;')
     for header in ("Content-Type", "Location", "Refresh", "Clear-Site-Data", "Link", "X-Accel-Redirect"):
       self.assertIn(f"proxy_hide_header {header};", proxy)
     self.assertIn("proxy_hide_header Set-Cookie;", proxy)

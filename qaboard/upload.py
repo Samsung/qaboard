@@ -294,7 +294,10 @@ class Uploader:
     index = self._stat(self.directory / MEDIA_INDEX)
     files = [(path, stat) for path, stat in self._files(final) if self._sent.get(path) != stat]
     if files and not self.refused:
-      plans = self._plan(files)
+      plans, held = self._plan(files)
+      # their plan failed for a moment: not to the server instead (it would refuse them for good), the next sync asks again
+      ok = all([self._fail(path, message) for path, message in held.items()]) and ok
+      files = [(path, stat) for path, stat in files if path not in held]
       # files sent in parts: one after the other, the threads send each one's parts
       in_parts = [(path, stat) for path, stat in files if 'upload_id' in (plans.get(path) or {})]
       whole = [file for file in files if file not in in_parts]
@@ -362,24 +365,26 @@ class Uploader:
     return (stat.st_size, stat.st_mtime_ns) if stat_module.S_ISREG(stat.st_mode) else None
 
   # --- sending -------------------------------------------------------------------------------------------------------
-  def _plan(self, files: Sequence[tuple[str, Stat]]) -> dict[str, dict]:
+  def _plan(self, files: Sequence[tuple[str, Stat]]) -> tuple[dict[str, dict], dict[str, str]]:
     """
     Where the server wants these whole files: {path: {"url", "headers"}} for those that go straight to the project's
-    bucket; the others go to the server. Never raises: a file whose plan failed is in `_rejected` or sent to the
-    server, which passes it on or refuses it.
+    bucket; the others go to the server. Never raises: a file whose plan failed is in `_rejected`, or held back for
+    this sync only when the server failed for a moment (the second dict: {path: why}), or sent to the server, which
+    passes it on or refuses it.
     """
+    plans: dict[str, dict] = {}
     if self._direct is False:
-      return {}
+      return plans, {}
+    candidates: list[tuple[str, Stat]] = []
     try:
       if self._direct is None:
         # once per run: most projects have no bucket, and we hash nothing to learn it
         self._learn(self._ask_plan([]))
         if not self._direct:
-          return {}
+          return plans, {}
       # not the small files the run rewrites: the server keeps them, whatever their size
       candidates = [(path, stat) for path, stat in files if stat[0] >= self._direct_min and path not in LIVE_FILES]
       candidates = [(path, stat) for path, stat in candidates if not (path in self._rejected and self._rejected[path][0] == stat)]
-      plans: dict[str, dict] = {}
       for start in range(0, len(candidates), PLAN_CHUNK):
         chunk = candidates[start:start + PLAN_CHUNK]
         described = []
@@ -398,7 +403,7 @@ class Uploader:
         for path, why in (answer.get('refused') or {}).items():
           if path in stats:
             self._rejected[path] = (stats[path], str((why or {}).get('error') or 'refused by the server'))
-      return plans
+      return plans, {}
     except ResultsError as e:
       if e.status in (404, 405) and not e.reason:
         # a server from before buckets: everything goes to it
@@ -407,12 +412,19 @@ class Uploader:
         self.refused = str(e)
       else:
         logger.debug("run %s: no upload plan: %s", self.run_id, e)
+        # the files the earlier chunks didn't plan (all big ones when the first question, whether there is a bucket, failed)
+        if self._direct is None:
+          candidates = [(path, stat) for path, stat in files if stat[0] >= self._direct_min and path not in LIVE_FILES]
+        unplanned = [(path, stat) for path, stat in candidates
+                     if path not in plans and not (path in self._rejected and self._rejected[path][0] == stat)]
+        if e.is_transient:
+          # e.g. the server couldn't assume the bucket's role for a moment: the next sync asks again
+          return plans, {path: str(e) for path, _ in unplanned}
         if e.reason == Reason.BUCKET_REFUSED:
-          # the server can't sign for the bucket: sending it the files instead would fail the same way
-          for path, stat in files:
-            if stat[0] >= self._direct_min and path not in LIVE_FILES:
-              self._rejected[path] = (stat, str(e))
-      return {}
+          # the server can't sign for the bucket, e.g. it was removed: sending it the files instead would fail the same way
+          for path, stat in unplanned:
+            self._rejected[path] = (stat, str(e))
+      return plans, {}
 
   def _ask_plan(self, files: list[dict]) -> dict:
     final = self._final

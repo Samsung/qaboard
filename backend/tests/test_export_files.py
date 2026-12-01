@@ -290,7 +290,8 @@ def test_unreachable_buckets(export_api, tmp_path, bucket, monkeypatch):
 
 
 def test_crops_of_bucket_images(export_api, tmp_path, bucket, monkeypatch):
-  """Crops need pixels: from the file just downloaded, else a copy on the server (bucket_files.local_copy)"""
+  """Crops need pixels: from a copy on the server (bucket_files.local_copy), never from the whole file downloaded in
+  the export's folder, which the user may have replaced"""
   source = gradient(tmp_path / 'source.png')
   run = in_bucket(stored_run(tmp_path, 1, 'a.raw', files=()), bucket, {'out.png': source.read_bytes()})
   copies = []
@@ -298,12 +299,13 @@ def test_crops_of_bucket_images(export_api, tmp_path, bucket, monkeypatch):
   items = [export_api.Item(run, 'new', {}, [region('roi')])]
   folder = tmp_path / 'export'
   folder.mkdir()
-  for whole_files, expected_copies in ((True, []), (False, [str(run.output_dir / 'out.png')])):
+  for whole_files in (True, False):
+    copies.clear()
     plan = export_api.make_plan(items, '*.png', '{file}', '_', whole_files=whole_files)
     preview = export_api.describe(plan, items, folder, True, False)
     assert (preview['nb_downloads'], preview['download_bytes']) == (1, len(source.read_bytes()))
     exported, _, problems = export_api.execute(plan, folder, 'link', None, replace=True, items=items)
-    assert problems.count == 0 and copies == expected_copies
+    assert problems.count == 0 and copies == [str(run.output_dir / 'out.png')]
     from PIL import Image
     with Image.open(folder / 'out__roi.png') as image:
       assert image.size == (20, 10) and image.getpixel((0, 0)) == (10, 5, 7)

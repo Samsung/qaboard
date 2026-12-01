@@ -21,7 +21,11 @@ the bucket: the server's disk doesn't grow with logs, series and media (docs/des
 - **Failures**: a bucket that doesn't answer leaves the files where they are, tried again later (a backoff per run,
   in memory). A worker killed in the middle leaves files in both places, or only in the bucket: the next pass
   sends them again and finishes. Objects sent for a run that started again or was deleted meanwhile are removed.
-  Deletes (Output.delete_bucket_files) wait for a move in progress (the same advisory lock).
+  Deletes (Output.delete_bucket_files) wait for a move in progress (the same advisory lock). What can never work
+  as things are is given up, said once at WARNING and in data.files_moved ({"skipped": why}): a run whose bucket
+  isn't connected anymore (`no_bucket`, tried again when a bucket is connected or enabled for its URL), a file the
+  server can't open, lock or remove (`cant_remove`: a read-only folder; tried again when the run continues).
+  Servers without buckets don't query anything.
 - Not audited: like failing silent runs (backend/heartbeats.py), it is the server's housekeeping, and files keep
   their URLs. Logged, and data.files_moved says when and what.
 """
@@ -44,8 +48,13 @@ logger = logging.getLogger(__name__)
 
 # What server code reads from a run's folder once it ended: see above
 KEPT_FILES = frozenset({'manifest.outputs.json', 'manifest.inputs.json', 'metrics.json', 'run.json'})
-# data.files_moved: {"at", "files", "bytes"}, set when the run's files are where they stay. Only the server sets it
+# data.files_moved: {"at", "files", "bytes"}, set when the run's files are where they stay. Only the server sets it.
+# {"at", "skipped": why} when they never can move as things are: not tried again (see `_give_up`)
 MOVED = 'files_moved'
+# Why: the run's bucket isn't connected anymore. Cleared when a bucket is connected or enabled (`retry_without_bucket`)
+NO_BUCKET = 'no_bucket'
+# What the server can't do to a file whatever the time: a read-only or root-owned folder, a lock NFS refuses...
+PERMANENT_ERRORS = frozenset({errno.EACCES, errno.EPERM, errno.EROFS, errno.EBADF})
 # How often the worker looks at the runs that ended recently, how far back, and how often at all of them
 POLL_EVERY = 10  # seconds
 RECENT = datetime.timedelta(days=2)
@@ -62,6 +71,10 @@ SETTLE_EVERY = 100
 MOVE_LOCK = 802_518
 
 Stat = Tuple[int, int, int]  # inode, size, mtime_ns
+
+
+class CantRemove(Exception):
+  """A file the server sent can never be removed from its storage as things are: the run's move stops for good"""
 
 
 class Sent(NamedTuple):
@@ -109,9 +122,13 @@ def candidates(since: Optional[datetime.datetime] = None, skip=(), limit: int = 
                    text("(outputs.data->>'uploads_files') = 'true'"), text(f"(outputs.data->'{MOVED}') IS NULL")))
   if since is not None:
     query = query.filter(Output.finished_at >= since)
+  else:
+    # all of them, with the same partial index (ix_outputs_bucket_finished_at)
+    query = query.filter(Output.finished_at.isnot(None))
   if skip:
     query = query.filter(Output.id.notin_(list(skip)))
-  return [row[0] for row in query.order_by(Output.id).limit(limit).all()]
+  # in the index's order: not the primary key's, which PostgreSQL would scan whole to find a few runs with a bucket
+  return [row[0] for row in query.order_by(Output.finished_at, Output.id).limit(limit).all()]
 
 
 class Mover:
@@ -136,6 +153,9 @@ class Mover:
     since = None if sweep else clock.utcnow() - RECENT
     moved = 0
     try:
+      if buckets.policy() == 'off' or not buckets.buckets():
+        # most servers: no query at all
+        return 0
       while not stopping():
         ids = candidates(since=since, skip=self.waiting(time.monotonic()))
         db_session.commit()
@@ -144,8 +164,9 @@ class Mover:
         for run_id in ids:
           if stopping():
             break
-          if move_run(run_id, stopping=stopping) == 'moved':
-            moved += 1
+          state = move_run(run_id, stopping=stopping)
+          if state in ('moved', 'stuck'):
+            moved += state == 'moved'
             self.backoff.pop(run_id, None)
           else:
             # not now: another worker moves it, its bucket didn't answer, a file changed meanwhile...
@@ -161,7 +182,8 @@ def move_run(run_id: int, stopping=lambda: False) -> str:
   """
   Moves an ended run's files to its bucket. Returns 'moved' (data.files_moved is set), 'busy' (another worker moves
   it), 'skipped' (nothing to move now: pending again, deleted, no bucket...), 'changed' (files changed while they
-  were sent: they stay, for the next pass) or 'failed' (the bucket refused or didn't answer). Never raises.
+  were sent: they stay, for the next pass), 'stuck' (a file can never be removed from the server, e.g. a read-only
+  folder: given up, data.files_moved says why) or 'failed' (the bucket refused or didn't answer). Never raises.
   """
   from .database import db_session, engine
   try:
@@ -215,8 +237,9 @@ def _move(run_id: int, stopping) -> str:
     return 'skipped'
   bucket = buckets.of_url(snapshot.storage_url, snapshot.project_id)
   if bucket is None:
-    logger.info("Run %s: its bucket isn't connected anymore (%s): its files stay on the server", run_id, snapshot.storage_url)
-    return 'failed'
+    # e.g. removed anyway: not tried again until a bucket is connected (retry_without_bucket)
+    _give_up(snapshot, NO_BUCKET, f"its bucket isn't connected anymore ({snapshot.storage_url}): its files stay on the server")
+    return 'skipped'
   todo = files_to_move(snapshot.folder, bucket) if snapshot.folder.is_dir() else []
   sent: List[Sent] = []
   removed: List[Sent] = []
@@ -265,11 +288,17 @@ def _upload(bucket: buckets.Bucket, key: str, path: Path, size: int) -> Optional
 def _remove_if_unchanged(path: Path, expected: Stat) -> bool:
   """
   Removes a file we sent if it is still what we sent. Under its lock: an append in flight (uploads._append) finishes
-  first, one that comes after finds the file gone
+  first, one that comes after finds the file gone. Raises CantRemove when it never could, e.g. a read-only folder
   """
   try:
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
-  except OSError:
+    # open for writing, like uploads._append: on NFS, Linux emulates flock with POSIX locks, and an exclusive one
+    # needs a descriptor open for writing (else EBADF)
+    fd = os.open(path, os.O_RDWR | os.O_NOFOLLOW)
+  except OSError as e:
+    if e.errno in PERMANENT_ERRORS:
+      raise CantRemove(f"can't open {path}: {e.strerror}") from e
+    if e.errno != errno.ENOENT:
+      logger.warning("Could not open %s: %s", path, e)
     return False
   try:
     fcntl.flock(fd, fcntl.LOCK_EX)
@@ -279,11 +308,50 @@ def _remove_if_unchanged(path: Path, expected: Stat) -> bool:
     os.unlink(path)
     return True
   except OSError as e:
+    if e.errno in PERMANENT_ERRORS:
+      raise CantRemove(f"can't lock or remove {path}: {e.strerror}") from e
     if e.errno != errno.ENOENT:
       logger.warning("Could not remove %s: %s", path, e)
     return False
   finally:
     os.close(fd)
+
+
+def _give_up(snapshot: Snapshot, why: str, message: str, bucket: Optional[buckets.Bucket] = None) -> None:
+  """
+  Says in the run's data that its files can't move, why, so that it isn't tried again every pass: data.files_moved is
+  {"skipped": why}. Like a move, cleared when the run becomes pending again (Output.set_status). With its `bucket`,
+  also what the bucket has (data.storage_bucket)
+  """
+  from .database import db_session
+  from .models import Output
+  measured = None
+  if bucket is not None:
+    try:
+      measured = buckets.usage(bucket, buckets.key_of(snapshot.storage_url))
+    except buckets.BucketError as e:
+      logger.debug("Run %s: its bucket wasn't measured: %s", snapshot.run_id, e)
+  output = Output.query.filter(Output.id == snapshot.run_id).populate_existing().with_for_update(of=Output).one_or_none()
+  if (output is None or output.deleted or output.is_pending or output.storage_url != snapshot.storage_url
+      or output.finished_at != snapshot.finished_at or (output.data or {}).get(MOVED) is not None):
+    db_session.rollback()
+    return
+  output.data = {**(output.data or {}), MOVED: {"at": clock.utcnow().isoformat() + 'Z', "skipped": why},
+                 **({"storage_bucket": measured['bytes'], "storage_bucket_files": measured['files']} if measured else {})}
+  flag_modified(output, 'data')
+  db_session.commit()
+  logger.warning("Run %s: its files don't move to its bucket: %s", snapshot.run_id, message, extra={"output_id": snapshot.run_id})
+
+
+def retry_without_bucket(session, url: str) -> int:
+  """
+  When a bucket is connected or enabled: the runs whose files had no bucket to go to at `url` are tried again.
+  Admins do that rarely: a scan of the runs with a storage_url is fine. Returns how many
+  """
+  pattern = url.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
+  return session.execute(text(
+    f"UPDATE outputs SET data = (data::jsonb - '{MOVED}')::json WHERE storage_url IS NOT NULL AND storage_url LIKE :pattern "
+    f"AND (data->'{MOVED}'->>'skipped') = :why"), {"pattern": pattern, "why": NO_BUCKET}).rowcount
 
 
 def _drop_sent(bucket: buckets.Bucket, sent: List[Sent], folder: Path, everything: bool) -> None:
@@ -336,7 +404,20 @@ def _settle(snapshot: Snapshot, bucket: buckets.Bucket, sent: List[Sent], remove
     db_session.rollback()
     _drop_sent(bucket, sent, snapshot.folder, everything=False)
     return 'skipped', []
-  done = [file for file in sent if _remove_if_unchanged(snapshot.folder / file.relative, file.stat)]
+  done, stuck = [], None
+  for file in sent:
+    try:
+      if _remove_if_unchanged(snapshot.folder / file.relative, file.stat):
+        done.append(file)
+    except CantRemove as e:
+      stuck = stuck or str(e)
+  if stuck is not None:
+    # never better on the next pass: given up, said once. The objects sent stay: the server's files win in nginx
+    db_session.commit()
+    _give_up(snapshot, 'cant_remove', stuck, bucket)
+    if done:
+      logger.info("Run %s: moved to its bucket: %d files", snapshot.run_id, len(done), extra={"output_id": snapshot.run_id})
+    return 'stuck', done
   # removed from the server while we sent them (a delete): not files the run keeps
   _drop_sent(bucket, [file for file in sent if file not in done], snapshot.folder, everything=False)
   if finish and len(done) == len(sent):

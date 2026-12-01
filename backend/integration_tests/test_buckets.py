@@ -253,8 +253,13 @@ def test_runs_send_big_files_to_the_bucket_and_the_server_keeps_the_index(team, 
   assert response.status_code == 200, response.get_json()
   assert not (folder / 'old-client.bin').exists() and key.replace('plots/big.bin', 'old-client.bin') in keys(s3)
 
-  # when it ends, the server measures what the bucket has: not what the client says
+  # when it ends, the jobs worker measures what the bucket has (backend/bucket_moves.py), not the request that ends
+  # it: not what the client says either
   assert ingest(team['bob'], headers=bearer(token), storage="upload", is_pending=False, data={"storage_bucket": 1}).status_code == 200
+  db_session.remove()
+  assert 'storage_bucket' not in db_session.get(Output, run["id"]).data
+  from backend import bucket_moves
+  assert bucket_moves.Mover().tick() == 1
   db_session.remove()
   output = db_session.get(Output, run["id"])
   assert output.data["storage_bucket"] == 2 * len(BIG) and output.data["storage_bucket_files"] == 2
@@ -385,6 +390,63 @@ def test_files_in_the_bucket_are_read_like_the_servers(team, s3, client):
     assert error.value.status == 404
 
 
+def test_the_server_copies_files_of_buckets_up_to_a_size_once_at_a_time(team, s3, client, monkeypatch):
+  import threading
+  from backend import bucket_files, buckets
+  run_id, folder, prefix = uploaded_run(team, s3)
+  # files above the cap aren't downloaded at all: e.g. a pixel readout of a huge image
+  monkeypatch.setenv('QABOARD_BUCKET_CACHE_MAX_FILE_MB', str(1000 / 1024 / 1024))
+  downloads = []
+  download = buckets.download_file
+
+  def counted(*args):
+    downloads.append(args[1])
+    return download(*args)
+
+  monkeypatch.setattr(buckets, 'download_file', counted)
+  with client.application.test_request_context():
+    with pytest.raises(buckets.BucketError) as error:
+      bucket_files.local_copy(f"{folder}/plots/big.bin")
+  assert error.value.status == 413 and 'QABOARD_BUCKET_CACHE_MAX_FILE_MB' in str(error.value) and downloads == []
+  # never above the cache's size
+  monkeypatch.setenv('QABOARD_BUCKET_CACHE_MAX_FILE_MB', '1024')
+  monkeypatch.setenv('QABOARD_BUCKET_CACHE_MB', str(1000 / 1024 / 1024))
+  assert bucket_files.cache_max_file_bytes() == 1000
+
+  # one download per file: who asks meanwhile waits for it
+  monkeypatch.setenv('QABOARD_BUCKET_CACHE_MB', str(3 * len(BIG) / 1024 / 1024))
+  started, go_on = threading.Event(), threading.Event()
+
+  def slow(*args):
+    started.set()
+    assert go_on.wait(10)
+    return counted(*args)
+
+  monkeypatch.setattr(buckets, 'download_file', slow)
+  copies = []
+
+  def read_copy():
+    with client.application.test_request_context():
+      copies.append(bucket_files.local_copy(f"{folder}/plots/big.bin"))
+
+  threads = [threading.Thread(target=read_copy) for _ in range(3)]
+  for thread in threads:
+    thread.start()
+  assert started.wait(10)
+  go_on.set()
+  for thread in threads:
+    thread.join(10)
+  assert len(copies) == 3 and len(set(copies)) == 1 and copies[0].read_bytes() == BIG and len(downloads) == 1
+
+  # room is made before a download: the cache never holds more than its size
+  monkeypatch.setenv('QABOARD_BUCKET_CACHE_MB', str(1.5 * len(BIG) / 1024 / 1024))
+  monkeypatch.setattr(buckets, 'download_file', counted)
+  with client.application.test_request_context():
+    other = bucket_files.local_copy(f"{folder}/other.bin")
+  assert other.is_file() and not copies[0].exists()
+  assert sorted(p.name for p in bucket_files.cache_dir().rglob('*') if p.is_file()) == [other.name]
+
+
 def test_the_image_server_reads_bucket_images_with_requests_it_signs(team, s3, client, monkeypatch):
   """Cantaloupe asks where an image is without a user (services/cantaloupe/delegates.rb, backend/image_server.py)"""
   import time
@@ -443,6 +505,18 @@ def test_the_image_server_reads_bucket_images_with_requests_it_signs(team, s3, c
   assert client.get('/api/v1/files/authorize', environ_overrides=iiif).status_code == 401
   assert team['dave'].get('/api/v1/files/authorize', environ_overrides=iiif).status_code == 403
   assert team['carol'].get('/api/v1/files/authorize', environ_overrides=iiif).status_code == 204
+
+
+def test_servers_without_buckets_answer_missing_files_at_once(team, s3, monkeypatch):
+  from backend.api import files
+  checked = []
+  asked = {"QABOARD_ORIGINAL_URI": f"/s/{PROJECT}/output/log.txt"}
+  monkeypatch.setattr(files, 'check_read_access', lambda path: checked.append(path))
+  response = team['dave'].get('/api/v1/files/object', environ_overrides=asked)
+  assert response.status_code == 404 and response.get_json()["reason"] == 'not-found' and checked == []
+  # with a bucket, who asks is checked first
+  assert connect(team['alice']).status_code == 200
+  assert team['dave'].get('/api/v1/files/object', environ_overrides=asked).status_code == 404 and len(checked) == 1
 
 
 def test_another_projects_bucket_never_serves_a_runs_files(team, s3):

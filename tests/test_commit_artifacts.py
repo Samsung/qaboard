@@ -29,11 +29,14 @@ class FakeServer:
   `bucket`: the project has a bucket for artifacts, {path: bytes}: POST .../upload-plan signs /bucket/<path> for the
   files that aren't manifests nor qaboard.yaml, the listing gives a `download` URL for them. None: a server from
   before buckets (404), False: no bucket ({"direct": false}). The bucket refuses requests with a token.
+  `bucket_errors`: {path: [status, ...]}: what the bucket answers to the next PUTs of a file (403: an expired URL).
   """
   def __init__(self, subproject='sub', project=PROJECT, bucket=None, bucket_max_size=None):
     self.files = {}
     self.bucket = bucket
     self.bucket_max_size = bucket_max_size
+    self.bucket_errors = {}
+    self.plans = 0
     self.requests = []
     self.commits = []
     self.project = project
@@ -83,6 +86,7 @@ class FakeServer:
           if server.bucket is False:
             return self.reply(200, {"direct": False})
           files = json.loads(content)['files']
+          server.plans += 1
           keeps = lambda path: path.split('/')[-1] == 'qaboard.yaml' or '/manifests/' in f"/{path}"  # noqa: E731
           refused = {f['path']: {"error": f"{f['path']} is too big", "reason": "too_large"} for f in files
                      if not keeps(f['path']) and server.bucket_max_size is not None and f['size'] > server.bucket_max_size}
@@ -102,6 +106,9 @@ class FakeServer:
           # it checks what was signed, and knows nothing of QA-Board's tokens
           if self.headers.get('Authorization') or self.headers.get('Cookie'):
             return self.reply(403, b'<Error><Code>AccessDenied</Code></Error>')
+          errors = server.bucket_errors.get(unquote(url.path[len('/bucket/'):]))
+          if errors:
+            return self.reply(errors.pop(0), b'<Error><Code>AccessDenied</Code><Message>Request has expired</Message></Error>')
           if hashlib.sha256(content).hexdigest() != parse_qs(url.query)['sha256'][0]:
             return self.reply(400, b'<Error><Code>BadDigest</Code></Error>')
           server.bucket[unquote(url.path[len('/bucket/'):])] = content
@@ -324,6 +331,18 @@ class TestBucket(ArtifactsTestCase):
     self.server.corrupt.add('build/tool')
     with self.assertRaisesRegex(ArtifactsError, "doesn't have the SHA-256"):
       fetch(self.server.url, PROJECT, COMMIT)
+
+  def test_urls_that_expired_during_a_long_save_are_signed_again(self):
+    self.server.bucket_errors['build/tool'] = [403]
+    self.assertEqual(self.send(self.groups)["to_bucket"], 1)
+    self.assertEqual(self.server.bucket, {'build/tool': b'#!/bin/sh\necho tool\n'})
+    self.assertEqual(self.server.plans, 2)
+    # once: a bucket that keeps refusing stops the save
+    self.server.bucket.clear()
+    self.write('build/tool', b'#!/bin/sh\necho other\n', executable=True)
+    self.server.bucket_errors['build/tool'] = [403, 403]
+    with self.assertRaisesRegex(ArtifactsError, "build/tool: .*expired"):
+      self.send(self.groups)
 
   def test_files_the_bucket_refuses_stop_the_save(self):
     self.server.bucket_max_size = 5

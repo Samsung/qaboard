@@ -870,7 +870,8 @@ def execute(plan, export_dir, type, user, replace, items=None):
   Returns (exported, skipped, problems): what failed, grouped (backend/export_problems.py). Exported files that are
   symbolic links have `symlink`: Windows shares often can't open them. When the first
   GIVE_UP_AFTER files all fail, the others would too: we stop (`problems.not_attempted`).
-  Files of buckets are downloaded (`downloaded`), whatever the type, until DOWNLOAD_DEADLINE.
+  Files of buckets are downloaded (`downloaded`), whatever the type, until DOWNLOAD_DEADLINE. Their crops read the
+  server's cached copy (bucket_copy).
   """
   exported, skipped = [], []
   problems = Problems()
@@ -878,8 +879,6 @@ def execute(plan, export_dir, type, user, replace, items=None):
   writer = user.user_name if type == 'copy' and user is not None else 'server'
   images = OpenImages()
   started = time.monotonic()
-  # files of buckets already here: their crops read them, rather than downloading them again
-  downloaded = {}
   for index, f in enumerate(plan['files']):
     if not exported and problems.count >= GIVE_UP_AFTER:
       problems.not_attempted = len(plan['files']) - index
@@ -911,18 +910,16 @@ def execute(plan, export_dir, type, user, replace, items=None):
         raise DownloadError(f"Not downloaded: the export took more than {DOWNLOAD_DEADLINE} seconds", 'TooSlow')
       if f['region']:
         if remote:
-          # the server reads the images it crops
+          # the server reads the images it crops: from its own cache, never from a whole file it downloaded into
+          # the export's folder, which the user may have replaced since (e.g. by a link to another image)
           step, actor = 'download', 'server'
-          read_from = downloaded.get(str(f['source']))
-          if read_from is None or not os.path.isfile(read_from):
-            read_from = bucket_copy(f['source'])
+          read_from = bucket_copy(f['source'])
         step, actor = 'crop', writer
         export_crop(f, dest, type, user=user, images=images, source=read_from)
       elif remote:
         step, actor = 'download', writer
         fetch(remote, dest, type, user=user)
         f['downloaded'] = True
-        downloaded[str(f['source'])] = dest
       else:
         step, actor = type, writer
         if export_file(f['source'], dest, type, user=user) == "symlink":

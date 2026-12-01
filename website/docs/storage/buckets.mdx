@@ -242,7 +242,8 @@ server, with a link signed for each file (copies are written as you).
 
 ## What isn't there yet {/* #limits */}
 - **Files over 1 TB**: the form's largest choice ([the largest file](#largest-file)). Sending one takes a day at
-  100 Mbit/s. The bucket's largest file applies to artifacts too: `qa save-artifacts` stops and says which file.
+  100 Mbit/s. The bucket's largest file applies to artifacts too, and artifacts go in one request each, so at most
+  5 GB whatever the bucket's limit: `qa save-artifacts` stops and says which file.
 - **The SHA-256 of files sent in parts isn't checked by the bucket**, only each part's size: S3 has no SHA-256 of a
   whole file sent in parts. Smaller files are checked.
 - **Image servers other than QA-Board's**: QA-Board's own image server reads TIFF, PNG, JPEG and very large images

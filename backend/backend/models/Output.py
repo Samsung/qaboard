@@ -195,6 +195,9 @@ class Output(Base):
     Index('ix_outputs_live_batch_id', 'batch_id', postgresql_where=text("deleted IS NOT TRUE")),
     # What ended recently. Runs from before we saved when they ended aren't in the index.
     Index('ix_outputs_finished_at', 'finished_at', postgresql_where=text("finished_at IS NOT NULL")),
+    # The runs whose files move to their bucket when they end (bucket_moves.candidates): few runs have a bucket.
+    # Created by the migration 5d0d16d08c54.
+    Index('ix_outputs_bucket_finished_at', 'finished_at', postgresql_where=text("storage_url IS NOT NULL")),
     Index('idx_outputs_batch_user_storage', 
           "batch_id", 
           text("(data->>'user')"),

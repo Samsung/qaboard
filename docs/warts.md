@@ -509,6 +509,10 @@ Design and the list of what is left: `docs/design/bring-your-own-bucket.md` §5.
   ~75 for the full view of an 83 MB TIFF (5 s on moto), and ~2.5 ms more per uncached tile of a local image for the
   delegate. Tiles are then cached 5 days by path, like local ones: a run that starts again shows its previous
   tiles until they expire (as for the server's files; nothing purges Cantaloupe's cache).
+- **Cantaloupe follows any redirect the bucket's endpoint sends** after the backend's 302 (5.0.8 builds HttpSource's
+  OkHttp client with `followRedirects(true)`, with no setting to turn it off): a blind GET from the image server's
+  network to wherever an endpoint redirects. Mitigation: buckets are only on Amazon S3 or endpoints admins listed in
+  `QABOARD_BUCKET_ENDPOINTS` (with `*`, public hosts only); keep the image server's own network closed.
 - **Missing bucket files** under a run's folder: the backend redirects anyway (it doesn't ask the bucket first),
   the bucket answers 404 (or 403 for credentials without `s3:ListBucket`), and Cantaloupe says the same.
 - **The server still stores** the logs and series of runs in progress, every run's manifests, `metrics.json` and
@@ -518,7 +522,11 @@ Design and the list of what is left: `docs/design/bring-your-own-bucket.md` §5.
   jobs worker (a server without one keeps the logs); a server reader that opened a file's path just before it
   moved (`readable_file`) can fail once; files under `QABOARD_INLINE_MAX` stay; a run that continues
   (`--keep-previous`) shows the bucket's older log until it sends its own again, whole (clients never append to a
-  log the server moved). Not tried on real S3, R2 or MinIO.
+  log the server moved). Runs it can never move are given up, in `data.files_moved.skipped`: `no_bucket` (tried
+  again when a bucket is connected for their URL), `cant_remove` (a file the server can't open, lock or remove,
+  e.g. a read-only folder: tried again only if the run continues; clear `files_moved` to try again by hand). Runs
+  whose folder isn't an uploads run folder (`_snapshot` returns None) are still asked about at each pass, with a
+  backoff. Not tried on real S3, R2 or MinIO.
 - **`system.series.json` and named series** (`<name>.series.jsonl`, `qaboard/series.py`) aren't sent while uploaded
   runs go on: only `series.jsonl`, `media.jsonl`, `log.txt`, `series.json`, `run.json` and `media/` are
   (`qaboard/upload.py` `APPENDED_FILES`, `LIVE_FILES`). The machine's metrics plot of an uploaded run is empty until
@@ -534,7 +542,8 @@ Design and the list of what is left: `docs/design/bring-your-own-bucket.md` §5.
 - **The storage scan reads `Output.output_dir`**: it doesn't see bucket files. Storage usage counts `data.storage`
   (the client's measure of all files) and doesn't split what the server holds from what the bucket holds.
 - **The server's readers download whole files** from the bucket into a cache (`bucket_files.local_copy`) for pixel
-  values and differences: slow the first time for huge images; the cache is capped by size only.
+  values and differences: slow the first time for huge images. Files above `QABOARD_BUCKET_CACHE_MAX_FILE_MB` (1 GB)
+  are refused (413); one download per file at a time.
 - **`*` in `QABOARD_BUCKET_ENDPOINTS`** checks that a host resolves to public addresses when the bucket is saved or
   previewed, not at each request: DNS that changes later isn't caught.
 - **Every 404 under `/s/` now asks the backend** (it answers without a query when no bucket exists), and bucket
@@ -542,8 +551,10 @@ Design and the list of what is left: `docs/design/bring-your-own-bucket.md` §5.
 - **A run that starts again while its previous attempt still sends** can leave that attempt's objects in the
   bucket, like files on the server (`ingest-upload-sdk.md` §3 item 6). With `delete: false`, restarted runs always
   leave their previous objects: names that the new attempt doesn't rewrite still show in the file browser.
-- **Measuring a run's objects when it ends** is a listing per run, in the request that ends it: a slow or unreachable
-  bucket slows the end of runs (20 s timeout, 2 tries), then is skipped.
+- **Measuring a run's objects when it ends** is the jobs worker's, after the move: `data.storage_bucket` is unset
+  until it ran (without a worker, never). Removing a restarted run's previous objects is still in the request that
+  starts it (`clean_bucket_files`: a listing and deletes of the run's prefix): a slow or unreachable bucket slows the
+  start of restarted runs.
 - **Old clients' big files** cross the server and hold one of its threads during the copy to the bucket.
 - **Files sent in parts were tested on moto only**, which proves less than for single PUTs: it doesn't check
   presigned signatures, so not that S3 enforces the `Content-Length` signed into each part's URL; it completes an
@@ -573,8 +584,16 @@ Design and the list of what is left: `docs/design/bring-your-own-bucket.md` §5.
     (no hardlinks or reflinks): large builds cost a local copy per batch.
   - A bucket for both runs and artifacts has one `delete` flag and one largest file for both.
   - Signed download URLs last an hour: a batch whose downloads take longer fails on the last files, and is started again.
+  - The server's copy of a file and the bucket's: the listing serves the server's unless its size differs from the
+    manifest's while the bucket's matches; the server's older copy is removed when the manifest that lists the
+    bucket's is sent. An older copy of the same size that couldn't be removed is served, and fails pods' SHA-256 check.
 - **The chart and docker compose weren't run** with these changes: the proxy's `resolver` comes from the pod's or
-  container's `/etc/resolv.conf` (`configure.sh`); check `helm-e2e` and the compose smoke tests.
+  container's `/etc/resolv.conf` (`configure.sh`, into `snippets/qaboard-resolver.conf`); check `helm-e2e` and the
+  compose smoke tests. `nginx -t` passed on the configurations `configure.sh` generates for the default, the sites',
+  the example's and the chart's rendered conf (December 2026).
+- **A server that includes `snippets/qaboard-files.conf` without `qaboard-files-server.conf`** passes `nginx -t`,
+  then answers 500 for every missing file: nginx can't make the `error_page` depend on the other snippet.
+  `tests/test_nginx_snippets.py` checks the repository's configurations; sites with their own must include both.
 
 ## Runners (Kubernetes, Dask on any scheduler, `qa doctor`, November 2026)
 

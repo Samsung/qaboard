@@ -11,7 +11,7 @@ import requests
 
 from .conftest import new_token, bearer
 from .test_access import team, ingest, PROJECT  # noqa: F401 (fixtures)
-from .test_buckets import s3, connect, start_run, plan, described, keys, BIG, BUCKET  # noqa: F401 (fixtures)
+from .test_buckets import s3, connect, storage, start_run, plan, described, keys, BIG, BUCKET  # noqa: F401 (fixtures)
 
 LOG = b"".join(f"step {i}: loss {1 / (i + 1):.4f}\n".encode() for i in range(200))
 SERIES = b'{"step": 0, "loss": 1.0}\n{"step": 1, "loss": 0.5}\n'
@@ -329,3 +329,86 @@ def test_runs_deleted_during_a_move_leave_nothing_in_the_bucket(team, everything
   monkeypatch.setattr(bucket_moves, '_upload', deleted_meanwhile)
   assert bucket_moves.move_run(run_id) == 'skipped'
   assert keys(everything) == []
+
+
+def test_servers_without_buckets_dont_look_for_runs_to_move(team, everything, monkeypatch):
+  from backend import bucket_moves
+
+  def queried(*args, **kwargs):
+    raise AssertionError("no query without buckets")
+
+  monkeypatch.setattr(bucket_moves, 'candidates', queried)
+  assert move() == 0
+
+
+def test_files_are_locked_for_writing_like_appends_do(team, everything, monkeypatch):
+  """On NFS, Linux emulates flock with POSIX locks: an exclusive one needs a descriptor open for writing"""
+  import errno
+  import fcntl
+  import os
+  from backend import bucket_moves
+  assert connect(team['alice']).status_code == 200
+  run_id, folder, token = running_run(team)
+  end(team, token)
+  flock = fcntl.flock
+
+  def like_nfs(fd, operation):
+    if operation & fcntl.LOCK_EX and fcntl.fcntl(fd, fcntl.F_GETFL) & os.O_ACCMODE == os.O_RDONLY:
+      raise OSError(errno.EBADF, os.strerror(errno.EBADF))
+    return flock(fd, operation)
+
+  monkeypatch.setattr(bucket_moves.fcntl, 'flock', like_nfs)
+  assert move() == 1 and files_in(folder) == KEPT
+
+
+@pytest.mark.parametrize("where", ['open', 'flock'])
+def test_files_the_server_can_never_remove_stop_the_move_for_good(team, everything, monkeypatch, caplog, where):
+  import errno
+  import os
+  from backend import bucket_moves
+  assert connect(team['alice']).status_code == 200
+  run_id, folder, token = running_run(team)
+  end(team, token)
+  error = OSError(errno.EACCES, os.strerror(errno.EACCES)) if where == 'open' else OSError(errno.EBADF, os.strerror(errno.EBADF))
+
+  real = getattr(bucket_moves.os if where == 'open' else bucket_moves.fcntl, where)
+
+  def refused(*args, **kwargs):
+    # os.open is everyone's: only the mover's (O_NOFOLLOW)
+    if where == 'open' and not args[1] & os.O_NOFOLLOW:
+      return real(*args, **kwargs)
+    raise error
+
+  mover = bucket_moves.Mover()
+  with monkeypatch.context() as patched:
+    patched.setattr(bucket_moves.os if where == 'open' else bucket_moves.fcntl, where, refused)
+    assert mover.tick() == 0
+  # the files stay where they are, the run says why, and isn't tried again
+  assert 'log.txt' in files_in(folder) and read(team['carol'], folder, 'log.txt') == LOG
+  moved = output(run_id).data["files_moved"]
+  assert moved["skipped"] == 'cant_remove' and moved["at"]
+  assert output(run_id).data["storage_bucket_files"] >= 1
+  assert [r for r in caplog.records if r.levelname == 'WARNING' and "don't move" in r.getMessage()]
+  assert bucket_moves.candidates() == [] and mover.backoff == {}
+  # a run that continues moves again when it ends
+  start_run(team['bob'], token, keep_previous=True)
+  assert 'files_moved' not in output(run_id).data
+  end(team, token)
+  assert move() == 1 and files_in(folder) == KEPT
+
+
+def test_runs_whose_bucket_is_gone_wait_for_one(team, everything):
+  from backend import bucket_moves
+  assert connect(team['alice']).status_code == 200
+  run_id, folder, token = running_run(team)
+  end(team, token)
+  bucket = storage(team['alice'])["buckets"][0]
+  response = team['alice'].delete(f'/api/v1/project/storage/{bucket["id"]}', query_string={"scope": PROJECT, "force": "1"})
+  assert response.status_code == 200, response.get_json()
+  assert bucket_moves.move_run(run_id) == 'skipped'
+  assert output(run_id).data["files_moved"]["skipped"] == 'no_bucket' and 'log.txt' in files_in(folder)
+  assert bucket_moves.candidates() == []
+  # connected again: its runs move
+  assert connect(team['alice']).status_code == 200
+  assert 'files_moved' not in output(run_id).data
+  assert move() == 1 and files_in(folder) == KEPT and read(team['carol'], folder, 'log.txt') == LOG

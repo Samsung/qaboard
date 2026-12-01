@@ -183,10 +183,18 @@ def send(server: str, project: str, commit: str, groups: dict[str, tuple[Path, l
     plan = plans.get(path)
     if plan is None:
       return put(path, lambda: open(path, 'rb'), info['sha256'], info['st_size'])
-    try:
-      put_to_storage(plan['url'], lambda: open(path, 'rb'), plan.get('headers') or {}, timeout=TIMEOUT, retries=FINAL_RETRY_DELAYS)
-    except ResultsError as e:
-      raise ArtifactsError(f"{path}: {e}") from e
+    for again in (False, True):
+      try:
+        put_to_storage(plan['url'], lambda: open(path, 'rb'), plan.get('headers') or {}, timeout=TIMEOUT, retries=FINAL_RETRY_DELAYS)
+        return None
+      except ResultsError as e:
+        # URLs are signed for an hour, all before the first file: a long save outlives them. Once more with a new one
+        if e.status == 403 and not again:
+          plan = _plan(server, project, commit, [item], token).get(path)
+          if plan is not None:
+            continue
+        raise ArtifactsError(f"{path}: {e}") from e
+    return None
 
   if missing:
     with ThreadPoolExecutor(max_workers=min(WORKERS, len(missing)), thread_name_prefix='qaboard-artifacts') as pool:

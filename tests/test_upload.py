@@ -500,6 +500,66 @@ class TestProjectsWithABucket(UploaderTestCase):
     self.assertEqual(server.bucket, {})
     self.assertIn("assume the role", '\n'.join(uploader.problems()))
 
+  def test_a_plan_that_fails_for_a_moment_is_asked_again(self):
+    # e.g. the server couldn't assume the bucket's role for a moment, during a sync while the run goes on
+    refused = (502, {'error': "The server couldn't assume the role arn:aws:iam::1:role/qaboard", 'reason': 'bucket_refused'})
+    server = self.server(bucket_min_size=10)
+    uploader = self.uploader(server, live=['*.bin'])
+    self.write('small.txt', b'small')
+    self.assertTrue(uploader.sync())
+    self.write('big.bin', b'a big enough file')
+    server.plan_errors.extend([refused] * 3)  # the live sync's retries exhausted
+    self.assertFalse(uploader.sync())
+    self.assertEqual((server.bucket, server.files.get('big.bin')), ({}, None))
+    # the file didn't change: the last sync still sends it
+    self.assertTrue(uploader.finish(), uploader.problems())
+    self.assertEqual(server.bucket, {'big.bin': b'a big enough file'})
+
+  def test_big_files_dont_go_to_the_server_when_the_plan_failed_for_a_moment(self):
+    busy = (503, {'error': 'Restarting'})
+    server = self.server(bucket_min_size=10)
+    uploader = self.uploader(server, live=['*.bin'])
+    self.write('small.txt', b'small')
+    self.assertTrue(uploader.sync())
+    self.write('big.bin', b'a big enough file')
+    self.write('other.bin', b'another big file')
+    server.plan_errors.extend([busy] * 3)
+    self.assertFalse(uploader.sync())
+    # not to the server, which would refuse them for good (413)
+    self.assertNotIn('big.bin', server.files)
+    self.assertTrue(uploader.finish(), uploader.problems())
+    self.assertEqual(sorted(server.bucket), ['big.bin', 'other.bin'])
+
+  def test_plans_from_earlier_chunks_are_kept_when_a_later_one_fails(self):
+    busy = (503, {'error': 'Restarting'})
+    server = self.server(bucket_min_size=10)
+    uploader = self.uploader(server)
+    self.write('a.bin', b'a big enough file')
+    self.write('b.bin', b'another big file')
+    # whether there is a bucket, then one chunk per file: the first is planned, the second fails
+    server.plan_errors.extend([None, None] + [busy] * 20)
+    with mock.patch.object(upload, 'PLAN_CHUNK', 1):
+      self.assertFalse(uploader.sync(final=True))
+    self.assertEqual(len(server.bucket), 1)
+    self.assertEqual(len(uploader.failed), 1)
+    self.assertEqual(server.files, {})
+
+  def test_a_bucket_that_isnt_connected_anymore_fails_the_big_files_for_good(self):
+    gone = (409, {'error': "The project's bucket isn't connected anymore.", 'reason': 'bucket_refused'})
+    server = self.server(bucket_min_size=10)
+    uploader = self.uploader(server, live=['*.bin'])
+    self.write('small.txt', b'small')
+    self.assertTrue(uploader.sync())
+    self.write('big.bin', b'a big enough file')
+    server.plan_errors.append(gone)
+    self.assertFalse(uploader.sync())
+    asked = len(server.requests)
+    self.assertFalse(uploader.finish())
+    # not asked again while the file is the same
+    planned = [f['path'] for _, url, body, _ in server.requests[asked:] if url.endswith('/upload-plan') for f in body.get('files') or []]
+    self.assertEqual((planned, server.bucket), ([], {}))
+    self.assertIn("isn't connected", '\n'.join(uploader.problems()))
+
   def test_a_quota_stops_the_run_s_files(self):
     quota = (507, {'error': "The project group/repo used its 500 GB of storage.", 'reason': 'quota_exceeded', 'scope': 'project'})
     server = self.server(bucket_min_size=10, plan_errors=[quota])

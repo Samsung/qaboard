@@ -20,10 +20,14 @@ case "$(printf %s "${QABOARD_SANDBOX_HTML:-true}" | tr '[:upper:]' '[:lower:]')"
 esac
 echo "map \$host \$qaboard_sandbox_html { default $sandbox_html; }" > /etc/nginx.new/conf.d/qaboard-sandbox-html.conf
 # The DNS servers nginx asks for the hosts it only learns with a request: projects' buckets (/__qaboard/object in
-# snippets/qaboard-files-server.conf). The container's own (Docker's, the cluster's), or $NGINX_RESOLVER
-resolvers="${NGINX_RESOLVER:-$(awk '$1 == "nameserver" { print ($2 ~ /:/ ? "[" $2 "]" : $2) }' /etc/resolv.conf | tr '\n' ' ')}"
+# snippets/qaboard-files-server.conf). The container's own (Docker's, the cluster's), or $NGINX_RESOLVER. In a
+# snippet only that location includes, not in http: a site's conf.d may set its own `resolver` there ("duplicate").
+# Not scoped IPv6 addresses (fe80::1%eth0): nginx can't parse them. Always written, so that the include never fails
+resolvers="${NGINX_RESOLVER:-$(awk '$1 == "nameserver" && $2 !~ /%/ { print ($2 ~ /:/ ? "[" $2 "]" : $2) }' /etc/resolv.conf | tr '\n' ' ')}"
 if [ -n "$resolvers" ]; then
-  echo "resolver $resolvers valid=30s;" > /etc/nginx.new/conf.d/qaboard-resolver.conf
+  echo "resolver $resolvers valid=30s;" > /etc/nginx.new/snippets/qaboard-resolver.conf
+else
+  echo "# no DNS server found in /etc/resolv.conf: set NGINX_RESOLVER to read files from projects' buckets" > /etc/nginx.new/snippets/qaboard-resolver.conf
 fi
 # Without IPv6 (disabled in the kernel), nginx can't start with "listen [::]:80"
 if [ ! -e /proc/net/if_inet6 ]; then

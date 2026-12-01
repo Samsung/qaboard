@@ -34,6 +34,7 @@ class FakeServer:
     signed URLs for the files of that size or more, served here under /bucket/ and kept in `bucket`. None: a server
     from before buckets (404). False: a project without a bucket ({"direct": false})
   - bucket_max_size: the largest file the bucket takes: bigger ones are `refused` in the plan, with why
+  - plan_errors: [(status, body) or None, ...]: what it answers to the next upload plans (None: it plans as usual)
   - bucket_errors: {path: [(status, XML body), ...]}: what the bucket answers to the next PUT of a file (or of its parts)
   - part_min_size: files of that size or more are sent in parts, when the client says it can ("parts": true), of
     `part_size` bytes, `part_page` parts' URLs per answer (POST .../upload-plan/parts). The parts are in `uploads`
@@ -96,8 +97,9 @@ class FakeServer:
             server.files.clear()
           return self.answer(200, {'id': 42, **({'local_changes_level': local_changes_level} if local_changes_level else {})})
         if self.path.endswith('/upload-plan') and bucket_min_size is not None:
-          if server.plan_errors:
-            return self.answer(*server.plan_errors.pop(0))
+          error = server.plan_errors.pop(0) if server.plan_errors else None
+          if error is not None:
+            return self.answer(*error)
           if server.finished:
             return self.answer(409, {'error': 'The run has ended', 'reason': 'not_running'})
           if bucket_min_size is False:

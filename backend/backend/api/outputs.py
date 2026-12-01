@@ -588,23 +588,6 @@ def clean_bucket_files(project_id: str, storage_urls) -> None:
       logger.warning("Could not remove the previous files in %s: %s", storage_url, e)
 
 
-def measure_bucket_files(output, project_id: str) -> None:
-  """
-  When a run ends: what it has in its project's bucket (data.storage_bucket, bytes), as the bucket says, not the
-  client. What storage usage, and later quotas, count. Never raises: the run ends whatever the bucket answers.
-  Measured again once the files the server kept move there too (backend/bucket_moves.py).
-  """
-  try:
-    bucket = buckets.of_url(output.storage_url, project_id)
-    if bucket is None:
-      return
-    measured = buckets.usage(bucket, buckets.key_of(output.storage_url))
-    output.data = {**(output.data or {}), "storage_bucket": measured['bytes'], "storage_bucket_files": measured['files']}
-    flag_modified(output, "data")
-  except Exception as e:
-    logger.warning("Could not measure the files of output %s in %s: %s", output.id, output.storage_url, e)
-
-
 @app.route("/api/v1/output/<int:output_id>/upload-plan", methods=['POST'])
 @app.route("/api/v1/output/<int:output_id>/upload-plan/", methods=['POST'])
 def plan_upload(output_id):
@@ -1041,8 +1024,8 @@ def new_output_webhook():
     # False when the metrics don't say: batches count NULL as neither valid nor failed
     output.is_failed = bool(data.get('is_failed', False) or metrics.get('is_failed'))
 
-  if storage_url and not output.is_pending:
-    measure_bucket_files(output, ci_commit.project_id)
+  # what the run has in its bucket (data.storage_bucket) is measured by the jobs worker once the files the server
+  # kept moved there (backend/bucket_moves.py), not here: a listing of the bucket would hold up the request
   db_session.add(ci_commit)
   db_session.add(output)
   # Which projects used the input, for their Inputs tab, saved with the run: in a savepoint, it never fails the run.

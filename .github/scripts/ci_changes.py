@@ -73,9 +73,11 @@ JOBS: Dict[str, List[str]] = {
     "backend/backend/server_runner.py", "backend/backend/runner_jobs.py", "backend/backend/local_jobs.py",
     "backend/backend/tokens.py", "backend/backend/api/tuning.py", "backend/backend/api/commit_artifacts.py",
   ],
-  # E2E: `qa batch --runner kubernetes` on kind. Not the other runners: the kubernetes runner doesn't import them
+  # E2E: `qa batch --runner kubernetes` on kind. Not the other runners: the kubernetes runner doesn't import them.
+  # Also what the pods' `qa run` sends results and artifacts with
   "kubernetes-runner-e2e": [
     "qaboard/runners/**", ".github/scripts/kubernetes_runner_e2e.py",
+    "qaboard/upload.py", "qaboard/http_client.py", "qaboard/commit_artifacts.py", "qaboard/reporting.py",
     "!qaboard/runners/lsf.py", "!qaboard/runners/celery*.py", "!qaboard/runners/dask_runner.py",
     "!qaboard/runners/jenkins_windows.py", "!qaboard/runners/local.py",
   ],
