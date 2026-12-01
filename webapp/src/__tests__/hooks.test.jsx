@@ -1,9 +1,9 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClientProvider } from '@tanstack/react-query';
 
-import { useUrlText, useCommit, useProjectData, usePrefetchCommitPage } from '../hooks';
+import { useUrlText, useCommit, useProjectData, usePrefetchCommitPage, usePrefetchProject } from '../hooks';
 import { usePrefsStore } from '../stores/prefs';
-import { commitQuery, commitsQuery, commitsPagesQuery } from '../api/queries';
+import { commitQuery, commitsQuery, commitsPagesQuery, projectQuery } from '../api/queries';
 import { makeQueryClient } from '../test-utils';
 
 
@@ -130,5 +130,16 @@ describe('usePrefetchCommitPage', () => {
     act(() => result.current.onMouseLeave());
     act(() => vi.advanceTimersByTime(200));
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  test('a project link loads the project, which its lists of commits wait for', () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    const queryClient = makeQueryClient();
+    const { result } = renderHook(() => usePrefetchProject('p'), {
+      wrapper: ({ children }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>,
+    });
+    act(() => result.current.onFocus());
+    act(() => vi.advanceTimersByTime(200));
+    expect(queryClient.getQueryState(projectQuery('p').queryKey)?.fetchStatus).toBe('fetching');
   });
 });

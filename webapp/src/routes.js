@@ -1,12 +1,36 @@
-import { lazy } from "react";
+import { createElement, lazy, useState } from "react";
 import { project_routes, app_paths } from "./route_paths";
 import { matchRoutes } from "./router";
 // the landing page: not loaded on demand
 import ExplorePage from "./explore/ExplorePage";
 
 // Pages are loaded on demand: each pulls heavy dependencies (plotly, monaco...)
-const CiCommitList = lazy(() => import("./CiCommitList"));
-const CiCommitResults = lazy(() => import("./CiCommitResults"));
+
+// The pages most clicks lead to are also fetched ahead of time (`preload`, see App.jsx), and then render at once:
+// a lazy() component always starts with its placeholder, that React keeps for 300 ms at least even when the code is
+// already there.
+const preloadable = loader => {
+  let Loaded = null;
+  const load = () => loader().then(module => {
+    Loaded = module.default;
+    return module;
+  });
+  const Lazy = lazy(load);
+  // chosen when the page shows: another component later would reset its state
+  const current = () => Loaded ?? Lazy;
+  const Page = props => {
+    // the React Compiler moves functions out of components, away from this factory's variables
+    'use no memo';
+    const [Component] = useState(current);
+    return createElement(Component, props);
+  };
+  // a failure is not an error here: the click asks again, and says what's wrong
+  Page.preload = () => load().catch(() => {});
+  return Page;
+};
+const CiCommitList = preloadable(() => import("./CiCommitList"));
+const CiCommitResults = preloadable(() => import("./CiCommitResults"));
+export const preloadMainPages = () => Promise.all([CiCommitList.preload(), CiCommitResults.preload()]);
 const Dashboard = lazy(() => import("./Dashboard"));
 const MilestonePage = lazy(() => import("./milestones/MilestonePage"));
 const InputsPage = lazy(() => import("./inputs/InputsPage"));

@@ -33,7 +33,7 @@ import { WhatsNewLink } from '../releaseNotes/ReleaseNotes'
 import { ThemeButton } from '../components/ThemeButton'
 import { PaletteButton } from '../palette/CommandPalette'
 import Footer, { repository_url } from '../components/Footer'
-import { useProjects, useSiteConfig, useUser } from '../hooks'
+import { usePrefetchProject, useProjects, useSiteConfig, useUser } from '../hooks'
 import { usePrefsStore } from '../stores/prefs'
 import { project_web_url } from "../utils"
 import { build_tree, filter_projects, count_projects, is_listed, quiet_tooltip } from "./tree"
@@ -92,9 +92,10 @@ const NodeCard = ({ node, expanded, onToggle, flat = false }) => {
   const has_below = node.children.length + node.quiet_children.length > 0;
   const href = project ? project_url(node.id) : undefined;
   const sparkline_label = nb_below ? "Batches with runs per day, last 30 days, with what's below" : undefined;
+  const prefetch = usePrefetchProject(project ? node.id : null);
 
   return (
-    <Card style={card_style} data-testid="explore-node">
+    <Card style={card_style} data-testid="explore-node" {...prefetch}>
       <div style={{flex: '0 0 auto'}}>
         {project
           ? <ProjectAvatar project={node.id} data={data} href={href} size="40px"/>
