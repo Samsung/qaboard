@@ -87,14 +87,14 @@ const loadImageSize = (url, signal) => new Promise((resolve, reject) => {
     reject(new DOMException('Aborted', 'AbortError'));
   };
   signal?.addEventListener('abort', abort, { once: true });
-  img.onload = () => {
+  img.addEventListener('load', () => {
     signal?.removeEventListener('abort', abort);
     resolve({ width: img.naturalWidth, height: img.naturalHeight });
-  };
-  img.onerror = () => {
+  });
+  img.addEventListener('error', () => {
     signal?.removeEventListener('abort', abort);
     reject(Object.assign(new Error('Could not load the image'), { url }));
-  };
+  });
   img.src = url;
 });
 
