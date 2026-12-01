@@ -24,3 +24,4 @@ from .StorageLocation import *
 from .Collection import *
 from .OAuth import *
 from .Bucket import *
+from .Quota import *

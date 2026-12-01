@@ -14,7 +14,8 @@ class StorageUsage(Base):
   __tablename__ = 'storage_usage'
 
   batch_id = Column(Integer, ForeignKey('batches.id', ondelete='CASCADE'), primary_key=True)
-  # who ran them (Output.data.user), '' if unknown
+  # who ran them: the account that sent them when the server knows it (Output.data.submitted_by), else who they say
+  # (Output.data.user), '' if unknown
   user_name = Column(String(), primary_key=True)
   # copied from the batch and its commit, to filter and sort without joins
   project_id = Column(String(), nullable=False)
@@ -31,6 +32,10 @@ class StorageUsage(Base):
   deleted_runs = Column(Integer, nullable=False, default=0, server_default='0')
   deleted_bytes = Column(BigInteger, nullable=False, default=0, server_default='0')
   deleted_unmeasured = Column(Integer, nullable=False, default=0, server_default='0')
+  # Of these, what is in the bucket the project connected itself (quotas count it apart from the server's storage):
+  # live runs (part of `bytes`), and what deleted runs left there (not part of `deleted_bytes`, which is the server's disk)
+  bucket_bytes = Column(BigInteger, nullable=False, default=0, server_default='0')
+  deleted_bucket_bytes = Column(BigInteger, nullable=False, default=0, server_default='0')
   last_run_at = Column(DateTime, nullable=True)
   updated_at = Column(DateTime, nullable=False, default=clock.utcnow)
 

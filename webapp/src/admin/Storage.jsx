@@ -17,6 +17,7 @@ import { JobDialog, ScheduleDialog, kind_icons } from "./JobForm";
 import { StorageLocations } from "./StorageLocations";
 import { DataFolders } from "./DataFolders";
 import { Buckets } from "./Buckets";
+import { AdminQuotas } from "../quotas/AdminQuotas";
 
 
 // Jobs only run if a worker does: admins must know when none does
@@ -328,6 +329,7 @@ export const Storage = () => {
       </Card>)}
     </section>
     {starting && <JobDialog kind={starting.kind} initial={starting.initial} title={starting.title} isOpen onClose={() => setStarting(null)}/>}
+    <AdminQuotas/>
     <StorageLocations/>
     <Buckets/>
     <DataFolders/>

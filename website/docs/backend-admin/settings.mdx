@@ -236,6 +236,10 @@ write to. Runs that send their files to the server can't get around it.
 | Setting | Environment variable | Default | What it does |
 |---|---|---|---|
 | `storage.exports_root` | `QABOARD_EXPORTS_ROOT` | A share/ folder next to each commit's runs | Where "Export to a shared folder" puts exports: `<this folder>/<user>/<project>/<date>-<id>`, all in one place where users find and delete them (Storage usage > Exports). Empty: in a share/ folder next to the commit's runs, as before. It must be in the storage (QABOARD_STORAGE_ROOTS). |
+| `storage.quota_mode` | `QABOARD_STORAGE_QUOTA_MODE` | `enforce` | What happens when a run's files would go over a [storage quota](/docs/backend-admin/storage-quotas): `enforce` refuses them, `report` only shows who is over. |
+| `storage.quota_warn_at` | `QABOARD_STORAGE_QUOTA_WARN_AT` | `80` % | From how full a storage quota is shown as nearly full. |
+| `storage.price_per_tb_month` | `QABOARD_STORAGE_PRICE_PER_TB_MONTH` | none | What a terabyte costs you per month in the storage the server provides, for [cost estimates](/docs/backend-admin/storage-quotas#costs). |
+| `storage.currency` | `QABOARD_STORAGE_CURRENCY` | `USD` | The currency of storage prices. |
 | `storage.image_cache_gb` | `QABOARD_IMAGE_CACHE_GB` | `20` GB | The disk space of the decoded images users read pixel values of, or compare with "Where they differ": the least recently used are removed. A 12 MP 16-bit RGB image takes 72 MB. |
 | `metrics.skip_aggregation` | `QABOARD_SKIP_METRICS_AGGREGATION` | none | Projects whose commit lists don't show the batches' aggregated metrics (median, average): for projects with so many runs that computing them slows the lists down. Project ids, or their start, e.g. group/ for all the projects of a group. Commit pages still show them. |
 

@@ -4,7 +4,7 @@ Status (2026-12-01): built, experimental, announced in the February 2027 notes. 
 too, by purpose (§5 item 3, done). This implements option A of
 `docs/design/ingest-upload-sdk.md` §4 ("If the server ever talks to object storage itself"), for what speaks S3's
 API. §1 is what exists and where, §2 the decisions, §3 the threat model, §4 what other tools do and what we took,
-§5 what is left, §6 the plan for quotas (designed, hooks built, nothing enforced).
+§5 what is left, §6 quotas (built: `storage-quotas.md`).
 User docs: `website/docs/storage/buckets.mdx`; admins: `website/docs/backend-admin/uploads.mdx#buckets`.
 
 ## 1. What is built
@@ -200,40 +200,8 @@ they can be appended to: [L+], not planned until that small volume is a problem.
 11. **The proxy caches nothing**: every read of a bucket file asks the backend and the bucket. An `proxy_cache` keyed
     by path and credentials, like the image server's access checks, if it shows in latency [M].
 
-## 6. Quotas: the plan
-Not built. What is built for it: one admission point with exact sizes (`backend/quotas.py` `admit`, called by both
-ways a file reaches a run), a refusal code clients already handle (`Reason.QUOTA_EXCEEDED`: 507, shown as is, the
-run's other files stop), and the bucket's own measure of each run (`data.storage_bucket`).
-
-**What a quota is.** A limit in bytes on what a *subject* stores in a *place*:
-
-| | |
-|---|---|
-| Subject | a user, a project, or a group of projects (`team-a/`: the sum of its projects, sub-projects included; `*`: the server) |
-| Place | `server` (the operator's storage: indexes, small files, projects without a bucket) or `bucket` (a project's own: its owners' choice) |
-| Who sets it | admins for `server` quotas of anything, and defaults per user and per project; owners for their project's `bucket` quota and for per-user limits inside their project |
-| Hierarchy | a file is admitted when every subject above it has room: the user, the user in the project, the project, each group above it, the server. The first that refuses is named in the answer (`scope`, `id`, `limit`, `used`) |
-
-**Data model.** A `storage_quotas` table: `subject_type` (user, project, group, user_in_project), `subject_id`,
-`place`, `limit_bytes`, `warn_at` (a fraction), `updated_by`. Usage comes from `storage_usage`, which already
-aggregates per batch and per user and is refreshed by the jobs worker: add `bucket_bytes` (from
-`data.storage_bucket`) next to `bytes`, and derive `server` bytes as `bytes - bucket_bytes` once clients' measure and
-ours agree, else have the server measure the index folder when a run ends.
-
-**Enforcement.**
-- At admission (`quotas.admit`): usage per subject kept in memory per process, refreshed every minute from
-  `storage_usage`, plus what this process admitted since. Soft by design: several processes and runs in flight can
-  overshoot by what they admit in a minute. Good enough to stop a runaway batch; exact accounting would need a
-  reservation row per plan, not worth it first.
-- Plans are admitted as a whole (the sum of their files), so a run isn't half sent.
-- At 80% (`warn_at`): a notice on the project's Storage page and to its owners, through the notifications that exist.
-- Over quota: new files refused with what to do (delete old runs: `storage.garbage` in qaboard.yaml, the Storage
-  usage page; or ask for more). Reads and deletes always work.
-
-**What to decide before building** (for the maintainer):
-1. Whether `server` quotas count deleted runs' leftovers (`deleted_bytes`): yes seems right, they use the disk.
-2. Per-user quotas across projects need users' identity on runs to be the token's (`data.submitted_by`), not the
-   name clients claim (`data.user`): with `ingest.auth: token` it is.
-3. Whether a group's quota is a hard cap or a budget its projects' quotas must fit in.
-4. Shared-storage projects write without asking the server: quotas there can only alert (the storage scan knows
-   their sizes), unless file-system quotas are set by the site.
+## 6. Quotas
+Built: `storage-quotas.md`. Limits per project, group, user and user in a project, in two places: what the server
+provides, and the bucket a project connected itself (its owners' limits). Decided there, of what this section asked:
+deleted runs' leftovers count; per-user quotas count runs by the account that sent them (`data.submitted_by`); a
+group's quota is a cap on the sum of its projects; shared-storage projects are only shown over.

@@ -568,6 +568,27 @@ Design and the list of what is left: `docs/design/bring-your-own-bucket.md` §5.
   then answers 500 for every missing file: nginx can't make the `error_page` depend on the other snippet.
   `tests/test_nginx_snippets.py` checks the repository's configurations; sites with their own must include both.
 
+## Storage quotas (`backend/quotas.py`, December 2026)
+Design and what isn't there: `docs/design/storage-quotas.md` §6. Known when it shipped:
+- **Only tested on moto and the dev server**: never with several uWSGI processes under load. Processes share what
+  they admit every 2 s and cache usage 60 s: the overshoot under many parallel runs wasn't measured. [M]
+- **Shared-storage runs are never refused**: they don't ask the server. Sites that only use a shared storage get
+  the views and the requests, not the enforcement.
+- **Commits' artifacts aren't counted** (`quotas.admit` gets no run to attach their size to), only refused when the
+  project is already full. Keeping a size per commit would fix it. [S]
+- **A crashed run's admission stays as its usage forever**, even if the files it sent were less (a refused PUT that
+  failed later is still counted): only deleting the run clears it. [S]
+- **Storage usage now groups runs by the sender's account** (`storage_usage.RUN_USER`): runs sent with a shared CI
+  token all belong to that account, where they used to show under the name `qa` claimed. Rows change at the next
+  rebuild of `storage_usage`, not at the upgrade.
+- **Usage by group reads `storage_usage` with `LIKE 'team/%'`**: no index serves it. It is cached a minute per
+  process and only runs when a group has a limit; on a table of millions of rows, measure it. [S]
+- **No notification when a quota fills**, no Prometheus metric: people must look. [M]
+- **The admin page lists the 500 biggest projects and people**, without search or paging. [S]
+- **Requests aren't in Admin → Access requests' badge**: admins see them in Admin → Storage only. [S]
+- **Cost estimates are one price times bytes**: storage classes, lifecycle and egress are ignored; list prices in the
+  bucket form's hint (S3, R2) are typed in the code and will age.
+
 ## Runners (Kubernetes, Dask on any scheduler, `qa doctor`, November 2026)
 
 Design and follow-ups: [docs/design/kubernetes-runner.md](docs/design/kubernetes-runner.md). Security boundaries are

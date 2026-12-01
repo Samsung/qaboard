@@ -57,28 +57,37 @@ def common_folder(batch_dir: Optional[str], has_default_dirs: bool, min_override
 
 
 SIZE = "CASE WHEN o.data->>'{key}' ~ '^[0-9]+(\\.[0-9]+)?$' THEN (o.data->>'{key}')::numeric END"
+# Whose a run is: the account that sent it when the server knows it, else the name it claims. Quotas refuse files by
+# the sender's account: usage must count the same person, or claiming a colleague's name would spend their quota.
+RUN_USER = "coalesce(o.data->'submitted_by'->>'user_name', o.data->>'user', '')"
+# In a bucket the project connected itself: runs not moved there yet count with the size they said
+IN_OWN_BUCKET = "EXISTS (SELECT 1 FROM unnest(CAST(:own_buckets AS text[])) own WHERE starts_with(o.storage_url, own))"
 AGGREGATE = """
   SELECT o.batch_id,
-         coalesce(o.data->>'user', '') AS user_name,
+         """ + RUN_USER + """ AS user_name,
          count(*) FILTER (WHERE o.deleted IS NOT TRUE) AS nb_runs,
          coalesce(sum(""" + SIZE.format(key='storage') + """) FILTER (WHERE o.deleted IS NOT TRUE), 0)::bigint AS bytes,
          count(*) FILTER (WHERE o.deleted IS TRUE) AS deleted_runs,
          coalesce(sum(""" + SIZE.format(key='storage_left') + """) FILTER (WHERE o.deleted IS TRUE), 0)::bigint AS deleted_bytes,
          count(*) FILTER (WHERE o.deleted IS TRUE AND (o.data->>'storage_left') IS NULL) AS deleted_unmeasured,
+         coalesce(sum(CASE WHEN """ + IN_OWN_BUCKET + """ THEN coalesce(""" + SIZE.format(key='storage_bucket') + """, """ + SIZE.format(key='storage') + """) END) FILTER (WHERE o.deleted IS NOT TRUE), 0)::bigint AS bucket_bytes,
+         coalesce(sum(CASE WHEN """ + IN_OWN_BUCKET + """ THEN """ + SIZE.format(key='storage_bucket') + """ END) FILTER (WHERE o.deleted IS TRUE), 0)::bigint AS deleted_bucket_bytes,
          max(o.created_date) AS last_run_at,
          min(o.output_dir_override) AS min_override,
          max(o.output_dir_override) AS max_override,
          bool_or(o.output_dir_override IS NULL) AS has_default_dirs
   FROM outputs o
   WHERE {where}
-  GROUP BY o.batch_id, coalesce(o.data->>'user', '')
+  GROUP BY o.batch_id, """ + RUN_USER + """
 """
 
 
 def _refresh(where: str, params: dict, delete_where: str):
   """Recomputes the rows of the batches that `where` selects (on outputs `o`), and deletes those of `delete_where`"""
   from .models import Batch
-  rows = db_session.execute(text(AGGREGATE.format(where=where)), params).mappings().all()
+  from . import buckets, quotas
+  own_buckets = [b.url for b in buckets.buckets() if quotas.is_own_bucket(b)]
+  rows = db_session.execute(text(AGGREGATE.format(where=where)), {**params, "own_buckets": own_buckets}).mappings().all()
   batch_ids = sorted({r['batch_id'] for r in rows})
   meta = {}
   if batch_ids:
@@ -103,18 +112,21 @@ def _refresh(where: str, params: dict, delete_where: str):
     "folder": common_folder(m['batch_dir'], r['has_default_dirs'], r['min_override'], r['max_override']),
     "last_run_at": r['last_run_at'], "updated_at": now,
     "deleted_runs": r['deleted_runs'], "deleted_bytes": r['deleted_bytes'], "deleted_unmeasured": r['deleted_unmeasured'],
+    "bucket_bytes": r['bucket_bytes'], "deleted_bucket_bytes": r['deleted_bucket_bytes'],
   } for r in rows if (m := meta.get(r['batch_id']))]
   db_session.execute(text(f"DELETE FROM storage_usage WHERE {delete_where}"), params)
   if values:
     db_session.execute(text("""
-      INSERT INTO storage_usage (batch_id, user_name, project_id, ci_commit_id, hexsha, branch, batch_label, nb_runs, bytes, folder, last_run_at, updated_at, deleted_runs, deleted_bytes, deleted_unmeasured)
-      VALUES (:batch_id, :user_name, :project_id, :ci_commit_id, :hexsha, :branch, :batch_label, :nb_runs, :bytes, :folder, :last_run_at, :updated_at, :deleted_runs, :deleted_bytes, :deleted_unmeasured)
+      INSERT INTO storage_usage (batch_id, user_name, project_id, ci_commit_id, hexsha, branch, batch_label, nb_runs, bytes, folder, last_run_at, updated_at, deleted_runs, deleted_bytes, deleted_unmeasured, bucket_bytes, deleted_bucket_bytes)
+      VALUES (:batch_id, :user_name, :project_id, :ci_commit_id, :hexsha, :branch, :batch_label, :nb_runs, :bytes, :folder, :last_run_at, :updated_at, :deleted_runs, :deleted_bytes, :deleted_unmeasured, :bucket_bytes, :deleted_bucket_bytes)
       ON CONFLICT (batch_id, user_name) DO UPDATE SET
+        bucket_bytes = EXCLUDED.bucket_bytes, deleted_bucket_bytes = EXCLUDED.deleted_bucket_bytes,
         deleted_runs = EXCLUDED.deleted_runs, deleted_bytes = EXCLUDED.deleted_bytes, deleted_unmeasured = EXCLUDED.deleted_unmeasured,
         project_id = EXCLUDED.project_id, ci_commit_id = EXCLUDED.ci_commit_id, hexsha = EXCLUDED.hexsha, branch = EXCLUDED.branch,
         batch_label = EXCLUDED.batch_label, nb_runs = EXCLUDED.nb_runs, bytes = EXCLUDED.bytes, folder = EXCLUDED.folder,
         last_run_at = EXCLUDED.last_run_at, updated_at = EXCLUDED.updated_at
     """), values)
+  quotas.settle(where, params)
   db_session.commit()
   return len(values)
 

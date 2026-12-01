@@ -212,6 +212,15 @@ def _check_exports_root(value):
     raise ValueError(str(e))
 
 
+def _check_price(value):
+  try:
+    price = float(value)
+  except (TypeError, ValueError):
+    raise ValueError("must be a number, e.g. 23 or 4.5")
+  if not 0 <= price < 1e9:
+    raise ValueError("must be a positive number")
+
+
 def _check_data_folders(value):
   from .data_folders import check_setting
   check_setting(value)
@@ -512,6 +521,27 @@ DEFINITIONS = {
     None, str, env='QABOARD_EXPORTS_ROOT', nullable=True,
     label="Exports folder", group='storage', placeholder="/algo/qaboard/exports", check=_check_exports_root,
     default_text="A share/ folder next to each commit's runs.",
+  ),
+  'storage.quota_mode': Definition(
+    "What happens when a run's files would go over a storage quota: \"enforce\" refuses them (the run continues, without its other files), \"report\" only shows who is over, e.g. to try limits before they bite. Quotas are set in Admin → Storage and in projects' Admin → Storage.",
+    'enforce', str, env='QABOARD_STORAGE_QUOTA_MODE', choices=('enforce', 'report'),
+    label="Storage quotas", group='storage', docs="/docs/backend-admin/storage-quotas",
+  ),
+  'storage.quota_warn_at': Definition(
+    "From how full a storage quota is shown as nearly full, to those it limits and those who can raise it.",
+    80, int, env='QABOARD_STORAGE_QUOTA_WARN_AT', parse_env=lambda v: max(1, min(100, round(float(v)))), minimum=1, maximum=100,
+    label="Warn when a quota is this full", group='storage', unit='%', docs="/docs/backend-admin/storage-quotas",
+  ),
+  'storage.price_per_tb_month': Definition(
+    "What a terabyte (1000 GB) costs you per month in the storage the server provides, to show projects and people an estimate of what their files cost. Empty: no estimate. Buckets that projects connect have their own price.",
+    None, str, env='QABOARD_STORAGE_PRICE_PER_TB_MONTH', nullable=True, check=_check_price,
+    label="Storage price, per TB per month", group='storage', placeholder="23", default_text="No cost estimates.",
+    docs="/docs/backend-admin/storage-quotas#costs",
+  ),
+  'storage.currency': Definition(
+    "The currency of storage prices, as shown next to cost estimates.",
+    'USD', str, env='QABOARD_STORAGE_CURRENCY', label="Currency of storage prices", group='storage', placeholder="USD",
+    docs="/docs/backend-admin/storage-quotas#costs",
   ),
   'storage.image_cache_gb': Definition(
     "The disk space of the decoded images users read pixel values of, or compare with \"Where they differ\": the least recently used are removed. A 12 MP 16-bit RGB image takes 72 MB.",

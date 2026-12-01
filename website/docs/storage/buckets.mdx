@@ -171,6 +171,12 @@ with its exact size and SHA-256, for an hour. Big files get an address per part 
   the QA-Board server, which reads them from the bucket.
 - **Archive classes** (Glacier, Deep Archive) make files unreadable until restored: QA-Board shows them as missing.
 
+## Limit what the bucket takes {/* #quotas */}
+Under **Quotas**, on the same page, set how much the project and each of its people can keep in the bucket: files
+over a limit are refused before they are sent. Give the bucket its price per TB (**Advanced**, in its settings) to see
+an estimate of what its files cost per month. Files in your bucket don't count in the limits your administrators set
+on QA-Board's own storage. More: [storage quotas](/docs/user-guide/storage-quotas#for-a-projects-owners).
+
 ## Change, stop or disconnect {/* #change */}
 On the same page:
 
@@ -258,4 +264,3 @@ server, with a link signed for each file (copies are written as you).
   even when you export links.
 - **Google Cloud Storage and Azure Blob**: only through their S3-compatible access (GCS's interoperability keys).
 - **Moving a project's existing runs** into a bucket.
-- **Quotas** per project and per user are planned.
