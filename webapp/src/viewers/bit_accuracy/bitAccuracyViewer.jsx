@@ -6,7 +6,7 @@ import { preloadMonaco } from "../../components/MonacoEditor"
 import { LazyPopover } from "../../components/LazyPopover"
 import { useIsDark } from "../../theme"
 import { getNodeById, forEachNode, visitDepthFirst, copyNodeData, filterNodes, updateMissingFrom, humanFileSize, state_colors } from "./utils"
-import { bitAccuracyChecker, markChecked, bitAccuracySummary } from "./checked"
+import { bitAccuracyChecker, markChecked, bitAccuracySummary, withoutQaboardFiles } from "./checked"
 import { previewTree, countStates, countFiles } from "./preview"
 import { match_query, is_same_data } from "../../utils"
 import { useLabels } from "../../hooks"
@@ -241,7 +241,6 @@ const mergeTrees = (tree_new, tree_ref, { files_filter, show_all_files, output_n
   const has_filter = !!files_filter && files_filter.length > 0;
   if (!show_all_files && !has_filter) {
     tree_compared = filterNodes(tree_compared, node => node.nodeData.differs)
-    tree_compared = tree_compared.filter(node => node.id !== 'logs.txt')
   }
   if (has_filter) {
     const matcher = match_query(files_filter)
@@ -329,8 +328,8 @@ const BitAccuracyViewer = props_ => {
   const { mixed: tree, summary } = useMemo(() => {
     if (!manifests) return { mixed: [] };
     return mergeTrees(
-      manifests.new ? to_tree(manifests.new) : undefined,
-      manifests.reference ? to_tree(manifests.reference) : undefined,
+      manifests.new ? to_tree(withoutQaboardFiles(manifests.new)) : undefined,
+      manifests.reference ? to_tree(withoutQaboardFiles(manifests.reference)) : undefined,
       { files_filter, show_all_files, output_new, output_ref, color_blind_friendly, bit_accuracy, colors: state_colors(is_dark), labels },
     );
   }, [manifests, files_filter, show_all_files, output_new, output_ref, color_blind_friendly, bit_accuracy, is_dark, labels]);
