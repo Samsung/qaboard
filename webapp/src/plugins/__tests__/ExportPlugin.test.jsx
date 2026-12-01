@@ -57,7 +57,8 @@ const open = (props, options) => {
   </HistoryRouter>, options);
   fireEvent.click(screen.getByRole('button', { name: 'Export files' }));
 };
-const moreOptions = () => fireEvent.click(screen.getByRole('button', { name: /More options/ }));
+// the dialog loads lazily: the first test to open it waits for it
+const moreOptions = async () => fireEvent.click(await screen.findByRole('button', { name: /More options/ }));
 
 describe('ExportPlugin', () => {
   beforeEach(() => usePrefsStore.setState({ exportLast: {}, exportPresets: [] }));
@@ -134,7 +135,7 @@ describe('ExportPlugin', () => {
           unreadable: [{ side: 'reference', error: "Permission denied: '/runs/ref/out.png'" }] } })
       : plan() });
     open();
-    moreOptions();
+    await moreOptions();
     fireEvent.click(await screen.findByRole('radio', { name: 'Copies' }));
     expect(await screen.findByText("You can't write in this folder")).toBeInTheDocument();
     expect(screen.getByText("Your account can't read some runs' files")).toBeInTheDocument();
@@ -241,7 +242,7 @@ describe('ExportPlugin', () => {
     expect(await screen.findByText('4 paths are too long for Windows')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Export 4 files' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: /Turn off Windows-compatible names/ }));
-    moreOptions();
+    await moreOptions();
     expect(screen.getByRole('checkbox', { name: 'Windows-compatible names' })).not.toBeChecked();
     expect(screen.getByRole('button', { name: /More options/ })).toHaveTextContent('1 changed');
     // the preview comes back without the problem

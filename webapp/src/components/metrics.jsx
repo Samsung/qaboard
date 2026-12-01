@@ -16,7 +16,7 @@ import {
 import { MultiSelect } from "@blueprintjs/select";
 
 import { logTickValues } from "./logTicks";
-import { box_stats, linear_ticks, jittered_points } from "./boxPlots";
+import { box_stats, linear_ticks, jittered_points, spaced_ticks } from "./boxPlots";
 import { RunBadge } from "./tags";
 import { AddedMetricMark } from "./AddedMetricMark";
 import { format, plotly_palette, match_query, metric_info, with_undeclared_metrics } from "../utils";
@@ -204,7 +204,8 @@ const BoxPlots = ({ series: series_, labels: labels_, colors: colors_, metric, w
   const y = v => plot_margin.top + plot_height * (top - to_scale(v)) / (top - bottom);
   // values close together may have no round log tick on the axis: round linear values label it then
   const log_ticks = log ? (logTickValues([low, high]) ?? []).filter(tick => to_scale(tick) >= bottom && to_scale(tick) <= top) : [];
-  const ticks = log_ticks.length > 0 ? log_ticks : linear_ticks(low, high);
+  // labels closer than a line apart overlap ("52" over "50"): keep the first of them, from the bottom
+  const ticks = spaced_ticks(log_ticks.length > 0 ? log_ticks : linear_ticks(low, high), y, 14);
   // where Plotly drew them: the boxes centered on their label, the values on their left
   const plot_width = width - plot_margin.left - plot_margin.right;
   const step = plot_width / scaled.length;
