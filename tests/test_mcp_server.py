@@ -705,11 +705,38 @@ class TestMcp(FakeServer):
     self.assertEqual({t.name for t in tools if (t.meta or {}).get('ui', {}).get('visibility') == ['app']}, {'read_output'})
 
   def test_app(self):
+    # the app is the web app's: asked from the server, without a token (a static file)
     resource = self.run_client(lambda c: c.read_resource('ui://qaboard/results.html')).contents[0]
     self.assertEqual(resource.mime_type, 'text/html;profile=mcp-app')
-    self.assertIn('ui/initialize', resource.text)
-    # everything in the page: QA-Board runs without internet access
-    self.assertNotRegex(resource.text, r'<script[^>]+src=|<link[^>]+href=')
+    self.assertEqual(resource.text, fake.APP)
+    self.assertEqual([r[3] for r in fake.Handler.requests_seen if r[1] == '/mcp-app.html'], [None])
+
+  def test_servers_without_the_app(self):
+    # older servers answer the web app's page for any path: the tools are offered without an app, and not its own
+    fake.Handler.has_app = False
+    self.addCleanup(setattr, fake.Handler, 'has_app', True)
+    with self.assertLogs('qaboard.mcp_server', 'INFO') as logs:
+      tools = self.run_client(lambda c: c.list_tools()).tools
+    self.assertIn("isn't QA-Board's app for MCP clients", logs.output[0])
+    self.assertEqual({t.name for t in tools}, {'compare', 'failures', 'look_at_output', 'metric_history', 'find_results', 'my_work', 'prepare_tuning', 'runs_table', 'check_gate'})
+    self.assertFalse([t.name for t in tools if (t.meta or {}).get('ui')])
+    self.assertEqual(self.run_client(lambda c: c.list_resources()).resources, [])
+    result = self.run_client(lambda c: c.call_tool('compare', {'url': f"{self.url}/{fake.PROJECT}/commit/{fake.NEW}"}))
+    self.assertIn('| `psnr` | higher |', result.content[0].text)
+
+  def test_the_remote_server_asks_for_the_app_when_hosts_read_it(self):
+    # ... not when it starts: the web app may start after it. Kept once it's there
+    from qaboard.mcp_server import cached_app
+    app = cached_app(self.url)
+    fake.Handler.has_app = False
+    self.addCleanup(setattr, fake.Handler, 'has_app', True)
+    with self.assertRaisesRegex(evidence.EvidenceError, "isn't QA-Board's app"):
+      app()
+    fake.Handler.has_app = True
+    self.assertEqual((app(), app()), (fake.APP, fake.APP))
+    self.assertEqual(len([r for r in fake.Handler.requests_seen if r[1] == '/mcp-app.html']), 2)
+    with self.assertRaisesRegex(evidence.EvidenceError, 'Could not reach http://127.0.0.1:9/mcp-app.html'):
+      cached_app('http://127.0.0.1:9')()
 
   def test_compare(self):
     result = self.run_client(lambda c: c.call_tool('compare', {'url': f"{self.url}/{fake.PROJECT}/commit/{fake.NEW}"}))

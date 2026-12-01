@@ -218,9 +218,15 @@ AVAILABLE_BATCHES = {'batches': [{'name': 'night', 'kind': 'batch', 'inputs': 2}
                                  {'name': 'all', 'kind': 'alias', 'batches': ['night', 'day']}], 'files': [], 'warnings': []}
 
 
+# The app of `qa mcp`, as the web app serves it: a stand-in for its build (webapp/src/mcp-app/)
+APP = '<!doctype html><html><head><meta name="qaboard-mcp-app" content="1"></head><body>ui/initialize</body></html>'
+
+
 class Handler(BaseHTTPRequestHandler):
   requests_seen: list = []
   signed_in = True
+  # whether the web app serves the app of `qa mcp` (servers older than it don't)
+  has_app = True
 
   def log_message(self, *args):
     pass
@@ -247,6 +253,9 @@ class Handler(BaseHTTPRequestHandler):
     parts = urlsplit(self.path)
     path, query = unquote(parts.path), {k: v[0] for k, v in parse_qs(parts.query).items()}
     Handler.requests_seen.append(('GET', parts.path, query, self.headers.get('Authorization')))
+    if path == '/mcp-app.html':
+      # the web app's build has the app; without it, the web app answers its page for any path
+      return self.answer(200, (APP if Handler.has_app else '<html><div id="root"></div></html>').encode(), 'text/html')
     if path == '/api/v1/config':
       return self.answer(200, {'image_servers': {'default': '/iiif/2/'}})
     if path == '/api/v1/project':

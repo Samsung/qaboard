@@ -34,10 +34,11 @@ lazily, and their CSS doesn't leak. Don't import the app from them.
   `audio-viewer.jsx`, `transcript-viewer.jsx`; `OutputViewer.jsx` loads them.
 - `src/viewers/junit/JunitReport.jsx` is standalone too; its adapter, `JunitViewer.jsx`, is next to it.
 - **The app of `qa mcp`** (`src/mcp-app/`) shows them in chat clients (MCP Apps), with views of its own (a
-  comparison, metrics over commits, images, a text diff). It is built apart, as one HTML file that is committed:
-  **after changing it or a viewer it bundles, run `npm run build:mcp-app` and commit `qaboard/mcp_app.html`**
-  (`src/mcp-app/__tests__/built.test.js` fails otherwise, and when a file of the web app gets in the bundle). Results
-  are data of any shape, written by whoever sent them: render them as text (`text()` in `format.js`), never as HTML.
+  comparison, metrics over commits, images, a text diff). It is built apart, as one HTML file with everything in it
+  (`npm run build:mcp-app`, which `npm run build` runs: `build/mcp-app.html`, served next to the web app; `qa mcp`
+  asks the server for it). The build fails when a file of the web app gets in the bundle: it imports only its own
+  files and the standalone viewers. Results are data of any shape, written by whoever sent them, maybe by a `qa`
+  of another version: render them as text (`text()` in `format.js`), never as HTML.
   Check it in a real host: `tests/mcp_app/README.md`. Design: `docs/rfcs/mcp-server.md`.
 - Their Python counterparts are standalone too (`qaboard/CLAUDE.md`). Parsers shared with Python (benchmarks, series,
   media): root `CLAUDE.md`, "Change together".

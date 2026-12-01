@@ -1,6 +1,6 @@
 """
 Serves a test MCP Apps host (host.html: the official AppBridge of @modelcontextprotocol/ext-apps), the app of `qa mcp`
-(qaboard/mcp_app.html), and /call: the tools of `qa mcp`, in-process, against the fake QA-Board (tests/fake_qaboard.py).
+(webapp/build/mcp-app.html: cd webapp && npm run build:mcp-app), and /call: the tools of `qa mcp`, in-process, against the fake QA-Board (tests/fake_qaboard.py).
 check.js drives it with Playwright. See README.md.
 """
 import sys, json, asyncio, threading
@@ -29,7 +29,7 @@ class H(BaseHTTPRequestHandler):
   def do_GET(self):
     path = self.path.split('?')[0]
     if path == '/app.html':
-      return self.send((ROOT / 'qaboard' / 'mcp_app.html').read_bytes(), 'text/html')
+      return self.send((ROOT / 'webapp' / 'build' / 'mcp-app.html').read_bytes(), 'text/html')
     if path == '/fake':
       return self.send(FAKE.encode(), 'text/plain')
     f = HERE / path.lstrip('/')

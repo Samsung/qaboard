@@ -157,7 +157,8 @@ clients, such as Claude Code in a terminal, get the same answer as text, and the
 - **Ask about...** sends a question to the chat. Without asking, the model also knows what you are looking at (the
   test, the file, a diff): "why did this one fail?" is enough.
 
-The view loads nothing from the internet. Files larger than 4 MB don't open in the viewers: you get their summary,
+The view is part of your QA-Board server, which `qa mcp` asks for it: a server older than the view gives the same
+answers as text. It loads nothing from the internet. Files larger than 4 MB don't open in the viewers: you get their summary,
 and the link to the web app. Images are converted to 8-bit PNG by your server's image server: small differences of
 high bit-depth outputs may not show, check them in the [image viewer](/docs/user-guide/image-viewer).
 

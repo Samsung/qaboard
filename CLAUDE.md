@@ -91,7 +91,9 @@ Pieces in different directories that must agree; each side's `CLAUDE.md` points 
   `backend/backend/local_changes.py`, shown by `webapp/src/components/LocalChanges/`.
 - **What `qa` and the SDK send with results** is built in one place: `qaboard/payloads.py`.
 - **The app of `qa mcp`**: `webapp/src/mcp-app/` shows what `qaboard/evidence.py` answers (`data.view`, `read_output`'s
-  content), and is built into `qaboard/mcp_app.html`, committed (`cd webapp && npm run build:mcp-app`).
+  content). The web app's build writes it (`build/mcp-app.html`), `qa mcp` gets it from the server (`fetch_app` in
+  `qaboard/mcp_server.py`, which knows the page by its `<meta name="qaboard-mcp-app">`): a `qa` and a server of
+  different versions meet there, so the app shows answers it doesn't know as text.
 - **Links that open Run Tests / Tuning filled in** (`?selected_views=tuning&prefill=<JSON>`): built by
   `prepare_tuning` in `qaboard/evidence_work.py`, read by `webapp/src/components/tuning/prefill_link.js`.
 

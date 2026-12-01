@@ -746,17 +746,21 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
   (`distinct_texts`), not yet on the Plotly axes ("How each parameter affects") nor the parallel coordinates.
 
 ### The app of `qa mcp` (`webapp/src/mcp-app/`, December 2026)
-- **Half of the file is Blueprint's stylesheet** (510 of 1100 kB), most of it for components the bundled viewers don't
+- **Half of the app is Blueprint's stylesheet** (510 of 1100 kB), most of it for components the bundled viewers don't
   use. It loads in a quarter of a second anyway; pruning it by the classes the bundle names would halve it. [S, MCP]
-- **A dependency's upgrade doesn't rebuild `qaboard/mcp_app.html`**: the check is on our sources, on purpose (CI
-  doesn't fail on Dependabot's PRs). The file gets React's or Blueprint's fixes at its next build. [S, MCP]
+- **`qa mcp` and the app can be of different versions**: the app is the server's (`/mcp-app.html`), the tools are the
+  `qa` that was installed. The app shows answers it doesn't know as text and falls back when a tool is missing, but
+  nothing tests an old `qa` with a new app. With `npm start` there is no app until `npm run build:mcp-app`. The file
+  is asked for without a token: a proxy that wants a login for the web app's files hides it, and the tools come
+  without an app. [M, MCP]
 - **`read_output` is listed to models by clients without MCP Apps** (they ignore `_meta.ui.visibility`). Its text says
   to call `look_at_output` and the files are only in `structuredContent`; a client that hands that to the model puts
   up to 8 MB in its context. No client capability says reliably that a host renders apps. [S, MCP]
 - **The check in a real host (`tests/mcp_app/`) isn't in CI**: it needs Python, Node and a browser in one job. The
   protocol's messages are only checked by hand. [M, CI]
 - **Series, Plotly figures and logged media show a table and thinned curves**, not their viewers, which draw with
-  Plotly (4 MB). Audio and video don't open. Images don't zoom: design in `docs/rfcs/mcp-server.md`. [L, MCP]
+  Plotly (4 MB). Audio and video don't open. Images are in a view of the app's own and don't zoom: the plan is the
+  web app's image viewer, `docs/rfcs/mcp-server.md`. [L, MCP]
 
 ## Deployments, services, charts
 

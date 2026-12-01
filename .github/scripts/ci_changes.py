@@ -53,9 +53,8 @@ JOBS: Dict[str, List[str]] = {
     "!website/**", "website/docs/**", "website/release-notes/**", "website/media.json",
     "!.github/**", ".github/scripts/check_migrations.py", ".github/scripts/shuffled_tests.py",
   ],
-  # vite bundles the release notes and the schemas, the viewers' tests read the shared fixtures; the app of `qa mcp`
-  # is built from webapp/src/mcp-app/, and a test checks the built file
-  "webapp": ["webapp/**", "website/release-notes/**", "qaboard/schemas/**", "qaboard/mcp_app.html", "tests/fixtures/**"],
+  # vite bundles the release notes and the schemas, the viewers' tests read the shared fixtures
+  "webapp": ["webapp/**", "website/release-notes/**", "qaboard/schemas/**", "tests/fixtures/**"],
   # Builds every image (the backend's has qaboard/ and tests/, the frontend's the release notes), deploys them, tests
   # the backend, uploads end to end, a rolling deploy. The website's pages are built by website.yml.
   "docker": [

@@ -57,9 +57,10 @@ commits, the person's own work and links to start tunings (`evidence_work.py`: a
 answers are built in `evidence.py` (no MCP dependency), outputs by type in `evidence_outputs.py`
 (reusing the parsers above, and the web app's file-type rules: `tests/fixtures/file-types.json`), on what both share
 in `evidence_base.py` (the API, answers, errors, formatting). Files come from runs: read them with limits (sizes,
-decompressed too), and content of an unexpected shape is shown as text, never a tool error. `mcp_app.html` is
-the MCP App hosts render: **built, don't edit it**, from `webapp/src/mcp-app/` (`cd webapp && npm run build:mcp-app`,
-and commit it: `webapp/CLAUDE.md`). Its viewers read whole files with `read_output`, a tool only the app sees
+decompressed too), and content of an unexpected shape is shown as text, never a tool error. The MCP App hosts
+render isn't in this package: the web app's build makes it (`webapp/src/mcp-app/`, `webapp/CLAUDE.md`), QA-Board
+serves it at `/mcp-app.html`, and `qa mcp` asks the server for it (`fetch_app` in `mcp_server.py`); a server without
+it gets the tools without an app. Its viewers read whole files with `read_output`, a tool only the app sees
 (`output_content` in `evidence.py`); models get `look_at_output`. The token only goes to the server's origin.
 `qa mcp --http` (`mcp_http.py`) is the remote server, an OAuth protected resource: each call uses its caller's token,
 never the machine's, and keeps no cookies (threads answer every caller). Tests: `tests/test_mcp_server.py` against `tests/fake_qaboard.py` (answers like the real

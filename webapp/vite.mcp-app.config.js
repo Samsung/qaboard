@@ -1,8 +1,8 @@
-// Builds the app of `qa mcp` (src/mcp-app/) as one HTML file, qaboard/mcp_app.html: npm run build:mcp-app
+// Builds the app of `qa mcp` (src/mcp-app/) as one HTML file, build/mcp-app.html: npm run build:mcp-app, which
+// `npm run build` runs after the web app's. QA-Board serves it next to the web app, and `qa mcp` gets it from there
+// (fetch_app in qaboard/mcp_server.py): the Python package has no build of its own.
 // MCP hosts render it in a sandboxed iframe without network access, and QA-Board runs in networks without internet:
-// the scripts and styles are in the file. It is committed (pip installs of the repository and the backend's image
-// have no npm): src/mcp-app/__tests__/built.test.js fails when it's older than its sources.
-import { createHash } from 'node:crypto';
+// the scripts and styles are in the file.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,7 +41,13 @@ export const allPathsLoader = splitPathsBySizeLoader;`;
   },
 });
 
-// One file: the script and the styles in the page. `sources` says what it was built from, for built.test.js
+// What the app is made of: its own files and the standalone viewers. A file of the web app (its API, its pages)
+// doesn't belong in a page that runs in a chat, and would bring megabytes
+const allowed = new RegExp(`^(${[source, ...viewers].join('|')})/[\\w.-]+$|^src/viewers/fileTypes\\.js$`);
+// Hosts load the file for every answer it shows
+const MAX_BYTES = 2_000_000;
+
+// One file: the script and the styles in the page
 const singleFile = () => ({
   name: 'qaboard-mcp-app-single-file',
   // after Vite wrote the stylesheet
@@ -49,9 +55,8 @@ const singleFile = () => ({
   generateBundle(_, bundle) {
     const files = [...this.getModuleIds()].map(id => id.split('?')[0])
       .filter(id => id.startsWith(resolve(root, 'src')) && existsSync(id)).map(id => relative(root, id).replaceAll('\\', '/'));
-    const unique = [...new Set(files)].sort();
-    const hash = createHash('sha256');
-    for (const file of unique) hash.update(file).update('\0').update(readFileSync(resolve(root, file))).update('\0');
+    const others = [...new Set(files)].filter(file => !allowed.test(file));
+    if (others.length) this.error(`The app of qa mcp bundles files of the web app: ${others.join(', ')}. It can only import its own files and the standalone viewers.`);
     let script = '', style = '';
     for (const [name, output] of Object.entries(bundle)) {
       if (output.type === 'chunk') script += output.code;
@@ -61,9 +66,10 @@ const singleFile = () => ({
     // the page's parser must not see the end of the elements in their content
     const html = readFileSync(resolve(root, source, 'page.html'), 'utf-8')
       .replace('/*styles*/', () => style.replace(/<\/style/gi, '<\\/style'))
-      .replace('/*script*/', () => script.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--'))
-      .replace('/*sources*/', () => JSON.stringify({ hash: hash.digest('hex'), files: unique }).replace(/</g, '\\u003c'));
-    this.emitFile({ type: 'asset', fileName: 'mcp_app.html', source: html });
+      .replace('/*script*/', () => script.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--'));
+    if (html.length > MAX_BYTES) this.error(`The app of qa mcp is ${html.length} bytes, more than ${MAX_BYTES}: what got in?`);
+    if (/<script[^>]+src=|<link[^>]+href=|@import|url\(\s*["']?https?:/.test(html)) this.error('The app of qa mcp must load nothing: hosts give it no network.');
+    this.emitFile({ type: 'asset', fileName: 'mcp-app.html', source: html });
   },
 });
 
@@ -73,8 +79,8 @@ export default defineConfig({
   // one script, not a module: nothing is loaded by URL (Vite's helper for import() asks for it)
   define: { 'import.meta.url': '""', 'import.meta.resolve': 'undefined' },
   build: {
-    // next to mcp_server.py, which serves it
-    outDir: '../qaboard',
+    // with the web app's build, that nginx serves
+    outDir: 'build',
     emptyOutDir: false,
     sourcemap: false,
     cssCodeSplit: false,
