@@ -489,6 +489,40 @@ class TestProjectAccess(unittest.TestCase):
     self.assertEqual(self.access(requests.ConnectionError()).status, SKIPPED)
 
 
+class TestProjectBucket(unittest.TestCase):
+  """The project connected a bucket (backend/buckets.py): this machine sends big files there itself"""
+  BUCKET = {"url": "s3://team-results/qaboard/", "endpoint": "https://s3.eu-west-1.amazonaws.com", "min_size": 1048576}
+
+  def bucket(self, route, head=None):
+    from qaboard.doctor import check_bucket
+    get = FakeGet({'/api/v1/project/storage/destination': route})
+    self.head = mock.Mock(side_effect=head) if isinstance(head, Exception) else mock.Mock(return_value=response(403))
+    with mock.patch('requests.get', get), mock.patch('requests.head', self.head):
+      return check_bucket(server(), TOKEN, 'group/repo')
+
+  def test_reachable(self):
+    check = self.bucket(response(200, {"bucket": self.BUCKET}))
+    self.assertEqual(check.status, OK)
+    self.assertIn('s3://team-results/qaboard/', check.message)
+    self.assertIn('1.0 MB or more', check.message)
+    # asked without anything of ours: no token for the bucket
+    self.assertEqual(self.head.call_args.args, ("https://s3.eu-west-1.amazonaws.com",))
+    self.assertNotIn('headers', self.head.call_args.kwargs)
+
+  def test_unreachable(self):
+    check = self.bucket(response(200, {"bucket": self.BUCKET}), head=requests.ConnectionError('refused'))
+    self.assertEqual(check.status, ERROR)
+    self.assertIn("can't reach https://s3.eu-west-1.amazonaws.com", check.message)
+    self.assertIn('HTTPS_PROXY', check.fix)
+    self.assertIn('storage/buckets', check.fix)
+
+  def test_nothing_to_check(self):
+    self.assertIsNone(self.bucket(response(200, {"bucket": None})))
+    self.assertIsNone(self.bucket(response(404, text='Not Found')))       # a server from before buckets
+    self.assertIsNone(self.bucket(response(403, {"error": "no", "reason": "missing_role"})))
+    self.assertIsNone(self.bucket(requests.ConnectionError()))
+
+
 class TestServerSeesStorage(unittest.TestCase):
   def sees(self, route, token=TOKEN):
     from qaboard.doctor import check_server_sees

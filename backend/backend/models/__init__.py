@@ -23,3 +23,4 @@ from .UsageEvent import *
 from .StorageLocation import *
 from .Collection import *
 from .OAuth import *
+from .Bucket import *

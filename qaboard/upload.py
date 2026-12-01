@@ -19,11 +19,21 @@ While the run goes on, only what people look at then is sent: the files that gro
 media.jsonl) by what was added, the small files the run rewrites (series.json, run.json), the media the run logged
 (media/, qaboard/media.py: before the lines of media.jsonl that list them), and the files matching the project's
 `outputs.live` patterns. The rest goes at the end.
+
+When the project connected a bucket (its Admin → Storage page, backend/buckets.py), the server keeps the run's log,
+metrics, manifest and small files, and the others go straight from here to the bucket: before sending whole files we
+ask the server where (`_plan`, POST /api/v1/output/<id>/upload-plan), and get for each a URL signed for that file,
+its size and its SHA-256. We never hold the bucket's credentials. Servers without buckets say so once per run.
+Files from 100 MiB (the server says which) are sent in parts (`_put_parts`, S3's multipart uploads): the threads
+send a file's parts at once, each read from the file at its offset and tried again alone, with URLs the server
+signs as we go; then the server completes the file with the parts' ETags. Their SHA-256 is still computed for the
+plan (one more read of the file), but the storage doesn't check it: S3 has no SHA-256 of whole files sent in parts.
 """
 import hashlib
 import logging
 import os
 import stat as stat_module
+import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from fnmatch import fnmatchcase
 from pathlib import Path
@@ -33,7 +43,7 @@ from collections.abc import Callable, Iterator, Sequence
 from urllib.parse import quote
 
 from .conventions import Reason, RUN_FILES_REFUSALS
-from .http_client import ResultsError, FILE_TIMEOUT, FINAL_RETRY_DELAYS, RETRY_DELAYS, request
+from .http_client import ResultsError, FILE_TIMEOUT, FINAL_RETRY_DELAYS, RETRY_DELAYS, put_to_storage, request, request_json
 
 # Files runs add to, at the root of their folder: we send what was added
 APPENDED_FILES = ('log.txt', 'series.jsonl', 'media.jsonl')
@@ -54,8 +64,12 @@ SYNC_INTERVAL = 10.0
 TIMEOUT = FILE_TIMEOUT
 # Why the server won't take any file of the run: we stop asking
 FATAL_REASONS = RUN_FILES_REFUSALS
+# How many files we ask the server about at once (backend/buckets.py MAX_PLANNED_FILES)
+PLAN_CHUNK = 500
 # How much of the end of what we sent of a growing file we remember, to know it is still the same file
 TAIL_SIZE = 64
+# Parts' URLs are asked for again this long before they expire, in seconds
+PART_URL_MARGIN = 300.0
 
 Stat = tuple[int, int]  # size, mtime_ns
 T = TypeVar('T')
@@ -101,6 +115,61 @@ def _in_parallel(function: Callable[[T], bool], items: Sequence[T]) -> list[bool
 logger = logging.getLogger(__name__)
 
 
+class FilePart:
+  """
+  `length` bytes of a file from `offset`, as a body for requests: read as they are sent, a few KB at a time, never
+  the whole part in memory. Its known length is the request's Content-Length.
+  """
+  def __init__(self, file: Path, offset: int, length: int):
+    self._file = open(file, 'rb')
+    self._file.seek(offset)
+    self._length = length
+    self._left = length
+
+  def __len__(self) -> int:
+    return self._length
+
+  def read(self, size: int | None = -1) -> bytes:
+    wanted = self._left if size is None or size < 0 else min(size, self._left)
+    data = self._file.read(wanted)
+    self._left -= len(data)
+    return data
+
+  def close(self) -> None:
+    self._file.close()
+
+
+class PartsUpload:
+  """A file sent in parts: what the plan said (backend/api/outputs.py plan_upload), the URLs signed so far, the ETags"""
+  def __init__(self, path: str, plan: dict):
+    self.path = path
+    self.size, self.part_size, self.count = int(plan['size']), int(plan['part_size']), int(plan['parts_count'])
+    # what the server needs to know it's the upload it planned for this file
+    self.ids = {"path": path, "upload_id": plan['upload_id'], "size": self.size, "part_size": self.part_size, "token": plan['token']}
+    self.urls: dict[int, tuple[dict, float]] = {}  # number: (its {"url", "headers"}, when it expires: time.monotonic())
+    self.etags: dict[int, str] = {}
+    self.lock = Lock()
+    # the first error that stops the upload, and whether it is the storage's (else the server's)
+    self.error: Exception | None = None
+    self.from_storage = False
+    self.learn(plan.get('parts') or [], float(plan.get('expires_in') or 3600))
+
+  def learn(self, parts: list[dict], expires_in: float) -> None:
+    for part in parts:
+      if isinstance(part, dict) and isinstance(part.get('number'), int) and part.get('url'):
+        self.urls[part['number']] = (part, time.monotonic() + expires_in - PART_URL_MARGIN)
+
+  def url(self, number: int) -> dict | None:
+    """A part's URL, while it doesn't expire"""
+    known = self.urls.get(number)
+    return known[0] if known is not None and time.monotonic() < known[1] else None
+
+  def bounds(self, number: int) -> tuple[int, int]:
+    """(offset, length) of a part in the file"""
+    offset = (number - 1) * self.part_size
+    return offset, min(self.part_size, self.size - offset)
+
+
 class Uploader:
   """
   Sends the files of `directory` to the run `run_id` of `server`.
@@ -133,6 +202,11 @@ class Uploader:
     self._final = False
     # a file still failed after the longest retries: the others don't wait as long
     self._unreachable = False
+    # Whether the run's big files go straight to its project's bucket: None until the server said, then the size from
+    # which they do. `sent_to_bucket`: how many bytes went there
+    self._direct: bool | None = None
+    self._direct_min = 0
+    self.sent_to_bucket = 0
     # links to files outside the folder, not sent (warned once each)
     self.outside_links: set[str] = set()
     self._new_links: list[str] = []
@@ -220,7 +294,17 @@ class Uploader:
     index = self._stat(self.directory / MEDIA_INDEX)
     files = [(path, stat) for path, stat in self._files(final) if self._sent.get(path) != stat]
     if files and not self.refused:
-      ok = all(_in_parallel(lambda file: self._put(*file), files)) and ok
+      plans, held = self._plan(files)
+      # their plan failed for a moment: not to the server instead (it would refuse them for good), the next sync asks again
+      ok = all([self._fail(path, message) for path, message in held.items()]) and ok
+      files = [(path, stat) for path, stat in files if path not in held]
+      # files sent in parts: one after the other, the threads send each one's parts
+      in_parts = [(path, stat) for path, stat in files if 'upload_id' in (plans.get(path) or {})]
+      whole = [file for file in files if file not in in_parts]
+      if whole:
+        ok = all(_in_parallel(lambda file: self._put(*file, plan=plans.get(file[0])), whole)) and ok
+      for path, stat in in_parts:
+        ok = self._put_parts(path, stat, plans[path]) and ok
     ok = self._append(MEDIA_INDEX, up_to=None if final else (index[0] if index else 0)) and ok
     return ok and not self.refused
 
@@ -281,26 +365,211 @@ class Uploader:
     return (stat.st_size, stat.st_mtime_ns) if stat_module.S_ISREG(stat.st_mode) else None
 
   # --- sending -------------------------------------------------------------------------------------------------------
-  def _put(self, path: str, stat: Stat) -> bool:
-    """Sends a whole file. `stat`: what it was when we decided to send it; if it changes meanwhile, we send it again later."""
+  def _plan(self, files: Sequence[tuple[str, Stat]]) -> tuple[dict[str, dict], dict[str, str]]:
+    """
+    Where the server wants these whole files: {path: {"url", "headers"}} for those that go straight to the project's
+    bucket; the others go to the server. Never raises: a file whose plan failed is in `_rejected`, or held back for
+    this sync only when the server failed for a moment (the second dict: {path: why}), or sent to the server, which
+    passes it on or refuses it.
+    """
+    plans: dict[str, dict] = {}
+    if self._direct is False:
+      return plans, {}
+    candidates: list[tuple[str, Stat]] = []
+    try:
+      if self._direct is None:
+        # once per run: most projects have no bucket, and we hash nothing to learn it
+        self._learn(self._ask_plan([]))
+        if not self._direct:
+          return plans, {}
+      # not the small files the run rewrites: the server keeps them, whatever their size
+      candidates = [(path, stat) for path, stat in files if stat[0] >= self._direct_min and path not in LIVE_FILES]
+      candidates = [(path, stat) for path, stat in candidates if not (path in self._rejected and self._rejected[path][0] == stat)]
+      for start in range(0, len(candidates), PLAN_CHUNK):
+        chunk = candidates[start:start + PLAN_CHUNK]
+        described = []
+        for path, stat in chunk:
+          try:
+            described.append({"path": path, "size": stat[0], "sha256": self._sha256(self.directory / path)})
+          except OSError:
+            continue  # the run removed it
+        answer = self._ask_plan(described)
+        self._learn(answer)
+        stats = dict(chunk)
+        for path, plan in (answer.get('files') or {}).items():
+          # a URL, or an upload in parts
+          if path in stats and isinstance(plan, dict) and (plan.get('url') or plan.get('upload_id')):
+            plans[path] = {**plan, "sha256": next(d["sha256"] for d in described if d["path"] == path), "expires_in": answer.get('expires_in')}
+        for path, why in (answer.get('refused') or {}).items():
+          if path in stats:
+            self._rejected[path] = (stats[path], str((why or {}).get('error') or 'refused by the server'))
+      return plans, {}
+    except ResultsError as e:
+      if e.status in (404, 405) and not e.reason:
+        # a server from before buckets: everything goes to it
+        self._direct = False
+      elif e.status in (401, 403) or e.reason in FATAL_REASONS:
+        self.refused = str(e)
+      else:
+        logger.debug("run %s: no upload plan: %s", self.run_id, e)
+        # the files the earlier chunks didn't plan (all big ones when the first question, whether there is a bucket, failed)
+        if self._direct is None:
+          candidates = [(path, stat) for path, stat in files if stat[0] >= self._direct_min and path not in LIVE_FILES]
+        unplanned = [(path, stat) for path, stat in candidates
+                     if path not in plans and not (path in self._rejected and self._rejected[path][0] == stat)]
+        if e.is_transient:
+          # e.g. the server couldn't assume the bucket's role for a moment: the next sync asks again
+          return plans, {path: str(e) for path, _ in unplanned}
+        if e.reason == Reason.BUCKET_REFUSED:
+          # the server can't sign for the bucket, e.g. it was removed: sending it the files instead would fail the same way
+          for path, stat in unplanned:
+            self._rejected[path] = (stat, str(e))
+      return plans, {}
+
+  def _ask_plan(self, files: list[dict]) -> dict:
+    final = self._final
+    # "parts": we send big files in parts (_put_parts)
+    return request_json(self.server, f"output/{self.run_id}/upload-plan", method='POST', json={"files": files, "parts": True}, token=self._token,
+                        retries=FINAL_RETRY_DELAYS if final else RETRY_DELAYS, give_up=lambda: bool(self.refused) or (final and self._unreachable))
+
+  def _learn(self, answer: dict) -> None:
+    self._direct = bool(answer.get('direct'))
+    if self._direct and isinstance(answer.get('min_size'), int):
+      self._direct_min = answer['min_size']
+
+  @staticmethod
+  def _sha256(file: Path) -> str:
+    digest = hashlib.sha256()
+    with open(file, 'rb') as f:
+      for chunk in iter(lambda: f.read(1024 * 1024), b''):
+        digest.update(chunk)
+    return digest.hexdigest()
+
+  def _put(self, path: str, stat: Stat, plan: dict | None = None) -> bool:
+    """
+    Sends a whole file: to the server, or with a `plan` (see _plan) straight to the project's bucket.
+    `stat`: what it was when we decided to send it; if it changes meanwhile, we send it again later.
+    """
     if path in self._rejected and self._rejected[path][0] == stat:
       return self._fail(path, self._rejected[path][1])
     file = self.directory / path
     try:
-      digest = hashlib.sha256()
-      with open(file, 'rb') as f:
-        for chunk in iter(lambda: f.read(1024 * 1024), b''):
-          digest.update(chunk)
-      self._request(path, lambda: open(file, 'rb'), headers={'X-Content-SHA256': digest.hexdigest()})
+      if plan is not None:
+        final = self._final
+        # the URL is for these bytes only: their size and SHA-256 are signed, the bucket refuses anything else
+        # small files as bytes: requests sends an empty file object chunked, and the signed size is exact
+        body = (lambda: file.read_bytes()) if stat[0] < 1024 * 1024 else (lambda: open(file, 'rb'))
+        put_to_storage(plan['url'], body, dict(plan.get('headers') or {}), timeout=TIMEOUT,
+                       retries=FINAL_RETRY_DELAYS if final else RETRY_DELAYS, give_up=lambda: bool(self.refused) or (final and self._unreachable))
+      else:
+        self._request(path, lambda: open(file, 'rb'), headers={'X-Content-SHA256': self._sha256(file)})
     except FileNotFoundError:
       return True  # the run removed it: nothing to send
     except (OSError, ResultsError) as e:
+      if plan is not None and isinstance(e, ResultsError):
+        # not `_failed`: the bucket's 403s (an expired URL, a clock) say nothing about the run's other files, and the
+        # next sync asks for a new URL
+        if e.is_transient and self._final:
+          self._unreachable = True
+        return self._fail(path, str(e))
       return self._failed(path, stat, e)
     with self._state_lock:
       self._sent[path] = stat
       self.sent_files += 1
       self.sent_bytes += stat[0]
+      if plan is not None:
+        self.sent_to_bucket += stat[0]
     return True
+
+  def _put_parts(self, path: str, stat: Stat, plan: dict) -> bool:
+    """
+    Sends a whole file in parts to the project's bucket, with the upload its plan started: the parts from WORKERS
+    threads, then the server completes it. If a part can't be sent, or the server doesn't complete it, the upload is
+    dropped and the file fails alone, like a file that wasn't sent: the next sync plans it again.
+    """
+    file = self.directory / path
+    upload = PartsUpload(path, plan)
+    final = self._final
+    give_up = lambda: upload.error is not None or bool(self.refused) or (final and self._unreachable)  # noqa: E731
+    retries = FINAL_RETRY_DELAYS if final else RETRY_DELAYS
+
+    def send(number: int) -> bool:
+      if give_up():
+        return False
+      offset, length = upload.bounds(number)
+      # whether the error is the storage's (what it said is shown as is) or the server's (it may refuse the run)
+      storage = False
+      etag = None
+      try:
+        for again in (False, True):
+          signed = self._part_url(upload, number, retries, refresh=again)
+          storage = True
+          try:
+            etag = put_to_storage(signed['url'], lambda: FilePart(file, offset, length), dict(signed.get('headers') or {}), timeout=TIMEOUT,
+                                  retries=retries, give_up=give_up)
+            break
+          except ResultsError as e:
+            # an expired URL (a slow machine, a clock): once more with a new one
+            if e.status != 403 or again:
+              raise
+          storage = False
+        if not etag:
+          raise ResultsError(f"The project's bucket didn't answer the ETag of part {number}.", reason=Reason.BUCKET_REFUSED)
+      except (OSError, ResultsError) as e:
+        with upload.lock:
+          if upload.error is None:
+            upload.error, upload.from_storage = e, storage
+        return False
+      with upload.lock:
+        upload.etags[number] = etag
+      return True
+
+    try:
+      if all(_in_parallel(send, range(1, upload.count + 1))):
+        request_json(self.server, f"output/{self.run_id}/upload-plan/complete", method='POST', token=self._token, retries=retries,
+                     json={**upload.ids, "parts": [{"number": number, "etag": upload.etags[number]} for number in range(1, upload.count + 1)]},
+                     give_up=lambda: bool(self.refused) or (final and self._unreachable))
+      elif upload.error is None:
+        # another file found the server refuses the run's files, or can't be reached
+        upload.error = ResultsError(self.refused or "not sent: the bucket couldn't be reached for other files")
+    except ResultsError as e:
+      upload.error, upload.from_storage = e, e.reason == Reason.BUCKET_REFUSED and e.status in (422, 502)
+    if upload.error is not None:
+      self._abort_parts(upload)
+      if isinstance(upload.error, FileNotFoundError):
+        return True  # the run removed it: nothing to send
+      if upload.from_storage:
+        if isinstance(upload.error, ResultsError) and upload.error.is_transient and final:
+          self._unreachable = True
+        return self._fail(path, str(upload.error))
+      return self._failed(path, stat, upload.error)
+    with self._state_lock:
+      self._sent[path] = stat
+      self.sent_files += 1
+      self.sent_bytes += stat[0]
+      self.sent_to_bucket += stat[0]
+    return True
+
+  def _part_url(self, upload: PartsUpload, number: int, retries: Sequence[float], refresh: bool = False) -> dict:
+    """A part's URL: the plan's, else the server signs a page of them from this one (or again, when they expire)"""
+    with upload.lock:
+      signed = None if refresh else upload.url(number)
+      if signed is None:
+        answer = request_json(self.server, f"output/{self.run_id}/upload-plan/parts", method='POST', json={**upload.ids, "first": number},
+                              token=self._token, retries=retries, give_up=lambda: upload.error is not None or bool(self.refused))
+        upload.learn(answer.get('parts') or [], float(answer.get('expires_in') or 3600))
+        # just signed: good to use, whatever the margin
+        signed = upload.urls[number][0] if number in upload.urls else None
+      if signed is None:
+        raise ResultsError(f"The server gave no URL for part {number} of {upload.path}.", transient=False)
+      return signed
+
+  def _abort_parts(self, upload: PartsUpload) -> None:
+    """Drops what was sent of a file in parts. Never raises: the bucket's lifecycle rules, or deleting the run, drop it otherwise"""
+    try:
+      request(self.server, f"output/{self.run_id}/upload-plan/abort", method='POST', json=upload.ids, token=self._token, retries=RETRY_DELAYS).close()
+    except ResultsError as e:
+      logger.debug("run %s: the parts of %s weren't dropped: %s", self.run_id, upload.path, e)
 
   def _append(self, path: str, up_to: int | None = None) -> bool:
     """

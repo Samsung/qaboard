@@ -1,5 +1,29 @@
 import { describe, it, expect } from 'vitest';
-import { iiif_url, getIiifEndpoint } from '../utils';
+import { iiif_url, getIiifEndpoint, run_image_urls } from '../utils';
+
+describe('run_image_urls', () => {
+  const run = '/s/mnt/qaboard/project/run';
+
+  it('asks the image server for the TIFF next to a PNG, and falls back to the PNG, which browsers decode', () => {
+    const urls = run_image_urls(run, 'out.png', { 'out.png': {}, 'out.tiff': {} });
+    expect(urls.iiif).toBe('/iiif/2/mnt%2Fqaboard%2Fproject%2Frun%2Fout.tiff');
+    expect(urls.url).toBe(`${run}/out.png`);
+    // the link and the pixel values: the file the image server reads
+    expect(urls.href).toBe(`${run}/out.tiff`);
+    expect(urls.file).toBe(`${run}/out.tiff`);
+  });
+
+  it('falls back to the image itself without a TIFF', () => {
+    const urls = run_image_urls(run, 'dir/a b.png', { 'dir/a b.png': {} });
+    expect(urls.iiif).toBe('/iiif/2/mnt%2Fqaboard%2Fproject%2Frun%2Fdir%2Fa%20b.png');
+    expect(urls.url).toBe(`${run}/dir/a%20b.png`);
+  });
+
+  it('has no fallback for what browsers can\'t decode', () => {
+    expect(run_image_urls(run, 'frame.tiff', { 'frame.tiff': {} }).url).toBeUndefined();
+    expect(run_image_urls(run, 'frame.raw').url).toBeUndefined();
+  });
+});
 
 describe('iiif_url', () => {
   it('uses Cantaloupe\'s IIIF Image API 2 endpoint by default', () => {

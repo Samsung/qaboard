@@ -100,7 +100,9 @@ demoData:
 secret:
   # Recommended: create the secret yourself (e.g. with sealed-secrets/external-secrets) and reference it
   existingSecret: ""
-  # Or let the chart create it (a random SECRET_KEY and QABOARD_ENCRYPTION_KEY are generated once and kept across upgrades)
+  # Or let the chart create it (a random SECRET_KEY, QABOARD_ENCRYPTION_KEY and QABOARD_IMAGE_SERVER_SECRET are
+  # generated once and kept across upgrades). QABOARD_IMAGE_SERVER_SECRET lets cantaloupe show the images runs keep in
+  # their project's bucket: add it to an existingSecret too (e.g. `openssl rand -hex 32`), else only the storage's show
   values: {}
 
 database:

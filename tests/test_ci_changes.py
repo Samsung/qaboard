@@ -54,6 +54,10 @@ class TestDecide(unittest.TestCase):
     self.assertEqual(runs(["qaboard/runners/lsf.py"])[1], {"python", "docker"})
     self.assertEqual(runs(["qaboard/runners/celery_app.py", "qaboard/runners/dask_runner.py"])[1], {"python", "docker"})
     self.assertEqual(runs(["qaboard/runners/base.py"])[1], {"python", "docker", "kubernetes-runner-e2e"})
+    # what the pods send results and artifacts with
+    for path in ("qaboard/upload.py", "qaboard/http_client.py", "qaboard/reporting.py"):
+      self.assertEqual(runs([path])[1], {"python", "docker", "kubernetes-runner-e2e"}, path)
+    self.assertEqual(runs(["qaboard/commit_artifacts.py"])[1], {"python", "docker", "helm-e2e", "kubernetes-runner-e2e"})
 
   def test_dependencies(self):
     self.assertEqual(runs(["uv.lock"])[1], {"python", "docker"})

@@ -52,6 +52,7 @@ dependencies = [
     "flask-swagger-ui>=5.17",
     # /metrics for Prometheus (backend/monitoring.py)
     "prometheus-client>=0.21",
+    "boto3>=1.36",
 ]
 
 [tool.setuptools.packages.find]
@@ -115,4 +116,5 @@ dev = [
     "responses>=0.26.3",
     # tests/test_openapi.py
     "openapi-spec-validator",
+    "moto[s3,server,sts]>=5",
 ]

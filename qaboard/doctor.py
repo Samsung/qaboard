@@ -713,6 +713,38 @@ def check_uploads(site: dict[str, Any] | None, token: str | None) -> Check:
   return Check(name, OK, f"Without a storage shared with the server, `qa run`, `qa batch` and CI runs send it their files{limit}. They are saved in the project's output/ folder first.")
 
 
+def check_bucket(server, token: str | None, project: str | None, verify: Any = True, timeout=TIMEOUT) -> Check | None:
+  """
+  When the project connected a bucket (its Admin → Storage page), runs send their big files straight to it, with URLs
+  the server signs: this machine must reach the bucket, not only QA-Board. None when there is nothing to check: no
+  bucket, a server from before buckets, or one that doesn't answer us.
+  """
+  import requests
+  name = "Project's bucket"
+  if not token or not project:
+    return None
+  try:
+    r = requests.get(f"{server.api_prefix}/project/storage/destination", params={'project': project},
+                     headers={'Accept': 'application/json', 'Authorization': f"Bearer {token}"}, verify=verify, timeout=timeout, hooks=LOG_HOOKS)
+  except requests.RequestException:
+    return None
+  body = json_of(r)
+  bucket = body.get('bucket') if r.ok and isinstance(body, dict) else None
+  if not isinstance(bucket, dict) or not isinstance(bucket.get('endpoint'), str):
+    return None
+  url, endpoint = bucket.get('url'), bucket['endpoint']
+  size = human_size(bucket['min_size']) if isinstance(bucket.get('min_size'), int) and bucket['min_size'] > 0 else None
+  what = f"The run's files of {size} or more" if size else "The run's files (but its log, metrics and manifest)"
+  try:
+    # any answer will do, even a refusal: we only ask whether this machine gets there. Nothing of ours is sent
+    requests.head(endpoint, timeout=timeout, allow_redirects=False)
+  except requests.RequestException as e:
+    return Check(name, ERROR, f"{what} go straight from this machine to the project's bucket, {url}, but it can't reach {endpoint}: {describe_error(e)}.",
+                 fix=f"Allow this machine (its firewall, its proxy: HTTPS_PROXY, NO_PROXY) to reach {endpoint}.\n"
+                     f"The project's owners choose the bucket in its Admin → Storage page.\nDocs: {docs('storage/buckets')}")
+  return Check(name, OK, f"{what} go straight from this machine to the project's bucket, {url} ({endpoint} answers). The rest goes to the server.")
+
+
 def check_storage_setting(config: dict[str, Any], project: Path, subproject: Path) -> Check | None:
   """An ERROR if qaboard.yaml (or QA_STORAGE) doesn't say where to save shared results, None if it does."""
   qaboard_config = config_module()
@@ -1028,6 +1060,8 @@ def run_doctor(obj: dict[str, Any], runner: str, test_job: bool = False, echo=cl
     state['token'] = qa_token
     server_check, site = check_server(server, verify=api_verify)
     state['site'] = site
+    state['verify'] = api_verify
+    state['project_name'] = Path(project).as_posix() if project else None
     yield server_check
     if site is None:
       return
@@ -1052,6 +1086,10 @@ def run_doctor(obj: dict[str, Any], runner: str, test_job: bool = False, echo=cl
       batch_label = label if is_ci else f"@{user}| {label}"
       state['batch_dir'] = make_batch_dir(qaboard_config.outputs_commit, batch_label, platform, configurations, extra_parameters, True)
       yield check_uploads(state['site'], state['token'])
+      if state.get('server') is not None:
+        bucket = check_bucket(state['server'], state['token'], state.get('project_name'), verify=state.get('verify', True))
+        if bucket is not None:
+          yield bucket
     else:
       assert project is not None
       setting_error = check_storage_setting(config, project, subproject)

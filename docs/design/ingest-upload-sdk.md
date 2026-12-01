@@ -133,7 +133,7 @@ what became of each part). In order, for a cloud-hosted server that takes upload
    URL's convention (run id, or project/commit/batch/input like `qaboard.runs()`, and artifacts), one cache per
    machine shared by users and processes (locks), and an eviction policy. Build it in `run_files.py` on `fetch_file`
    and `http_client.download(sha256=)`; it shares the cache with `fetched_manifests` and `qa fetch-artifacts`.
-11. **Limits** [M], deferred: quotas per project, a limit on files per run (inodes), a free-space check atomic with
+11. **Limits** [M], deferred (the plan and the admission hook: `bring-your-own-bucket.md` §6): quotas per project, a limit on files per run (inodes), a free-space check atomic with
    concurrent uploads.
 12. **Storage locations** [M each]: credentials (encrypted, `backend/encryption.py`); the scans, storage usage
    (`storage_usage.py`, the Storage page) and the file browser on locations and on runs stored as URLs; clients that
@@ -152,7 +152,10 @@ what became of each part). In order, for a cloud-hosted server that takes upload
 15. Trying Windows clients.
 
 ## 4. If the server ever talks to object storage itself
-Not built, and not planned until a mounted file system proves not to be enough.
+> **Status (2026-11-30): option A is built** for S3-compatible storage, as designed here (the server owns the index,
+> presigned uploads, reads through `/s/`): `docs/design/bring-your-own-bucket.md` says what exists, what changed
+> (boto3 rather than §4.4's picks; a `buckets` table next to the storage locations) and what is left (Cantaloupe,
+> parts, GCS and Azure). The rest of this section is kept as the plan it was.
 
 ### 4.1 The principle: the server owns the index
 Whatever the storage, the server keeps: the database (metrics, statuses), every run's manifest with sha256,

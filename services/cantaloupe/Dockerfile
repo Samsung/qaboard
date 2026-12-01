@@ -69,6 +69,9 @@ RUN wget -q "https://github.com/cantaloupe-project/cantaloupe/releases/download/
 
 
 COPY --chown=$user:$group cantaloupe.properties /etc/
+# Chooses where each image is read from: the storage, or the bucket its project connected (cantaloupe.properties
+# delegate_script.pathname). Without it, Cantaloupe answers 500 to every image
+COPY --chown=$user:$group delegates.rb /etc/qaboard-delegates.rb
 
 # if we run as another user, we don't want to deal with uid/gid issues
 RUN mkdir -p /var/logs/cantaloupe && mkdir -p /srv/cantaloupe/logs

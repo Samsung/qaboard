@@ -38,6 +38,8 @@ are theirs), `local_changes.py`, `system_metrics.py` (+ `.series`). The web app 
 - Reference branch: `reference_branch()` in `config.py`, in sync with the backend and web app (root `CLAUDE.md`).
 - **No shared storage needed**: without `storage` in qaboard.yaml (or `storage: upload`), `qa run` and `start_run()`
   save runs in the project's `output/` and send their files (`upload.py`) to the server's `QABOARD_UPLOAD_ROOT`.
+- When the project connected a bucket (`docs/design/bring-your-own-bucket.md`), the uploader asks the server where
+  each big file goes (`Uploader._plan`) and sends it there with `http_client.put_to_storage`: never with our token.
 - `qa upload` (`upload_command.py`) is `start_run()` from the shell, for files other tools wrote; `junit.py` and
   `benchmarks.py` read their metrics, by the file names the web app's viewers recognize.
 - Everything a run tells the server besides its results (files, heartbeats): `reporting.py` `RunReporter`, used by
@@ -78,7 +80,8 @@ fingerprint. `qa restore` (`restore.py`) gets the code back. Design: `docs/rfcs/
 - An image per commit (`{commit}` in `runners.kubernetes.image`, with `workdir`) is looked up in its registry before
   pods start (`runners/registry.py`).
 - Without a shared storage, `qa save-artifacts` sends a commit's artifacts to the server and `qa fetch-artifacts`
-  downloads them into a cache keyed by their hash (`commit_artifacts.py`).
+  downloads them into a cache keyed by their hash (`commit_artifacts.py`); with a bucket for artifacts, both go
+  straight to and from the bucket, and `$QABOARD_ARTIFACTS_FILES` caches files by SHA-256.
 - End-to-end: `.github/scripts/kubernetes_runner_e2e.py` (on kind); server-started batches on the Helm chart without a
   shared storage: `.github/scripts/helm_e2e.py --kubernetes` (CI's `helm-e2e` job).
 - Design and trust model: `docs/design/kubernetes-runner.md`; limits: `docs/warts.md` (Runners).
