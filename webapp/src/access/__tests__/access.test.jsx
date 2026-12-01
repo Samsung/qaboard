@@ -133,32 +133,43 @@ describe('Access page, for owners', () => {
   });
 
   it('adds a member picked in the directory', async () => {
+    // the directory's matches for what was typed. The picker lists it (q='') once it opens: nobody matches nothing
     const fetch = mockApi({
       'GET /api/v1/project/access': manager_access(),
-      'GET /api/v1/directory': { users: [{ id: 5, user_name: 'carol', full_name: 'Carol', avatar_url: '/api/v1/users/5/picture?v=1' }], groups: [{ id: 9, name: 'carol-fans' }] },
+      'GET /api/v1/directory': url => [new URL(url, 'http://localhost').searchParams.get('q') === 'car'
+        ? { users: [{ id: 5, user_name: 'carol', full_name: 'Carol', avatar_url: '/api/v1/users/5/picture?v=1' }], groups: [{ id: 9, name: 'carol-fans' }] }
+        : { users: [], groups: [] }, 200],
       'POST /api/v1/project/access/grants': grant({ id: 10 }),
     });
-    renderAt(`/${project}/access`, <AccessPage/>, { user: alice });
-    fireEvent.click(await screen.findByRole('button', { name: 'Add member' }));
-    const dialog = within(await screen.findByRole('dialog'));
-    const input = dialog.getByLabelText('User or group');
-    act(() => input.focus());
-    fireEvent.change(input, { target: { value: 'car' } });
-    // searched a moment after typing
-    const carol = await screen.findByRole('option', { name: /Carol/ });
-    expect(carol.querySelector('img')).toHaveAttribute('src', '/api/v1/users/5/picture?v=1');
-    fireEvent.click(within(await screen.findByRole('option', { name: /carol-fans/ })).getByText('carol-fans'));
-    expect(input).toHaveValue('carol-fans');
-    await waitFor(() => expect(calls(fetch, 'GET', '/api/v1/directory?q=car').length).toBeGreaterThan(0));
-    fireEvent.click(dialog.getByLabelText(/^Developer/));
-    fireEvent.change(dialog.getByLabelText(/Expires/), { target: { value: '2027-01-31' } });
-    fireEvent.click(dialog.getByRole('button', { name: 'Add member' }));
-    await waitFor(() => expect(calls(fetch, 'POST', '/api/v1/project/access/grants')).toHaveLength(1));
-    const sent = body(calls(fetch, 'POST', '/api/v1/project/access/grants')[0]);
-    expect(sent).toMatchObject({ project, subject: { type: 'group', id: 9 }, role: 'developer' });
-    expect(sent.expires_at).toMatch(/^2027-0[12]-/);
-    await waitFor(() => expect(toaster.show).toHaveBeenCalledWith(expect.objectContaining({ message: 'Added the group carol-fans as developer' })));
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    // the search waits for users to stop typing, the dialog fades out: don't wait for them
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderAt(`/${project}/access`, <AccessPage/>, { user: alice });
+      fireEvent.click(await screen.findByRole('button', { name: 'Add member' }));
+      const dialog = within(await screen.findByRole('dialog'));
+      const input = dialog.getByLabelText('User or group');
+      act(() => input.focus());
+      fireEvent.change(input, { target: { value: 'car' } });
+      // searched a moment after typing
+      await act(() => vi.advanceTimersByTimeAsync(250));
+      const carol = await screen.findByRole('option', { name: /Carol/ });
+      expect(calls(fetch, 'GET', '/api/v1/directory?q=car')).toHaveLength(1);
+      expect(carol.querySelector('img')).toHaveAttribute('src', '/api/v1/users/5/picture?v=1');
+      fireEvent.click(within(screen.getByRole('option', { name: /carol-fans/ })).getByText('carol-fans'));
+      expect(input).toHaveValue('carol-fans');
+      fireEvent.click(dialog.getByLabelText(/^Developer/));
+      fireEvent.change(dialog.getByLabelText(/Expires/), { target: { value: '2027-01-31' } });
+      fireEvent.click(dialog.getByRole('button', { name: 'Add member' }));
+      await waitFor(() => expect(toaster.show).toHaveBeenCalledWith(expect.objectContaining({ message: 'Added the group carol-fans as developer' })));
+      const sent = calls(fetch, 'POST', '/api/v1/project/access/grants');
+      expect(sent).toHaveLength(1);
+      expect(body(sent[0])).toMatchObject({ project, subject: { type: 'group', id: 9 }, role: 'developer' });
+      expect(body(sent[0]).expires_at).toMatch(/^2027-0[12]-/);
+      await act(() => vi.advanceTimersByTimeAsync(300));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('changes a role', async () => {
