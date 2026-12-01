@@ -389,7 +389,8 @@ def get_batches():
 
   query = (db_session.query(Batch)
            .join(CiCommit, Batch.ci_commit_id == CiCommit.id)
-           .options(selectinload(Batch.ci_commit))
+           # their folder (batch_dir_url) needs their commit's project: loaded together, not once per project
+           .options(selectinload(Batch.ci_commit).selectinload(CiCommit.project))
           )
   if project_id:
     query = query.filter(CiCommit.project_id == project_id)
