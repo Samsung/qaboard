@@ -618,6 +618,12 @@ paths:
         The files that the answer doesn't list go to the server, with `PUT /output/{output_id}/files/{path}`.
         `{"direct": false}`: the project has no bucket, everything goes to the server.
 
+        With `"parts": true`, files of 100 MiB or more are sent in parts (S3's multipart uploads) instead: their
+        answer is `{upload_id, size, part_size, parts_count, token, parts}`, with the URLs of the first parts. `PUT`
+        each part (bytes `(number - 1) * part_size` to `number * part_size` of the file) to its URL, keep the
+        `ETag` the storage answers, ask for the next parts' URLs with `upload-plan/parts`, then complete with
+        `upload-plan/complete`, or give up with `upload-plan/abort`. Without it, files over 5 GiB are refused.
+
         Same rules as sending a file: a token that can send results to the project, a run that hasn't ended.
       security:
         - bearerAuth: []
@@ -640,7 +646,8 @@ paths:
                     properties:
                       path: {type: string, description: "The file's path in the run's folder."}
                       size: {type: integer, minimum: 0}
-                      sha256: {type: string, description: "The file's SHA-256, in hexadecimal: the bucket checks it."}
+                      sha256: {type: string, description: "The file's SHA-256, in hexadecimal: the bucket checks it (not for files sent in parts)."}
+                parts: {type: boolean, description: "The client sends big files in parts."}
       responses:
         "200":
           description: Where the files go.
@@ -656,9 +663,16 @@ paths:
                     type: object
                     additionalProperties:
                       type: object
+                      description: "`{url, headers}`, or for a file sent in parts `{upload_id, size, part_size, parts_count, token, parts}`."
                       properties:
                         url: {type: string}
                         headers: {type: object, additionalProperties: {type: string}}
+                        upload_id: {type: string}
+                        size: {type: integer}
+                        part_size: {type: integer}
+                        parts_count: {type: integer}
+                        token: {type: string}
+                        parts: {$ref: "#/components/schemas/UploadParts"}
                   refused:
                     type: object
                     description: "Files that can't be stored, by path, with why (e.g. `too_large`)."
@@ -676,6 +690,131 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
+
+  /output/{output_id}/upload-plan/parts:
+    post:
+      tags: [Runs]
+      operationId: planRunUploadParts
+      summary: More URLs for a file sent in parts
+      description: |
+        The URLs of the parts from `first` (at most 500), for a file the upload plan said to send in parts: the next
+        ones, or the same again when they expired. Same rules as the upload plan.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/outputId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/UploadInParts"
+                - type: object
+                  properties:
+                    first: {type: integer, minimum: 1, description: "The first part's number."}
+      responses:
+        "200":
+          description: The parts' URLs.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  parts: {$ref: "#/components/schemas/UploadParts"}
+                  expires_in: {type: integer}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: "The run has ended (`reason: not_running`)."
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
+  /output/{output_id}/upload-plan/complete:
+    post:
+      tags: [Runs]
+      operationId: completeRunUploadParts
+      summary: Complete a file sent in parts
+      description: |
+        Once every part is sent: the server completes the upload with the parts' ETags, and checks the file in the
+        bucket has the planned size. Same rules as the upload plan.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/outputId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/UploadInParts"
+                - type: object
+                  required: [parts]
+                  properties:
+                    parts:
+                      type: array
+                      description: "Every part, in order."
+                      items:
+                        type: object
+                        required: [number, etag]
+                        properties:
+                          number: {type: integer}
+                          etag: {type: string, description: "The `ETag` the storage answered for the part."}
+      responses:
+        "200":
+          description: The file is in the bucket.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  path: {type: string}
+                  size: {type: integer}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: "The run has ended (`reason: not_running`)."
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "422":
+          description: "The storage refused the parts, or the file doesn't have the planned size (`reason: bucket_refused`)."
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
+  /output/{output_id}/upload-plan/abort:
+    post:
+      tags: [Runs]
+      operationId: abortRunUploadParts
+      summary: Give up a file sent in parts
+      description: |
+        Drops the parts sent of a file. Also after the run ended. Same rules as the upload plan otherwise.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/outputId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/UploadInParts"}
+      responses:
+        "200":
+          description: The parts are dropped.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  aborted: {type: boolean}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
 
   /output/{output_id}/files/{path}:
     put:
@@ -2496,6 +2635,26 @@ components:
         error: {type: string, description: What went wrong, for people.}
         reason: {type: string, description: "A stable code for scripts, when there is one, e.g. `token_expired`."}
       required: [error]
+
+    UploadInParts:
+      type: object
+      description: A file the upload plan said to send in parts, with what the plan gave for it.
+      required: [path, upload_id, size, part_size, token]
+      properties:
+        path: {type: string, description: "The file's path in the run's folder."}
+        upload_id: {type: string}
+        size: {type: integer}
+        part_size: {type: integer}
+        token: {type: string, description: "Binds the upload to the run, the file and its size."}
+
+    UploadParts:
+      type: array
+      items:
+        type: object
+        properties:
+          number: {type: integer, description: "From 1. Bytes `(number - 1) * part_size` to `number * part_size` of the file."}
+          url: {type: string, description: "PUT the part's bytes there, nothing of QA-Board's (no token)."}
+          headers: {type: object, additionalProperties: {type: string}}
 
     MetricDefinition:
       type: object

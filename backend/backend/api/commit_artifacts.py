@@ -239,8 +239,10 @@ def plan_commit_artifacts(commit_id):
         return jsonify({"error": "`sha256` is the file's SHA-256, in hexadecimal: pods that fetch the artifacts check it.", "reason": Reason.DIGEST_REQUIRED}), 400
       if server_keeps(ci_commit, relative) or size < bucket.inline_max:
         continue
-      if size > bucket.max_file_size:
-        refused_files[path] = {"error": buckets.too_large_message(path, size, bucket.max_file_size), "reason": Reason.TOO_LARGE, "max_file_size": bucket.max_file_size}
+      # artifacts go in one request each (not in parts, like runs' big files): the bucket's limit, and that request's
+      limit = min(bucket.max_file_size, buckets.SINGLE_PUT_MAX)
+      if size > limit:
+        refused_files[path] = {"error": buckets.too_large_message(path, size, limit), "reason": Reason.TOO_LARGE, "max_file_size": limit}
         continue
       total += size
       planned[path] = (relative, size, sha256.lower())

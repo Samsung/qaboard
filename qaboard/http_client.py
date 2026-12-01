@@ -302,18 +302,19 @@ def download(server: str, path: str, file: Path, *, sha256: str | None = None, t
 
 
 def put_to_storage(url: str, data: Callable[[], Any], headers: dict[str, str], *, timeout: Timeout | None = None,
-                   retries: Sequence[float] = (), give_up: Callable[[], bool] | None = None) -> None:
+                   retries: Sequence[float] = (), give_up: Callable[[], bool] | None = None) -> str | None:
   """
-  Sends a file to the URL the server signed for it in the project's bucket (qaboard/upload.py, backend/buckets.py):
-  not QA-Board, so without our token, cookies or session, and never following redirects. `data()` opens the file for
-  each try. Raises ResultsError (reason `bucket_refused`) with what the storage said.
+  Sends a file (or a part of one) to the URL the server signed for it in the project's bucket (qaboard/upload.py,
+  backend/buckets.py): not QA-Board, so without our token, cookies or session, and never following redirects.
+  `data()` opens the file for each try. Returns the ETag the storage answered (parts are completed with them).
+  Raises ResultsError (reason `bucket_refused`) with what the storage said.
   """
   import requests
   from urllib.parse import urlsplit
   # the query is the signature: never logged or shown
   where = f"{urlsplit(url).scheme}://{urlsplit(url).netloc}"
 
-  def attempt() -> None:
+  def attempt() -> str | None:
     body = data()
     started = time.monotonic()
     try:
@@ -334,7 +335,8 @@ def put_to_storage(url: str, data: Callable[[], Any], headers: dict[str, str], *
     if r.status_code >= 300:
       raise ResultsError(f"The project's bucket ({where}) refused the file: HTTP {r.status_code} {storage_error(r.text)}",
                          status=r.status_code, reason=Reason.BUCKET_REFUSED, retry_after=_retry_after(r))
-  retried(attempt, retries, give_up)
+    return r.headers.get('ETag')
+  return retried(attempt, retries, give_up)
 
 
 def download_from_storage(url: str, file: Path, *, sha256: str | None = None, timeout: Timeout | None = None,
@@ -387,6 +389,7 @@ def storage_error(text: str) -> str:
     'InvalidAccessKeyId': "the bucket's access key was removed: tell the project's owners (Admin → Storage)",
     'BadDigest': "the file changed while it was sent, or was damaged on the way",
     'XAmzContentSHA256Mismatch': "the file changed while it was sent, or was damaged on the way",
+    'NoSuchUpload': "the upload in parts was dropped meanwhile, e.g. the run started again",
   }
   said = f"{code.group(1)}: {message.group(1)}" if message else code.group(1)
   return f"{said} ({hints[code.group(1)]})" if code.group(1) in hints else said

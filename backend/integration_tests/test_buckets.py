@@ -88,7 +88,7 @@ def test_owners_connect_a_bucket_and_secrets_never_come_back(team, s3):
   assert response.status_code == 200, response.get_json()
   answer = response.get_json()
   assert answer["saved"] is True and answer["test"]["ok"] is True
-  assert [step["id"] for step in answer["test"]["steps"]] == ['connect', 'write', 'read', 'list', 'delete']
+  assert [step["id"] for step in answer["test"]["steps"]] == ['connect', 'write', 'read', 'list', 'parts', 'delete']
   assert answer["effective"] == {"url": f"s3://{BUCKET}/qaboard/", "scope": PROJECT, "inherited": False, "inline_max": 1024, "max_file_size": 5 * 1024 ** 3}
   # the test left nothing in the bucket
   assert keys(s3) == []
@@ -100,8 +100,10 @@ def test_owners_connect_a_bucket_and_secrets_never_come_back(team, s3):
   # the policy to paste: the files under the prefix, nothing else
   statements = bucket["policy"]["Statement"]
   assert statements[0]["Resource"] == f"arn:aws:s3:::{BUCKET}/qaboard/*"
-  assert statements[0]["Action"] == ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"]
+  assert statements[0]["Action"] == ["s3:PutObject", "s3:GetObject", "s3:DeleteObject", "s3:AbortMultipartUpload"]
   assert statements[1]["Condition"] == {"StringLike": {"s3:prefix": ["qaboard/*"]}}
+  # what big files sent in parts need: listing the unfinished ones (no prefix condition: it isn't one of its keys)
+  assert statements[2] == {"Sid": "QABoardUploadsInParts", "Effect": "Allow", "Action": ["s3:ListBucketMultipartUploads"], "Resource": f"arn:aws:s3:::{BUCKET}"}
   # encrypted in the database, and part of key rotations
   row = Bucket.query.one()
   assert "very-secret" not in row.secret_encrypted and encryption.decrypt(row.secret_encrypted) == "very-secret"
@@ -142,7 +144,7 @@ def test_a_bucket_that_fails_its_test_is_not_saved(team, s3):
   ({"secret_access_key": ""}, "secret access key"),
   ({"inline_max": -1}, "inline_max"),
   ({"inline_max": 10**9}, "above the server's"),
-  ({"max_file_size": 6 * 1024 ** 3}, "max_file_size"),
+  ({"max_file_size": 5 * 1024 ** 4 + 1}, "max_file_size"),
   ({"max_file_size": 0}, "max_file_size"),
   ({"checksums": "yes"}, "checksums"),
 ])
@@ -272,7 +274,7 @@ def test_plans_are_for_who_can_send_the_projects_results(team, s3, client):
     assert plan(team['bob'], token, run["id"], [described(bad, BIG)]).status_code == 400, bad
   assert plan(team['bob'], token, run["id"], [{"path": "a.bin", "size": -1}]).status_code == 400
   assert plan(team['bob'], token, run["id"], [{"path": "a.bin", "size": 2048, "sha256": "nope"}]).status_code == 400
-  # too big for one request to the bucket: said per file, the others are planned
+  # bigger than the bucket takes: said per file, the others are planned
   from backend import buckets
   answer = plan(team['bob'], token, run["id"], [{"path": "huge.bin", "size": buckets.MAX_OBJECT_SIZE + 1}, *files]).get_json()
   assert list(answer["files"]) == ['big.bin'] and answer["refused"]["huge.bin"]["reason"] == 'too_large'
@@ -480,7 +482,7 @@ def test_buckets_qaboard_may_not_delete_from_keep_their_files(team, s3):
   assert response.status_code == 200, response.get_json()
   saved = response.get_json()["bucket"]
   assert saved["delete"] is False and "s3:DeleteObject" not in saved["policy"]["Statement"][0]["Action"]
-  assert [step["id"] for step in response.get_json()["test"]["steps"]] == ['connect', 'write', 'read', 'list']
+  assert [step["id"] for step in response.get_json()["test"]["steps"]] == ['connect', 'write', 'read', 'list', 'parts']
   db_session.remove()
   output = db_session.get(Output, run_id)
   output.delete(soft=False)
@@ -539,3 +541,200 @@ def test_secrets_stay_when_the_form_doesnt_send_them(team, s3):
   # testing a saved bucket again
   response = team['alice'].post(f'/api/v1/project/storage/{bucket["id"]}', json={"scope": PROJECT, "test": True})
   assert response.status_code == 200 and response.get_json()["test"]["ok"] is True
+
+
+# ==========================================
+# Files sent in parts (S3's multipart uploads), with parts of KBs: moto, like S3, refuses parts under 5 MiB but the last
+@pytest.fixture
+def parts(s3, monkeypatch):
+  from backend import buckets
+  import moto.s3.models
+  monkeypatch.setattr(moto.s3.models, 'S3_UPLOAD_PART_MIN_SIZE', 1024)
+  monkeypatch.setattr(buckets, 'MULTIPART_MIN', 8 * 1024)
+  monkeypatch.setattr(buckets, 'PART_SIZE', 3 * 1024)
+  # a page of 2 parts, 3 parts per plan: the client asks for the others
+  monkeypatch.setattr(buckets, 'PARTS_PER_PAGE', 2)
+  monkeypatch.setattr(buckets, 'PLAN_MAX_PARTS', 3)
+  return s3
+
+
+HUGE = bytes(range(256)) * 40  # 10 KiB: 4 parts of 3 KiB, the last of 1 KiB
+
+
+def plan_parts(client, token, run_id, files):
+  return client.post(f'/api/v1/output/{run_id}/upload-plan', json={"files": files, "parts": True}, headers=bearer(token))
+
+
+def in_parts(upload, path):
+  """What requests about an upload in parts give back of its plan"""
+  return {"path": path, **{key: upload[key] for key in ('upload_id', 'size', 'part_size', 'token')}}
+
+
+def send_parts(signed, content, part_size):
+  """PUTs each part to its URL, as qa does: [{number, etag}]"""
+  sent = []
+  for part in signed:
+    body = content[(part["number"] - 1) * part_size:part["number"] * part_size]
+    response = requests.put(part["url"], data=body, headers=part["headers"])
+    assert response.status_code == 200, response.text
+    sent.append({"number": part["number"], "etag": response.headers['ETag']})
+  return sent
+
+
+def unfinished(s3):
+  return sorted(upload['Key'] for upload in s3.list_multipart_uploads(Bucket=BUCKET).get('Uploads') or [])
+
+
+def key_in_bucket(run_id, path):
+  from backend import buckets
+  from backend.database import db_session
+  from backend.models import Output
+  db_session.remove()
+  return buckets.key_of(db_session.get(Output, run_id).storage_url, path)
+
+
+def test_big_files_are_sent_in_parts(team, parts):
+  assert connect(team['alice']).status_code == 200
+  token = new_token(team['bob'])["token"]
+  run = start_run(team['bob'], token)
+  files = [described('huge.bin', HUGE), described('other.bin', HUGE), described('big.bin', BIG)]
+  # clients that don't say they send parts get one URL per file, as before
+  answer = plan(team['bob'], token, run["id"], files).get_json()
+  assert all('url' in answer["files"][path] for path in ('huge.bin', 'other.bin', 'big.bin')) and unfinished(parts) == []
+
+  response = plan_parts(team['bob'], token, run["id"], files)
+  assert response.status_code == 200, response.get_json()
+  answer = response.get_json()
+  assert 'url' in answer["files"]['big.bin']
+  upload = answer["files"]['huge.bin']
+  assert upload["size"] == len(HUGE) and upload["part_size"] == 3 * 1024 and upload["parts_count"] == 4 and upload["upload_id"] and upload["token"]
+  # a page of parts each, while the plan's budget lasts: the client asks for the others
+  assert [part["number"] for part in upload["parts"]] == [1, 2] and [part["number"] for part in answer["files"]['other.bin']["parts"]] == [1]
+  # each URL writes one part, of its size
+  assert 'partNumber=1' in upload["parts"][0]["url"] and 'content-length' in upload["parts"][0]["url"]
+  sent = send_parts(upload["parts"], HUGE, upload["part_size"])
+  response = team['bob'].post(f'/api/v1/output/{run["id"]}/upload-plan/parts', json={**in_parts(upload, 'huge.bin'), "first": 3}, headers=bearer(token))
+  assert response.status_code == 200, response.get_json()
+  more = response.get_json()["parts"]
+  assert [part["number"] for part in more] == [3, 4]
+  sent += send_parts(more, HUGE, upload["part_size"])
+  # every part, in order
+  complete = f'/api/v1/output/{run["id"]}/upload-plan/complete'
+  assert team['bob'].post(complete, json={**in_parts(upload, 'huge.bin'), "parts": sent[:3]}, headers=bearer(token)).status_code == 400
+  assert team['bob'].post(complete, json={**in_parts(upload, 'huge.bin'), "parts": sent[::-1]}, headers=bearer(token)).status_code == 400
+  response = team['bob'].post(complete, json={**in_parts(upload, 'huge.bin'), "parts": sent}, headers=bearer(token))
+  assert response.status_code == 200, response.get_json()
+  assert response.get_json() == {"path": "huge.bin", "size": len(HUGE)}
+  assert parts.get_object(Bucket=BUCKET, Key=key_in_bucket(run["id"], 'huge.bin'))['Body'].read() == HUGE
+  assert unfinished(parts) == [key_in_bucket(run["id"], 'other.bin')]
+  # the client gives up the other one
+  response = team['bob'].post(f'/api/v1/output/{run["id"]}/upload-plan/abort', json=in_parts(answer["files"]['other.bin'], 'other.bin'), headers=bearer(token))
+  assert response.status_code == 200 and unfinished(parts) == []
+
+
+def test_uploads_in_parts_are_bound_to_their_run_file_and_size(team, parts):
+  assert connect(team['alice']).status_code == 200
+  token = new_token(team['bob'])["token"]
+  run = start_run(team['bob'], token)
+  answer = plan_parts(team['bob'], token, run["id"], [described('huge.bin', HUGE)]).get_json()
+  upload = in_parts(answer["files"]['huge.bin'], 'huge.bin')
+  url = f'/api/v1/output/{run["id"]}/upload-plan/parts'
+  assert team['bob'].post(url, json=upload, headers=bearer(token)).status_code == 200
+  # another file, size or upload: the token doesn't match
+  for changed in ({"path": "other.bin"}, {"size": 100 * len(HUGE)}, {"part_size": 1024}, {"upload_id": "another"}, {"token": "0" * 64}):
+    assert team['bob'].post(url, json={**upload, **changed}, headers=bearer(token)).status_code == 400, changed
+  for bad in ({"path": "../escape.bin"}, {"first": 5}, {"first": 0}, {"size": None}):
+    assert team['bob'].post(url, json={**upload, **bad}, headers=bearer(token)).status_code == 400, bad
+  # who can't send the project's results
+  assert team['carol'].post(url, json=upload, headers=bearer(new_token(team['carol'])["token"])).status_code == 403
+  assert team['dave'].post(url, json=upload, headers=bearer(new_token(team['dave'])["token"])).status_code in (403, 404)
+  # parts the storage doesn't have
+  sent = send_parts(answer["files"]['huge.bin']["parts"], HUGE, upload["part_size"])
+  wrong = [*sent, {"number": 3, "etag": '"0"'}, {"number": 4, "etag": '"0"'}]
+  response = team['bob'].post(f'/api/v1/output/{run["id"]}/upload-plan/complete', json={**upload, "parts": wrong}, headers=bearer(token))
+  assert response.status_code == 422 and response.get_json()["reason"] == 'bucket_refused'
+  # once the run ended: no more parts, but the client can still drop what it sent, even twice
+  assert ingest(team['bob'], headers=bearer(token), storage="upload", is_pending=False).status_code == 200
+  assert team['bob'].post(url, json=upload, headers=bearer(token)).get_json()["reason"] == 'not_running'
+  for _ in range(2):
+    assert team['bob'].post(f'/api/v1/output/{run["id"]}/upload-plan/abort', json=upload, headers=bearer(token)).status_code == 200
+  assert unfinished(parts) == []
+
+
+def test_files_above_one_put_need_a_client_that_sends_parts(team, parts):
+  assert connect(team['alice'], max_file_size=20 * 1024 ** 3).status_code == 200
+  token = new_token(team['bob'])["token"]
+  run = start_run(team['bob'], token)
+  huge = {"path": "huge.bin", "size": 6 * 1024 ** 3}
+  answer = plan(team['bob'], token, run["id"], [huge]).get_json()
+  assert answer["files"] == {} and "Update qaboard" in answer["refused"]["huge.bin"]["error"]
+  upload = plan_parts(team['bob'], token, run["id"], [huge]).get_json()["files"]["huge.bin"]
+  # never more than 10,000 parts: bigger ones, in whole MiB
+  assert upload["part_size"] % 1024 ** 2 == 0 and upload["parts_count"] <= 10_000 and upload["part_size"] * upload["parts_count"] >= huge["size"]
+  # the bucket's own limit still applies
+  answer = plan_parts(team['bob'], token, run["id"], [{"path": "core", "size": 21 * 1024 ** 3}]).get_json()
+  assert answer["files"] == {} and answer["refused"]["core"]["reason"] == 'too_large'
+
+
+def test_unfinished_uploads_go_with_their_run(team, parts):
+  """A run that starts again, or is deleted, drops what was sent of the files it didn't complete"""
+  from backend.database import db_session
+  from backend.models import Output
+  assert connect(team['alice']).status_code == 200
+  token = new_token(team['bob'])["token"]
+  run = start_run(team['bob'], token)
+  answer = plan_parts(team['bob'], token, run["id"], [described('huge.bin', HUGE)]).get_json()
+  send_parts(answer["files"]['huge.bin']["parts"], HUGE, 3 * 1024)
+  # another prefix's upload isn't ours to drop
+  parts.create_multipart_upload(Bucket=BUCKET, Key='qaboard/someone-else/file.bin')
+  assert len(unfinished(parts)) == 2
+  again = start_run(team['bob'], token)
+  assert again["id"] == run["id"] and unfinished(parts) == ['qaboard/someone-else/file.bin']
+
+  plan_parts(team['bob'], token, run["id"], [described('huge.bin', HUGE)])
+  assert len(unfinished(parts)) == 2
+  db_session.remove()
+  output = db_session.get(Output, run["id"])
+  output.delete(soft=False)
+  db_session.commit()
+  assert unfinished(parts) == ['qaboard/someone-else/file.bin']
+
+
+def test_a_completed_file_of_another_size_is_removed(team, parts, client):
+  from backend import buckets
+  assert connect(team['alice']).status_code == 200
+  bucket = buckets.for_project(PROJECT)
+  key = 'qaboard/a/b/c/file.bin'
+  with client.application.test_request_context():
+    upload_id = buckets.start_parts(bucket, key)
+    sent = send_parts(buckets.sign_parts(bucket, key, upload_id, len(HUGE), 3 * 1024, 1, 10), HUGE, 3 * 1024)
+    with pytest.raises(buckets.BucketError) as error:
+      buckets.complete_parts(bucket, key, upload_id, sent, len(HUGE) + 1)
+  assert error.value.status == 422 and f"not the {len(HUGE) + 1} planned" in str(error.value)
+  assert keys(parts) == []
+
+
+def test_the_connection_test_says_what_parts_need(team, s3, monkeypatch):
+  """Buckets connected before files were sent in parts: their policy lacks what big files need, and the test says what"""
+  from botocore.exceptions import ClientError
+  from backend import buckets
+  real = buckets.client_for
+
+  class Denied:
+    """The storage, with a policy that doesn't allow listing uploads in parts"""
+    def __init__(self, client):
+      self.client = client
+
+    def __getattr__(self, name):
+      return getattr(self.client, name)
+
+    def list_multipart_uploads(self, **kwargs):
+      raise ClientError({"Error": {"Code": "AccessDenied", "Message": "Access Denied"}}, 'ListMultipartUploads')
+
+  monkeypatch.setattr(buckets, 'client_for', lambda *args, **kwargs: Denied(real(*args, **kwargs)))
+  answer = connect(team['alice'], dry_run=True).get_json()
+  failed = answer["test"]["steps"][-1]
+  assert failed["id"] == 'parts' and failed["ok"] is False and "AccessDenied" in failed["error"]
+  assert failed["hint"] == f"Allow s3:ListBucketMultipartUploads on arn:aws:s3:::{BUCKET} for these credentials: copy the policy below."
+  # the upload the test started was dropped all the same
+  assert unfinished(s3) == []

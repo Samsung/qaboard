@@ -34,9 +34,10 @@ Open the project, then **Admin → Storage → Connect a bucket**. The form guid
 3. **Name the bucket**, and a folder in it for QA-Board's files, like `qaboard`. Use a folder: the credentials
    then only reach that folder.
 4. **Create credentials** in your cloud's console, and give them the policy the form shows you. It is the least
-   QA-Board needs: read, write and delete the files of that folder, and list them. Copy it as it is.
-5. **Test the connection.** QA-Board writes a small file like `qa` will, reads part of it, lists it and deletes
-   it. Each step says what failed and what to fix.
+   QA-Board needs: read, write and delete the files of that folder, list them, and cancel big files sent in parts.
+   Copy it as it is.
+5. **Test the connection.** QA-Board writes a small file like `qa` will, reads part of it, lists it, starts and
+   cancels an upload in parts, and deletes the file. Each step says what failed and what to fix.
 6. **Connect.** QA-Board tests again and saves. The project's next runs (or the artifacts saved next) use the bucket.
 
 <details>
@@ -53,14 +54,19 @@ The policy looks like this, for the bucket `team-results` and the folder `qaboar
   "Version": "2012-10-17",
   "Statement": [
     {"Sid": "QABoardFiles", "Effect": "Allow",
-     "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"],
+     "Action": ["s3:PutObject", "s3:GetObject", "s3:DeleteObject", "s3:AbortMultipartUpload"],
      "Resource": "arn:aws:s3:::team-results/qaboard/*"},
     {"Sid": "QABoardList", "Effect": "Allow", "Action": ["s3:ListBucket"],
      "Resource": "arn:aws:s3:::team-results",
-     "Condition": {"StringLike": {"s3:prefix": ["qaboard/*"]}}}
+     "Condition": {"StringLike": {"s3:prefix": ["qaboard/*"]}}},
+    {"Sid": "QABoardUploadsInParts", "Effect": "Allow", "Action": ["s3:ListBucketMultipartUploads"],
+     "Resource": "arn:aws:s3:::team-results"}
   ]
 }
 ```
+
+The last statement lets QA-Board find the big files a run didn't finish sending, to cancel them with the run. It
+lists the names of uploads in progress in the whole bucket, never files: AWS has no folder condition for it.
 </details>
 
 <details>
@@ -117,8 +123,12 @@ largest file. A commit's artifacts stay where they were first sent: connecting a
 
 ### The largest file {/* #largest-file */}
 Files over **5 GB** aren't kept: the run says which file, and that it wasn't stored. Most files that big are there by
-mistake, like a core dump or a cache. In the form, **Largest file a run can keep** lowers the limit for your bucket
-(100 MB, 500 MB, 1 GB, 2 GB), and you can change it at any time. Limits above 5 GB will come with files sent in parts.
+mistake, like a core dump or a cache. In the form, **Largest file a run can keep** sets the limit for your bucket,
+from 100 MB to 1 TB, and you can change it at any time. Raise it when your runs really write such files: model
+weights, raw recordings, datasets.
+
+Files of 100 MB or more are sent in parts, several at once: a part that fails is sent again alone. Files over 5 GB
+need a recent `qaboard`: older versions are told to upgrade.
 
 ```
 core.12345: core.12345 is 7.2 GB: the project's bucket takes files up to 5 GB, so it wasn't kept. Files this big
@@ -131,7 +141,7 @@ In CI, a run whose files weren't all kept fails its job, like any file that coul
 Nothing to set up: `qa run`, `qa batch`, [`qa upload`](/docs/upload-results) and
 [`qaboard.start_run()`](/docs/log-from-code) ask the server where each file goes, and send it straight to the
 bucket. They never hold the bucket's credentials: the server gives them an address that works for that one file,
-with its exact size and SHA-256, for an hour.
+with its exact size and SHA-256, for an hour. Big files get an address per part instead, each for that part's size.
 
 - **The machine that runs `qa` must reach the bucket**, not only QA-Board: check a CI runner's firewall and proxy.
   [`qa doctor`](/docs/doctor) says where the project's files go, and whether the machine gets there.
@@ -148,6 +158,9 @@ with its exact size and SHA-256, for an hour.
   ([deleting old data](/docs/storage/deleting-old-data)), and so does deleting a commit's artifacts. To leave that
   to the bucket's rules, turn off **QA-Board deletes the files of deleted runs** under *Advanced*: the policy then
   has no `s3:DeleteObject`.
+- **Big files a run didn't finish sending** (the machine stopped, the network went down) take space you pay for
+  without being listed. `qa` cancels them when it gives up, and QA-Board when the run starts again or is deleted. Add
+  a lifecycle rule that deletes incomplete multipart uploads after a few days, for the ones nobody cancels.
 - **Reading files costs what your cloud charges** for requests and data going out: people look at files through
   the QA-Board server, which reads them from the bucket.
 - **Archive classes** (Glacier, Deep Archive) make files unreadable until restored: QA-Board shows them as missing.
@@ -187,6 +200,7 @@ Every change is in the project's [audit log](/docs/backend-admin/audit-log), wit
 | *Write a file* | The bucket's name or region is wrong; the key is wrong; the policy lacks `s3:PutObject` on the folder; or the storage refuses SHA-256 checksums (turn them off under *Advanced*) |
 | *Read part of it* | The policy lacks `s3:GetObject` |
 | *List the files* | The policy lacks `s3:ListBucket`, or its condition names another folder |
+| *Start and cancel an upload in parts* | The policy lacks `s3:ListBucketMultipartUploads` or `s3:AbortMultipartUpload`: a policy copied from an earlier version of the form doesn't have them. Copy the policy again. A storage that doesn't support uploads in parts can't take files of 100 MB or more |
 | *Delete it* | The policy lacks `s3:DeleteObject`. If that's what you want, turn off deleting under *Advanced* |
 
 **Runs**
@@ -194,7 +208,7 @@ Every change is in the project's [audit log](/docs/backend-admin/audit-log), wit
 - ***Could not reach the project's bucket***: the machine that runs `qa` can't connect to the bucket. Allow it in the
   firewall or the proxy (`HTTPS_PROXY`, `NO_PROXY`). `qa doctor` tests it.
 - ***The project's bucket refused the file: ... AccessDenied***: the key or the policy changed since the bucket was
-  connected. An owner runs **Test** on the Storage page, which says what's missing.
+  connected, or misses what big files need. An owner runs **Test** on the Storage page, which says what's missing.
 - ***RequestTimeTooSkewed***: the clock of the machine that runs `qa`, or of the server, is wrong by more than a
   few minutes.
 - ***The bucket this run's files go to isn't connected anymore***: someone disconnected it while the run was going.
@@ -208,8 +222,10 @@ Every change is in the project's [audit log](/docs/backend-admin/audit-log), wit
 - ***... is 7.2 GB: the project's bucket takes files up to ...***: see [the largest file](#largest-file).
 
 ## What isn't there yet {/* #limits */}
-- **Files over 5 GB** are refused ([the largest file](#largest-file)), until files are sent in parts. The same
-  limit, and the bucket's own, apply to artifacts: `qa save-artifacts` stops and says which file.
+- **Files over 1 TB**: the form's largest choice ([the largest file](#largest-file)). Sending one takes a day at
+  100 Mbit/s. The bucket's largest file applies to artifacts too: `qa save-artifacts` stops and says which file.
+- **The SHA-256 of files sent in parts isn't checked by the bucket**, only each part's size: S3 has no SHA-256 of a
+  whole file sent in parts. Smaller files are checked.
 - **Image servers other than QA-Board's**: QA-Board's own image server reads TIFF, PNG, JPEG and very large images
   from buckets, tile by tile. Formats your site sends to another image server (often raw formats) don't show from
   a bucket yet, unless that server reads it. A run that starts again under the same name may show its previous

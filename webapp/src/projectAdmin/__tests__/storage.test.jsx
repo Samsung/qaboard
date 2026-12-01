@@ -55,7 +55,7 @@ const bucket = props => ({
   status: test_ok, created_by: 'alice', created_at: '2026-11-01T10:00:00Z', updated_at: '2026-11-01T10:00:00Z', runs: 12, policy,
   ...props,
 });
-const server = props => ({ policy: 'owners', endpoints: [], identity: null, inline_max: 1048576, max_object_size: 5368709120, index_files: ['log.txt'], ...props });
+const server = props => ({ policy: 'owners', endpoints: [], identity: null, inline_max: 1048576, max_object_size: 5 * 1024 ** 4, default_max_file_size: 5 * 1024 ** 3, index_files: ['log.txt'], ...props });
 const storage = props => ({ scope: project, can_manage: true, buckets: [], effective: null, uploads: { enabled: true, off_reason: null }, server: server(), ...props });
 const connected = props => storage({ buckets: [bucket()], effective: { url: 's3://team-results/qaboard/', scope: project, inherited: false, inline_max: 1048576 }, ...props });
 
@@ -359,9 +359,10 @@ describe('connecting a bucket', () => {
     fireEvent.click(form.getByRole('button', { name: 'Advanced' }));
     fireEvent.click(form.getByLabelText('Check uploads with SHA-256'));
     fireEvent.click(form.getByLabelText('QA-Board deletes the files of deleted runs'));
-    // most files over the limit are there by mistake: owners choose it, under what a bucket takes
+    // most files over the limit are there by mistake: 5 GiB unless owners choose more (files are sent in parts)
     const largest = form.getByLabelText('Largest file a run can keep');
-    expect(within(largest).getAllByRole('option').map(option => option.textContent)).toEqual(['100 MiB', '500 MiB', '1 GiB', '2 GiB', '5 GiB (the most a bucket takes for now)']);
+    expect(within(largest).getAllByRole('option').map(option => option.textContent)).toEqual(['100 MiB', '500 MiB', '1 GiB', '2 GiB', '5 GiB (default)', '20 GiB', '50 GiB', '100 GiB', '500 GiB', '1 TiB']);
+    expect(largest).toHaveValue(String(5 * 1024 ** 3));
     fireEvent.change(largest, { target: { value: String(1024 ** 3) } });
     fireEvent.change(form.getByLabelText('Addressing style'), { target: { value: 'path' } });
     fireEvent.click(form.getByRole('button', { name: 'Test connection' }));

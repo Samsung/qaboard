@@ -10,7 +10,7 @@ const api = '/api/v1/project/storage';
 const storageKey = scope => ['project-storage', scope];
 const adminBucketsKey = ['admin', 'buckets'];
 
-const no_server = { policy: 'owners', endpoints: [], identity: null, inline_max: 0, max_object_size: null, index_files: [] };
+const no_server = { policy: 'owners', endpoints: [], identity: null, inline_max: 0, max_object_size: null, default_max_file_size: null, index_files: [] };
 
 // What the calls answer, with defaults for what the server doesn't say
 const asStorage = (data, scope) => ({

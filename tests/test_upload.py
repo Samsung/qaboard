@@ -508,3 +508,112 @@ class TestProjectsWithABucket(UploaderTestCase):
     self.assertFalse(uploader.finish())
     self.assertIn('500 GB', uploader.refused)
     self.assertEqual(uploader.problems(), [f"the server doesn't take the run's files: {uploader.refused}"])
+
+
+class TestFilesSentInParts(UploaderTestCase):
+  """Big files go to the bucket in parts (S3's multipart uploads): here parts of 4 bytes, 2 URLs per answer"""
+  HUGE = b'0123456789abcdefghij-'  # 21 bytes: 6 parts, the last of 1 byte
+
+  def parts_puts(self, server, path):
+    """The parts the bucket received for a file: [part number]"""
+    from urllib.parse import parse_qs, urlsplit
+    return [int(parse_qs(urlsplit(url).query)['partNumber'][0]) for method, url, _, _ in server.requests
+            if method == 'PUT' and url.startswith(f'/bucket/{path}?') and 'partNumber=' in url]
+
+  def test_big_files_are_sent_in_parts_and_completed(self):
+    server = self.server(bucket_min_size=5, part_min_size=16)
+    uploader = self.uploader(server)
+    self.write('huge.bin', self.HUGE)
+    self.write('big.bin', b'not that big')
+    self.write('log.txt', b'log\n')
+    # one thread: the parts in order, to know which URLs it asks for
+    with mock.patch.object(upload, 'WORKERS', 1):
+      self.assertTrue(uploader.finish(), uploader.problems())
+    self.assertEqual(server.bucket, {'huge.bin': self.HUGE, 'big.bin': b'not that big'})
+    self.assertEqual(sorted(self.parts_puts(server, 'huge.bin')), [1, 2, 3, 4, 5, 6])
+    self.assertEqual((server.uploads, server.aborted), ({}, []))
+    self.assertEqual((uploader.sent_files, uploader.sent_to_bucket), (2, len(self.HUGE) + 12))
+    # the client says it sends parts; the plan gave 2 URLs, it asked for the 4 others in 2 answers
+    plan = next(body for method, url, body, _ in server.requests if url.endswith('/upload-plan') and body.get('files'))
+    self.assertIs(plan["parts"], True)
+    asked = [body["first"] for method, url, body, _ in server.requests if url.endswith('/upload-plan/parts')]
+    self.assertEqual(asked, [3, 5])
+    # parts never carry QA-Board's token
+    self.assertFalse([1 for method, url, _, headers in server.requests if url.startswith('/bucket/') and 'Authorization' in headers])
+    # nothing changed: nothing sent again
+    puts = len(server.requests)
+    self.assertTrue(uploader.sync(final=True))
+    self.assertEqual(len([1 for _, url, _, _ in server.requests[puts:] if url.startswith('/bucket/')]), 0)
+
+  def test_parts_are_read_from_the_file_by_offset(self):
+    file = self.write('huge.bin', self.HUGE)
+    part = upload.FilePart(file, 8, 4)
+    self.assertEqual(len(part), 4)
+    self.assertEqual(part.read(3) + part.read(10) + part.read(), b'89ab')
+    part.close()
+
+  def test_a_part_is_tried_again_alone(self):
+    busy = '<Error><Code>SlowDown</Code><Message>Please reduce your request rate.</Message></Error>'
+    server = self.server(bucket_min_size=5, part_min_size=16, bucket_errors={'huge.bin': [(503, busy)]})
+    uploader = self.uploader(server)
+    self.write('huge.bin', self.HUGE)
+    self.assertTrue(uploader.finish(), uploader.problems())
+    self.assertEqual(server.bucket, {'huge.bin': self.HUGE})
+    # 6 parts, one of them twice
+    self.assertEqual(len(self.parts_puts(server, 'huge.bin')), 7)
+
+  def test_expired_urls_are_asked_for_again(self):
+    expired = '<Error><Code>AccessDenied</Code><Message>Request has expired</Message></Error>'
+    server = self.server(bucket_min_size=5, part_min_size=16, bucket_errors={'huge.bin': [(403, expired)]})
+    uploader = self.uploader(server)
+    self.write('huge.bin', self.HUGE)
+    with mock.patch.object(upload, 'PART_URL_MARGIN', 3600 + 60):
+      # every URL is already too old: each part asks for its own
+      self.assertTrue(uploader.finish(), uploader.problems())
+    self.assertEqual(server.bucket, {'huge.bin': self.HUGE})
+    asked = [body["first"] for method, url, body, _ in server.requests if url.endswith('/upload-plan/parts')]
+    self.assertEqual(len(asked), 7)
+
+  def test_a_part_that_fails_drops_the_upload_and_only_its_file_fails(self):
+    denied = '<Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>'
+    server = self.server(bucket_min_size=5, part_min_size=16, bucket_errors={'huge.bin': [(403, denied)] * 50})
+    uploader = self.uploader(server)
+    self.write('huge.bin', self.HUGE)
+    self.write('other.bin', b'another file')
+    self.write('log.txt', b'log\n')
+    self.assertFalse(uploader.finish())
+    self.assertEqual(server.bucket, {'other.bin': b'another file'})
+    self.assertEqual(server.files, {'log.txt': b'log\n'})
+    self.assertIsNone(uploader.refused)
+    # dropped, once per try (the last sync tries twice)
+    self.assertEqual((server.uploads, server.aborted), ({}, ['huge.bin', 'huge.bin']))
+    problem = uploader.problems()
+    self.assertEqual(len(problem), 1)
+    self.assertTrue(problem[0].startswith('huge.bin: ') and 'AccessDenied' in problem[0] and 'Admin → Storage' in problem[0], problem)
+
+  def test_a_file_the_server_doesnt_complete_is_dropped_and_sent_again(self):
+    server = self.server(bucket_min_size=5, part_min_size=16)
+    uploader = self.uploader(server)
+    self.write('huge.bin', self.HUGE)
+    real = upload.request_json
+    completions = []
+
+    def first_completion_refused(server_url, path, **kwargs):
+      if path.endswith('/upload-plan/complete') and not completions:
+        completions.append(path)
+        kwargs = {**kwargs, "json": {**kwargs["json"], "parts": kwargs["json"]["parts"][:-1]}}
+      return real(server_url, path, **kwargs)
+
+    with mock.patch.object(upload, 'request_json', first_completion_refused):
+      self.assertTrue(uploader.finish(), uploader.problems())
+    self.assertEqual(server.bucket, {'huge.bin': self.HUGE})
+    self.assertEqual(server.aborted, ['huge.bin'])
+
+  def test_a_run_the_server_stops_taking_fails_its_parts(self):
+    ended = (409, {'error': 'The run has ended: its files don\'t change anymore.', 'reason': 'not_running'})
+    server = self.server(bucket_min_size=5, part_min_size=16, parts_errors=[ended])
+    uploader = self.uploader(server)
+    self.write('huge.bin', self.HUGE)
+    self.assertFalse(uploader.finish())
+    self.assertIn('has ended', uploader.refused)
+    self.assertEqual((server.bucket, server.aborted), ({}, ['huge.bin']))

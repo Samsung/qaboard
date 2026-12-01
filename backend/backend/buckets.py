@@ -45,13 +45,30 @@ TTL = 30.0  # seconds
 # How long the URLs we sign work. Uploads: a client asks for them just before it sends the files
 UPLOAD_URL_LIFETIME = 3600
 DOWNLOAD_URL_LIFETIME = 900
-# S3 takes at most that in one PUT: the most a bucket's `max_file_size` can be until files are sent in parts
-# (docs/design/bring-your-own-bucket.md §5). Owners choose their bucket's limit under it, in Admin → Storage
-MAX_OBJECT_SIZE = 5 * 1024 ** 3
+# The largest object S3 (and R2, MinIO...) keeps, sent in parts: the most a bucket's `max_file_size` can be. Owners
+# choose their bucket's limit under it, in Admin → Storage (the form offers up to 1 TiB)
+MAX_OBJECT_SIZE = 5 * 1024 ** 4
+# A bucket's largest file when its owners didn't choose: most files bigger than that are there by mistake (core dumps),
+# so taking more is the owners' choice
+DEFAULT_MAX_FILE_SIZE = 5 * 1024 ** 3
+# Files from that size are sent in parts (S3's multipart uploads): parts go in parallel and are tried again alone,
+# and files can be larger than one PUT takes (5 GiB). Parts are PART_SIZE, more for files that would need more than
+# MAX_PARTS (S3's limit). All parts but the last have the same size (R2 requires it), at least 5 MiB (S3 requires it)
+MULTIPART_MIN = 100 * 1024 ** 2
+# What one PUT takes: clients that don't send parts get files up to that size
+SINGLE_PUT_MAX = 5 * 1024 ** 3
+PART_SIZE = 64 * 1024 ** 2
+MAX_PARTS = 10_000
+# How many parts' URLs one answer signs: the client asks for the next ones as it goes (POST .../upload-plan/parts).
+# Signing takes ~0.3 ms per URL (boto3, measured): 10,000 at once would be 3 s and 6 MB, and expire before a 1 TB
+# file is sent. 500 parts are 32 GiB at least
+PARTS_PER_PAGE = 500
+# Parts signed at most per plan: a plan of many big files gives the first parts of the first ones, the others ask
+PLAN_MAX_PARTS = 1000
 
 
 def human_size(size: int) -> str:
-  for unit, scale in (('GB', 1024 ** 3), ('MB', 1024 ** 2), ('KB', 1024)):
+  for unit, scale in (('TB', 1024 ** 4), ('GB', 1024 ** 3), ('MB', 1024 ** 2), ('KB', 1024)):
     if size >= scale:
       return f"{size / scale:.1f}".rstrip('0').rstrip('.') + f" {unit}"
   return f"{size} bytes"
@@ -176,13 +193,17 @@ class Bucket:
 
   @property
   def max_file_size(self) -> int:
-    """The largest file the bucket takes, in bytes: the owners' choice, at most what one request stores"""
-    own = self.options.get('max_file_size')
-    return min(MAX_OBJECT_SIZE, int(own)) if isinstance(own, int) and not isinstance(own, bool) and own > 0 else MAX_OBJECT_SIZE
+    """The largest file the bucket takes, in bytes: the owners' choice (DEFAULT_MAX_FILE_SIZE when they made none), at most MAX_OBJECT_SIZE"""
+    return max_file_size_of(self.options)
 
   @property
   def deletes(self) -> bool:
     return self.options.get('delete', True) is not False
+
+
+def max_file_size_of(options: dict) -> int:
+  own = options.get('max_file_size')
+  return min(MAX_OBJECT_SIZE, int(own)) if isinstance(own, int) and not isinstance(own, bool) and own > 0 else DEFAULT_MAX_FILE_SIZE
 
 
 _cache = {"expires": 0.0, "buckets": ()}
@@ -392,6 +413,119 @@ def sign_download(bucket: Bucket, key: str, method: str = 'GET', lifetime: int =
   return client(bucket).generate_presigned_url('get_object', Params=params, ExpiresIn=lifetime)
 
 
+# ==========================================
+# Files sent in parts (S3's multipart uploads), for files from MULTIPART_MIN: the server starts the upload, signs a
+# URL per part (its number and size), and completes it with the parts' ETags. The storage can't check the whole
+# file's SHA-256 then: S3's checksums for parts are per part ("composite") or CRCs of the whole object, never its
+# SHA-256. What is checked: each part's size (signed), the ETags the storage gave, the object's size once complete.
+def uses_parts(size: int) -> bool:
+  return size >= MULTIPART_MIN
+
+
+def part_size_for(size: int) -> int:
+  """PART_SIZE, or what keeps a file under MAX_PARTS parts, in whole MiB"""
+  mib = 1024 ** 2
+  least = -(-size // MAX_PARTS)
+  return PART_SIZE if least <= PART_SIZE else -(-least // mib) * mib
+
+
+def parts_count(size: int, part_size: int) -> int:
+  return max(1, -(-size // part_size))
+
+
+def start_parts(bucket: Bucket, key: str) -> str:
+  """Starts a multipart upload: its id"""
+  try:
+    return client(bucket).create_multipart_upload(Bucket=bucket.name, Key=key, ContentType='application/octet-stream')['UploadId']
+  except BucketError:
+    raise
+  except Exception as e:
+    raise BucketError(f"The project's bucket refused to start an upload in parts: {describe(e)}{permission_hint(e, 's3:PutObject')}", 'bucket_refused', 502)
+
+
+def sign_parts(bucket: Bucket, key: str, upload_id: str, size: int, part_size: int, first: int = 1, count: int = PARTS_PER_PAGE) -> List[dict]:
+  """[{"number", "url", "headers"}] for parts `first`.. of an upload: each URL writes that part only, of its exact size"""
+  s3 = client(bucket)
+  last = min(parts_count(size, part_size), first + count - 1)
+  signed = []
+  for number in range(max(1, first), last + 1):
+    length = min(part_size, size - (number - 1) * part_size)
+    url = s3.generate_presigned_url('upload_part', Params={"Bucket": bucket.name, "Key": key, "UploadId": upload_id, "PartNumber": number, "ContentLength": length},
+                                    ExpiresIn=UPLOAD_URL_LIFETIME)
+    signed.append({"number": number, "url": url, "headers": {}})
+  return signed
+
+
+def complete_parts(bucket: Bucket, key: str, upload_id: str, parts: List[dict], size: int) -> None:
+  """
+  Completes an upload with its parts' ETags [{"number", "etag"}], then checks the object has the size planned: one
+  that doesn't is removed (when QA-Board may delete) and refused.
+  """
+  s3 = client(bucket)
+  try:
+    s3.complete_multipart_upload(Bucket=bucket.name, Key=key, UploadId=upload_id,
+                                 MultipartUpload={"Parts": [{"PartNumber": part["number"], "ETag": part["etag"]} for part in parts]})
+  except Exception as e:
+    code = error_code(e)
+    if code in ('InvalidPart', 'InvalidPartOrder', 'EntityTooSmall', 'NoSuchUpload', 'MalformedXML'):
+      raise BucketError(f"The project's bucket refused the parts: {describe(e)}", 'parts_refused', 422)
+    raise BucketError(f"The project's bucket didn't complete the upload: {describe(e)}{permission_hint(e, 's3:PutObject')}", 'bucket_refused', 502)
+  try:
+    stored = s3.head_object(Bucket=bucket.name, Key=key)['ContentLength']
+  except Exception as e:
+    raise BucketError(f"The project's bucket doesn't say the file's size: {describe(e)}", 'bucket_refused', 502)
+  if stored != size:
+    if bucket.deletes:
+      try:
+        s3.delete_object(Bucket=bucket.name, Key=key)
+      except Exception as e:
+        logger.warning("Could not remove %s, of the wrong size: %s", key, describe(e))
+    raise BucketError(f"The file in the bucket has {stored} bytes, not the {size} planned: some parts are missing.", 'parts_refused', 422)
+
+
+def abort_parts(bucket: Bucket, key: str, upload_id: str) -> None:
+  """Drops an upload's parts. Gone already: nothing to do"""
+  try:
+    client(bucket).abort_multipart_upload(Bucket=bucket.name, Key=key, UploadId=upload_id)
+  except BucketError:
+    raise
+  except Exception as e:
+    if error_code(e) in ('NoSuchUpload', '404'):
+      return
+    raise BucketError(f"The project's bucket didn't drop the parts: {describe(e)}{permission_hint(e, 's3:AbortMultipartUpload')}", 'bucket_refused', 502)
+
+
+def abort_uploads(bucket: Bucket, prefix: str) -> int:
+  """Drops the unfinished uploads in parts under a prefix (a run's folder): how many. Their parts are billed but never listed"""
+  s3 = client(bucket)
+  aborted = 0
+  for page in s3.get_paginator('list_multipart_uploads').paginate(Bucket=bucket.name, Prefix=prefix):
+    for upload in page.get('Uploads') or []:
+      # the prefix again: not every storage filters by it
+      if upload['Key'].startswith(prefix):
+        abort_parts(bucket, upload['Key'], upload['UploadId'])
+        aborted += 1
+  return aborted
+
+
+def permission_hint(error: Exception, action: str) -> str:
+  """For AccessDenied: buckets connected before files were sent in parts don't allow what parts need"""
+  return (f" Allow {action} in the bucket's policy: a project owner copies the current one from Admin → Storage, where Test says what is missing."
+          if error_code(error) in ('AccessDenied', '403') else '')
+
+
+def parts_token(run_id: int, key: str, upload_id: str, size: int, part_size: int) -> str:
+  """
+  What binds an upload in parts to the run, the key and the size it was planned for: clients give it back to ask for
+  parts, complete or abort, and can't use it for another key or size (storages differ in what they check themselves)
+  """
+  import hashlib
+  import hmac
+  from backend import app
+  secret = str(app.config.get('SECRET_KEY') or '').encode()
+  return hmac.new(secret, f'bucket-parts\0{run_id}\0{key}\0{upload_id}\0{size}\0{part_size}'.encode(), hashlib.sha256).hexdigest()
+
+
 def upload_file(bucket: Bucket, key: str, path) -> None:
   """Sends a file the server received to the bucket: for clients that don't know about buckets"""
   try:
@@ -445,6 +579,12 @@ def delete_prefix(bucket: Bucket, prefix: str, keep: Optional[Callable[[str], bo
   if not prefix.endswith('/') or prefix.count('/') < 3:
     raise BucketError(f"Not deleting {prefix!r}: not a run's folder.")
   s3 = client(bucket)
+  # uploads in parts a client left unfinished. Buckets connected before parts may not allow listing them: their
+  # lifecycle rules (AbortIncompleteMultipartUpload) drop them
+  try:
+    abort_uploads(bucket, prefix)
+  except Exception as e:
+    logger.warning("Could not drop the unfinished uploads under %s: %s", prefix, e)
   deleted = 0
   batch: List[dict] = []
 
@@ -522,6 +662,18 @@ def check(options: dict, secret: Optional[str]) -> dict:
     if not any(item['Key'] == key for item in found):
       raise BucketError("The file we just wrote isn't listed.")
 
+  def parts():
+    # what big files need: start an upload in parts, list it, drop it. No part is sent: real storages take parts of
+    # 5 MiB at least, sending them is what the write step already checks
+    s3 = state['s3']
+    for action, call in (
+      ('s3:PutObject', lambda: state.update(upload=s3.create_multipart_upload(Bucket=probe.name, Key=key, ContentType='application/octet-stream')['UploadId'])),
+      ('s3:ListBucketMultipartUploads', lambda: s3.list_multipart_uploads(Bucket=probe.name, Prefix=key, MaxUploads=5)),
+      ('s3:AbortMultipartUpload', lambda: s3.abort_multipart_upload(Bucket=probe.name, Key=key, UploadId=state.pop('upload'))),
+    ):
+      state['action'] = action
+      call()
+
   def delete():
     state['s3'].delete_object(Bucket=probe.name, Key=key)
     state['written'] = False
@@ -533,6 +685,16 @@ def check(options: dict, secret: Optional[str]) -> dict:
     else "Check the access key and its secret." if any(code in str(e) for code in ('InvalidAccessKeyId', 'SignatureDoesNotMatch'))
     else "Check that the server reaches the storage (its endpoint, the server's network and proxy)."
   )
+
+  def parts_hint(e: Exception) -> str:
+    # buckets connected before files were sent in parts lack the last two actions
+    action = state.get('action') or 's3:PutObject'
+    if action == 's3:ListBucketMultipartUploads' and ('AccessDenied' in str(e) or '403' in str(e)):
+      return f"Allow {action} on arn:aws:s3:::{probe.name} for these credentials: copy the policy below."
+    if 'NotImplemented' in str(e):
+      return f"The storage doesn't take uploads in parts: files from {human_size(MULTIPART_MIN)} can't be sent to it."
+    return denied(action)(e)
+
   try:
     ok = (
       step('connect', "Get credentials", connect, lambda e: "Check the role's trust policy: it must allow the server's identity, with the external id shown here." if options.get('credentials') == 'role' else "Check the credentials.")
@@ -541,6 +703,7 @@ def check(options: dict, secret: Optional[str]) -> dict:
         else denied('s3:PutObject')(e)))
       and step('read', "Read part of it (Range)", read, denied('s3:GetObject'))
       and step('list', "List the files", listing, denied('s3:ListBucket'))
+      and step('parts', f"Start and cancel an upload in parts, like `qa` does for files from {human_size(MULTIPART_MIN)} (no part is sent)", parts, parts_hint)
     )
     if ok and options.get('delete', True) is not False:
       ok = step('delete', "Delete it", delete, denied('s3:DeleteObject'))
@@ -550,6 +713,11 @@ def check(options: dict, secret: Optional[str]) -> dict:
         state['s3'].delete_object(Bucket=probe.name, Key=key)
       except Exception:
         pass  # the bucket's owner sees .qaboard-connection-test/, which says what it is
+    if state.get('upload'):
+      try:
+        state['s3'].abort_multipart_upload(Bucket=probe.name, Key=key, UploadId=state['upload'])
+      except Exception:
+        pass  # (the policy may not allow it: what the step said)
   return {"ok": bool(ok), "at": clock.utcnow().isoformat() + 'Z', "steps": steps}
 
 
@@ -565,9 +733,12 @@ def s3_error_text(text: str) -> str:
 # ==========================================
 # What owners copy into their cloud's console
 def iam_policy(options: dict) -> dict:
-  """The least the credentials need: the files under the prefix, and listing them"""
+  """
+  The least the credentials need: the files under the prefix, listing them, and the uploads in parts: dropping one
+  (s3:PutObject starts, sends and completes them), listing the unfinished ones to drop them with their run
+  """
   bucket, prefix = options['bucket'], options.get('prefix') or ''
-  actions = ["s3:PutObject", "s3:GetObject", *(["s3:DeleteObject"] if options.get('delete', True) is not False else [])]
+  actions = ["s3:PutObject", "s3:GetObject", *(["s3:DeleteObject"] if options.get('delete', True) is not False else []), "s3:AbortMultipartUpload"]
   listing = {"Sid": "QABoardList", "Effect": "Allow", "Action": ["s3:ListBucket", "s3:GetBucketLocation"], "Resource": f"arn:aws:s3:::{bucket}"}
   if prefix:
     listing["Condition"] = {"StringLike": {"s3:prefix": [f"{prefix}*"]}}
@@ -576,6 +747,9 @@ def iam_policy(options: dict) -> dict:
   return {"Version": "2012-10-17", "Statement": [
     {"Sid": "QABoardFiles", "Effect": "Allow", "Action": actions, "Resource": f"arn:aws:s3:::{bucket}/{prefix}*"},
     listing,
+    # without the prefix's condition: AWS documents s3:prefix for ListBucket, not for ListBucketMultipartUploads, and a
+    # condition on a key the request doesn't have denies. It lists the keys of uploads in progress, not files
+    {"Sid": "QABoardUploadsInParts", "Effect": "Allow", "Action": ["s3:ListBucketMultipartUploads"], "Resource": f"arn:aws:s3:::{bucket}"},
   ]}
 
 
@@ -712,7 +886,7 @@ def clean_options(body: dict, existing: Optional[dict] = None, admin: bool = Fal
   largest = body.get('max_file_size', existing.get('max_file_size'))
   if largest is not None:
     if isinstance(largest, bool) or not isinstance(largest, int) or largest < 1 or largest > MAX_OBJECT_SIZE:
-      raise BucketError(f"`max_file_size` is the largest file runs may keep in the bucket, in bytes: at most {MAX_OBJECT_SIZE} ({MAX_OBJECT_SIZE // 1024**3} GB).")
+      raise BucketError(f"`max_file_size` is the largest file runs may keep in the bucket, in bytes: at most {MAX_OBJECT_SIZE} ({human_size(MAX_OBJECT_SIZE)}).")
     options["max_file_size"] = largest
   return options
 
@@ -886,7 +1060,7 @@ def serialize(row, runs: Optional[int] = None, commits: Optional[int] = None) ->
     "checksums": options.get('checksums', True) is not False,
     "delete": options.get('delete', True) is not False,
     "inline_max": options.get('inline_max'),
-    "max_file_size": min(MAX_OBJECT_SIZE, options['max_file_size']) if isinstance(options.get('max_file_size'), int) else MAX_OBJECT_SIZE,
+    "max_file_size": max_file_size_of(options),
     # never the secret: whether there is one
     "has_secret": bool(row.secret_encrypted),
     "status": row.status or None,

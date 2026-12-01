@@ -34,11 +34,19 @@ class FakeServer:
     signed URLs for the files of that size or more, served here under /bucket/ and kept in `bucket`. None: a server
     from before buckets (404). False: a project without a bucket ({"direct": false})
   - bucket_max_size: the largest file the bucket takes: bigger ones are `refused` in the plan, with why
-  - bucket_errors: {path: [(status, XML body), ...]}: what the bucket answers to the next PUT of a file
+  - bucket_errors: {path: [(status, XML body), ...]}: what the bucket answers to the next PUT of a file (or of its parts)
+  - part_min_size: files of that size or more are sent in parts, when the client says it can ("parts": true), of
+    `part_size` bytes, `part_page` parts' URLs per answer (POST .../upload-plan/parts). The parts are in `uploads`
+    until they are completed (POST .../upload-plan/complete) or dropped (`aborted`)
+  - parts_errors: [(status, body), ...]: what it answers to the next requests for more parts' URLs
   """
   def __init__(self, progress_status=200, output_status=200, output_error=None, port=0, uploads=True, file_errors=None, end_errors=None,
-               local_changes_level=None, bucket_min_size=None, bucket_errors=None, plan_errors=None, bucket_max_size=None):
+               local_changes_level=None, bucket_min_size=None, bucket_errors=None, plan_errors=None, bucket_max_size=None,
+               part_min_size=None, part_size=4, part_page=2, parts_errors=None):
     self.bucket = {}
+    self.uploads = {}
+    self.aborted = []
+    self.parts_errors = list(parts_errors or [])
     self.bucket_errors = {path: list(errors) for path, errors in (bucket_errors or {}).items()}
     self.plan_errors = list(plan_errors or [])
     self.plans = 0
@@ -102,7 +110,33 @@ class FakeServer:
           refused = {path: {'error': f"{path} is too big: the project's bucket takes files up to {bucket_max_size} bytes, so it wasn't kept.", 'reason': 'too_large'}
                      for path in files if bucket_max_size is not None and int(parse_qs(urlsplit(files[path]['url']).query)['size'][0]) > bucket_max_size}
           files = {path: plan for path, plan in files.items() if path not in refused}
+          sizes = {f['path']: f['size'] for f in body.get('files', [])}
+          for path in files:
+            if part_min_size is not None and body.get('parts') is True and sizes[path] >= part_min_size:
+              upload_id = f"upload-{server.plans}-{path}"
+              server.uploads[upload_id] = {'path': path, 'size': sizes[path], 'parts': {}}
+              files[path] = {'upload_id': upload_id, 'size': sizes[path], 'part_size': part_size, 'parts_count': -(-sizes[path] // part_size),
+                             'token': f"token-{upload_id}", 'parts': server.parts(upload_id, 1)}
           return self.answer(200, {'direct': True, 'min_size': bucket_min_size, 'expires_in': 3600, 'files': files, 'refused': refused})
+        if '/upload-plan/' in self.path:
+          upload = server.uploads.get(body.get('upload_id'))
+          if body.get('token') != f"token-{body.get('upload_id')}" or (upload is None and not self.path.endswith('/abort')):
+            return self.answer(400, {'error': "This upload in parts isn't one planned for this file of this run, of this size."})
+          if self.path.endswith('/parts'):
+            if server.parts_errors:
+              return self.answer(*server.parts_errors.pop(0))
+            return self.answer(200, {'parts': server.parts(body['upload_id'], body.get('first', 1)), 'expires_in': 3600})
+          if self.path.endswith('/abort'):
+            server.uploads.pop(body['upload_id'], None)
+            server.aborted.append(body['path'])
+            return self.answer(200, {'aborted': True})
+          count = -(-upload['size'] // part_size)
+          etags = [(n, f'"{hashlib.md5(upload["parts"].get(n, b"")).hexdigest()}"') for n in range(1, count + 1)]
+          if [(part['number'], part['etag']) for part in body.get('parts') or []] != etags:
+            return self.answer(422, {'error': "The project's bucket refused the parts: InvalidPart", 'reason': 'bucket_refused'})
+          server.bucket[upload['path']] = b''.join(upload['parts'][n] for n in range(1, count + 1))
+          del server.uploads[body['upload_id']]
+          return self.answer(200, {'path': upload['path'], 'size': upload['size']})
         if self.path.endswith('/progress'):
           return self.answer(progress_status, {'id': 42} if progress_status == 200 else {'error': 'not found'})
         self.answer(404, {'error': 'not found'})
@@ -124,6 +158,17 @@ class FakeServer:
           signed = parse_qs(url.query)
           if 'Authorization' in self.headers or 'Cookie' in self.headers or 'X-Amz-Signature' not in signed:
             return self.answer(403, {'error': 'credentials sent to the bucket'})
+          if 'uploadId' in signed:
+            # a part: its size is signed, the bucket answers its ETag
+            upload = server.uploads.get(signed['uploadId'][0])
+            if upload is None or int(signed['size'][0]) != len(content):
+              return self.answer(400, {'error': 'NoSuchUpload or BadDigest'})
+            upload['parts'][int(signed['partNumber'][0])] = content
+            self.send_response(200)
+            self.send_header('ETag', f'"{hashlib.md5(content).hexdigest()}"')
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+            return
           if int(signed['size'][0]) != len(content) or self.headers.get('x-amz-checksum-sha256') != base64.b64encode(hashlib.sha256(content).digest()).decode():
             return self.answer(400, {'error': 'BadDigest'})
           server.bucket[path] = content
@@ -151,9 +196,18 @@ class FakeServer:
 
       do_POST = do_PATCH = handle_request
 
+    self.part_size, self.part_page = part_size, part_page
     self.httpd = ThreadingHTTPServer(('127.0.0.1', port), Handler)
     self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
     threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+  def parts(self, upload_id, first):
+    """The URLs of an upload's parts from `first`, a page of them, like backend/buckets.py sign_parts"""
+    upload = self.uploads[upload_id]
+    count = -(-upload['size'] // self.part_size)
+    return [{'number': n, 'headers': {},
+             'url': f"{self.url}/bucket/{quote(upload['path'])}?uploadId={upload_id}&partNumber={n}&X-Amz-Signature=x&size={min(self.part_size, upload['size'] - (n - 1) * self.part_size)}"}
+            for n in range(first, min(count, first + self.part_page - 1) + 1)]
 
   def close(self):
     self.httpd.shutdown()

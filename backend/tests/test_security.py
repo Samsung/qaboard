@@ -480,6 +480,9 @@ UNAUTHENTICATED_ENDPOINTS = {
   # and ask where to send the big ones when their project connected a bucket (backend/buckets.py): the same token,
   # always (ingest_access(require_token=True)), only for runs that are running
   ("outputs.py", "plan_upload"),
+  # and their files sent in parts: more URLs, completing, dropping them. The same token and checks, and the upload
+  # must be one the plan made for that run, file and size (buckets.parts_token)
+  ("outputs.py", "plan_upload_parts"), ("outputs.py", "complete_upload_parts"), ("outputs.py", "abort_upload_parts"),
   # `qa save-artifacts` without a shared storage sends a commit's artifacts (api/commit_artifacts.py): the same token,
   # always, into a folder the server chooses for a commit it already knows
   ("commit_artifacts.py", "upload_commit_artifact"),

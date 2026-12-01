@@ -150,6 +150,11 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
     not use the partial index `WHERE is_pending`. Check with EXPLAIN, use `== True`. [S, no change]
 
 ## CLI
+- **Two tests depend on the order they run in**: `tests.test_collections.TestGet.test_resolves_with_the_server_and_token_qa_uses`
+  and `tests.test_inputs.TestAdd.test_adds_paths_of_a_database` fail when `tests.test_api` ran before them in the
+  same process ("Not sending QABOARD_TOKEN ... it is for https://qa.example": state `test_api` leaves). Seen once in
+  two full runs of `uv run green tests` (December 2026); `uv run green -s 1 tests.test_api tests.test_collections
+  tests.test_inputs` shows it. Not fixed: find what `reset_process_state()` (`qaboard/_testing.py`) misses. [S]
 
 - Tests and `qa`'s process-wide state: what a run keeps for the process is reset by `qaboard/_testing.py`
   `reset_process_state()`, which the tests' in-process `qa` helpers call. A new global still has to be added there by
@@ -522,6 +527,21 @@ Design and the list of what is left: `docs/design/bring-your-own-bucket.md` §5.
 - **Measuring a run's objects when it ends** is a listing per run, in the request that ends it: a slow or unreachable
   bucket slows the end of runs (20 s timeout, 2 tries), then is skipped.
 - **Old clients' big files** cross the server and hold one of its threads during the copy to the bucket.
+- **Files sent in parts were tested on moto only**, which proves less than for single PUTs: it doesn't check
+  presigned signatures, so not that S3 enforces the `Content-Length` signed into each part's URL; it completes an
+  upload id whatever key the request names (the server's `parts_token` makes that moot for us, not for the claim
+  that S3 refuses it); its ETags are the parts' MD5, like S3's without SSE-KMS (with SSE-KMS or on other storages
+  they aren't, which is fine: we only pass them back); its minimum part size (5 MiB but the last) was lowered in the
+  tests. Not checked anywhere: R2's "all parts but the last the same size" (we do), MinIO/Ceph/Garage's limits,
+  whether a proxy or CORS setting hides the `ETag` header from `qa` (it then fails each file with a clear message),
+  S3's answer to a `CompleteMultipartUpload` retried after a lost answer (we'd answer 422 and send the file again),
+  and whether `s3:prefix` is a condition key of `ListBucketMultipartUploads` (the policy assumes not, and lists the
+  bucket's uploads in progress without a folder condition).
+- **The SHA-256 of files sent in parts isn't checked by the storage** (S3 has none for multipart objects): only the
+  parts' sizes and the object's size. A file changed while sent is sent again by the next sync, but a corruption the
+  same size would only show when someone compares with the manifest's hash.
+- **Files in parts are sent one at a time** (their parts 4 at once): a run with many files over 100 MiB doesn't
+  overlap them. No resume across process restarts: a run that dies mid-file starts that file again.
 - **No metric and no background re-test**: a key that stops working shows when runs fail, or when an owner clicks Test.
 - **Commits' artifacts in a bucket** (December 2026):
   - The server keeps what it reads (qaboard.yaml, manifests, the files `inputs.batches` matches, the entrypoint),

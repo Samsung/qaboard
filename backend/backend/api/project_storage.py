@@ -59,6 +59,8 @@ def server_info() -> dict:
     "identity": buckets.server_identity(),
     "inline_max": buckets.inline_max(),
     "max_object_size": buckets.MAX_OBJECT_SIZE,
+    # a bucket's largest file when its owners don't choose: more is their choice
+    "default_max_file_size": buckets.DEFAULT_MAX_FILE_SIZE,
     "index_files": sorted(buckets.INDEX_FILES),
   }
 

@@ -161,7 +161,7 @@ const form_of = (bucket, server) => {
     role_arn: bucket?.role_arn ?? '',
     checksums: bucket?.checksums ?? true,
     delete: bucket?.delete ?? true,
-    // null: the most a bucket takes (server.max_object_size)
+    // null: the server's default (server.default_max_file_size)
     max_file_size: bucket?.max_file_size ?? null,
     addressing: bucket?.addressing ?? '',
     // runs' files, commits' artifacts, or both: buckets from before purposes are for runs
@@ -202,8 +202,9 @@ export const body_of = (scope, form, bucket) => {
   };
 };
 
-// What owners choose as their bucket's largest file, under what the server allows
-const file_sizes = [100 * 1024 ** 2, 500 * 1024 ** 2, 1024 ** 3, 2 * 1024 ** 3];
+// What owners choose as their bucket's largest file, under what the server allows. Up to 1 TiB: a day to send at
+// 100 Mbit/s, past what a run's file is meant to be (the API takes up to server.max_object_size)
+const file_sizes = [100 * 1024 ** 2, 500 * 1024 ** 2, 1024 ** 3, 2 * 1024 ** 3, 5 * 1024 ** 3, 20 * 1024 ** 3, 50 * 1024 ** 3, 100 * 1024 ** 3, 500 * 1024 ** 3, 1024 ** 4];
 
 // The policies for what the form holds, asked a moment after the last key stroke: {data} or {error}, null while
 // there is nothing to show
@@ -302,8 +303,9 @@ export const BucketForm = ({ scope: given_scope, scopeEditable = false, server, 
     send(false);
   };
 
-  const largest = server.max_object_size ?? 5 * 1024 ** 3;
-  const size_choices = [...new Set([...file_sizes, ...(form.max_file_size != null ? [form.max_file_size] : [])])].filter(size => size < largest).sort((a, b) => a - b);
+  const standard = server.default_max_file_size ?? 5 * 1024 ** 3;
+  const largest = server.max_object_size ?? standard;
+  const size_choices = [...new Set([...file_sizes, standard, ...(form.max_file_size != null ? [form.max_file_size] : [])])].filter(size => size <= largest).sort((a, b) => a - b);
   const where = form.bucket.trim() ? `s3://${form.bucket.trim()}/${form.prefix.trim().replace(/^\/+|\/+$/g, '')}${form.prefix.trim() ? '/' : ''}` : null;
 
   return <form onSubmit={submit} noValidate aria-label={editing ? "Change the bucket" : "Connect a bucket"} autoComplete="off">
@@ -425,10 +427,9 @@ export const BucketForm = ({ scope: given_scope, scopeEditable = false, server, 
       </Step>
 
       <Button variant="minimal" size="small" icon={advanced ? 'chevron-down' : 'chevron-right'} text="Advanced" aria-expanded={advanced} onClick={() => setAdvanced(!advanced)} style={{ marginBottom: 8 }}/>
-      <FormGroup label="Largest file a run can keep" labelFor="bucket-max-file-size" helperText="Bigger files are refused, and the run says which: most are there by mistake, like core dumps. You can change it at any time.">
-        <HTMLSelect id="bucket-max-file-size" value={form.max_file_size != null && form.max_file_size < largest ? form.max_file_size : ''} onChange={e => update({ max_file_size: e.target.value === '' ? largest : Number(e.target.value) })}>
-          {size_choices.map(size => <option key={size} value={size}>{binary_size(size)}</option>)}
-          <option value="">{binary_size(largest)} (the most a bucket takes for now)</option>
+      <FormGroup label="Largest file a run can keep" labelFor="bucket-max-file-size" helperText={<>Bigger files are refused, and the run says which: most are there by mistake, like core dumps. Files from 100 MiB are sent in parts; above {binary_size(standard)}, runs need a recent <code>qa</code>. You can change it at any time.</>}>
+        <HTMLSelect id="bucket-max-file-size" value={form.max_file_size ?? standard} onChange={e => update({ max_file_size: Number(e.target.value) })}>
+          {size_choices.map(size => <option key={size} value={size}>{binary_size(size)}{size === standard ? ' (default)' : ''}</option>)}
         </HTMLSelect>
       </FormGroup>
       <Collapse isOpen={advanced}>

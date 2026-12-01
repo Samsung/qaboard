@@ -1,6 +1,7 @@
 import logging
 import datetime
 from backend import clock
+import hmac
 import json
 import math
 import re
@@ -614,6 +615,10 @@ def plan_upload(output_id):
      "files": {"<path>": {"url": "https://...", "headers": {...}}}}
   The files it doesn't list are sent to the server (PUT .../files/<path>), like the files that grow.
   {"direct": false} when the project has no bucket: nothing to ask again for this run.
+  With "parts": true (clients that send files in parts), files from buckets.MULTIPART_MIN get an upload in parts
+  instead of a URL: {"upload_id", "size", "part_size", "parts_count", "token", "parts": [{"number", "url", "headers"}]},
+  the first parts' URLs; the next ones, completing and aborting: plan_upload_parts, complete_upload_parts,
+  abort_upload_parts, with the same `upload_id`, `size`, `part_size` and `token`.
   Same rules as sending the server a file: a token that can send the project's results, a run that hasn't ended.
   """
   output = Output.query.filter(Output.id==output_id).one_or_none()
@@ -655,17 +660,130 @@ def plan_upload(output_id):
       if size > bucket.max_file_size:
         refused_files[path] = {"error": buckets.too_large_message(path, size, bucket.max_file_size), "reason": Reason.TOO_LARGE, "max_file_size": bucket.max_file_size}
         continue
+      if size > buckets.SINGLE_PUT_MAX and body.get('parts') is not True:
+        refused_files[path] = {"error": f"{path} is {buckets.human_size(size)}: this version of qa sends files up to {buckets.human_size(buckets.SINGLE_PUT_MAX)} to buckets. Update qaboard (pip install -U qaboard).",
+                               "reason": Reason.TOO_LARGE, "max_file_size": buckets.SINGLE_PUT_MAX}
+        continue
       total += size
       planned[path] = (relative, size, sha256)
     if refusal := quotas.admit(project_id, (submitted_by or {}).get('user_name'), total, 'bucket'):
       return jsonify({"error": refusal.message, "reason": Reason.QUOTA_EXCEEDED, **refusal.details}), 507
-    signed = {path: buckets.sign_upload(bucket, buckets.key_of(output.storage_url, relative), size, sha256.lower() if sha256 else None)
-              for path, (relative, size, sha256) in planned.items()}
+    signed, budget = {}, buckets.PLAN_MAX_PARTS
+    for path, (relative, size, sha256) in planned.items():
+      key = buckets.key_of(output.storage_url, relative)
+      if body.get('parts') is True and buckets.uses_parts(size):
+        signed[path] = start_upload_parts(output, bucket, key, size, first_parts=min(budget, buckets.PARTS_PER_PAGE))
+        budget -= len(signed[path]["parts"])
+      else:
+        signed[path] = buckets.sign_upload(bucket, key, size, sha256.lower() if sha256 else None)
   except uploads.UploadError as e:
     return jsonify({"error": str(e), "reason": e.reason, **e.details}), e.status
   except buckets.BucketError as e:
     return jsonify({"error": str(e), "reason": Reason.BUCKET_REFUSED}), e.status if e.status >= 500 else 502
   return jsonify({"direct": True, "min_size": bucket.inline_max, "max_file_size": bucket.max_file_size, "expires_in": buckets.UPLOAD_URL_LIFETIME, "files": signed, "refused": refused_files})
+
+
+def start_upload_parts(output, bucket, key: str, size: int, first_parts: int) -> dict:
+  """A file's upload in parts, for plan_upload: started in the bucket, with the URLs of its first parts"""
+  part_size = buckets.part_size_for(size)
+  upload_id = buckets.start_parts(bucket, key)
+  return {
+    "upload_id": upload_id, "size": size, "part_size": part_size, "parts_count": buckets.parts_count(size, part_size),
+    "token": buckets.parts_token(output.id, key, upload_id, size, part_size),
+    "parts": buckets.sign_parts(bucket, key, upload_id, size, part_size, 1, first_parts) if first_parts > 0 else [],
+  }
+
+
+def upload_in_parts(output_id: int, pending: bool = True):
+  """
+  For the requests about a file sent in parts: (output, bucket, its key, the request's body) or (None, ..., the
+  error). The same checks as plan_upload, and the upload must be the one the plan made for this run, key and size
+  (its `token`): an upload id alone never completes or drops another key's upload. With `pending=False`, also for
+  runs that ended (dropping parts changes no file).
+  """
+  output = Output.query.filter(Output.id==output_id).one_or_none()
+  project_id = output.batch.ci_commit.project_id if output is not None else None
+
+  def refused(response):
+    return None, None, None, response
+
+  if project_id is None or not is_authorized_user(None, project_id):
+    if project_id is not None:
+      return refused(forbidden_project(project_id))
+    return refused((jsonify({"error": f"Cannot find output {output_id}"}), 404))
+  _, error = ingest_access(project_id, require_token=True)
+  if error:
+    return refused(error)
+  if denied := output_batch_token_limits(output, what="send files of this run"):
+    return refused(denied)
+  if pending and not output.is_pending:
+    return refused((jsonify({"error": "The run has ended: its files don't change anymore.", "reason": Reason.NOT_RUNNING}), 409))
+  bucket = buckets.of_url(output.storage_url, project_id) if output.storage_url else None
+  if bucket is None:
+    return refused((jsonify({"error": "This run's files don't go to a bucket that is connected.", "reason": Reason.BUCKET_REFUSED}), 409))
+  body = request.get_json(silent=True) or {}
+  upload_id, size, part_size, token = body.get('upload_id'), body.get('size'), body.get('part_size'), body.get('token')
+  if not isinstance(upload_id, str) or not upload_id or not isinstance(token, str) or any(isinstance(n, bool) or not isinstance(n, int) or n < 1 for n in (size, part_size)):
+    return refused((jsonify({"error": "Give the `path`, `upload_id`, `size`, `part_size` and `token` the plan gave."}), 400))
+  try:
+    key = buckets.key_of(output.storage_url, uploads.clean_path(body.get('path')).as_posix())
+  except uploads.UploadError as e:
+    return refused((jsonify({"error": str(e), "reason": e.reason, **e.details}), e.status))
+  if not hmac.compare_digest(token, buckets.parts_token(output.id, key, upload_id, size, part_size)):
+    return refused((jsonify({"error": "This upload in parts isn't one planned for this file of this run, of this size."}), 400))
+  return output, bucket, key, body
+
+
+@app.route("/api/v1/output/<int:output_id>/upload-plan/parts", methods=['POST'])
+def plan_upload_parts(output_id):
+  """
+  The URLs of more parts of a file sent in parts, or of the same again when they expired: {"path", "upload_id",
+  "size", "part_size", "token", "first": <part number>} gives {"parts": [...], "expires_in"}, PARTS_PER_PAGE at most.
+  """
+  output, bucket, key, body = upload_in_parts(output_id)
+  if output is None:
+    return body
+  first = body.get('first', 1)
+  if isinstance(first, bool) or not isinstance(first, int) or not 1 <= first <= buckets.parts_count(body['size'], body['part_size']):
+    return jsonify({"error": "`first` is the number of a part of the file, from 1."}), 400
+  try:
+    parts = buckets.sign_parts(bucket, key, body['upload_id'], body['size'], body['part_size'], first, buckets.PARTS_PER_PAGE)
+  except buckets.BucketError as e:
+    return jsonify({"error": str(e), "reason": Reason.BUCKET_REFUSED}), e.status if e.status >= 500 else 502
+  return jsonify({"parts": parts, "expires_in": buckets.UPLOAD_URL_LIFETIME})
+
+
+@app.route("/api/v1/output/<int:output_id>/upload-plan/complete", methods=['POST'])
+def complete_upload_parts(output_id):
+  """
+  Completes a file sent in parts: {"path", "upload_id", "size", "part_size", "token", "parts": [{"number", "etag"}]},
+  with the ETag the storage answered for each part. The server checks the file in the bucket has the planned size.
+  """
+  output, bucket, key, body = upload_in_parts(output_id)
+  if output is None:
+    return body
+  parts, count = body.get('parts'), buckets.parts_count(body['size'], body['part_size'])
+  if (not isinstance(parts, list) or len(parts) != count
+      or any(not isinstance(part, dict) or part.get('number') != number or not isinstance(part.get('etag'), str) or not part['etag'] for number, part in enumerate(parts, 1))):
+    return jsonify({"error": f"`parts` is the {count} parts of the file, in order: {{number, etag}}."}), 400
+  try:
+    buckets.complete_parts(bucket, key, body['upload_id'], parts, body['size'])
+  except buckets.BucketError as e:
+    return jsonify({"error": str(e), "reason": Reason.BUCKET_REFUSED}), e.status
+  return jsonify({"path": body.get('path'), "size": body['size']})
+
+
+@app.route("/api/v1/output/<int:output_id>/upload-plan/abort", methods=['POST'])
+def abort_upload_parts(output_id):
+  """Drops what was sent of a file in parts, when the client gives up: {"path", "upload_id", "size", "part_size", "token"}"""
+  output, bucket, key, body = upload_in_parts(output_id, pending=False)
+  if output is None:
+    return body
+  try:
+    buckets.abort_parts(bucket, key, body['upload_id'])
+  except buckets.BucketError as e:
+    return jsonify({"error": str(e), "reason": Reason.BUCKET_REFUSED}), e.status
+  return jsonify({"aborted": True})
 
 
 @app.route('/api/v1/output/redo/<int:output_id>', methods=['POST'])
