@@ -60,6 +60,37 @@ describe('analyze', () => {
     expect(insights(analysis, compare(analysis, 'loss', 'min')).map(i => i.kind)).toContain('confounded');
   });
 
+  it("counts what runs on as part of the test, not as a parameter: regions, and values made for each input", () => {
+    // a command line written for each image, with its crops: nothing was tuned
+    const cmd = (input, crop) => `--input ${input} --crop ${crop} --format raw10 --verbose`;
+    const crops = [run('a.jpg', { cmd: cmd('a.jpg', '0,0,640,480') }, { loss: 1 }), run('a.jpg', { cmd: cmd('a.jpg', '640,0,640,480') }, { loss: 2 }),
+      run('b.jpg', { cmd: cmd('b.jpg', '0,0,320,240') }, { loss: 3 }), run('b.jpg', { cmd: cmd('b.jpg', '10,10,320,240') }, { loss: 4 })];
+    const by_cmd = analyze(crops);
+    expect(by_cmd.inputs).toEqual([{ name: 'cmd', reason: 'per_test' }]);
+    expect(is_tuning(by_cmd)).toBe(false);
+    expect(by_cmd.tests).toHaveLength(4);
+    expect(tuning_kind({ outputs: Object.fromEntries(crops.map(o => [o.id, o])) })).toBeNull();
+
+    // a region of interest, with a threshold tuned on each: the threshold is the parameter, each region a test
+    const rois = ['a.jpg', 'b.jpg'].flatMap(input => [[0, 0, 10, 10], [5, 5, 10, 10]].flatMap(roi => [1, 2].map(threshold =>
+      run(input, { roi, threshold }, { loss: threshold }))));
+    const with_roi = analyze(rois);
+    expect(with_roi.inputs).toEqual([{ name: 'roi', reason: 'region' }]);
+    expect(with_roi.parameters.map(p => p.name)).toEqual(['threshold']);
+    expect(with_roi.tests).toHaveLength(4);
+    expect(Object.values(with_roi.names)).toContain('a.jpg · base · [5,5,10,10]');
+    // even on a single image
+    expect(analyze([run('a.jpg', { crop: { x: 0 } }, {}), run('a.jpg', { crop: { x: 9 } }, {})]).inputs).toEqual([{ name: 'crop.x', reason: 'region' }]);
+
+    // values tried on several tests are parameters, even if one ran on a single test
+    const modes = [run('a.jpg', { mode: 'fast' }, {}), run('b.jpg', { mode: 'fast' }, {}), run('a.jpg', { mode: 'slow' }, {}),
+      run('b.jpg', { mode: 'slow' }, {}), run('a.jpg', { mode: 'exact' }, {})];
+    expect(analyze(modes).inputs).toEqual([]);
+    expect(analyze(modes).parameters.map(p => p.name)).toEqual(['mode']);
+    // numbers too, even new on each test: a random search
+    expect(analyze([run('a.jpg', { x: 0.1 }, {}), run('a.jpg', { x: 0.7 }, {}), run('b.jpg', { x: 0.3 }, {}), run('b.jpg', { x: 0.9 }, {})]).inputs).toEqual([]);
+  });
+
   it('leaves the iterations of automated tunings to their own report', () => {
     expect(analyze([{ ...run('a.jpg', { x: 1 }, { objective: 1 }), output_type: 'optim_iteration' }]).sets).toEqual([]);
     expect(tuning_kind({ data: { optimization: true }, outputs: { 1: { output_type: 'optim_iteration' } } })).toEqual({ kind: 'automated', evaluations: 1 });

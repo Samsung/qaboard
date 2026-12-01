@@ -571,6 +571,13 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
   (`components/tuning/code_runner.js`). The previous form (`LegacyTuningForm.jsx`) still runs it in the page, at each
   change: code that never ends freezes the tab there. It goes away with that form. [S, behaviour]
 
+- Tuning: what describes the input, not a parameter (`input_like` in `webapp/src/components/tuning/analysis.js`,
+  December 2026) is guessed: names like `roi`/`crop`/`bbox`/`region`, or values other than numbers each used by a
+  single test. Left: no way for a project to say it (a qaboard.yaml list of parameters, or of input settings), so a
+  batch on one image with many command lines still shows as a tuning.
+  Long categorical values are shortened in By parameters' pickers and the Parameters table
+  (`distinct_texts`), not yet on the Plotly axes ("How each parameter affects") nor the parallel coordinates.
+
 ## Deployments, services, charts
 
 - **PostgreSQL 12 is EOL** (compose, production.yml): upgrade with dump/restore (known-issues.md). [M, behaviour]

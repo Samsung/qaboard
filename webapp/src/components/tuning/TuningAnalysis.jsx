@@ -41,7 +41,7 @@ const other_tunings = (commit, label) => Object.values(commit?.batches ?? {})
   .map(batch => ({ batch, kind: tuning_kind(batch) }))
   .filter(({ kind }) => kind !== null);
 
-const GetStarted = ({ batch, commit, project, commit_id, available_metrics, filtered_out }) => {
+const GetStarted = ({ batch, commit, project, commit_id, available_metrics, filtered_out, inputs = [] }) => {
   const { docs_root } = useSiteConfig();
   const updateTuning = usePrefsStore(state => state.updateTuning);
   const [script, setScript] = useState(false);
@@ -65,7 +65,14 @@ const GetStarted = ({ batch, commit, project, commit_id, available_metrics, filt
           <p>This batch tried {tuning_description(filtered_out)}, but the runs shown share the same parameters: there is nothing to compare.</p>
           <Button icon="filter-remove" text="Clear the filter" onClick={() => updateSelected({ filter_batch_new: '' })}/>
         </Callout>
-      : <Callout icon="predictive-analysis" title={runs.length ? <>All the runs of <em>{batch.label}</em> use the same parameters</> : 'No runs to analyze'}>
+      : <Callout icon="predictive-analysis" title={!runs.length ? 'No runs to analyze' : inputs.length ? <>The runs of <em>{batch.label}</em> differ only by what they run on</> : <>All the runs of <em>{batch.label}</em> use the same parameters</>}>
+          {inputs.length > 0 && <p data-testid="tuning-inputs">
+            {inputs.map((input, i) => <span key={input.name}>{i > 0 && ', '}<code>{input.name}</code></span>)}{' '}
+            {inputs.length === 1 ? 'is' : 'are'} part of the test, not {inputs.length === 1 ? 'a parameter' : 'parameters'} to compare:{' '}
+            {inputs.some(i => i.reason === 'per_test')
+              ? 'the values change with the input, like a crop or a command line written for each image.'
+              : 'named like a region of the input (a crop, an ROI).'}
+          </p>}
           <p style={{ marginBottom: 0 }}>
             Tuning Analysis compares runs that tried different parameters: which values are best, which parameters matter, and what to try next.
           </p>
@@ -147,7 +154,8 @@ const TuningAnalysis = ({ batch, commit, project, commit_id, available_metrics, 
     () => automated ? [] : (batch?.filtered?.outputs ?? []).map(id => batch.outputs[id]).filter(Boolean),
     [batch, automated],
   );
-  const has_tuning = useMemo(() => is_tuning(analyze(outputs)), [outputs]);
+  const analysis = useMemo(() => analyze(outputs), [outputs]);
+  const has_tuning = is_tuning(analysis);
 
   if (!batch)
     return <ViewLoading label="Loading the runs"/>;
@@ -157,7 +165,7 @@ const TuningAnalysis = ({ batch, commit, project, commit_id, available_metrics, 
     return <TuningReport batch={batch} outputs={outputs} project={project} commit_id={commit_id} available_metrics={available_metrics} selected_metrics={selected_metrics}/>;
   // the filter may hide what the batch tried
   const unfiltered = outputs.length < Object.keys(batch.outputs ?? {}).length ? tuning_kind(batch) : null;
-  return <GetStarted batch={batch} commit={commit} project={project} commit_id={commit_id} available_metrics={available_metrics} filtered_out={unfiltered}/>;
+  return <GetStarted batch={batch} commit={commit} project={project} commit_id={commit_id} available_metrics={available_metrics} filtered_out={unfiltered} inputs={analysis.inputs}/>;
 };
 
 export default TuningAnalysis;

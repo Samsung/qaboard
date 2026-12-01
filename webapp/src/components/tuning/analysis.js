@@ -21,6 +21,12 @@ export const flatten = (params, prefix = '', flat = {}) => {
   return flat;
 };
 
+// A value in a test's name: long ones (command lines) cut in the middle
+export const short_value = (value, max = 60) => {
+  const text = typeof value === 'string' ? value : JSON.stringify(value);
+  return text.length <= max ? text : `${text.slice(0, max / 2 - 1)}…${text.slice(-(max / 2 - 1))}`;
+};
+
 const average = values => values.reduce((a, b) => a + b, 0) / values.length;
 const median = values => {
   const sorted = [...values].sort((a, b) => a - b);
@@ -28,6 +34,42 @@ const median = values => {
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 };
 export const aggregations = { average, median };
+
+const test_key = (output, flat, is_varying) => {
+  const fixed = Object.entries(flat).filter(([name]) => !is_varying.has(name)).sort(([a], [b]) => a.localeCompare(b));
+  const configurations = (output.configurations ?? []).filter(c => typeof c === 'string');
+  return { key: JSON.stringify([output.test_input_path, configurations, fixed]), configurations };
+};
+
+// Regions of the input by their usual names: `roi`, `crop`, `bbox`, `region`... or their coordinates (`roi.x`, `crop.0`)
+const REGION = /(^|\.)(rois?|crops?|crop_box|bbox(es)?|bounding_box|regions?|region_of_interest)(\.(x|y|w|h|[xy][0-9]|width|height|left|top|right|bottom|[0-9]+))?$/i;
+
+// The parameters that change which describe the input rather than how it's processed: [{name, reason}]
+// - 'region': named like a region of the input
+// - 'per_test': not numbers, and most of their values ran on a single test, e.g. a command line written for each
+//   image, with its crop. Numbers are left alone: a random search tries new values on each test.
+const input_like = (runs, changing) => {
+  const is_changing = new Set(changing.map(p => p.name));
+  const tests = runs.map(({ output, flat }) => test_key(output, flat, is_changing).key);
+  const nb_tests = new Set(tests).size;
+  const found = [];
+  for (const p of changing) {
+    if (REGION.test(p.name)) {
+      found.push({ name: p.name, reason: 'region' });
+      continue;
+    }
+    if (nb_tests < 2 || [...p.values.values()].every(is_number)) continue;
+    const tests_of = new Map();
+    runs.forEach(({ flat }, i) => {
+      const value = value_key(flat[p.name]);
+      if (!tests_of.has(value)) tests_of.set(value, new Set());
+      tests_of.get(value).add(tests[i]);
+    });
+    const single = [...tests_of.values()].filter(t => t.size === 1).length;
+    if (single >= 0.75 * tests_of.size) found.push({ name: p.name, reason: 'per_test' });
+  }
+  return found;
+};
 
 const is_done = o => !o.is_pending && !o.is_running && !o.is_failed && !o.deleted;
 
@@ -37,6 +79,8 @@ const is_done = o => !o.is_pending && !o.is_running && !o.is_failed && !o.delete
 // - sets: [{id, key, params, all_params, tests: Map(test => run), runs, done, failed, pending, metrics, counts}]
 // - tests: the tests' keys; `names[test]` is how to call them
 // - confounded: no test ran with 2 parameter sets: we can't tell the parameters' effect from the tests'
+// - inputs: [{name, reason: region|per_test}], settings that change but describe the input (a crop, a region, a
+//   command line made for each image): part of the test, not parameters
 export const analyze = (outputs, { aggregation = 'average' } = {}) => {
   const aggregate = aggregations[aggregation] ?? average;
   // in the order the runs were made, whatever the page sorts them by: a parameter set keeps its number
@@ -50,9 +94,13 @@ export const analyze = (outputs, { aggregation = 'average' } = {}) => {
       if (!seen.has(name)) seen.set(name, new Map());
       seen.get(name).set(value_key(value), value);
     }
-  const varying = [...seen.entries()]
+  const changing = [...seen.entries()]
     .map(([name, values]) => ({ name, values, has_default: runs.some(r => !(name in r.flat)) }))
     .filter(p => p.values.size + (p.has_default ? 1 : 0) > 1);
+  // Some of them say what runs on, not how: a crop, a region of interest, a command line made for each input. They are
+  // part of the test: as parameters, they would make sets nobody tuned, and sliders that change the input
+  const inputs = input_like(runs, changing);
+  const varying = changing.filter(p => !inputs.some(i => i.name === p.name));
   const parameters = varying.map(({ name, values, has_default }) => {
     const all = [...values.values()];
     if (all.every(is_number)) {
@@ -74,11 +122,12 @@ export const analyze = (outputs, { aggregation = 'average' } = {}) => {
   const tests = new Map();
   const sets = new Map();
   for (const { output, flat } of runs) {
-    const fixed = Object.entries(flat).filter(([name]) => !is_varying.has(name)).sort(([a], [b]) => a.localeCompare(b));
-    const configurations = (output.configurations ?? []).filter(c => typeof c === 'string');
-    const test = JSON.stringify([output.test_input_path, configurations, fixed]);
-    if (!tests.has(test))
-      tests.set(test, configurations.length ? `${output.test_input_path} · ${configurations.join(' ')}` : String(output.test_input_path ?? ''));
+    const { key: test, configurations } = test_key(output, flat, is_varying);
+    if (!tests.has(test)) {
+      // the test's own crop, region... tell its runs apart from those of other regions of the same input
+      const own = inputs.filter(i => i.name in flat).map(i => short_value(flat[i.name]));
+      tests.set(test, [configurations.length ? `${output.test_input_path} · ${configurations.join(' ')}` : String(output.test_input_path ?? ''), ...own].join(' · '));
+    }
     const params = Object.fromEntries(names.filter(name => name in flat).map(name => [name, flat[name]]));
     const key = JSON.stringify(names.map(name => value_key(flat[name])));
     if (!sets.has(key))
@@ -125,6 +174,7 @@ export const analyze = (outputs, { aggregation = 'average' } = {}) => {
       pending: all_sets.reduce((n, s) => n + s.pending, 0),
     },
     confounded: all_sets.length > 1 && [...per_test.values()].every(n => n < 2),
+    inputs,
   };
 };
 

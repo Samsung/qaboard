@@ -125,6 +125,12 @@ describe('TuningAnalysis', () => {
     expect(new URLSearchParams(history.location.search).get('selected_views')).toBe('tuning');
   });
 
+  it("says when the runs differ only by what they run on", () => {
+    show(as_batch([run('a.png', { crop: [0, 0, 8, 8] }, { noise: 1 }), run('a.png', { crop: [8, 0, 8, 8] }, { noise: 2 })]));
+    expect(screen.getByTestId('tuning-get-started')).toHaveTextContent('differ only by what they run on');
+    expect(screen.getByTestId('tuning-inputs')).toHaveTextContent('crop is part of the test, not a parameter to compare');
+  });
+
   it('says when the filter hides what was tried', () => {
     const batch = as_batch(grid());
     show({ ...batch, filtered: { outputs: batch.filtered.outputs.slice(0, 3) } });
