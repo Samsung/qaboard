@@ -255,16 +255,16 @@ export default function FileBrowser() {
   useLayoutEffect(() => {
     state.current = { entries, selected, path, open, goUp, copyPath }
   })
-  const move = delta => setSelected(index => {
+  const move = useCallback(delta => setSelected(index => {
     const count = state.current.entries.length
     if (!count) return -1
     return Math.max(0, Math.min(count - 1, index < 0 ? (delta > 0 ? 0 : count - 1) : index + delta))
-  })
-  const selectedPath = () => {
+  }), [])
+  const selectedPath = useCallback(() => {
     const { entries, selected, path } = state.current
     const entry = entries[selected]
     return entry ? joinPath(path, entry.name) : path
-  }
+  }, [])
   const hotkeys = useMemo(() => [
     { combo: '/', global: true, group: 'Files', label: 'Filter', preventDefault: true, onKeyDown: () => filterRef.current?.focus() },
     { combo: 'g', global: true, group: 'Files', label: 'Go to a path (Linux, Windows or URL)', preventDefault: true, onKeyDown: () => setEditingPath(true) },
@@ -295,7 +295,7 @@ export default function FileBrowser() {
       cache.current.delete(state.current.path)
       setReloads(n => n + 1)
     } },
-  ], [])
+  ], [move, selectedPath])
   useHotkeys(hotkeys)
 
   const refresh = () => {

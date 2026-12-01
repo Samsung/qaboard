@@ -41,7 +41,9 @@ The QA-Board server starts the builds with its Jenkins credentials. When `qa` ha
 `qa auth login`), its user must be a developer of the project. Without a token, the server only starts the jobs
 listed in the project's *qaboard.yaml* (`runners.jenkins.build_url`, or a [Jenkins integration](/docs/triggering-third-party-tools#trigger-jenkins-builds)),
 and not at all when the server requires tokens to send results (`ingest.auth` set to `token`). So with
-`QA_RUNNERS_JENKINS_BUILD_URL` set to another job, use a token.
+`QA_RUNNERS_JENKINS_BUILD_URL` set to another job, use a token. In every case `build_url` is a job's URL
+(`…/job/<name>`, in folders or views too), without a query string: parameters go in `params`. Jobs under a context
+path (`https://ci.example/jenkins/job/x`) need a project's *qaboard.yaml* to list a job under that path.
 
 :::caution
 The runner is named `windows`, while its settings are under `runners.jenkins`. Set `runners.default` (e.g. to

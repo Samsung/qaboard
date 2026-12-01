@@ -82,7 +82,7 @@ const RAW_GAINS = { R: 0.5, G: 1, B: 0.7 };
 const RAW_SIZE = /^(\d+)x(\d+)$/.exec(new URLSearchParams(window.location.search).get('raw') ?? '');
 const makeRaw = (url, { black = 64, seed = 1, metadata = null } = {}) => new Promise(resolve => {
   const img = new Image();
-  img.onload = () => {
+  img.addEventListener('load', () => {
     const [w, h] = RAW_SIZE ? [Number(RAW_SIZE[1]), Number(RAW_SIZE[2])] : [img.naturalWidth, img.naturalHeight];
     const canvas = document.createElement('canvas');
     canvas.width = w;
@@ -108,7 +108,7 @@ const makeRaw = (url, { black = 64, seed = 1, metadata = null } = {}) => new Pro
       }
     context.putImageData(gray, 0, 0);
     canvas.toBlob(blob => resolve({ url: URL.createObjectURL(blob), values, width: w, height: h, metadata }), 'image/png');
-  };
+  });
   img.src = url;
 });
 const raws = new Map();
