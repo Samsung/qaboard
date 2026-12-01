@@ -337,6 +337,43 @@ def put_to_storage(url: str, data: Callable[[], Any], headers: dict[str, str], *
   retried(attempt, retries, give_up)
 
 
+def download_from_storage(url: str, file: Path, *, sha256: str | None = None, timeout: Timeout | None = None,
+                          retries: Sequence[float] = ()) -> str:
+  """
+  Saves a file from a URL the server signed for it in the project's bucket (a commit's artifacts,
+  qaboard/commit_artifacts.py) in `file`. Like put_to_storage: without our token, cookies or session, never following
+  redirects. Returns its SHA-256; with `sha256`, a download that doesn't have it raises DigestMismatch, tried again.
+  Raises ResultsError (reason `bucket_refused`) with what the storage said.
+  """
+  import requests
+  from urllib.parse import urlsplit
+  # the query is the signature: never logged or shown
+  where = f"{urlsplit(url).scheme}://{urlsplit(url).netloc}"
+
+  def attempt() -> str:
+    digest = hashlib.sha256()
+    try:
+      with _session('storage').get(url, timeout=timeout or FILE_TIMEOUT, allow_redirects=False, stream=True) as r:
+        logger.debug("GET %s -> %s", where, r.status_code)
+        if r.status_code >= 300:
+          raise ResultsError(f"The project's bucket ({where}) didn't give the file: HTTP {r.status_code} {storage_error(r.text)}",
+                             status=r.status_code, reason=Reason.BUCKET_REFUSED, retry_after=_retry_after(r))
+        with open(file, 'wb') as f:
+          for chunk in r.iter_content(CHUNK):
+            f.write(chunk)
+            digest.update(chunk)
+    except requests.RequestException as e:
+      from .ui import request_problem
+      error = ResultsError(f"Could not reach the project's bucket at {where}: {request_problem(e)}. Files come straight from the bucket to "
+                           "this machine: its network (and proxy) must allow it.", reason=Reason.BUCKET_REFUSED)
+      error.unreachable = isinstance(e, requests.ConnectionError) and not isinstance(e, requests.Timeout)
+      raise error from e
+    if sha256 is not None and digest.hexdigest() != sha256:
+      raise DigestMismatch(f"{file.name} doesn't have the SHA-256 the server listed: it was replaced while we fetched it? Try again.")
+    return digest.hexdigest()
+  return retried(attempt, retries)
+
+
 def storage_error(text: str) -> str:
   """What S3's XML errors say: "<Code>: <Message>", with what to do for the ones users can fix"""
   import re

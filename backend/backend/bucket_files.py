@@ -52,7 +52,7 @@ def find(path: str) -> Optional[BucketFile]:
   folders |= {locations.location_of(folder) for folder in folders}
   outputs = Output.query.filter(Output.output_dir_override.in_(folders), Output.storage_url.isnot(None)).all()
   if not outputs:
-    return None
+    return find_artifact(path, folders)
   output = max(outputs, key=lambda o: (len(str(locations.local_path(o.output_dir_override))), o.id))
   folder = normalize(str(locations.local_path(output.output_dir_override)))
   relative = '' if path == folder else os.path.relpath(path if path.startswith(f"{folder}/") else os.path.realpath(path), folder)
@@ -63,6 +63,29 @@ def find(path: str) -> Optional[BucketFile]:
   if bucket is None:
     return None
   return BucketFile(bucket, buckets.key_of(output.storage_url, relative), relative, project_id, output.storage_url)
+
+
+def find_artifact(path: str, folders: set) -> Optional[BucketFile]:
+  """
+  The same for a commit's artifacts in a bucket (ci_commits.storage_url, api/commit_artifacts.py): their folder on
+  the server is the one `qa save-artifacts` sent the others to. For clients that download from /s/ (older `qa`).
+  """
+  from .models import CiCommit
+  from .artifacts import UPLOADED_ARTIFACTS
+  commits = CiCommit.query.filter(CiCommit.storage_url.isnot(None), CiCommit.data[UPLOADED_ARTIFACTS].astext.in_(folders)).all()
+  for ci_commit in sorted(commits, key=lambda c: c.id):
+    folder = ci_commit.uploaded_artifacts_dir
+    if folder is None:
+      continue
+    folder = normalize(str(folder))
+    relative = '' if path == folder else os.path.relpath(path, folder)
+    if relative.startswith('..'):
+      continue
+    bucket = buckets.of_url(ci_commit.storage_url, ci_commit.project_id)
+    if bucket is None:
+      return None
+    return BucketFile(bucket, buckets.key_of(ci_commit.storage_url, relative), relative, ci_commit.project_id, ci_commit.storage_url)
+  return None
 
 
 def merge_listing(path: str, listing: Optional[dict], max_entries: int) -> Optional[dict]:

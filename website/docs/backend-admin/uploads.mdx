@@ -224,11 +224,15 @@ one of the two.
 - When a run ends, the server lists what the bucket has for it, and records the size: storage usage counts what is
   there, not what clients say.
 - Deleting a run deletes its files in the bucket, unless the owners turned that off.
+- With a bucket **for commits' artifacts**, `qa save-artifacts` asks the same way and sends there everything but
+  the manifests, *qaboard.yaml* and the batch files, which the server reads. Batches download the rest from the
+  bucket with addresses signed for an hour, without a token. Deleting the artifacts deletes them there too.
 - It never changes a bucket's settings, never lists outside the folder, and never copies files between buckets.
 </details>
 
 **What your server still stores** for projects with a bucket: each run's log, metrics, series and manifest, and
-the commits' artifacts (`qa save-artifacts`). Logs are the part that grows: plan the uploads folder for them, and
+the commits' artifacts (`qa save-artifacts`) unless a bucket is connected for them (a bucket says what it is for:
+runs' files, artifacts, or both; buckets connected before are for runs). Logs are the part that grows: plan the uploads folder for them, and
 use the [retention rules](/docs/storage/deleting-old-data). Owners set the largest file their bucket takes, 5 GB at
 most.
 
@@ -267,6 +271,12 @@ The image server's image now has a delegate script (`/etc/qaboard-delegates.rb`)
 copy the `delegate_script`, `source.delegate` and `HttpSource` keys from ours. Cantaloupe answers every image with
 an error when the script it is told to load is missing.
 :::
+
+**Batches you start fetch the commit's artifacts** into a temporary folder their runs write in. Set
+`QABOARD_ARTIFACTS_CACHE` to a lasting folder where they run (the server's container with the local runner; a folder
+of the node, mounted in the pods, on Kubernetes): the files are then kept there by SHA-256, and the next batches of
+the commit on that machine copy them instead of downloading them again. Nothing is removed from it: clean it with
+your own rules, e.g. files not read for a month.
 
 ## Mount object storage on the server: S3, GCS, Azure Blob {/* #object-storage */}
 The server's own storage is a file system: it writes each file under a temporary name and renames it, appends to

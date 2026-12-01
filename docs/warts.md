@@ -505,8 +505,8 @@ Design and the list of what is left: `docs/design/bring-your-own-bucket.md` §5.
   tiles until they expire (as for the server's files; nothing purges Cantaloupe's cache).
 - **Missing bucket files** under a run's folder: the backend redirects anyway (it doesn't ask the bucket first),
   the bucket answers 404 (or 403 for credentials without `s3:ListBucket`), and Cantaloupe says the same.
-- **The server still stores** logs (also of finished runs), series, manifests and commits' artifacts for projects
-  with a bucket: `bring-your-own-bucket.md` §5 items 3 and 12.
+- **The server still stores** logs (also of finished runs), series and manifests for projects with a bucket, and
+  commits' artifacts unless a bucket is for them: `bring-your-own-bucket.md` §5 item 12.
 - **Exports and the storage scan read `Output.output_dir`**: bucket files aren't in exports to a folder (the export
   says so, `export_files.in_bucket_note`, rather than exporting less without a word), and the scan doesn't see them. Storage usage counts `data.storage` (the client's measure of all files) and doesn't
   split what the server holds from what the bucket holds.
@@ -523,6 +523,18 @@ Design and the list of what is left: `docs/design/bring-your-own-bucket.md` §5.
   bucket slows the end of runs (20 s timeout, 2 tries), then is skipped.
 - **Old clients' big files** cross the server and hold one of its threads during the copy to the bucket.
 - **No metric and no background re-test**: a key that stops working shows when runs fail, or when an owner clicks Test.
+- **Commits' artifacts in a bucket** (December 2026):
+  - The server keeps what it reads (qaboard.yaml, manifests, the files `inputs.batches` matches, the entrypoint),
+    decided from the commit's qaboard.yaml when each file is sent. A batch file added to `inputs.batches` later
+    (the project's qaboard.yaml used for a commit without one) may be in the bucket: Run Tests says it's missing.
+  - Listing the tests of a project with its own `iter_inputs`, on servers that run projects' code, runs in the
+    server's copy of the artifacts, which lacks the bucket's files: imports of code in the bucket fail there.
+  - `GET .../artifacts` and `CiCommit.artifacts_status` list the commit's prefix in the bucket each time (one request
+    per 1000 files): a slow bucket slows the Run Tests form and the listing.
+  - The cache of files by SHA-256 (`$QABOARD_ARTIFACTS_FILES`) is never cleaned by QA-Board, and batches copy from it
+    (no hardlinks or reflinks): large builds cost a local copy per batch.
+  - A bucket for both runs and artifacts has one `delete` flag and one largest file for both.
+  - Signed download URLs last an hour: a batch whose downloads take longer fails on the last files, and is started again.
 - **The chart and docker compose weren't run** with these changes: the proxy's `resolver` comes from the pod's or
   container's `/etc/resolv.conf` (`configure.sh`); check `helm-e2e` and the compose smoke tests.
 

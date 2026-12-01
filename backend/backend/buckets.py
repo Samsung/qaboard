@@ -13,6 +13,8 @@ Design, threat model and what's next (quotas): docs/design/bring-your-own-bucket
   no CORS to set up on the bucket.
 - **Who**: a project's owners connect a bucket for their project (and its sub-projects), admins for a group or for
   everyone ("*"). The most specific one takes a project's new runs; the others stay to read the runs already there.
+- **What for** (`purposes`): runs' files, commits' artifacts (`qa save-artifacts`, api/commit_artifacts.py), or both.
+  Rows from before purposes are for runs: a project's artifacts move to a bucket only when its owners say so.
 - **Credentials**: an access key (encrypted, backend/encryption.py, never sent back), or an IAM role the server
   assumes with an external id it chose (AWS), or the server's own identity (admins only: owners could otherwise make
   the server read buckets they can't).
@@ -68,6 +70,8 @@ MAX_PLANNED_FILES = 1000
 INDEX_FILES = frozenset({'log.txt', 'series.jsonl', 'media.jsonl', 'series.json', 'run.json', 'metrics.json',
                          'manifest.outputs.json', 'manifest.inputs.json'})
 PROVIDERS = ('aws', 'r2', 's3')
+# What a bucket takes: runs' files, commits' artifacts. One enabled bucket per scope and purpose
+PURPOSES = ('runs', 'artifacts')
 CREDENTIALS = ('keys', 'role', 'server')
 BUCKET_NAME = re.compile(r'[a-z0-9][a-z0-9.\-_]{1,61}[a-z0-9]')
 REGION = re.compile(r'[a-z0-9][a-z0-9\-]{0,30}')
@@ -154,6 +158,7 @@ class Bucket:
   secret_encrypted: Optional[str] = field(default=None, repr=False)
   enabled: bool = True
   version: str = ''  # changes when the row does: clients are cached per version
+  purposes: Tuple[str, ...] = ('runs',)
 
   @property
   def name(self) -> str:
@@ -191,7 +196,25 @@ def invalidate() -> None:
 
 def of_row(row) -> Bucket:
   return Bucket(id=row.id, scope=row.scope, url=row.url, options=dict(row.options or {}), secret_encrypted=row.secret_encrypted,
-                enabled=bool(row.enabled), version=str(row.updated_at))
+                enabled=bool(row.enabled), version=str(row.updated_at), purposes=purposes_of(row))
+
+
+def purposes_of(row) -> Tuple[str, ...]:
+  """What a row takes, in PURPOSES' order: rows from before purposes take runs"""
+  value = getattr(row, 'purposes', None)
+  found = tuple(p for p in PURPOSES if isinstance(value, (list, tuple)) and p in value)
+  return found or ('runs',)
+
+
+def clean_purposes(value, existing=None) -> List[str]:
+  """What the form says a bucket is for: a non-empty list of PURPOSES. Not sent: what the row had, else runs"""
+  if value is None:
+    return list(purposes_of(existing) if existing is not None else ('runs',))
+  if isinstance(value, str):
+    value = [value]
+  if not isinstance(value, (list, tuple)) or not value or any(p not in PURPOSES for p in value):
+    raise BucketError("What is the bucket for? `purposes` is a list of \"runs\" (runs' files) and \"artifacts\" (commits' artifacts, `qa save-artifacts`).")
+  return [p for p in PURPOSES if p in value]
 
 
 def buckets() -> Tuple[Bucket, ...]:
@@ -218,11 +241,14 @@ def covers(scope: str, project_id: str) -> int:
   return matches(scope, project_id.strip('/'))
 
 
-def for_project(project_id: str) -> Optional[Bucket]:
-  """Where the big files of the project's new runs go: the most specific enabled bucket, None for the server's storage"""
+def for_project(project_id: str, purpose: str = 'runs') -> Optional[Bucket]:
+  """
+  Where the big files of the project's new runs go (or with `purpose="artifacts"`, its commits' new artifacts): the
+  most specific enabled bucket for that purpose, None for the server's storage
+  """
   if policy() == 'off' or not project_id:
     return None
-  scored = [(covers(b.scope, project_id), b.id or 0, b) for b in buckets() if b.enabled]
+  scored = [(covers(b.scope, project_id), b.id or 0, b) for b in buckets() if b.enabled and purpose in b.purposes]
   scored = [s for s in scored if s[0]]
   return max(scored, key=lambda s: s[:2])[2] if scored else None
 
@@ -717,6 +743,33 @@ def runs_in(row) -> int:
   return Output.query.filter(Output.storage_url.startswith(row.url, autoescape=True)).count()
 
 
+def commits_in(row) -> int:
+  """How many commits say their artifacts are in a bucket"""
+  from .models import CiCommit
+  return CiCommit.query.filter(CiCommit.storage_url.startswith(row.url, autoescape=True)).count()
+
+
+def _take_over(row, purposes, record: Callable) -> None:
+  """
+  One enabled bucket per scope and purpose: the scope's other enabled buckets stop taking what `row` now takes. They
+  keep their other purposes, and are disabled when none is left. They stay, to read what is already there.
+  """
+  from .models import Bucket as Row
+  for other in Row.query.filter(Row.scope == row.scope, Row.id != row.id, Row.enabled.is_(True)).all():
+    had = list(purposes_of(other))
+    left = [p for p in had if p not in purposes]
+    if left == had:
+      continue
+    if left:
+      other.purposes = left
+      changes = {"purposes": {"from": had, "to": left}}
+    else:
+      other.enabled = False
+      changes = {"enabled": {"from": True, "to": False}}
+    record('bucket.update', target_type='bucket', target_id=other.id, target_label=other.url, project_id=_project(row.scope),
+           changes=changes, meta={"scope": row.scope, "replaced_by": row.url, "purposes": list(purposes)})
+
+
 def save(scope: str, body: dict, user: Optional[str] = None, admin: bool = False, row=None, record: Optional[Callable] = None):
   """
   Connects a bucket for `scope` (or changes `row`), after testing it: (row, the test's result). Not saved when the test
@@ -728,6 +781,7 @@ def save(scope: str, body: dict, user: Optional[str] = None, admin: bool = False
   scope = check_scope(scope)
   existing = dict(row.options or {}) if row is not None else None
   options = clean_options(body, existing, admin=admin, scope=scope)
+  purposes = clean_purposes(body.get('purposes'), row)
   secret = body.get('secret_access_key')
   if options['credentials'] == 'keys':
     if secret is not None and not isinstance(secret, str):
@@ -748,7 +802,7 @@ def save(scope: str, body: dict, user: Optional[str] = None, admin: bool = False
     return None, result
   encrypted = encryption.encrypt(secret) if secret else None
   if row is None:
-    row = Row(scope=scope, url=url, options=options, secret_encrypted=encrypted, enabled=True, status=result, created_by=user)
+    row = Row(scope=scope, url=url, options=options, secret_encrypted=encrypted, enabled=True, status=result, created_by=user, purposes=purposes)
     db_session.add(row)
     db_session.flush()
     action, changes = 'bucket.create', None
@@ -758,46 +812,50 @@ def save(scope: str, body: dict, user: Optional[str] = None, admin: bool = False
       changes["secret_access_key"] = {"from": "(hidden)", "to": "(changed)"}
     if not row.enabled:
       changes["enabled"] = {"from": False, "to": True}
-    row.options, row.secret_encrypted, row.status, row.enabled = options, encrypted, result, True
+    if list(purposes_of(row)) != purposes:
+      changes["purposes"] = {"from": list(purposes_of(row)), "to": purposes}
+    row.options, row.secret_encrypted, row.status, row.enabled, row.purposes = options, encrypted, result, True, purposes
     row.updated_at = clock.utcnow()
     action = 'bucket.update'
-  # one bucket per scope takes the new runs
-  for other in Row.query.filter(Row.scope == scope, Row.id != row.id, Row.enabled.is_(True)).all():
-    other.enabled = False
-    (record or audit)('bucket.update', target_type='bucket', target_id=other.id, target_label=other.url, project_id=_project(scope),
-           changes={"enabled": {"from": True, "to": False}}, meta={"scope": scope, "replaced_by": url})
+  # one bucket per scope and purpose takes the new files
+  _take_over(row, purposes, record or audit)
   if action == 'bucket.create' or changes:
     (record or audit)(action, target_type='bucket', target_id=row.id, target_label=url, project_id=_project(scope),
-           **({"changes": changes} if changes else {}), meta={"scope": scope, **{k: options.get(k) for k in ('provider', 'region', 'endpoint', 'credentials') if options.get(k)}})
+           **({"changes": changes} if changes else {}), meta={"scope": scope, "purposes": purposes, **{k: options.get(k) for k in ('provider', 'region', 'endpoint', 'credentials') if options.get(k)}})
   invalidate()
   return row, result
 
 
 def set_enabled(row, enabled: bool, record: Optional[Callable] = None) -> None:
-  """Whether the scope's new runs go to the bucket. Its runs stay readable either way"""
-  from .models import Bucket as Row
+  """Whether the scope's new runs (or artifacts: its purposes) go to the bucket. What is there stays readable either way"""
   from .audit import audit
   if bool(row.enabled) == enabled:
     return
   if enabled:
-    for other in Row.query.filter(Row.scope == row.scope, Row.id != row.id, Row.enabled.is_(True)).all():
-      other.enabled = False
+    _take_over(row, purposes_of(row), record or audit)
   row.enabled = enabled
   (record or audit)('bucket.update', target_type='bucket', target_id=row.id, target_label=row.url, project_id=_project(row.scope),
-                    changes={"enabled": {"from": not enabled, "to": enabled}}, meta={"scope": row.scope})
+                    changes={"enabled": {"from": not enabled, "to": enabled}}, meta={"scope": row.scope, "purposes": list(purposes_of(row))})
   invalidate()
 
 
 def remove(row, force: bool = False, record: Optional[Callable] = None) -> int:
-  """Forgets a bucket, not its files. Refused while runs are in it, unless `force`: the web app couldn't show their files"""
+  """
+  Forgets a bucket, not its files. Refused while runs or commits' artifacts are in it, unless `force`: the web app
+  couldn't show their files, and batches couldn't fetch the artifacts
+  """
   from backend import db_session
   from .audit import audit
   runs = runs_in(row)
+  commits = commits_in(row)
   if runs and not force:
     raise BucketError(f"{runs} runs have files in {row.url}: QA-Board couldn't show them anymore. Stop sending new runs there instead, "
                       "or remove it anyway.", 'has_runs', 409)
+  if commits and not force:
+    raise BucketError(f"{commits} commits have their artifacts in {row.url}: QA-Board couldn't start batches from them anymore. Stop "
+                      "sending new artifacts there instead, or remove it anyway.", 'has_runs', 409)
   (record or audit)('bucket.delete', target_type='bucket', target_id=row.id, target_label=row.url, project_id=_project(row.scope),
-                    meta={"scope": row.scope, "runs": runs})
+                    meta={"scope": row.scope, "runs": runs, "commits": commits})
   db_session.delete(row)
   invalidate()
   return runs
@@ -816,13 +874,14 @@ def _project(scope: str) -> Optional[str]:
   return None if scope == '*' or scope.endswith('/') else scope
 
 
-def serialize(row, runs: Optional[int] = None) -> dict:
+def serialize(row, runs: Optional[int] = None, commits: Optional[int] = None) -> dict:
   options = dict(row.options or {})
   return {
     "id": row.id,
     "scope": row.scope,
     "url": row.url,
     "enabled": bool(row.enabled),
+    "purposes": list(purposes_of(row)),
     **{key: options[key] for key in OPTION_KEYS if key in options},
     "checksums": options.get('checksums', True) is not False,
     "delete": options.get('delete', True) is not False,
@@ -835,6 +894,7 @@ def serialize(row, runs: Optional[int] = None) -> dict:
     "created_at": row.created_at.isoformat() + 'Z' if isinstance(row.created_at, datetime.datetime) else None,
     "updated_at": row.updated_at.isoformat() + 'Z' if isinstance(row.updated_at, datetime.datetime) else None,
     **({"runs": runs} if runs is not None else {}),
+    **({"commits": commits} if commits is not None else {}),
   }
 
 

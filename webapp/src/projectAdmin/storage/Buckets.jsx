@@ -164,8 +164,21 @@ const form_of = (bucket, server) => {
     // null: the most a bucket takes (server.max_object_size)
     max_file_size: bucket?.max_file_size ?? null,
     addressing: bucket?.addressing ?? '',
+    // runs' files, commits' artifacts, or both: buckets from before purposes are for runs
+    purposes: bucket?.purposes ?? ['runs'],
   };
 };
+
+// What a bucket is for, as the form's choice and back: "runs", "artifacts" or "both"
+export const purpose_choice = purposes => purposes?.includes('artifacts') ? (purposes.includes('runs') ? 'both' : 'artifacts') : 'runs';
+const purposes_of_choice = choice => choice === 'both' ? ['runs', 'artifacts'] : [choice];
+// "runs", "artifacts", "runs and artifacts": what a bucket receives
+export const purpose_text = bucket => ({ runs: 'runs', artifacts: 'artifacts', both: 'runs and artifacts' })[purpose_choice(bucket.purposes)];
+const purposes = [
+  { value: 'runs', label: "Runs' files", help: <>What <code>qa run</code> and the SDK send.</> },
+  { value: 'artifacts', label: "Commits' artifacts", help: <>What <code>qa save-artifacts</code> sends: the code and binaries batches started from QA-Board run. They usually need to stay longer than runs' files.</> },
+  { value: 'both', label: "Both" },
+];
 
 // What the server gets. A secret left empty isn't sent: the server keeps the one it has.
 export const body_of = (scope, form, bucket) => {
@@ -185,6 +198,7 @@ export const body_of = (scope, form, bucket) => {
     checksums: form.checksums,
     delete: form.delete,
     ...(form.max_file_size != null ? { max_file_size: form.max_file_size } : {}),
+    purposes: form.purposes,
   };
 };
 
@@ -270,7 +284,7 @@ export const BucketForm = ({ scope: given_scope, scopeEditable = false, server, 
       .then(data => {
         setTest(data?.test ?? null);
         if (!data?.saved) return;
-        showSuccess(editing ? `Saved ${data.bucket?.url ?? 'the bucket'}` : `Connected ${data.bucket?.url ?? 'the bucket'}: new runs send their files there`);
+        showSuccess(editing ? `Saved ${data.bucket?.url ?? 'the bucket'}` : `Connected ${data.bucket?.url ?? 'the bucket'}: new ${purpose_text(form)} go there`);
         onSaved?.(data);
         onClose();
       })
@@ -301,6 +315,17 @@ export const BucketForm = ({ scope: given_scope, scopeEditable = false, server, 
       >
         <InputGroup id="bucket-scope" value={scope} onChange={e => { setScope(e.target.value); setTest(null); setError(null); }} placeholder="team-a/" className={Classes.MONOSPACE_TEXT} spellCheck={false} autoFocus/>
       </FormGroup>}
+
+      <FormGroup label="What this bucket is for" labelFor="bucket-purpose" helperText={purpose_choice(form.purposes) === 'runs'
+        ? <>Commits' artifacts stay where they are: on the QA-Board server, unless another bucket takes them.</>
+        : <>The manifests, qaboard.yaml and the batch files stay on the server, which reads them. Artifacts already saved stay where they are.</>}>
+        <RadioGroup name="bucket-purpose" aria-label="What this bucket is for" inline selectedValue={purpose_choice(form.purposes)} onChange={e => update({ purposes: purposes_of_choice(e.currentTarget.value) })}>
+          {purposes.map(purpose => <Radio key={purpose.value} value={purpose.value} label={purpose.label}/>)}
+        </RadioGroup>
+        {purposes.find(purpose => purpose.value === purpose_choice(form.purposes))?.help && <p className={`${Classes.TEXT_MUTED} qa-note`} style={{ margin: 0 }}>
+          {purposes.find(purpose => purpose.value === purpose_choice(form.purposes)).help}
+        </p>}
+      </FormGroup>
 
       <Step>
         <Legend number={1}>Where is the bucket?</Legend>
@@ -410,7 +435,7 @@ export const BucketForm = ({ scope: given_scope, scopeEditable = false, server, 
         <Step aria-label="Advanced">
           <Switch checked={form.checksums} onChange={e => update({ checksums: e.target.checked })} label="Check uploads with SHA-256"/>
           <p className={`${Classes.TEXT_MUTED} qa-note`}>Turn it off only if the storage refuses checksums.</p>
-          <Switch checked={form.delete} onChange={e => update({ delete: e.target.checked })} label="QA-Board deletes the files of deleted runs"/>
+          <Switch checked={form.delete} onChange={e => update({ delete: e.target.checked })} label={purpose_choice(form.purposes) === 'runs' ? "QA-Board deletes the files of deleted runs" : purpose_choice(form.purposes) === 'artifacts' ? "QA-Board deletes the files of deleted artifacts" : "QA-Board deletes the files of deleted runs and artifacts"}/>
           <p className={`${Classes.TEXT_MUTED} qa-note`}>When off, the policy has no <code>s3:DeleteObject</code>: the bucket's lifecycle rules decide what goes.</p>
           <FormGroup label="Addressing style" labelFor="bucket-addressing">
             <HTMLSelect id="bucket-addressing" value={form.addressing} onChange={e => update({ addressing: e.target.value })} options={[
@@ -497,10 +522,15 @@ const credentials_text = bucket => bucket.credentials === 'role' ? <>role <span 
   : <>access key <span {...mono}>{bucket.access_key_id}</span></>;
 
 const runs_text = runs => `${runs ?? 0} run${runs === 1 ? '' : 's'}`;
+// what a bucket that receives nothing new is kept for: its runs, its commits' artifacts
+const kept_text = bucket => [
+  ...(bucket.purposes?.includes('runs') || bucket.runs ? [runs_text(bucket.runs)] : []),
+  ...(bucket.commits ? [`the artifacts of ${bucket.commits} commit${bucket.commits === 1 ? '' : 's'}`] : []),
+].join(' and ') || runs_text(0);
 
 export const BucketUse = ({ bucket }) => bucket.enabled
-  ? <Tag intent={Intent.SUCCESS} minimal icon="cloud-upload">Receives new runs</Tag>
-  : <Tag minimal icon="eye-open">Kept to read {runs_text(bucket.runs)}</Tag>;
+  ? <Tag intent={Intent.SUCCESS} minimal icon="cloud-upload">Receives new {purpose_text(bucket)}</Tag>
+  : <Tag minimal icon="eye-open">Kept to read {kept_text(bucket)}</Tag>;
 
 // The last test: when, and what failed
 export const BucketStatus = ({ status, compact = false }) => {
@@ -581,8 +611,8 @@ export const BucketList = ({ storage, admin = false, empty = null }) => {
     else showError(`The connection test of ${bucket.url} failed`);
   });
   const setEnabled = (bucket, enabled) => act(bucket, 'enabled', { enabled }, () => showSuccess(enabled
-    ? `New runs send their files to ${bucket.url}`
-    : `New runs don't go to ${bucket.url} anymore. Its runs stay readable.`));
+    ? `New ${purpose_text(bucket)} go to ${bucket.url}`
+    : `New ${purpose_text(bucket)} don't go to ${bucket.url} anymore. What is there stays readable.`));
 
   return <>
     {buckets.length === 0
@@ -594,7 +624,9 @@ export const BucketList = ({ storage, admin = false, empty = null }) => {
             <span className={`${Classes.MONOSPACE_TEXT} qa-bucket-url`}>{bucket.url}</span>
             <BucketUse bucket={bucket}/>
             {bucket.enabled && bucket.runs > 0 && <span className={Classes.TEXT_MUTED}>{runs_text(bucket.runs)}</span>}
+            {bucket.enabled && bucket.commits > 0 && <span className={Classes.TEXT_MUTED}>artifacts of {bucket.commits} commit{bucket.commits === 1 ? '' : 's'}</span>}
           </div>
+          <p className="qa-bucket-line">For: <strong>{({ runs: "runs' files", artifacts: "commits' artifacts", both: "runs' files and commits' artifacts" })[purpose_choice(bucket.purposes)]}</strong></p>
           <p className={`${Classes.TEXT_MUTED} qa-bucket-line`}>
             {provider_label(bucket.provider)}
             {bucket.endpoint && <> · <span {...mono}>{bucket.endpoint}</span></>}
@@ -612,8 +644,8 @@ export const BucketList = ({ storage, admin = false, empty = null }) => {
             <Button size="small" icon="exchange" text="Test" aria-label={`Test ${bucket.url}`} loading={busy === `${bucket.id}:test`} onClick={() => runTest(bucket)}/>
             <Button size="small" icon="edit" text="Edit" aria-label={`Edit ${bucket.url}`} onClick={() => setOpen(bucket)}/>
             {bucket.enabled
-              ? <Button size="small" icon="pause" text="Stop sending new runs here" loading={busy === `${bucket.id}:enabled`} onClick={() => setEnabled(bucket, false)}/>
-              : <Button size="small" icon="play" text="Send new runs here" loading={busy === `${bucket.id}:enabled`} onClick={() => setEnabled(bucket, true)}/>}
+              ? <Button size="small" icon="pause" text={`Stop sending new ${purpose_text(bucket)} here`} loading={busy === `${bucket.id}:enabled`} onClick={() => setEnabled(bucket, false)}/>
+              : <Button size="small" icon="play" text={`Send new ${purpose_text(bucket)} here`} loading={busy === `${bucket.id}:enabled`} onClick={() => setEnabled(bucket, true)}/>}
             <Button size="small" variant="minimal" intent={Intent.DANGER} icon="disable" text="Disconnect" aria-label={`Disconnect ${bucket.url}`} onClick={() => setDisconnecting(bucket)}/>
           </div>}
         </li>)}
@@ -625,7 +657,7 @@ export const BucketList = ({ storage, admin = false, empty = null }) => {
       onClick={() => setOpen({})}
     />}
     {can_manage && buckets.some(bucket => bucket.enabled) && <p className={Classes.TEXT_MUTED} style={{ margin: '8px 0 0', fontSize: 12 }}>
-      One bucket at a time receives the new runs of {is_project_scope(scope) ? 'the project' : scope_text(scope)}: connecting another keeps this one to read its runs.
+      One bucket at a time receives the new runs of {is_project_scope(scope) ? 'the project' : scope_text(scope)}, and one its commits' new artifacts: connecting another for the same use keeps this one to read what it has.
     </p>}
     <BucketDialog open={open} onClose={() => setOpen(null)} scope={scope} server={server} admin={admin}/>
     <Disconnect scope={scope} bucket={disconnecting} onClose={() => setDisconnecting(null)}/>

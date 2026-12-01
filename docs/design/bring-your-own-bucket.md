@@ -1,6 +1,7 @@
 # Bring your own bucket: projects' files in object storage they own
 
-Status (2026-11-30): built, experimental, announced in the February 2027 notes. This implements option A of
+Status (2026-12-01): built, experimental, announced in the February 2027 notes. Commits' artifacts go to buckets
+too, by purpose (§5 item 3, done). This implements option A of
 `docs/design/ingest-upload-sdk.md` §4 ("If the server ever talks to object storage itself"), for what speaks S3's
 API. §1 is what exists and where, §2 the decisions, §3 the threat model, §4 what other tools do and what we took,
 §5 what is left, §6 the plan for quotas (designed, hooks built, nothing enforced).
@@ -31,7 +32,7 @@ browser  GET /iiif/2/<path%2Fimage.tiff>/... ─► nginx: who asks (/api/v1/fil
 
 | Piece | Where |
 |---|---|
-| The `buckets` table: `scope` (a project, `group/`, `*`), `url` (`s3://bucket/prefix/`), `options` (provider, region, endpoint, credentials kind, role, flags), `secret_encrypted`, `enabled`, `status` (the last test). `outputs.storage_url` | `backend/models/Bucket.py`, `models/Output.py`, migration `b8d0f2a4c6e9` |
+| The `buckets` table: `scope` (a project, `group/`, `*`), `url` (`s3://bucket/prefix/`), `purposes` (`runs`, `artifacts`), `options` (provider, region, endpoint, credentials kind, role, flags), `secret_encrypted`, `enabled`, `status` (the last test). `outputs.storage_url`, `ci_commits.storage_url` | `backend/models/Bucket.py`, `models/Output.py`, `models/CiCommit.py`, migrations `b8d0f2a4c6e9`, `3b861e145164` |
 | Everything about a bucket: who may (`policy`), which endpoints (`check_endpoint`), settings (`clean_options`), clients and role credentials (`client_for`), signing (`sign_upload`, `sign_download`), the connection test (`check`), the policies owners copy (`iam_policy`, `trust_policy`), listing, deleting a run's prefix, save/enable/remove with audit events | `backend/buckets.py` |
 | A run's files in a bucket, by their path under `/s/`: which run, which key (`find`), the file browser's listings (`merge_listing`), copies for the server's own readers (`local_copy`, a size-capped cache) | `backend/bucket_files.py` |
 | The API of Admin → Storage: list, preview (policies, no request leaves the server), test, save (tests first), enable/disable, remove; where a project's files go, for `qa doctor`; all buckets, for admins | `backend/api/project_storage.py` |
@@ -43,6 +44,8 @@ browser  GET /iiif/2/<path%2Fimage.tiff>/... ─► nginx: who asks (/api/v1/fil
 | The client: asks for a plan before whole files, sends planned files with `http_client.put_to_storage` (no token, no cookies, no redirects), shows what the storage said | `qaboard/upload.py` (`_plan`, `_put`), `qaboard/http_client.py` |
 | `qa doctor`: where the project's files go, and whether this machine reaches the bucket | `qaboard/doctor.py` `check_bucket` |
 | The web app: a project's Admin → Storage, Admin → Storage → Buckets | `webapp/src/projectAdmin/` |
+| Commits' artifacts in a bucket: where new ones go (`bucket_for_new_files`), what the server keeps (`server_keeps`), the plan (`POST .../artifacts/upload-plan`), files from older clients passed on, the listing with a signed GET per file (1 h), `/s/` reads for older clients (`bucket_files.find_artifact`), deletes (`CiCommit._delete_bucket_files`), the check before batches (`artifacts_status(elsewhere=)`) | `backend/api/commit_artifacts.py`, `bucket_files.py`, `models/CiCommit.py`, `artifacts.py` |
+| The client for artifacts: plans, sends to the bucket, downloads with `http_client.download_from_storage`; a cache of files by SHA-256 (`$QABOARD_ARTIFACTS_FILES`, `<$QABOARD_ARTIFACTS_CACHE>/files` in batches the server starts) | `qaboard/commit_artifacts.py`, `backend/artifacts.py` `cd_lines` |
 | The admission point of every stored byte, for quotas (§6): returns "yes" today | `backend/quotas.py` |
 | The dev server relays bucket files like nginx; `QABOARD_BUCKET_ENDPOINTS=http://127.0.0.1:5999 uv run scripts/dev.py up` with `moto_server -p 5999` tries it all locally | `docs-media/demo/local-stack/fileserver.py`, `scripts/dev.py` |
 | Tests: the API, runs, reads, deletes and scopes on moto (`backend/integration_tests/test_buckets.py`); the uploader against the fake server, which plans and plays the bucket (`tests/test_upload.py`, `tests/test_active_run.py`); `qa doctor` (`tests/test_doctor.py`); the web app's page; the delegate script run with `ruby`, and its signature checked against the backend's (`tests/test_cantaloupe_config.py`) | |
@@ -64,7 +67,12 @@ browser  GET /iiif/2/<path%2Fimage.tiff>/... ─► nginx: who asks (/api/v1/fil
 | Where the settings live | The boundary in the server's environment (`QABOARD_PROJECT_BUCKETS`, `QABOARD_BUCKET_ENDPOINTS`); the routing in the database, changed by owners | Same rule as storage roots and locations: a stolen session must not move the boundary. Owners type no endpoint: they choose among the listed ones |
 | qaboard.yaml | **No key for buckets** | Whoever can push a commit would move where a project's files go, and the file can't hold a secret. Admins who script use the API |
 | Saving | Always after the test passes; the test does what `qa` and the server will do (a signed PUT with checksum, a ranged GET, a list, a delete) | A bucket that is saved works. Each step that fails says what to fix |
-| Changing bucket | The bucket and prefix of a row never change. A new row takes the new runs (`enabled`, one per scope); the old one stays to read its runs. Removing a row with runs needs `force` | Runs store URLs: nothing is stranded, nothing is copied |
+| Changing bucket | The bucket and prefix of a row never change. A new row takes the new runs (`enabled`, one per scope and purpose); the old one stays to read its runs. Removing a row with runs or commits' artifacts needs `force` | Runs store URLs: nothing is stranded, nothing is copied |
+| What a bucket is for | `purposes`, a JSONB list on the row: `["runs"]` (the default, and every row from before), `["artifacts"]`, or both. Lookups for new files take the most specific enabled bucket of the scope for that purpose; reads (`of_url`) ignore purposes. Saving or enabling a row takes its purposes from the scope's other enabled rows: they keep the rest, and are disabled when nothing is left | Artifacts and runs' files want different policies (§5 item 3). A list on the same row keeps one form, one test, one secret for "both". A runs bucket never moves artifacts by surprise. Reads ignore purposes: a row that stops taking artifacts still serves those it has |
+| Which artifacts go to the bucket | All but what the server reads: every `qaboard.yaml`/`qatools.yaml`, `**/manifests/*.json`, the files the commit's `inputs.batches` match (same resolution as `api/tuning.py`: `location_from_spec`, globs per folder) and `project.entrypoint`; and files under the bucket's `inline_max`. No size rule of its own | Telling them apart is reliable: the server reads exactly these, found from the commit's qaboard.yaml that `qa save-artifacts` sends before the files. Runs' code (`.envrc`, `qa/`) is read by batches only, after they fetch |
+| Where a commit's artifacts are | `ci_commits.storage_url`, set by the server the first time a file of the commit goes to a bucket, never changed after. Files on the server win over the bucket's (the server's older copy of a file planned to the bucket is removed) | Like runs: changing the artifacts bucket strands nothing. A commit can have files in both (saved before the bucket, then again): the listing merges them |
+| Fetching artifacts | The listing gives a GET URL signed for each file in the bucket, for an hour (a batch downloads them all when it starts, slow links included); `qa fetch-artifacts` downloads them with no token and checks the SHA-256 the manifest lists. Older clients download `/s/<path>`: nginx's fallback finds the commit (`find_artifact`) | No proxy in the way for the bulk; the token never reaches the bucket |
+| A cache that lasts | Files by SHA-256 in `$QABOARD_ARTIFACTS_FILES` (batches: `<$QABOARD_ARTIFACTS_CACHE>/files` when the machine sets that); each batch still gets its own copy in a temporary folder, **copied** (checked while copying) from the cache | Runs write in their batch's copy (`ingest-upload-sdk.md` §1): a shared bundle, or hardlinks, would let a run change what the next batch runs. Copies cost local disk I/O, not downloads |
 | Deleting | Runs' objects are deleted with the runs; `delete: false` leaves that to the bucket's lifecycle rules (and removes `s3:DeleteObject` from the policy). A run that starts again removes its previous attempt's objects | Owners choose whether we may delete. Failures never block deleting the run (`data.bucket_left` says why) |
 | The library | boto3 | `ingest-upload-sdk.md` §4.4 named OpenDAL or obstore. For S3 only, boto3 has what we need that they don't make simple: STS role assumption, signing arbitrary headers into a URL, and moto to test against. `buckets.py` keeps to a few calls (sign, put, get, head, list, delete): GCS and Azure with their own APIs would be another implementation of them |
 | Self-hosted S3 for tests | moto, in process and as a server | CI needs no service. Not a quickstart default: the quickstart keeps the server's storage |
@@ -124,12 +132,13 @@ they can be appended to: [L+], not planned until that small volume is a problem.
 2. **Files over 5 GB** [L]: refused today (`max_file_size`). Multipart, with `ingest-upload-sdk.md` §3 item 8
    (parts): the plan's answer is per file, so a file can get a list of part URLs and a completion call without
    changing the rest; then `MAX_OBJECT_SIZE` and the form's choices go up.
-3. **Commit artifacts** (`qa save-artifacts`) stay on the server [M]: nothing about them changed. They are sent
-   file by file to the server's storage, and every batch the server starts (tuning, `qa batch --commit`) fetches
-   its own copy with `qa fetch-artifacts` into a temporary folder that is removed when it ends. Pods share a cache
-   by hash only when `QABOARD_ARTIFACTS_CACHE` points to a folder they share (`ingest-upload-sdk.md` §3 item 13).
-   To do: `GET .../artifacts` gives signed URLs, `fetch` downloads from the bucket, and a cache that lasts.
-   **Plan for a bucket of their own.** Artifacts and runs' files want different policies: artifacts are small in
+3. **Commit artifacts** (`qa save-artifacts`): **done** (2026-12, §1, §2), as planned below. What's left: the
+   server lists the tests of projects with their own `iter_inputs` in its copy of the artifacts, which lacks the
+   bucket's files (warts.md); the cache of files by SHA-256 is never cleaned by QA-Board; the form's "largest
+   file" and `delete` are per bucket, so a bucket for both shares them; moto checks neither signatures nor signed
+   headers, so the tests can't show that the storage refuses another size or hash (the runs' tests have the same
+   limit); the generated policy is the same for both purposes (the open question below).
+   **The plan, as built.** Artifacts and runs' files want different policies: artifacts are small in
    number, read by every batch of their commit, and must outlive the runs (tuning a commit months later needs its
    binaries); runs' files are many, read by people, and are what retention rules delete first. Sites we've seen need
    several policies. So a bucket row gets a **purpose** (`runs`, `artifacts`, or both: today's rows are `runs`), and

@@ -186,6 +186,7 @@ NOT_AUDITED = {
   # Auditing each call would flood the log.
   'commit.py:api_ci_commit': "ingest: CI says which commit it builds",
   'commit_artifacts.py:upload_commit_artifact': "ingest: a commit's artifacts",
+  'commit_artifacts.py:plan_commit_artifacts': "ingest: where a commit's artifacts go; remembers the bucket, nothing else changes",
   'batch.py:update_batch': "ingest: `qa batch` says which batch it runs",
   'batch.py:append_submission_log': "ingest: a batch's log, only with the batch's own token",
   'outputs.py:new_output_webhook': "ingest: a run's results",

@@ -146,6 +146,9 @@ def test_a_batch_token_is_refused_outside_of_its_batch(logged_in, make_client, u
   assert mine.status_code == 200, mine.get_json()
   mine = mine.get_json()["id"]
   assert client.put(f"/api/v1/output/{mine}/files/log.txt", headers=bearer(secret), data=b"x").status_code == 200
+  # and asks where its big files go (its project's bucket, if any)
+  plan = client.post(f"/api/v1/output/{mine}/upload-plan", headers=bearer(secret), json={"files": []})
+  assert plan.status_code == 200 and plan.get_json() == {"direct": False}, plan.get_json()
   assert client.patch(f"/api/v1/output/{mine}/progress", headers=bearer(secret), json={"metrics": {"loss": 1}}).status_code == 200
   assert client.post('/api/v1/batch/', headers=bearer(secret), json=commit_payload(batch_label="tuning")).status_code == 200
   assert client.post('/api/v1/commit/', headers=bearer(secret), json=commit_payload()).status_code == 200
@@ -165,6 +168,7 @@ def test_a_batch_token_is_refused_outside_of_its_batch(logged_in, make_client, u
   # artifacts: batches only fetch them
   url = f"/api/v1/commit/{SHA}/artifacts/files/qaboard.yaml?project={PROJECT}"
   assert refused(client.put(url, headers={**bearer(secret), "X-Content-SHA256": "0" * 64}, data=b"x"))
+  assert refused(client.post(f"/api/v1/commit/{SHA}/artifacts/upload-plan?project={PROJECT}", headers=bearer(secret), json={"files": []}))
   # nor anything else that changes the project, even what the user could do
   assert refused(client.post('/api/v1/project/access/requests', headers=bearer(secret), json={"project": PROJECT, "role": "maintainer"}))
   assert refused(client.post('/api/v1/batch/stop', headers=bearer(secret), json={"id": 1}))

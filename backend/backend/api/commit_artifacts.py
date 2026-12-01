@@ -11,12 +11,20 @@ files and the binaries the CI built.
 - Pods and machines without that folder fetch them (`qa fetch-artifacts`, qaboard/commit_artifacts.py): GET
   /api/v1/commit/<commit>/artifacts?project=<project> lists the files with their SHA-256, and the hash of the whole
   that clients cache them by; the files are downloaded from the storage's URL (/s/..., with its access checks).
+- When the project connected a bucket for artifacts (backend/buckets.py, purpose "artifacts"), `qa save-artifacts`
+  asks where each file goes (POST .../artifacts/upload-plan) and sends most of them there with URLs signed for one
+  file, its size and its SHA-256; the commit remembers where (ci_commits.storage_url). The server keeps the manifests
+  and the files it reads itself (`server_keeps`: qaboard.yaml, the batch files, the entrypoint). The listing gives a
+  short-lived signed URL for each file in the bucket: pods download them from there, without our token.
+  Design: docs/design/bring-your-own-bucket.md.
 """
+import fnmatch
 import logging
 import os
 import re
 import time
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+from typing import Optional
 
 from flask import request, jsonify, g
 from sqlalchemy.orm.attributes import flag_modified
@@ -26,8 +34,8 @@ from ..access import invalid_project
 from .auth import is_authorized_user, ingest_access, forbidden_project
 from ..actor import batch_token_refused
 from ..models import CiCommit
-from ..artifacts import UPLOADED_ARTIFACTS, manifests, read_manifest
-from .. import locations, uploads, tokens
+from ..artifacts import CONFIG_NAMES, UPLOADED_ARTIFACTS, manifests, read_manifest
+from .. import buckets, locations, quotas, uploads, tokens
 from ..uploads import FULL_COMMIT_ID
 from qaboard.api import dir_to_url
 from qaboard.commit_artifacts import bundle_hash, sha256_of
@@ -35,15 +43,21 @@ from qaboard.conventions import Reason
 
 logger = logging.getLogger(__name__)
 
+# How long the URLs that read artifacts in a bucket work: a batch downloads them all when it starts, through slow links too
+DOWNLOAD_URL_LIFETIME = 3600
+
 
 def find_commit(project_id, hexsha):
   return CiCommit.query.filter(CiCommit.project_id == project_id, CiCommit.hexsha == hexsha).one_or_none()
 
 
-def uploaded_files(ci_commit) -> dict:
+def uploaded_files(ci_commit, in_bucket: Optional[dict] = None) -> dict:
   """
   {path in the repository: {"sha256", "size", "executable"}} for the files the commit's manifests list, that exist.
   Paths are checked like the deletion checks them: never out of the folder.
+  `in_bucket`: {path: size} of the commit's objects in its bucket (bucket_objects): the files the manifests list that
+  aren't on the server but are there, with "bucket": true. Their SHA-256 is the manifest's: the bucket checked it
+  when they were sent.
   """
   root = ci_commit.repo_artifacts_dir
   files = {}
@@ -60,10 +74,14 @@ def uploaded_files(ci_commit) -> dict:
       if relative.startswith(('/', '..')) or relative == '.' or relative in files:
         continue
       file = root / relative
+      info = info if isinstance(info, dict) else {}
       if not file.is_file() or file.is_symlink():
+        posix = Path(relative).as_posix()
+        sha256 = info.get('sha256')
+        if in_bucket and posix in in_bucket and isinstance(sha256, str) and re.fullmatch(r'[0-9a-f]{64}', sha256):
+          files[posix] = {"sha256": sha256, "size": in_bucket[posix], "executable": info.get('executable') is True, "bucket": True}
         continue
       stat = file.stat()
-      info = info if isinstance(info, dict) else {}
       sha256 = info.get('sha256')
       # The SHA-256 `qa save-artifacts` listed, unless the file changed since the manifest was written: sent again
       # with another group, or by a save that failed before its manifest. Else, or restored by the server, we hash it.
@@ -75,39 +93,209 @@ def uploaded_files(ci_commit) -> dict:
   return dict(sorted(files.items()))
 
 
+# ==========================================
+# Artifacts in a bucket
+def artifacts_storage_url(bucket: buckets.Bucket, project_id: str, hexsha: str) -> str:
+  """Where a commit's artifacts go in a bucket: the same path as their folder on the server (uploads.commit_artifacts_dir), from its root"""
+  relative = PurePosixPath(project_id.strip('/'), uploads.RUNS_FOLDER, *uploads.commit_folder(hexsha).parts, uploads.ARTIFACTS_FOLDER)
+  return buckets.run_storage_url(bucket, relative.as_posix())
+
+
+def commit_bucket(ci_commit) -> Optional[buckets.Bucket]:
+  """The bucket that has the commit's artifacts, None when they are all on the server. Raises BucketError when it isn't connected anymore"""
+  if not ci_commit.storage_url:
+    return None
+  bucket = buckets.of_url(ci_commit.storage_url, ci_commit.project_id)
+  if bucket is None:
+    raise buckets.BucketError(f"The bucket that has the artifacts of {ci_commit.hexsha[:8]} isn't connected anymore ({ci_commit.storage_url}): "
+                              "ask the project's owners (Admin → Storage).", Reason.BUCKET_REFUSED, 409)
+  return bucket
+
+
+def bucket_for_new_files(ci_commit) -> Optional[buckets.Bucket]:
+  """
+  Where the commit's new artifacts go: where they already are, else the project's bucket for artifacts (remembered in
+  ci_commits.storage_url: the caller commits), else None for the server. A bucket for runs alone never takes them.
+  """
+  bucket = commit_bucket(ci_commit)
+  if bucket is not None:
+    return bucket
+  bucket = buckets.for_project(ci_commit.project_id, 'artifacts')
+  if bucket is not None:
+    ci_commit.storage_url = artifacts_storage_url(bucket, ci_commit.project_id, ci_commit.hexsha)
+  return bucket
+
+
+def bucket_objects(ci_commit, bucket: buckets.Bucket) -> dict:
+  """{path in the repository: size} of what the bucket has of the commit's artifacts"""
+  prefix = buckets.key_of(ci_commit.storage_url)
+  return {item['key'][len(prefix):]: item['size'] for item in buckets.list_objects(bucket, prefix) if 'key' in item}
+
+
+def _matches(path: str, pattern: str) -> bool:
+  """Whether a path matches a pattern like glob.glob does: "*" in one folder, the same number of folders"""
+  parts, pattern_parts = path.split('/'), [p for p in pattern.split('/') if p not in ('', '.')]
+  return len(parts) == len(pattern_parts) and all(fnmatch.fnmatchcase(part, p) for part, p in zip(parts, pattern_parts))
+
+
+def server_keeps(ci_commit, path: str) -> bool:
+  """
+  Whether one of the commit's artifacts stays on the server whatever its bucket: what the server reads itself. Its
+  manifests (what the commit has), every qaboard.yaml (the projects' settings: artifacts.artifacts_status), the batch
+  files of `inputs.batches` and the entrypoint (the tests of a batch, Run Tests: api/tuning.py), found like
+  api/tuning.py finds them, from the commit's qaboard.yaml. The rest, code and binaries, only batches read: they fetch it.
+  """
+  path = PurePosixPath(path).as_posix()
+  parts = path.split('/')
+  if parts[-1] in CONFIG_NAMES or (len(parts) >= 2 and parts[-2] == 'manifests' and parts[-1].endswith('.json')):
+    return True
+  from .tuning import commit_qaboard_config, commit_interpolation_vars
+  from qaboard.conventions import location_from_spec
+  config = commit_qaboard_config(ci_commit) or {}
+  inputs = config.get('inputs') if isinstance(config.get('inputs'), dict) else {}
+  specs = inputs.get('groups', inputs.get('batches')) or []
+  specs = specs if isinstance(specs, (list, tuple)) else [specs]
+  for spec in specs:
+    try:
+      location = os.path.normpath(str(location_from_spec(spec, commit_interpolation_vars(ci_commit.project))))
+    except Exception:
+      continue
+    if location == path or ('*' in location or '?' in location or '[' in location) and _matches(path, location):
+      return True
+  entrypoint = (config.get('project') or {}).get('entrypoint') if isinstance(config.get('project'), dict) else None
+  return bool(entrypoint) and os.path.normpath(str(entrypoint)) == path
+
+
+def remove_server_copy(ci_commit, relative: str) -> None:
+  """A file that now goes to the bucket: the server's older copy would be read instead of it"""
+  directory = ci_commit.uploaded_artifacts_dir
+  if directory is None:
+    return
+  file = directory / relative
+  try:
+    if file.is_file() and not file.is_symlink():
+      file.unlink()
+  except OSError as e:
+    logger.warning("Could not remove the previous copy of %s: %s", file, e)
+
+
+def check_sender(commit_id: str, project_id: Optional[str]):
+  """(the commit, who sends it, None) or (None, None, the response that refuses): who may send a commit's artifacts"""
+  if error := invalid_project(project_id):
+    return None, None, error
+  if not isinstance(commit_id, str) or not FULL_COMMIT_ID.fullmatch(commit_id):
+    return None, None, (jsonify({"error": "Artifacts are saved for a git commit, named by its full id (40 hexadecimal characters).", "reason": Reason.INVALID_COMMIT}), 400)
+  # who can't see the project doesn't learn whether the commit exists
+  if not is_authorized_user(None, project_id):
+    return None, None, forbidden_project(project_id)
+  submitted_by, error = ingest_access(project_id, require_token=True)
+  if error:
+    return None, None, error
+  # batches only fetch them (`qa fetch-artifacts`): a batch's token can't change what other batches run
+  if tokens.is_batch_token(getattr(g.get('actor'), 'token', None)):
+    return None, None, batch_token_refused("send a commit's artifacts")
+  if not uploads.enabled(project_id):
+    return None, None, (jsonify({"error": uploads.disabled_message(), "reason": Reason.UPLOADS_DISABLED}), 400)
+  ci_commit = find_commit(project_id, commit_id)
+  if ci_commit is None:
+    return None, None, (jsonify({"error": f"QA-Board doesn't know the commit {commit_id} of {project_id}: send it first (POST /api/v1/commit/), as `qa save-artifacts` does.", "reason": Reason.UNKNOWN_COMMIT}), 404)
+  return ci_commit, (submitted_by or {}).get('user_name'), None
+
+
+@app.route("/api/v1/commit/<commit_id>/artifacts/upload-plan", methods=['POST'])
+@app.route("/api/v1/commit/<commit_id>/artifacts/upload-plan/", methods=['POST'])
+def plan_commit_artifacts(commit_id):
+  """
+  Where `qa save-artifacts` sends a commit's artifacts: {"files": [{"path", "size", "sha256"}]} (paths in the
+  repository) gets, for those that go to the project's bucket for artifacts, a URL to PUT each one to, signed for
+  that file, its size and its SHA-256:
+    {"direct": true, "max_file_size": ..., "expires_in": 3600, "files": {"<path>": {"url", "headers"}}, "refused": {"<path>": {"error", "reason"}}}
+  The files it doesn't list are sent to the server (PUT .../files/<path>), like the manifests, always.
+  {"direct": false} when the project has no bucket for artifacts. Same rules as sending the server a file.
+  """
+  ci_commit, submitted_by, error = check_sender(commit_id, request.args.get('project'))
+  if error:
+    return error
+  project_id = ci_commit.project_id
+  try:
+    bucket = bucket_for_new_files(ci_commit)
+  except buckets.BucketError as e:
+    return jsonify({"error": str(e), "reason": Reason.BUCKET_REFUSED}), e.status
+  if bucket is None:
+    return jsonify({"direct": False})
+  body = request.get_json(silent=True) or {}
+  files = body.get('files')
+  if not isinstance(files, list) or len(files) > buckets.MAX_PLANNED_FILES:
+    return jsonify({"error": f"`files` is a list of at most {buckets.MAX_PLANNED_FILES} {{path, size, sha256}}."}), 400
+  planned, refused_files, total = {}, {}, 0
+  try:
+    for file in files:
+      if not isinstance(file, dict) or isinstance(file.get('size'), bool) or not isinstance(file.get('size'), int) or file['size'] < 0:
+        return jsonify({"error": "Each file is {path, size, sha256}, with its size in bytes.", "reason": Reason.INVALID_SIZE}), 400
+      path, size, sha256 = file.get('path'), file['size'], file.get('sha256')
+      relative = uploads.clean_path(path).as_posix()
+      # pods check what they download against it
+      if not isinstance(sha256, str) or not re.fullmatch(r'[0-9a-fA-F]{64}', sha256):
+        return jsonify({"error": "`sha256` is the file's SHA-256, in hexadecimal: pods that fetch the artifacts check it.", "reason": Reason.DIGEST_REQUIRED}), 400
+      if server_keeps(ci_commit, relative) or size < bucket.inline_max:
+        continue
+      if size > bucket.max_file_size:
+        refused_files[path] = {"error": buckets.too_large_message(path, size, bucket.max_file_size), "reason": Reason.TOO_LARGE, "max_file_size": bucket.max_file_size}
+        continue
+      total += size
+      planned[path] = (relative, size, sha256.lower())
+    if refusal := quotas.admit(project_id, submitted_by, total, 'bucket'):
+      return jsonify({"error": refusal.message, "reason": Reason.QUOTA_EXCEEDED, **refusal.details}), 507
+    signed = {path: buckets.sign_upload(bucket, buckets.key_of(ci_commit.storage_url, relative), size, sha256)
+              for path, (relative, size, sha256) in planned.items()}
+  except uploads.UploadError as e:
+    db_session.rollback()
+    return jsonify({"error": str(e), "reason": e.reason, **e.details}), e.status
+  except buckets.BucketError as e:
+    db_session.rollback()
+    return jsonify({"error": str(e), "reason": Reason.BUCKET_REFUSED}), e.status if e.status >= 500 else 502
+  for relative, _, _ in planned.values():
+    remove_server_copy(ci_commit, relative)
+  db_session.add(ci_commit)
+  db_session.commit()
+  return jsonify({"direct": True, "max_file_size": bucket.max_file_size, "min_size": bucket.inline_max, "expires_in": buckets.UPLOAD_URL_LIFETIME,
+                  "files": signed, "refused": refused_files})
+
+
 @app.route("/api/v1/commit/<commit_id>/artifacts/files/<path:path>", methods=['PUT'])
 def upload_commit_artifact(commit_id, path):
   """
   Saves one of a commit's artifacts: `path` is its path in the repository (a subproject's files under its folder).
   The request's body is the file, `X-Content-SHA256` its SHA-256 (required). Sending a file again replaces it.
   The commit must exist (POST /api/v1/commit/ first). Always with a token that can send results to the project.
+  A file that belongs in the project's bucket for artifacts (clients that don't ask where files go: older `qa`) is
+  passed on to it, like runs' files (api/outputs.py upload_output_file).
   """
   if refused := uploads.unchecked_by_proxy(request.environ):
     return jsonify({"error": str(refused), "reason": refused.reason}), refused.status
   project_id = request.args.get('project')
-  if error := invalid_project(project_id):
-    return error
-  if not isinstance(commit_id, str) or not FULL_COMMIT_ID.fullmatch(commit_id):
-    return jsonify({"error": "Artifacts are saved for a git commit, named by its full id (40 hexadecimal characters).", "reason": Reason.INVALID_COMMIT}), 400
-  # who can't see the project doesn't learn whether the commit exists
-  if not is_authorized_user(None, project_id):
-    return forbidden_project(project_id)
-  _, error = ingest_access(project_id, require_token=True)
+  ci_commit, submitted_by, error = check_sender(commit_id, project_id)
   if error:
     return error
-  # batches only fetch them (`qa fetch-artifacts`): a batch's token can't change what other batches run
-  if tokens.is_batch_token(getattr(g.get('actor'), 'token', None)):
-    return batch_token_refused("send a commit's artifacts")
-  if not uploads.enabled(project_id):
-    return jsonify({"error": uploads.disabled_message(), "reason": Reason.UPLOADS_DISABLED}), 400
   if request.content_length is None:
     return jsonify({"error": "Send the file's size (Content-Length): chunked uploads aren't supported."}), 411
   sha256 = request.headers.get('X-Content-SHA256')
   if not sha256 or not re.fullmatch(r'[0-9a-fA-F]{64}', sha256):
     return jsonify({"error": "Send the file's SHA-256 (X-Content-SHA256): pods that fetch the artifacts check it.", "reason": Reason.DIGEST_REQUIRED}), 400
-  ci_commit = find_commit(project_id, commit_id)
-  if ci_commit is None:
-    return jsonify({"error": f"QA-Board doesn't know the commit {commit_id} of {project_id}: send it first (POST /api/v1/commit/), as `qa save-artifacts` does.", "reason": Reason.UNKNOWN_COMMIT}), 404
+  try:
+    relative = uploads.clean_path(path).as_posix()
+    bucket = bucket_for_new_files(ci_commit)
+  except uploads.UploadError as e:
+    return jsonify({"error": str(e), "reason": e.reason, **e.details}), e.status
+  except buckets.BucketError as e:
+    return jsonify({"error": str(e), "reason": Reason.BUCKET_REFUSED}), e.status
+  to_bucket = bucket is not None and not server_keeps(ci_commit, relative) and request.content_length >= bucket.inline_max
+  if to_bucket and request.content_length > bucket.max_file_size:
+    db_session.rollback()
+    return jsonify({"error": buckets.too_large_message(path, request.content_length, bucket.max_file_size), "reason": Reason.TOO_LARGE, "max_file_size": bucket.max_file_size}), 413
+  if refusal := quotas.admit(project_id, submitted_by, request.content_length, 'bucket' if to_bucket else 'server'):
+    db_session.rollback()
+    return jsonify({"error": refusal.message, "reason": Reason.QUOTA_EXCEEDED, **refusal.details}), 507
 
   # Where they are already: they stay there, even when the project's new runs go to another storage location since
   directory = ci_commit.uploaded_artifacts_dir
@@ -117,14 +305,28 @@ def upload_commit_artifact(commit_id, path):
     started = time.monotonic()
     size = uploads.save_file(directory, path, request.stream, request.content_length, sha256=sha256)
   except uploads.UploadError as e:
+    db_session.rollback()
     return jsonify({"error": str(e), "reason": e.reason, **e.details}), e.status
   logger.debug("Uploaded to the artifacts of %s %s: %s, %s bytes in %.1fs", project_id, commit_id, path, size, time.monotonic() - started)
+  if to_bucket:
+    # where files are never depends on who sent them: recent clients send them straight there (plan_commit_artifacts)
+    saved = directory / relative
+    try:
+      buckets.upload_file(bucket, buckets.key_of(ci_commit.storage_url, relative), saved)
+    except buckets.BucketError as e:
+      db_session.rollback()
+      return jsonify({"error": str(e), "reason": Reason.BUCKET_REFUSED}), e.status
+    finally:
+      try:
+        saved.unlink()
+      except OSError:
+        pass
   location = locations.location_of(directory)
   if (ci_commit.data or {}).get(UPLOADED_ARTIFACTS) != location:
     ci_commit.data = {**(ci_commit.data or {}), UPLOADED_ARTIFACTS: location}
     flag_modified(ci_commit, "data")
-    db_session.add(ci_commit)
-    db_session.commit()
+  db_session.add(ci_commit)
+  db_session.commit()
   return jsonify({"path": path, "size": size})
 
 
@@ -132,8 +334,9 @@ def upload_commit_artifact(commit_id, path):
 def get_commit_artifacts(commit_id):
   """
   The artifacts `qa save-artifacts` sent for a commit: {"files": {path: {"sha256", "size", "executable"}}, "hash", "url",
-  "subproject"}. Download each file from <server><url>/<path>. `hash` changes when any file does: clients cache the
-  files by it. `subproject`: where the project is in the repository ("" at its root).
+  "subproject"}. Download each file from <server><url>/<path>, or for files in the project's bucket, from their
+  "download" URL (signed for that file, for an hour: send it nothing of QA-Board's, no token). `hash` changes when any
+  file does: clients cache the files by it. `subproject`: where the project is in the repository ("" at its root).
   """
   if not FULL_COMMIT_ID.fullmatch(commit_id or ''):
     # a branch whose name ends with "/artifacts": the commit's results, as before this endpoint
@@ -151,7 +354,20 @@ def get_commit_artifacts(commit_id):
     return jsonify({"error": f"The artifacts of {commit_id[:8]} weren't sent to QA-Board: they are in a storage it shares with its runs, or weren't saved (`qa save-artifacts`).", "reason": Reason.NOT_UPLOADED}), 404
   if ci_commit.artifacts_deleted:
     return jsonify({"error": f"The artifacts of {commit_id[:8]} were deleted. Run `qa save-artifacts` on this commit again.", "reason": Reason.DELETED}), 404
-  files = uploaded_files(ci_commit)
+  in_bucket = None
+  try:
+    bucket = commit_bucket(ci_commit)
+    if bucket is not None:
+      in_bucket = bucket_objects(ci_commit, bucket)
+    files = uploaded_files(ci_commit, in_bucket)
+    for relative, info in files.items():
+      if info.pop('bucket', False):
+        info['download'] = buckets.sign_download(bucket, buckets.key_of(ci_commit.storage_url, relative), lifetime=DOWNLOAD_URL_LIFETIME)
+  except buckets.BucketError as e:
+    return jsonify({"error": str(e), "reason": Reason.BUCKET_REFUSED}), e.status
+  except Exception as e:
+    logger.warning("Could not list the artifacts of %s in %s: %s", ci_commit, ci_commit.storage_url, buckets.describe(e))
+    return jsonify({"error": f"The project's bucket ({ci_commit.storage_url}) can't be reached: {buckets.describe(e)}", "reason": Reason.BUCKET_REFUSED}), 502
   if not files:
     return jsonify({"error": f"No artifacts of {commit_id[:8]} are left: run `qa save-artifacts` on this commit again.", "reason": Reason.DELETED}), 404
   return jsonify({

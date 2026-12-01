@@ -57,19 +57,20 @@ const OwnersOnly = ({ project, error }) => <NonIdealState
   action={<Link to={project_admin_pages(project)[0].to}>See who has which role</Link>}
 />;
 
-// Where the files of the project's new runs go now
+// Where the files of the project's new runs go now, and its commits' new artifacts
 export const EffectiveStorage = ({ storage }) => {
-  const { effective } = storage;
-  return <section aria-label="Where new runs' files go">
-    <h4 className={Classes.HEADING}>Where new runs' files go</h4>
-    {effective
-      ? <p style={{ margin: 0, maxWidth: 760 }}>
-        <strong {...mono}>{effective.url}</strong>
-        {effective.inherited && <>
-          : set for {scope_text(effective.scope)} by the server's administrators. The project can connect its own bucket, which wins.
-        </>}
-      </p>
-      : <p style={{ margin: 0, maxWidth: 760 }}><strong>The QA-Board server's storage</strong>: {storage.buckets.length ? 'no bucket receives new runs' : 'no bucket is connected'}.</p>}
+  const { effective, effective_artifacts } = storage;
+  const where = (bucket, what) => bucket
+    ? <><strong {...mono}>{bucket.url}</strong>
+      {bucket.inherited && <>: set for {scope_text(bucket.scope)} by the server's administrators. The project can connect its own bucket, which wins</>}
+    </>
+    : <><strong>The QA-Board server's storage</strong>: {storage.buckets.length ? `no bucket receives new ${what}` : 'no bucket is connected'}</>;
+  return <section aria-label="Where new files go">
+    <h4 className={Classes.HEADING}>Where new files go</h4>
+    <ul className="qa-good-to-know" style={{ listStyle: 'none', paddingLeft: 0 }}>
+      <li>Runs' files: {where(effective, 'runs')}.</li>
+      <li>Commits' artifacts (<code>qa save-artifacts</code>): {where(effective_artifacts, 'artifacts')}.</li>
+    </ul>
   </section>;
 };
 

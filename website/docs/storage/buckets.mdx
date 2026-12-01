@@ -9,7 +9,8 @@ A project's owners can connect a bucket they own to the project. From then on, t
 files straight to that bucket, and QA-Board shows them as before: same pages, same viewers, same links.
 
 Use it when your team should pay for and control its results' storage: its own cloud account, its own retention
-rules, its own region.
+rules, its own region. A bucket can also take the project's [commits' artifacts](/docs/storage/artifacts), or a
+second bucket can, with rules of its own: artifacts usually need to stay longer than runs' files.
 
 :::caution[Experimental]
 Buckets are new, and build on [runs that send their files over HTTP](/docs/storage/uploads). Tell us how it goes.
@@ -25,16 +26,18 @@ Buckets are new, and build on [runs that send their files over HTTP](/docs/stora
 ## Connect a bucket {/* #connect */}
 Open the project, then **Admin → Storage → Connect a bucket**. The form guides you:
 
-1. **Choose where the bucket is**: Amazon S3, Cloudflare R2, or another storage that speaks S3's API (MinIO, Ceph,
+1. **Choose what the bucket is for**: runs' files, commits' artifacts (`qa save-artifacts`), or both
+   ([what goes where](#what-goes-where)).
+2. **Choose where the bucket is**: Amazon S3, Cloudflare R2, or another storage that speaks S3's API (MinIO, Ceph,
    Garage, SeaweedFS...). For those, QA-Board only connects to the addresses its administrators
    [listed](/docs/backend-admin/uploads#buckets).
-2. **Name the bucket**, and a folder in it for QA-Board's files, like `qaboard`. Use a folder: the credentials
+3. **Name the bucket**, and a folder in it for QA-Board's files, like `qaboard`. Use a folder: the credentials
    then only reach that folder.
-3. **Create credentials** in your cloud's console, and give them the policy the form shows you. It is the least
+4. **Create credentials** in your cloud's console, and give them the policy the form shows you. It is the least
    QA-Board needs: read, write and delete the files of that folder, and list them. Copy it as it is.
-4. **Test the connection.** QA-Board writes a small file like `qa` will, reads part of it, lists it and deletes
+5. **Test the connection.** QA-Board writes a small file like `qa` will, reads part of it, lists it and deletes
    it. Each step says what failed and what to fix.
-5. **Connect.** QA-Board tests again and saves. The project's next runs use the bucket.
+6. **Connect.** QA-Board tests again and saves. The project's next runs (or the artifacts saved next) use the bucket.
 
 <details>
 <summary>Amazon S3, with an access key</summary>
@@ -101,9 +104,16 @@ One rule: **your bucket has the run's files, QA-Board keeps what it needs to lis
 |---|---|
 | Every file the run wrote: images, videos, reports, model weights, small or big | Your bucket, at `<folder>/<project>/-/<commit>/output/...` |
 | The run's log, metrics, parameters, series, and its manifest (the list of its files with their sizes and hashes) | The QA-Board server |
+| A commit's artifacts: its build, code and data, with a bucket **for artifacts** | Your bucket, at `<folder>/<project>/-/<commit>/artifacts/...` |
+| A commit's *qaboard.yaml* files, its batch files (`inputs.batches`), its entrypoint, and the artifacts' manifests | The QA-Board server, which reads them to list the tests and start tunings |
 
 So the project's history, its comparisons, the quality gate and bit-accuracy checks work without the bucket, and
 still do after the bucket's own rules deleted old files.
+
+**Each bucket says what it is for**: runs' files, commits' artifacts, or both. A bucket for runs' files only never
+takes artifacts: they stay on the QA-Board server, as without a bucket. One bucket at a time receives the project's
+new runs, and one its new artifacts: the same, or two buckets with their own lifecycle rules, credentials and
+largest file. A commit's artifacts stay where they were first sent: connecting another bucket later moves nothing.
 
 ### The largest file {/* #largest-file */}
 Files over **5 GB** aren't kept: the run says which file, and that it wasn't stored. Most files that big are there by
@@ -135,8 +145,9 @@ with its exact size and SHA-256, for an hour.
   the bucket, and QA-Board doesn't change them. When a rule deletes a file, QA-Board says the file is gone; the
   run's metrics and log stay.
 - **Deleting runs in QA-Board deletes their files in the bucket**, like in the server's storage
-  ([deleting old data](/docs/storage/deleting-old-data)). To leave that to the bucket's rules, turn off **QA-Board
-  deletes the files of deleted runs** under *Advanced*: the policy then has no `s3:DeleteObject`.
+  ([deleting old data](/docs/storage/deleting-old-data)), and so does deleting a commit's artifacts. To leave that
+  to the bucket's rules, turn off **QA-Board deletes the files of deleted runs** under *Advanced*: the policy then
+  has no `s3:DeleteObject`.
 - **Reading files costs what your cloud charges** for requests and data going out: people look at files through
   the QA-Board server, which reads them from the bucket.
 - **Archive classes** (Glacier, Deep Archive) make files unreadable until restored: QA-Board shows them as missing.
@@ -146,12 +157,13 @@ On the same page:
 
 - **Test** a bucket again at any time, e.g. after rotating its key.
 - **Edit** its credentials or options. The bucket and the folder can't change: runs remember where their files are.
-- **Connect another bucket** to move on: it receives the new runs, and the previous one stays connected to show the
-  runs already there. QA-Board doesn't copy files between buckets.
+- **Connect another bucket** to move on: it receives the new runs (or artifacts: what it is for), and the previous
+  one stays connected to show the runs already there. QA-Board doesn't copy files between buckets.
+- **Change what a bucket is for**: the project's other bucket stops receiving what this one now takes.
 - **Stop sending new runs here**: new runs go back to the QA-Board server (or to a bucket the administrators set for
   your group). The runs already in the bucket still show.
-- **Disconnect**: QA-Board forgets the bucket and never touches its files. It warns you when runs have files
-  there: their images and other big files would no longer show.
+- **Disconnect**: QA-Board forgets the bucket and never touches its files. It warns you when runs or commits'
+  artifacts are there: their big files would no longer show, and batches couldn't start from those commits.
 
 Every change is in the project's [audit log](/docs/backend-admin/audit-log), with who made it.
 
@@ -196,13 +208,14 @@ Every change is in the project's [audit log](/docs/backend-admin/audit-log), wit
 - ***... is 7.2 GB: the project's bucket takes files up to ...***: see [the largest file](#largest-file).
 
 ## What isn't there yet {/* #limits */}
-- **Files over 5 GB** are refused ([the largest file](#largest-file)), until files are sent in parts.
+- **Files over 5 GB** are refused ([the largest file](#largest-file)), until files are sent in parts. The same
+  limit, and the bucket's own, apply to artifacts: `qa save-artifacts` stops and says which file.
 - **Image servers other than QA-Board's**: QA-Board's own image server reads TIFF, PNG, JPEG and very large images
   from buckets, tile by tile. Formats your site sends to another image server (often raw formats) don't show from
   a bucket yet, unless that server reads it. A run that starts again under the same name may show its previous
   images for a few days, as for files on the server.
-- **A commit's artifacts** ([`qa save-artifacts`](/docs/storage/artifacts)) stay on the QA-Board server: batches
-  started from the web app fetch them from there, as before.
+- **Projects that list their tests with their own `iter_inputs`**, on servers that run projects' code: the server
+  lists them in its copy of the artifacts, which lacks the files in the bucket. The batch still finds them when it runs.
 - **Logs stay on the QA-Board server**, also after runs end.
 - **Google Cloud Storage and Azure Blob**: only through their S3-compatible access (GCS's interoperability keys).
 - **Moving a project's existing runs** into a bucket.

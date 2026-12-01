@@ -127,7 +127,7 @@ describe('the Storage page', () => {
 
   it("says new runs go to the server's storage without a bucket, and what stays there anyway", async () => {
     const { fetch } = renderPage({ [`GET ${api}`]: storage() }, { user: alice, siteConfig: { docs_root: '/qa/' } });
-    const effective = await screen.findByRole('region', { name: "Where new runs' files go" });
+    const effective = await screen.findByRole('region', { name: "Where new files go" });
     expect(effective).toHaveTextContent("The QA-Board server's storage: no bucket is connected.");
     expect(calls(fetch, 'GET', api)[0][0]).toBe(`${api}?scope=${encodeURIComponent(project)}`);
     expect(screen.getByText(/The server keeps each run's log, metrics and the list of its/)).toHaveTextContent('and the files under 1 MiB;');
@@ -140,7 +140,7 @@ describe('the Storage page', () => {
 
   it('shows the bucket that receives new runs, with its credentials but no secret', async () => {
     renderPage({ [`GET ${api}`]: connected({ buckets: [bucket({ secret_access_key: secret }), bucket({ id: 8, url: 's3://old/', bucket: 'old', prefix: '', enabled: false, runs: 3, status: test_failed, credentials: 'role', role_arn: 'arn:aws:iam::123456789012:role/qaboard', access_key_id: undefined })] }) });
-    expect(await screen.findByRole('region', { name: "Where new runs' files go" })).toHaveTextContent('s3://team-results/qaboard/');
+    expect(await screen.findByRole('region', { name: "Where new files go" })).toHaveTextContent('s3://team-results/qaboard/');
     const [current, old] = within(screen.getByRole('list', { name: 'Buckets' })).getAllByRole('listitem').filter(item => item.getAttribute('aria-label'));
     expect(current).toHaveTextContent('Receives new runs');
     expect(current).toHaveTextContent('Amazon S3 · eu-west-1 · access key AKIAEXAMPLEKEY');
@@ -156,7 +156,7 @@ describe('the Storage page', () => {
 
   it("says when the bucket is the group's or everyone's, set by admins", async () => {
     renderPage({ [`GET ${api}`]: storage({ effective: { url: 's3://shared/', scope: 'group/', inherited: true, inline_max: 65536 } }) });
-    const effective = await screen.findByRole('region', { name: "Where new runs' files go" });
+    const effective = await screen.findByRole('region', { name: "Where new files go" });
     expect(effective).toHaveTextContent("s3://shared/: set for the projects of group/ by the server's administrators. The project can connect its own bucket, which wins.");
     expect(screen.getByText(/The server keeps each run's log/)).toHaveTextContent('files under 64 KiB;');
   });
@@ -233,9 +233,9 @@ describe('connecting a bucket', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(body(calls(fetch, 'POST', api)[1])).toEqual({
       scope: project, provider: 'aws', bucket: 'team-results', prefix: 'qaboard', region: 'eu-west-1', endpoint: '', addressing: '',
-      credentials: 'keys', access_key_id: 'AKIAEXAMPLEKEY', secret_access_key: secret, checksums: true, delete: true,
+      credentials: 'keys', access_key_id: 'AKIAEXAMPLEKEY', secret_access_key: secret, checksums: true, delete: true, purposes: ['runs'],
     });
-    expect(toaster.show).toHaveBeenCalledWith(expect.objectContaining({ message: 'Connected s3://team-results/qaboard/: new runs send their files there' }));
+    expect(toaster.show).toHaveBeenCalledWith(expect.objectContaining({ message: 'Connected s3://team-results/qaboard/: new runs go there' }));
     // the page shows it without asking again, and never the secret
     expect(await screen.findByRole('list', { name: 'Buckets' })).toHaveTextContent('s3://team-results/qaboard/');
     expect(calls(fetch, 'GET', api)).toHaveLength(1);
@@ -428,7 +428,7 @@ describe('a connected bucket', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Stop sending new runs here' }));
     expect(await screen.findByText('Kept to read 12 runs')).toBeInTheDocument();
     expect(body(calls(fetch, 'POST', `${api}/7`)[0])).toEqual({ scope: project, enabled: false });
-    expect(screen.getByRole('region', { name: "Where new runs' files go" })).toHaveTextContent("The QA-Board server's storage: no bucket receives new runs.");
+    expect(screen.getByRole('region', { name: "Where new files go" })).toHaveTextContent("The QA-Board server's storage: no bucket receives new runs.");
     answer = connected();
     fireEvent.click(screen.getByRole('button', { name: 'Send new runs here' }));
     expect(await screen.findByText('Receives new runs')).toBeInTheDocument();
@@ -465,5 +465,64 @@ describe('a connected bucket', () => {
     fireEvent.click(alert.getByRole('button', { name: 'Disconnect anyway' }));
     expect(await screen.findByText('The project has no bucket of its own.')).toBeInTheDocument();
     expect(calls(fetch, 'DELETE', `${api}/7`).map(([url]) => new URL(url, 'http://localhost').search)).toEqual([`?scope=${encodeURIComponent(project)}`, `?scope=${encodeURIComponent(project)}&force=1`]);
+  });
+});
+
+
+describe('what a bucket is for', () => {
+  it("is runs' files by default: connecting one never moves the artifacts", async () => {
+    const { fetch } = renderPage({ [`GET ${api}`]: storage(), [`POST ${api}/preview`]: { url: 's3://team-results/qaboard/', policy }, [`POST ${api}`]: { saved: false, test: test_ok } });
+    const form = await openForm();
+    const choice = form.getByRole('radiogroup', { name: 'What this bucket is for' });
+    expect(within(choice).getAllByRole('radio').map(radio => radio.closest('label').textContent)).toEqual(["Runs' files", "Commits' artifacts", 'Both']);
+    expect(within(choice).getByLabelText("Runs' files")).toBeChecked();
+    expect(form.getByText(/Commits' artifacts stay where they are/)).toBeInTheDocument();
+    fill(form);
+    fireEvent.click(form.getByRole('button', { name: 'Test connection' }));
+    await form.findByRole('status', { name: 'Connection test' });
+    expect(body(calls(fetch, 'POST', api)[0])).toMatchObject({ purposes: ['runs'] });
+  });
+
+  it("connects a bucket for commits' artifacts, or both", async () => {
+    const { fetch } = renderPage({ [`GET ${api}`]: storage(), [`POST ${api}/preview`]: { url: 's3://team-results/qaboard/', policy }, [`POST ${api}`]: { saved: false, test: test_ok } });
+    const form = await openForm();
+    fill(form);
+    fireEvent.click(form.getByLabelText("Commits' artifacts"));
+    expect(form.getByText(/sends: the code and binaries batches started from QA-Board run/)).toBeInTheDocument();
+    expect(form.getByText(/The manifests, qaboard.yaml and the batch files stay on the server/)).toBeInTheDocument();
+    fireEvent.click(form.getByRole('button', { name: 'Advanced' }));
+    expect(form.getByLabelText('QA-Board deletes the files of deleted artifacts')).toBeInTheDocument();
+    fireEvent.click(form.getByRole('button', { name: 'Test connection' }));
+    await form.findByRole('status', { name: 'Connection test' });
+    expect(body(calls(fetch, 'POST', api)[0])).toMatchObject({ purposes: ['artifacts'] });
+    fireEvent.click(form.getByLabelText('Both'));
+    fireEvent.click(form.getByRole('button', { name: 'Test connection' }));
+    await waitFor(() => expect(calls(fetch, 'POST', api)).toHaveLength(2));
+    expect(body(calls(fetch, 'POST', api)[1])).toMatchObject({ purposes: ['runs', 'artifacts'] });
+  });
+
+  it('is on the cards, and the page says where new artifacts go', async () => {
+    renderPage({ [`GET ${api}`]: connected({
+      buckets: [bucket(), bucket({ id: 8, url: 's3://team-artifacts/', bucket: 'team-artifacts', prefix: '', purposes: ['artifacts'], runs: 0, commits: 4 }),
+        bucket({ id: 9, url: 's3://old/', bucket: 'old', prefix: '', purposes: ['artifacts'], enabled: false, runs: 0, commits: 1 })],
+      effective_artifacts: { url: 's3://team-artifacts/', scope: project, inherited: false },
+    }) });
+    const where = await screen.findByRole('region', { name: 'Where new files go' });
+    expect(where).toHaveTextContent("Runs' files: s3://team-results/qaboard/.");
+    expect(where).toHaveTextContent("Commits' artifacts (qa save-artifacts): s3://team-artifacts/.");
+    const [runs, artifacts, old] = within(screen.getByRole('list', { name: 'Buckets' })).getAllByRole('listitem').filter(item => item.getAttribute('aria-label'));
+    expect(runs).toHaveTextContent("For: runs' files");
+    expect(runs).toHaveTextContent('Receives new runs');
+    expect(artifacts).toHaveTextContent("For: commits' artifacts");
+    expect(artifacts).toHaveTextContent('Receives new artifacts');
+    expect(artifacts).toHaveTextContent('artifacts of 4 commits');
+    expect(within(artifacts).getByRole('button', { name: 'Stop sending new artifacts here' })).toBeInTheDocument();
+    expect(old).toHaveTextContent('Kept to read the artifacts of 1 commit');
+    expect(within(old).getByRole('button', { name: 'Send new artifacts here' })).toBeInTheDocument();
+  });
+
+  it('says artifacts stay on the server without a bucket for them', async () => {
+    renderPage({ [`GET ${api}`]: connected() });
+    expect(await screen.findByRole('region', { name: 'Where new files go' })).toHaveTextContent("Commits' artifacts (qa save-artifacts): The QA-Board server's storage: no bucket receives new artifacts.");
   });
 });

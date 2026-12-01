@@ -58,7 +58,7 @@ SAFE_METHODS = {'GET', 'HEAD', 'OPTIONS'}
 # What the tokens of the batches QA-Board starts (tokens.mint_for_batch) can change: their batch's results, checked
 # by each endpoint (batch_token_limits). They read like other tokens.
 BATCH_TOKEN_ENDPOINTS = {
-  'new_output_webhook', 'report_output_progress', 'add_output_metrics', 'upload_output_file', 'authorize_upload',
+  'new_output_webhook', 'report_output_progress', 'add_output_metrics', 'upload_output_file', 'plan_upload', 'authorize_upload',
   'update_batch', 'api_ci_commit', 'append_submission_log',
   # the windows runner starts runs with Jenkins builds
   'jenkins_build_trigger', 'jenkins_build',

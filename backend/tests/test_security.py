@@ -483,6 +483,8 @@ UNAUTHENTICATED_ENDPOINTS = {
   # `qa save-artifacts` without a shared storage sends a commit's artifacts (api/commit_artifacts.py): the same token,
   # always, into a folder the server chooses for a commit it already knows
   ("commit_artifacts.py", "upload_commit_artifact"),
+  # and ask where to send them when the project connected a bucket for artifacts: the same token and checks (check_sender)
+  ("commit_artifacts.py", "plan_commit_artifacts"),
   # the driver pod of a batch QA-Board started, without a shared storage, sends its log (qa send-batch-log): only with
   # that batch's own token (ingest_access(require_token=True)), into the folder the server chose when it started it
   ("batch.py", "append_submission_log"),
@@ -1548,7 +1550,7 @@ def test_batch_tokens_only_change_what_batches_send():
   defined = {node.name for f in api.glob("*.py") for node in ast.parse(f.read_text()).body if isinstance(node, ast.FunctionDef)}
   assert sorted(BATCH_TOKEN_ENDPOINTS - defined) == []
   # what `qa save-artifacts` sends isn't for them, nor what users start or delete
-  assert not BATCH_TOKEN_ENDPOINTS & {"upload_commit_artifact", "start_tuning", "redo_batch", "stop_batch", "delete_batch", "request_project_access"}
+  assert not BATCH_TOKEN_ENDPOINTS & {"upload_commit_artifact", "plan_commit_artifacts", "start_tuning", "redo_batch", "stop_batch", "delete_batch", "request_project_access"}
 
 
 def test_auth_module_defines_each_name_once():
@@ -1565,6 +1567,8 @@ PROJECT_CHECKS = {
   "check_create",
   # a project's buckets (api/project_storage.py): project.access for a project's, admins for groups' and everyone's
   "scope_param",
+  # who sends a commit's artifacts (api/commit_artifacts.py): is_authorized_user, then ingest_access with a token
+  "check_sender",
   "get_milestone", "get_collection", "resolved", "managed_account", "check_read_access", "readable_file", "_video_path", "input_path", "github_workflow", "gitlab_project", "jenkins_trigger_access",
 }
 UNCHECKED_PROJECT_ROUTES = {

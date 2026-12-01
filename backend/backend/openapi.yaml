@@ -761,8 +761,9 @@ paths:
       summary: List the artifacts sent for a commit
       description: |
         The artifacts `qa save-artifacts` sent for a commit of a project without a storage shared with the server.
-        Download each file from `<server><url>/<path>`. `hash` changes when any file does: `qa fetch-artifacts`
-        caches them by it.
+        Download each file from `<server><url>/<path>`, or when it has a `download` URL (the file is in the
+        project's bucket for artifacts), from that URL, signed for that file for an hour: send it nothing of
+        QA-Board's (no token). `hash` changes when any file does: `qa fetch-artifacts` caches them by it.
       parameters:
         - name: commit
           in: path
@@ -786,12 +787,100 @@ paths:
                         sha256: {type: string}
                         size: {type: integer}
                         executable: {type: boolean}
+                        download: {type: string, description: "For files in the project's bucket: a URL that reads it, for an hour."}
                   hash: {type: string, description: "The SHA-256 of the files' paths, SHA-256 and modes."}
                   url: {type: string, description: "Where the files are served, like /s/..."}
                   subproject: {type: string, description: "The project's folder in the repository, \"\" at its root."}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404":
           description: "The server doesn't know the commit, or has no artifacts for it (`not_uploaded`, `deleted`)."
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "502":
+          description: "The project's bucket that has them can't be reached (`bucket_refused`)."
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
+  /commit/{commit}/artifacts/upload-plan:
+    post:
+      tags: [Commits]
+      operationId: planCommitArtifacts
+      summary: Ask where a commit's artifacts go
+      description: |
+        When the project connected a bucket for its commits' artifacts (its Admin → Storage page), `qa
+        save-artifacts` sends most files straight there. For the files given, the answer has a URL to `PUT` each of
+        those to, signed for that file, its size and its SHA-256, valid for `expires_in` seconds: send the file as
+        the body, with the `headers` given, and nothing of QA-Board's (no token). The files the answer doesn't list,
+        like the manifests and what the server reads itself (qaboard.yaml, the batch files, the entrypoint), go to
+        the server with `PUT /commit/{commit}/artifacts/files/{path}`. `{"direct": false}`: the project has no
+        bucket for artifacts, everything goes to the server.
+
+        Same rules as sending a file: a token that can send results to the project, a commit the server knows.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: commit
+          in: path
+          required: true
+          description: The commit's full sha.
+          schema: {type: string, pattern: "^[0-9a-f]{40}$"}
+        - $ref: "#/components/parameters/project"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [files]
+              properties:
+                files:
+                  type: array
+                  maxItems: 1000
+                  items:
+                    type: object
+                    required: [path, size, sha256]
+                    properties:
+                      path: {type: string, description: "The file's path in the repository."}
+                      size: {type: integer, minimum: 0}
+                      sha256: {type: string, description: "The file's SHA-256, in hexadecimal: the bucket checks it."}
+      responses:
+        "200":
+          description: Where the files go.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  direct: {type: boolean, description: "Whether the project has a bucket for artifacts."}
+                  max_file_size: {type: integer, description: "The largest file the bucket takes."}
+                  expires_in: {type: integer}
+                  files:
+                    type: object
+                    additionalProperties:
+                      type: object
+                      properties:
+                        url: {type: string}
+                        headers: {type: object, additionalProperties: {type: string}}
+                  refused:
+                    type: object
+                    description: "Files that can't be stored, by path, with why (e.g. `too_large`)."
+                    additionalProperties: {$ref: "#/components/schemas/Error"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: "The server doesn't know the commit (`unknown_commit`): send it first."
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "409":
+          description: "The bucket that has the commit's artifacts isn't connected anymore (`bucket_refused`)."
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "507":
+          description: "A storage quota is used up (`reason: quota_exceeded`)."
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -805,7 +894,8 @@ paths:
         Saves a file of a commit's artifacts, for projects without a storage shared with the server: `qa
         save-artifacts` sends them like this, each file then the manifests that list them
         (`<subproject>/manifests/<group>.json`). The commit must exist (`POST /commit/`). Sending a file again
-        replaces it. Always needs a token that can send results to the project.
+        replaces it. Always needs a token that can send results to the project. A file that belongs in the
+        project's bucket for artifacts is passed on to it (clients that don't ask `upload-plan` first).
       security:
         - bearerAuth: []
       parameters:

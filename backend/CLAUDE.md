@@ -46,6 +46,8 @@ details: a new action needs no frontend change. Docs: `website/docs/backend-admi
   big files go to the bucket with URLs the server signs, and are read back through nginx (`backend/buckets.py`,
   `bucket_files.py`, `outputs.storage_url`). Code that reads a run's files by path must go through `readable_file`
   or `bucket_files`: the file may not be in `Output.output_dir`. Quotas' admission point: `backend/quotas.py`.
+  Buckets have purposes (runs, artifacts): commits' artifacts in one are in `ci_commits.storage_url`, the server
+  keeps what it reads (`api/commit_artifacts.py` `server_keeps`).
   Design, threat model, what's left: `docs/design/bring-your-own-bucket.md`.
 - **Heartbeats**: runs report at least every 2 minutes and are failed when silent (`backend/heartbeats.py`).
 - **Local changes**: the server caps `runs.local_changes` and keeps only known fields (`backend/local_changes.py`).

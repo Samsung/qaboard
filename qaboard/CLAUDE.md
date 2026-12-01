@@ -80,7 +80,8 @@ fingerprint. `qa restore` (`restore.py`) gets the code back. Design: `docs/rfcs/
 - An image per commit (`{commit}` in `runners.kubernetes.image`, with `workdir`) is looked up in its registry before
   pods start (`runners/registry.py`).
 - Without a shared storage, `qa save-artifacts` sends a commit's artifacts to the server and `qa fetch-artifacts`
-  downloads them into a cache keyed by their hash (`commit_artifacts.py`).
+  downloads them into a cache keyed by their hash (`commit_artifacts.py`); with a bucket for artifacts, both go
+  straight to and from the bucket, and `$QABOARD_ARTIFACTS_FILES` caches files by SHA-256.
 - End-to-end: `.github/scripts/kubernetes_runner_e2e.py` (on kind); server-started batches on the Helm chart without a
   shared storage: `.github/scripts/helm_e2e.py --kubernetes` (CI's `helm-e2e` job).
 - Design and trust model: `docs/design/kubernetes-runner.md`; limits: `docs/warts.md` (Runners).

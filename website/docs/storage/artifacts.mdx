@@ -58,6 +58,15 @@ Where the runs execute depends on the server's runner:
 With the LSF or Celery runners, or a `runners.default` in *qaboard.yaml* whose machines don't share the server's
 folders, QA-Board can't start them yet: start these batches from CI with `qa batch`.
 
+### In your own bucket {/* #bucket */}
+When the project's owners connect a bucket **for commits' artifacts** ([your own bucket](/docs/storage/buckets#what-goes-where)),
+`qa save-artifacts` sends most files straight to it; the server keeps the manifests, *qaboard.yaml* and the batch
+files, which it reads to list the tests and start tunings. Pods then download the files from the bucket, with links
+the server signs for an hour. A bucket connected for runs' files only never takes artifacts: they stay on the
+server. Deleting a commit's artifacts deletes them in the bucket too, unless the bucket is set to never delete.
+The machine that runs `qa save-artifacts` and the pods must reach the bucket. Upgrade `qaboard`: older versions send
+everything to the server, which passes the files on to the bucket.
+
 <details>
 <summary>Download a commit's artifacts</summary>
 
@@ -68,6 +77,12 @@ cd "$(qa fetch-artifacts --project group/repo --commit 3fa91c02d4e7b8150b6d1c3a8
 It downloads them into `~/.cache/qaboard/artifacts` (or `$QABOARD_ARTIFACTS_CACHE`), checks each file's SHA-256, and
 prints the project's folder in the copy (`--root`: the repository's). Fetched again, the same artifacts are only
 listed, not downloaded. Nothing is removed from the cache.
+
+Each batch QA-Board starts fetches its own copy, in a temporary folder its runs write in, removed when it ends. When
+`QABOARD_ARTIFACTS_CACHE` is set where it runs (on the server, or in the pods, e.g. a folder of the node), the files
+are also kept there by their SHA-256 (in `files/`, or `$QABOARD_ARTIFACTS_FILES`): the next batches of the commit on
+that machine copy them instead of downloading them, and a new build only downloads what changed. Runs never write in
+that cache.
 
 The runs of batches QA-Board starts send their results with a token it gives the batch, of the person who started
 it: it reads the project, and only sends results to this batch (its commit and label). It ends when the batch is

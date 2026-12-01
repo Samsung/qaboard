@@ -8,7 +8,7 @@ row's id: changing a row's credentials or endpoint changes how we reach its runs
 """
 from backend import clock
 
-from sqlalchemy import Boolean, Column, Integer, String, DateTime, UniqueConstraint
+from sqlalchemy import Boolean, Column, Integer, String, DateTime, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import JSONB
 
 from backend.models import Base
@@ -29,7 +29,11 @@ class Bucket(Base):
   options = Column(JSONB(), nullable=False, default=dict, server_default='{}')
   # the secret access key, encrypted (backend/encryption.py). Never sent back by the API
   secret_encrypted = Column(String(), nullable=True)
-  # whether the scope's new runs go there: one per scope. The others stay, to read the runs already there
+  # what it takes: ["runs"] (runs' files), ["artifacts"] (commits' artifacts, `qa save-artifacts`) or both. Rows
+  # from before purposes are for runs: connecting a bucket for runs never moves a project's artifacts
+  purposes = Column(JSONB(), nullable=False, default=lambda: ['runs'], server_default=text("'[\"runs\"]'::jsonb"))
+  # whether the scope's new files of its purposes go there: one per scope and purpose. The others stay, to read the
+  # runs and artifacts already there
   enabled = Column(Boolean(), nullable=False, default=True, server_default='true')
   # the last connection test: {"ok": bool, "at": iso date, "steps": [...]}
   status = Column(JSONB(), nullable=False, default=dict, server_default='{}')

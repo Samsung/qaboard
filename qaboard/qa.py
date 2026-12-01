@@ -1913,6 +1913,8 @@ def send_artifacts(ctx, groups):
     ui.fail(str(e))
   plural = lambda n: f"{n} file{'s' if n != 1 else ''}"
   already = f", {plural(sent['skipped'])} already there" if sent['skipped'] else ""
+  if sent.get('to_bucket'):
+    already = f", {sent['to_bucket']} of them to the project's bucket{already}"
   click.secho(f"Sent {plural(sent['sent'])} ({sent['bytes'] / 1024**2:.1f} MB){already}. Runs started from QA-Board use them: "
               f"{qaboard_url}/{project.as_posix()}/commit/{commit_id}", fg='green')
   # if the commit's artifacts were deleted, this marks them as good again

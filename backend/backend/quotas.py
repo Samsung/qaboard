@@ -5,6 +5,7 @@ Nothing is limited yet. Design: docs/design/bring-your-own-bucket.md ("Quotas").
 Both ways a file reaches a run pass here with its exact size, known before the first byte:
 - PUT /api/v1/output/<id>/files/<path>: the server's own storage (Content-Length, checked by save_file)
 - POST /api/v1/output/<id>/upload-plan: the project's bucket (the size is signed in the URL: the storage refuses another)
+- a commit's artifacts, the same two ways (api/commit_artifacts.py: PUT .../artifacts/files/<path>, POST .../artifacts/upload-plan)
 `where` says who pays: quotas on the server's storage protect the operator, quotas on a bucket are the project's own
 choice. Clients show refusals as they are and stop sending the run's files (qaboard.conventions.Reason.QUOTA_EXCEEDED).
 """
