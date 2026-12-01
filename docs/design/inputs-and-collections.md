@@ -181,8 +181,8 @@ Limits: 50,000 inputs per version (413 above), names 200 characters, description
 ### Thumbnails
 
 `backend/backend/thumbnails.py`: decoders are tried in order: site decoders from the entry point group
-`qaboard.thumbnails` (a callable `(abs_path: str, size: int) -> PIL.Image | None`: SIRC reads its raws with `cde`
-there), then Pillow for the formats it opens, then the first frame of videos with `av`. Thumbnails up to 256 px (the grid's)
+`qaboard.thumbnails` (a callable `(abs_path: str, size: int) -> PIL.Image | None`; `from_pixels()` makes the image
+from a reader's values, raw sensor data included: SIRC reads its .raw and .hex with `cde` there), then Pillow for the formats it opens, then the first frame of videos with `av`. Thumbnails up to 256 px (the grid's)
 are cached for a day in the hybrid cache keyed by (path, mtime, size); bigger ones (the viewer's) aren't, browsers keep
 them (ETag, a week). Unreadable or missing inputs answer 404 quickly (negative cache). At most 4 decodes at a time per
 process (`QABOARD_THUMBNAIL_DECODES`): others wait 5 s, then get 503 with Retry-After (the grid tries again).
