@@ -37,6 +37,21 @@ export const Section = ({ id, title, icon, extra, children, ...props }) => <Sect
   {children}
 </SectionCard>;
 
+// The link at the bottom of a card to the rest: the same in every card. Not in a <p>: App.css underlines links in sentences
+export const MoreLink = styled.div`
+  margin: 10px 0 2px;
+  font-size: 13px;
+  a {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    text-decoration: none;
+  }
+  a:hover {
+    text-decoration: underline;
+  }
+`;
+
 export const Rows = styled.ul`
   list-style: none;
   margin: 0;
@@ -57,6 +72,8 @@ export const Row = styled.li`
   .qa-home-sub { display: flex; gap: 8px; align-items: center; font-size: 12px; min-width: 0; overflow: hidden; white-space: nowrap; margin-top: 2px; }
   .qa-home-sub > * { flex: none; }
   .qa-home-sub > .qa-home-cut { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  /* the branch says more than the message: the message is cut first, the branch only past 45% */
+  .qa-home-sub > .qa-home-branch { flex-shrink: 0; max-width: 45%; }
   .qa-home-side { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; align-items: center; }
   @media (max-width: 560px) {
     grid-template-columns: 20px minmax(0, 1fr);
@@ -98,7 +115,7 @@ export const BatchRow = ({ batch, icon, show_user = false, link = batch_url(batc
       <div className={`qa-home-sub ${Classes.TEXT_MUTED}`}>
         {show_user && batch.user_name && <span><Icon icon="person" size={12}/> {batch.user_name}</span>}
         {batch.latest_output_datetime && <Time iso={batch.latest_output_datetime}/>}
-        {commit?.branch && <span className="qa-home-cut" title={commit.branch} style={{ maxWidth: '45%' }}><Icon icon="git-branch" size={12}/> {commit.branch}</span>}
+        {commit?.branch && <span className="qa-home-cut qa-home-branch" title={commit.branch}><Icon icon="git-branch" size={12}/> {commit.branch}</span>}
         {message && <span className="qa-home-cut" title={commit.message}>{message}</span>}
       </div>
     </div>
