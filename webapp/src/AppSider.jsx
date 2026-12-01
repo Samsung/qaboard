@@ -1,4 +1,5 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { create } from "zustand";
 import { reference_branch_of } from './defaults';
 import { Link, useLinkClickHandler, useRouter } from "./router";
 import { path_segment, project_url, url_for_selection } from "./selection";
@@ -47,7 +48,28 @@ import { repo_url, tree_url, commit_url, commits_url as git_commits_url, default
 export const sider_width = 'var(--qa-sider-width)';
 const expanded_width = sidebar.width.default;
 const collapsed_width = '48px';
-export const useSiderCollapsed = () => usePrefsStore(state => !!state.siderCollapsed);
+// On phones (index.html reads the same width) the sidebar starts collapsed: expanded, it took half the screen.
+// Expanding it there lasts until the page reloads, and doesn't change the preference computers use.
+export const narrow_screen_query = '(max-width: 640px)';
+const narrowQuery = () => typeof window !== 'undefined' && window.matchMedia ? window.matchMedia(narrow_screen_query) : null;
+const subscribeNarrow = callback => {
+  const query = narrowQuery();
+  query?.addEventListener?.('change', callback);
+  return () => query?.removeEventListener?.('change', callback);
+};
+const isNarrow = () => !!narrowQuery()?.matches;
+const useNarrowSider = create(() => ({ expanded: false }));
+const useIsNarrow = () => useSyncExternalStore(subscribeNarrow, isNarrow, () => false);
+export const useSiderCollapsed = () => {
+  const collapsed = usePrefsStore(state => !!state.siderCollapsed);
+  const narrow = useIsNarrow();
+  const expanded_on_narrow = useNarrowSider(state => state.expanded);
+  return narrow ? !expanded_on_narrow : collapsed;
+};
+const toggleSider = () => {
+  if (isNarrow()) useNarrowSider.setState(state => ({ expanded: !state.expanded }));
+  else usePrefsStore.getState().setSiderCollapsed(!usePrefsStore.getState().siderCollapsed);
+};
 const SiderCollapsedContext = createContext(false);
 
 const SiderWidthSync = ({ collapsed }) => {
@@ -960,8 +982,7 @@ const AppSider = () => {
   };
   const integrationProps = useIntegrationStatuses(template_context);
   const collapsed = useSiderCollapsed();
-  const setCollapsed = usePrefsStore(state => state.setSiderCollapsed);
-  const toggle = () => setCollapsed(!usePrefsStore.getState().siderCollapsed);
+  const toggle = toggleSider;
   useToggleShortcut(toggle);
 
   return (
