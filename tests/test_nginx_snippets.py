@@ -122,6 +122,15 @@ class TestNginxSnippets(unittest.TestCase):
     # no cookie, no token to the bucket; its errors (bucket names, keys) and headers don't come back
     self.assertIn("proxy_pass_request_headers off;", proxy)
     self.assertIn("proxy_intercept_errors on;", proxy)
+    # The bucket's answer never steers nginx: an X-Accel-Redirect from it would come back here with a URL of its
+    # choice (the variable reads the latest upstream's header), and nginx would fetch internal addresses for it
+    ignored = re.search(r'proxy_ignore_headers ([^;]+);', proxy).group(1).split()
+    self.assertLessEqual({"X-Accel-Redirect", "Set-Cookie"}, set(ignored))
+    # nor the browser: no redirect, no header that acts on our origin, and the type the backend said, not the bucket's
+    intercepted = re.search(r'error_page ([\d ]+)= @qaboard_object_missing;', proxy).group(1).split()
+    self.assertLessEqual({"301", "302", "303", "307", "308", "403", "404"}, set(intercepted))
+    for header in ("Content-Type", "Location", "Refresh", "Clear-Site-Data", "Link", "X-Accel-Redirect"):
+      self.assertIn(f"proxy_hide_header {header};", proxy)
     self.assertIn("proxy_hide_header Set-Cookie;", proxy)
     self.assertIn('add_header "X-Content-Type-Options" nosniff always;', proxy)
     self.assertIn('add_header "Content-Security-Policy" $qaboard_object_csp always;', proxy)
