@@ -75,18 +75,15 @@ body, body.bp6-dark { margin: 0; padding: 12px 14px; font: 13px/1.45 var(--qa-fo
 .qa-legend span::before { content: ""; display: inline-block; width: 14px; height: 2px; margin: 0 4px 3px 8px; vertical-align: middle; background: var(--qa-accent); }
 .qa-legend span.qa-legend-ref::before { background: var(--qa-fg2); }
 
-/* images */
+/* images: the web app's viewer, in the host's colors */
 .qa-images-bar { margin-bottom: 8px; }
-.qa-pair { margin-bottom: 10px; }
-.qa-pair-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.qa-pair figure { margin: 0; min-width: 0; }
-.qa-pair img { width: 100%; image-rendering: pixelated; border: 1px solid var(--qa-border); border-radius: 4px; display: block; }
-.qa-swap { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: pointer; text-align: left; }
-/* one image: no wider than the two were together, small ones not blown up to the page */
-.qa-pair-single img { max-width: min(100%, 720px); }
-.qa-pair figcaption { font-size: 11px; color: var(--qa-fg2); margin-top: 3px; }
-.qa-side-new { color: var(--qa-side-0); border-color: var(--qa-side-0); }
-.qa-side-reference { color: var(--qa-side-1); border-color: var(--qa-side-1); }
+.qa-images-note { margin-top: 4px; }
+.qa-images .qiv {
+  --qiv-text: var(--qa-fg); --qiv-text-muted: var(--qa-fg2);
+  --qiv-surface: var(--qa-bg); --qiv-surface-alt: var(--qa-bg2);
+  --qiv-border: var(--qa-border);
+  --qiv-mono: var(--qa-mono);
+}
 
 /* the text viewer */
 .qa-text-bar { margin: 6px 0; }

@@ -22,6 +22,12 @@ async def call(name, args):
     r = await c.call_tool(name, args)
     return r.model_dump(by_alias=True, exclude_none=True, mode='json')
 
+async def csp():
+  """What the app's resource asks hosts to let it reach (_meta.ui.csp)"""
+  async with Client(create_server(FAKE)) as c:
+    [resource] = (await c.list_resources()).resources
+    return ((resource.meta or {}).get('ui') or {}).get('csp') or {}
+
 class H(BaseHTTPRequestHandler):
   def log_message(self, *a): pass
   def send(self, body, ctype):
@@ -32,7 +38,17 @@ class H(BaseHTTPRequestHandler):
       return self.send((ROOT / 'webapp' / 'build' / 'mcp-app.html').read_bytes(), 'text/html')
     if path == '/fake':
       return self.send(FAKE.encode(), 'text/plain')
+    if path == '/csp':
+      return self.send(json.dumps(asyncio.run_coroutine_threadsafe(csp(), loop).result(60)).encode(), 'application/json')
+    if path == '/fake-set':
+      # ?has_image_access=0: a server that doesn't give the app access to its image server
+      for name, value in (pair.split('=') for pair in self.path.split('?')[1].split('&')):
+        setattr(fake.Handler, name, value == '1')
+      return self.send(b'ok', 'text/plain')
     f = HERE / path.lstrip('/')
+    if not f.is_file():  # e.g. the favicon browsers ask for
+      self.send_response(404); self.send_header('Content-Length', '0'); self.end_headers()
+      return
     self.send(f.read_bytes(), 'text/html' if f.suffix == '.html' else 'application/javascript')
   def do_POST(self):
     body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))

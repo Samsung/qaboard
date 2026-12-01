@@ -41,9 +41,9 @@ export const allPathsLoader = splitPathsBySizeLoader;`;
   },
 });
 
-// What the app is made of: its own files and the standalone viewers. A file of the web app (its API, its pages)
+// What the app is made of: its own files, the image viewer and the standalone viewers. A file of the web app (its API, its pages)
 // doesn't belong in a page that runs in a chat, and would bring megabytes
-const allowed = new RegExp(`^(${[source, ...viewers].join('|')})/[\\w.-]+$|^src/viewers/fileTypes\\.js$`);
+const allowed = new RegExp(`^(${[source, 'src/image-viewer', ...viewers].join('|')})/[\\w.-]+$|^src/viewers/fileTypes\\.js$`);
 // Hosts load the file for every answer it shows
 const MAX_BYTES = 2_000_000;
 

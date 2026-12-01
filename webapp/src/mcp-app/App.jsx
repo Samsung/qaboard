@@ -2,7 +2,7 @@
 // (qaboard/evidence.py): compare, history, and look_at_output's (images, table, text, files).
 import { Component, useEffect } from "react";
 
-import { canFullscreen, openLink, setDisplayMode, useHost, useLooking } from "./host";
+import { canFullscreen, isDark, openLink, setDisplayMode, useHost, useLooking } from "./host";
 import { quoted, text, texts } from "./format";
 import { History } from "./charts";
 import { Compare } from "./Compare";
@@ -49,7 +49,7 @@ export function App() {
   useEffect(() => {
     const root = document.documentElement;
     for (const [name, value] of Object.entries(context.styles?.variables || {})) if (value) root.style.setProperty(name, value);
-    const dark = context.theme ? context.theme === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
+    const dark = isDark(context);
     root.dataset.theme = dark ? "dark" : "light";
     root.classList.toggle("bp6-dark", dark);
     root.classList.toggle("qa-fullscreen", fullscreen);

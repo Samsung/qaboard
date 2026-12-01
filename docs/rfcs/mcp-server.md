@@ -163,8 +163,8 @@ typical step and flags steps where runs changed; unknown metrics are errors; lis
 The first app was one hand-written file: fine for a table and a chart, far from the web app's viewers. What changed:
 
 - **Built from the web app's sources.** `webapp/src/mcp-app/` (React) is built by `npm run build:mcp-app`
-  (`webapp/vite.mcp-app.config.js`) into one HTML file, scripts and styles inside: about 1.1 MB, 260 kB gzipped,
-  shown about 250 ms after the host loads it. It bundles the standalone viewers (benchmarks, flame graphs, JUnit
+  (`webapp/vite.mcp-app.config.js`) into one HTML file, scripts and styles inside: about 1.1 MB then (1.8 with the
+  image viewer), shown about 250 ms after the host loads it. It bundles the standalone viewers (benchmarks, flame graphs, JUnit
   reports, conversations: they import nothing from the web app, which is what makes this possible; the JUnit viewer
   was split from its adapter for it) and Blueprint, with only the icons the sources name. The build fails when a
   file of the web app gets in, when the page would load anything, and past 2 MB.
@@ -193,68 +193,79 @@ The first app was one hand-written file: fine for a table and a chart, far from 
 - **What the person looks at** (`ui/update-model-context`): the comparison, the test, the file, a diff, images
   swapped in place. Each update replaces the last, sent once the person stops moving; names from runs are quoted,
   on one line, short, like in questions.
-- **Images swap in place** instead of the "Flicker" button, which alternated them for a few seconds without saying
-  which was shown: one image, a badge that names it, a click swaps. The web app's "Single" mode.
+- **No "Flicker" button**: it alternated the images for a few seconds without saying which was shown. Images are
+  now in the web app's viewer, whose "Single" mode shows one image, named, and swaps on a click.
 - **React escapes everything.** The first app built HTML strings and escaped by hand; results of unexpected shapes
   (an object where a name should be) are turned to text, and a view that still fails shows the answer's text.
 
 Not in it: series, Plotly figures and logged media (their viewers draw with Plotly: 4 MB), audio and video (binary
-files), and the web app's image viewer (next section). They keep the first version's table and curves.
+files). Images got the web app's viewer next (next section). They keep the first version's table and curves.
 
-## The image viewer in the app (design, not built)
-What people miss most next to the web app: zooming on a 50 MP output, new and reference in sync. Today the app shows
-PNGs of at most 768 px and three crops that the server picked, in a view of its own (`Images.jsx`).
+## The image viewer in the app (December 2026)
+What people missed most next to the web app: zooming on a 50 MP output, new and reference in sync. The first apps
+showed PNGs of at most 768 px and three crops that the server picked, in a view of their own.
 
 **One image viewer, the web app's.** `webapp/src/image-viewer/` is standalone (React and OpenSeadragon only, other
-apps install it): the app bundles it, like the other viewers. No second viewer to maintain: its modes (side by
-side, wipe, one at a time, difference), synced zoom, pixel values, histograms and keys come with it, and its fixes
-too. What differs in a chat is only **where the pixels come from**, and the viewer has one place for that:
-`openImage` in `sources.js` turns `{ url }` or `{ iiif }` into an OpenSeadragon tile source.
+apps install it): the app bundles it, like the other viewers (640 kB: the app is 1.8 MB, 400 kB gzipped). No second
+viewer to maintain: its modes (side by side, wipe, one at a time, difference), synced zoom, the regions where the
+images differ, histograms and keys come with it, and its fixes too. What differs in a chat is only **where the
+pixels come from**, and the viewer has one place for that: `openImage` in `sources.js` turns `{ url }` or `{ iiif }`
+into an OpenSeadragon tile source.
 
-What stands in the way of `{ iiif }` as in the web app:
-- The app's frame has **no cookies** (a sandboxed frame, another origin) and by default **no network**: hosts apply
-  a Content-Security-Policy, opened only to the domains the resource declares (`_meta.ui.csp`).
-- QA-Board's images need the person's session (nginx asks the backend: `qaboard-iiif-auth.conf`). **A token must
-  never reach the frame**: it reads everything the person can.
-- Hosts' pages are HTTPS: a QA-Board served over plain HTTP, as some on-premise ones are, is mixed content there.
+**The pixels, two ways** (`webapp/src/mcp-app/images.jsx`):
+1. **The images `look_at_output` sent**, as `{ url: "data:..." }`: always there, what the model saw. Zoom stops at
+   what was sent; the crops of where the images differ are a choice above the viewer.
+2. **The image QA-Board streams**, `{ iiif, headers, url }`, tile by tile like in the web app, when the frame can
+   reach the server. The app tries it once (the image's `info.json`, the request the viewer makes) and keeps 1 when
+   it fails; the viewer itself shows `url` when the service stops answering. A line under the images says which of
+   the two people look at.
 
-Three steps, each useful alone:
+What stood in the way of 2, and what we did:
+- **The frame has no cookies** (sandboxed, another origin), and **the person's token must never reach it**: it reads
+  everything they can. So the server gives a **token for images**: `POST /api/v1/output/image/access` (a read: it
+  gives what the caller reads already, for less time, to fewer places), asked by `qa mcp` with the person's token
+  for a tool only the app sees, `image_access`.
+  - It reads the image files it was made for (at most 8: an image and what it's compared with), **through the image
+    server only**, for an hour. Refused everywhere else, before anything (`actor.resolve_actor`): the API, the files
+    under `/s/`, the same image as a file, asking for another token.
+  - It is the person's: each time nginx asks (`/api/v1/files/authorize`, as for sessions), their rights are checked
+    again. What they lose, it loses; it has the projects of the token that asked for it.
+  - Nothing new in nginx or in the image server: `/iiif/` already took tokens in `Authorization`, from other origins
+    (`services/nginx/cors`), and nginx keeps the backend's answer a minute per image and token. The new surface is one
+    endpoint, one kind of token, and the two checks that confine it (`backend/integration_tests/test_image_tokens.py`).
+  - Not signed links: a signature in the URL would have needed nginx to key its cache on it, and stays in logs. Not
+    audited: one per image people look at, and it reads nothing they didn't just read. It shows in their tokens
+    while it lasts, and they can revoke it.
+  - What leaks if the token does (a host that logs tool results): two images of one run, for an hour, to someone who
+    can reach the server.
+- **Hosts give the frame no network** but what the resource declares: `_meta.ui.csp` names QA-Board's origin
+  (`connectDomains`, `resourceDomains`). A host that ignores it gets the images that were sent.
+- **`<img>` can't send a token**, and strict policies refuse `blob:` URLs: the viewer fetches the tiles of services
+  with `headers` and draws them as bitmaps. A feature of the standalone viewer (`{ iiif, headers }`, a function for
+  tokens that are renewed: the app asks again 2 minutes before the hour), of use to any app in a frame.
+- **Hosts' pages are HTTPS**: a QA-Board served over plain HTTP is mixed content there, and gets the images that
+  were sent. Nothing to do about it here.
+- An image server on another host than QA-Board never sees the token (`image_access` refuses).
 
-1. **The viewer on the images we already send** (small). `look_at_output`'s PNGs become `{ url: "data:..." }`: the
-   viewer's modes replace `Images.jsx` and its "Swap in place", which go. Zoom stops at the 768 px (or 2048, the
-   tool's `max_size`) that were sent; the crops of where they differ become regions to jump to. Costs 640 kB in the
-   app (OpenSeadragon 350, the viewer 290: 1.1 → 1.7 MB), no new code path. The values written on pixels are the
-   8-bit ones the image server made, and the viewer says "displayed values", as it does for plain images.
-2. **Deep zoom, through a tool** (medium). A third kind of image for `openImage`: `{ tiles: { width, height,
-   tileSize, load(region, size) } }`, an OpenSeadragon tile source whose `downloadTileStart` calls `load` instead of
-   fetching a URL. About 30 lines in the viewer, tested like its other sources, and of use to any app that has
-   pixels but no URL. In the app, `load` asks an app-only tool, `image_tiles(run_id, path, tiles)`, which answers
-   several tiles at once from the image server (IIIF regions: `Image.png` in `evidence.py` does it): the tiles
-   OpenSeadragon asks for in one frame go in one call, so a gesture is 2 or 3 round trips, not 30. The viewer keeps
-   tiles it has, so going back is instant. Works everywhere `qa mcp` does (stdio, remote, HTTP-only servers,
-   air-gapped), and the token stays on the server. Slower than the web app: a blurry picture for the time of a
-   round trip.
-3. **Tiles straight from QA-Board, with signed links** (only if 2 is too slow). The server signs a link to one
-   image for a few minutes (an HMAC of the image, the expiry and the person; nginx's `auth_request` accepts it instead
-   of the session), the resource declares QA-Board's origin in `resourceDomains`, and the app gives the viewer
-   `{ iiif }` as the web app does, the image's size and tile layout coming with the tool's answer (no `fetch` from
-   the frame: no CORS). As fast as the web app. But a new way in to the files to design and review, nothing for
-   HTTP-only servers under an HTTPS host, nothing when the host ignores the declared domains: the app tries one
-   signed image and stays on step 2 when it doesn't load.
+**The model follows**: the viewer tells apps the region in view once people stop moving (`onViewChange`, new), and
+`ui/update-model-context` says it in pixels, with how the images are compared; `look_at_output(region=...)` shows
+the model the same crop. The person points, the model looks.
 
-The model follows in every step: `ui/update-model-context` says the region in view, in pixels, and
-`look_at_output(region=...)` shows the model the same crop. The person points, the model looks.
+What stays the web app's: what needs QA-Board's API from the viewer's adapter (the image's own 16-bit or float
+values: here the values are the display's, 8-bit; regions of interest providers; comparing with other runs' images).
+They could come through tools, one by one.
 
-**How to decide on 3**: after 2, measure a gesture in Claude Desktop (stdio) and in a chat client on the remote
-server. Under about 300 ms at the median, 2 is enough and 3's new way in isn't worth it.
+Not built: **tiles through a tool** (an OpenSeadragon tile source that asks `tools/call` for batches of tiles), for
+the frames that can't reach QA-Board (HTTP-only servers, hosts that ignore the declared domains). It would be a third
+way for pixels to come, slower; worth it if those cases turn out to be common.
 
-What stays the web app's: the adapter's parts that need QA-Board's API (the image's own 16-bit or float values,
-regions of interest providers, comparing with other runs). They could come through tools too, one by one.
+Checked in a host that applies the specification's policy (`tests/mcp_app/`, in CI's `webapp` job): the stream with
+the token, a host that doesn't open the frame, a server that doesn't give access.
 
 ## Left for later
-- The app: viewers for series, Plotly figures and logged media without Plotly; the check in a real host
-  (`tests/mcp_app/`) in CI (the web app's job builds the app); Blueprint's stylesheet is half of the file, most of
-  it unused; a test of an old `qa` with a new app.
+- The app: viewers for series, Plotly figures and logged media without Plotly; Blueprint's stylesheet is a third of
+  the file, most of it unused; a test of an old `qa` with a new app; the image's own values in the image viewer
+  (a tool like the web app's `output/image/pixels`); tiles through a tool for frames that can't reach QA-Board.
 - `my_work` per input or per parameter ("the values I tried for threshold"), across tunings.
 - Links filled in for other forms: a milestone to save, a comparison, failed runs to redo.
 - Provenance: mark what agents started (`run_context.agent`, from the variables coding agents set), shown as a badge.

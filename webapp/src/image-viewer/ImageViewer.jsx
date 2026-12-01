@@ -10,7 +10,7 @@ import { Tile } from './tiles';
 import { candidateLabel, CompareWithMenu } from './compareWith';
 import { describeAdjustments, filterPrimitives, normalizeAdjustments, changedAdjustments } from './adjustments';
 import { DEFAULT_DIFF, normalizeDiff } from './metrics';
-import { regionAsYaml } from './regions';
+import { clipRegion, regionAsYaml } from './regions';
 import { DEFAULT_MODE, MODES } from './modes';
 import { imageColors, imageKey, normalizeImage } from './sources';
 import { PixelTiles } from './pixelTiles';
@@ -167,6 +167,9 @@ export const ImageViewer = ({
   imageValuesUnavailable,
   // Told when users use a feature: 'pixel_pin', 'histogram' or 'analysis' (the panel opens). Apps count usage with it.
   onUse,
+  // Told the region of the image in view ({ x, y, w, h } in its pixels, with its width and height) once users stop
+  // zooming and panning, e.g. for apps that say or save where users look.
+  onViewChange,
   maxHeight = DEFAULT_MAX_HEIGHT,
   theme,
   notice,
@@ -328,6 +331,33 @@ export const ImageViewer = ({
   }, []);
   const size_a = snapshot.a.width ? snapshot.a : null;
   const size_b = snapshot.b.width ? snapshot.b : null;
+  // The region in view, for onViewChange: when the images have stayed put for a moment, and only when it changed
+  const view_width = size_a?.width, view_height = size_a?.height;
+  useEffect(() => {
+    if (!onViewChange || !view_width) return undefined;
+    const size = { width: view_width, height: view_height };
+    let timer = null;
+    let last = null;
+    const settled = () => {
+      const region = clipRegion(controller.visibleRegion(), size);
+      if (!region) return;
+      const view = { x: Math.round(region.x), y: Math.round(region.y), w: Math.round(region.w), h: Math.round(region.h), ...size };
+      const key = JSON.stringify(view);
+      if (key === last) return;
+      last = key;
+      onViewChange(view);
+    };
+    const moved = () => {
+      clearTimeout(timer);
+      timer = setTimeout(settled, 300);
+    };
+    moved();
+    const stop = controller.onDraw(moved);
+    return () => {
+      clearTimeout(timer);
+      stop();
+    };
+  }, [controller, onViewChange, view_width, view_height]);
   const main_size = size_a ?? size_b;
   const aspect = main_size ? main_size.height / main_size.width : 3 / 4;
   const side_by_side = mode === 'side-by-side';

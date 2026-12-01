@@ -60,8 +60,9 @@ in `evidence_base.py` (the API, answers, errors, formatting). Files come from ru
 decompressed too), and content of an unexpected shape is shown as text, never a tool error. The MCP App hosts
 render isn't in this package: the web app's build makes it (`webapp/src/mcp-app/`, `webapp/CLAUDE.md`), QA-Board
 serves it at `/mcp-app.html`, and `qa mcp` asks the server for it (`fetch_app` in `mcp_server.py`); a server without
-it gets the tools without an app. Its viewers read whole files with `read_output`, a tool only the app sees
-(`output_content` in `evidence.py`); models get `look_at_output`. The token only goes to the server's origin.
+it gets the tools without an app. Its viewers read whole files with `read_output`, and stream images with
+`image_access` (a token for those images only, from the server), tools only the app sees (`output_content`,
+`image_access` in `evidence.py`); models get `look_at_output`. The token only goes to the server's origin.
 `qa mcp --http` (`mcp_http.py`) is the remote server, an OAuth protected resource: each call uses its caller's token,
 never the machine's, and keeps no cookies (threads answer every caller). Tests: `tests/test_mcp_server.py` against `tests/fake_qaboard.py` (answers like the real
 endpoints: change them together), `tests/test_mcp_http.py`; the app in a real host: `tests/mcp_app/README.md`.

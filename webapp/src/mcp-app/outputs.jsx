@@ -13,7 +13,7 @@ import { is_transcript } from "../viewers/fileTypes";
 import { callTool, openLink, useHost, useLooking } from "./host";
 import { images, quoted, text, texts } from "./format";
 import { Curves } from "./charts";
-import { Images } from "./Images";
+import { Images } from "./images";
 import { TextDiff } from "./TextDiff";
 
 // The types of files (qaboard/evidence_outputs.py) that open in a viewer, from their content
@@ -144,7 +144,7 @@ export function OutputResult({ result, nested = false, plain = false }) {
   if (data.view === "images") return <>
     {!nested && <Title data={data}/>}
     <Links links={data.links} viewer="the image viewer"/>
-    {images(result).length ? <Images images={images(result)}/> : <pre>{said[0]}</pre>}
+    {images(result).length ? <Images images={images(result)} data={data}/> : <pre>{said[0]}</pre>}
   </>;
   // text, and logs (read alone)
   const summary = <><pre>{said[0]}</pre><Links links={data.links}/></>;

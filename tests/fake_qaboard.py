@@ -218,6 +218,30 @@ AVAILABLE_BATCHES = {'batches': [{'name': 'night', 'kind': 'batch', 'inputs': 2}
                                  {'name': 'all', 'kind': 'alias', 'batches': ['night', 'day']}], 'files': [], 'warnings': []}
 
 
+# What the image server answers to browsers on other origins (services/nginx/cors)
+CORS = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS, HEAD',
+        'Access-Control-Allow-Headers': 'Authorization, Origin, X-Requested-With, Content-Type, Accept'}
+# The token for images only, of POST output/image/access
+IMAGES_TOKEN = 'qab_tmp_imagesonly'
+IMAGE_SIZE = (640, 480)
+
+
+def pattern(x: int, y: int, w: int, h: int, width: int, height: int, changed: bool = False) -> bytes:
+  """A region of the image the fake image server streams, scaled: a checkerboard, with a darker square when `changed`"""
+  rows = []
+  for j in range(height):
+    row = bytearray(b'\x00')
+    v = y + j * h // height
+    for i in range(width):
+      u = x + i * w // width
+      value = 200 if (u // 40 + v // 40) % 2 else 120
+      row.append(40 if changed and 280 <= u < 360 and 200 <= v < 280 else value)
+    rows.append(bytes(row))
+  def chunk(kind, data):
+    return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data) & 0xffffffff)
+  return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 0, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(b''.join(rows))) + chunk(b'IEND', b'')
+
+
 # The app of `qa mcp`, as the web app serves it: a stand-in for its build (webapp/src/mcp-app/)
 APP = '<!doctype html><html><head><meta name="qaboard-mcp-app" content="1"></head><body>ui/initialize</body></html>'
 
@@ -227,17 +251,53 @@ class Handler(BaseHTTPRequestHandler):
   signed_in = True
   # whether the web app serves the app of `qa mcp` (servers older than it don't)
   has_app = True
+  # whether the server gives tokens for images (POST output/image/access: servers older than it don't)
+  has_image_access = True
 
   def log_message(self, *args):
     pass
 
-  def answer(self, status, body, content_type='application/json'):
+  def answer(self, status, body, content_type='application/json', headers=None):
     data = body if isinstance(body, bytes) else json.dumps(body).encode()
     self.send_response(status)
     self.send_header('Content-Type', content_type)
+    for name, value in (headers or {}).items():
+      self.send_header(name, value)
     self.send_header('Content-Length', str(len(data)))
     self.end_headers()
     self.wfile.write(data)
+
+  def do_OPTIONS(self):
+    # the image server's answer to browsers' preflights (services/nginx/cors)
+    self.send_response(200)
+    for name, value in CORS.items():
+      self.send_header(name, value)
+    self.send_header('Content-Length', '0')
+    self.end_headers()
+
+  def answer_viewer(self, path):
+    """
+    The image server, for a viewer in a browser on another origin (the app of `qa mcp`, in a chat client's frame): a
+    real IIIF service of a 640x480 image, with the token for images only (POST output/image/access), like nginx and
+    the backend answer (services/nginx/cors, backend/api/files.py authorize_files)
+    """
+    if self.headers.get('Authorization') != f"Bearer {IMAGES_TOKEN}":
+      return self.answer(401, {'error': 'Log in to see these files.', 'reason': 'login'}, headers=CORS)
+    identifier, _, rest = path[len('/iiif/2/'):].partition('/')
+    if rest == 'info.json':
+      return self.answer(200, {
+        '@context': 'http://iiif.io/api/image/2/context.json', '@id': f"http://{self.headers['Host']}/iiif/2/{identifier}",
+        'protocol': 'http://iiif.io/api/image', 'width': IMAGE_SIZE[0], 'height': IMAGE_SIZE[1],
+        'tiles': [{'width': 256, 'height': 256, 'scaleFactors': [1, 2, 4]}],
+        'profile': ['http://iiif.io/api/image/2/level2.json', {'formats': ['png', 'jpg'], 'qualities': ['default'], 'supports': ['sizeByW', 'regionByPx']}],
+      }, headers=CORS)
+    region, size = rest.split('/')[:2]
+    x, y, w, h = (0, 0, *IMAGE_SIZE) if region == 'full' else (int(v) for v in region.split(','))
+    asked = [int(v) if v else None for v in size.lstrip('!').split(',')] if ',' in size else [w, h]
+    width = asked[0] or round(w * asked[1] / h)
+    height = (asked[1] if len(asked) > 1 else None) or round(h * width / w)
+    # the reference's image differs in a square
+    return self.answer(200, pattern(x, y, w, h, width, height, changed=REF[:8] in unquote(identifier)), 'image/png', headers=CORS)
 
   def do_POST(self):
     parts = urlsplit(self.path)
@@ -245,6 +305,8 @@ class Handler(BaseHTTPRequestHandler):
     Handler.requests_seen.append(('POST', parts.path, body, self.headers.get('Authorization')))
     if parts.path == '/api/v1/tests/batches':
       return self.answer(200, AVAILABLE_BATCHES)
+    if parts.path == '/api/v1/output/image/access' and Handler.has_image_access:
+      return self.answer(200, {'token': IMAGES_TOKEN, 'expires_at': '2099-01-01T00:00:00+00:00'})
     if parts.path == '/api/v1/output/image/diff':
       return self.answer(200, [{'x': 10, 'y': 20, 'w': 30, 'h': 40, 'peak_x': 20, 'peak_y': 30, 'value': 0.4}])
     self.answer(404, {'error': 'not found'})
@@ -317,6 +379,8 @@ class Handler(BaseHTTPRequestHandler):
         return self.answer(200, content if isinstance(content, bytes) else content.encode(), 'text/plain')
       return self.answer(404, b'', 'text/plain')
     if path.startswith('/iiif/2/'):
+      if self.headers.get('Origin'):
+        return self.answer_viewer(parts.path)  # the identifier's slashes stay encoded
       if path.endswith('/info.json'):
         return self.answer(200, {'width': 640, 'height': 480})
       return self.answer(200, png(8, 6), 'image/png')

@@ -150,17 +150,24 @@ clients, such as Claude Code in a terminal, get the same answer as text, and the
 - **Outputs, in the web app's viewers**: benchmarks, flame graphs, JUnit test reports and conversations with LLMs
   open in the same viewers as in QA-Board, next to the reference's, with their filters, search and keyboard
   shortcuts. Text files open as a diff, unified or side by side, with the unchanged lines folded.
-- **Images**: new next to the reference, whole and where they differ most. **Swap in place** shows one image at a
-  time: click it to swap new and reference, small changes jump out. For zooming and pixel values, **Open in the
-  image viewer**.
+- **Images, in the web app's image viewer**: side by side, with a wipe, one at a time or as their difference,
+  zoomed and panned together, with the regions where they differ most. When your chat client lets the view reach
+  your QA-Board, the full image streams from it like in the web app: zoom in to its pixels. Otherwise you see the
+  image that was sent to the chat, scaled down, and the line under it says so. For the image's own values (16-bit,
+  raw...), **Open in the image viewer**.
 - **Fullscreen**, where the client has it: more room for the viewers, the button is at the top right.
 - **Ask about...** sends a question to the chat. Without asking, the model also knows what you are looking at (the
   test, the file, a diff): "why did this one fail?" is enough.
 
 The view is part of your QA-Board server, which `qa mcp` asks for it: a server older than the view gives the same
-answers as text. It loads nothing from the internet. Files larger than 4 MB don't open in the viewers: you get their summary,
-and the link to the web app. Images are converted to 8-bit PNG by your server's image server: small differences of
-high bit-depth outputs may not show, check them in the [image viewer](/docs/user-guide/image-viewer).
+answers as text. It loads nothing from the internet. Files larger than 4 MB don't open in the viewers: you get their
+summary, and the link to the web app.
+
+To stream an image, the view gets a token that reads that image and the reference's from your server's image
+server, and nothing else, for an hour: never your own token. It streams when the client's page can reach your
+server: not from a QA-Board served over plain HTTP in a client served over HTTPS. Images sent to the chat are
+8-bit PNGs made by the image server: small differences of high bit-depth outputs may not show, check them in the
+[image viewer](/docs/user-guide/image-viewer).
 
 ## What agents can't do with it {/* #limits */}
 - **Change or start anything.** Every tool only reads. `prepare_tuning` gives you a link to the form filled in,

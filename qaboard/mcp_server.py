@@ -99,6 +99,13 @@ def fetch_app(server: str) -> str:
   return html
 
 
+def origin_of(url: str) -> Optional[str]:
+  """https://host[:port] of a URL, for Content-Security-Policy sources"""
+  from urllib.parse import urlsplit
+  parts = urlsplit(url)
+  return f"{parts.scheme}://{parts.netloc}" if parts.scheme in ('http', 'https') and parts.netloc else None
+
+
 def cached_app(server: str) -> Callable[[], str]:
   """The app, asked when a host reads it and kept for a while: the server may start after us, and be upgraded"""
   import time
@@ -120,16 +127,17 @@ def create_server(server_url: Optional[str] = None, token: Optional[str] = None)
   except evidence.EvidenceError as e:
     logging.getLogger(__name__).info("No interactive view in MCP clients, answers are text: %s", e)
     return build_server(lambda: api, local=True)
-  return build_server(lambda: api, local=True, app=lambda: html)
+  return build_server(lambda: api, local=True, app=lambda: html, origin=origin_of(api.public_url))
 
 
-def build_server(apis: Callable[[], 'Api'], *, local: bool, app: Optional[Callable[[], str]] = None, **options: Any):
+def build_server(apis: Callable[[], 'Api'], *, local: bool, app: Optional[Callable[[], str]] = None, origin: Optional[str] = None, **options: Any):
   """
   The tools, prompts and app, for both transports. `apis()`: the evidence.Api a tool call uses: over stdio always the
   same one, over HTTP one with the caller's token. `local`: the server runs where the person works (over stdio): offer
   check_gate, which runs `qa gate` in its checkout, and say that a commit defaults to the one checked out there.
   `app()`: the app's page, read when a host asks for it (raises EvidenceError when it can't be had); without it the
-  tools are offered without an app. `options`: MCPServer's, e.g. `auth` and `token_verifier`.
+  tools are offered without an app. `origin`: QA-Board as the person's browser reaches it (https://host), that the
+  app may load images from. `options`: MCPServer's, e.g. `auth` and `token_verifier`.
   """
   from typing import Annotated
   from pydantic import Field
@@ -216,6 +224,16 @@ def build_server(apis: Callable[[], 'Api'], *, local: bool, app: Optional[Callab
       reference_run_id: Annotated[Optional[int], Field(description="The run to compare with. Default: none.")] = None):
     return answer_result(evidence.output_content(apis(), run_id, path, reference_run_id))
 
+  @app_tool(name='image_access', title='Stream an image (for the app)', annotations=read_only, visibility=['app'], description=(
+    "For QA-Board's app, not for models: lets the app's image viewer stream a run's image and the reference run's from "
+    "QA-Board, for an hour. To look at an image, call look_at_output."))
+  @guarded
+  def image_access(
+      run_id: Annotated[int, Field(description="The run's id.")],
+      path: Annotated[str, Field(description="The image, relative to the run's folder.")],
+      reference_run_id: Annotated[Optional[int], Field(description="The run to compare with. Default: none.")] = None):
+    return answer_result(evidence.image_access(apis(), run_id, path, reference_run_id))
+
   @app_tool(name='metric_history', title='Metrics over commits', annotations=read_only, description=(
     "How did metrics evolve over the commits of a branch (e.g. the nightly, or your own experiments with a label)? "
     "Medians per commit, like the History page, the biggest steps the wrong way and the commits that made them."))
@@ -232,7 +250,9 @@ def build_server(apis: Callable[[], 'Api'], *, local: bool, app: Optional[Callab
   apps = Apps()
   if app:
     apps.add_resource(FunctionResource(
-      uri=APP_URI, name='QA-Board results', title='QA-Board results', mime_type=APP_MIME_TYPE, fn=app, meta={'ui': {'prefersBorder': True}},
+      uri=APP_URI, name='QA-Board results', title='QA-Board results', mime_type=APP_MIME_TYPE, fn=app,
+      # hosts give the app no network but what it declares: QA-Board, for its image viewer's tiles (image_access)
+      meta={'ui': {'prefersBorder': True, **({'csp': {'connectDomains': [origin], 'resourceDomains': [origin]}} if origin else {})}},
       description='Metrics compared with a reference, metrics over commits, and outputs next to the reference\'s.'))
     for kwargs, fn in shown_by_app:
       apps.tool(resource_uri=APP_URI, **kwargs)(fn)

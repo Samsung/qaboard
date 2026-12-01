@@ -91,8 +91,10 @@ export function ask(text) {
 
 // The server's tools. Answers are remembered: opening a file again is instant
 const calls = new Map();
-export function callTool(name, args) {
+export function callTool(name, args, { fresh = false } = {}) {
   const key = `${name} ${JSON.stringify(args)}`;
+  // fresh: what expires is asked again
+  if (fresh) calls.delete(key);
   if (!calls.has(key)) {
     const call = request("tools/call", { name, arguments: args }).then(result => {
       if (result?.isError) throw new Error(result.content?.[0]?.text || "error");
@@ -103,6 +105,9 @@ export function callTool(name, args) {
   }
   return calls.get(key);
 }
+
+// The host's theme, else the system's
+export const isDark = context => context.theme ? context.theme === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
 
 // Fullscreen, for the viewers that need room, when the host has it
 export const canFullscreen = context => (context.availableDisplayModes || []).includes("fullscreen");

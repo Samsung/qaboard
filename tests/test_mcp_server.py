@@ -454,6 +454,38 @@ class TestOutputContent(FakeServer):
       evidence.output_content(self.api, 2, 'nope.txt')
 
 
+class TestImageAccess(FakeServer):
+  """What the app's image viewer needs to stream images, like the web app's (webapp/src/mcp-app/)"""
+  def test_the_images_services_and_a_token_for_them_only(self):
+    answer = evidence.image_access(self.api, 2, 'output.png', 12)
+    self.assertEqual(answer.data['new'], f"{self.url}/iiif/2/mnt%2Fqaboard%2Fa1b2c3d4%2Fnight_02%2Foutput.png")
+    self.assertEqual(answer.data['reference'], f"{self.url}/iiif/2/mnt%2Fqaboard%2F{fake.REF[:8]}%2Fnight_02%2Foutput.png")
+    self.assertEqual(answer.data['token'], fake.IMAGES_TOKEN)
+    asked = [r[2] for r in fake.Handler.requests_seen if r[1] == '/api/v1/output/image/access']
+    self.assertEqual(asked, [{'images': [{'output_dir_url': '/s/mnt/qaboard/a1b2c3d4/night_02', 'path': 'output.png'},
+                                         {'output_dir_url': f"/s/mnt/qaboard/{fake.REF[:8]}/night_02", 'path': 'output.png'}]}])
+    # not in what models read
+    self.assertNotIn(fake.IMAGES_TOKEN, answer.text)
+
+  def test_without_a_reference(self):
+    answer = evidence.image_access(self.api, 2, 'output.png')
+    self.assertIsNone(answer.data['reference'])
+    self.assertEqual(len([r for r in fake.Handler.requests_seen if r[1] == '/api/v1/output/image/access'][0][2]['images']), 1)
+
+  def test_servers_that_dont_give_access(self):
+    with mock.patch.object(fake.Handler, 'has_image_access', False):
+      with self.assertRaisesRegex(evidence.EvidenceError, "The server doesn't let the app stream output.png"):
+        evidence.image_access(self.api, 2, 'output.png', 12)
+    with self.assertRaisesRegex(evidence.EvidenceError, 'No run 999'):
+      evidence.image_access(self.api, 999, 'output.png')
+
+  def test_image_servers_on_other_hosts_never_get_the_token(self):
+    with mock.patch.object(self.api, '_config', {'image_servers': {'default': 'https://images.example.com/iiif/2/'}}):
+      with self.assertRaisesRegex(evidence.EvidenceError, r'another host \(images.example.com\)'):
+        evidence.image_access(self.api, 2, 'output.png', 12)
+    self.assertFalse([r for r in fake.Handler.requests_seen if r[1] == '/api/v1/output/image/access'])
+
+
 class TestOutputTypes(unittest.TestCase):
   """The viewer the web app opens for a file (webapp/src/viewers/OutputViewer.jsx)"""
   def kind(self, path, visualizations=()):
@@ -697,12 +729,12 @@ class TestMcp(FakeServer):
   def test_tools(self):
     tools = self.run_client(lambda c: c.list_tools()).tools
     names = {t.name: t for t in tools}
-    self.assertEqual(set(names), {'compare', 'failures', 'look_at_output', 'metric_history', 'find_results', 'my_work', 'prepare_tuning', 'runs_table', 'check_gate', 'read_output'})
+    self.assertEqual(set(names), {'compare', 'failures', 'look_at_output', 'metric_history', 'find_results', 'my_work', 'prepare_tuning', 'runs_table', 'check_gate', 'read_output', 'image_access'})
     self.assertTrue(all(t.annotations.read_only_hint for t in tools))
     with_app = {t.name for t in tools if (t.meta or {}).get('ui', {}).get('resourceUri') == 'ui://qaboard/results.html'}
-    self.assertEqual(with_app, {'compare', 'look_at_output', 'metric_history', 'read_output'})
-    # whole files are for the app's viewers: hosts don't offer the tool to models
-    self.assertEqual({t.name for t in tools if (t.meta or {}).get('ui', {}).get('visibility') == ['app']}, {'read_output'})
+    self.assertEqual(with_app, {'compare', 'look_at_output', 'metric_history', 'read_output', 'image_access'})
+    # whole files and the images' streams are for the app's viewers: hosts don't offer these tools to models
+    self.assertEqual({t.name for t in tools if (t.meta or {}).get('ui', {}).get('visibility') == ['app']}, {'read_output', 'image_access'})
 
   def test_app(self):
     # the app is the web app's: asked from the server, without a token (a static file)
@@ -710,6 +742,9 @@ class TestMcp(FakeServer):
     self.assertEqual(resource.mime_type, 'text/html;profile=mcp-app')
     self.assertEqual(resource.text, fake.APP)
     self.assertEqual([r[3] for r in fake.Handler.requests_seen if r[1] == '/mcp-app.html'], [None])
+    # hosts give the app no network but what it declares: QA-Board, for its image viewer
+    listed = self.run_client(lambda c: c.list_resources()).resources[0]
+    self.assertEqual(listed.meta['ui']['csp'], {'connectDomains': [self.url], 'resourceDomains': [self.url]})
 
   def test_servers_without_the_app(self):
     # older servers answer the web app's page for any path: the tools are offered without an app, and not its own

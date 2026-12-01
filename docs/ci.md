@@ -41,7 +41,8 @@ From the repository's root. The end-to-end jobs need docker, and kind, kubectl a
   (`--load 4` alongside busy processes; a failure prints the seed to run again with `--seed`)
 - **webapp**: `cd webapp && npm ci && npm run lint && npm run typecheck && npm test -- --run && npm run build && npm run e2e`
   (the first time: `npx playwright install chromium`). CI runs it in 3 parallel parts: the unit tests in 2 shards
-  (`--shard=1/2`, `--shard=2/2`), and lint, types, build and the Playwright tests.
+  (`--shard=1/2`, `--shard=2/2`), and lint, types, build and the Playwright tests, then the app of `qa mcp` in an MCP
+  Apps host (`tests/mcp_app/README.md`).
 
 ### While you work: the tests your change needs
 

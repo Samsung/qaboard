@@ -8,7 +8,14 @@ async function call(name, args) {
 async function main() {
   const params = new URLSearchParams(location.search);
   const tool = params.get("tool"), args = JSON.parse(params.get("args") || "{}"), theme = params.get("theme") || "light";
-  const html = await (await fetch("/app.html")).text();
+  // Like hosts do: the app's frame reaches nothing but what its resource declares (the MCP Apps spec's policy).
+  // ?csp=none: a host that doesn't open it to the declared domains
+  const declared = params.get("csp") === "none" ? {} : await (await fetch("/csp")).json();
+  const sources = list => (list || []).join(" ");
+  const policy = ["default-src 'none'", "script-src 'unsafe-inline'", "style-src 'unsafe-inline'",
+    `img-src data: ${sources(declared.resourceDomains)}`, `connect-src ${sources(declared.connectDomains) || "'none'"}`,
+    `font-src ${sources(declared.resourceDomains) || "'none'"}`, "media-src data:"].join("; ");
+  const html = (await (await fetch("/app.html")).text()).replace("<head>", `<head><meta http-equiv="Content-Security-Policy" content="${policy}">`);
   const iframe = document.getElementById("app");
   const hostContext = { theme, displayMode: "inline", availableDisplayModes: ["inline", "fullscreen"], containerDimensions: { maxHeight: 4000, width: 760 } };
   const bridge = new AppBridge(null, { name: "TestHost", version: "1.0.0" }, { openLinks: {}, serverTools: {}, updateModelContext: { text: {} } }, { hostContext });

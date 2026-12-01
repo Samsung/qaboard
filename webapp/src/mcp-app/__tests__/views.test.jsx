@@ -1,12 +1,12 @@
 /**
- * Views of the app of `qa mcp` that are its own: the text viewer, images. The whole app, in a real MCP Apps host:
+ * Views of the app of `qa mcp` that are its own: the text viewer, and what it makes of results' images. The whole app, in a real MCP Apps host:
  * tests/mcp_app/. Run with: cd webapp && npm test -- mcp-app
  */
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
 import { TextDiff } from '../TextDiff';
-import { Images } from '../Images';
+import { pairs } from '../images';
 import { images, number, quoted, text } from '../format';
 
 const labels = { new: 'run 2', reference: 'reference run 12' };
@@ -57,27 +57,17 @@ describe('TextDiff', () => {
   });
 });
 
-describe('Images', () => {
-  const image = caption => ({ src: `data:image/png;base64,${btoa(caption.slice(0, 3))}`, caption });
-  const pair = [image('new — whole image'), image('reference — whole image')];
-
-  it('shows new next to the reference, or one in place of the other, saying which', () => {
-    render(<Images images={pair}/>);
-    expect(screen.getAllByRole('img').map(img => img.alt)).toEqual(['new — whole image', 'reference — whole image']);
-    fireEvent.click(screen.getByRole('button', { name: 'Swap in place' }));
-    expect(screen.getAllByRole('img').map(img => img.alt)).toEqual(['new — whole image']);
-    expect(screen.getByText('Showing: new')).toBeInTheDocument();
-    // a click on the image, or on the button that names the other
-    fireEvent.click(screen.getByRole('img'));
-    expect(screen.getByRole('img').alt).toBe('reference — whole image');
-    expect(screen.getByText('Showing: reference')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Show new' }));
-    expect(screen.getByText('Showing: new')).toBeInTheDocument();
+describe('the images of a result', () => {
+  const image = caption => ({ src: `data:image/png;base64,${caption.length}`, caption });
+  it('are pairs of new and reference: the whole image, then where they differ', () => {
+    const found = pairs(['new — whole image', 'reference — whole image', 'new — difference #1 around x=10 y=20 (30x40)', 'reference — difference #1 around x=10 y=20 (30x40)'].map(image));
+    expect(found.map(pair => [pair.what, pair.new.caption.split(' ')[0], pair.reference?.caption.split(' ')[0]])).toEqual([
+      ['whole image', 'new', 'reference'], ['difference #1 around x=10 y=20 (30x40)', 'new', 'reference'],
+    ]);
   });
 
-  it('has nothing to swap without a reference', () => {
-    render(<Images images={[image('new — whole image')]}/>);
-    expect(screen.queryByRole('button', { name: 'Swap in place' })).toBeNull();
+  it('are alone without a reference', () => {
+    expect(pairs([image('new — whole image'), image('new — region [1, 2, 3, 4]')]).map(pair => [pair.what, pair.reference])).toEqual([['whole image', null], ['region [1, 2, 3, 4]', null]]);
   });
 });
 

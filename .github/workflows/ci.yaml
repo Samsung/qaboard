@@ -188,11 +188,30 @@ jobs:
         if: matrix.part == 'build and e2e'
       - run: npm run e2e
         if: matrix.part == 'build and e2e'
+      # The app of `qa mcp` (built above: build/mcp-app.html) in a host that uses the official MCP Apps bridge and
+      # applies the specification's Content-Security-Policy, with the tools of `qa mcp` against the tests' fake
+      # QA-Board: the protocol's messages, the viewers, the image viewer's stream. See tests/mcp_app/README.md
+      - uses: astral-sh/setup-uv@v10.3.3
+        if: matrix.part == 'build and e2e'
+        with:
+          python-version: '3.14'
+      - name: The app of qa mcp, in an MCP Apps host
+        if: matrix.part == 'build and e2e'
+        working-directory: tests/mcp_app
+        run: |
+          uv sync --locked --extra dev --extra mcp --project ../..
+          npm install --no-audit --no-fund
+          npm run build
+          uv run --no-sync --project ../.. python harness.py 5199 &
+          timeout 60 sh -c 'until curl -sf http://127.0.0.1:5199/fake > /dev/null; do sleep 1; done'
+          npm run check
       - uses: actions/upload-artifact@v7
         if: failure() && matrix.part == 'build and e2e'
         with:
           name: playwright-results
-          path: webapp/test-results/
+          path: |
+            webapp/test-results/
+            tests/mcp_app/screenshots/
           retention-days: 7
 
   docker:
