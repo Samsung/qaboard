@@ -979,6 +979,7 @@ export const ImageViewer = ({
       onToggleBase={() => setBase(b => b === 10 ? 16 : 10)}
       pinHint={single ? 'Shift+click a pixel to pin it' : 'click a pixel to pin it'}
       sizes={{ a: size_a, b: size_b }}
+      labeled={!single && comparing}
       unavailable={getPixels ? null : imageValuesUnavailable}
     />}
     </div>

@@ -29,3 +29,12 @@ export function hasGroups(definitions = {}) {
 export const describesTrends = (definitions = {}) => Object.values(definitions ?? {}).some(d => !!d?.group || !!d?.part_of);
 // A metric the trends show: the other views of the Trends page can leave it to them
 export const isGrouped = (definitions, key) => !!definitions?.[key]?.group || !!definitions?.[key]?.part_of;
+
+// The one number lists of batches show for the default metric: the batch's total for metrics that add up
+// (`aggregation: sum`, e.g. JUnit's test counts: "13 Tests"), else the average over its runs ("43.1 dB avg PSNR").
+// {value, sum} or null, from a batch's `aggregated_metrics` ({key}_average, {key}_sum: backend/backend/metrics_aggregation.py)
+export const headlineAggregate = (info, aggregated = {}) => {
+  const sum = info?.aggregation === 'sum';
+  const value = aggregated?.[`${info?.key}_${sum ? 'sum' : 'average'}`];
+  return value === undefined || value === null ? null : { value, sum };
+};
