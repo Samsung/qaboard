@@ -101,14 +101,21 @@ const pages = [
   // the runs' cards, with their metrics' tags
   { name: 'commit page, visualizations', path: `/${project}/commit/new?reference=ref&selected_views=output-list`, ready: page => page.getByText('images/A.png').first() },
   { name: 'admin, storage', path: '/admin/storage', ready: page => page.getByRole('table', { name: 'Storage locations' }) },
+  // the header's pickers: a row's commit part opens its branch's commits, its person part recent batches
+  { name: 'commit page, commit picker', path: `/${project}/commit/new?reference=ref`, open: page => page.locator('.qa-pick-commit').first().click(), ready: page => page.getByRole('option', { name: /Release 1.0/ }) },
+  { name: 'commit page, batches picker', path: `/${project}/commit/new?reference=ref`, open: page => page.locator('.qa-pick-batches').first().click(), ready: page => page.getByRole('combobox', { name: 'Filter the batches' }) },
 ];
 
 for (const theme of ['light', 'dark']) {
-  for (const { name, path, ready } of pages) {
+  for (const { name, path, ready, open } of pages) {
     test(`${name} (${theme})`, async ({ page }) => {
       // the theme follows the system's by default
       await page.emulateMedia({ colorScheme: theme });
       await page.goto(path);
+      if (open) {
+        await expect(page.locator('.qa-comparison-header')).toBeVisible();
+        await open(page);
+      }
       await expect(ready(page)).toBeVisible();
       await page.waitForLoadState('networkidle');
       const builder = new AxeBuilder({ page });
