@@ -15,7 +15,7 @@ import { useRefreshCommit, updateSelected, useUser } from "../hooks";
 import { pretty_label, shows_only_failed, only_failed_filter, without_failed_filter, only_run_filter } from "../utils";
 import { toaster } from "../toaster"
 import { track } from "../analytics"
-import { SubmissionCallout } from "./logs/BatchSubmissions"
+import { SubmissionCallout } from "./logs/SubmissionCallout"
 import { ArtifactsCallout } from "./ArtifactsCallout"
 import { LoginHint } from "./authentication/login"
 import { LocalChangesCallout } from "./LocalChanges/LocalChangesCallout"
