@@ -327,6 +327,21 @@ class TestCli(unittest.TestCase):
     self.assertEqual(lines[1], 'hint: Run `qa` in your project, or `qa init` to start a new one.')
     self.assertEqual(len(lines), 2, out.stderr)
 
+  def test_help_uses_wide_terminals(self):
+    """Help fills up to 120 columns (Click stops at 80, cutting commands' summaries), and no more than the terminal"""
+    def summary(out, command):
+      return next(line for line in out.stdout.splitlines() if line.startswith(f'  {command} '))
+    with tempfile.TemporaryDirectory() as tmp:
+      narrow, wide = (self.run_qa('--help', cwd=tmp, COLUMNS=str(columns)) for columns in (80, 120))
+      batch = self.run_qa('batch', '--help', cwd=tmp, COLUMNS='120')
+    self.assertEqual(narrow.returncode, 0, narrow.stderr)
+    self.assertTrue(summary(narrow, 'auth').endswith('...'), narrow.stdout)
+    self.assertLessEqual(len(summary(narrow, 'auth')), 80)
+    self.assertTrue(summary(wide, 'auth').endswith('signed as yours.'), wide.stdout)
+    self.assertIn('--platform TEXT                 The platform the runs are for, e.g. linux or windows. Default: this', wide.stdout)
+    # subcommands too
+    self.assertIn('Run your code on the inputs of batches, with a runner (local, LSF, Celery, Kubernetes...).', batch.stdout)
+
   def project(self, tmp):
     root = Path(tmp)
     (root / 'qaboard.yaml').write_text("project:\n  name: group/repo\n  url: https://example.com/group/repo\n  entrypoint: main.py\n"
