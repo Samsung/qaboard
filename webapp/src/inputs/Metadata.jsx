@@ -4,7 +4,8 @@
 //   written as text ("800") count as numbers (the server reads them so, without changing them). Positive numbers
 //   spanning decades can be on a log scale, guessed from their name and values, that users can change (scale.js);
 // - text, true/false, and numbers with few values: their most common values to tick, with how many inputs have each,
-//   and a search in the key's values when it has more than the server lists.
+//   and a search in the key's values when it has more than the server lists. A value is ticked to keep the inputs that
+//   have it, or left out with the button next to it ({key: {not: [values]}}); "Invert" turns one into the other.
 // Keys with one value (every input has it, or none) say so on one line.
 // The server's facets: backend/backend/input_catalog.py (metadata_facets, metadata_values).
 import { useEffect, useState } from "react";
@@ -13,7 +14,7 @@ import styled from "styled-components";
 import { Button, Checkbox, Classes, Colors, Icon, InputGroup, Intent, RangeSlider, SegmentedControl, Spinner, Tag } from "@blueprintjs/core";
 
 import {
-  stringify_meta, toggle_meta, set_meta_range, is_range, format_number, describe_meta, metadataValuesQuery,
+  stringify_meta, toggle_meta, exclude_meta, invert_meta, set_meta_range, is_range, is_excluded, format_number, describe_meta, metadataValuesQuery,
 } from "./api";
 import { can_log, guess_scale, scale_of, bin_range } from "./scale";
 import { usePrefsStore } from "../stores/prefs";
@@ -24,7 +25,7 @@ export const few_numbers = 3;
 // How a key is filtered: 'range' or 'values'. Its filter in the URL wins (a link may tick numbers).
 export const facet_kind = (facet, filter) => {
   if (is_range(filter)) return 'range';  // without a histogram (no numbers here): says so
-  if (filter?.length) return 'values';
+  if (is_excluded(filter) || filter?.length) return 'values';
   return facet.type === 'number' && facet.distinct > few_numbers && facet.histogram?.length > 0 ? 'range' : 'values';
 };
 
@@ -56,6 +57,35 @@ const Section = styled.section`
   }
   .qa-meta-range {
     padding: 2px 8px 6px 22px;
+  }
+  .qa-meta-values li {
+    display: flex;
+    align-items: center;
+  }
+  .qa-meta-values li > .${Classes.CHECKBOX} {
+    flex: 1;
+    min-width: 0;
+  }
+  /* leaves the value out: shows under the pointer, and stays when it's left out */
+  .qa-meta-exclude {
+    flex: none;
+    opacity: 0;
+  }
+  .qa-meta-values li:hover .qa-meta-exclude, .qa-meta-exclude:focus-visible, .qa-meta-exclude[aria-pressed="true"] {
+    opacity: 1;
+  }
+  @media (hover: none) {
+    .qa-meta-exclude {
+      opacity: 1;
+    }
+  }
+  .qa-meta-excluded .qa-facet-name {
+    text-decoration: line-through;
+    color: ${Colors.RED3};
+  }
+  .qa-meta-actions {
+    display: flex;
+    gap: 2px;
   }
   .qa-meta-scale {
     display: flex;
@@ -219,7 +249,8 @@ const useDebounced = (value, delay = 250) => {
 };
 
 const values_shown = 5;
-const ValuesFacet = ({ facet, selected, onToggle, project, filters }) => {
+// `selected`: the values kept, `excluded`: those left out (one or the other)
+const ValuesFacet = ({ facet, selected, excluded = [], onToggle, onExclude, onInvert, onClear, project, filters }) => {
   const [all, setAll] = useState(false);
   const [search, setSearch] = useState('');
   const searched = useDebounced(search.trim());
@@ -230,8 +261,9 @@ const ValuesFacet = ({ facet, selected, onToggle, project, filters }) => {
   // numbers in their order (0, 1, 2), not by how many inputs have them
   const by_number = list => facet.type === 'number' ? [...list].sort((a, b) => Number(a.value) - Number(b.value)) : list;
   const listed = by_number(searching ? found.data?.values ?? [] : facet.values);
-  const values = searching ? listed : listed.filter((v, i) => all || i < values_shown || selected.includes(v.value));
-  const missing = searching ? [] : selected.filter(value => !listed.some(v => v.value === value));
+  const picked = [...selected, ...excluded];
+  const values = searching ? listed : listed.filter((v, i) => all || i < values_shown || picked.includes(v.value));
+  const missing = searching ? [] : picked.filter(value => !listed.some(v => v.value === value));
   return <>
     {searchable && <InputGroup
       className="qa-meta-search"
@@ -245,12 +277,20 @@ const ValuesFacet = ({ facet, selected, onToggle, project, filters }) => {
       rightElement={searching && found.isFetching ? <Spinner size={14}/> : undefined}
     />}
     <ul className="qa-meta-values">
-      {[...values, ...missing.map(value => ({ value, count: 0 }))].map(v => <li key={v.value}>
+      {[...values, ...missing.map(value => ({ value, count: 0 }))].map(v => <li key={v.value} className={excluded.includes(v.value) ? 'qa-meta-excluded' : undefined}>
         <Checkbox
           checked={selected.includes(v.value)}
           onChange={() => onToggle(facet.key, v.value)}
           labelElement={<span className="qa-meta-value"><span className="qa-facet-name" title={v.value}>{value_label(facet, v.value)}</span><span className={`qa-facet-count ${Classes.TEXT_MUTED}`}>{v.count.toLocaleString()}</span></span>}
         />
+        {!!onExclude && <Button
+          className="qa-meta-exclude" variant="minimal" size="small" icon="disable"
+          intent={excluded.includes(v.value) ? Intent.DANGER : Intent.NONE}
+          aria-pressed={excluded.includes(v.value)}
+          aria-label={`Leave out ${facet.key} ${v.value === '' ? 'empty' : v.value}`}
+          title={excluded.includes(v.value) ? 'Left out: click to show these inputs again' : 'Leave out the inputs with this value'}
+          onClick={() => onExclude(facet.key, v.value)}
+        />}
       </li>)}
       {searching && found.isSuccess && listed.length === 0 && <li className={`qa-facet-note ${Classes.TEXT_MUTED}`}>No value contains “{searched}”</li>}
       {searching && found.isError && <li className={`qa-facet-note ${Classes.TEXT_MUTED}`}>Couldn't search the values</li>}
@@ -261,13 +301,17 @@ const ValuesFacet = ({ facet, selected, onToggle, project, filters }) => {
       {!searching && (all || listed.length <= values_shown) && searchable && <li className={`qa-facet-note ${Classes.TEXT_MUTED}`}>
         and {(facet.distinct - listed.length).toLocaleString()} rarer values: search them above
       </li>}
+      {picked.length > 0 && !!onInvert && <li className="qa-meta-actions">
+        <Button variant="minimal" size="small" icon="swap-horizontal" text="Invert" title={excluded.length ? 'Keep only the values left out' : 'Keep every value but the ticked ones'} onClick={() => onInvert(facet.key)}/>
+        <Button variant="minimal" size="small" icon="cross" text="Clear" title={`Remove the filter on ${facet.key}`} onClick={() => onClear(facet.key)}/>
+      </li>}
     </ul>
   </>;
 };
 
-export const MetadataFacet = ({ facet, filter, onToggle, onRange, project, filters }) => {
+export const MetadataFacet = ({ facet, filter, onToggle, onExclude, onInvert, onRange, project, filters }) => {
   const kind = facet_kind(facet, filter);
-  const filtered = is_range(filter) || !!filter?.length;
+  const filtered = is_range(filter) || is_excluded(filter) || !!filter?.length;
   const [open, setOpen] = useState(filtered || facet.distinct <= 12);
   const type = type_of(facet);
   const guessed = guess_scale(facet);
@@ -281,7 +325,8 @@ export const MetadataFacet = ({ facet, filter, onToggle, onRange, project, filte
       <span className="qa-meta-type" title={type.title}><Icon icon={type.icon} size={12} aria-hidden/></span>
       <span className="qa-facet-name" title={facet.key}>{facet.key}</span>
       {is_range(filter) && <Tag minimal round intent={Intent.PRIMARY}>{describe_meta('', filter).trim()}</Tag>}
-      {!is_range(filter) && filtered && <Tag minimal round intent={Intent.PRIMARY}>{filter.length}</Tag>}
+      {is_excluded(filter) && <Tag minimal round intent={Intent.DANGER} title={describe_meta(facet.key, filter)}>not {filter.not.length}</Tag>}
+      {Array.isArray(filter) && filtered && <Tag minimal round intent={Intent.PRIMARY}>{filter.length}</Tag>}
       <span className={`qa-facet-count ${Classes.TEXT_MUTED}`} title={`${facet.count.toLocaleString()} inputs have it, ${facet.distinct.toLocaleString()} values`}>
         {kind === 'range' && facet.histogram?.length ? `${format_number(facet.min)}–${format_number(facet.max)}` : facet.distinct.toLocaleString()}
       </span>
@@ -294,7 +339,10 @@ export const MetadataFacet = ({ facet, filter, onToggle, onRange, project, filte
         </p>
       : kind === 'range'
       ? <RangeFacet facet={facet} range={is_range(filter) ? filter : null} onRange={range => onRange(facet.key, range)} scale={scale} onScale={next => setScale(project, facet.key, next, guessed)}/>
-      : <ValuesFacet facet={facet} selected={is_range(filter) ? [] : filter ?? []} onToggle={onToggle} project={project} filters={filters}/>)}
+      : <ValuesFacet
+          facet={facet} selected={Array.isArray(filter) ? filter : []} excluded={is_excluded(filter) ? filter.not : []}
+          onToggle={onToggle} onExclude={onExclude} onInvert={onInvert} onClear={key => onRange(key, null)} project={project} filters={filters}
+        />)}
   </li>;
 };
 
@@ -302,6 +350,8 @@ export const Metadata = ({ metadata, project, filters, setFilters, loading, docs
   const meta = filters.meta;
   const toggle = (key, value) => setFilters({ meta: stringify_meta(toggle_meta(meta, key, value)) });
   const setRange = (key, range) => setFilters({ meta: stringify_meta(set_meta_range(meta, key, range)) });
+  const exclude = (key, value) => setFilters({ meta: stringify_meta(exclude_meta(meta, key, value)) });
+  const invert = key => setFilters({ meta: stringify_meta(invert_meta(meta, key)) });
   const [open, setOpen] = useState(false);
   const meta_count = Object.keys(meta).length;
   if (loading) return null;
@@ -322,7 +372,7 @@ export const Metadata = ({ metadata, project, filters, setFilters, loading, docs
           <a href={`${docs_root}docs/user-guide/inputs-and-collections#find-inputs`} target="_blank" rel="noopener noreferrer">How</a>
         </p>
       : <ul className="qa-facet-list qa-meta-list">
-          {useful.map(facet => <MetadataFacet key={facet.key} facet={facet} filter={meta[facet.key]} onToggle={toggle} onRange={setRange} project={project} filters={filters}/>)}
+          {useful.map(facet => <MetadataFacet key={facet.key} facet={facet} filter={meta[facet.key]} onToggle={toggle} onExclude={exclude} onInvert={invert} onRange={setRange} project={project} filters={filters}/>)}
           {constant.map(facet => <li key={facet.key} className={`qa-facet-note ${Classes.TEXT_MUTED}`} title={`${facet.count.toLocaleString()} inputs have it`}>
             {facet.key}: <strong>{value_label(facet, facet.values[0]?.value ?? '')}</strong> (all that have it)
           </li>)}

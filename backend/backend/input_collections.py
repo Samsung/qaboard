@@ -35,7 +35,10 @@ THUMBNAIL_SIZES = (64, 128, 256, 512, 1024)
 DEFAULT_THUMBNAIL_SIZE = 256
 
 NAME_SEGMENT = re.compile(r'^[A-Za-z0-9._ -]+$')
-SORTS = ('last_run', 'path')
+SORTS = ('last_run', 'first_run', 'runs', 'path', 'path_desc', 'name')
+# ...and by a key of the metadata: `meta:iso`, `meta_desc:iso` (input_catalog.order_sql)
+META_SORTS = ('meta', 'meta_desc')
+MAX_SORT_KEY_LENGTH = 200
 
 
 class CollectionError(ValueError):
@@ -269,8 +272,9 @@ def clean_range(key: str, bounds: dict) -> dict:
 
 def clean_metadata_filters(meta) -> dict:
   """
-  `meta`, JSON {key: value or [values] or {min, max}} => {key: [values as text] or {min, max}}: inputs whose
-  data.metadata[key] is one of the values, or a number in the range
+  `meta`, JSON {key: value or [values] or {min, max} or {not: [values]}} => {key: [values as text] or {min, max} or
+  {not: [values as text]}}: inputs whose data.metadata[key] is one of the values, a number in the range, or none of
+  the values (the inputs without the key too)
   """
   import json
   if meta in (None, ''):
@@ -289,6 +293,14 @@ def clean_metadata_filters(meta) -> dict:
     if isinstance(values, dict):
       if not key or len(key) > MAX_METADATA_TEXT:
         raise CollectionError(f"Metadata filters have keys of 1-{MAX_METADATA_TEXT} characters")
+      if 'not' in values:
+        excluded = values['not'] if isinstance(values['not'], list) else [values['not']]
+        if set(values) != {'not'} or len(excluded) > MAX_METADATA_VALUES:
+          raise CollectionError(f'To leave out values of `{key}`: {{"not": [values]}}, at most {MAX_METADATA_VALUES}')
+        as_text = [v if isinstance(v, str) else json.dumps(v) for v in excluded if v is not None]
+        if as_text:
+          cleaned[key] = {'not': as_text}
+        continue
       cleaned[key] = clean_range(key, values)
       continue
     values = values if isinstance(values, list) else [values]
@@ -445,8 +457,13 @@ def clean_page(limit, offset, default_limit: int = DEFAULT_LIMIT, max_limit: int
 def clean_sort(sort) -> str:
   if sort in (None, ''):
     return 'last_run'
+  if not isinstance(sort, str):
+    raise CollectionError(f"`sort` is one of {', '.join(SORTS)}, or meta:<key>, meta_desc:<key>")
+  kind, _, key = sort.partition(':')
+  if kind in META_SORTS and key and len(key) <= MAX_SORT_KEY_LENGTH and '\0' not in key:
+    return sort
   if sort not in SORTS:
-    raise CollectionError(f"`sort` is one of {', '.join(SORTS)}")
+    raise CollectionError(f"`sort` is one of {', '.join(SORTS)}, or meta:<key>, meta_desc:<key>")
   return sort
 
 

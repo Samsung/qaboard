@@ -1,7 +1,8 @@
 // A grid of inputs' thumbnails, with their names: the Inputs page and collections' pages.
 // Only the rows near the screen are rendered (TanStack Virtual), pages of inputs load as users scroll.
 // Selecting: click, ctrl/cmd+click, shift+click (src/inputs/gridSelection.js), the checkbox on each tile,
-// the keyboard (arrows move, shift+arrows extend, space toggles, ctrl/cmd+A all, Esc none). Enter or double-click opens.
+// the keyboard (arrows move, shift+arrows extend, space toggles, ctrl/cmd+A all, Esc none). Enter, a double-click or the
+// button that shows on each tile under the pointer opens.
 // Thumbnails the server can't make say why on their tile, and above the grid when it's the server's setup (a folder
 // it doesn't read, files it doesn't find...): ThumbnailNotice, with what to do.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -12,7 +13,7 @@ import { Button, Callout, Checkbox, Classes, Colors, Icon, Intent, Tag } from "@
 import { Link } from "../router";
 import { useUser, useSiteConfig } from "../hooks";
 import { click_selection, toggle_selection, select_all, move_focus, empty_selection } from "./gridSelection";
-import { input_name, thumbnail_url, database_label, full_path } from "./api";
+import { input_name, thumbnail_url, full_path } from "./api";
 
 
 const min_tile = 168;
@@ -123,8 +124,30 @@ const Grid = styled.div`
   }
   .qa-input-badge {
     position: absolute;
+    bottom: 6px;
+    right: 6px;
+  }
+  /* opens the input: under the pointer, or when the tile has the focus */
+  .qa-input-open {
+    position: absolute;
     top: 6px;
     right: 6px;
+    opacity: 0;
+    transition: opacity 100ms;
+  }
+  .qa-input-tile:hover .qa-input-open,
+  .qa-input-tile:focus-within .qa-input-open {
+    opacity: 1;
+  }
+  @media (hover: none) {
+    .qa-input-open {
+      opacity: 1;
+    }
+  }
+  /* the inputs of the previous filters, while the next ones load */
+  &.qa-grid-busy {
+    opacity: 0.55;
+    transition: opacity 150ms 150ms;
   }
   .qa-input-caption {
     display: flex;
@@ -285,10 +308,13 @@ export const ThumbnailNotice = ({ problems }) => {
   </Callout>;
 };
 
-export const default_input_meta = input => [
+// "/data/captures/night/street/1.raw" => "night/street": the end of its folder says where an input is
+const folder_label = input => full_path(input).split('/').slice(0, -1).filter(Boolean).slice(-2).join('/');
+// `folder: false`: without where it is (the page says it another way)
+export const default_input_meta = (input, { folder = true } = {}) => [
   // inputs added before any run: `qa inputs add`
   input.runs === 0 ? 'no runs yet' : input.runs !== undefined && input.runs !== null ? `${input.runs} run${input.runs === 1 ? '' : 's'}` : null,
-  input.database ? database_label(input.database) : null,
+  folder ? folder_label(input) : null,
 ].filter(Boolean).join(' · ');
 
 // `count`: how many inputs (some may not be loaded yet), `item_at(index)`: an input, undefined until loaded.
@@ -296,7 +322,7 @@ export const default_input_meta = input => [
 // `project`: the one the inputs are seen from, for their thumbnails.
 export const InputGrid = ({
   count, item_at, loadMore, selection = empty_selection, onSelectionChange, onOpen, removed, badge, meta = default_input_meta,
-  label = 'Inputs', selectable = true, project,
+  label = 'Inputs', selectable = true, project, busy = false,
 }) => {
   // TanStack Virtual's API isn't compatible with the React Compiler's memoization
   "use no memo";
@@ -416,7 +442,8 @@ export const InputGrid = ({
       aria-multiselectable={selectable || undefined}
       aria-rowcount={rows}
       aria-colcount={columns}
-      className={has_selection ? 'qa-has-selection' : undefined}
+      className={[has_selection && 'qa-has-selection', busy && 'qa-grid-busy'].filter(Boolean).join(' ') || undefined}
+      aria-busy={busy || undefined}
       style={{ height: virtualizer.getTotalSize() }}
       onKeyDown={onKeyDown}
     >
@@ -469,7 +496,14 @@ export const InputGrid = ({
                   }}
                 />
               </span>}
-              {(is_removed || badge?.(input)) && <span className="qa-input-badge">
+              {/* what a double-click does, for those who don't know of it. Not in the tab order: Enter opens the tile */}
+            {!!onOpen && <Button
+              className="qa-input-open" size="small" icon="maximize" tabIndex={-1}
+              aria-label={`Open ${name}`} title="Open it full size (double-click, or Enter)"
+              onClick={event => { event.stopPropagation(); setFocused(index); onOpen(index); }}
+              onDoubleClick={event => event.stopPropagation()}
+            />}
+            {(is_removed || badge?.(input)) && <span className="qa-input-badge">
                 {is_removed ? <Tag intent="danger">removed</Tag> : badge(input)}
               </span>}
             </div>

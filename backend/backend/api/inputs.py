@@ -2,7 +2,7 @@
 The inputs of a project, that runs used or that were added before any run, for a project's Inputs tab (docs/design/inputs-and-collections.md).
 The rules are in backend/input_collections.py, the SQL in backend/input_catalog.py, thumbnails in backend/thumbnails.py.
 
-GET /api/v1/inputs?project=&q=&folder=&database=&meta=&live=1&sort=last_run|path&limit=100&offset=0&facets=
+GET /api/v1/inputs?project=&q=&folder=&database=&meta=&live=1&sort=last_run|first_run|runs|path|path_desc|name|meta:<key>|meta_desc:<key>&limit=100&offset=0&facets=
 GET /api/v1/inputs?...&fields=id         only the ids of every input that matches (up to MAX_INPUTS), for "Select all matching"
 GET /api/v1/inputs/metadata-values?...&key=&search=   a key's values that contain the search, for a metadata facet's search
 POST /api/v1/inputs {project, inputs: [{database, path, metadata?}]}   adds inputs before any run (`qa inputs add`)
@@ -24,7 +24,7 @@ from backend import app, db_session
 from .. import input_catalog as catalog
 from ..input_collections import (
   CollectionError, clean_project, search_tokens, normalize_folder, clean_page, clean_sort, flag, thumbnail_size,
-  serialize_input, thumbnail_url, input_file, iso, clean_new_inputs, clean_metadata_filters, clean_match, MAX_INPUTS,
+  serialize_input, thumbnail_url, input_file, iso, clean_new_inputs, clean_metadata_filters, clean_match, MAX_INPUTS, MAX_RUNS,
 )
 from ..access import can
 from ..access.policy import prefixes
@@ -86,7 +86,11 @@ def list_inputs():
       raise CollectionError("`fields` can only be `id`")
     limit, offset = clean_page(request.args.get('limit'), request.args.get('offset'))
     # total, databases and folders: by default on the first page only (offset=0), null on the next ones
-    with_facets = flag(request.args.get('facets'), offset == 0)
+    # facets=folders: the folders only (the web app's tree of folders, for each folder it opens)
+    # facets=metadata: all but the folders. The web app asks for the count and folders, fast, apart from the metadata
+    only_folders = request.args.get('facets') == 'folders'
+    only_metadata = request.args.get('facets') == 'metadata'
+    with_facets = only_folders or only_metadata or flag(request.args.get('facets'), offset == 0)
   except CollectionError as e:
     return error_response(e)
   if forbidden := require_project_access(None, project_id, 'project.read'):
@@ -95,7 +99,8 @@ def list_inputs():
     # Every match, not a page: as many as a collection's version can have. More: the web app asks to narrow the filters.
     found = catalog.list_input_ids(readable_scope(project_id), filters, sort, cap=MAX_INPUTS)
     return jsonify({**found, "max": MAX_INPUTS})
-  found = catalog.list_inputs(readable_scope(project_id), filters, sort, limit, offset, with_facets=with_facets)
+  found = catalog.list_inputs(readable_scope(project_id), filters, sort, limit, offset, with_facets=with_facets,
+                              with_metadata=not only_folders, with_folders=not only_metadata)
   # which batch-file filters were applied: scripts check it, servers before them ignored `only`/`exclude` (qaboard.inputs.find)
   matched = [name for name in ('only', 'exclude') if getattr(filters, name)]
   return jsonify({**found, "inputs": [serialize_input(row, project_id) for row in found['inputs']], "limit": limit, "offset": offset, "matched": matched})
@@ -218,7 +223,17 @@ def get_input(input_id):
   if not in_scope:
     row = {**row, **catalog.input_stats(input_id, scope)}
   runs = catalog.input_runs(input_id, scope)
-  return jsonify({**serialize_input(row, project_id), "runs": [serialize_run(r) for r in runs], "sidecars": sidecars_of(row)})
+  _, user_id = current_user_info()
+  # what uses it, beyond the latest runs: the batches that ran on it, the collections that have it
+  batches = [{"batch": b['batch'], "project": b['project'], "runs": int(b['runs']), "last_run_at": iso(b['last_run_at']),
+              "commit": b['commit'], "branch": b['branch']} for b in catalog.input_batches(input_id, scope)]
+  collections = [{"id": c['id'], "name": c['name'], "project": c['project'], "latest_version": c['latest_version'],
+                  "versions": int(c['versions']), "in_latest": bool(c['in_latest'])}
+                 for c in catalog.input_collections(input_id, prefixes(project_id), user_id)]
+  return jsonify({**serialize_input(row, project_id), "runs": [serialize_run(r) for r in runs], "runs_limit": MAX_RUNS,
+                  # `runs` is the list here: how many there are in all (Input's `runs`)
+                  "runs_count": int(row.get('runs') or 0),
+                  "batches": batches, "collections": collections, "sidecars": sidecars_of(row)})
 
 
 def input_seen_from(input_id: int, project_id: str, scope: List[str]):
