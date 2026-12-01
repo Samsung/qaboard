@@ -9,7 +9,6 @@ import {
   Card,
   NonIdealState,
   SegmentedControl,
-  Spinner,
   Tooltip,
 } from "@blueprintjs/core";
 
@@ -443,6 +442,10 @@ const CiCommitResults = () => {
 
             {shows_state && <ViewSection>{commit_state}</ViewSection>}
 
+            {/* One boundary for the views loaded on demand, that stays while users go from one to the other: the view
+                they leave shows until the next one's code is there. A boundary per view would show its placeholder
+                at each change, and React keeps a placeholder for 300 ms at least, even when the code takes 30. */}
+            <Suspense fallback={<EmptyLoading/>}>
             {/* Summary, each run's values, their changes: one view, switched from its title */}
             {metrics_view && <ViewSection>
               <ViewTitle title="Metrics" actions={metrics_actions}>
@@ -511,16 +514,13 @@ const CiCommitResults = () => {
             {views.includes(local_changes_view) && <ViewSection>
               <ViewTitle title="Local changes"/>
               <Card>
-                <Suspense fallback={<Spinner size={20}/>}>
                   <LocalChangesView groups={local_changes} ref_batch={ref_batch}/>
-                </Suspense>
               </Card>
             </ViewSection>}
 
             {views.includes('groups') && <ViewSection style={{ width: 'auto', minWidth: 0 }}>
               <ViewTitle title="Available Tests"/>
               <PrivateContent enabled={true}>
-                <Suspense fallback={<EmptyLoading/>}>
                   <BatchesEditor
                     project={project}
                     git={git}
@@ -530,7 +530,6 @@ const CiCommitResults = () => {
                     available_tests_files={available_tests_files}
                     docs_root={docs_root}
                   />
-                </Suspense>
               </PrivateContent>
             </ViewSection>}
 
@@ -547,7 +546,6 @@ const CiCommitResults = () => {
                   />
                 : <Card>
                   <PrivateContent enabled={true}>
-                    <Suspense fallback={<EmptyLoading/>}>
                       <TuningForm
                       project={project}
                       git={git}
@@ -558,7 +556,6 @@ const CiCommitResults = () => {
                       repo_file_url={repo_file_url}
                       web_url={(git?.web_url || git?.path_with_namespace) ? project_web_url(project_data) : undefined}
                       />
-                    </Suspense>
                   </PrivateContent>
                 </Card>}
             </ViewSection>}
@@ -566,7 +563,6 @@ const CiCommitResults = () => {
             {/* as wide as the page, not as its widest log line or run configuration */}
             {views.includes('logs') && <ViewSection style={{ width: 'auto', minWidth: 0 }}>
                 <ViewTitle title="Logs"/>
-                <Suspense fallback={<EmptyLoading/>}>
                   <BatchLogs
                     project={new_project}
                     commit={new_commit}
@@ -576,7 +572,6 @@ const CiCommitResults = () => {
                     repo_file_url={repo_file_url}
                     batch_label={new_batch.label}
                   />
-                </Suspense>
              </ViewSection>}
 
             {views.includes('output-list') && <ViewSection>
@@ -610,7 +605,6 @@ const CiCommitResults = () => {
             {views.includes('optimization') && <ViewSection>
               <ViewTitle title="Tuning Analysis"/>
               <Card>
-                <Suspense fallback={<EmptyLoading/>}>
                   <TuningAnalysis
                     project={new_project}
                     commit={new_commit}
@@ -619,9 +613,9 @@ const CiCommitResults = () => {
                     selected_metrics={selected_metrics_keys}
                     batch={new_batch}
                   />
-                </Suspense>
               </Card>
              </ViewSection>}
+            </Suspense>
 
           </>
         )}

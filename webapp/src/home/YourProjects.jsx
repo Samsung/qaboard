@@ -5,7 +5,7 @@ import styled from "styled-components";
 
 import { Link } from "../router";
 import { path_segment } from "../selection";
-import { useProjects } from "../hooks";
+import { usePrefetchProject, useProjects } from "../hooks";
 import { usePrefsStore } from "../stores/prefs";
 import { ProjectAvatar } from "../components/avatars";
 import { LastActivity } from "../explore/ExplorePage";
@@ -33,7 +33,8 @@ const ProjectItem = ({ project }) => {
   const href = `/${path_segment(id)}`;
   // subprojects: their name, under their parent's path
   const slash = id.lastIndexOf('/');
-  return <Item>
+  const prefetch = usePrefetchProject(id);
+  return <Item {...prefetch}>
     {/* one link per project: the name */}
     <ProjectAvatar project={id} data={details.data} size="28px"/>
     <div style={{ minWidth: 0 }}>

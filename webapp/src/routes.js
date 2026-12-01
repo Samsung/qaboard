@@ -1,27 +1,33 @@
-import { lazy } from "react";
+import { createElement } from "react";
 import { project_routes, app_paths } from "./route_paths";
 import { matchRoutes } from "./router";
 // the landing page: not loaded on demand
 import ExplorePage from "./explore/ExplorePage";
+import EmptyLoading from "./components/EmptyLoading";
+import { loadable } from "./utils/loadable";
 
 // Pages are loaded on demand: each pulls heavy dependencies (plotly, monaco...)
-const CiCommitList = lazy(() => import("./CiCommitList"));
-const CiCommitResults = lazy(() => import("./CiCommitResults"));
-const Dashboard = lazy(() => import("./Dashboard"));
-const MilestonePage = lazy(() => import("./milestones/MilestonePage"));
-const InputsPage = lazy(() => import("./inputs/InputsPage"));
-const CollectionPage = lazy(() => import("./inputs/CollectionPage"));
-const CollectionsPage = lazy(() => import("./inputs/CollectionsPage"));
-const AccessPage = lazy(() => import("./access/AccessPage"));
-const ProjectAdminPage = lazy(() => import("./projectAdmin/ProjectAdminPage"));
-const SettingsPage = lazy(() => import("./settings/SettingsPage"));
-const AdminPage = lazy(() => import("./admin/AdminPage"));
-const StoragePage = lazy(() => import("./storage/StoragePage"));
-const ActivityPage = lazy(() => import("./activity/ActivityPage"));
-const DevicePage = lazy(() => import("./device/DevicePage"));
-const ConsentPage = lazy(() => import("./oauth/ConsentPage"));
-const LoginPage = lazy(() => import("./login/LoginPage"));
-const SetupPage = lazy(() => import("./login/SetupPage"));
+const page = loader => loadable(loader, { fallback: () => createElement(EmptyLoading) });
+const CiCommitList = page(() => import("./CiCommitList"));
+const CiCommitResults = page(() => import("./CiCommitResults"));
+const Dashboard = page(() => import("./Dashboard"));
+const MilestonePage = page(() => import("./milestones/MilestonePage"));
+const InputsPage = page(() => import("./inputs/InputsPage"));
+const CollectionPage = page(() => import("./inputs/CollectionPage"));
+const CollectionsPage = page(() => import("./inputs/CollectionsPage"));
+const AccessPage = page(() => import("./access/AccessPage"));
+const ProjectAdminPage = page(() => import("./projectAdmin/ProjectAdminPage"));
+const SettingsPage = page(() => import("./settings/SettingsPage"));
+const AdminPage = page(() => import("./admin/AdminPage"));
+const StoragePage = page(() => import("./storage/StoragePage"));
+const ActivityPage = page(() => import("./activity/ActivityPage"));
+const DevicePage = page(() => import("./device/DevicePage"));
+const ConsentPage = page(() => import("./oauth/ConsentPage"));
+const LoginPage = page(() => import("./login/LoginPage"));
+const SetupPage = page(() => import("./login/SetupPage"));
+
+// The pages most clicks lead to are fetched ahead of time (App.jsx): the first click shows them at once
+export const preloadMainPages = () => Promise.all([CiCommitList.preload(), CiCommitResults.preload()]);
 
 const pages = {
   committer: CiCommitList,

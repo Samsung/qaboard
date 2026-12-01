@@ -36,7 +36,7 @@ import "@blueprintjs/select/lib/css/blueprint-select.css";
 
 import "./App.css";
 
-import { routes, matchAppRoute } from './routes'
+import { routes, matchAppRoute, preloadMainPages } from './routes'
 import { ReleaseNotesProvider } from "./releaseNotes/ReleaseNotes"
 import { HelpSheetProvider } from "./components/HelpSheet"
 import { CommandPaletteProvider } from "./palette/CommandPalette"
@@ -88,7 +88,16 @@ const pageFallback = props => <PageShell tab_title={error_tab_title(props.error)
 const projectPageFallback = props => <PageErrorFallback {...props}/>;
 
 
+// Once the page users landed on has had time to show, and the browser has nothing to do
+const preload_delay = 2000;
+const usePreloadMainPages = () => useEffect(() => {
+  const idle = window.requestIdleCallback ?? (callback => setTimeout(callback, 0));
+  const timer = setTimeout(() => idle(preloadMainPages), preload_delay);
+  return () => clearTimeout(timer);
+}, []);
+
 const App = ({ persist = true }) => {
+  usePreloadMainPages();
   // Tests don't have IndexedDB: they don't persist the cache
   const Provider = persist ? PersistQueryClientProvider : QueryClientProvider;
   const providerProps = persist ? { client: queryClient, persistOptions, onSuccess: onCacheRestored } : { client: queryClient };

@@ -106,22 +106,35 @@ export function useCommit({ project, id, branch, enabled = true, placeholder }) 
 }
 
 // To refresh a commit after acting on it: refresh(project, id)
-// Hovering a commit, or focusing one of its links, for a moment starts loading its page: the commit with its outputs,
-// and the reference it's compared to by default. Returns the props to put on the commit's element.
-export function usePrefetchCommitPage(project, commit_id) {
-  const queryClient = useQueryClient();
+// Hovering an element, or focusing one of its links, for a moment starts loading what the page it leads to needs.
+// Returns the props to put on the element.
+function useHoverPrefetch(prefetch) {
   const timer = useRef(null);
   const cancel = () => clearTimeout(timer.current);
   useEffect(() => cancel, []);
-  const prefetch = () => {
-    if (!project || !commit_id) return;
+  const start = () => {
     cancel();
-    timer.current = setTimeout(() => {
-      queryClient.prefetchQuery(commitQuery({ project, id: commit_id }));
-      queryClient.prefetchQuery(commitQuery({ project }));
-    }, 150);
+    timer.current = setTimeout(prefetch, 150);
   };
-  return { onMouseEnter: prefetch, onFocus: prefetch, onMouseLeave: cancel };
+  return { onMouseEnter: start, onFocus: start, onMouseLeave: cancel };
+}
+
+// A commit's page: the commit with its outputs, and the reference it's compared to by default
+export function usePrefetchCommitPage(project, commit_id) {
+  const queryClient = useQueryClient();
+  return useHoverPrefetch(() => {
+    if (!project || !commit_id) return;
+    queryClient.prefetchQuery(commitQuery({ project, id: commit_id }));
+    queryClient.prefetchQuery(commitQuery({ project }));
+  });
+}
+
+// A project's page: its lists of commits wait for the project's metrics (see useCommitsListState)
+export function usePrefetchProject(project) {
+  const queryClient = useQueryClient();
+  return useHoverPrefetch(() => {
+    if (project) queryClient.prefetchQuery(projectQuery(project));
+  });
 }
 
 export function useRefreshCommit() {

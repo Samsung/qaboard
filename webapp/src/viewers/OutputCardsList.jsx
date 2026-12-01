@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, useEffect, useMemo, useState } from "react";
 import { useInView } from "react-intersection-observer";
 import { Button, Callout, Intent, NonIdealState } from "@blueprintjs/core";
 
@@ -7,7 +7,6 @@ import { BitAccuracyForm, bit_accuracy_url_defaults } from "./bit_accuracy/utils
 import { OutputCard } from "./OutputCard";
 import { useOutputCardDensity } from "../stores/prefs";
 import { explore } from "../components/tuning/explore";
-import EmptyLoading from "../components/EmptyLoading";
 
 // ?by_parameters=1 only: loaded when it's shown
 const ParameterCards = lazy(() => import("../components/tuning/ParameterCards").then(module => ({ default: module.ParameterCards })));
@@ -49,14 +48,13 @@ function OutputCardsList({ type, project, config, metrics, new_commit, new_batch
   const by_parameters = type !== 'bit_accuracy' && query.by_parameters === '1' && outputs.length > 0;
   const explored = useMemo(() => by_parameters ? explore(outputs.map(([, output]) => output)) : null, [by_parameters, outputs]);
   if (explored)
-    return <Suspense fallback={<EmptyLoading/>}>
-      <ParameterCards
-        explored={explored}
-        ref_batch={ref_batch}
-        metrics={metrics}
-        card_props={{ project, config, metrics, commit: new_commit, controls, onControlsChange, type, onRegisterOutputOptions, onToggleDynamicOptionSync, labels }}
-      />
-    </Suspense>;
+    // loaded on demand: the commit page's boundary (CiCommitResults.jsx) keeps the cards shown until its code is there
+    return <ParameterCards
+      explored={explored}
+      ref_batch={ref_batch}
+      metrics={metrics}
+      card_props={{ project, config, metrics, commit: new_commit, controls, onControlsChange, type, onRegisterOutputOptions, onToggleDynamicOptionSync, labels }}
+    />;
   if (outputs.length === 0) {
     const is_filtered = !!filter_batch_new && Object.keys(new_batch?.outputs ?? {}).length > 0;
     return is_filtered
