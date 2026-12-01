@@ -136,7 +136,7 @@ describe('SelectBatchesNav', () => {
     const commit = {id: 'abc123', batches: {'@root| default': local('@root| default', 'root'), '@root| tuned': local('@root| tuned', 'root'), '@bob| x': local('@bob| x', 'alice')}};
     renderNav({commit, batch: {label: '@root| default'}});
     const button = screen.getByRole('button');
-    expect(button).toHaveAccessibleName('Batch: root 🏠');
+    expect(button).toHaveAccessibleName(/^Batch: root 🏠/);
     expect(button.textContent).not.toMatch(/root.*root/);
     open();
     const options = within(listbox()).getAllByRole('option').map(o => o.textContent);

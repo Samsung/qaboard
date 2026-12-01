@@ -26,6 +26,9 @@ const space_variable = '--qa-side-panel-space';
 const contentArea = element => element?.closest('.qa-content-area');
 
 const clamp_width = width => Math.round(Math.min(max_width, Math.max(min_width, width)));
+// A rail button's name starts with the word it shows (WCAG 2.5.3: people say what they see to click it)
+const rail_name = ({ title, short }) =>
+  !short || title.toLowerCase().includes(short.toLowerCase()) ? title : `${short} (${title})`;
 
 const read = (key, fallback) => {
   try {
@@ -444,7 +447,7 @@ const SidePanel = ({
             <button
               type="button"
               className="side-panel-rail-button"
-              aria-label={`${section.title}: ${section.summary}${section.changes.length ? ' (changed)' : ''}`}
+              aria-label={`${rail_name(section)}: ${section.summary}${section.changes.length ? ' (changed)' : ''}`}
               onClick={() => {
                 onOpenSection(section.id);
                 scroll_target.current = section.id;

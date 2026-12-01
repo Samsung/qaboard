@@ -207,7 +207,7 @@ describe('the docked panel', () => {
     // a dot on the sections that differ from the defaults
     expect(screen.getByTestId('changed-dynamic_options')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sort runs: Run id, newest first (changed)' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Visualizations: 1 of 1 shown' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Visuals (Visualizations): 1 of 1 shown' })).toBeInTheDocument();
     expect(screen.queryByTestId('changed-visualizations')).not.toBeInTheDocument();
     fireEvent.click(files);
     const section = screen.getByRole('button', { name: 'Files to show' });
