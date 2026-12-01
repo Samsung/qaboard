@@ -50,6 +50,7 @@ import { ProjectAccessGate } from "./access/NoProjectAccess"
 import { ProjectNotFoundGate } from "./notFound/ProjectNotFoundGate"
 
 // In development, inspect queries and their cache: https://tanstack.com/query/latest/docs/framework/react/devtools
+// Its button sits bottom-right: bottom-left, it covered the sidebar's Collapse and user menu
 const ReactQueryDevtools = import.meta.env.DEV
   ? lazy(() => import("@tanstack/react-query-devtools").then(m => ({ default: m.ReactQueryDevtools })))
   : () => null;
@@ -114,7 +115,7 @@ const App = ({ persist = true }) => {
         </ReleaseNotesProvider>
       </StyleSheetManager>
     </PageErrorBoundary>
-    <Suspense><ReactQueryDevtools buttonPosition="bottom-left"/></Suspense>
+    <Suspense><ReactQueryDevtools buttonPosition="bottom-right"/></Suspense>
   </Provider>
 }
 
