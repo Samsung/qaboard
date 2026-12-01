@@ -588,7 +588,8 @@ def test_uwsgi_workers(tmp_path):
   with socket.socket() as s:
     s.bind(('127.0.0.1', 0))
     port = s.getsockname()[1]
-  env = {**{k: v for k, v in os.environ.items() if not k.startswith('QABOARD_METRICS')},
+  # uWSGI reads UWSGI_* variables as options: the deployment's (e.g. its memory limits) aren't this test's
+  env = {**{k: v for k, v in os.environ.items() if not k.startswith(('QABOARD_METRICS', 'UWSGI_'))},
          'QABOARD_METRICS': '1', 'QABOARD_METRICS_DIR': str(tmp_path / 'metrics')}
   log = open(tmp_path / 'uwsgi.log', 'w')
   # like backend/uwsgi.ini: a master that loads the app then forks its workers, with threads, recycled after some requests
