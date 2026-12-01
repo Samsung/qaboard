@@ -197,20 +197,22 @@ def build_server(apis: Callable[[], 'Api'], *, local: bool, **options: Any):
       limit: Annotated[int, Field(description="How many commits.", ge=1, le=100)] = 10):
     return answer_result(evidence.find_results(apis(), project, branch, search, limit))
 
-  @mcp.tool(name='my_work', title='My recent work', annotations=read_only, description=(
-    "What the signed-in person ran lately: their batches and tunings started from the web app or a terminal, across "
-    "projects, by project and branch, with run counts, failures, unfinished runs, the default metric and links; and "
-    "the milestones they saved. The CI's runs are left out: in a monorepo most have nothing to do with their work "
+  @mcp.tool(name='my_work', title='Recent work, mine or a colleague\'s', annotations=read_only, description=(
+    "What the signed-in person ran lately, or with `person` a colleague: their batches and tunings started from the web "
+    "app or a terminal, across projects, by project and branch, with run counts, failures, unfinished runs, the default "
+    "metric and links; and the milestones they saved (a colleague's: those they shared). Only in the projects the "
+    "signed-in person can read. The CI's runs are left out: in a monorepo most have nothing to do with their work "
     "(`include_ci` with a `project` adds the CI's results on their own commits). Start here for \"my tuning\", "
-    "\"what I ran\"..."))
+    "\"what I ran\", \"check Alice's work\"..."))
   @guarded
   def my_work(
       project: Annotated[Optional[str], Field(description="Only this project's. Default: every project.")] = None,
       days: Annotated[int, Field(description="How far back, in days.", ge=1, le=365)] = 14,
       include_ci: Annotated[bool, Field(description="Also the CI's results on the person's commits. Needs `project`.")] = False,
-      limit: Annotated[int, Field(description="How many batches, the latest.", ge=1, le=200)] = 30):
+      limit: Annotated[int, Field(description="How many batches, the latest.", ge=1, le=200)] = 30,
+      person: Annotated[Optional[str], Field(description="Someone else's work: their QA-Board user name or email. Default: the signed-in person's.")] = None):
     from . import evidence_work
-    return answer_result(evidence_work.my_work(apis(), project, days, include_ci, limit))
+    return answer_result(evidence_work.my_work(apis(), project, days, include_ci, limit, person))
 
   @mcp.tool(name='prepare_tuning', title='Prepare a tuning for the person to start', annotations=read_only, description=(
     "A link that opens a commit's Run Tests / Tuning form filled in: the batches to run, the values to try, the label. "

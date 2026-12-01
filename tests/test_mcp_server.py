@@ -524,6 +524,29 @@ class TestMyWork(FakeServer):
     with self.assertRaisesRegex(evidence.EvidenceError, 'qa auth login'):
       evidence_work.my_work(self.api)
 
+  def test_someone_elses_work(self):
+    answer = evidence_work.my_work(self.api, project=fake.PROJECT, include_ci=True, person='bob')
+    asked = [q for method, path, q, _ in fake.Handler.requests_seen if path in ('/api/v1/batches', '/api/v1/commits')]
+    self.assertEqual([(q['scope'], q['user']) for q in asked], [('mine', 'bob'), ('mine', 'bob')])
+    self.assertIn("`bob`'s work", answer.text)
+    self.assertIn("`tuning/threshold` on a1b2c3d4", answer.text)
+    self.assertIn("The CI's results on their commits", answer.text)
+    self.assertEqual(answer.data['user'], 'bob')
+    # their shared milestones, not the caller's personal ones
+    self.assertIn("Milestones they shared", answer.text)
+    self.assertEqual([m['label'] for m in answer.data['milestones']], ['bobs'])
+
+  def test_someone_without_batches(self):
+    answer = evidence_work.my_work(self.api, person='nobody')
+    self.assertIn("No batches", answer.text)
+    self.assertIn("user name", answer.text)
+
+  def test_themselves(self):
+    """The signed-in person named as `person`: their own work, with their personal milestones"""
+    evidence_work.my_work(self.api, person='Alice')
+    asked = next(q for method, path, q, _ in fake.Handler.requests_seen if path == '/api/v1/batches')
+    self.assertNotIn('user', asked)
+
 
 class TestPrepareTuning(FakeServer):
   def prefill_of(self, link):

@@ -169,3 +169,31 @@ def test_ci_batches_link_to_their_pipeline(client):
   response = client.post('/api/v1/batch/', json={**batch_payload(), 'job_type': 'ci', 'run_context': context, 'data': {'run_context': {'job_url': 'javascript:alert(2)'}}})
   assert response.status_code == 200, response.get_data(as_text=True)
   assert batch().data['run_context'] == {"origin": "ci", "provider": "gitlab", "pipeline_url": "https://gitlab.example.com/p/-/pipelines/1"}
+
+
+def test_someone_elses_batches(make_user, make_client, logged_in, client, monkeypatch):
+  """?user= with scope=mine: a colleague's work, still only in the projects the caller can read"""
+  make_user('alice', email='Alice@Example.com')
+  commit(client, 'a' * 40, label='@alice| try', user='alice')
+  commit(client, 'b' * 40, committer='Bob', label='@bob| try', user='bob')
+  commit(client, 'c' * 40, committer='Alice', email='alice@example.com', job_type='ci', user='qaboard')
+  monkeypatch.setenv('QABOARD_ADMINS', 'root')
+  root, carol = logged_in('root'), logged_in('carol')
+
+  def labels(who, **params):
+    response = carol.get('/api/v1/batches', query_string={"scope": "mine", "user": who, **params})
+    assert response.status_code == 200, response.get_data(as_text=True)
+    return [b['label'] for b in response.get_json()]
+  assert labels('alice') == ['@alice| try']
+  assert labels('ALICE@example.com') == ['@alice| try']
+  # without an account: the batches `qa` sent as that user name
+  assert labels('bob') == ['@bob| try']
+  assert labels('nobody') == []
+  assert set(commits(carol, scope='mine', user='alice')) == {'a', 'c'}
+  assert carol.get('/api/v1/batches', query_string={"user": "alice", "project": PROJECT}).status_code == 400
+  # signed out: no
+  assert client.get('/api/v1/batches', query_string={"scope": "mine", "user": "alice"}).status_code == 401
+
+  assert root.post('/api/v1/project/access/visibility', json={"project": PROJECT, "visibility": "private"}).status_code == 200
+  assert labels('alice') == []
+  assert carol.get('/api/v1/batches', query_string={"scope": "mine", "user": "alice", "project": PROJECT}).status_code in (403, 404)

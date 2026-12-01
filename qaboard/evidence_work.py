@@ -88,16 +88,41 @@ def default_metric_text(batch: Dict[str, Any]) -> str:
   return f", median {code(info.get('short_label') or info.get('label') or name)} {format_number(value, info.get('suffix') or '', info.get('scale') or 1.0)}"
 
 
-def my_work(api: Api, project: Optional[str] = None, days: int = 14, include_ci: bool = False, limit: int = 30) -> Answer:
+def is_them(me: Dict[str, Any], person: str) -> bool:
+  """Whether `person` (a user name or email) is the signed-in person"""
+  return person.strip().lower() in {str(me.get(k) or '').lower() for k in ('user_name', 'email') if me.get(k)}
+
+
+def my_work(api: Api, project: Optional[str] = None, days: int = 14, include_ci: bool = False, limit: int = 30,
+            person: Optional[str] = None) -> Answer:
+  """
+  The signed-in person's work, or with `person` (a user name or email) a colleague's: the same lists, from the batches
+  they started, in the projects the caller can read (the server filters them: /api/v1/batches?scope=mine&user=).
+  """
   me = whoami(api)
+  person = (person or '').strip() or None
+  if person and is_them(me, person):
+    person = None
   params: Dict[str, Any] = {'scope': 'mine', 'origin': THEIR_ORIGINS, 'since_days': days, 'limit': limit, 'metrics': 'default'}
   if project:
     params['project'] = project
+  if person:
+    params['user'] = person
   batches = api.get('batches', params) or []
-  who = me.get('full_name') or me['user_name']
+  if person:
+    # their account's name, as their batches say it
+    names = list(dict.fromkeys(str(b.get('user_name')) for b in batches if b.get('user_name')))
+    who = code(person)
+  else:
+    names = [me['user_name']]
+    who = me.get('full_name') or me['user_name']
+  their = 'their' if person else 'your'
   lines = [f"## {who}'s work on {api.public_url}, the last {days} days{' in ' + project if project else ''}"]
   if not batches:
     lines.append("No batches started from the web app or a terminal" + (" (the CI's are left out: `include_ci` with a `project`)." if not include_ci else '.'))
+    if person:
+      lines.append("`person` is a QA-Board user name (as the web app shows who started batches) or an email. "
+                   "Only the projects you can read are listed.")
 
   # by project, then branch: what they work on
   groups: Dict[tuple, List[Dict[str, Any]]] = {}
@@ -127,10 +152,16 @@ def my_work(api: Api, project: Optional[str] = None, days: int = 14, include_ci:
     except ResultsError:
       continue
     since = days_ago(days)
-    mine = [m for m in found if isinstance(m, dict) and m.get('is_mine') and str(m.get('updated_at') or '') >= since[:19]]
+    def saved_by_them(m: Dict[str, Any]) -> bool:
+      if not person:
+        return bool(m.get('is_mine'))
+      # only their shared milestones are listed to others
+      owner = m.get('owner') or {}
+      return bool(m.get('shared')) and isinstance(owner, dict) and str(owner.get('user_name') or '').lower() in {n.lower() for n in [*names, person]}
+    mine = [m for m in found if isinstance(m, dict) and saved_by_them(m) and str(m.get('updated_at') or '') >= since[:19]]
     milestones += [{'project': proj, 'label': m.get('label'), 'id': m.get('id'), 'shared': m.get('shared'), 'commit': m.get('commit'), 'batch': m.get('batch')} for m in mine]
   if milestones:
-    lines.append("\n### Milestones you saved (usable as `reference`)")
+    lines.append(f"\n### Milestones {'they shared' if person else 'you saved'} (usable as `reference`)")
     lines += [f"- {code(m['project'])}: {code(m['label'] if m['shared'] else '#' + str(m['id']))} ({m['label']}, {str(m['commit'] or '')[:8]}, label {code(m['batch'])})"
               for m in milestones[:MAX_ITEMS]]
 
@@ -138,18 +169,19 @@ def my_work(api: Api, project: Optional[str] = None, days: int = 14, include_ci:
   if include_ci:
     if not project:
       raise EvidenceError("The CI's results are many in a monorepo: give `project` with `include_ci`.")
-    commits = api.get('commits', {'project': project, 'scope': 'mine', 'only_ci_batches': 'true', 'from': days_ago(days), 'limit': 20}) or []
+    commits = api.get('commits', {'project': project, 'scope': 'mine', 'only_ci_batches': 'true', 'from': days_ago(days), 'limit': 20,
+                                  **({'user': person} if person else {})}) or []
     for c in commits:
       for label, b in (c.get('batches') or {}).items():
         ci.append({'commit': c.get('id'), 'branch': c.get('branch'), 'label': label, 'message': one_line(c.get('message'), 80),
                    'runs': runs_text(b), 'url': api.page(project, 'commit', c.get('id'), batch=label)})
-    lines.append(f"\n### The CI's results on your commits in {code(project)}")
+    lines.append(f"\n### The CI's results on {their} commits in {code(project)}")
     lines += [f"- {str(r['commit'])[:8]} {code(r['branch'] or '')} {code(r['message'])}: {code(r['label'])} {r['runs']}. [Open]({r['url']})" for r in ci[:MAX_ITEMS]] or ["None."]
 
   if rows:
     lines.append("\nNext: `compare` a batch with its reference (`project`, `commit`, `label`), `failures` for failed runs, "
                  "`prepare_tuning` to give them a link to start another tuning.")
-  return Answer('\n'.join(lines), {'view': 'my_work', 'user': me['user_name'], 'days': days, 'batches': rows[:MAX_ITEMS],
+  return Answer('\n'.join(lines), {'view': 'my_work', 'user': person or me['user_name'], 'days': days, 'batches': rows[:MAX_ITEMS],
                                    'milestones': milestones[:MAX_ITEMS], 'ci': ci[:MAX_ITEMS]})
 
 

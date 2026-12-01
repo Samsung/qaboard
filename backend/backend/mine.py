@@ -29,6 +29,23 @@ def identity_of(user) -> Optional[Identity]:
   return Identity(user_id=user.id, user_name=user.user_name, emails=frozenset(emails), names=frozenset(names))
 
 
+def identity_named(name: str) -> Identity:
+  """
+  Someone else's identity, for ?user=: what lists of "mine" show of them. Their account by user name, else by email
+  (case doesn't matter). Without an account, the unverified batches `qa` sent as that user name (QA_USER, $USER).
+  It reveals nothing the lists don't already show: they're filtered to the projects the caller can read.
+  """
+  from sqlalchemy import func
+  from .models import User
+  name = name.strip()
+  user = User.query.filter(func.lower(User.user_name) == name.lower()).one_or_none()
+  if user is None and '@' in name:
+    user = User.query.filter(func.lower(User.email) == name.lower()).one_or_none()
+  if user is None:
+    return Identity(user_name=name)
+  return identity_of(user)
+
+
 def batch_is_mine(identity: Identity):
   from sqlalchemy import or_, and_, false
   from .models import Batch

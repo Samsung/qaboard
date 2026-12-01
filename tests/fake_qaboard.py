@@ -257,12 +257,18 @@ class Handler(BaseHTTPRequestHandler):
       return self.answer(200, {'is_authenticated': True, 'user_name': 'alice', 'full_name': 'Alice'} if Handler.signed_in else {'is_authenticated': False})
     if path == '/api/v1/batches':
       if Handler.signed_in and query.get('scope') == 'mine':
-        return self.answer(200, [b for b in my_batches() if query.get('project') in (None, b['project'])])
+        # ?user=: someone else's (bob has the same batches as alice, nobody else any)
+        who = query.get('user') or 'alice'
+        found = [{**b, 'user_name': who} for b in my_batches() if who in ('alice', 'bob')]
+        return self.answer(200, [b for b in found if query.get('project') in (None, b['project'])])
       return self.answer(401, {'error': 'Sign in to see your batches', 'reason': 'sign_in_required'})
     if path == '/api/v1/milestones':
       recently = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=2)).strftime('%Y-%m-%dT%H:%M:%SZ')
       return self.answer(200, {'milestones': [{'id': 1, 'label': 'v1.0', 'shared': True, 'is_mine': False, 'updated_at': recently},
-                                              {'id': 2, 'label': 'mine', 'shared': False, 'is_mine': True, 'updated_at': recently, 'commit': REF, 'batch': 'default'}],
+                                              {'id': 2, 'label': 'mine', 'shared': False, 'is_mine': True, 'updated_at': recently, 'commit': REF, 'batch': 'default',
+                                               'owner': {'user_name': 'alice', 'full_name': 'Alice'}},
+                                              {'id': 3, 'label': 'bobs', 'shared': True, 'is_mine': False, 'updated_at': recently, 'commit': REF, 'batch': 'default',
+                                               'owner': {'user_name': 'bob', 'full_name': 'Bob'}}],
                                'favorite_groups': []})
     if path.startswith('/api/v1/commits'):
       if query.get('batch') == 'nightly':

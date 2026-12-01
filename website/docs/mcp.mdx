@@ -110,7 +110,7 @@ Clients that show MCP prompts offer three procedures as commands: **did_my_chang
 | `failures` | Why runs failed: the failed runs grouped by the error at the end of their logs, with an excerpt, and whether the same test failed in the reference. |
 | `look_at_output` | A run's files and their types, the changed ones first; any of them next to the reference's, by its type, like the web app's viewers: images (whole, and where they differ most, in any format the image viewer opens), benchmarks, flame graphs, series such as training curves, test reports (JUnit), Plotly figures, logged media; text files as a diff; the end of the log. |
 | `metric_history` | Medians per commit on a branch, like the **History** page, with the biggest steps and the commits that made them. |
-| `my_work` | What you ran lately, across projects: your batches and tunings from the web app or a terminal, by project and branch, with run counts, failures, unfinished runs, the default metric and links, and the milestones you saved. Not the CI's runs: in a monorepo most have nothing to do with your work. With a project, it can add the CI's results on your own commits. |
+| `my_work` | What you ran lately, across projects: your batches and tunings from the web app or a terminal, by project and branch, with run counts, failures, unfinished runs, the default metric and links, and the milestones you saved. Not the CI's runs: in a monorepo most have nothing to do with your work. With a project, it can add the CI's results on your own commits. With `person` (a user name or email), a colleague's work instead, and the milestones they shared. |
 | `prepare_tuning` | A link that opens a commit's **Run Tests / Tuning** form filled in: the batches, the values to try, the label. It checks the batch names and counts the runs, and starts nothing: you check the form and start it. |
 | `find_results` | Projects, their latest commits with results, labels, run counts and milestones. |
 | `runs_table` | One row per run (input, status, the parameters that differ, metrics) as CSV, for the agent's own analyses. |
@@ -126,7 +126,8 @@ without repeated runs.
 
 ### Your work, and new tunings {/* #your-work */}
 Agents in a chat client don't know what you work on: `my_work` tells them, from what you started yourself. Ask
-about "my tuning" or "what I ran this week" without links.
+about "my tuning" or "what I ran this week" without links. To review a colleague's work, name them: "check what
+alice tuned this week". You see their batches only in the projects you can read.
 
 To try other values, the agent prepares the tuning and you start it: `prepare_tuning` gives a link to the commit's
 **Run Tests / Tuning**, filled in with the batches, the values and the label. The form shows what the link filled

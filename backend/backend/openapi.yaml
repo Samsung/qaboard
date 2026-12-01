@@ -319,6 +319,7 @@ paths:
         - $ref: "#/components/parameters/withOutputsFalse"
         - $ref: "#/components/parameters/metricsToAggregate"
         - $ref: "#/components/parameters/scope"
+        - $ref: "#/components/parameters/scopeUser"
       responses:
         "200": {$ref: "#/components/responses/Commits"}
         "400": {$ref: "#/components/responses/BadRequest"}
@@ -445,6 +446,7 @@ paths:
           in: query
           description: "`mine`: the batches you started; `others`: the others'. Needs to be signed in."
           schema: {type: string, enum: [all, mine, others], default: all}
+        - $ref: "#/components/parameters/scopeUser"
         - name: origin
           in: query
           description: "Comma-separated: where the batches were started, among `webapp`, `local` and `ci`."
@@ -2161,6 +2163,12 @@ components:
       in: query
       description: "`mine`: only commits you wrote or have batches in. Needs to be signed in."
       schema: {type: string, enum: [all, mine], default: all}
+    scopeUser:
+      name: user
+      in: query
+      description: "With `scope=mine` (or `others`): whose, instead of yours. A user name or an email; without such an account, the batches `qa` sent as that user name. Only in the projects you can read."
+      schema: {type: string}
+      example: alice
 
   requestBodies:
     StartBatch:

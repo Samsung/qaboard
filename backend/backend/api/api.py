@@ -25,7 +25,7 @@ from ..models import Project, CiCommit, Batch, Output, ProjectView, batches_stat
 from ..search import parse_query, commits_search_filter, escape_like
 from ..metrics_aggregation import parse_metrics_arg
 from .auth import is_authorized_user, get_current_user, forbidden_project
-from ..mine import identity_of, commit_is_mine, batch_is_mine, batch_is_not_mine, batch_origin_in, parse_origins, SCOPES, BATCH_SCOPES
+from ..mine import identity_of, identity_named, commit_is_mine, batch_is_mine, batch_is_not_mine, batch_origin_in, parse_origins, SCOPES, BATCH_SCOPES
 from ..notifications.mail import email_enabled
 from ..settings import setting, sandbox_html
 from .. import uploads
@@ -166,7 +166,8 @@ def get_commits(branch=None):
   - Pages: ?limit=&offset=. The X-Has-More header says if there are more.
   - ?metrics={"name": target}: aggregate those metrics over each batch's outputs
   - ?with_outputs=true: include the batches' outputs. ?batch=label or ?only_ci_batches=true: only those batches.
-  - ?scope=mine: only the commits I wrote or have batches in (backend/mine.py). ?origin=webapp,local: only commits
+  - ?scope=mine: only the commits I wrote or have batches in (backend/mine.py), &user=<user name or email>: someone
+    else's. ?origin=webapp,local: only commits
     with batches from there, and only those batches.
   """
   project_id = request.args['project']
@@ -292,16 +293,22 @@ def get_commits(branch=None):
 
 
 def scope_and_origins(scopes=SCOPES):
-  """?scope=mine|all and ?origin=webapp,local,ci: (identity or None, origins or None). Raises ValueError for bad values."""
+  """
+  ?scope=mine|all and ?origin=webapp,local,ci: (identity or None, origins or None). Raises ValueError for bad values.
+  With ?user=<user name or email>, "mine" is that person's (mine.identity_named), e.g. to look at a colleague's work.
+  """
   scope = request.args.get('scope') or 'all'
   if scope not in scopes:
     raise ValueError(f"Unknown scope {scope!r}: use {' or '.join(scopes)}")
   origins = parse_origins(request.args.get('origin'))
+  someone = (request.args.get('user') or '').strip()
+  if someone and scope not in ('mine', 'others'):
+    raise ValueError("?user= goes with ?scope=mine (their batches) or ?scope=others")
   identity = None
   if scope in ('mine', 'others'):
-    identity = identity_of(g.actor.user)
-    if identity is None:
+    if g.actor.user is None:
       raise PermissionError("Sign in to see your commits and batches.")
+    identity = identity_named(someone) if someone else identity_of(g.actor.user)
   return identity, origins
 
 
@@ -345,6 +352,8 @@ def get_batches():
   - ?project=: a project's, ?projects=a,b,c: those of several (we skip those the user can't read),
     else in every project the user can read (then ?scope=mine is required).
   - ?scope=mine|others|all, ?origin=webapp,local,ci (backend/mine.py), ?branch=
+  - ?user=<user name or email> with ?scope=mine: someone else's batches, e.g. a colleague's tunings, still only in the
+    projects the caller can read
   - ?status=pending: with runs that wait or run, failed: with failed runs. ?since_days=7: with runs in the last days.
   - ?metrics={"name": target}: aggregate those metrics over each batch's runs, like /api/v1/commits.
     ?metrics=default: each project's default metric (qaboard.yaml), its name is the batch's `default_metric`,
