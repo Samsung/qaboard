@@ -101,20 +101,28 @@ const Grid = styled.div`
     top: 6px;
     left: 6px;
     display: flex;
-    padding: 3px;
-    border-radius: 3px;
+    padding: 4px;
+    border-radius: 4px;
     background: rgba(255, 255, 255, 0.9);
+    box-shadow: 0 0 0 1px rgba(17, 20, 24, 0.15);
     opacity: 0;
     transition: opacity 100ms;
   }
+  .${Classes.DARK} & .qa-input-pick, &.${Classes.DARK} .qa-input-pick {
+    background: rgba(28, 33, 39, 0.85);
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.2);
+  }
+  /* just the box, centered in its pad: Blueprint 6 leaves room for a label (padding, a negative margin, a gap) */
   .qa-input-pick .${Classes.CONTROL} {
     margin: 0;
-    padding-left: 20px;
-    min-height: 16px;
-    line-height: 16px;
+    padding: 0;
+    gap: 0;
+    width: auto;
+    min-height: 0;
+    line-height: 0;
   }
-  .qa-input-pick .${Classes.CONTROL_INDICATOR} {
-    margin-top: 0;
+  .qa-input-pick .${Classes.CONTROL} .${Classes.CONTROL_INDICATOR} {
+    margin: 0;
   }
   .qa-input-tile:hover .qa-input-pick,
   .qa-input-tile:focus-within .qa-input-pick,
