@@ -381,6 +381,39 @@ def test_metadata_ranges_histograms_and_search(db, inputs):
   assert catalog.metadata_values(['range'], InputFilters(), 'nothing', '')['count'] == 0
 
 
+def test_numbers_written_as_text_and_log_histograms(db, inputs):
+  c = db.cursor
+  isos = ["100", "200", "400", 800, "800", " 1600 ", "3.2e3"]
+  for n, iso in enumerate(isos):
+    i = add_input(c, f'{n}.png')
+    metadata = {"iso": iso, "exposure": [0.000125, 0.001, 0.004, 0.0167, 0.25, 1, 15][n], "small": n + 1,
+                "code": ["007", "1,000", "NaN", "1e999999", "0x10", "12", "13"][n]}
+    c.execute("UPDATE test_inputs SET data = %s WHERE id = %s", (json.dumps({"metadata": metadata}), i))
+    add_run(c, 'text', i)
+  facets = {f['key']: f for f in catalog.list_inputs(['text'], InputFilters())['metadata']}
+  # text that reads as a number counts as one (the metadata stays as it is): a range, a histogram
+  iso = facets['iso']
+  assert (iso['type'], iso['numbers_as_text'], iso['min'], iso['max'], iso['integers']) == ('number', True, 100, 3200, True)
+  assert sum(b['count'] for b in iso['histogram']) == 7
+  # "800" and 800 are one value, like the ticks compare them
+  assert {'value': '800', 'count': 2} in iso['values']
+  # 100-3200: log-spaced bins too, from the min to the max
+  log = iso['log_histogram']
+  assert (len(log), log[0]['start'], log[-1]['end'], sum(b['count'] for b in log)) == (20, 100, 3200, 7)
+  assert [b['count'] for b in log if b['count']] == [1, 1, 1, 2, 1, 1]
+  assert facets['exposure']['log_histogram'] and 'numbers_as_text' not in facets['exposure']
+  # 1-7: not decades, no log bins
+  assert 'log_histogram' not in facets['small']
+  # "1,000", NaN, hex and exponents PostgreSQL can't hold aren't numbers
+  assert facets['code']['type'] == 'string'
+  def total(meta):
+    return catalog.list_inputs(['text'], InputFilters(metadata=meta))['total']
+  assert total({'iso': {'min': 800, 'max': 1600}}) == 3
+  assert total({'iso': {'min': 3000, 'max': None}}) == 1
+  # a range on text that isn't all numbers: the numbers in it, the rest left out and never cast
+  assert total({'code': {'min': 0, 'max': 12}}) == 2
+
+
 def test_databases_ignore_their_own_filter(db, inputs):
   found = catalog.list_inputs(['a'], InputFilters(database='/other'))
   assert paths(found) == [('/other', 'night/street.png')] and found['total'] == 1

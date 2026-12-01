@@ -2832,7 +2832,8 @@ components:
         key: {type: string}
         count: {type: integer, description: "How many inputs have it."}
         distinct: {type: integer, description: "How many values it has (values over 200 characters aren't counted)."}
-        type: {type: string, enum: [number, string, boolean, mixed], description: "The JSON type of all its values, `mixed` when they have several."}
+        type: {type: string, enum: [number, string, boolean, mixed], description: "The JSON type of all its values, `mixed` when they have several. Text that reads as a number (`\"800\"`, `\"1e-3\"`) counts as a number, and ranges filter it as one."}
+        numbers_as_text: {type: boolean, description: "Numbers only: some are written as text (`\"800\"`)."}
         values: {type: array, description: "The 20 most common, as text.", items: {type: object, properties: {value: {type: string}, count: {type: integer}}}}
         min: {type: number, description: "Numbers only: the smallest."}
         max: {type: number, description: "Numbers only: the largest."}
@@ -2842,6 +2843,12 @@ components:
           description: >-
             Numbers only: how many inputs have a value in each bin, from `min` to `max`. 20 bins, `[start, end)` (the last
             one includes `max`); integers that span fewer than 20 have one bin per integer, `[n, n + 1)`.
+          items: {type: object, properties: {start: {type: number}, end: {type: number}, count: {type: integer}}}
+        log_histogram:
+          type: array
+          description: >-
+            Positive numbers whose max is at least 10 times their min (iso, exposures): the same as `histogram`, with 20
+            bins evenly spaced in log(value), from `min` to `max`.
           items: {type: object, properties: {start: {type: number}, end: {type: number}, count: {type: integer}}}
 
     Input:

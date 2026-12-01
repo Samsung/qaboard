@@ -82,6 +82,9 @@ export const usePrefsStore = create()(persist(
     mediaPins: {},
     // project => { [group]: true }: the groups of logged media keys users collapsed
     mediaGroupsCollapsed: {},
+    // project => { [metadata key]: 'log' | 'linear' }: the scale users picked for a key's range on the Inputs page.
+    // Others have the one guessed from their values (inputs/scale.js)
+    metadataScales: {},
 
     toggleFavorite: project => set(state => ({
       favorites: { ...state.favorites, [project]: !state.favorites[project] },
@@ -143,6 +146,11 @@ export const usePrefsStore = create()(persist(
     toggleMediaGroup: (project, group) => set(state => {
       const { [group]: collapsed, ...others } = state.mediaGroupsCollapsed?.[project ?? ''] ?? {};
       return { mediaGroupsCollapsed: { ...state.mediaGroupsCollapsed, [project ?? '']: collapsed ? others : { ...others, [group]: true } } };
+    }),
+    // `guessed`: the key's scale without a choice, not remembered: the list only keeps users' choices
+    setMetadataScale: (project, key, scale, guessed) => set(state => {
+      const { [key]: _previous, ...others } = state.metadataScales?.[project ?? ''] ?? {};
+      return { metadataScales: { ...state.metadataScales, [project ?? '']: scale === guessed ? others : { ...others, [key]: scale === 'log' ? 'log' : 'linear' } } };
     }),
     toggleHideSharedSettings: () => set(state => ({ hide_shared_settings: !state.hide_shared_settings })),
     toggleShortenLongSettings: () => set(state => ({ shorten_long_settings: !state.shorten_long_settings })),

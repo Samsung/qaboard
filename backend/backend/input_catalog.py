@@ -11,6 +11,7 @@ Functions take the list of projects in scope (a project and the subprojects the 
 who can read what. Nothing here commits: the API does.
 """
 import datetime
+import math
 from typing import Dict, Iterable, List, Optional, Sequence, Union
 
 from .input_collections import like_escape, MAX_RUNS
@@ -214,8 +215,9 @@ class InputFilters:
       if not isinstance(wanted, dict):
         clauses.append(f"({meta} ->> :{p}_key_{i}) = ANY(CAST(:{p}_values_{i} AS text[]))")
         continue
-      # only jsonb numbers are cast: CASE evaluates the cast after the test, other values ('n/a', true) are NULL
-      number = f"(CASE WHEN jsonb_typeof({meta} -> :{p}_key_{i}) = 'number' THEN ({meta} ->> :{p}_key_{i})::numeric END)"
+      # only numbers, and text that reads as one ("800"), are cast: CASE evaluates the cast after the test, other
+      # values ('n/a', true) are NULL
+      number = numeric_sql(f"({meta} -> :{p}_key_{i})", f"({meta} ->> :{p}_key_{i})")
       bounds = [f"{number} {op} CAST(:{p}_{bound}_{i} AS numeric)"
                 for bound, op in (('min', '>='), ('max', '<=')) if wanted.get(bound) is not None]
       clauses.append(" AND ".join(bounds) if bounds else f"{number} IS NOT NULL")
@@ -227,6 +229,18 @@ class InputFilters:
   def narrow(self, alias: str = 'ti') -> List[str]:
     """All the filters but the search: folder, database, metadata"""
     return self.in_folder(alias) + self.in_database(alias) + self.in_metadata(alias)
+
+
+# Text the facets and the web app's ranges read as a number ("800", " 1e-3 ", "-0.5"), as YAML and CSVs often give them.
+# The stored metadata doesn't change. Exponents of 1-3 digits: PostgreSQL's numeric can't hold "1e999999".
+# Not NaN, Infinity, "1,000" or hex. Batch files' `only: {iso: '>=800'}` still compare JSON numbers only, like `qa batch`.
+NUMERIC_TEXT = r"^\s*[-+]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][-+]?[0-9]{1,3})?\s*$"
+
+
+def numeric_sql(json_value: str, text_value: str) -> str:
+  """The value as a numeric when it's a JSON number or text that reads as one, else NULL"""
+  return (f"(CASE WHEN jsonb_typeof({json_value}) = 'number' "
+          f"OR (jsonb_typeof({json_value}) = 'string' AND {text_value} ~ '{NUMERIC_TEXT}') THEN {text_value}::numeric END)")
 
 
 def where(clauses: List[str]) -> str:
@@ -264,6 +278,8 @@ MAX_METADATA_FACET_VALUES = 20
 MAX_METADATA_VALUE_LENGTH = 200
 # numeric keys: their histogram's bins (integers spanning fewer: one bin per integer)
 METADATA_HISTOGRAM_BINS = 20
+# positive numbers spanning at least this ratio (max / min) also get a histogram of log-spaced bins: iso, exposures, lux
+METADATA_LOG_RATIO = 10
 
 
 def list_inputs(projects: Sequence[str], filters: InputFilters, sort: str = 'last_run', limit: int = 100, offset: int = 0,
@@ -363,9 +379,10 @@ def metadata_values_sql(filters: InputFilters, key: bool = False, search: bool =
   """
   The CTEs (to follow a WITH) and the SELECT of one row per key of the data.metadata of `m`, the most common keys:
   (key, count, distinct, type, min, max, low, high, bins, values: [{value, count}] the most common, histogram: [{bin, count}]).
-  `type`: number, boolean or string when all its values are of that JSON type, else mixed. Numbers have their min and
-  max, and a histogram of `bins` bins from `low` to `high` (the empty ones missing): from the distinct values, in the
-  same pass. With `key`, only the key :facet_key (`filters` are then the other keys' filters); with `search`, only its
+  `type`: number, boolean or string when all its values are of that JSON type, else mixed; text that reads as a number
+  (NUMERIC_TEXT) counts as a number, and `numbers_as_text` says some are. Numbers have their min and max, and a
+  histogram of `bins` bins from `low` to `high` (the empty ones missing): from the distinct values, in the same pass.
+  Positive numbers spanning decades (METADATA_LOG_RATIO) also have `log_histogram`, bins evenly spaced in log(value). With `key`, only the key :facet_key (`filters` are then the other keys' filters); with `search`, only its
   values that contain :facet_like.
   """
   clauses = filters.in_folder('m') + filters.in_database('m') + filters.in_metadata('m')
@@ -390,7 +407,9 @@ def metadata_values_sql(filters: InputFilters, key: bool = False, search: bool =
     ),
     v AS (
       SELECT t.key, t.value, sum(t.count)::int AS count,
-             bool_and(t.type = 'number') AS number, bool_and(t.type = 'boolean') AS boolean, bool_and(t.type = 'string') AS string
+             bool_and(t.type = 'number' OR (t.type = 'string' AND t.value ~ '{NUMERIC_TEXT}')) AS number,
+             bool_or(t.type = 'string') AS text,
+             bool_and(t.type = 'boolean') AS boolean, bool_and(t.type = 'string') AS string
       FROM t {where(texts)} GROUP BY t.key, t.value
     ),
     k AS (
@@ -399,7 +418,8 @@ def metadata_values_sql(filters: InputFilters, key: bool = False, search: bool =
                   WHEN bool_and(string) THEN 'string' ELSE 'mixed' END AS type,
              min(CASE WHEN number THEN value::numeric END) AS min,
              max(CASE WHEN number THEN value::numeric END) AS max,
-             bool_and(CASE WHEN number THEN value::numeric = trunc(value::numeric) END) AS integers
+             bool_and(CASE WHEN number THEN value::numeric = trunc(value::numeric) END) AS integers,
+             bool_or(number AND text) AS numbers_as_text
       FROM v GROUP BY key
       ORDER BY sum(count) DESC, key LIMIT {MAX_METADATA_KEYS}
     ),
@@ -420,14 +440,28 @@ def metadata_values_sql(filters: InputFilters, key: bool = False, search: bool =
       SELECT key, json_agg(json_build_object('bin', bin, 'count', count) ORDER BY bin) AS histogram FROM h
       WHERE bin IS NOT NULL GROUP BY key
     ),
+    lb AS (
+      SELECT k.key, ln(k.min) AS low, ln(k.max) AS high FROM k
+      WHERE k.type = 'number' AND k.min > 0 AND k.max >= k.min * {METADATA_LOG_RATIO} AND NOT ({few})
+    ),
+    lh AS (
+      SELECT lb.key, least(floor((ln(v.value::numeric) - lb.low) * {bins} / (lb.high - lb.low))::int + 1, {bins}) AS bin,
+             sum(v.count)::int AS count
+      FROM lb JOIN v ON v.key = lb.key AND v.number GROUP BY 1, 2
+    ),
+    loghist AS (
+      SELECT key, json_agg(json_build_object('bin', bin, 'count', count) ORDER BY bin) AS histogram FROM lh GROUP BY key
+    ),
     tops AS (
       SELECT key, json_agg(json_build_object('value', value, 'count', count) ORDER BY count DESC, value) AS values FROM (
         SELECT v.key, v.value, v.count, row_number() OVER (PARTITION BY v.key ORDER BY v.count DESC, v.value) AS rank FROM v
         WHERE v.key IN (SELECT key FROM k)
       ) ranked WHERE rank <= {MAX_METADATA_FACET_VALUES} GROUP BY key
     )
-    SELECT k.key, k.count, k.distinct, k.type, k.min, k.max, k.integers, b.low, b.high, b.bins, tops.values, hist.histogram
+    SELECT k.key, k.count, k.distinct, k.type, k.min, k.max, k.integers, k.numbers_as_text, b.low, b.high, b.bins,
+           tops.values, hist.histogram, lb.low AS log_low, lb.high AS log_high, loghist.histogram AS log_histogram
     FROM k LEFT JOIN b ON b.key = k.key LEFT JOIN tops ON tops.key = k.key LEFT JOIN hist ON hist.key = k.key
+    LEFT JOIN lb ON lb.key = k.key LEFT JOIN loghist ON loghist.key = k.key
   """
 
 
@@ -445,7 +479,8 @@ def facet_of(row: dict) -> dict:
   """
   {key, count, distinct, type, values: [{value, count}]}, and for numbers {min, max, integers (all are), histogram:
   [{start, end, count}]} (bins from start, inclusive, to end, exclusive but the last; integers spanning fewer than 20:
-  a bin per integer, [n, n + 1))
+  a bin per integer, [n, n + 1)), `numbers_as_text` when some are text ("800"), and for positive numbers spanning
+  decades, `log_histogram`: the same, with bins evenly spaced in log(value)
   """
   facet = {"key": row['key'], "count": int(row['count']), "distinct": int(row['distinct']), "type": row.get('type') or 'mixed',
            "values": sorted(({"value": v['value'], "count": int(v['count'])} for v in row.get('values') or []),
@@ -459,6 +494,16 @@ def facet_of(row: dict) -> dict:
       "histogram": [{"start": as_number(low + i * width, True), "end": as_number(low + (i + 1) * width, True), "count": counts.get(i + 1, 0)}
                     for i in range(bins)],
     })
+    if row.get('numbers_as_text'):
+      facet['numbers_as_text'] = True
+    if row.get('log_low') is not None and row.get('log_high') is not None:
+      log_low, log_high, log_bins = float(row['log_low']), float(row['log_high']), METADATA_HISTOGRAM_BINS
+      log_width = (log_high - log_low) / log_bins
+      log_counts = {int(b['bin']): int(b['count']) for b in row.get('log_histogram') or []}
+      # the ends are the min and max themselves, not exp(ln(x)) that rounds
+      def edge(i):
+        return facet['min'] if i == 0 else facet['max'] if i == log_bins else as_number(math.exp(log_low + i * log_width), True)
+      facet['log_histogram'] = [{"start": edge(i), "end": edge(i + 1), "count": log_counts.get(i + 1, 0)} for i in range(log_bins)]
   return facet
 
 

@@ -27,7 +27,7 @@ from flask import request, jsonify
 from backend import app
 from ..models import Project, Output
 from ..config import files_unix_permissions_roots
-from ..files import normalize, path_from_url, is_image_server_url, image_server_path, is_readable, longest_prefix, folder_for, folder_and_parents, list_directory, unix_account, unix_can_read, USER_PLACEHOLDER
+from ..files import normalize, path_from_url, is_image_server_url, image_server_path, is_readable, not_readable, longest_prefix, folder_for, folder_and_parents, list_directory, unix_account, unix_can_read, USER_PLACEHOLDER
 from .auth import get_current_user, restrictions, matches_rules, is_authorized_user
 from ..access import authorize, current_actor, effective_visibility, regained, groups_hint
 from ..settings import setting
@@ -150,7 +150,7 @@ def readable_file(url, *parts):
   if path is None:
     return None, (jsonify({"error": "File URLs start with /s/"}), 400)
   if not is_readable(path):
-    return None, (jsonify({"error": NOT_READABLE, "reason": "not-listable"}), 403)
+    return None, (jsonify(not_readable(path)), 403)
   denied = check_read_access(path)
   if denied:
     return None, denied

@@ -2,13 +2,17 @@
 // Only the rows near the screen are rendered (TanStack Virtual), pages of inputs load as users scroll.
 // Selecting: click, ctrl/cmd+click, shift+click (src/inputs/gridSelection.js), the checkbox on each tile,
 // the keyboard (arrows move, shift+arrows extend, space toggles, ctrl/cmd+A all, Esc none). Enter or double-click opens.
+// Thumbnails the server can't make say why on their tile, and above the grid when it's the server's setup (a folder
+// it doesn't read, files it doesn't find...): ThumbnailNotice, with what to do.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import styled from "styled-components";
-import { Checkbox, Classes, Colors, Icon, Tag } from "@blueprintjs/core";
+import { Button, Callout, Checkbox, Classes, Colors, Icon, Intent, Tag } from "@blueprintjs/core";
 
+import { Link } from "../router";
+import { useUser, useSiteConfig } from "../hooks";
 import { click_selection, toggle_selection, select_all, move_focus, empty_selection } from "./gridSelection";
-import { input_name, thumbnail_url, database_label } from "./api";
+import { input_name, thumbnail_url, database_label, full_path } from "./api";
 
 
 const min_tile = 168;
@@ -149,14 +153,22 @@ const Grid = styled.div`
 
 // Thumbnails that failed: try again? Yes when the server was busy (503: too many being made), overloaded or restarting
 // (502, 504), or the network failed, and when asking again worked (it's in the browser's cache now). Not on 404s
-// or 403s, which are in the browser's cache: asking again is free. {retry, reason}: why there is no preview.
+// or 403s, which are in the browser's cache: asking again is free.
+// {retry, reason, detail, error, status}: why there is no preview, in the server's words (`error`) when it said
 export const thumbnail_retry = async (url, attempt, max_attempts = 4) => {
   if (attempt >= max_attempts) return { retry: false, reason: 'busy' };
   try {
     const response = await fetch(url, { credentials: 'same-origin' });
     if (response.ok || [502, 503, 504].includes(response.status)) return { retry: true };
+    // not JSON (a proxy's page, an older server without the route): the status is all we know
     const body = await response.json().catch(() => ({}));
-    return { retry: false, reason: body?.reason ?? (response.status === 403 ? 'forbidden' : 'unknown') };
+    return {
+      retry: false,
+      reason: body?.reason ?? (response.status === 403 ? 'forbidden' : 'unknown'),
+      detail: body?.detail ?? null,
+      error: typeof body?.error === 'string' ? body.error : null,
+      status: response.status,
+    };
   } catch {
     return { retry: true };
   }
@@ -169,36 +181,108 @@ export const no_preview_reasons = {
   missing_file: ['File not found', 'The server can’t find this file (anymore?): is the folder mounted on the server?'],
   no_thumbnail: ['No preview', 'No decoder reads this format: sites add decoders for theirs (Thumbnails, in the admin docs).'],
   forbidden: ['Not allowed', 'You can’t read this file.'],
+  input_not_found: ['Not visible here', 'No run of this project used this input, and none of its collections has it.'],
   busy: ['No preview yet', 'The server is busy making thumbnails: reload later.'],
 };
+// The reasons that are about the input itself, not the server's setup: no notice above the grid for them
+const reasons_of_inputs = ['no_thumbnail', 'busy'];
 const extension = path => /\.([A-Za-z0-9]+)$/.exec(path ?? '')?.[1];
 
 // A thumbnail, or a placeholder that says why there is none (the server's reason).
 // When the server is busy (503), it tries again a few times, a bit later each time.
 // `project`: the one the input is seen from (the server checks it sees the input).
-export const Thumbnail = ({ project, input, size = 256, alt = '' }) => {
+// `onProblem(input, problem)`: told why, {reason, detail, error, status}, when there is no preview.
+export const Thumbnail = ({ project, input, size = 256, alt = '', onProblem }) => {
   const [failed, setFailed] = useState(null);
   const [attempt, setAttempt] = useState(0);
   const url = thumbnail_url(project, input, size);
   const onError = async () => {
-    const { retry, reason } = await thumbnail_retry(url, attempt);
+    const { retry, ...problem } = await thumbnail_retry(url, attempt);
     if (retry) {
       setTimeout(() => setAttempt(a => a + 1), 1000 * (attempt + 1));
     } else {
-      setFailed(reason);
+      setFailed(problem);
+      onProblem?.(input, problem);
     }
   };
   if (failed) {
-    const [text, why] = no_preview_reasons[failed] ?? ['No preview', 'The server can’t make a preview of this file.'];
-    const format = failed === 'no_thumbnail' && extension(input?.path);
-    return <span className={`qa-input-placeholder ${Classes.TEXT_MUTED}`} title={why} data-reason={failed}>
-      <Icon icon={failed === 'not-listable' || failed === 'forbidden' ? 'lock' : failed === 'missing_file' ? 'search' : 'media'} size={20}/>
+    const [text, default_why] = no_preview_reasons[failed.reason] ?? ['No preview', failed.status ? `The server answered HTTP ${failed.status}.` : 'The server can’t make a preview of this file.'];
+    const why = failed.error ?? default_why;
+    const { reason } = failed;
+    const format = reason === 'no_thumbnail' && extension(input?.path);
+    return <span className={`qa-input-placeholder ${Classes.TEXT_MUTED}`} title={why} data-reason={reason}>
+      <Icon icon={reason === 'not-listable' || reason === 'forbidden' ? 'lock' : reason === 'missing_file' ? 'search' : 'media'} size={20}/>
       {format ? `No preview for .${format}` : text}
     </span>;
   }
   // a new URL to try again: browsers don't reload the same src
   const src = attempt > 0 ? `${url}${url.includes('?') ? '&' : '?'}attempt=${attempt}` : url;
   return <img src={src} alt={alt} loading="lazy" decoding="async" draggable={false} onError={onError}/>;
+};
+
+// The server's setup, in words, when it didn't say (an older server, a proxy's error page)
+const setup_problems = {
+  'not-listable': 'QA-Board reads only its storage and the data folders admins add (Admin → Storage → Data folders).',
+  missing_file: 'The server can’t find these files: is their folder mounted in the backend’s container, at the same path?',
+  not_a_file: 'Their database isn’t an absolute path, so the server can’t find the files.',
+  forbidden: 'You can’t read these files.',
+  input_not_found: 'No run of this project used these inputs, and none of its collections has them.',
+};
+const problem_words = problem => problem.error
+  ?? setup_problems[problem.reason]
+  ?? `The server answered HTTP ${problem.status ?? '?'} without saying why: is the backend as recent as the web app, and does the proxy send /api/ to it?`;
+
+// {reason: {count, problem, input}}: the thumbnails that failed, by why, most first. `problems`: input id => problem
+export const summarize_problems = problems => {
+  const by_reason = new Map();
+  for (const { input, problem } of problems.values()) {
+    if (reasons_of_inputs.includes(problem.reason)) continue;
+    const key = `${problem.reason}:${problem.detail ?? ''}:${problem.status ?? ''}`;
+    const entry = by_reason.get(key) ?? { count: 0, problem, input };
+    entry.count++;
+    by_reason.set(key, entry);
+  }
+  return [...by_reason.values()].sort((a, b) => b.count - a.count);
+};
+
+const plural_thumbnails = n => `${n.toLocaleString()} thumbnail${n === 1 ? '' : 's'}`;
+
+// Above the grid, once thumbnails fail because of the server's setup: why, an example, and what to do. The tiles say it
+// too, one by one, in a tooltip that nobody finds.
+export const ThumbnailNotice = ({ problems }) => {
+  const user = useUser();
+  const { docs_root = '/' } = useSiteConfig() ?? {};
+  const [dismissed, setDismissed] = useState(false);
+  const summary = summarize_problems(problems);
+  if (dismissed || summary.length === 0) return null;
+  const [main, ...others] = summary;
+  const total = summary.reduce((n, s) => n + s.count, 0);
+  const { reason, detail } = main.problem;
+  const about_folders = reason === 'not-listable' && detail !== 'server_folder';
+  return <Callout
+    intent={Intent.WARNING}
+    icon={reason === 'not-listable' || reason === 'forbidden' ? 'lock' : 'media'}
+    title="Thumbnails can’t be shown"
+    role="status"
+    style={{ position: 'relative', paddingRight: 36 }}
+  >
+    <p style={{ margin: '0 0 4px' }}>{problem_words(main.problem)}</p>
+    <p className={Classes.TEXT_MUTED} style={{ margin: 0, wordBreak: 'break-all' }}>
+      {plural_thumbnails(total)} so far{main.count < total ? `, ${main.count.toLocaleString()} for this reason` : ''}, e.g. <code>{full_path(main.input)}</code>
+    </p>
+    {others.length > 0 && <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+      {others.map(o => <li key={`${o.problem.reason}:${o.problem.detail}:${o.problem.status}`}>
+        {o.count.toLocaleString()} more: {problem_words(o.problem)} e.g. <code style={{ wordBreak: 'break-all' }}>{full_path(o.input)}</code>
+      </li>)}
+    </ul>}
+    {about_folders && <p style={{ margin: '6px 0 0' }}>
+      {user?.is_admin
+        ? <><Link to="/admin/storage">Open the data folders</Link> · </>
+        : 'Only admins change this: send them this message. '}
+      <a href={`${docs_root}docs/backend-admin/storage#data-folders`} target="_blank" rel="noopener noreferrer">How data folders work</a>
+    </p>}
+    <Button variant="minimal" size="small" icon="cross" aria-label="Hide this message" title="Hide" onClick={() => setDismissed(true)} style={{ position: 'absolute', top: 8, right: 8 }}/>
+  </Callout>;
 };
 
 export const default_input_meta = input => [
@@ -220,6 +304,10 @@ export const InputGrid = ({
   const [width, setWidth] = useState(0);
   const [scroll_margin, setScrollMargin] = useState(0);
   const [focused, setFocused] = useState(0);
+  // input id => {input, problem}: the thumbnails the server didn't make, for the notice above the grid. Tiles come and go
+  // as users scroll: by id, each counts once
+  const [problems, setProblems] = useState(() => new Map());
+  const onProblem = (input, problem) => setProblems(previous => previous.has(input.id) ? previous : new Map(previous).set(input.id, { input, problem }));
   // the tile to focus once it's rendered, after a keyboard move
   const pending_focus = useRef(null);
 
@@ -319,76 +407,79 @@ export const InputGrid = ({
   };
 
   const has_selection = selection.selected.size > 0;
-  return <Grid
-    ref={container}
-    role="grid"
-    aria-label={label}
-    aria-multiselectable={selectable || undefined}
-    aria-rowcount={rows}
-    aria-colcount={columns}
-    className={has_selection ? 'qa-has-selection' : undefined}
-    style={{ height: virtualizer.getTotalSize() }}
-    onKeyDown={onKeyDown}
-  >
-    {visible.map(row => <div
-      key={row.key}
-      role="row"
-      aria-rowindex={row.index + 1}
-      className="qa-input-row"
-      style={{ top: row.start - scroll_margin, gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
+  return <>
+    <ThumbnailNotice problems={problems}/>
+    <Grid
+      ref={container}
+      role="grid"
+      aria-label={label}
+      aria-multiselectable={selectable || undefined}
+      aria-rowcount={rows}
+      aria-colcount={columns}
+      className={has_selection ? 'qa-has-selection' : undefined}
+      style={{ height: virtualizer.getTotalSize() }}
+      onKeyDown={onKeyDown}
     >
-      {Array.from({ length: columns }, (_, column) => {
-        const index = row.index * columns + column;
-        if (index >= count) return null;
-        const input = item_at(index);
-        if (!input) return <div key={`loading-${index}`} role="gridcell" aria-busy="true" aria-label="Loading" className="qa-input-tile">
-          <div className={`qa-input-thumb ${Classes.SKELETON}`} style={{ height: Math.round(tile * 0.75) }}/>
-          <div className="qa-input-caption"><span className={`qa-input-name ${Classes.SKELETON}`}>loading</span></div>
-        </div>;
-        const name = input_name(input);
-        const is_selected = selection.selected.has(input.id);
-        const is_removed = removed?.has(input.id);
-        // the grid handles the keys (arrows, space, Enter): clicks are the pointer's way to do the same
-        // oxlint-disable-next-line jsx-a11y/click-events-have-key-events
-        return <div
-          key={input.id}
-          role="gridcell"
-          data-index={index}
-          aria-colindex={column + 1}
-          aria-selected={selectable ? is_selected : undefined}
-          aria-label={`${name}${is_removed ? ', removed' : ''}`}
-          tabIndex={index === focus_index ? 0 : -1}
-          className={`qa-input-tile${is_removed ? ' qa-removed' : ''}`}
-          title={input.path}
-          onClick={event => onClick(event, index)}
-          onDoubleClick={() => onOpen?.(index)}
-          onFocus={() => setFocused(index)}
-        >
-          <div className="qa-input-thumb" style={{ height: Math.round(tile * 0.75) }}>
-            <Thumbnail project={project} input={input}/>
-            {/* its clicks don't reach the tile: they add or remove it, like ctrl+click */}
-            {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- only stops clicks, the checkbox inside is the control */}
-            {selectable && <span className="qa-input-pick" onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>
-              <Checkbox
-                checked={is_selected}
-                aria-label={`Select ${name}`}
-                tabIndex={-1}
-                onChange={() => {
-                  setFocused(index);
-                  change(toggle_selection(selection, index, item_at));
-                }}
-              />
-            </span>}
-            {(is_removed || badge?.(input)) && <span className="qa-input-badge">
-              {is_removed ? <Tag intent="danger">removed</Tag> : badge(input)}
-            </span>}
-          </div>
-          <div className="qa-input-caption">
-            <span className="qa-input-name">{name}</span>
-            <span className={`qa-input-meta ${Classes.TEXT_MUTED}`}>{meta(input)}</span>
-          </div>
-        </div>;
-      })}
-    </div>)}
-  </Grid>;
+      {visible.map(row => <div
+        key={row.key}
+        role="row"
+        aria-rowindex={row.index + 1}
+        className="qa-input-row"
+        style={{ top: row.start - scroll_margin, gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
+      >
+        {Array.from({ length: columns }, (_, column) => {
+          const index = row.index * columns + column;
+          if (index >= count) return null;
+          const input = item_at(index);
+          if (!input) return <div key={`loading-${index}`} role="gridcell" aria-busy="true" aria-label="Loading" className="qa-input-tile">
+            <div className={`qa-input-thumb ${Classes.SKELETON}`} style={{ height: Math.round(tile * 0.75) }}/>
+            <div className="qa-input-caption"><span className={`qa-input-name ${Classes.SKELETON}`}>loading</span></div>
+          </div>;
+          const name = input_name(input);
+          const is_selected = selection.selected.has(input.id);
+          const is_removed = removed?.has(input.id);
+          // the grid handles the keys (arrows, space, Enter): clicks are the pointer's way to do the same
+          // oxlint-disable-next-line jsx-a11y/click-events-have-key-events
+          return <div
+            key={input.id}
+            role="gridcell"
+            data-index={index}
+            aria-colindex={column + 1}
+            aria-selected={selectable ? is_selected : undefined}
+            aria-label={`${name}${is_removed ? ', removed' : ''}`}
+            tabIndex={index === focus_index ? 0 : -1}
+            className={`qa-input-tile${is_removed ? ' qa-removed' : ''}`}
+            title={input.path}
+            onClick={event => onClick(event, index)}
+            onDoubleClick={() => onOpen?.(index)}
+            onFocus={() => setFocused(index)}
+          >
+            <div className="qa-input-thumb" style={{ height: Math.round(tile * 0.75) }}>
+              <Thumbnail project={project} input={input} onProblem={onProblem}/>
+              {/* its clicks don't reach the tile: they add or remove it, like ctrl+click */}
+              {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- only stops clicks, the checkbox inside is the control */}
+              {selectable && <span className="qa-input-pick" onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>
+                <Checkbox
+                  checked={is_selected}
+                  aria-label={`Select ${name}`}
+                  tabIndex={-1}
+                  onChange={() => {
+                    setFocused(index);
+                    change(toggle_selection(selection, index, item_at));
+                  }}
+                />
+              </span>}
+              {(is_removed || badge?.(input)) && <span className="qa-input-badge">
+                {is_removed ? <Tag intent="danger">removed</Tag> : badge(input)}
+              </span>}
+            </div>
+            <div className="qa-input-caption">
+              <span className="qa-input-name">{name}</span>
+              <span className={`qa-input-meta ${Classes.TEXT_MUTED}`}>{meta(input)}</span>
+            </div>
+          </div>;
+        })}
+      </div>)}
+    </Grid>
+  </>;
 };

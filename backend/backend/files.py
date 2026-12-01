@@ -74,6 +74,17 @@ def is_readable(path: str) -> bool:
   return data_folders.contains(real)
 
 
+def not_readable(path: str) -> dict:
+  """The body of the 403 for a file is_readable refuses: {error, reason: 'not-listable', detail} that says what to change"""
+  real = Path(os.path.realpath(path))
+  if any(real.is_relative_to(private_dir) for private_dir in private_dirs()):
+    detail, message = 'server_folder', ("QA-Board reads only its storage and the data folders admins add, never the server's own "
+                                    "folders or the system's: this file is in one.")
+  else:
+    detail, message = data_folders.why_not_read(real)
+  return {"error": message, "reason": "not-listable", "detail": detail}
+
+
 # The previous name: reading only, like is_readable
 is_listable = is_readable
 

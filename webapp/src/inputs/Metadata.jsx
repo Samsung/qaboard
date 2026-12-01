@@ -1,6 +1,8 @@
 // The Inputs page's metadata sidebar, like a dataset browser's (FiftyOne's): each key of the inputs' data.metadata,
 // by name, with a hint of its type, and
-// - numbers: a histogram above a range slider, and min/max inputs ({key: {min, max}} in the URL's `meta`);
+// - numbers: a histogram above a range slider, and min/max inputs ({key: {min, max}} in the URL's `meta`). Numbers
+//   written as text ("800") count as numbers (the server reads them so, without changing them). Positive numbers
+//   spanning decades can be on a log scale, guessed from their name and values, that users can change (scale.js);
 // - text, true/false, and numbers with few values: their most common values to tick, with how many inputs have each,
 //   and a search in the key's values when it has more than the server lists.
 // Keys with one value (every input has it, or none) say so on one line.
@@ -8,11 +10,13 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import styled from "styled-components";
-import { Button, Checkbox, Classes, Colors, Icon, InputGroup, Intent, RangeSlider, Spinner, Tag } from "@blueprintjs/core";
+import { Button, Checkbox, Classes, Colors, Icon, InputGroup, Intent, RangeSlider, SegmentedControl, Spinner, Tag } from "@blueprintjs/core";
 
 import {
   stringify_meta, toggle_meta, set_meta_range, is_range, format_number, describe_meta, metadataValuesQuery,
 } from "./api";
+import { can_log, guess_scale, scale_of, bin_range } from "./scale";
+import { usePrefsStore } from "../stores/prefs";
 
 
 // Numbers with this many values or fewer are ticked like text (0/1 flags, two exposures): a range would be slower
@@ -30,9 +34,14 @@ const types = {
   boolean: { icon: 'switch', title: 'True or false' },
   mixed: { icon: 'asterisk', title: 'Values of several types' },
 };
+const type_of = facet => facet.type === 'number' && facet.numbers_as_text
+  ? { icon: 'numerical', title: 'Numbers (some written as text, e.g. "800": filtered as numbers)' }
+  : types[facet.type] ?? types.mixed;
 const value_label = (facet, value) => {
   if (value === '') return <em>empty</em>;
   if (facet.type === 'boolean') return value === 'true' ? 'True' : value === 'false' ? 'False' : value;
+  // 0.06666666666666667 => 0.0667 (the full value in the tooltip)
+  if (facet.type === 'number' && value.length > 8 && Number.isFinite(Number(value))) return format_number(Number(value));
   return value;
 };
 
@@ -47,6 +56,16 @@ const Section = styled.section`
   }
   .qa-meta-range {
     padding: 2px 8px 6px 22px;
+  }
+  .qa-meta-scale {
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: 2px;
+  }
+  .qa-meta-scale .${Classes.BUTTON} {
+    min-height: 18px;
+    padding: 0 6px;
+    font-size: 11px;
   }
   .qa-histogram {
     display: flex;
@@ -90,14 +109,6 @@ const Section = styled.section`
   }
 `;
 
-// The step of a slider over [min, max]: 1 for integers, else a round tenth to thousandth of the span
-const step_of = facet => {
-  if (facet.integers) return 1;
-  const span = facet.max - facet.min;
-  return span > 0 ? 10 ** Math.floor(Math.log10(span / 100)) : 1;
-};
-const round_to = (x, step) => step >= 1 ? Math.round(x / step) * step : Number(x.toFixed(Math.max(0, -Math.floor(Math.log10(step)))));
-
 // A number users type: a bound, null when empty, undefined when it's not a number
 const parse_bound = text => {
   if (text.trim() === '') return null;
@@ -105,9 +116,9 @@ const parse_bound = text => {
   return Number.isFinite(n) ? n : undefined;
 };
 
-const RangeFacet = ({ facet, range, onRange }) => {
-  const step = step_of(facet);
-  const extent = [facet.min, facet.max];
+// `scale`: 'linear' or 'log' (scale.js), `onScale` changes it
+const RangeFacet = ({ facet, range, onRange, scale: scale_name = 'linear', onScale }) => {
+  const scale = scale_of(facet, scale_name);
   const from_props = [Math.max(range?.min ?? facet.min, facet.min), Math.min(range?.max ?? facet.max, facet.max)];
   // while dragging: the slider's values, sent when released
   const [drag, setDrag] = useState(null);
@@ -128,37 +139,46 @@ const RangeFacet = ({ facet, range, onRange }) => {
     if (min !== null && max !== null && min > max) return onRange({ min: max, max: min });
     onRange(min === null && max === null ? null : { min, max });
   };
-  const peak = Math.max(1, ...facet.histogram.map(b => b.count));
-  // integers, a bin each: [n, n + 1)
-  const bin_range = bin => facet.integers && bin.end - bin.start === 1 ? { min: bin.start, max: bin.start } : { min: bin.start, max: bin.end };
-  const bin_words = bin => {
-    const { min, max } = bin_range(bin);
+  const histogram = scale.histogram;
+  const peak = Math.max(1, ...histogram.map(b => b.count));
+  const range_of = (bin, i) => bin_range(facet, bin, i === histogram.length - 1);
+  const bin_words = (bin, i) => {
+    const { min, max } = range_of(bin, i);
     return `${min === max ? format_number(min) : `${format_number(min)} to ${format_number(max)}`}: ${bin.count.toLocaleString()} input${bin.count === 1 ? '' : 's'}`;
   };
   return <div className="qa-meta-range">
-    <div className="qa-histogram" role="group" aria-label={`Histogram of ${facet.key}`}>
-      {facet.histogram.map(bin => {
-        const { min, max } = bin_range(bin);
+    {can_log(facet) && onScale && <div className="qa-meta-scale">
+      <SegmentedControl
+        size="small"
+        aria-label={`Scale of ${facet.key}`}
+        value={scale.kind}
+        onValueChange={onScale}
+        options={[{ value: 'linear', label: 'Linear' }, { value: 'log', label: 'Log' }]}
+      />
+    </div>}
+    <div className="qa-histogram" role="group" aria-label={`Histogram of ${facet.key}${scale.kind === 'log' ? ', log scale' : ''}`}>
+      {histogram.map((bin, i) => {
+        const { min, max } = range_of(bin, i);
         const inside = max >= lo && min <= hi;
         return <button
           key={bin.start}
           type="button"
           className={inside ? 'qa-in-range' : undefined}
           style={{ height: bin.count ? `${Math.max(6, (100 * bin.count) / peak)}%` : 1 }}
-          title={bin_words(bin)}
-          aria-label={bin_words(bin)}
-          onClick={() => onRange(bin_range(bin))}
+          title={bin_words(bin, i)}
+          aria-label={bin_words(bin, i)}
+          onClick={() => onRange(range_of(bin, i))}
         />;
       })}
     </div>
     <RangeSlider
-      min={extent[0]}
-      max={extent[1]}
-      stepSize={step}
+      min={scale.min}
+      max={scale.max}
+      stepSize={scale.step}
       labelRenderer={false}
-      value={[lo, hi]}
-      onChange={([a, b]) => setDrag([round_to(a, step), round_to(b, step)])}
-      onRelease={([a, b]) => send([round_to(a, step), round_to(b, step)])}
+      value={[scale.to_position(lo), scale.to_position(hi)]}
+      onChange={([a, b]) => setDrag([scale.to_value(a), scale.to_value(b)])}
+      onRelease={([a, b]) => send([scale.to_value(a), scale.to_value(b)])}
       handleHtmlProps={{ start: { 'aria-label': `${facet.key} from` }, end: { 'aria-label': `${facet.key} to` } }}
     />
     <form className="qa-range-inputs" onSubmit={event => { event.preventDefault(); send_texts(); }}>
@@ -207,7 +227,9 @@ const ValuesFacet = ({ facet, selected, onToggle, project, filters }) => {
   const searchable = facet.distinct > facet.values.length;
   const found = useQuery({ ...metadataValuesQuery(project, filters, facet.key, searched), enabled: !!project && searchable && !!searched });
   const searching = searchable && !!searched;
-  const listed = searching ? found.data?.values ?? [] : facet.values;
+  // numbers in their order (0, 1, 2), not by how many inputs have them
+  const by_number = list => facet.type === 'number' ? [...list].sort((a, b) => Number(a.value) - Number(b.value)) : list;
+  const listed = by_number(searching ? found.data?.values ?? [] : facet.values);
   const values = searching ? listed : listed.filter((v, i) => all || i < values_shown || selected.includes(v.value));
   const missing = searching ? [] : selected.filter(value => !listed.some(v => v.value === value));
   return <>
@@ -247,7 +269,11 @@ export const MetadataFacet = ({ facet, filter, onToggle, onRange, project, filte
   const kind = facet_kind(facet, filter);
   const filtered = is_range(filter) || !!filter?.length;
   const [open, setOpen] = useState(filtered || facet.distinct <= 12);
-  const type = types[facet.type] ?? types.mixed;
+  const type = type_of(facet);
+  const guessed = guess_scale(facet);
+  const chosen = usePrefsStore(state => state.metadataScales?.[project ?? '']?.[facet.key]);
+  const setScale = usePrefsStore(state => state.setMetadataScale);
+  const scale = can_log(facet) ? chosen ?? guessed : 'linear';
   return <li className="qa-meta-key">
     <button type="button" className="qa-facet-row qa-meta-key-row" aria-expanded={open} onClick={() => setOpen(!open)}>
       <Icon icon={open ? 'chevron-down' : 'chevron-right'} size={12} className={Classes.TEXT_MUTED}/>
@@ -267,7 +293,7 @@ export const MetadataFacet = ({ facet, filter, onToggle, onRange, project, filte
           <Button variant="minimal" size="small" text="Clear" onClick={() => onRange(facet.key, null)}/>
         </p>
       : kind === 'range'
-      ? <RangeFacet facet={facet} range={is_range(filter) ? filter : null} onRange={range => onRange(facet.key, range)}/>
+      ? <RangeFacet facet={facet} range={is_range(filter) ? filter : null} onRange={range => onRange(facet.key, range)} scale={scale} onScale={next => setScale(project, facet.key, next, guessed)}/>
       : <ValuesFacet facet={facet} selected={is_range(filter) ? [] : filter ?? []} onToggle={onToggle} project={project} filters={filters}/>)}
   </li>;
 };

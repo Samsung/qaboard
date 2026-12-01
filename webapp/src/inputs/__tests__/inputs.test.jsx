@@ -19,7 +19,7 @@ import {
   selection_provenance, filters_key, fetchMatchingIds,
 } from '../api';
 import { click_selection, toggle_selection, select_all, move_focus, empty_selection, select_matching, selected_inputs } from '../gridSelection';
-import { grid_layout, default_input_meta, thumbnail_retry, Thumbnail } from '../InputGrid';
+import { grid_layout, default_input_meta, thumbnail_retry, Thumbnail, InputGrid, ThumbnailNotice } from '../InputGrid';
 import InputsPage from '../InputsPage';
 import { facet_kind } from '../Metadata';
 import CollectionPage from '../CollectionPage';
@@ -28,6 +28,7 @@ import { CollectionsPanel } from '../CollectionsPanel';
 import { InputViewer, run_location } from '../InputViewer';
 import { SaveCollectionDialog, AddToCollectionDialog } from '../CollectionDialogs';
 import { copyWithToast } from '../../utils/clipboard';
+import { usePrefsStore } from '../../stores/prefs';
 
 vi.mock('../../utils/clipboard', async original => ({ ...await original(), copyWithToast: vi.fn() }));
 
@@ -488,10 +489,10 @@ describe('the Inputs page', () => {
     });
     renderAt('inputs', '/p/inputs', <InputsPage/>);
     const region = await screen.findByRole('region', { name: 'Metadata' });
-    // a bin of the histogram: its range
-    fireEvent.click(await within(region).findByRole('button', { name: '100 to 255: 3 inputs' }));
-    await waitFor(() => expect(JSON.parse(query_of().meta)).toEqual({ iso: { min: 100, max: 255 } }));
-    expect(await screen.findByText('iso 100 to 255')).toBeInTheDocument();
+    // a bin of the histogram: its range, the integers in it
+    fireEvent.click(await within(region).findByRole('button', { name: '100 to 254: 3 inputs' }));
+    await waitFor(() => expect(JSON.parse(query_of().meta)).toEqual({ iso: { min: 100, max: 254 } }));
+    expect(await screen.findByText('iso 100 to 254')).toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: 'Clear the range of iso' }));
     await waitFor(() => expect(query_of().meta).toBeUndefined());
     // typed bounds, the other left open
@@ -513,6 +514,34 @@ describe('the Inputs page', () => {
     expect(search.url).toContain('search=tunnel');
     expect(search.url).toContain(`meta=${encodeURIComponent('{"iso":{"min":200,"max":null}}')}`);
     await waitFor(() => expect(JSON.parse(query_of().meta)).toEqual({ iso: { min: 200, max: null }, scene: ['tunnel-015'] }));
+  });
+
+  test('metadata: numbers written as text get a range, on a log scale when they span decades', async () => {
+    usePrefsStore.setState({ metadataScales: {} });
+    const log_histogram = Array.from({ length: 20 }, (_, i) => ({ start: 100 * 2 ** (i / 20 * 6), end: 100 * 2 ** ((i + 1) / 20 * 6), count: i % 4 ? 0 : 2 }));
+    log_histogram[0].start = 100;
+    log_histogram[19].end = 6400;
+    const histogram = Array.from({ length: 20 }, (_, i) => ({ start: 100 + i * 315, end: 100 + (i + 1) * 315, count: i < 2 ? 5 : 0 }));
+    const metadata = [
+      { key: 'iso', count: 10, distinct: 7, type: 'number', numbers_as_text: true, min: 100, max: 6400, integers: true, histogram, log_histogram, values: [{ value: '800', count: 3 }] },
+    ];
+    stubApi({ 'GET /api/v1/inputs?': inputs_answer(inputs, { metadata }), 'GET /api/v1/collections': { collections: [] } });
+    renderAt('inputs', '/p/inputs', <InputsPage/>);
+    const region = await screen.findByRole('region', { name: 'Metadata' });
+    // guessed from its name: log
+    expect(await within(region).findByRole('group', { name: 'Histogram of iso, log scale' })).toBeInTheDocument();
+    expect(within(region).getByTitle(/written as text/)).toBeInTheDocument();
+    // a log bin: the integers in it
+    fireEvent.click(within(region).getByRole('button', { name: '100 to 123: 2 inputs' }));
+    await waitFor(() => expect(JSON.parse(query_of().meta)).toEqual({ iso: { min: 100, max: 123 } }));
+    // back to linear: remembered for the project's key (the sidebar is drawn again with the new filters)
+    const again = await screen.findByRole('region', { name: 'Metadata' });
+    fireEvent.click(await within(again).findByRole('radio', { name: 'Linear' }));
+    expect(await within(again).findByRole('group', { name: 'Histogram of iso' })).toBeInTheDocument();
+    expect(usePrefsStore.getState().metadataScales).toEqual({ p: { iso: 'linear' } });
+    // the guess again: nothing to remember
+    fireEvent.click(within(again).getByRole('radio', { name: 'Log' }));
+    expect(usePrefsStore.getState().metadataScales).toEqual({ p: {} });
   });
 
   test('many folders: a filter, the metadata still in view', async () => {
@@ -934,10 +963,13 @@ describe('thumbnails', () => {
     expect(await thumbnail_retry('/t', 0)).toEqual({ retry: true });
     fetch.mockImplementation(answer(200, {}));
     expect(await thumbnail_retry('/t', 0)).toEqual({ retry: true });
-    fetch.mockImplementation(answer(403, { reason: 'not-listable' }));
-    expect(await thumbnail_retry('/t', 0)).toEqual({ retry: false, reason: 'not-listable' });
+    fetch.mockImplementation(answer(403, { reason: 'not-listable', detail: 'no_data_folder', error: 'No data folder contains this file' }));
+    expect(await thumbnail_retry('/t', 0)).toEqual({ retry: false, reason: 'not-listable', detail: 'no_data_folder', error: 'No data folder contains this file', status: 403 });
     fetch.mockImplementation(answer(404, { reason: 'no_thumbnail' }));
-    expect(await thumbnail_retry('/t', 0)).toEqual({ retry: false, reason: 'no_thumbnail' });
+    expect(await thumbnail_retry('/t', 0)).toEqual({ retry: false, reason: 'no_thumbnail', detail: null, error: null, status: 404 });
+    // not JSON: a proxy's page, an older server
+    fetch.mockImplementation(vi.fn(async () => ({ ok: false, status: 404, json: async () => { throw new SyntaxError('not JSON'); } })));
+    expect(await thumbnail_retry('/t', 0)).toEqual({ retry: false, reason: 'unknown', detail: null, error: null, status: 404 });
     expect(await thumbnail_retry('/t', 4)).toEqual({ retry: false, reason: 'busy' });
     fetch.mockRestore();
   });
@@ -950,6 +982,40 @@ describe('thumbnails', () => {
     expect(await screen.findByText('Folder not readable')).toHaveAttribute('title', expect.stringContaining('Data folders'));
     expect(fetch).toHaveBeenCalledWith('/api/v1/inputs/1/thumbnail?project=p%2Fsub', expect.anything());
     fetch.mockRestore();
+  });
+
+  test('above the grid: why thumbnails fail, an example, and what admins do', async () => {
+    const error = 'QA-Board reads only its storage and the data folders admins add, and this server requires QABOARD_DATA_ROOTS for data folders, which isn\'t set.';
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async url => /inputs\/3\//.test(url)
+      ? { ok: false, status: 404, json: async () => ({ reason: 'no_thumbnail' }) }
+      : { ok: false, status: 403, json: async () => ({ reason: 'not-listable', detail: 'data_roots_unset', error }) });
+    const items = [input(1), input(2), input(3)];
+    const { container } = renderWithProviders(<HistoryRouter history={history}><InputGrid project="p" count={3} item_at={i => items[i]}/></HistoryRouter>, { user: { ...alice, is_admin: true } });
+    // the notice is the grid's sibling, fed by its tiles
+    await waitFor(() => expect(container.querySelectorAll('img').length).toBeGreaterThan(0));
+    container.querySelectorAll('img').forEach(img => fireEvent.error(img));
+    const notice = await screen.findByRole('status');
+    expect(within(notice).getByText('Thumbnails can’t be shown')).toBeInTheDocument();
+    expect(within(notice).getByText(error)).toBeInTheDocument();
+    // the format without a decoder is the tile's business, not the server's setup
+    expect(await within(notice).findByText(/2 thumbnails so far/)).toBeInTheDocument();
+    expect(within(notice).getByText('/data/captures/night/street/IMG_0001.raw')).toBeInTheDocument();
+    expect(within(notice).getByRole('link', { name: 'Open the data folders' })).toHaveAttribute('href', '/admin/storage');
+    fireEvent.click(within(notice).getByRole('button', { name: 'Hide this message' }));
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    fetch.mockRestore();
+  });
+
+  test('the notice, for users who are not admins and errors the server did not explain', () => {
+    const problems = new Map([
+      [1, { input: input(1), problem: { reason: 'not-listable', detail: 'no_data_folder', error: 'No data folder contains this file.' } }],
+      [2, { input: input(2), problem: { reason: 'unknown', status: 404 } }],
+    ]);
+    renderWithProviders(<HistoryRouter history={history}><ThumbnailNotice problems={problems}/></HistoryRouter>, { user: alice });
+    const notice = screen.getByRole('status');
+    expect(within(notice).getByText(/Only admins change this/)).toBeInTheDocument();
+    expect(within(notice).queryByRole('link', { name: 'Open the data folders' })).not.toBeInTheDocument();
+    expect(within(notice).getByText(/HTTP 404 without saying why/)).toBeInTheDocument();
   });
 });
 
