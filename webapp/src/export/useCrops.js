@@ -56,7 +56,7 @@ export const useCrops = ({ enabled, picked: chosen, shown = [], files, new_batch
   const queryClient = useQueryClient();
   const single = is_single_file(files);
   const size_key = JSON.stringify(sizeKey(diff_size));
-  // oxlint-disable-next-line react/exhaustive-deps -- by their value
+  // oxlint-disable-next-line react/exhaustive-deps, react/memo-dependencies -- by their value
   const contexts = useMemo(() => run_contexts(new_batch, ref_batch).map(c => ({ ...c, path: files, path_ref: files, diff_size })), [new_batch, ref_batch, files, size_key]);
   const providers = [...regionProviders(), ...(annotation_sources ?? []).map(annotationProvider)];
 

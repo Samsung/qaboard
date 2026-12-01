@@ -446,7 +446,8 @@ export const PaletteButton = ({ dark = false, compact = false, fill = false, cla
       size="small"
       icon="search"
       onClick={() => open('button')}
-      aria-label="Search"
+      // contains the visible text, for people who name what they see (WCAG 2.5.3); only the icon when compact
+      aria-label={compact ? 'Search' : `Search ${shortcut_label}`}
       fill={fill && !compact}
       alignText={fill ? 'left' : undefined}
       aria-keyshortcuts={is_mac ? 'Meta+K /' : 'Control+K /'}

@@ -90,7 +90,7 @@ describe('CommitNavbar', () => {
     fireEvent.click(screen.getByLabelText('Copy a link to this page'));
     await waitFor(() => expect(write).toHaveBeenCalled());
     const [item] = write.mock.calls[0][0];
-    const blobText = blob => new Promise(resolve => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.readAsText(blob); });
+    const blobText = blob => new Promise(resolve => { const reader = new FileReader(); reader.addEventListener('load', () => resolve(reader.result)); reader.readAsText(blob); });
     expect(await blobText(item.items['text/html'])).toBe(`<a href="${window.location.href}">ISP v2 · p</a>: Faster denoising`);
     expect(await blobText(item.items['text/plain'])).toBe(window.location.href);
     delete navigator.clipboard;

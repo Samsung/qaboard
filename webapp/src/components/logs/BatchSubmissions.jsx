@@ -1,14 +1,13 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useState } from "react";
 import styled from "styled-components";
-import { DateTime } from "luxon";
 import { Button, Callout, Classes, Collapse, Colors, Intent, Spinner, Tag, Tooltip } from "@blueprintjs/core";
 
-import { updateSelected } from "../../selection";
 import { LogViewer } from "./LogViewer";
 import { LsfReport, withCode } from "./LsfReport";
-import { lsfHint, lsfKilled, lsfReason } from "./lsf";
+import { lsfKilled } from "./lsf";
 import { Header, Content, INTERACTIVE } from "./RunLogs";
-import { batchSubmissions, is_final, useSubmissionStatus, whereItRuns } from "./submissions";
+import { is_final, useSubmissionStatus, whereItRuns } from "./submissions";
+import { LastError, absolute, failureSummary, relative } from "./SubmissionCallout";
 import { DirectoryActions } from "./DirectoryActions";
 import { copyWithToast } from "../../utils/clipboard";
 import { BatchDefinitions, batchFileInfo, definitionsFiles } from "../tuning/BatchReport";
@@ -46,24 +45,7 @@ const Command = styled.pre`
 `
 
 
-const LastError = styled.code.attrs({ className: Classes.MONOSPACE_TEXT })`
-  display: block;
-  margin-top: 4px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font-size: 12px;
-`
 
-
-const relative = iso => {
-  const date = DateTime.fromISO(iso ?? '', { zone: 'utc' })
-  return date.isValid ? date.toRelative() : ''
-}
-
-const absolute = iso => {
-  const date = DateTime.fromISO(iso ?? '', { zone: 'utc' })
-  return date.isValid ? date.toLocal().toLocaleString(DateTime.DATETIME_FULL) : ''
-}
 
 
 export const StateTag = ({ state }) => {
@@ -83,22 +65,6 @@ export const StateTag = ({ state }) => {
   }
 }
 
-
-// Why `qa batch` failed, in a few words
-export function failureSummary(submission, status) {
-  // e.g. qa batch was killed on the server
-  if (status.error && submission.pid)
-    return status.error
-  if (status.error)
-    return `Could not start qa batch: ${status.error}`
-  if (lsfKilled(status.report))
-    return `LSF: ${lsfReason(status.report)}. ${lsfHint(status.report) ?? ''}`.trim()
-  if (submission.runner === 'lsf' && submission.status === 'failed')
-    return "Could not submit the job to LSF."
-  if (status.exit_code !== null && status.exit_code !== undefined)
-    return `qa batch exited with code ${status.exit_code}.`
-  return 'qa batch failed.'
-}
 
 // Why `qa batch` didn't write logs yet: what its runner said (e.g. why its pod is pending, from the server), else a guess
 export const waitingHint = (submission, status = null) => (status?.pending || submission.pending_note)
@@ -201,67 +167,4 @@ export const SubmissionRow = ({ submission, expanded, onToggle, available_tests_
       </Content>
     </Collapse>
   </div>
-}
-
-
-/**
- * Tells users how the batch they started from QA-Board is doing, when they can't see it from its runs:
- * `qa batch` is waiting for LSF, running, failed, or didn't start any run.
- */
-const LatestSubmissionCallout = ({ submission, has_runs, onFinished }) => {
-  const status = useSubmissionStatus(submission)
-  const previous = useRef(status.state)
-  useEffect(() => {
-    if (!is_final(previous.current) && is_final(status.state))
-      onFinished?.()
-    previous.current = status.state
-  }, [status.state, onFinished])
-
-  const show_logs = <Button
-    size="small"
-    icon="console"
-    onClick={() => updateSelected({ selected_views: ['logs'] })}
-  >
-    Show the logs
-  </Button>
-  const when = <Tooltip content={absolute(submission.created_at)}>{relative(submission.created_at)}</Tooltip>
-  const job = whereItRuns(submission)
-
-  if (status.state === 'failed')
-    return <Callout intent={Intent.DANGER} icon="error" title="The batch you started from QA-Board failed">
-      <p>{withCode(failureSummary(submission, status))}</p>
-      {!!status.last_error && <p><LastError>{status.last_error}</LastError></p>}
-      <p className={Classes.TEXT_MUTED}>Started {when}{submission.user ? ` by ${submission.user}` : ''}{job ? ` · ${job}` : ''}</p>
-      {show_logs}
-    </Callout>
-  if (has_runs)
-    return null
-  if (status.state === 'stopped')
-    return <Callout icon="stop" title="This batch was stopped">
-      <p><code className={Classes.CODE}>qa batch</code> was stopped before it started any run.</p>
-      {show_logs}
-    </Callout>
-  if (status.state === 'queued') {
-    const cluster = submission.runner === 'kubernetes' ? 'Kubernetes' : 'LSF'
-    return <Callout intent={Intent.WARNING} icon="time" title={`Your batch is waiting for ${cluster}`}>
-      <p><code className={Classes.CODE}>qa batch</code> was submitted {when}{job ? ` as ${job}` : ''}, but {cluster} didn't start it yet. The cluster may be busy.</p>
-      {!!status.pending && <p><LastError>{status.pending}</LastError></p>}
-      {show_logs}
-    </Callout>
-  }
-  if (status.state === 'running')
-    return <Callout intent={Intent.PRIMARY} icon={<Spinner size={16} />} title="Starting your batch…">
-      <p><code className={Classes.CODE}>qa batch</code> started {when}. Its runs will show up here.</p>
-      {show_logs}
-    </Callout>
-  return <Callout intent={Intent.WARNING} icon="warning-sign" title="qa batch didn't start any run">
-    <p>It finished {when}. Maybe there were no inputs, or all the runs already existed.</p>
-    {show_logs}
-  </Callout>
-}
-
-export const SubmissionCallout = ({ batch, has_runs, onFinished }) => {
-  const [latest] = batchSubmissions(batch)
-  if (!latest) return null
-  return <LatestSubmissionCallout key={latest.id} submission={latest} has_runs={has_runs} onFinished={onFinished} />
 }

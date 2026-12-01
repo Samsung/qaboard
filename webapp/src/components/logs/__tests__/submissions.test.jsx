@@ -5,7 +5,8 @@
 import { render, screen, renderHook, waitFor, fireEvent } from '@testing-library/react';
 
 import { batchSubmissions, isStarting, is_final, lastErrorLine, parseExitMarker, submissionState, useSubmissionStatus, whereItRuns } from '../submissions';
-import { SubmissionCallout, failureSummary, waitingHint } from '../BatchSubmissions';
+import { waitingHint } from '../BatchSubmissions';
+import { SubmissionCallout, failureSummary } from '../SubmissionCallout';
 import { parseLsfReport } from '../lsf';
 
 

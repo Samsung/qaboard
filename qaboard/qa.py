@@ -1189,35 +1189,46 @@ def write_runs(path: Path, listed, ctx) -> None:
 
 default_action_on_existing = config.get('outputs', {}).get('action_on_existing', "run")
 default_action_on_pending = config.get('outputs', {}).get('action_on_pending', "wait")
-@qa.command(context_settings=dict(
+# `qa batch --help` lists its options by section: each runner's apart
+BATCH_HELP_SECTIONS = [
+  ("What to run", ['batches', 'batches_files', 'runs_file', 'tuning_search_dict', 'tuning_search_file', 'on_commit']),
+  ("Runs done before", ['action_on_existing', 'action_on_pending', 'prefix_outputs_path']),
+  ("Listing instead of running", ['list_batches', 'list_contexts', 'list_output_dirs', 'list_inputs']),
+  ("Output", ['as_json', 'save_runs', 'no_wait']),
+  ("Runner", ['runner'], "The celery, kubernetes and windows runners take their options from `runners:` in qaboard.yaml."),
+  ("Local runner (--runner local)", ['local_concurrency', 'local_timeout'], "Defaults: runners.local in qaboard.yaml."),
+  ("LSF runner (--runner lsf)", ['lsf_queue', 'lsf_resources', 'lsf_max_threads', 'lsf_max_memory', 'lsf_priority', 'lsf_concurrency', 'lsf_options'], "Defaults: runners.lsf in qaboard.yaml."),
+  ("Dask runner (--runner dask)", ['dask_concurrency'], "Defaults: runners.dask in qaboard.yaml."),
+]
+@qa.command(cls=ui.SectionedCommand, sections=BATCH_HELP_SECTIONS, context_settings=dict(
     ignore_unknown_options=True,
     allow_interspersed_args=True,
 ))
 @click.option('--commit', 'on_commit', help="Have QA-Board start the batch on this pushed commit (id, branch, tag), as from its web app, from the commit's artifacts. Batches come from the commit's inputs.batches, then your shared and private batches in QA-Board, then the --batches-file you send (read last, they win). Needs --label. Prints the batch's page and returns.")
-@click.option('--batch', '-b', 'batches', multiple=True, shell_complete=complete_batches, help="We run over all inputs+configs+database in those batches")
-@click.option('--batches-file', 'batches_files', type=PathType(),  default=default_batches_files, multiple=True, help="YAML files listing batches of inputs+configs+database.")
+@click.option('--batch', '-b', 'batches', multiple=True, shell_complete=complete_batches, help="A batch to run, like the BATCH_NAMES arguments. Repeat it for several.")
+@click.option('--batches-file', 'batches_files', type=PathType(),  default=default_batches_files, multiple=True, help="A YAML file of batches (inputs, configurations, database). Repeat it for several. Default: inputs.batches in qaboard.yaml.")
 @click.option('--runs-file', type=PathType(), default=None, help='Instead of batches, a JSON file listing the runs to do, e.g. to redo runs: {"runs": [{"input_path", "database", "type", "platform", "configurations", "extra_parameters", "job_options"}]}. Runs are done with the runner and job options they list, unless you give a --runner.')
-@click.option('--tuning-search', 'tuning_search_dict', help='string containing JSON describing the tuning parameters to explore')
-@click.option('--tuning-search-file', type=PathType(), default=None, help='tuning file describing the tuning parameters to explore')
-@click.option('--no-wait', is_flag=True, help="If true, returns as soon as the jobs are sent, otherwise waits for completion.")
+@click.option('--tuning-search', 'tuning_search_dict', help='The tuning parameters to explore, as JSON.')
+@click.option('--tuning-search-file', type=PathType(), default=None, help='A JSON or YAML file of tuning parameters to explore, like --tuning-search.')
+@click.option('--no-wait', is_flag=True, help="Return once the runs are started, without waiting for them to end.")
 @click.option('--list', 'list_contexts', is_flag=True, help="Print as JSON details about each run we would do, with --action-on-existing: where the runs we would start would be saved, where those we would skip are (\"skipped\": true).")
 @click.option('--list-output-dirs', is_flag=True, help="Only print where the results of each run are saved now (their latest attempt).")
 @click.option('--save-runs', type=PathType(), default=None, help="Once the runs are started (and done, without --no-wait), write to this JSON file the details of each, as --list prints them: where they were saved, and whether they were skipped. For scripts that read the results next.")
 @click.option('--list-inputs', is_flag=True, help="Print to stdout a JSON with a list of the inputs we would call qa run on.")
-@click.option('--runner', default=default_runner, shell_complete=complete_runners, help="Run runs locally or using a task queue like Celery, LSF...")
+@click.option('--runner', default=default_runner, shell_complete=complete_runners, help="Where runs run: local, lsf, celery, dask, kubernetes or windows. Default: runners.default in qaboard.yaml, else the first runner under runners:, else local.")
 @click.option('--local-concurrency', default=default_local_concurrency, type=int, help="How many runs run at the same time (joblib's n_jobs): 1=one at a time (if not set), 2=2 at a time, -1=one per CPU, -2=all CPUs but one")
-@click.option('--local-timeout', default=default_local_timeout, type=int, help="Timeout for local runs")
-@click.option('--lsf-max-threads', default=default_lsf_max_threads, type=int, help="restrict number of lsf threads to use. 0=no restriction")
-@click.option('--lsf-max-memory', default=default_lsf_max_memory, help="restrict memory (MB) to use. 0=no restriction")
+@click.option('--local-timeout', default=default_local_timeout, type=int, help="Stop local runs after this many seconds. 0=no timeout")
+@click.option('--lsf-max-threads', default=default_lsf_max_threads, type=int, help="How many threads each job may use. 0=no limit")
+@click.option('--lsf-max-memory', default=default_lsf_max_memory, help="How much memory (MB) each job may use. 0=no limit")
 @click.option('--lsf-queue', default=default_lsf_queue, help="LSF queue (-q)")
-@click.option('--lsf-resources', default=default_lsf_resources, help="LSF resources restrictions (-R)")
+@click.option('--lsf-resources', default=default_lsf_resources, help="LSF resource requirements (-R)")
 @click.option('--lsf-priority', default=default_lsf_priority, type=int, help="LSF priority (-sp)")
-@click.option('--lsf-options', default=default_lsf_options, help="Other LSF options (as 1 string, like '-W 24:00') that bsub can understand. Will be added after all other CLI flags.")
-@click.option('--lsf-concurrency', default=default_lsf_concurrency, type=int, help="Max number of LSF jobs from this batch running at the same time. 0=unlimited")
-@click.option('--dask-concurrency', default=default_dask_concurrency, type=int, help="Max number of runs from this batch running at the same time on dask workers.")
+@click.option('--lsf-options', default=default_lsf_options, help="Other bsub options, as one string, e.g. '-W 24:00'. Added after the others.")
+@click.option('--lsf-concurrency', default=default_lsf_concurrency, type=int, help="How many LSF jobs of this batch run at the same time. 0=no limit")
+@click.option('--dask-concurrency', default=default_dask_concurrency, type=int, help="How many runs of this batch run at the same time on dask workers.")
 @click.option('--action-on-existing', default=default_action_on_existing, shell_complete=complete_actions_on_existing, help="When there are already finished successful runs, whether to do run / postprocess (only) / sync (re-read metrics from output dir) / skip / assert-exists")
 @click.option('--action-on-pending', default=default_action_on_pending, shell_complete=complete_actions_on_pending, help="When there are already pending runs, whether to do wait (then run) / sync (use those runs' results) / skip (don't run) / run (run as usual, can cause races)")
-@click.option('--prefix-outputs-path', type=PathType(), default=None, help='Custom prefix for the outputs; they will be at $prefix/$output_path')
+@click.option('--prefix-outputs-path', type=PathType(), default=None, help='Save the runs under this folder instead: $prefix/$output_path')
 @click.option('--list-batches', is_flag=True, help="Print the batches and aliases of the batches files, one per line (with --json: {\"batches\": [{\"name\", \"kind\": batch|alias, \"file\"}]}).")
 @click.option('--json', 'as_json', is_flag=True, help="Print a summary as JSON on stdout once the batch is done (or started, with --no-wait): its runs as --list describes them, the exit code, the batch's page... What the runs print goes to stderr. --list already prints JSON.")
 @click.argument('batch_names', nargs=-1, type=click.UNPROCESSED, shell_complete=complete_batches)
