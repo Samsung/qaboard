@@ -31,7 +31,8 @@ from ..files import normalize, path_from_url, is_image_server_url, image_server_
 from .auth import get_current_user, restrictions, matches_rules, is_authorized_user
 from ..access import authorize, current_actor, effective_visibility, regained, groups_hint
 from ..settings import setting
-from .. import locations, uploads
+from .. import bucket_files, buckets, image_server, locations, uploads
+from ..files import MAX_ENTRIES
 
 logger = logging.getLogger(__name__)
 
@@ -154,6 +155,14 @@ def readable_file(url, *parts):
   denied = check_read_access(path)
   if denied:
     return None, denied
+  if not os.path.exists(path):
+    # a file its run sent to its project's bucket: the server reads a copy (backend/bucket_files.py)
+    try:
+      copy = bucket_files.local_copy(path)
+    except buckets.BucketError as e:
+      return None, (jsonify({"error": str(e), "reason": e.reason}), e.status)
+    if copy is not None:
+      return copy, None
   return Path(path), None
 
 
@@ -183,6 +192,77 @@ def authorize_files():
     path = normalize(path)
   denied = check_read_access(path)
   return denied if denied else ('', 204)
+
+
+OBJECT_REDIRECT = '/__qaboard/object'
+
+
+@app.route('/api/v1/files/object', methods=['GET', 'HEAD'])
+def object_location():
+  """
+  Where a file under /s/ is when the server's storage doesn't have it: in its project's bucket, for runs that sent
+  their big files there (backend/buckets.py).
+  - nginx asks when it finds no file (snippets/qaboard-files.conf, with the URL in QABOARD_ORIGINAL_URI and the
+    method in QABOARD_ORIGINAL_METHOD): we answer with X-Accel-Redirect to its internal location that proxies
+    X-QABoard-Object-URL, a URL signed for this one file, for a few minutes. The browser never sees it: same
+    origin, same headers as the server's files.
+  - others ask with ?path=/the/run/folder/file: a redirect to the signed URL.
+  404 when the file isn't in a bucket. Same access checks as the server's files, made here again: nginx's check was
+  for the path, this gives out the file.
+  """
+  original_uri = request.environ.get('QABOARD_ORIGINAL_URI')
+  if original_uri:
+    path = path_from_url(original_uri)
+  else:
+    path = normalize(request.args['path']) if request.args.get('path') else None
+  if path is None:
+    return jsonify({"error": "Which file? ?path= is missing"}), 400
+  missing = jsonify({"error": f"{path} doesn't exist (yet, or anymore).", "reason": "not-found"}), 404
+  if not buckets.buckets():
+    # most servers: nginx asks for every missing file. Said to anyone, it says nothing: no file is in a bucket
+    return missing
+  denied = check_read_access(path)
+  if denied:
+    return denied
+  found = bucket_files.find(path)
+  if found is None or not found.relative or found.relative.split('/')[-1].startswith(uploads.TEMPORARY_PREFIX):
+    return missing
+  method = request.environ.get('QABOARD_ORIGINAL_METHOD') or request.method
+  try:
+    url = buckets.sign_download(found.bucket, found.key, method='HEAD' if method == 'HEAD' else 'GET')
+  except Exception as e:
+    logger.warning("Could not sign a URL for %s in %s: %s", found.key, found.bucket.url, buckets.describe(e))
+    return jsonify({"error": f"The project's bucket ({found.bucket.url}) can't be reached: {e if isinstance(e, buckets.BucketError) else buckets.describe(e)}", "reason": "bucket_refused"}), 502
+  if original_uri:
+    # nginx keeps some of this answer's headers for the file (Content-Type, Cache-Control...): nothing to keep
+    return '', 200, {'X-Accel-Redirect': OBJECT_REDIRECT, 'X-QABoard-Object-URL': url, 'Content-Type': buckets.content_type_of(found.key)}
+  return '', 302, {'Location': url, 'Cache-Control': 'no-store'}
+
+
+@app.route('/api/v1/files/image-server', methods=['GET', 'HEAD'])
+def image_server_object():
+  """
+  For the image server only (backend/image_server.py): where ?path=/the/run/folder/image.tiff is, when its run keeps
+  it in its project's bucket. A redirect to a URL signed for this file and this method (Cantaloupe sends HEAD, then
+  ranged GETs, and follows redirects), 404 when it isn't in a bucket.
+  No user check: the request has no user. nginx checked who asks for the image on /iiif/ before the image server
+  asked us, and only the image server can sign the request (&expires=&signature=, with its secret).
+  """
+  path = request.args.get('path')
+  if not image_server.verify(path or '', request.args.get('expires'), request.args.get('signature')):
+    return jsonify({"error": "Only the image server can ask this, signed with $QABOARD_IMAGE_SERVER_SECRET.", "reason": "forbidden"}), 403
+  if not path.startswith('/'):
+    return jsonify({"error": "Which file? ?path=/its/absolute/path is missing"}), 400
+  path = normalize(path)
+  found = bucket_files.find(path)
+  if found is None or not found.relative or found.relative.split('/')[-1].startswith(uploads.TEMPORARY_PREFIX):
+    return jsonify({"error": f"{path} isn't in a project's bucket.", "reason": "not-found"}), 404
+  try:
+    url = buckets.sign_download(found.bucket, found.key, method='HEAD' if request.method == 'HEAD' else 'GET')
+  except Exception as e:
+    logger.warning("Could not sign a URL for %s in %s: %s", found.key, found.bucket.url, buckets.describe(e))
+    return jsonify({"error": "The project's bucket can't be reached.", "reason": "bucket_refused"}), 502
+  return '', 302, {'Location': url, 'Cache-Control': 'no-store'}
 
 
 def describe_run(output) -> dict:
@@ -252,10 +332,17 @@ def list_files(url_path=''):
     return jsonify({"error": NOT_READABLE, "reason": "not-listable"}), 403
   try:
     listing = list_directory(path)
-  except (FileNotFoundError, NotADirectoryError):
-    return jsonify({"error": f"{path} is not a folder, or it doesn't exist (yet, or anymore).", "reason": "not-found"}), 404
+  except NotADirectoryError:
+    listing = False
+  except FileNotFoundError:
+    listing = None
   except PermissionError:
     return jsonify({"error": f"The QA-Board server doesn't have the permissions to read {path}.", "reason": "permissions"}), 403
+  # with what the run keeps in its project's bucket (backend/bucket_files.py)
+  if listing is not False:
+    listing = bucket_files.merge_listing(path, listing, MAX_ENTRIES)
+  if not listing:
+    return jsonify({"error": f"{path} is not a folder, or it doesn't exist (yet, or anymore).", "reason": "not-found"}), 404
   response = jsonify(listing)
   # Browsers get the file browser's page at this same URL. With Back, they show what they cached for the URL
   # (even with no-cache): if it's this JSON, users see it instead of the file browser.

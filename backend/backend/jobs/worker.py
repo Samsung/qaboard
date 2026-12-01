@@ -10,6 +10,8 @@ Runs the jobs: `qaboard-admin jobs worker`, started by the backend's container n
 - Several workers can run (e.g. one per replica): the database decides who runs what.
 - On SIGTERM (deploys), running jobs stop at their next check and are queued again: they resume later.
 - A heartbeat says it's alive: if it's killed, its jobs are queued again after a few minutes (queue.STALE_AFTER).
+- A thread of its own moves the files of runs that ended to their project's bucket (backend/bucket_moves.py): not
+  slowed by long jobs, never slowing them.
 """
 import os
 import time
@@ -24,7 +26,7 @@ from sqlalchemy import update, text
 from ..database import db_session, engine
 from ..models import Job, JobWorker, JobSchedule
 from . import queue, alerts
-from .. import heartbeats, uploads, oauth
+from .. import bucket_moves, heartbeats, uploads, oauth
 from ..notifications import batches as batch_notifications
 from .report import utcnow
 
@@ -62,6 +64,7 @@ class Worker:
     self.usage_at = None
     self.swept_at = None
     self.usage_since = utcnow() - datetime.timedelta(hours=1)
+    self.mover = bucket_moves.Mover()
 
   @property
   def job_id(self):
@@ -169,6 +172,21 @@ class Worker:
         logger.warning("worker %s: could not update the storage usage", self.id, exc_info=True)
         alerts.capture_exception(e)
 
+  def move_files(self) -> int:
+    """The files of the runs that ended, to their project's bucket. Never raises"""
+    try:
+      return self.mover.tick(stopping=self.stopping)
+    except Exception as e:
+      # e.g. the database restarts: we try again
+      logger.warning("worker %s: could not move the files of runs that ended to their buckets", self.id, exc_info=True)
+      alerts.capture_exception(e)
+      return 0
+
+  def files_loop(self):
+    while not self.stopping():
+      self.move_files()
+      self.stop_event.wait(bucket_moves.POLL_EVERY)
+
   def run_next(self, lane: str) -> bool:
     """The next job of the lane, if there's one. Returns whether a job ran."""
     job_id = queue.claim(self.id, interactive=lane == 'interactive')
@@ -242,9 +260,11 @@ class Worker:
     try:
       if once:
         self.lane_loop(('maintenance', 'interactive'), once=True)
+        self.move_files()
       else:
         threads = [threading.Thread(target=self.lane_loop, args=(('interactive',),), daemon=True),
-                   threading.Thread(target=self.housekeeping_loop, daemon=True)]
+                   threading.Thread(target=self.housekeeping_loop, daemon=True),
+                   threading.Thread(target=self.files_loop, daemon=True)]
         for thread in threads:
           thread.start()
         self.lane_loop(('maintenance',))

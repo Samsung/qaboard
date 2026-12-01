@@ -499,12 +499,20 @@ UNAUTHENTICATED_ENDPOINTS = {
   # runs without a storage shared with the server send their files (backend/uploads.py): a token that can send results
   # to the project is always required (ingest_access(require_token=True)), only for runs that are running
   ("outputs.py", "upload_output_file"),
+  # and ask where to send the big ones when their project connected a bucket (backend/buckets.py): the same token,
+  # always (ingest_access(require_token=True)), only for runs that are running
+  ("outputs.py", "plan_upload"),
+  # and their files sent in parts: more URLs, completing, dropping them. The same token and checks, and the upload
+  # must be one the plan made for that run, file and size (buckets.parts_token)
+  ("outputs.py", "plan_upload_parts"), ("outputs.py", "complete_upload_parts"), ("outputs.py", "abort_upload_parts"),
   # run.log_artifact() lists a run's files again (derived data): any signed-in user who can read the project, checked
   # in the endpoint, with a token of any scope; batch tokens only for their batch's runs (output_batch_token_limits)
   ("outputs.py", "refresh_output_manifest"),
   # `qa save-artifacts` without a shared storage sends a commit's artifacts (api/commit_artifacts.py): the same token,
   # always, into a folder the server chooses for a commit it already knows
   ("commit_artifacts.py", "upload_commit_artifact"),
+  # and ask where to send them when the project connected a bucket for artifacts: the same token and checks (check_sender)
+  ("commit_artifacts.py", "plan_commit_artifacts"),
   # the driver pod of a batch QA-Board started, without a shared storage, sends its log (qa send-batch-log): only with
   # that batch's own token (ingest_access(require_token=True)), into the folder the server chose when it started it
   ("batch.py", "append_submission_log"),
@@ -1595,7 +1603,7 @@ def test_batch_tokens_only_change_what_batches_send():
   defined = {node.name for f in api.glob("*.py") for node in ast.parse(f.read_text()).body if isinstance(node, ast.FunctionDef)}
   assert sorted(BATCH_TOKEN_ENDPOINTS - defined) == []
   # what `qa save-artifacts` sends isn't for them, nor what users start or delete
-  assert not BATCH_TOKEN_ENDPOINTS & {"upload_commit_artifact", "start_tuning", "redo_batch", "stop_batch", "delete_batch", "request_project_access"}
+  assert not BATCH_TOKEN_ENDPOINTS & {"upload_commit_artifact", "plan_commit_artifacts", "start_tuning", "redo_batch", "stop_batch", "delete_batch", "request_project_access"}
 
 
 def test_auth_module_defines_each_name_once():
@@ -1612,11 +1620,18 @@ PROJECT_CHECKS = {
   "manifest_output",
   # who creates projects (backend/projects.py)
   "check_create",
+  # a project's buckets (api/project_storage.py): project.access for a project's, admins for groups' and everyone's
+  "scope_param",
+  # who sends a commit's artifacts (api/commit_artifacts.py): is_authorized_user, then ingest_access with a token
+  "check_sender",
   "get_milestone", "get_collection", "resolved", "managed_account", "check_read_access", "readable_file", "_video_path", "input_path", "github_workflow", "gitlab_project", "jenkins_trigger_access",
 }
 UNCHECKED_PROJECT_ROUTES = {
   # the first admin of a new server saves the recommended projects.* settings: no project yet, the setup token checks
   ("setup.py", "setup_first_admin"),
+  # the image server, for images in projects' buckets: no user, requests signed with its secret
+  # (backend/image_server.py); nginx checked the user on /iiif/ first, and doesn't serve this route
+  ("files.py", "image_server_object"),
   # admins: admin_required
   ("admin.py", "admin_audit"), ("admin_access.py", "admin_grants"), ("admin_access.py", "admin_delete_grant"),
   ("admin_jobs.py", "admin_estimate_job"), ("admin_jobs.py", "admin_jobs_projects"), ("admin_jobs.py", "admin_job_errors"),

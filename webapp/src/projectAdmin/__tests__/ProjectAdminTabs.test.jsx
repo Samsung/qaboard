@@ -20,8 +20,10 @@ test('links to the Admin pages, and says which one is shown', () => {
   const tabs = renderTabs({ project: 'group/repo', current: 'gate' });
   const access = tabs.getByRole('link', { name: 'Access' });
   const gate = tabs.getByRole('link', { name: 'Quality gate' });
+  const storage = tabs.getByRole('link', { name: 'Storage' });
   const audit = tabs.getByRole('link', { name: 'Audit log' });
-  expect(tabs.getAllByRole('link')).toEqual([access, gate, audit]);
+  expect(tabs.getAllByRole('link')).toEqual([access, gate, storage, audit]);
+  expect(storage).toHaveAttribute('href', '/group/repo/admin/storage');
   expect(audit).toHaveAttribute('href', '/group/repo/admin/audit');
   expect(access).toHaveAttribute('href', '/group/repo/access');
   expect(access).not.toHaveAttribute('aria-current');
@@ -38,5 +40,5 @@ test('navigates within the app', () => {
 });
 
 test('escapes what project ids can have', () => {
-  expect(project_admin_pages('group/my repo#1').map(page => page.to)).toEqual(['/group/my%20repo%231/access', '/group/my%20repo%231/admin/gate', '/group/my%20repo%231/admin/audit']);
+  expect(project_admin_pages('group/my repo#1').map(page => page.to)).toEqual(['/group/my%20repo%231/access', '/group/my%20repo%231/admin/gate', '/group/my%20repo%231/admin/storage', '/group/my%20repo%231/admin/audit']);
 });

@@ -48,9 +48,11 @@ def manifests(artifacts_dir: Path) -> List[Path]:
   return sorted(p for p in manifests_dir.iterdir() if p.suffix == '.json')
 
 
-def artifacts_status(artifacts_dir: Path, repo_artifacts_dir: Path, is_subproject: bool, max_checked_files=MAX_CHECKED_FILES) -> Dict:
+def artifacts_status(artifacts_dir: Path, repo_artifacts_dir: Path, is_subproject: bool, max_checked_files=MAX_CHECKED_FILES,
+                     elsewhere: Optional[Callable[[str], bool]] = None) -> Dict:
   """
-  Checks that we can run from a commit's artifacts. Returns
+  Checks that we can run from a commit's artifacts. `elsewhere(path)`: whether a file listed in the manifests that
+  isn't in the folder is in the commit's bucket (api/commit_artifacts.py). Returns
     ok: False if runs started from there would fail or use the wrong configuration
     problems: what makes runs fail or go to the wrong project: we don't run then
     warnings: what may be fine, e.g. some files listed in the manifests are missing
@@ -81,7 +83,7 @@ def artifacts_status(artifacts_dir: Path, repo_artifacts_dir: Path, is_subprojec
         if nb_checked_files >= max_checked_files:
           break
         nb_checked_files += 1
-        if not (repo_artifacts_dir / file).exists():
+        if not (repo_artifacts_dir / file).exists() and not (elsewhere is not None and elsewhere(normalize(file))):
           nb_missing_files += 1
           if len(missing_files) < 10:
             missing_files.append(file)
@@ -115,6 +117,9 @@ def cd_lines(ci_commit, source_envrc: bool = False) -> List[str]:
   Bash lines that go to a commit's artifacts folder, in the scripts that run `qa batch` there (redo.py, api/tuning.py).
   When `qa save-artifacts` sent them to the server, the batch fetches its own copy (`qa fetch-artifacts`, cached in
   a temporary folder that EXIT_TRAP removes), wherever it runs: its runs save their files there, then send them.
+  Where the batch runs has a cache that lasts ($QABOARD_ARTIFACTS_CACHE, e.g. a hostPath on Kubernetes nodes): it
+  keeps the files by SHA-256 ($QABOARD_ARTIFACTS_FILES, <cache>/files), and the batch's copy is assembled from them:
+  the next batches of the commit there download nothing, and what runs write never reaches the cache.
   `source_envrc`: then source the repository's .envrc files down to the project's folder.
   """
   folder = quote(str(ci_commit.artifacts_dir))
@@ -123,6 +128,7 @@ def cd_lines(ci_commit, source_envrc: bool = False) -> List[str]:
   fetch = f"qa fetch-artifacts --project {quote(ci_commit.project_id)} --commit {quote(ci_commit.hexsha)}"
   lines = [
     'QABOARD_BATCH_TMP="$(mktemp -d)"',
+    'export QABOARD_ARTIFACTS_FILES="${QABOARD_ARTIFACTS_FILES:-${QABOARD_ARTIFACTS_CACHE:+$QABOARD_ARTIFACTS_CACHE/files}}"',
     'export QABOARD_ARTIFACTS_CACHE="$QABOARD_BATCH_TMP"',
     f'QABOARD_ARTIFACTS_DIR="$({fetch})" || {{ echo "[qaboard] ERROR: could not fetch the commit\'s artifacts from QA-Board (see above)" >&2; exit 1; }}',
     'cd "$QABOARD_ARTIFACTS_DIR"',

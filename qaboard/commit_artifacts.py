@@ -6,8 +6,12 @@ the binaries the CI built.
 - `qa save-artifacts` sends them (`send`): each file once, with its SHA-256, then the manifests that list them.
   Files the server already has (same path, same SHA-256) aren't sent again. The server saves them in a folder of the
   commit (backend/uploads.py) and runs `qa batch` there when it can read it.
+- When the project connected a bucket for its artifacts (docs/design/bring-your-own-bucket.md), `send` asks the
+  server where each file goes (`_plan`) and sends most of them there (`http_client.put_to_storage`, never with our
+  token); the manifests and what the server reads itself (qaboard.yaml, batch files) still go to the server.
 - Pods and machines that can't read that folder fetch them (`fetch`, `qa fetch-artifacts`): once per cache, in a
   folder named by the hash of the files' list. A second fetch of the same artifacts reads nothing but that list.
+  Files in a bucket come from the URL the listing signed for each (`http_client.download_from_storage`, no token).
 
     <cache>/<hash>/                   the repository's files, as the CI saved them
     <cache>/<hash>/.qaboard-artifacts.json  where they come from: {server, project, commit, hash, subproject}
@@ -15,10 +19,16 @@ the binaries the CI built.
 The cache is $QABOARD_ARTIFACTS_CACHE, else ~/.cache/qaboard/artifacts: point it to a folder the node's pods share
 (a hostPath) to fetch once per node. Nothing is removed from it.
 
+$QABOARD_ARTIFACTS_FILES, when set, is a cache of files by their SHA-256 (<folder>/<sha256[:2]>/<sha256>): fetching
+copies the files it has instead of downloading them, and adds the others. Batches the server starts fetch into a
+temporary folder their runs write in (backend/artifacts.py `cd_lines`): with this cache, the next batch of the same
+commit on the same machine downloads nothing. Copies, never links: what runs write in their copy never reaches it.
+
 Server side: backend/backend/api/commit_artifacts.py. Design: docs/design/ingest-upload-sdk.md (§1, how batches get a commit's code).
 """
 import hashlib
 import json
+import logging
 import os
 import re
 import shutil
@@ -32,7 +42,8 @@ from urllib.parse import quote
 import click
 
 from .conventions import NO_ARTIFACTS
-from .http_client import DigestMismatch, ResultsError, FILE_TIMEOUT, FINAL_RETRY_DELAYS, RETRY_DELAYS, download, request, request_json
+from .http_client import (DigestMismatch, ResultsError, FILE_TIMEOUT, FINAL_RETRY_DELAYS, RETRY_DELAYS, download, download_from_storage,
+                          put_to_storage, request, request_json)
 
 # Next to the files of fetched artifacts: where they come from
 MARKER = '.qaboard-artifacts.json'
@@ -41,6 +52,11 @@ WORKERS = 4
 # (connect, read) timeouts. How long we wait before trying a request again: RETRY_DELAYS (qaboard/http_client.py)
 TIMEOUT = FILE_TIMEOUT
 CHUNK = 1024 * 1024
+# How many files one upload plan asks about (backend/buckets.py MAX_PLANNED_FILES)
+PLAN_CHUNK = 500
+
+
+logger = logging.getLogger(__name__)
 
 
 class ArtifactsError(Exception):
@@ -71,6 +87,12 @@ def cache_root() -> Path:
     return Path(configured).expanduser()
   base = os.environ.get('XDG_CACHE_HOME') or os.path.join(os.path.expanduser('~'), '.cache')
   return Path(base) / 'qaboard' / 'artifacts'
+
+
+def files_cache() -> Path | None:
+  """The cache of files by SHA-256 ($QABOARD_ARTIFACTS_FILES), if any"""
+  configured = os.environ.get('QABOARD_ARTIFACTS_FILES')
+  return Path(configured).expanduser() if configured else None
 
 
 def _commit_path(commit: str, *rest: str) -> str:
@@ -133,7 +155,8 @@ def send(server: str, project: str, commit: str, groups: dict[str, tuple[Path, l
   paths relative to the current directory, the repository's root as `qa save-artifacts` sees it. `known`: what the
   server has (`listing`). Each file the server doesn't have, once, then the groups' manifests
   ({path: {"sha256", "st_size", "executable"}}), so that manifests only list files the server has.
-  The commit must exist on the server. Returns {"sent", "skipped", "bytes"} (files, not manifests). Raises ArtifactsError.
+  The commit must exist on the server. Returns {"sent", "skipped", "bytes", "to_bucket"} (files, not manifests).
+  Raises ArtifactsError.
   """
   has = {path: info['sha256'] for path, info in ((known or {}).get('files') or {}).items()}
 
@@ -153,9 +176,29 @@ def send(server: str, project: str, commit: str, groups: dict[str, tuple[Path, l
       if path not in files:
         files[path] = {"sha256": sha256_of(Path(path)), "st_size": Path(path).stat().st_size, "executable": is_executable(Path(path))}
   missing = [(path, info) for path, info in files.items() if has.get(path) != info['sha256']]
+  plans = _plan(server, project, commit, missing, token)
+
+  def send_one(item: tuple[str, dict[str, Any]]) -> None:
+    path, info = item
+    plan = plans.get(path)
+    if plan is None:
+      return put(path, lambda: open(path, 'rb'), info['sha256'], info['st_size'])
+    for again in (False, True):
+      try:
+        put_to_storage(plan['url'], lambda: open(path, 'rb'), plan.get('headers') or {}, timeout=TIMEOUT, retries=FINAL_RETRY_DELAYS)
+        return None
+      except ResultsError as e:
+        # URLs are signed for an hour, all before the first file: a long save outlives them. Once more with a new one
+        if e.status == 403 and not again:
+          plan = _plan(server, project, commit, [item], token).get(path)
+          if plan is not None:
+            continue
+        raise ArtifactsError(f"{path}: {e}") from e
+    return None
+
   if missing:
     with ThreadPoolExecutor(max_workers=min(WORKERS, len(missing)), thread_name_prefix='qaboard-artifacts') as pool:
-      list(pool.map(lambda item: put(item[0], lambda: open(item[0], 'rb'), item[1]['sha256'], item[1]['st_size']), missing))
+      list(pool.map(send_one, missing))
   for manifest_path, paths in groups.values():
     # what earlier calls listed stays listed, like `qa save-artifacts` in a shared storage: manifests only grow
     previous = _previous_manifest(server, known, manifest_path, token)
@@ -163,7 +206,36 @@ def send(server: str, project: str, commit: str, groups: dict[str, tuple[Path, l
     sha256 = hashlib.sha256(content).hexdigest()
     if has.get(manifest_path.as_posix()) != sha256:
       put(manifest_path.as_posix(), lambda: content, sha256, len(content))
-  return {"sent": len(missing), "skipped": len(files) - len(missing), "bytes": sum(info['st_size'] for _, info in missing)}
+  return {"sent": len(missing), "skipped": len(files) - len(missing), "bytes": sum(info['st_size'] for _, info in missing), "to_bucket": len(plans)}
+
+
+def _plan(server: str, project: str, commit: str, files: list[tuple[str, dict[str, Any]]], token: str | None) -> dict[str, dict[str, Any]]:
+  """
+  {path: {"url", "headers"}} for the files the server wants in the project's bucket for artifacts; the others go to
+  the server. {} for servers from before buckets, and projects without one. Raises ArtifactsError for the files the
+  bucket won't take (too large), or when the server can't sign for it: sending the files to the server would fail too.
+  """
+  plans: dict[str, dict[str, Any]] = {}
+  for start in range(0, len(files), PLAN_CHUNK):
+    chunk = files[start:start + PLAN_CHUNK]
+    try:
+      answer = request_json(server, _commit_path(commit, 'upload-plan'), method='POST', params={'project': project}, token=token,
+                            json={"files": [{"path": path, "size": info['st_size'], "sha256": info['sha256']} for path, info in chunk]},
+                            timeout=TIMEOUT, retries=RETRY_DELAYS)
+    except ResultsError as e:
+      if e.status in (404, 405) and not e.reason:
+        return {}  # a server from before buckets: everything goes to it
+      raise ArtifactsError(f"QA-Board can't say where the artifacts go: {explain(e, server)}") from e
+    if not answer.get('direct'):
+      return {}
+    refused = answer.get('refused') or {}
+    if refused:
+      path, why = next(iter(refused.items()))
+      more = f" (and {len(refused) - 1} other files)" if len(refused) > 1 else ""
+      raise ArtifactsError(f"QA-Board refused {path}{more}: {(why or {}).get('error') or 'refused by the server'}")
+    sent = {path for path, _ in chunk}
+    plans.update({path: plan for path, plan in (answer.get('files') or {}).items() if path in sent and isinstance(plan, dict) and plan.get('url')})
+  return plans
 
 
 def _previous_manifest(server: str, known: dict[str, Any] | None, manifest_path: Path, token: str | None) -> dict[str, Any]:
@@ -210,8 +282,9 @@ def fetch(server: str, project: str, commit: str, token: str | None = None, cach
   try:
     total = sum(info['size'] for info in files.values())
     echo(f"Fetching the artifacts of {commit[:8]} from QA-Board: {len(files)} files, {total / 1024**2:.1f} MB")
+    by_sha256 = files_cache()
     with ThreadPoolExecutor(max_workers=WORKERS, thread_name_prefix='qaboard-artifacts') as pool:
-      list(pool.map(lambda item: _download(server, known['url'], item[0], item[1], staging, token), files.items()))
+      list(pool.map(lambda item: _download(server, known['url'], item[0], item[1], staging, token, by_sha256), files.items()))
     marker = {"server": server, "project": project, "commit": commit, "hash": bundle, "subproject": known.get('subproject') or ''}
     (staging / MARKER).write_text(json.dumps(marker, indent=1))
     os.chmod(staging, 0o755)  # mkdtemp's is 0o700: other users of a shared cache read it too
@@ -230,17 +303,78 @@ def _is_relative_path(path: str) -> bool:
   return bool(path) and '\\' not in path and '\0' not in path and not any(part in ('', '.', '..') for part in parts)
 
 
-def _download(server: str, url: str, path: str, info: dict[str, Any], folder: Path, token: str | None) -> None:
+def _download(server: str, url: str, path: str, info: dict[str, Any], folder: Path, token: str | None, by_sha256: Path | None = None) -> None:
   file = folder.joinpath(*path.split('/'))
   file.parent.mkdir(parents=True, exist_ok=True)
   address = f"{url}/{quote(path)}"
-  try:
-    download(server, address, file, sha256=info['sha256'], token=token, timeout=TIMEOUT, retries=RETRY_DELAYS)
-  except DigestMismatch as e:
-    raise ArtifactsError(f"{path} doesn't have the SHA-256 QA-Board listed: it was replaced while we fetched it? Try again.") from e
-  except ResultsError as e:
-    raise ArtifactsError(f"Could not download {path} ({server}{address}): {e}") from e
+  if not (by_sha256 is not None and _copy_cached(by_sha256, info['sha256'], file)):
+    try:
+      if info.get('download'):
+        # in the project's bucket: a URL signed for this file, that gets nothing of ours
+        download_from_storage(info['download'], file, sha256=info['sha256'], timeout=TIMEOUT, retries=RETRY_DELAYS)
+      else:
+        download(server, address, file, sha256=info['sha256'], token=token, timeout=TIMEOUT, retries=RETRY_DELAYS)
+    except DigestMismatch as e:
+      raise ArtifactsError(f"{path} doesn't have the SHA-256 QA-Board listed: it was replaced while we fetched it? Try again.") from e
+    except ResultsError as e:
+      source = "the project's bucket" if info.get('download') else f"{server}{address}"
+      raise ArtifactsError(f"Could not download {path} ({source}): {e}") from e
+    if by_sha256 is not None:
+      _add_cached(by_sha256, info['sha256'], file)
   os.chmod(file, 0o755 if info.get('executable') else 0o644)
+
+
+def _cached(by_sha256: Path, sha256: str) -> Path | None:
+  if not re.fullmatch(r'[0-9a-f]{64}', sha256 or ''):
+    return None
+  return by_sha256 / sha256[:2] / sha256
+
+
+def _copy_cached(by_sha256: Path, sha256: str, file: Path) -> bool:
+  """Copies the file of this SHA-256 from the files cache, if it has it, checking it while copying: False if it hasn't"""
+  cached = _cached(by_sha256, sha256)
+  if cached is None:
+    return False
+  digest = hashlib.sha256()
+  try:
+    with open(cached, 'rb') as source, open(file, 'wb') as target:
+      for chunk in iter(lambda: source.read(CHUNK), b''):
+        target.write(chunk)
+        digest.update(chunk)
+  except FileNotFoundError:
+    return False
+  except OSError as e:
+    logger.debug("Could not copy %s from the artifacts' files cache: %s", file.name, e)
+    return False
+  if digest.hexdigest() != sha256:
+    # damaged, or changed by someone: we download it again, and replace it
+    logger.info("%s in the artifacts' files cache doesn't have its SHA-256: removed", cached)
+    try:
+      cached.unlink()
+    except OSError:
+      pass
+    return False
+  return True
+
+
+def _add_cached(by_sha256: Path, sha256: str, file: Path) -> None:
+  """Adds a downloaded file to the files cache, at once: who reads it there gets all of it. Never raises"""
+  cached = _cached(by_sha256, sha256)
+  if cached is None or cached.is_file():
+    return
+  try:
+    cached.parent.mkdir(parents=True, exist_ok=True)
+    handle, temporary = tempfile.mkstemp(prefix=f".{sha256[:16]}.", dir=cached.parent)
+    try:
+      with os.fdopen(handle, 'wb') as target, open(file, 'rb') as source:
+        shutil.copyfileobj(source, target, CHUNK)
+      os.chmod(temporary, 0o644)  # other users of a shared cache read it too
+      os.replace(temporary, cached)
+    finally:
+      if os.path.exists(temporary):
+        os.unlink(temporary)
+  except OSError as e:
+    logger.debug("Could not add %s to the artifacts' files cache: %s", file.name, e)
 
 
 def read_marker(folder: Path) -> dict[str, Any] | None:

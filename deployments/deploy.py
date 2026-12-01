@@ -65,7 +65,7 @@ UWSGI_PORT = 3000  # the backend's uwsgi socket, where nginx sends the requests 
 # Secrets that the compose files read with ${...}, kept in .env. `docker compose` reads .env by itself, but not when it's
 # given --env-file: we pass them on, unless the shell or ENV_FILE sets them.
 DOTENV_SECRETS = ["QABOARD_DB_PASSWORD", "QABOARD_RABBITMQ_USER", "QABOARD_RABBITMQ_PASSWORD", "FLOWER_BASIC_AUTH",
-                  "PGADMIN_DEFAULT_EMAIL", "PGADMIN_DEFAULT_PASSWORD"]
+                  "PGADMIN_DEFAULT_EMAIL", "PGADMIN_DEFAULT_PASSWORD", "QABOARD_IMAGE_SERVER_SECRET"]
 
 
 def log(msg: str) -> None:

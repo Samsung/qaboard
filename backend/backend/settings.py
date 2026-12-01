@@ -697,6 +697,10 @@ SERVER_VARIABLES = [
                  BOOTSTRAP, _env('QABOARD_DATA_DIR'), default_text="/var/qaboard"),
   ServerVariable('QABOARD_IMAGE_SERVERS', "Image servers", 'storage', "The IIIF image servers of each file extension.",
                  "The proxy and the image servers are configured with it.", _env('QABOARD_IMAGE_SERVERS'), default_text='{"default": "/iiif/2/"}'),
+  ServerVariable('QABOARD_IMAGE_SERVER_SECRET', "Image server's secret", 'storage', "Lets the image server read the images runs keep in their project's bucket. The image server has the same one.",
+                 "The image server is configured with it too.",
+                 lambda: "set" if (os.environ.get('QABOARD_IMAGE_SERVER_SECRET') or '').strip() else None, secret=True,
+                 default_text="Not set: the image server reads the storage only", docs="/docs/backend-admin/uploads#buckets-images"),
 ]
 
 

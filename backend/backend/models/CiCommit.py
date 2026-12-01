@@ -28,6 +28,7 @@ from ..storage import check_storage_path, check_inside, UnsafePathError
 from ..git_utils import find_branch
 from ..reference_branch import reference_branch_of
 from ..artifacts import UPLOADED_ARTIFACTS, MAX_CHECKED_FILES, artifacts_status, protected_by_siblings, is_kept, read_manifest, rmtree_except, ArtifactsUnavailable
+from ..artifacts import normalize as normalize_path
 from .. import recreate_artifacts, locations, uploads
 
 logger = logging.getLogger(__name__)
@@ -84,6 +85,11 @@ class CiCommit(Base):
   parents = Column(JSON())
 
   commit_dir_override = Column(String())
+  # Where the artifacts `qa save-artifacts` sent are in the project's bucket for artifacts (backend/buckets.py), like
+  # outputs.storage_url: "s3://bucket/prefix/<project>/-/<commit>/artifacts/". Set by the server only, the first time
+  # a file goes there; None: all on the server (uploaded_artifacts_dir) or in a shared storage. The manifests and the
+  # files the server reads stay on the server (api/commit_artifacts.py `server_keeps`)
+  storage_url = Column(String(), nullable=True)
   # Right now we don't really use this field, it's always "git".
   # The client uses "local" in case there is no git info, but
   # even then it doesn't send the information!
@@ -258,7 +264,19 @@ class CiCommit(Base):
 
   def artifacts_status(self, max_checked_files=MAX_CHECKED_FILES):
     """Can we run from this commit's artifacts? See artifacts.artifacts_status."""
-    status = artifacts_status(self.artifacts_dir, self.repo_artifacts_dir, is_subproject=bool(self.project.id_relative), max_checked_files=max_checked_files)
+    elsewhere, bucket_warning = None, None
+    if self.storage_url:
+      # most files are in the project's bucket for artifacts (api/commit_artifacts.py): one listing, not a request per file
+      from ..api.commit_artifacts import commit_bucket, bucket_objects
+      try:
+        in_bucket = bucket_objects(self, commit_bucket(self))
+        elsewhere = in_bucket.__contains__
+      except Exception as e:
+        bucket_warning = f"Could not list the artifacts in the project's bucket ({self.storage_url}): {e}"
+        elsewhere = lambda path: True  # noqa: E731 (batches will say what's missing)
+    status = artifacts_status(self.artifacts_dir, self.repo_artifacts_dir, is_subproject=bool(self.project.id_relative), max_checked_files=max_checked_files, elsewhere=elsewhere)
+    if bucket_warning:
+      status["warnings"].append(bucket_warning)
     if self.artifacts_deleted:
       # When only some artifacts were kept (storage.garbage.artifacts.keep), the files that are left look fine
       status["ok"] = False
@@ -374,6 +392,8 @@ class CiCommit(Base):
 
     manifest_dir = self.artifacts_dir / 'manifests'
     manifests = sorted(manifest_dir.iterdir()) if manifest_dir.is_dir() else []
+    # the files the manifests list that we delete: in the project's bucket too, when the artifacts are there
+    bucket_files = set()
     for manifest in manifests:
       group = manifest.stem
       if keep and group in keep:
@@ -395,6 +415,7 @@ class CiCommit(Base):
           summary["kept"] += 1
           continue
         file_to_delete = self.repo_artifacts_dir / file
+        bucket_files.add(normalize_path(file))
         try:
           # manifests are written by users
           check_inside(file_to_delete, self.repo_artifacts_dir)
@@ -425,6 +446,9 @@ class CiCommit(Base):
       except Exception as e:
         summary["errors"].append(str(e))
 
+    if self.storage_url:
+      self._delete_bucket_files(bucket_files, everything=not keep and not ignore and not summary["kept"], dryrun=dryrun, summary=summary)
+
     if summary["errors"]:
       logger.warning("Deleting the artifacts of %s: %d errors: %s", self, len(summary["errors"]), "; ".join(summary["errors"]))
     if not dryrun:
@@ -439,6 +463,35 @@ class CiCommit(Base):
       }}
       flag_modified(self, "data")
     return summary
+
+  def _delete_bucket_files(self, paths, everything: bool, dryrun: bool, summary: dict) -> None:
+    """
+    Deletes `paths` (in the repository) of the commit's artifacts in its bucket, or with `everything` all it has there,
+    like Output.delete_bucket_files. Never raises: a bucket that is gone, or that QA-Board may not delete from, leaves
+    them to its owners (data.artifacts_bucket_left says why).
+    """
+    from .. import buckets
+    left = None
+    try:
+      bucket = buckets.of_url(self.storage_url, self.project_id)
+      if bucket is None:
+        left = 'no bucket is connected for these artifacts anymore'
+      elif not bucket.deletes:
+        left = "QA-Board doesn't delete from this bucket"
+      elif dryrun:
+        prefix = buckets.key_of(self.storage_url)
+        summary["nb_deleted"] += sum(1 for item in buckets.list_objects(bucket, prefix) if everything or item['key'][len(prefix):] in paths)
+      else:
+        deleted = buckets.delete_prefix(bucket, buckets.key_of(self.storage_url), keep=None if everything else (lambda path: path not in paths))
+        summary["nb_deleted"] += deleted
+        logger.debug("Deleted %s artifacts of %s in %s", deleted, self, self.storage_url)
+    except Exception as e:
+      logger.warning("Could not delete the artifacts of %s in %s: %s", self, self.storage_url, e)
+      left = str(e)[:300]
+      summary["errors"].append(f"The project's bucket: {left}")
+    if not dryrun:
+      self.data = {**(self.data or {}), 'artifacts_bucket_left': left} if left else {k: v for k, v in (self.data or {}).items() if k != 'artifacts_bucket_left'}
+      flag_modified(self, "data")
 
   @staticmethod
   def get_or_create(session, hexsha, project_id, data=None, existing_only=False):

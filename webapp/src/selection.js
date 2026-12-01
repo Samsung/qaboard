@@ -45,7 +45,7 @@ export const route_info = (path, params = {}) => {
   // the Trends page, by its names old and new
   const is_history = ['trends', 'trends_branch', 'history', 'history_branch', 'dashboard', 'dashboard_branch'].includes(name);
   const is_access = name === 'access';
-  // the project's Admin pages besides Access: `section` says which (gate, audit)
+  // the project's Admin pages besides Access: `section` says which (gate, storage, audit)
   const is_project_admin = name === 'project_admin';
   const section = is_project_admin ? params.section ?? null : null;
   // the Inputs page, the collections and a collection's page

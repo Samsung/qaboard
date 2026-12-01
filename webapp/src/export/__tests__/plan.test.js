@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { export_runs, settings_labels, settings_candidates, default_naming, layout_of, example_name, presets_for, saved_settings, side_separator, with_side_separator, LAYOUTS } from '../plan';
+import { export_runs, settings_labels, settings_candidates, default_naming, layout_of, example_name, presets_for, saved_settings, side_separator, with_side_separator, LAYOUTS, bucket_downloads, human_size } from '../plan';
 import { file_name } from '../names';
 
 let next_id = 1;
@@ -236,5 +236,21 @@ describe('crops and presets', () => {
     expect(parts).toEqual([
       { text: 'new', field: 'side' }, { text: '/', field: null, folder: true }, { text: 'x_a', field: 'input' }, { text: '.png', field: null },
     ]);
+  });
+});
+
+describe('files in the project\'s bucket', () => {
+  it('says how many are downloaded, how much, and that links are copies', () => {
+    expect(bucket_downloads({ nb_downloads: 0, download_bytes: 0 }, 'link')).toBeNull();
+    expect(bucket_downloads(null, 'link')).toBeNull();
+    expect(bucket_downloads({ nb_downloads: 3, download_bytes: 1.5 * 1024 ** 3 }, 'link')).toEqual({
+      text: "3 files (1.5 GB) come from the project's bucket and will be downloaded: they will be copies, not links, and take space.", error: null });
+    expect(bucket_downloads({ nb_downloads: 1, download_bytes: 2048 }, 'copy').text).toBe("1 file (2 KB) comes from the project's bucket and will be downloaded.");
+    // over the server's limit: what it said
+    expect(bucket_downloads({ nb_downloads: 1, download_bytes: 10, download_error: 'too much' }, 'copy').error).toBe('too much');
+  });
+
+  it('sizes like the server', () => {
+    expect([0, 1023, 1024, 1536, 3 * 1024 ** 2, 1024 ** 4].map(human_size)).toEqual(['0 bytes', '1023 bytes', '1 KB', '1.5 KB', '3 MB', '1 TB']);
   });
 });

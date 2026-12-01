@@ -70,6 +70,7 @@ def commit(ci_commit_model):
   ci_commit.project = SimpleNamespace(id="group/repo/sub", id_relative="sub", storage_roots=lambda config: {"artifacts": Path("/nowhere"), "subproject": Path()})
   ci_commit.data = {}
   ci_commit.commit_dir_override = None
+  ci_commit.storage_url = None
   ci_commit.artifacts_deleted = False
   return ci_commit
 
@@ -252,6 +253,20 @@ def test_batches_run_in_their_own_copy_of_uploaded_artifacts(tmp_path, fake_qa):
   assert f"{copy}/abc/sub\nenvrc=root,sub" in out
   assert fake_qa.args.read_text().split() == ["fetch-artifacts", "--project", "group/repo/sub", "--commit", COMMIT]
   assert not copy.exists() and "qa batch exited with code 0" in out
+
+
+def test_a_cache_that_lasts_keeps_the_files_not_the_batches_copy(tmp_path, fake_qa, monkeypatch):
+  # where the batch runs has a cache of its own (a hostPath...): `qa fetch-artifacts` keeps the files there by SHA-256
+  for configured, expected in (({}, ""), ({"QABOARD_ARTIFACTS_CACHE": "/cache"}, "/cache/files"), ({"QABOARD_ARTIFACTS_CACHE": "/cache", "QABOARD_ARTIFACTS_FILES": "/files"}, "/files")):
+    for name in ("QABOARD_ARTIFACTS_CACHE", "QABOARD_ARTIFACTS_FILES"):
+      monkeypatch.delenv(name, raising=False)
+    for name, value in configured.items():
+      monkeypatch.setenv(name, value)
+    code, out, err = run_lines([*cd_lines(a_commit()), 'echo "files=$QABOARD_ARTIFACTS_FILES cache=$QABOARD_ARTIFACTS_CACHE"'], tmp_path, [fake_qa.bin_dir])
+    assert code == 0, err
+    copy = out.split("tmp=")[1].split()[0]
+    # the batch's copy is its own, whatever the cache
+    assert f"files={expected} cache={copy}\n" in out, out
 
 
 def test_scripts_stop_when_the_artifacts_cant_be_fetched(tmp_path):

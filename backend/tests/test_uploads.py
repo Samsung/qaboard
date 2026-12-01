@@ -347,6 +347,21 @@ def test_append_at_the_wrong_offset_says_the_size(run_dir, offset):
   assert (run_dir / "log.txt").read_bytes() == b"one\n"
 
 
+def test_append_to_a_file_removed_while_it_waited_is_refused(run_dir, monkeypatch):
+  """The file moved to the run's bucket (backend/bucket_moves.py) while the append waited for its lock: nothing is lost"""
+  send(run_dir, "log.txt", b"one\n")
+  flock = uploads.fcntl.flock
+
+  def moved_meanwhile(f, operation):
+    os.unlink(run_dir / "log.txt")
+    flock(f, operation)
+
+  monkeypatch.setattr(uploads.fcntl, "flock", moved_meanwhile)
+  with pytest.raises(UploadError) as e:
+    send(run_dir, "log.txt", b"two\n", offset=4)
+  assert e.value.status == 409 and e.value.reason == 'offset_mismatch' and e.value.details == {"size": 0}
+
+
 def test_append_that_fails_leaves_the_file_as_it_was(run_dir):
   send(run_dir, "log.txt", b"one\n")
   with pytest.raises(UploadError):
@@ -416,7 +431,8 @@ def outputs_api(monkeypatch, upload_root):
   ci_commit.get_or_create_batch.return_value.label = "default"
   output = SimpleNamespace(
     id=7, data={}, deleted=False, is_failed=False, is_pending=False, is_running=False, metrics={},
-    output_dir_override=None, batch=SimpleNamespace(ci_commit=ci_commit), queued_at=None, started_at=None,
+    output_dir_override=None, storage_url=None, batch=SimpleNamespace(ci_commit=ci_commit), queued_at=None,
+    started_at=None,
   )
   output.to_dict = lambda: {"id": output.id, "output_dir": output.output_dir_override}
   output.set_status = lambda is_pending, is_running, **kwargs: output.__dict__.update(is_pending=bool(is_pending or is_running), is_running=bool(is_running))
@@ -878,6 +894,25 @@ def test_manifests_of_uploaded_runs_that_ended_stay_as_sent(manifest_api, dummy_
   # while it runs: rewritten from its files
   output.is_running = True
   assert get_manifest(manifest_api, dummy_app, actor=user, method="POST")[0] == {"rewritten": {}}
+
+
+def test_manifests_of_runs_with_a_bucket_list_both_places_and_save_nothing(manifest_api, dummy_app, monkeypatch):
+  """Runs that keep files in their project's bucket: never listed from the folder alone (backend/CLAUDE.md, Buckets)"""
+  output = manifest_api.test_output
+  output.storage_url = "s3://bucket/runs/7/"
+  listed = MagicMock(return_value={"out.txt": {"st_size": 3}, "big.bin": {"st_size": 10 ** 9}})
+  monkeypatch.setattr(manifest_api.bucket_files, "run_manifest", listed)
+  # none saved, or while it runs: the folder's and the bucket's files
+  assert get_manifest(manifest_api, dummy_app)[0] == listed.return_value
+  output.is_running = True
+  assert get_manifest(manifest_api, dummy_app)[0] == listed.return_value
+  assert not (output.output_dir / "manifest.outputs.json").exists()
+  # uploaded runs that ended: what they sent, else both places, still not saved
+  output.is_running, output.data["uploads_files"] = False, True
+  user = SimpleNamespace(user="alice", token=None)
+  assert get_manifest(manifest_api, dummy_app, actor=user, method="POST")[0] == listed.return_value
+  assert not (output.output_dir / "manifest.outputs.json").exists()
+  output.update_manifest.assert_not_called()
 
 
 def test_a_run_that_starts_again_during_an_upload_isnt_a_server_error(run_dir, monkeypatch):

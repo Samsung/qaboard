@@ -5,6 +5,8 @@ Exports fail file after file for the same reason, e.g. the user's account can't 
 identical errors tell users nothing. Problems are grouped by what QA-Board was doing (making a folder, copying, linking,
 cropping), who did it (the user, for copies, or the server), the error (e.g. EACCES) and which file it was about
 (the run's file or the exported file). Each group says what it means and what to do, with a few examples.
+Files runs keep in their project's bucket are downloaded (step 'download'): their problems are the storage's (the
+file is gone, access denied, unreachable), with its code (`DownloadError.code`).
 
 Users get no tracebacks. Admins do: each failed export gets a reference, that users see, and that's in the server's
 logs, with each group's first traceback (also from the child processes that act as users, see fs_utils.as_user),
@@ -28,7 +30,24 @@ STEPS = {
   'link': "linking files",
   'crop': "cropping images",
   'replace': "replacing files",
+  'download': "downloading files from the project's bucket",
 }
+
+# what buckets answer (S3's error codes, or ours), by what users can do about it
+MISSING = ('NoSuchKey', 'NotFound', 'HTTP404')
+REFUSED = ('AccessDenied', 'HTTP403', 'InvalidAccessKeyId', 'SignatureDoesNotMatch', 'ExpiredToken', 'InvalidToken', 'AllAccessDisabled')
+UNREACHABLE = ('Unreachable', 'SlowDown', 'ServiceUnavailable', 'InternalError', 'HTTP500', 'HTTP502', 'HTTP503', 'HTTP504')
+
+
+class DownloadError(Exception):
+  """A file of a project's bucket that wasn't downloaded. `code`: the storage's (NoSuchKey, AccessDenied...) or ours"""
+  def __init__(self, message: str, code: str = 'BucketRefused'):
+    super().__init__(message)
+    self.code = code
+
+  def __reduce__(self):
+    # raised in the child processes that act as users (fs_utils.as_user), which pickle it
+    return (type(self), (str(self), self.code), self.__dict__)
 
 
 @dataclass
@@ -47,6 +66,8 @@ class Problem:
 
 
 def error_code(error: BaseException) -> str:
+  if isinstance(error, DownloadError):
+    return error.code
   if isinstance(error, OSError) and error.errno in errno.errorcode:
     return errno.errorcode[error.errno]
   return type(error).__name__
@@ -66,6 +87,8 @@ def explain(problem: Problem, folder) -> dict:
   Who = who[0].upper() + who[1:]
   step = STEPS.get(problem.step, problem.step)
   code = problem.code
+  if problem.step == 'download' and code not in errno.errorcode.values():
+    return explain_download(code)
   if code in ('EACCES', 'EPERM', 'EROFS'):
     if problem.about == 'source':
       message = f"{Who} can't read these runs' files."
@@ -95,6 +118,27 @@ def explain(problem: Problem, folder) -> dict:
   else:
     message, hint = f"Something went wrong while {step}.", "Ask your QA-Board admins, with the reference below."
   return {"message": message, "hint": hint}
+
+
+def explain_download(code: str) -> dict:
+  """Files of a project's bucket that weren't downloaded, by what the storage said"""
+  owners = "ask the project's owners to test the bucket in Admin → Storage"
+  if code in MISSING:
+    return {"message": "Some files aren't in the project's bucket anymore, e.g. removed by the bucket's lifecycle rules.",
+            "hint": "The runs' pages show what the bucket still has. If runs' files must stay longer, ask the project's owners about its lifecycle rules."}
+  if code in REFUSED:
+    return {"message": "The project's bucket refused to give the files.", "hint": f"Its credentials or policy changed: {owners}."}
+  if code in UNREACHABLE:
+    return {"message": "QA-Board couldn't reach the project's bucket, or the bucket was too busy.",
+            "hint": f"Export again later. If it lasts, {owners}, or your QA-Board admins (the server's network)."}
+  if code == 'NotConnected':
+    return {"message": "The bucket of these runs isn't connected to their project anymore.", "hint": "A project owner can connect it again in Admin → Storage."}
+  if code == 'SizeMismatch':
+    return {"message": "Some files changed in the bucket while they were downloaded.", "hint": "Export again."}
+  if code == 'TooSlow':
+    return {"message": "The export took too long: the files left in the project's bucket weren't downloaded.",
+            "hint": "Export fewer files at a time, e.g. fewer runs or a narrower pattern."}
+  return {"message": "The project's bucket didn't give some files.", "hint": "Ask your QA-Board admins, with the reference below."}
 
 
 class Problems:
@@ -164,8 +208,9 @@ def report_to_sentry(problems: Problems, context: dict):
     return
   if not sentry_sdk.is_initialized():
     return
-  # regions outside images are the users' data, not a problem for admins
-  groups = [p for p in problems.sorted() if not (p.step == 'crop' and p.code == 'ValueError')]
+  # regions outside images, files a bucket's lifecycle rules removed, exports too big: the users' data, not a problem for admins
+  groups = [p for p in problems.sorted() if not (p.step == 'crop' and p.code == 'ValueError')
+            and not (p.step == 'download' and (p.code in MISSING or p.code == 'TooSlow'))]
   if not groups:
     return
   main = groups[0]

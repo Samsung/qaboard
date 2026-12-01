@@ -12,7 +12,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from qaboard import commit_artifacts
 from qaboard.commit_artifacts import ArtifactsError, ServerTooOld, bundle_hash, fetch, listing, read_marker, send
@@ -26,9 +26,17 @@ class FakeServer:
   The commit's artifacts folder is `files` ({path in the repository: bytes}), executables in `modes`.
   GET /api/v1/commit/<commit>/artifacts lists what the manifests under sub/manifests/ list, and the manifests;
   PUT .../files/<path> checks X-Content-SHA256; GET /s/artifacts/<path> serves the files.
+  `bucket`: the project has a bucket for artifacts, {path: bytes}: POST .../upload-plan signs /bucket/<path> for the
+  files that aren't manifests nor qaboard.yaml, the listing gives a `download` URL for them. None: a server from
+  before buckets (404), False: no bucket ({"direct": false}). The bucket refuses requests with a token.
+  `bucket_errors`: {path: [status, ...]}: what the bucket answers to the next PUTs of a file (403: an expired URL).
   """
-  def __init__(self, subproject='sub', project=PROJECT):
+  def __init__(self, subproject='sub', project=PROJECT, bucket=None, bucket_max_size=None):
     self.files = {}
+    self.bucket = bucket
+    self.bucket_max_size = bucket_max_size
+    self.bucket_errors = {}
+    self.plans = 0
     self.requests = []
     self.commits = []
     self.project = project
@@ -50,6 +58,13 @@ class FakeServer:
       def do_GET(self):
         url = urlsplit(self.path)
         server.requests.append(('GET', unquote(url.path), parse_qs(url.query)))
+        if url.path.startswith('/bucket/'):
+          if self.headers.get('Authorization') or self.headers.get('Cookie') or 'X-Amz-Signature' not in parse_qs(url.query):
+            return self.reply(403, b'<Error><Code>AccessDenied</Code></Error>')
+          path = unquote(url.path[len('/bucket/'):])
+          if path not in (server.bucket or {}):
+            return self.reply(404, b'<Error><Code>NoSuchKey</Code></Error>')
+          return self.reply(200, b'corrupted' if path in server.corrupt else server.bucket[path])
         if url.path.startswith('/s/artifacts/'):
           path = unquote(url.path[len('/s/artifacts/'):])
           if path not in server.files:
@@ -66,6 +81,18 @@ class FakeServer:
         # the commit, before its artifacts (backend/api/commit.py)
         content = self.rfile.read(int(self.headers['Content-Length']))
         server.requests.append(('POST', self.path, {}))
+        url = urlsplit(self.path)
+        if re.fullmatch(r'/api/v1/commit/[0-9a-f]{40}/artifacts/upload-plan', url.path) and server.bucket is not None:
+          if server.bucket is False:
+            return self.reply(200, {"direct": False})
+          files = json.loads(content)['files']
+          server.plans += 1
+          keeps = lambda path: path.split('/')[-1] == 'qaboard.yaml' or '/manifests/' in f"/{path}"  # noqa: E731
+          refused = {f['path']: {"error": f"{f['path']} is too big", "reason": "too_large"} for f in files
+                     if not keeps(f['path']) and server.bucket_max_size is not None and f['size'] > server.bucket_max_size}
+          planned = {f['path']: {"url": f"{server.url}/bucket/{quote(f['path'])}?X-Amz-Signature=x&sha256={f['sha256']}", "headers": {"x-amz-checksum-sha256": f['sha256']}}
+                     for f in files if not keeps(f['path']) and f['path'] not in refused}
+          return self.reply(200, {"direct": True, "files": planned, "refused": refused})
         if self.path.rstrip('/') != '/api/v1/commit':
           return self.reply(404, {"error": "?"})
         server.commits.append(json.loads(content))
@@ -75,6 +102,17 @@ class FakeServer:
         url = urlsplit(self.path)
         content = self.rfile.read(int(self.headers['Content-Length']))
         server.requests.append(('PUT', unquote(url.path), parse_qs(url.query)))
+        if url.path.startswith('/bucket/'):
+          # it checks what was signed, and knows nothing of QA-Board's tokens
+          if self.headers.get('Authorization') or self.headers.get('Cookie'):
+            return self.reply(403, b'<Error><Code>AccessDenied</Code></Error>')
+          errors = server.bucket_errors.get(unquote(url.path[len('/bucket/'):]))
+          if errors:
+            return self.reply(errors.pop(0), b'<Error><Code>AccessDenied</Code><Message>Request has expired</Message></Error>')
+          if hashlib.sha256(content).hexdigest() != parse_qs(url.query)['sha256'][0]:
+            return self.reply(400, b'<Error><Code>BadDigest</Code></Error>')
+          server.bucket[unquote(url.path[len('/bucket/'):])] = content
+          return self.reply(200, b'')
         match = re.match(r'/api/v1/commit/[0-9a-f]{40}/artifacts/files/', url.path)
         if not match or parse_qs(url.query).get('project') != [server.project]:
           return self.reply(404, {"error": "?"})
@@ -98,13 +136,16 @@ class FakeServer:
       for path, info in json.loads(content).items():
         if path in self.files:
           listed[path] = {"sha256": hashlib.sha256(self.files[path]).hexdigest(), "size": len(self.files[path]), "executable": bool(info.get('executable'))}
+        elif path in (self.bucket or {}):
+          listed[path] = {"sha256": info['sha256'], "size": len(self.bucket[path]), "executable": bool(info.get('executable')),
+                          "download": f"{self.url}/bucket/{quote(path)}?X-Amz-Signature=x"}
     return dict(sorted(listed.items()))
 
   def puts(self):
     return [path.split('/files/', 1)[1] for method, path, _ in self.requests if method == 'PUT']
 
   def downloads(self):
-    return [path for method, path, _ in self.requests if method == 'GET' and path.startswith('/s/')]
+    return [path for method, path, _ in self.requests if method == 'GET' and path.startswith(('/s/', '/bucket/'))]
 
   def close(self):
     self.httpd.shutdown()
@@ -149,7 +190,7 @@ class TestSend(ArtifactsTestCase):
     self.write('sub/qaboard.yaml', b'inputs: {}')
     self.write('build/tool', b'\x7fELF', executable=True)
     summary = self.send({'__qaboard.yaml': ['qaboard.yaml', 'sub/qaboard.yaml'], 'binaries': ['build/tool']})
-    self.assertEqual(summary, {"sent": 3, "skipped": 0, "bytes": len(b'project: {}inputs: {}\x7fELF')})
+    self.assertEqual(summary, {"sent": 3, "skipped": 0, "bytes": len(b'project: {}inputs: {}\x7fELF'), "to_bucket": 0})
     # a file in two groups is sent once
     self.assertEqual(self.send({'a': ['qaboard.yaml'], 'b': ['qaboard.yaml']})["sent"], 0)
     puts = self.server.puts()
@@ -253,6 +294,115 @@ class TestFetch(ArtifactsTestCase):
       with mock.patch.object(commit_artifacts, 'listing', return_value={"files": {path: {"sha256": "0" * 64, "size": 1}}, "hash": bundle_hash({path: {"sha256": "0" * 64}}), "url": "/s/x"}):
         with self.assertRaisesRegex(ArtifactsError, 'outside'):
           fetch(self.server.url, PROJECT, COMMIT)
+
+
+
+class TestBucket(ArtifactsTestCase):
+  """Projects with a bucket for their artifacts: the server plans, the bucket gets the files, without our token"""
+  def setUp(self):
+    super().setUp()
+    self.server = FakeServer(bucket={})
+    self.addCleanup(self.server.close)
+    self.write('qaboard.yaml', b'project: {}')
+    self.write('sub/qaboard.yaml', b'inputs: {}')
+    self.write('build/tool', b'#!/bin/sh\necho tool\n', executable=True)
+    self.groups = {'__qaboard.yaml': ['qaboard.yaml', 'sub/qaboard.yaml'], 'binaries': ['build/tool']}
+
+  def test_sends_to_the_bucket_what_the_server_says(self):
+    summary = self.send(self.groups)
+    self.assertEqual((summary["sent"], summary["to_bucket"]), (3, 1))
+    self.assertEqual(self.server.bucket, {'build/tool': b'#!/bin/sh\necho tool\n'})
+    # what the server reads, and the manifests, go to it
+    self.assertEqual(sorted(self.server.files), ['qaboard.yaml', 'sub/manifests/__qaboard.yaml.json', 'sub/manifests/binaries.json', 'sub/qaboard.yaml'])
+    # sent once
+    self.server.requests.clear()
+    self.assertEqual(self.send(self.groups)["sent"], 0)
+    self.assertEqual([r for r in self.server.requests if r[0] == 'PUT'], [])
+
+  def test_fetches_from_the_bucket_without_our_token(self):
+    self.send(self.groups)
+    folder = fetch(self.server.url, PROJECT, COMMIT, token='token')
+    self.assertEqual((folder / 'build/tool').read_bytes(), b'#!/bin/sh\necho tool\n')
+    self.assertTrue(os.access(folder / 'build/tool', os.X_OK))
+    self.assertIn('/bucket/build/tool', self.server.downloads())
+
+  def test_bucket_downloads_are_checked(self):
+    self.send(self.groups)
+    self.server.corrupt.add('build/tool')
+    with self.assertRaisesRegex(ArtifactsError, "doesn't have the SHA-256"):
+      fetch(self.server.url, PROJECT, COMMIT)
+
+  def test_urls_that_expired_during_a_long_save_are_signed_again(self):
+    self.server.bucket_errors['build/tool'] = [403]
+    self.assertEqual(self.send(self.groups)["to_bucket"], 1)
+    self.assertEqual(self.server.bucket, {'build/tool': b'#!/bin/sh\necho tool\n'})
+    self.assertEqual(self.server.plans, 2)
+    # once: a bucket that keeps refusing stops the save
+    self.server.bucket.clear()
+    self.write('build/tool', b'#!/bin/sh\necho other\n', executable=True)
+    self.server.bucket_errors['build/tool'] = [403, 403]
+    with self.assertRaisesRegex(ArtifactsError, "build/tool: .*expired"):
+      self.send(self.groups)
+
+  def test_files_the_bucket_refuses_stop_the_save(self):
+    self.server.bucket_max_size = 5
+    with self.assertRaisesRegex(ArtifactsError, r"QA-Board refused build/tool: build/tool is too big"):
+      self.send(self.groups)
+    self.assertEqual(self.server.bucket, {})
+
+  def test_projects_without_a_bucket_and_older_servers(self):
+    for bucket in (False, None):
+      server = FakeServer(bucket=bucket)
+      self.addCleanup(server.close)
+      self.server = server
+      self.assertEqual(self.send(self.groups)["to_bucket"], 0)
+      self.assertIn('build/tool', server.files)
+
+
+class TestFilesCache(ArtifactsTestCase):
+  """$QABOARD_ARTIFACTS_FILES: batches fetch into folders of their own, the files they need again aren't downloaded"""
+  def setUp(self):
+    super().setUp()
+    self.server = FakeServer(bucket={})
+    self.addCleanup(self.server.close)
+    self.write('qaboard.yaml', b'project: {}')
+    self.write('build/tool', b'v1', executable=True)
+    self.write('build/data', b'data')
+    self.send({'g': ['qaboard.yaml', 'build/tool', 'build/data']})
+    self.files = self.root / 'files'
+    patch = mock.patch.dict(os.environ, {'QABOARD_ARTIFACTS_FILES': str(self.files)})
+    patch.start()
+    self.addCleanup(patch.stop)
+
+  def test_a_second_batch_downloads_nothing(self):
+    first = fetch(self.server.url, PROJECT, COMMIT, cache=self.root / 'batch1')
+    downloaded = len(self.server.downloads())
+    self.assertEqual(downloaded, 4)
+    # what a run writes in its batch's copy never reaches the cache
+    (first / 'build/data').write_bytes(b'changed by a run')
+    self.server.requests.clear()
+    second = fetch(self.server.url, PROJECT, COMMIT, cache=self.root / 'batch2')
+    self.assertEqual(self.server.downloads(), [])
+    self.assertEqual((second / 'build/data').read_bytes(), b'data')
+    self.assertTrue(os.access(second / 'build/tool', os.X_OK))
+    self.assertFalse((second / 'build/data').samefile(self.files / hashlib.sha256(b'data').hexdigest()[:2] / hashlib.sha256(b'data').hexdigest()))
+    # a new build: only what changed is downloaded
+    self.write('build/tool', b'v2', executable=True)
+    self.send({'g': ['build/tool']})
+    self.server.requests.clear()
+    third = fetch(self.server.url, PROJECT, COMMIT, cache=self.root / 'batch3')
+    self.assertEqual(sorted(self.server.downloads()), ['/bucket/build/tool', '/s/artifacts/sub/manifests/g.json'])
+    self.assertEqual((third / 'build/tool').read_bytes(), b'v2')
+
+  def test_damaged_files_are_downloaded_again(self):
+    fetch(self.server.url, PROJECT, COMMIT, cache=self.root / 'batch1')
+    sha256 = hashlib.sha256(b'data').hexdigest()
+    (self.files / sha256[:2] / sha256).write_bytes(b'damaged')
+    self.server.requests.clear()
+    second = fetch(self.server.url, PROJECT, COMMIT, cache=self.root / 'batch2')
+    self.assertEqual(self.server.downloads(), ['/bucket/build/data'])
+    self.assertEqual((second / 'build/data').read_bytes(), b'data')
+    self.assertEqual((self.files / sha256[:2] / sha256).read_bytes(), b'data')
 
 
 if __name__ == '__main__':

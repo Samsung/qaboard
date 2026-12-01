@@ -59,6 +59,26 @@ containers (Chromium preinstalled); sign in with `context.request.post('http://l
 {form: {username: 'admin', password: 'qaboard-dev'}, headers: {Origin: 'http://localhost:3000'}})`, and set
 `localStorage['qaboard.release-notes.last-seen'] = '9999-12-31'` if you use a production build (`npm run preview`).
 
+## A project's bucket (bring your own bucket)
+`backend/buckets.py` talks to S3: moto plays it (a dev dependency of the backend).
+```bash
+(cd backend && uv run moto_server -H 127.0.0.1 -p 5999 &)                       # a fake S3, in memory
+QABOARD_BUCKET_ENDPOINTS=http://127.0.0.1:5999 uv run scripts/dev.py up          # the server may connect to it
+AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test backend/.venv/bin/python -c \
+  "import boto3; boto3.client('s3', endpoint_url='http://127.0.0.1:5999', region_name='us-east-1').create_bucket(Bucket='team-results')"
+```
+Then connect it in a project's Admin → Storage (S3-compatible, any access key), and send a run with a file over
+1 MiB (`qa upload`): the proxy relays bucket files under `/s/` like nginx does.
+
+The image server on those files (no Docker needed; Java 21 is installed): download `Cantaloupe-5.0.8.zip` (URL and
+checksum in `services/cantaloupe/Dockerfile`), replace `logback.xml` in its jar (zip it in; `jar uf` fails on its
+module-info), and run `java -Dcantaloupe.config=<copy> -jar cantaloupe-5.0.8.jar` with a copy of
+`services/cantaloupe/cantaloupe.properties` where `FilesystemSource.BasicLookupStrategy.path_prefix = /`,
+`delegate_script.pathname` is the checkout's `delegates.rb`, and `http.port`, `FilesystemCache.pathname`,
+`temp_pathname` and the log paths are yours. Start the server with the same `QABOARD_IMAGE_SERVER_SECRET` (16+
+characters), give Cantaloupe `QABOARD_IMAGE_SERVER_BACKEND_URL=http://127.0.0.1:<flask port>`, then ask it for
+`/iiif/2/<run folder>%2F<file>/info.json`. There's no access check without nginx.
+
 ## Limits
 - No IIIF image server (`/iiif/` 404s, which only matters for images too large for the browser), no access checks
   on `/s/` files.

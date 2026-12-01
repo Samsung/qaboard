@@ -204,6 +204,7 @@ def test_to_dict_branch(ci_commit_model, branch, expected):
   ci_commit.batches = []
   ci_commit.artifacts_deleted = False
   ci_commit.commit_dir_override = None
+  ci_commit.storage_url = None
   assert ci_commit.to_dict(MagicMock())["branch"] == expected
 
 

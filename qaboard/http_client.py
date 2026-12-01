@@ -154,11 +154,12 @@ def _text(r) -> str:
 _sessions = threading.local()
 
 
-def _session(keep_cookies: bool = True):
+def _session(keep_cookies: bool | str = True):
   """
   This thread's requests.Session: connections are reused (the uploader sends from several threads). Not across a fork.
   Without `keep_cookies`, the thread's session that keeps no cookies: for requests made for different people whose
   calls share threads (`qa mcp --http`), so that what the server sets for one isn't sent with another's requests.
+  'storage': the thread's session for projects' buckets (put_to_storage): apart from QA-Board's, and without cookies.
   """
   import http.cookiejar
   import requests
@@ -169,7 +170,7 @@ def _session(keep_cookies: bool = True):
     from . import __version__
     session = requests.Session()
     session.headers['User-Agent'] = f"qaboard/{__version__}"
-    if not keep_cookies:
+    if keep_cookies is not True:
       # cookies of no domain are allowed: none is kept, none is sent
       session.cookies.set_policy(http.cookiejar.DefaultCookiePolicy(allowed_domains=()))
     _sessions.by_cookies[keep_cookies] = session
@@ -298,3 +299,98 @@ def download(server: str, path: str, file: Path, *, sha256: str | None = None, t
       raise DigestMismatch(f"{path} doesn't have the SHA-256 the server listed: it was replaced while we fetched it? Try again.")
     return digest.hexdigest()
   return retried(attempt, retries)
+
+
+def put_to_storage(url: str, data: Callable[[], Any], headers: dict[str, str], *, timeout: Timeout | None = None,
+                   retries: Sequence[float] = (), give_up: Callable[[], bool] | None = None) -> str | None:
+  """
+  Sends a file (or a part of one) to the URL the server signed for it in the project's bucket (qaboard/upload.py,
+  backend/buckets.py): not QA-Board, so without our token, cookies or session, and never following redirects.
+  `data()` opens the file for each try. Returns the ETag the storage answered (parts are completed with them).
+  Raises ResultsError (reason `bucket_refused`) with what the storage said.
+  """
+  import requests
+  from urllib.parse import urlsplit
+  # the query is the signature: never logged or shown
+  where = f"{urlsplit(url).scheme}://{urlsplit(url).netloc}"
+
+  def attempt() -> str | None:
+    body = data()
+    started = time.monotonic()
+    try:
+      # this thread's connection to the bucket is reused: runs with thousands of small files don't pay a TLS handshake each
+      r = _session('storage').put(url, data=body, headers=headers, timeout=timeout or FILE_TIMEOUT, allow_redirects=False)
+    except requests.RequestException as e:
+      logger.debug("PUT %s failed after %.0fms: %s", where, (time.monotonic() - started) * 1000, type(e).__name__)
+      from .ui import request_problem
+      error = ResultsError(f"Could not reach the project's bucket at {where}: {request_problem(e)}. Files go straight from this machine to the bucket: "
+                           "its network (and proxy) must allow it.", reason=Reason.BUCKET_REFUSED)
+      error.unreachable = isinstance(e, requests.ConnectionError) and not isinstance(e, requests.Timeout)
+      raise error from e
+    finally:
+      close = getattr(body, 'close', None)
+      if callable(close):
+        close()
+    logger.debug("PUT %s -> %s in %.0fms", where, r.status_code, (time.monotonic() - started) * 1000)
+    if r.status_code >= 300:
+      raise ResultsError(f"The project's bucket ({where}) refused the file: HTTP {r.status_code} {storage_error(r.text)}",
+                         status=r.status_code, reason=Reason.BUCKET_REFUSED, retry_after=_retry_after(r))
+    return r.headers.get('ETag')
+  return retried(attempt, retries, give_up)
+
+
+def download_from_storage(url: str, file: Path, *, sha256: str | None = None, timeout: Timeout | None = None,
+                          retries: Sequence[float] = ()) -> str:
+  """
+  Saves a file from a URL the server signed for it in the project's bucket (a commit's artifacts,
+  qaboard/commit_artifacts.py) in `file`. Like put_to_storage: without our token, cookies or session, never following
+  redirects. Returns its SHA-256; with `sha256`, a download that doesn't have it raises DigestMismatch, tried again.
+  Raises ResultsError (reason `bucket_refused`) with what the storage said.
+  """
+  import requests
+  from urllib.parse import urlsplit
+  # the query is the signature: never logged or shown
+  where = f"{urlsplit(url).scheme}://{urlsplit(url).netloc}"
+
+  def attempt() -> str:
+    digest = hashlib.sha256()
+    try:
+      with _session('storage').get(url, timeout=timeout or FILE_TIMEOUT, allow_redirects=False, stream=True) as r:
+        logger.debug("GET %s -> %s", where, r.status_code)
+        if r.status_code >= 300:
+          raise ResultsError(f"The project's bucket ({where}) didn't give the file: HTTP {r.status_code} {storage_error(r.text)}",
+                             status=r.status_code, reason=Reason.BUCKET_REFUSED, retry_after=_retry_after(r))
+        with open(file, 'wb') as f:
+          for chunk in r.iter_content(CHUNK):
+            f.write(chunk)
+            digest.update(chunk)
+    except requests.RequestException as e:
+      from .ui import request_problem
+      error = ResultsError(f"Could not reach the project's bucket at {where}: {request_problem(e)}. Files come straight from the bucket to "
+                           "this machine: its network (and proxy) must allow it.", reason=Reason.BUCKET_REFUSED)
+      error.unreachable = isinstance(e, requests.ConnectionError) and not isinstance(e, requests.Timeout)
+      raise error from e
+    if sha256 is not None and digest.hexdigest() != sha256:
+      raise DigestMismatch(f"{file.name} doesn't have the SHA-256 the server listed: it was replaced while we fetched it? Try again.")
+    return digest.hexdigest()
+  return retried(attempt, retries)
+
+
+def storage_error(text: str) -> str:
+  """What S3's XML errors say: "<Code>: <Message>", with what to do for the ones users can fix"""
+  import re
+  code = re.search(r'<Code>([^<]*)</Code>', text or '')
+  message = re.search(r'<Message>([^<]*)</Message>', text or '')
+  if not code:
+    return (text or '').strip()[:200]
+  hints = {
+    'RequestTimeTooSkewed': "this machine's clock is wrong: set it (NTP)",
+    'AccessDenied': "the bucket's credentials or policy changed: tell the project's owners (Admin → Storage → Test)",
+    'InvalidAccessKeyId': "the bucket's access key was removed: tell the project's owners (Admin → Storage)",
+    'BadDigest': "the file changed while it was sent, or was damaged on the way",
+    'XAmzContentSHA256Mismatch': "the file changed while it was sent, or was damaged on the way",
+    'NoSuchUpload': "the upload in parts was dropped meanwhile, e.g. the run started again",
+  }
+  said = f"{code.group(1)}: {message.group(1)}" if message else code.group(1)
+  return f"{said} ({hints[code.group(1)]})" if code.group(1) in hints else said
+

@@ -154,6 +154,9 @@ class Output(Base):
   # we let people override this to use disk with different quotas
   # or even random folder (like for the CIS projects) 
   output_dir_override = Column(String(), index=True)
+  # For runs that sent their files to a project's bucket (backend/buckets.py): where the files the server doesn't
+  # keep in output_dir are, e.g. "s3://team-a/qaboard/<project>/-/<commit>/output/.../". Set by the server only.
+  storage_url = Column(String())
   #### What we ran
   # Different output types (slam/6dof, cis/siemens...) are visualized differently
   output_type = Column(String())
@@ -194,6 +197,9 @@ class Output(Base):
     Index('ix_outputs_live_batch_id', 'batch_id', postgresql_where=text("deleted IS NOT TRUE")),
     # What ended recently. Runs from before we saved when they ended aren't in the index.
     Index('ix_outputs_finished_at', 'finished_at', postgresql_where=text("finished_at IS NOT NULL")),
+    # The runs whose files move to their bucket when they end (bucket_moves.candidates): few runs have a bucket.
+    # Created by the migration 5d0d16d08c54.
+    Index('ix_outputs_bucket_finished_at', 'finished_at', postgresql_where=text("storage_url IS NOT NULL")),
     Index('idx_outputs_batch_user_storage', 
           "batch_id", 
           text("(data->>'user')"),
@@ -232,6 +238,7 @@ class Output(Base):
     o.batch = self.batch
     o.created_date = self.created_date
     o.output_dir_override = self.output_dir_override
+    o.storage_url = self.storage_url
     o.output_type = self.output_type
     o.test_input_id = self.test_input_id
     o.test_input = self.test_input
@@ -342,6 +349,10 @@ class Output(Base):
       if not was_pending:
         # a new attempt, e.g. a redo
         self.queued_at, self.started_at, self.finished_at = now, None, None
+        # its files move to its bucket again when it ends (backend/bucket_moves.py)
+        if isinstance(self.data, dict) and 'files_moved' in self.data:
+          self.data = {k: v for k, v in self.data.items() if k != 'files_moved'}
+          flag_modified(self, "data")
       if is_running and not was_running:
         self.started_at = now
         self.queued_at = self.queued_at or now
@@ -378,6 +389,8 @@ class Output(Base):
     Raises UnsafePathError if the output directory is outside the storage folders.
     """
     output_dir = check_storage_path(self.output_dir)
+    if self.storage_url and not dryrun:
+      self.delete_bucket_files(soft=soft, ignore=ignore, filter=filter)
     if not output_dir.exists():
       self.deleted = True
       if not dryrun:
@@ -439,9 +452,67 @@ class Output(Base):
       self.measure_left(output_dir, partial=True)
 
 
+  def delete_bucket_files(self, soft=True, ignore=None, filter=None):
+    """
+    Deletes the run's files in its project's bucket (backend/buckets.py), like `delete` does in the server's storage:
+    all of them, or with `soft` those its manifest lists (the log and what isn't an output stay, as on the server:
+    they moved to the bucket when the run ended, backend/bucket_moves.py) but those `ignore` matches, and with
+    `filter` only those it matches.
+    Never raises: a bucket that is gone, or that QA-Board may not delete from, leaves its files to its owners
+    (data.bucket_left says why), and the run is deleted all the same.
+    """
+    from backend import buckets
+    from backend.bucket_moves import wait_for_move
+    from backend.database import db_session
+    data = dict(self.data or {})
+    try:
+      # a move of its files in progress finishes first: nothing it sends is left behind
+      wait_for_move(db_session, self.id)
+      project_id = self.batch.ci_commit.project_id
+      bucket = buckets.of_url(self.storage_url, project_id)
+      listed = self._manifest_files() if soft else None
+      if bucket is None:
+        data['bucket_left'] = 'no bucket is connected for this run anymore'
+      elif not bucket.deletes:
+        data['bucket_left'] = "QA-Board doesn't delete from this bucket"
+      else:
+        def keep(path):
+          if not soft:
+            return False
+          if listed is not None and path not in listed:
+            return True
+          if ignore and any(fnmatch.fnmatch(path, i) for i in ignore):
+            return True
+          return bool(filter and not fnmatch.fnmatch(path, filter))
+        deleted = buckets.delete_prefix(bucket, buckets.key_of(self.storage_url), keep=keep)
+        logger.debug("Deleted %s files of output %s in %s", deleted, self.id, self.storage_url)
+        left = buckets.usage(bucket, buckets.key_of(self.storage_url)) if (soft and (ignore or filter or listed is not None)) else {"bytes": 0, "files": 0}
+        data['storage_bucket'], data['storage_bucket_files'] = left['bytes'], left['files']
+        data.pop('bucket_left', None)
+    except Exception as e:
+      logger.warning("Could not delete the files of output %s in %s: %s", self.id, self.storage_url, e)
+      data['bucket_left'] = str(e)[:300]
+    self.data = data
+    flag_modified(self, "data")
+
+  def _manifest_files(self):
+    """The files the run's manifest lists, None without a readable one"""
+    try:
+      with (self.output_dir / 'manifest.outputs.json').open() as f:
+        files = json.load(f)
+      return set(files) if isinstance(files, dict) else None
+    except Exception:
+      return None
+
   def update_manifest(self, compute_hashes=True):
     qatools_config = self.batch.ci_commit.project.data.get('qatools_config', {})
     check_storage_path(self.output_dir)
+    # Runs that keep files in their project's bucket: the folder isn't all their files (and when they ended, most moved
+    # to the bucket: backend/bucket_moves.py). Their manifest is the one they sent, never rebuilt from the folder:
+    # what it lists now, from both places
+    if self.storage_url:
+      from backend.bucket_files import run_manifest
+      return run_manifest(self, qatools_config)
     # users' runs, under their own accounts, rewrite the manifest (and write in the folder if we create it)
     mkdir_shared(self.output_dir)
     manifest = save_outputs_manifest(self.output_dir, config=qatools_config, compute_hashes=compute_hashes)

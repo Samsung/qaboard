@@ -181,10 +181,11 @@ Results sent with a token say who really sent them, and admins can require token
 where `qa` only warns. See [Results sent by qa](/docs/backend-admin/user-management#results-sent-by-qa).
 </RoadmapItem>
 
-<RoadmapItem status="exploring" title="Object storage for results">
-Today, the files runs send to the server can live in a bucket mounted as a file system
-([how](/docs/backend-admin/uploads#object-storage)). Next: the server talking to S3-compatible storage itself, with
-files sent straight to the bucket, and buckets that projects bring.
+<RoadmapItem status="experimental" title="Object storage for results">
+A project's owners connect an S3 bucket they own, and its runs send their big files straight there
+([your own bucket](/docs/storage/buckets)); the server's own storage can also be a bucket mounted as a file system
+([how](/docs/backend-admin/uploads#object-storage)). Next: files over 5 GB sent in parts, the image server reading
+buckets, storage quotas per project and per user, and Google Cloud Storage and Azure Blob with their own APIs.
 </RoadmapItem>
 
 <RoadmapItem status="shipped" title="A Kubernetes Job runner">

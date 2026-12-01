@@ -88,3 +88,27 @@ def test_folders_are_real_folders(export_api, tmp_path):
   assert (export / 'dma_out@new' / 'sub' / 'b.bin').samefile(source / 'sub' / 'b.bin')
   # again: already there
   export_api.export_to(export / 'dma_out@new', source, type='link', replace=False)
+
+
+def test_files_only_a_bucket_has_are_downloaded(export_api, tmp_path, monkeypatch):
+  """Runs that keep their files in their project's bucket: downloaded (export_files.fetch), in real folders, up to the export's limit"""
+  fetched = []
+  def fetch(item, dest, type, user=None):
+    fetched.append((item.key, str(dest), type))
+    dest.write_text(item.key)
+  monkeypatch.setattr(export_api, 'fetch', fetch)
+  objects = {name: SimpleNamespace(key=f"run/{name}", size=10) for name in ('dma_out/a.bin', 'dma_out/sub/b.bin', 'out.png')}
+  export = tmp_path / 'export'
+  export.mkdir()
+  assert export_api.export_from_bucket(export / 'out@new.png', objects, 'out.png', False, 'link') == 1
+  assert export_api.export_from_bucket(export / 'dma_out@new', objects, 'dma_out', True, 'link') == 2
+  assert (export / 'dma_out@new' / 'sub' / 'b.bin').read_text() == 'run/dma_out/sub/b.bin'
+  with pytest.raises(FileExistsError):
+    export_api.export_from_bucket(export / 'out@new.png', objects, 'out.png', False, 'link')
+  export_api.export_from_bucket(export / 'out@new.png', objects, 'out.png', False, 'link', replace=True)
+  # past the limit, files aren't downloaded
+  budget = {"left": 15}
+  assert export_api.export_from_bucket(export / 'again.png', objects, 'out.png', False, 'link', budget=budget) == 1
+  with pytest.raises(Exception, match='QABOARD_EXPORT_DOWNLOAD_MAX_MB'):
+    export_api.export_from_bucket(export / 'more.png', objects, 'out.png', False, 'link', budget=budget)
+  assert len(fetched) == 5 and not (export / 'more.png').exists()

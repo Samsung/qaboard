@@ -45,6 +45,8 @@ PUBLIC_ENDPOINTS = {
   'setup_status', 'setup_first_admin',
   # nginx asks it whether users may read files, it answers 401 itself
   'authorize_files',
+  # the image server, with its own secret (backend/image_server.py)
+  'image_server_object',
 }
 # The `qa` CLI sends results there: open unless ingest.auth is "token"
 INGEST_ENDPOINTS = {
@@ -57,6 +59,8 @@ SAFE_METHODS = {'GET', 'HEAD', 'OPTIONS'}
 # by each endpoint (batch_token_limits). They read like other tokens.
 BATCH_TOKEN_ENDPOINTS = {
   'new_output_webhook', 'report_output_progress', 'add_output_metrics', 'upload_output_file', 'authorize_upload',
+  # where the run's files go when its project has a bucket, and its files sent in parts
+  'plan_upload', 'plan_upload_parts', 'complete_upload_parts', 'abort_upload_parts',
   # run.log_artifact() lists the run's files again
   'refresh_output_manifest',
   'update_batch', 'api_ci_commit', 'append_submission_log',

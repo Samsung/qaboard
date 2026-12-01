@@ -78,6 +78,8 @@ class Reason:
   DIGEST_MISMATCH = 'digest_mismatch'
   TOO_LARGE = 'too_large'                                      # 413, with `max_file_size`
   STORAGE_FULL = 'storage_full'                                # 507
+  QUOTA_EXCEEDED = 'quota_exceeded'                            # 507: a storage quota of the project, its group or the user, with `scope`, `limit`, `used`
+  BUCKET_REFUSED = 'bucket_refused'                            # the project's bucket (Admin → Storage) refused a file, or can't be reached
   PATH_CONFLICT = 'path_conflict'                              # a file where there is a folder, or the other way
   OFFSET_MISMATCH = 'offset_mismatch'                          # 409 with the file's `size`: send it whole, or from there
   # --- a commit's artifacts ---
@@ -97,7 +99,7 @@ SERVER_HINTED_REFUSALS = (Reason.PROJECT_CREATE_DENIED, Reason.PROJECT_ARCHIVED)
 # Why the server refuses runs that send their files, and what to do about it (qa run, start_run(), qa upload)
 UPLOAD_REFUSALS = (Reason.UPLOADS_DISABLED, Reason.UPLOADS_UNSUPPORTED_PROJECT, Reason.INVALID_RUN)
 # Why the server takes no more file of a run: the uploader stops asking (qaboard/upload.py)
-RUN_FILES_REFUSALS = (Reason.UPLOADS_DISABLED, Reason.NOT_UPLOADED, Reason.NOT_RUNNING, Reason.PROXY_MISCONFIGURED)
+RUN_FILES_REFUSALS = (Reason.UPLOADS_DISABLED, Reason.NOT_UPLOADED, Reason.NOT_RUNNING, Reason.PROXY_MISCONFIGURED, Reason.QUOTA_EXCEEDED)
 # Why the server has no artifacts of a commit to give (qaboard/commit_artifacts.py): none to fetch, not an error
 NO_ARTIFACTS = (Reason.NOT_UPLOADED, Reason.DELETED, Reason.UNKNOWN_COMMIT)
 UPLOAD_FIX = ("Set `storage` in qaboard.yaml (or QA_STORAGE) to a folder the server reads too, or ask its administrators to accept files (QABOARD_UPLOAD_ROOT). "

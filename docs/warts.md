@@ -101,7 +101,6 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   with it, but endpoints that commit something before failing would keep an empty project. [M, behaviour]
 
 ## CLI
-
 - Tests and `qa`'s process-wide state: what a run keeps for the process is reset by `qaboard/_testing.py`
   `reset_process_state()`, which the tests' in-process `qa` helpers call. A new global still has to be added there by
   hand (rule in `qaboard/CLAUDE.md`), and `qaboard.config`, `qaboard.api` and `qaboard.qa` still read the project and
@@ -455,6 +454,119 @@ object storage mount.
   `qaboard-iiif-auth.conf`, `proxy.restrictFiles`), not in sites' own configurations that leave the snippets out, nor
   on image servers hosted elsewhere (`QABOARD_IMAGE_SERVERS`, e.g. SIRC's). nginx keeps the backend's answer for an
   image a minute per image and credentials: access removed takes up to a minute to apply to images. [S]
+
+## Buckets projects bring (`backend/buckets.py`, November 2026)
+Design and the list of what is left: `docs/design/bring-your-own-bucket.md` §5. Known when it shipped:
+- **Tested on moto only** (in the tests, and through the real nginx configuration by hand): never on AWS, R2, MinIO
+  or Ceph. What moto doesn't check is what real storages do: signatures, the signed `Content-Length` and
+  `x-amz-checksum-sha256` being enforced, role assumption (`sts:AssumeRole` with an external id), virtual-host
+  addressing, and `Range` on HEAD. Try each provider before telling its users it works.
+- **The image server reads buckets only with `QABOARD_IMAGE_SERVER_SECRET`** (`services/cantaloupe/delegates.rb`,
+  `backend/image_server.py`; the chart generates it, compose sites set it in `.env`). Without it, or when the image
+  server can't reach the bucket, the viewer falls back to the file's URL: PNG, JPEG and WebP show (when the TIFF
+  next to a PNG was asked for, the PNG: `run_image_urls`), TIFF and huge images don't. What was run, December 2026:
+  Cantaloupe 5.0.8 (the release zip, the logback patch, Java 21) with our `cantaloupe.properties` (storage prefix,
+  caches and logs moved), the dev server with a project's bucket on `moto_server` behind a relay that logged each
+  request, and the real nginx configuration (`services/nginx`, rewritten for local ports) in front of the backend
+  under uwsgi. info.json and regions of a PNG, a non-ASCII-named PNG, two TIFFs and an 8000x6000 LZW TIFF from the
+  bucket, compared with the sources by pixel (regions identical; downscaled views within 0.2 of a level), a local
+  image, a missing one (404); through nginx with the project private: 401 anonymous, 403 non-member, 200 member. The
+  bucket only saw requests signed for their method, never an `Authorization` header; the secret and the bucket's
+  signed URLs never appear in Cantaloupe's logs (its level is `all`). No secret, a short one, another one, an
+  unreachable backend: bucket images 404/403/500, local ones unaffected. Not run: the Docker image, compose, the
+  chart (no Docker daemon or helm here), real S3/R2/MinIO, image servers other than ours (raw formats at some sites).
+- **A delegate script that doesn't load breaks every image** (Cantaloupe answers 500, it has no fallback):
+  `tests/test_cantaloupe_config.py` runs it with `ruby` (skipped without ruby) and the image copies it where the
+  properties say. Sites that mount their own `cantaloupe.properties` keep the filesystem only.
+- **Bucket images cost a backend request per 2 MB read** by Cantaloupe (HEAD, then ranged GETs, each redirected):
+  ~75 for the full view of an 83 MB TIFF (5 s on moto), and ~2.5 ms more per uncached tile of a local image for the
+  delegate. Tiles are then cached 5 days by path, like local ones: a run that starts again shows its previous
+  tiles until they expire (as for the server's files; nothing purges Cantaloupe's cache).
+- **Cantaloupe follows any redirect the bucket's endpoint sends** after the backend's 302 (5.0.8 builds HttpSource's
+  OkHttp client with `followRedirects(true)`, with no setting to turn it off): a blind GET from the image server's
+  network to wherever an endpoint redirects. Mitigation: buckets are only on Amazon S3 or endpoints admins listed in
+  `QABOARD_BUCKET_ENDPOINTS` (with `*`, public hosts only); keep the image server's own network closed.
+- **Missing bucket files** under a run's folder: the backend redirects anyway (it doesn't ask the bucket first),
+  the bucket answers 404 (or 403 for credentials without `s3:ListBucket`), and Cantaloupe says the same.
+- **The server still stores** the logs and series of runs in progress, every run's manifests, `metrics.json` and
+  `run.json`, and commits' artifacts unless a bucket is for them. Finished runs' other files move to their bucket
+  (`backend/bucket_moves.py`, December 2026). Its limits: the backoff of runs whose bucket doesn't answer is in the
+  worker's memory (a restarted worker tries them all again at once); the move runs only in the
+  jobs worker (a server without one keeps the logs); a server reader that opened a file's path just before it
+  moved (`readable_file`) can fail once; files under `QABOARD_INLINE_MAX` stay; a run that continues
+  (`--keep-previous`) shows the bucket's older log until it sends its own again, whole (clients never append to a
+  log the server moved). Runs it can never move are given up, in `data.files_moved.skipped`: `no_bucket` (tried
+  again when a bucket is connected for their URL), `cant_remove` (a file the server can't open, lock or remove,
+  e.g. a read-only folder: tried again only if the run continues; clear `files_moved` to try again by hand). Runs
+  whose folder isn't an uploads run folder (`_snapshot` returns None) are still asked about at each pass, with a
+  backoff. Not tried on real S3, R2 or MinIO.
+- **`system.series.json` and named series** (`<name>.series.jsonl`, `qaboard/series.py`) aren't sent while uploaded
+  runs go on: only `series.jsonl`, `media.jsonl`, `log.txt`, `series.json`, `run.json` and `media/` are
+  (`qaboard/upload.py` `APPENDED_FILES`, `LIVE_FILES`). The machine's metrics plot of an uploaded run is empty until
+  it ends, unless `outputs.live` lists the file. At the end they go to the bucket like any file.
+- **Hard deletes before December 2026 left bucket files**: soft deletes with `ignore` kept some objects, and
+  `hard_delete` never deleted in buckets. It does now (`jobs/hard_delete.py`), for the runs it deletes from then on.
+- **Exports download bucket files in the web request**: at most `QABOARD_EXPORT_DOWNLOAD_MAX_MB` (2 GB) per export,
+  and files not downloaded after 200 s are left (`TooSlow` in the report), since harakiri and nginx stop requests
+  after 300 s; one stream per file, one file at a time; an export again into its folder downloads everything again.
+  A background export would lift it (`bring-your-own-bucket.md` §5 item 6). Runs with over 100,000 objects under the
+  pattern's prefix: the rest isn't considered (a note says so). moto doesn't check signatures: the tests don't show
+  that the URL given to the user's process reads only its file.
+- **The storage scan reads `Output.output_dir`**: it doesn't see bucket files. Storage usage counts `data.storage`
+  (the client's measure of all files) and doesn't split what the server holds from what the bucket holds.
+- **The server's readers download whole files** from the bucket into a cache (`bucket_files.local_copy`) for pixel
+  values and differences: slow the first time for huge images. Files above `QABOARD_BUCKET_CACHE_MAX_FILE_MB` (1 GB)
+  are refused (413); one download per file at a time.
+- **`*` in `QABOARD_BUCKET_ENDPOINTS`** checks that a host resolves to public addresses when the bucket is saved or
+  previewed, not at each request: DNS that changes later isn't caught.
+- **Every 404 under `/s/` now asks the backend** (it answers without a query when no bucket exists), and bucket
+  files ask it for every read: nothing is cached in nginx. nginx no longer logs missing files (`log_not_found off`).
+- **A run that starts again while its previous attempt still sends** can leave that attempt's objects in the
+  bucket, like files on the server (`ingest-upload-sdk.md` §3 item 6). With `delete: false`, restarted runs always
+  leave their previous objects: names that the new attempt doesn't rewrite still show in the file browser.
+- **Measuring a run's objects when it ends** is the jobs worker's, after the move: `data.storage_bucket` is unset
+  until it ran (without a worker, never). Removing a restarted run's previous objects is still in the request that
+  starts it (`clean_bucket_files`: a listing and deletes of the run's prefix): a slow or unreachable bucket slows the
+  start of restarted runs.
+- **Old clients' big files** cross the server and hold one of its threads during the copy to the bucket.
+- **Files sent in parts were tested on moto only**, which proves less than for single PUTs: it doesn't check
+  presigned signatures, so not that S3 enforces the `Content-Length` signed into each part's URL; it completes an
+  upload id whatever key the request names (the server's `parts_token` makes that moot for us, not for the claim
+  that S3 refuses it); its ETags are the parts' MD5, like S3's without SSE-KMS (with SSE-KMS or on other storages
+  they aren't, which is fine: we only pass them back); its minimum part size (5 MiB but the last) was lowered in the
+  tests. Not checked anywhere: R2's "all parts but the last the same size" (we do), MinIO/Ceph/Garage's limits,
+  whether a proxy or CORS setting hides the `ETag` header from `qa` (it then fails each file with a clear message),
+  S3's answer to a `CompleteMultipartUpload` retried after a lost answer (we'd answer 422 and send the file again),
+  and whether `s3:prefix` is a condition key of `ListBucketMultipartUploads` (the policy assumes not, and lists the
+  bucket's uploads in progress without a folder condition).
+- **The SHA-256 of files sent in parts isn't checked by the storage** (S3 has none for multipart objects): only the
+  parts' sizes and the object's size. A file changed while sent is sent again by the next sync, but a corruption the
+  same size would only show when someone compares with the manifest's hash.
+- **Files in parts are sent one at a time** (their parts 4 at once): a run with many files over 100 MiB doesn't
+  overlap them. No resume across process restarts: a run that dies mid-file starts that file again.
+- **No metric and no background re-test**: a key that stops working shows when runs fail, or when an owner clicks Test.
+- **Commits' artifacts in a bucket** (December 2026):
+  - The server keeps what it reads (qaboard.yaml, manifests, the files `inputs.batches` matches, the entrypoint),
+    decided from the commit's qaboard.yaml when each file is sent. A batch file added to `inputs.batches` later
+    (the project's qaboard.yaml used for a commit without one) may be in the bucket: Run Tests says it's missing.
+  - Listing the tests of a project with its own `iter_inputs`, on servers that run projects' code, runs in the
+    server's copy of the artifacts, which lacks the bucket's files: imports of code in the bucket fail there.
+  - `GET .../artifacts` and `CiCommit.artifacts_status` list the commit's prefix in the bucket each time (one request
+    per 1000 files): a slow bucket slows the Run Tests form and the listing.
+  - The cache of files by SHA-256 (`$QABOARD_ARTIFACTS_FILES`) is never cleaned by QA-Board, and batches copy from it
+    (no hardlinks or reflinks): large builds cost a local copy per batch.
+  - A bucket for both runs and artifacts has one `delete` flag and one largest file for both.
+  - Signed download URLs last an hour: a batch whose downloads take longer fails on the last files, and is started again.
+  - The server's copy of a file and the bucket's: the listing serves the server's unless its size differs from the
+    manifest's while the bucket's matches; the server's older copy is removed when the manifest that lists the
+    bucket's is sent. An older copy of the same size that couldn't be removed is served, and fails pods' SHA-256 check.
+- **The chart and docker compose weren't run** with these changes: the proxy's `resolver` comes from the pod's or
+  container's `/etc/resolv.conf` (`configure.sh`, into `snippets/qaboard-resolver.conf`); check `helm-e2e` and the
+  compose smoke tests. `nginx -t` passed on the configurations `configure.sh` generates for the default, the sites',
+  the example's and the chart's rendered conf (December 2026).
+- **A server that includes `snippets/qaboard-files.conf` without `qaboard-files-server.conf`** passes `nginx -t`,
+  then answers 500 for every missing file: nginx can't make the `error_page` depend on the other snippet.
+  `tests/test_nginx_snippets.py` checks the repository's configurations; sites with their own must include both.
 
 ## Runners (Kubernetes, Dask on any scheduler, `qa doctor`, November 2026)
 
