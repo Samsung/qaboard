@@ -19,7 +19,8 @@ import {
 import { OutputViewer } from "./OutputViewer";
 import { config_visualizations } from "./controls";
 import { is_visualization_shown, run_shown, with_run_files } from "./runView";
-import { MetricsTags } from "../components/metrics";
+import { MetricsTags, card_metric_keys } from "../components/metrics";
+import { is_junit } from "./fileTypes";
 import { ConfigurationsTags, OutputTags, PlatformTag, StatusTag, RunBadges, style_skeleton } from '../components/tags'
 import { runTime } from '../components/RunInfoMenu'
 import { RunName } from '../components/runNames'
@@ -170,6 +171,9 @@ const CompactHeader = styled.div`
 const configuration_popover_style = { padding: 8, maxWidth: 600 };
 // like the batch Summary's "Logged series" (SeriesComparison.jsx)
 const automatic_heading_style = { margin: "14px 0 4px", fontSize: 14 };
+
+// The metrics junit_metrics() gives a report (qaboard/junit.py): in the group "Tests", or "Tests/<report>"
+const is_tests_metric = info => !!info?.group && (info.group === 'Tests' || info.group.startsWith('Tests/'));
 
 const OutputHeader = ({ project, commit, output, output_ref, type, manifests, style, prefix, viewable, compact }) => {
   const tags = <OutputTags
@@ -610,13 +614,17 @@ const OutputCard = memo(function OutputCard(props) {
     />
   } else {
     const { main_metrics, available_metrics } = metrics ?? {};
+    // a JUnit report shows its tests' counts and time in tiles: the card's tags don't say them again
+    const shows_junit = views.some(view => is_shown(view) && is_junit(view.path));
+    const card_keys = card_metric_keys(main_metrics, available_metrics ?? {}, output_new.metrics ?? {});
+    const tag_keys = shows_junit ? card_keys.filter(key => !is_tests_metric(available_metrics?.[key])) : card_keys;
     content = <>
       {/* with one reference shown, the metrics' tags and their change; with more, a line per run and its matrices */}
       {several_shown(sides)
         ? <RunComparison key="content-comparison" sides={sides} output_new={output_new} output_ref={output_ref} metrics={metrics}/>
-        : <MetricsTags
+        : tag_keys.length > 0 && <MetricsTags
             key="content-metrics-tags"
-            selected_metrics={main_metrics}
+            selected_metrics={tag_keys}
             available_metrics={available_metrics}
             metrics_new={output_new.metrics ?? {}}
             added_metrics={output_new.added_metrics}
