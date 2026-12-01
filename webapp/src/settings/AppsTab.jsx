@@ -6,7 +6,7 @@ import { Alert, Button, Classes, HTMLTable, Intent, NonIdealState } from "@bluep
 
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
-import { QueryError, Loading } from "./states";
+import { QueryError, Loading } from "../components/states";
 import { Time } from "./format";
 import { myAppsQuery, revokeApp } from "./api";
 

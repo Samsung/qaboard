@@ -4,7 +4,7 @@
 // - anything else: how to get there, in three steps, and the commit's batches that have something to show
 import { useMemo, useState } from "react";
 import styled from "styled-components";
-import { Button, Callout, Card, Classes, Collapse, Icon, Intent, NonIdealState, Spinner, Tag } from "@blueprintjs/core";
+import { Button, Callout, Card, Classes, Collapse, Icon, Intent, Tag } from "@blueprintjs/core";
 
 import { updateSelected, useSiteConfig } from "../../hooks";
 import { usePrefsStore } from "../../stores/prefs";
@@ -15,6 +15,7 @@ import { plural } from "./report";
 import Learn from "./learn";
 import OptimizationReport from "./OptimizationReport";
 import TuningReport from "./TuningReport";
+import { ViewLoading } from "../states";
 
 const Steps = styled.div`
   display: grid;
@@ -149,7 +150,7 @@ const TuningAnalysis = ({ batch, commit, project, commit_id, available_metrics, 
   const has_tuning = useMemo(() => is_tuning(analyze(outputs)), [outputs]);
 
   if (!batch)
-    return <NonIdealState icon={<Spinner/>} title="Loading the runs…"/>;
+    return <ViewLoading label="Loading the runs"/>;
   if (automated)
     return <OptimizationReport batch={batch} project={project} commit_id={commit_id} available_metrics={available_metrics}/>;
   if (has_tuning)

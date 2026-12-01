@@ -11,7 +11,7 @@ import { toaster } from "../toaster";
 import { identitiesQuery, unlinkIdentity, linkUrl, changePassword } from "../login/api";
 import { useUser } from "../hooks";
 import { SignInError } from "../login/SignInError";
-import { QueryError, Loading } from "./states";
+import { QueryError, Loading } from "../components/states";
 import { Time } from "./format";
 
 

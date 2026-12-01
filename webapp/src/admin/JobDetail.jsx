@@ -11,7 +11,7 @@ import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { history, Link } from "../router";
 import { Time, parseDate } from "../settings/format";
-import { Loading } from "../settings/states";
+import { Loading } from "../components/states";
 import { AdminError } from "./states";
 import { jobQuery, jobErrorsQuery, job_errors_page_size, cancelJob, retryJob, isActiveJob } from "./api";
 import { Pager } from "./Users";

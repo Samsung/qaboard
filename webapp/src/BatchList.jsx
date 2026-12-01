@@ -5,16 +5,16 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import styled from "styled-components";
 import { DateTime } from "luxon";
 import {
-  Button, Callout, Card, Checkbox, Classes, Icon, Intent, NonIdealState, ProgressBar, Spinner, Tag, Tooltip,
+  Button, Callout, Card, Checkbox, Classes, Icon, Intent, NonIdealState, ProgressBar, Tag, Tooltip,
 } from "@blueprintjs/core";
 
 import { Link, history } from "./router";
 import { path_segment } from "./selection";
 import { batchesPagesQuery } from "./api/queries";
-import { errorMessage, errorTitle, isRetryable } from "./api/http";
 import { aggregation_metrics, useUser } from "./hooks";
 import { LoadMore } from "./components/LoadMore";
 import { format, metric_info, shortId } from "./utils";
+import { ViewError, ViewLoading } from "./components/states";
 
 
 export const origins = {
@@ -160,10 +160,9 @@ export const BatchList = ({ project, project_data, branch, scope, hide_ci, onSho
   const picked_batches = picked.map(id => batches.find(b => b.id === id)).filter(Boolean);
 
   if (query.isPending)
-    return <NonIdealState title="Loading batches…" icon={<Spinner/>}/>;
+    return <ViewLoading label="Loading the batches"/>;
   if (query.error)
-    return <NonIdealState icon="error" title={errorTitle(query.error, "the batches")} description={<code>{errorMessage(query.error)}</code>}
-      action={isRetryable(query.error) ? <Button icon="refresh" text="Retry" onClick={() => query.refetch()}/> : undefined}/>;
+    return <ViewError error={query.error} refetch={query.refetch} what="the batches"/>;
   if (batches.length === 0)
     return <NonIdealState
       icon="search"

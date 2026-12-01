@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, Callout, Classes, Intent, NonIdealState, Switch } from "@blueprintjs/core";
 
-import { QueryError, Loading } from "./states";
+import { QueryError, Loading } from "../components/states";
 import { tokensQuery, revokeToken } from "./api";
 import { TokensTable, legacy_tooltip } from "./tokens";
 import { CreateTokenDialog } from "./CreateTokenDialog";

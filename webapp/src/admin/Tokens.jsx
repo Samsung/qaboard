@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Classes, HTMLSelect, NonIdealState } from "@blueprintjs/core";
 
-import { Loading } from "../settings/states";
+import { Loading } from "../components/states";
 import { TokensTable } from "../settings/tokens";
 import { AdminError } from "./states";
 import { Pager } from "./Users";

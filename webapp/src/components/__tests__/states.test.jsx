@@ -1,10 +1,10 @@
 /**
- * The settings, admin and storage pages' error state.
- * Run with: cd webapp && npm test -- settings/__tests__/states
+ * The loading and error states shared by every page.
+ * Run with: cd webapp && npm test -- components/__tests__/states
  */
 import { fireEvent, render, screen } from '@testing-library/react';
 
-import { QueryError } from '../states';
+import { Loading, QueryError, ViewError, ViewLoading } from '../states';
 
 
 const failed = (status, data = {}) => ({ response: { status, statusText: '', data } });
@@ -34,5 +34,36 @@ describe('QueryError', () => {
     expect(screen.getByText('Retry')).toBeInTheDocument();
     rerender(<QueryError error={new TypeError('Failed to fetch')} refetch={() => {}} what="the exports"/>);
     expect(screen.getByText('Retry')).toBeInTheDocument();
+  });
+});
+
+
+describe('Loading', () => {
+  it('says what loads, once for screen readers', () => {
+    render(<Loading label="Loading your tokens"/>);
+    expect(screen.getByLabelText('Loading your tokens')).toBeInTheDocument();
+    expect(screen.getByText('Loading your tokens…')).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it('says it for a whole view too', () => {
+    render(<ViewLoading label="Loading the commits"/>);
+    expect(screen.getByLabelText('Loading the commits')).toBeInTheDocument();
+    expect(screen.getByText('Loading the commits…')).toBeInTheDocument();
+  });
+});
+
+describe('ViewError', () => {
+  it('offers to retry server errors, else the action given', () => {
+    const refetch = vi.fn();
+    const { rerender } = render(<ViewError error={failed(502, { error: 'Bad gateway' })} refetch={refetch} what="the commits" action={<a href="/x">Back</a>}/>);
+    expect(screen.getByText('Could not load the commits')).toBeInTheDocument();
+    expect(screen.getByText('Bad gateway')).toBeInTheDocument();
+    expect(screen.queryByText('Back')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('Retry'));
+    expect(refetch).toHaveBeenCalled();
+    rerender(<ViewError error={failed(404, { error: 'No such branch' })} refetch={refetch} what="the commits" action={<a href="/x">Back</a>}/>);
+    expect(screen.getByText('Could not find the commits')).toBeInTheDocument();
+    expect(screen.queryByText('Retry')).not.toBeInTheDocument();
+    expect(screen.getByText('Back')).toBeInTheDocument();
   });
 });

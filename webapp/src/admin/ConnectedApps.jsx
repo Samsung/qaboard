@@ -11,7 +11,7 @@ import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { useSiteConfig } from "../hooks";
 import { copyWithToast } from "../utils/clipboard";
-import { Loading } from "../settings/states";
+import { Loading } from "../components/states";
 import { Time } from "../settings/format";
 import { AdminError } from "./states";
 import { docsUrl } from "./settings/SettingRow";

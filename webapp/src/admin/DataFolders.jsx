@@ -8,7 +8,7 @@ import { Alert, Button, Callout, Classes, HTMLTable, InputGroup, Intent, Switch,
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { useSiteConfig } from "../hooks";
-import { Loading } from "../settings/states";
+import { Loading } from "../components/states";
 import { AdminError } from "./states";
 import { docsUrl } from "./settings/SettingRow";
 import { dataFoldersQuery, addDataFolder, removeDataFolder } from "./api";

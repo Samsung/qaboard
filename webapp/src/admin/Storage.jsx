@@ -8,7 +8,7 @@ import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { history, Link } from "../router";
 import { Time } from "../settings/format";
-import { Loading } from "../settings/states";
+import { Loading } from "../components/states";
 import { AdminError } from "./states";
 import { jobsQuery, schedulesQuery, saveSchedule, deleteSchedule, runSchedule, scansQuery, deleteScan } from "./api";
 import { JobStatus, kind_labels, progressSummary, nbErrors, number, formatDuration, jobDuration, isStale, formatBytes } from "./jobs";

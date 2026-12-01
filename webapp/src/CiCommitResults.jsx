@@ -56,6 +56,7 @@ import { batch_facts, has_result_metrics, is_metrics_view } from "./defaultViews
 import { default_sort_order } from "./selectors/sorting";
 import { several_shown } from "./comparison/sides";
 import { usePrefsStore } from "./stores/prefs";
+import { ViewLoading } from "./components/states";
 
 // what the runs logged while they ran, all on the same plots: Plotly is only loaded for batches that have some
 const SeriesComparison = lazy(() => import("./viewers/SeriesComparison"));
@@ -346,7 +347,7 @@ const CiCommitResults = () => {
       />;
     } else if (!new_commit.is_loaded) {
       hidden_views = [...results_views, 'parameters'];
-      commit_state = <NonIdealState icon={<Spinner/>} title="Loading the commit's results…"/>;
+      commit_state = <ViewLoading label="Loading the commit's results"/>;
     } else {
       hidden_views = results_views;
       commit_state = <NonIdealState

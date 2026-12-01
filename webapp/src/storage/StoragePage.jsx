@@ -13,7 +13,7 @@ import { history, Link, useRouter } from "../router";
 import { PageShell, RequireLogin, ScrollingTabs } from "../components/PageShell";
 import { WhoseRuns } from "../components/WhoseRuns";
 import { Time } from "../settings/format";
-import { Loading, QueryError } from "../settings/states";
+import { Loading, QueryError } from "../components/states";
 import { overviewQuery, itemsQuery, foldersQuery, items_page_size } from "./api";
 import { path_segment } from "../selection";
 import { formatBytes, formatNumber, plural, SizeBar, Path, Ellipsis } from "./format";
