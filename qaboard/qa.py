@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 from . import completion
 from .completion import complete_batches, complete_platforms, complete_input_types, complete_configurations, complete_inputs
 from .completion import complete_runners, complete_actions_on_existing, complete_actions_on_pending
+from .completion import ACTIONS_ON_EXISTING, ACTIONS_ON_PENDING
 if completion.is_completing():
   # completion prints only the candidates, not what reading qaboard.yaml says
   import io
@@ -80,7 +81,8 @@ def log_config(command: str | None) -> None:
   logger.debug("outputs in %s, artifacts in %s", outputs_commit, artifacts_commit)
 
 
-@click.group(cls=ui.Group)
+# Help up to 120 columns, not Click's 80, so commands' summaries aren't cut: narrower terminals still get their width
+@click.group(cls=ui.Group, context_settings=dict(max_content_width=120))
 @click.pass_context
 @click.version_option(__version__, '--version', message='qa, version %(version)s', help="Print qa's version (qa version --json for more).")
 @click.option('--platform', default=default_platform, shell_complete=complete_platforms, help="The platform the runs are for, e.g. linux or windows. Default: this computer's.")
@@ -272,7 +274,7 @@ def saves_attempts(qa_context, custom_output=None) -> bool:
 @click.argument('variable')
 @click.pass_context
 def get(ctx, input_path, output_path, variable):
-  """Prints the value of the requested variable. Mostly useful for debug."""
+  """Print the value of a variable, e.g. commit_id or output_dir. Mostly for debugging."""
   # backward compatibility
   if variable == "branch_ci_dir":
     variable = "artifacts_branch_root"
@@ -961,7 +963,7 @@ def postprocess(ctx, input_path, output_path, forwarded_args):
 @click.option('-i', '--input', 'input_path', required=True, type=PathType(), shell_complete=complete_inputs, help='Path of the input/recording/test we should work on, relative to the database directory.')
 @click.option('-o', '--output', 'output_path', type=PathType(), default=None, help='Custom output directory path.')
 def sync(ctx, input_path, output_path):
-  """Updates the database metrics using metrics.json"""
+  """Send a run's metrics.json to QA-Board again, e.g. after editing it."""
   run_context = RunContext.from_click_run_context(ctx, config)
   if (run_context.output_dir / 'metrics.json').exists():
     with (run_context.output_dir / 'metrics.json').open('r') as f:
@@ -978,12 +980,16 @@ def sync(ctx, input_path, output_path):
     ignore_unknown_options=True,
 ))
 @click.pass_context
-@click.option('--output-id', 'output_id', help='Custom output directory path.')
+@click.option('--output-id', 'output_id', required=True, help="The run's id in QA-Board.")
 def wait(ctx, output_id):
+  """Wait for a run to end, and exit with 1 if it failed. `qa batch` uses it for runs already pending."""
   from .api import get_output
   first = True
   while True:
     output = get_output(output_id)
+    if not output:
+      # get_output said why
+      ui.fail(f"Could not wait for the run {output_id}.")
     if not output["is_pending"]:
       break
     if first:
@@ -1225,8 +1231,8 @@ BATCH_HELP_SECTIONS = [
 @click.option('--lsf-options', default=default_lsf_options, help="Other bsub options, as one string, e.g. '-W 24:00'. Added after the others.")
 @click.option('--lsf-concurrency', default=default_lsf_concurrency, type=int, help="How many LSF jobs of this batch run at the same time. 0=no limit")
 @click.option('--dask-concurrency', default=default_dask_concurrency, type=int, help="How many runs of this batch run at the same time on dask workers.")
-@click.option('--action-on-existing', default=default_action_on_existing, shell_complete=complete_actions_on_existing, help="When there are already finished successful runs, whether to do run / postprocess (only) / sync (re-read metrics from output dir) / skip / assert-exists")
-@click.option('--action-on-pending', default=default_action_on_pending, shell_complete=complete_actions_on_pending, help="When there are already pending runs, whether to do wait (then run) / sync (use those runs' results) / skip (don't run) / run (run as usual, can cause races)")
+@click.option('--action-on-existing', default=default_action_on_existing, type=click.Choice(ACTIONS_ON_EXISTING), shell_complete=complete_actions_on_existing, help="When there are already finished successful runs, whether to do run / postprocess (only) / sync (re-read metrics from output dir) / skip / assert-exists")
+@click.option('--action-on-pending', default=default_action_on_pending, type=click.Choice(ACTIONS_ON_PENDING), shell_complete=complete_actions_on_pending, help="When there are already pending runs, whether to do wait (then run) / sync (use those runs' results) / skip (don't run) / run (run as usual, can cause races)")
 @click.option('--prefix-outputs-path', type=PathType(), default=None, help='Save the runs under this folder instead: $prefix/$output_path')
 @click.option('--list-batches', is_flag=True, help="Print the batches and aliases of the batches files, one per line (with --json: {\"batches\": [{\"name\", \"kind\": batch|alias, \"file\"}]}).")
 @click.option('--json', 'as_json', is_flag=True, help="Print a summary as JSON on stdout once the batch is done (or started, with --no-wait): its runs as --list describes them, the exit code, the batch's page... What the runs print goes to stderr. --list already prints JSON.")
@@ -1772,7 +1778,7 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
 @click.pass_context
 def save_artifacts(ctx, files, excluded_groups, artifacts_path, groups):
   """
-  Saves what runs QA-Board starts itself (tuning, runs done again) need: qaboard.yaml, the batch files, and the
+  Save what runs QA-Board starts itself (tuning, runs done again) need: qaboard.yaml, the batch files, and the
   `artifacts` of qaboard.yaml, e.g. binaries. In the commit's folder of the storage, or, without a storage shared with
   the server (`storage: upload`), on the server.
   """
@@ -1981,7 +1987,7 @@ qa.add_command(mcp_command)
 @click.option('--include-hidden', is_flag=True, help="Also list runs the web app doesn't show with the batch, like qa optimize's iterations.")
 def runs_command(url, project, commit, batch, filter_, side, server, as_json, include_deleted, include_hidden):
   """
-  Lists the runs a web app page shows, from its URL: their folders, one per line, or everything with --json.
+  List the runs a web app page shows, from its URL: their folders, one per line, or everything with --json.
 
       qa runs "https://qaboard/my/project/commit/abc123?batch=ci&filter=night"
 
