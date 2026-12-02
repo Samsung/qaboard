@@ -14,7 +14,7 @@ import datetime
 import math
 from typing import Dict, Iterable, List, Optional, Sequence, Union
 
-from .hybrid_cache import hybrid_cache, redis_client
+from .hybrid_cache import hybrid_cache, redis_client, redis_available, redis_failed
 from .input_collections import like_escape, MAX_RUNS
 
 
@@ -104,14 +104,20 @@ def project_exists(project_id: str) -> bool:
 
 def scope_sql(projects: Sequence[str]) -> str:
   """The inputs of the projects, with their runs. One project: no aggregation, so ORDER BY last_run_at uses the index"""
+  # hidden: by the live filter, in every project of the scope (HIDDEN)
   if len(projects) == 1:
-    return "SELECT test_input_id, first_run_at, last_run_at, runs, runs AS fewest_runs FROM input_projects WHERE project_id = :project_0"
+    return f"SELECT test_input_id, first_run_at, last_run_at, runs, runs AS fewest_runs, {HIDDEN} AS hidden FROM input_projects WHERE project_id = :project_0"
   # fewest_runs: 0 when a project of the scope added it before any run (the live filter keeps it)
-  return """
+  return f"""
     SELECT test_input_id, min(first_run_at) AS first_run_at, max(last_run_at) AS last_run_at, sum(runs)::int AS runs,
-           min(runs) AS fewest_runs
+           min(runs) AS fewest_runs, bool_and({HIDDEN}) AS hidden
     FROM input_projects WHERE project_id = ANY(:projects) GROUP BY test_input_id
   """
+
+
+# An input_projects row the live filter hides: every run of the project on the input was deleted when refresh_hidden
+# looked, and it has had no new run since (a new run shows it at once). Inputs added before any run (runs = 0) never are.
+HIDDEN = "coalesce(hidden_runs = runs AND runs > 0, false)"
 
 
 # The inputs of the scope `s`, as `ti`: one lookup by id per input of the scope (OFFSET 0 keeps PostgreSQL from turning
@@ -126,21 +132,213 @@ def projects_params(projects: Sequence[str]) -> dict:
   return {"projects": list(projects), "project_0": projects[0]}
 
 
-# Driven by the scope: the projects' commits (ix on ci_commits.project_id), their batches, then one probe per batch in
-# the partial index ix_outputs_live_test_input_id_batch_id (test_input_id, batch_id) WHERE deleted IS NOT TRUE, index only.
-# Never by outputs.test_input_id alone: an input with millions of runs in other projects would read them all (seconds).
-# Measured on 7.6M outputs, an input with 2.3M runs elsewhere and only deleted runs in scope: 3 ms (2.2 s by test_input_id).
-# On the scope's `s.test_input_id`, not the input's `ti.id`: PostgreSQL then checks it on the scope's rows, before it
-# looks up their inputs (SCOPE_INPUTS). On `ti.id`, once per input after the lookup: 25 times slower (20k inputs: 1.5 s).
-def live_sql(test_input_id: str = 's.test_input_id') -> str:
-  """Whether runs of the scope that weren't deleted used the input `test_input_id` (see above)"""
-  return f"""EXISTS (
-  SELECT 1 FROM ci_commits c JOIN batches b ON b.ci_commit_id = c.id JOIN outputs o ON o.batch_id = b.id
-  WHERE c.project_id = ANY(:projects) AND o.test_input_id = {test_input_id} AND o.deleted IS NOT TRUE
-)"""
+# The live filter ("has runs that weren't deleted"): the scope's inputs whose runs in scope were all deleted are hidden.
+# Which ones is kept in the database, per project: input_projects.hidden_runs (HIDDEN), refreshed by refresh_hidden
+# when runs were deleted or restored since (live_generation), or every LIVE_TTL. Hidden in a scope: hidden in each of
+# its projects that has the input. The queries then read a column of the scope's rows: nothing to send.
+# Before, the list was cached in Redis and sent as two arrays with every query: ~1.3 MB of SQL per 100k hidden inputs,
+# and past what fits in work_mem PostgreSQL stopped hashing it and compared every row with the whole list (500k hidden
+# inputs: minutes).
+LIVE = "NOT s.hidden"
+
+# A lookup per input of the scope `s` in the partial index ix_outputs_live_test_input_id_batch_id (test_input_id,
+# batch_id) WHERE deleted IS NOT TRUE, index only, until one of its runs is in a batch of the scope: the scope's batches
+# are hashed once (`IS TRUE` keeps the IN a hashed subplan, else PostgreSQL joins batches and commits for every run it
+# reads). An input with millions of runs in other projects and only deleted ones in scope reads them all, a hash probe
+# each. In a scalar subquery with LIMIT, so PostgreSQL never hashes every run of the server instead: PostgreSQL 14+
+# chose that for the EXISTS this replaced, whose cost grew with the server's runs (1.5M runs not deleted: 0.3 s).
+# Measured on 20k inputs, 6000 batches and 2.5M runs in scope, 4.8M in all: 0.1 s on PostgreSQL 12 and 16.
+HIDDEN_SQL = """
+  WITH s AS ({scope})
+  SELECT s.test_input_id, s.runs FROM s
+  WHERE s.fewest_runs > 0 AND (
+    SELECT 1 FROM outputs o
+    WHERE o.test_input_id = s.test_input_id AND o.deleted IS NOT TRUE
+      AND (o.batch_id IN (SELECT b.id FROM ci_commits c JOIN batches b ON b.ci_commit_id = c.id WHERE c.project_id = ANY(:projects))) IS TRUE
+    LIMIT 1
+  ) IS NULL
+  ORDER BY s.test_input_id
+"""
 
 
-LIVE = live_sql()
+def hidden_inputs(projects: Sequence[str]) -> tuple:
+  """(ids, runs): the inputs of the scope that the live filter hides, and how many runs they have (in scope), computed now"""
+  no_jit()
+  rows = rows_of(HIDDEN_SQL.format(scope=scope_sql(projects)), projects_params(projects))
+  return [row['test_input_id'] for row in rows], [int(row['runs']) for row in rows]
+
+
+# Writes only the rows that change: none, usually. The runs counted when the lookup ran: a run recorded meanwhile has
+# one more, and shows its input. {rows}: which of the project's rows are looked at again.
+REFRESH_HIDDEN = """
+  WITH h AS ({hidden}),
+  wanted AS (
+    SELECT ip.test_input_id, h.runs AS hidden_runs FROM input_projects ip LEFT JOIN h ON h.test_input_id = ip.test_input_id
+    WHERE ip.project_id = :project_0 {rows}
+  )
+  UPDATE input_projects ip SET hidden_runs = wanted.hidden_runs FROM wanted
+  WHERE ip.project_id = :project_0 AND ip.test_input_id = wanted.test_input_id AND ip.hidden_runs IS DISTINCT FROM wanted.hidden_runs
+"""
+# Those not hidden now: runs deleted can only hide them. Those hidden come back with a new run (one more run: not
+# hidden anymore, looked at again here), or with runs restored, which needs every row looked at (`full`).
+NOT_HIDDEN_ROWS = "AND ip.hidden_runs IS DISTINCT FROM ip.runs"
+
+
+def refresh_hidden(project_id: str, full: bool = True) -> int:
+  """
+  Computes again which inputs the live filter hides in the project (input_projects.hidden_runs): how many rows changed.
+  Not `full`: only the rows not hidden now (~0.1 s for 20k inputs, however many are hidden: a full one with 500k
+  hidden inputs takes ~1.5 s).
+  """
+  no_jit()
+  rows = "" if full else NOT_HIDDEN_ROWS
+  scope = f"SELECT ip.test_input_id, ip.runs, ip.runs AS fewest_runs FROM input_projects ip WHERE ip.project_id = :project_0 {rows}"
+  return int(execute(REFRESH_HIDDEN.format(hidden=HIDDEN_SQL.format(scope=scope), rows=rows),
+                     projects_params([project_id])).rowcount or 0)
+
+
+# Refreshed when runs were deleted (live_generation's first part), and at least every LIVE_TTL seconds (runs deleted in
+# a process that doesn't reach Redis, or with SQL that bypasses the ORM); every row when runs were restored (its second
+# part), and at least every FULL_TTL. Per process: project => (generation, when, when in full).
+LIVE_TTL = 60
+FULL_TTL = 3600
+LIVE_GENERATION = "qaboard:inputs:live-generation"
+RESTORED_GENERATION = "qaboard:inputs:restored-generation"
+_refreshed: Dict[str, tuple] = {}
+
+
+def ensure_hidden(projects: Sequence[str]):
+  """
+  input_projects.hidden_runs of the projects, up to date for the queries that follow: refreshed where it may not be,
+  then committed when the request has nothing else pending. Concurrent requests may refresh a project together: the
+  second writes nothing.
+  """
+  import time
+  generation, now = live_generation(), time.monotonic()
+  todo = {}
+  for project_id in projects:
+    before = _refreshed.get(project_id)
+    if before is None or before[0][1] != generation[1] or now - before[2] > FULL_TTL:
+      todo[project_id] = True
+    elif before[0] != generation or now - before[1] > LIVE_TTL:
+      todo[project_id] = False
+  if not todo:
+    return
+  for project_id, full in todo.items():
+    refresh_hidden(project_id, full=full)
+  commit_refresh()
+  for project_id, full in todo.items():
+    _refreshed[project_id] = (generation, now, now if full else _refreshed[project_id][2])
+
+
+def commit_refresh():
+  """Commits the refresh, unless the session has changes of its own (then it's in the request's transaction)"""
+  from backend import db_session
+  if not (db_session.new or db_session.dirty or db_session.deleted):
+    db_session.commit()
+
+
+def live_generation() -> tuple:
+  """
+  (changed, restored): change when runs are deleted or restored, and when runs are restored (live_changed), in Redis,
+  else in this process
+  """
+  shared = None
+  # every request asks: when Redis is down, not again for a while (it retries for seconds)
+  if redis_available():
+    try:
+      shared = redis_client.mget([LIVE_GENERATION, RESTORED_GENERATION])
+    except Exception:
+      redis_failed()
+  # this process's counts only without Redis: its own changes, the others' within LIVE_TTL (restored: FULL_TTL)
+  if shared is None:
+    return (('local', local_live_generation[0]), ('local', local_live_generation[1]))
+  return (shared[0], shared[1])
+
+
+# runs deleted or restored, runs restored
+local_live_generation = [0, 0]
+
+
+def live_changed(restored: bool = True):
+  """
+  Runs were deleted (`restored` False) or maybe restored: the live filter is refreshed by the next requests, every
+  row when they were restored. After their commit.
+  """
+  local_live_generation[0] += 1
+  if restored:
+    local_live_generation[1] += 1
+  if redis_available():
+    try:
+      redis_client.incr(LIVE_GENERATION)
+      if restored:
+        redis_client.incr(RESTORED_GENERATION)
+    except Exception:
+      redis_failed()
+
+
+def query_params(projects: Sequence[str], filters: 'InputFilters') -> dict:
+  """The parameters of a query of the projects' inputs with the filters' clauses (the live filter refreshed first)"""
+  if filters.live:
+    ensure_hidden(projects)
+  return {**projects_params(projects), **filters.params()}
+
+
+# Runs deleted, restored (outputs.deleted) or removed in a session's transaction: live_changed() once it's committed.
+# The ORM's flushes, and its bulk UPDATE and DELETE of outputs (jobs/hard_delete.py), from every session (requests, jobs).
+LIVE_CHANGED = 'inputs_live_changed'
+
+
+def is_run(obj) -> bool:
+  return getattr(type(obj), '__tablename__', None) == 'outputs'
+
+
+# session.info[LIVE_CHANGED]: 'deleted' when runs were only deleted (they can only hide inputs), 'restored' when they may
+# have been restored too (every row of the live filter is looked at again)
+def changed_runs(session, how: str):
+  if session.info.get(LIVE_CHANGED) != 'restored':
+    session.info[LIVE_CHANGED] = how
+
+
+def runs_flushed(session, context):
+  from sqlalchemy import inspect
+  try:
+    if any(is_run(o) for o in session.deleted):
+      changed_runs(session, 'deleted')
+    for o in session.dirty:
+      if is_run(o):
+        history = inspect(o).attrs.deleted.history
+        if history.has_changes():
+          changed_runs(session, 'deleted' if all(v is True for v in history.added) else 'restored')
+  except Exception:
+    changed_runs(session, 'restored')
+
+
+def runs_bulk_changed(state):
+  if (state.is_update or state.is_delete) and any(getattr(getattr(m, 'local_table', None), 'name', None) == 'outputs' for m in state.all_mappers):
+    # a DELETE can only hide inputs; an UPDATE may restore runs
+    changed_runs(state.session, 'deleted' if state.is_delete else 'restored')
+
+
+def runs_committed(session):
+  how = session.info.pop(LIVE_CHANGED, None)
+  if how:
+    live_changed(restored=how == 'restored')
+
+
+def runs_rolled_back(session):
+  session.info.pop(LIVE_CHANGED, None)
+
+
+def watch_live_runs():
+  """Called by database.py, for every session"""
+  from sqlalchemy import event
+  from sqlalchemy.orm import Session
+  if not event.contains(Session, 'after_flush', runs_flushed):
+    event.listen(Session, 'after_flush', runs_flushed)
+    event.listen(Session, 'do_orm_execute', runs_bulk_changed)
+    event.listen(Session, 'after_commit', runs_committed)
+    event.listen(Session, 'after_rollback', runs_rolled_back)
 
 
 # The full path of an input of `ti`, what users see: its database and its path joined (input_collections.full_path).
@@ -157,8 +355,9 @@ def metadata_sql(alias: str = 'ti') -> str:
   return f"{alias}.meta"
 
 
-# InputFilters' `missing`: what to do with the inputs whose file is missing
+# InputFilters' `missing`: what to do with the inputs whose file is missing; `reach`: those the server doesn't see
 MISSING_FILTERS = ('hide', 'show', 'only')
+REACH_FILTERS = MISSING_FILTERS
 
 
 class InputFilters:
@@ -172,10 +371,16 @@ class InputFilters:
   'hide' them (the default), 'show' them with the others, or 'only' them.
   `only`, `exclude`: batch files' filters (input_collections.match_sql): the inputs that match all of `only`, minus
   those that match all of `exclude`. Raises CollectionError when they can't be filters.
+  `reach`: what to do with the inputs *out of the server's reach* (`offline_sql`): 'hide', 'show' (the default: the
+  API's, for scripts) or 'only'. Out of reach: an absolute full path under none of the `readable` folders (the
+  storage and the data folders, None: not checked), or under one of the `unreachable` folders (not mounted in the
+  server's container, input_files.unreachable_folders), and under none of the `own` folders (the viewer's home:
+  they see their own inputs, even without thumbnails). Inputs of the repository (relative paths) are never out of reach.
   """
   def __init__(self, tokens: Iterable[str] = (), folder: str = '', database: Optional[str] = None, live: bool = True,
                metadata: Optional[Dict[str, Union[List[str], Dict[str, Optional[float]]]]] = None, prefix: str = 'meta',
-               only: Optional[dict] = None, exclude: Optional[dict] = None, missing: str = 'hide'):
+               only: Optional[dict] = None, exclude: Optional[dict] = None, missing: str = 'hide', reach: str = 'show',
+               readable: Optional[List[str]] = None, unreachable: Optional[List[str]] = None, own: Optional[List[str]] = None):
     from .input_collections import match_sql
     self.only, self.exclude = only or None, exclude or None
     self.matches: List[str] = []
@@ -194,6 +399,12 @@ class InputFilters:
     if missing not in MISSING_FILTERS:
       raise ValueError(f"missing: one of {', '.join(MISSING_FILTERS)}")
     self.missing = missing
+    if reach not in REACH_FILTERS:
+      raise ValueError(f"reach: one of {', '.join(REACH_FILTERS)}")
+    self.reach = reach
+    self.readable = sorted(set(readable)) if readable is not None else None
+    self.unreachable = sorted(set(unreachable or []))
+    self.own = sorted(set(own or []))
     self.metadata = dict(metadata or {})
     self.meta_keys = list(self.metadata)
 
@@ -202,7 +413,8 @@ class InputFilters:
     import json
     return json.dumps({"tokens": self.tokens, "folder": self.folder, "database": self.database, "live": self.live,
                        "metadata": self.metadata, "prefix": self.prefix, "only": self.only, "exclude": self.exclude,
-                       "missing": self.missing}, sort_keys=True)
+                       "missing": self.missing, "reach": self.reach, "readable": self.readable,
+                       "unreachable": self.unreachable, "own": self.own}, sort_keys=True)
 
   @classmethod
   def from_key(cls, key: str) -> 'InputFilters':
@@ -227,15 +439,19 @@ class InputFilters:
             params[f'{p}_{bound}_{i}'] = wanted[bound]
       else:
         params[f'{p}_values_{i}'] = list(wanted)
+    for name in ('readable', 'unreachable', 'own'):
+      params[f'{self.prefix}_reach_{name}'] = [like_escape(folder.rstrip('/')) + '/%' for folder in getattr(self, name) or []]
     return {**params, **self.match_params}
 
   def search(self, live: bool = True) -> List[str]:
-    """The search and the live filter. Without `live`: the search only (list_inputs checks it after sorting)"""
+    """
+    The search and the live filter. Without `live`: the search only. The live filter needs ensure_hidden() (query_params).
+    """
     # the full path: users search what they see, the database's folders too
     clauses = [f"{full_path_sql()} ILIKE :token_{i} ESCAPE '\\'" for i in range(len(self.tokens))]
     if self.live and live:
-      # on the scope `s`: inputs added before any run have none to delete
-      clauses.append(f"(s.fewest_runs = 0 OR {LIVE})")
+      # on the scope `s` (inputs added before any run have none to delete: never in the list)
+      clauses.append(LIVE)
     return clauses
 
   def in_folder(self, alias: str = 'ti') -> List[str]:
@@ -274,17 +490,42 @@ class InputFilters:
     clauses += [sql.replace(META, meta).replace(FULL_PATH, full).replace(PATH, f"{alias}.path") for sql in self.matches]
     return clauses
 
-  def in_files(self, alias: str = 'ti') -> List[str]:
-    """Whether the server found their file missing (`missing`)"""
-    if self.missing == 'hide':
-      return [f"{alias}.file_missing_since IS NULL"]
-    if self.missing == 'only':
-      return [f"{alias}.file_missing_since IS NOT NULL"]
-    return []
+  def in_files(self, alias: str = 'ti', missing: bool = True, reach: bool = True) -> List[str]:
+    """Whether the server found their file missing (`missing`), whether it sees their folder (`reach`)"""
+    clauses = []
+    if missing and self.missing == 'hide':
+      clauses.append(f"{alias}.file_missing_since IS NULL")
+    elif missing and self.missing == 'only':
+      clauses.append(f"{alias}.file_missing_since IS NOT NULL")
+    offline = self.offline_sql(alias)
+    if reach and offline and self.reach == 'hide':
+      clauses.append(f"NOT {offline}")
+    elif reach and self.reach == 'only':
+      clauses.append(offline or "FALSE")
+    return clauses
+
+  def offline_sql(self, alias: str = 'ti') -> Optional[str]:
+    """Whether the input is out of the server's reach (see the class), None when no input can be"""
+    full = f"{alias}.full_path"
+    p = f":{self.prefix}_reach"
+    out = []
+    if self.readable:
+      out.append(f"NOT ({full} LIKE ANY(CAST({p}_readable AS text[])))")
+    if self.unreachable:
+      out.append(f"{full} LIKE ANY(CAST({p}_unreachable AS text[]))")
+    if not out:
+      return None
+    own = f" AND NOT ({full} LIKE ANY(CAST({p}_own AS text[])))" if self.own else ""
+    return f"({full} LIKE '/%' AND ({' OR '.join(out)}){own})"
 
   def narrow(self, alias: str = 'ti', files: bool = True) -> List[str]:
-    """All the filters but the search: folder, database, metadata, missing files (unless not `files`)"""
+    """All the filters but the search: folder, database, metadata, missing and unreachable files (unless not `files`)"""
     return self.in_folder(alias) + self.in_database(alias) + self.in_metadata(alias) + (self.in_files(alias) if files else [])
+
+  def but(self, **changes) -> 'InputFilters':
+    """The same filters, with some changed (e.g. `missing='show'`)"""
+    import json
+    return InputFilters(**{**json.loads(self.key()), **changes})
 
 
 # Text the facets and the web app's ranges read as a number ("800", " 1e-3 ", "-0.5"), as YAML and CSVs often give them.
@@ -380,34 +621,19 @@ def list_inputs(projects: Sequence[str], filters: InputFilters, sort: str = 'las
   subprojects, as long as the facets). `cached`: the facets may come from cached_facets (the API's).
   """
   order, order_params = order_sql(sort)
-  params = {**projects_params(projects), **filters.params(), "limit": limit, "offset": offset}
+  params = {**query_params(projects, filters), "limit": limit, "offset": offset}
   scope = scope_sql(projects)
   if not with_page:
     page = []
-  elif not filters.live:
+  else:
+    # The live filter is a hashed lookup on the scope's rows (LIVE): filtered, then sorted. Until it was computed apart,
+    # the page sorted every input first and checked it on the sorted ones until the page was full (a lookup in outputs each).
     page = rows_of(f"""
       WITH s AS ({scope})
       SELECT {INPUT_COLUMNS}
       FROM {SCOPE_INPUTS}
       {where(filters.search() + filters.narrow())}
       ORDER BY {order}
-      LIMIT :limit OFFSET :offset
-    """, {**params, **order_params})
-  else:
-    # Sorted first, then the live filter on the sorted inputs until the page is full: the filter costs a lookup per
-    # input, and the sort needs every input in scope (with subprojects, they're aggregated first): filtered first,
-    # every input was looked up (20k inputs: 0.3 s for a page of 200). OFFSET 0 keeps the filter out of the subquery,
-    # whose order the filter and the LIMIT keep.
-    page = rows_of(f"""
-      WITH s AS ({scope})
-      SELECT p.id, p.database, p.path, p.data, p.file_missing_since, p.first_run_at, p.last_run_at, p.runs FROM (
-        SELECT {INPUT_COLUMNS}, s.fewest_runs, s.test_input_id
-        FROM {SCOPE_INPUTS}
-        {where(filters.search(live=False) + filters.narrow())}
-        ORDER BY {order}
-        OFFSET 0
-      ) p
-      WHERE p.fewest_runs = 0 OR {live_sql('p.test_input_id')}
       LIMIT :limit OFFSET :offset
     """, {**params, **order_params})
   if with_facets is None:
@@ -426,8 +652,8 @@ def list_inputs(projects: Sequence[str], filters: InputFilters, sort: str = 'las
 # they had, and everyone starts from the same unfiltered page, whose metadata facets are the slowest to count (they
 # count every key and value of every input, ~0.7 s for 20k inputs with 15 keys). `facets_version` says when they
 # change: inputs added (counted by id, not by run: a project's CI runs every few minutes on the same inputs), and
-# metadata or missing files changed (metadata_changed, a counter per project in Redis, and in this process). Not when runs are deleted: the live filter's
-# counts are up to FACETS_TTL late.
+# metadata or missing files changed (metadata_changed, a counter per project in Redis, and in this process), runs deleted or
+# restored (live_generation). Not when a new run shows an input the live filter hid: its counts are up to FACETS_TTL late.
 FACETS_TTL = 300
 METADATA_GENERATION = "qaboard:inputs:metadata-generation:{}"
 
@@ -437,13 +663,15 @@ def facets_version(projects: Sequence[str]) -> tuple:
   row = one_of("SELECT count(*) AS n, max(test_input_id) AS last FROM input_projects WHERE project_id = ANY(:projects)",
                {"projects": list(projects)}) or {}
   generations: Optional[tuple] = None
-  try:
-    generations = tuple(redis_client.mget([METADATA_GENERATION.format(p) for p in projects]))
-  except Exception:
-    # without Redis, only this thread caches: for FACETS_TTL, seeing only the changes this process made
-    pass
+  # without Redis, only this thread caches: for FACETS_TTL, seeing only the changes this process made. Not asked again
+  # for a while after it failed: redis-py tries to connect for seconds, and every facets request asks
+  if redis_available():
+    try:
+      generations = tuple(redis_client.mget([METADATA_GENERATION.format(p) for p in projects]))
+    except Exception:
+      redis_failed()
   local = tuple(local_generations.get(p, 0) for p in projects)
-  return (int(row.get('n') or 0), row.get('last'), generations, local)
+  return (int(row.get('n') or 0), row.get('last'), generations, local, live_generation())
 
 
 # metadata_changed in this process: without Redis, its own changes still reach its cached facets
@@ -456,17 +684,18 @@ def metadata_changed(project_id: str):
   a request in between would cache what was there before. Best effort: without Redis, they're stale for FACETS_TTL.
   """
   local_generations[project_id] = local_generations.get(project_id, 0) + 1
-  try:
-    redis_client.incr(METADATA_GENERATION.format(project_id))
-  except Exception:
-    pass
+  if redis_available():
+    try:
+      redis_client.incr(METADATA_GENERATION.format(project_id))
+    except Exception:
+      redis_failed()
 
 
 @hybrid_cache(ttl=FACETS_TTL, maxsize=64)
 def cached_facets(projects: tuple, filters_key: str, with_metadata: bool, with_folders: bool, version: tuple) -> dict:
   """facets_of, cached: the arguments are the key (`version`: facets_version)"""
   filters = InputFilters.from_key(filters_key)
-  return facets_of(scope_sql(projects), {**projects_params(projects), **filters.params()}, filters, with_metadata, with_folders)
+  return facets_of(scope_sql(projects), query_params(projects, filters), filters, with_metadata, with_folders)
 
 
 def matches_sql(scope: str, filters: InputFilters, with_meta: bool = True) -> str:
@@ -536,8 +765,11 @@ def facets_of(scope: str, params: dict, filters: InputFilters, with_metadata: bo
     f"(SELECT count(*) FROM m {where(narrow)}) AS total",
     f"""(SELECT json_build_array(min(m.full_path COLLATE "C"), max(m.full_path COLLATE "C")) FROM m
          {where(filters.in_database('m') + filters.in_metadata('m') + filters.in_files('m'))}) AS root""",
-    # the inputs the filters would show but for their missing file: the page says how many it hides
-    f"(SELECT count(*) FROM m {where(filters.narrow('m', files=False) + ['m.file_missing_since IS NOT NULL'])}) AS missing",
+    # the inputs the filters would show but for their missing file, or their folder out of the server's reach: the
+    # page says how many it hides
+    f"(SELECT count(*) FROM m {where(filters.narrow('m', files=False) + filters.in_files('m', missing=False) + ['m.file_missing_since IS NOT NULL'])}) AS missing",
+    (f"(SELECT count(*) FROM m {where(filters.narrow('m', files=False) + filters.in_files('m', reach=False) + [filters.offline_sql('m')])}) AS offline"
+     if filters.offline_sql('m') else "0 AS offline"),
     "(SELECT location FROM loc) AS location",
   ]
   if with_folders:
@@ -576,6 +808,8 @@ def facets_of(scope: str, params: dict, filters: InputFilters, with_metadata: bo
     "total": int(facets.get('total') or 0),
     # how many inputs match but for their missing file (shown or not, see `missing` in InputFilters)
     "missing": int(facets.get('missing') or 0),
+    # how many match but are out of the server's reach (shown or not, see `reach` in InputFilters)
+    "offline": int(facets.get('offline') or 0),
     "root": root,
     "location": location,
     "here": int(facets.get('here') or 0) if with_folders else None,
@@ -728,8 +962,8 @@ def key_facet_sql(filters: InputFilters, key: str, name: str, search: Optional[s
   keys' filters keep (users add values, or move their range); with `search`, of its values that contain it.
   `name` makes its parameters unique in a query.
   """
-  others = InputFilters(folder=filters.folder, database=filters.database, prefix=f'other_{name}', only=filters.only,
-                        exclude=filters.exclude, metadata={k: v for k, v in filters.metadata.items() if k != key})
+  # the same filters (the missing files and the reach too), but the key's own
+  others = filters.but(prefix=f'other_{name}', metadata={k: v for k, v in filters.metadata.items() if k != key})
   params: dict = {**others.params(), f"facet_key_{name}": key}
   if search:
     params["facet_like"] = f"%{like_escape(search)}%"
@@ -764,7 +998,7 @@ def metadata_values(projects: Sequence[str], filters: InputFilters, key: str, se
   common first, counted on the inputs the filters keep but the key's own: a facet's search, when it has more values
   than it lists. `distinct`: how many values match.
   """
-  params = {**projects_params(projects), **filters.params()}
+  params = query_params(projects, filters)
   facet = key_facet(matches_sql(scope_sql(projects), filters), params, filters, key, search=search or None)
   return facet or {"key": key, "count": 0, "distinct": 0, "type": "mixed", "values": []}
 
@@ -775,7 +1009,7 @@ def list_input_ids(projects: Sequence[str], filters: InputFilters, sort: str = '
   matching". At most `cap` ids: when more match, `too_many` is true, `ids` empty and `total` None (not counted).
   """
   order, order_params = order_sql(sort)
-  params = {**projects_params(projects), **filters.params(), **order_params, "limit": cap + 1}
+  params = {**query_params(projects, filters), **order_params, "limit": cap + 1}
   rows = rows_of(f"""
     WITH s AS ({scope_sql(projects)})
     SELECT ti.id
@@ -794,7 +1028,7 @@ def input_refs_after(projects: Sequence[str], filters: InputFilters, after: int 
   [{id, database, path}]: the next `limit` inputs that match the filters, by id after `after`, for "Check files"
   (api/inputs.py check_files), a chunk per request
   """
-  params = {**projects_params(projects), **filters.params(), "after": after, "limit": limit}
+  params = {**query_params(projects, filters), "after": after, "limit": limit}
   return rows_of(f"""
     WITH s AS ({scope_sql(projects)})
     SELECT ti.id, ti.database, ti.path

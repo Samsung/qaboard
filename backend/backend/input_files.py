@@ -12,6 +12,15 @@ input, clears it (input_catalog.record_run, add_inputs).
 
 Who checks: the thumbnails, for the inputs people scroll past (api/inputs.py input_thumbnail), and "Check files"
 (POST /inputs/check-files), for every input that matches the page's filters, a chunk per request.
+
+Unreachable folders are remembered too, as folders (table unreachable_folders), and the Inputs page hides the
+inputs under them by default ("not on the server", input_catalog.InputFilters' `reach`): servers that can't mount
+every folder (users' home folders, with an automounter) would otherwise list thousands of inputs nobody can preview.
+Which folder: the deepest folder that exists on the way to the file when it is empty (an empty mount point), else
+the first one that doesn't exist, when that is the input's database or above it, or right under one of the folders
+the server reads (the storage roots, the data folders: /home/alice under /home, an automounted home). Otherwise the
+file was deleted (MISSING). A folder is forgotten as soon as a file is found under it or it is back (checked again
+at most every RECHECK_S seconds per process, before the page hides anything with it).
 """
 import os
 import stat
@@ -19,7 +28,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional, Sequence
 
-FOUND, MISSING, UNKNOWN = 'found', 'missing', 'unknown'
+FOUND, MISSING, UNKNOWN, UNREACHABLE = 'found', 'missing', 'unknown', 'unreachable'
 
 # files checked at once: network shares answer each stat in ~1-10 ms, one at a time 500 inputs would take seconds
 CHECK_THREADS = 16
@@ -41,11 +50,40 @@ def is_dir(path: str) -> bool:
     return False
 
 
+def server_folders() -> List[str]:
+  """The folders the server reads, as configured and symlinks resolved: storage roots, storage locations, data folders"""
+  from . import config, data_folders, locations
+  folders = [str(root) for root in config.storage_roots]
+  for more in (locations.paths, data_folders.paths):
+    try:
+      folders += [str(folder) for folder in more()]
+    except Exception:  # e.g. no database
+      pass
+  out: List[str] = []
+  for folder in folders:
+    for variant in (os.path.normpath(folder), os.path.realpath(folder)):
+      if variant not in out and variant != '/':
+        out.append(variant)
+  return out
+
+
 class Reachability:
-  """Whether folders are reachable (see the module's docstring), each folder looked at once per check"""
-  def __init__(self):
+  """
+  Whether folders are reachable (see the module's docstring), each folder looked at once per check.
+  `mounts`: the folders the server reads (server_folders(), by default): a folder missing right under one is
+  unreachable (an automounted home), not deleted. `folders`: the unreachable folders found, and how many files each.
+  """
+  def __init__(self, mounts: Optional[Sequence[str]] = None):
     self.empty: Dict[str, bool] = {}
     self.dirs: Dict[str, bool] = {}
+    self._mounts = None if mounts is None else {m.rstrip('/') or '/' for m in mounts}
+    self.folders: Dict[str, int] = {}
+
+  @property
+  def mounts(self) -> set:
+    if self._mounts is None:
+      self._mounts = {m.rstrip('/') or '/' for m in server_folders()}
+    return self._mounts
 
   def is_dir(self, path: str) -> bool:
     if path not in self.dirs:
@@ -59,18 +97,37 @@ class Reachability:
 
   def reachable(self, file: str, database: str) -> bool:
     """Whether a missing `file` under `database` (absolute paths) is really missing, not an unreachable folder"""
-    database = database.rstrip('/') or '/'
-    if not self.is_dir(database) or self.is_empty(database):
-      return False
-    folder = os.path.dirname(file)
-    # the deepest folder that exists, between the file and its database
-    while len(folder) > len(database) and not self.is_dir(folder):
-      folder = os.path.dirname(folder)
-    return not self.is_empty(folder)
+    return self.unreachable_folder(file, database) is None
+
+  def unreachable_folder(self, file: str, database: str) -> Optional[str]:
+    """For a `file` not found, under `database` (absolute paths): the folder the server doesn't see, None if it was deleted"""
+    database = os.path.normpath(database) if database.startswith('/') else database.rstrip('/') or '/'
+    if not self.is_dir(database):
+      # the database itself isn't there: its first folder that isn't, or the deepest that is, when empty
+      folder, first_missing = self.deepest(database)
+      return folder if self.is_empty(folder) or first_missing is None else first_missing
+    if self.is_empty(database):
+      return database
+    folder, first_missing = self.deepest(os.path.dirname(os.path.normpath(file)))
+    if self.is_empty(folder):
+      return folder
+    if first_missing is not None and (len(folder) < len(database) or folder in self.mounts):
+      return first_missing
+    return None
+
+  def deepest(self, folder: str) -> tuple:
+    """(the deepest folder that exists from `folder` up, the first one that doesn't on the way to it or None)"""
+    first_missing = None
+    while folder not in ('/', '') and not self.is_dir(folder):
+      folder, first_missing = os.path.dirname(folder), folder
+    return folder or '/', first_missing
 
 
 def file_state(path: str, database: str, reach: Reachability) -> str:
-  """FOUND, MISSING or UNKNOWN: the file at `path` (absolute, the file rules already checked), under its `database`"""
+  """
+  FOUND, MISSING, UNREACHABLE (its folder is in `reach.folders`) or UNKNOWN: the file at `path` (absolute, the file
+  rules already checked), under its `database`
+  """
   try:
     os.stat(path)
     return FOUND
@@ -82,14 +139,19 @@ def file_state(path: str, database: str, reach: Reachability) -> str:
   except OSError:
     # permissions, a stale NFS handle, I/O errors: not a deleted file
     return UNKNOWN
-  return MISSING if reach.reachable(path, database) else UNKNOWN
+  folder = reach.unreachable_folder(path, database)
+  if folder is None:
+    return MISSING
+  reach.folders[folder] = reach.folders.get(folder, 0) + 1
+  return UNREACHABLE
 
 
 def check(inputs: Sequence[dict], resolve: Callable[[dict], Optional[str]], reach: Optional[Reachability] = None,
           threads: int = CHECK_THREADS) -> Dict[int, str]:
   """
-  {input id: FOUND|MISSING|UNKNOWN} of `inputs` [{id, database, path}]. `resolve(input)`: its absolute path if the
-  user can read it (the file rules), else None (UNKNOWN: we don't tell whether files the user can't read exist).
+  {input id: FOUND|MISSING|UNREACHABLE|UNKNOWN} of `inputs` [{id, database, path}]. `resolve(input)`: its absolute
+  path if the user can read it (the file rules), else None (UNKNOWN: we don't tell whether files the user can't read exist).
+  The unreachable folders are in `reach.folders`.
   """
   reach = reach or Reachability()
   # the file rules in this thread: they read the request's user and the database. Only the disk in the others
@@ -153,10 +215,138 @@ def resolver(readable: Callable[[str], Optional[Path]]) -> Callable[[dict], Opti
 
 
 def summary(states: Dict[int, str]) -> Dict[str, int]:
+  """{found, missing, unknown}: unknown counts the unreachable ones too (they aren't checked: their folder isn't there)"""
   counts = {FOUND: 0, MISSING: 0, UNKNOWN: 0}
   for state in states.values():
-    counts[state] += 1
+    counts[UNKNOWN if state == UNREACHABLE else state] += 1
   return counts
 
 
-__all__: List[str] = ['FOUND', 'MISSING', 'UNKNOWN', 'Reachability', 'file_state', 'check', 'save', 'unmark', 'resolver', 'summary']
+# The unreachable folders (table unreachable_folders)
+
+# A remembered folder is looked at again at most this often per process, before the page hides inputs with it
+RECHECK_S = 60
+_rechecked: Dict[str, tuple] = {}
+
+
+def is_back(folder: str, reach: Optional[Reachability] = None) -> bool:
+  """Whether an unreachable folder is reachable now: there, and not empty"""
+  reach = reach or Reachability(mounts=())
+  return reach.is_dir(folder) and not reach.is_empty(folder)
+
+
+def remember_unreachable(folders: Iterable[str], now=None) -> int:
+  """Records folders found unreachable (they hide their inputs): how many weren't known. The caller commits."""
+  from .clock import utcnow
+  folders = sorted(set(folders))
+  if not folders:
+    return 0
+  now = now or utcnow()
+  added = 0
+  _known["at"] = None
+  for folder in folders:
+    _rechecked.pop(folder, None)
+    row = execute("""
+      INSERT INTO unreachable_folders (folder, since, checked_at) VALUES (:folder, :now, :now)
+      ON CONFLICT (folder) DO UPDATE SET checked_at = EXCLUDED.checked_at
+      RETURNING (xmax = 0) AS added
+    """, {"folder": folder, "now": now}).fetchone()
+    added += 1 if row and row[0] else 0
+  return added
+
+
+def forget_folders_of(paths: Iterable[str]) -> int:
+  """Files found: the unreachable folders they're in are reachable again. How many were forgotten. The caller commits."""
+  paths = [p for p in paths if p]
+  if not paths:
+    return 0
+  likes = []
+  for path in paths:
+    folder = os.path.dirname(path)
+    while folder not in ('', '/'):
+      likes.append(folder)
+      folder = os.path.dirname(folder)
+  return forget(sorted(set(likes)))
+
+
+def forget(folders: Iterable[str]) -> int:
+  """Forgets unreachable folders (they're back). The caller commits."""
+  folders = sorted(set(folders))
+  if not folders:
+    return 0
+  _known["at"] = None
+  for folder in folders:
+    _rechecked.pop(folder, None)
+  return int(execute("DELETE FROM unreachable_folders WHERE folder = ANY(:folders)", {"folders": folders}).rowcount or 0)
+
+
+_known: dict = {"at": None, "rows": []}
+KNOWN_TTL_S = 10
+
+
+def known_unreachable(cached: bool = False) -> List[dict]:
+  """
+  [{folder, since, checked_at}]: the unreachable folders remembered, back or not. `cached`: read at most every
+  KNOWN_TTL_S seconds per process (the Inputs page's requests, the thumbnails)
+  """
+  import time
+  if cached and _known["at"] is not None and time.monotonic() - _known["at"] < KNOWN_TTL_S:
+    return _known["rows"]
+  rows = _read_unreachable()
+  _known.update(at=time.monotonic(), rows=rows)
+  return rows
+
+
+def _read_unreachable() -> List[dict]:
+  """[{folder, since, checked_at}]: the unreachable folders remembered, back or not"""
+  try:
+    rows = execute("SELECT folder, since, checked_at FROM unreachable_folders ORDER BY folder", {}).fetchall()
+  except Exception:  # before the migration
+    from backend import db_session
+    db_session.rollback()
+    return []
+  return [dict(row._mapping) for row in rows]
+
+
+def under_unreachable(path: str) -> bool:
+  """Whether a remembered unreachable folder has `path` (cached: for each thumbnail)"""
+  return any(path.startswith(row['folder'].rstrip('/') + '/') for row in known_unreachable(cached=True))
+
+
+def reset_caches():
+  """Forgets what this process keeps of the unreachable folders (tests)"""
+  _known.update(at=None, rows=[])
+  _rechecked.clear()
+
+
+def unreachable_folders() -> List[str]:
+  """
+  The folders whose inputs the Inputs page hides: those remembered, minus those that are back (looked at again at most
+  every RECHECK_S seconds per process; "Check files" and the thumbnails forget them in the database)
+  """
+  import time
+  now = time.monotonic()
+  out = []
+  for row in known_unreachable(cached=True):
+    folder = row['folder']
+    checked = _rechecked.get(folder)
+    if checked is None or now - checked[0] > RECHECK_S:
+      checked = (now, is_back(folder))
+      _rechecked[folder] = checked
+    if not checked[1]:
+      out.append(folder)
+  return out
+
+
+def forget_those_back() -> List[str]:
+  """Forgets the remembered folders that are back: those forgotten. The caller commits."""
+  back = [row['folder'] for row in known_unreachable() if is_back(row['folder'])]
+  forget(back)
+  return back
+
+
+__all__: List[str] = [
+  'FOUND', 'MISSING', 'UNKNOWN', 'UNREACHABLE', 'Reachability', 'file_state', 'check', 'save', 'unmark', 'resolver',
+  'summary', 'server_folders', 'remember_unreachable', 'forget', 'forget_folders_of', 'unreachable_folders',
+  'forget_those_back', 'known_unreachable', 'reset_caches',
+]

@@ -216,14 +216,20 @@ Design: `docs/design/inputs-and-collections.md`.
 - Sidecar rules are per site (`QABOARD_INPUT_SIDECARS`), not per project: a project with its own conventions needs
   them in qaboard.yaml, which the server would read from the commit's artifacts. [M, API]
 - Thumbnail decodes: the semaphore is per process and uWSGI has as many threads as `QABOARD_THUMBNAIL_DECODES`, so
-  `Busy` (503) never fires and N processes decode N×4 raws at once; decoder errors (NFS hiccup, missing tool) are cached
-  as "no thumbnail" for a day; warming covers only `POST /inputs`, not inputs that runs record. [M, ops]
+  `Busy` (503) never fires and N processes decode N×4 raws at once (big files, one per process: still N at once);
+  warming covers only `POST /inputs`, not inputs that runs record. Decoder errors are no longer cached as "no
+  thumbnail" (`DecodeFailed`, 15 minutes), but nobody sees them in one place: a server-side record of failures by
+  format and decoder, on an admin page with the unreachable folders, would. Site decoders read the whole file before
+  `from_pixels` subsamples it (400 MB for a 200 MP raw): reading a strided view (a memmap) would be much cheaper. [M, ops]
+- "Not on the server" is learned as thumbnails and "Check files" find unmounted folders: until then, a new
+  unmounted home lists its inputs (placeholders say why). A folder deleted right under a storage root counts as
+  unmounted, not as deleted files: hidden either way. [S, behaviour]
 - Pages are `OFFSET`s of a list that moves (new runs bring inputs to the top of "Last used"): inputs can show twice or
   be skipped while scrolling. Jumping to the end of 30k inputs loads every page before it (the grid now asks for the
   pages up to the rows in view, one after the other). Keyset cursors, and pages fetched by the rows in view. [M, perf]
 - `input_runs` and `input_batches` (the viewer's "Recent runs" and "Batches that ran it") each read every run of the
-  input in every project, by `outputs.test_input_id`: seconds for an input with millions of runs elsewhere. Drive
-  them from the scope's batches, like `LIVE`, in one query. [S, perf]
+  input in every project, by `outputs.test_input_id`, joining batches and commits for each: seconds for an input with
+  millions of runs elsewhere. Hash the scope's batches once, like `HIDDEN_SQL` (`input_catalog.py`). [S, perf]
 - "Batches that ran it" tells which batches *ran* on an input, not which batch files *list* it: a batch that never ran,
   or shared batch files of another repository, don't show. Saying "used in `qa/batches.yaml`, batch `night`" needs the
   server to read each commit's batch files (it has them for commits with artifacts) and resolve their inputs. [M, feature]
@@ -236,8 +242,11 @@ Design: `docs/design/inputs-and-collections.md`.
   ~100k inputs: precount per project (key, value, count) when inputs and metadata change, or an index-backed table
   (key, value, input). Keys whose values are all different (capture ids) are listed like others: 20 values of 1 input
   each, and most of the grouping's cost. Mark them (`distinct` = `count`) and offer only the search. [M, perf]
-- Cached facets (5 minutes) don't see runs deleted meanwhile (the live filter's counts), nor metadata changed by
-  another project on a shared input. [S, behaviour]
+- Cached facets (5 minutes) don't see a new run that shows an input the live filter hid (its counts), nor metadata
+  changed by another project on a shared input. The live filter (`input_projects.hidden_runs`) is refreshed when runs
+  are deleted, restored or removed through the ORM (`watch_live_runs`); SQL that sets `outputs.deleted` or deletes
+  outputs without the ORM is seen within a minute (restores within an hour), and so are deletes in a process that
+  doesn't reach Redis. Each process refreshes a project once per change: N processes, N refreshes. [S, behaviour]
 - Inputs whose database is relative (`database: tests/data`, relative to the project's qaboard.yaml folder in the
   repository) have no thumbnail or viewer (the server reads absolute paths only); the web app says they're "in the
   repository", and `qa run` warns when the commit doesn't have the input as it is (`git.input_git_state`, the run's
@@ -250,8 +259,9 @@ Design: `docs/design/inputs-and-collections.md`.
   content changed between two runs compared. `qa` doesn't check LFS files that weren't fetched. [M, behaviour]
 - Inputs are never removed: `test_inputs` and `input_projects` rows stay when their runs are deleted, hard deletes
   too. Projects that generate inputs (a new file, a unique name per run) pile up inputs nobody can run again, hidden
-  by the live filter but counted by it on every request: the facets' cost grows with the project's history, not
-  with what it has. Prune `input_projects` rows whose runs are all gone (not those of collections). [M, perf]
+  by the live filter (`input_projects.hidden_runs`): every query still reads their rows (500k hidden: ~35 ms more),
+  and a full refresh (after runs are restored) looks them all up (~1.5 s). Prune `input_projects` rows whose runs are all gone (not those of
+  collections). [M, perf]
 - Metadata facets and the web app's ranges read text that looks like a number (`"800"`, `input_catalog.NUMERIC_TEXT`)
   as one, but batch files' `only: {iso: '>=800'}` (`match_sql`, like `qa batch`'s `iterators.match`) compare JSON
   numbers only: the same comparison gives two answers. Keys with a few other values (`"n/a"` among numbers) stay

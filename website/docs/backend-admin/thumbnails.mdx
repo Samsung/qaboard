@@ -40,10 +40,16 @@ Restart the backend. Several decoders can be installed: they're tried in turn, t
   (`QABOARD_THUMBNAILS_DIR`, by default `/var/qaboard/thumbnails`), up to 10 GB (`QABOARD_THUMBNAILS_MAX_GB`), the least
   recently used removed first. A new version of the file, or a new decoder, makes them again. Files no decoder reads
   are remembered for a day.
+- A decoder that raises (out of memory, a corrupt file) doesn't mean "no preview for this format": the thumbnail is
+  tried again alone, then shows *Preview failed* with the error, and is tried again 15 minutes later. The backend's
+  logs have the error. Only admins see these above the grid.
 - Make it fast: the Inputs page asks for dozens at once. Read a downscaled version of the file if your format allows.
-- Each backend process decodes 4 thumbnails at a time (`QABOARD_THUMBNAIL_DECODES`); the others wait.
+- Each backend process decodes 4 thumbnails at a time (`QABOARD_THUMBNAIL_DECODES`);
+  the others wait. Files of 64 MB or more (`QABOARD_THUMBNAIL_BIG_FILE_MB`), like 200-megapixel raw images, are
+  decoded one at a time per process: a few at once can take gigabytes of memory.
 - Without a writable folder (or with `QABOARD_THUMBNAILS_DIR=off`), thumbnails up to 256 pixels are cached in Redis for a day instead: give Redis a `maxmemory` with `maxmemory-policy allkeys-lru`. Bigger ones are made each time.
-- An exception counts as `None`, and is logged.
+- Raising is fine: the next decoder tries, the error is logged, and if no decoder makes the thumbnail the web app
+  says it failed, not that the format has no preview. Return `None` for files that aren't your format.
 - Only files users can read are decoded: the same check as for runs' files.
 </details>
 

@@ -38,6 +38,17 @@ admin's session can't add one where the server keeps other secrets (another serv
 above, as before, and **Admin → Settings** warns about it once you have data folders (`QABOARD_DATA_ROOTS_REQUIRED=true`
 requires it there too). Data folders added before you set it read nothing outside it: Admin → Storage marks them.
 
+<details>
+<summary>Folders you can't mount: users' home folders</summary>
+
+Inputs in folders the backend doesn't see (outside the storage and the data folders, or not mounted in its container,
+like home folders an automounter mounts on demand) are hidden from the Inputs page as *not on the server*: users
+don't scroll past thousands of tiles without previews. Each user still sees those in their own home folder:
+`QABOARD_HOME_FOLDERS` says where homes are, `{user}` standing for the QA-Board user name, several separated by `:`
+(default `/home/{user}`). The server remembers the folders it found missing and looks at them again every minute:
+once mounted, their inputs show again ([user guide](/docs/user-guide/inputs-and-collections#not-on-the-server)).
+</details>
+
 Adding and removing data folders is recorded in the [audit log](/docs/backend-admin/audit-log). A data folder isn't
 a project's storage, so projects' visibility doesn't apply: whoever can open QA-Board (signed in, with
 `auth.require_sign_in`) can read what the backend's account reads there, unless you restrict the folder with

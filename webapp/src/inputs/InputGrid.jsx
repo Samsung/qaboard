@@ -211,12 +211,20 @@ export const no_preview_reasons = {
   not_a_file: ['Not a file path', 'Its database isn’t an absolute path, so the server can’t find the file.'],
   missing_file: ['File not found', 'The server can’t find this file (anymore?): is the folder mounted on the server?'],
   no_thumbnail: ['No preview', 'No decoder reads this format: sites add decoders for theirs (Thumbnails, in the admin docs).'],
+  thumbnail_failed: ['Preview failed', 'The decoder of this format failed on this file: the server tries again in a few minutes.'],
+  unreachable: ['Not on the server', 'The server doesn’t see this folder (it isn’t mounted in its container): it can’t make a preview.'],
   forbidden: ['Not allowed', 'You can’t read this file.'],
   input_not_found: ['Not visible here', 'No run of this project used this input, and none of its collections has it.'],
   busy: ['No preview yet', 'The server is busy making thumbnails: reload later.'],
 };
-// The reasons that are about the input itself, not the server's setup: no notice above the grid for them
-const reasons_of_inputs = ['no_thumbnail', 'busy'];
+// Who sees the notice above the grid, by reason. Most are about the server's setup: only admins can change it, and
+// a warning about other people's files is noise for everyone else (the tiles still say why, in their tooltip).
+// Files not found: anyone can "Check files" (it hides the deleted ones). Never: the input's own format, a busy
+// server, folders the server doesn't see (expected: the list hides them, but in the viewer's home folder), and inputs
+// of the repository (the server never reads them: their tiles say "in the repository").
+const reasons_for_everyone = ['missing_file'];
+const reasons_for_nobody = ['no_thumbnail', 'busy', 'unreachable', 'not_a_file'];
+export const notice_shows = (reason, { admin = false } = {}) => !reasons_for_nobody.includes(reason) && (admin || reasons_for_everyone.includes(reason));
 const extension = path => /\.([A-Za-z0-9]+)$/.exec(path ?? '')?.[1];
 
 // A thumbnail, or a placeholder that says why there is none (the server's reason).
@@ -242,7 +250,7 @@ export const Thumbnail = ({ project, input, size = 256, alt = '', onProblem }) =
     const { reason } = failed;
     const format = reason === 'no_thumbnail' && extension(input?.path);
     return <span className={`qa-input-placeholder ${Classes.TEXT_MUTED}`} title={why} data-reason={reason}>
-      <Icon icon={reason === 'not-listable' || reason === 'forbidden' ? 'lock' : reason === 'missing_file' ? 'search' : 'media'} size={20}/>
+      <Icon icon={reason === 'not-listable' || reason === 'forbidden' ? 'lock' : reason === 'missing_file' ? 'search' : reason === 'unreachable' ? 'offline' : reason === 'thumbnail_failed' ? 'warning-sign' : 'media'} size={20}/>
       {format ? `No preview for .${format}` : text}
     </span>;
   }
@@ -253,6 +261,7 @@ export const Thumbnail = ({ project, input, size = 256, alt = '', onProblem }) =
 
 // The server's setup, in words, when it didn't say (an older server, a proxy's error page)
 const setup_problems = {
+  thumbnail_failed: 'A thumbnail decoder failed on these files: out of memory on big images, corrupt files, or a bug in a site’s decoder (the backend’s logs have the error).',
   'not-listable': 'QA-Board reads only its storage and the data folders admins add (Admin → Storage → Data folders).',
   missing_file: 'The server can’t find these files: is their folder mounted in the backend’s container, at the same path?',
   not_a_file: 'Their database isn’t an absolute path, so the server can’t find the files.',
@@ -263,11 +272,12 @@ const problem_words = problem => problem.error
   ?? setup_problems[problem.reason]
   ?? `The server answered HTTP ${problem.status ?? '?'} without saying why: is the backend as recent as the web app, and does the proxy send /api/ to it?`;
 
-// {reason: {count, problem, input}}: the thumbnails that failed, by why, most first. `problems`: input id => problem
-export const summarize_problems = problems => {
+// {reason: {count, problem, input}}: the thumbnails that failed, by why, most first, those `admin` or not sees
+// (notice_shows). `problems`: input id => problem
+export const summarize_problems = (problems, { admin = false } = {}) => {
   const by_reason = new Map();
   for (const { input, problem } of problems.values()) {
-    if (reasons_of_inputs.includes(problem.reason)) continue;
+    if (!notice_shows(problem.reason, { admin })) continue;
     const key = `${problem.reason}:${problem.detail ?? ''}:${problem.status ?? ''}`;
     const entry = by_reason.get(key) ?? { count: 0, problem, input };
     entry.count++;
@@ -285,7 +295,7 @@ export const ThumbnailNotice = ({ problems, onCheckFiles }) => {
   const user = useUser();
   const { docs_root = '/' } = useSiteConfig() ?? {};
   const [dismissed, setDismissed] = useState(false);
-  const summary = summarize_problems(problems);
+  const summary = summarize_problems(problems, { admin: !!user?.is_admin });
   if (dismissed || summary.length === 0) return null;
   const [main, ...others] = summary;
   const total = summary.reduce((n, s) => n + s.count, 0);
@@ -312,9 +322,8 @@ export const ThumbnailNotice = ({ problems, onCheckFiles }) => {
       hides the inputs whose file is gone. Folders that look unmounted are skipped.
     </p>}
     {about_folders && <p style={{ margin: '6px 0 0' }}>
-      {user?.is_admin
-        ? <><Link to="/admin/storage">Open the data folders</Link> · </>
-        : 'Only admins change this: send them this message. '}
+      {/* only admins see this one (notice_shows) */}
+      <Link to="/admin/storage">Open the data folders</Link> · 
       <a href={`${docs_root}docs/backend-admin/storage#data-folders`} target="_blank" rel="noopener noreferrer">How data folders work</a>
     </p>}
     <Button variant="minimal" size="small" icon="cross" aria-label="Hide this message" title="Hide" onClick={() => setDismissed(true)} style={{ position: 'absolute', top: 8, right: 8 }}/>

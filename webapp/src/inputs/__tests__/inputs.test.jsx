@@ -88,15 +88,15 @@ describe('the API', () => {
     const calls = stubApi({ 'GET /api/v1/inputs?': { ids: [3, 1], total: 2, too_many: false, max: 50000 } });
     expect(await fetchMatchingIds('p/q', { q: ' night ', folder: 'a/b', live: false, sort: 'path' })).toEqual({ ids: [3, 1], total: 2, too_many: false, max: 50000 });
     const url = new URL(calls[0].url, 'http://x');
-    expect(Object.fromEntries(url.searchParams)).toEqual({ project: 'p/q', q: 'night', folder: 'a/b', live: '0', sort: 'path', fields: 'id' });
+    expect(Object.fromEntries(url.searchParams)).toEqual({ project: 'p/q', q: 'night', folder: 'a/b', live: '0', unreachable: 'hide', sort: 'path', fields: 'id' });
   });
 
   test('inputs: the defaults stay out of the cache key, pages follow the total', async () => {
     const options = inputsQuery('p', inputs_filters_from_query({}));
-    expect(options.queryKey).toEqual(['inputs', 'p', { project: undefined, q: undefined, folder: undefined, database: undefined, meta: undefined, live: 1, sort: 'last_run' }]);
+    expect(options.queryKey).toEqual(['inputs', 'p', { project: undefined, q: undefined, folder: undefined, database: undefined, meta: undefined, live: 1, missing: undefined, unreachable: 'hide', sort: 'last_run' }]);
     const filtered_filters = inputs_filters_from_query({ q: ' night ', folder: '/data//night/', live: '0', sort: 'path', database: '/data/a', meta: '{"weather":["rain"]}' });
     const filtered = inputsQuery('p', filtered_filters);
-    expect(filtered.queryKey[2]).toEqual({ project: undefined, q: 'night', folder: '/data/night', database: '/data/a', meta: '{"weather":["rain"]}', live: 0, sort: 'path' });
+    expect(filtered.queryKey[2]).toEqual({ project: undefined, q: 'night', folder: '/data/night', database: '/data/a', meta: '{"weather":["rain"]}', live: 0, missing: undefined, unreachable: 'hide', sort: 'path' });
     expect(inputs_params('p', { live: false })).toMatchObject({ project: 'p', live: 0 });
     expect(options.getNextPageParam({ inputs: [1, 2], total: 5 }, [{ inputs: [1, 2], total: 5 }])).toBe(2);
     expect(options.getNextPageParam({ inputs: [5], total: 5 }, [{ inputs: [1, 2, 3, 4], total: 5 }, { inputs: [5] }])).toBeUndefined();
@@ -111,13 +111,13 @@ describe('the API', () => {
     const calls = stubApi({ 'GET /api/v1/inputs': { inputs: [input(1)], total: 1, databases: [], folders: [] } });
     const queryClient = new QueryClient();
     await queryClient.fetchInfiniteQuery(filtered);
-    expect(calls[0].url).toBe('/api/v1/inputs?project=p&q=night&folder=%2Fdata%2Fnight&database=%2Fdata%2Fa&meta=%7B%22weather%22%3A%5B%22rain%22%5D%7D&live=0&sort=path&facets=0&limit=200&offset=0');
+    expect(calls[0].url).toBe('/api/v1/inputs?project=p&q=night&folder=%2Fdata%2Fnight&database=%2Fdata%2Fa&meta=%7B%22weather%22%3A%5B%22rain%22%5D%7D&live=0&unreachable=hide&sort=path&facets=0&limit=200&offset=0');
     // the counts are asked for apart: the folders with the count, and the metadata
     expect([foldersQuery('p', filtered_filters, '/data/night').queryKey[3], facetsQuery('p', filtered_filters).queryKey[3]].map(k => [k.facets, k.folder, k.sort, k.limit])).toEqual([['folders', '/data/night', undefined, 1], ['metadata', '/data/night', undefined, 1]]);
   });
 
   test('unknown sorts and folders are normalized from the URL', () => {
-    expect(inputs_filters_from_query({ sort: 'size', folder: ' a//b/ ', live: 'false', meta: 'not json' })).toEqual({ q: '', folder: 'a/b', database: '', meta: {}, live: false, missing: 'hide', sort: 'last_run' });
+    expect(inputs_filters_from_query({ sort: 'size', folder: ' a//b/ ', live: 'false', meta: 'not json' })).toEqual({ q: '', folder: 'a/b', database: '', meta: {}, live: false, missing: 'hide', unreachable: 'hide', sort: 'last_run' });
     expect(inputs_filters_from_query({ meta: '{"iso": [800, true], "x": [], "w": "rain"}' }).meta).toEqual({ iso: ['800', 'true'], w: ['rain'] });
   });
 
@@ -130,13 +130,19 @@ describe('the API', () => {
     expect(inputs_params('p', { missing: 'show' }).missing).toBe('show');
     expect(describe_filters({ live: false, missing: 'only' })).toEqual(['only inputs whose file is missing']);
     expect(describe_filters({ live: false, missing: 'hide' })).toEqual([]);
+    // not on the server: hidden by default too, which the server must be told (scripts see them by default)
+    expect(inputs_filters_from_query({}).unreachable).toBe('hide');
+    expect(inputs_filters_from_query({ unreachable: 'only' }).unreachable).toBe('only');
+    expect(inputs_params('p', {}).unreachable).toBe('hide');
+    expect(inputs_params('p', { unreachable: 'show' }).unreachable).toBeUndefined();
+    expect(describe_filters({ live: false, unreachable: 'only' })).toEqual(['only inputs not on the server']);
 
     const calls = stubApi({ 'POST /api/v1/inputs/check-files': { checked: 2, found: 1, missing: 1, unknown: 0, marked: 1, cleared: 0, after: 9, done: true, unreachable: [] } });
     await checkFiles('p', { q: 'night', missing: 'only', live: true, sort: 'path' }, 4);
     expect(calls[0]).toMatchObject({ method: 'POST', url: '/api/v1/inputs/check-files?project=p&q=night&live=1', body: { after: 4 } });
     const first = add_checks(null, { checked: 500, found: 480, missing: 10, unknown: 10, marked: 10, cleared: 0, after: 500, done: false, unreachable: [{ folder: '/data/usb', count: 10 }] });
     const total = add_checks(first, { checked: 20, found: 18, missing: 0, unknown: 2, marked: 0, cleared: 3, after: 530, done: true, unreachable: [{ folder: '/data/usb', count: 2 }] });
-    expect(total).toEqual({ checked: 520, found: 498, missing: 10, unknown: 12, marked: 10, cleared: 3, after: 530, done: true, unreachable: [{ folder: '/data/usb', count: 12 }] });
+    expect(total).toEqual({ checked: 520, found: 498, missing: 10, unknown: 12, marked: 10, cleared: 3, hidden_folders: 0, folders_back: 0, after: 530, done: true, unreachable: [{ folder: '/data/usb', count: 12 }] });
     expect(check_summary(total)).toBe('Checked 520 inputs: 10 files are missing (10 newly hidden), 3 files are back');
     expect(check_summary({ checked: 1, missing: 0, cleared: 0 })).toBe('Checked 1 input: no file is missing');
   });
@@ -1157,6 +1163,21 @@ describe('thumbnails', () => {
     fetch.mockRestore();
   });
 
+  test('a decoder that failed, and a folder not on the server, are not "no preview for this format"', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async url => /inputs\/1\//.test(url)
+      ? { ok: false, status: 422, json: async () => ({ reason: 'thumbnail_failed', decoder: 'raw', error: 'The thumbnail decoder `raw` failed on this file (out of memory).' }) }
+      : { ok: false, status: 404, json: async () => ({ reason: 'unreachable', folder: '/home/bob', error: 'The server doesn’t see /home/bob.' }) });
+    const first = renderWithProviders(<Thumbnail project="p" input={input(1)}/>);
+    fireEvent.error(first.container.querySelector('img'));
+    expect(await screen.findByText('Preview failed')).toHaveAttribute('title', expect.stringContaining('out of memory'));
+    expect(screen.queryByText(/No preview for/)).not.toBeInTheDocument();
+    first.unmount();
+    const second = renderWithProviders(<Thumbnail project="p" input={input(2)}/>);
+    fireEvent.error(second.container.querySelector('img'));
+    expect(await screen.findByText('Not on the server')).toHaveAttribute('title', expect.stringContaining('/home/bob'));
+    fetch.mockRestore();
+  });
+
   test('above the grid: why thumbnails fail, an example, and what admins do', async () => {
     const error = 'QA-Board reads only its storage and the data folders admins add, and this server requires QABOARD_DATA_ROOTS for data folders, which isn\'t set.';
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async url => /inputs\/3\//.test(url)
@@ -1179,16 +1200,29 @@ describe('thumbnails', () => {
     fetch.mockRestore();
   });
 
-  test('the notice, for users who are not admins and errors the server did not explain', () => {
+  test('the notice: the server\'s setup is for admins, files not found for everyone, folders not on the server for nobody', () => {
     const problems = new Map([
       [1, { input: input(1), problem: { reason: 'not-listable', detail: 'no_data_folder', error: 'No data folder contains this file.' } }],
       [2, { input: input(2), problem: { reason: 'unknown', status: 404 } }],
+      [3, { input: input(3), problem: { reason: 'thumbnail_failed', error: 'The thumbnail decoder `raw` failed on this file (out of memory).' } }],
+      [4, { input: input(4), problem: { reason: 'unreachable', error: 'The server doesn’t see /home/bob.' } }],
     ]);
-    renderWithProviders(<HistoryRouter history={history}><ThumbnailNotice problems={problems}/></HistoryRouter>, { user: alice });
+    const { unmount } = renderWithProviders(<HistoryRouter history={history}><ThumbnailNotice problems={problems}/></HistoryRouter>, { user: alice });
+    // other people's files the server can't preview: not alice's problem, nor hers to fix
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    unmount();
+    const with_missing = new Map([...problems, [5, { input: input(5), problem: { reason: 'missing_file' } }]]);
+    const second = renderWithProviders(<HistoryRouter history={history}><ThumbnailNotice problems={with_missing} onCheckFiles={vi.fn()}/></HistoryRouter>, { user: alice });
+    expect(within(screen.getByRole('status')).getByText(/1 thumbnail so far/)).toBeInTheDocument();
+    expect(within(screen.getByRole('status')).getByRole('button', { name: 'Check files' })).toBeInTheDocument();
+    second.unmount();
+    // admins: the setup, and the decoders that fail (the unmounted folders are hidden from the list: no warning)
+    renderWithProviders(<HistoryRouter history={history}><ThumbnailNotice problems={problems}/></HistoryRouter>, { user: { ...alice, is_admin: true } });
     const notice = screen.getByRole('status');
-    expect(within(notice).getByText(/Only admins change this/)).toBeInTheDocument();
-    expect(within(notice).queryByRole('link', { name: 'Open the data folders' })).not.toBeInTheDocument();
+    expect(within(notice).getByText(/3 thumbnails so far/)).toBeInTheDocument();
     expect(within(notice).getByText(/HTTP 404 without saying why/)).toBeInTheDocument();
+    expect(within(notice).getByText(/failed on this file \(out of memory\)/)).toBeInTheDocument();
+    expect(within(notice).queryByText(/home\/bob/)).not.toBeInTheDocument();
   });
 });
 

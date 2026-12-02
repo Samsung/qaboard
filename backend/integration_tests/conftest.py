@@ -111,6 +111,11 @@ def empty_database(app, monkeypatch, request):
   # the Inputs page's facets: the next test's inputs have the same ids (RESTART IDENTITY)
   from backend import input_catalog
   input_catalog.cached_facets.cache_clear()
+  # the live filter: which projects this process refreshed (input_projects.hidden_runs)
+  input_catalog._refreshed.clear()
+  # the unreachable folders each process keeps a few seconds
+  from backend import input_files
+  input_files.reset_caches()
 
 
 @pytest.fixture

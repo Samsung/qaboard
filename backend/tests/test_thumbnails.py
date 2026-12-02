@@ -47,11 +47,66 @@ def test_transparency_is_on_white(tmp_path):
 
 
 def test_unreadable_files(tmp_path):
+  # no decoder reads the format
   (tmp_path / 'a.raw').write_bytes(b'\x01' * 1000)
   assert thumbnails.make_thumbnail(str(tmp_path / 'a.raw'), 64) is None
-  assert thumbnails.make_thumbnail(str(tmp_path / 'missing.png'), 64) is None
+  # a decoder reads the format, and fails on the file: not the same answer
+  with pytest.raises(thumbnails.DecodeFailed) as failed:
+    thumbnails.make_thumbnail(str(tmp_path / 'missing.png'), 64)
+  assert failed.value.decoder == 'pillow' and 'FileNotFoundError' in failed.value.error
+  from PIL import Image
+  import numpy as np
+  Image.fromarray(np.random.default_rng(0).integers(0, 255, (200, 200, 3), dtype=np.uint8)).save(tmp_path / 'whole.png')
+  (tmp_path / 'truncated.png').write_bytes((tmp_path / 'whole.png').read_bytes()[:5000])
+  with pytest.raises(thumbnails.DecodeFailed):
+    thumbnails.make_thumbnail(str(tmp_path / 'truncated.png'), 64)
   (tmp_path / 'broken.mp4').write_bytes(b'not a video')
-  assert thumbnails.make_thumbnail(str(tmp_path / 'broken.mp4'), 64) is None
+  try:
+    import av  # noqa: F401
+  except ImportError:
+    assert thumbnails.make_thumbnail(str(tmp_path / 'broken.mp4'), 64) is None
+  else:
+    with pytest.raises(thumbnails.DecodeFailed):
+      thumbnails.make_thumbnail(str(tmp_path / 'broken.mp4'), 64)
+
+
+def test_a_failing_decoder_is_tried_again_alone(tmp_path, monkeypatch):
+  """Out of memory with other decodes: tried again alone, and it works. Failing alone too: DecodeFailed, not None"""
+  from PIL import Image
+  (tmp_path / 'a.raw').write_bytes(b'\x01' * 100)
+  calls = []
+  def flaky(path, size):
+    calls.append(thumbnails.alone.locked())
+    if len(calls) == 1:
+      raise MemoryError()
+    return Image.new('RGB', (size, size))
+  monkeypatch.setattr(thumbnails, 'site_decoders', lambda: (('raw', flaky),))
+  assert decoded(thumbnails.make_thumbnail(str(tmp_path / 'a.raw'), 64)).size == (64, 64)
+  assert calls == [False, True]
+  def broken(path, size):
+    raise ValueError("bad header\nmore lines")
+  monkeypatch.setattr(thumbnails, 'site_decoders', lambda: (('raw', broken),))
+  with pytest.raises(thumbnails.DecodeFailed) as failed:
+    thumbnails.make_thumbnail(str(tmp_path / 'a.raw'), 64)
+  assert (failed.value.decoder, failed.value.error) == ('raw', 'ValueError: bad header')
+  assert not thumbnails.alone.locked()
+
+
+def test_big_files_are_decoded_one_at_a_time(tmp_path, monkeypatch):
+  from PIL import Image
+  (tmp_path / 'big.raw').write_bytes(b'\x01' * 2000)
+  monkeypatch.setattr(thumbnails, 'BIG_FILE_BYTES', 1000)
+  calls = []
+  def decoder(path, size):
+    calls.append(thumbnails.alone.locked())
+    return Image.new('RGB', (size, size))
+  monkeypatch.setattr(thumbnails, 'site_decoders', lambda: (('raw', decoder),))
+  thumbnails.make_thumbnail(str(tmp_path / 'big.raw'), 64)
+  assert calls == [True]
+  # another big one waits for its turn, then gives up: Busy, the web app asks again
+  with thumbnails.alone:
+    with pytest.raises(thumbnails.Busy):
+      thumbnails.make_thumbnail(str(tmp_path / 'big.raw'), 64, wait_s=0.05)
 
 
 def test_site_decoders_come_first(tmp_path, monkeypatch):
@@ -158,6 +213,28 @@ def test_thumbnails_are_kept_on_disk(disk, monkeypatch):
   assert made[-2:] == [('/a.png', 256), ('/a.raw', 256)]
   # no temporary files left
   assert not list(disk.root.rglob('*.tmp'))
+
+
+def test_decoder_failures_are_remembered_a_few_minutes(disk, monkeypatch):
+  """Not like "no decoder reads it" (a day): it's often the server's state (memory), not the file's"""
+  import os, time
+  monkeypatch.setattr(thumbnails, 'site_decoders', lambda: ())
+  made = []
+  def failing(path, size):
+    made.append(size)
+    raise thumbnails.DecodeFailed('raw', 'out of memory')
+  monkeypatch.setattr(thumbnails, 'make_thumbnail', failing)
+  for _ in range(2):
+    with pytest.raises(thumbnails.DecodeFailed) as failed:
+      thumbnails.thumbnail_of('/a.raw', 1, 256)
+    assert (failed.value.decoder, failed.value.error) == ('raw', 'out of memory')
+  assert made == [256]
+  file = disk.key('/a.raw', 1, 256)
+  old = time.time() - disk.FAILED_TTL_S - 1
+  os.utime(file, (old, old))
+  monkeypatch.setattr(thumbnails, 'make_thumbnail', lambda path, size: b'jpeg')
+  assert thumbnails.thumbnail_of('/a.raw', 1, 256) == b'jpeg'
+  assert disk.get(file) == (True, b'jpeg')
 
 
 def test_files_no_decoder_reads_are_tried_again_a_day_later(disk, monkeypatch):

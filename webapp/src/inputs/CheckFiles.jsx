@@ -1,7 +1,7 @@
 // "Check files": whether the files of the inputs the Inputs page's filters match are still there. The server marks
 // those missing (only when their folder is reachable: an unmounted folder isn't deleted files) and clears those found
 // again, a chunk of inputs per request (backend/input_files.py): we ask for the next until it's done, and say what it
-// found. The page then hides the inputs marked (its `missing` filter).
+// found. The page then hides the inputs marked (its `missing` filter), and those in folders it found unmounted (`unreachable`).
 import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button, Callout, Classes, Intent } from "@blueprintjs/core";
@@ -40,7 +40,7 @@ export const useCheckFiles = (project, filters) => {
         controller.current = null;
       }
       // what it marked or cleared shows (and is counted) now, even when it stopped halfway
-      if (total && (total.marked || total.cleared)) queryClient.invalidateQueries({ queryKey: ['inputs', project] });
+      if (total && (total.marked || total.cleared || total.hidden_folders || total.folders_back)) queryClient.invalidateQueries({ queryKey: ['inputs', project] });
     }
   };
   const cancel = () => {
@@ -87,7 +87,7 @@ export const CheckFilesStatus = ({ check, onShowMissing }) => {
     {result.unknown > 0 && <p style={{ margin: '0 0 4px' }}>
       {plural(result.unknown, 'input')} not checked: {result.unreachable.length > 0 ? 'their folder looks unmounted (it is empty or gone), or you can’t read them, e.g. ' : 'you can’t read them.'}
       {result.unreachable.map((u, i) => <span key={u.folder}>{i > 0 && ', '}<code style={{ wordBreak: 'break-all' }}>{u.folder}</code> ({u.count.toLocaleString()})</span>)}
-      {result.unreachable.length > 0 && '. They are not hidden: check again once the folder is mounted.'}
+      {result.unreachable.length > 0 && '. They are hidden (“not on the server”), but in your own home folder, until the folder is mounted: they show again by themselves.'}
     </p>}
     <div style={{ display: 'flex', gap: 4 }}>
       {result.missing > 0 && <Button variant="minimal" size="small" text="Show only the missing ones" onClick={() => { onShowMissing?.(); dismiss(); }}/>}

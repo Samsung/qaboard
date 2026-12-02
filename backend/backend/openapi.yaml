@@ -1379,6 +1379,7 @@ paths:
         - {name: database, in: query, description: Only the inputs of this database., schema: {type: string}}
         - {name: live, in: query, description: "`1` (default): hides the inputs whose runs were all deleted (inputs added without runs stay). `0`: all.", schema: {type: string, enum: ["0", "1"], default: "1"}}
         - {name: missing, in: query, description: "The inputs whose file the server found missing (`file_missing_since`): `hide` them (default), `show` them, or `only` them.", schema: {type: string, enum: [hide, show, only], default: hide}}
+        - {name: unreachable, in: query, description: "The inputs not on the server: in no folder it reads (storage, data folders), or in a folder it found unmounted. Those in the caller's home folder (`QABOARD_HOME_FOLDERS`) never are. `show` them (default: scripts may run where the files are), `hide` them (the web app), or `only` them.", schema: {type: string, enum: [show, hide, only], default: show}}
         - {name: sort, in: query, description: "`last_run`: the latest used first (default). `first_run`: the latest first used or added first. `runs`: the most runs first. `path`, `path_desc`: by full path. `name`: by file name. `meta:<key>`, `meta_desc:<key>`: by a key of the metadata, numbers (also written as text) in their order, then text, the inputs without the key last.", schema: {type: string, default: last_run}, example: "meta_desc:iso"}
         - {name: facets, in: query, description: "`1`: count `total`, `databases`, `folders` and `metadata`. Default: on the first page only. `folders`: `total`, `root`, `location`, `here` and `folders` only (`databases` and `metadata` are null): cheaper, for a tree that asks for the folders of each folder it opens. `metadata`: all but `folders` and `here`. With `folders` or `metadata`, `inputs` is empty: the counts only. Counting reads every matching input (its metadata is the slowest): clients that show the inputs first ask for pages with `0`, and for the counts apart.", schema: {type: string, enum: ["0", "1", folders, metadata]}}
         - {name: fields, in: query, description: "`id`: only the ids of every input that matches, not a page (see above).", schema: {type: string, enum: [id]}}
@@ -1398,6 +1399,7 @@ paths:
                   inputs: {type: array, items: {$ref: "#/components/schemas/Input"}}
                   total: {type: [integer, "null"], description: "How many inputs match the filters (null without facets, or with `fields=id` when `too_many`)."}
                   missing: {type: [integer, "null"], description: "How many inputs match the other filters and have a missing file, shown or not (null without facets)."}
+                  offline: {type: [integer, "null"], description: "How many inputs match the other filters and are not on the server (see `unreachable`), shown or not (null without facets)."}
                   databases:
                     type: [array, "null"]
                     items: {type: object, properties: {database: {type: string}, count: {type: integer}}}
@@ -1540,6 +1542,8 @@ paths:
                   found: {type: integer}
                   missing: {type: integer}
                   unknown: {type: integer, description: "Not checked: their folder looks unmounted, or you can't read them."}
+                  hidden_folders: {type: integer, description: "Folders newly found unmounted: their inputs are not on the server (`unreachable`)."}
+                  folders_back: {type: integer, description: "Folders found unmounted before that are back."}
                   marked: {type: integer, description: "Newly marked missing."}
                   cleared: {type: integer, description: "Found again."}
                   after: {type: integer}
@@ -1612,7 +1616,9 @@ paths:
       description: >-
         A JPEG at most `size` pixels wide and high, cached. Images Pillow opens, the first frame of videos, and the
         formats the server's site decoders read. `404` (`no_thumbnail`) when none reads it, `missing_file` when the
-        file is gone. The input must be one the project sees (like `GET /inputs/{input_id}`: its runs, or those of
+        file is gone, `unreachable` (with `folder`) when the server doesn't see its folder (not mounted). `422`
+        (`thumbnail_failed`, with `decoder`) when a decoder that reads the format failed on this file (out of memory, a
+        corrupt file): tried again a few minutes later. The input must be one the project sees (like `GET /inputs/{input_id}`: its runs, or those of
         its subprojects you can read, used it, or a collection it sees has it), else `404` (`input_not_found`), and
         you need to be able to read the file, like in the file browser. Without `project`, `400`.
       parameters:

@@ -25,13 +25,20 @@ next to the inputs (they're read-only and belong to others), nor on users' quota
 Without a writable folder, the grid's sizes (up to CACHED_MAX_SIZE) are cached for a day in the hybrid cache (per
 thread, then Redis: bound it with `maxmemory` and `maxmemory-policy allkeys-lru`), and the viewer's aren't.
 At most MAX_DECODES thumbnails are made at a time per process (Busy after DECODE_WAIT_S seconds: the API answers 503),
-plus one in the background for inputs just added (warm()).
+plus one in the background for inputs just added (warm()). Big files (BIG_FILE_BYTES: a 200 MP raw is 400 MB, and
+~1-2 GB once decoded) are made one at a time per process: four at once ran the server out of memory.
+
+"No decoder reads this file" (every decoder returned None, or Pillow didn't recognize it) and "a decoder failed on it"
+(it raised: out of memory, a corrupt or truncated file, a bug in a site decoder) are two answers: DecodeFailed for the
+second. A failure is tried again once, alone (no other decode in the process), then remembered for FAILED_TTL_S
+only: it is often the server's state, not the file's, and must not read as "this format has no preview" for a day.
 Callers check that the user can read the file (api/inputs.py, with api/files.readable_file).
 """
 import io
 import os
 import time
 import hashlib
+import logging
 import threading
 from pathlib import Path
 from functools import lru_cache
@@ -41,6 +48,7 @@ from qaboard.site_config import site_entry_points
 
 from .hybrid_cache import hybrid_cache
 
+logger = logging.getLogger(__name__)
 
 JPEG_QUALITY = 85
 VIDEO_EXTENSIONS = {'.mp4', '.mov', '.avi', '.mkv', '.webm', '.m4v', '.mpg', '.mpeg', '.wmv', '.flv', '.ts', '.mts', '.m2ts', '.3gp', '.ogv'}
@@ -54,10 +62,30 @@ MAX_PIXELS = 400_000_000
 MAX_DECODES = int(os.environ.get('QABOARD_THUMBNAIL_DECODES', '4'))
 DECODE_WAIT_S = 5.0
 decodes = threading.BoundedSemaphore(MAX_DECODES)
+# Files at least this big are decoded one at a time per process (`alone`), and failures are tried again there
+BIG_FILE_BYTES = int(float(os.environ.get('QABOARD_THUMBNAIL_BIG_FILE_MB', '64')) * 1024 ** 2)
+alone = threading.Lock()
 
 
 class Busy(Exception):
   """Too many thumbnails are being made: try again later"""
+
+
+class DecodeFailed(Exception):
+  """A decoder that reads the file failed on it (it raised), and none made the thumbnail: `decoder`, `error`"""
+  def __init__(self, decoder: str, error: str):
+    super().__init__(f"{decoder}: {error}")
+    self.decoder = decoder
+    self.error = error
+
+
+def describe_error(e: BaseException) -> str:
+  """A short message for users and logs: the exception's type, and its message, at most 300 characters"""
+  if isinstance(e, MemoryError):
+    return "out of memory"
+  message = str(e).strip().splitlines()[0] if str(e).strip() else ''
+  text = f"{type(e).__name__}: {message}" if message else type(e).__name__
+  return text[:300]
 
 
 @lru_cache(maxsize=None)
@@ -92,7 +120,10 @@ def with_pillow(path: str, size: int):
 def with_av(path: str, size: int):
   if extension(path) not in VIDEO_EXTENSIONS:
     return None
-  import av
+  try:
+    import av
+  except ImportError:
+    return None  # not installed: no decoder reads videos
   with av.open(path) as container:
     for frame in container.decode(video=0):
       return frame.to_image()
@@ -197,23 +228,57 @@ def from_pixels(pixels, meta=None, size: int = 256):
   return Image.fromarray(_stretch(rgb, 0 if black is not None else None, 1 / 2.2))
 
 
+def is_big(path: str) -> bool:
+  try:
+    return os.stat(path).st_size >= BIG_FILE_BYTES
+  except OSError:
+    return False
+
+
 def make_thumbnail(path: str, size: int, wait_s: Optional[float] = None) -> Optional[bytes]:
-  """A JPEG at most size x size, or None if no decoder reads the file. Raises Busy if it can't start within wait_s seconds."""
-  if not decodes.acquire(timeout=DECODE_WAIT_S if wait_s is None else wait_s):
+  """
+  A JPEG at most size x size, or None if no decoder reads the file. Raises Busy if it can't start within wait_s
+  seconds, DecodeFailed if a decoder failed on it, again when tried alone.
+  """
+  wait = DECODE_WAIT_S if wait_s is None else wait_s
+  big = is_big(path)
+  try:
+    return _decode_with(path, size, wait, by_itself=big)
+  except DecodeFailed as e:
+    if big:
+      raise
+    logger.info("thumbnail of %s failed (%s): trying again alone", path, e)
+    return _decode_with(path, size, wait, by_itself=True)
+
+
+def _decode_with(path: str, size: int, wait: float, by_itself: bool) -> Optional[bytes]:
+  """decode_thumbnail in a slot of `decodes`, and with `by_itself` holding `alone` too (always taken first: no deadlock)"""
+  if by_itself and not alone.acquire(timeout=wait):
     raise Busy()
   try:
-    return decode_thumbnail(path, size)
+    if not decodes.acquire(timeout=wait):
+      raise Busy()
+    try:
+      return decode_thumbnail(path, size)
+    finally:
+      decodes.release()
   finally:
-    decodes.release()
+    if by_itself:
+      alone.release()
 
 
 def decode_thumbnail(path: str, size: int) -> Optional[bytes]:
+  """A JPEG, None when no decoder reads the file, or DecodeFailed when one that reads it failed (and none made it)"""
+  from PIL import UnidentifiedImageError
+  failed: Optional[DecodeFailed] = None
   for name, decode in decoders():
     try:
       image = decode(path, size)
-    except Exception as e:
-      if name not in ('pillow', 'av'):
-        print(f"WARNING: the thumbnail decoder {name} failed on {path}: {e}")
+    except UnidentifiedImageError:
+      continue  # Pillow doesn't read this format
+    except (Exception, MemoryError) as e:
+      logger.warning("the thumbnail decoder %s failed on %s: %s", name, path, describe_error(e))
+      failed = failed or DecodeFailed(name, describe_error(e))
       continue
     if image is None:
       continue
@@ -223,9 +288,12 @@ def decode_thumbnail(path: str, size: int) -> Optional[bytes]:
       buffer = io.BytesIO()
       image.save(buffer, format='JPEG', quality=JPEG_QUALITY, optimize=True)
       return buffer.getvalue()
-    except Exception as e:
-      print(f"WARNING: could not make a thumbnail of {path} with {name}: {e}")
+    except (Exception, MemoryError) as e:
+      logger.warning("could not make a thumbnail of %s with %s: %s", path, name, describe_error(e))
+      failed = failed or DecodeFailed(name, describe_error(e))
       continue
+  if failed is not None:
+    raise failed
   return None
 
 
@@ -248,9 +316,12 @@ class DiskCache:
   """
   Thumbnails as files: <root>/<2 hex>/<sha1>.jpg. Written atomically (a temporary file, then rename), so concurrent
   processes and readers never see half a file. An empty file: no decoder reads it, believed for NEGATIVE_TTL_S.
+  A file starting with FAILED: a decoder failed on it (DecodeFailed, its message follows), believed for FAILED_TTL_S.
   Hits refresh the file's mtime at most once a day: pruning removes the least recently used first.
   """
   NEGATIVE_TTL_S = 24 * 3600
+  FAILED_TTL_S = 15 * 60
+  FAILED = b'\x00qaboard-thumbnail-failed\n'
   TOUCH_EVERY_S = 24 * 3600
   PRUNE_EVERY_WRITES = 500
   PRUNE_EVERY_S = 3600
@@ -269,7 +340,7 @@ class DiskCache:
     return self.root / digest[:2] / f"{digest}.jpg"
 
   def get(self, file: Path):
-    """(True, bytes or None) on a hit, (False, None) on a miss"""
+    """(True, bytes, None or a DecodeFailed) on a hit, (False, None) on a miss"""
     try:
       stat = file.stat()
     except OSError:
@@ -281,6 +352,11 @@ class DiskCache:
       data = file.read_bytes()
     except OSError:
       return False, None
+    if data.startswith(self.FAILED):
+      if now - stat.st_mtime >= self.FAILED_TTL_S:
+        return False, None
+      decoder, _, error = data[len(self.FAILED):].decode('utf-8', 'replace').partition('\n')
+      return True, DecodeFailed(decoder, error)
     if now - stat.st_mtime > self.TOUCH_EVERY_S:
       try:
         os.utime(file)
@@ -288,7 +364,10 @@ class DiskCache:
         pass
     return True, data
 
-  def put(self, file: Path, data: Optional[bytes]):
+  def put(self, file: Path, data):
+    """`data`: the JPEG, None (no decoder reads it) or a DecodeFailed"""
+    if isinstance(data, DecodeFailed):
+      data = self.FAILED + f"{data.decoder}\n{data.error}".encode('utf-8', 'replace')
     try:
       file.parent.mkdir(parents=True, exist_ok=True)
       temporary = file.with_name(f"{file.name}.{os.getpid()}.{threading.get_ident()}.tmp")
@@ -393,16 +472,24 @@ def _warm_one(path: str, size: int):
     stat = os.stat(path)
     file = cache.key(path, stat.st_mtime_ns, size)
     if not cache.get(file)[0]:
-      cache.put(file, decode_thumbnail(path, size))
+      # big files wait for their turn, like the requests' (alone), but never for a slot of `decodes`
+      if is_big(path):
+        with alone:
+          cache.put(file, decode_thumbnail(path, size))
+      else:
+        cache.put(file, decode_thumbnail(path, size))
   except Exception:
-    pass  # missing, unreadable: shown as a placeholder, tried again when asked
+    pass  # missing, unreadable, a decoder failed: tried again when asked (failures aren't remembered from here)
   finally:
     with _warming_lock:
       _warming["queued"] -= 1
 
 
 def thumbnail_of(path: str, mtime_ns: int, size: int) -> Optional[bytes]:
-  """A JPEG of the file at its version mtime_ns, or None: kept on disk, else cached up to CACHED_MAX_SIZE"""
+  """
+  A JPEG of the file at its version mtime_ns, or None (no decoder reads it): kept on disk, else cached up to
+  CACHED_MAX_SIZE. Raises Busy, or DecodeFailed (remembered on disk for FAILED_TTL_S, not cached without the disk).
+  """
   cache = disk_cache()
   if cache is None:
     if size <= CACHED_MAX_SIZE:
@@ -411,7 +498,13 @@ def thumbnail_of(path: str, mtime_ns: int, size: int) -> Optional[bytes]:
   file = cache.key(path, mtime_ns, size)
   hit, data = cache.get(file)
   if hit:
+    if isinstance(data, DecodeFailed):
+      raise data
     return data
-  data = make_thumbnail(path, size)
+  try:
+    data = make_thumbnail(path, size)
+  except DecodeFailed as e:
+    cache.put(file, e)
+    raise
   cache.put(file, data)
   return data
