@@ -46,7 +46,8 @@ with redirect_std_streams(sys.argv[1]):
   subprocess.run([sys.executable, '-c', 'import os, sys; os.write(1, b"child stdout\\n"); os.write(2, b"child stderr\\n"); print("child isatty", sys.stdout.isatty())'])
   if len(sys.argv) > 2:
     # left running in the background, it keeps the pipe open
-    subprocess.Popen(['sleep', '30'])
+    # a duration of its own: the test stops it by name, and must not stop other tests' `sleep 30`
+    subprocess.Popen(['sleep', '30.0125'])
   start = time.time()
 # after the block, sys.stdout buffers whole blocks again when it isn't a terminal
 print('not in the log', flush=True)
@@ -120,7 +121,7 @@ class TestTeeFileDescriptors(unittest.TestCase):
         self.run_script(tmp, out, err_file, 'background')
       duration = float(err.read_text().split('exited the block in')[-1])
       self.assertLess(duration, 5)
-      subprocess.run(['pkill', '-f', '^sleep 30$'])
+      subprocess.run(['pkill', '-f', r'^sleep 30\.0125$'])
 
 
 class TestFileInfo(unittest.TestCase):
