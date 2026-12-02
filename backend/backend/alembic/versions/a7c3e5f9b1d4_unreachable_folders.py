@@ -18,7 +18,14 @@ branch_labels = None
 depends_on = None
 
 
+def has_table(table):
+  return sa.inspect(op.get_bind()).has_table(table)
+
+
 def upgrade():
+  # the app creates the tables its models have (Base.metadata.create_all), maybe before this ran
+  if has_table('unreachable_folders'):
+    return
   op.create_table(
     'unreachable_folders',
     sa.Column('folder', sa.Text(), primary_key=True),
@@ -28,4 +35,4 @@ def upgrade():
 
 
 def downgrade():
-  op.drop_table('unreachable_folders')
+  op.execute("DROP TABLE IF EXISTS unreachable_folders")
