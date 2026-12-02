@@ -95,7 +95,11 @@ def bucket(export_api, monkeypatch):
 
   server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
   threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
-  monkeypatch.setenv('NO_PROXY', '127.0.0.1')
+  # Not through a proxy: corporate ones answer for loopback themselves (400). requests reads `no_proxy` before
+  # `NO_PROXY`, so setting one isn't enough when CI sets the other
+  for name in ('http_proxy', 'https_proxy', 'all_proxy', 'no_proxy'):
+    monkeypatch.delenv(name, raising=False)
+    monkeypatch.delenv(name.upper(), raising=False)
   the_bucket = SimpleNamespace(url='s3://team-results/qaboard/', name='team-results')
 
   def list_objects(bucket, prefix, delimiter=None, limit=100_000):
