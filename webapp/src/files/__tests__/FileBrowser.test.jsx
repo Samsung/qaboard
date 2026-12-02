@@ -4,13 +4,11 @@
  */
 import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import { HotkeysProvider } from '@blueprintjs/core';
-import { QueryClientProvider } from '@tanstack/react-query';
 import copy from 'copy-to-clipboard';
 
 import FileBrowser from '../FileBrowser';
 import { navigateTo, signInUrl } from '../api';
 import { setPathMappings } from '../../utils/paths';
-import { makeQueryClient } from '../../test-utils';
 
 vi.mock('copy-to-clipboard', () => ({ default: vi.fn(() => true) }))
 vi.mock('../../toaster', () => ({ toaster: { show: vi.fn() } }))
@@ -79,7 +77,7 @@ const makeServer = () => {
 
 const renderAt = url => {
   window.history.replaceState({}, '', url)
-  return render(<QueryClientProvider client={makeQueryClient()}><HotkeysProvider><FileBrowser/></HotkeysProvider></QueryClientProvider>)
+  return render(<HotkeysProvider><FileBrowser/></HotkeysProvider>)
 }
 
 const rowNames = () => screen.getAllByRole('row').slice(1).map(row => row.querySelector('.fb-name')?.textContent).filter(Boolean)

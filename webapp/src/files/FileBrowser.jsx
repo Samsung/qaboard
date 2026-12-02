@@ -29,12 +29,12 @@ import { ThemeButton } from "../components/ThemeButton";
 import { toaster } from "../toaster";
 import { copyText } from "../utils/clipboard";
 import { setPathMappings } from "../utils/paths";
-import { fetchAccess, fetchJson, fetchListing, fetchRun, runAction, signOut, signInUrl, navigateTo } from "./api";
+import { fetchAccess, fetchAppName, fetchJson, fetchListing, fetchRun, runAction, signOut, signInUrl, navigateTo } from "./api";
 import {
   baseName, breadcrumbs, filterEntries, formatAbsoluteTime, formatRelativeTime, formatSize, formatSummary, iconName,
   joinPath, linuxPath, parentPath, parseLocation, pathFromUrl, sortEntries, summarize, urlFromPath, windowsPath,
 } from "./logic";
-import { useAppPageTitle } from "../pageTitle"
+import { usePageTitle, app_title } from "../pageTitle"
 
 
 const theme_icons = { system: <DesktopIcon/>, light: <FlashIcon/>, dark: <MoonIcon/> };
@@ -169,7 +169,10 @@ export default function FileBrowser() {
     return () => { cancelled = true }
   }, [path, reloads, getListing])
 
-  useAppPageTitle(baseName(path) || '/')
+  // a page of its own, without the app's queries: it asks the server's name once
+  const [app_name, setAppName] = useState('QA-Board')
+  useEffect(() => { fetchAppName().then(setAppName) }, [])
+  usePageTitle(app_title(app_name, baseName(path) || '/'))
 
   // Navigation without reloading the page
   const navigate = useCallback((to, { focus = null } = {}) => {

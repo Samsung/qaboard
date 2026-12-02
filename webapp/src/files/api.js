@@ -88,3 +88,14 @@ export const runAction = async (action, id) => {
   })
   if (!response.ok) throw await readError(response)
 }
+
+// What the server is called (web.app_name), for the tab's title: QA-Board when it doesn't say
+export const fetchAppName = async () => {
+  try {
+    const response = await fetch('/api/v1/config', { credentials: 'same-origin' })
+    const config = response.ok ? await response.json() : null
+    return typeof config?.app_name === 'string' && config.app_name ? config.app_name : 'QA-Board'
+  } catch {
+    return 'QA-Board'
+  }
+}
