@@ -10,12 +10,19 @@ it hides inputs whose runs were all deleted, not inputs that are waiting for the
 Functions take the list of projects in scope (a project and the subprojects the user can read): the callers check
 who can read what. Nothing here commits: the API does.
 """
+import copy
 import datetime
+import logging
 import math
 from typing import Dict, Iterable, List, Optional, Sequence, Union
 
 from .hybrid_cache import hybrid_cache, redis_client, redis_available, redis_failed
 from .input_collections import like_escape, MAX_RUNS
+# NUMERIC_TEXT: text the facets and the web app's ranges read as a number; METADATA_TYPES: input_metadata.type
+from .metadata_sync import NUMERIC_TEXT, METADATA_TYPES, MAX_VALUE_LENGTH
+
+
+logger = logging.getLogger(__name__)
 
 
 def execute(sql: str, params: dict):
@@ -407,6 +414,8 @@ class InputFilters:
     self.own = sorted(set(own or []))
     self.metadata = dict(metadata or {})
     self.meta_keys = list(self.metadata)
+    # whether `m` has a column `passes` (matches_sql): its bit i set when the input passes the i-th key's filter
+    self.m_passes = False
 
   def key(self) -> str:
     """The filters as JSON, e.g. to cache what they match (from_key gives them back)"""
@@ -467,7 +476,13 @@ class InputFilters:
     return [f"{alias}.database = :database"] if self.database else []
 
   def in_metadata(self, alias: str = 'ti') -> List[str]:
-    """The metadata filters: every key, any of its values, or a number in its range"""
+    """The metadata filters: every key, any of its values, or a number in its range; and `only`, `exclude`"""
+    return self.in_keys(alias) + self.in_matches(alias)
+
+  def in_keys(self, alias: str = 'ti') -> List[str]:
+    """A clause per metadata filter, in the order of `meta_keys`; on `m` with `m_passes`, one for them all"""
+    if alias == 'm' and self.m_passes:
+      return [f"m.passes = {(1 << len(self.meta_keys)) - 1}"] if self.meta_keys else []
     meta = f"{alias}.meta" if alias == 'm' else metadata_sql(alias)
     clauses, p = [], self.prefix
     for i, key in enumerate(self.meta_keys):
@@ -485,10 +500,14 @@ class InputFilters:
       bounds = [f"{number} {op} CAST(:{p}_{bound}_{i} AS numeric)"
                 for bound, op in (('min', '>='), ('max', '<=')) if wanted.get(bound) is not None]
       clauses.append(" AND ".join(bounds) if bounds else f"{number} IS NOT NULL")
+    return clauses
+
+  def in_matches(self, alias: str = 'ti') -> List[str]:
+    """`only` and `exclude`"""
+    meta = f"{alias}.meta" if alias == 'm' else metadata_sql(alias)
     from .input_collections import META, FULL_PATH, PATH
     full = f"{alias}.full_path" if alias == 'm' else full_path_sql(alias)
-    clauses += [sql.replace(META, meta).replace(FULL_PATH, full).replace(PATH, f"{alias}.path") for sql in self.matches]
-    return clauses
+    return [sql.replace(META, meta).replace(FULL_PATH, full).replace(PATH, f"{alias}.path") for sql in self.matches]
 
   def in_files(self, alias: str = 'ti', missing: bool = True, reach: bool = True) -> List[str]:
     """Whether the server found their file missing (`missing`), whether it sees their folder (`reach`)"""
@@ -522,16 +541,14 @@ class InputFilters:
     """All the filters but the search: folder, database, metadata, missing and unreachable files (unless not `files`)"""
     return self.in_folder(alias) + self.in_database(alias) + self.in_metadata(alias) + (self.in_files(alias) if files else [])
 
+  def passes_sql(self) -> str:
+    """On `ti`: which metadata filters the input passes, bit i for the i-th key's (m.passes)"""
+    return " + ".join(f"(CASE WHEN {clause} THEN {1 << i} ELSE 0 END)" for i, clause in enumerate(self.in_keys('ti'))) or "0"
+
   def but(self, **changes) -> 'InputFilters':
     """The same filters, with some changed (e.g. `missing='show'`)"""
     import json
     return InputFilters(**{**json.loads(self.key()), **changes})
-
-
-# Text the facets and the web app's ranges read as a number ("800", " 1e-3 ", "-0.5"), as YAML and CSVs often give them.
-# The stored metadata doesn't change. Exponents of 1-3 digits: PostgreSQL's numeric can't hold "1e999999".
-# Not NaN, Infinity, "1,000" or hex. Batch files' `only: {iso: '>=800'}` still compare JSON numbers only, like `qa batch`.
-NUMERIC_TEXT = r"^\s*[-+]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][-+]?[0-9]{1,3})?\s*$"
 
 
 def numeric_sql(json_value: str, text_value: str) -> str:
@@ -595,11 +612,13 @@ MAX_FOLDERS = 1000
 # metadata facets: keys, values listed per key
 MAX_METADATA_KEYS = 50
 MAX_METADATA_FACET_VALUES = 20
-MAX_METADATA_VALUE_LENGTH = 200
+MAX_METADATA_VALUE_LENGTH = MAX_VALUE_LENGTH
 # numeric keys: their histogram's bins (integers spanning fewer: one bin per integer)
 METADATA_HISTOGRAM_BINS = 20
 # positive numbers spanning at least this ratio (max / min) also get a histogram of log-spaced bins: iso, exposures, lux
 METADATA_LOG_RATIO = 10
+# metadata filters above which the facets are counted in SQL (each is a bit of a bigint, metadata_store)
+MAX_STORE_FILTERS = 62
 
 
 def list_inputs(projects: Sequence[str], filters: InputFilters, sort: str = 'last_run', limit: int = 100, offset: int = 0,
@@ -695,7 +714,7 @@ def metadata_changed(project_id: str):
 def cached_facets(projects: tuple, filters_key: str, with_metadata: bool, with_folders: bool, version: tuple) -> dict:
   """facets_of, cached: the arguments are the key (`version`: facets_version)"""
   filters = InputFilters.from_key(filters_key)
-  return facets_of(scope_sql(projects), query_params(projects, filters), filters, with_metadata, with_folders)
+  return facets_of(scope_sql(projects), query_params(projects, filters), filters, with_metadata, with_folders, version)
 
 
 def matches_sql(scope: str, filters: InputFilters, with_meta: bool = True) -> str:
@@ -703,13 +722,15 @@ def matches_sql(scope: str, filters: InputFilters, with_meta: bool = True) -> st
   WITH s (the scope), m: the inputs the search and live filters keep, once.
   `with_meta` False: without their metadata (NULL), for queries that neither count nor filter by it: reading the
   inputs' JSON is the costly part (60k inputs: ~150 ms of ~250).
+  With `filters.m_passes`, the metadata filters are evaluated here, once per input (m.passes), not in every count.
   """
   meta = metadata_sql() if with_meta else "CAST(NULL AS jsonb)"
+  passes = f", {filters.passes_sql()} AS passes" if filters.m_passes else ""
   return f"""
     WITH s AS ({scope}),
     m AS MATERIALIZED (
       SELECT ti.id, ti.database, ti.path, {full_path_sql()} AS full_path,
-             {meta} AS meta, ti.file_missing_since
+             {meta} AS meta, ti.file_missing_since{passes}
       FROM {SCOPE_INPUTS}
       {where(filters.search())}
     )
@@ -753,12 +774,23 @@ def no_jit():
   execute("SELECT set_config('jit', 'off', true)", {})
 
 
-def facets_of(scope: str, params: dict, filters: InputFilters, with_metadata: bool = True, with_folders: bool = True) -> dict:
+def facets_of(scope: str, params: dict, filters: InputFilters, with_metadata: bool = True, with_folders: bool = True,
+              version: Optional[tuple] = None, memory: bool = True) -> dict:
   """
   The facets in one query: the matches of the search and live filters are read once (the live filter costs one lookup
-  per input in scope), then counted for the total, the folders, the metadata and each filtered key.
+  per input in scope), then counted for the total, the folders, the metadata and each filtered key. The metadata
+  facets are counted in memory (backend/metadata_store.py) when the scope's store can be (`version`: facets_version,
+  if known), else in SQL (metadata_values_sql).
   """
-  reads_meta = with_metadata or bool(filters.meta_keys or filters.matches)
+  original_filters, store = filters, None
+  if memory and with_metadata and len(filters.meta_keys) <= MAX_STORE_FILTERS:
+    from . import metadata_store
+    store = metadata_store.store_of(params['projects'], (version or facets_version(params['projects']))[:4])
+  if filters.meta_keys and len(filters.meta_keys) <= MAX_STORE_FILTERS and (store is not None or not with_metadata):
+    # the metadata filters, evaluated once per input in `m` (the SQL facets' key facets need the metadata itself)
+    filters = copy.copy(filters)
+    filters.m_passes = True
+  reads_meta = bool(filters.matches) or (bool(filters.meta_keys) and not filters.m_passes)
   narrow = filters.narrow('m')
   # bytewise: the common prefix of the smallest and largest paths is that of every path (not with a language's collation)
   columns = [
@@ -784,13 +816,18 @@ def facets_of(scope: str, params: dict, filters: InputFilters, with_metadata: bo
     ]
   extra: dict = {"facet_folder": filters.folder if filters.folder.startswith('/') else ''}
   if with_metadata:
-    columns += [
+    columns.append(
       f"""(SELECT coalesce(json_agg(d), '[]') FROM (
             SELECT m.database, count(*) AS count FROM m {where(filters.in_folder('m') + filters.in_metadata('m') + filters.in_files('m'))}
             GROUP BY m.database ORDER BY count(*) DESC, m.database LIMIT {MAX_DATABASES}
-          ) d) AS databases""",
-      f"(SELECT coalesce(json_agg(r), '[]') FROM (WITH {metadata_values_sql(filters)}) r) AS metadata",
-    ]
+          ) d) AS databases""")
+  if store is not None:
+    # counted in memory (backend/metadata_store.py): the matches, and which metadata filters each passes
+    base = filters.in_folder('m') + filters.in_database('m') + filters.in_matches('m') + filters.in_files('m')
+    passes = "m.passes" if filters.meta_keys else "0"
+    columns.append(f"(SELECT string_agg(m.id || ' ' || {passes}, ' ') FROM m {where(base)}) AS metadata_matches")
+  elif with_metadata:
+    columns.append(f"(SELECT coalesce(json_agg(r), '[]') FROM (WITH {metadata_values_sql(filters)}) r) AS metadata")
     # each filtered key's facet, counted without its own filter, on the same matches
     for i, key in enumerate(filters.meta_keys):
       sql, key_params = key_facet_sql(filters, key, f"k{i}")
@@ -803,7 +840,17 @@ def facets_of(scope: str, params: dict, filters: InputFilters, with_metadata: bo
   location = facets.get('location') or ''
   def folder_of(f):
     return f"{location}/{f['name']}" if location else f"/{f['name']}" if f['absolute'] else f['name']
-  key_facets = {key: (facets.get(f'key_facet_{i}') or [None])[0] for i, key in enumerate(filters.meta_keys)} if with_metadata else {}
+  if store is not None:
+    from .metadata_store import counted
+    try:
+      metadata_rows, key_facets = counted(store, facets.get('metadata_matches'), len(filters.meta_keys), filters.meta_keys)
+    except Exception:
+      # a bug in memory: the SQL facets still answer (once more the matches, ~0.1-0.3 s)
+      logger.exception("could not count the metadata facets in memory: counted in SQL")
+      return facets_of(scope, params, original_filters, with_metadata, with_folders, version, memory=False)
+  else:
+    metadata_rows = facets.get('metadata') or []
+    key_facets = {key: (facets.get(f'key_facet_{i}') or [None])[0] for i, key in enumerate(filters.meta_keys)} if with_metadata else {}
   return {
     "total": int(facets.get('total') or 0),
     # how many inputs match but for their missing file (shown or not, see `missing` in InputFilters)
@@ -815,7 +862,7 @@ def facets_of(scope: str, params: dict, filters: InputFilters, with_metadata: bo
     "here": int(facets.get('here') or 0) if with_folders else None,
     "folders": [{"folder": folder_of(f), "name": f['name'], "count": int(f['count'])} for f in facets.get('folders') or []] if with_folders else None,
     "databases": [{"database": d['database'], "count": int(d['count'])} for d in facets.get('databases') or []] if with_metadata else None,
-    "metadata": metadata_facets(filters, facets.get('metadata') or [], key_facets) if with_metadata else None,
+    "metadata": metadata_facets(filters, metadata_rows, key_facets) if with_metadata else None,
   }
 
 
@@ -830,87 +877,77 @@ def metadata_values_sql(filters: InputFilters, key: bool = False, search: bool =
   values that contain :facet_like. `key_param`: the name of the key's parameter, for several keys in one query.
   """
   clauses = filters.in_folder('m') + filters.in_database('m') + filters.in_metadata('m') + filters.in_files('m')
-  # then, on the distinct values only: their text and their type
-  texts = [f"length(t.value) <= {MAX_METADATA_VALUE_LENGTH}"]
-  if search:
-    texts.append("t.value ILIKE :facet_like ESCAPE '\\'")
   bins = METADATA_HISTOGRAM_BINS
   # integers that span fewer than `bins`: a bin each, [n, n+1)
   few = f"k.integers AND k.max - k.min < {bins}"
-  # Grouped by text and JSON type (`"800"` and `800` apart), both read from jsonb_each's value: on 60k inputs with 7
-  # keys ~380 ms, against 620 ms with jsonb_each_text and a lookup of the type (m.meta -> key), 570 ms grouping by the
-  # jsonb values. One key: read directly, without expanding the others (~10 times less).
-  # Casts to numeric only behind a CASE on v.number: other values never reach them.
+  t = METADATA_TYPES
+  # Counted on input_metadata (a row per input and key, its value's id and JSON type), grouped by the value's id: no
+  # JSON read, no text compared. The values' text and number are read once per distinct value (metadata_values).
+  # Casts: none, metadata_values.number is the value as a numeric when it reads as one.
   # Bins: multiply before dividing, exact on numerics; not width_bucket, whose division rounds before PostgreSQL 14
   # (1 in [0, 3) with 3 bins: 1/3*3 = 0.99..., the first bin).
-  every_key = f"""
-      SELECT e.key, e.value #>> '{{}}' AS value, jsonb_typeof(e.value) AS type, count(*) AS count
-      FROM m CROSS JOIN LATERAL jsonb_each(m.meta) e
-      {where(clauses)} GROUP BY 1, 2, 3
-  """
-  one_key = f"""
-      SELECT CAST(:{key_param} AS text) AS key, m.meta ->> :{key_param} AS value, jsonb_typeof(m.meta -> :{key_param}) AS type, count(*) AS count
-      FROM m {where(clauses + [f"jsonb_exists(m.meta, :{key_param})"])} GROUP BY 2, 3
-  """
+  # The keys are their ids until the last SELECT.
+  one_key = f" AND im.key_id = (SELECT id FROM metadata_keys WHERE key = :{key_param})" if key else ""
+  search_sql = "WHERE d.value ILIKE :facet_like ESCAPE '\\'" if search else ""
   return f"""
-    t AS ({one_key if key else every_key}),
+    c AS (
+      SELECT im.value_id, count(*)::int AS count,
+             bool_or(im.type = {t['string']}) AS text, bool_and(im.type = {t['boolean']}) AS boolean, bool_and(im.type = {t['string']}) AS string
+      FROM m JOIN input_metadata im ON im.test_input_id = m.id{one_key}
+      {where(clauses)} GROUP BY 1
+    ),
     v AS (
-      SELECT t.key, t.value, sum(t.count)::int AS count,
-             bool_and(t.type = 'number' OR (t.type = 'string' AND t.value ~ '{NUMERIC_TEXT}')) AS number,
-             bool_or(t.type = 'string') AS text,
-             bool_and(t.type = 'boolean') AS boolean, bool_and(t.type = 'string') AS string
-      FROM t {where(texts)} GROUP BY t.key, t.value
+      SELECT d.key_id, d.value, c.count, d.number IS NOT NULL AS number, d.number AS num, c.text, c.boolean, c.string
+      FROM c JOIN metadata_values d ON d.id = c.value_id {search_sql}
     ),
     k AS (
-      SELECT key, sum(count)::int AS count, count(*)::int AS distinct,
-             CASE WHEN bool_and(number) THEN 'number' WHEN bool_and(boolean) THEN 'boolean'
-                  WHEN bool_and(string) THEN 'string' ELSE 'mixed' END AS type,
-             min(CASE WHEN number THEN value::numeric END) AS min,
-             max(CASE WHEN number THEN value::numeric END) AS max,
-             bool_and(CASE WHEN number THEN value::numeric = trunc(value::numeric) END) AS integers,
-             bool_or(number AND text) AS numbers_as_text
-      FROM v GROUP BY key
-      ORDER BY sum(count) DESC, key LIMIT {MAX_METADATA_KEYS}
+      SELECT x.*, mk.key FROM (
+        SELECT key_id, sum(count)::int AS count, count(*)::int AS distinct,
+               CASE WHEN bool_and(number) THEN 'number' WHEN bool_and(boolean) THEN 'boolean'
+                    WHEN bool_and(string) THEN 'string' ELSE 'mixed' END AS type,
+               min(num) AS min, max(num) AS max,
+               bool_and(CASE WHEN number THEN num = trunc(num) END) AS integers,
+               bool_or(number AND text) AS numbers_as_text
+        FROM v GROUP BY key_id
+      ) x JOIN metadata_keys mk ON mk.id = x.key_id
+      ORDER BY x.count DESC, mk.key LIMIT {MAX_METADATA_KEYS}
     ),
     b AS (
-      SELECT k.key, k.min AS low,
+      SELECT k.key_id, k.min AS low,
              CASE WHEN {few} THEN k.max + 1 ELSE k.max END AS high,
              CASE WHEN {few} THEN (k.max - k.min + 1)::int WHEN k.max > k.min THEN {bins} ELSE 1 END AS bins
       FROM k WHERE k.type = 'number'
     ),
     h AS (
-      SELECT b.key, CASE WHEN NOT v.number THEN NULL
-                         WHEN b.high > b.low THEN least(floor((v.value::numeric - b.low) * b.bins / (b.high - b.low))::int + 1, b.bins)
-                         ELSE 1 END AS bin,
+      SELECT b.key_id, CASE WHEN NOT v.number THEN NULL
+                            WHEN b.high > b.low THEN least(div((v.num - b.low) * b.bins, b.high - b.low)::int + 1, b.bins)
+                            ELSE 1 END AS bin,
              sum(v.count)::int AS count
-      FROM b JOIN v ON v.key = b.key GROUP BY 1, 2
+      FROM b JOIN v ON v.key_id = b.key_id GROUP BY 1, 2
     ),
     hist AS (
-      SELECT key, json_agg(json_build_object('bin', bin, 'count', count) ORDER BY bin) AS histogram FROM h
-      WHERE bin IS NOT NULL GROUP BY key
+      SELECT key_id, json_agg(json_build_object('bin', bin, 'count', count) ORDER BY bin) AS histogram FROM h
+      WHERE bin IS NOT NULL GROUP BY key_id
     ),
     lb AS (
-      SELECT k.key, ln(k.min::float8) AS low, ln(k.max::float8) AS high FROM k
+      SELECT k.key_id, ln(k.min::float8) AS low, ln(k.max::float8) AS high FROM k
       WHERE k.type = 'number' AND k.min > 0 AND k.max >= k.min * {METADATA_LOG_RATIO} AND NOT ({few})
     ),
     lh AS (
-      SELECT lb.key, least(floor((ln(v.value::float8) - lb.low) * {bins} / (lb.high - lb.low))::int + 1, {bins}) AS bin,
+      SELECT lb.key_id, least(floor((ln(v.num::float8) - lb.low) * {bins} / (lb.high - lb.low))::int + 1, {bins}) AS bin,
              sum(v.count)::int AS count
-      FROM lb JOIN v ON v.key = lb.key AND v.number GROUP BY 1, 2
+      FROM lb JOIN v ON v.key_id = lb.key_id AND v.number GROUP BY 1, 2
     ),
     loghist AS (
-      SELECT key, json_agg(json_build_object('bin', bin, 'count', count) ORDER BY bin) AS histogram FROM lh GROUP BY key
-    ),
-    tops AS (
-      SELECT key, json_agg(json_build_object('value', value, 'count', count) ORDER BY count DESC, value) AS values FROM (
-        SELECT v.key, v.value, v.count, row_number() OVER (PARTITION BY v.key ORDER BY v.count DESC, v.value) AS rank FROM v
-        WHERE v.key IN (SELECT key FROM k)
-      ) ranked WHERE rank <= {MAX_METADATA_FACET_VALUES} GROUP BY key
+      SELECT key_id, json_agg(json_build_object('bin', bin, 'count', count) ORDER BY bin) AS histogram FROM lh GROUP BY key_id
     )
     SELECT k.key, k.count, k.distinct, k.type, k.min, k.max, k.integers, k.numbers_as_text, b.low, b.high, b.bins,
-           tops.values, hist.histogram, lb.low AS log_low, lb.high AS log_high, loghist.histogram AS log_histogram
-    FROM k LEFT JOIN b ON b.key = k.key LEFT JOIN tops ON tops.key = k.key LEFT JOIN hist ON hist.key = k.key
-    LEFT JOIN lb ON lb.key = k.key LEFT JOIN loghist ON loghist.key = k.key
+           (SELECT json_agg(json_build_object('value', top.value, 'count', top.count)) FROM (
+              SELECT v.value, v.count FROM v WHERE v.key_id = k.key_id ORDER BY v.count DESC, v.value LIMIT {MAX_METADATA_FACET_VALUES}
+            ) top) AS values,
+           hist.histogram, lb.low AS log_low, lb.high AS log_high, loghist.histogram AS log_histogram
+    FROM k LEFT JOIN b ON b.key_id = k.key_id LEFT JOIN hist ON hist.key_id = k.key_id
+    LEFT JOIN lb ON lb.key_id = k.key_id LEFT JOIN loghist ON loghist.key_id = k.key_id
   """
 
 

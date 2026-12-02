@@ -12,14 +12,19 @@ from types import SimpleNamespace
 import pytest
 
 from backend import input_catalog as catalog
+from backend import metadata_store
 from backend.input_catalog import InputFilters
+from backend.metadata_sync import sync_sql
 
 
 NOW = datetime.datetime(2026, 11, 20, 12, 0, 0)
 
 
-@pytest.fixture
-def db(monkeypatch):
+# the metadata facets, counted in memory (backend/metadata_store.py) or in SQL (input_catalog.metadata_values_sql): the
+# same answers
+@pytest.fixture(params=['memory', 'sql'])
+def db(request, monkeypatch):
+  monkeypatch.setattr(metadata_store, "ENABLED", request.param == 'memory')
   url = os.environ.get('QABOARD_TEST_DATABASE_URL')
   if not url:
     pytest.skip("QABOARD_TEST_DATABASE_URL is not set")
@@ -84,7 +89,17 @@ def db(monkeypatch):
         UNIQUE (collection_id, group_id)
       ) ON COMMIT DROP;
       CREATE UNIQUE INDEX ON collection_pins (collection_id) WHERE group_id IS NULL;
+      CREATE TEMPORARY TABLE metadata_keys (id serial PRIMARY KEY, key text NOT NULL UNIQUE) ON COMMIT DROP;
+      CREATE TEMPORARY TABLE metadata_values (
+        id serial PRIMARY KEY, key_id integer NOT NULL, value text NOT NULL, number numeric, UNIQUE (key_id, value)
+      ) ON COMMIT DROP;
+      CREATE TEMPORARY TABLE input_metadata (
+        test_input_id integer NOT NULL REFERENCES test_inputs (id) ON DELETE CASCADE, key_id integer NOT NULL,
+        value_id integer NOT NULL, type smallint NOT NULL, PRIMARY KEY (test_input_id, key_id) INCLUDE (value_id, type)
+      ) ON COMMIT DROP;
     """)
+    # the triggers that fill input_metadata (backend/metadata_sync.py), on the temporary test_inputs
+    cursor.execute(sync_sql('pg_temp.'))
 
     class Result:
       def __init__(self, rows, rowcount=-1):
@@ -101,6 +116,10 @@ def db(monkeypatch):
     # the live filter, refreshed for every query: tests add runs with SQL, which live_changed() doesn't see. In the
     # test's transaction, rolled back after it
     monkeypatch.setattr(catalog, "ensure_hidden", lambda projects: [catalog.refresh_hidden(p) for p in projects])
+    # the metadata facets' stores (backend/metadata_store.py): this test's, built from its tables. Not shared through
+    # Redis: tests' versions (counts, ids) repeat
+    monkeypatch.setattr(metadata_store, "_stores", {})
+    monkeypatch.setattr(metadata_store, "SHARED", False)
     yield SimpleNamespace(cursor=cursor, connection=connection)
   finally:
     connection.rollback()
@@ -813,3 +832,179 @@ def test_favorites_and_pins(db, inputs, people):
   db.cursor.execute("DELETE FROM group_members WHERE group_id = 6")
   assert catalog.group_ids_of(2) == [5] and catalog.group_ids_of(1) == [] and catalog.group_ids_of(None) == []
   assert catalog.group_exists(6) and not catalog.group_exists(7)
+
+
+# The metadata as rows (backend/metadata_sync.py), and the facets counted in memory (backend/metadata_store.py)
+
+def metadata_rows(cursor, input_id):
+  cursor.execute("""
+    SELECT k.key, v.value, v.number, im.type FROM input_metadata im
+    JOIN metadata_keys k ON k.id = im.key_id JOIN metadata_values v ON v.id = im.value_id
+    WHERE im.test_input_id = %s ORDER BY k.key
+  """, (input_id,))
+  return [(r['key'], r['value'], r['number'], r['type']) for r in cursor.fetchall()]
+
+
+def test_input_metadata_follows_test_inputs(db):
+  from decimal import Decimal
+  c, t = db.cursor, catalog.METADATA_TYPES
+  i = one(c, "INSERT INTO test_inputs (database, path, data) VALUES ('/d', 'a.png', %s) RETURNING id",
+          json.dumps({"metadata": {"iso": 800, "mode": "800", "hdr": True, "nested": {"a": 1}, "list": [1],
+                                   "none": None, "long": "x" * 201, "max": "y" * 200, "exp": " 1e3 "}}))['id']
+  assert metadata_rows(c, i) == [
+    ('exp', ' 1e3 ', Decimal('1E+3'), t['string']), ('hdr', 'true', None, t['boolean']), ('iso', '800', Decimal(800), t['number']),
+    ('list', '[1]', None, t['array']), ('max', 'y' * 200, None, t['string']), ('mode', '800', Decimal(800), t['string']),
+    ('nested', '{"a": 1}', None, t['object']),
+  ]
+  # "800" and 800 are one value of a key
+  c.execute("SELECT count(*) AS n FROM metadata_values v JOIN metadata_keys k ON k.id = v.key_id WHERE k.key = 'iso'")
+  assert c.fetchone()['n'] == 1
+  # updates replace them; other changes leave them
+  c.execute("UPDATE test_inputs SET data = %s WHERE id = %s", (json.dumps({"metadata": {"iso": "800"}}), i))
+  assert metadata_rows(c, i) == [('iso', '800', Decimal(800), t['string'])]
+  c.execute("UPDATE test_inputs SET file_missing_since = now() WHERE id = %s", (i,))
+  assert metadata_rows(c, i) == [('iso', '800', Decimal(800), t['string'])]
+  c.execute("UPDATE test_inputs SET data = '{}' WHERE id = %s", (i,))
+  assert metadata_rows(c, i) == []
+  # inputs added with metadata, and metadata merged into theirs (POST /inputs)
+  c.execute("INSERT INTO projects (id) VALUES ('p')")
+  found = catalog.add_inputs('p', [{"database": "/d", "path": "a.png", "metadata": {"camera": "A"}},
+                                   {"database": "/d", "path": "b.png", "metadata": {"camera": "B", "iso": 100}}], now=NOW)
+  assert [metadata_rows(c, f['id']) for f in found] == [
+    [('camera', 'A', None, t['string'])], [('camera', 'B', None, t['string']), ('iso', '100', Decimal(100), t['number'])],
+  ]
+  # deleted inputs: their rows too
+  c.execute("DELETE FROM input_projects WHERE test_input_id = %s", (found[1]['id'],))
+  c.execute("DELETE FROM test_inputs WHERE id = %s", (found[1]['id'],))
+  assert metadata_rows(c, found[1]['id']) == []
+
+
+def random_metadata(rng, n):
+  """Metadata of every kind the facets read: numbers, text that reads as one, booleans, nested values, ties, long text"""
+  for i in range(n):
+    meta = {}
+    if rng.random() < 0.9:
+      meta['iso'] = rng.choice([50, 100, 200, 400, 800, '800', ' 1600 ', 3200, '3.2e3', 6400])
+    if rng.random() < 0.8:
+      meta['lux'] = round(rng.uniform(0.01, 5000), rng.choice([0, 1, 3]))
+    meta['camera'] = rng.choice('ABCDE')
+    meta['day'] = rng.random() < 0.5
+    if rng.random() < 0.5:
+      meta['gain'] = rng.choice([1, 2, 2.5, 'n/a', None, True])
+    if rng.random() < 0.3:
+      meta['note'] = rng.choice(['x' * 250, f"note {i}", f"note {i % 7}", 'Note', 'note', 'élan', 'Zebra', '_a'])
+    if rng.random() < 0.2:
+      meta['nested'] = rng.choice([{"a": i % 3}, [i % 2], {}])
+    meta['rating'] = rng.randint(1, 5)
+    meta['big'] = rng.choice([10 ** 30, -10 ** 30, 0, 7, '1e-3'])
+    meta['temperature'] = round(rng.uniform(-10, 40), 1)
+    yield meta
+
+
+def test_metadata_facets_in_memory_are_those_of_sql(db, monkeypatch):
+  import random
+  c = db.cursor
+  rng = random.Random(7)
+  for n, meta in enumerate(random_metadata(rng, 300)):
+    i = add_input(c, f'f{n % 3}/{n}.png')
+    c.execute("UPDATE test_inputs SET data = %s WHERE id = %s", (json.dumps({"metadata": meta}), i))
+    add_run(c, 'mix', i)
+  filters = [
+    {}, {'folder': '/data/f1'}, {'tokens': ['1']},
+    {'metadata': {'camera': ['A', 'B']}}, {'metadata': {'iso': {'min': 200, 'max': 1600}, 'camera': ['C']}},
+    {'metadata': {'gain': {'not': ['n/a']}, 'day': ['true']}}, {'metadata': {'nothing': ['x']}},
+    {'metadata': {'lux': {'min': None, 'max': 100}, 'note': {'not': ['note']}, 'rating': ['1', '2']}},
+  ]
+  for f in filters:
+    answers = []
+    for enabled in (True, False):
+      monkeypatch.setattr(metadata_store, "ENABLED", enabled)
+      answers.append(catalog.list_inputs(['mix'], InputFilters(**f), with_page=False))
+    assert answers[0] == answers[1], f
+    assert answers[0]['metadata'], f
+  # what they cover: numbers (some as text, huge ones), text, ties at the 20th value, long text left out
+  facets = {f['key']: f for f in catalog.list_inputs(['mix'], InputFilters(), with_page=False)['metadata']}
+  assert {k: f['type'] for k, f in facets.items()} == {
+    'camera': 'string', 'day': 'boolean', 'rating': 'number', 'big': 'number', 'temperature': 'number', 'iso': 'number',
+    'lux': 'number', 'gain': 'mixed', 'note': 'string', 'nested': 'mixed'}
+  assert facets['iso']['numbers_as_text'] and facets['iso']['log_histogram'] and facets['big']['max'] == 10 ** 30
+  assert facets['note']['distinct'] > 20 and 'x' * 250 not in {v['value'] for v in facets['note']['values']}
+
+
+def test_big_scopes_are_counted_in_sql(db, inputs, monkeypatch):
+  c = db.cursor
+  i = add_input(c, 'big.png')
+  c.execute("UPDATE test_inputs SET data = %s WHERE id = %s", (json.dumps({"metadata": {"iso": 100, "camera": "A"}}), i))
+  add_run(c, 'big', i)
+  monkeypatch.setattr(metadata_store, "MAX_ROWS", 1)
+  facets = catalog.list_inputs(['big'], InputFilters(), with_page=False)['metadata']
+  assert [(f['key'], f['count']) for f in facets] == [('camera', 1), ('iso', 1)]
+  assert [store for _, _, store in metadata_store._stores.values()] == ([None] if metadata_store.ENABLED else [])
+
+
+def test_metadata_facets_follow_changes(db, inputs):
+  c = db.cursor
+  i = add_input(c, 'm.png')
+  c.execute("UPDATE test_inputs SET data = %s WHERE id = %s", (json.dumps({"metadata": {"camera": "A"}}), i))
+  add_run(c, 'm', i)
+  def values():
+    facets = catalog.list_inputs(['m'], InputFilters(), with_page=False)['metadata']
+    return [v['value'] for v in facets[0]['values']]
+  assert values() == ['A']
+  # a run's new metadata (api/outputs.py): the project's generation changes
+  c.execute("UPDATE test_inputs SET data = %s WHERE id = %s", (json.dumps({"metadata": {"camera": "B"}}), i))
+  catalog.metadata_changed('m')
+  assert values() == ['B']
+  # a new input
+  j = add_input(c, 'n.png')
+  c.execute("UPDATE test_inputs SET data = %s WHERE id = %s", (json.dumps({"metadata": {"camera": "C"}}), j))
+  add_run(c, 'm', j)
+  assert values() == ['B', 'C']
+
+
+def test_input_metadata_triggers_scale(db):
+  """Updates of many inputs that don't change their metadata (files marked missing) stay cheap: no join of the triggers' tables"""
+  import time
+  c = db.cursor
+  c.execute("""INSERT INTO test_inputs (database, path, data) SELECT '/s', 'f' || i, json_build_object('metadata', json_build_object('k', i % 7))
+               FROM generate_series(1, 20000) i""")
+  started = time.monotonic()
+  c.execute("UPDATE test_inputs SET file_missing_since = now() WHERE database = '/s'")
+  assert time.monotonic() - started < 10
+  c.execute("SELECT count(*) AS n FROM input_metadata")
+  assert c.fetchone()['n'] == 20000
+
+
+def test_metadata_facets_fall_back_to_sql(db, inputs, monkeypatch):
+  """A store that can't be built (a timeout), or counts that fail: the facets are counted in SQL, in the same transaction"""
+  c = db.cursor
+  for n, camera in enumerate('AAB'):
+    i = add_input(c, f'fb{n}.png')
+    c.execute("UPDATE test_inputs SET data = %s WHERE id = %s", (json.dumps({"metadata": {"camera": camera}}), i))
+    add_run(c, 'fb', i)
+  expected = catalog.list_inputs(['fb'], InputFilters(metadata={'camera': ['A']}), with_page=False)
+  assert [v['count'] for v in expected['metadata'][0]['values']] == [2, 1]
+  if not metadata_store.ENABLED:
+    return
+  def failing(*args):
+    raise RuntimeError("no")
+  rows_sql = metadata_store.ROWS_SQL
+  metadata_store.clear()
+  monkeypatch.setattr(metadata_store, "ROWS_SQL", "SELECT 1/0 AS n")
+  assert catalog.list_inputs(['fb'], InputFilters(metadata={'camera': ['A']}), with_page=False) == expected
+  monkeypatch.setattr(metadata_store, "ROWS_SQL", rows_sql)
+  metadata_store.clear()
+  monkeypatch.setattr(metadata_store, "counted", failing)
+  assert catalog.list_inputs(['fb'], InputFilters(metadata={'camera': ['A']}), with_page=False) == expected
+
+
+def test_stores_kept_are_bounded(db, inputs, monkeypatch):
+  c = db.cursor
+  for project in ('k1', 'k2'):
+    i = add_input(c, f'{project}.png')
+    c.execute("UPDATE test_inputs SET data = %s WHERE id = %s", (json.dumps({"metadata": {"a": 1, "b": 2}}), i))
+    add_run(c, project, i)
+  monkeypatch.setattr(metadata_store, "MAX_ROWS_KEPT", 3)
+  for project in ('k1', 'k2'):
+    assert catalog.list_inputs([project], InputFilters(), with_page=False)['metadata']
+  assert list(metadata_store._stores) == ([('k2',)] if metadata_store.ENABLED else [])

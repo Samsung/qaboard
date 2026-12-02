@@ -25,3 +25,4 @@ from .Collection import *
 from .OAuth import *
 from .Bucket import *
 from .Quota import *
+from .InputMetadata import *

@@ -325,3 +325,29 @@ def test_running_runs_are_pending(alembic):
   # it runs again on a database already fixed
   alembic('stamp', 'a7c9e1b3d5f8')
   alembic('upgrade', 'head')
+
+
+def test_input_metadata_is_backfilled_and_kept(alembic):
+  """c4e6a8b0d2f4: the inputs' metadata as rows (backend/metadata_sync.py), filled, then kept by triggers"""
+  def rows():
+    return sql("""
+      SELECT t.path, k.key, v.value, im.type FROM input_metadata im JOIN test_inputs t ON t.id = im.test_input_id
+      JOIN metadata_keys k ON k.id = im.key_id JOIN metadata_values v ON v.id = im.value_id ORDER BY 1, 2
+    """)
+  alembic('downgrade', 'b9d1f3a5c7e2')
+  assert not sql("SELECT 1 FROM information_schema.tables WHERE table_name = 'input_metadata'")
+  sql("""INSERT INTO test_inputs (database, path, data) VALUES ('/d', 'a.png', '{"metadata": {"iso": 800, "mode": "800"}}'),
+         ('/d', 'b.png', '{"metadata": {"iso": "n/a", "x": null}}'), ('/d', 'c.png', '{}')""")
+  alembic('upgrade', 'head')
+  assert rows() == [('a.png', 'iso', '800', 1), ('a.png', 'mode', '800', 2), ('b.png', 'iso', 'n/a', 2)]
+  sql("""UPDATE test_inputs SET data = '{"metadata": {"iso": 100}}' WHERE path = 'c.png'""")
+  assert rows()[-1] == ('c.png', 'iso', '100', 1)
+  # the app created the tables (and the triggers) before the migration ran: inputs written since are kept, the others filled
+  alembic('downgrade', 'b9d1f3a5c7e2')
+  from backend.database import engine
+  from backend.models import Base
+  Base.metadata.create_all(engine)
+  sql("""INSERT INTO test_inputs (database, path, data) VALUES ('/d', 'd.png', '{"metadata": {"camera": "A"}}')""")
+  assert rows() == [('d.png', 'camera', 'A', 2)]
+  alembic('upgrade', 'head')
+  assert [r[:2] for r in rows()] == [('a.png', 'iso'), ('a.png', 'mode'), ('b.png', 'iso'), ('c.png', 'iso'), ('d.png', 'camera')]

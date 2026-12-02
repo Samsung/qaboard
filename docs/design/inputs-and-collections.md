@@ -209,13 +209,45 @@ without their database.
     | a search token           | 73 / 401     | 180 / 383     | 385 / 523 | 75 / 58    | 80 / 113      | 323 / 305 |
     | a value ticked           | 65 / 328     | 193 / 370     | 433 / 547 | 73 / 52    | 117 / 94      | 390 / 265 |
     | a value and a range      | 70 / 342     | 208 / 400     | 380 / 530 | 71 / 76    | 125 / 130     | 377 / 255 |
-    The first request after the list expires or changes pays ~0.05 s more. What's left is the metadata: expanding
-    and grouping every key and value of the matches (~50 µs per input with 14 keys on PostgreSQL 12, ~25 µs on 16);
-    the web app shows the page and the count first. Tried, no gain: `work_mem` (the sorts fit), `enable_sort = off`,
-    grouping with `COLLATE "C"` (-8% on 12), the keys first then a lookup per key (+30%), and a live set from the
-    scope's batches (a new index `outputs (batch_id, test_input_id)`: 0.1-0.17 s, no faster than the lookups).
-  - The metadata's types and histograms: grouped by `jsonb_each`'s text and type; grouping by the jsonb values cost
-    +50%, by their JSON text (`::text`) +130%.
+    The first request after the list expires or changes pays ~0.05 s more. What was left was the metadata: expanding
+    and grouping every key and value of the matches (~50 µs per input with 14 keys on PostgreSQL 12, ~25 µs on 16).
+    Tried, no gain: `work_mem` (the sorts fit), `enable_sort = off`, grouping with `COLLATE "C"` (-8% on 12), the keys
+    first then a lookup per key (+30%), and a live set from the scope's batches (a new index `outputs (batch_id,
+    test_input_id)`: 0.1-0.17 s, no faster than the lookups). Grouped by `jsonb_each`'s text and type; grouping by
+    the jsonb values cost +50%, by their JSON text (`::text`) +130%.
+  - The metadata facets, then (`backend/benchmarks/inputs/`, same data, median of 9, PostgreSQL 12 / 16):
+    1. The metadata as rows, kept by triggers on `test_inputs` (`backend/metadata_sync.py`): `input_metadata` (an
+       input, a key's id, its value's id, its JSON type), dictionaries of keys and of values (text, and number when it
+       reads as one). Grouped by integer ids, with the keys' ids until the last SELECT, the top 20 values by a bounded
+       sort per key, bins with `div()`: no JSON read, no text grouped. Alone: unfiltered 1.18 s → 0.47 s on 12, a
+       filter 0.30-0.38 s → 0.14-0.24 s; 16 alike. The floor is a lookup per input (~2 µs on 12) in `test_inputs` for
+       the matches, again in `input_metadata` for the facets, and again for each filtered key's facet.
+    2. Counted in memory (`backend/metadata_store.py`): per scope, `input_metadata`'s rows as numpy arrays and what
+       the facets need of each value (its key, text, number as a float and exactly, its rank in the database's
+       collation for ties), built from SQL on a miss, kept while `facets_version` (without the live filter) is the same,
+       at most `FACETS_TTL`, shared by processes through Redis. SQL still says which inputs match, and which metadata
+       filters each passes, in the query that counts the folders; the metadata filters are evaluated once per input in
+       `m` (`m.passes`) instead of in every count. Counting: 8-20 ms. A store: ~6 MB for 20k inputs with 15 keys (~40k
+       distinct values), built in ~0.45 s (12) on a miss; scopes above `MAX_ROWS` (1M rows) are counted in SQL (1.), and so is everything when building or counting fails
+       (in a savepoint), or with `QABOARD_METADATA_STORE=0`. A process keeps 2M rows at most (~40 MB), the oldest go first.
+    3. (precomputed unfiltered counts) not needed.
+
+    | metadata, median ms (PG 12 / 16) | before | after (1. + 2.) | its count+folders, after |
+    |----------------------------------|-------:|----------------:|-------------------------:|
+    | no filter (uncached)             | 1182 / 711 | 102 / 100 | 98 / 82 |
+    | no filter, with a subproject     | 973 / 618  | 107 / 87  |         |
+    | a folder                         | 301 / 178  | 80 / 96   | 72 / 61 |
+    | a search token                   | 313 / 265  | 75 / 76   | 71 / 64 |
+    | a value ticked                   | 379 / 269  | 92 / 85   | 77 / 92 |
+    | a value ticked, with a subproject | 358 / 249 | 125 / 96  |         |
+    | a value and a range              | 313 / 253  | 118 / 89  | 109 / 88 |
+
+    The metadata now costs about what the count and folders cost: what's left is shared, the matches (`m`, ~50 ms of
+    lookups on 12). The tests compare both ways of counting (`test_metadata_facets_in_memory_are_those_of_sql`, every
+    test of `test_input_catalog.py` runs with each), and the benchmark's answers were the same before and after for 48
+    filters and scopes. Writes: inserting 10k inputs with metadata (`POST /inputs`' maximum) 0.2 → 0.9 s on 12 (1.6 s
+    on 16), a run's metadata +2-5 ms; updates that don't change it (files marked missing) cost the same. The
+    migration fills the rows: ~15-30 s per 200k inputs.
 `Collection`: `{id, project, name, description, created_by: {id, user_name, full_name}, updated_by (who saved the latest version), created_at, updated_at,
 archived, latest_version, size, favorite, pinned_for, ref}` (`ref`: `name` or `project:name` when inherited).
 
