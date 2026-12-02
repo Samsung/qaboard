@@ -39,6 +39,10 @@ const messages = {
     title: `You unlinked ${provider ?? 'this sign-in method'}`,
     text: "Sign in another way, then link it again in Settings → Sign-in, or ask an admin.",
   }),
+  account_exists: provider => ({
+    title: "This user name is already taken",
+    text: `A QA-Board account already has the user name ${provider ?? 'this sign-in method'} gives you. If it's yours, sign in the way you usually do, then link ${provider ?? 'it'} in Settings → Sign-in methods; otherwise ask an admin.`,
+  }),
   // linking a sign-in method from Settings
   identity_taken: provider => ({
     title: "It's another account's",

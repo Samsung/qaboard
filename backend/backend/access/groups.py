@@ -4,7 +4,8 @@ Groups filled by rules (Appendix D.3), from what QA-Board knows of each user:
 - the directory's attributes (users.data), from LDAP sign-ins, SSO sign-ins matched to LDAP accounts, and the daily sync;
 - `email_domain`, of the user's verified emails (sign_in/identities.py: verified_emails).
 A rule for one sign-in method reads its claims, a rule for any reads them all: signing in one way doesn't undo the
-groups another way gave. Each sync replaces the user's "rule" memberships; admins' "manual" ones stay.
+groups another way gave. But not those of public providers (GitHub, Google...: sign_in/presets.py), where anyone
+creates the groups they like, e.g. a GitHub organization named like the company's group: only rules for them read them. Each sync replaces the user's "rule" memberships; admins' "manual" ones stay.
 They sync at each sign-in, and daily for everyone (backend/jobs/groups.py).
 """
 from dataclasses import dataclass, field
@@ -74,8 +75,19 @@ def rule_matches(rule, provider_id: str, claims: dict) -> bool:
   return any(_names(v) & wanted for v in _values(value))
 
 
-def matches_any(rule, sources: dict) -> bool:
-  return any(rule_matches(rule, provider_id, claims) for provider_id, claims in sources.items())
+def matches_any(rule, sources: dict, public=None) -> bool:
+  """`public`: the ids of public providers (presets.public_provider_ids), read by rules for them and email_domain only"""
+  public = public_ids() if public is None else public
+  return any(rule_matches(rule, provider_id, claims) for provider_id, claims in sources.items()
+             if rule.provider_id or provider_id not in public or rule.claim == 'email_domain')
+
+
+def public_ids() -> set:
+  try:
+    from ..sign_in.presets import public_provider_ids
+    return public_provider_ids()
+  except Exception:
+    return set()
 
 
 def groups_overage(claims: Optional[dict]) -> bool:
@@ -104,7 +116,8 @@ def sync(user, provider_id: Optional[str] = None, claims: Optional[dict] = None,
   identities = UserIdentity.query.filter(UserIdentity.user_id == user.id).all()
   sources = claims_by_source(user, identities, provider_id, claims)
   # rule memberships that no rule matches anymore (changed or deleted rules) end
-  matched = {rule.group_id for rule in rules if matches_any(rule, sources)}
+  public = public_ids()
+  matched = {rule.group_id for rule in rules if matches_any(rule, sources, public)}
   removed, added = [], []
   for group_id, member in memberships.items():
     if member.source == 'rule' and group_id not in matched:

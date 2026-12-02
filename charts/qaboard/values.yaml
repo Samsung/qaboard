@@ -42,6 +42,9 @@ config:
   # Single sign-on with OpenID Connect (website/docs/backend-admin/sign-in.mdx). QABOARD_OIDC_CLIENT_SECRET goes in the secret
   # QABOARD_OIDC_ISSUER: https://keycloak.example.com/realms/company
   # QABOARD_OIDC_CLIENT_ID: qaboard
+  # Google, Microsoft, GitHub, GitLab: QABOARD_<NAME>_CLIENT_ID here, QABOARD_<NAME>_CLIENT_SECRET in the secret
+  # QABOARD_GITHUB_CLIENT_ID: Ov23li...
+  # QABOARD_GITHUB_ALLOWED_ORGANIZATIONS: my-company
 
 # The storage where runs save their results (outputs and artifacts), shared by the `qa` CLI and the server.
 # Runs tell the server the path of their results: everything must see the storage at the same absolute path,

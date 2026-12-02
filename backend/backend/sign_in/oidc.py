@@ -4,6 +4,9 @@ sees the IdP's tokens. The handshake (state, nonce, PKCE verifier) waits in the 
 
 The ID token is checked with joserfc: signature (the IdP's JWKS, never `alg: none`), issuer, audience, expiry, nonce.
 
+GitHub has no ID tokens: its providers (`preset: github`) take the same steps, but read the user from GitHub's API
+(backend/sign_in/github.py). Presets for Google, Microsoft and GitLab: backend/sign_in/presets.py.
+
 Providers with `refresh_groups` also ask for `offline_access`: the daily group sync uses the refresh token to read
 users' claims again (refresh_claims), and stops their QA-Board sessions when the IdP refuses it.
 """
@@ -75,7 +78,14 @@ def clear_cache():
     _cache.clear()
 
 
+def is_github(provider: Provider) -> bool:
+  return provider.config.get('preset') == 'github'
+
+
 def metadata(provider: Provider) -> dict:
+  if is_github(provider):
+    from . import github
+    return github.metadata(provider)
   issuer = provider.config['issuer'].rstrip('/')
   url = f"{issuer}/.well-known/openid-configuration"
   def fetch():
@@ -123,6 +133,9 @@ def authorization_url(provider: Provider, callback_url: str, next_url: Optional[
     "code_challenge": pkce_challenge(verifier),
     "code_challenge_method": "S256",
   }
+  # Google: show the accounts of this Google Workspace domain (the callback checks the hd claim)
+  if provider.config.get('hosted_domain'):
+    params['hd'] = provider.config['hosted_domain']
   return f"{document['authorization_endpoint']}?{urlencode(params)}"
 
 
@@ -175,6 +188,11 @@ def exchange_code(provider: Provider, code: str, saved: dict):
   The code for tokens, server-to-server. Returns the ID token's claims (and userinfo's, for missing claims), the
   refresh token if the IdP sent one, and the access token (only used right away, for the user's picture).
   """
+  if is_github(provider):
+    from . import github
+    claims, refresh_token, access_token = github.exchange_code(provider, code, saved, token_request)
+    check_allowed(provider, claims)
+    return claims, refresh_token, access_token
   document = metadata(provider)
   response = token_request(provider, document, {"grant_type": "authorization_code", "code": code, "redirect_uri": saved['redirect_uri'], "code_verifier": saved['verifier']})
   if response.status_code != 200:
@@ -186,7 +204,21 @@ def exchange_code(provider: Provider, code: str, saved: dict):
   missing = [provider.claim(name) for name in ('username', 'email', 'name', 'picture') if provider.claim(name) not in claims]
   if missing and tokens.get('access_token') and document.get('userinfo_endpoint'):
     claims = {**userinfo(document['userinfo_endpoint'], tokens['access_token'], claims['sub']), **claims}
+  check_allowed(provider, claims)
   return claims, tokens.get('refresh_token'), tokens.get('access_token')
+
+
+def check_allowed(provider: Provider, claims: dict):
+  """
+  Restrictions of public providers: Google's `hosted_domain` (its hd claim: the hd parameter can be removed by users)
+  and GitHub's `allowed_organizations` (their organizations, scope read:org)
+  """
+  domain = provider.config.get('hosted_domain')
+  if domain and str(claims.get('hd') or '').lower() != domain.lower():
+    raise SignInError('not_allowed', f"{claims.get('email')} isn't an account of the Google Workspace domain {domain}")
+  allowed = {o.lower() for o in provider.config.get('allowed_organizations') or []}
+  if allowed and not allowed & {str(g).lower() for g in claims.get('groups') or [] if '/' not in str(g)}:
+    raise SignInError('not_allowed', f"{claims.get('preferred_username')} isn't in the organizations {', '.join(sorted(allowed))} (or hasn't granted them to the OAuth App)")
 
 
 def refresh_claims(provider: Provider, subject: str, refresh_token: str):
@@ -194,6 +226,8 @@ def refresh_claims(provider: Provider, subject: str, refresh_token: str):
   The user's claims now, with a refresh token: the new ID token's, else userinfo's. Returns them and the refresh token
   to keep (IdPs may rotate it). Raises RefreshRefused when the IdP refuses it, SignInError when it can't answer.
   """
+  if is_github(provider):
+    raise SignInError('sso_misconfigured', "GitHub sends no refresh tokens: GitHub providers can't refresh groups")
   document = metadata(provider)
   response = token_request(provider, document, {"grant_type": "refresh_token", "refresh_token": refresh_token})
   if response.status_code != 200:
@@ -231,9 +265,15 @@ def verify_id_token(provider: Provider, id_token: str, nonce: Optional[str]) -> 
   except ValueError as e:
     raise SignInError('sso_misconfigured', f"The ID token can't be read: {e}")
   claims = token.claims
+  expected_issuer = document['issuer']
+  # Microsoft's multi-tenant endpoints (common, organizations): the issuer is the user's tenant's
+  if '{tenantid}' in expected_issuer:
+    if not isinstance(claims.get('tid'), str) or not claims['tid']:
+      raise SignInError('sso_misconfigured', "The ID token has no tid claim, and the issuer depends on it")
+    expected_issuer = expected_issuer.replace('{tenantid}', claims['tid'])
   registry = jwt.JWTClaimsRegistry(
     leeway=LEEWAY,
-    iss={"essential": True, "value": document['issuer']},
+    iss={"essential": True, "value": expected_issuer},
     sub={"essential": True},
     exp={"essential": True},
     **({"nonce": {"essential": True, "value": nonce}} if nonce is not None else {}),

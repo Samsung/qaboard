@@ -13,6 +13,7 @@ import { Loading } from "../components/states";
 import { AdminError } from "./states";
 import { SettingsTable } from "./Settings";
 import { ProviderDialog, match_users_options } from "./ProviderDialog";
+import { ProviderLogo, has_logo } from "../login/ProviderLogo";
 import { signInAdminQuery, settingsQuery, deleteProvider, testProvider, reorderProviders } from "./api";
 
 
@@ -109,9 +110,10 @@ const ProviderCard = ({ provider, onEdit, onDelete, onMove, is_first, is_last, f
 
   return <section aria-label={provider.name}><Card compact data-testid={`provider-${provider.id}`}>
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+      {has_logo(provider.preset) && <ProviderLogo preset={provider.preset}/>}
       <strong style={{ fontSize: 15 }}>{provider.name}</strong>
       <code className={Classes.TEXT_MUTED}>{provider.id}</code>
-      <Tag minimal>{type_labels[provider.type] ?? provider.type}</Tag>
+      <Tag minimal>{provider.preset === 'github' ? 'OAuth' : type_labels[provider.type] ?? provider.type}</Tag>
       {provider.enabled === false ? <Tag minimal intent={Intent.DANGER}>Disabled</Tag> : <Tag minimal intent={Intent.SUCCESS}>Enabled</Tag>}
       {provider.recommended && <Tag minimal intent={Intent.PRIMARY} icon="star">Recommended</Tag>}
       {from_env
@@ -139,7 +141,10 @@ const ProviderCard = ({ provider, onEdit, onDelete, onMove, is_first, is_last, f
     </div>
 
     {(is_oidc || from_env) && <Details>
-      {is_oidc && <><dt>Issuer</dt><dd><code>{config.issuer}</code></dd></>}
+      {is_oidc && config.issuer && <><dt>Issuer</dt><dd><code>{config.issuer}</code></dd></>}
+      {is_oidc && config.base_url && <><dt>Server</dt><dd><code>{config.base_url}</code></dd></>}
+      {is_oidc && config.hosted_domain && <><dt>Google Workspace domain</dt><dd><code>{config.hosted_domain}</code></dd></>}
+      {is_oidc && config.allowed_organizations && <><dt>GitHub organizations</dt><dd><code>{config.allowed_organizations.join(', ')}</code></dd></>}
       {is_oidc && <><dt>Client ID</dt><dd><code>{config.client_id}</code></dd></>}
       {is_oidc && <><dt>Client secret</dt><dd>{config.client_secret_env
         ? <>From <code>${config.client_secret_env}</code></>
@@ -148,7 +153,7 @@ const ProviderCard = ({ provider, onEdit, onDelete, onMove, is_first, is_last, f
       {is_oidc && config.picture_url && <><dt>Picture URL</dt><dd><code>{config.picture_url}</code></dd></>}
       {is_oidc && <><dt>Existing accounts</dt><dd>{match_labels[config.match_users ?? 'none'] ?? config.match_users}</dd></>}
       {is_oidc && provider.redirect_uri && <><dt>Redirect URI</dt><dd><CopyValue value={provider.redirect_uri} what="redirect URI"/></dd></>}
-      {from_env && <><dt>Set up</dt><dd>In the server's environment{provider.type === 'oidc' ? <> (<code>QABOARD_OIDC_*</code>)</> : provider.type === 'local' ? ': always there, for local accounts and admins' : <> (<code>QABOARD_LOGIN_TYPE</code>)</>}.</dd></>}
+      {from_env && <><dt>Set up</dt><dd>In the server's environment{provider.preset ? <> (<code>QABOARD_{provider.preset.toUpperCase()}_*</code>)</> : provider.type === 'oidc' ? <> (<code>QABOARD_OIDC_*</code>)</> : provider.type === 'local' ? ': always there, for local accounts and admins' : <> (<code>QABOARD_LOGIN_TYPE</code>)</>}.</dd></>}
     </Details>}
     {is_oidc && <p className={Classes.TEXT_MUTED} style={{ fontSize: 12, margin: '8px 0 0' }}>
       Register the redirect URI with the provider, for this client.
@@ -206,14 +211,14 @@ export const SignIn = () => {
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, marginBottom: 16 }}>
       <p className={Classes.TEXT_MUTED} style={{ margin: 0, maxWidth: 680 }}>
         The ways users sign in, in the order of the sign-in page: move them up or down to change it. Methods from the
-        server's environment can only be changed there. Add OpenID Connect providers here, e.g. Keycloak, Okta or
-        Microsoft Entra ID.
+        server's environment can only be changed there. Add Google, Microsoft, GitHub or GitLab here, or any OpenID
+        Connect provider, e.g. Keycloak or Okta.
       </p>
-      <Button intent={Intent.PRIMARY} icon="plus" text="Add OIDC provider" onClick={() => setEditing('new')}/>
+      <Button intent={Intent.PRIMARY} icon="plus" text="Add a provider" onClick={() => setEditing('new')}/>
     </div>
 
     {providers.length === 0
-      ? <NonIdealState icon="log-in" title="No sign-in methods" description="Add an OIDC provider."/>
+      ? <NonIdealState icon="log-in" title="No sign-in methods" description="Add a provider: Google, Microsoft, GitHub, GitLab or OpenID Connect."/>
       : <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         {providers.map((provider, index) => <ProviderCard
           key={provider.id}
