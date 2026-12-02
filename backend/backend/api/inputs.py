@@ -2,12 +2,12 @@
 The inputs of a project, that runs used or that were added before any run, for a project's Inputs tab (docs/design/inputs-and-collections.md).
 The rules are in backend/input_collections.py, the SQL in backend/input_catalog.py, thumbnails in backend/thumbnails.py.
 
-GET /api/v1/inputs?project=&q=&folder=&database=&meta=&live=1&missing=hide|show|only&sort=last_run|first_run|runs|path|path_desc|name|meta:<key>|meta_desc:<key>&limit=100&offset=0&facets=
+GET /api/v1/inputs?project=&q=&folder=&database=&meta=&live=1&missing=hide|show|only&unreachable=show|hide|only&sort=last_run|first_run|runs|path|path_desc|name|meta:<key>|meta_desc:<key>&limit=100&offset=0&facets=
 GET /api/v1/inputs?...&fields=id         only the ids of every input that matches (up to MAX_INPUTS), for "Select all matching"
 GET /api/v1/inputs/metadata-values?...&key=&search=   a key's values that contain the search, for a metadata facet's search
 POST /api/v1/inputs {project, inputs: [{database, path, metadata?}]}   adds inputs before any run (`qa inputs add`)
 GET /api/v1/inputs/<id>?project=         an input, with the project's latest runs on it, and its sidecar files
-GET /api/v1/inputs/<id>/thumbnail?project=&size=  a JPEG, 404 when no decoder reads the input
+GET /api/v1/inputs/<id>/thumbnail?project=&size=  a JPEG, 404 when no decoder reads the input, 422 when one failed on it
 GET /api/v1/inputs/<id>/file?project=             the input's file, when browsers read its format
 POST /api/v1/inputs/check-files {project, filters, after?}   whether the files of the inputs that match are still there,
                                          a chunk per request (backend/input_files.py)
@@ -63,11 +63,37 @@ def readable_scope(project_id: str) -> List[str]:
   return [p for p in catalog.scope_projects(project_id) if p == project_id or can('project.read', p)]
 
 
+# The users' home folders: their inputs there are shown to them even when the server doesn't see the folder (`reach`)
+HOME_FOLDERS = [p for p in os.environ.get('QABOARD_HOME_FOLDERS', '/home/{user}').split(':') if p]
+
+
+def own_folders() -> List[str]:
+  """The current user's home folders (QABOARD_HOME_FOLDERS, `{user}`: their user name), none when signed out"""
+  user_info, user_id = current_user_info()
+  user_name = user_info.get('user_name') if user_id is not None else None
+  if not user_name or '/' in user_name or user_name in ('.', '..'):
+    return []
+  return [folder.replace('{user}', user_name).rstrip('/') for folder in HOME_FOLDERS]
+
+
+def readable_folders() -> List[str]:
+  """The folders the server reads (the storage, the data folders): inputs outside are out of its reach"""
+  from ..files import is_readable
+  return [folder for folder in input_files.server_folders() if is_readable(folder)]
+
+
 def filters_from_args() -> catalog.InputFilters:
-  """The Inputs tab's filters, from the query string: q, folder, database, live, meta, and scripts' only, exclude"""
+  """
+  The Inputs tab's filters, from the query string: q, folder, database, live, meta, missing, unreachable, and scripts'
+  only, exclude. `unreachable`: the inputs out of the server's reach (InputFilters' `reach`): shown by default, for
+  scripts that run where the files are; the web app hides them.
+  """
   database = request.args.get('database') or None
   if database is not None and len(database) > 2000:
     raise CollectionError("`database` is too long")
+  reach = request.args.get('unreachable') or 'show'
+  if reach not in catalog.REACH_FILTERS:
+    raise CollectionError(f"`unreachable` is one of: {', '.join(catalog.REACH_FILTERS)}")
   return catalog.InputFilters(
     tokens=search_tokens(request.args.get('q')),
     folder=normalize_folder(request.args.get('folder')),
@@ -77,6 +103,10 @@ def filters_from_args() -> catalog.InputFilters:
     only=clean_match(request.args.get('only'), 'only'),
     exclude=clean_match(request.args.get('exclude'), 'exclude'),
     missing=clean_missing(request.args.get('missing')),
+    reach=reach,
+    readable=readable_folders(),
+    unreachable=input_files.unreachable_folders(),
+    own=own_folders(),
   )
 
 
@@ -331,8 +361,18 @@ def input_path(input_id):
   # the file browser's rules: only files in the storage, that the user can read
   path, denied = readable_file(f"/s{quote(absolute)}")
   if denied:
+    if in_own_home(absolute) and denied[1] == 403 and (denied[0].get_json(silent=True) or {}).get('reason') == 'not-listable':
+      # the list shows the user's own home even when the server doesn't read it: expected, not a setup to fix
+      return None, None, (jsonify({
+        "error": "The server doesn't read your home folder: it can't make previews of files there.",
+        "reason": "unreachable", "folder": next(f for f in own_folders() if absolute.startswith(f + '/')),
+      }), 404), None
     return None, None, denied, None
   return path, project_id, None, row
+
+
+def in_own_home(absolute: str) -> bool:
+  return any(absolute.startswith(folder + '/') for folder in own_folders())
 
 
 # "Check files": inputs per request, and how long a request may check (network shares: 1-10 ms per file, 16 at a time)
@@ -353,8 +393,8 @@ def check_files():
   body = request.get_json(silent=True) or {}
   try:
     project_id = clean_project(request.args.get('project'))
-    filters = filters_from_args()
-    filters.missing = 'show'
+    # the missing ones and those out of reach too: to find those that are back
+    filters = filters_from_args().but(missing='show', reach='show')
     after = body.get('after') or 0
     if not isinstance(after, int) or isinstance(after, bool) or after < 0:
       raise CollectionError("`after` is the id of the last input checked, a positive integer")
@@ -364,6 +404,8 @@ def check_files():
     return forbidden
   import time
   deadline = time.monotonic() + CHECK_SECONDS
+  # folders remembered as unreachable that are back: their inputs are shown again
+  back = input_files.forget_those_back() if after == 0 else []
   rows = catalog.input_refs_after(readable_scope(project_id), filters, after, CHECK_CHUNK)
   # the file rules, as for thumbnails: we don't tell whether files the user can't read exist
   resolve = input_files.resolver(lambda absolute: readable_file(f"/s{quote(absolute)}")[0])
@@ -379,36 +421,44 @@ def check_files():
   done = len(rows) < CHECK_CHUNK and last == (rows[-1]['id'] if rows else after)
   saved = input_files.save(states)
   counts = input_files.summary(states)
-  unreachable: dict = {}
-  for row in rows:
-    if states.get(row['id']) != input_files.UNKNOWN:
-      continue
-    folder = (input_file(row['database'], row['path']) or row['database']).rpartition('/')[0]
-    if folder in unreachable or len(unreachable) < 5:
-      unreachable[folder] = unreachable.get(folder, 0) + 1
-  if saved['marked'] or saved['cleared']:
+  # the folders the server doesn't see: their inputs are hidden ("not on the server"), until they're back
+  new_folders = input_files.remember_unreachable(reach.folders)
+  found = [input_file(row['database'], row['path']) for row in rows if states.get(row['id']) == input_files.FOUND]
+  forgotten = len(back) + input_files.forget_folders_of(p for p in found if p and input_files.under_unreachable(p))
+  unreachable = sorted(reach.folders.items(), key=lambda f: (-f[1], f[0]))[:5]
+  if saved['marked'] or saved['cleared'] or new_folders or forgotten:
     audit('input.check_files', 'project', project_id, project_id, project_id=project_id, meta={
       **saved, "checked": len(states), "unknown": counts[input_files.UNKNOWN],
+      "unreachable_folders": new_folders, "folders_back": forgotten,
     })
   db_session.commit()
-  if saved['marked'] or saved['cleared']:
+  if saved['marked'] or saved['cleared'] or new_folders or forgotten:
     # the page's cached facets count them (after the commit, input_catalog.metadata_changed)
     catalog.metadata_changed(project_id)
   return jsonify({"checked": len(states), **counts, **saved, "after": last, "done": done,
-                  "unreachable": [{"folder": f, "count": n} for f, n in unreachable.items()]})
+                  "unreachable": [{"folder": f, "count": n} for f, n in unreachable],
+                  "hidden_folders": new_folders, "folders_back": forgotten})
 
 
-def remember_file_state(row, project_id: str, state: str):
+def remember_file_state(row, project_id: str, state: str, folders=(), path: Optional[str] = None):
   """
   What a thumbnail found about the input's file, when it changes what the database says: missing (and its folder
-  reachable), or found again. Not audited: it records what's on the disk, like a cache, and changes no data of users.
+  reachable), found again, its folder unreachable (`folders`), or found in a folder remembered unreachable (`path`).
+  Not audited: it records what's on the disk, like a cache, and changes no data of users.
   Best effort: a thumbnail doesn't fail for it.
   """
   missing = row.get('file_missing_since') is not None
-  if (state == input_files.MISSING) == missing or state == input_files.UNKNOWN:
+  back = state == input_files.FOUND and path is not None and input_files.under_unreachable(path)
+  changes_mark = (state == input_files.MISSING) != missing and state in (input_files.MISSING, input_files.FOUND)
+  if not (changes_mark or folders or back):
     return
   try:
-    input_files.save({row['id']: state})
+    if changes_mark:
+      input_files.save({row['id']: state})
+    if folders:
+      input_files.remember_unreachable(folders)
+    if back:
+      input_files.forget_folders_of([path])
     db_session.commit()
     # the page's cached facets count them. Other projects that have the input: within input_catalog.FACETS_TTL
     catalog.metadata_changed(project_id)
@@ -427,7 +477,7 @@ def busy_response():
 
 @app.route("/api/v1/inputs/<int:input_id>/thumbnail", methods=['GET'])
 def input_thumbnail(input_id):
-  from ..thumbnails import thumbnail_of, is_cached, Busy
+  from ..thumbnails import thumbnail_of, is_cached, Busy, DecodeFailed
   path, project_id, error, row = input_path(input_id)
   if error:
     return error
@@ -435,12 +485,20 @@ def input_thumbnail(input_id):
     stat = Path(path).stat()
   except OSError:
     # the inputs people scroll past are checked on the way (input_files: not when its folder is unreachable)
-    remember_file_state(row, project_id, input_files.file_state(str(path), str(row['database']), input_files.Reachability()))
-    response = make_response(jsonify({"error": "The input's file doesn't exist (anymore?).", "reason": "missing_file"}), 404)
+    reach = input_files.Reachability()
+    state = input_files.file_state(str(path), str(row['database']), reach)
+    remember_file_state(row, project_id, state, folders=reach.folders)
+    if state == input_files.UNREACHABLE:
+      folder = next(iter(reach.folders))
+      response = make_response(jsonify({
+        "error": f"The server doesn't see {folder}: it isn't mounted in its container. Its inputs are hidden from the list by default.",
+        "reason": "unreachable", "folder": folder,
+      }), 404)
+    else:
+      response = make_response(jsonify({"error": "The input's file doesn't exist (anymore?).", "reason": "missing_file"}), 404)
     response.headers['Cache-Control'] = 'private, max-age=300'
     return response
-  if row.get('file_missing_since') is not None:
-    remember_file_state(row, project_id, input_files.FOUND)
+  remember_file_state(row, project_id, input_files.FOUND, path=str(path))
   size = thumbnail_size(request.args.get('size'))
   etag = hashlib.sha1(f"{path}:{stat.st_mtime_ns}:{size}".encode()).hexdigest()
   if etag in request.if_none_match:
@@ -450,6 +508,15 @@ def input_thumbnail(input_id):
       data = thumbnail_of(str(path), stat.st_mtime_ns, size)
     except Busy:
       return busy_response()
+    except DecodeFailed as e:
+      # not "no decoder reads it": one does, and failed on this file (out of memory, a corrupt file...). Tried again
+      # alone already; the server tries again in a few minutes (thumbnails.DiskCache.FAILED_TTL_S)
+      response = make_response(jsonify({
+        "error": f"The thumbnail decoder `{e.decoder}` failed on this file ({e.error}). The server tries again in a few minutes.",
+        "reason": "thumbnail_failed", "decoder": e.decoder,
+      }), 422)
+      response.headers['Cache-Control'] = 'private, max-age=300'
+      return response
     if data is None:
       response = make_response(jsonify({"error": "QA-Board can't make a thumbnail of this file's format.", "reason": "no_thumbnail"}), 404)
       response.headers['Cache-Control'] = 'private, max-age=3600'

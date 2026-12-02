@@ -205,6 +205,14 @@ The input must be visible from the project asked about (Permissions), and its fi
 (same check as the file endpoints: `files.is_readable`, the storage and the data folders admins add,
 `backend/data_folders.py`). These checks run before the ETag's: a few queries per thumbnail, 304s included. Warming
 (`warm_thumbnails`, after `POST /inputs`) decodes in the server's process, with no user and no request.
+- **"No decoder reads it" vs "a decoder failed"**: every decoder returning None (or Pillow's
+  `UnidentifiedImageError`) is the first, cached a day, `404 no_thumbnail` ("No preview for .raw"). A decoder raising
+  (out of memory, a corrupt file, a site decoder's bug) is `DecodeFailed`: tried again once alone, then remembered 15
+  minutes on disk and answered `422 thumbnail_failed` with the error. Before, both were None and cached a day: a
+  200 MP raw that ran out of memory among 4 concurrent decodes said "No preview for .raw" in the grid for a day, while
+  the viewer's 1024 px size (another cache key, decoded alone) worked.
+- Files of `QABOARD_THUMBNAIL_BIG_FILE_MB` (64) or more are decoded one at a time per process (`thumbnails.alone`,
+  taken before a slot of `decodes`). Per process only: N uWSGI processes still decode N big files at once.
 
 ### Missing files
 
@@ -227,6 +235,30 @@ rules): we don't tell whether those exist.
   process). Other projects that have the input see it within `FACETS_TTL`.
 - Collections: `GET /collections/<id>/inputs` says how many of a version's inputs are missing (`missing`, first page):
   the page warns that batches on it would fail on them.
+
+### Not on the server (unreachable folders)
+
+Servers that can't mount every folder (users' homes on an automounter, `/home` bind-mounted from a host where most
+homes aren't mounted) listed thousands of inputs whose thumbnails said *File not found* or *Folder not readable*, never
+marked missing (their folder isn't reachable, so they're unknown). They are now *not on the server*:
+`InputFilters.reach` (`GET /inputs?unreachable=hide|show|only`, default `show` for scripts; the web app sends `hide`),
+`offline` in the facets. An input is out of reach when its full path is absolute and
+- under none of the folders the server reads (`input_files.server_folders()`: storage roots, locations, data folders,
+  as configured and symlinks resolved, those `files.is_readable` accepts), or
+- under a folder remembered unreachable (table `unreachable_folders`, migration a7c3e5f9b1d4: a row per folder, not
+  per input: one thumbnail hides a whole unmounted home, one check shows it again),
+
+and under none of the viewer's home folders (`QABOARD_HOME_FOLDERS`, default `/home/{user}`): users see their own.
+Repository inputs (relative paths) never are. In SQL: `full_path LIKE ANY(array)` of a few prefixes, part of the
+facets' cache key (the filters' JSON), so a folder found or back changes the key.
+- Which folder (`Reachability.unreachable_folder`): the database missing → its first missing folder; the deepest
+  existing folder empty → it (an empty mount point); the first missing folder when it's at or above the database, or
+  right under a server folder (`/home/alice` under the storage root `/home`); otherwise the file is **missing**.
+  That last rule changes one case: a folder deleted right under a storage root is now "not on the server", not
+  "missing". Both are hidden.
+- Remembered by the thumbnail endpoint (`unreachable` reason, with the folder) and "Check files". Forgotten when a
+  file under it is found, when "Check files" starts (`forget_those_back`), and, without a write, each process looks at
+  remembered folders again every `RECHECK_S` (60 s) before hiding anything with them.
 
 ## CLI and qaboard.yaml
 

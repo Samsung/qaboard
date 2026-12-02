@@ -2,7 +2,7 @@
 import os
 
 from backend import input_files
-from backend.input_files import FOUND, MISSING, UNKNOWN, Reachability, check, file_state
+from backend.input_files import FOUND, MISSING, UNKNOWN, UNREACHABLE, Reachability, check, file_state
 
 
 def layout(tmp_path):
@@ -15,8 +15,8 @@ def layout(tmp_path):
   return data
 
 
-def state(data, path, database=None):
-  return file_state(str(data / path), str(database or data), Reachability())
+def state(data, path, database=None, mounts=()):
+  return file_state(str(data / path), str(database or data), Reachability(mounts=mounts))
 
 
 def test_found_and_missing(tmp_path):
@@ -33,13 +33,34 @@ def test_found_and_missing(tmp_path):
 def test_unreachable_folders_are_not_missing(tmp_path):
   data = layout(tmp_path)
   # an empty mount point: unmounted, not deleted
-  assert state(data, 'captures/usb/1.raw') == UNKNOWN
-  assert state(data, 'captures/usb/deep/1.raw') == UNKNOWN
+  assert state(data, 'captures/usb/1.raw') == UNREACHABLE
+  assert state(data, 'captures/usb/deep/1.raw') == UNREACHABLE
   # the database itself is gone, or empty
-  assert state(data, 'x/1.raw', database=tmp_path / 'gone') == UNKNOWN
+  assert state(data, 'x/1.raw', database=tmp_path / 'gone') == UNREACHABLE
   empty = tmp_path / 'empty'
   empty.mkdir()
-  assert file_state(str(empty / '1.raw'), str(empty), Reachability()) == UNKNOWN
+  reach = Reachability(mounts=())
+  assert file_state(str(empty / '1.raw'), str(empty), reach) == UNREACHABLE
+  # which folder isn't there: the empty mount point, or the first folder missing, at or above the database
+  reach = Reachability(mounts=())
+  for path, database in (('captures/usb/deep/1.raw', data), ('captures/usb/2.raw', data), ('gone/x/1.raw', data / 'gone' / 'x')):
+    assert file_state(str(data / path), str(database), reach) == UNREACHABLE
+  assert reach.folders == {str(data / 'captures/usb'): 2, str(data / 'gone'): 1}
+
+
+def test_folders_missing_right_under_a_mount_are_unreachable(tmp_path):
+  """Automounted homes: /home has the homes mounted now, /home/alice isn't one of them. Not deleted files."""
+  home = tmp_path / 'home'
+  (home / 'bob').mkdir(parents=True)
+  (home / 'bob' / '1.raw').write_bytes(b'raw')
+  # the input's database is above the home: without knowing /home is a mount, alice's files look deleted
+  assert state(tmp_path, 'home/alice/caps/1.raw', database=tmp_path) == MISSING
+  reach = Reachability(mounts=[str(home)])
+  assert file_state(str(home / 'alice/caps/1.raw'), str(tmp_path), reach) == UNREACHABLE
+  assert reach.folders == {str(home / 'alice'): 1}
+  # a file deleted in a home that is there: missing
+  assert file_state(str(home / 'bob/2.raw'), str(tmp_path), reach) == MISSING
+  assert file_state(str(home / 'bob/old/2.raw'), str(home / 'bob'), reach) == MISSING
 
 
 def test_unreadable_is_unknown(tmp_path, monkeypatch):
@@ -61,10 +82,28 @@ def test_check_many(tmp_path):
     if row['path'].startswith('secret'):
       return None
     return os.path.join(row['database'], row['path'])
-  states = check(rows, resolve)
-  assert states == {0: FOUND, 1: MISSING, 2: UNKNOWN, 3: UNKNOWN, 4: MISSING}
-  assert check(rows, resolve, threads=1) == states
+  reach = Reachability(mounts=())
+  states = check(rows, resolve, reach)
+  assert states == {0: FOUND, 1: MISSING, 2: UNREACHABLE, 3: UNKNOWN, 4: MISSING}
+  assert reach.folders == {str(data / 'captures/usb'): 1}
+  assert check(rows, resolve, Reachability(mounts=()), threads=1) == states
+  # unreachable ones aren't checked: counted as unknown
   assert input_files.summary(states) == {FOUND: 1, MISSING: 2, UNKNOWN: 2}
+
+
+def test_unreachable_folders_are_shown_again_once_back(tmp_path, monkeypatch):
+  """The page hides inputs of remembered folders, but not of those back, even before they're forgotten"""
+  usb = tmp_path / 'usb'
+  usb.mkdir()
+  rows = [{"folder": str(usb), "since": None, "checked_at": None}, {"folder": str(tmp_path / 'gone'), "since": None, "checked_at": None}]
+  monkeypatch.setattr(input_files, 'known_unreachable', lambda: rows)
+  monkeypatch.setattr(input_files, '_rechecked', {})
+  assert input_files.unreachable_folders() == [str(usb), str(tmp_path / 'gone')]
+  (usb / '1.raw').write_bytes(b'raw')
+  # looked at again only every RECHECK_S seconds
+  assert input_files.unreachable_folders() == [str(usb), str(tmp_path / 'gone')]
+  monkeypatch.setattr(input_files, 'RECHECK_S', -1)
+  assert input_files.unreachable_folders() == [str(tmp_path / 'gone')]
 
 
 def test_resolver_uses_the_file_rules(tmp_path):

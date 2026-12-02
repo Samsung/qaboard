@@ -99,3 +99,64 @@ def test_checks_in_chunks(inputs, logged_in, monkeypatch):
 
 def test_needs_to_sign_in(inputs, client):
   assert client.post('/api/v1/inputs/check-files', query_string={"project": PROJECT}, json={}).status_code == 401
+
+
+def test_inputs_out_of_the_servers_reach_are_hidden(inputs, data, logged_in, monkeypatch):
+  """
+  Folders the server doesn't see (an empty mount point here, users' homes on an automounter) are remembered: the web
+  app hides their inputs (`unreachable=hide`), scripts see them (the default). The viewer's own home stays shown.
+  """
+  from backend import input_files
+  monkeypatch.setattr(input_files, 'RECHECK_S', -1)
+  alice = logged_in('alice')
+  hidden = dict(unreachable='hide')
+  assert listed(alice, **hidden)[0] == ['night/1.raw', 'night/2.raw', 'night/3.raw', 'usb/1.raw']
+  # its thumbnail finds the folder unmounted, and says so
+  thumbnail = alice.get(f"/api/v1/inputs/{inputs['usb/1.raw']}/thumbnail", query_string={"project": PROJECT})
+  assert (thumbnail.status_code, thumbnail.get_json()['reason'], thumbnail.get_json()['folder']) == (404, 'unreachable', str(data / 'usb'))
+  answer = alice.get('/api/v1/inputs', query_string={"project": PROJECT, "sort": "path", **hidden}).get_json()
+  assert ([i['path'] for i in answer['inputs']], answer['total'], answer['offline']) == (['night/1.raw', 'night/2.raw', 'night/3.raw'], 3, 1)
+  assert listed(alice, unreachable='only')[0] == ['usb/1.raw']
+  # scripts, and older web apps, see every input
+  assert listed(alice)[0] == ['night/1.raw', 'night/2.raw', 'night/3.raw', 'usb/1.raw']
+  assert alice.get('/api/v1/inputs', query_string={"project": PROJECT, "unreachable": "maybe"}).status_code == 400
+
+  # in the viewer's home: shown to them, even without thumbnails
+  from backend.api import inputs as api
+  monkeypatch.setattr(api, 'HOME_FOLDERS', [str(data / 'usb') + '-{user}', str(data / 'usb')])
+  assert listed(alice, **hidden)[0] == ['night/1.raw', 'night/2.raw', 'night/3.raw', 'usb/1.raw']
+  monkeypatch.setattr(api, 'HOME_FOLDERS', [str(data / '{user}')])
+  assert listed(alice, **hidden)[0] == ['night/1.raw', 'night/2.raw', 'night/3.raw']
+
+  # mounted again: shown again, before anything checks, and forgotten by the next check
+  (data / 'usb' / '1.raw').write_bytes(b'raw')
+  assert listed(alice, **hidden)[0] == ['night/1.raw', 'night/2.raw', 'night/3.raw', 'usb/1.raw']
+  answer = check(alice)
+  assert answer['folders_back'] == 1 and input_files.known_unreachable() == []
+
+
+def test_inputs_outside_the_servers_folders_are_out_of_reach(inputs, data, logged_in, monkeypatch):
+  """Not in the storage nor in a data folder: the server can't read them, they're hidden like unmounted ones"""
+  from sqlalchemy import text
+  from backend.database import db_session
+  outside = db_session.execute(text("INSERT INTO test_inputs (database, path, data) VALUES ('/nowhere/qaboard-test', 'x.raw', '{}') RETURNING id")).scalar()
+  repository = db_session.execute(text("INSERT INTO test_inputs (database, path, data) VALUES ('.', 'tests/x.raw', '{}') RETURNING id")).scalar()
+  for input_id in (outside, repository):
+    db_session.execute(text("INSERT INTO input_projects (test_input_id, project_id, first_run_at, last_run_at, runs) VALUES (:id, :project, now(), now(), 0)"),
+                       {"id": input_id, "project": PROJECT})
+  db_session.commit()
+  alice = logged_in('alice')
+  answer = alice.get('/api/v1/inputs', query_string={"project": PROJECT, "sort": "path", "unreachable": "hide"}).get_json()
+  # inputs of the repository (relative paths) aren't files the server should read: never out of reach
+  assert [i['path'] for i in answer['inputs']] == ['night/1.raw', 'night/2.raw', 'night/3.raw', 'usb/1.raw', 'tests/x.raw']
+  assert answer['offline'] == 1
+  thumbnail = alice.get(f"/api/v1/inputs/{outside}/thumbnail", query_string={"project": PROJECT})
+  assert (thumbnail.status_code, thumbnail.get_json()['reason']) == (403, 'not-listable')
+
+  # in alice's home: shown to her, and its thumbnail isn't a setup problem to fix
+  from backend.api import inputs as api
+  monkeypatch.setattr(api, 'HOME_FOLDERS', ['/nowhere/qaboard-test'])
+  answer = alice.get('/api/v1/inputs', query_string={"project": PROJECT, "sort": "path", "unreachable": "hide"}).get_json()
+  assert 'x.raw' in [i['path'] for i in answer['inputs']] and answer['offline'] == 0
+  thumbnail = alice.get(f"/api/v1/inputs/{outside}/thumbnail", query_string={"project": PROJECT})
+  assert (thumbnail.status_code, thumbnail.get_json()['reason']) == (404, 'unreachable')

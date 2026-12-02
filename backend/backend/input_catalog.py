@@ -157,8 +157,9 @@ def metadata_sql(alias: str = 'ti') -> str:
   return f"{alias}.meta"
 
 
-# InputFilters' `missing`: what to do with the inputs whose file is missing
+# InputFilters' `missing`: what to do with the inputs whose file is missing; `reach`: those the server doesn't see
 MISSING_FILTERS = ('hide', 'show', 'only')
+REACH_FILTERS = MISSING_FILTERS
 
 
 class InputFilters:
@@ -172,10 +173,16 @@ class InputFilters:
   'hide' them (the default), 'show' them with the others, or 'only' them.
   `only`, `exclude`: batch files' filters (input_collections.match_sql): the inputs that match all of `only`, minus
   those that match all of `exclude`. Raises CollectionError when they can't be filters.
+  `reach`: what to do with the inputs *out of the server's reach* (`offline_sql`): 'hide', 'show' (the default: the
+  API's, for scripts) or 'only'. Out of reach: an absolute full path under none of the `readable` folders (the
+  storage and the data folders, None: not checked), or under one of the `unreachable` folders (not mounted in the
+  server's container, input_files.unreachable_folders), and under none of the `own` folders (the viewer's home:
+  they see their own inputs, even without thumbnails). Inputs of the repository (relative paths) are never out of reach.
   """
   def __init__(self, tokens: Iterable[str] = (), folder: str = '', database: Optional[str] = None, live: bool = True,
                metadata: Optional[Dict[str, Union[List[str], Dict[str, Optional[float]]]]] = None, prefix: str = 'meta',
-               only: Optional[dict] = None, exclude: Optional[dict] = None, missing: str = 'hide'):
+               only: Optional[dict] = None, exclude: Optional[dict] = None, missing: str = 'hide', reach: str = 'show',
+               readable: Optional[List[str]] = None, unreachable: Optional[List[str]] = None, own: Optional[List[str]] = None):
     from .input_collections import match_sql
     self.only, self.exclude = only or None, exclude or None
     self.matches: List[str] = []
@@ -194,6 +201,12 @@ class InputFilters:
     if missing not in MISSING_FILTERS:
       raise ValueError(f"missing: one of {', '.join(MISSING_FILTERS)}")
     self.missing = missing
+    if reach not in REACH_FILTERS:
+      raise ValueError(f"reach: one of {', '.join(REACH_FILTERS)}")
+    self.reach = reach
+    self.readable = sorted(set(readable)) if readable is not None else None
+    self.unreachable = sorted(set(unreachable or []))
+    self.own = sorted(set(own or []))
     self.metadata = dict(metadata or {})
     self.meta_keys = list(self.metadata)
 
@@ -202,7 +215,8 @@ class InputFilters:
     import json
     return json.dumps({"tokens": self.tokens, "folder": self.folder, "database": self.database, "live": self.live,
                        "metadata": self.metadata, "prefix": self.prefix, "only": self.only, "exclude": self.exclude,
-                       "missing": self.missing}, sort_keys=True)
+                       "missing": self.missing, "reach": self.reach, "readable": self.readable,
+                       "unreachable": self.unreachable, "own": self.own}, sort_keys=True)
 
   @classmethod
   def from_key(cls, key: str) -> 'InputFilters':
@@ -227,6 +241,8 @@ class InputFilters:
             params[f'{p}_{bound}_{i}'] = wanted[bound]
       else:
         params[f'{p}_values_{i}'] = list(wanted)
+    for name in ('readable', 'unreachable', 'own'):
+      params[f'{self.prefix}_reach_{name}'] = [like_escape(folder.rstrip('/')) + '/%' for folder in getattr(self, name) or []]
     return {**params, **self.match_params}
 
   def search(self, live: bool = True) -> List[str]:
@@ -274,17 +290,42 @@ class InputFilters:
     clauses += [sql.replace(META, meta).replace(FULL_PATH, full).replace(PATH, f"{alias}.path") for sql in self.matches]
     return clauses
 
-  def in_files(self, alias: str = 'ti') -> List[str]:
-    """Whether the server found their file missing (`missing`)"""
-    if self.missing == 'hide':
-      return [f"{alias}.file_missing_since IS NULL"]
-    if self.missing == 'only':
-      return [f"{alias}.file_missing_since IS NOT NULL"]
-    return []
+  def in_files(self, alias: str = 'ti', missing: bool = True, reach: bool = True) -> List[str]:
+    """Whether the server found their file missing (`missing`), whether it sees their folder (`reach`)"""
+    clauses = []
+    if missing and self.missing == 'hide':
+      clauses.append(f"{alias}.file_missing_since IS NULL")
+    elif missing and self.missing == 'only':
+      clauses.append(f"{alias}.file_missing_since IS NOT NULL")
+    offline = self.offline_sql(alias)
+    if reach and offline and self.reach == 'hide':
+      clauses.append(f"NOT {offline}")
+    elif reach and self.reach == 'only':
+      clauses.append(offline or "FALSE")
+    return clauses
+
+  def offline_sql(self, alias: str = 'ti') -> Optional[str]:
+    """Whether the input is out of the server's reach (see the class), None when no input can be"""
+    full = f"{alias}.full_path"
+    p = f":{self.prefix}_reach"
+    out = []
+    if self.readable:
+      out.append(f"NOT ({full} LIKE ANY(CAST({p}_readable AS text[])))")
+    if self.unreachable:
+      out.append(f"{full} LIKE ANY(CAST({p}_unreachable AS text[]))")
+    if not out:
+      return None
+    own = f" AND NOT ({full} LIKE ANY(CAST({p}_own AS text[])))" if self.own else ""
+    return f"({full} LIKE '/%' AND ({' OR '.join(out)}){own})"
 
   def narrow(self, alias: str = 'ti', files: bool = True) -> List[str]:
-    """All the filters but the search: folder, database, metadata, missing files (unless not `files`)"""
+    """All the filters but the search: folder, database, metadata, missing and unreachable files (unless not `files`)"""
     return self.in_folder(alias) + self.in_database(alias) + self.in_metadata(alias) + (self.in_files(alias) if files else [])
+
+  def but(self, **changes) -> 'InputFilters':
+    """The same filters, with some changed (e.g. `missing='show'`)"""
+    import json
+    return InputFilters(**{**json.loads(self.key()), **changes})
 
 
 # Text the facets and the web app's ranges read as a number ("800", " 1e-3 ", "-0.5"), as YAML and CSVs often give them.
@@ -536,8 +577,11 @@ def facets_of(scope: str, params: dict, filters: InputFilters, with_metadata: bo
     f"(SELECT count(*) FROM m {where(narrow)}) AS total",
     f"""(SELECT json_build_array(min(m.full_path COLLATE "C"), max(m.full_path COLLATE "C")) FROM m
          {where(filters.in_database('m') + filters.in_metadata('m') + filters.in_files('m'))}) AS root""",
-    # the inputs the filters would show but for their missing file: the page says how many it hides
-    f"(SELECT count(*) FROM m {where(filters.narrow('m', files=False) + ['m.file_missing_since IS NOT NULL'])}) AS missing",
+    # the inputs the filters would show but for their missing file, or their folder out of the server's reach: the
+    # page says how many it hides
+    f"(SELECT count(*) FROM m {where(filters.narrow('m', files=False) + filters.in_files('m', missing=False) + ['m.file_missing_since IS NOT NULL'])}) AS missing",
+    (f"(SELECT count(*) FROM m {where(filters.narrow('m', files=False) + filters.in_files('m', reach=False) + [filters.offline_sql('m')])}) AS offline"
+     if filters.offline_sql('m') else "0 AS offline"),
     "(SELECT location FROM loc) AS location",
   ]
   if with_folders:
@@ -576,6 +620,8 @@ def facets_of(scope: str, params: dict, filters: InputFilters, with_metadata: bo
     "total": int(facets.get('total') or 0),
     # how many inputs match but for their missing file (shown or not, see `missing` in InputFilters)
     "missing": int(facets.get('missing') or 0),
+    # how many match but are out of the server's reach (shown or not, see `reach` in InputFilters)
+    "offline": int(facets.get('offline') or 0),
     "root": root,
     "location": location,
     "here": int(facets.get('here') or 0) if with_folders else None,
@@ -728,8 +774,8 @@ def key_facet_sql(filters: InputFilters, key: str, name: str, search: Optional[s
   keys' filters keep (users add values, or move their range); with `search`, of its values that contain it.
   `name` makes its parameters unique in a query.
   """
-  others = InputFilters(folder=filters.folder, database=filters.database, prefix=f'other_{name}', only=filters.only,
-                        exclude=filters.exclude, metadata={k: v for k, v in filters.metadata.items() if k != key})
+  # the same filters (the missing files and the reach too), but the key's own
+  others = filters.but(prefix=f'other_{name}', metadata={k: v for k, v in filters.metadata.items() if k != key})
   params: dict = {**others.params(), f"facet_key_{name}": key}
   if search:
     params["facet_like"] = f"%{like_escape(search)}%"

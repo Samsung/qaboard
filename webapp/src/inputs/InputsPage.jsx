@@ -2,6 +2,8 @@
 // collection. The URL says what's shown, so links can be shared:
 //   ?q=<search>&folder=<folder of the full paths>&meta=<{key: [values]}, JSON>&database=<database>&live=0 (also inputs
 //   whose runs were all deleted)&missing=show|only (inputs whose file the server found missing: hidden by default)
+//   &unreachable=show|only (inputs in folders the server doesn't see, "not on the server": hidden by default, but those
+//   in the viewer's home folder)
 //   &sort=path&input=<id> (the viewer)
 // Users see full paths (database/path joined): the folders start at the deepest one every input is in.
 //   &add_to=<collection id>: users came from a collection to add inputs to it
@@ -46,6 +48,8 @@ import { ViewError } from "../components/states";
 // Saving collections needs the collections.write permission: developers and owners of the project
 export const who_can_write = project => `Only developers and owners of ${project} can change its shared collections: ask an owner of the project for the developer role.`;
 export const who_can_create = 'Sign in to save collections.';
+// "not on the server", in words
+const not_on_server_why = 'In folders the QA-Board server doesn’t see (not mounted in its container, or not one of its data folders), e.g. other people’s home folders: no thumbnails. Those in your own home folder are always shown.';
 // A button that needs it: disabled with a tooltip that says who can. AnchorButton: disabled Buttons don't show tooltips.
 export const WriteButton = ({ allowed, who, ...props }) => allowed
   ? <Button {...props}/>
@@ -467,6 +471,7 @@ const InputsPage = () => {
     defaults: { ...inputs_defaults, meta: '', live: '1', input: '' },
   });
   const setMissing = missing => setFilters({ missing });
+  const setUnreachable = unreachable => setFilters({ unreachable });
   // the switch: live=0 when off
   const setLive = live => setFilters({ live: live ? '1' : '0' });
   const [search, onSearch] = useUrlText(filters.q, q => setFilters({ q }, { replace: true }), 300);
@@ -503,7 +508,7 @@ const InputsPage = () => {
   const key = filters_key(filters);
   const current_key = useRef(key);
   useEffect(() => { current_key.current = key; }, [key]);
-  const matching_now = { key, filters: { q: filters.q, folder: filters.folder, database: filters.database, meta: filters.meta, live: filters.live, missing: filters.missing } };
+  const matching_now = { key, filters: { q: filters.q, folder: filters.folder, database: filters.database, meta: filters.meta, live: filters.live, missing: filters.missing, unreachable: filters.unreachable } };
   const all_loaded = !!counted && !isPending && !isPlaceholderData && count > 0 && items.length >= count;
   // A selection of every input the filters match, whichever way users made it (Ctrl+A when all are loaded): says so
   const changeSelection = next => {
@@ -562,10 +567,17 @@ const InputsPage = () => {
   // the metadata keys to sort by: those that tell inputs apart
   const sorted_by = parse_meta_sort(filters.sort)?.key;
   const sort_keys = [...new Set([...metadata.filter(f => f.distinct > 1).map(f => f.key).sort((a, b) => a.localeCompare(b)), ...(sorted_by ? [sorted_by] : [])])];
-  const filtered = !!(filters.q || filters.folder || filters.database || meta_filters.length || filters.missing === 'only');
-  const clearFilters = () => setFilters({ q: '', folder: '', database: '', meta: '', missing: filters.missing === 'only' ? 'hide' : filters.missing });
+  const filtered = !!(filters.q || filters.folder || filters.database || meta_filters.length || filters.missing === 'only' || filters.unreachable === 'only');
+  const clearFilters = () => setFilters({
+    q: '', folder: '', database: '', meta: '',
+    missing: filters.missing === 'only' ? 'hide' : filters.missing,
+    unreachable: filters.unreachable === 'only' ? 'hide' : filters.unreachable,
+  });
   // inputs whose file the server found missing, that match the other filters (hidden by default)
   const missing_count = counted?.missing ?? 0;
+  // inputs in folders the server doesn't see (hidden by default, but the viewer's home): older servers don't count them
+  const offline_count = counted?.offline ?? 0;
+  const hidden_count = (filters.missing === 'hide' ? missing_count : 0) + (filters.unreachable === 'hide' ? offline_count : 0);
   const check = useCheckFiles(project, filters);
   // on the tiles: where the input is, from the folder shown
   const tile_meta = input => [middle(folder_from(full_path(input), location), 36), default_input_meta(input, { folder: false })].filter(Boolean).join(' · ');
@@ -628,7 +640,7 @@ const InputsPage = () => {
             <Switch role="switch" aria-checked={filters.live} checked={filters.live} onChange={e => setLive(e.target.checked)} label="Hide inputs whose runs were deleted"/>
           </Tooltip>
           <Tooltip content="Whether the files of the inputs that match are still there: those deleted are hidden, until their file is back or a run uses them. Folders that look unmounted are skipped." placement="bottom">
-            <Button icon="search-template" text="Check files" loading={check.running} disabled={!count && !missing_count} onClick={check.start}/>
+            <Button icon="search-template" text="Check files" loading={check.running} disabled={!count && !hidden_count} onClick={check.start}/>
           </Tooltip>
         </div>
 
@@ -649,6 +661,15 @@ const InputsPage = () => {
           {filters.missing === 'show' && <Tag minimal icon="eye-open" onRemove={() => setMissing('hide')} title="Inputs whose file is missing are shown too">
             {missing_count > 0 ? `with ${missing_count.toLocaleString()} whose file is missing` : 'with those whose file is missing'}
           </Tag>}
+          {filters.unreachable === 'only' && <Tag minimal icon="offline" onRemove={() => setUnreachable('hide')} title={not_on_server_why}>not on the server</Tag>}
+          {filters.unreachable === 'hide' && offline_count > 0 && <Button
+            variant="minimal" size="small" icon="eye-off" onClick={() => setUnreachable('show')}
+            text={`${offline_count.toLocaleString()} hidden: not on the server`}
+            title={`${not_on_server_why} Show them too`}
+          />}
+          {filters.unreachable === 'show' && <Tag minimal icon="eye-open" onRemove={() => setUnreachable('hide')} title={not_on_server_why}>
+            {offline_count > 0 ? `with ${offline_count.toLocaleString()} not on the server` : 'with those not on the server'}
+          </Tag>}
           {filtered && <Button variant="minimal" size="small" icon="filter-remove" text="Clear filters" onClick={clearFilters}/>}
           {count > 0 && <Button variant="minimal" size="small" text={all_loaded ? 'Select all' : `Select the ${items.length.toLocaleString()} shown`} onClick={() => changeSelection({ selected: new Map(items.map(i => [i.id, i])), anchor: null })} title={all_loaded ? `Selects the ${count.toLocaleString()} inputs (Ctrl+A in the grid)` : `Selects the ${items.length.toLocaleString()} inputs loaded so far (Ctrl+A in the grid)`}/>}
           {count > 0 && !all_loaded && !isPending && !!counted && (too_many
@@ -666,15 +687,16 @@ const InputsPage = () => {
           </HTMLSelect>
         </div>
 
-        {error ? <ViewError error={error} refetch={refetch} what="the inputs"/> : !isPending && count === 0 ? (filtered || filters.live === false || missing_count > 0
+        {error ? <ViewError error={error} refetch={refetch} what="the inputs"/> : !isPending && count === 0 ? (filtered || filters.live === false || hidden_count > 0
           ? <NonIdealState
               icon="search"
               title="No inputs match"
-              description={<>No input {filters.q ? <>matches “{filters.q}”</> : 'is there'}{filters.folder ? <> under <code>{filters.folder}</code></> : ''}{filters.database ? <> in {database_label(filters.database)}</> : ''}{meta_filters.length ? <> with {meta_filters.map(([key, filter]) => describe_meta(key, filter)).join(', ')}</> : ''}{filters.live ? ', among those with runs left' : ''}{filters.missing === 'hide' && missing_count > 0 ? `, among those whose file is there (${missing_count.toLocaleString()} missing)` : ''}.</>}
+              description={<>No input {filters.q ? <>matches “{filters.q}”</> : 'is there'}{filters.folder ? <> under <code>{filters.folder}</code></> : ''}{filters.database ? <> in {database_label(filters.database)}</> : ''}{meta_filters.length ? <> with {meta_filters.map(([key, filter]) => describe_meta(key, filter)).join(', ')}</> : ''}{filters.live ? ', among those with runs left' : ''}{filters.missing === 'hide' && missing_count > 0 ? `, among those whose file is there (${missing_count.toLocaleString()} missing)` : ''}{filters.unreachable === 'hide' && offline_count > 0 ? `, among those on the server (${offline_count.toLocaleString()} aren’t)` : ''}.</>}
               action={<div style={{ display: 'flex', gap: 8 }}>
                 <Button icon="filter-remove" text="Clear the filters" onClick={clearFilters}/>
                 {filters.live && <Button text="Show inputs whose runs were deleted" onClick={() => setLive(false)}/>}
                 {filters.missing === 'hide' && missing_count > 0 && <Button text={`Show the ${missing_count.toLocaleString()} whose file is missing`} onClick={() => setMissing('show')}/>}
+                {filters.unreachable === 'hide' && offline_count > 0 && <Button text={`Show the ${offline_count.toLocaleString()} not on the server`} onClick={() => setUnreachable('show')}/>}
               </div>}
             />
           : <NonIdealState

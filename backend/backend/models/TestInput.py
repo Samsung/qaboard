@@ -98,3 +98,14 @@ class TestInput(Base):
     if not test_input.data:
       test_input.data = {}
     return test_input
+
+
+class UnreachableFolder(Base):
+  """
+  A folder of inputs the server doesn't see: not mounted in its container, or an empty mount point
+  (backend/input_files.py). The Inputs page hides the inputs under it. Removed once the folder is back.
+  """
+  __tablename__ = 'unreachable_folders'
+  folder = Column(Text(), primary_key=True)
+  since = Column(DateTime(), nullable=False)
+  checked_at = Column(DateTime(), nullable=False)
