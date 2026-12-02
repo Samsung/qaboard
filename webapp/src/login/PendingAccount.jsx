@@ -9,6 +9,7 @@ import { toaster } from "../toaster";
 import { Time } from "../settings/format";
 import { UserAvatar } from "../components/avatars";
 import { sendAccessRequest, signOut } from "./api";
+import { useAppName } from "../hooks";
 
 
 const status_tags = {
@@ -22,6 +23,7 @@ const names = list => list.length <= 1 ? list.join('') : `${list.slice(0, -1).jo
 
 
 export const PendingAccount = ({ user, style }) => {
+  const app_name = useAppName();
   const queryClient = useQueryClient();
   const pending = user.pending ?? {};
   const request = pending.request ?? null;
@@ -61,7 +63,7 @@ export const PendingAccount = ({ user, style }) => {
       {who && <UserAvatar user={{ user_name: pending.user_name || user.user_name, full_name: pending.full_name, avatar_url: pending.avatar_url }} size="40px" alt="" style={{ alignSelf: 'flex-start' }}/>}
       <p style={{ minWidth: 0 }}>
         {who ? <>You're signed in as <strong>{who}</strong>{pending.email ? <> ({pending.email})</> : null}. </> : null}
-        An admin needs to approve your account before you can use QA-Board.
+        An admin needs to approve your account before you can use {app_name}.
         {reviewers.length > 0 && <> {names(reviewers)} {reviewers.length === 1 ? 'reviews' : 'review'} requests.</>}
         {' '}You'll get an email when they decide, if this server sends emails.
       </p>

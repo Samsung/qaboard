@@ -2,7 +2,7 @@
  * The tab's icon shows the status of the runs with a dot drawn over the site's icon.
  * Run with: cd webapp && npm test -- favicon
  */
-import { set_favicon_state, reset_favicon } from '../favicon';
+import { set_favicon_state, set_favicon_base, reset_favicon } from '../favicon';
 
 const icon32 = 'http://localhost/favicon-32x32.png';
 const icon16 = 'http://localhost/favicon-16x16.png';
@@ -41,4 +41,24 @@ test('a slow drawing does not overwrite a newer state', async () => {
   finish_running('data:running');
   await running;
   expect(hrefs()).toEqual(['data:failed', 'data:failed']);
+});
+
+test("the server's logo replaces the icons, and the dots are drawn on it", async () => {
+  const draw = vi.fn(async (state, href) => `data:${state}:${href}`);
+  await set_favicon_base('https://acme.example/logo.png', { draw });
+  expect(hrefs()).toEqual(['https://acme.example/logo.png', 'https://acme.example/logo.png']);
+  await set_favicon_state('running', { draw });
+  expect(hrefs()).toEqual(['data:running:https://acme.example/logo.png', 'data:running:https://acme.example/logo.png']);
+  await set_favicon_state(null, { draw });
+  expect(hrefs()).toEqual(['https://acme.example/logo.png', 'https://acme.example/logo.png']);
+  // without a logo: the site's icons again
+  await set_favicon_base(null, { draw });
+  expect(hrefs()).toEqual([icon32, icon16]);
+});
+
+test('a new logo is drawn under the dot shown', async () => {
+  const draw = vi.fn(async (state, href) => `data:${state}:${href}`);
+  await set_favicon_state('failed', { draw });
+  await set_favicon_base('/logo.png', { draw });
+  expect(hrefs()).toEqual(['data:failed:/logo.png', 'data:failed:/logo.png']);
 });

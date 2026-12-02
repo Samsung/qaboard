@@ -15,6 +15,7 @@ from .. import buckets, quotas
 from ..access import authorize, can, denied
 from ..quotas import QuotaError, ANYONE, EVERYTHING, is_group
 from ..sign_in.access import notify
+from ..settings import app_name
 from ..tokens import utcnow
 from .access import may_manage, managers_of, project_exists
 from .auth import login_required
@@ -325,7 +326,7 @@ def request_storage_quota():
   page = f"{quotas.public_url() or 'QA-Board'}/{scope}/admin/storage" if subject == 'member' else f"{quotas.public_url() or 'QA-Board'}/admin/storage"
   text = (f"{who} asks for a storage quota of {quotas.human(wanted)} for {about}: it is {quotas.human(now['limit'])}, {quotas.human(now['used'])} used."
           + (f"\nTheir message: {row.message}" if row.message else '') + f"\nApprove or deny: {page}")
-  notify(text, subject=f"QA-Board: {who} asks for more storage ({about})", **deciders(row))
+  notify(text, subject=f"{app_name()}: {who} asks for more storage ({about})", **deciders(row))
   return jsonify(serialize_request(row)), 200 if existing else 201
 
 
@@ -378,5 +379,5 @@ def decide_storage_quota(request_id):
       text = f"Your storage quota for {about} is now {quotas.human(row.granted_bytes)}.{answer}"
     else:
       text = f"Your request for a storage quota of {quotas.human(row.requested_bytes)} for {about} was denied.{answer}\nFree space from Storage usage: {quotas.public_url() or 'QA-Board'}/storage"
-    notify(text, subject=f"QA-Board: your storage quota ({about})", to_user=row.user)
+    notify(text, subject=f"{app_name()}: your storage quota ({about})", to_user=row.user)
   return jsonify(serialize_request(row))

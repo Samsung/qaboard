@@ -207,10 +207,11 @@ def plural(n, word, words=None) -> str:
 def email_content(summary, info) -> dict:
   """
   The texts and links of the email. info: {qaboard_url, project_id, project_name, hexsha, branch, commit_message,
-  committer, label, selected_group, platform, source, user_name, duration_s, started_at, docs_url}
+  committer, label, selected_group, platform, source, user_name, duration_s, started_at, docs_url, app_name}
   """
   status = status_of(summary)
   label = info['label']
+  app_name = info.get('app_name') or 'QA-Board'
   total, failed = summary['total'], summary['failed']
   if status == 'success':
     headline = f"{label} is done"
@@ -260,7 +261,7 @@ def email_content(summary, info) -> dict:
   details.append(('Started', ' · '.join(x for x in (info.get('started_at'), f"from {source}", f"as {info['user_name']}" if info.get('user_name') else None) if x), None))
 
   if info.get('source') == 'webapp':
-    reason = "You get this email because you started this batch from QA-Board."
+    reason = f"You get this email because you started this batch from {app_name}."
   else:
     reason = "You get this email because you started this batch with qa batch. To stop them: export QA_NOTIFY=none."
   return {
@@ -276,6 +277,7 @@ def email_content(summary, info) -> dict:
     'reason': reason,
     'docs_url': info.get('docs_url'),
     'project_name': info['project_name'],
+    'app_name': app_name,
   }
 
 

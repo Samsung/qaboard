@@ -13,7 +13,8 @@ import { queryClient, persistOptions, onCacheRestored } from "./api/queryClient"
 import { siteConfigQuery, userQuery } from "./api/queries";
 import { installLoginHandler } from "./components/authentication/login";
 import { toaster } from "./toaster";
-import { ComparisonProvider, useSelected } from "./hooks";
+import { ComparisonProvider, useSelected, useSiteConfig } from "./hooks";
+import { set_favicon_base } from "./favicon";
 import { initSentry, initPostHog, initUsage, setUser } from "./analytics";
 import { PageViews } from "./usePageViews";
 import { Layout } from "./components/layout";
@@ -83,6 +84,13 @@ const Analytics = () => {
 // Errors are caught as close as possible to where they happen, so that the rest keeps working:
 // in viewers (viewers/OutputViewer.jsx), in projects' pages (the sidebar and navbar still work), in the other pages,
 // and as a last resort, here, around everything.
+// The tabs' icon is the server's logo, when it has one (web.logo_url)
+const LogoSync = () => {
+  const { logo_url } = useSiteConfig();
+  useEffect(() => { set_favicon_base(logo_url); }, [logo_url]);
+  return null;
+};
+
 const appFallback = props => <PageErrorFallback {...props} scope="app"/>;
 const pageFallback = props => <PageShell tab_title={error_tab_title(props.error)}><PageErrorFallback {...props}/></PageShell>;
 const projectPageFallback = props => <PageErrorFallback {...props}/>;
@@ -103,6 +111,7 @@ const App = ({ persist = true }) => {
   const providerProps = persist ? { client: queryClient, persistOptions, onSuccess: onCacheRestored } : { client: queryClient };
   return <Provider {...providerProps}>
     <ThemeSync/>
+    <LogoSync/>
     <PrefsSync/>
     {/* outside the error boundary: pages that fail before we know the site's configuration are still reported */}
     <Analytics/>

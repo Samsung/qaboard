@@ -11,14 +11,13 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { useComparison } from './hooks'
+import { useAppName, useComparison } from './hooks'
 import { commitSummaryQuery } from './api/queries'
 import { batchSubmissions, isStarting } from './components/logs/submissions'
 import { pretty_label } from './utils'
 import { useFavicon } from './favicon'
 
 
-export const APP_NAME = 'QA-Board'
 
 // "isp" for "group/isp"
 export const project_name = project => (project ?? '').split('/').filter(Boolean).slice(-1)[0] ?? ''
@@ -26,8 +25,8 @@ export const project_name = project => (project ?? '').split('/').filter(Boolean
 // Joins the parts of a title, without the empty ones
 export const join_title = (...parts) => parts.filter(part => part !== undefined && part !== null && part !== '' && part !== false).join(' · ')
 
-// The app's own pages: "Profile · Settings · QA-Board"
-export const app_title = (...parts) => join_title(...parts, APP_NAME)
+// The app's own pages: "Profile · Settings · QA-Board", with the server's name (web.app_name)
+export const app_title = (app_name, ...parts) => join_title(...parts, app_name)
 
 // Commit lists: the branch, else whose commits, else the project's
 export const list_title = ({ project, branch, committer }) => join_title(branch || (committer ? `${committer}'s commits` : 'Commits'), project_name(project))
@@ -101,6 +100,13 @@ export const usePageTitle = title => {
   useEffect(() => {
     if (title) document.title = title
   }, [title])
+}
+
+
+// The tab's title on the app's own pages: usePageTitle(app_title(...)) with the server's name
+export const useAppPageTitle = (...parts) => {
+  const app_name = useAppName()
+  usePageTitle(app_title(app_name, ...parts))
 }
 
 

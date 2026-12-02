@@ -9,7 +9,7 @@ import { useLocation } from "react-router";
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { identitiesQuery, unlinkIdentity, linkUrl, changePassword } from "../login/api";
-import { useUser } from "../hooks";
+import { useAppName, useUser } from "../hooks";
 import { SignInError } from "../login/SignInError";
 import { QueryError, Loading } from "../components/states";
 import { Time } from "./format";
@@ -62,6 +62,7 @@ export const ChangePassword = () => {
 };
 
 export const SignInTab = () => {
+  const app_name = useAppName();
   const queryClient = useQueryClient();
   const location = useLocation();
   const params = new URLSearchParams(location.search);
@@ -91,12 +92,13 @@ export const SignInTab = () => {
 
   return <section aria-label="Sign-in methods">
     <p className={Classes.TEXT_MUTED} style={{ marginTop: 0, maxWidth: 640 }}>
-      The ways you sign in to QA-Board. Link another one to keep access when one of them is unavailable.
+      The ways you sign in to {app_name}. Link another one to keep access when one of them is unavailable.
     </p>
     {link_error && <SignInError
       code={link_error}
       reference={params.get('ref')}
       provider={data?.linkable?.find(provider => provider.id === params.get('provider'))?.name}
+      app_name={app_name}
       style={{ marginBottom: 16, maxWidth: 640 }}
     />}
     {unlink_error && <Callout intent={Intent.DANGER} style={{ marginBottom: 16, maxWidth: 640 }} role="alert" title="Could not unlink it">

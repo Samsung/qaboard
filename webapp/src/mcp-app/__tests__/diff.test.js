@@ -48,9 +48,13 @@ describe('diffLines', () => {
     const ref = Array.from({ length: 200_000 }, (_, i) => `line ${i}`);
     const now = ref.slice();
     for (let i = 1000; i < now.length; i += 5000) now[i] = 'changed';
+    // the diff alone: check()'s expects over 200k lines take longer than the diff, and vary with the machine's load
     const started = performance.now();
+    diffLines(ref, now);
+    const elapsed = performance.now() - started;
     expect(check(ref, now).filter(o => o.op === 'added')).toHaveLength(40);
-    expect(performance.now() - started).toBeLessThan(2000);
+    // a quadratic diff takes minutes here
+    expect(elapsed).toBeLessThan(2000);
   });
 });
 

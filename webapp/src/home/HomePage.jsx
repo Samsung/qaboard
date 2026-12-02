@@ -9,7 +9,7 @@ import { useUser } from "../hooks";
 import { FromYourProjects, GetStarted, NeedsAttention, Recent, RunningNow, useFeed } from "./Feed";
 import { useMyProjects, YourProjects } from "./YourProjects";
 import { Learn, WhatsNew, YourStorage } from "./SideCards";
-import { usePageTitle, app_title } from "../pageTitle";
+import { useAppPageTitle } from "../pageTitle";
 
 
 const Grid = styled.main`
@@ -53,7 +53,7 @@ const PageTitle = styled.h1`
 const HomePage = () => {
   const user = useUser();
   const feed = useFeed();
-  usePageTitle(app_title('Home'));
+  useAppPageTitle('Home');
   const my_batches = useMemo(() => [...(feed.running.data ?? []), ...(feed.recent.data ?? [])], [feed.running.data, feed.recent.data]);
   const { query: projects_query, projects } = useMyProjects(my_batches);
   const project_ids = useMemo(() => projects.slice(0, 50).map(p => p.id), [projects]);

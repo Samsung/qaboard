@@ -43,6 +43,6 @@ DETAILS
 {% endfor %}
 
 --
-{{ reason }} QA-Board sends one email per batch, when its last run ends, and never for CI runs.
+{{ reason }} {{ app_name }} sends one email per batch, when its last run ends, and never for CI runs.
 {% if docs_url %}About these emails: {{ docs_url }}
 {% endif %}

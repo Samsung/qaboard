@@ -10,7 +10,7 @@ import { ErrorBoundary, useLocationKey } from "./ErrorBoundary";
 import { errorDetails, isChunkError, reportUrl } from "../errors";
 import { useSiteConfig } from "../hooks";
 import { history } from "../router";
-import { app_title, usePageTitle } from "../pageTitle";
+import { useAppPageTitle } from "../pageTitle";
 import { copyText } from "../utils/clipboard";
 
 
@@ -76,13 +76,14 @@ const Details = styled.div`
 // What the fallbacks share: whether the error was reported, the details, where to report it
 const useErrorReport = ({ error, componentStack, eventId }) => {
   const config = useSiteConfig();
+  const app_name = config.app_name || 'QA-Board';
   const reported = !!eventId && reportsErrors(config);
   const details = errorDetails({ error, componentStack, eventId: reported ? eventId : null });
   const report_href = reportUrl(config.support_url, {
-    subject: `[QA-Board] ${String(error).slice(0, 80)}`,
+    subject: `[${app_name}] ${String(error).slice(0, 80)}`,
     body: `What I was doing:\n\n\n---\n${details}`,
   });
-  return { reported, details, report_href };
+  return { reported, details, report_href, app_name };
 };
 
 
@@ -159,12 +160,12 @@ export const error_tab_title = error => isChunkError(error) ? 'New version' : 'S
 
 // scope: 'page' (in the app, whose sidebar and navbar still work) or 'app' (nothing else renders)
 export const PageErrorFallback = ({ error, componentStack, eventId, retry, retries = 0, scope = 'page' }) => {
-  const { reported, details, report_href } = useErrorReport({ error, componentStack, eventId });
+  const { reported, details, report_href, app_name } = useErrorReport({ error, componentStack, eventId });
   const heading = useRef(null);
   const stale = isChunkError(error);
   const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
 
-  usePageTitle(app_title(error_tab_title(error)));
+  useAppPageTitle(error_tab_title(error));
   // screen readers say what happened, keyboards start from here
   useEffect(() => heading.current?.focus(), []);
 
@@ -177,10 +178,10 @@ export const PageErrorFallback = ({ error, componentStack, eventId, retry, retri
     ? <Button icon="arrow-left" text="Go back" onClick={() => history.back()}/>
     : <Button icon="projects" text="All projects" onClick={() => history.push('/projects')}/>;
 
-  const title = stale ? 'QA-Board was updated' : scope === 'app' ? 'QA-Board crashed' : 'This page crashed';
+  const title = stale ? `${app_name} was updated` : scope === 'app' ? `${app_name} crashed` : 'This page crashed';
   const lead = stale
     ? "This page needs parts of the new version that your browser couldn't load. Reloading the page usually fixes it."
-    : <>It's a bug in QA-Board, not something you did.{scope === 'page' && ' The rest of the app still works.'}{' '}
+    : <>It's a bug in {app_name}, not something you did.{scope === 'page' && ' The rest of the app still works.'}{' '}
         What you selected is in the URL: reloading brings you back here.</>;
 
   return <Page>
@@ -200,13 +201,13 @@ export const PageErrorFallback = ({ error, componentStack, eventId, retry, retri
     {reported && !stale && <div className="qa-error-reported">
       <Icon icon="tick-circle" intent={Intent.SUCCESS} style={{ marginTop: 2 }}/>
       <div style={{ flex: 1, minWidth: 0 }}>
-        <p><strong>The QA-Board maintainers were notified.</strong></p>
+        <p><strong>The {app_name} maintainers were notified.</strong></p>
         <p className={Classes.TEXT_MUTED}>The error was reported automatically, with your username: they may get in touch.</p>
         <Feedback eventId={eventId} contact={<ReportButton href={report_href} variant="minimal" size="small" text="Contact them"/>}/>
       </div>
     </div>}
     {!reported && !stale && <p className={Classes.TEXT_MUTED}>
-      Please tell the QA-Board maintainers, they'll want to fix it: <strong>Report the problem</strong> sends them the details below.
+      Please tell the {app_name} maintainers, they'll want to fix it: <strong>Report the problem</strong> sends them the details below.
     </p>}
 
     <TechnicalDetails details={details}/>
@@ -216,10 +217,10 @@ export const PageErrorFallback = ({ error, componentStack, eventId, retry, retri
 
 // In the page: a viewer, a section, an editor... The rest of the page still works.
 export const InlineErrorFallback = ({ error, componentStack, eventId, retry, retries = 0, title, description }) => {
-  const { reported, details, report_href } = useErrorReport({ error, componentStack, eventId });
+  const { reported, details, report_href, app_name } = useErrorReport({ error, componentStack, eventId });
   return <Callout compact intent={Intent.DANGER} icon="error" style={{ margin: '5px 0' }} title={title}>
     <p style={{ margin: '4px 0 8px' }}>
-      {description} It's a bug in QA-Board, not something you did.
+      {description} It's a bug in {app_name}, not something you did.
       {reported && ' The maintainers were notified.'}
     </p>
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>

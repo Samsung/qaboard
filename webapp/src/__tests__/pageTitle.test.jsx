@@ -52,9 +52,11 @@ describe('other pages', () => {
     expect(history_title({ project })).toBe('Trends · isp');
   });
   it("names the app's pages with their tab", () => {
-    expect(app_title('Profile', 'Settings')).toBe('Profile · Settings · QA-Board');
-    expect(app_title(undefined, 'Admin')).toBe('Admin · QA-Board');
-    expect(app_title()).toBe('QA-Board');
+    expect(app_title('QA-Board', 'Profile', 'Settings')).toBe('Profile · Settings · QA-Board');
+    expect(app_title('QA-Board', undefined, 'Admin')).toBe('Admin · QA-Board');
+    expect(app_title('QA-Board')).toBe('QA-Board');
+    // servers with another name (web.app_name)
+    expect(app_title('QA Marks', 'Home')).toBe('Home · QA Marks');
   });
 });
 

@@ -49,7 +49,7 @@
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
         <tr>
           <td style="font-family:{{ font }};font-size:15px;line-height:20px;mso-line-height-rule:exactly;font-weight:700;color:#FFFFFF;letter-spacing:0.2px;">
-            <a href="{{ links.results }}" style="color:#FFFFFF;text-decoration:none;">QA-Board</a>
+            <a href="{{ links.results }}" style="color:#FFFFFF;text-decoration:none;">{{ app_name }}</a>
           </td>
           <td align="right" style="font-family:{{ font }};font-size:13px;line-height:20px;mso-line-height-rule:exactly;color:#ABB3BF;">{{ project_name }}</td>
         </tr>
@@ -198,8 +198,8 @@
   {# Why this email #}
   <tr>
     <td class="px" style="padding:20px 32px 0 32px;font-family:{{ font }};font-size:12px;line-height:18px;mso-line-height-rule:exactly;color:#738091;">
-      <p style="margin:0 0 6px 0;">{{ reason }} QA-Board sends one email per batch, when its last run ends, and never for CI runs.</p>
-      <p style="margin:0;"><a href="{{ links.results }}" style="color:#5F6B7C;text-decoration:underline;">Open in QA-Board</a>{% if docs_url %} &nbsp;·&nbsp; <a href="{{ docs_url }}" style="color:#5F6B7C;text-decoration:underline;">About these emails</a>{% endif %}</p>
+      <p style="margin:0 0 6px 0;">{{ reason }} {{ app_name }} sends one email per batch, when its last run ends, and never for CI runs.</p>
+      <p style="margin:0;"><a href="{{ links.results }}" style="color:#5F6B7C;text-decoration:underline;">Open in {{ app_name }}</a>{% if docs_url %} &nbsp;·&nbsp; <a href="{{ docs_url }}" style="color:#5F6B7C;text-decoration:underline;">About these emails</a>{% endif %}</p>
     </td>
   </tr>
 

@@ -27,7 +27,7 @@ from ..metrics_aggregation import parse_metrics_arg
 from .auth import is_authorized_user, get_current_user, forbidden_project
 from ..mine import identity_of, identity_named, commit_is_mine, batch_is_mine, batch_is_not_mine, batch_origin_in, parse_origins, SCOPES, BATCH_SCOPES
 from ..notifications.mail import email_enabled
-from ..settings import setting, sandbox_html
+from ..settings import app_name, setting, sandbox_html
 from .. import uploads
 from ..config import upload_max_file_size
 from ..annotations import describe_sources
@@ -109,6 +109,12 @@ def get_site_config():
         "git_web_url": git_hosts.default.url,
         # The git hosts we know, to link to projects whose data doesn't say where they are hosted: [{type, url, name}]
         "git_hosts": git_hosts.public(),
+        # What users see this server called, e.g. a managed service's name: the docs still say QA-Board
+        "app_name": app_name(),
+        # An image for the navigation bar and the tabs' icon, or null
+        "logo_url": setting('web.logo_url'),
+        # The line at the bottom of the pages, with [label](url) links. null: none
+        "footer": setting('web.footer'),
         # Where users report issues
         "support_url": setting('web.support_url'),
         # Shown to users who can't log in, e.g. which credentials to use

@@ -90,6 +90,30 @@ def no_database(monkeypatch):
   return values
 
 
+def test_app_name_and_footer(no_database, monkeypatch):
+  # the open-source project's name and credits
+  assert settings.app_name() == 'QA-Board' and settings.setting('web.footer') == settings.CREDITS
+  # another name: the footer doesn't speak for the project, unless admins write one
+  no_database['web.app_name'] = 'QA Marks'
+  assert settings.app_name() == 'QA Marks' and settings.setting('web.footer') is None
+  no_database['web.footer'] = '© Acme · [Terms](https://acme.example/terms)'
+  assert settings.setting('web.footer') == '© Acme · [Terms](https://acme.example/terms)'
+  monkeypatch.setenv('QABOARD_APP_NAME', 'Env Marks')
+  assert settings.app_name() == 'Env Marks'
+  assert settings.validate('web.footer', ' [Help](mailto:help@acme.example) ') == '[Help](mailto:help@acme.example)'
+  for bad in ('[x](javascript:alert(1))', '[x](/relative)', 'x' * 501):
+    with pytest.raises(ValueError):
+      settings.validate('web.footer', bad)
+  for good in ('https://acme.example/logo.png', '/s/branding/logo.svg', 'data:image/png;base64,iVBORw0KGgo='):
+    assert settings.validate('web.logo_url', good) == good
+  for bad in ('javascript:alert(1)', '//evil.example/x.png', 'data:text/html;base64,PGI+', 'data:image/png;base64,' + 'A' * 200_000):
+    with pytest.raises(ValueError):
+      settings.validate('web.logo_url', bad)
+  for bad in ('', 'a' * 41, 'QA<b>', 'two\nlines'):
+    with pytest.raises(ValueError):
+      settings.validate('web.app_name', bad)
+
+
 def test_settings_env_then_database_then_default(no_database, monkeypatch):
   assert settings.setting('ingest.auth') == 'token' and settings.source('ingest.auth') == 'default'
   no_database['ingest.auth'] = 'warn'

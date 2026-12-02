@@ -44,6 +44,9 @@ export const useSiteConfig = () => {
   return useMemo(() => ({ ...default_site_config, ...data }), [data]);
 };
 
+// What users see this server called: QA-Board, or e.g. a managed service's name (web.app_name)
+export const useAppName = () => useSiteConfig().app_name || 'QA-Board';
+
 export const useUser = () => useQuery(userQuery).data ?? logged_out_user;
 
 export const useProjects = () => useQuery(projectsQuery);

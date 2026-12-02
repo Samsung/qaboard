@@ -9,7 +9,7 @@ export const badge_colors = { running: '#F0B726', failed: '#CD4246', finished: '
 
 const icon_links = () => Array.from(document.querySelectorAll('link[rel~="icon"]'))
 
-// The site's icons, before we drew on them: Map<link, href>
+// The icons the dots are drawn on (the site's, or the server's logo): Map<link, href>
 let original_hrefs = null
 // {state: data URL}: each badge is drawn once
 const drawn = new Map()
@@ -17,6 +17,8 @@ let base_image = null
 
 const load_base_image = href => new Promise((resolve, reject) => {
   const image = new Image()
+  // a logo from another host can be drawn on (and read from) the canvas only with CORS: else no dot
+  image.crossOrigin = 'anonymous'
   image.addEventListener('load', () => resolve(image))
   image.addEventListener('error', reject)
   image.src = href
@@ -71,9 +73,27 @@ export async function set_favicon_state(state, { draw = draw_badge } = {}) {
   }
 }
 
+// The server's logo (web.logo_url) replaces the site's icons, under the dots too. null: the site's icons.
+let site_hrefs = null
+export function set_favicon_base(href, options) {
+  const links = icon_links()
+  if (links.length === 0) return
+  if (!original_hrefs) original_hrefs = new Map(links.map(link => [link, link.href]))
+  if (!site_hrefs) site_hrefs = new Map(original_hrefs)
+  for (const link of links) {
+    const base = href || site_hrefs.get(link) || link.href
+    if (original_hrefs.get(link) === base) continue
+    original_hrefs.set(link, base)
+    drawn.clear()
+    base_image = null
+  }
+  return set_favicon_state(shown, options)
+}
+
 // For tests
 export const reset_favicon = () => {
   original_hrefs = null
+  site_hrefs = null
   drawn.clear()
   base_image = null
   shown = null
