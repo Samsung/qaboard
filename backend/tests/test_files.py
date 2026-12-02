@@ -250,6 +250,42 @@ def test_uploaded_files_are_their_projects(api_files, dummy_app, monkeypatch):
   assert api_files.file_restriction("/algo/secret/-/x")[1] == "the folder /algo/secret"
 
 
+def test_projects_cant_claim_uploaded_files(api_files, dummy_app, monkeypatch):
+  """A project's qaboard.yaml (written by whoever sends results) names its storage: not other projects' uploaded files"""
+  from backend import config
+  monkeypatch.setattr(config, "upload_root", Path("/uploads"))
+  monkeypatch.setattr(api_files, "project_dirs", lambda: {
+    "/uploads/group/repo": {"public/attacker"}, "/uploads/group/repo/-/01": {"public/attacker"}, "/uploads": {"public/attacker"},
+  })
+  assert api_files.file_restriction("/uploads/group/repo/-/01/23/output/x/junit.xml")[2] == {"group/repo"}
+  with dummy_app.test_request_context("/"):
+    assert status(api_files.check_read_access("/uploads/group/repo/-/01/23/output/x/junit.xml")) == 401
+
+
+def test_without_a_shared_storage(api_files, dummy_app, monkeypatch):
+  """storage.shared_folders off: only the files the server stored (and its data folders), whatever qaboard.yaml says"""
+  from backend import config
+  monkeypatch.setattr(config, "upload_root", Path("/uploads"))
+  monkeypatch.setattr(api_files, "shared_folders", lambda: False)
+  monkeypatch.setattr(api_files.data_folders, "contains", lambda real: str(real).startswith("/datasets"))
+  with dummy_app.test_request_context("/"):
+    # uploaded files: their project's rules, as before
+    assert status(api_files.check_read_access("/uploads/public/repo/-/01/23/output/x/junit.xml")) == 200
+    assert status(api_files.check_read_access("/uploads/group/repo/-/01/23/output/x/junit.xml")) == 401
+    # no project's file: nobody's, even in the storage
+    assert status(api_files.check_read_access("/algo/public/x")) == 403
+    assert status(api_files.check_read_access("/uploads/group/repo")) == 403
+    # the admins' own rules and data folders still apply
+    assert status(api_files.check_read_access("/algo/secret/x")) == 401
+    assert status(api_files.check_read_access("/datasets/night/a.png")) == 200
+
+
+def test_qaboard_yaml_folders_are_ignored_without_a_shared_storage(monkeypatch):
+  import backend.api.files as api_files
+  monkeypatch.setattr(api_files, "shared_folders", lambda: False)
+  assert api_files.project_dirs() == {}
+
+
 def test_check_read_access(api_files, dummy_app, monkeypatch):
   with dummy_app.test_request_context("/"):
     assert status(api_files.check_read_access("/algo/public/x")) == 200

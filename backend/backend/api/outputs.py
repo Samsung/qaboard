@@ -21,7 +21,7 @@ from qaboard.utils import outputs_manifest
 from backend import app, db_session
 from ..models import TestInput, CiCommit, Output
 from ..origins import run_origin, run_user, claim_batch
-from ..storage import check_storage_path, UnsafePathError
+from ..storage import check_storage_path, UnsafePathError, shared_folders, NO_SHARED_FOLDERS
 from .. import buckets, bucket_files, heartbeats, local_changes, locations, quotas, uploads, tokens
 from ..metrics_definitions import MAX_KEY_LENGTH, FORBIDDEN_KEYS
 from ..redo import redo_response
@@ -872,6 +872,11 @@ def new_output_webhook():
     return jsonify({"error": uploads.disabled_message(), "reason": Reason.UPLOADS_DISABLED}), 400
   if uploads_files and not uploads.supports_project(str(data.get('project'))):
     return jsonify({"error": f"Projects with a folder named \"{uploads.RUNS_FOLDER}\" can't upload their files.", "reason": Reason.UPLOADS_UNSUPPORTED_PROJECT}), 400
+
+  # Servers without a storage shared with runs (storage.shared_folders): a run that says where it saved its files
+  # would show none. `qa` says where they are even when it uploads them: then we choose, as always.
+  if not uploads_files and data.get('output_directory') and not shared_folders():
+    return jsonify({"error": NO_SHARED_FOLDERS, "reason": Reason.NO_SHARED_STORAGE}), 400
 
   # The server will write, delete and run code in those folders
   output_directory = data.get('output_directory') if not uploads_files else None

@@ -163,6 +163,21 @@ def dummy_app():
     return Flask(__name__)
 
 
+@pytest.fixture(autouse=True)
+def shared_auth_mock_is_restored():
+    """
+    The unit tests share one mock of `is_authorized_user`, which allows by default. Tests that make it refuse
+    (`.return_value = False`) would decide for whichever tests run after them in the same process.
+    """
+    yield
+    import sys
+    from unittest.mock import DEFAULT, NonCallableMock
+    mock = getattr(sys.modules.get('backend.api.auth'), 'is_authorized_user', None)
+    if isinstance(mock, NonCallableMock):
+        mock.return_value = DEFAULT
+        mock.side_effect = None
+
+
 @pytest.fixture
 def storage_in_tmp(monkeypatch):
     """

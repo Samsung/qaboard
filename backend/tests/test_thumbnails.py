@@ -252,6 +252,8 @@ def test_the_disk_cache_is_pruned_least_recently_used_first(disk, monkeypatch):
   import os, time
   monkeypatch.setattr(thumbnails, 'site_decoders', lambda: ())
   disk.max_bytes = 1000
+  # a new cache's first write prunes in the background: it would remove files while we write them
+  disk.last_prune = time.time()
   files = [disk.key(f'/{i}.png', 1, 256) for i in range(10)]
   for i, file in enumerate(files):
     disk.put(file, b'x' * 200)

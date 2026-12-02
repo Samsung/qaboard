@@ -489,6 +489,18 @@ def test_uploads_need_the_server_to_accept_them(outputs_api, dummy_app, monkeypa
   assert status == 400 and body["reason"] == "uploads_disabled"
 
 
+def test_servers_without_a_shared_storage_only_take_uploads(outputs_api, dummy_app, upload_root, monkeypatch):
+  """storage.shared_folders off: a run that says where its files are is told to send them"""
+  monkeypatch.setattr(outputs_api, "shared_folders", lambda: False)
+  response, status = start(outputs_api, dummy_app, storage=None, output_directory="/algo/group/repo/x")
+  assert status == 400 and response.get_json()["reason"] == "no_shared_storage"
+  assert "storage: upload" in response.get_json()["error"]
+  # runs that upload, and clients that name no folder, are taken as before
+  assert start(outputs_api, dummy_app, output_directory="/etc")[1] == 200
+  response, _ = start(outputs_api, dummy_app, storage=None, output_directory=None)
+  assert (response.get_json() or {}).get("reason") != "no_shared_storage"
+
+
 def test_starting_again_removes_the_previous_files(outputs_api, dummy_app, upload_root):
   start(outputs_api, dummy_app)
   assert put(outputs_api, dummy_app, "plots/a.png") == ({"path": "plots/a.png", "size": 4}, 200)
