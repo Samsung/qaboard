@@ -20,7 +20,7 @@ batch_info = lazy_function('.api', 'batch_info')
 notify_qa_database = lazy_function('.api', 'notify_qa_database')
 print_url = lazy_function('.api', 'print_url')
 matching_output = lazy_function('.api', 'matching_output')
-from .config import project, subproject, commit_id, outputs_commit, available_metrics, default_batches_files, default_platform
+from .config import project, subproject, commit_id, available_metrics, default_batches_files, default_platform
 from .conventions import batch_dir
 from .utils import PathType, getenvs
 from .batch_logs import saves_logs, batch_log, run_in_log
@@ -73,6 +73,8 @@ def optimize(ctx, on_commit, batches, batches_files, config_file, checkpoint, pa
   from .notify import inherit_root_command
   inherit_root_command(ctx, os.environ.get('QA_BATCH_ROOT_COMMAND_ID') or command_id)
 
+  # read now, not when this module was imported: the storage's folders are the current project's and environment's
+  from .config import outputs_commit
   batch_dir_for = lambda label: batch_dir(outputs_commit, label, save_with_ci=True)
   optim_dir = batch_dir_for(ctx.obj['batch_label'])
   optim_dir.mkdir(parents=True, exist_ok=True)
