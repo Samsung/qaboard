@@ -270,7 +270,7 @@ def _run_command(command: str, cwd: str | None, env: dict[str, str], log_path: s
 
 def kill_command(command_id: str) -> int:
   """Executed on each worker via client.run: kills the process trees of the runs from a given `qa batch`."""
-  import psutil # type: ignore
+  import psutil
   with _processes_lock:
     processes = list(_processes.get(command_id, []))
   for process in processes:
@@ -351,7 +351,7 @@ def default_walltime_directive(cluster_type: str) -> str | None:
     return '#BSUB -W' # as before cluster.type existed
   if cluster_type not in walltime_formats:
     return None
-  import dask # type: ignore
+  import dask
   walltime = dask.config.get(f"jobqueue.{cluster_type}.walltime", None)
   return walltime_formats[cluster_type].format(walltime) if walltime else None
 
@@ -418,7 +418,7 @@ def recording_job_class(job_class, submit_errors: list[str]):
 
 
 def make_jobqueue_cluster(options: DaskOptions, cluster_type: str, command_id: str, nb_runs: int, log_directory: Path):
-  import dask_jobqueue # type: ignore
+  import dask_jobqueue
   cluster_class = getattr(dask_jobqueue, jobqueue_classes[cluster_type])
   kwargs = jobqueue_kwargs(options, cluster_type, job_names(cluster_type, command_id)[0], log_directory)
   Path(kwargs['log_directory']).mkdir(parents=True, exist_ok=True)
@@ -438,7 +438,7 @@ def make_jobqueue_cluster(options: DaskOptions, cluster_type: str, command_id: s
 
 
 def make_local_cluster(options: DaskOptions, nb_runs: int):
-  from distributed import LocalCluster # type: ignore
+  from distributed import LocalCluster
   kwargs = cluster_kwargs(options)
   threads = kwargs.pop('threads_per_worker', None)
   if kwargs.get('n_workers'):
@@ -501,7 +501,7 @@ def kubernetes_labels(command_id: str, k8s: dict[str, Any] | None = None) -> dic
 
 def kubernetes_cluster_spec(options: DaskOptions, command_id: str, nb_runs: int) -> tuple[dict[str, Any], dict[str, Any], int, int]:
   """The DaskCluster resource, the other KubeCluster kwargs, runs per worker, and how many workers. The pods are like the kubernetes runner's."""
-  from dask_kubernetes.operator import make_cluster_spec # type: ignore
+  from dask_kubernetes.operator import make_cluster_spec
   from .kubernetes import resources_spec, pod_security_context, container_security_defaults, mounts_spec
   k8s = options.kubernetes
   kwargs = cluster_kwargs(options)
@@ -571,7 +571,7 @@ def check_kubernetes_context(context: str | None):
   if not context:
     return
   try:
-    from kubernetes import config # type: ignore
+    from kubernetes import config
     _, active = config.list_kube_config_contexts()
   except Exception: # no kubeconfig, e.g. in a pod
     return
@@ -580,15 +580,16 @@ def check_kubernetes_context(context: str | None):
 
 
 def make_kubernetes_cluster(options: DaskOptions, command_id: str, nb_runs: int):
-  from dask_kubernetes.operator import KubeCluster # type: ignore
-  from dask_kubernetes.operator.kubecluster.kubecluster import CreateMode # type: ignore
+  from dask_kubernetes.operator import KubeCluster
+  from dask_kubernetes.operator.kubecluster.kubecluster import CreateMode
   spec, kwargs, threads, n_workers = kubernetes_cluster_spec(options, command_id, nb_runs)
   check_kubernetes_context(options.kubernetes.get('context'))
   if 'QA_BATCH_VERBOSE' in os.environ:
     ui.echo(json.dumps(spec, indent=2), dim=True)
   ui.echo(f"Starting {n_workers} dask worker pod(s) on Kubernetes ({threads} runs each), DaskCluster {spec['metadata']['name']}.")
   # CREATE_ONLY: never connect to an existing cluster, that we would delete when we're done
-  return KubeCluster(custom_cluster_spec=spec, **{"quiet": True, **kwargs, "create_mode": CreateMode.CREATE_ONLY})
+  cluster_options: dict[str, Any] = {"quiet": True, **kwargs, "create_mode": CreateMode.CREATE_ONLY}
+  return KubeCluster(custom_cluster_spec=spec, **cluster_options)
 
 
 def make_cluster(options: DaskOptions, command_id: str, nb_runs: int, log_directory: Path):
@@ -647,7 +648,7 @@ def job_to_task(job: Job, job_options: dict[str, Any]) -> dict[str, Any]:
 
 def run_tasks(tasks: list[dict[str, Any]], job_options: dict[str, Any], env: dict[str, str] | None = None):
   """Executes the tasks on dask workers, with at most `concurrency` in flight. Blocks until all are done."""
-  from distributed import Client # type: ignore
+  from distributed import Client
   options = dict_to_DaskOptions(job_options)
   cluster_type = get_cluster_type(options)
   command_id = job_options['command_id']
@@ -690,7 +691,7 @@ def run_tasks(tasks: list[dict[str, Any]], job_options: dict[str, Any], env: dic
 
 
 def run_tasks_on(tasks: list[dict[str, Any]], options: DaskOptions, cluster, client, env: dict[str, str], command_id: str, in_flight: dict[Any, dict[str, Any]], abort, quiet: bool):
-  from distributed import Event, wait # type: ignore
+  from distributed import Event, wait
   def submit(index: int, task: dict[str, Any]):
     log_path = str(Path(task['output_dir']) / "log.dask.txt") if task['output_dir'] else None
     return client.submit(
@@ -820,7 +821,7 @@ def submit_jobqueue_driver(options: DaskOptions, cluster_type: str, script: str,
   Submits `script` with the scheduler's submit command (sbatch, qsub...), reusing dask-jobqueue's Job class:
   it makes the job script's header from the same kwargs as the workers, and knows how to call the submit command.
   """
-  import dask_jobqueue # type: ignore
+  import dask_jobqueue
   cluster_class = getattr(dask_jobqueue, jobqueue_classes[cluster_type])
   kwargs = jobqueue_driver_kwargs(options, cluster_type, name, log_directory)
   job = cluster_class.job_cls(
@@ -1020,7 +1021,7 @@ def stop_kubernetes(command_id: str, k8s: dict[str, Any], namespace: str | None 
 ### qa doctor
 ###
 def doctor_scheduler(options: DaskOptions, test_job: bool) -> Iterator[Check]:
-  from distributed import Client # type: ignore
+  from distributed import Client
   address = options.scheduler_address
   name = f"Dask: scheduler {address}"
   try:
@@ -1063,7 +1064,7 @@ def probe_check(client, timeout: float = 120) -> Check:
 def doctor_test_job(options: DaskOptions, timeout: float = 300) -> Check:
   """Starts a 1-worker cluster, runs `id; hostname` on it, and closes it."""
   import uuid
-  from distributed import Client # type: ignore
+  from distributed import Client
   command_id = f"doctor{uuid.uuid4().hex}"
   test_options = replace(options, concurrency=1)
   cluster = make_cluster(test_options, command_id, nb_runs=1, log_directory=logs_dir(test_options, command_id))
@@ -1093,8 +1094,8 @@ def doctor_kubernetes(options: DaskOptions) -> Iterator[Check]:
     check_kubernetes_context(k8s.get('context'))
   except ValueError as e:
     yield Check("Dask: kubeconfig context", ERROR, str(e))
-  from kubernetes import client # type: ignore
-  from kubernetes.client.rest import ApiException # type: ignore
+  from kubernetes import client
+  from kubernetes.client.rest import ApiException
   namespace = kubernetes_namespace(options.cluster.get('namespace') or k8s.get('namespace'), k8s.get('context'))
   name = f"Dask: DaskCluster resources in namespace {namespace}"
   try:
@@ -1133,7 +1134,7 @@ def _doctor(job_options: dict[str, Any], test_job: bool) -> Iterator[Check]:
     yield Check("Dask: cluster type", ERROR, str(e))
     return
   try:
-    import distributed # type: ignore
+    import distributed
   except ImportError:
     yield Check("Dask: distributed installed", ERROR, "The dask runner needs the `distributed` package.", fix='pip install "qaboard[dask]"')
     return
@@ -1145,7 +1146,7 @@ def _doctor(job_options: dict[str, Any], test_job: bool) -> Iterator[Check]:
 
   if cluster_type == 'kubernetes':
     try:
-      import dask_kubernetes # type: ignore
+      import dask_kubernetes
       yield Check("Dask: dask-kubernetes installed", OK, f"dask-kubernetes {dask_kubernetes.__version__}")
     except ImportError:
       yield Check("Dask: dask-kubernetes installed", ERROR, "Dask clusters on Kubernetes need the `dask-kubernetes` package.", fix='pip install "qaboard[dask-kubernetes]"')
@@ -1158,7 +1159,7 @@ def _doctor(job_options: dict[str, Any], test_job: bool) -> Iterator[Check]:
     yield Check("Dask: local cluster", OK, f"Workers run on this machine ({os.cpu_count()} CPUs).")
   else:
     try:
-      import dask_jobqueue # type: ignore
+      import dask_jobqueue
       yield Check("Dask: dask-jobqueue installed", OK, f"dask-jobqueue {dask_jobqueue.__version__}")
     except ImportError:
       yield Check("Dask: dask-jobqueue installed", ERROR, f"Dask workers on {display_names[cluster_type]} need the `dask-jobqueue` package.", fix='pip install "qaboard[dask]"')
@@ -1235,7 +1236,7 @@ class DaskRunner(BaseRunner):
 
   @staticmethod
   def start_tasks(tasks: list[dict[str, Any]], job_options: dict[str, Any], blocking=True):
-    from distributed import Client, fire_and_forget # type: ignore
+    from distributed import Client, fire_and_forget
     options = dict_to_DaskOptions(job_options)
     if blocking:
       return run_tasks(tasks, job_options)
@@ -1273,7 +1274,7 @@ class DaskRunner(BaseRunner):
     options = dict_to_DaskOptions(job_options)
     command_id = job_options['command_id']
     if options.scheduler_address:
-      from distributed import Client, Event # type: ignore
+      from distributed import Client, Event
       with Client(options.scheduler_address, timeout=30) as client:
         # The `qa batch` process stops sending runs...
         Event(stop_event_name(command_id), client=client).set()
@@ -1308,7 +1309,7 @@ class DaskRunner(BaseRunner):
 if __name__ == '__main__':
   # The --no-wait driver.
   # We import from the module: functions defined in __main__ would be pickled by value, with their own copy of the globals.
-  from qaboard.runners.dask_runner import run_tasks as _run_tasks
+  from qaboard.runners.dask_runner import run_tasks as _run_tasks  # ty: ignore[missing-module-member]: ty doesn't see a module import itself
   with open(sys.argv[1]) as f:
     data = json.load(f)
   _run_tasks(data['tasks'], data['job_options'])

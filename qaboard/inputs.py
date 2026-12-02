@@ -198,7 +198,7 @@ def add_command(ctx, batches, batches_files, project, batch_names):
     raise click.UsageError("Which inputs? Give batch names or paths, e.g. `qa inputs add night-captures`.")
   seen, found = set(), []
   for run_context in iter_inputs(names, list(batches_files) or default_batches_files, obj['database'], obj.get('configurations') or [],
-                                 obj.get('platform'), {}, config, obj.get('inputs_settings')):
+                                 obj['platform'], {}, config, obj.get('inputs_settings')):
     key = (Path(run_context.database).as_posix(), run_context.input)
     if key not in seen:
       seen.add(key)

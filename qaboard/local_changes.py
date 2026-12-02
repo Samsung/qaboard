@@ -235,8 +235,9 @@ def _stream_diff(root: Path, args: Sequence[str], budget: _Budget, max_bytes: in
 
   def read() -> None:
     try:
-      assert p.stdout is not None
-      for chunk in iter(lambda: p.stdout.read(1 << 16), b''):  # type: ignore[union-attr]
+      stdout = p.stdout
+      assert stdout is not None
+      for chunk in iter(lambda: stdout.read(1 << 16), b''):
         chunks.put(chunk)
     except (OSError, ValueError):
       pass

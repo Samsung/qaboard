@@ -503,7 +503,7 @@ class MirrorRegistry:
   def __init__(self, delegate: Any, tracking_uri: str):
     self.__dict__.update(_delegate=delegate, _tracking_uri=tracking_uri)
 
-  @property  # type: ignore[misc]
+  @property
   def __class__(self) -> Any:
     return type(self._delegate)
 
@@ -530,7 +530,7 @@ class MirrorStore:
     self.__dict__['_delegate'] = delegate
     self.__dict__['_tracking_uri'] = tracking_uri
 
-  @property  # type: ignore[misc]
+  @property
   def __class__(self) -> Any:
     return type(self._delegate)
 

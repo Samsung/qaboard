@@ -221,7 +221,7 @@ def detect_git_host(env=None) -> GitHostClient | None:
     return GitLab(
       url=url,
       api_url=host.get('api_url') or default_api_url('gitlab', url),
-      repo=project.get('name') or env.get('CI_PROJECT_PATH'),
+      repo=project.get('name') or env.get('CI_PROJECT_PATH', ''),
       token=site_config('GITLAB_ACCESS_TOKEN') or host_token(host),
     )
 
@@ -272,7 +272,7 @@ def check_token(host: GitHostClient | None):
 def update_ci_status(state, name, target_url, description, commit_id=commit_id):
   """Sets a commit status, e.g. state='success' or 'failed' (GitLab's names), with a link to the results."""
   host = git_host()
-  if not check_token(host):
+  if not host or not check_token(host):
     return
   for attempt in range(3):
     try:

@@ -38,7 +38,7 @@ docker compose -f docker-compose.yml -f development.yml -f "$QABOARD_SITE_DIR"/m
 ## Before you open a pull request
 Run the checks CI runs:
 ```bash
-uv sync --extra dev && uv run flake8 backend qaboard && uv run mypy -p qaboard --ignore-missing-imports && uv run green tests  # green, not pytest
+uv sync --extra dev && uv run ruff check backend qaboard && uv run ty check && uv run green tests  # green, not pytest
 (cd webapp && npm ci && npm run lint && npm run typecheck && npm test -- --run)
 ```
 A user-visible change also needs a bullet in this month's release note, `website/release-notes/` (see `_template.md`).

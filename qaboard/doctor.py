@@ -183,7 +183,7 @@ def find_config_files(start: Path) -> tuple[list[tuple[dict[str, Any], Path]], C
 def schema_errors(content: dict[str, Any]) -> list[str] | None:
   """The errors of a qaboard.yaml against its JSON schema, as "path: message". None if jsonschema isn't installed."""
   try:
-    from jsonschema import Draft202012Validator  # type: ignore
+    from jsonschema import Draft202012Validator
   except ImportError:
     return None
   schemas_dir = Path(__file__).parent / 'schemas'

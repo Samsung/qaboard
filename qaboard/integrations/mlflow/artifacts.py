@@ -76,7 +76,7 @@ def _artifact_repository_class() -> Any:
   return ArtifactRepository
 
 
-class QABoardArtifactRepository(_artifact_repository_class()):  # type: ignore[misc]
+class QABoardArtifactRepository(_artifact_repository_class()):
   """The files of the runs of `qaboard:`, in the folders of their QA-Board runs"""
   def __init__(self, artifact_uri: str, *args: Any, **kwargs: Any):
     super().__init__(artifact_uri, *args, **kwargs)
@@ -149,7 +149,7 @@ class MirrorArtifactRepository:
       delegate = get_artifact_repository(delegate_uri)
     self.__dict__.update(_delegate=delegate, _location=location, _path=path, artifact_uri=artifact_uri)
 
-  @property  # type: ignore[misc]
+  @property
   def __class__(self) -> Any:
     return type(self._delegate)
 

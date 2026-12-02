@@ -44,11 +44,14 @@ Homepage = "https://github.com/Samsung/qaboard"
 
 [project.optional-dependencies]
 dev = [
-    "flake8",
     "green",
     # tests/test_schemas.py
     "jsonschema",
-    "mypy",
+    # lint (`ruff check backend qaboard`) and types (`ty check`): configured below, pinned because new versions add
+    # rules and checks. .gitlab-ci.yml installs the same versions
+    "ruff==0.17.6",
+    "ty==1.0.0",
+    # stubs for ty: requests and PyYAML ship no types
     "types-PyYAML",
     "types-requests",
 ]
@@ -132,3 +135,57 @@ packages = [
 
 [tool.hatch.metadata]
 allow-direct-references = true
+
+# Lint: `uv run ruff check backend qaboard` (CI, and .claude/hooks/lint_edited_file.py on each file an agent edits).
+# Few rules: syntax errors, undefined names, invalid escapes, unused imports and variables. Not a formatter.
+[tool.ruff]
+extend-exclude = ["*.egg-info"]
+
+[tool.ruff.lint]
+select = [
+    "E9",    # syntax and IO errors
+    "F63",   # invalid comparisons (`is` with a literal, assert on a tuple...)
+    "F7",    # misplaced statements (break/continue outside a loop, return outside a function...)
+    "F82",   # undefined names
+    "W605",  # invalid escape sequences
+    "F401",  # unused imports
+    "F811",  # redefinitions of unused names
+    "F841",  # unused local variables
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Unused imports and variables only in the application's code: __init__ files re-export, pytest fixtures are
+# imported then used as arguments (F811), and the sample project is a template for users
+"**/__init__.py" = ["F401"]
+"backend/backend/alembic/**" = ["F401", "F811", "F841"]
+"qaboard/sample_project/**" = ["F401", "F811", "F841"]
+"tests/**" = ["F401", "F811", "F841"]
+"backend/tests/**" = ["F401", "F811", "F841"]
+"backend/integration_tests/**" = ["F401", "F811", "F841"]
+"backend/smoke_tests/**" = ["F401", "F811", "F841"]
+"backend/benchmarks/**" = ["F401", "F811", "F841"]
+"backend/conftest.py" = ["F401", "F811", "F841"]
+
+# Types: `uv run ty check`, over the qaboard package
+[tool.ty.environment]
+# the oldest Python qaboard supports
+python-version = "3.11"
+# qa runs on Linux, macOS and Windows: the same answer on each machine
+python-platform = "all"
+
+[tool.ty.src]
+include = ["qaboard"]
+
+[tool.ty.analysis]
+# Optional dependencies (extras, site packages, a user's project), imported where they're used, often not installed:
+# like mypy's --ignore-missing-imports, but other unresolved imports (a typo in a qaboard module) are still errors
+allowed-unresolved-imports = [
+    "anyio.**", "billiard.**", "cde.**", "celery.**", "celeryconfig", "dask.**", "dask_jobqueue.**",
+    "dask_kubernetes.**", "distributed.**", "git.**", "idb_client.**", "jsonschema.**", "kombu.**", "kubernetes.**",
+    "mcp.**", "mcp_types", "mlflow.**", "pandas.**", "PIL.**", "pydantic.**", "pynvml", "referencing.**",
+    "starlette.**", "torch.**", "uvicorn.**", "wandb.**",
+]
+
+[tool.ty.terminal]
+# warnings too (deprecated calls, unused `ty: ignore` comments...): CI keeps them at zero
+error-on-warning = true

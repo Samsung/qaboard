@@ -100,11 +100,12 @@ jobs:
       - name: Install dependencies
         # 3.14 also gets the optional dependencies (runners, mlflow, qa mcp), so their tests run; 3.11 checks qa works without them
         run: uv sync --locked --extra dev ${{ matrix.python == '3.14' && '--extra celery --extra dask --extra kubernetes --extra dask-kubernetes --extra mlflow --extra mcp' || '' }}
-      - name: Lint with flake8
-        # syntax errors, undefined names, unused imports and variables (see .flake8)
-        run: uv run --no-sync flake8 backend qaboard --count --show-source --statistics
-      - name: Type Checks with MyPy
-        run: uv run --no-sync mypy -p qaboard --ignore-missing-imports
+      - name: Lint with ruff
+        # syntax errors, undefined names, unused imports and variables ([tool.ruff] in pyproject.toml)
+        run: uv run --no-sync ruff check backend qaboard --output-format=github
+      - name: Type checks with ty
+        # the qaboard package ([tool.ty] in pyproject.toml); 3.11 without the optional dependencies, 3.14 with them
+        run: uv run --no-sync ty check --output-format=github
       - name: Release notes
         # valid frontmatter and docs links, and notes being written short enough to read (see CLAUDE.md)
         if: matrix.python == '3.11'

@@ -41,6 +41,8 @@ class CollectionError(click.ClickException, ValueError):
     self.ref = ref
     self.project = project
     self.status = status
+    # the server's answer, when it refused
+    self.body: dict = {}
 
 
 class CollectionNotFound(CollectionError):
@@ -383,7 +385,7 @@ def _call(what: str, path: str, *, params: Optional[Dict[str, Any]] = None, meth
       raise CollectionError(f"Could not reach QA-Board at {server} to {what}: {reason}.", project=project) from None
     error = e.body.get('error') if isinstance(e.body, dict) else None
     failure = (CollectionNotFound if e.status == 404 else CollectionError)(f"QA-Board could not {what}: {error or e}", project=project, status=e.status)
-    failure.body = e.body if isinstance(e.body, dict) else {}  # type: ignore[attr-defined]
+    failure.body = e.body if isinstance(e.body, dict) else {}
     raise failure from None
 
 

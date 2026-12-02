@@ -216,7 +216,7 @@ class QAError(click.ClickException):
   def __init__(self, message: str, hint=None, exit_code: int = 1):
     super().__init__(message)
     self.hint = hint
-    self.exit_code = exit_code  # type: ignore[misc]  # a class variable in some versions of click
+    self.exit_code = exit_code  # ty: ignore[invalid-attribute-access]: a class variable in some versions of click
 
   def show(self, file: IO | None = None):
     error(self.format_message(), hint=self.hint)
@@ -262,7 +262,7 @@ class UsageError(click.UsageError):
   def __init__(self, cause: click.UsageError):
     super().__init__(cause.message, cause.ctx)
     self.cause = cause
-    self.exit_code = cause.exit_code  # type: ignore[misc]
+    self.exit_code = cause.exit_code  # ty: ignore[invalid-attribute-access]
 
   def format_message(self) -> str:
     return self.cause.format_message()
@@ -411,7 +411,7 @@ def print_table(columns: Sequence[str], rows: Iterable[Sequence[Any]], stream: I
   from rich import box
   table = Table(title=title, box=box.SIMPLE_HEAD, header_style='bold', show_edge=False, pad_edge=False, title_justify='left')
   for index, column in enumerate(columns):
-    table.add_column(column, justify=(justify[index] if justify else 'left'), overflow='fold')  # type: ignore[arg-type]
+    table.add_column(column, justify=(justify[index] if justify else 'left'), overflow='fold')  # ty: ignore[invalid-argument-type]
   for index, row in enumerate(rows):
     table.add_row(*['' if value is None else str(value) for value in row], style=styles[index] if styles else None)
   console(stream).print(table)

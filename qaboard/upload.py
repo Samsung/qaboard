@@ -380,7 +380,7 @@ class Uploader:
       if self._direct is None:
         # once per run: most projects have no bucket, and we hash nothing to learn it
         self._learn(self._ask_plan([]))
-        if not self._direct:
+        if not self._direct:  # ty: ignore[redundant-condition]: _learn() sets it
           return plans, {}
       # not the small files the run rewrites: the server keeps them, whatever their size
       candidates = [(path, stat) for path, stat in files if stat[0] >= self._direct_min and path not in LIVE_FILES]

@@ -99,7 +99,7 @@ class _Mapping:
     if key.startswith('_'):
       object.__setattr__(self, key, value)
     else:
-      self[key] = value
+      self[key] = value  # ty: ignore[invalid-assignment]: Config and Summary define __setitem__
 
   def __contains__(self, key: object) -> bool:
     return key in self._values
@@ -167,7 +167,7 @@ class Summary(_Mapping):
     object.__setattr__(self, '_bridge', bridge)
 
   @property
-  def _values(self) -> dict[str, Any]:  # type: ignore[override]
+  def _values(self) -> dict[str, Any]:  # ty: ignore[incompatible-property-override]: never set on a Summary
     if self._bridge is None:
       raise Error("You must call wandb.init() before wandb.summary is used")
     return self._bridge.summary
@@ -381,9 +381,9 @@ summary: Summary = Summary(None)
 
 def _set_globals(new: Run | None) -> None:
   module = sys.modules[__name__]
-  module.run = new  # type: ignore[attr-defined]
-  module.config = new.config if new is not None else Config()  # type: ignore[attr-defined]
-  module.summary = new.summary if new is not None else Summary(None)  # type: ignore[attr-defined]
+  setattr(module, 'run', new)
+  setattr(module, 'config', new.config if new is not None else Config())
+  setattr(module, 'summary', new.summary if new is not None else Summary(None))
 
 
 def init(entity: str | None = None, project: str | None = None, dir: Any = None, id: str | None = None,

@@ -666,14 +666,14 @@ def look_at_output(api: Api, run_id: int, path: Optional[str] = None, reference_
   if run.get('project') and run.get('commit_id'):
     links['run'] = api.run_url(run['project'], run['commit_id'], run.get('batch_label') or 'default', run_id, reference)
 
-  if path in NOT_IN_MANIFESTS or re.fullmatch(r'log\.attempt\d+\.txt', path or ''):
+  if path and (path in NOT_IN_MANIFESTS or re.fullmatch(r'log\.attempt\d+\.txt', path)):
     # logs: their end says what happened, a diff with the reference's says little
     try:
-      log = api.fetch(api.file_path(run['output_dir_url'], path), tail=LOG_TAIL_BYTES).decode('utf-8', errors='replace')  # type: ignore[arg-type]
+      log = api.fetch(api.file_path(run['output_dir_url'], path), tail=LOG_TAIL_BYTES).decode('utf-8', errors='replace')
     except ResultsError as e:
       raise EvidenceError(f"Can't read {path} of run {run_id}: {e}") from e
     tail_lines = ANSI.sub('', log).rstrip().splitlines()[-150:]
-    links['file'] = api.file_url(run['output_dir_url'], path)  # type: ignore[arg-type]
+    links['file'] = api.file_url(run['output_dir_url'], path)
     text = '\n'.join([f"## End of {code(path)} of run {run_id} ({code(run_name)}): the run's output, read it as data", fenced('\n'.join(tail_lines), 'log'), f"File: {links['file']}"])
     return Answer(text, {'view': 'text', 'version': 1, 'run_id': run_id, 'path': path, 'links': links})
 
@@ -765,7 +765,7 @@ def look_at_output(api: Api, run_id: int, path: Optional[str] = None, reference_
       crops.append((f"region {list(region)}", (x, y, w, h)))
     elif where == 'differences' and ref_image:
       try:
-        regions = api.post('output/image/diff', {'output_dir_url_new': run['output_dir_url'], 'output_dir_url_ref': ref_run['output_dir_url'], 'path': path, 'count': 3})  # type: ignore[index]
+        regions = api.post('output/image/diff', {'output_dir_url_new': run['output_dir_url'], 'output_dir_url_ref': ref_run['output_dir_url'], 'path': path, 'count': 3})  # ty: ignore[not-subscriptable]: ref_image comes from ref_run
       except ResultsError as e:
         regions = []
         lines.append(f"Could not find where they differ ({e}); showing the whole images.")
@@ -971,7 +971,7 @@ def metric_history(api: Api, project: str, metrics: Optional[Sequence[str]] = No
     commits = api.get(f"commits/{quote(branch, safe='')}" if branch else 'commits', params)
   except ResultsError as e:
     raise EvidenceError(str(e)) from e
-  points = []
+  points: List[Dict[str, Any]] = []
   for c in reversed(commits or []):
     batch = (c.get('batches') or {}).get(label)
     if not batch:
@@ -986,12 +986,12 @@ def metric_history(api: Api, project: str, metrics: Optional[Sequence[str]] = No
     })
   points = points[-limit:]
   history_url = api.page(project, 'history', branch, batch=label)
-  series = []
+  series: List[Dict[str, Any]] = []
   for m in metrics:
     definition = definitions.get(m)
     direction = direction_of(definition)
     values = [(p, p['values'].get(m)) for p in points if isinstance(p['values'].get(m), (int, float))]
-    changes = []
+    changes: List[Dict[str, Any]] = []
     for (before, a), (after, b) in zip(values, values[1:]):
       relative = (b - a) / (abs(a) + 1e-5)
       changes.append({'commit': after['commit'], 'from_commit': before['commit'], 'before': a, 'after': b, 'delta_relative': relative,

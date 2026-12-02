@@ -98,7 +98,7 @@ Signature: `audit(action, target_type, target_id, target_label, project_id=, cha
 
 ## 7. Before pushing
 ```bash
-uv run flake8 backend qaboard
+uv run ruff check backend qaboard
 cd backend && uv run python -m pytest -q -p no:cacheprovider tests
 ```
 Then skill `ship-pr`.

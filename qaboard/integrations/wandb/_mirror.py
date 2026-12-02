@@ -43,7 +43,7 @@ def mirror(module: Any = None) -> Any:
     if sys.modules.get('wandb') is shim:
       return shim
     try:
-      import wandb as module  # type: ignore[no-redef,import-not-found]
+      import wandb as module
     except ImportError:
       module = None
     if module is None or getattr(module, '__file__', None) is None:
@@ -111,7 +111,7 @@ def _wrap_init(original: Callable, module: Any) -> Callable:
       except Exception as e:
         say_once('error:init', f"WARNING: not mirroring this W&B run to QA-Board: {type(e).__name__}: {e}")
     return run
-  init._qaboard_original = original  # type: ignore[attr-defined]
+  setattr(init, '_qaboard_original', original)
   return init
 
 
@@ -122,7 +122,7 @@ def _wrap_unsupported(original: Callable, name: str) -> Callable:
     if outer:
       unsupported_call(name)
     return result
-  wrapper._qaboard_original = original  # type: ignore[attr-defined]
+  setattr(wrapper, '_qaboard_original', original)
   return wrapper
 
 
@@ -195,7 +195,7 @@ def _wrap_method(original: Callable, name: str, handler: Callable) -> Callable:
       except Exception as e:
         say_once(f"error:{name}", f"WARNING: QA-Board didn't get wandb's {name}(): {type(e).__name__}: {e}. W&B did. Said once.")
     return result
-  wrapper._qaboard_original = original  # type: ignore[attr-defined]
+  setattr(wrapper, '_qaboard_original', original)
   return wrapper
 
 

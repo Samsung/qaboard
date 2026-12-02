@@ -234,7 +234,7 @@ class RunContext:
 
     @property
     def dryrun(self):
-        return self.click_context.obj['dryrun']
+        return self.click_context.obj['dryrun']  # ty: ignore[missing-union-attribute]: set once the run starts
 
     @property
     def forwarded_args(self):

@@ -101,20 +101,29 @@ type-check:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       when: never
     - when: on_success
+  variables:
+    PIP_TRUSTED_HOST: pypi.org files.pythonhosted.org pypi.python.org
   script:
-    - mypy -p qaboard --ignore-missing-imports
+    # ty (one binary) and the stubs of pyproject.toml's dev extra, in the job's folder rather than the shared conda env.
+    # ty reads the conda env's packages (qaboard's dependencies: deploy:cli installs them) to resolve imports
+    - python -m pip install -q --target .ci-tools ty==1.0.0 types-PyYAML types-requests
+    - .ci-tools/bin/ty check --python "$(python -c 'import sys; print(sys.prefix)')" --extra-search-path .ci-tools
 
 lint:
   stage: test
   needs: []
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-      changes: [backend/**/*, qaboard/**/*, .flake8, .gitlab-ci.yml]
+      changes: [backend/**/*, qaboard/**/*, pyproject.toml, .gitlab-ci.yml]
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       when: never
     - when: on_success
+  variables:
+    PIP_TRUSTED_HOST: pypi.org files.pythonhosted.org pypi.python.org
   script:
-    - flake8 backend qaboard
+    # ruff is one binary: in the job's folder, not in the shared conda env (the version of pyproject.toml's dev extra)
+    - python -m pip install -q --target .ci-tools ruff==0.17.6
+    - .ci-tools/bin/ruff check backend qaboard
 
 .webapp:
   rules:

@@ -44,8 +44,8 @@ output of `changes`, an `if:` on it, and a place in `ci-ok`'s `needs`.
 ```bash
 uv run green tests                                      # qaboard tests (unittest, green runner)
 uv run python .github/scripts/shuffled_tests.py --repeat 3   # in random order, in 4 processes (--jobs 1: one; --load N: under load), and checks they leave nothing in the checkout
-uv run flake8 backend qaboard                           # lint (config: .flake8)
-uv run mypy -p qaboard --ignore-missing-imports         # types
+uv run ruff check backend qaboard                       # lint (config: [tool.ruff] in pyproject.toml)
+uv run ty check                                         # types of qaboard/ (config: [tool.ty])
 cd backend && uv run python -m pytest -q -p no:cacheprovider tests   # needs C headers, see backend/tests/TESTING.md
 cd webapp && npm run lint && npm run typecheck && npm test -- --run  # oxlint, tsc, vitest
 cd webapp && npm run build && npm run e2e               # Playwright smoke tests on the production build
@@ -57,7 +57,7 @@ Iterate on the tests your change touches, then run the suites once before you pu
 CI also checks that merged Alembic migrations are never changed (`.github/scripts/check_migrations.py`) and that
 `backend/uv.lock` is up to date (`uv lock --check --directory backend`).
 From change to pull request (CI checks, `gh api`, reading `ci-ok`, merge conflicts): skill `ship-pr`. A hook
-(`.claude/settings.json`) lints each file you edit with oxlint or flake8.
+(`.claude/settings.json`) lints each file you edit with oxlint or ruff.
 
 ## Rules that apply everywhere
 - **Release notes in the same PR as any user-visible change** (web app, `qa` CLI, qaboard.yaml, server/admin): update

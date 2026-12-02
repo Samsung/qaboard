@@ -22,7 +22,7 @@ Then, for each job that runs, the tests your change touches first, the whole sui
 
 | Job | Quick | Whole (what CI runs) |
 |---|---|---|
-| python | `uv run green tests.test_config` (your modules) | `uv run green tests`, `uv run flake8 backend qaboard`, `uv run mypy -p qaboard --ignore-missing-imports`, `uv run website/release-notes/release_notes.py check --strict` |
+| python | `uv run green tests.test_config` (your modules) | `uv run green tests`, `uv run ruff check backend qaboard`, `uv run ty check`, `uv run website/release-notes/release_notes.py check --strict` |
 | python (backend) | `cd backend && uv run python -m pytest -q -p no:cacheprovider tests/test_<area>.py` | the same on `tests` (C headers: `backend/tests/TESTING.md`) |
 | webapp | `cd webapp && npx vitest related --run src/<file>` or `npx vitest run --changed origin/master` | `npm run lint && npm run typecheck && npm test -- --run`, then `npm run build && npm run e2e` |
 

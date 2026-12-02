@@ -2,7 +2,7 @@
 """
 PostToolUse hook (.claude/settings.json, after Edit|Write|MultiEdit): lints the file Claude just edited, like CI does.
 - webapp/**/*.{js,jsx,ts,tsx}: oxlint, with webapp/.oxlintrc.json (as `npm run lint`)
-- backend/**/*.py, qaboard/**/*.py: flake8, with .flake8 (as `flake8 backend qaboard`)
+- backend/**/*.py, qaboard/**/*.py: ruff, with [tool.ruff] in pyproject.toml (as `ruff check backend qaboard`)
 Silent when the file is clean, isn't linted, or the linter isn't installed. On lint errors: prints them on stderr and
 exits 2, which Claude Code shows to Claude. Standard library only.
 
@@ -17,15 +17,15 @@ from pathlib import Path
 from typing import Optional
 
 JS_SUFFIXES = {'.js', '.jsx', '.ts', '.tsx'}
-# flake8's `exclude` (.flake8) and folders nobody lints
+# what ruff excludes and folders nobody lints
 SKIPPED_DIRS = {'node_modules', '.venv', 'venv', '__pycache__', '.git', 'build', 'dist', 'build-image-viewer'}
 TIMEOUT = 20  # seconds: past that, say nothing rather than slow every edit
 
 
 def repo_root(path: Path) -> Optional[Path]:
-  """The checkout the file is in: the closest folder with .flake8 and webapp/"""
+  """The checkout the file is in: the closest folder with pyproject.toml and webapp/"""
   for parent in path.parents:
-    if (parent / '.flake8').is_file() and (parent / 'webapp').is_dir():
+    if (parent / 'pyproject.toml').is_file() and (parent / 'webapp').is_dir():
       return parent
   return None
 
@@ -84,9 +84,9 @@ def main() -> int:
     return 0
 
   if path.suffix == '.py' and rel.parts[0] in ('backend', 'qaboard'):
-    flake8 = find_tool(root, '.venv/bin/flake8')
-    # relative to the root: .flake8's per-file-ignores match paths from there
-    return run([str(flake8), str(rel)], cwd=root) if flake8 else 0
+    ruff = find_tool(root, '.venv/bin/ruff')
+    # from the root, with this checkout's pyproject.toml: its per-file-ignores match paths from there
+    return run([str(ruff), 'check', '--force-exclude', '--no-fix', str(rel)], cwd=root) if ruff else 0
 
   if path.suffix in JS_SUFFIXES and rel.parts[0] == 'webapp':
     oxlint = find_tool(root, 'webapp/node_modules/.bin/oxlint')

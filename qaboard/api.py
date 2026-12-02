@@ -200,10 +200,10 @@ def makeNumpyEncoder():
   import json
   class NumpyEncoder(json.JSONEncoder):
       """JSON encoder for numpy types"""
-      def default(self, obj):
-          if _is_numpy(obj):
-            return obj.tolist()
-          return super().default(obj)
+      def default(self, o):
+          if _is_numpy(o):
+            return o.tolist()
+          return super().default(o)
   return NumpyEncoder
 
 

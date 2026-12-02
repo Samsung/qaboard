@@ -312,7 +312,7 @@ def entrypoint_module_path(entrypoint):
       name = f'qaboard-entrypoint'
       # https://docs.python.org/3/library/importlib.html#importing-a-source-file-directly
       spec = importlib.util.spec_from_file_location(name, entrypoint)
-      assert spec
+      assert spec and spec.loader
       module = importlib.util.module_from_spec(spec)
       sys.path.insert(0, os.path.abspath(str(entrypoint.parent)))
       spec.loader.exec_module(module)
@@ -583,7 +583,7 @@ def total_storage(manifest):
   return sum([f['st_size'] for f in manifest.values()])
 
 
-def load_tuning_search(tuning_search: str, tuning_search_file: Path) -> tuple[dict, str]:
+def load_tuning_search(tuning_search: str, tuning_search_file: Path) -> tuple[dict | None, str]:
   if tuning_search and tuning_search_file:
     from .ui import fail
     fail("Give only one of --tuning-search or --tuning-search-file.")

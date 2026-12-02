@@ -35,7 +35,7 @@ would wait forever. Our branches' pull requests get CI from the push; their `pul
 
 From the repository's root. The end-to-end jobs need docker, and kind, kubectl and helm for Kubernetes.
 
-- **python**: `uv sync --extra dev`, then `green tests`, `uv run flake8 backend qaboard`, `uv run mypy -p qaboard --ignore-missing-imports`,
+- **python**: `uv sync --extra dev`, then `green tests`, `uv run ruff check backend qaboard`, `uv run ty check` (both configured in `pyproject.toml`),
   `uv run website/release-notes/release_notes.py check --strict`
   To find tests that depend on each other or on time: `uv run python .github/scripts/shuffled_tests.py --repeat 3`
   (`--load 4` alongside busy processes; a failure prints the seed to run again with `--seed`)

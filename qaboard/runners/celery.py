@@ -106,7 +106,7 @@ def check_broker(broker_url: str, source: str, page: str, timeout: float = 3) ->
     return Check(name, ERROR, f"The broker URL uses ${unset[0]}, which isn't set: {masked} (from {source})",
                  fix=f"export {unset[0]}=...   # ask whoever gave you the broker's account\nDocs: {page}#sharing-the-servers-broker-between-teams")
   fix = f"Check the broker URL ({source}), and that the broker runs: ask whoever runs it, often your QA-Board admins.\nDocs: {page}"
-  from kombu import Connection  # type: ignore
+  from kombu import Connection
   connection = Connection(broker_url, connect_timeout=timeout)
   try:
     host = connection.hostname
@@ -149,7 +149,7 @@ def runs_queue(settings: dict[str, Any]) -> str:
 def doctor_test_job(job_options: dict[str, Any], timeout: float = 120) -> Iterable[Check]:
   """A worker runs a command that says where it runs, as who, if it sees the batch's folder and `qa`."""
   from types import SimpleNamespace
-  from celery.exceptions import TimeoutError as CeleryTimeout  # type: ignore
+  from celery.exceptions import TimeoutError as CeleryTimeout
   from ..checks import OK, WARNING, ERROR
   from ..doctor import make_test_dir, remove_test_dir
   from .celery_app import start
@@ -264,7 +264,7 @@ class CeleryRunner(BaseRunner):
     from ..doctor import docs, mask_url_password
     page = docs('celery-integration')
     try:
-      import celery  # type: ignore
+      import celery
     except ImportError:
       yield Check("Celery", ERROR, "Celery isn't installed.", fix=f"In the environment where you run qa:\n  pip install celery\nDocs: {page}")
       return
@@ -320,7 +320,7 @@ class CeleryRunner(BaseRunner):
     Workers remember revoked tasks in memory: a worker that starts after this may still run the batch's waiting tasks,
     unless the workers keep their state (celery worker --statedb).
     """
-    from celery import Celery  # type: ignore
+    from celery import Celery
     command_id = job_options['command_id']
     settings, broker_url, _ = doctor_settings(job_options)
     if not broker_url:

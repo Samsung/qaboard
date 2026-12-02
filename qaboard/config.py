@@ -210,11 +210,13 @@ config : dict[str, Any] = {}
 # The top-most qaboard.yaml is the root project
 # The current subproject corresponds to the lowest qaboard.yaml
 if not qatools_config_paths:
-  root_qatools = None
-  project_dir = None
+  # None without a qaboard.yaml, but typed as the paths they are in a project: commands that need one stop first
+  # (ui.error above), and the others check (`if project`)
+  root_qatools: Path = None  # ty: ignore[invalid-assignment]
+  project_dir: Path = None  # ty: ignore[invalid-assignment]
   root_qatools_config: dict[str, Any] = {}
-  project = None
-  project_root = None
+  project: Path = None  # ty: ignore[invalid-assignment]
+  project_root: Path = None  # ty: ignore[invalid-assignment]
   subproject = Path(".")
   interpolation_vars = {}
 else:

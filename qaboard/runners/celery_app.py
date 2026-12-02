@@ -72,6 +72,7 @@ def start(self, job, cwd=None, env=None):
                         start_new_session=os.name != 'nt',
                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as process:
     with stopped_with_task(process):
+      assert process.stdout is not None  # stdout=PIPE
       for line in process.stdout:
         print(line, end='')
       process.wait()

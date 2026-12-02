@@ -216,13 +216,13 @@ def format_change(relative: Optional[float]) -> str:
   return f"{relative * 100:+.2f}%" if abs(relative) < 10 else f"{relative:+.1f}x"
 
 
-def format_bytes(size: Optional[int]) -> str:
+def format_bytes(size: Optional[float]) -> str:
   if size is None:
     return '?'
   for unit in ('B', 'kB', 'MB', 'GB'):
     if size < 1000 or unit == 'GB':
       return f"{size:.0f} {unit}" if unit == 'B' else f"{size:.1f} {unit}"
-    size = size / 1000  # type: ignore[assignment]
+    size = size / 1000
   return f"{size}"
 
 

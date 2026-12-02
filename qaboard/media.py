@@ -446,7 +446,7 @@ class Video(Media):
     if array is None or array.ndim not in (3, 4):
       raise MediaError(f"Video() takes a file's path, bytes, or frames (an array TxHxWxC), not {type(self.data).__name__}")
     try:
-      from PIL import Image as PILImage  # type: ignore[import-not-found,unused-ignore]
+      from PIL import Image as PILImage
     except ImportError:
       raise MediaError("Video(frames) needs Pillow to save them (pip install pillow), or save the video yourself and give its path") from None
     if array.ndim == 4 and array.shape[1] in (1, 3, 4) and array.shape[-1] not in (1, 3, 4):
@@ -475,7 +475,8 @@ class Table(Media):
     if dataframe is not None:
       columns, data = [str(c) for c in dataframe.columns], dataframe.values.tolist()
     if data is not None and not isinstance(data, (Mapping, str, bytes)):
-      data = data.tolist() if hasattr(data, 'tolist') else list(data)  # arrays, generators, zip(): read once
+      tolist = getattr(data, 'tolist', None)
+      data = tolist() if callable(tolist) else list(data)  # arrays, generators, zip(): read once
     if isinstance(data, Mapping):
       # {"label": [...], "score": [...]}, like MLflow's log_table
       columns = [str(c) for c in data]
@@ -524,7 +525,7 @@ class Histogram(Media):
 
 
 def _number(value: float) -> int | float:
-  return int(value) if value.is_integer() else round(value, 9)
+  return int(value) if float(value).is_integer() else round(value, 9)
 
 
 def histogram(values: Any, bins: int = DEFAULT_BINS) -> tuple[list[float], list[float]]:

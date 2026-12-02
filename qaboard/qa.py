@@ -403,7 +403,7 @@ def run(ctx, input_path, output_path, keep_previous, no_postprocess, forwarded_a
           cwd = os.getcwd() 
 
           try:
-            runtime_metrics = entrypoint_module(config).run(run_context)
+            runtime_metrics: dict | None = entrypoint_module(config).run(run_context)
           except Exception as e:
             exc_type, exc_value, exc_traceback = sys.exc_info()
             # the traceback of the project's code: it says where to fix it
@@ -1372,7 +1372,7 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
   notification = None
   if should_notify_qa_database:
     command_data = {
-      "command_created_at_datetime":  datetime.datetime.utcnow().isoformat(),
+      "command_created_at_datetime":  datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None).isoformat(),
       "argv": sys.argv,
       "runner": runner,
       **ctx.obj,
@@ -1720,7 +1720,7 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
         })
         if db_output: # Note: the ID is already in the matching job above
           job.id = db_output["id"]
-      if is_pending:
+      if is_pending and matching_existing_output:
         wait_command = f"qa wait --output-id {matching_existing_output['id']}"
         # we find the run's results by its id: if it has to run again, it will be in another directory
         job.id = matching_existing_output['id']
@@ -2020,13 +2020,14 @@ def runs_command(url, project, commit, batch, filter_, side, server, as_json, in
                  include_deleted=include_deleted, include_hidden=include_hidden)
   except (ResultsError, ValueError) as e:
     from .credentials import fix_for
-    refused = e.body if isinstance(getattr(e, 'body', None), dict) and e.body.get('reason') else None  # type: ignore[union-attr]
+    body = getattr(e, 'body', None)
+    refused = body if isinstance(body, dict) and body.get('reason') else None
     unreachable = isinstance(e, ResultsError) and e.status is None
     ui.fail(str(e), hint=fix_for(refused, ci=is_ci) if refused else "Check the URL, or --server and QABOARD_URL. `qa doctor` checks the connection." if unreachable else None)
   if as_json:
     print(json.dumps([r.to_dict() for r in found], indent=2))
   else:
-    if not found:
+    if not found and found.side:  # runs() always sets it
       ui.warning(f"No run matches ({found.side.project}, commit {found.commit or found.side.commit or found.side.branch}, batch {found.side.batch!r}, filter {found.side.filter!r}).")
     if found and ui.rich_output(sys.stdout):
       # on terminals, a table. Piped, the folders, one per line, for scripts

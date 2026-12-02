@@ -198,7 +198,7 @@ def build_status(build_info):
       def new(self, **kw):
           kw['callback'] = self._callback
           return super().new(**kw)
-      def increment(self, method, url, *args, **kwargs):
+      def increment(self, method, url, *args, **kwargs):  # ty: ignore[incompatible-method-override]: urllib3 calls it so
           if self._callback:
             self._callback(url)
           return super().increment(method, url, *args, **kwargs)

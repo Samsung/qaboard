@@ -41,7 +41,7 @@ class LocalRunner(BaseRunner):
   def start(self, blocking=True, cwd=None, timeout=None):
     # With a timeout, the run gets its own process group, so that we can kill the shell and what it started
     own_group = bool(timeout) and os.name != 'nt'
-    process = subprocess.Popen(
+    process = subprocess.Popen(  # ty: ignore[no-matching-overload]: jobs have a command
       self.run_context.command, shell=True,
       encoding='utf-8',
       # Avoid issues with code outputting malformed unicode

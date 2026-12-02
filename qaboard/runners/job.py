@@ -6,7 +6,7 @@ import json
 import time
 import logging
 from copy import deepcopy
-from dataclasses import dataclass, field, asdict
+from dataclasses import dataclass, field
 from typing import Any
 
 
@@ -31,9 +31,6 @@ class Job:
       Runner = runners[run_context.job_options['type']]
       self.runner = Runner(self.run_context)
 
-    def asdict(self):
-      return asdict(self)
-
     def start(self, blocking=True, **kwargs):
         return self.runner.start(blocking, **kwargs)
 
@@ -43,7 +40,7 @@ class Job:
         failed = not output_db or output_db["is_failed"]
         if failed and verbose:
           from ..ui import error
-          error(f'The run failed. Its log is in QA-Board, and in {self.output_directory}')
+          error(f'The run failed. Its log is in QA-Board, and in {self.run_context.output_dir}')
         return failed
       else:
         return self.run_context.is_failed(verbose)
@@ -77,7 +74,7 @@ def saved_metrics(run_context) -> dict:
 @dataclass
 class JobGroup:
   jobs: list[Job] = field(default_factory=list)
-  job_options: dict[str, Any] | None = None
+  job_options: dict[str, Any] = field(default_factory=dict)
   # Batches can set options for the jobs started together, like their concurrency (Runner.group_options):
   # we start the jobs by groups with the same. Otherwise, e.g. when QA-Board redoes runs, all start with job_options.
   split_by_job_options: bool = True

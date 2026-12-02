@@ -309,7 +309,8 @@ class Bridge:
         if not changed:
           return
         UNSUPPORTED.warn("config changed after the first log", "kept as the run's parameters: the configuration that identifies the run is the one it had when it started logging. Set the config in wandb.init(config=...)")
-        self._identity.update(changed)  # type: ignore
+        if self._identity is not None:
+          self._identity.update(changed)
         self.run.log_params(changed)
       except Exception as e:
         self.error('config.update', e)

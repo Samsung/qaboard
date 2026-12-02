@@ -289,7 +289,7 @@ def iter_inputs_at_path(path, database, globs, use_parent_folder, qatools_config
       for i in inputs:
         if i in seen_inputs:
           continue
-        metadata = []
+        metadata = {}
         # ideally the increment would be after filtering,
         # but some projects rely on metadata() to limit the amount of tests they run based on the git diff
         # for those, we don't want to QA_BATCH_FAIL_IF_EMPTY check to fail
@@ -494,7 +494,7 @@ def iter_inputs(
     click.secho(str(available_batches), dim=True, err=True)
 
   batch_aliases = available_batches.get('aliases', {})
-  batches = list(resolve_aliases(batches, batch_aliases)) # type: ignore
+  batches = list(resolve_aliases(batches, batch_aliases))  # ty: ignore[invalid-assignment]: names, once resolved
   if not batches:
     if 'QA_BATCH_FAIL_IF_EMPTY' in os.environ:
       from .ui import error
@@ -958,7 +958,7 @@ def parameter_sampler(parameter_search: dict[str, Any], n_iter: int | None = Non
     yield dict(zip(keys, reversed(combination)))
 
 
-def iter_parameters(tuning_search=None, filetype='json', extra_parameters=None):
+def iter_parameters(tuning_search: dict[str, Any] | None = None, filetype='json', extra_parameters=None):
   extra_params = extra_parameters if extra_parameters else {}
   if not tuning_search:
     tuning_search = {

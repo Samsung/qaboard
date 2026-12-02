@@ -341,7 +341,9 @@ def login(server, with_token, no_browser):
   except KeyboardInterrupt:
     click.echo("\nThe sign-in was cancelled.", err=True)
     raise click.exceptions.Exit(130)
-  token_info = me.get('token') if isinstance(me.get('token'), dict) else {}
+  token_info = me.get('token')
+  if not isinstance(token_info, dict):
+    token_info = {}
   token_id = token_info.get('id', token_id)
   try:
     save_login(srv.url, user=me['user_name'], token=token, token_id=token_id, minted_by='with-token' if with_token else 'device')
