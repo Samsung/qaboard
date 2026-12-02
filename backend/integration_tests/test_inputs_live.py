@@ -1,7 +1,7 @@
 """
-The Inputs page's live filter (input_catalog.LIVE): inputs whose runs in the project were all deleted are hidden. Its
-list is cached: runs deleted, restored or removed through the ORM compute it again at their commit, a new run shows
-its input at once.
+The Inputs page's live filter (input_catalog.LIVE): inputs whose runs in the project were all deleted are hidden. It is
+kept in input_projects.hidden_runs: runs deleted, restored or removed through the ORM have it refreshed after their
+commit, a new run shows its input at once.
 """
 from .test_ingest import send, PROJECT
 
@@ -37,7 +37,7 @@ def test_deleted_runs_hide_their_inputs(client, logged_in):
   assert listed(alice) == ['inputs/a.txt', 'inputs/b.txt']
   assert facets_total(alice) == 2
 
-  # deleted: hidden at once (the list was cached by the request above)
+  # deleted: hidden at once (the request above refreshed the live filter)
   for output in runs_of('inputs/b.txt'):
     output.deleted = True
   db_session.commit()

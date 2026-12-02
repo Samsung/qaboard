@@ -76,11 +76,17 @@ of `input_projects` rows for the project or its subprojects (`project_id = P or 
 "Has live runs" (the default filter) hides the scope's inputs whose runs in scope were all deleted. Which ones is
 computed once (`input_catalog.HIDDEN_SQL`: per input of the scope, a lookup in the partial index
 `ix_outputs_live_test_input_id_batch_id` (`outputs (test_input_id, batch_id) WHERE deleted IS NOT TRUE`, built
-CONCURRENTLY by the migration) until one of its runs is in the scope's batches, hashed once), and cached a minute
-(`cached_hidden_inputs`, Redis): every query of the Inputs page then hides the inputs of that list (a hashed lookup on
-`input_projects`' rows), if they still have the number of runs they had then. A new run shows its input at once (one
-more run); runs deleted, restored or removed through the ORM compute the list again at their commit
-(`watch_live_runs`, a counter in Redis); SQL that bypasses the ORM is seen within the minute. See "Cost" below.
+CONCURRENTLY by the migration) until one of its runs is in the scope's batches, hashed once), and kept in the
+database: `input_projects.hidden_runs` (migration b9d1f3a5c7e2), the number of runs the input had in the project when
+all were found deleted. Queries read a column of the scope's rows (`hidden_runs = runs`, hidden in every project of the
+scope): nothing sent with them, nothing that grows with how many are hidden. A new run shows its input at once (one more
+run). `ensure_hidden` refreshes a project before its queries, writing only the rows that change:
+- runs deleted or removed through the ORM (`watch_live_runs`, counters in Redis), or every minute: only the rows not
+  hidden (deletes can only hide inputs), ~0.1 s for 20k inputs whatever is hidden;
+- runs restored (or a bulk UPDATE of outputs), or every hour: every row, ~1.5 s with 500k hidden inputs.
+SQL that bypasses the ORM is seen within the minute (restores: the hour). Before, the list was cached in Redis and sent
+as two arrays with each query: ~1.3 MB of SQL per 100k hidden inputs, and past what fits in `work_mem` (500k on
+PostgreSQL 16, fewer on 12) PostgreSQL stopped hashing it and compared every row with the list: minutes. See "Cost".
 
 ## Names, versions, inheritance
 

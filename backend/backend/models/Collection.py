@@ -26,6 +26,9 @@ class InputProject(Base):
   last_run_at = Column(DateTime, nullable=False, default=clock.utcnow)
   # how many outputs were created on the input: not decremented when they are deleted
   runs = Column(Integer, nullable=False, default=0, server_default='0')
+  # the Inputs page's live filter (input_catalog.refresh_hidden): every run of the project on the input was deleted when
+  # it had this many runs. Hidden while `runs` is still that: a new run shows it at once. NULL: it has live runs.
+  hidden_runs = Column(Integer, nullable=True)
 
   __table_args__ = (
     Index('ix_input_projects_project_id_last_run_at', 'project_id', last_run_at.desc()),

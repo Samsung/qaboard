@@ -104,14 +104,20 @@ def project_exists(project_id: str) -> bool:
 
 def scope_sql(projects: Sequence[str]) -> str:
   """The inputs of the projects, with their runs. One project: no aggregation, so ORDER BY last_run_at uses the index"""
+  # hidden: by the live filter, in every project of the scope (HIDDEN)
   if len(projects) == 1:
-    return "SELECT test_input_id, first_run_at, last_run_at, runs, runs AS fewest_runs FROM input_projects WHERE project_id = :project_0"
+    return f"SELECT test_input_id, first_run_at, last_run_at, runs, runs AS fewest_runs, {HIDDEN} AS hidden FROM input_projects WHERE project_id = :project_0"
   # fewest_runs: 0 when a project of the scope added it before any run (the live filter keeps it)
-  return """
+  return f"""
     SELECT test_input_id, min(first_run_at) AS first_run_at, max(last_run_at) AS last_run_at, sum(runs)::int AS runs,
-           min(runs) AS fewest_runs
+           min(runs) AS fewest_runs, bool_and({HIDDEN}) AS hidden
     FROM input_projects WHERE project_id = ANY(:projects) GROUP BY test_input_id
   """
+
+
+# An input_projects row the live filter hides: every run of the project on the input was deleted when refresh_hidden
+# looked, and it has had no new run since (a new run shows it at once). Inputs added before any run (runs = 0) never are.
+HIDDEN = "coalesce(hidden_runs = runs AND runs > 0, false)"
 
 
 # The inputs of the scope `s`, as `ti`: one lookup by id per input of the scope (OFFSET 0 keeps PostgreSQL from turning
@@ -127,13 +133,13 @@ def projects_params(projects: Sequence[str]) -> dict:
 
 
 # The live filter ("has runs that weren't deleted"): the scope's inputs whose runs in scope were all deleted are hidden.
-# Which ones is computed once (HIDDEN_SQL, a lookup per input of the scope, ~0.1 s for 20k inputs) and cached
-# (live_params): the Inputs page sends 3-4 requests per filter change, each read it in every query (0.1-0.3 s each).
-# The queries then hide the inputs of that list, with the number of runs they had then: one more run since (record_run)
-# shows it again, at once. Runs deleted or restored change the list: live_changed() (after their commit) recomputes it.
-# A hashed lookup of the list, on the scope's rows `s`, before their inputs are looked up (SCOPE_INPUTS).
-LIVE = ("NOT ((s.test_input_id, s.runs) IN "
-        "(SELECT * FROM unnest(CAST(:hidden_ids AS integer[]), CAST(:hidden_runs AS integer[]))))")
+# Which ones is kept in the database, per project: input_projects.hidden_runs (HIDDEN), refreshed by refresh_hidden
+# when runs were deleted or restored since (live_generation), or every LIVE_TTL. Hidden in a scope: hidden in each of
+# its projects that has the input. The queries then read a column of the scope's rows: nothing to send.
+# Before, the list was cached in Redis and sent as two arrays with every query: ~1.3 MB of SQL per 100k hidden inputs,
+# and past what fits in work_mem PostgreSQL stopped hashing it and compared every row with the whole list (500k hidden
+# inputs: minutes).
+LIVE = "NOT s.hidden"
 
 # A lookup per input of the scope `s` in the partial index ix_outputs_live_test_input_id_batch_id (test_input_id,
 # batch_id) WHERE deleted IS NOT TRUE, index only, until one of its runs is in a batch of the scope: the scope's batches
@@ -156,60 +162,126 @@ HIDDEN_SQL = """
 
 
 def hidden_inputs(projects: Sequence[str]) -> tuple:
-  """(ids, runs): the inputs of the scope that the live filter hides, and how many runs they had then (in scope)"""
+  """(ids, runs): the inputs of the scope that the live filter hides, and how many runs they have (in scope), computed now"""
   no_jit()
   rows = rows_of(HIDDEN_SQL.format(scope=scope_sql(projects)), projects_params(projects))
   return [row['test_input_id'] for row in rows], [int(row['runs']) for row in rows]
 
 
-# Cached a minute, keyed by live_generation: runs deleted or restored in a process that doesn't reach Redis (or with SQL
-# that bypasses the ORM) are seen within LIVE_TTL.
+# Writes only the rows that change: none, usually. The runs counted when the lookup ran: a run recorded meanwhile has
+# one more, and shows its input. {rows}: which of the project's rows are looked at again.
+REFRESH_HIDDEN = """
+  WITH h AS ({hidden}),
+  wanted AS (
+    SELECT ip.test_input_id, h.runs AS hidden_runs FROM input_projects ip LEFT JOIN h ON h.test_input_id = ip.test_input_id
+    WHERE ip.project_id = :project_0 {rows}
+  )
+  UPDATE input_projects ip SET hidden_runs = wanted.hidden_runs FROM wanted
+  WHERE ip.project_id = :project_0 AND ip.test_input_id = wanted.test_input_id AND ip.hidden_runs IS DISTINCT FROM wanted.hidden_runs
+"""
+# Those not hidden now: runs deleted can only hide them. Those hidden come back with a new run (one more run: not
+# hidden anymore, looked at again here), or with runs restored, which needs every row looked at (`full`).
+NOT_HIDDEN_ROWS = "AND ip.hidden_runs IS DISTINCT FROM ip.runs"
+
+
+def refresh_hidden(project_id: str, full: bool = True) -> int:
+  """
+  Computes again which inputs the live filter hides in the project (input_projects.hidden_runs): how many rows changed.
+  Not `full`: only the rows not hidden now (~0.1 s for 20k inputs, however many are hidden: a full one with 500k
+  hidden inputs takes ~1.5 s).
+  """
+  no_jit()
+  rows = "" if full else NOT_HIDDEN_ROWS
+  scope = f"SELECT ip.test_input_id, ip.runs, ip.runs AS fewest_runs FROM input_projects ip WHERE ip.project_id = :project_0 {rows}"
+  return int(execute(REFRESH_HIDDEN.format(hidden=HIDDEN_SQL.format(scope=scope), rows=rows),
+                     projects_params([project_id])).rowcount or 0)
+
+
+# Refreshed when runs were deleted (live_generation's first part), and at least every LIVE_TTL seconds (runs deleted in
+# a process that doesn't reach Redis, or with SQL that bypasses the ORM); every row when runs were restored (its second
+# part), and at least every FULL_TTL. Per process: project => (generation, when, when in full).
 LIVE_TTL = 60
+FULL_TTL = 3600
 LIVE_GENERATION = "qaboard:inputs:live-generation"
+RESTORED_GENERATION = "qaboard:inputs:restored-generation"
+_refreshed: Dict[str, tuple] = {}
 
 
-@hybrid_cache(ttl=LIVE_TTL, maxsize=64)
-def cached_hidden_inputs(projects: tuple, generation: tuple) -> tuple:
-  return hidden_inputs(projects)
+def ensure_hidden(projects: Sequence[str]):
+  """
+  input_projects.hidden_runs of the projects, up to date for the queries that follow: refreshed where it may not be,
+  then committed when the request has nothing else pending. Concurrent requests may refresh a project together: the
+  second writes nothing.
+  """
+  import time
+  generation, now = live_generation(), time.monotonic()
+  todo = {}
+  for project_id in projects:
+    before = _refreshed.get(project_id)
+    if before is None or before[0][1] != generation[1] or now - before[2] > FULL_TTL:
+      todo[project_id] = True
+    elif before[0] != generation or now - before[1] > LIVE_TTL:
+      todo[project_id] = False
+  if not todo:
+    return
+  for project_id, full in todo.items():
+    refresh_hidden(project_id, full=full)
+  commit_refresh()
+  for project_id, full in todo.items():
+    _refreshed[project_id] = (generation, now, now if full else _refreshed[project_id][2])
+
+
+def commit_refresh():
+  """Commits the refresh, unless the session has changes of its own (then it's in the request's transaction)"""
+  from backend import db_session
+  if not (db_session.new or db_session.dirty or db_session.deleted):
+    db_session.commit()
 
 
 def live_generation() -> tuple:
-  """Changes when runs are deleted or restored (live_changed): in Redis, and in this process"""
+  """
+  (changed, restored): change when runs are deleted or restored, and when runs are restored (live_changed), in Redis,
+  else in this process
+  """
   shared = None
   # every request asks: when Redis is down, not again for a while (it retries for seconds)
   if redis_available():
     try:
-      shared = redis_client.get(LIVE_GENERATION)
+      shared = redis_client.mget([LIVE_GENERATION, RESTORED_GENERATION])
     except Exception:
       redis_failed()
-  # this process's count only without Redis: else processes would each have their own key for the same list
-  return (shared,) if shared is not None else (None, local_live_generation[0])
+  # this process's counts only without Redis: its own changes, the others' within LIVE_TTL (restored: FULL_TTL)
+  if shared is None:
+    return (('local', local_live_generation[0]), ('local', local_live_generation[1]))
+  return (shared[0], shared[1])
 
 
-local_live_generation = [0]
+# runs deleted or restored, runs restored
+local_live_generation = [0, 0]
 
 
-def live_changed():
-  """Runs were deleted or restored: the live filter's list is computed again. After their commit."""
+def live_changed(restored: bool = True):
+  """
+  Runs were deleted (`restored` False) or maybe restored: the live filter is refreshed by the next requests, every
+  row when they were restored. After their commit.
+  """
   local_live_generation[0] += 1
+  if restored:
+    local_live_generation[1] += 1
   if redis_available():
     try:
       redis_client.incr(LIVE_GENERATION)
+      if restored:
+        redis_client.incr(RESTORED_GENERATION)
     except Exception:
       redis_failed()
 
 
-def live_params(projects: Sequence[str], filters: 'InputFilters') -> dict:
-  """The parameters of the live filter (LIVE), for queries with filters.search()"""
-  if not filters.live:
-    return {}
-  ids, runs = cached_hidden_inputs(tuple(projects), live_generation())
-  return {"hidden_ids": list(ids), "hidden_runs": list(runs)}
-
-
 def query_params(projects: Sequence[str], filters: 'InputFilters') -> dict:
-  """The parameters of a query of the projects' inputs with the filters' clauses"""
-  return {**projects_params(projects), **filters.params(), **live_params(projects, filters)}
+  """The parameters of a query of the projects' inputs with the filters' clauses (the live filter refreshed first)"""
+  if filters.live:
+    ensure_hidden(projects)
+  return {**projects_params(projects), **filters.params()}
 
 
 # Runs deleted, restored (outputs.deleted) or removed in a session's transaction: live_changed() once it's committed.
@@ -221,25 +293,37 @@ def is_run(obj) -> bool:
   return getattr(type(obj), '__tablename__', None) == 'outputs'
 
 
+# session.info[LIVE_CHANGED]: 'deleted' when runs were only deleted (they can only hide inputs), 'restored' when they may
+# have been restored too (every row of the live filter is looked at again)
+def changed_runs(session, how: str):
+  if session.info.get(LIVE_CHANGED) != 'restored':
+    session.info[LIVE_CHANGED] = how
+
+
 def runs_flushed(session, context):
   from sqlalchemy import inspect
   try:
-    changed = any(is_run(o) for o in session.deleted) or any(
-      is_run(o) and inspect(o).attrs.deleted.history.has_changes() for o in session.dirty)
+    if any(is_run(o) for o in session.deleted):
+      changed_runs(session, 'deleted')
+    for o in session.dirty:
+      if is_run(o):
+        history = inspect(o).attrs.deleted.history
+        if history.has_changes():
+          changed_runs(session, 'deleted' if all(v is True for v in history.added) else 'restored')
   except Exception:
-    changed = True
-  if changed:
-    session.info[LIVE_CHANGED] = True
+    changed_runs(session, 'restored')
 
 
 def runs_bulk_changed(state):
   if (state.is_update or state.is_delete) and any(getattr(getattr(m, 'local_table', None), 'name', None) == 'outputs' for m in state.all_mappers):
-    state.session.info[LIVE_CHANGED] = True
+    # a DELETE can only hide inputs; an UPDATE may restore runs
+    changed_runs(state.session, 'deleted' if state.is_delete else 'restored')
 
 
 def runs_committed(session):
-  if session.info.pop(LIVE_CHANGED, False):
-    live_changed()
+  how = session.info.pop(LIVE_CHANGED, None)
+  if how:
+    live_changed(restored=how == 'restored')
 
 
 def runs_rolled_back(session):
@@ -361,7 +445,7 @@ class InputFilters:
 
   def search(self, live: bool = True) -> List[str]:
     """
-    The search and the live filter. Without `live`: the search only. The live filter needs live_params() (query_params).
+    The search and the live filter. Without `live`: the search only. The live filter needs ensure_hidden() (query_params).
     """
     # the full path: users search what they see, the database's folders too
     clauses = [f"{full_path_sql()} ILIKE :token_{i} ESCAPE '\\'" for i in range(len(self.tokens))]
@@ -579,11 +663,13 @@ def facets_version(projects: Sequence[str]) -> tuple:
   row = one_of("SELECT count(*) AS n, max(test_input_id) AS last FROM input_projects WHERE project_id = ANY(:projects)",
                {"projects": list(projects)}) or {}
   generations: Optional[tuple] = None
-  try:
-    generations = tuple(redis_client.mget([METADATA_GENERATION.format(p) for p in projects]))
-  except Exception:
-    # without Redis, only this thread caches: for FACETS_TTL, seeing only the changes this process made
-    pass
+  # without Redis, only this thread caches: for FACETS_TTL, seeing only the changes this process made. Not asked again
+  # for a while after it failed: redis-py tries to connect for seconds, and every facets request asks
+  if redis_available():
+    try:
+      generations = tuple(redis_client.mget([METADATA_GENERATION.format(p) for p in projects]))
+    except Exception:
+      redis_failed()
   local = tuple(local_generations.get(p, 0) for p in projects)
   return (int(row.get('n') or 0), row.get('last'), generations, local, live_generation())
 
@@ -598,10 +684,11 @@ def metadata_changed(project_id: str):
   a request in between would cache what was there before. Best effort: without Redis, they're stale for FACETS_TTL.
   """
   local_generations[project_id] = local_generations.get(project_id, 0) + 1
-  try:
-    redis_client.incr(METADATA_GENERATION.format(project_id))
-  except Exception:
-    pass
+  if redis_available():
+    try:
+      redis_client.incr(METADATA_GENERATION.format(project_id))
+    except Exception:
+      redis_failed()
 
 
 @hybrid_cache(ttl=FACETS_TTL, maxsize=64)

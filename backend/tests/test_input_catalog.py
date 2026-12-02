@@ -53,7 +53,7 @@ def db(monkeypatch):
       CREATE TEMPORARY TABLE input_projects (
         test_input_id integer REFERENCES test_inputs (id) ON DELETE CASCADE,
         project_id text REFERENCES projects (id) ON DELETE CASCADE,
-        first_run_at timestamp NOT NULL, last_run_at timestamp NOT NULL, runs integer NOT NULL DEFAULT 0,
+        first_run_at timestamp NOT NULL, last_run_at timestamp NOT NULL, runs integer NOT NULL DEFAULT 0, hidden_runs integer,
         PRIMARY KEY (test_input_id, project_id)
       ) ON COMMIT DROP;
       CREATE INDEX ON input_projects (project_id, last_run_at DESC);
@@ -98,12 +98,16 @@ def db(monkeypatch):
       cursor.execute(re.sub(r'(?<![:\w]):(\w+)', r'%(\1)s', sql.replace('%', '%%')), params)
       return Result([dict(row) for row in cursor.fetchall()] if cursor.description else [], cursor.rowcount)
     monkeypatch.setattr(catalog, "execute", execute)
-    # the live filter's list, computed again for every query: tests add runs with SQL, which live_changed() doesn't see
-    monkeypatch.setattr(catalog, "cached_hidden_inputs", lambda projects, generation: catalog.hidden_inputs(projects))
+    # the live filter, refreshed for every query: tests add runs with SQL, which live_changed() doesn't see. In the
+    # test's transaction, rolled back after it
+    monkeypatch.setattr(catalog, "ensure_hidden", lambda projects: [catalog.refresh_hidden(p) for p in projects])
     yield SimpleNamespace(cursor=cursor, connection=connection)
   finally:
     connection.rollback()
     connection.close()
+
+
+ORIGINAL_ENSURE_HIDDEN = catalog.ensure_hidden
 
 
 def one(cursor, sql, *params):
@@ -209,25 +213,45 @@ def test_inputs_added_to_one_project_of_the_scope_stay_live(db, inputs):
   assert ('/data', 'day/sun.png') not in paths(catalog.list_inputs(['a/b'], InputFilters()))
 
 
-def test_the_live_filter_hides_the_inputs_of_its_list_with_their_runs(db, inputs, monkeypatch):
+def test_the_live_filter_hides_the_inputs_whose_runs_were_deleted_until_a_new_run(db, inputs, monkeypatch):
   assert catalog.hidden_inputs(['a']) == ([inputs.sun], [1])
   assert catalog.hidden_inputs(['a', 'a/b']) == ([inputs.sun], [1])
-  # cached (live_params): the list of before, until runs are deleted or restored (live_changed)
-  cached = {}
-  monkeypatch.setattr(catalog, "cached_hidden_inputs",
-                      lambda projects, generation: cached.setdefault((projects, generation), catalog.hidden_inputs(projects)))
+  # kept in input_projects.hidden_runs, refreshed when runs were deleted or restored (live_changed), or every LIVE_TTL
+  refreshed = []
+  monkeypatch.setattr(catalog, "ensure_hidden", ORIGINAL_ENSURE_HIDDEN)
+  monkeypatch.setattr(catalog, "_refreshed", {})
+  monkeypatch.setattr(catalog, "commit_refresh", lambda: refreshed.append('commit'))
   assert ('/data', 'day/sun.png') not in paths(catalog.list_inputs(['a'], InputFilters()))
-  # a new run shows it at once: it has one more run than in the list
+  hidden = "SELECT hidden_runs FROM input_projects WHERE test_input_id = %s AND project_id = 'a'"
+  assert one(db.cursor, hidden, inputs.sun)['hidden_runs'] == 1
+  assert catalog.refresh_hidden('a') == 0, "nothing changed: nothing written"
+  # a new run shows it at once: it has one more run than when it was hidden
   add_run(db.cursor, 'a', inputs.sun)
-  assert catalog.cached_hidden_inputs(('a',), catalog.live_generation()) == ([inputs.sun], [1])
   found = catalog.list_inputs(['a'], InputFilters(), with_facets=True)
   assert ('/data', 'day/sun.png') in paths(found) and found['total'] == 5
   assert catalog.list_input_ids(['a'], InputFilters())['total'] == 5
-  # its runs deleted: hidden once the list is computed again
+  assert refreshed == ['commit'], "refreshed once, for the first query"
+  # its runs deleted: hidden once the runs' commit says so (live_changed)
   db.cursor.execute("UPDATE outputs SET deleted = true WHERE test_input_id = %s", (inputs.sun,))
+  assert ('/data', 'day/sun.png') in paths(catalog.list_inputs(['a'], InputFilters()))
   catalog.live_changed()
-  assert catalog.cached_hidden_inputs(('a',), catalog.live_generation()) == ([inputs.sun], [2])
   assert ('/data', 'day/sun.png') not in paths(catalog.list_inputs(['a'], InputFilters()))
+  assert one(db.cursor, hidden, inputs.sun)['hidden_runs'] == 2
+  # restored: the rows hidden are only looked at again by a full refresh (runs deleted can only hide inputs)
+  db.cursor.execute("UPDATE outputs SET deleted = false WHERE test_input_id = %s", (inputs.sun,))
+  assert catalog.refresh_hidden('a', full=False) == 0
+  catalog.live_changed(restored=False)
+  assert ('/data', 'day/sun.png') not in paths(catalog.list_inputs(['a'], InputFilters()))
+  catalog.live_changed(restored=True)
+  assert ('/data', 'day/sun.png') in paths(catalog.list_inputs(['a'], InputFilters()))
+  db.cursor.execute("UPDATE outputs SET deleted = true WHERE test_input_id = %s", (inputs.sun,))
+  catalog.live_changed(restored=False)
+  assert ('/data', 'day/sun.png') not in paths(catalog.list_inputs(['a'], InputFilters()))
+  # with subprojects: hidden in every project of the scope that has it
+  assert ('/data', 'day/sun.png') not in paths(catalog.list_inputs(['a', 'a/b'], InputFilters()))
+  add_run(db.cursor, 'a/b', inputs.sun)
+  catalog.live_changed()
+  assert ('/data', 'day/sun.png') in paths(catalog.list_inputs(['a', 'a/b'], InputFilters()))
 
 
 def test_scope_is_the_project_and_its_subprojects(db, inputs):
