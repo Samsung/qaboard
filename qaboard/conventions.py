@@ -63,6 +63,7 @@ class Reason:
   # --- the run or the project can't send files ---
   UPLOADS_DISABLED = 'uploads_disabled'                        # the server takes no files (QABOARD_UPLOAD_ROOT), or not this project's
   UPLOADS_UNSUPPORTED_PROJECT = 'uploads_unsupported_project'  # the project has a folder named like the server's runs folder
+  NO_SHARED_STORAGE = 'no_shared_storage'                      # the server reads no folder runs name: set `storage: upload`
   UPLOADS_FOLDER = 'uploads_folder'                            # results saved directly in the folder of uploaded files
   INVALID_RUN = 'invalid_run'                                  # the run's names can't be folders' names
   NOT_UPLOADED = 'not_uploaded'                                # the run (or commit's artifacts) is in a shared storage, not sent

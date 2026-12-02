@@ -149,6 +149,21 @@ Whoever can send files can put any file on your server, which serves it to every
   file sent with a batch's token.
 - **Use HTTPS**: tokens and files travel in the requests.
 
+## Servers without a shared storage {/* #no-shared-storage */}
+By default, runs can also save their files in a storage the server mounts and tell it where they are, and each
+project's *qaboard.yaml* says which folders are its own (`storage`). When your server has no such storage, turn
+**Runs save files in a storage shared with the server** off (`storage.shared_folders`, in **Admin → Settings →
+Storage and performance**, or `QABOARD_STORAGE_SHARED_FOLDERS=false`). The server then decides where every file is:
+
+- Runs send their files ([uploads](/docs/storage/uploads), or the project's [bucket](#buckets)). A run that names
+  a folder is refused, and told to remove `storage` from *qaboard.yaml* or set `storage: upload`.
+- Folders named by clients are ignored: a batch's folder, and the `storage` of a project's *qaboard.yaml*.
+- Under `/s/`, the server serves the files it stored, to who can see their project, and your
+  [data folders](/docs/backend-admin/storage#data-folders). Other paths are refused, where they were readable by
+  anyone before. Folder rules you wrote in `QABOARD_LOGIN_RESTRICTED_YAML` still apply.
+
+Exports to a shared folder have nowhere to go on such a server.
+
 ## Limits and disk space {/* #limits */}
 | Setting | Default | |
 |---|---|---|

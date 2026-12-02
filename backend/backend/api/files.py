@@ -31,7 +31,8 @@ from ..files import normalize, path_from_url, is_image_server_url, image_server_
 from .auth import get_current_user, restrictions, matches_rules, is_authorized_user
 from ..access import authorize, current_actor, effective_visibility, regained, groups_hint
 from ..settings import setting
-from .. import bucket_files, buckets, image_server, locations, uploads
+from .. import bucket_files, buckets, data_folders, image_server, locations, uploads
+from ..storage import shared_folders
 from .. import tokens as tokens_lib
 from ..files import MAX_ENTRIES
 
@@ -55,6 +56,9 @@ def project_dirs() -> dict:
   Storage settings often have a folder per user (e.g. /algo/outputs/{user}): those folders keep {user}, see folder_for.
   Sub-projects share the storage of their git repository: a folder lists all the projects stored there.
   """
+  if not shared_folders():
+    # no storage shared with runs (storage.shared_folders): qaboard.yaml's folders, written by clients, name nothing
+    return {}
   now = time.monotonic()
   if now < _project_dirs["expires"]:
     return _project_dirs["dirs"]
@@ -81,14 +85,17 @@ def file_restriction(path: str):
   rules = {}
   for prefix, perms_data in restrictions('paths').items():
     rules[normalize(prefix)] = ("paths", f"the folder {prefix}", perms_data)
-  for pattern, project_ids in project_dirs().items():
-    folder = folder_for(pattern, path)
-    if folder:
-      rules.setdefault(folder, ("projects", f"the project {sorted(project_ids)[0]}", project_ids))
-  # the files runs uploaded: their path says their project (backend/uploads.py)
-  if uploaded := uploads.project_of(path):
+  # the files runs uploaded: their path says their project (backend/uploads.py). The server chose those folders: no
+  # project's qaboard.yaml decides who reads them by naming them, or a folder inside them, as its storage.
+  uploaded = uploads.project_of(path)
+  if uploaded:
     folder, project_id = uploaded
     rules.setdefault(folder, ("projects", f"the project {project_id}", {project_id}))
+  else:
+    for pattern, project_ids in project_dirs().items():
+      folder = folder_for(pattern, path)
+      if folder:
+        rules.setdefault(folder, ("projects", f"the project {sorted(project_ids)[0]}", project_ids))
   restriction = longest_prefix(path, rules)
   if restriction is None or not restriction[2]:
     return None
@@ -104,6 +111,10 @@ def check_read_access(path: str):
   applicable = [r for r in (file_restriction(path), file_restriction(real_path)) if r]
   unix_root = longest_prefix(real_path, {root: root for root in files_unix_permissions_roots})
   if not applicable and not unix_root:
+    # Without a storage shared with runs (storage.shared_folders), every file the server stored has its project:
+    # the rest is the data folders admins added, read like before.
+    if not shared_folders() and not data_folders.contains(Path(real_path)):
+      return jsonify({"error": "These files don't belong to a project of this server.", "reason": "forbidden"}), 403
     return None
 
   user_info = get_current_user(to_jsonify=False)

@@ -646,6 +646,11 @@ DEFINITIONS = {
     check=_check_data_folders, edited_in="Admin → Storage → Data folders",
     docs="/docs/backend-admin/storage#data-folders",
   ),
+  'storage.shared_folders': Definition(
+    "Runs that save their files in a storage shared with the server tell it where they are, and each project's qaboard.yaml says which folders are its own. Off, for servers without such a storage: runs send their files (uploads, buckets), folders that clients name are ignored, and the server only serves the files it stored and its data folders.",
+    True, bool, env='QABOARD_STORAGE_SHARED_FOLDERS', parse_env=env_flag,
+    label="Runs save files in a storage shared with the server", group='storage', docs="/docs/backend-admin/uploads#no-shared-storage",
+  ),
   'storage.data_roots_required': Definition(
     "Data folders can only be added inside QABOARD_DATA_ROOTS: without it, none can be added, and those added before read nothing. Saved by the setup of new servers. Only the environment changes it: an admin's session can't turn it off.",
     False, bool, env='QABOARD_DATA_ROOTS_REQUIRED', parse_env=env_flag,

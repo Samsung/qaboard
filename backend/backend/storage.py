@@ -23,6 +23,21 @@ def all_storage_roots():
   return [*storage_roots, *locations.paths()]
 
 
+def shared_folders() -> bool:
+  """
+  Whether clients may say where files are (storage.shared_folders): runs their output folder, projects their storage
+  in qaboard.yaml. Off, the server only knows the folders it chose itself (backend/uploads.py) and its data folders.
+  """
+  from .settings import setting
+  return bool(setting('storage.shared_folders'))
+
+
+NO_SHARED_FOLDERS = (
+  "This QA-Board server has no storage shared with runs: they send it their files. "
+  "Remove `storage` from qaboard.yaml, or set `storage: upload`."
+)
+
+
 def _real(path) -> Path:
   return Path(os.path.realpath(path))
 

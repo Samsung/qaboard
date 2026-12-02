@@ -8,7 +8,7 @@ from sqlalchemy.orm.exc import NoResultFound
 
 from backend import app, db_session
 from ..models import CiCommit, Batch
-from ..storage import check_storage_path, UnsafePathError
+from ..storage import check_storage_path, UnsafePathError, shared_folders
 from .. import uploads
 from ..tokens import batch_token_for
 from qaboard.conventions import Reason
@@ -57,6 +57,9 @@ def update_batch():
   data = request.get_json()
   # prefix_output_dir for backward-compatibility
   batch_dir = data.get("batch_dir", data.get("prefix_output_dir"))
+  if batch_dir and not shared_folders():
+    # no storage shared with runs (storage.shared_folders): clients don't say where folders are
+    batch_dir = None
   if batch_dir:
     # The server will write, delete and run code in this folder
     try:
