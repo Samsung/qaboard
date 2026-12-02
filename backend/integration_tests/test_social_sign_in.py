@@ -114,10 +114,20 @@ def test_github_unverified_emails_dont_match_accounts(github, make_user, make_cl
 
 def test_github_verified_emails_match_accounts(github, make_user, make_client, monkeypatch):
   monkeypatch.setenv('QABOARD_GITHUB_MATCH_USERS', 'email')
-  make_user('mona', email='mona@example.com')
+  # a directory account: its email is verified
+  make_user('mona', email='mona@example.com', login_type='LDAP')
   client = make_client()
   assert github.sign_in(client).status_code == 302
   assert client.get('/api/v1/user/me/').get_json()["user_name"] == "mona"
+
+
+def test_emails_nobody_verified_dont_take_accounts(github, make_user, make_client, monkeypatch):
+  """Anyone can sign up with someone else's email: the verified owner's sign-in must not land in that account"""
+  monkeypatch.setenv('QABOARD_GITHUB_MATCH_USERS', 'email')
+  make_user('planted', email='mona@example.com')
+  client = make_client()
+  assert github.sign_in(client).status_code == 302
+  assert client.get('/api/v1/user/me/').get_json()["user_name"] == "octocat"
 
 
 def test_github_never_matches_by_user_name(github, make_user, make_client, monkeypatch):
@@ -246,3 +256,62 @@ def test_admins_add_presets(logged_in, monkeypatch):
   config = root.get('/api/v1/admin/sign-in').get_json()["providers"]
   entra = next(p for p in config if p["id"] == "entra")
   assert entra["preset"] == "microsoft" and entra["config"]["issuer"] == "https://login.microsoftonline.com/other.onmicrosoft.com/v2.0"
+
+
+def test_public_groups_only_count_for_rules_on_them(github, logged_in, make_client, monkeypatch):
+  """Anyone can create a GitHub organization named like the company's group"""
+  from .test_groups_sync import new_group, members
+  monkeypatch.setenv('QABOARD_ADMINS', 'root')
+  monkeypatch.setenv('QABOARD_GITHUB_ALLOWED_ORGANIZATIONS', 'qa-admins')
+  github.orgs, github.teams = [{"login": "qa-admins"}], []
+  root = logged_in('root')
+  any_method = new_group(root, 'admins', claim='groups', values=['qa-admins'])
+  on_github = new_group(root, 'github-qa-admins', claim='groups', values=['qa-admins'], provider_id='github')
+  domain = new_group(root, 'example', claim='email_domain', values=['example.com'])
+  assert github.sign_in(make_client()).status_code == 302
+  assert members(root, any_method) == []
+  assert members(root, on_github) == [('octocat', 'rule')]
+  # verified emails still count
+  assert members(root, domain) == [('octocat', 'rule')]
+
+
+def test_public_accounts_arent_matched_by_user_name(idp, make_client, monkeypatch):
+  """alice chose that name on GitHub: the company's alice signing in with SSO isn't them"""
+  monkeypatch.setenv('QABOARD_OIDC_MATCH_USERS', 'username')
+  monkeypatch.setenv('QABOARD_GITHUB_CLIENT_ID', 'gh-client')
+  monkeypatch.setenv('QABOARD_GITHUB_CLIENT_SECRET', 'gh-secret')
+  github = FakeGitHub(idp.mocked)
+  github.user = {**github.user, "login": "alice"}
+  assert github.sign_in(make_client()).status_code == 302
+  assert error_of(idp.sign_in(make_client())) == 'account_exists'
+
+
+def test_directory_names_cant_be_taken(github, make_client, monkeypatch):
+  from backend.api import auth
+  monkeypatch.setattr('backend.settings.login_type', lambda: 'LDAP')
+  monkeypatch.setattr(auth, 'ldap_lookup', lambda name: {"user_name": name} if name == 'octocat' else None)
+  assert error_of(github.sign_in(make_client())) == 'account_exists'
+  github.user = {**github.user, "login": "mona-gh"}
+  assert github.sign_in(make_client()).status_code == 302
+
+
+def test_tenants_and_hosts_arent_case_sensitive():
+  from backend.sign_in import presets
+  assert presets.public_service(presets.apply('microsoft', {"tenant": "Common"}))
+  assert presets.public_service(presets.apply('github', {"base_url": "https://GitHub.com/"}))
+  assert presets.public_service({"issuer": "https://login.microsoftonline.com/Organizations/v2.0"})
+  assert not presets.public_service({"issuer": "https://login.microsoftonline.com/0b1c-tenant/v2.0"})
+
+
+def test_servers_cant_change_under_their_users(github, logged_in, make_client, monkeypatch):
+  monkeypatch.setenv('QABOARD_ADMINS', 'root')
+  monkeypatch.setenv('QABOARD_ENCRYPTION_KEY', 'a-key-for-tests')
+  monkeypatch.delenv('QABOARD_GITHUB_CLIENT_ID')
+  root = logged_in('root')
+  response = root.post('/api/v1/admin/sign-in/providers', json={"id": "github", "preset": "github", "client_id": "gh-client", "client_secret": "gh-secret"})
+  assert response.status_code == 201, response.get_json()
+  assert root.post('/api/v1/admin/sign-in/providers/github', json={"base_url": "https://github.example.com"}).status_code == 200
+  root.post('/api/v1/admin/sign-in/providers/github', json={"base_url": ""})
+  assert github.sign_in(make_client()).status_code == 302
+  response = root.post('/api/v1/admin/sign-in/providers/github', json={"base_url": "https://github.example.com"})
+  assert response.status_code == 400 and "can't change" in response.get_json()["error"]

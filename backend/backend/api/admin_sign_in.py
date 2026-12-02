@@ -180,7 +180,7 @@ def admin_create_provider():
 @app.route('/api/v1/admin/sign-in/providers/<provider_id>/', methods=['POST', 'DELETE'])
 @admin_required
 def admin_update_provider(provider_id):
-  from ..models import AuthProvider
+  from ..models import AuthProvider, UserIdentity
   row = AuthProvider.query.filter(AuthProvider.id == provider_id).one_or_none()
   if row is None:
     env = providers_lib.get(provider_id)
@@ -196,6 +196,10 @@ def admin_update_provider(provider_id):
   fields, error = provider_fields(body, existing=row)
   if error:
     return jsonify({"error": error}), 400
+  # GitHub's and GitLab's subjects are numbers: on another server, user 42 is someone else
+  moved = [key for key in ('base_url', 'tenant') if (row.config or {}).get(key) != fields['config'].get(key)]
+  if moved and UserIdentity.query.filter(UserIdentity.provider_id == row.id).count():
+    return jsonify({"error": f"Users already signed in with {row.name}: its {' and '.join(moved)} can't change, their accounts would be someone else's there. Add another provider instead."}), 400
   before = {"name": row.name, "enabled": row.enabled, "position": row.position, "config": row.config}
   for key, value in fields.items():
     setattr(row, key, value)

@@ -132,13 +132,22 @@ def database_providers() -> List[Provider]:
           for r in rows]
 
 
+_warned_shadowed: set = set()
+
+
 def all_providers() -> List[Provider]:
   """In the sign-in page's order: auth.provider_order (Admin → Sign-in's arrows), then recommended first, then their positions"""
   from ..settings import setting
   env = env_providers()
   taken = {p.id for p in env}
+  database = database_providers()
+  shadowed = sorted(p.id for p in database if p.id in taken and p.id not in _warned_shadowed)
+  if shadowed:
+    _warned_shadowed.update(shadowed)
+    # the environment's wins: its users' identities are now the environment's provider's
+    logger.warning("The environment sets the sign-in methods %s, also added in Admin → Sign-in: the environment's are used", ', '.join(shadowed))
   # by default, recommended ones first (the sign-in page put them first before the order could be set)
-  found = sorted(env + [p for p in database_providers() if p.id not in taken], key=lambda p: (not p.recommended, p.position, p.id))
+  found = sorted(env + [p for p in database if p.id not in taken], key=lambda p: (not p.recommended, p.position, p.id))
   try:
     order = setting('auth.provider_order') or []
   except Exception:

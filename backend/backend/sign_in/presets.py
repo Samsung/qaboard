@@ -55,23 +55,72 @@ def issuer(preset: str, config: dict) -> Optional[str]:
   return None
 
 
+PUBLIC_HOSTS = ('github.com', 'gitlab.com')
+
+
+def host_of(url: str) -> str:
+  from urllib.parse import urlparse
+  return (urlparse(url).hostname or '').lower()
+
+
 def public_service(config: dict) -> bool:
-  """Whether anyone can make an account at the provider, with the user name they like"""
+  """
+  Whether anyone can make an account at the provider, with the user name and groups they like. Also any OIDC
+  provider on Microsoft's multi-tenant endpoints (their issuer is {tenantid}: see `public_issuer`).
+  """
   preset = config.get('preset')
   if preset == 'google':
     return True
   if preset == 'microsoft':
-    return (config.get('tenant') or 'organizations') in MICROSOFT_PUBLIC_TENANTS
+    return (config.get('tenant') or 'organizations').lower() in MICROSOFT_PUBLIC_TENANTS
   if preset in ('github', 'gitlab'):
-    base_url = (config.get('base_url') or '').rstrip('/')
-    return base_url in ('', 'https://github.com', 'https://gitlab.com')
-  return False
+    return not config.get('base_url') or host_of(config['base_url']) in PUBLIC_HOSTS
+  return public_issuer(config.get('issuer'))
+
+
+def public_issuer(issuer: Optional[str]) -> bool:
+  """Issuers anyone can get accounts from, e.g. a generic OIDC provider set to Microsoft's /common"""
+  if not issuer:
+    return False
+  host = host_of(issuer)
+  if host == 'accounts.google.com' or host in PUBLIC_HOSTS:
+    return True
+  if host == 'login.microsoftonline.com':
+    parts = issuer.split('/')
+    return len(parts) > 3 and parts[3].lower() in MICROSOFT_PUBLIC_TENANTS + ('{tenantid}',)
+  return '{tenantid}' in issuer
+
+
+def public_provider_ids() -> set:
+  """The sign-in methods whose users and claims anyone controls"""
+  from .providers import all_providers
+  return {p.id for p in all_providers() if p.type == 'oidc' and public_service(p.config)}
+
+
+def public_account(user, identities=None) -> bool:
+  """
+  An account created by a public provider (its user name was chosen by whoever signed in first), not since linked
+  to a sign-in method of the company. Sign-ins that find accounts by user name (SAML, LDAP, match_users: username)
+  never take it: the person who has that name in the directory may not be the one who chose it there.
+  """
+  if (getattr(user, 'login_type', None) or '').upper() != 'OIDC':
+    return False
+  if identities is None:
+    from ..models import UserIdentity
+    identities = UserIdentity.query.filter(UserIdentity.user_id == user.id).all()
+  public = public_provider_ids()
+  return bool(identities) and all(identity.provider_id in public for identity in identities)
 
 
 def apply(preset: str, config: dict) -> dict:
   """The config with the preset's defaults for what isn't set, and its issuer"""
   defaults = DEFAULTS[preset]
   config = {**config, "preset": preset}
+  # Microsoft's tenants and hosts aren't case-sensitive: public_service compares them in lowercase too
+  if config.get('tenant'):
+    config['tenant'] = config['tenant'].lower()
+  if config.get('base_url'):
+    config['base_url'] = config['base_url'].rstrip('/')
   config['scopes'] = list(config.get('scopes') or defaults['scopes'])
   # GitHub: allowed_organizations reads the user's organizations
   if config.get('allowed_organizations') and 'read:org' not in config['scopes']:

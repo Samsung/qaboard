@@ -904,6 +904,13 @@ def saml_auth():
                 return " ".join(errors), 403
 
             user = User.query.filter_by(user_name=user_info.get("user_name")).one_or_none()
+            # a name chosen at a public provider (GitHub, Google...) by whoever signed in first isn't this person's
+            from ..sign_in.presets import public_account
+            if user is not None and public_account(user):
+              session.clear()
+              audit('auth.login_failed', 'user', user.id, user.user_name, meta={"reason": "account_exists", "login_type": "SAML"})
+              db_session.commit()
+              return redirect("/login?error=account_exists")
             if user:
               user = update_user(user, user_info)
             else:

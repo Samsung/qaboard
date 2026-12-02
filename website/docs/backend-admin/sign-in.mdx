@@ -110,7 +110,9 @@ account, the provider's `match_users` decides:
 - `username`: the account with the same user name. Use it when the IdP is federated to the same directory as LDAP:
   the user names are the same people. Set the claim with the directory's user names, e.g.
   `QABOARD_OIDC_USERNAME_CLAIM=samaccountname`.
-- `email`: the account with the same email, if the IdP says it's verified (`email_verified`).
+- `email`: the account with the same email, if the IdP says it's verified (`email_verified`) and the account's email
+  is verified too: a directory account, or one with a sign-in method that verified it. Not a local account: anyone can
+  sign up with someone else's email.
 
 With LDAP and its service account (`QABOARD_LDAP_BIND_DN`), SSO sign-ins matched by user name also refresh the user's
 directory attributes, which the rules of `QABOARD_LOGIN_RESTRICTED_YAML` can use.
@@ -133,17 +135,28 @@ GitLab are OpenID Connect providers: everything above applies to them. GitHub is
 from GitHub's API during the sign-in, and keeps no token.
 
 - **User names**: GitHub's and GitLab's logins, Google's whole email (`alice@example.com`: the part before `@`
-  collides across domains), Microsoft's `preferred_username` before its `@`. When an account already has the name,
-  the sign-in is refused until the user links the provider from their account, or you match accounts by email.
-- **Not by user name**: on github.com, gitlab.com, Google and Microsoft's `organizations` and `common` tenants, anyone
-  picks their user name, so accounts are never matched by it, only by verified email. Self-hosted GitHub and GitLab,
-  and Microsoft with your tenant, can match by user name.
+  collides across domains), Microsoft's `preferred_username` before its `@`. When an account already has the name, or
+  LDAP does, the sign-in is refused: the user signs in the usual way and links the provider from their account.
+- **Accounts they create stay theirs**: on github.com, gitlab.com, Google and Microsoft's `organizations` and `common`
+  tenants, anyone picks their user name. So their accounts are never matched by user name, and SAML or a provider
+  matching by user name never signs in to an account they created. Their `qa` usage before signing in isn't counted
+  as theirs.
+- **Matching by email** only finds accounts whose email is verified: directory accounts, or accounts with a sign-in
+  method that verified it. Not local accounts: anyone can sign up with someone else's email.
+- **Self-hosted GitHub and GitLab, and Microsoft with your tenant**, can match by user name. With Microsoft, guests
+  of your tenant sign in too, with their own home user names: prefer matching by email.
 - **Who gets in**: anyone with an account there can reach the sign-in. Restrict it with the Google Workspace domain,
   the Microsoft tenant or the GitHub organizations above, and [decide who gets an account](#decide-who-gets-an-account):
-  with the default policy, new users wait for an admin.
+  with the default policy, new users wait for an admin. A verified email at Google or GitHub can outlive a job: think
+  twice before `$QABOARD_ADMINS` emails or the `domains` policy trust them.
 - **Groups**: GitHub with `read:org` in its scopes (added by its allowed organizations) gives users' organizations and
-  teams as `groups`: `acme` and `acme/camera`; GitLab gives `groups_direct`. [Group rules](/docs/backend-admin/project-access#groups)
-  can read them. GitHub has no refresh tokens: its groups change at each sign-in, not daily.
+  teams as `groups`: `acme` and `acme/camera`; GitLab gives `groups_direct`. Anyone can create an organization or a
+  group with any free name, so [group rules](/docs/backend-admin/project-access#groups) read them only when they are
+  set to this sign-in method; rules for any sign-in method ignore them (but `email_domain`). On Microsoft's
+  multi-tenant endpoints, `roles` and `groups` come from the user's own tenant: don't trust them in rules.
+  GitHub has no refresh tokens: its groups change at each sign-in, not daily.
+- **The server can't change** once users signed in: GitHub's and GitLab's users are numbers, someone else's on
+  another server. Add another provider for another server or tenant.
 - **Organizations that restrict OAuth Apps** on GitHub hide their membership until an owner approves the app: approve
   it, or GitHub's sign-ins are refused with allowed organizations.
 

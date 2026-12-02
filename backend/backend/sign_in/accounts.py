@@ -109,21 +109,31 @@ def oidc_account(provider, claims: dict, linking_user=None):
 
   match = (provider.config.get('match_users') or 'none').lower()
   # on github.com, Google... anyone can pick a user name: it says nothing of who they are
-  from .presets import public_service
-  if match == 'username' and public_service(provider.config):
+  public = is_public(provider)
+  if match == 'username' and public:
     logger.warning("%s is a public service: its accounts aren't matched by user name", provider.id)
     match = 'none'
+  from .presets import public_account
   user = None
   if match == 'username':
     user = User.query.filter(User.user_name == user_name).one_or_none()
+    # its name was chosen at a public provider by whoever signed in first
+    if user is not None and public_account(user):
+      raise SignInError('account_exists', f"The account {user_name} was created by a public sign-in method: link {provider.name} from it, or ask an admin")
   elif match == 'email' and email and claims.get('email_verified') is True:
     user = User.query.filter(User.email == email).one_or_none()
+    # only accounts whose email is theirs: local sign-up and some IdPs store emails nobody verified
+    if user is not None and email.lower() not in identities.verified_emails(user):
+      logger.warning("%s's email matches the account %s, whose email isn't verified: not matched", provider.id, user.user_name)
+      user = None
   # service accounts only use tokens
   if user is not None and user.kind != 'service':
     return user, email
 
   if User.query.filter(User.user_name == user_name).one_or_none() is not None:
     raise SignInError('account_exists', f"There is already a QA-Board account named {user_name}, and {provider.name} isn't set to match accounts by user name")
+  if public and directory_has(user_name):
+    raise SignInError('account_exists', f"{user_name} is a user name of the directory (LDAP): sign in with it, then link {provider.name} from your account")
   if reserved_admin_name(provider, user_name, subject, email, claims, match):
     raise SignInError('not_allowed', (
       f"{user_name} is an admin in $QABOARD_ADMINS, and {provider.name} lets users choose their user name: QA-Board doesn't "
@@ -146,7 +156,37 @@ def oidc_account(provider, claims: dict, linking_user=None):
   db_session.flush()
   from ..audit import audit
   audit('user.create', 'user', user.id, user.user_name, user=user, meta={"provider": provider.id, "status": user.status})
-  # the `qa` commands they ran before signing in, as this name, are theirs (backend/usage.py)
-  from ..usage import claim_events
-  claim_events(user)
+  # the `qa` commands they ran before signing in, as this name, are theirs (backend/usage.py). Not for names
+  # anyone could choose at a public provider.
+  if not public:
+    from ..usage import claim_events
+    claim_events(user)
   return user, email
+
+
+def is_public(provider) -> bool:
+  """Whether anyone can get an account at this provider, by its preset or its issuer (Microsoft's /common...)"""
+  from .presets import public_service, public_issuer
+  if public_service(provider.config):
+    return True
+  if provider.config.get('preset') == 'github' or not provider.config.get('issuer'):
+    return False
+  try:
+    from .oidc import metadata
+    return public_issuer(metadata(provider).get('issuer'))
+  except Exception:
+    return False
+
+
+def directory_has(user_name: str) -> bool:
+  """Whether LDAP has this user name: public providers' users can't take it"""
+  from ..settings import login_type
+  if login_type() != 'LDAP':
+    return False
+  try:
+    from ..api.auth import ldap_lookup
+    return bool(ldap_lookup(user_name))
+  except Exception as e:
+    # unknown: refused, rather than risk it
+    logger.warning("Could not look up %s in LDAP: %s", user_name, type(e).__name__)
+    return True
