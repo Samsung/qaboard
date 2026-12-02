@@ -68,7 +68,7 @@ const ANALYSIS_ICONS = Object.fromEntries(ANALYSES.map(a => [a.value, a.icon]));
 const N_WAY_TITLES = {
   'side-by-side': 'Every image in its tile (1)',
   wipe: 'Wipe: the anchor against each image, drag a divider (2)',
-  single: 'Single: one image at a time, in place. t or a click on the image shows the next, Shift+1 to 9 the image of that number (3)',
+  single: 'Single: one image at a time, in place. t or a click on the image shows the next, Shift+t the previous, Shift+1 to 9 the image of that number (3)',
   difference: 'Difference: the anchor, and its difference with each image (4)',
 };
 const N_WAY_MODES = MODES.map(m => ({ ...m, label: m.value === 'side-by-side' ? 'Grid' : m.label, title: N_WAY_TITLES[m.value] }));
@@ -436,12 +436,19 @@ export const ImageViewer = ({
   // page, they all stay in step.
   const single = mode === 'single';
   const diff_alone = !n_way && mode === 'difference' && diff_layout === 'alone';
-  // More than two images: the one that shows alone in single mode, t shows the next one
+  // More than two images: the one that shows alone in single mode. t shows the next one, in any mode: users look at one
+  // place and see what changes. From the other modes it goes to Single. The anchor stays the anchor.
   const [shown_setting, setShown] = useControllable(shown_prop, defaultShown, onShownChange);
   const shown_index = n_way && Number.isInteger(shown_setting) && hasSource(list[shown_setting]) ? shown_setting : anchor_index;
-  const stepShown = step => setShown(nextShown(list, shown_index, step));
-  const flip = n_way ? () => { if (single) stepShown(1); } : swap;
-  const flip_title = n_way ? 'Show the next image'
+  const cycle = step => {
+    onUse?.('flip');
+    setShown(nextShown(list, shown_index, step));
+    if (single) return;
+    setMode('single');
+    notify('One image at a time, in place: t shows the next, Shift+t the previous, 1 all of them again');
+  };
+  const flip = n_way ? () => cycle(1) : swap;
+  const flip_title = n_way ? (single ? 'Show the next image' : 'Flip through the images one at a time, in place')
     : single ? `Show the ${names[second]} image`
     : diff_alone ? `Swap the difference: ${names[second]} − ${names[first]}`
     : `Swap the sides: ${names[second]} | ${names[first]}`;
@@ -617,8 +624,8 @@ export const ImageViewer = ({
           flip();
           return true;
         case 'T':
-          if (!n_way || !single) return false;
-          stepShown(-1);
+          if (!n_way) return false;
+          cycle(-1);
           return true;
         case 'c':
           if (compareWith.length === 0 || hidden) return false;
@@ -778,7 +785,7 @@ export const ImageViewer = ({
     {shown(name) && regionOutlines(name)}
     <Crosshair controller={controller} pane={name} />
     {show_analysis && <GuideLine controller={controller} guide={guide} />}
-    {n_way ? name === 'a' && !single && <span className="qiv-label qiv-label-left qiv-primary" title="The anchor: the other images are compared with it. Click another image's name to make it the anchor.">
+    {n_way ? name === 'a' && !single && <span className="qiv-label qiv-label-left qiv-primary" title="The anchor: the other images are compared with it. Click another image's name to make it the anchor. To flip through the images one at a time, in place: t (Shift+t: back), or Flip through.">
       <Icon icon="anchor" size={12} className="qiv-label-icon" />{names.a}{resolution('a')}
     </span> : apart && label(name, 'left')}
     {pane_error(name)}
@@ -890,6 +897,7 @@ export const ImageViewer = ({
         aria-pressed={diff_between}
         onClick={toggleDiffLayout}
       />}
+      {n_way && <Button icon="swap-horizontal" text="Flip through" title={`${flip_title} (t, Shift+t: the previous one)`} onClick={flip} />}
       {comparing && !n_way && <Button icon="exchange" text="Swap" title={`${flip_title} (t)`} label={`${flip_title} (t)`} onClick={flip} active={swapped && !hidden} aria-pressed={swapped && !hidden} className={swapped && !hidden ? '' : SECONDARY} />}
       {comparing && !n_way && <Button
         icon={!blind ? 'eye-off' : blind.revealed ? 'tick' : 'eye-open'}

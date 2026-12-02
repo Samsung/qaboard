@@ -332,8 +332,8 @@ export interface ImageViewerProps {
   getPixels?: (image: ImageDescriptor, region: PixelRegion, options: { signal: AbortSignal }) => Promise<Pixels>;
   /** Without getPixels: why the images' own values aren't available, e.g. "Sign in to read the images' own values" */
   imageValuesUnavailable?: string;
-  /** Told when users use a feature: 'pixel_pin', 'histogram' or 'analysis' (the panel opens). Apps count usage with it */
-  onUse?: (feature: 'pixel_pin' | 'histogram' | 'analysis') => void;
+  /** Told when users use a feature: 'pixel_pin', 'flip' (through more than two images), 'histogram' or 'analysis' (the panel opens). Apps count usage with it */
+  onUse?: (feature: 'pixel_pin' | 'flip' | 'histogram' | 'analysis') => void;
   /**
    * Told the region of the image in view, in its pixels, with the image's size, once users stop zooming and panning.
    * Give a stable function (e.g. useCallback): a new one starts over

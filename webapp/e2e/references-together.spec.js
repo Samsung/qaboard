@@ -128,7 +128,24 @@ test('shows the references stacked together in the image viewer, compared with t
   await expect(viewer.locator('.qiv-tile .qiv-diff')).toHaveCount(3);
   await page.keyboard.press('2');
   await expect(viewer.getByRole('separator')).toHaveCount(3);
+  // t flips through the images from any mode: one at a time, in place, in every run's viewer. The anchor stays.
+  await page.keyboard.press('t');
+  await expect(viewer.getByRole('radio', { name: /^2 ref/ })).toBeChecked();
+  await expect(page.locator('.qiv').nth(1).getByRole('radio', { name: /^2 ref/ })).toBeChecked();
+  await expect(viewer.getByText(/One image at a time, in place/)).toBeVisible();
+  await page.keyboard.press('Shift+T');
+  await expect(viewer.getByRole('radio', { name: /1 new$/ })).toBeChecked();
+  await page.keyboard.press('1');
+  await expect(anchor(viewer)).toHaveText(/^new/);
+  // so does the toolbar's button
+  await viewer.getByRole('button', { name: 'Flip through' }).click();
+  await expect(viewer.getByRole('radio', { name: /^2 ref/ })).toBeChecked();
+  await viewer.getByRole('button', { name: 'Flip through' }).click();
+  await expect(viewer.getByRole('radio', { name: /^3 old/ })).toBeChecked();
+  await page.keyboard.press('Shift+Digit1');
+  await page.keyboard.press('1');
   // one at a time in place, in every run's viewer
+  await page.mouse.move(stage.x + 50, stage.y + 50);
   await page.keyboard.press('3');
   await expect(viewer.getByRole('radio', { name: /1 new$/ })).toBeChecked();
   await page.keyboard.press('t');

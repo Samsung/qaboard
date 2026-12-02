@@ -732,8 +732,8 @@ export const RegionsStrip = ({ set, index, image, size, onSelect, onRetry, outli
 
 export const SHORTCUTS = [
   ['1 2 3 4', 'Side by side / wipe / single / difference (4 again: with the images on its sides, or alone)'],
-  ['t', 'Toggle: the other image in single mode, else swap the sides (or the order of the difference)'],
-  ['Shift+1 … 9', 'With more than two images: that image alone. t shows the next one, Shift+t the previous one'],
+  ['t', 'Toggle: the other image in single mode, else swap the sides (or the order of the difference). With more than two images: flip through them one at a time, in place (Shift+t: the previous one); the anchor stays'],
+  ['Shift+1 … 9', 'With more than two images: that image alone'],
   ['+ − 0', 'Zoom in / out / fit'],
   ['Wheel, pinch', 'Zoom'],
   ['Drag', 'Pan (drag the divider to wipe)'],
