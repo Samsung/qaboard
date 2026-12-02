@@ -160,6 +160,9 @@ export default defineConfig(({ mode }) => ({
     // machine's cores, not the job's slots: dozens of jsdom workers ran out of the job's memory limit.
     // 4 workers peak under 2GB with --coverage. VITEST_MAX_WORKERS overrides it.
     maxWorkers: process.env.CI ? 4 : undefined,
+    // Worker threads, not child processes: each test file starts a worker (isolation), and threads start faster.
+    // The whole suite: 194 s instead of 233 s on 4 cores. (isolate: false would save more, but tests share module mocks.)
+    pool: 'threads',
     coverage: {
       provider: 'v8',
       // not the markdown, css, json... files in src/: they can't be parsed as code

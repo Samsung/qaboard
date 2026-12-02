@@ -62,6 +62,7 @@ jobs:
       quickstart: ${{ steps.changes.outputs.quickstart }}
       helm-e2e: ${{ steps.changes.outputs.helm-e2e }}
       kubernetes-runner-e2e: ${{ steps.changes.outputs.kubernetes-runner-e2e }}
+      site-directory: ${{ steps.changes.outputs.site-directory }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -259,30 +260,6 @@ jobs:
             proxy.cache-to=type=gha,scope=proxy,mode=max,ignore-error=true
             cantaloupe.cache-from=type=gha,scope=cantaloupe
             cantaloupe.cache-to=type=gha,scope=cantaloupe,mode=max,ignore-error=true
-      - name: A site directory outside the repository
-        # deployments/example/ as a site's own repository, cloned next to this one (website/docs/backend-admin/site-directory.mdx):
-        # its overlay renders, the backend installs its site package, the docs build its site docs. The builder reuses
-        # the layers built above.
-        run: |
-          mkdir -p ../qaboard-site && cp -r deployments/example ../qaboard-site/example
-          ./deployments/deploy.py ../qaboard-site/example/production.env compose config --quiet
-          # CDE_PACKAGE: a stand-in for SIRC's cde, which needs pandas (the backend doesn't have it): the image installs
-          # the site packages' dependencies, but not again those the backend has (numpy), and its build imports them
-          mkdir -p ../qaboard-site/example/fake-cde/cde && touch ../qaboard-site/example/fake-cde/cde/__init__.py
-          printf '[project]\nname = "cde"\nversion = "0.1"\ndependencies = ["numpy", "pandas"]\n[build-system]\nrequires = ["hatchling"]\nbuild-backend = "hatchling.build"\n' > ../qaboard-site/example/fake-cde/pyproject.toml
-          printf 'import numpy\nimport pandas\nImageType = None\n' > ../qaboard-site/example/fake-cde/cde/image.py
-          docker buildx build -f backend/Dockerfile --target production --load -t qaboard-site-example:backend \
-            --build-context site-config=../qaboard-site/example --build-arg QABOARD_EXTRA=example \
-            --build-arg "CDE_PACKAGE=cde @ file:///qaboard/site-config/fake-cde" .
-          docker run --rm qaboard-site-example:backend python -c "
-          import numpy, pandas, qaboard_site_example
-          print(qaboard_site_example.defaults['QABOARD_URL'])
-          assert pandas.__file__.startswith('/opt/site-packages/'), pandas.__file__
-          assert not numpy.__file__.startswith('/opt/site-packages/'), numpy.__file__
-          "
-          docker buildx build -f website/Dockerfile --target build --load -t qaboard-site-example:website \
-            --build-context site-config=../qaboard-site/example --build-arg QABOARD_SITE=example .
-          docker run --rm qaboard-site-example:website sh -c 'find build/site -name "*.html" | grep installation'
       - name: Deploy
         # Silent runs fail after a minute, not 15: the end-to-end test of uploads kills one (.env: see docker-compose.yml).
         # It also starts a batch from the web app: the server runs it in its container only when asked to (local runner)
@@ -303,14 +280,15 @@ jobs:
         run: >-
           ./deployments/deploy.py deployments/production.env compose exec -T
           -e QABOARD_TEST_DATABASE_URL=postgresql://qaboard:password@db:5432/qaboard
-          backend python -m pytest -q -p no:cacheprovider tests
+          backend python -m pytest -q -p no:cacheprovider -n 4 tests
       - name: Backend integration tests
-        # The real app, without mocks, in a database the tests create and drop (see backend/integration_tests/conftest.py)
+        # The real app, without mocks, in a database the tests create and drop (see backend/integration_tests/conftest.py).
+        # In 4 processes (pytest-xdist), each with its own database: one took about 5 minutes, the longest step
         run: >-
           ./deployments/deploy.py deployments/production.env compose exec -T
           -e BACKEND_TEST_MODE=no-mock
           -e QABOARD_TEST_DATABASE_URL=postgresql://qaboard:password@db:5432/qaboard
-          backend python -m pytest -q -p no:cacheprovider integration_tests
+          backend python -m pytest -q -p no:cacheprovider -n 4 integration_tests
       - uses: astral-sh/setup-uv@v10.3.3
         with:
           enable-cache: true
@@ -360,6 +338,45 @@ jobs:
             docker tag "$QABOARD_IMAGE:$service-$QABOARD_VERSION" "$DOCKERHUB_IMAGE:$service-$QABOARD_VERSION"
             docker push "$DOCKERHUB_IMAGE:$service-$QABOARD_VERSION"
           done
+
+  # Not in the docker job: it took 2 minutes there, on the path of every run. It builds from the layers the docker job
+  # caches (.github/site-directory.docker-bake.hcl; on a cold cache, both build them: this job only reads the cache).
+  site-directory:
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.site-directory == 'true'
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false  # no step pushes
+      - name: A site directory outside the repository
+        # deployments/example/ as a site's own repository, cloned next to this one (website/docs/backend-admin/site-directory.mdx)
+        run: |
+          mkdir -p ../qaboard-site && cp -r deployments/example ../qaboard-site/example
+          ./deployments/deploy.py ../qaboard-site/example/production.env compose config --quiet
+          # CDE_PACKAGE: a stand-in for SIRC's cde, which needs pandas (the backend doesn't have it): the image installs
+          # the site packages' dependencies, but not again those the backend has (numpy), and its build imports them
+          mkdir -p ../qaboard-site/example/fake-cde/cde && touch ../qaboard-site/example/fake-cde/cde/__init__.py
+          printf '[project]\nname = "cde"\nversion = "0.1"\ndependencies = ["numpy", "pandas"]\n[build-system]\nrequires = ["hatchling"]\nbuild-backend = "hatchling.build"\n' > ../qaboard-site/example/fake-cde/pyproject.toml
+          printf 'import numpy\nimport pandas\nImageType = None\n' > ../qaboard-site/example/fake-cde/cde/image.py
+      - uses: docker/setup-buildx-action@v4
+      - name: Build the images with the site directory
+        # the backend installs its site package, the docs build its site docs
+        uses: docker/bake-action@v7
+        with:
+          source: .
+          files: .github/site-directory.docker-bake.hcl
+          load: true
+      - name: The site's package and docs are in the images
+        run: |
+          docker run --rm qaboard-site-example:backend python -c "
+          import numpy, pandas, qaboard_site_example
+          print(qaboard_site_example.defaults['QABOARD_URL'])
+          assert pandas.__file__.startswith('/opt/site-packages/'), pandas.__file__
+          assert not numpy.__file__.startswith('/opt/site-packages/'), numpy.__file__
+          "
+          docker run --rm qaboard-site-example:website sh -c 'find build/site -name "*.html" | grep installation'
 
   # The development setup of CONTRIBUTING.md starts: development.yml isn't used anywhere else in CI (#140).
   # On master only, and not needed to publish the images: a broken dev setup doesn't block a release.
@@ -683,7 +700,7 @@ jobs:
     # Also when a job failed or the run was cancelled: a skipped ci-ok would pass the required check
     if: always()
     timeout-minutes: 5
-    needs: [changes, python, webapp, docker, helm, quickstart, helm-e2e, kubernetes-runner-e2e]
+    needs: [changes, python, webapp, docker, site-directory, helm, quickstart, helm-e2e, kubernetes-runner-e2e]
     steps:
       - name: Every job passed or wasn't needed
         env:
@@ -706,7 +723,7 @@ jobs:
     runs-on: ubuntu-latest
     if: (github.event_name == 'push' && github.ref == 'refs/heads/master') || github.event_name == 'release'
     timeout-minutes: 15
-    needs: [python, webapp, docker, helm, helm-e2e, quickstart]
+    needs: [python, webapp, docker, site-directory, helm, helm-e2e, quickstart]
     permissions:
       contents: read
       packages: write

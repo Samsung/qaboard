@@ -67,6 +67,13 @@ JOBS: Dict[str, List[str]] = {
     "services/**", "deployments/*", "deployments/example/**", *DOCKERFILES,
     ".github/scripts/uploads_e2e.py", ".github/scripts/load.py",
   ],
+  # The backend's and the website's images built with a site directory outside the repository (deployments/example/,
+  # .github/site-directory.docker-bake.hcl): what those two images are built from
+  "site-directory": [
+    "backend/**", "qaboard/**", "pyproject.toml", "uv.lock",
+    "website/package.json", "website/yarn.lock", "website/release-notes/**",
+    "deployments/*", "deployments/example/**", *DOCKERFILES, ".github/site-directory.docker-bake.hcl",
+  ],
   "helm": ["charts/**", "deployments/example/values.yaml"],
   # E2E: the Docker Compose quickstart, with its demo data
   "quickstart": ["deployments/quickstart/**", *DEMO_DATA, *DOCKERFILES],

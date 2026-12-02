@@ -116,20 +116,43 @@ lint:
   script:
     - flake8 backend qaboard
 
-webapp-tests:
-  stage: test
-  needs: []
+.webapp:
   rules:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
     # the web app bundles the release notes and the batch files' schema, its tests check them and read tests/fixtures
     - changes: [webapp/**/*, website/release-notes/**/*, qaboard/schemas/**/*, tests/fixtures/**/*, .gitlab-ci.yml]
-  script:
+  before_script:
+    - source ./deployments/sirc/.envrc
     - cd webapp
     # node_modules is kept between jobs (GIT_CLEAN_FLAGS), so this is fast when package-lock.json didn't change
     - npm install --prefer-offline --no-audit --no-fund
-    - npm run lint
-    # CI is set: also writes junit.xml
-    - npm test -- --run --coverage
+
+# The unit tests in shards, in parallel: in one job they took about 10 minutes. Each shard writes a blob report with
+# its coverage; webapp-coverage merges them into the coverage report and the diff coverage of merge requests.
+webapp-tests:
+  extends: .webapp
+  stage: test
+  needs: []
+  parallel: 4
+  script:
+    - if [ "$CI_NODE_INDEX" = 1 ]; then npm run lint; fi
+    - npm test -- --run --coverage --shard=$CI_NODE_INDEX/$CI_NODE_TOTAL
+        --reporter=default --reporter=junit --outputFile.junit=junit.xml
+        --reporter=blob --outputFile.blob=.vitest-reports/blob-$CI_NODE_INDEX.json
+  artifacts:
+    when: always
+    paths: [webapp/.vitest-reports/]
+    expire_in: 1 day
+    reports:
+      junit: webapp/junit.xml
+
+webapp-coverage:
+  extends: .webapp
+  stage: test
+  needs: [webapp-tests]
+  script:
+    # no tests run again: the shards' results and coverage, merged
+    - npx vitest --merge-reports=.vitest-reports --coverage --reporter=dot
     - |
       if [ -n "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" ]; then
         pip install -q diff-cover
@@ -142,7 +165,6 @@ webapp-tests:
   artifacts:
     when: always
     reports:
-      junit: webapp/junit.xml
       coverage_report:
         coverage_format: cobertura
         path: webapp/coverage/cobertura-coverage.xml

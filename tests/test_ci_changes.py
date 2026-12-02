@@ -38,38 +38,38 @@ class TestDecide(unittest.TestCase):
 
   def test_release_notes(self):
     # .md, but the web app bundles them and the Python job checks them
-    self.assertEqual(runs(["website/release-notes/2026-11.md"])[1], {"python", "webapp", "docker"})
+    self.assertEqual(runs(["website/release-notes/2026-11.md"])[1], {"python", "webapp", "docker", "site-directory"})
 
   def test_webapp_only(self):
     self.assertEqual(runs(["webapp/src/components/tables.jsx"])[1], {"webapp", "docker"})
 
   def test_shared_fixtures(self):
     self.assertEqual(runs(["tests/fixtures/series/a.json"])[1], {"python", "webapp", "docker"})
-    self.assertEqual(runs(["qaboard/schemas/batches.schema.json"])[1], {"python", "webapp", "docker"})
+    self.assertEqual(runs(["qaboard/schemas/batches.schema.json"])[1], {"python", "webapp", "docker", "site-directory"})
     # the app of `qa mcp` is checked with its tools, in the web app's job
     for path in ("qaboard/evidence.py", "qaboard/mcp_server.py", "tests/fake_qaboard.py", "tests/mcp_app/check.js"):
       self.assertIn("webapp", runs([path])[1], path)
 
   def test_qaboard_package(self):
-    self.assertEqual(runs(["qaboard/config.py"])[1], {"python", "docker"})
-    self.assertEqual(runs(["qaboard/runners/kubernetes.py"])[1], {"python", "docker", "helm-e2e", "kubernetes-runner-e2e"})
+    self.assertEqual(runs(["qaboard/config.py"])[1], {"python", "docker", "site-directory"})
+    self.assertEqual(runs(["qaboard/runners/kubernetes.py"])[1], {"python", "docker", "site-directory", "helm-e2e", "kubernetes-runner-e2e"})
     # the kubernetes runner doesn't import the other runners
-    self.assertEqual(runs(["qaboard/runners/lsf.py"])[1], {"python", "docker"})
-    self.assertEqual(runs(["qaboard/runners/celery_app.py", "qaboard/runners/dask_runner.py"])[1], {"python", "docker"})
-    self.assertEqual(runs(["qaboard/runners/base.py"])[1], {"python", "docker", "kubernetes-runner-e2e"})
+    self.assertEqual(runs(["qaboard/runners/lsf.py"])[1], {"python", "docker", "site-directory"})
+    self.assertEqual(runs(["qaboard/runners/celery_app.py", "qaboard/runners/dask_runner.py"])[1], {"python", "docker", "site-directory"})
+    self.assertEqual(runs(["qaboard/runners/base.py"])[1], {"python", "docker", "site-directory", "kubernetes-runner-e2e"})
     # what the pods send results and artifacts with
     for path in ("qaboard/upload.py", "qaboard/http_client.py", "qaboard/reporting.py"):
-      self.assertEqual(runs([path])[1], {"python", "docker", "kubernetes-runner-e2e"}, path)
-    self.assertEqual(runs(["qaboard/commit_artifacts.py"])[1], {"python", "docker", "helm-e2e", "kubernetes-runner-e2e"})
+      self.assertEqual(runs([path])[1], {"python", "docker", "site-directory", "kubernetes-runner-e2e"}, path)
+    self.assertEqual(runs(["qaboard/commit_artifacts.py"])[1], {"python", "docker", "site-directory", "helm-e2e", "kubernetes-runner-e2e"})
 
   def test_dependencies(self):
-    self.assertEqual(runs(["uv.lock"])[1], {"python", "docker"})
+    self.assertEqual(runs(["uv.lock"])[1], {"python", "docker", "site-directory"})
     self.assertEqual(runs(["webapp/package-lock.json"])[1], {"webapp", "docker"})
 
   def test_example_site(self):
     # The docker job builds it from outside the repository, the helm job renders the chart with its values
-    self.assertEqual(runs(["deployments/example/cli/pyproject.toml"])[1], {"python", "docker"})
-    self.assertEqual(runs(["deployments/example/values.yaml"])[1], {"python", "docker", "helm"})
+    self.assertEqual(runs(["deployments/example/cli/pyproject.toml"])[1], {"python", "docker", "site-directory"})
+    self.assertEqual(runs(["deployments/example/values.yaml"])[1], {"python", "docker", "site-directory", "helm"})
 
   def test_chart(self):
     self.assertEqual(runs(["charts/qaboard/templates/backend.yaml"])[1], {"helm", "helm-e2e"})
@@ -77,7 +77,7 @@ class TestDecide(unittest.TestCase):
     self.assertEqual(runs(["charts/qaboard/values.yaml"])[1], {"python", "helm", "helm-e2e"})
 
   def test_dockerfiles_run_the_deploys(self):
-    self.assertEqual(runs(["backend/Dockerfile"])[1], {"python", "docker", "quickstart", "helm-e2e"})
+    self.assertEqual(runs(["backend/Dockerfile"])[1], {"python", "docker", "site-directory", "quickstart", "helm-e2e"})
     self.assertEqual(runs(["services/nginx/nginx.conf.template"])[1], {"python", "docker"})
     self.assertEqual(runs(["deployments/quickstart/compose.yml"])[1], {"python", "quickstart"})
 
