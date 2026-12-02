@@ -1,7 +1,8 @@
 // Drives the app of `qa mcp` in a host that uses the official AppBridge, and fails if the protocol breaks:
-// the handshake, sizing, links, messages to the chat, and tool calls from the app. Screenshots in ./screenshots/.
-// Start `python harness.py` first (see README.md).
-const { chromium } = require('playwright');
+// the handshake, sizing, links, messages to the chat, tool calls from the app, fullscreen, and what the app tells the
+// model the person looks at. Screenshots in ./screenshots/. Start `python harness.py` first (see README.md).
+// the web app's Playwright, and its browser (cd webapp && npx playwright install chromium)
+const { chromium } = require(require.resolve('playwright', { paths: [require('path').join(__dirname, '../../webapp')] }));
 const assert = require('assert');
 const fs = require('fs');
 const HOST = process.env.HOST || 'http://127.0.0.1:5199';
@@ -10,48 +11,66 @@ const NEW = 'a1b2c3d4' + '0'.repeat(32);
 (async () => {
   const fake = await (await fetch(`${HOST}/fake`)).text();
   fs.mkdirSync('screenshots', { recursive: true });
-  const browser = await chromium.launch();
-  async function open(tool, args, theme = 'light') {
-    const page = await browser.newPage({ viewport: { width: 780, height: 900 } });
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
+  async function open(tool, args, theme = 'light', query = '') {
+    const page = await browser.newPage({ viewport: { width: 900, height: 900 } });
     const errors = [];
-    page.on('console', m => { if (['error', 'warning'].includes(m.type())) errors.push(m.text()); });
+    // (but the headless GPU's remarks on the image viewer's difference)
+    page.on('console', m => { if (['error', 'warning'].includes(m.type()) && !/GL Driver Message/.test(m.text())) errors.push(m.text()); });
     page.on('pageerror', e => errors.push(String(e)));
-    await page.goto(`${HOST}/host.html?tool=${tool}&theme=${theme}&args=${encodeURIComponent(JSON.stringify(args))}`);
+    await page.goto(`${HOST}/host.html?tool=${tool}&theme=${theme}&args=${encodeURIComponent(JSON.stringify(args))}${query}`);
     await page.waitForFunction(() => window.events?.some(e => e.type === 'result-sent'), null, { timeout: 30000 });
     await page.waitForTimeout(500);
     const events = () => page.evaluate(() => window.events);
-    return { page, frame: page.frames()[1], errors, events };
+    const calls = async () => (await events()).filter(e => e.type === 'tools/call').map(e => [e.name, e.arguments]);
+    // what the app last told the model, once the person stopped moving
+    const looking = async () => { await page.waitForTimeout(600); return (await events()).filter(e => e.type === 'model-context').at(-1)?.content?.[0]?.text; };
+    return { page, frame: page.frames()[1], errors, events, calls, looking };
   }
 
-  // compare: links, a question to the chat, then the app asks the server for a test's images
-  let { page, frame, errors, events } = await open('compare', { url: `${fake}/group/repo/commit/${NEW}` });
+  // compare: links, a question to the chat, then the app asks the server for a test's outputs
+  let { page, frame, errors, events, calls, looking } = await open('compare', { url: `${fake}/group/repo/commit/${NEW}` });
   assert.ok((await events()).some(e => e.type === 'initialized'), 'the app initializes with the host');
   assert.ok((await events()).some(e => e.type === 'size'), 'the app tells the host its size');
+  assert.match(await looking(), /the comparison of "group\/repo" "a1b2c3d40000" \(label "default"\)/);
   await frame.click('text=Open the Metrics Diff');
   await frame.click('text=Ask about the worst regression');
-  await frame.click('td.name >> text=night/02');
-  await frame.waitForSelector('#image figure img', { timeout: 30000 });
+  await frame.click('td.qa-name >> text=night/02');
+  await frame.waitForSelector('.qa-output .qiv canvas', { timeout: 30000 });
   await page.screenshot({ path: 'screenshots/compare.png', fullPage: true });
   let seen = await events();
   assert.ok(seen.some(e => e.type === 'open-link' && e.url.includes('selected_views=table-compare')));
   assert.ok(seen.some(e => e.type === 'message' && e.content[0].text.includes('night/02')));
-  assert.deepStrictEqual(seen.filter(e => e.type === 'tools/call').map(e => e.arguments), [{ run_id: 2 }, { run_id: 2, path: 'output.png', reference_run_id: 12 }]);
-  assert.deepStrictEqual(errors, []);
-  // the actions of what a drill-down added work: another output of the test
-  await frame.click('#drill button:has-text("junit.xml")');
-  await frame.waitForSelector('#image table', { timeout: 30000 });
-  assert.match(await frame.locator('#image table').innerText(), /broken/);
+  assert.deepStrictEqual((await calls()).slice(0, 2), [['look_at_output', { run_id: 2, reference_run_id: 12 }], ['look_at_output', { run_id: 2, path: 'output.png', reference_run_id: 12 }]]);
+  assert.match(await looking(), /the outputs of the test "night\/02" \(run 2, reference run 12\); the file "output.png" of run 2/);
   assert.deepStrictEqual(errors, []);
 
-  // results are data: HTML in a project's metric units, test names or messages doesn't run
+  // another output of the test opens in the web app's viewer, from the files' content
+  await frame.click('.qa-output button:has-text("junit.xml")');
+  await frame.waitForSelector('.qa-junit', { timeout: 30000 });
+  assert.deepStrictEqual((await calls()).at(-1), ['read_output', { run_id: 2, path: 'junit.xml', reference_run_id: 12 }]);
+  assert.match(await frame.locator('.qa-junit').innerText(), /Failed/);
+  await page.screenshot({ path: 'screenshots/compare-junit.png', fullPage: true });
+  assert.deepStrictEqual(errors, []);
+
+  // fullscreen and back: the host is asked, the app follows what it says
+  await frame.click('text=Fullscreen');
+  await frame.waitForSelector('text=Exit fullscreen');
+  await page.screenshot({ path: 'screenshots/fullscreen.png' });
+  await frame.click('text=Exit fullscreen');
+  await frame.waitForSelector('text=Fullscreen');
+  assert.deepStrictEqual((await events()).filter(e => e.type === 'display-mode').map(e => e.mode), ['fullscreen', 'inline']);
+  assert.deepStrictEqual(errors, []);
+
+  // results are data: HTML in a project's metric units, test names or messages doesn't run, shapes we don't expect don't break the page
   await page.evaluate(() => window.bridge.sendToolResult({
     content: [{ type: 'text', text: 'x' }, { type: 'image', data: '"><img src=x onerror="window.parent.pwned=1">', mimeType: 'image/png' }],
     structuredContent: {
-      view: 'compare', project: '<img src=x onerror="window.parent.pwned=1">', status: 'complete', messages: ['<b id=injected>m</b>'],
+      view: 'compare', project: '<img src=x onerror="window.parent.pwned=1">', status: 'complete', messages: ['<b id=injected>m</b>', { a: 1 }],
       commit: { id: 'abc', message: '<b id=injected>', runs: { total: '<b id=injected>' } }, reference: { id: 'def', name: '<b id=injected>' },
       metrics: [{ metric: '<b id=injected>', suffix: '<img src=x id=injected onerror="window.parent.pwned=1">', new: 1, ref: 2, delta_relative: -0.5,
-                  median: 'worse', consistency: '<b id=injected>', tests: { better: '<b id=injected>', worse: 1, same: 0 }, smaller_is_better: false }],
-      movers: [{ metric: 'm', regressions: [{ run_id: '<b id=injected>', test: '<b id=injected>', new: 1, ref: 2, delta_relative: -0.5 }], improvements: [] }],
+                  median: 'worse', consistency: '<b id=injected>', tests: { better: '<b id=injected>', worse: 1, same: 0 }, smaller_is_better: false }, 'not a metric'],
+      movers: [{ metric: { not: 'a name' }, regressions: [{ run_id: '<b id=injected>', test: '<b id=injected>', new: 1, ref: 2, delta_relative: -0.5 }], improvements: 'none' }],
       failed: 0, links: {},
     },
   }));
@@ -59,39 +78,99 @@ const NEW = 'a1b2c3d4' + '0'.repeat(32);
   assert.strictEqual(await frame.locator('#injected').count(), 0, 'HTML from results is shown as text');
   assert.strictEqual(await page.evaluate(() => window.pwned), undefined, 'scripts from results never run');
   assert.ok((await frame.locator('table').first().innerText()).includes('<img src=x'), 'the text is still shown');
-  // a view that replaces the page drops the actions of what it replaced
-  const [registered, onPage] = await frame.evaluate(() => [Object.keys(actions).sort(), [...document.querySelectorAll('[data-action]')].map(e => e.dataset.action).sort()]);
-  assert.deepStrictEqual(registered, onPage);
+  assert.strictEqual(await frame.locator('.qa-output').count(), 0, 'a new result is a new page');
 
   // metric_history, in the dark
-  ({ page, frame, errors, events } = await open('metric_history', { project: 'group/repo', label: 'nightly' }, 'dark'));
+  ({ page, frame, errors, events, looking } = await open('metric_history', { project: 'group/repo', label: 'nightly' }, 'dark'));
   assert.strictEqual(await frame.locator('circle').count(), 3);
+  await frame.locator('circle').first().hover();
+  assert.match(await frame.locator('.qa-tip').innerText(), /click: open/);
   await frame.click('text=/Ask about a1b2c3d4/');
   await page.screenshot({ path: 'screenshots/history-dark.png', fullPage: true });
   assert.ok((await events()).some(e => e.type === 'message' && e.content[0].text.includes('compare')));
+  assert.match(await looking(), /over 3 commits \(label "nightly"\)/);
   assert.deepStrictEqual(errors, []);
 
-  // look_at_output: new and reference, whole and where they differ
-  ({ page, frame, errors } = await open('look_at_output', { run_id: 2, path: 'output.png' }));
-  assert.strictEqual(await frame.locator('figure img').count(), 4);
+  // look_at_output on an image: the web app's image viewer, on the image QA-Board streams. The host lets the frame
+  // reach what the app declared (QA-Board), the server gave a token for these two images
+  ({ page, frame, errors, calls, looking } = await open('look_at_output', { run_id: 2, path: 'output.png' }));
+  await frame.waitForSelector('text=/streamed from QA-Board/', { timeout: 30000 });
+  assert.deepStrictEqual(await calls(), [['image_access', { run_id: 2, path: 'output.png', reference_run_id: 12 }]]);
+  // the image's own size, not the preview's: its tiles
+  await frame.waitForSelector('.qiv-label-detail:has-text("640×480")');
+  const labels = (await frame.locator('.qiv-label').allInnerTexts()).map(label => label.replace(/\s*640×480/, '').trim());
+  assert.deepStrictEqual(labels.slice(0, 2), ['new · run 2', 'reference · run 12']);
+  await page.waitForTimeout(800);
   await page.screenshot({ path: 'screenshots/images.png', fullPage: true });
+  assert.match(await looking(), /the images side by side/);
+  // the model follows where the person zooms, and how they compare
+  await frame.click('[title^="Zoom in"]');
+  await frame.click('[title^="Zoom in"]');
+  await page.waitForTimeout(2000);  // the zoom is animated; said once the image has stayed put
+  assert.match(await looking(), /zoomed on the region x=\d+ y=\d+ \d+x\d+ of the 640x480 image \(look_at_output's region=\[\d+, \d+, \d+, \d+\] shows it\)/);
+  await frame.click('[title^="Difference, alone"]');
+  await page.waitForTimeout(1500);
+  assert.match(await looking(), /the images and their difference/);
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: 'screenshots/images-difference.png', fullPage: true });
   assert.deepStrictEqual(errors, []);
 
-  // outputs compared by their format: a table, and the curves of new and reference
-  ({ page, frame, errors } = await open('look_at_output', { run_id: 2, path: 'series.json' }));
+  // a host that doesn't open the frame to QA-Board, or a server that doesn't give access: the images that were sent,
+  // in the same viewer, with the crops of where they differ
+  for (const [why, query, setup] of [['the host refuses', '&csp=none', null], ['the server refuses', '', 'has_image_access=0']]) {
+    if (setup) await fetch(`${HOST}/fake-set?${setup}`);
+    ({ page, frame, calls } = await open('look_at_output', { run_id: 2, path: 'output.png' }, 'light', query));
+    await frame.waitForSelector('.qiv canvas', { timeout: 30000 });
+    await page.waitForTimeout(1500);
+    assert.match(await frame.locator('.qa-images-note').innerText(), /A preview, as it was sent to the chat/, why);
+    await frame.click('button:has-text("Difference #1")');
+    await frame.waitForSelector('.qiv canvas');
+    assert.match(await frame.locator('.qa-images-note').innerText(), /A preview/, why);
+    await page.screenshot({ path: `screenshots/images-preview${setup ? '-old-server' : ''}.png`, fullPage: true });
+    if (setup) await fetch(`${HOST}/fake-set?has_image_access=1`);
+  }
+
+  // outputs without a viewer here: the table of what changed, and the curves of new and reference
+  ({ page, frame, errors, calls } = await open('look_at_output', { run_id: 2, path: 'series.json' }));
   assert.match(await frame.locator('table').innerText(), /train\/loss/);
-  assert.strictEqual(await frame.locator('[data-chart] path').count(), 2 * 3, 'new and reference, for each series');
+  assert.strictEqual(await frame.locator('.qa-chart svg path').count(), 2 * 3, 'new and reference, for each series');
+  assert.deepStrictEqual(await calls(), []);
   await page.screenshot({ path: 'screenshots/series.png', fullPage: true });
   assert.deepStrictEqual(errors, []);
 
+  // outputs with one: the summary at once, then the viewer
+  for (const [path, selector, expected] of [
+    ['kitefin.benchmarks.json', '.qa-bench', /export\/png/],
+    ['cpu.folded', '.qa-flame-graph', /./],
+    ['junit.xml', '.qa-junit', /Failed/],
+  ]) {
+    ({ page, frame, errors, calls } = await open('look_at_output', { run_id: 2, path }, path === 'cpu.folded' ? 'dark' : 'light'));
+    await frame.waitForSelector(selector, { timeout: 30000 });
+    assert.match(await frame.locator(selector).first().innerText(), expected);
+    assert.deepStrictEqual(await calls(), [['read_output', { run_id: 2, path, reference_run_id: 12 }]]);
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `screenshots/${path.split('.')[0]}.png`, fullPage: true });
+    assert.deepStrictEqual(errors, [], path);
+  }
+
+  // text: a diff with the reference's, unified or side by side
+  ({ page, frame, errors } = await open('look_at_output', { run_id: 2, path: 'detections.json' }));
+  await frame.waitForSelector('.qa-text', { timeout: 30000 });
+  assert.ok(await frame.locator('.qa-text tr.qa-text-added').count() > 0);
+  assert.ok(await frame.locator('.qa-text tr.qa-text-removed').count() > 0);
+  await page.screenshot({ path: 'screenshots/text.png', fullPage: true });
+  await frame.click('button:has-text("Side by side")');
+  assert.ok(await frame.locator('.qa-text td.qa-text-added').count() > 0);
+  await page.screenshot({ path: 'screenshots/text-side-by-side.png', fullPage: true });
+  assert.deepStrictEqual(errors, []);
+
   // the files say their type; one opens next to the reference's
-  ({ page, frame, errors, events } = await open('look_at_output', { run_id: 2 }));
+  ({ page, frame, errors, calls } = await open('look_at_output', { run_id: 2 }));
   assert.match(await frame.locator('button', { hasText: 'junit.xml' }).innerText(), /junit/);
   await frame.click('button:has-text("junit.xml")');
-  await frame.waitForSelector('#image table', { timeout: 30000 });
-  assert.match(await frame.locator('#image table').innerText(), /broken/);
-  assert.deepStrictEqual((await events()).filter(e => e.type === 'tools/call').map(e => e.arguments), [{ run_id: 2, path: 'junit.xml', reference_run_id: 12 }]);
-  await page.screenshot({ path: 'screenshots/junit.png', fullPage: true });
+  await frame.waitForSelector('.qa-junit', { timeout: 30000 });
+  assert.deepStrictEqual(await calls(), [['read_output', { run_id: 2, path: 'junit.xml', reference_run_id: 12 }]]);
+  await page.screenshot({ path: 'screenshots/files-junit.png', fullPage: true });
   assert.deepStrictEqual(errors, []);
 
   // results are data in tables too

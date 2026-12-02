@@ -388,6 +388,104 @@ class TestOutputs(FakeServer):
       evidence.look_at_output(self.api, 2, 'outputs.png')
 
 
+class TestOutputContent(FakeServer):
+  """Whole files, for the viewers of the app (webapp/src/mcp-app/)"""
+  def test_a_file_and_the_references(self):
+    answer = evidence.output_content(self.api, 2, 'kitefin.benchmarks.json', 12)
+    self.assertEqual(answer.data['new'], fake.benchmarks_of_new())
+    self.assertEqual(answer.data['reference'], fake.fixture('benchmarks/kitefin.benchmarks.json'))
+    self.assertEqual((answer.data['kind'], answer.data['declared'], answer.data['truncated'], answer.data['notes']), ('benchmarks', None, False, []))
+    self.assertEqual((answer.data['run_id'], answer.data['reference_run_id']), (2, 12))
+    self.assertIn('filter=id%3A2%24', answer.data['links']['run'])
+    # the files aren't in what models read
+    self.assertNotIn('export/png', answer.text)
+
+  def test_the_type_from_qaboard_yaml(self):
+    answer = evidence.output_content(self.api, 2, 'timings.txt', 12)
+    self.assertEqual((answer.data['kind'], answer.data['declared']), ('benchmarks', 'benchmarks/go'))
+
+  def test_without_a_reference(self):
+    answer = evidence.output_content(self.api, 2, 'junit.xml')
+    self.assertIsNone(answer.data['reference'])
+    self.assertIsNone(answer.data['reference_run_id'])
+    # the runs asked for, and no search for a reference
+    self.assertFalse([r for r in fake.Handler.requests_seen if '/compare' in r[1]])
+
+  def test_logs_are_read_alone(self):
+    answer = evidence.output_content(self.api, 7, 'log.txt', 12)
+    self.assertIn('Killed: out of memory', answer.data['new'])
+    self.assertIsNone(answer.data['reference'])
+
+  def test_a_reference_that_cant_be_read(self):
+    answer = evidence.output_content(self.api, 2, 'junit.xml', 999)
+    self.assertIn('<testsuite', answer.data['new'])
+    self.assertIsNone(answer.data['reference'])
+    self.assertRegex(answer.data['notes'][0], "Without the reference's: No run 999")
+
+  def test_gzipped_files_are_decompressed(self):
+    profile = gzip.compress(fake.profile_of_new().encode(), mtime=0)
+    with mock.patch.dict(fake.TEXTS, {'cpu.folded.gz': (profile, profile)}):
+      answer = evidence.output_content(self.api, 2, 'cpu.folded.gz', 12)
+    self.assertEqual((answer.data['kind'], answer.data['new'], answer.data['reference']), ('flame', fake.profile_of_new(), fake.profile_of_new()))
+
+  def test_files_too_large_for_a_chat(self):
+    with mock.patch.object(evidence, 'APP_BYTES', 100):
+      # formats are read whole or not at all
+      with self.assertRaisesRegex(evidence.EvidenceError, r"junit.xml of run 2 is larger than 100 B: open it from http.*/junit.xml$"):
+        evidence.output_content(self.api, 2, 'junit.xml', 12)
+      # once decompressed too
+      with mock.patch.dict(fake.TEXTS, {'cpu.folded.gz': (gzip.compress(b'main;work 1\n' * 1000, mtime=0),) * 2}):
+        with self.assertRaisesRegex(evidence.EvidenceError, 'larger than 100 B'):
+          evidence.output_content(self.api, 2, 'cpu.folded.gz')
+    # text is cut, and says so
+    with mock.patch.object(evidence, 'APP_BYTES', 10):
+      answer = evidence.output_content(self.api, 2, 'detections.json', 12)
+    self.assertEqual((len(answer.data['new']), answer.data['truncated']), (10, True))
+
+  def test_binary_files(self):
+    with mock.patch.dict(fake.TEXTS, {'weights.bin': (b'\x00\x01\x02',) * 2}):
+      with self.assertRaisesRegex(evidence.EvidenceError, 'weights.bin of run 2 is a binary file'):
+        evidence.output_content(self.api, 2, 'weights.bin')
+
+  def test_unknown_runs_and_files(self):
+    with self.assertRaisesRegex(evidence.EvidenceError, 'No run 999'):
+      evidence.output_content(self.api, 999, 'junit.xml')
+    with self.assertRaisesRegex(evidence.EvidenceError, "Can't read nope.txt of run 2"):
+      evidence.output_content(self.api, 2, 'nope.txt')
+
+
+class TestImageAccess(FakeServer):
+  """What the app's image viewer needs to stream images, like the web app's (webapp/src/mcp-app/)"""
+  def test_the_images_services_and_a_token_for_them_only(self):
+    answer = evidence.image_access(self.api, 2, 'output.png', 12)
+    self.assertEqual(answer.data['new'], f"{self.url}/iiif/2/mnt%2Fqaboard%2Fa1b2c3d4%2Fnight_02%2Foutput.png")
+    self.assertEqual(answer.data['reference'], f"{self.url}/iiif/2/mnt%2Fqaboard%2F{fake.REF[:8]}%2Fnight_02%2Foutput.png")
+    self.assertEqual(answer.data['token'], fake.IMAGES_TOKEN)
+    asked = [r[2] for r in fake.Handler.requests_seen if r[1] == '/api/v1/output/image/access']
+    self.assertEqual(asked, [{'images': [{'output_dir_url': '/s/mnt/qaboard/a1b2c3d4/night_02', 'path': 'output.png'},
+                                         {'output_dir_url': f"/s/mnt/qaboard/{fake.REF[:8]}/night_02", 'path': 'output.png'}]}])
+    # not in what models read
+    self.assertNotIn(fake.IMAGES_TOKEN, answer.text)
+
+  def test_without_a_reference(self):
+    answer = evidence.image_access(self.api, 2, 'output.png')
+    self.assertIsNone(answer.data['reference'])
+    self.assertEqual(len([r for r in fake.Handler.requests_seen if r[1] == '/api/v1/output/image/access'][0][2]['images']), 1)
+
+  def test_servers_that_dont_give_access(self):
+    with mock.patch.object(fake.Handler, 'has_image_access', False):
+      with self.assertRaisesRegex(evidence.EvidenceError, "The server doesn't let the app stream output.png"):
+        evidence.image_access(self.api, 2, 'output.png', 12)
+    with self.assertRaisesRegex(evidence.EvidenceError, 'No run 999'):
+      evidence.image_access(self.api, 999, 'output.png')
+
+  def test_image_servers_on_other_hosts_never_get_the_token(self):
+    with mock.patch.object(self.api, '_config', {'image_servers': {'default': 'https://images.example.com/iiif/2/'}}):
+      with self.assertRaisesRegex(evidence.EvidenceError, r'another host \(images.example.com\)'):
+        evidence.image_access(self.api, 2, 'output.png', 12)
+    self.assertFalse([r for r in fake.Handler.requests_seen if r[1] == '/api/v1/output/image/access'])
+
+
 class TestOutputTypes(unittest.TestCase):
   """The viewer the web app opens for a file (webapp/src/viewers/OutputViewer.jsx)"""
   def kind(self, path, visualizations=()):
@@ -631,17 +729,49 @@ class TestMcp(FakeServer):
   def test_tools(self):
     tools = self.run_client(lambda c: c.list_tools()).tools
     names = {t.name: t for t in tools}
-    self.assertEqual(set(names), {'compare', 'failures', 'look_at_output', 'metric_history', 'find_results', 'my_work', 'prepare_tuning', 'runs_table', 'check_gate'})
+    self.assertEqual(set(names), {'compare', 'failures', 'look_at_output', 'metric_history', 'find_results', 'my_work', 'prepare_tuning', 'runs_table', 'check_gate', 'read_output', 'image_access'})
     self.assertTrue(all(t.annotations.read_only_hint for t in tools))
     with_app = {t.name for t in tools if (t.meta or {}).get('ui', {}).get('resourceUri') == 'ui://qaboard/results.html'}
-    self.assertEqual(with_app, {'compare', 'look_at_output', 'metric_history'})
+    self.assertEqual(with_app, {'compare', 'look_at_output', 'metric_history', 'read_output', 'image_access'})
+    # whole files and the images' streams are for the app's viewers: hosts don't offer these tools to models
+    self.assertEqual({t.name for t in tools if (t.meta or {}).get('ui', {}).get('visibility') == ['app']}, {'read_output', 'image_access'})
 
   def test_app(self):
+    # the app is the web app's: asked from the server, without a token (a static file)
     resource = self.run_client(lambda c: c.read_resource('ui://qaboard/results.html')).contents[0]
     self.assertEqual(resource.mime_type, 'text/html;profile=mcp-app')
-    self.assertIn('ui/initialize', resource.text)
-    # everything in the page: QA-Board runs without internet access
-    self.assertNotRegex(resource.text, r'<script[^>]+src=|<link[^>]+href=')
+    self.assertEqual(resource.text, fake.APP)
+    self.assertEqual([r[3] for r in fake.Handler.requests_seen if r[1] == '/mcp-app.html'], [None])
+    # hosts give the app no network but what it declares: QA-Board, for its image viewer
+    listed = self.run_client(lambda c: c.list_resources()).resources[0]
+    self.assertEqual(listed.meta['ui']['csp'], {'connectDomains': [self.url], 'resourceDomains': [self.url]})
+
+  def test_servers_without_the_app(self):
+    # older servers answer the web app's page for any path: the tools are offered without an app, and not its own
+    fake.Handler.has_app = False
+    self.addCleanup(setattr, fake.Handler, 'has_app', True)
+    with self.assertLogs('qaboard.mcp_server', 'INFO') as logs:
+      tools = self.run_client(lambda c: c.list_tools()).tools
+    self.assertIn("isn't QA-Board's app for MCP clients", logs.output[0])
+    self.assertEqual({t.name for t in tools}, {'compare', 'failures', 'look_at_output', 'metric_history', 'find_results', 'my_work', 'prepare_tuning', 'runs_table', 'check_gate'})
+    self.assertFalse([t.name for t in tools if (t.meta or {}).get('ui')])
+    self.assertEqual(self.run_client(lambda c: c.list_resources()).resources, [])
+    result = self.run_client(lambda c: c.call_tool('compare', {'url': f"{self.url}/{fake.PROJECT}/commit/{fake.NEW}"}))
+    self.assertIn('| `psnr` | higher |', result.content[0].text)
+
+  def test_the_remote_server_asks_for_the_app_when_hosts_read_it(self):
+    # ... not when it starts: the web app may start after it. Kept once it's there
+    from qaboard.mcp_server import cached_app
+    app = cached_app(self.url)
+    fake.Handler.has_app = False
+    self.addCleanup(setattr, fake.Handler, 'has_app', True)
+    with self.assertRaisesRegex(evidence.EvidenceError, "isn't QA-Board's app"):
+      app()
+    fake.Handler.has_app = True
+    self.assertEqual((app(), app()), (fake.APP, fake.APP))
+    self.assertEqual(len([r for r in fake.Handler.requests_seen if r[1] == '/mcp-app.html']), 2)
+    with self.assertRaisesRegex(evidence.EvidenceError, 'Could not reach http://127.0.0.1:9/mcp-app.html'):
+      cached_app('http://127.0.0.1:9')()
 
   def test_compare(self):
     result = self.run_client(lambda c: c.call_tool('compare', {'url': f"{self.url}/{fake.PROJECT}/commit/{fake.NEW}"}))
@@ -653,6 +783,16 @@ class TestMcp(FakeServer):
     result = self.run_client(lambda c: c.call_tool('look_at_output', {'run_id': 2, 'path': 'output.png', 'where': 'whole'}))
     self.assertEqual([c.type for c in result.content], ['text', 'text', 'image', 'text', 'image'])
     self.assertEqual(result.content[1].text, 'new — whole image')
+
+  def test_files_for_the_apps_viewers(self):
+    result = self.run_client(lambda c: c.call_tool('read_output', {'run_id': 2, 'path': 'junit.xml', 'reference_run_id': 12}))
+    self.assertFalse(result.is_error)
+    self.assertEqual(result.structured_content['kind'], 'junit')
+    self.assertIn('<testsuite', result.structured_content['new'])
+    # a model that calls it anyway reads one line, not the files
+    self.assertEqual(len(result.content), 1)
+    self.assertIn('call `look_at_output`', result.content[0].text)
+    self.assertNotIn('<testsuite', result.content[0].text)
 
   def test_my_work_and_prepare_tuning(self):
     result = self.run_client(lambda c: c.call_tool('my_work', {}))

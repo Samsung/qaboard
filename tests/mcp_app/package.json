@@ -12,7 +12,6 @@
     "@modelcontextprotocol/ext-apps": "2.0.4",
     "@modelcontextprotocol/server": "^2.0.0",
     "esbuild": "0.28.2",
-    "playwright": "1.63.0",
     "zod": "^4.2.0"
   }
 }

@@ -15,6 +15,7 @@ import difflib
 import io
 import json
 import re
+import zlib
 import datetime
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -34,6 +35,8 @@ LOG_TAIL_BYTES = 24_000
 TEXT_BYTES = 256_000
 # Images sent as they are when the image servers can't convert them: hosts refuse larger ones
 DIRECT_IMAGE_BYTES = 4_000_000
+# Files sent whole to the app's viewers (output_content), each at most: they travel through the chat's host
+APP_BYTES = 4_000_000
 # In runs' folders, not in their manifest (outputs_manifest in qaboard/utils.py)
 NOT_IN_MANIFESTS = ('log.txt', 'latest_attempt.txt')
 
@@ -749,6 +752,8 @@ def look_at_output(api: Api, run_id: int, path: Optional[str] = None, reference_
     new_image = Image(api, run, path)
     ref_image = Image(api, ref_run, path) if ref_run else None
     size = new_image.size()
+    # the image's own size: the regions are in its pixels
+    data['size'] = list(size) if size else None
     images: List[Tuple[str, bytes, str]] = []
     lines = [header] + notes
     if size:
@@ -824,6 +829,101 @@ def decode_text(content: bytes) -> Optional[str]:
   if b'\x00' in content[:8000]:
     return None
   return content.decode('utf-8', errors='replace')
+
+
+def run_with_files(api: Api, run_id: int) -> Dict[str, Any]:
+  try:
+    run = api.get(f"output/{run_id}")
+  except ResultsError as e:
+    raise EvidenceError(f"No run {run_id}: {e}") from e
+  if not run.get('output_dir_url') or run.get('deleted'):
+    raise EvidenceError(f"Run {run_id}'s files were deleted.")
+  return run
+
+
+def is_log(path: str) -> bool:
+  return path in NOT_IN_MANIFESTS or bool(re.fullmatch(r'log\.attempt\d+\.txt', path))
+
+
+def output_content(api: Api, run_id: int, path: str, reference_run_id: Optional[int] = None) -> Answer:
+  """
+  A run's file and the reference run's, whole, as text: what the viewers of the app (webapp/src/mcp-app/) read, like
+  the web app's viewers. Not an answer for models: look_at_output is. The runs are the ones look_at_output answered
+  with: without `reference_run_id`, no reference. Files larger than APP_BYTES are errors, but text and logs, cut.
+  """
+  run = run_with_files(api, run_id)
+  kind = evidence_outputs.output_type(path, evidence_outputs.visualizations_of(api.project(run['project'])) if run.get('project') else [])
+  # formats are parsed whole; text can be cut, logs to their end
+  cut = kind.kind not in evidence_outputs.FORMATS and kind.kind != 'other'
+  truncated = False
+
+  def content_of(run: Dict[str, Any]) -> str:
+    nonlocal truncated
+    url = api.file_path(run['output_dir_url'], path)
+    too_large = EvidenceError(f"{path} of run {run['id']} is larger than {format_bytes(APP_BYTES)}: open it from {api.file_url(run['output_dir_url'], path)}")
+    try:
+      # one byte more tells a file that was cut
+      content = api.fetch(url, tail=APP_BYTES + 1) if is_log(path) else api.fetch(url, max_bytes=APP_BYTES + 1 if cut else APP_BYTES, truncate=cut)
+      content = evidence_outputs.gunzipped(content)
+    except TooLarge as e:
+      raise too_large from e
+    except ResultsError as e:
+      raise EvidenceError(f"Can't read {path} of run {run['id']}: {e}") from e
+    except (OSError, EOFError, zlib.error) as e:
+      raise EvidenceError(f"Can't decompress {path} of run {run['id']}: {e}") from e
+    if len(content) > APP_BYTES:
+      if not cut:
+        raise too_large
+      truncated = True
+      content = content[-APP_BYTES:] if is_log(path) else content[:APP_BYTES]
+    text = decode_text(content)
+    if text is None:
+      raise EvidenceError(f"{path} of run {run['id']} is a binary file: open it from {api.file_url(run['output_dir_url'], path)}")
+    return text
+
+  new = content_of(run)
+  reference, notes = None, []
+  # logs are read alone, like look_at_output does: their end says what happened
+  if reference_run_id is not None and not is_log(path):
+    try:
+      reference = content_of(run_with_files(api, reference_run_id))
+    except EvidenceError as e:
+      notes.append(f"Without the reference's: {e}")
+  links = {'file': api.file_url(run['output_dir_url'], path)}
+  if run.get('project') and run.get('commit_id'):
+    links['run'] = api.run_url(run['project'], run['commit_id'], run.get('batch_label') or 'default', run_id)
+  return Answer(
+    f"The content of {code(path)} of run {run_id} is in this answer's data, for QA-Board's app. To read an output, call `look_at_output`.",
+    {'view': 'content', 'version': 1, 'run_id': run_id, 'reference_run_id': reference_run_id if reference is not None else None, 'path': path,
+     'kind': kind.kind, 'declared': kind.declared, 'new': new, 'reference': reference, 'truncated': truncated, 'notes': notes, 'links': links})
+
+
+def image_access(api: Api, run_id: int, path: str, reference_run_id: Optional[int] = None) -> Answer:
+  """
+  What the image viewer of the app (webapp/src/mcp-app/) needs to stream a run's image and the reference run's from
+  the image server, like the web app's: their IIIF services, and a token that reads these images there and nothing
+  else, for an hour (the server's POST output/image/access). The app runs in a chat client's frame, without the
+  person's session: it never gets a token that reads what they can. Not an answer for models: look_at_output is.
+  Raises EvidenceError when the server can't give it (older than this, an image server on another host): the app
+  keeps the images look_at_output sent.
+  """
+  runs = {'new': run_with_files(api, run_id), **({'reference': run_with_files(api, reference_run_id)} if reference_run_id is not None else {})}
+  services = {}
+  for side, run in runs.items():
+    base = Image(api, run, path).base
+    url = base if base.startswith('http') else f"{api.public_url}{base}"
+    # the token is QA-Board's: an image server on another host wouldn't know it, and must not see it
+    if not api.is_ours(url):
+      raise EvidenceError(f"The images are served by another host ({url.split('/')[2]}): the app shows them as they were sent.")
+    services[side] = url
+  try:
+    access = api.post('output/image/access', {'images': [{'output_dir_url': run['output_dir_url'], 'path': path} for run in runs.values()]})
+  except ResultsError as e:
+    raise EvidenceError(f"The server doesn't let the app stream {path} ({e}): the app shows the images as they were sent.") from e
+  return Answer(
+    f"Access to {code(path)} of run {run_id} for QA-Board's app, in this answer's data. To look at an image, call `look_at_output`.",
+    {'view': 'image_access', 'version': 1, 'run_id': run_id, 'reference_run_id': reference_run_id, 'path': path,
+     'new': services['new'], 'reference': services.get('reference'), 'token': access['token'], 'expires_at': access.get('expires_at')})
 
 
 # ---------------------------------------------------------------------------- history

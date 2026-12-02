@@ -32,6 +32,15 @@ lazily, and their CSS doesn't leak. Don't import the app from them.
 - `src/viewers/benchmarks/`, `flamegraph/`, `parallel/`, `audio/`, `transcript/`: checked by
   `src/viewers/__tests__/isolation.test.js`. Adapters: `viewers/benchmarks-viewer.jsx`, `flame-graph.jsx`,
   `audio-viewer.jsx`, `transcript-viewer.jsx`; `OutputViewer.jsx` loads them.
+- `src/viewers/junit/JunitReport.jsx` is standalone too; its adapter, `JunitViewer.jsx`, is next to it.
+- **The app of `qa mcp`** (`src/mcp-app/`) shows them and the image viewer in chat clients (MCP Apps), with views of
+  its own (a comparison, metrics over commits, a text diff). Images stream from QA-Board with a token for them only
+  (`images.jsx`; the viewer's `{ iiif, headers }`), else they are the ones sent to the chat. It is built apart, as one HTML file with everything in it
+  (`npm run build:mcp-app`, which `npm run build` runs: `build/mcp-app.html`, served next to the web app; `qa mcp`
+  asks the server for it). The build fails when a file of the web app gets in the bundle: it imports only its own
+  files and the standalone viewers. Results are data of any shape, written by whoever sent them, maybe by a `qa`
+  of another version: render them as text (`text()` in `format.js`), never as HTML.
+  Checked in a real host, in CI's `webapp` job: `tests/mcp_app/README.md`. Design: `docs/rfcs/mcp-server.md`.
 - Their Python counterparts are standalone too (`qaboard/CLAUDE.md`). Parsers shared with Python (benchmarks, series,
   media): root `CLAUDE.md`, "Change together".
 

@@ -32,6 +32,7 @@ from .auth import get_current_user, restrictions, matches_rules, is_authorized_u
 from ..access import authorize, current_actor, effective_visibility, regained, groups_hint
 from ..settings import setting
 from .. import bucket_files, buckets, image_server, locations, uploads
+from .. import tokens as tokens_lib
 from ..files import MAX_ENTRIES
 
 logger = logging.getLogger(__name__)
@@ -174,11 +175,18 @@ def authorize_files():
   Others can ask with ?path=/algo/some/file
   """
   original_uri = request.environ.get('QABOARD_ORIGINAL_URI')
+  actor = current_actor()
+  images_token = actor.token if actor is not None and tokens_lib.is_images_token(actor.token) else None
+  if images_token is not None and not (original_uri and is_image_server_url(original_uri)):
+    # a token for images (tokens.mint_for_images): not for the files under /s/, nor for whoever asks with ?path=
+    return jsonify({"error": "This token only reads the images it was made for, from the image server.", "reason": "images_token"}), 403
   if original_uri and is_image_server_url(original_uri):
     # the image server's tiles: snippets/qaboard-iiif-auth.conf. nginx keeps our answer for a minute per image and user
     path = image_server_path(original_uri)
     if path is None:
       return jsonify({"error": "This image's identifier can't be read.", "reason": "forbidden"}), 403
+    if images_token is not None and not tokens_lib.images_allow(images_token, path):
+      return jsonify({"error": "This token only reads the images it was made for.", "reason": "images_token"}), 403
     if not path:
       return '', 204
   elif original_uri:

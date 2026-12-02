@@ -89,7 +89,8 @@ describe.each(Object.entries(viewers))('the %s viewer', (folder, { sources, css,
   it('is reached by the app only through its adapter, loaded lazily', () => {
     for (const [file, source] of Object.entries(app)) {
       const inside = imports(source).filter(s => s.includes(`${folder}/`) && !shared.some(file => s.endsWith(file)));
-      if (file === adapter) continue;
+      // ... and by the app of `qa mcp` (src/mcp-app/), another host of the viewers, built apart
+      if (file === adapter || file.startsWith('../../mcp-app/')) continue;
       expect([file, inside]).toEqual([file, []]);
     }
     expect(app[adapter]).toBeDefined();

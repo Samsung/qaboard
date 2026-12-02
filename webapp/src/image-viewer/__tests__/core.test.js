@@ -34,7 +34,30 @@ describe('images', () => {
     expect(source).toMatchObject({ '@id': 'https://public/iiif/2/x', width: 10, height: 5, preferredFormats: ['png'] });
   });
 
+  it('fetches the tiles of services that need headers, as bitmaps', async () => {
+    const source = iiifTileSource({ width: 10, height: 5, profile: ['level2'] }, 'https://public/iiif/2/x', () => ({ Authorization: 'Bearer t' }));
+    expect(iiifTileSource({ width: 10, height: 5 }, '/iiif/2/x').downloadTileStart).toBeUndefined();
+    const bitmap = {};
+    const fetch = vi.fn(async () => new Response('png'));
+    vi.stubGlobal('fetch', fetch);
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => bitmap));
+    const finished = new Promise((finish, fail) => source.downloadTileStart({ src: 'https://public/iiif/2/x/full/max/0/default.png', userData: {}, finish: (...args) => finish(args), fail }));
+    expect(await finished).toEqual([bitmap, null, 'imageBitmap']);
+    expect(fetch.mock.calls[0][0]).toBe('https://public/iiif/2/x/full/max/0/default.png');
+    expect(fetch.mock.calls[0][1].headers).toEqual({ Authorization: 'Bearer t' });
+    // a refusal fails the tile, and a tile that's not needed anymore is dropped
+    fetch.mockResolvedValueOnce(new Response('', { status: 401 }));
+    const failed = new Promise(fail => source.downloadTileStart({ src: 'x', userData: {}, finish: () => {}, fail }));
+    expect(await failed).toMatch(/answered 401/);
+    const context = { src: 'x', userData: {}, finish: () => {}, fail: () => {} };
+    source.downloadTileStart(context);
+    source.downloadTileAbort(context);
+    expect(fetch.mock.calls.at(-1)[1].signal.aborted).toBe(true);
+    vi.unstubAllGlobals();
+  });
+
   it('builds thumbnails of IIIF regions', () => {
+    expect(thumbnailUrl({ iiif: '/iiif/2/a', headers: { Authorization: 'Bearer t' } })).toBe(null);
     expect(thumbnailUrl({ iiif: '/iiif/2/a' }, { x: 1.4, y: 2.6, w: 10, h: 20 })).toBe('/iiif/2/a/1,3,10,20/,48/0/default.jpg');
     expect(thumbnailUrl({ iiif: '/iiif/2/a' })).toBe('/iiif/2/a/full/,48/0/default.jpg');
     expect(thumbnailUrl('/a.png')).toBe(null);
@@ -50,6 +73,14 @@ describe('images', () => {
       expect(fetch.mock.calls[0][0]).toBe('/iiif/2/a/info.json');
       expect({ width, height }).toEqual({ width: 40, height: 30 });
       expect(tileSource['@id']).toBe('/iiif/2/a');
+    });
+
+    it('sends the headers the service needs', async () => {
+      const fetch = vi.fn(async () => new Response(JSON.stringify({ width: 40, height: 30, profile: ['level2'] })));
+      vi.stubGlobal('fetch', fetch);
+      const { tileSource } = await openImage({ iiif: 'https://other/iiif/2/a', headers: { Authorization: 'Bearer t' } });
+      expect(fetch.mock.calls[0][1].headers).toEqual({ Authorization: 'Bearer t', Accept: 'application/json' });
+      expect(tileSource.downloadTileStart).toBeInstanceOf(Function);
     });
 
     it('says which URL failed', async () => {

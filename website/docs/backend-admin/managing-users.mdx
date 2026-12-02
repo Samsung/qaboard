@@ -219,6 +219,9 @@ add other issuers, since the server fetches their keys. The server must reach
 `token.actions.githubusercontent.com` for GitHub, your GitLab for GitLab CI (through `HTTPS_PROXY` if needed). The
 tokens look like `qab_tmp_…`, work `tokens.ci_lifetime_minutes`, and are audited as `token.exchange`.
 
+Chat clients that show `qa mcp`'s images get another kind of temporary token, named *Viewing N images*: it reads
+those images from the image server for an hour, and nothing else ([viewers in the conversation](/docs/mcp#apps)).
+
 <Shot id="access/ci-trust" />
 
 The API: `GET/POST /api/v1/service-accounts` (`?project=group/repo` for a project's), `POST` and `DELETE

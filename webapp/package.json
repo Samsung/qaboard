@@ -9,8 +9,9 @@
   },
   "scripts": {
     "start": "vite",
-    "build": "vite build",
+    "build": "vite build && npm run build:mcp-app",
     "build:image-viewer": "vite build --config vite.image-viewer.config.js",
+    "build:mcp-app": "vite build --config vite.mcp-app.config.js",
     "preview": "vite preview",
     "test": "vitest",
     "lint": "oxlint",

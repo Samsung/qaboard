@@ -305,6 +305,37 @@ def get_pixels():
 # 3: the regions say the size of their difference (spot), and can be filtered by it
 REGIONS_VERSION = 3
 
+@app.route("/api/v1/output/image/access", methods=['POST'])
+@login_required
+@reads_only
+def image_access():
+  """
+  A token to stream images from the image server (/iiif/, in the Authorization header) where the user's session
+  isn't: the app of `qa mcp` shows them in a chat client's frame, which must never hold the user's token.
+  JSON body: images, [{output_dir_url, path}] (at most tokens.MAX_IMAGES). Answers {token, expires_at}.
+  The token reads these files from the image server and nothing else, for an hour (tokens.mint_for_images). A read:
+  it gives what the caller can read already, for less time and to fewer places.
+  """
+  from flask import g
+  from backend import db_session
+  from .. import tokens as tokens_lib
+  from ..files import path_from_url
+  data = request.get_json(silent=True) or {}
+  images = data.get('images')
+  if not isinstance(images, list) or not images or len(images) > tokens_lib.MAX_IMAGES or not all(isinstance(image, dict) for image in images):
+    return jsonify({"error": f"Which images? 'images' is a list of 1 to {tokens_lib.MAX_IMAGES} {{output_dir_url, path}}"}), 400
+  paths = []
+  for image in images:
+    _, denied = readable_file(image.get('output_dir_url'), image.get('path'))
+    if denied:
+      return denied
+    # the file the image server is asked for: readable_file may answer a copy the server keeps
+    paths.append(path_from_url("/".join([image['output_dir_url'].rstrip("/"), image['path']])))
+  secret, expires_at = tokens_lib.mint_for_images(g.actor, paths)
+  db_session.commit()
+  return jsonify({"token": secret, "expires_at": tokens_lib.iso(expires_at)}), 200, {'Cache-Control': 'no-store'}
+
+
 @app.route("/api/v1/output/image/diff", methods=['POST'])
 @login_required
 @reads_only

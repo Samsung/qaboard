@@ -33,7 +33,7 @@ from starlette.routing import Route
 
 from . import evidence
 from .http_client import ResultsError, request_json
-from .mcp_server import build_server
+from .mcp_server import build_server, cached_app, origin_of
 
 
 logger = logging.getLogger(__name__)
@@ -178,7 +178,8 @@ def create_app(server: str, public_url: Optional[str] = None) -> Starlette:
     # QA-Board's tokens aren't bound to an audience: the whole API accepts them, and QA-Board checks them on each request
     'validate_token_resource': False,
   })
-  mcp = build_server(lambda: caller_api(server, public_url), local=False, auth=auth, token_verifier=QABoardTokens(server))
+  # the app comes from the web app next to us: asked when a host reads it, the proxy may start after us
+  mcp = build_server(lambda: caller_api(server, public_url), local=False, app=cached_app(server), origin=origin_of(public_url), auth=auth, token_verifier=QABoardTokens(server))
   # for the container's health check, not routed by the proxy
   mcp.custom_route('/health', methods=['GET'])(health)
   app = mcp.streamable_http_app(

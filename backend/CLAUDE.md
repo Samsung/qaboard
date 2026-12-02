@@ -52,6 +52,11 @@ details: a new action needs no frontend change. Docs: `website/docs/backend-admi
   `api/quotas.py`, design `docs/design/storage-quotas.md`. A new way for files to reach the server calls `quotas.admit`. Buckets have purposes (runs, artifacts): commits' artifacts in one are in `ci_commits.storage_url`, the server
   keeps what it reads (`api/commit_artifacts.py` `server_keeps`).
   Design, threat model, what's left: `docs/design/bring-your-own-bucket.md`.
+- **Tokens for images** (`tokens.mint_for_images`, `POST /api/v1/output/image/access`): for viewers where the user's
+  session isn't (the app of `qa mcp`, in a chat client's frame). They read the images they were made for through the
+  image server, and are refused everywhere else, first thing in `actor.resolve_actor`: a new way to read files must
+  not answer them (`integration_tests/test_image_tokens.py` lists what refuses them: add yours). Design:
+  `docs/rfcs/mcp-server.md`.
 - **Heartbeats**: runs report at least every 2 minutes and are failed when silent (`backend/heartbeats.py`).
 - **Local changes**: the server caps `runs.local_changes` and keeps only known fields (`backend/local_changes.py`).
 - **Reference branch**: `backend/reference_branch.py`, kept in sync with the web app and `qa` (root `CLAUDE.md`).

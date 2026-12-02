@@ -29,7 +29,7 @@ TEMPORARY_PREFIX = 'qab_tmp_'
 # the token of a batch QA-Board starts (tokens.mint_for_batch): runners forward it to the runs' pods
 BATCH_PREFIX = BATCH_TOKEN_PREFIX
 # token kinds that the server issues for a short time
-TEMPORARY_KINDS = ('ci', 'batch', 'oauth')
+TEMPORARY_KINDS = ('ci', 'batch', 'oauth', 'images')
 BASE62 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
 RANDOM_LENGTH = 40
 CHECKSUM_LENGTH = 6
@@ -280,6 +280,42 @@ BATCH_TOKEN_REFUSAL = Reason.BATCH_TOKEN_LIMITED
 
 def is_batch_token(token) -> bool:
   return getattr(token, 'kind', None) == 'batch'
+
+
+# How long a viewer outside the web app streams the images it was given
+IMAGES_TOKEN_LIFETIME = datetime.timedelta(hours=1)
+# ... and how many images at once: an image and what it's compared with
+MAX_IMAGES = 8
+
+
+def mint_for_images(actor, paths: List[str]):
+  """
+  A token that reads these image files from the image server (/iiif/), and nothing else, for IMAGES_TOKEN_LIFETIME:
+  for viewers that run where the user's session isn't, like the app of `qa mcp` in a chat client's frame, which must
+  never hold a token that reads what the user can. Returns (secret, expires_at).
+  - It is the user's: what they can't read anymore, it can't either (files.authorize_files checks again, each time).
+  - Refused everywhere but there (actor.resolve_actor), and there for any other file (images_allow).
+  - With the projects of the token that asks for it, if any.
+  The caller checked that the user can read `paths` (absolute, normalized), and commits. Not audited: one per image
+  people look at, and it reads nothing they didn't just read.
+  """
+  expires_at = utcnow() + IMAGES_TOKEN_LIFETIME
+  asking = actor.token
+  _, secret = mint(
+    actor.user, name=f"Viewing {len(paths)} image{'s' if len(paths) > 1 else ''}", scopes=['read'], kind='images',
+    projects=list(asking.projects or []) if asking is not None else None, expires_at=expires_at,
+    created_by=actor.user, actor=actor, audit_action=None, data={"paths": list(paths)},
+  )
+  return secret, expires_at
+
+
+def is_images_token(token) -> bool:
+  return getattr(token, 'kind', None) == 'images'
+
+
+def images_allow(token, path: Optional[str]) -> bool:
+  """Whether an images token is for the image file at `path` (normalized)"""
+  return bool(path) and path in ((token.data or {}).get('paths') or [])
 
 
 def batch_label_allowed(data: dict, batch_label: Optional[str]) -> bool:

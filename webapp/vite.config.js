@@ -1,4 +1,5 @@
 /// <reference types="vitest/config" />
+import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, searchForWorkspaceRoot } from 'vite'
 import react, { reactCompilerPreset } from '@vitejs/plugin-react'
@@ -76,6 +77,20 @@ const fileBrowser = () => {
   }
 }
 
+// The app of `qa mcp` is built apart (vite.mcp-app.config.js) into build/mcp-app.html, and `qa mcp` asks the server
+// for it: with `npm start`, served from there once built (npm run build:mcp-app)
+const mcpApp = () => ({
+  name: 'qaboard-mcp-app',
+  configureServer: server => {
+    server.middlewares.use('/mcp-app.html', (req, res, next) => {
+      const built = fileURLToPath(new URL('./build/mcp-app.html', import.meta.url))
+      if (!existsSync(built)) return next()
+      res.setHeader('Content-Type', 'text/html')
+      res.end(readFileSync(built))
+    })
+  },
+})
+
 export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
@@ -83,6 +98,7 @@ export default defineConfig(({ mode }) => ({
     // Components that break the Rules of React are skipped: `REACT_COMPILER_LOG=1 npm run build` lists them.
     babel({ presets: [reactCompilerPreset({ logger: process.env.REACT_COMPILER_LOG ? compiler_logger : undefined })] }),
     fileBrowser(),
+    mcpApp(),
     // the release notes, from website/release-notes/
     releaseNotes(),
     // npm run analyze => build/stats.html

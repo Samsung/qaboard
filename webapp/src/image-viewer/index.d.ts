@@ -12,6 +12,11 @@ export interface ImageDescriptor {
   url?: string;
   /** An IIIF Image API service (the URL without /info.json): streamed tile by tile, for large images */
   iiif?: string;
+  /**
+   * With `iiif`, for services that need them where cookies don't go (a sandboxed frame, another site), e.g.
+   * `{ Authorization: 'Bearer …' }`: sent with info.json and every tile. A function is called for each request
+   */
+  headers?: Record<string, string> | (() => Record<string, string>);
   /** Shown on the image, e.g. "new" or "reference" */
   label?: string;
   /** A link to the original file, offered in the copy menu */
@@ -329,6 +334,11 @@ export interface ImageViewerProps {
   imageValuesUnavailable?: string;
   /** Told when users use a feature: 'pixel_pin', 'histogram' or 'analysis' (the panel opens). Apps count usage with it */
   onUse?: (feature: 'pixel_pin' | 'histogram' | 'analysis') => void;
+  /**
+   * Told the region of the image in view, in its pixels, with the image's size, once users stop zooming and panning.
+   * Give a stable function (e.g. useCallback): a new one starts over
+   */
+  onViewChange?: (view: { x: number; y: number; w: number; h: number; width: number; height: number }) => void;
 
   /** The highest the images can be, in CSS pixels, or a function of the window's height. Default: h => h - 160 */
   maxHeight?: number | ((windowHeight: number) => number);

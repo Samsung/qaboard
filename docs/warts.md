@@ -745,6 +745,26 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
   Long categorical values are shortened in By parameters' pickers and the Parameters table
   (`distinct_texts`), not yet on the Plotly axes ("How each parameter affects") nor the parallel coordinates.
 
+### The app of `qa mcp` (`webapp/src/mcp-app/`, December 2026)
+- **A third of the app is Blueprint's stylesheet** (510 of 1800 kB), most of it for components the bundled viewers don't
+  use. It loads in a quarter of a second anyway; pruning it by the classes the bundle names would halve it. [S, MCP]
+- **`qa mcp` and the app can be of different versions**: the app is the server's (`/mcp-app.html`), the tools are the
+  `qa` that was installed. The app shows answers it doesn't know as text and falls back when a tool is missing, but
+  nothing tests an old `qa` with a new app. With `npm start` there is no app until `npm run build:mcp-app`. The file
+  is asked for without a token: a proxy that wants a login for the web app's files hides it, and the tools come
+  without an app. [M, MCP]
+- **`read_output` is listed to models by clients without MCP Apps** (they ignore `_meta.ui.visibility`). Its text says
+  to call `look_at_output` and the files are only in `structuredContent`; a client that hands that to the model puts
+  up to 8 MB in its context. No client capability says reliably that a host renders apps. [S, MCP]
+- **Series, Plotly figures and logged media show a table and thinned curves**, not their viewers, which draw with
+  Plotly (4 MB). Audio and video don't open. [L, MCP]
+- **The image viewer streams only where the frame reaches QA-Board**: not from servers on plain HTTP under an HTTPS
+  host, nor in hosts that ignore the domains the app declares (`_meta.ui.csp`). There: the images sent to the chat,
+  at most 2048 px. The values written on pixels are the display's, 8-bit, never the image's own. [M, MCP]
+- **A token for images per image opened** (`tokens.mint_for_images`): a row each in `tokens`, like every temporary
+  token, never deleted once expired. It is in a tool's answer, that hosts may keep with the conversation: two images
+  for an hour. Not tried on a real image server from a chat client, only on the tests' fake one. [S, Backend]
+
 ## Deployments, services, charts
 
 - **PostgreSQL 12 is EOL** (compose, production.yml): upgrade with dump/restore (known-issues.md). [M, behaviour]

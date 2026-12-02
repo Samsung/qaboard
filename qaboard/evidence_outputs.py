@@ -12,7 +12,7 @@ are about comes from the files and from qaboard.yaml.
 Files are read with the parsers the web app's formats share (qaboard/benchmarks.py, flamegraphs.py, series.py,
 junit.py, media.py): never another reading of their format. Plotly figures are Plotly's own JSON.
 
-The answers' `data` is one view for all types, "table" (qaboard/mcp_app.html renders it): a title, summary lines,
+The answers' `data` is one view for all types, "table" (the app renders it: webapp/src/mcp-app/outputs.jsx): a title, summary lines,
 `columns` and `rows` ({cells, verdict}), and `charts`, curves of [x, y] points, new and reference.
 """
 import array

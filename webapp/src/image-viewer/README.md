@@ -68,6 +68,15 @@ An image is a URL, or an object:
 `iiifUrl(server, path)` builds the URL of a file on servers whose identifiers are paths:
 `iiifUrl('https://iiif.example.com/iiif/2/', 'runs/42/out.tiff')`.
 
+Where cookies don't reach the image server (the viewer in a sandboxed frame, or on another site), give the IIIF
+service's `headers`: they're sent with info.json and every tile. A function is called for each request, e.g. for a
+token that you renew. With `url` too, the plain image shows when the service refuses (an expired token, a page whose
+Content-Security-Policy doesn't allow the server). The regions' thumbnails don't show: `<img>` sends no headers.
+
+```jsx
+<ImageViewer image={{ iiif, headers: { Authorization: `Bearer ${token}` }, url: preview }} />
+```
+
 The images don't have to be "new" and "reference": compare an output with the input, two stages of a pipeline, two
 algorithms... The labels say which is which.
 
@@ -345,6 +354,7 @@ resolution), and show a cross where the pointer is on the others. Viewers off-sc
 | `pixelValues`, `defaultPixelValues`, `onPixelValuesChange` | `'image' \| 'display' \| 'off'` | `'image'` | [Values](#pixel-values-the-images-or-the-displayed-ones) written on the pixels when zoomed in. `'image'` needs `getPixels`, else they're the displayed ones. |
 | `getPixels` | `(image, { x, y, w, h }, { signal }) => Promise<{ data, width, height, channels?, mode? } \| { values, mode? }>` | | The image's own values, by tiles of 64×64 |
 | `imageValuesUnavailable` | `string` | | Without `getPixels`, why the image's own values aren't available, e.g. "Log in to read the images' own values" |
+| `onViewChange` | `({ x, y, w, h, width, height }) => void` | | Told the region of the image in view, in its pixels (and the image's size), once users stop zooming and panning. Give a stable function |
 | `onUse` | `(feature) => void` | | Told when users pin a pixel (`'pixel_pin'`) or open the analysis panel (`'histogram'`, `'analysis'`), e.g. to count usage |
 | `analysis`, `defaultAnalysis`, `onAnalysisChange` | `'histogram' \| 'profiles' \| 'stats'` | the one picked last on the page | The view of the analysis panel under the images (<kbd>a</kbd> shows it) |
 | `defaultShowAnalysis` | `boolean` | `false` | Whether the analysis panel is open when the viewer first shows |
