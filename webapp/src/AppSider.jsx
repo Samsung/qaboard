@@ -34,7 +34,7 @@ import { PaletteButton } from "./palette/CommandPalette"
 import { LogsMenuItem, logs_hint_class } from "./AppSiderLogsItem"
 import { project_admin_pages } from "./projectAdmin/ProjectAdminTabs"
 
-import { useCommitsList, useComparison, useProjects, useSiteConfig, useUser } from "./hooks"
+import { useAppName, useCommitsList, useComparison, useProjects, useSiteConfig, useUser } from "./hooks"
 import { path_segments } from "./explore/tree"
 import { usePrefsStore } from "./stores/prefs"
 import { tuning_kind } from "./components/tuning/analysis"
@@ -961,6 +961,7 @@ const CollapseItem = ({ collapsed, onClick }) => <li>
 
 const AppSider = () => {
   const { docs_root } = useSiteConfig();
+  const app_name = useAppName();
   const { open: openHelp } = useHelpSheet();
   const user = useUser();
   const { project, project_data, selected, selected_views, default_views, new_commit, ref_commit, new_batch, ref_batch } = useComparison();
@@ -991,7 +992,7 @@ const AppSider = () => {
     <Sider className={`${Classes.DARK}${collapsed ? ' collapsed' : ''}`} aria-label="Navigation" as="nav">
       {/* Header Section */}
       <SiderHeader>
-        <Link to="/" className="qa-brand" title="All the projects">QA-Board</Link>
+        <Link to="/" className="qa-brand" title="All the projects">{app_name}</Link>
         <span className="qa-header-actions">
           <WhatsNewButton via="sidebar"/>
           <ThemeButton/>

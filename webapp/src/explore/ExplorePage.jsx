@@ -38,7 +38,7 @@ import { usePrefsStore } from '../stores/prefs'
 import { project_web_url } from "../utils"
 import { build_tree, filter_projects, count_projects, is_listed, quiet_tooltip } from "./tree"
 import { Sparkline } from "./Sparkline"
-import { usePageTitle, app_title } from "../pageTitle";
+import { useAppPageTitle } from "../pageTitle";
 import { NewProjectButton } from "../projects/NewProjectDialog";
 import { ViewError } from "../components/states";
 
@@ -306,7 +306,7 @@ export const SiteNavbar = ({ via = "projects-list" }) => {
 };
 
 const ExplorePage = () => {
-  usePageTitle(app_title('Explore'));
+  useAppPageTitle('Explore');
   return (
     <div style={{minHeight: '100vh', display: 'flex', flexDirection: 'column'}}>
       <SiteNavbar/>

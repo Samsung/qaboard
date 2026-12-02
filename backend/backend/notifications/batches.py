@@ -20,6 +20,7 @@ from sqlalchemy.exc import IntegrityError
 from backend.config import qaboard_url
 from backend.models import BatchNotification, Output, Batch
 from .mail import email_settings, recipient_for, send_email
+from ..settings import app_name
 from .batch_email import render_batch_email, summarize, tuning_params
 
 logger = logging.getLogger(__name__)
@@ -200,6 +201,7 @@ def send_batch_notification(session, notification):
       'duration_s': (finished_at - notification.created_date).total_seconds(),
       'started_at': format_time(notification.created_date),
       'docs_url': docs_url('docs/user-guide/running-from-the-webapp#emails-when-batches-end'),
+      'app_name': app_name(),
     })
     send_email(notification.recipient, subject, html, text_content, headers={
       'X-QABoard-Project': ci_commit.project_id,

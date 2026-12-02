@@ -122,6 +122,12 @@ def test_render_partial_failure():
   assert 'you started this batch from QA-Board' in text
 
 
+def test_render_with_another_app_name():
+  _, html, text = render_batch_email(summarize([run(1, psnr=31)], metrics_config), {**info, 'app_name': 'QA Marks'})
+  assert 'QA-Board' not in html and 'QA-Board' not in text
+  assert 'you started this batch from QA Marks' in text and 'Open in QA Marks' in html
+
+
 def test_render_success_and_failure():
   subject, html, _ = render_batch_email(summarize([run(1, psnr=31), run(2, psnr=32)], metrics_config), info)
   assert subject == 'sweep: all 2 runs succeeded · isp/denoiser'
@@ -156,6 +162,8 @@ def test_email_settings():
   settings = email_settings({'QABOARD_SMTP_HOST': 'smtp', 'QABOARD_SMTP_SECURITY': 'starttls', 'QABOARD_EMAIL_DOMAIN': '@example.com'})
   assert settings.enabled and settings.port == 587 and settings.domain == 'example.com'
   assert settings.sender == 'QA-Board <qaboard@example.com>'
+  # a server with another name sends as it
+  assert email_settings({'QABOARD_SMTP_HOST': 'smtp', 'QABOARD_EMAIL_DOMAIN': 'example.com', 'QABOARD_APP_NAME': 'QA Marks'}).sender == 'QA Marks <qaboard@example.com>'
   assert email_settings({'QABOARD_SMTP_HOST': 'smtp', 'QABOARD_SMTP_SECURITY': 'ssl'}).port == 465
   assert email_settings({'QABOARD_SMTP_HOST': 'smtp'}).port == 25
   assert email_settings({'QABOARD_SMTP_HOST': 'smtp', 'QABOARD_SMTP_SECURITY': 'bad'}).security == 'none'

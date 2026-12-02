@@ -140,9 +140,10 @@ def email_content(job, status: str, schedule=None, error_summary: Optional[str] 
   if schedule is not None:
     lines += [f"The schedules: {qaboard_url.rstrip('/')}/admin/storage"]
   text = "\n".join(lines)
+  from ..settings import app_name
   body = "".join(f"<p style=\"white-space: pre-wrap\">{html.escape(paragraph)}</p>" for paragraph in text.split("\n\n"))
   return {
-    "subject": f"[QA-Board] Scheduled job {what}: {name}",
+    "subject": f"[{app_name()}] Scheduled job {what}: {name}",
     "text": text,
     "html": f"<div style=\"font-family: sans-serif\">{body}</div>",
   }

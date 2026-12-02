@@ -33,6 +33,11 @@ export const default_site_config = {
   git_web_url: 'https://gitlab.com',
   git_hosts: [],
   support_url: 'https://github.com/Samsung/qaboard/issues',
+  // what users see this server called (web.app_name), e.g. a managed service's: the docs still say QA-Board
+  app_name: 'QA-Board',
+  // the line at the bottom of the pages, with [label](url) links (web.footer). null: none. Until the server answers:
+  // none, so that servers with another name never show the open-source project's credits
+  footer: null,
   login_hint: null,
   webcde_installer: null,
   // whether users can ask for an email when the batches they start end

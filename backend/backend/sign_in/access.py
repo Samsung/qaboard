@@ -8,7 +8,7 @@ import threading
 from html import escape
 from typing import Optional
 
-from ..settings import setting
+from ..settings import app_name, setting
 from ..tokens import utcnow, iso
 from .profiles import avatar_url
 
@@ -91,7 +91,7 @@ def new_request_text(user, request_row) -> str:
   who = f"{user.full_name} ({user.user_name})" if user.full_name else user.user_name
   email = f", {user.email}" if user.email else ''
   message = f"\nTheir message: {request_row.message}" if request_row.message else ''
-  return f"{who}{email} signed in to QA-Board and waits for an admin.{message}\nApprove or deny: {public_url()}/admin/users/{user.id}"
+  return f"{who}{email} signed in to {app_name()} and waits for an admin.{message}\nApprove or deny: {public_url()}/admin/users/{user.id}"
 
 
 def notify(text: str, subject: str, to_admins: bool = False, to_user=None, to_users=()):

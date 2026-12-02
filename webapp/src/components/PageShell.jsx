@@ -16,7 +16,8 @@ import { loginUrl } from "../login/api";
 import { ThemeButton } from "./ThemeButton";
 import Footer from "./Footer";
 import EmptyLoading from "./EmptyLoading";
-import { usePageTitle, app_title } from "../pageTitle";
+import { useAppPageTitle } from "../pageTitle";
+import { useAppName } from "../hooks";
 
 
 // On narrow screens the bar's groups wrap on several rows instead of overflowing the page.
@@ -74,11 +75,12 @@ const nav_link_style = { color: '#fff' };
 // `account`: the account menu, or the "Sign in" button (not on the sign-in page itself)
 // `tab_title`: what the browser's tab says before the title, e.g. the tab selected: "Profile · Settings · QA-Board"
 export const PageShell = ({ title, tab_title, description, wide = false, account = true, children }) => {
-  usePageTitle(app_title(tab_title, title));
+  useAppPageTitle(tab_title, title);
+  const app_name = useAppName();
   return <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--qa-background)', minWidth: 0 }}>
   <WrappingNavbar className={Classes.DARK}>
     <NavbarGroup align={Alignment.LEFT}>
-      <NavbarHeading><Link to="/" style={{ ...nav_link_style, fontWeight: 'bold' }}>QA-Board</Link></NavbarHeading>
+      <NavbarHeading><Link to="/" style={{ ...nav_link_style, fontWeight: 'bold' }}>{app_name}</Link></NavbarHeading>
       <NavbarDivider/>
       <Link to="/" className={`${Classes.BUTTON} ${Classes.MINIMAL}`} style={nav_link_style}>
         <Icon icon="projects" color="#fff"/><span className={Classes.BUTTON_TEXT}>Projects</span>

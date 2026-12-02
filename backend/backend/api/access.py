@@ -10,6 +10,7 @@ from ..access import authorize, can, denied, effective_visibility, owners, role_
 from ..access.grants import AccessError, clean_path, set_grant, grants_on, serialize as serialize_grant, set_visibility, check_keeps_an_owner, changed
 from ..access.policy import ROLES, LEVELS
 from ..sign_in.access import notify, public_url, serialize as serialize_request
+from ..settings import app_name
 from ..tokens import utcnow
 from ..sign_in.profiles import avatar_url
 from .auth import authenticated, login_required
@@ -192,7 +193,7 @@ def request_project_access():
   who = f"{user.full_name} ({user.user_name})" if user.full_name else user.user_name
   text = (f"{who} asks for the {wanted} role on {project_id}." + (f"\nTheir message: {request_row.message}" if request_row.message else '')
           + f"\nApprove or deny: {public_url()}/{project_id}/access")
-  notify(text, subject=f"QA-Board: {who} asks for access to {project_id}", to_users=managers_of(project_id))
+  notify(text, subject=f"{app_name()}: {who} asks for access to {project_id}", to_users=managers_of(project_id))
   return jsonify(serialize_request(request_row)), 201 if not existing else 200
 
 
@@ -233,10 +234,10 @@ def decide_project_access(request_id):
   db_session.commit()
   changed()
   if request_row.status == 'approved':
-    text = f"You're now a {request_row.role} of {project_id} in QA-Board: {public_url()}/{project_id}"
+    text = f"You're now a {request_row.role} of {project_id} in {app_name()}: {public_url()}/{project_id}"
   else:
     text = f"Your request for the {request_row.role} role on {project_id} was denied. Ask its owners if you think it's a mistake."
-  notify(text, subject=f"QA-Board: your access to {project_id}", to_user=request_row.user)
+  notify(text, subject=f"{app_name()}: your access to {project_id}", to_user=request_row.user)
   return jsonify(serialize_request(request_row))
 
 

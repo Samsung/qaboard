@@ -1,0 +1,31 @@
+---
+id: branding
+sidebar_label: Name and footer
+title: Your server's name and footer
+description: "Call your QA-Board server by another name, e.g. a managed service's, and write the line at the bottom of its pages."
+---
+A server can go by another name than QA-Board, e.g. when you run it as a service for other teams or companies, and
+say what you want at the bottom of its pages. Set both in **Admin → Settings → Web app**, or in the server's
+environment.
+
+| Setting | Variable | What it changes |
+|---|---|---|
+| `web.app_name` | `QABOARD_APP_NAME` | The name in the navigation bar, the browser tabs, the sign-in, setup and error pages, and the emails' subjects and sender. At most 40 characters. |
+| `web.footer` | `QABOARD_FOOTER` | The line at the bottom of every page. Write links as `[label](https://...)`: only web pages and `mailto:` links. |
+
+```bash
+QABOARD_APP_NAME="QA Marks"
+QABOARD_FOOTER="© Acme · [Terms](https://example.com/terms) · [Privacy](https://example.com/privacy)"
+```
+
+With the name QA-Board, the footer credits the open-source project unless you write another one. With another name,
+it shows nothing until you write one, and the footer's last link reads **Built on QA-Board**.
+
+<details>
+<summary>What still says QA-Board</summary>
+
+- The docs, the release notes in **What's new**, and the help texts that explain how QA-Board works.
+- The `qa` command line and its messages, and the `qaboard` Python package.
+- The browser's title and the installed app's name for the split second before the web app loads, and the favicon.
+
+</details>

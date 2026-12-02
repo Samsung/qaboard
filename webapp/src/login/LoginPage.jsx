@@ -12,7 +12,7 @@ import styled from "styled-components";
 import { history, Link } from "../router";
 import { errorMessage, reason_messages } from "../api/http";
 import { userQuery, logged_out_user } from "../api/queries";
-import { useSiteConfig } from "../hooks";
+import { useAppName, useSiteConfig } from "../hooks";
 import { toaster } from "../toaster";
 import { PageShell } from "../components/PageShell";
 import { QueryError } from "../components/states";
@@ -168,6 +168,7 @@ const Redirecting = ({ provider, next }) => {
 
 
 const Options = ({ next, local, error, user }) => {
+  const app_name = useAppName();
   const { data, isPending, error: load_error, refetch } = useQuery(providersQuery({ next, local }));
   const [mode, setMode] = useState('sign-in');
 
@@ -197,9 +198,9 @@ const Options = ({ next, local, error, user }) => {
   const nothing = buttons.length === 0 && !data.password_form;
   return <>
   {/* a new server: nobody can sign in yet */}
-  {data.setup_required && <Callout intent={Intent.PRIMARY} icon="wrench" title="QA-Board isn't set up yet">
+  {data.setup_required && <Callout intent={Intent.PRIMARY} icon="wrench" title={`${app_name} isn't set up yet`}>
     <p>This server has no accounts yet. If you run it, create its first admin.</p>
-    <Link to="/setup" className={`${Classes.BUTTON} ${Classes.INTENT_PRIMARY}`}>Set up QA-Board</Link>
+    <Link to="/setup" className={`${Classes.BUTTON} ${Classes.INTENT_PRIMARY}`}>Set up {app_name}</Link>
   </Callout>}
   <Card>
     {nothing && <p className={Classes.TEXT_MUTED} style={{ margin: 0 }}>There is no way to sign in to this server yet. Tell your admins.</p>}
@@ -239,6 +240,7 @@ export const LoginPage = () => {
   const error = params.get('error');
   const reference = params.get('ref');
   const { data: user = logged_out_user, isPending } = useQuery({ ...userQuery, refetchOnMount });
+  const app_name = useAppName();
   const { data: providers } = useQuery(providersQuery({ next, local }));
   // the error is about a single sign-on: the server says which, else we name it when there is only one
   const buttons = redirectProviders(providers?.providers ?? []);
@@ -266,8 +268,8 @@ export const LoginPage = () => {
 
   return <PageShell account={false} tab_title="Sign in">
     <Column>
-      {user.reason !== 'user_pending' && <h2 className={Classes.HEADING} style={{ margin: 0 }}>Sign in to QA-Board</h2>}
-      {error && !(error === 'user_pending' && user.reason === 'user_pending') && <SignInError code={error} reference={reference} provider={provider_name}/>}
+      {user.reason !== 'user_pending' && <h2 className={Classes.HEADING} style={{ margin: 0 }}>Sign in to {app_name}</h2>}
+      {error && !(error === 'user_pending' && user.reason === 'user_pending') && <SignInError code={error} reference={reference} provider={provider_name} app_name={app_name}/>}
       {content}
     </Column>
   </PageShell>;
