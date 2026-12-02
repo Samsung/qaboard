@@ -193,6 +193,17 @@ write to. Runs that send their files to the server can't get around it.
 | `jenkins.build_token` (secret) | `JENKINS_BUILD_TOKEN` | none | The authentication token of "Trigger builds remotely", sent to the jobs whose integration has no `token`. Older versions sent "qaboard": set it to that if your jobs expect it. |
 | `jenkins.anonymous_jobs` | `QABOARD_JENKINS_ANONYMOUS_JOBS` | none | Jenkins jobs that callers without a token can start even if no project's qaboard.yaml lists them: a job matches when its path (`/job/...`) contains one of these texts (case-sensitive), "*" matches all. A way out while scripts move to tokens: they get a warning. Ignored when ingest.auth is "token". |
 
+**Server actions**
+
+| Setting | Environment variable | Default | What it does |
+|---|---|---|---|
+| `actions.restore_artifacts` | `QABOARD_ACTIONS_RESTORE_ARTIFACTS` | `true` | When a commit's artifacts are missing, the server brings them back from the source code: it checks the commit out and runs qa save-artifacts. Off: users send them again with qa save-artifacts, or projects set recreate_artifacts in their qaboard.yaml. |
+| `actions.ci_jobs` | `QABOARD_ACTIONS_CI_JOBS` | `true` | The server starts CI jobs for users with its own credentials: GitLab jobs, GitHub workflows and Jenkins builds, from the projects' integrations, recreate_artifacts and qa's Jenkins runner. Off: it still shows their statuses. |
+| `actions.webhooks` | `QABOARD_ACTIONS_WEBHOOKS` | `true` | The server sends the HTTP requests of the projects' qaboard.yaml: webhook integrations, their link checks, and recreate_artifacts with a webhook. They only go to the hosts of the project's integrations, git hosts and web.proxy_hosts. |
+| `actions.ssh_sessions` | `QABOARD_ACTIONS_SSH_SESSIONS` | `true` | Signed-in users start tasks on the Celery workers that wait for an SSH connection (WebCDE sessions). |
+
+See [server actions](/docs/backend-admin/server-actions).
+
 **Email**
 
 | Setting | Environment variable | Default | What it does |

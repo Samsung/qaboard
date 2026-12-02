@@ -125,6 +125,7 @@ GROUPS = [
   Group('web_app', "Web app", "application", "What the web app shows users: its name, logo and footer, where they get help, the docs, avatars, install instructions."),
   Group('analytics', "Usage analytics", "timeline-line-chart", "What QA-Board records about how people use it (Admin → Usage).", "/docs/backend-admin/usage-analytics"),
   Group('storage', "Storage and performance", "database", "Where exports go, and caches and shortcuts for large projects.", "/docs/backend-admin/storage"),
+  Group('actions', "Server actions", "play", "What the server does for projects beyond storing and showing their results. Batches started from the web app follow QABOARD_TUNING_RUNNER, under Server.", "/docs/backend-admin/server-actions"),
   Group('security', "Security", "shield", "Encryption of the secrets stored here, cross-origin requests, and the audit log.", "/docs/backend-admin/settings#secrets-and-the-encryption-key"),
   Group('server', "Server", "server", "How this server is deployed. These only come from its environment.", "/docs/deploy#optional-environment-variables"),
 ]
@@ -449,6 +450,28 @@ DEFINITIONS = {
     "Jenkins jobs that callers without a token can start even if no project's qaboard.yaml lists them: a job matches when its path (/job/...) contains one of these texts (case-sensitive), \"*\" matches all. A way out while scripts move to tokens: they get a warning. Ignored when ingest.auth is \"token\".",
     [], list, env='QABOARD_JENKINS_ANONYMOUS_JOBS', parse_env=env_list,
     label="Jobs anyone can start", group='jenkins', docs="/docs/backend-admin/user-management#jenkins-jobs-started-without-a-token",
+  ),
+
+  # ---- Server actions (backend/server_actions.py)
+  'actions.restore_artifacts': Definition(
+    "When a commit's artifacts are missing, the server brings them back from the source code: it checks the commit out and runs qa save-artifacts. Off: users send them again with qa save-artifacts, or projects set recreate_artifacts in their qaboard.yaml.",
+    True, bool, env='QABOARD_ACTIONS_RESTORE_ARTIFACTS', parse_env=env_flag,
+    label="Restore artifacts from the source code", group='actions', docs="/docs/backend-admin/server-actions",
+  ),
+  'actions.ci_jobs': Definition(
+    "The server starts CI jobs for users with its own credentials: GitLab jobs, GitHub workflows and Jenkins builds, from the projects' integrations, recreate_artifacts and qa's Jenkins runner. Off: it still shows their statuses.",
+    True, bool, env='QABOARD_ACTIONS_CI_JOBS', parse_env=env_flag,
+    label="Start CI jobs", group='actions', docs="/docs/backend-admin/server-actions",
+  ),
+  'actions.webhooks': Definition(
+    "The server sends the HTTP requests of the projects' qaboard.yaml: webhook integrations, their link checks, and recreate_artifacts with a webhook. They only go to the hosts of the project's integrations, git hosts and web.proxy_hosts.",
+    True, bool, env='QABOARD_ACTIONS_WEBHOOKS', parse_env=env_flag,
+    label="Send projects' webhooks", group='actions', docs="/docs/backend-admin/server-actions",
+  ),
+  'actions.ssh_sessions': Definition(
+    "Signed-in users start tasks on the Celery workers that wait for an SSH connection (WebCDE sessions).",
+    True, bool, env='QABOARD_ACTIONS_SSH_SESSIONS', parse_env=env_flag,
+    label="Start SSH sessions on Celery workers", group='actions', docs="/docs/backend-admin/server-actions",
   ),
 
   # ---- Email

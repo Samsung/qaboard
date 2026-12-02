@@ -246,5 +246,6 @@ def commit_save_artifacts():
   db_session.add(ci_commit)
   db_session.commit()
   if result["status"] == "failed":
-    return jsonify({"error": result["message"], **result}), 500
+    # 403: the admins turned it off (server_actions.py)
+    return jsonify({"error": result["message"], **result}), 403 if result.get("reason") else 500
   return jsonify(result)

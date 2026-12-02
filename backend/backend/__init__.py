@@ -134,6 +134,13 @@ import backend.api.projects
 import backend.api.admin_access
 import backend.api.openapi
 import backend.api.setup
+from backend import server_actions
+
+
+# An action the admins turned off (backend/server_actions.py), wherever the code found out
+@app.errorhandler(server_actions.ServerActionDisabled)
+def server_action_disabled(e):
+    return server_actions.response(e.action)
 
 # A new server: QABOARD_ADMIN_PASSWORD's admin, else the setup token in the logs (backend/first_admin.py)
 @app.before_request

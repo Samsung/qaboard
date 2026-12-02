@@ -236,6 +236,8 @@ class CiCommit(Base):
     """
     import tempfile
     from ..git_utils import git_pull
+    from ..server_actions import require
+    require('restore_artifacts')
     # workaround for SIRC, trying to save artifacts will crash because the storage assumes a product name
     if self.project.id_relative.endswith("tests/products"):
       return
@@ -314,6 +316,8 @@ class CiCommit(Base):
     Returns {status: restored|recreating|failed, message, ...}
     """
     settings = self.recreate_artifacts_settings
+    if refused := recreate_artifacts.refused(settings):
+      return refused
     if settings:
       recreation = self.data.get('artifacts_recreation')
       if not force and recreate_artifacts.in_progress(recreation):

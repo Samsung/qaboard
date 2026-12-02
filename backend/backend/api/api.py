@@ -28,7 +28,7 @@ from .auth import is_authorized_user, get_current_user, forbidden_project
 from ..mine import identity_of, identity_named, commit_is_mine, batch_is_mine, batch_is_not_mine, batch_origin_in, parse_origins, SCOPES, BATCH_SCOPES
 from ..notifications.mail import email_enabled
 from ..settings import app_name, setting, sandbox_html
-from .. import uploads
+from .. import uploads, server_actions
 from ..config import upload_max_file_size
 from ..annotations import describe_sources
 
@@ -72,6 +72,8 @@ def get_site_config():
     from ..git_hosts import git_hosts
     return jsonify({
         "image_servers": _image_servers,
+        # what the server does for projects, e.g. {"batches": false, "ci_jobs": true}: the admins' choices (server_actions.py)
+        "server_actions": server_actions.summary(),
         "login_type": os.environ.get('QABOARD_LOGIN_TYPE', 'LOCAL'),
         # login_required: the name before settings were also stored in the database
         "login_required": setting('auth.require_sign_in'),
