@@ -111,6 +111,7 @@ def empty_database(app, monkeypatch, request):
   # the Inputs page's facets: the next test's inputs have the same ids (RESTART IDENTITY)
   from backend import input_catalog
   input_catalog.cached_facets.cache_clear()
+  input_catalog.cached_hidden_inputs.cache_clear()
 
 
 @pytest.fixture

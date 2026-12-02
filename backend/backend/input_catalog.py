@@ -14,7 +14,7 @@ import datetime
 import math
 from typing import Dict, Iterable, List, Optional, Sequence, Union
 
-from .hybrid_cache import hybrid_cache, redis_client
+from .hybrid_cache import hybrid_cache, redis_client, redis_available, redis_failed
 from .input_collections import like_escape, MAX_RUNS
 
 
@@ -126,21 +126,135 @@ def projects_params(projects: Sequence[str]) -> dict:
   return {"projects": list(projects), "project_0": projects[0]}
 
 
-# Driven by the scope: the projects' commits (ix on ci_commits.project_id), their batches, then one probe per batch in
-# the partial index ix_outputs_live_test_input_id_batch_id (test_input_id, batch_id) WHERE deleted IS NOT TRUE, index only.
-# Never by outputs.test_input_id alone: an input with millions of runs in other projects would read them all (seconds).
-# Measured on 7.6M outputs, an input with 2.3M runs elsewhere and only deleted runs in scope: 3 ms (2.2 s by test_input_id).
-# On the scope's `s.test_input_id`, not the input's `ti.id`: PostgreSQL then checks it on the scope's rows, before it
-# looks up their inputs (SCOPE_INPUTS). On `ti.id`, once per input after the lookup: 25 times slower (20k inputs: 1.5 s).
-def live_sql(test_input_id: str = 's.test_input_id') -> str:
-  """Whether runs of the scope that weren't deleted used the input `test_input_id` (see above)"""
-  return f"""EXISTS (
-  SELECT 1 FROM ci_commits c JOIN batches b ON b.ci_commit_id = c.id JOIN outputs o ON o.batch_id = b.id
-  WHERE c.project_id = ANY(:projects) AND o.test_input_id = {test_input_id} AND o.deleted IS NOT TRUE
-)"""
+# The live filter ("has runs that weren't deleted"): the scope's inputs whose runs in scope were all deleted are hidden.
+# Which ones is computed once (HIDDEN_SQL, a lookup per input of the scope, ~0.1 s for 20k inputs) and cached
+# (live_params): the Inputs page sends 3-4 requests per filter change, each read it in every query (0.1-0.3 s each).
+# The queries then hide the inputs of that list, with the number of runs they had then: one more run since (record_run)
+# shows it again, at once. Runs deleted or restored change the list: live_changed() (after their commit) recomputes it.
+# A hashed lookup of the list, on the scope's rows `s`, before their inputs are looked up (SCOPE_INPUTS).
+LIVE = ("NOT ((s.test_input_id, s.runs) IN "
+        "(SELECT * FROM unnest(CAST(:hidden_ids AS integer[]), CAST(:hidden_runs AS integer[]))))")
+
+# A lookup per input of the scope `s` in the partial index ix_outputs_live_test_input_id_batch_id (test_input_id,
+# batch_id) WHERE deleted IS NOT TRUE, index only, until one of its runs is in a batch of the scope: the scope's batches
+# are hashed once (`IS TRUE` keeps the IN a hashed subplan, else PostgreSQL joins batches and commits for every run it
+# reads). An input with millions of runs in other projects and only deleted ones in scope reads them all, a hash probe
+# each. In a scalar subquery with LIMIT, so PostgreSQL never hashes every run of the server instead: PostgreSQL 14+
+# chose that for the EXISTS this replaced, whose cost grew with the server's runs (1.5M runs not deleted: 0.3 s).
+# Measured on 20k inputs, 6000 batches and 2.5M runs in scope, 4.8M in all: 0.1 s on PostgreSQL 12 and 16.
+HIDDEN_SQL = """
+  WITH s AS ({scope})
+  SELECT s.test_input_id, s.runs FROM s
+  WHERE s.fewest_runs > 0 AND (
+    SELECT 1 FROM outputs o
+    WHERE o.test_input_id = s.test_input_id AND o.deleted IS NOT TRUE
+      AND (o.batch_id IN (SELECT b.id FROM ci_commits c JOIN batches b ON b.ci_commit_id = c.id WHERE c.project_id = ANY(:projects))) IS TRUE
+    LIMIT 1
+  ) IS NULL
+  ORDER BY s.test_input_id
+"""
 
 
-LIVE = live_sql()
+def hidden_inputs(projects: Sequence[str]) -> tuple:
+  """(ids, runs): the inputs of the scope that the live filter hides, and how many runs they had then (in scope)"""
+  no_jit()
+  rows = rows_of(HIDDEN_SQL.format(scope=scope_sql(projects)), projects_params(projects))
+  return [row['test_input_id'] for row in rows], [int(row['runs']) for row in rows]
+
+
+# Cached a minute, keyed by live_generation: runs deleted or restored in a process that doesn't reach Redis (or with SQL
+# that bypasses the ORM) are seen within LIVE_TTL.
+LIVE_TTL = 60
+LIVE_GENERATION = "qaboard:inputs:live-generation"
+
+
+@hybrid_cache(ttl=LIVE_TTL, maxsize=64)
+def cached_hidden_inputs(projects: tuple, generation: tuple) -> tuple:
+  return hidden_inputs(projects)
+
+
+def live_generation() -> tuple:
+  """Changes when runs are deleted or restored (live_changed): in Redis, and in this process"""
+  shared = None
+  # every request asks: when Redis is down, not again for a while (it retries for seconds)
+  if redis_available():
+    try:
+      shared = redis_client.get(LIVE_GENERATION)
+    except Exception:
+      redis_failed()
+  # this process's count only without Redis: else processes would each have their own key for the same list
+  return (shared,) if shared is not None else (None, local_live_generation[0])
+
+
+local_live_generation = [0]
+
+
+def live_changed():
+  """Runs were deleted or restored: the live filter's list is computed again. After their commit."""
+  local_live_generation[0] += 1
+  if redis_available():
+    try:
+      redis_client.incr(LIVE_GENERATION)
+    except Exception:
+      redis_failed()
+
+
+def live_params(projects: Sequence[str], filters: 'InputFilters') -> dict:
+  """The parameters of the live filter (LIVE), for queries with filters.search()"""
+  if not filters.live:
+    return {}
+  ids, runs = cached_hidden_inputs(tuple(projects), live_generation())
+  return {"hidden_ids": list(ids), "hidden_runs": list(runs)}
+
+
+def query_params(projects: Sequence[str], filters: 'InputFilters') -> dict:
+  """The parameters of a query of the projects' inputs with the filters' clauses"""
+  return {**projects_params(projects), **filters.params(), **live_params(projects, filters)}
+
+
+# Runs deleted, restored (outputs.deleted) or removed in a session's transaction: live_changed() once it's committed.
+# The ORM's flushes, and its bulk UPDATE and DELETE of outputs (jobs/hard_delete.py), from every session (requests, jobs).
+LIVE_CHANGED = 'inputs_live_changed'
+
+
+def is_run(obj) -> bool:
+  return getattr(type(obj), '__tablename__', None) == 'outputs'
+
+
+def runs_flushed(session, context):
+  from sqlalchemy import inspect
+  try:
+    changed = any(is_run(o) for o in session.deleted) or any(
+      is_run(o) and inspect(o).attrs.deleted.history.has_changes() for o in session.dirty)
+  except Exception:
+    changed = True
+  if changed:
+    session.info[LIVE_CHANGED] = True
+
+
+def runs_bulk_changed(state):
+  if (state.is_update or state.is_delete) and any(getattr(getattr(m, 'local_table', None), 'name', None) == 'outputs' for m in state.all_mappers):
+    state.session.info[LIVE_CHANGED] = True
+
+
+def runs_committed(session):
+  if session.info.pop(LIVE_CHANGED, False):
+    live_changed()
+
+
+def runs_rolled_back(session):
+  session.info.pop(LIVE_CHANGED, None)
+
+
+def watch_live_runs():
+  """Called by database.py, for every session"""
+  from sqlalchemy import event
+  from sqlalchemy.orm import Session
+  if not event.contains(Session, 'after_flush', runs_flushed):
+    event.listen(Session, 'after_flush', runs_flushed)
+    event.listen(Session, 'do_orm_execute', runs_bulk_changed)
+    event.listen(Session, 'after_commit', runs_committed)
+    event.listen(Session, 'after_rollback', runs_rolled_back)
 
 
 # The full path of an input of `ti`, what users see: its database and its path joined (input_collections.full_path).
@@ -246,12 +360,14 @@ class InputFilters:
     return {**params, **self.match_params}
 
   def search(self, live: bool = True) -> List[str]:
-    """The search and the live filter. Without `live`: the search only (list_inputs checks it after sorting)"""
+    """
+    The search and the live filter. Without `live`: the search only. The live filter needs live_params() (query_params).
+    """
     # the full path: users search what they see, the database's folders too
     clauses = [f"{full_path_sql()} ILIKE :token_{i} ESCAPE '\\'" for i in range(len(self.tokens))]
     if self.live and live:
-      # on the scope `s`: inputs added before any run have none to delete
-      clauses.append(f"(s.fewest_runs = 0 OR {LIVE})")
+      # on the scope `s` (inputs added before any run have none to delete: never in the list)
+      clauses.append(LIVE)
     return clauses
 
   def in_folder(self, alias: str = 'ti') -> List[str]:
@@ -421,34 +537,19 @@ def list_inputs(projects: Sequence[str], filters: InputFilters, sort: str = 'las
   subprojects, as long as the facets). `cached`: the facets may come from cached_facets (the API's).
   """
   order, order_params = order_sql(sort)
-  params = {**projects_params(projects), **filters.params(), "limit": limit, "offset": offset}
+  params = {**query_params(projects, filters), "limit": limit, "offset": offset}
   scope = scope_sql(projects)
   if not with_page:
     page = []
-  elif not filters.live:
+  else:
+    # The live filter is a hashed lookup on the scope's rows (LIVE): filtered, then sorted. Until it was computed apart,
+    # the page sorted every input first and checked it on the sorted ones until the page was full (a lookup in outputs each).
     page = rows_of(f"""
       WITH s AS ({scope})
       SELECT {INPUT_COLUMNS}
       FROM {SCOPE_INPUTS}
       {where(filters.search() + filters.narrow())}
       ORDER BY {order}
-      LIMIT :limit OFFSET :offset
-    """, {**params, **order_params})
-  else:
-    # Sorted first, then the live filter on the sorted inputs until the page is full: the filter costs a lookup per
-    # input, and the sort needs every input in scope (with subprojects, they're aggregated first): filtered first,
-    # every input was looked up (20k inputs: 0.3 s for a page of 200). OFFSET 0 keeps the filter out of the subquery,
-    # whose order the filter and the LIMIT keep.
-    page = rows_of(f"""
-      WITH s AS ({scope})
-      SELECT p.id, p.database, p.path, p.data, p.file_missing_since, p.first_run_at, p.last_run_at, p.runs FROM (
-        SELECT {INPUT_COLUMNS}, s.fewest_runs, s.test_input_id
-        FROM {SCOPE_INPUTS}
-        {where(filters.search(live=False) + filters.narrow())}
-        ORDER BY {order}
-        OFFSET 0
-      ) p
-      WHERE p.fewest_runs = 0 OR {live_sql('p.test_input_id')}
       LIMIT :limit OFFSET :offset
     """, {**params, **order_params})
   if with_facets is None:
@@ -467,8 +568,8 @@ def list_inputs(projects: Sequence[str], filters: InputFilters, sort: str = 'las
 # they had, and everyone starts from the same unfiltered page, whose metadata facets are the slowest to count (they
 # count every key and value of every input, ~0.7 s for 20k inputs with 15 keys). `facets_version` says when they
 # change: inputs added (counted by id, not by run: a project's CI runs every few minutes on the same inputs), and
-# metadata or missing files changed (metadata_changed, a counter per project in Redis, and in this process). Not when runs are deleted: the live filter's
-# counts are up to FACETS_TTL late.
+# metadata or missing files changed (metadata_changed, a counter per project in Redis, and in this process), runs deleted or
+# restored (live_generation). Not when a new run shows an input the live filter hid: its counts are up to FACETS_TTL late.
 FACETS_TTL = 300
 METADATA_GENERATION = "qaboard:inputs:metadata-generation:{}"
 
@@ -484,7 +585,7 @@ def facets_version(projects: Sequence[str]) -> tuple:
     # without Redis, only this thread caches: for FACETS_TTL, seeing only the changes this process made
     pass
   local = tuple(local_generations.get(p, 0) for p in projects)
-  return (int(row.get('n') or 0), row.get('last'), generations, local)
+  return (int(row.get('n') or 0), row.get('last'), generations, local, live_generation())
 
 
 # metadata_changed in this process: without Redis, its own changes still reach its cached facets
@@ -507,7 +608,7 @@ def metadata_changed(project_id: str):
 def cached_facets(projects: tuple, filters_key: str, with_metadata: bool, with_folders: bool, version: tuple) -> dict:
   """facets_of, cached: the arguments are the key (`version`: facets_version)"""
   filters = InputFilters.from_key(filters_key)
-  return facets_of(scope_sql(projects), {**projects_params(projects), **filters.params()}, filters, with_metadata, with_folders)
+  return facets_of(scope_sql(projects), query_params(projects, filters), filters, with_metadata, with_folders)
 
 
 def matches_sql(scope: str, filters: InputFilters, with_meta: bool = True) -> str:
@@ -810,7 +911,7 @@ def metadata_values(projects: Sequence[str], filters: InputFilters, key: str, se
   common first, counted on the inputs the filters keep but the key's own: a facet's search, when it has more values
   than it lists. `distinct`: how many values match.
   """
-  params = {**projects_params(projects), **filters.params()}
+  params = query_params(projects, filters)
   facet = key_facet(matches_sql(scope_sql(projects), filters), params, filters, key, search=search or None)
   return facet or {"key": key, "count": 0, "distinct": 0, "type": "mixed", "values": []}
 
@@ -821,7 +922,7 @@ def list_input_ids(projects: Sequence[str], filters: InputFilters, sort: str = '
   matching". At most `cap` ids: when more match, `too_many` is true, `ids` empty and `total` None (not counted).
   """
   order, order_params = order_sql(sort)
-  params = {**projects_params(projects), **filters.params(), **order_params, "limit": cap + 1}
+  params = {**query_params(projects, filters), **order_params, "limit": cap + 1}
   rows = rows_of(f"""
     WITH s AS ({scope_sql(projects)})
     SELECT ti.id
@@ -840,7 +941,7 @@ def input_refs_after(projects: Sequence[str], filters: InputFilters, after: int 
   [{id, database, path}]: the next `limit` inputs that match the filters, by id after `after`, for "Check files"
   (api/inputs.py check_files), a chunk per request
   """
-  params = {**projects_params(projects), **filters.params(), "after": after, "limit": limit}
+  params = {**query_params(projects, filters), "after": after, "limit": limit}
   return rows_of(f"""
     WITH s AS ({scope_sql(projects)})
     SELECT ti.id, ti.database, ti.path

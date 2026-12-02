@@ -73,11 +73,14 @@ batches → ci_commits (one `INSERT ... SELECT ... GROUP BY`, `ON CONFLICT DO UP
 latest last run and the most runs: the app may have recorded runs before the migration). A project's inputs are those
 of `input_projects` rows for the project or its subprojects (`project_id = P or project_id LIKE 'P/%'`, escaped).
 
-"Has live runs" (the default filter) is `EXISTS (ci_commits c JOIN batches JOIN outputs o WHERE project in scope AND
-o.test_input_id = s.test_input_id AND NOT o.deleted)` (see "Cost" below), driven by the scope's batches: one index-only probe each in the partial
-index `ix_outputs_live_test_input_id_batch_id` (`outputs (test_input_id, batch_id) WHERE deleted IS NOT TRUE`, built
-CONCURRENTLY by the migration). Measured on 7.6M outputs: an input with 2.3M runs in other projects and only deleted
-ones in scope answers in 3 ms (2.2 s when driven by `outputs.test_input_id`); a first page with 50k inputs in scope ~0.4 s.
+"Has live runs" (the default filter) hides the scope's inputs whose runs in scope were all deleted. Which ones is
+computed once (`input_catalog.HIDDEN_SQL`: per input of the scope, a lookup in the partial index
+`ix_outputs_live_test_input_id_batch_id` (`outputs (test_input_id, batch_id) WHERE deleted IS NOT TRUE`, built
+CONCURRENTLY by the migration) until one of its runs is in the scope's batches, hashed once), and cached a minute
+(`cached_hidden_inputs`, Redis): every query of the Inputs page then hides the inputs of that list (a hashed lookup on
+`input_projects`' rows), if they still have the number of runs they had then. A new run shows its input at once (one
+more run); runs deleted, restored or removed through the ORM compute the list again at their commit
+(`watch_live_runs`, a counter in Redis); SQL that bypasses the ORM is seen within the minute. See "Cost" below.
 
 ## Names, versions, inheritance
 
@@ -176,16 +179,35 @@ without their database.
     `data::jsonb` parsed every input again in every pass (~300 ms per pass), the full path rebuilt per row ~150 ms.
   - The scope drives the lookups (`SCOPE_INPUTS`, one by id per input of the scope): joined, PostgreSQL read every
     input of every project, so the cost grew with the server, not the project.
-  - The live filter is on `s.test_input_id`, not `ti.id` (25 times faster, PostgreSQL then hashes the project's
-    live runs or checks the scope's rows first); pages sort first and check it until they're full.
   - One query per facets request (the folders' location is computed in SQL, each filtered key's facet is a column),
     without JIT (`no_jit`: these queries are estimated above `jit_above_cost`, compiling cost ~60-90 ms each time).
     `facets=folders|metadata` answer no page.
   - Then: a page 0.06-0.15 s, the count and folders 0.12-0.3 s, the metadata 0.2-0.6 s (1.2 s unfiltered with a
     subproject: expanding and grouping 300k keys and values is ~0.5 s of it). Before: 1-1.6 s each.
   - The facets are cached for 5 minutes (`cached_facets`), keyed by the filters and `facets_version`: how many
-    inputs the scope has, its latest input id, and a counter per project bumped when metadata changes (`POST
-    /inputs`, runs that send other metadata; other projects with the input see it within the TTL). Cached: ~20 ms.
+    inputs the scope has, its latest input id, a counter per project bumped when metadata changes (`POST
+    /inputs`, runs that send other metadata; other projects with the input see it within the TTL), and the live
+    filter's counter (runs deleted). Cached: ~20 ms. A new filter is always a miss: the cache helps going back.
+  - The live filter, measured again with a year of CI: 20k inputs, 6,000 batches and 2.6M runs in the project (70%
+    deleted), 4.8M runs in all, on PostgreSQL 12 and 16 (the alpine images, `services/db/qaboard.conf`'s settings).
+    It was an `EXISTS` in every query, so in each of the 3-4 requests a filter change sends (a page, the count and
+    folders, twice with a folder, the metadata): ~0.1 s on PostgreSQL 12 (a lookup per input, by
+    `outputs.test_input_id` then its batch and commit), ~0.3 s on 16, which hashed every run of the server not deleted
+    (1.5M rows: its cost grew with the whole server's runs; PostgreSQL 14+ chooses between the two plans when planning).
+    On 16 a page took 0.35 s, 5 times longer than on 12. Computed once and cached (`HIDDEN_SQL`, ~0.06-0.1 s on both,
+    as a scalar subquery so no version hashes the server's runs, an input with 1M runs elsewhere included), then:
+    | median, ms (PG 12 → 16)  | before: page | count+folders | metadata | after: page | count+folders | metadata |
+    |--------------------------|-------------:|--------------:|---------:|------------:|--------------:|---------:|
+    | no filter                | 83 / 326     | 211 / 386     | 998 / 876 (cached) | 70 / 51 | 142 / 120 | 1015 / 792 (cached) |
+    | a folder (+ the tree's root) | 73 / 348 | 167+206 / 387+401 | 348 / 499 | 61 / 46 | 83+118 / 80+99 | 277 / 245 |
+    | a search token           | 73 / 401     | 180 / 383     | 385 / 523 | 75 / 58    | 80 / 113      | 323 / 305 |
+    | a value ticked           | 65 / 328     | 193 / 370     | 433 / 547 | 73 / 52    | 117 / 94      | 390 / 265 |
+    | a value and a range      | 70 / 342     | 208 / 400     | 380 / 530 | 71 / 76    | 125 / 130     | 377 / 255 |
+    The first request after the list expires or changes pays ~0.05 s more. What's left is the metadata: expanding
+    and grouping every key and value of the matches (~50 µs per input with 14 keys on PostgreSQL 12, ~25 µs on 16);
+    the web app shows the page and the count first. Tried, no gain: `work_mem` (the sorts fit), `enable_sort = off`,
+    grouping with `COLLATE "C"` (-8% on 12), the keys first then a lookup per key (+30%), and a live set from the
+    scope's batches (a new index `outputs (batch_id, test_input_id)`: 0.1-0.17 s, no faster than the lookups).
   - The metadata's types and histograms: grouped by `jsonb_each`'s text and type; grouping by the jsonb values cost
     +50%, by their JSON text (`::text`) +130%.
 `Collection`: `{id, project, name, description, created_by: {id, user_name, full_name}, updated_by (who saved the latest version), created_at, updated_at,
