@@ -112,6 +112,9 @@ def empty_database(app, monkeypatch, request):
   from backend import input_catalog
   input_catalog.cached_facets.cache_clear()
   input_catalog.cached_hidden_inputs.cache_clear()
+  # the unreachable folders each process keeps a few seconds
+  from backend import input_files
+  input_files.reset_caches()
 
 
 @pytest.fixture

@@ -313,6 +313,12 @@ def under_unreachable(path: str) -> bool:
   return any(path.startswith(row['folder'].rstrip('/') + '/') for row in known_unreachable(cached=True))
 
 
+def reset_caches():
+  """Forgets what this process keeps of the unreachable folders (tests)"""
+  _known.update(at=None, rows=[])
+  _rechecked.clear()
+
+
 def unreachable_folders() -> List[str]:
   """
   The folders whose inputs the Inputs page hides: those remembered, minus those that are back (looked at again at most
@@ -342,5 +348,5 @@ def forget_those_back() -> List[str]:
 __all__: List[str] = [
   'FOUND', 'MISSING', 'UNKNOWN', 'UNREACHABLE', 'Reachability', 'file_state', 'check', 'save', 'unmark', 'resolver',
   'summary', 'server_folders', 'remember_unreachable', 'forget', 'forget_folders_of', 'unreachable_folders',
-  'forget_those_back', 'known_unreachable',
+  'forget_those_back', 'known_unreachable', 'reset_caches',
 ]
