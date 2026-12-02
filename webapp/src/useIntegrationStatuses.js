@@ -8,6 +8,8 @@ import { http, errorMessage, request as send } from "./api/http";
 import { toaster } from "./toaster";
 import { make_eval_templates_recursively } from "./utils";
 import { host_url } from "./git";
+import { queryClient } from "./api/queryClient";
+import { action_off } from "./serverActions";
 
 // Webhooks' answers come from other servers: we only open their web pages, not e.g. javascript: URLs
 export const isWebUrl = url => {
@@ -206,6 +208,8 @@ export function useIntegrationStatuses(context) {
           };
           if (is_same_origin(params.url) && Object.keys(request).every(k => k === 'method' || k === 'url'))
             url = null;
+          // other links are checked through the server, like webhooks: not when its admins turned them off
+          if (url !== null && action_off(queryClient.getQueryData(['config']), 'webhooks')) return;
         }
         // Only mark as loading once we know we'll actually fire a request
         setStatus(key, { loading: true }, { merge: true });

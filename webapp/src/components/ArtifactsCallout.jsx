@@ -20,6 +20,9 @@ export const ArtifactsCallout = ({ deleted, artifacts, waiting, onRestore }) => 
   const broken = artifacts?.ok === false && artifacts?.exists !== false
   // e.g. some files listed in the manifests are missing: runs may not need them, so we only warn
   const warnings = artifacts?.warnings ?? []
+  // the server's admins turned off what would bring them back (backend/server_actions.py): it says what to do instead
+  const refused = artifacts?.restore_refused
+  if (refused) onRestore = undefined
   if (!deleted && !broken && !recreating && warnings.length === 0) return null
 
   const problems = (artifacts?.problems ?? []).filter(p => p !== "The artifacts were deleted.")
@@ -29,6 +32,7 @@ export const ArtifactsCallout = ({ deleted, artifacts, waiting, onRestore }) => 
     return <p className={Classes.TEXT_MUTED} style={{ margin: '0 0 10px', fontSize: '12px' }} data-testid="artifacts-callout">
       <Icon icon="info-sign" size={12} style={{ marginRight: '5px', verticalAlign: '-1px' }}/>
       <span title={problems.join('\n')}>This commit's artifacts are incomplete: runs can't be started from the web app until they're restored.</span>
+      {refused && <>{' '}{refused}</>}
       {onRestore && <>{' '}<Button
         size="small"
         variant="minimal"
@@ -69,7 +73,8 @@ export const ArtifactsCallout = ({ deleted, artifacts, waiting, onRestore }) => 
     {artifacts?.recreate_errors?.length > 0 && <p className={Classes.INTENT_DANGER}>
       Fix <code>recreate_artifacts</code> in qaboard.yaml: {artifacts.recreate_errors.join(' ')}
     </p>}
-    {!recreating && <p>
+    {!recreating && refused && <p>{refused}</p>}
+    {!recreating && !refused && <p>
       {artifacts?.recreate
         ? <>QA-Board can ask {artifacts.recreate} to rebuild them. Redoing runs or starting tuning also does it.</>
         : <>QA-Board can restore the files from the source code, but not build outputs like binaries.{' '}

@@ -5,6 +5,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 
 import { isWebUrl, useIntegrationStatuses } from '../useIntegrationStatuses';
+import { queryClient } from '../api/queryClient';
 
 
 const json = data => new Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json' } });
@@ -70,6 +71,22 @@ describe('Webhooks, links and GitLab CI jobs', () => {
     expect(sent.body).toEqual(webhook.webhook);
     expect(checked.url).toBe('/api/v1/webhook/proxy/?project=org%2Frepo%2Fsub&commit=abc123');
     expect(checked.body).toEqual({ method: 'HEAD', url: 'https://docs.example.com/camera' });
+  });
+
+  test("links aren't checked through the server when its admins turned webhooks off", async () => {
+    const link = { text: 'Docs', href: 'https://docs.example.com/camera' };
+    const fetchMock = vi.fn().mockImplementation(async () => json({}));
+    vi.stubGlobal('fetch', fetchMock);
+    queryClient.setQueryData(['config'], { server_actions: { webhooks: false } });
+    try {
+      const { result } = renderHook(() => useIntegrationStatuses({ ...context, integrations: [link] }));
+      act(() => result.current.startUpdateIntegrationStatuses());
+      result.current.stopUpdateIntegrationStatuses();
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(result.current.integrationStatuses.Docs?.loading).toBeFalsy();
+    } finally {
+      queryClient.removeQueries({ queryKey: ['config'] });
+    }
   });
 
   test('links to our own pages are checked directly', async () => {
