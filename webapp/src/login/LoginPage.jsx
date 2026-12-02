@@ -18,6 +18,7 @@ import { PageShell } from "../components/PageShell";
 import { QueryError } from "../components/states";
 import { SignInError } from "./SignInError";
 import { PendingAccount } from "./PendingAccount";
+import { ProviderLogo } from "./ProviderLogo";
 import { providersQuery, redirectProviders, safeNext, loginUrl, goTo, signIn, signUp } from "./api";
 
 
@@ -209,7 +210,7 @@ const Options = ({ next, local, error, user }) => {
         href={provider.start_url}
         size="large"
         fill
-        icon="log-in"
+        icon={<ProviderLogo preset={provider.preset}/>}
         // one main action: the first single sign-on, when it's recommended or there is no password form
         intent={index === 0 && (provider.recommended || !data.password_form) ? Intent.PRIMARY : undefined}
         variant={index === 0 && (provider.recommended || !data.password_form) ? undefined : 'outlined'}

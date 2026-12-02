@@ -129,7 +129,8 @@ services:
     # Set it for the proxy too: the runs' HTML files can't act as whoever opens them (website/docs/viewers.mdx)
     - QABOARD_SANDBOX_HTML=${QABOARD_SANDBOX_HTML:-}
     # Set in .env, not here (see above): single sign-on with OpenID Connect (QABOARD_OIDC_ISSUER, QABOARD_OIDC_CLIENT_ID,
-    # QABOARD_OIDC_CLIENT_SECRET, see website/docs/backend-admin/sign-in.mdx), and QABOARD_ENCRYPTION_KEY, that encrypts
+    # QABOARD_OIDC_CLIENT_SECRET, see website/docs/backend-admin/sign-in.mdx), Google, Microsoft, GitHub and GitLab
+    # (QABOARD_GITHUB_CLIENT_ID, QABOARD_GITHUB_CLIENT_SECRET...), and QABOARD_ENCRYPTION_KEY, that encrypts
     # the secrets of the sign-in providers added in the admin panel (long random text, e.g. `openssl rand -base64 32`)
     # Inside the Docker network: always 5672, whatever port the host publishes (QABOARD_PORT_RABBITMQ)
     - CELERY_BROKER_URL=pyamqp://${QABOARD_RABBITMQ_USER:-guest}:${QABOARD_RABBITMQ_PASSWORD:-guest}@rabbitmq:5672//

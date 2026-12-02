@@ -6,7 +6,7 @@ from flask import request, jsonify, g
 from backend import app, db_session
 from ..audit import audit, diff
 from ..tokens import utcnow
-from ..sign_in import providers as providers_lib, doctor, sessions
+from ..sign_in import providers as providers_lib, doctor, sessions, presets
 from ..sign_in.crypto import can_encrypt, encrypt, NoEncryptionKey, KeyMismatch
 from ..sign_in.access import serialize as serialize_request
 from .auth import admin_required
@@ -60,23 +60,47 @@ def admin_sign_in_order():
   return sign_in_answer()
 
 
+def preset_fields(body: dict, config: dict, preset: str):
+  """(config, error): a preset's own settings (presets.py), and its defaults"""
+  for key in ('tenant', 'hosted_domain', 'base_url'):
+    if key in body:
+      config[key] = (body[key].strip() or None) if isinstance(body[key], str) else None
+  if config.get('base_url') and (preset not in ('github', 'gitlab') or not config['base_url'].startswith('https://')):
+    return None, "The URL of a self-hosted GitHub or GitLab, e.g. https://github.example.com"
+  if config.get('tenant') and (preset != 'microsoft' or not set(config['tenant'].lower()) <= set('abcdefghijklmnopqrstuvwxyz0123456789-.')):
+    return None, "The tenant is Microsoft Entra ID's tenant id or domain, or organizations, common, consumers"
+  if config.get('hosted_domain') and preset != 'google':
+    return None, "Only Google has a hosted domain"
+  if 'allowed_organizations' in body:
+    value = body['allowed_organizations'] or []
+    value = value if isinstance(value, list) else str(value).replace(',', ' ').split()
+    if preset != presets.GITHUB and value:
+      return None, "Only GitHub has allowed organizations"
+    config['allowed_organizations'] = [str(o).strip() for o in value if str(o).strip()] or None
+  return presets.apply(preset, {k: v for k, v in config.items() if v is not None}), None
+
+
 def provider_fields(body: dict, existing=None):
   """(fields, error) from the admin panel's form"""
   config = dict(existing.config) if existing else {}
-  for key in ('issuer', 'client_id'):
+  # Google, Microsoft, GitHub, GitLab: chosen when it's added
+  preset = config.get('preset') if existing else body.get('preset') or None
+  if preset is not None and preset not in presets.NAMES:
+    return None, f"preset is one of {', '.join(presets.NAMES)}"
+  for key in ('client_id',) if preset else ('issuer', 'client_id'):
     if key in body:
       if not isinstance(body[key], str) or not body[key].strip():
         return None, f"{key} can't be empty"
       config[key] = body[key].strip()
-  if not config.get('issuer', '').startswith(('https://', 'http://')):
+  if 'scopes' in body:
+    scopes = body['scopes'] if isinstance(body['scopes'], list) else str(body['scopes']).replace(',', ' ').split()
+    if 'openid' not in scopes and preset != presets.GITHUB:
+      return None, "The scopes must include openid."
+    config['scopes'] = scopes
+  if not preset and not config.get('issuer', '').startswith(('https://', 'http://')):
     return None, "The issuer is a URL, e.g. https://keycloak.example.com/realms/company"
   if not config.get('client_id'):
     return None, "Set the client id the IdP gave you."
-  if 'scopes' in body:
-    scopes = body['scopes'] if isinstance(body['scopes'], list) else str(body['scopes']).replace(',', ' ').split()
-    if 'openid' not in scopes:
-      return None, "The scopes must include openid."
-    config['scopes'] = scopes
   if 'claims' in body:
     if not isinstance(body['claims'], dict) or any(k not in CLAIMS or not isinstance(v, str) for k, v in body['claims'].items()):
       return None, f"claims maps {', '.join(CLAIMS)} to claim names"
@@ -93,9 +117,18 @@ def provider_fields(body: dict, existing=None):
   if 'recommended' in body:
     config['recommended'] = bool(body['recommended'])
   if 'refresh_groups' in body:
+    if body['refresh_groups'] and preset == presets.GITHUB:
+      return None, "GitHub sends no refresh tokens: its groups are read at each sign-in."
     if body['refresh_groups'] and not can_encrypt():
       return None, "Refreshing groups daily stores refresh tokens: set $QABOARD_ENCRYPTION_KEY on the server first."
     config['refresh_groups'] = bool(body['refresh_groups']) or None
+  if preset:
+    # last: the preset's defaults fill what the form left empty
+    config, error = preset_fields(body, config, preset)
+    if error:
+      return None, error
+  if config.get('match_users') == 'username' and presets.public_service(config):
+    return None, "Anyone can choose their user name there: match accounts by verified email, or not at all."
   fields = {"config": {k: v for k, v in config.items() if v is not None}}
   if 'name' in body:
     fields['name'] = str(body['name']).strip()[:100]
@@ -128,12 +161,15 @@ def admin_create_provider():
   provider_id = body.get('id')
   if not providers_lib.valid_id(provider_id):
     return jsonify({"error": "The id goes in URLs: lowercase letters, digits, - and _, e.g. keycloak. Not local, ldap, saml or sso."}), 400
+  if providers_lib.get(provider_id) is not None:
+    return jsonify({"error": f"There is already a provider {provider_id}, set up in the server's environment."}), 409
   if AuthProvider.query.filter(AuthProvider.id == provider_id).one_or_none():
     return jsonify({"error": f"There is already a provider {provider_id}."}), 409
   fields, error = provider_fields(body)
   if error:
     return jsonify({"error": error}), 400
-  row = AuthProvider(id=provider_id, type='oidc', name=fields.pop('name', provider_id) or provider_id, created_at=utcnow(), updated_at=utcnow(), **fields)
+  default_name = presets.NAMES.get(fields['config'].get('preset'), provider_id)
+  row = AuthProvider(id=provider_id, type='oidc', name=fields.pop('name', default_name) or default_name, created_at=utcnow(), updated_at=utcnow(), **fields)
   db_session.add(row)
   audit('provider.create', 'provider', row.id, row.name, meta={"config": row.config})
   db_session.commit()

@@ -3,6 +3,7 @@ The ways to sign in. The environment defines some (read-only in the admin panel)
 - `local`: QA-Board accounts with a password, always there (break-glass admins)
 - `ldap` or `saml`: from QABOARD_LOGIN_TYPE and their QABOARD_LDAP_*/QABOARD_SAML_* variables
 - `sso`: OpenID Connect from QABOARD_OIDC_ISSUER (empty: no SSO)
+- `google`, `microsoft`, `github`, `gitlab`: from QABOARD_<NAME>_CLIENT_ID (backend/sign_in/presets.py)
 Admins add more OIDC providers in the admin panel (models AuthProvider).
 """
 import logging
@@ -27,7 +28,7 @@ DEFAULT_CLAIMS = {
 @dataclass
 class Provider:
   id: str
-  type: str  # local, ldap, saml, oidc
+  type: str  # local, ldap, saml, oidc (GitHub's OAuth too: config.preset, backend/sign_in/presets.py)
   name: str
   source: str = 'env'  # env, database
   enabled: bool = True
@@ -61,10 +62,15 @@ class Provider:
       return f'/api/v1/auth/oidc/{self.id}/start{query}'
     return ''
 
+  @property
+  def preset(self) -> Optional[str]:
+    """google, microsoft, github, gitlab: the sign-in page shows their logo"""
+    return self.config.get('preset') if self.type == 'oidc' else None
+
   def public(self, next_url: Optional[str] = None) -> dict:
     """What the sign-in page needs"""
     return {"id": self.id, "type": self.type, "kind": self.kind, "name": self.name, "recommended": self.recommended,
-            "start_url": self.start_url(next_url) or None}
+            "start_url": self.start_url(next_url) or None, "preset": self.preset}
 
   def describe(self) -> dict:
     """What the admin panel shows: never the secret"""
@@ -102,6 +108,8 @@ def env_providers() -> List[Provider]:
   oidc = env_oidc()
   if oidc:
     providers.append(oidc)
+  from .presets import env_providers as env_presets
+  providers.extend(env_presets())
   if login_type() == 'LDAP':
     providers.append(Provider(id='ldap', type='ldap', name="Directory account (LDAP)", position=0))
   if login_type() == 'SAML':

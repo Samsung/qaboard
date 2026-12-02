@@ -16,7 +16,24 @@ def check(name: str, ok: bool, detail: str) -> dict:
   return {"check": name, "ok": ok, "detail": detail}
 
 
+def check_github(provider, callback_url: str) -> List[dict]:
+  from . import github
+  results = []
+  api = github.api_url(provider)
+  try:
+    response = requests.get(f"{api}/meta", timeout=oidc.TIMEOUT)
+    results.append(check("API", response.status_code < 500, f"The server reaches {api} ({response.status_code})"))
+  except Exception as e:
+    results.append(check("API", False, f"Could not reach {api}: {type(e).__name__}: {e}. The server needs to reach GitHub: check its proxy settings and CA certificates."))
+  results.append(check("client id", bool(provider.config.get('client_id')), "set" if provider.config.get('client_id') else "missing"))
+  results.append(check("client secret", bool(provider.client_secret()), "set" if provider.client_secret() else f"missing: set ${provider.config.get('client_secret_env') or 'the secret'}"))
+  results.append(check("redirect URI", True, f"GitHub doesn't tell: the OAuth App's Authorization callback URL must be {callback_url}"))
+  return results
+
+
 def check_oidc(provider, callback_url: str) -> List[dict]:
+  if oidc.is_github(provider):
+    return check_github(provider, callback_url)
   results = []
   oidc.clear_cache()
   try:
@@ -27,7 +44,10 @@ def check_oidc(provider, callback_url: str) -> List[dict]:
     return results
   issuer = provider.config['issuer']
   same = document['issuer'] == issuer or document['issuer'] == issuer.rstrip('/')
-  results.append(check("issuer", same, f"The discovery document's issuer is {document['issuer']}" + ("" if same else f", not {issuer}: ID tokens would be refused. Set the issuer to exactly {document['issuer']}")))
+  if '{tenantid}' in document['issuer']:
+    results.append(check("issuer", True, f"The issuer is the user's tenant's: {document['issuer']}"))
+  else:
+    results.append(check("issuer", same, f"The discovery document's issuer is {document['issuer']}" + ("" if same else f", not {issuer}: ID tokens would be refused. Set the issuer to exactly {document['issuer']}")))
   try:
     keys = oidc.jwks(provider).get('keys') or []
     results.append(check("signing keys", bool(keys), f"{len(keys)} signing key{'s' if len(keys) != 1 else ''}"))

@@ -108,6 +108,11 @@ def oidc_account(provider, claims: dict, linking_user=None):
     return identity.user, email
 
   match = (provider.config.get('match_users') or 'none').lower()
+  # on github.com, Google... anyone can pick a user name: it says nothing of who they are
+  from .presets import public_service
+  if match == 'username' and public_service(provider.config):
+    logger.warning("%s is a public service: its accounts aren't matched by user name", provider.id)
+    match = 'none'
   user = None
   if match == 'username':
     user = User.query.filter(User.user_name == user_name).one_or_none()
