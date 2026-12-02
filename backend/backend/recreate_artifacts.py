@@ -29,6 +29,9 @@ from urllib.parse import quote, urlparse
 
 import requests
 
+from . import server_actions
+from .server_actions import require
+
 logger = logging.getLogger(__name__)
 
 
@@ -154,6 +157,24 @@ def in_progress(recreation: Optional[Dict], now=None) -> bool:
     return False
 
 
+def action_of(settings) -> str:
+  """The server action (server_actions.py) that recreating the artifacts with these settings needs"""
+  if isinstance(settings, dict) and 'gitlabCI' not in settings and 'jenkins' not in settings and 'webhook' in settings:
+    return 'webhooks'
+  return 'ci_jobs'
+
+
+def refused(settings) -> Optional[Dict]:
+  """
+  What restoring a commit's artifacts answers when the admins turned off the action it needs (with these
+  `recreate_artifacts` settings, or from the source code without any), else None
+  """
+  action = action_of(settings) if settings else 'restore_artifacts'
+  if server_actions.enabled(action):
+    return None
+  return {"status": "failed", "message": server_actions.message(action), "reason": server_actions.REASON, "action": action}
+
+
 def trigger(settings: Dict, ci_commit, user: Optional[Dict] = None) -> Dict:
   """
   Asks the CI to recreate the artifacts. Returns what we remember in CiCommit.data.artifacts_recreation:
@@ -181,6 +202,7 @@ def trigger(settings: Dict, ci_commit, user: Optional[Dict] = None) -> Dict:
 
 def _trigger_gitlab(spec, ci_commit) -> Optional[str]:
   from .api.integrations import api_host, gitlab_job_named
+  require('ci_jobs')
   git_data = ci_commit.project.data.get('git', {}) or {}
   # api_host only returns hosts configured on the server (QABOARD_GIT_HOSTS): tokens never go anywhere else
   gitlab_host = spec.get('gitlab_host') or git_data.get('host') or ('/'.join(git_data['web_url'].split('/')[:3]) if git_data.get('web_url') else None)
@@ -199,6 +221,7 @@ def _trigger_gitlab(spec, ci_commit) -> Optional[str]:
 
 def _trigger_jenkins(spec, ci_commit) -> Optional[str]:
   from .api.integrations import trigger_jenkins_build
+  require('ci_jobs')
   # the job of the project's qaboard.yaml
   response = trigger_jenkins_build({"cause": f"QA-Board: recreate the artifacts of {ci_commit.hexsha[:8]}", **spec}, declared=True)
   response, status = response if isinstance(response, tuple) else (response, 200)
@@ -209,6 +232,7 @@ def _trigger_jenkins(spec, ci_commit) -> Optional[str]:
 
 
 def _trigger_webhook(spec) -> Optional[str]:
+  require('webhooks')
   method = str(spec.get('method', 'POST')).upper()
   kwargs = {k: spec[k] for k in ('params', 'json', 'data', 'headers') if k in spec}
   if 'auth' in spec:

@@ -3,7 +3,7 @@ Tests for backend/git_hosts: configuration, webhooks normalization, avatars, CI 
 Security properties (tokens and webhook secrets) are tested in test_security.py
 """
 import json
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -824,3 +824,29 @@ def test_jenkins_build_trigger_errors_dont_show_the_token(integrations, dummy_ap
   assert requests.post.call_args.kwargs["params"]["token"] == "SERVER-SECRET"
   assert status == 500 and body["error"] == "ERROR: When triggering job: could not reach jenkins (ConnectionError)"
   assert "SERVER-SECRET" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("handler, action, params", [
+  ("gitlab_play_manual_job", "ci_jobs", {"project": "group/gitlab-repo", "commit_id": "abc", "job_name": "build"}),
+  ("github_workflow_dispatch", "ci_jobs", {"project": "org/repo", "workflow": "ci.yml", "ref": "main"}),
+  ("jenkins_build_trigger", "ci_jobs", {"build_url": "http://jenkins/job/x/"}),
+  ("proxy_webook", "webhooks", {"url": "https://api.github.com/x"}),
+])
+def test_actions_the_admins_turned_off_are_refused(integrations, dummy_app, handler, action, params):
+  """Before anything is read or sent (backend/server_actions.py)"""
+  integrations.requests = MagicMock()
+  off = lambda key: False if key == f"actions.{action}" else True  # noqa: E731
+  with patch("backend.settings.setting", side_effect=off):
+    result, status = call(integrations, dummy_app, handler, params)
+  assert status == 403
+  assert result.get_json()["reason"] == "server_action_disabled" and result.get_json()["action"] == action
+  assert "administrators turned it off" in result.get_json()["error"]
+  assert not integrations.requests.mock_calls and not integrations.audit.called
+
+
+def test_jenkins_builds_for_recreate_artifacts_follow_the_setting(integrations, dummy_app):
+  """trigger_jenkins_build is also called without the endpoint (recreate_artifacts.py)"""
+  from backend.server_actions import ServerActionDisabled
+  with dummy_app.test_request_context("/"), patch("backend.settings.setting", side_effect=lambda key: key != "actions.ci_jobs"):
+    with pytest.raises(ServerActionDisabled):
+      integrations.trigger_jenkins_build({"build_url": "http://jenkins/job/x/"}, declared=True)

@@ -23,6 +23,7 @@ from ..git_utils import check_project_path
 from ..models import Project, CiCommit
 from ..settings import setting
 from ..audit import audit, capped, update_meta
+from .. import server_actions
 from .auth import login_required, require_project_access
 from ..access import can
 from ..logs import url_for_logs
@@ -396,6 +397,8 @@ def proxy_webook():
   Sends qaboard.yaml's webhooks, and checks its links, for the web app. Query string: ?project=&commit=
   Body: the arguments of requests.request: method, url, params, data, json, headers, auth: {username, password}
   """
+  if refused := server_actions.refusal('webhooks'):
+    return refused
   data = request.get_json(silent=True)
   if not isinstance(data, dict) or not isinstance(data.get('url'), str) or not data['url']:
     return jsonify({"error": "Expected a JSON object with a url"}), 400
@@ -545,6 +548,8 @@ def gitlab_play_manual_job():
   """
   Trigger a GitlabCI manual job.
   """
+  if refused := server_actions.refusal('ci_jobs'):
+    return refused
   data = request.get_json(silent=True)
   try:
     host, project_id = gitlab_project(data, 'runs.act')
@@ -744,6 +749,8 @@ def github_workflow_dispatch():
   """
   Starts a GitHub Actions workflow (it needs a `workflow_dispatch` trigger) on a branch or tag.
   """
+  if refused := server_actions.refusal('ci_jobs'):
+    return refused
   data = request.get_json()
   try:
     host, repo, workflow = github_workflow(data, dispatch=True)
@@ -897,6 +904,8 @@ def jenkins_build_trigger():
   `qa` can also call it without a user, like it sends results (unless ingest.auth is "token"): then only for the
   Jenkins jobs that the project's qaboard.yaml lists.
   """
+  if refused := server_actions.refusal('ci_jobs'):
+    return refused
   data = request.get_json(silent=True)
   if not isinstance(data, dict):
     return jsonify({"error": "Expected a JSON object"}), 400
@@ -1117,6 +1126,7 @@ def trigger_jenkins_build(data, declared=False):
   data: {build_url, params|parameters?, token?, cause?, project?, commit?}
   declared: the job comes from the project's qaboard.yaml (recreate_artifacts), not from the client.
   """
+  server_actions.require('ci_jobs')
   if 'build_url' not in data:
       return jsonify({"error": f"ERROR: the integration is missing `build_url` (in your qaboard.yaml)"}), 400
   if not isinstance(data['build_url'], str):

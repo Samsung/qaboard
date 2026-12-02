@@ -1,0 +1,48 @@
+---
+id: server-actions
+title: Choose what the server does for projects
+sidebar_label: Server actions
+description: Turn on or off what the QA-Board server does beyond storing and showing results - starting batches, restoring artifacts, starting CI jobs, sending webhooks - from one page.
+---
+
+A QA-Board server stores results and shows them. It can also act for your users: start batches, bring back a
+commit's artifacts, start CI jobs with its own credentials, send the webhooks of a project's *qaboard.yaml*. Each of
+these runs something or reaches another system, so each has a switch: the settings of **Admin → Settings → Server
+actions**, and `QABOARD_TUNING_RUNNER` for batches, shown under **Server** on the same page.
+
+| Action | Setting | Default | When it's on | When it's off |
+|---|---|---|---|---|
+| Start batches and redo runs | `QABOARD_TUNING_RUNNER` (environment only) | Off | Users start, redo and stop batches from the web app, and with `qa batch --commit`. See [batches from the web app](/docs/backend-admin/runners) | Users run `qa batch` from CI or a terminal |
+| Restore artifacts from the source code | `actions.restore_artifacts` | On | When a commit's artifacts are missing, the server checks the commit out and runs `qa save-artifacts` | Users send them again with `qa save-artifacts`, or the project sets `recreate_artifacts` in its *qaboard.yaml* |
+| Start CI jobs | `actions.ci_jobs` | On | The server starts GitLab jobs, GitHub workflows and Jenkins builds with its credentials: for the projects' [integrations](/docs/triggering-third-party-tools), `recreate_artifacts`, and `qa`'s Jenkins runner | It still shows their statuses. Users start jobs from the CI's pages |
+| Send projects' webhooks | `actions.webhooks` | On | The server sends the HTTP requests of the projects' webhook integrations, checks their links, and calls `recreate_artifacts`' webhook. Only to the hosts of the project's integrations, your git hosts and `web.proxy_hosts` | Webhook buttons answer that the server doesn't send them |
+| Start SSH sessions on Celery workers | `actions.ssh_sessions` | On | Signed-in users start tasks on the Celery workers that wait for an SSH connection | The request is refused |
+
+Each `actions.*` setting also has an environment variable (`QABOARD_ACTIONS_RESTORE_ARTIFACTS=false`,
+`QABOARD_ACTIONS_CI_JOBS`, `QABOARD_ACTIONS_WEBHOOKS`, `QABOARD_ACTIONS_SSH_SESSIONS`). The environment wins: set
+them there when the choice must not change from a web page, as for [every setting](/docs/backend-admin/settings#where-a-value-comes-from).
+
+## What users see
+A request for an action that is off answers `403` with what to do instead, and nothing starts:
+
+```json
+{
+  "error": "This QA-Board server doesn't start CI jobs: its administrators turned it off. Start the job from your CI's own pages.",
+  "reason": "server_action_disabled",
+  "action": "ci_jobs"
+}
+```
+
+`GET /api/v1/config` lists what the server does, under `server_actions`, for scripts and for the web app:
+
+```json
+{"server_actions": {"batches": false, "restore_artifacts": true, "ci_jobs": true, "webhooks": true, "ssh_sessions": true}}
+```
+
+## A server that only stores and shows results
+Leave `QABOARD_TUNING_RUNNER` unset and turn the four settings off. The server then starts no process and no job
+for a project: results come from CI and terminals, with `qa` and [tokens](/docs/backend-admin/user-management#api-tokens).
+It still clones the repositories of the [git hosts](/docs/backend-admin/git-hosts) you added, to read each
+project's *qaboard.yaml* and commits.
+
+Changing these settings is recorded in the [audit log](/docs/backend-admin/audit-log), like any setting.

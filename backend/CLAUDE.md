@@ -73,6 +73,14 @@ details: a new action needs no frontend change. Docs: `website/docs/backend-admi
   `actor.BATCH_TOKEN_ENDPOINTS`.
 - Design and trust model: `docs/design/kubernetes-runner.md`; limits: `docs/warts.md` (Runners).
 
+## What the server does for projects
+`backend/server_actions.py`: starting batches, restoring artifacts from the source code, starting CI jobs, sending
+projects' webhooks are actions admins turn off (`actions.*` settings; batches: `QABOARD_TUNING_RUNNER`). Code that
+starts a process, a Celery task or an HTTP request is listed there: in `GATES` with its action, and it calls
+`server_actions.require('<action>')` (endpoints: `refusal()` first), or in `NOT_GATED` with why.
+`tests/test_server_actions.py` reads the code and fails on a new one that isn't listed. Docs:
+`website/docs/backend-admin/server-actions.mdx`.
+
 ## Other
 - Sign-in (`backend/sign_in/`): local, LDAP, SAML and OpenID Connect providers.
 - Background jobs (deletes, cleanups, schedules, storage usage): `backend/jobs/`, a queue in the database run by

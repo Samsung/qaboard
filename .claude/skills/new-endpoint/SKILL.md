@@ -36,6 +36,9 @@ nobody). Routes then use the decorators and helpers of `backend/backend/api/auth
   (`project.read`, `runs.act`, `milestones.write`, `collections.write`, `project.history`, `project.access`...).
 - Errors are JSON `{"error": <for people>, "reason": <for programs>}`. Reasons that `qa` reads are in `Reason`,
   `qaboard/conventions.py`: add new ones there, on both sides at once.
+- It starts a process, a task, a CI job or a request a project chose: admins can turn that off
+  (`backend/backend/server_actions.py`). Start with `if refused := server_actions.refusal('<action>'): return refused`
+  and list the function in `GATES` there (or in `NOT_GATED` with why): `backend/tests/test_server_actions.py` checks it.
 - Endpoints open without sign-in (`PUBLIC_ENDPOINTS`), what `qa` sends results to (`INGEST_ENDPOINTS`) and what a
   batch's own token may call (`BATCH_TOKEN_ENDPOINTS`) are lists in `actor.py`: touch them only on purpose.
 - Browser sessions can't write cross-site (`actor.py`): nothing to do, but don't make a write a GET.

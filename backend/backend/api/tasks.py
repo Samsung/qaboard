@@ -13,6 +13,7 @@ from qaboard.runners.celery_app import app as celery_app, ssh_task
 
 from backend import app, db_session
 from ..audit import audit
+from .. import server_actions
 from .auth import login_required
 
 logger = logging.getLogger(__name__)
@@ -25,6 +26,8 @@ inspector = Inspect(app=celery_app)
 @app.post("/api/v1/task/celery/<id>")
 @login_required
 def task_celery(id):
+    if refused := server_actions.refusal('ssh_sessions'):
+        return refused
     result = ssh_task.delay(id)
     audit('celery.ssh_session', 'celery_task', result.id, str(id)[:200], meta={"connection_id": str(id)[:200]})
     db_session.commit()
