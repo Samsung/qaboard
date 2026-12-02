@@ -38,6 +38,8 @@ export const default_site_config = {
   // the line at the bottom of the pages, with [label](url) links (web.footer). null: none. Until the server answers:
   // none, so that servers with another name never show the open-source project's credits
   footer: null,
+  // a square image shown before the name, and as the tabs' icon (web.logo_url)
+  logo_url: null,
   login_hint: null,
   webcde_installer: null,
   // whether users can ask for an email when the batches they start end

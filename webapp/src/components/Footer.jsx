@@ -49,8 +49,6 @@ export const footer_parts = text => {
 const Footer = () => {
   const { open: openHelp } = useHelpSheet();
   const { app_name, footer } = useSiteConfig();
-  // servers with another name (e.g. a managed service) credit the open-source project they run
-  const own_name = !app_name || app_name === 'QA-Board';
   return <Bar className={Classes.TEXT_MUTED}>
     <span>
       {footer_parts(footer).map((part, index) => part.href
@@ -60,7 +58,7 @@ const Footer = () => {
     <nav aria-label={`About ${app_name || 'QA-Board'}`}>
       <WhatsNewLink via="footer"/>
       <a href="#cheat-sheet" onClick={e => { e.preventDefault(); openHelp(); }} aria-keyshortcuts="?">Cheat sheet</a>
-      <a href={repository_url} rel="noopener noreferrer" target="_blank">{own_name ? 'QA-Board on GitHub' : 'Built on QA-Board'}</a>
+      <a href={repository_url} rel="noopener noreferrer" target="_blank">QA-Board on GitHub</a>
     </nav>
   </Bar>;
 };

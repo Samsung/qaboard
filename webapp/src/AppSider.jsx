@@ -24,6 +24,7 @@ import { MilestonesPanel } from "./milestones/MilestonesPanel"
 import { useMilestones } from "./milestones/hooks"
 import { milestone_name, milestone_path, milestone_location, milestones_of, prefetch_milestone } from "./milestones/api"
 import { useCollections } from "./inputs/hooks"
+import { Brand } from "./components/Brand"
 import { collection_path, collections_index_path, inputs_path, pretty_name, is_pinned, organize_collections } from "./inputs/api"
 import { collections_icon, data_icon } from "./inputs/icons"
 import AuthButton from "./components/authentication/Auth"
@@ -34,7 +35,7 @@ import { PaletteButton } from "./palette/CommandPalette"
 import { LogsMenuItem, logs_hint_class } from "./AppSiderLogsItem"
 import { project_admin_pages } from "./projectAdmin/ProjectAdminTabs"
 
-import { useAppName, useCommitsList, useComparison, useProjects, useSiteConfig, useUser } from "./hooks"
+import { useCommitsList, useComparison, useProjects, useSiteConfig, useUser } from "./hooks"
 import { path_segments } from "./explore/tree"
 import { usePrefsStore } from "./stores/prefs"
 import { tuning_kind } from "./components/tuning/analysis"
@@ -961,7 +962,6 @@ const CollapseItem = ({ collapsed, onClick }) => <li>
 
 const AppSider = () => {
   const { docs_root } = useSiteConfig();
-  const app_name = useAppName();
   const { open: openHelp } = useHelpSheet();
   const user = useUser();
   const { project, project_data, selected, selected_views, default_views, new_commit, ref_commit, new_batch, ref_batch } = useComparison();
@@ -992,7 +992,7 @@ const AppSider = () => {
     <Sider className={`${Classes.DARK}${collapsed ? ' collapsed' : ''}`} aria-label="Navigation" as="nav">
       {/* Header Section */}
       <SiderHeader>
-        <Link to="/" className="qa-brand" title="All the projects">{app_name}</Link>
+        <Link to="/" className="qa-brand" title="All the projects"><Brand/></Link>
         <span className="qa-header-actions">
           <WhatsNewButton via="sidebar"/>
           <ThemeButton/>

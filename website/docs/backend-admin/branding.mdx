@@ -1,31 +1,62 @@
 ---
 id: branding
-sidebar_label: Name and footer
-title: Your server's name and footer
-description: "Call your QA-Board server by another name, e.g. a managed service's, and write the line at the bottom of its pages."
+sidebar_label: Name, logo and footer
+title: Your server's name, logo and footer
+description: "Give your QA-Board server a name, a logo and a footer that tell it apart, e.g. when you run it as a service for other teams or companies, and point its help links to you."
 ---
-A server can go by another name than QA-Board, e.g. when you run it as a service for other teams or companies, and
-say what you want at the bottom of its pages. Set both in **Admin → Settings → Web app**, or in the server's
-environment.
+When you run QA-Board for others, as a service for other teams or a managed offering, your users should tell at a
+glance which server they're on and who to ask for help. Set these in **Admin → Settings → Web app**, or in the
+server's environment.
 
 | Setting | Variable | What it changes |
 |---|---|---|
 | `web.app_name` | `QABOARD_APP_NAME` | The name in the navigation bar, the browser tabs, the sign-in, setup and error pages, and the emails' subjects and sender. At most 40 characters. |
+| `web.logo_url` | `QABOARD_LOGO_URL` | A square image before the name in the navigation bar, and the browser tab's icon. |
 | `web.footer` | `QABOARD_FOOTER` | The line at the bottom of every page. Write links as `[label](https://...)`: only web pages and `mailto:` links. |
 
 ```bash
-QABOARD_APP_NAME="QA Marks"
-QABOARD_FOOTER="© Acme · [Terms](https://example.com/terms) · [Privacy](https://example.com/privacy)"
+QABOARD_APP_NAME="QA-Board"
+QABOARD_LOGO_URL="https://example.com/logo.png"
+QABOARD_FOOTER="Hosted by Acme · [Status](https://status.example.com) · [Terms](https://example.com/terms)"
 ```
 
+A value set in the environment can't be changed in **Admin → Settings**: that's how an operator keeps the branding
+of the servers they host, while their admins manage the rest.
+
+## Keep the name, or use your own
+Most managed services keep the product's name and say who runs it: keep `web.app_name` as QA-Board, and write
+"Hosted by Acme" in the footer, next to links to your status page and terms. Use your own name when you sell the
+service under it, or when people use several servers and must tell them apart.
+
 With the name QA-Board, the footer credits the open-source project unless you write another one. With another name,
-it shows nothing until you write one, and the footer's last link reads **Built on QA-Board**.
+it shows nothing until you write one. The footer always links to QA-Board on GitHub.
+
+## The logo
+Use a square image, at least 32 pixels wide: a PNG, an SVG, a JPEG, a GIF, a WebP or an ICO. It can be:
+- a URL, e.g. `https://example.com/logo.png`,
+- a path on this server, e.g. a file under `/s/`,
+- a `data:image/png;base64,...` URL of an image under 150 KB, so it needs no hosting.
+
+The tab's icon shows the status of the runs with a dot. Browsers only let the web app draw that dot on a logo from
+this server, from a `data:` URL, or from a host that allows CORS: from other hosts, the tab shows the logo without a
+dot.
+
+## Point help to you
+Besides the name, set where your users get help, so that they reach you rather than the open-source project:
+
+| Setting | Variable | Set it to |
+|---|---|---|
+| `web.support_url` | `QABOARD_SUPPORT_URL` | Your support page or a `mailto:` link: error pages' **Report the problem**, the cheat sheet and the feedback links. It defaults to QA-Board's GitHub issues. |
+| `web.docs_root` | `QABOARD_DOCS_ROOT` | Your docs, if you write your own. By default the docs served by your server, which match its version. |
+| `email.from`, `email.reply_to` | `QABOARD_EMAIL_FROM`, `QABOARD_EMAIL_REPLY_TO` | Your sender and your support address, for the emails the server sends. |
+| `auth.login_hint` | `QABOARD_LOGIN_HINT` | Which credentials to use, shown when signing in fails. |
+| `web.maintainers_contact` | `QABOARD_MAINTAINERS_CONTACT` | `dismissed`, so that **Admin → Overview** doesn't offer your admins to write to QA-Board's maintainers. |
 
 <details>
 <summary>What still says QA-Board</summary>
 
 - The docs, the release notes in **What's new**, and the help texts that explain how QA-Board works.
 - The `qa` command line and its messages, and the `qaboard` Python package.
-- The browser's title and the installed app's name for the split second before the web app loads, and the favicon.
+- The browser tab's title and icon for the split second before the web app loads.
 
 </details>

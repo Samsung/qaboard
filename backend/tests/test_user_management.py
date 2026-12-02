@@ -104,6 +104,11 @@ def test_app_name_and_footer(no_database, monkeypatch):
   for bad in ('[x](javascript:alert(1))', '[x](/relative)', 'x' * 501):
     with pytest.raises(ValueError):
       settings.validate('web.footer', bad)
+  for good in ('https://acme.example/logo.png', '/s/branding/logo.svg', 'data:image/png;base64,iVBORw0KGgo='):
+    assert settings.validate('web.logo_url', good) == good
+  for bad in ('javascript:alert(1)', '//evil.example/x.png', 'data:text/html;base64,PGI+', 'data:image/png;base64,' + 'A' * 200_000):
+    with pytest.raises(ValueError):
+      settings.validate('web.logo_url', bad)
   for bad in ('', 'a' * 41, 'QA<b>', 'two\nlines'):
     with pytest.raises(ValueError):
       settings.validate('web.app_name', bad)

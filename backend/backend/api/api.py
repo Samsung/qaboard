@@ -111,6 +111,8 @@ def get_site_config():
         "git_hosts": git_hosts.public(),
         # What users see this server called, e.g. a managed service's name: the docs still say QA-Board
         "app_name": app_name(),
+        # An image for the navigation bar and the tabs' icon, or null
+        "logo_url": setting('web.logo_url'),
         # The line at the bottom of the pages, with [label](url) links. null: none
         "footer": setting('web.footer'),
         # Where users report issues

@@ -122,7 +122,7 @@ GROUPS = [
   Group('git', "Git hosts", "git-repo", "Where the projects' repositories live: QA-Board clones them, receives their push webhooks, shows their avatars and CI statuses.", "/docs/backend-admin/git-hosts"),
   Group('jenkins', "Jenkins", "build", "The Jenkins servers that QA-Board starts builds on, for projects' integrations.", "/docs/triggering-third-party-tools#trigger-jenkins-builds"),
   Group('email', "Email", "envelope", "How QA-Board sends emails: to users when their batches end, and to admins when scheduled jobs fail.", "/docs/deploy#emails"),
-  Group('web_app', "Web app", "application", "What the web app shows users: its name and footer, where they get help, the docs, avatars, install instructions."),
+  Group('web_app', "Web app", "application", "What the web app shows users: its name, logo and footer, where they get help, the docs, avatars, install instructions."),
   Group('analytics', "Usage analytics", "timeline-line-chart", "What QA-Board records about how people use it (Admin → Usage).", "/docs/backend-admin/usage-analytics"),
   Group('storage', "Storage and performance", "database", "Where exports go, and caches and shortcuts for large projects.", "/docs/backend-admin/storage"),
   Group('security', "Security", "shield", "Encryption of the secrets stored here, cross-origin requests, and the audit log.", "/docs/backend-admin/settings#secrets-and-the-encryption-key"),
@@ -254,6 +254,22 @@ def _check_footer(value):
 
 # The open-source project's footer, on servers that use its name
 CREDITS = "Made with ❤️ at Samsung · [Apache License 2.0](https://github.com/Samsung/qaboard/blob/master/LICENSE)"
+
+
+LOGO_DATA = re.compile(r'data:image/(png|jpeg|gif|webp|svg\+xml|x-icon|vnd\.microsoft\.icon);base64,[A-Za-z0-9+/=]+')
+
+
+def _check_logo(value):
+  if value.startswith('data:'):
+    if len(value) > 200_000:
+      raise ValueError("is too big: use an image under 150 KB, or a URL")
+    if not LOGO_DATA.fullmatch(value):
+      raise ValueError("must be a data:image/...;base64, URL of a PNG, SVG, JPEG, GIF, WebP or ICO image")
+  elif value.startswith('/'):
+    if value.startswith('//') or any(c.isspace() for c in value):
+      raise ValueError("must be a path on this server, e.g. /s/branding/logo.png")
+  else:
+    _check_url(value, ('https', 'http'), "a URL, a path on this server or a data:image/ URL")
 
 
 def app_name() -> str:
@@ -498,6 +514,12 @@ DEFINITIONS = {
   'web.app_name': Definition(
     "What users see this server called: the navigation bar, the tabs' titles, the sign-in page and the emails. The docs still say QA-Board.",
     DEFAULT_APP_NAME, str, env='QABOARD_APP_NAME', label="Name", group='web_app', placeholder="QA Marks", check=_check_app_name,
+    docs="/docs/backend-admin/branding",
+  ),
+  'web.logo_url': Definition(
+    "A square image shown before the name in the navigation bar, and as the browsers' tab icon: a URL, a path on this server, or a data:image/...;base64, URL. The tabs' status dots need it from this server, a data: URL, or a host that allows CORS.",
+    None, str, env='QABOARD_LOGO_URL', nullable=True, label="Logo", group='web_app', check=_check_logo,
+    placeholder="https://example.com/logo.png", default_text="QA-Board's icon, and no logo in the navigation bar.",
     docs="/docs/backend-admin/branding",
   ),
   'web.footer': Definition(

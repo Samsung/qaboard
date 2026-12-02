@@ -17,7 +17,7 @@ import { ThemeButton } from "./ThemeButton";
 import Footer from "./Footer";
 import EmptyLoading from "./EmptyLoading";
 import { useAppPageTitle } from "../pageTitle";
-import { useAppName } from "../hooks";
+import { Brand } from "./Brand";
 
 
 // On narrow screens the bar's groups wrap on several rows instead of overflowing the page.
@@ -76,11 +76,10 @@ const nav_link_style = { color: '#fff' };
 // `tab_title`: what the browser's tab says before the title, e.g. the tab selected: "Profile · Settings · QA-Board"
 export const PageShell = ({ title, tab_title, description, wide = false, account = true, children }) => {
   useAppPageTitle(tab_title, title);
-  const app_name = useAppName();
   return <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--qa-background)', minWidth: 0 }}>
   <WrappingNavbar className={Classes.DARK}>
     <NavbarGroup align={Alignment.LEFT}>
-      <NavbarHeading><Link to="/" style={{ ...nav_link_style, fontWeight: 'bold' }}>{app_name}</Link></NavbarHeading>
+      <NavbarHeading><Link to="/" style={{ ...nav_link_style, fontWeight: 'bold' }}><Brand/></Link></NavbarHeading>
       <NavbarDivider/>
       <Link to="/" className={`${Classes.BUTTON} ${Classes.MINIMAL}`} style={nav_link_style}>
         <Icon icon="projects" color="#fff"/><span className={Classes.BUTTON_TEXT}>Projects</span>

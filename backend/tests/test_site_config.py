@@ -138,4 +138,4 @@ def test_app_name_and_footer(dummy_app, reload_config, monkeypatch):
   monkeypatch.setattr(api, 'setting', lambda key: '© Acme' if key == 'web.footer' else None)
   with dummy_app.test_request_context('/api/v1/config'):
     config = api.get_site_config().get_json()
-  assert config['app_name'] == 'QA Marks' and config['footer'] == '© Acme'
+  assert config['app_name'] == 'QA Marks' and config['footer'] == '© Acme' and config['logo_url'] is None
