@@ -80,4 +80,7 @@ install_stdout()
 # Counts runs and the pool's connections, for Prometheus (backend/monitoring.py)
 from .monitoring import install_database
 install_database(engine)
+# The Inputs page's live filter: its list of hidden inputs is computed again when runs are deleted or restored
+from .input_catalog import watch_live_runs
+watch_live_runs()
 Base.query = db_session.query_property()
