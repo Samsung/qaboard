@@ -23,7 +23,11 @@ Each `actions.*` setting also has an environment variable (`QABOARD_ACTIONS_REST
 them there when the choice must not change from a web page, as for [every setting](/docs/backend-admin/settings#where-a-value-comes-from).
 
 ## What users see
-A request for an action that is off answers `403` with what to do instead, and nothing starts:
+The web app doesn't offer what is off: the integrations' buttons that start CI jobs or send webhooks are greyed
+out and say why, links stop being checked through the server, and a commit whose artifacts are missing says how to
+send them again instead of offering to restore them.
+
+For scripts, a request for an action that is off answers `403` with what to do instead, and nothing starts:
 
 ```json
 {

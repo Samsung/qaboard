@@ -205,10 +205,13 @@ def commit_artifacts_info(ci_commit):
     # after a while, redo/tuning ask the CI again
     "recreating": recreate_artifacts.in_progress(ci_commit.data.get('artifacts_recreation')),
     "deletion": dict_or_none(ci_commit.data.get('artifacts_deleted')),
+    # why the server won't bring them back, for users, when its admins turned that off (server_actions.py)
+    "restore_refused": None,
   }
   # the configuration comes from unauthenticated API calls: it must never break the commit page
   try:
     settings = ci_commit.recreate_artifacts_settings
+    info["restore_refused"] = (recreate_artifacts.refused(settings) or {}).get("message")
     if settings:
       info["recreate_errors"] = recreate_artifacts.validate(settings, recreate_artifacts.template_variables(ci_commit))
       info["recreate"] = recreate_artifacts.describe(settings)

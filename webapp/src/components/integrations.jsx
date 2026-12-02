@@ -19,6 +19,7 @@ import { image_url } from '../git';
 import { useSiteConfig } from '../hooks';
 import { integration_key } from '../useIntegrationStatuses';
 import { NavDisclosure, NavDivider, NavItem, NavLink, NavList, NavPanelList } from './SiderNav';
+import { action_off, integration_action, off_hints } from "../serverActions";
 
   
 // TODO:
@@ -174,7 +175,10 @@ const IntegrationsMenus = props => {
     let first_loading = !!status && (status.loading && !status.is_loaded);
     let trigger_loading = !!status && (status.loading && status.triggered);
     let has_error = !!status && !!status.error
-    let disabled = !integration.src && (integration.disabled || first_loading || (has_error && !integration.allow_failed) || trigger_loading);
+    // what the admins turned off isn't offered (serverActions.js)
+    const off_action = integration_action(integration);
+    const off = !!off_action && action_off(site_config, off_action);
+    let disabled = off || (!integration.src && (integration.disabled || first_loading || (has_error && !integration.allow_failed) || trigger_loading));
 
     // TODO: always show the JobTag if "status.data" has some info
     if (integration.gitlabCI || integration.githubActions || integration.jenkins) {
@@ -189,7 +193,7 @@ const IntegrationsMenus = props => {
         <NavLink
           shouldDismissPopover={false}
           icon={has_run ? 'repeat' : 'play'}
-          htmlTitle={has_run ? "Run the job again" : "Start the job"}
+          htmlTitle={off ? off_hints[off_action] : has_run ? "Run the job again" : "Start the job"}
           {...menu_item_props(integration)}
           label={undefined}
           onClick={triggerIntegration(integration, entry_key)}
@@ -225,6 +229,7 @@ const IntegrationsMenus = props => {
       shouldDismissPopover={!!integration.href}
       {...menu_item_props(integration)}
       disabled={disabled}
+      htmlTitle={off ? off_hints[off_action] : undefined}
       icon={badge || integration.icon}
       // the badge is its icon: hidden from screen readers
       aria-label={badge && !integration.text ? (integration.alt || entry_key) : undefined}

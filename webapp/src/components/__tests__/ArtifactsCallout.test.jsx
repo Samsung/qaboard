@@ -82,4 +82,13 @@ describe('ArtifactsCallout', () => {
     render(<ArtifactsCallout deleted artifacts={{ok: false, problems: [], recreate: 'a webhook to ci', recreate_errors: ['Unknown variable ${commit.sha}.']}} />)
     expect(screen.getByText(/Unknown variable/)).toBeInTheDocument()
   })
+
+  it("says what to do instead when the server's admins turned restoring off", () => {
+    const refused = "This QA-Board server doesn't restore artifacts from the source code: its administrators turned it off. Send them again from CI or a checkout of the commit with `qa save-artifacts`."
+    const onRestore = vi.fn()
+    render(<ArtifactsCallout deleted artifacts={{ok: false, exists: true, problems: [], restore_refused: refused}} onRestore={onRestore} />)
+    expect(screen.getByText(refused)).toBeInTheDocument()
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.queryByText(/QA-Board can restore the files/)).toBeNull()
+  })
 })
