@@ -96,7 +96,7 @@ def test_unreachable_folders_are_shown_again_once_back(tmp_path, monkeypatch):
   usb = tmp_path / 'usb'
   usb.mkdir()
   rows = [{"folder": str(usb), "since": None, "checked_at": None}, {"folder": str(tmp_path / 'gone'), "since": None, "checked_at": None}]
-  monkeypatch.setattr(input_files, 'known_unreachable', lambda: rows)
+  monkeypatch.setattr(input_files, 'known_unreachable', lambda cached=False: rows)
   monkeypatch.setattr(input_files, '_rechecked', {})
   assert input_files.unreachable_folders() == [str(usb), str(tmp_path / 'gone')]
   (usb / '1.raw').write_bytes(b'raw')
