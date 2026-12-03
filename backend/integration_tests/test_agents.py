@@ -195,3 +195,21 @@ def test_servers_that_start_batches_give_none_to_agents(team, client, make_clien
   monkeypatch.setenv('QABOARD_TUNING_RUNNER', 'kubernetes')
   refused = client.post('/api/v1/agents/claim', json={}, headers=headers)
   assert refused.status_code == 409 and refused.get_json()["reason"] == 'agents_disabled'
+
+
+def test_the_web_apps_form_works_without_the_commits_files(team, client, make_client):
+  """With an agent, the form doesn't need artifacts: people type batch names, tests are found when the batch runs"""
+  def listing(who):
+    tests = who.post('/api/v1/tests/group', query_string={"project": PROJECT, "name": "images", "commit": SHA}, json={"groups": ["extra-batches"]})
+    batches = who.post('/api/v1/tests/batches', query_string={"project": PROJECT, "commit": SHA}, json={"groups": ["extra-batches"]})
+    commit = who.get(f'/api/v1/commit/{SHA}', query_string={"project": PROJECT})
+    return tests.get_json(), batches.get_json(), commit.get_json()["artifacts"]
+  tests, batches, artifacts = listing(team['bob'])
+  assert not tests.get("unlisted") and not batches.get("agents") and artifacts["not_needed"] is False
+  agent_for(team['alice'], PROJECT, make_client)
+  tests, batches, artifacts = listing(team['bob'])
+  assert tests == {"tests": [], "unlisted": True, "files": [], "definitions": [], "warnings": []}
+  assert batches == {"batches": [], "files": [], "warnings": [], "agents": True}
+  assert artifacts["not_needed"] is True
+  # who can't act in the project learns nothing
+  assert team['dave'].post('/api/v1/tests/group', query_string={"project": PROJECT, "name": "images"}, json={"groups": []}).status_code in (401, 403)

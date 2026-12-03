@@ -38,6 +38,7 @@ import { ScriptPlugin } from "./plugins/ScriptPlugin";
 import { humanFileSize, file_options as file_options_list, bit_accuracy_url_defaults } from "./viewers/bit_accuracy/utils";
 import { project_web_url } from "./utils";
 import { errorStatus, errorTitle, isRetryable } from "./api/http";
+import { useAgents } from "./agents";
 import { reference_branch_of, without_qaboard_yaml } from "./defaults";
 import { blob_url } from "./git";
 import { SHARED_BATCHES_FILE } from "./components/tuning/availableTests";
@@ -144,6 +145,7 @@ const CiCommitResults = () => {
   const { new_project, ref_project, new_commit_id, ref_commit_id, filter_batch_new, filter_batch_ref } = selected;
   const { available_metrics } = metrics;
   const { docs_root } = useSiteConfig();
+  const { has_agents } = useAgents(project);
   const user = useUser();
   const refreshCommit = useRefreshCommit();
   const setMetricsView = usePrefsStore(state => state.setMetricsView);
@@ -539,7 +541,8 @@ const CiCommitResults = () => {
 
             {views.includes('tuning') && <ViewSection>
               <ViewTitle title="Run Tests / Tuning"/>
-              {Object.keys(config.artifacts || {}).length === 0
+              {/* an agent of the project runs batches from its own copy of the repository: no artifacts needed */}
+              {Object.keys(config.artifacts || {}).length === 0 && !has_agents
                 ? <NonIdealState
                     icon="heatmap"
                     title="Running tests from the web app needs build artifacts"

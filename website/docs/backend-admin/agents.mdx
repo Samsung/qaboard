@@ -5,8 +5,8 @@ sidebar_label: Agents
 description: Let people ask QA-Board for batches when the server doesn't reach your compute - a qa agent on your machine asks for the work and runs it.
 ---
 
-People ask QA-Board to run batches on a commit: `qa batch --commit`, and the web app's **Run Tests**. Something must
-run them. When the server sits next to your compute, it starts them itself
+People ask QA-Board to run batches on a commit: the web app's **Run Tests / Tuning**, and `qa batch --commit`.
+Something must run them. When the server sits next to your compute, it starts them itself
 ([runners](/docs/backend-admin/runners)). When it doesn't (your machines are behind a firewall, or the server is
 shared by teams that each have their own), start an **agent**:
 
@@ -22,8 +22,9 @@ machine, and holds no credentials to it. It works like the self-hosted runners o
 A first version. Agents serve servers that start no batches themselves (`QABOARD_TUNING_RUNNER` not set), and run
 batches with or without tuning values, one at a time.
 
-- **Batches are started with `qa batch --commit <commit> --label <name> <batches>`**, from anyone's terminal. The
-  web app's **Run Tests** form doesn't start them yet: it still asks for the commit's artifacts on the server.
+- People start batches from the web app's **Run Tests / Tuning** form, or with
+  `qa batch --commit <commit> --label <name> <batches>`. In the form they type the batches' names: the server doesn't
+  have the commit's batch files, so it lists neither the batches nor their tests.
 - Not yet: `qa optimize`, redoing runs, stopping a batch before its runs end.
 :::
 
@@ -68,7 +69,8 @@ qa agent run --repos 'github.com/acme/*'
 
 `--repos` lists the repositories whose code the agent runs, as `host/path` with wildcards. Repeat it for several.
 
-Anyone who may start batches in the project can now run one on a pushed commit, from their own terminal:
+Anyone who may start batches in the project can now run one on a pushed commit: from the commit's
+**Run Tests / Tuning** page, which says that an agent runs it, or from their own terminal:
 
 ```bash
 qa --label night-tuning batch --commit 3f2a9c1 --tuning-search '{"threshold": [1, 2, 4]}' images

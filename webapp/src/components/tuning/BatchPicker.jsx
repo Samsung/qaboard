@@ -288,7 +288,9 @@ export const BatchPicker = ({ project, commit, value, onChange, tests, available
       return { name, state: 'pattern', changed: is_changed, names, meta: data ? plural(names.length, 'batch', 'batches') : 'pattern' };
     }
     // until the list is there, we don't say the chosen batch is unknown
-    return { name, changed: is_changed, state: is_changed ? 'changed' : data ? 'unknown' : 'known', meta: is_changed || !data ? '' : 'not in the batch files' };
+    // nor with agents (`data.agents`): they read the commit's batch files, which the server doesn't have
+    const listed = !!data && !data.agents;
+    return { name, changed: is_changed, state: is_changed ? 'changed' : listed ? 'unknown' : 'known', meta: is_changed || !listed ? '' : 'not in the batch files' };
   });
   // a typo: the name people likely meant
   const guesses = chips.filter(item => item.state === 'unknown')
@@ -521,17 +523,20 @@ export const BatchPicker = ({ project, commit, value, onChange, tests, available
             <span className={Classes.TEXT_MUTED}>Did you mean</span>{' '}
             <Button variant="minimal" size="small" intent={Intent.PRIMARY} onClick={() => onChange(format_selection(selected.map(n => n === name ? guess : n)))}><span className="qa-batches-name">{guess}</span>?</Button>
           </span>)}
-          <span className="qa-batches-summary-actions">
+          {/* with agents (`data.agents`), batches are the commit's own: nothing to edit or send from here */}
+          {!data?.agents && <span className="qa-batches-summary-actions">
             {onChangeForThisRun && selected.length > 0 && <Tooltip content="Change the inputs or configurations of the chosen batches for this run only: the batch files stay as they are" hoverOpenDelay={300}>
               <Button variant="minimal" size="small" icon="annotation" text="Change for this run" disabled={!is_logged} onClick={onChangeForThisRun} data-testid="batch-change-for-this-run" style={{ whiteSpace: "nowrap" }}/>
             </Tooltip>}
             <Button variant="minimal" size="small" icon="edit" text="Edit batch files" disabled={!is_logged} onClick={() => edit()} data-testid="batch-edit" style={{ whiteSpace: "nowrap" }}/>
-          </span>
+          </span>}
         </div>
 
         {selected.length > 0 && error && <Tag icon="warning-sign" intent={Intent.DANGER} multiline style={{ marginTop: 6 }}>{error}</Tag>}
         {selected.length > 0 && !error && listed.length === 0 && !loading && <div style={{ marginTop: 6 }}>
-          {group_info.unlisted && <p className={Classes.TEXT_MUTED} style={{ marginTop: 0 }}>QA-Board can't list these tests here: they are found by the project's code when the batch runs.</p>}
+          {group_info.unlisted && <p className={Classes.TEXT_MUTED} style={{ marginTop: 0 }}>{data?.agents
+            ? "An agent of the project runs the batch from its own copy of the repository: type the names of batches defined in the commit's batch files. The tests are found when it runs."
+            : "QA-Board can't list these tests here: they are found by the project's code when the batch runs."}</p>}
           {/* why, where people look for the tests */}
           <BatchWarnings warnings={group_info.warnings} title={group_info.unlisted ? 'Check the batch files' : 'Why the batch has no tests'}/>
           {!group_info.unlisted && <BatchDefinitions definitions={group_info.definitions} context={files_context} style={{ marginTop: 8 }}/>}
