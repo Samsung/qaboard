@@ -99,6 +99,7 @@ GATES = {
   'recreate_artifacts.py:_trigger_webhook': 'webhooks',
   'api/integrations.py:gitlab_play_manual_job': 'ci_jobs',
   'api/integrations.py:github_workflow_dispatch': 'ci_jobs',
+  'agent_dispatch.py:dispatch': 'ci_jobs',
   'api/integrations.py:trigger_jenkins_build': 'ci_jobs',
   'api/integrations.py:proxy_webook': 'webhooks',
   'api/tasks.py:task_celery': 'ssh_sessions',

@@ -40,7 +40,7 @@ from ..submissions import submission_request, history_entry
 from ..artifacts import ArtifactsUnavailable, EXIT_TRAP, cd_lines, runner_unsupported
 from ..server_runner import server_runner, runs_in_server, refusal as runner_refusal, DOCS
 from ..runner_jobs import driver_without_storage
-from .. import tokens, agents
+from .. import tokens, agents, agent_dispatch
 from ..audit import audit, capped, fingerprint, update_meta
 from ..notifications.batches import request_batch_notification, cancel_batch_notification
 from .auth import login_required, reads_only, require_project_access, is_authorized_user, forbidden_project
@@ -1482,6 +1482,8 @@ def check_agent_request(project_id, data):
     names, _ = selected_batches(data)
     online = [a['name'] for a in agents.serving(project_id) if a['online']]
     warnings = [f"An agent of the project runs it ({', '.join(online[:3])}), from its own copy of the repository: the batches are the commit's."] if online else []
+    if not online and not errors and (ci := agent_dispatch.available(project_id)):
+        warnings = [f"A CI job runs it: QA-Board starts the workflow {ci['workflow']} of {ci['repo']}, which takes the time a job takes to start there. The batches are the commit's."]
     return {"errors": errors, "warnings": warnings, "artifacts": {"ok": True}, "batches": names, "definitions": [], "agents": online}
 
 
@@ -1512,7 +1514,7 @@ def start_with_agent(ci_commit, data, user):
     }
     record_submission(batch, submission)
     db_session.add(batch)
-    agents.create_request(ci_commit, batch, data, g.actor.user, command_id)
+    batch_request = agents.create_request(ci_commit, batch, data, g.actor.user, command_id)
     audit('batch.start', 'batch', batch.id, batch.label, project_id=ci_commit.project_id, meta={
         "commit": ci_commit.hexsha, "batch_label": str(data['batch_label']), "runner": "agent",
         "search_type": data['tuning_search'].get('search_type'), "command_id": command_id,
@@ -1520,6 +1522,18 @@ def start_with_agent(ci_commit, data, user):
         **fingerprint(data['tuning_search']), "status": "waiting",
     })
     db_session.commit()
+    if not check["agents"]:
+        # no agent is online: the project's CI workflow is the agent, started for this batch
+        problem = agent_dispatch.dispatch(batch_request)
+        if problem:
+            agents.end(batch_request, agents.FAILED, problem)
+            db_session.commit()
+            return jsonify({"error": problem, "errors": [problem], "warnings": []}), 502
+        ci = agent_dispatch.describe(agent_dispatch.for_project(ci_commit.project_id))
+        workflow = f"{ci['workflow']} of {ci['repo']}"
+        batch_request.request = {**batch_request.request, "dispatched": workflow}
+        agents._update_submission(batch_request, dispatched=workflow)
+        db_session.commit()
     # (who runs it was said when the request was checked)
     return jsonify({"cmd": "agent", "stdout": "OK", "submission": submission, "warning": None})
 

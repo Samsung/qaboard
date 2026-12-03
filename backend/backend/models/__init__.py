@@ -26,4 +26,5 @@ from .OAuth import *
 from .Bucket import *
 from .Quota import *
 from .BatchRequest import *
+from .AgentDispatch import *
 from .InputMetadata import *
