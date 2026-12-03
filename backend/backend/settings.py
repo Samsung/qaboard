@@ -370,6 +370,21 @@ DEFINITIONS = {
     'token', str, env='QABOARD_INGEST_AUTH', choices=('off', 'warn', 'token'),
     label="Authenticate results sent by qa", group='tokens', docs="/docs/backend-admin/user-management#results-sent-by-qa",
   ),
+  'limits.requests_per_minute': Definition(
+    "The most API requests a person sends per minute, with all their tokens and sessions (anonymous clients: per address). More are answered 429 with when to try again: qa and the web app wait. Admins aren't limited, nor the files nginx serves. A page of the web app is tens of requests, a batch's runs send several each per minute: start from 1000. 0: no limit.",
+    0, int, env='QABOARD_LIMIT_REQUESTS_PER_MINUTE', minimum=0, label="Requests per person and minute", group='access', unit='requests',
+    docs="/docs/backend-admin/project-access#limits",
+  ),
+  'limits.runs_per_day': Definition(
+    "The most new runs a project creates per day (UTC). More are refused until the next day; runs that exist are still updated. 0: no limit.",
+    0, int, env='QABOARD_LIMIT_RUNS_PER_DAY', minimum=0, label="New runs per project and day", group='access', unit='runs',
+    docs="/docs/backend-admin/project-access#limits",
+  ),
+  'limits.projects_per_namespace': Definition(
+    "The most projects a namespace has, sub-projects included: beyond, only admins create projects in it. 0: no limit.",
+    0, int, env='QABOARD_LIMIT_PROJECTS_PER_NAMESPACE', minimum=0, label="Projects per namespace", group='access', unit='projects',
+    docs="/docs/backend-admin/project-access#limits",
+  ),
   'inputs.shared_by': Definition(
     "Who shares an input (a file runs use), its metadata and the list of its runs: \"server\", every project that names the same path (the default: one storage that everyone shares); \"namespace\", the projects of a namespace only, for servers whose namespaces belong to different organizations. Inputs in a repository are then their repository's. With \"namespace\", results always need a token. Choose when you set up a server: it can't change once the server has inputs.",
     'server', str, env='QABOARD_INPUTS_SHARED_BY', choices=('server', 'namespace'),
@@ -628,6 +643,11 @@ DEFINITIONS = {
     "What happens when a run's files would go over a storage quota: \"report\" only shows who is over, to try limits before they bite; \"enforce\" refuses the files (the run continues, without them). Quotas are set in Admin → Storage and in projects' Admin → Storage.",
     'report', str, env='QABOARD_STORAGE_QUOTA_MODE', choices=('report', 'enforce'),
     label="Storage quotas", group='storage', docs="/docs/backend-admin/storage-quotas",
+  ),
+  'storage.quota_emails': Definition(
+    "Email those who can act when a storage quota is nearly full (storage.quota_warn_at), and when it is full: a project's owners for its quota, each person for their own, the owners of a group of projects for its quota, else the admins. Once per level, after each computation of the storage usage. Needs emails (Admin → Settings → Email).",
+    True, bool, env='QABOARD_STORAGE_QUOTA_EMAILS', parse_env=env_flag,
+    label="Email when a storage quota fills", group='storage', docs="/docs/backend-admin/storage-quotas#emails",
   ),
   'storage.quota_warn_at': Definition(
     "From how full a storage quota is shown as nearly full, to those it limits and those who can raise it.",

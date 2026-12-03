@@ -58,6 +58,7 @@ class Reason:
   # --- projects (backend/backend/projects.py): 403s with a `hint` that says what to do ---
   PROJECT_CREATE_DENIED = 'project_create_denied'              # the project doesn't exist, and projects.create doesn't let the sender create it
   PROJECT_ARCHIVED = 'project_archived'                        # the project is archived: it takes no new results
+  RATE_LIMITED = 'rate_limited'                                # 429: the project created its runs of the day (limits.runs_per_day), with `limit`, `retry_after`
   # --- the run or the project can't send files ---
   UPLOADS_DISABLED = 'uploads_disabled'                        # the server takes no files (QABOARD_UPLOAD_ROOT), or not this project's
   UPLOADS_UNSUPPORTED_PROJECT = 'uploads_unsupported_project'  # the project has a folder named like the server's runs folder
@@ -95,6 +96,8 @@ class Reason:
 
 # Refusals whose fix the server says (`hint`), e.g. whom to ask to create the project: qa shows it as is
 SERVER_HINTED_REFUSALS = (Reason.PROJECT_CREATE_DENIED, Reason.PROJECT_ARCHIVED)
+# Refusals that say it all in their error: nothing to fix on the sender's side
+SERVER_LIMITS = (Reason.RATE_LIMITED,)
 # Why the server refuses runs that send their files, and what to do about it (qa run, start_run(), qa upload)
 UPLOAD_REFUSALS = (Reason.UPLOADS_DISABLED, Reason.UPLOADS_UNSUPPORTED_PROJECT, Reason.INVALID_RUN)
 # Why the server takes no more file of a run: the uploader stops asking (qaboard/upload.py)

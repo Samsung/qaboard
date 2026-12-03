@@ -85,6 +85,11 @@ batch, it isn't a reservation system.
 - the usage refresh the jobs worker already ran: one more `EXISTS` per run on the buckets' URLs, one `DELETE` on
   `storage_admissions` (a row per running run), two more columns.
 
+### Emails when a quota fills
+`backend/quota_alerts.py`, after each storage usage job: projects' quotas to their owners, people's to themselves,
+groups' to their owners, else admins; once at `storage.quota_warn_at`, once when full, again only after the usage
+went back under the level (`quota_alerts` keeps what was sent). Members' quotas send nothing.
+
 ## 5. Costs
 An estimate: `bytes × price`. The price is what people tell us, per TB per month: `storage.price_per_tb_month` for
 the server's storage, `price_per_tb_month` on each bucket (the form suggests list prices). We don't ask buckets:

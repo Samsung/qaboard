@@ -56,6 +56,12 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   kinder. No dynamic client registration (RFC 7591) yet: MCP clients that require it can't connect. [M, API]
 
 ## Backend
+- Limits (`backend/limits.py`): new runs per project and day are counted when a run is created, before its commit:
+  a request that fails afterwards still counts. Without Redis each process counts on its own (the limit is looser).
+  Requests are counted per person in fixed minutes (twice the limit can pass across two minutes), anonymous
+  clients per address (people behind one address share it; `QABOARD_TRUSTED_PROXY_HOPS` must be right behind an
+  ingress), and a run's file uploads count like any request: a batch of many small files waits. Nothing limits
+  accounts per client. The web app shows no usage of these limits. [M, behaviour]
 
 - **celery is held at 5.6** in backend/uv.lock, with kombu, amqp, billiard and click-repl: 5.7 still pulls
   python-dateutil back to 2.9 (checked November 24). Retry `uv lock --upgrade-package celery` when its constraints
@@ -619,7 +625,9 @@ Design and what isn't there: `docs/design/storage-quotas.md` §6. Known when it 
   rebuild of `storage_usage`, not at the upgrade.
 - **Usage by group reads `storage_usage` with `LIKE 'team/%'`**: no index serves it. It is cached a minute per
   process and only runs when a group has a limit; on a table of millions of rows, measure it. [S]
-- **No notification when a quota fills**, no Prometheus metric: people must look. [M]
+- **Emails when a quota fills** (`backend/quota_alerts.py`) are sent after the storage usage job only (not when a
+  running run fills it), for the 500 biggest projects and people, not for members' quotas, and to the users who
+  own a project (groups with the owner role aren't expanded). No Prometheus metric. [S]
 - **The admin page lists the 500 biggest projects and people**, without search or paging. [S]
 - **Requests aren't in Admin → Access requests' badge**: admins see them in Admin → Storage only. [S]
 - **Cost estimates are one price times bytes**: storage classes, lifecycle and egress are ignored; list prices in the

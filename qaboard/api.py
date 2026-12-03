@@ -105,7 +105,7 @@ def print_auth_error(r, message="Failed to update QA-Board", ingest=False):
 
 # Why a server doesn't take the results of runs that would send it their files (backend/api/outputs.py)
 
-from .conventions import UPLOAD_FIX, UPLOAD_REFUSALS, SERVER_HINTED_REFUSALS  # noqa: E402 (shared with qaboard/active_run.py)
+from .conventions import UPLOAD_FIX, UPLOAD_REFUSALS, SERVER_HINTED_REFUSALS, SERVER_LIMITS  # noqa: E402 (shared with qaboard/active_run.py)
 
 
 def print_upload_refusal(r) -> bool:
@@ -129,6 +129,25 @@ def print_upload_refusal(r) -> bool:
     from .config import is_ci
     # in CI, exit_if_results_refused says what to do, at the end
     warning(f"QA-Board refused the results: {body.get('error')}", hint=None if is_ci else UPLOAD_FIX)
+  return True
+
+
+def print_limit_refusal(r) -> bool:
+  """
+  The server takes no more new runs of the project today (its administrators' limit, backend/limits.py): says it
+  once, a batch would say it for each run. Returns whether it did. Nothing to fix here: not a failure of the CI.
+  """
+  if r.status_code != 429:
+    return False
+  try:
+    body = r.json()
+  except ValueError:
+    return False
+  if not isinstance(body, dict) or body.get('reason') not in SERVER_LIMITS:
+    return False
+  if first_time(f"{body['reason']}: {body.get('error')}"):
+    from .ui import warning
+    warning(f"QA-Board refused the results: {body.get('error')}")
   return True
 
 
@@ -294,7 +313,7 @@ def notify_qa_database(object_type='output', **kwargs):
     print_server_warning(r)
     if print_auth_error(r, "QA-Board refused the results", ingest=True):
       return None
-    if print_upload_refusal(r):
+    if print_upload_refusal(r) or print_limit_refusal(r):
       return None
     r.raise_for_status()
     try:

@@ -33,3 +33,13 @@ def run(params: dict, report: Reporter):
     report.add(rows=rows)
     report.set(resume={"batch_id": start}, batches_done=min(start, end))
   report.log(f"{report.progress.get('rows', 0)} batches and users with runs")
+  # the numbers are fresh: who nears or reached a storage quota is emailed, once (backend/quota_alerts.py)
+  try:
+    from .. import quota_alerts
+    alerts = quota_alerts.check()
+    if alerts["sent"] or alerts["failed"]:
+      report.log(f"storage quotas: {alerts['sent']} emails sent, {alerts['failed']} could not be sent")
+  except Exception as e:
+    from ..database import db_session
+    db_session.rollback()
+    report.log(f"could not check the storage quotas: {e}")

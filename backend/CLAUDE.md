@@ -48,7 +48,8 @@ details: a new action needs no frontend change. Docs: `website/docs/backend-admi
   or `bucket_files`: the file may not be in `Output.output_dir`. Once such a run ended, the jobs worker moves all
   but `bucket_moves.KEPT_FILES` (manifests, `metrics.json`, `run.json`) to the bucket, the log included: server code
   that reads another file of ended runs goes through `bucket_files` (a ranged GET for a log's tail, not a whole copy), or adds it there.
-  Quotas (limits per project, group, user, member; admission before any byte; requests for more): `backend/quotas.py`,
+  Quotas (limits per project, group, user, member; admission before any byte; requests for more; emails when one
+  fills: `quota_alerts.py`, after the storage usage job): `backend/quotas.py`,
   `api/quotas.py`, design `docs/design/storage-quotas.md`. A new way for files to reach the server calls `quotas.admit`. Buckets have purposes (runs, artifacts): commits' artifacts in one are in `ci_commits.storage_url`, the server
   keeps what it reads (`api/commit_artifacts.py` `server_keeps`).
   Design, threat model, what's left: `docs/design/bring-your-own-bucket.md`.
@@ -86,6 +87,12 @@ starts a process, a Celery task or an HTTP request is listed there: in `GATES` w
 `server_actions.require('<action>')` (endpoints: `refusal()` first), or in `NOT_GATED` with why.
 `tests/test_server_actions.py` reads the code and fails on a new one that isn't listed. Docs:
 `website/docs/backend-admin/server-actions.mdx`.
+
+## Limits
+`backend/limits.py`: what admins cap (`limits.*` settings, off by default): API requests per person and minute
+(checked last in `actor.resolve_actor`; an endpoint nginx calls for each file goes in `UNCOUNTED_PATHS`), new runs
+per project and day (where runs are created), projects per namespace (`projects.check_create`). Counted in Redis,
+refused with 429 `rate_limited` and Retry-After. Admin → Overview lists what isn't set. Storage: `quotas.py`.
 
 ## Other
 - Sign-in (`backend/sign_in/`): local, LDAP, SAML and OpenID Connect providers.
