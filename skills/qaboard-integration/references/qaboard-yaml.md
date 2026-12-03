@@ -18,7 +18,7 @@ the site provides.
 | Key | Meaning |
 |---|---|
 | `database` | Where inputs are: `{linux: ..., windows: ...}` or one path. Relative to the project's root, or absolute. `{project}`, `{subproject}`, `$VARS` expand. Default `/`. |
-| `previews` | `false`: runs don't send a small preview of their input to servers that don't read its file (default `true`; needs Pillow, `pip install 'qaboard[previews]'`). |
+| `previews` | `false`: runs don't send a small preview of their input to servers that don't read its file (default `true`; image files, and the formats the site's thumbnail decoders read). |
 | `globs` | How to find inputs under a folder a batch lists: `'*.jpg'`, `labels.json`. A list is fine. |
 | `use_parent_folder` | `true`: the input is the folder that contains the matched file (a dataset slice, a recording). |
 | `batches` | The batch files, a path or a list (`qa/batches.yaml`). |

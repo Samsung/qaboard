@@ -63,7 +63,7 @@
         "use_parent_folder": {"$ref": "batches.schema.json#/$defs/use_parent_folder"},
         "batches": {"$ref": "#/$defs/batches_files"},
         "groups": {"$ref": "#/$defs/batches_files", "deprecated": true, "description": "Old name of `batches`."},
-        "previews": {"type": "boolean", "description": "Send a small preview of a run's input when QA-Board asks for one: it does when the server doesn't read the input's file (inputs in the repository, or in a storage it doesn't mount). Needs Pillow where runs run (pip install 'qaboard[previews]'), for image files. Default: true. $QA_INPUT_PREVIEWS=0 turns it off."},
+        "previews": {"type": "boolean", "description": "Send a small preview of a run's input when QA-Board asks for one: it does when the server doesn't read the input's file (inputs in the repository, or in a storage it doesn't mount). For image files, and the formats your site's thumbnail decoders read. Default: true. $QA_INPUT_PREVIEWS=0 turns it off."},
         "allow_duplicate_batches": {"type": "boolean", "description": "When several batch files define a batch, run all of them instead of the last one."},
         "configs": {"$ref": "batches.schema.json#/$defs/configurations", "description": "The default configurations."},
         "configurations": {"$ref": "batches.schema.json#/$defs/configurations", "description": "Same as configs."},

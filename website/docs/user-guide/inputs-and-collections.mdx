@@ -90,7 +90,8 @@ For inputs whose file the server doesn't read (in your repository, or in a stora
 see), QA-Board asks the run for a small preview when it starts, and shows it as the input's thumbnail. `qa run`,
 `qa batch` and `qaboard.start_run()` send it by themselves, without slowing the run:
 
-- for image files, where Pillow is installed next to `qa`: `pip install 'qaboard[previews]'`;
+- for image files, and for the formats your site's [thumbnail decoders](/docs/backend-admin/thumbnails) read, when
+  your site's package is installed where runs run;
 - once per input and project: each project sees the previews its own runs sent;
 - not at all with `inputs.previews: false` in *qaboard.yaml*, or `QA_INPUT_PREVIEWS=0`.
 

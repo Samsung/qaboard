@@ -271,12 +271,11 @@ Design: `docs/design/inputs-and-collections.md`.
   (`docs/design/input-identity.md`, release 2), then drop the unique constraint on (database, path); and record the input's git blob id with each run (`git ls-files -s`, free) to tell when the
   content changed between two runs compared. `qa` doesn't check LFS files that weren't fetched. [M, behaviour]
 - Previews that runs send of inputs the server doesn't read (`backend/input_previews.py`, `qaboard/input_previews.py`):
-  only for files Pillow reads where the run is, when it's installed there (the server's site decoders aren't on that
-  side: a project hook, e.g. `preview(context)` in the entrypoint, would cover raw formats); a folder input has none;
+  only for files that Pillow or the site's thumbnail decoders read where the run is (the site package must be
+  installed there; no hook for one project's own formats); a folder input has none;
   kept in the thumbnails' cache, so the least recently shown are lost until their input runs again; never replaced
   when the file's content changes (one per project and input, until pruned); inputs added with `qa inputs add`
-  have none before their first run. Inputs at absolute paths the server doesn't mount are still hidden by default
-  as "not on the server", preview or not. [M, behaviour]
+  have none before their first run. [M, behaviour]
 - Path mappings (Linux paths to Windows shares, `QABOARD_PATH_MAPPINGS`, sent in `/api/v1/config`) are one list for the
   server. Fine when everyone shares one storage; a server whose namespaces mount different storages needs them per
   namespace or project, set by their admins, with the server's as the default

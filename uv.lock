@@ -2970,6 +2970,7 @@ dependencies = [
     { name = "click" },
     { name = "joblib" },
     { name = "optuna" },
+    { name = "pillow" },
     { name = "psutil" },
     { name = "pyyaml" },
     { name = "requests" },
@@ -3008,9 +3009,6 @@ mcp = [
 mlflow = [
     { name = "mlflow-skinny" },
 ]
-previews = [
-    { name = "pillow" },
-]
 
 [package.metadata]
 requires-dist = [
@@ -3027,7 +3025,7 @@ requires-dist = [
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.3" },
     { name = "mlflow-skinny", marker = "extra == 'mlflow'", specifier = ">=2.10" },
     { name = "optuna", specifier = ">=4.5" },
-    { name = "pillow", marker = "extra == 'previews'" },
+    { name = "pillow" },
     { name = "psutil" },
     { name = "pyyaml" },
     { name = "requests" },
@@ -3039,7 +3037,7 @@ requires-dist = [
     { name = "types-pyyaml", marker = "extra == 'dev'" },
     { name = "types-requests", marker = "extra == 'dev'" },
 ]
-provides-extras = ["dev", "celery", "dask", "kubernetes", "dask-kubernetes", "mlflow", "mcp", "previews"]
+provides-extras = ["dev", "celery", "dask", "kubernetes", "dask-kubernetes", "mlflow", "mcp"]
 
 [[package]]
 name = "referencing"

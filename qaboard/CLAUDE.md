@@ -48,7 +48,8 @@ are theirs), `local_changes.py`, `system_metrics.py` (+ `.series`). The web app 
   older callers still use `requests` directly. Refusal codes: `conventions.py` `Reason`, shared with the backend.
 - A run's files fetched from the server, and their cache: `run_files.py`.
 - A preview of the run's input, when the server's answer to the run's start asks for one (it doesn't read the file):
-  `input_previews.py`, sent from a thread by `RunReporter.send_input_preview` (Pillow, the `previews` extra).
+  `input_previews.py`, sent from a thread by `RunReporter.send_input_preview`. Made by the site's thumbnail
+  decoders (`thumbnails.py`: the entry points the server uses too, and `from_pixels`), else by Pillow.
 - `tests/test_active_run.py` has a fake server that answers like the real endpoints: change them together.
 - Design and decisions: `docs/design/ingest-upload-sdk.md` (what's left: §3); limits: `docs/warts.md`.
 

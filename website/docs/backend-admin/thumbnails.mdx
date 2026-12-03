@@ -32,6 +32,10 @@ raw = "my_site.thumbnails:thumbnail"
 
 Restart the backend. Several decoders can be installed: they're tried in turn, then Pillow, then video frames.
 
+Runs use the same decoders for the [previews they send](#previews-sent-by-runs) of inputs the server doesn't read:
+install the package where runs run too, and import only what is there (`qaboard.thumbnails.from_pixels` turns a
+reader's pixel values, raw sensor data included, into the image to return).
+
 <details>
 <summary>How QA-Board calls it</summary>
 
@@ -55,7 +59,8 @@ Restart the backend. Several decoders can be installed: they're tried in turn, t
 
 ## Previews sent by runs {/* #previews-sent-by-runs */}
 The server makes thumbnails of the files it reads. For the others (inputs in a project's repository, or in a storage
-only the machines that run see), it asks runs for a preview when they start, and `qa` sends a small image
+only the machines that run see), it asks runs for a preview when they start, and `qa` sends a small image, made
+with your decoders above when they're installed there, else with Pillow
 ([what users see](/docs/user-guide/inputs-and-collections#previews-sent-by-runs)).
 
 - Previews need a token that can send results to the project, whatever `ingest.auth` says.
