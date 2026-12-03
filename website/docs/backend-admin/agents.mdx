@@ -2,12 +2,13 @@
 id: agents
 title: Run batches on your own machines with an agent
 sidebar_label: Agents
-description: Let people start batches from QA-Board's web app when the server doesn't reach your compute - a qa agent on your machine asks for the work and runs it.
+description: Let people ask QA-Board for batches when the server doesn't reach your compute - a qa agent on your machine asks for the work and runs it.
 ---
 
-People start batches from QA-Board: **Run Tests**, tunings, `qa batch --commit`. Something must run them. When the
-server sits next to your compute, it starts them itself ([runners](/docs/backend-admin/runners)). When it doesn't
-(your machines are behind a firewall, or the server is shared by teams that each have their own), start an **agent**:
+People ask QA-Board to run batches on a commit: `qa batch --commit`, and the web app's **Run Tests**. Something must
+run them. When the server sits next to your compute, it starts them itself
+([runners](/docs/backend-admin/runners)). When it doesn't (your machines are behind a firewall, or the server is
+shared by teams that each have their own), start an **agent**:
 
 ```bash
 qa agent run --repos 'github.com/acme/*'
@@ -18,9 +19,12 @@ projects, and runs it there with `qa batch`. It only makes outbound HTTPS reques
 machine, and holds no credentials to it. It works like the self-hosted runners of CI products.
 
 :::note
-Agents serve servers that start no batches themselves (`QABOARD_TUNING_RUNNER` not set). In this first version they
-run batches with or without tuning values, one at a time. Not yet: `qa optimize`, redoing runs, stopping a batch from
-the web app before its runs end.
+A first version. Agents serve servers that start no batches themselves (`QABOARD_TUNING_RUNNER` not set), and run
+batches with or without tuning values, one at a time.
+
+- **Batches are started with `qa batch --commit <commit> --label <name> <batches>`**, from anyone's terminal. The
+  web app's **Run Tests** form doesn't start them yet: it still asks for the commit's artifacts on the server.
+- Not yet: `qa optimize`, redoing runs, stopping a batch before its runs end.
 :::
 
 ## Set up an agent
@@ -64,7 +68,15 @@ qa agent run --repos 'github.com/acme/*'
 
 `--repos` lists the repositories whose code the agent runs, as `host/path` with wildcards. Repeat it for several.
 
-People now see that an agent is there when they start a batch, and the agent prints each batch it runs:
+Anyone who may start batches in the project can now run one on a pushed commit, from their own terminal:
+
+```bash
+qa --label night-tuning batch --commit 3f2a9c1 --tuning-search '{"threshold": [1, 2, 4]}' images
+# An agent of the project runs it (runner), from its own copy of the repository: the batches are the commit's.
+# Started 'night-tuning' on 3f2a9c1d04 with QA-Board. Its runs and logs: https://qaboard.example.com/acme/app/commit/3f2a9c1d04...
+```
+
+The agent prints each batch it runs, and the runs show up in QA-Board as they go:
 
 ```
 acme/app 3f2a9c1d04be 'night-tuning': images (for alice)

@@ -645,7 +645,9 @@ Design and what isn't there: `docs/design/storage-quotas.md` §6. Known when it 
   bucket form's hint (S3, R2) are typed in the code and will age.
 
 ## Runners (Kubernetes, Dask on any scheduler, `qa doctor`, November 2026)
-- **Agents** (`qa agent run`, step 1 of `docs/design/batch-agents.md`): one batch at a time; no `qa optimize`, redo,
+- **Agents** (`qa agent run`, step 1 of `docs/design/batch-agents.md`): **the web app's Run Tests form doesn't start
+  their batches** (it stops at "needs build artifacts", and lists batches from the commit's files on the server:
+  with agents it should offer the form with batch names typed in), only `qa batch --commit` does; one batch at a time; no `qa optimize`, redo,
   or batches kept in QA-Board; **stopping a batch from the web app doesn't reach the agent's runs** (the agent only
   stops its driver when the request already ended on the server: `Batch.stop` doesn't end requests yet); the
   driver's log is only kept as a tail on the request (`batch_requests.log`), not shown in the web app's logs page,

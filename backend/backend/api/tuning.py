@@ -1513,7 +1513,8 @@ def start_with_agent(ci_commit, data, user):
         **fingerprint(data['tuning_search']), "status": "waiting",
     })
     db_session.commit()
-    return jsonify({"cmd": "agent", "stdout": "OK", "submission": submission, "warning": check["warnings"][0] if check["warnings"] else None})
+    # (who runs it was said when the request was checked)
+    return jsonify({"cmd": "agent", "stdout": "OK", "submission": submission, "warning": None})
 
 
 def notify_when_done(data, command_id, ci_commit, batch, user, do_optimize):
