@@ -508,8 +508,8 @@ object storage mount.
   on image servers hosted elsewhere (`QABOARD_IMAGE_SERVERS`, e.g. SIRC's). nginx keeps the backend's answer for an
   image a minute per image and credentials: access removed takes up to a minute to apply to images. [S]
 - **`run.local_path()` (`qaboard/run_files.py`)**: downloads aren't checked against the run's manifest (its hashes
-  are of text files with normalized line ends, and MD5); two processes that ask for the same big file at once each
-  download it; a cut download starts over; the cache's eviction can remove a file another process was just given
+  are of text files with normalized line ends, and MD5); two processes that ask for the same file at once fetch it once (a lock file; where the
+  cache's filesystem has no locks, each downloads it); a cut download starts over; the cache's eviction can remove a file another process was just given
   (it sorts by when files were last asked for, so only under a limit smaller than what is in use); folders need the
   run's manifest (files the manifest skips, like *log.txt*, are only fetched by name); commits' artifacts aren't
   covered.

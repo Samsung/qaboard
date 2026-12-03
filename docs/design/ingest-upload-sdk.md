@@ -131,8 +131,8 @@ what became of each part). In order, for a cloud-hosted server that takes upload
 10. **`run.local_path("checkpoints/last.pt")`**, done for runs (`run_files.local_path`, `Run.local_path`): the file in
    the run's folder when it is mounted here, else downloaded once into `<cache>/files/<attempt>/`, kept under
    `$QABOARD_CACHE_MAX_GB` (least recently used first). Decided: a method of the `Run` objects of `qaboard.runs()`
-   rather than a `qaboard://` URL (one way to name runs). Left [S each]: commits' artifacts, a lock per file for
-   processes that fetch the same big file at once (today each downloads it), resuming a cut download (Range).
+   rather than a `qaboard://` URL (one way to name runs). Processes that ask for the same file at once fetch it once (a lock file).
+   Left [S each]: commits' artifacts, resuming a cut download (Range).
 11. **Limits** [M], deferred (the plan and the admission hook: `bring-your-own-bucket.md` §6): quotas per project, a limit on files per run (inodes), a free-space check atomic with
    concurrent uploads.
 12. **Storage locations** [M each]: credentials (encrypted, `backend/encryption.py`); the scans, storage usage

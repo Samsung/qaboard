@@ -9,6 +9,7 @@ The cache is under $XDG_CACHE_HOME/qaboard, else ~/.cache/qaboard. `<key>` names
 run's folder, id and when it finished, so a run done again is fetched again. Manifests are never removed (they are
 small); files/ is kept under $QABOARD_CACHE_MAX_GB (20), the least recently asked for removed first.
 """
+import contextlib
 import hashlib
 import json
 import logging
@@ -136,6 +137,50 @@ def _listed(server: str, run: dict[str, Any], base: Path, token: str | None) -> 
   return listed if isinstance(listed, dict) else {}
 
 
+@contextlib.contextmanager
+def _fetching(target: Path):
+  """
+  One process at a time fetches `target`: the others wait, then find it there. A lock file next to it, locked while
+  we hold it open (released by the system if we die). Where files can't be locked, everyone fetches, as before.
+  """
+  target.parent.mkdir(parents=True, exist_ok=True)
+  lock = target.with_name(f".{target.name}.lock")
+  try:
+    handle = open(lock, 'a+b')
+  except OSError:
+    yield
+    return
+  try:
+    try:
+      if os.name == 'nt':
+        import msvcrt
+        handle.seek(0)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+      else:
+        import fcntl
+        fcntl.flock(handle, fcntl.LOCK_EX)
+    except OSError as e:  # e.g. a filesystem without locks
+      logger.debug("could not lock %s: %s", lock, e)
+    yield
+  finally:
+    handle.close()
+    try:
+      lock.unlink()
+    except OSError:
+      pass
+
+
+def _fetch_once(server: str, run: dict[str, Any], name: str, target: Path, token: str | None, done: bool) -> bool:
+  """fetch_file, by one process at a time for a file of a finished run: whoever waited uses what the first fetched"""
+  if not done:
+    return fetch_file(server, run, name, target, token=token, timeout=None)
+  with _fetching(target):
+    if target.is_file():
+      _used(target)
+      return True
+    return fetch_file(server, run, name, target, token=token, timeout=None)
+
+
 def local_path(server: str | None, run: dict[str, Any], name: str | os.PathLike, token: str | None = None,
                folder: Path | None = None) -> Path:
   """
@@ -156,7 +201,7 @@ def local_path(server: str | None, run: dict[str, Any], name: str | os.PathLike,
   if done and target.is_file():
     _used(target)
     return target
-  if not fetch_file(server, run, name, target, token=token, timeout=None):
+  if not _fetch_once(server, run, name, target, token, done):
     # a folder? Then it is what the run's manifest lists in it
     inside = sorted(file for file in _listed(server, run, base, token) if file.startswith(f"{name}/"))
     if not inside:
@@ -164,7 +209,7 @@ def local_path(server: str | None, run: dict[str, Any], name: str | os.PathLike,
     for file in inside:
       if done and (base / file).is_file():
         _used(base / file)
-      elif not fetch_file(server, run, file, base / file, token=token, timeout=None):
+      elif not _fetch_once(server, run, file, base / file, token, done):
         raise FileNotFoundError(f"{file}: the manifest of run {run.get('id')} lists it, but the server doesn't have it (deleted since?)")
   evict(keep=base)
   return target
@@ -197,7 +242,7 @@ def evict(keep: Path | None = None, max_bytes: float | None = None) -> int:
         continue
       total += stat.st_size
       # downloads that a process left: theirs to remove, unless they are old
-      if file_name.endswith('.tmp') and time.time() - stat.st_mtime < 24 * 3600:
+      if file_name.endswith(('.tmp', '.lock')) and time.time() - stat.st_mtime < 24 * 3600:
         continue
       if keep is None or keep not in file.parents:
         files.append((stat.st_mtime, stat.st_size, file))
