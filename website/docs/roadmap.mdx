@@ -275,6 +275,14 @@ Limits per project, group and person, requests for more that owners answer, and 
 report who is over before they refuse runs ([storage quotas](/docs/user-guide/storage-quotas)).
 </RoadmapItem>
 
+<RoadmapItem status="next" title="Memory requests from run history">
+Ask the cluster for the memory each test needs, guessed from what its earlier runs used, with a margin: an LSF
+job's `max_memory` today, other runners' requests later. Fewer jobs killed at their memory limit, and less memory
+reserved for nothing. QA-Board already records each run's peak memory
+([memory, CPU and GPUs](/docs/system-metrics)), and what LSF reports when it kills a job
+([LSF](/docs/lsf-cluster-integration)).
+</RoadmapItem>
+
 <RoadmapItem status="next" title="Batches on your own machines">
 `qa agent` runs on the machines a project chooses and runs the batches people start from the web app there, with
 the machine's own checkout and credentials: no runner for the server to reach.
