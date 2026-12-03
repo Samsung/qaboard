@@ -59,6 +59,9 @@ SAFE_METHODS = {'GET', 'HEAD', 'OPTIONS'}
 # by each endpoint (batch_token_limits). They read like other tokens.
 # The one endpoint tokens for images are for: where nginx asks who can read an image (api/files.py)
 IMAGES_TOKEN_ENDPOINT = 'authorize_files'
+# What an agent's token calls (api/agents.py)
+SCOPE_AGENT = 'agent'
+AGENT_ENDPOINTS = {'agent_claim', 'agent_report'}
 
 BATCH_TOKEN_ENDPOINTS = {
   'new_output_webhook', 'report_output_progress', 'add_output_metrics', 'upload_output_file', 'authorize_upload',
@@ -341,6 +344,9 @@ def resolve_actor():
   # of its images. Before anything else: it reads nothing, not even what's public, not the files under /s/ either
   if tokens_lib.is_images_token(g.actor.token) and request.endpoint != IMAGES_TOKEN_ENDPOINT:
     return error(403, 'images_token', "This token only reads the images it was made for, from the image server.")
+  # An agent's token (backend/agents.py) only asks for the batches to run and reports on them
+  if SCOPE_AGENT in (getattr(g.actor.token, 'scopes', None) or []) and request.endpoint not in AGENT_ENDPOINTS:
+    return error(403, 'agent_token', "This is an agent's token: it only asks for the batches to run (qa agent run).")
   if not is_api or request.method == 'OPTIONS':
     return None
   if g.actor.via == 'session' and request.method not in SAFE_METHODS and is_cross_site():

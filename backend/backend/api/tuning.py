@@ -40,7 +40,7 @@ from ..submissions import submission_request, history_entry
 from ..artifacts import ArtifactsUnavailable, EXIT_TRAP, cd_lines, runner_unsupported
 from ..server_runner import server_runner, runs_in_server, refusal as runner_refusal, DOCS
 from ..runner_jobs import driver_without_storage
-from .. import tokens
+from .. import tokens, agents
 from ..audit import audit, capped, fingerprint, update_meta
 from ..notifications.batches import request_batch_notification, cancel_batch_notification
 from .auth import login_required, reads_only, require_project_access, is_authorized_user, forbidden_project
@@ -1243,6 +1243,8 @@ def check_tuning(hexsha):
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify({"error": "Send the request as a JSON object.", "errors": ["Send the request as a JSON object."], "warnings": []}), 400
+    if agents.enabled() and agents.agent_tokens(project_id):
+        return jsonify(check_agent_request(project_id, with_defaults(data, g.user.get('user_name'))))
     check = check_tuning_request(ci_commit, data, user_name=g.user.get('user_name'))
     return jsonify({k: v for k, v in check.items() if k in ("errors", "warnings", "artifacts", "batches", "definitions")})
 
@@ -1269,6 +1271,9 @@ def start_tuning(hexsha):
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify({"error": "Send the request as a JSON object.", "errors": ["Send the request as a JSON object."], "warnings": []}), 400
+    # the project's team runs its batches: an agent of theirs takes the request (backend/agents.py)
+    if agents.enabled() and agents.agent_tokens(project_id):
+        return start_with_agent(ci_commit, with_defaults(data, user_name=user), user)
     # before anything is restored or written
     if refused := runner_refusal():
         return jsonify({"error": refused, "errors": [refused], "warnings": [], "reason": Reason.NO_SERVER_RUNNER}), 400
@@ -1457,6 +1462,58 @@ def start_tuning(hexsha):
         error_log = startup_logs(log_dir) or submission.get("error", "Failed to start batch")
         return jsonify({"error": error_log, "cmd": runner, "submission": submission}), 500
     return jsonify({"cmd": runner, "stdout": "OK", "submission": submission, "warning": restored_message, "notification": notification})
+
+
+def check_agent_request(project_id, data):
+    """
+    Like check_tuning_request, for a batch an agent of the project would run: the server has neither the commit's
+    files nor its inputs, the agent reads the batches in its checkout. {errors, warnings, artifacts, batches, definitions}
+    """
+    errors = agents.check_request(data)
+    if problem := agents.refusal(project_id):
+        errors.append(problem)
+    names, _ = selected_batches(data)
+    online = [a['name'] for a in agents.serving(project_id) if a['online']]
+    warnings = [f"An agent of the project runs it ({', '.join(online[:3])}), from its own copy of the repository: the batches are the commit's."] if online else []
+    return {"errors": errors, "warnings": warnings, "artifacts": {"ok": True}, "batches": names, "definitions": [], "agents": online}
+
+
+def start_with_agent(ci_commit, data, user):
+    """The batch waits for an agent of the project: recorded like the batches we start, with nothing on our disk"""
+    check = check_agent_request(ci_commit.project_id, data)
+    if check["errors"]:
+        return jsonify({"error": " ".join(check["errors"]), "errors": check["errors"], "warnings": check["warnings"]}), 400
+    if agents.waiting_of(g.actor.user.id, ci_commit.project_id) >= agents.MAX_WAITING:
+        message = f"{agents.MAX_WAITING} batches you started in {ci_commit.project_id} already wait for an agent: wait for them to start."
+        return jsonify({"error": message, "errors": [message], "warnings": [], "reason": Reason.RATE_LIMITED}), 429
+    batch = ci_commit.get_or_create_batch(data['batch_label'])
+    db_session.add(ci_commit)
+    db_session.commit()
+    command_id = str(uuid.uuid4())
+    created_at = clock.utcnow()
+    names, _ = selected_batches(data)
+    submission = {
+        "id": command_id,
+        "created_at": created_at.isoformat() + 'Z',
+        "user": user,
+        "runner": "agent",
+        "batch": " ".join(names),
+        "request": submission_request({**data, "selected_group": names}),
+        # submitted once an agent took it (agents.claim), then done or failed
+        "status": "submitting",
+        "agent_status": agents.WAITING,
+    }
+    record_submission(batch, submission)
+    db_session.add(batch)
+    agents.create_request(ci_commit, batch, data, g.actor.user, command_id)
+    audit('batch.start', 'batch', batch.id, batch.label, project_id=ci_commit.project_id, meta={
+        "commit": ci_commit.hexsha, "batch_label": str(data['batch_label']), "runner": "agent",
+        "search_type": data['tuning_search'].get('search_type'), "command_id": command_id,
+        "batches": capped(names), "platform": data.get('platform'), "overwrite": data["overwrite"] in ("on", True),
+        **fingerprint(data['tuning_search']), "status": "waiting",
+    })
+    db_session.commit()
+    return jsonify({"cmd": "agent", "stdout": "OK", "submission": submission, "warning": check["warnings"][0] if check["warnings"] else None})
 
 
 def notify_when_done(data, command_id, ci_commit, batch, user, do_optimize):

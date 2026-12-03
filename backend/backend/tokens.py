@@ -42,6 +42,8 @@ SCOPES = {
   'ingest': "Send runs, batches and commits (qa run, qa batch)",
   'act': "Redo runs, start or delete batches, save milestones",
   'admin': "Use the admin API (admins only)",
+  # alone on a service account's token: it is refused everywhere else (backend/agents.py)
+  'agent': "Run the batches people start, as an agent (qa agent run): nothing else",
 }
 # What tokens created before scopes can do: everything but the admin API, which came later
 LEGACY_SCOPES = ['read', 'ingest', 'act']

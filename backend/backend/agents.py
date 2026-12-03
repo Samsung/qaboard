@@ -1,0 +1,354 @@
+"""
+Agents: `qa agent run`, started by a team on a machine that can run its batches, asks which batches people
+requested for its projects and runs `qa batch` for them. The server keeps the requests and never connects to
+agents. Design, and what an agent trusts (its checkout, not us): docs/design/batch-agents.md.
+
+- An agent is a service account's token with the `agent` scope alone (SCOPE): refused everywhere but on the agents'
+  endpoints (actor.resolve_actor), for the projects its account and its patterns cover: a namespace, a folder or a
+  project, with what is under them.
+- Only on servers that start no batches themselves (server_runner.server_runner() is None).
+- A request: waiting → claimed → running → done / failed / stopped, or expired. Claimed once, by one agent (an
+  UPDATE of the waiting row: one wins): only that agent reports on it, with the claim's id. Never given again.
+- What we send an agent is data: the commit, the batch names, the label, the platform, the tuning values. It reads
+  the batches, the runner and the code in its own checkout.
+- The batch's token is minted when the request is claimed, for who asked, if they still may start batches.
+"""
+import datetime
+import logging
+import uuid
+from typing import List, Optional
+
+logger = logging.getLogger(__name__)
+
+SCOPE = 'agent'
+WAITING, CLAIMED, RUNNING, DONE, FAILED, STOPPED, EXPIRED = 'waiting', 'claimed', 'running', 'done', 'failed', 'stopped', 'expired'
+ENDED = (DONE, FAILED, STOPPED, EXPIRED)
+# what agents report
+REPORTED = (RUNNING, DONE, FAILED, STOPPED)
+
+# an agent asks every few seconds: seen within this, it is online
+ONLINE = datetime.timedelta(seconds=90)
+# a request nobody could take for this long expires
+EXPIRE_AFTER = datetime.timedelta(minutes=15)
+# a claimed request whose agent says nothing for this long failed
+SILENT_AFTER = datetime.timedelta(minutes=5)
+# how often we save that an agent was seen
+SEEN_EVERY = datetime.timedelta(seconds=20)
+# requests of a person waiting in a project
+MAX_WAITING = 5
+LOG_TAIL = 64 * 1024
+# the CI's results: an agent's runs must not replace them
+RESERVED_LABELS = ('default',)
+
+
+def utcnow() -> datetime.datetime:
+  from . import clock
+  return clock.utcnow()
+
+
+def is_agent_token(token) -> bool:
+  return token is not None and SCOPE in (token.scopes or [])
+
+
+def _covers(token, project_id: str) -> bool:
+  from . import tokens as tokens_lib
+  from .service_accounts import allows_project
+  return tokens_lib.matches_project(token.projects or [], project_id) and allows_project(token.user, project_id)
+
+
+def agent_tokens(project_id: Optional[str] = None) -> list:
+  """The tokens of agents that still work, those that cover the project if given"""
+  from .models import Token
+  now = utcnow()
+  found = []
+  for token in Token.query.filter(Token.kind == 'service', Token.revoked.is_(False)).all():
+    if not is_agent_token(token) or (token.expires_at is not None and token.expires_at <= now):
+      continue
+    if token.user is None or token.user.status != 'active':
+      continue
+    if project_id is None or _covers(token, project_id):
+      found.append(token)
+  return found
+
+
+def seen_at(token) -> Optional[datetime.datetime]:
+  value = ((token.data or {}).get('agent') or {}).get('seen_at')
+  try:
+    return datetime.datetime.fromisoformat(value) if value else None
+  except ValueError:
+    return None
+
+
+def is_online(token, now: Optional[datetime.datetime] = None) -> bool:
+  seen = seen_at(token)
+  return seen is not None and (now or utcnow()) - seen <= ONLINE
+
+
+def describe(token, now: Optional[datetime.datetime] = None) -> dict:
+  info = (token.data or {}).get('agent') or {}
+  seen = seen_at(token)
+  return {
+    "id": token.id, "name": token.name, "account": token.user.user_name, "projects": token.projects or [],
+    "seen_at": seen.isoformat() + 'Z' if seen else None, "online": is_online(token, now),
+    "version": info.get('version'), "refs": info.get('refs'), "repositories": info.get('repositories'),
+    "busy": bool(info.get('busy')),
+  }
+
+
+def serving(project_id: str) -> List[dict]:
+  """The agents of the project, those online first"""
+  now = utcnow()
+  return sorted((describe(t, now) for t in agent_tokens(project_id)), key=lambda a: (not a['online'], a['name']))
+
+
+def enabled() -> bool:
+  """Agents serve requests only where the server starts no batches itself"""
+  from .server_runner import server_runner
+  return server_runner() is None
+
+
+def refusal(project_id: str) -> Optional[str]:
+  """Why no agent would run a batch of the project now, for people. None if one is online."""
+  agents = serving(project_id)
+  if any(a['online'] for a in agents):
+    return None
+  if agents:
+    names = ", ".join(a['name'] for a in agents[:3])
+    return (f"No agent of {project_id} is running ({names}): start it where it runs (`qa agent run`), "
+            "or start the batch from CI or a terminal with `qa batch`.")
+  return None
+
+
+def mark_seen(token, info: dict):
+  """The agent asked: remembered on its token, at most every SEEN_EVERY"""
+  from sqlalchemy.orm.attributes import flag_modified
+  now = utcnow()
+  before = (token.data or {}).get('agent') or {}
+  seen = seen_at(token)
+  kept = {k: info.get(k) for k in ('version', 'refs', 'repositories', 'busy')}
+  if seen is not None and now - seen < SEEN_EVERY and all(before.get(k) == v for k, v in kept.items()):
+    return
+  token.data = {**(token.data or {}), "agent": {**kept, "seen_at": now.isoformat()}}
+  flag_modified(token, "data")
+
+
+# --- requests ---------------------------------------------------------------------------------------------------------
+
+def check_request(data: dict) -> List[str]:
+  """What is wrong with a request that an agent would run, for people"""
+  from .api.tuning import selected_batches, check_tuning_search
+  errors = []
+  label = str(data.get('batch_label') or '').strip()
+  if not label:
+    errors.append("Give a name to the batch.")
+  elif label in RESERVED_LABELS:
+    errors.append(f"Name the batch something else than '{label}': it is the CI's, and an agent's runs would replace its results.")
+  _, batch_errors = selected_batches(data)
+  errors += batch_errors
+  errors += check_tuning_search(data.get('tuning_search') or {})
+  if (data.get('tuning_search') or {}).get('search_type') == 'optimize':
+    errors.append("Agents don't run automated tunings (`qa optimize`) yet: start it from CI or a terminal.")
+  if data.get('batches_files'):
+    # (the batches kept in QA-Board aren't used either: the agent says which batch it doesn't find)
+    errors.append("Agents only run the batches defined in the commit's own batch files: commit the batch files you send to the repository.")
+  return errors
+
+
+def waiting_of(user_id: int, project_id: str) -> int:
+  from .models import BatchRequest
+  return BatchRequest.query.filter(BatchRequest.requested_by_id == user_id, BatchRequest.project_id == project_id,
+                                   BatchRequest.status == WAITING).count()
+
+
+def repository_of(ci_commit) -> dict:
+  """Where the agent finds the commit: what the project says of its repository. The agent checks it against its own list."""
+  from . import projects
+  project = ci_commit.project
+  config = ((project.data or {}).get('qatools_config') or {}).get('project') or {}
+  root = ((project.data or {}).get('git') or {}).get('path_with_namespace') or (projects.default_repo(project.id) or {}).get('repo_path') or project.id
+  root = str(root).strip('/')
+  subdir = project.id[len(root):].strip('/') if project.id == root or project.id.startswith(root + '/') else ''
+  return {"url": config.get('url') if isinstance(config.get('url'), str) else None, "path": root, "subdir": subdir}
+
+
+def create_request(ci_commit, batch, data: dict, user, command_id: str):
+  """The request of a batch, waiting for an agent, in the session: the caller commits"""
+  from backend import db_session
+  from .models import BatchRequest
+  from .api.tuning import selected_batches
+  names, _ = selected_batches(data)
+  request = BatchRequest(
+    id=command_id, project_id=ci_commit.project_id, batch_id=batch.id, hexsha=ci_commit.hexsha, status=WAITING,
+    requested_by_id=user.id, created_at=utcnow(),
+    request={
+      "batch_label": str(data['batch_label']).strip(), "batches": names,
+      "platform": str(data['platform']) if data.get('platform') else None,
+      "tuning_search": data.get('tuning_search') or {},
+      "overwrite": data.get('overwrite') in ("on", True),
+    },
+  )
+  db_session.add(request)
+  return request
+
+
+def _update_submission(request, **fields):
+  """What people see of the request: the batch's submission"""
+  from backend import db_session
+  from sqlalchemy.orm.attributes import flag_modified
+  from .models import Batch
+  batch = db_session.get(Batch, request.batch_id)
+  submissions = (batch.data or {}).get('submissions') or {} if batch is not None else {}
+  if request.id not in submissions:
+    return
+  submissions[request.id] = {**submissions[request.id], **fields}
+  batch.data = {**batch.data, "submissions": submissions}
+  flag_modified(batch, "data")
+
+
+def end(request, status: str, message: Optional[str] = None, exit_code: Optional[int] = None):
+  """The request is over: its submission says so, its token doesn't work anymore unless its runs go on (done)"""
+  request.status, request.message, request.exit_code = status, message, exit_code
+  _update_submission(request, status='done' if status == DONE else 'failed', agent_status=status,
+                     **({"error": message} if message else {}), **({"exit_code": exit_code} if exit_code is not None else {}))
+  if status != DONE:
+    from backend import db_session
+    from . import tokens as tokens_lib
+    db_session.commit()
+    tokens_lib.revoke_batch_tokens([request.id], reason=f"its request {status}")
+
+
+def expire_stale(now: Optional[datetime.datetime] = None) -> int:
+  """Requests nobody could take, and those whose agent went silent, end. Returns how many. The caller commits."""
+  from .models import BatchRequest
+  now = now or utcnow()
+  ended = 0
+  online: dict = {}
+  for request in BatchRequest.query.filter(BatchRequest.status == WAITING, BatchRequest.created_at < now - EXPIRE_AFTER).all():
+    if request.project_id not in online:
+      # (an agent that is busy is online: its queue isn't a reason to expire)
+      online[request.project_id] = any(is_online(t, now) for t in agent_tokens(request.project_id))
+    if not online[request.project_id]:
+      end(request, EXPIRED, f"No agent of {request.project_id} asked for work in {int(EXPIRE_AFTER.total_seconds() // 60)} minutes: start one (`qa agent run`) and start the batch again.")
+      ended += 1
+  silent = BatchRequest.query.filter(BatchRequest.status.in_((CLAIMED, RUNNING)), BatchRequest.reported_at < now - SILENT_AFTER).all()
+  for request in silent:
+    end(request, FAILED, f"The agent {request.agent} said nothing for {int(SILENT_AFTER.total_seconds() // 60)} minutes: its machine stopped, or lost the server.")
+    ended += 1
+  return ended
+
+
+def requester_may_still(request) -> Optional[str]:
+  """Why who asked can't start batches in the project anymore, or None"""
+  from backend import db_session
+  from .models import User
+  from .access import authorize
+  from .actor import Actor
+  user = db_session.get(User, request.requested_by_id) if request.requested_by_id else None
+  if user is None or user.status != 'active':
+    return "Who asked for this batch doesn't have an account here anymore."
+  if not authorize(Actor(user), 'runs.act', request.project_id).allowed:
+    return f"{user.user_name} can't start batches in {request.project_id} anymore."
+  return None
+
+
+def claim(token, info: dict) -> Optional[dict]:
+  """
+  The oldest request waiting that the agent's token covers, claimed for it, with what it needs to run it (and the
+  batch's token, the only time it is shown). None when there is nothing to do. Commits.
+  """
+  from backend import db_session
+  from .models import BatchRequest, CiCommit, User
+  from . import tokens as tokens_lib
+  from .actor import Actor
+  from .audit import audit
+  now = utcnow()
+  mark_seen(token, info)
+  expire_stale(now)
+  db_session.commit()
+  if info.get('busy'):
+    return None
+  waiting = BatchRequest.query.filter(BatchRequest.status == WAITING).order_by(BatchRequest.created_at, BatchRequest.id).limit(200).all()
+  for request in waiting:
+    if not _covers(token, request.project_id):
+      continue
+    if problem := requester_may_still(request):
+      end(request, FAILED, problem)
+      db_session.commit()
+      continue
+    ci_commit = CiCommit.query.filter(CiCommit.project_id == request.project_id, CiCommit.hexsha == request.hexsha).first()
+    if ci_commit is None:
+      end(request, FAILED, "QA-Board doesn't know this commit anymore.")
+      db_session.commit()
+      continue
+    user = db_session.get(User, request.requested_by_id)
+    # one agent gets it: whoever changes the row first, the others see no row to change
+    claimed = BatchRequest.query.filter(BatchRequest.id == request.id, BatchRequest.status == WAITING).update({
+      "status": CLAIMED, "claim_id": uuid.uuid4().hex, "claimed_at": now, "reported_at": now,
+      "agent_token_id": token.id, "agent": token.name,
+    }, synchronize_session=False)
+    if not claimed:
+      db_session.rollback()
+      continue
+    db_session.commit()
+    db_session.refresh(request)
+    label = request.request['batch_label']
+    # the requester's, for this commit and this batch only: revoked when the batch stops or ends (tokens.batch_allows)
+    _, secret = tokens_lib.mint(
+      user, name=f"Batch {request.id[:8]} of {request.project_id}", scopes=['read', 'ingest'], kind='batch',
+      projects=[request.project_id], expires_at=now + datetime.timedelta(days=30), idle_expiry_days=1, created_by=user,
+      actor=Actor(user), data={"command_id": request.id, "project": request.project_id, "commit": request.hexsha, "batch": label, "agent": token.name},
+    )
+    _update_submission(request, status='submitted', agent=token.name, agent_status=CLAIMED)
+    audit('batch.claim', 'batch', request.batch_id, label, project_id=request.project_id, actor=Actor(token.user, token),
+          meta={"commit": request.hexsha, "command_id": request.id, "agent": token.name, "requested_by": user.user_name})
+    db_session.commit()
+    return {
+      "id": request.id, "claim_id": request.claim_id, "project": request.project_id, "commit": request.hexsha,
+      "repository": repository_of(ci_commit), "requested_by": user.user_name, "token": secret, **request.request,
+    }
+  db_session.commit()
+  return None
+
+
+class ReportError(Exception):
+  def __init__(self, message: str, status: int = 400, reason: Optional[str] = None):
+    super().__init__(message)
+    self.status, self.reason = status, reason
+
+
+def report(token, request_id: str, body: dict) -> dict:
+  """What the agent says of a request it claimed: {claim_id, status, exit_code?, message?, log?}. Commits."""
+  from backend import db_session
+  from .models import BatchRequest
+  request = BatchRequest.query.filter(BatchRequest.id == request_id).with_for_update().one_or_none()
+  # the same answer whether it exists or is another agent's
+  if request is None or request.agent_token_id != token.id or not body.get('claim_id') or body.get('claim_id') != request.claim_id:
+    raise ReportError("This isn't a request this agent claimed.", 404, 'not_claimed')
+  status = body.get('status')
+  if status not in REPORTED:
+    raise ReportError(f"`status` is one of: {', '.join(REPORTED)}")
+  if request.status in ENDED:
+    # e.g. it failed for silence and the agent came back: it stops what it runs
+    return {"status": request.status, "stop": True}
+  mark_seen(token, {**((token.data or {}).get('agent') or {}), "busy": status == RUNNING})
+  request.reported_at = utcnow()
+  if isinstance(body.get('log'), str):
+    request.log = body['log'][-LOG_TAIL:]
+  message = str(body['message'])[:2000] if body.get('message') else None
+  exit_code = body.get('exit_code') if isinstance(body.get('exit_code'), int) and not isinstance(body.get('exit_code'), bool) else None
+  if status == RUNNING:
+    request.status = RUNNING
+    _update_submission(request, agent_status=RUNNING)
+  else:
+    end(request, status, message, exit_code)
+  db_session.commit()
+  return {"status": request.status, "stop": False}
+
+
+def of_project(project_id: str, limit: int = 20) -> List[dict]:
+  from .models import BatchRequest
+  rows = BatchRequest.query.filter(BatchRequest.project_id == project_id).order_by(BatchRequest.created_at.desc()).limit(limit).all()
+  return [{
+    "id": r.id, "status": r.status, "commit": r.hexsha, "batch_label": (r.request or {}).get('batch_label'), "agent": r.agent,
+    "created_at": r.created_at.isoformat() + 'Z', "message": r.message, "exit_code": r.exit_code,
+  } for r in rows]

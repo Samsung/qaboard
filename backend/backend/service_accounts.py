@@ -18,7 +18,7 @@ NAME_RE = re.compile(r'^[a-z0-9][a-z0-9._-]{0,39}$')
 # people's sign-in can't create user names like that (api/auth.py: signup refuses brackets)
 SUFFIX = '[bot]'
 # what their tokens can do: no admin API
-SCOPES = ('read', 'ingest', 'act')
+SCOPES = ('read', 'ingest', 'act', 'agent')
 
 
 class ServiceAccountError(Exception):
