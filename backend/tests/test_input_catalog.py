@@ -40,7 +40,8 @@ def db(request, monkeypatch):
       CREATE TEMPORARY TABLE groups (id serial PRIMARY KEY, name text) ON COMMIT DROP;
       CREATE TEMPORARY TABLE group_members (id serial PRIMARY KEY, group_id integer, user_id integer) ON COMMIT DROP;
       CREATE TEMPORARY TABLE test_inputs (
-        id serial PRIMARY KEY, path text NOT NULL, database text NOT NULL, data json NOT NULL DEFAULT '{}', UNIQUE (database, path),
+        id serial PRIMARY KEY, scope text NOT NULL DEFAULT '', path text NOT NULL, database text NOT NULL, data json NOT NULL DEFAULT '{}',
+        UNIQUE (scope, database, path),
         meta jsonb GENERATED ALWAYS AS (CASE WHEN json_typeof(data -> 'metadata') = 'object' THEN (data -> 'metadata')::jsonb END) STORED,
         full_path text GENERATED ALWAYS AS (CASE WHEN database IN ('', '.') THEN path ELSE rtrim(database, '/') || '/' || ltrim(path, '/') END) STORED,
         file_missing_since timestamp
@@ -221,6 +222,25 @@ def test_add_inputs_before_any_run(db, inputs):
   # merged: the keys sent replace those of before, from any project (docs/warts.md)
   catalog.add_inputs('ab', [{"database": "/data", "path": "new/1.raw", "metadata": {"sensor": "other", "lux": 3}}], now=NOW)
   assert one(db.cursor, "SELECT data FROM test_inputs WHERE id = %s", added[0]['id'])['data'] == {"metadata": {"sensor": "other", "scene": "night", "lux": 3}}
+
+
+def test_added_inputs_are_those_of_their_scope(db, inputs, monkeypatch):
+  """inputs.shared_by: namespace (backend/input_scopes.py): the same path is an input per namespace, with its metadata"""
+  from backend import input_scopes
+  monkeypatch.setattr(input_scopes, "scope_of", lambda project_id, database: f"repo/{project_id}" if input_scopes.is_relative(database) else f"ns/{project_id[0]}")
+  monkeypatch.setattr(input_scopes, "ensure_scoped_uniqueness", lambda session: None)
+  sent = [{"database": "/data", "path": "night/street.png", "metadata": {"by": "a"}}, {"database": "tests/data", "path": "x.png", "metadata": None}]
+  a = catalog.add_inputs('a', sent, now=NOW)
+  # not the server-wide input of before (the fixture's), nor another project's of the namespace
+  assert a[0]['id'] != inputs.street and [row['new'] for row in a] == [True, True]
+  ab = catalog.add_inputs('ab', sent, now=NOW)
+  assert ab[0]['id'] == a[0]['id'] and ab[1]['id'] != a[1]['id']
+  db.cursor.execute("INSERT INTO projects (id) VALUES ('b') ON CONFLICT DO NOTHING")
+  b = catalog.add_inputs('b', [{**sent[0], "metadata": {"by": "b"}}], now=NOW)
+  assert b[0]['id'] not in (a[0]['id'], inputs.street)
+  row = lambda input_id: one(db.cursor, "SELECT scope, data FROM test_inputs WHERE id = %s", input_id)
+  assert [row(i)['scope'] for i in (a[0]['id'], a[1]['id'], ab[1]['id'], b[0]['id'], inputs.street)] == ['ns/a', 'repo/a', 'repo/ab', 'ns/b', '']
+  assert row(a[0]['id'])['data'] == {"metadata": {"by": "a"}} and row(b[0]['id'])['data'] == {"metadata": {"by": "b"}}
 
 
 def test_inputs_added_to_one_project_of_the_scope_stay_live(db, inputs):
