@@ -1,6 +1,7 @@
 # Batches on the project's own machines: `qa agent`
 
-Status: proposal (2026-12), for review. Nothing here is built.
+Status: proposal (2026-12), for review. Nothing here is built. A first draft was reviewed against the code and
+narrowed: "What the first draft got wrong" lists why.
 Related: `kubernetes-runner.md` (batches the server starts, its trust model), `ingest-upload-sdk.md` (runs that send
 their files), `bring-your-own-bucket.md`.
 
@@ -27,115 +28,131 @@ CI vendors solved this with **runners that the customer starts, which ask for wo
 | Buildkite agents | the agent, polling | a token per cluster/queue; tags | a job token; pipeline signing so agents refuse steps the server altered |
 
 What they share: only outbound connections from the customer's side; the server never has credentials to the
-compute; a runner serves a declared set of projects; each job gets its own short credential; and the known weak
-point is **who chooses the code a runner executes** (pull requests from forks on self-hosted runners).
+compute; a runner serves a declared set of projects; each job gets its own short credential. Their known weak point
+is **who chooses the code and the commands a runner executes** (pull requests from forks on self-hosted runners).
 
 ## Proposal
-**`qa agent`: a process the project's team starts on a machine that can run their batches. It asks QA-Board for the
-batches people requested, and runs `qa batch` for them, with the runner the project's qaboard.yaml chooses** (local,
-LSF, Slurm through dask, Kubernetes...). The server keeps a queue; it never connects to the agent.
+**`qa agent`: a process the project's team starts on a machine that can run their batches. It asks QA-Board which
+batches people requested, and runs `qa batch` for them from its own checkout of the repository.** The server keeps
+the requests; it never connects to the agent.
 
 ```
-web app / qa batch --commit ──► POST /commit/<sha>/batch ──► batch request (queued)
-                                                                   ▲ claim (long poll, HTTPS)
+web app / qa batch --commit ──► POST /commit/<sha>/batch ──► the batch's submission: "waiting for an agent"
+                                                                   ▲ asks every few seconds (HTTPS)
 team's machine:  qa agent ─────────────────────────────────────────┘
-                   └─ qa fetch-artifacts (or a checkout) ─ qa batch --label … ─► runs send results as usual
+                   └─ git fetch, checkout <sha> ─ qa batch --label … ─► runs send their results and files
 ```
 
-### What exists already, and is reused
-- The request: `start_tuning` (`api/tuning.py`) checks it, snapshots the batch files, records a *submission* on the
-  batch (`record_submission`: status, logs folder, what the form had) and audits `batch.start`.
-- A batch's token: `tokens.mint_for_batch`, the requester's, limited to that commit and batch label, revoked when
-  the batch stops or ends.
-- A commit's artifacts without a shared storage: `qa save-artifacts` / `qa fetch-artifacts`.
-- Runs that send their files (`storage: upload`, buckets), heartbeats, stopping a batch (`Batch.stop`).
-- The driver's log sent over HTTP (`PUT .../submissions/<id>/log`), made for Kubernetes pods without storage.
+### The rule: the agent trusts its checkout, not the server
+An agent runs code with what its machine can reach. Everything that decides *what runs and how* comes from the
+commit, in the agent's own clone:
 
-An agent is one more value of "where the driver runs", next to `local`, `lsf` and `kubernetes`: `agent`.
+| From the agent's checkout of the commit | From the server's request |
+|---|---|
+| the code, qaboard.yaml, the batch files, the runner and its options (queue, image, mounts, run-as), `.envrc`, the database of inputs | the commit id, the batch names, the label, the platform, the tuning values, whether existing runs are redone |
+
+- The agent builds the `qa batch` command itself. Tuning values are passed as data (`--tuning-search`), never
+  through a shell. They reach the project's code as parameters, like anyone's `qa batch --tuning`.
+- **Batches are read from the commit's batch files only.** Batch files kept in QA-Board (shared, private) or sent
+  with the request are not used by agents: a batch chooses its runner and its options (`qaboard/iterators.py`), and
+  LSF options end up in a shell command (`runners/lsf.py`), so whoever writes a batch file runs commands on the
+  agent. Later: accept them with the allowlist that redo already has (`redo.SAFE_JOB_OPTIONS`), without runner
+  keys or absolute databases.
+- **No artifacts from the server, at first.** `qa save-artifacts` lets any token that sends results replace a
+  commit's files (`api/commit_artifacts.py`): they don't prove what the commit's code is. The agent builds from its
+  checkout: `agent.setup` in qaboard.yaml (a command, e.g. `make`), from the commit like the rest.
+- **Which commits**: the agent's own list, where it runs: `qa agent run --refs main 'release/*'` (default: the
+  remote's default branch), or `--any-commit`. After `git fetch`, a commit that isn't on those refs *in its clone*
+  is refused. The server's idea of protected branches isn't used: it comes from what clients sent.
+
+So a developer, or a compromised server, can make an agent run: an allowed commit of the repository, with the
+batches that commit defines, and chosen tuning values. Not other code, other commands, another runner or image.
 
 ### Agents
-- **Registered by a project's or a namespace's owners** (Project → Admin → Agents, or `qa agent register`): a name,
-  the projects it serves (one project, or a namespace's), labels (`gpu`, `windows`), and a token shown once. The
-  token is a new kind (`qab_agent_…`): it only claims requests of its projects, reports on those it claimed, and
-  reads nothing else. Owners revoke it.
-- `qa agent run` (a service, a CI job that stays up, a pod): polls `POST /api/v1/agents/claim` (long poll, 30 s),
-  says it is alive, runs at most `--jobs N` requests at a time, each in its own working copy.
-- The web app lists a project's agents with when they were last seen, what they run, their `qa` version.
-- No agent of the server's admins is special: a server's own compute stays `QABOARD_TUNING_RUNNER`.
+- **Who**: a project's owners create a *service account* for the agent (they exist: Admin → Service accounts) and a
+  token **restricted to the agent endpoints** (a new scope, `agent`, refused everywhere else like the tokens for
+  images are in `actor.resolve_actor`), for explicit projects. Sub-projects aren't included unless listed.
+  Namespace-wide agents come later.
+- `qa agent run`: asks `POST /api/v1/agents/requests` every few seconds (a short, indexed query: no long poll, the
+  default server has 8 request threads), says it is alive, runs **one request at a time**.
+- **Isolation is the team's**: the doc and `qa agent run` say to run it as a dedicated account or in a container
+  that only reaches what batches need. The project's code runs as the agent's account: it can read the agent's
+  token. That token only serves requests of its projects, so what leaks is "run allowed commits there", which
+  developers have anyway. The agent gives the driver an explicit environment (the batch's token, not its own).
+- Only on servers that start no batches themselves (`QABOARD_TUNING_RUNNER` unset), at first: one answer to "where
+  does this batch run", no per-project switch.
 
 ### A request's life
-`queued` → `claimed` (an agent took it: the batch token is minted now, for the claim) → `running` (the driver
-started) → `done` / `failed` / `stopped`; or `expired` when no agent took it in time (default 15 minutes: the
-person is told why, and what to start).
+The request is the batch's *submission*, as today (`record_submission` on `Batch.data`: status, logs, what the form
+had), plus a small table to claim them (`command_id`, project, status, agent, lease).
 
-- **Which agent**: any agent of the project (or its namespace) whose labels cover the request's (`platform`, and
-  labels the project's qaboard.yaml asks for). First come, first served.
-- **What the agent receives is data, not a script**: commit, project, batch label, batch names, the batch files'
-  snapshot, tuning search, platform, action on existing runs. It builds the `qa batch` command itself. Today's
-  runners get a bash script the server wrote (`_generate_batch_script`): an agent must not run what a server (or
-  whoever compromised it) types.
-- **The code**: `qa fetch-artifacts` when the commit's artifacts were sent to the server; else a checkout of the
-  commit in the agent's clone of the repository (it fetches; the commit must be reachable from the remote).
-- **Stop**: the agent's poll and its heartbeats carry the ids to stop; it stops the driver like Ctrl+C
-  (`qa batch` already stops its runs). A request whose agent is silent for 5 minutes is failed, like silent runs.
-- **Logs**: the driver's log goes where Kubernetes drivers send theirs; the logs page needs no change.
-
-### Who may make an agent run what
-The weak point of every self-hosted runner. An agent runs the project's code at a commit, with whatever its machine
-can reach.
-- **Who**: starting a batch needs the developer role, as today (`runs.act`).
-- **Which commits**, set per agent when it is registered:
-  - `protected` (default): only commits of the project's protected branches and tags (`Project.protected_refs`:
-    the reference branch and what qaboard.yaml lists, which already keep their results from being deleted): what
-    GitLab's protected runners do;
-  - `any`: any commit the server knows for the project. For teams where every developer may already run anything on
-    that machine.
-- **The agent checks too**: it refuses commits its clone can't fetch from the repository's remote, and with
-  `protected`, commits not on those branches *according to its own clone*. A server can't make it run foreign code.
-- **Secrets**: the agent passes the batch token only, like runners do (`qaboard/runners/env.py`); its own token
-  never reaches runs.
-- Audited: registration, revocation, each claim (`batch.claim`, with the agent), on top of `batch.start`.
+`waiting` → `claimed` → `running` → `done` / `failed` / `stopped`, or `expired`.
+- **Claim**: one agent gets it (`SELECT … FOR UPDATE SKIP LOCKED`), once: a claimed request is never given again.
+  Reports are accepted from that agent, for that claim.
+- **The batch's token is minted at the claim**, for the requester (`tokens.mint_for_batch`, always for agents), after
+  checking again that they still have the role and that the token they asked with still works. It should read only
+  its commit, not the whole project, as it does today (`docs/warts.md`).
+- **Files**: runs send theirs (`QA_STORAGE=upload`, or the project's bucket): the agent's disk isn't the server's.
+- **Stop**: the agent learns it when it asks or reports, and stops the batch's jobs with its command id (the
+  runners' `JobGroup`), since `qa batch` returns once runs are submitted.
+- **Silent agent**: after 5 minutes without a word, the request fails and its token is revoked.
+- **Expired**: when no agent that could take it was seen for 15 minutes, not after 15 minutes in the queue behind a
+  busy agent. Its notification email is cancelled.
+- The CI's label (`default`) can't be used, so that an agent's runs don't replace the CI's on reference commits.
+- At most a few waiting requests per person and project (`backend/limits.py`).
+- Audited: the service account and its token, each claim (`batch.claim`, with the agent), on top of `batch.start`.
 
 ### What users see
-- Projects with an agent online get the buttons back: Run Tests, tuning, redo, `qa batch --commit`.
-- After starting: "Waiting for an agent" (which ones could take it), then the usual logs and runs.
-- No agent online: the form says so before submitting, with the command to start one. Never a batch that silently
-  waits forever.
-- Nothing changes for servers with `QABOARD_TUNING_RUNNER`: it wins unless the project chooses its agents
-  (Project → Admin).
+- Projects with an agent seen recently get the buttons back: Run Tests, tuning, `qa batch --commit`.
+- After starting: "Waiting for an agent" (which one), then the usual logs and runs.
+- No agent seen recently: the form says so before submitting, with the command that starts one.
+- The form offers the commit's batches. Batches saved in QA-Board are shown as not available with agents, and why.
+- Refusals by the agent are shown as they are: "this commit isn't on main or release/*: the agent only runs those".
 
 ### Listing the tests before running (the tuning form)
-The form lists the inputs a batch would run on. Today the server runs the project's code for that
-(`run_with_timeout` in `api/tuning.py`, only with in-server runners) or reads batch files it has. Without the
-project's code on the server:
-1. batch files whose inputs are explicit, or collections: resolved by the server (as today);
-2. globs and `iter_inputs`: asked to an agent (a `list` request, answered in seconds, cached per commit and batch
-   files), else shown as "resolved when the batch runs".
+The form lists the inputs a batch would run on. Without the project's code and its inputs on the server, only
+collections resolve there. First: the form shows the batches' names and what their files say, and the inputs once
+runs start. Later: a `list` request that an agent answers.
+
+## What the first draft got wrong
+Checked against the code:
+- **"The agent receives data, not a script" wasn't enough**: the batch files' snapshot is data that picks the
+  runner, LSF options (shell), the image, the database. Hence batches from the checkout only.
+- **Server-side "protected commits" can't be trusted**: artifacts of a commit can be replaced by any ingest token,
+  and the project's reference branch comes from what clients send. Hence the agent's own refs, and no artifacts.
+- **"A server can't make it run foreign code" was false** with artifacts and snapshots served by the server.
+- **A 30 s long poll holds a request thread**: 8 on the default deployment.
+- **`mint_for_batch` returns no token** on servers with a shared storage and `ingest.auth` off, and needs a signed-in
+  requester: a claim has none.
+- **Stopping the driver stops nothing** once runs are submitted to LSF or Kubernetes.
+- **The existing flow assumes the server's disk** (the batch's folder, the snapshot, `QA_OUTPUTS_COMMIT`, the
+  optimizer's journal) and refuses requests without `QABOARD_TUNING_RUNNER`.
+
+Two of these are holes of today's flows too, listed in `docs/warts.md` (Security): replaceable artifacts, and the
+project's configuration replaced by any commit that claims the reference branch.
 
 ## Alternatives considered
 - **The server starts a CI job** (`workflow_dispatch`, a GitLab pipeline with variables) that runs `qa batch`. No
-  agent to keep alive, the CI's own isolation and secrets; but minutes of latency, one pipeline per click, CI
-  minutes, and the server needs a token of the CI (`actions.ci_jobs`). Worth offering next to agents, for teams
-  that prefer it: the request and its states are the same, only who claims differs. Second.
+  agent to keep alive, the CI's own isolation, secrets and branch protections; but minutes of latency, a pipeline
+  per click, and the server needs a token of the CI (`actions.ci_jobs`). The same requests could be served that
+  way: second.
 - **The server reaches in** (SSH, a Kubernetes API of the team): credentials of the team's compute on the server.
-  What this proposal avoids.
-- **Webhooks to the team** (they receive, then run): needs an inbound endpoint on their side.
+- **Webhooks to the team**: needs an inbound endpoint on their side.
 
 ## Plan
-1. `batch_requests` (queue, states, expiry), agents and their tokens, claim/heartbeat/report endpoints, `qa agent run`
-   for `qa batch` (one request at a time), the form's "waiting for an agent". Behind a setting, off by default.
-2. Stop, redo, `qa optimize` (a long driver: resumes from its journal when the agent restarts), `--jobs N`, labels.
-3. The `list` request for the tuning form. Agents page in the project's Admin, `qa doctor --agent`.
-4. CI dispatch as another way to serve requests.
+1. The claim table, the `agent` scope, the endpoints (requests, claim, report), `qa agent run`: one request at a
+   time, `qa batch` only, the commit's batches, the agent's refs, `agent.setup`, runs that send their files. The
+   form's states. Off unless a project has an agent, and only without `QABOARD_TUNING_RUNNER`.
+2. Stop, the agents' page in a project's Admin, `qa doctor --agent`.
+3. `qa optimize` (a long driver, its journal on the agent), redo, several requests at a time (each as its own
+   account or container), labels.
+4. Batches kept in QA-Board, with an allowlist of their keys. The `list` request. CI dispatch.
 
 ## Open questions
-- **Per project or per namespace first?** Proposed: both from the start (a namespace's agent serves its projects),
-  one token kind.
-- **`protected` as the default** makes the first try fail on a feature branch. Still proposed: the safe default,
-  with the refusal saying how owners allow more.
-- **Agents shared by a server's admins** for every project (a pool): same mechanism, registered by admins. Not in
-  the first step: `QABOARD_TUNING_RUNNER` covers servers with their own compute.
-- **Windows**: `qa agent` must run there (some projects' runs need it). Check `qa batch`'s local runner on Windows
-  before promising it.
-- **Where an agent keeps its working copies**, and their cleanup: one folder per request under `--workdir`, removed
-  when the request ends (`qa fetch-artifacts`' cache keeps files by hash across requests).
+- **Projects that need what CI builds** (binaries not built by `agent.setup`): artifacts would need to be trusted:
+  sent with a CI token whose verified `ref` is one of the agent's refs (`ci_trust.py` verifies it), and immutable.
+  Not in the first steps.
+- **Losing QA-Board's shared batches** in step 1 hurts teams that keep theirs there. How common is it outside SIRC?
+- **Windows**: `qa agent` must run there for some projects. Check the local runner on Windows before promising it.
+- **Fork pull requests**: their commits can be fetched from the upstream remote on GitHub (`refs/pull/*`). The
+  agent's refs don't match them by default; `--any-commit` would. Say it in the docs of that flag.
