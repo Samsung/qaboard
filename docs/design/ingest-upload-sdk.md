@@ -20,7 +20,7 @@ Known limits: `docs/warts.md` ("Results sent over HTTP"). User docs: `website/do
 | **What a run tells the server besides its results**: the uploader, heartbeats, the run the server never heard of (`finish(create=)`), the end of the log after a refused end (`ended(known=False)`). Idempotent steps under a lock, a context manager; used by `qa run` (`qa.py` `run_reporter()`) and `start_run()` | `reporting.py` `RunReporter` |
 | The uploader: live files while the run goes on (`log.txt`, `series.jsonl` by `?offset=`, `series.json`, `run.json`, `outputs.live`), then everything with its SHA-256, 4 at a time, then the final `POST /output/` | `upload.py` `Uploader` |
 | Heartbeats (at least every 2 minutes, `PATCH .../progress`) | `heartbeat.py`, driven by `RunReporter` |
-| A run's files fetched from the server, with their cache (`cache_root`, `attempt_key`, `fetch_file`: whole or nothing). Today the reference's manifests for `qa check-bit-accuracy`, once per finished run. **`local_path()` goes here** | `run_files.py` (`fetched_manifests`), `bit_accuracy.py` calls it |
+| A run's files fetched from the server, with their cache (`cache_root`, `attempt_key`, `fetch_file`: whole or nothing). Today the reference's manifests for `qa check-bit-accuracy`, once per finished run, and `local_path()`: files scripts ask for, in a bounded cache | `run_files.py` (`fetched_manifests`), `bit_accuracy.py` calls it |
 | Metrics of uploaded files, by the file names the web app's viewers recognize | `junit.py`, `benchmarks.py`, `webapp/src/viewers/fileTypes.js` |
 | A commit's artifacts: `qa save-artifacts` sends them file by file, `qa fetch-artifacts` downloads them into `<cache>/<hash>/` | `commit_artifacts.py` |
 | The Kubernetes driver's log to the server: read and echoed without waiting for the network, sent every 3 s by a thread (4 MiB buffer, oldest dropped with a note, 60 s at the end), offsets and the 409 resync, no retries inside the request (a lost answer would write twice) | `batch_log.py` (`LogSender`) |
@@ -128,11 +128,11 @@ what became of each part). In order, for a cloud-hosted server that takes upload
    (a bounded decoder on the server) and one read per file for md5 and SHA-256 [S] go with it.
 9. **A version handshake** [S]: `GET /config` could say the oldest `qa` it takes (`http-upload.md` §3.4); old servers
    answer every file with 404 today, which `qa` reports as missing files.
-10. **`qaboard.local_path("qaboard://<run>/checkpoints/last.pt")`** [M], waiting for a user: a run's file as a local
-   path, from the folder when its location is mounted here, else downloaded once into the cache. Open questions: the
-   URL's convention (run id, or project/commit/batch/input like `qaboard.runs()`, and artifacts), one cache per
-   machine shared by users and processes (locks), and an eviction policy. Build it in `run_files.py` on `fetch_file`
-   and `http_client.download(sha256=)`; it shares the cache with `fetched_manifests` and `qa fetch-artifacts`.
+10. **`run.local_path("checkpoints/last.pt")`**, done for runs (`run_files.local_path`, `Run.local_path`): the file in
+   the run's folder when it is mounted here, else downloaded once into `<cache>/files/<attempt>/`, kept under
+   `$QABOARD_CACHE_MAX_GB` (least recently used first). Decided: a method of the `Run` objects of `qaboard.runs()`
+   rather than a `qaboard://` URL (one way to name runs). Left [S each]: commits' artifacts, a lock per file for
+   processes that fetch the same big file at once (today each downloads it), resuming a cut download (Range).
 11. **Limits** [M], deferred (the plan and the admission hook: `bring-your-own-bucket.md` §6): quotas per project, a limit on files per run (inodes), a free-space check atomic with
    concurrent uploads.
 12. **Storage locations** [M each]: credentials (encrypted, `backend/encryption.py`); the scans, storage usage

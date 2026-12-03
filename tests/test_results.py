@@ -311,6 +311,24 @@ class TestRunContract(unittest.TestCase):
       self.assertEqual(run.series('unknown'), [])
     self.assertEqual(Run(project='g/repo', commit=COMMIT, batch='ci', input='a.jpg').series('loss'), [])
 
+  def test_local_path(self):
+    with tempfile.TemporaryDirectory() as tmp:
+      (Path(tmp) / 'model.pt').write_bytes(b'w')
+      run = Run(project='g/repo', commit=COMMIT, batch='ci', input='a.jpg', output_dir=Path(tmp))
+      self.assertEqual(run.local_path('model.pt'), Path(tmp) / 'model.pt')
+      # not here, and nowhere to fetch it from
+      with self.assertRaises(FileNotFoundError):
+        run.local_path('other.pt')
+    # runs from the server say where their files are served
+    output = {**FIXTURE['outputs']['1'], 'output_dir_url': '/s/runs/1', 'finished_at': 'today'}
+    run = Run.from_api(output, project='g/repo', commit=COMMIT, batch='ci', server='https://qaboard')
+    run._token = 'secret'
+    with mock.patch('qaboard.run_files.local_path', return_value=Path('/cache/model.pt')) as local_path:
+      self.assertEqual(run.local_path('model.pt'), Path('/cache/model.pt'))
+    (server, described, name), options = local_path.call_args
+    self.assertEqual((server, described['output_dir_url'], described['finished_at'], name), ('https://qaboard', '/s/runs/1', 'today', 'model.pt'))
+    self.assertEqual(options['token'], 'secret')
+
 
 class TestImport(unittest.TestCase):
   """

@@ -179,6 +179,8 @@ class Run:
     # how `log()` talks to the server: set by runs(), not fields
     self._token: str | None = None
     self._dry_run: bool = False
+    # where the server serves its files: for local_path(), set by from_api()
+    self._output_dir_url: str | None = None
 
   @classmethod
   def from_api(cls, output: dict[str, Any], *, project: str, commit: str | None, batch: str, server: str | None = None) -> 'Run':
@@ -187,7 +189,7 @@ class Run:
     extra_parameters: dict[str, Any] = dict(output.get('extra_parameters') or {})
     # the effective parameters a run reported, shown over the tuning parameters (webapp/src/api/normalize.js)
     reported = data['params'] if isinstance(data.get('params'), dict) else {}
-    return cls(
+    run = cls(
       project=project,
       commit=commit,
       batch=batch,
@@ -211,6 +213,8 @@ class Run:
       finished_at=output.get('finished_at'),
       server=server,
     )
+    run._output_dir_url = output.get('output_dir_url') or None
+    return run
 
   @property
   def state(self) -> str:
@@ -327,6 +331,24 @@ class Run:
         from .ui import warning
         warning(f"{target} is written, but the web app may not list it yet: {e}")
     return target
+
+  def local_path(self, name: str | Path) -> Path:
+    """
+    A file of the run as a path on this machine, e.g. a checkpoint to start from:
+    `torch.load(run.local_path("checkpoints/last.pt"))`.
+
+    `name` is the file's path in the run's folder. When that folder is on this machine (a shared storage), it is
+    the file there. Otherwise the file is downloaded from QA-Board, once, into a cache
+    (*~/.cache/qaboard/files*, at most `$QABOARD_CACHE_MAX_GB`, 20 by default: the least recently used files are
+    removed first), and you get the copy: read it, don't change it. A folder (`"checkpoints"`) gives a folder
+    with the files the run's manifest lists in it. Files of a run that still runs are downloaded again each time.
+
+    Raises FileNotFoundError when the run has no such file.
+    """
+    from .run_files import local_path
+    run = {'id': self.id, 'output_dir_url': self._output_dir_url, 'finished_at': self.finished_at,
+           'is_pending': self.is_pending or self.is_running}
+    return local_path(self.server, run, name, token=self._token, folder=self.output_dir)
 
   def series(self, key: str) -> 'list[Point]':
     """
