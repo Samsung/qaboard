@@ -19,7 +19,7 @@ projects, and runs it there with `qa batch`. It only makes outbound HTTPS reques
 machine, and holds no credentials to it. It works like the self-hosted runners of CI products.
 
 :::note
-A first version. Agents serve servers that start no batches themselves (`QABOARD_TUNING_RUNNER` not set), and run
+A first version. Agents run
 batches with or without tuning values, and [automated tunings](/docs/auto-optimization), several at a time (`--jobs`, 4 by default).
 
 - People start batches from the web app's **Run Tests / Tuning** form, or with
@@ -179,6 +179,39 @@ When the server's administrators gave it a token for your GitHub host and let it
 Enterprise hosts work when the administrators added them to the server's git hosts (`"host": "https://github.acme.com"`).
 </details>
 
+## On a server that runs batches itself {/* #other-sites */}
+Where QA-Board starts batches with its own runner (`QABOARD_TUNING_RUNNER`), nothing changes by default: it runs
+them. An agent then runs the batches that ask for it, which is how a team sends work **to another site's cluster**
+from the usual pages: an agent runs there, next to that site's scheduler and data, and submits runs to it with the
+runner of the commit's *qaboard.yaml*.
+
+- In **Run Tests / Tuning**, a **Run on** field appears for projects that have agents: *QA-Board's runner*, any
+  agent, or one by name. Agents are named after their token (`korea`, `india`).
+- From a terminal: `qa --label night batch --commit 3f2a9c1 --run-on agent:korea images` (`--run-on agent` for any).
+- A batch sent to an agent by name waits for that agent only.
+
+The inputs must be where the agent runs: batches' databases are paths of that site.
+
+## Run batches as who started them {/* #run-as */}
+By default batches run as the agent's account. Where runs must belong to people (quotas, file ownership, a
+scheduler's accounting), give the agent the command that switches user:
+
+```bash
+qa agent run --repos 'github.com/acme/*' --run-as-command 'sudo -n -E -u {user}' --run-as-users '*'
+```
+
+- The command is put before `qa batch`, as arguments (no shell reads it). `{user}` is the QA-Board user name of who
+  started the batch: it must be an account on the agent's machine. Any command that takes a user and then a command
+  works: `sudo`, or a script of yours that wraps your scheduler's own way.
+- `--run-as-users` is required: the users batches may run as (`'*'`, `'cam-*'`, repeat it). Never `root`. A batch of
+  someone else is refused, and they are told.
+- **What it changes for security**: the user's name comes from QA-Board. With this option, whoever controls the
+  server (or an account's name there) chooses which allowed user the agent's machine runs code as. Keep
+  `--run-as-users` as narrow as your teams.
+- The batch keeps its environment (its token, `QABOARD_URL`) only if your command keeps it (`sudo -E`), and the
+  working copy the agent prepares must be writable by those users (a shared group and umask). `agent.setup` still
+  runs as the agent.
+
 ## What a batch needs from your project
 - **A repository the agent can clone.** It finds it in the project's *qaboard.yaml* (`project.url`). Without one,
   start the agent with `--clone-url 'git@github.com:{path}.git'`.
@@ -253,3 +286,4 @@ to who started it.
 | `--once`, `--timeout SECONDS` | Run one batch and exit; give up after this long without one. For [CI jobs](#ci). |
 | `--interval SECONDS` | Time between two questions to the server (5). |
 | `--jobs N` | How many batches it runs at the same time (4). They share the machine and the agent's account. |
+| `--run-as-command COMMAND`, `--run-as-users PATTERN` | Run batches as who started them. See [above](#run-as). |

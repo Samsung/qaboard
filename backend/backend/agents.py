@@ -101,15 +101,47 @@ def serving(project_id: str) -> List[dict]:
   return sorted((describe(t, now) for t in agent_tokens(project_id)), key=lambda a: (not a['online'], a['name']))
 
 
-def enabled() -> bool:
-  """Agents serve requests only where the server starts no batches itself"""
+def exclusive() -> bool:
+  """
+  Where the server starts no batches itself, a project's agents run all of them. Where it does
+  (QABOARD_TUNING_RUNNER), agents run the batches people ask them to (`run_on`): e.g. on another site's cluster.
+  """
   from .server_runner import server_runner
   return server_runner() is None
 
 
-def refusal(project_id: str) -> Optional[str]:
-  """Why no agent would run a batch of the project now, for people. None if one is online."""
+def named(run_on) -> Optional[str]:
+  """The agent that "agent:<name>" asks for, None for any ("agent") and for what isn't an agent"""
+  if isinstance(run_on, str) and run_on.startswith('agent:') and run_on[6:].strip():
+    return run_on[6:].strip()[:200]
+  return None
+
+
+def asked(run_on) -> bool:
+  return isinstance(run_on, str) and (run_on == 'agent' or named(run_on) is not None)
+
+
+def wanted(project_id: str, run_on=None) -> bool:
+  """Whether a batch of the project goes to its agents: all of them without a server runner, else those that ask"""
+  if exclusive():
+    return bool(agent_tokens(project_id))
+  return asked(run_on)
+
+
+def refusal(project_id: str, run_on=None) -> Optional[str]:
+  """Why no agent would run a batch of the project now, for people. None if one is online (the one asked for, if any)."""
   agents = serving(project_id)
+  name = named(run_on)
+  if name is not None:
+    agent = next((a for a in agents if a['name'] == name), None)
+    if agent is None:
+      known = ", ".join(a['name'] for a in agents[:5]) or "it has none"
+      return f"{project_id} has no agent named {name!r} ({known})."
+    if not agent['online']:
+      return f"The agent {name} of {project_id} isn't running: start it where it runs (`qa agent run`), or choose another."
+    return None
+  if not agents and asked(run_on):
+    return f"{project_id} has no agent: its owners create one from its Access page (a service account's token with the Agent scope)."
   if any(a['online'] for a in agents):
     return None
   if agents:
@@ -187,6 +219,8 @@ def create_request(ci_commit, batch, data: dict, user, command_id: str):
       "platform": str(data['platform']) if data.get('platform') else None,
       "tuning_search": data.get('tuning_search') or {},
       "overwrite": data.get('overwrite') in ("on", True),
+      # the agent asked for by name (`run_on: agent:<name>`): only it takes the request
+      **({"agent": named(data.get('run_on'))} if named(data.get('run_on')) else {}),
     },
   )
   db_session.add(request)
@@ -274,8 +308,9 @@ def expire_stale(now: Optional[datetime.datetime] = None) -> int:
   for request in BatchRequest.query.filter(BatchRequest.status == WAITING, BatchRequest.created_at < now - EXPIRE_AFTER).all():
     if request.project_id not in online:
       # (an agent that is busy is online: its queue isn't a reason to expire)
-      online[request.project_id] = any(is_online(t, now) for t in agent_tokens(request.project_id))
-    if not online[request.project_id]:
+      online[request.project_id] = {t.name for t in agent_tokens(request.project_id) if is_online(t, now)}
+    asked_of = (request.request or {}).get('agent')
+    if not (asked_of in online[request.project_id] if asked_of else online[request.project_id]):
       minutes = int(EXPIRE_AFTER.total_seconds() // 60)
       if (request.request or {}).get('dispatched'):
         workflow = request.request['dispatched']
@@ -325,6 +360,9 @@ def claim(token, info: dict) -> Optional[dict]:
   for request in waiting:
     if not _covers(token, request.project_id):
       continue
+    # asked of another agent by name
+    if (request.request or {}).get('agent') not in (None, token.name):
+      continue
     if problem := requester_may_still(request):
       end(request, FAILED, problem)
       db_session.commit()
@@ -362,7 +400,7 @@ def claim(token, info: dict) -> Optional[dict]:
       "id": request.id, "claim_id": request.claim_id, "project": request.project_id, "commit": request.hexsha,
       "repository": repository_of(ci_commit), "requested_by": user.user_name, "token": secret,
       # (what we noted for ourselves isn't the agent's)
-      **{k: v for k, v in request.request.items() if k != 'dispatched'},
+      **{k: v for k, v in request.request.items() if k not in ('dispatched', 'agent')},
       # an automated tuning started again continues its search, whichever agent ran it before
       **({"journal": journal} if (journal := previous_journal(request)) else {}),
     }

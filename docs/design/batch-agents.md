@@ -93,8 +93,14 @@ what batches need.
   that only reaches what batches need. The project's code runs as the agent's account: it can read the agent's
   token. That token only serves requests of its projects, so what leaks is "run allowed commits there", which
   developers have anyway. The agent gives the driver an explicit environment (the batch's token, not its own).
-- Only on servers that start no batches themselves (`QABOARD_TUNING_RUNNER` unset), at first: one answer to "where
-  does this batch run", no per-project switch.
+- On servers that start no batches themselves (`QABOARD_TUNING_RUNNER` unset), a project's agents run all its
+  batches. On servers that do, agents run the batches that ask (`run_on: agent`, or `agent:<name>` for one agent:
+  another site's cluster), chosen per batch in the form and with `qa batch --commit --run-on`; the default stays
+  the server's runner (`agents.wanted`).
+- **Run as who started the batch** (`--run-as-command 'sudo -n -E -u {user}'`, `--run-as-users`): the agent's own
+  command and its own list of users; the name is the server's (validated as an account name, never root, one
+  argument). It moves the agent from "runs allowed commits as one account" to "runs them as any allowed user the
+  server names": said in the docs.
 
 ### A request's life
 The request is the batch's *submission*, as today (`record_submission` on `Batch.data`: status, logs, what the form

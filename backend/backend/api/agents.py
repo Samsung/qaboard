@@ -25,8 +25,6 @@ def agent_token():
   token = g.actor.token if g.get('actor') is not None else None
   if not agents.is_agent_token(token):
     return None, (jsonify({"error": "Only an agent's token does this: a service account's token with the \"agent\" scope.", "reason": "agent_token_required"}), 403)
-  if not agents.enabled():
-    return None, (jsonify({"error": "This server starts batches itself (QABOARD_TUNING_RUNNER): it gives none to agents.", "reason": "agents_disabled"}), 409)
   return token, None
 
 
@@ -95,7 +93,9 @@ def list_agents():
     return jsonify({"error": str(e)}), 400
   if forbidden := require_project_access(None, project_id, 'project.read'):
     return forbidden
-  return jsonify({"enabled": agents.enabled(), "agents": agents.serving(project_id), "requests": agents.of_project(project_id),
+  return jsonify({"enabled": True,
+                  # false where the server starts batches too: agents then run the batches that ask for them (run_on)
+                  "exclusive": agents.exclusive(), "agents": agents.serving(project_id), "requests": agents.of_project(project_id),
                   # the CI workflow that runs batches when no agent is online, if it can
                   "dispatch": agent_dispatch.available(project_id)})
 

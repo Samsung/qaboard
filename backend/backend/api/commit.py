@@ -221,7 +221,7 @@ def commit_artifacts_info(ci_commit):
   # artifacts stop nothing, the web app doesn't warn about them
   try:
     from .. import agents
-    info["not_needed"] = bool(agents.enabled() and agents.agent_tokens(ci_commit.project_id))
+    info["not_needed"] = bool(agents.exclusive() and agents.agent_tokens(ci_commit.project_id))
   except Exception:
     info["not_needed"] = False
   return info

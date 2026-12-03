@@ -243,6 +243,17 @@ def check_artifacts(artifacts: dict[str, Any]):
 # Exit codes: scripts can try again later when the commit's artifacts are being recreated
 EXIT_STARTED, EXIT_FAILED, EXIT_TRY_LATER = 0, 1, 2
 
+def run_on_option(f):
+  """--run-on, for the commands that take --commit"""
+  def remember(ctx: click.Context, param: click.Parameter, value: str | None) -> None:
+    if value and value != 'agent' and not (value.startswith('agent:') and value[6:].strip()):
+      raise click.BadParameter("agent (any agent of the project), or agent:<name>.")
+    ctx.meta['qaboard.run_on'] = value
+  return click.option('--run-on', expose_value=False, callback=remember, metavar='agent[:NAME]',
+                      help="With --commit, on a server that runs batches itself: have an agent of the project run it instead "
+                           "(`qa agent run`, e.g. on another site's cluster): any (agent), or one by name (agent:korea).")(f)
+
+
 def start_on_server(ctx: click.Context, rev: str, batches: list[str], batches_files: Iterable[Path] = (),
                     tuning_search: tuple[str | None, Path | None] = (None, None), optimize_config: Path | None = None,
                     action_on_existing: str | None = None, forwarded_args: Iterable[str] = ()):
@@ -309,6 +320,9 @@ def _start_on_server(ctx, rev, batches, batches_files, tuning_search, optimize_c
   # --platform or QA_PLATFORM, else the server's default
   platform = ctx.obj['platform'] if ctx.parent.get_parameter_source('platform') not in (None, ParameterSource.DEFAULT, ParameterSource.DEFAULT_MAP) else None
   body = request_body(label, platform, batches, sent, search, action_on_existing)
+  if ctx.meta.get('qaboard.run_on'):
+    # who runs it, where the server could too: an agent of the project ("agent"), or one by name ("agent:<name>")
+    body["run_on"] = ctx.meta['qaboard.run_on']
   project_id = project.as_posix()
   _, check = post(f"/commit/{sha}/batch/check", project_id, body)
   errors = [str(e) for e in check.get('errors') or []]

@@ -29,9 +29,15 @@ from .run import RunContext
 seed = int(os.environ.get('QA_SEED', 101))
 
 
+
+def _run_on_option(f):
+  from .on_server import run_on_option
+  return run_on_option(f)
+
 @click.command(context_settings=dict(
     ignore_unknown_options=True,
 ))
+@_run_on_option
 @click.option('--commit', 'on_commit', help="Have QA-Board run the optimization on this pushed commit (id, branch, tag), as from its web app, from the commit's artifacts. Batches come from the commit's inputs.batches, then your shared and private batches in QA-Board, then the --batches-file you send (read last, they win). Needs --label. Prints the batch's page and returns.")
 @click.option('--batch', '-b', 'batches', required=True, multiple=True, shell_complete=complete_batches, help="Use the inputs+configs+database in those batches")
 @click.option('--batches-file', 'batches_files', default=default_batches_files, multiple=True, help="YAML file listing batches of inputs+config+database selected from the database.")

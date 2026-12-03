@@ -119,7 +119,8 @@ Base: `$QABOARD_URL/api/v1`. Reading is anonymous unless the server restricts th
 
 Every parameter and field: `$QABOARD_URL/api/v1/openapi.json` (OpenAPI 3.1), or the guide
 https://samsung.github.io/qaboard/docs/http-api. Starting runs or batches needs a token with the `act`
-scope: prefer `qa batch --commit <sha>` for a pushed commit, or `qa batch` from a checkout.
+scope: prefer `qa batch --commit <sha>` for a pushed commit, or `qa batch` from a checkout. Where the project has agents on
+other machines or sites and the server runs batches too, `--run-on agent` (or `agent:<name>`) sends it to one.
 
 ## Don'ts
 - Don't modify or delete anything under the results storage (`/mnt/qaboard`-like paths from `output_dir`): folders

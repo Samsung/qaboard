@@ -38,6 +38,29 @@ describe('TuningForm', () => {
   beforeEach(() => usePrefsStore.setState({ tuning: {} }));
   afterEach(() => vi.restoreAllMocks());
 
+  it('lets people send a batch to an agent where the server runs batches too', async () => {
+    usePrefsStore.getState().updateTuning('proj', { experiment_name: 'exp', selected_group: 'nightly', parameter_search: '{"a": [1, 2]}', values_mode: 'text' });
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(url => {
+      if (url.startsWith('/api/v1/agents?'))
+        return json({ enabled: true, exclusive: false, agents: [{ name: 'korea', online: true }, { name: 'india', online: false }], requests: [] });
+      if (url.startsWith('/api/v1/tests/group?'))
+        return json(url.includes('run_on=') ? { tests: [], unlisted: true } : { tests: [{ input_path: 'a.jpg', configurations: [] }] });
+      return json({});
+    });
+    renderWithProviders(
+      <TuningForm project="proj" config={config} metrics={metrics} commit={commit} available_tests_files={{ usr: 'usr.yaml' }}/>,
+      { user: { is_logged: true, user_name: 'alice' }, siteConfig: {} },
+    );
+    const select = await screen.findByLabelText('Run on');
+    expect([...select.options].map(option => option.textContent)).toEqual(["QA-Board's runner", 'Any agent of the project', 'Agent korea', 'Agent india (not running)']);
+    // by default the server runs it: nothing is sent about who
+    expect(fetch.mock.calls.map(([url]) => url)).toContain('/api/v1/tests/group?project=proj&name=nightly&commit=abcdef12');
+    fireEvent.change(select, { target: { value: 'agent:korea' } });
+    expect(usePrefsStore.getState().tuning.proj.run_on).toBe('agent:korea');
+    await waitFor(() => expect(fetch.mock.calls.map(([url]) => url)).toContain('/api/v1/tests/group?project=proj&name=nightly&commit=abcdef12&run_on=agent%3Akorea'));
+    await waitFor(() => expect(fetch.mock.calls.some(([url, init]) => url.startsWith('/api/v1/commit/abcdef12/batch/check') && JSON.parse(init.body).run_on === 'agent:korea')).toBe(true));
+  });
+
   it('remembers the form, counts runs and starts experiments', async () => {
     usePrefsStore.getState().updateTuning('proj', { experiment_name: 'exp', selected_group: 'nightly', parameter_search: '{"a": [1, 2]}', values_mode: 'text' });
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(url => url.startsWith('/api/v1/tests/group?')

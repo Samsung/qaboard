@@ -168,13 +168,14 @@ const no_tests = { tests: [] };
 
 // What tests a batch (a "group") would run
 // `batches_files`: files sent with the request, read last: the batches changed for this run, or as an earlier batch ran them
-const useGroupInfo = ({ project, selection, commit_id, available_tests_files, is_logged, batches_files }) => {
+// `run_on`: who runs it, where the project has agents and the server runs batches too ('agent', 'agent:<name>')
+const useGroupInfo = ({ project, selection, commit_id, available_tests_files, is_logged, batches_files, run_on }) => {
   const selected_group = selection.join(', ');
   const query = useQuery({
-    queryKey: ['tests-group', project, selected_group, commit_id ?? null, available_tests_files, batches_files ?? null],
+    queryKey: ['tests-group', project, selected_group, commit_id ?? null, available_tests_files, batches_files ?? null, run_on ?? null],
     queryFn: async ({ signal }) => {
       // several batches: name[]=a&name[]=b
-      const params = { project, name: selection.length > 1 ? selection : selection[0], commit: commit_id };
+      const params = { project, name: selection.length > 1 ? selection : selection[0], commit: commit_id, ...(run_on ? { run_on } : {}) };
       const body = { groups: Object.values(available_tests_files ?? {}), ...(batches_files ? { batches_files } : {}) };
       // background: no "Sign in" toast, the form already says to sign in
       return (await http.post('/api/v1/tests/group', body, { params, signal, background: true })).data;
@@ -225,9 +226,12 @@ const useTuningCheck = ({ project, commit_id, request, is_logged }) => {
 // Starts tuning experiments. What users enter is remembered per project.
 const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_files, repo_file_url, web_url }) => {
   const logged_user = useUser();
-  const { has_agents } = useAgents(project);
+  const { has_agents, exclusive, agents } = useAgents(project);
   const { docs_root, support_url, email_notifications } = useSiteConfig();
   const form = useTuningForm(project);
+  // where the server runs batches and the project has agents too, people choose who runs this one
+  const chooses_runner = has_agents && exclusive === false;
+  const run_on = chooses_runner && (form.run_on === 'agent' || agents.some(agent => form.run_on === `agent:${agent.name}`)) ? form.run_on : undefined;
   const updateTuning = usePrefsStore(state => state.updateTuning);
   const refresh = useRefreshCommit();
   const [submitted, setSubmitted] = useState(false);
@@ -270,11 +274,11 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
   // the batches to run, as people would type them: "ci, night-*"
   const selection = useMemo(() => parse_selection(selected_group), [selected_group]);
   const { group_info: selected_group_info, loading: selected_group_info_loading, counting, error } = useGroupInfo({
-    project, selection, commit_id: commit?.id, available_tests_files, is_logged, batches_files,
+    project, selection, commit_id: commit?.id, available_tests_files, is_logged, batches_files, run_on,
   });
   const changed = useMemo(() => changed_batches(batches_files), [batches_files]);
   const batches_list_files = useMemo(() => Object.values(available_tests_files ?? {}).filter(Boolean), [available_tests_files]);
-  const { data: batches_list } = useBatches({ project, commit_id: commit?.id, files: batches_list_files, enabled: is_logged });
+  const { data: batches_list } = useBatches({ project, commit_id: commit?.id, files: batches_list_files, enabled: is_logged, run_on });
   const listed_batches = useMemo(() => Array.isArray(batches_list?.batches) ? batches_list.batches : [], [batches_list]);
   const [editing_batches, setEditingBatches] = useState(false);
 
@@ -297,13 +301,14 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
       // a function: the server remembers it as written, to start from this batch again
       parameter_search_text: search_type !== 'optimize' && model.reason === 'function' ? parameter_search : undefined,
       groups: Object.values(available_tests_files ?? {}),
+      ...(run_on ? { run_on } : {}),
       ...(batches_files ? { batches_files } : {}),
       user,
       overwrite,
       // an email when the last run ends (everyone gets them for now, not for automated tuning yet)
       notify: email_notifications && search_type !== 'optimize' ? 'email' : undefined,
     };
-  }, [project, experiment_name, platform, search_type, search_options, parameter_search, parameter_search_auto, model, selection, available_tests_files, batches_files, user, overwrite, email_notifications]);
+  }, [project, experiment_name, platform, search_type, search_options, parameter_search, parameter_search_auto, model, selection, available_tests_files, batches_files, user, overwrite, email_notifications, run_on]);
   const check = useTuningCheck({ project, commit_id: commit?.id, request, is_logged });
   // the automated tuning's configuration, checked as users type. The server checks it too, with the same messages.
   const optimize_errors = useMemo(() => {
@@ -632,6 +637,7 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
         available_tests_files={available_tests_files}
         repo_file_url={repo_file_url}
         is_logged={is_logged}
+        run_on={run_on}
         editor_props={{ git, web_url, config, docs_root }}
         changed={changed.filter(name => chosen.includes(name) || selection.includes(name))}
         onChangeForThisRun={() => setEditingBatches(true)}
@@ -650,6 +656,23 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
         batches={listed_batches}
         snapshot={batches_snapshot}
       />
+      {chooses_runner && <FormGroup
+        label="Run on"
+        labelFor="tuning-run-on"
+        inline
+        helperText={run_on ? "The agent runs the batches of the commit's own batch files, from its copy of the repository, where it is." : undefined}
+      >
+        <HTMLSelect
+          id="tuning-run-on"
+          value={run_on ?? ''}
+          onChange={event => updateTuning(project, { run_on: event.currentTarget.value || undefined })}
+          options={[
+            { value: '', label: "QA-Board's runner" },
+            ...(agents.length > 1 ? [{ value: 'agent', label: "Any agent of the project" }] : []),
+            ...agents.map(agent => ({ value: `agent:${agent.name}`, label: `Agent ${agent.name}${agent.online ? '' : ' (not running)'}` })),
+          ]}
+        />
+      </FormGroup>}
       {available_platforms.length > 0 &&
       <RadioGroup onChange={update('platform')} selectedValue={platform} inline label="Platform">
         {available_platforms.map(p => <Radio

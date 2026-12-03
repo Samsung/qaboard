@@ -226,11 +226,37 @@ def test_requests_expire_and_silent_agents_fail_theirs(team, client, make_client
   assert late.get_json() == {"status": "failed", "stop": True}
 
 
-def test_servers_that_start_batches_give_none_to_agents(team, client, make_client, monkeypatch):
-  headers, _ = agent_for(team['alice'], PROJECT, make_client)
+def test_on_servers_that_start_batches_agents_run_what_asks_for_them(team, client, make_client, monkeypatch):
+  """E.g. another site's cluster: the server runs batches here, an agent runs those people send there"""
+  from backend.models import BatchRequest
+  korea, _ = agent_for(team['alice'], PROJECT, make_client, name='korea')
+  india, _ = agent_for(team['alice'], PROJECT, make_client, name='india')
   monkeypatch.setenv('QABOARD_TUNING_RUNNER', 'kubernetes')
-  refused = client.post('/api/v1/agents/claim', json={}, headers=headers)
-  assert refused.status_code == 409 and refused.get_json()["reason"] == 'agents_disabled'
+  assert claim(client, korea) is None and claim(client, india) is None
+  listed = team['bob'].get(f'/api/v1/agents?project={PROJECT}').get_json()
+  assert listed["exclusive"] is False and sorted(a["name"] for a in listed["agents"]) == ['india', 'korea']
+  # nothing changes for batches that don't ask: the server's runner checks them (here it has no artifacts for it)
+  assert "agents" not in check(team['bob'])
+  assert BatchRequest.query.count() == 0
+  # asked of the agents: any of them, or one by name
+  assert check(team['bob'], run_on='agent')["agents"] == ['india', 'korea']
+  assert check(team['bob'], run_on='agent:korea')["agents"] == ['korea']
+  assert "no agent named 'japan'" in check(team['bob'], run_on='agent:japan')["errors"][0]
+  assert start(team['bob'], run_on='agent:korea').status_code == 200
+  assert claim(client, india) is None
+  request = claim(client, korea)
+  assert request["batch_label"] == 'tune' and "agent" not in request
+  assert start(team['bob'], label='anywhere', run_on='agent').status_code == 200
+  assert claim(client, india)["batch_label"] == 'anywhere'
+  # the form lists nothing for them either: the batches are the commit's, on the agent's side
+  listing = team['bob'].post('/api/v1/tests/batches', query_string={"project": PROJECT}, json={"run_on": "agent"})
+  assert listing.status_code == 200 and listing.get_json()["agents"] is True
+
+
+def test_projects_without_an_agent_are_told_so(team, monkeypatch):
+  monkeypatch.setenv('QABOARD_TUNING_RUNNER', 'kubernetes')
+  assert "has no agent" in check(team['bob'], run_on='agent')["errors"][0]
+  assert start(team['bob'], run_on='agent').status_code == 400
 
 
 def test_the_web_apps_form_works_without_the_commits_files(team, client, make_client):

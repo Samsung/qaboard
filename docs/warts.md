@@ -663,7 +663,7 @@ Design and what isn't there: `docs/design/storage-quotas.md` §6. Known when it 
   (10 s): runs that a scheduler already started only stop if `qa batch` stops them on Ctrl+C; the driver's log is the
   end of its output (64 KB, `batch_requests.log`, sent with each report), not the whole file; the tuning form doesn't list a batch's inputs, and nothing in the
   web app lists a project's agents (`GET /api/v1/agents?project=`). Agents are found by scanning service accounts'
-  tokens (fine for tens). Folders' agents are created with the API. Windows wasn't tried. [M]
+  tokens (fine for tens). Folders' agents are created with the API. Windows wasn't tried. On servers that run batches too, a batch sent to an agent (`run_on`) can't use the CI workflow by name, and "Start from a previous batch" doesn't remember who ran it. `--run-as-command` was tried with a stand-in command only, never with sudo or a scheduler's bridge: the working copy's permissions for other users, `agent.setup` running as the agent, and stopping a batch that runs as someone else (signals) are untested. [M]
 - **Batches run by a CI job** (`backend/agent_dispatch.py`): GitHub Actions only (no GitLab pipelines, no Jenkins);
   set with the API, no page in the web app; one job per batch, started only when no agent is online, even when the
   one online can't take the project's repository or is busy for hours; we don't follow the job (its run isn't

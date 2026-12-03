@@ -6,7 +6,8 @@ import { http } from './api/http';
 
 const none = { enabled: false, agents: [], requests: [] };
 
-// {enabled, agents: [{name, online, seen_at, refs, repositories}], requests, has_agents, online}
+// {enabled, exclusive, agents: [{name, online, seen_at, refs, repositories}], requests, has_agents, online}
+// `exclusive`: the server starts no batches itself, the agents run them all. False: they run those that ask (run_on).
 export const useAgents = project => {
   const query = useQuery({
     queryKey: ['agents', project],
