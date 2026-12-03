@@ -18,7 +18,8 @@
 // - The viewers of two results (wipe, text diffs, flame graphs...) compare new with the reference compared.
 // - A row's commit part (its message, branch, why it's there) opens its branch's recent commits, and takes a commit id,
 //   a link or a branch; its person part ("Noa, 5 hours ago") opens recent batches. Pasting a commit id or a link on the
-//   page opens the new row's. See HeaderPickers.jsx.
+//   page opens the new row's. Shift+Enter puts what's picked in the other row (new's: the reference compared). See
+//   HeaderPickers.jsx.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import styled from "styled-components";
 import { useQueryClient } from "@tanstack/react-query";
@@ -30,7 +31,7 @@ import { CommitId } from "./CommitId";
 import { SideLabel } from "./SideLabel";
 import { CommitAvatar } from "./avatars";
 import { AddReferencePanel, removeReference, useAddMenu, usePrefetchNeighbors } from "./AddReference";
-import { BatchesPick, CommitPick, PickerRow } from "./HeaderPickers";
+import { BatchesPick, CommitPick, PickerRow, usePickerFromMenu } from "./HeaderPickers";
 import { is_typing } from "./HelpSheet";
 import { SelectBatchesNav } from "./tuning/SelectBatches";
 import {
@@ -226,6 +227,20 @@ const Ledger = styled(Navbar)`
   }
   .qa-pick:hover, .qa-pick.is-open {
     background: color-mix(in srgb, var(--qa-text) 8%, transparent);
+  }
+  /* says the part opens a list: faint, clearer on the row hovered, and on the part */
+  .qa-pick-caret {
+    flex: none;
+    margin-left: 2px;
+    color: var(--qa-text-muted);
+    opacity: .45;
+    transition: opacity .1s;
+  }
+  .qa-row:hover .qa-pick-caret {
+    opacity: .75;
+  }
+  .qa-pick:hover .qa-pick-caret, .qa-pick.is-open .qa-pick-caret, .qa-pick:focus-visible .qa-pick-caret {
+    opacity: 1;
   }
   .qa-pick:hover .qa-text, .qa-pick.is-open .qa-text, .qa-pick-batches:hover, .qa-pick-batches.is-open {
     color: var(--qa-text);
@@ -569,6 +584,8 @@ const OtherReference = ({ reference, new_label, fields, actions, together_mode, 
   const batch_label = reference.commit?.batches ? available_batch(reference.commit, reference.batch) : reference.batch;
   // users named it; else what we call it
   const label = reference.label && !is_default_name(reference.label) && !reference.milestone ? reference.label : '';
+  // "Other commits…", "Recent batches…": the row's pickers, once the menu has closed
+  const menu_picker = usePickerFromMenu(reference.index);
   // "Rename": its name field opens once the menu has closed
   const [rename_after_close, setRenameAfterClose] = useState(false);
   const [menu_open, setMenuOpen] = useState(false);
@@ -607,6 +624,7 @@ const OtherReference = ({ reference, new_label, fields, actions, together_mode, 
         if (open) setRenameAfterClose(false);
         setMenuOpen(open);
       }} shouldReturnFocusOnClose={false} onClosed={node => {
+        if (menu_picker.onClosed()) return;
         if (rename_after_close) {
           setRenameAfterClose(false);
           element.current?.querySelector('.qa-row-label [role="button"]')?.click();
@@ -617,6 +635,9 @@ const OtherReference = ({ reference, new_label, fields, actions, together_mode, 
         const focused = document.activeElement;
         if (!focused || focused === document.body || node?.contains(focused)) menu_button.current?.focus();
       }} content={<Menu>
+        <MenuItem icon="git-commit" text={reference.commit?.branch ? `Other commits on ${reference.commit.branch.replace(/^origin\//, '')}…` : 'Other commits…'} label="or click its message" onClick={() => menu_picker.open('commits')}/>
+        <MenuItem icon="history" text="Recent batches…" label="or click its author" onClick={() => menu_picker.open('batches')}/>
+        <MenuDivider/>
         <MenuItem icon="anchor" text="Make it the anchor" onClick={actions.setBase}/>
         <MenuItem icon="comparison" text={`Compare ${new_label} with it`} label="r" onClick={actions.select}/>
         <MenuItem icon="swap-vertical" text={`Swap with ${new_label}`} disabled={!actions.swap} onClick={actions.swap}/>
@@ -766,12 +787,27 @@ export const ComparisonHeader = () => {
 
   // What the rows' pickers need (HeaderPickers.jsx): where each row's results are, and how to change them
   const strip = branch => branch ? branch.replace(/^origin\//, '') : branch;
+  const new_changes = ({ project: commit_project, commit_id, batch }) => ({ new_project: commit_project, new_commit_id: commit_id, ...(batch ? { selected_batch_new: batch } : {}) });
+  // the new row's other row: the reference compared
+  const ref_key = show_refs && references.length ? (selected.ref_index ?? 0) : null;
   const picker_rows = [
     {
       key: 'new', label: new_side.label, color: new_side.color.css,
       project: selected.new_project ?? project, commit_id: new_commit?.id ?? selected.new_commit_id, branch: strip(new_commit?.branch),
       batch: new_batch?.label ?? selected.selected_batch_new,
-      pick: ({ project: commit_project, commit_id, batch }) => updateSelected({ new_project: commit_project, new_commit_id: commit_id, ...(batch ? { selected_batch_new: batch } : {}) }),
+      other: ref_key,
+      pick: side => updateSelected(new_changes(side)),
+      // what new showed goes in the reference compared, under its default name
+      pickKeeping: ref_key === null || !resolved.new_commit_id ? undefined : side => updateSelected({
+        ...update_reference(resolved, ref_key, {
+          project: selected.new_project ?? project,
+          commit_id: resolved.new_commit_id,
+          batch: new_batch?.label ?? selected.selected_batch_new ?? 'default',
+          filter: selected.filter_batch_new ?? '',
+          label: '',
+        }),
+        ...new_changes(side),
+      }),
     },
     ...references.map((reference, index) => {
       const commit = reference.is_shown ? ref_commit : reference.commit;
@@ -779,11 +815,15 @@ export const ComparisonHeader = () => {
         key: index, label: reference.is_shown ? ref_side.label : reference.display_label, color: reference.is_shown ? ref_side.color.css : reference.color.css,
         project: reference.project ?? project, commit_id: commit?.id ?? reference.commit_id, branch: strip(commit?.branch),
         batch: reference.batch || 'default',
+        other: 'new',
         pick: ({ project: commit_project, commit_id, batch }) => updateSelected(update_reference(resolved, index, { project: commit_project, commit_id, ...(batch ? { batch } : {}) })),
       };
     }),
   ];
-  const picker_row = key => ({ ...picker_rows.find(row => row.key === key), rows: picker_rows });
+  const picker_row = key => {
+    const row = picker_rows.find(row => row.key === key);
+    return { ...row, rows: picker_rows, other_row: row.other === null ? null : picker_rows.find(other => other.key === row.other) ?? null };
+  };
 
   // r / shift r: the next / previous reference
   useEffect(() => {

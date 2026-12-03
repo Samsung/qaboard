@@ -7,7 +7,11 @@
 //   branch name, checked against the server: typed or pasted in it.
 // - The person part lists your recent batches (else the project's), without the CI's unless asked, and says which
 //   are already on the page, as new or as which reference.
-// Both are comboboxes: ↑ ↓ Home End move, Enter picks, Esc closes. Picking puts it in the row they opened from.
+// Both are comboboxes: ↑ ↓ Home End move, Esc closes. Enter (or a click) puts what's picked in the row they opened
+// from; Shift+Enter (or the option's "as ref" / "as new" button) in the other row: from new, the reference compared;
+// from a reference, new. From new, Alt+Enter also keeps what new showed, as the reference compared.
+// When the other row is on another branch, the commit part also lists that branch's commits.
+// The parts show a caret, and the Change menu (CommitNavbar.jsx) opens them too: openPicker().
 // Logic: pickerLogic.js. The rows give their context with <PickerRow>: without it the parts are plain text.
 import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
 import styled from "styled-components";
@@ -29,9 +33,43 @@ export const usePickerStore = create(set => ({
   setOpen: open => set({ open }),
 }));
 
-// A row's context: {key, label, color, project, branch, commit_id, batch, pick({project, commit_id, batch}), rows}
+// A row's context: {key, label, color, project, branch, commit_id, batch, pick({project, commit_id, batch}), rows,
+// other: the other row's key (null without one), pickKeeping(side): pick, and what the row showed goes to the other}
 const PickerRowContext = createContext(null);
 export const PickerRow = PickerRowContext.Provider;
+export const usePickerRow = () => useContext(PickerRowContext);
+// Open a row's picker from a menu: once the menu has closed (its popover's onClosed), else it takes the focus back.
+// onClosed says if it opened one.
+export const usePickerFromMenu = row_key => {
+  const pending = useRef(null);
+  return {
+    open: kind => { pending.current = kind; },
+    onClosed: () => {
+      const kind = pending.current;
+      pending.current = null;
+      if (kind && row_key !== undefined && row_key !== null) usePickerStore.getState().setOpen({ row: row_key, kind });
+      return !!kind;
+    },
+  };
+};
+
+const is_mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform ?? '');
+const alt_key = is_mac ? '⌥' : 'Alt';
+// Where a pick goes, from the keys held: 'here' (the row), 'other' (the other row), 'keep' (here, and what the row
+// showed goes to the other)
+export const pick_mode = (event, row) => {
+  if (!row?.other_row) return 'here';
+  if (event?.shiftKey) return 'other';
+  if (event?.altKey && row.pickKeeping) return 'keep';
+  return 'here';
+};
+// The functions that put results in rows, by mode
+const placer = (row, close) => (side, mode = 'here') => {
+  close();
+  if (mode === 'other' && row.other_row) return row.other_row.pick(side);
+  if (mode === 'keep' && row.pickKeeping) return row.pickKeeping(side);
+  row.pick(side);
+};
 
 
 const ago = date => date ? DateTime.fromISO(date, { zone: 'utc' }).toRelative() : null;
@@ -117,6 +155,18 @@ const Panel = styled.div`
     font-size: 12px;
     color: var(--picker-muted);
   }
+  .qa-picker-head .bp6-segmented-control {
+    min-width: 0;
+  }
+  .qa-picker-head .bp6-segmented-control .bp6-button {
+    min-width: 0;
+    max-width: 220px;
+  }
+  .qa-picker-head .bp6-segmented-control .bp6-button-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .qa-picker-input {
     padding: 8px 10px;
     border-bottom: 1px solid var(--qa-border-subtle);
@@ -144,6 +194,9 @@ const Panel = styled.div`
   .qa-option {
     display: grid;
     grid-template-columns: 16px minmax(0, 1fr) auto;
+    &.has-alt {
+      grid-template-columns: 16px minmax(0, 1fr) auto auto;
+    }
     column-gap: 8px;
     align-items: center;
     height: 44px;
@@ -168,6 +221,25 @@ const Panel = styled.div`
     width: 2px;
     border-radius: 1px;
     background: var(--row-color, var(--qa-intent-primary));
+  }
+  /* the option's other row: only on the option highlighted, its place kept on the others so they don't move */
+  .qa-option-alt {
+    visibility: hidden;
+    font-size: 12px;
+    min-height: 22px;
+    padding: 0 6px;
+    white-space: nowrap;
+  }
+  .qa-option[aria-selected="true"] .qa-option-alt {
+    visibility: visible;
+  }
+  .qa-option-alt .qa-dot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin-right: 4px;
+    border-radius: 50%;
+    background: var(--alt-color);
   }
   .qa-option-icon {
     display: grid;
@@ -265,8 +337,9 @@ const Panel = styled.div`
   }
   .qa-picker-foot {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 10px;
+    gap: 4px 14px;
     padding: 6px 12px;
     border-top: 1px solid var(--qa-border-subtle);
     font-size: 12px;
@@ -284,13 +357,14 @@ const Panel = styled.div`
     color: var(--qa-text);
     overflow: hidden;
     text-overflow: ellipsis;
+    max-width: 120px;
   }
   .qa-picker-foot .qa-dot {
     flex: none;
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    background: var(--row-color);
+    background: var(--dot-color, var(--row-color));
   }
   .qa-picker-foot kbd {
     font: inherit;
@@ -312,9 +386,10 @@ const Panel = styled.div`
 
 
 // A combobox: the input, then options (in groups). `groups`: [{id, label, title, options: [{id, render, onPick, single}]}].
-// The option highlighted follows the keys and the mouse; Enter picks it. A new list highlights the row's `current`
-// option, else the first. `loading`: skeleton options after those there are.
-const Combobox = ({ input, groups, empty, label, current, loading = false }) => {
+// The option highlighted follows the keys and the mouse; Enter picks it: onPick(mode), see pick_mode. A new list
+// highlights the row's `current` option, else the first. `loading`: skeleton options after those there are.
+// `row`: the row they opened from. With another row, each option has a button that puts it there.
+const Combobox = ({ input, groups, empty, label, current, row, loading = false }) => {
   const list_id = useId();
   const shown = groups.filter(group => group.options.length > 0);
   const options = shown.flatMap(group => group.options);
@@ -333,7 +408,7 @@ const Combobox = ({ input, groups, empty, label, current, loading = false }) => 
     if (event.key === 'Enter') {
       if (event.nativeEvent?.isComposing) return;
       event.preventDefault();
-      options[active]?.onPick();
+      options[active]?.onPick(pick_mode(event, row));
       return;
     }
     // Home and End move in the text field, Ctrl+Home and Ctrl+End in the list
@@ -344,6 +419,8 @@ const Combobox = ({ input, groups, empty, label, current, loading = false }) => 
   };
   // each group's first option's index
   const starts = shown.map((_, g) => shown.slice(0, g).reduce((n, group) => n + group.options.length, 0));
+  const other = row?.other_row;
+  const alt = other && <OtherRowButton row={row} other={other}/>;
   return <>
     <div className="qa-picker-input">
       {input({
@@ -368,13 +445,13 @@ const Combobox = ({ input, groups, empty, label, current, loading = false }) => 
             tabIndex={-1}
             aria-selected={i === active}
             aria-current={option.id === current || undefined}
-            className={`qa-option ${option.single ? 'is-single' : ''} ${option.id === current ? 'is-current' : ''}`}
+            className={`qa-option ${option.single ? 'is-single' : ''} ${option.id === current ? 'is-current' : ''} ${alt ? 'has-alt' : ''}`}
             onMouseMove={() => i !== active && setActive(i)}
             // the input keeps the focus
             onMouseDown={event => event.preventDefault()}
-            onClick={() => option.onPick()}
-            onKeyDown={event => event.key === 'Enter' && option.onPick()}
-          >{option.render}</div>;
+            onClick={event => option.onPick(event.target.closest?.('.qa-option-alt') ? 'other' : pick_mode(event, row))}
+            onKeyDown={event => event.key === 'Enter' && option.onPick(pick_mode(event, row))}
+          >{option.render}{alt}</div>;
         })}
       </div>)}
       {loading && <LoadingOptions n={options.length ? 6 : 7}/>}
@@ -420,17 +497,31 @@ const Place = ({ place }) => {
   </span>;
 };
 
-// Where picks go: the row's name, in its color, and the keys
-const Footer = ({ row, what }) => <div className="qa-picker-foot">
-  <span className="qa-target" style={{ '--row-color': row.color }}>
-    {what} into <span className="qa-dot"/><b>{row.label}</b>
-  </span>
-  <span className="qa-keys" aria-hidden="true">
-    <span><kbd>↑</kbd> <kbd>↓</kbd> move</span>
-    <span><kbd>Enter</kbd> pick</span>
-    <span><kbd>Esc</kbd> close</span>
-  </span>
-</div>;
+// On the option highlighted: put it in the other row instead. The option's click picks, by where it was.
+const OtherRowButton = ({ row, other }) => <span
+  className={`qa-option-alt ${Classes.BUTTON} ${Classes.SMALL} ${Classes.MINIMAL}`}
+  style={{ '--alt-color': other.color }}
+  aria-hidden="true"
+  title={`Put it in ${other.key === 'new' ? 'new' : `the reference ${other.label}`} instead of ${row.key === 'new' ? 'new' : row.label} (Shift+Enter, or Shift+click)`}
+>
+  <span className="qa-dot"/>as {other.key === 'new' ? 'new' : 'ref'}
+</span>;
+
+const RowName = ({ row }) => <><span className="qa-dot" style={{ '--dot-color': row.color }}/><b>{row.label}</b></>;
+// Where picks go, by key: the row's name in its color, the other row's, and Esc
+const Footer = ({ row }) => {
+  const other = row.other_row;
+  return <div className="qa-picker-foot">
+    <span className="qa-target"><kbd>Enter</kbd> into <RowName row={row}/></span>
+    {!!other && <span className="qa-target"><kbd>⇧ Enter</kbd> into <RowName row={other}/></span>}
+    {!!other && !!row.pickKeeping && <span className="qa-target" title={`What ${row.label} shows now goes in ${other.label}: compare what you pick with it`}>
+      <kbd>{alt_key} Enter</kbd> into <RowName row={row}/> and keep the current one as <RowName row={other}/>
+    </span>}
+    <span className="qa-keys" aria-hidden="true">
+      <span><kbd>Esc</kbd> close</span>
+    </span>
+  </div>;
+};
 
 
 // The person part: recent batches
@@ -445,10 +536,8 @@ export const BatchesPanel = ({ row, close }) => {
   const batches = filter_batches(query.data, { text, show_ci });
   const hidden_ci = show_ci ? 0 : (query.data ?? []).filter(is_ci).length;
   const current = (query.data ?? []).find(batch => places_of(batch, [row]).length > 0);
-  const pick = batch => {
-    close();
-    row.pick({ project: batch.project, commit_id: batch.commit.id, batch: batch.label });
-  };
+  const put = placer(row, close);
+  const pick = (batch, mode) => put({ project: batch.project, commit_id: batch.commit.id, batch: batch.label }, mode);
   const options = batches.map(batch => {
     const counts = batch_counts(batch);
     const places = places_of(batch, row.rows);
@@ -456,7 +545,7 @@ export const BatchesPanel = ({ row, close }) => {
     const name = batch.label === 'default' ? (is_ci(batch) ? 'CI batch' : 'default') : own_label(batch.label);
     return {
       id: String(batch.id),
-      onPick: () => pick(batch),
+      onPick: mode => pick(batch, mode),
       render: <>
         <span className="qa-option-icon">{status_icon(counts)}</span>
         <span className="qa-option-main">
@@ -506,6 +595,7 @@ export const BatchesPanel = ({ row, close }) => {
       />}
     </div>
     <Combobox
+      row={row}
       label={scope === 'mine' ? 'Your recent batches' : 'Recent batches in this project'}
       loading={query.isPending}
       current={current ? String(current.id) : undefined}
@@ -523,7 +613,7 @@ export const BatchesPanel = ({ row, close }) => {
         {...props}
       />}
     />
-    <Footer row={row} what="Puts the batch"/>
+    <Footer row={row}/>
   </Panel>;
 };
 
@@ -535,23 +625,25 @@ export const CommitsPanel = ({ row, close, initial_text = '' }) => {
   const typed = useDebounced(text);
   const go = parse_go(typed);
   const searching = !!text.trim();
-  const branch = row.branch;
+  // the other row's branch too, when it's another one of the project
+  const other = row.other_row;
+  const other_branch = other && other.project === row.project && other.branch && other.branch !== row.branch ? other.branch : null;
+  const [chosen_branch, setBranch] = useState(row.branch);
+  const branch = chosen_branch === other_branch || chosen_branch === row.branch ? chosen_branch : row.branch;
   const commits = useQuery({ ...commitsQuery({ project: row.project, branch, from: since_ever, limit: commits_limit }), enabled: !!row.project && !!branch && !searching });
   const go_project = go?.project ?? row.project;
   const by_id = useQuery(commitsByIdQuery(go_project, go?.sha ?? ''));
   const branches = useQuery({ ...branchesQuery(row.project, go?.branch ?? go?.sha ?? ''), enabled: !!row.project && !!(go?.branch || (go?.sha && !go.project)) });
 
-  const pickCommit = (commit_id, project = row.project) => {
-    close();
-    row.pick({ project, commit_id });
-  };
+  const put = placer(row, close);
+  const pickCommit = (commit_id, project = row.project, mode) => put({ project, commit_id }, mode);
   // the branch's latest commit, as when clicking a branch elsewhere in the header
-  const pickBranch = async name => {
+  const pickBranch = async (name, mode) => {
     close();
     try {
       const commit = await queryClient.fetchQuery(commitQuery({ project: row.project, branch: name }));
       queryClient.setQueryData(commitQuery({ project: row.project, id: commit.id }).queryKey, commit);
-      row.pick({ project: row.project, commit_id: commit.id });
+      put({ project: row.project, commit_id: commit.id }, mode);
     } catch (error) {
       toaster.show({ message: `Could not find the latest commit on ${name}: ${errorMessage(error)}`, intent: 'danger' });
     }
@@ -563,7 +655,7 @@ export const CommitsPanel = ({ row, close, initial_text = '' }) => {
     const n_batches = Object.keys(commit.batches ?? {}).length;
     return {
       id: `commit-${project}-${commit.id}`,
-      onPick: () => pickCommit(commit.id, project),
+      onPick: mode => pickCommit(commit.id, project, mode),
       render: <>
         <span className="qa-option-icon">{status_icon(counts)}</span>
         <span className="qa-option-main">
@@ -591,7 +683,7 @@ export const CommitsPanel = ({ row, close, initial_text = '' }) => {
   const branch_option = (name, { latest = false } = {}) => ({
     id: `branch-${name}`,
     single: true,
-    onPick: () => pickBranch(name),
+    onPick: mode => pickBranch(name, mode),
     render: <>
       <span className="qa-option-icon"><Icon icon={latest ? 'double-chevron-up' : 'git-branch'} size={14}/></span>
       <span className="qa-option-main">
@@ -633,8 +725,22 @@ export const CommitsPanel = ({ row, close, initial_text = '' }) => {
             : <>No branch of <b>{row.project}</b> matches <b>{go.branch}</b>.</>}
       </div>;
   }
+  // the other's branch says whose it is, unless the row is named after it (e.g. "main")
+  const other_name = other?.key === 'new' ? 'new' : other?.label;
+  const branch_label = name => name === other_branch && other_name !== name ? `${name} · ${other_name}` : name;
   return <Panel className="qa-picker" style={{ '--row-color': row.color }}>
+    {!!other_branch && !searching && <div className="qa-picker-head">
+      <span className="qa-picker-title">Branch</span>
+      <SegmentedControl
+        size="small"
+        value={branch}
+        onValueChange={setBranch}
+        options={[row.branch, other_branch].map(name => ({ label: branch_label(name), value: name }))}
+        aria-label="Whose branch"
+      />
+    </div>}
     <Combobox
+      row={row}
       label={label}
       loading={loading}
       current={current}
@@ -653,7 +759,7 @@ export const CommitsPanel = ({ row, close, initial_text = '' }) => {
         {...props}
       />}
     />
-    <Footer row={row} what="Puts the commit"/>
+    <Footer row={row}/>
   </Panel>;
 };
 
@@ -685,8 +791,10 @@ const Picker = ({ kind, children, label, className = '' }) => {
       {...props}
       className={`qa-pick ${className} ${isOpen ? 'is-open' : ''}`}
       aria-haspopup="dialog"
+      title={kind === 'commits' ? (row.branch ? `Other commits on ${row.branch}` : 'Other commits') : 'Recent batches: yours, or the project\'s'}
     >
       {children}
+      <Icon icon="caret-down" size={12} className="qa-pick-caret"/>
       <span className="qa-visually-hidden">{label}</span>
     </button>}
   />;

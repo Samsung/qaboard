@@ -47,6 +47,7 @@ import { track } from "../analytics"
 import { copyDirectory } from "./logs/DirectoryActions"
 import { hasPathMappings } from "../utils/paths"
 import { CopyLinkButton } from "./CopyLinkButton"
+import { usePickerFromMenu, usePickerRow } from "./HeaderPickers"
 
 
 // error: why we could not load the commit, e.g. "404 ..."
@@ -120,6 +121,9 @@ const CommitNavbar = ({ update, loading, commit, batch, filter, project, project
   const refreshCommit = useRefreshCommit();
   const [waiting, setWaiting] = useState(false);
   const is_logged = useUser().is_logged;
+  // in the commit page's header: the row's pickers (HeaderPickers.jsx), also opened from the Change menu
+  const picker_row = usePickerRow();
+  const menu_picker = usePickerFromMenu(picker_row?.key);
   const [soft_delete, setSoftDelete] = useState(false);
   const { docs_root } = useSiteConfig();
   const milestones = useMilestones(project);
@@ -408,6 +412,10 @@ const CommitNavbar = ({ update, loading, commit, batch, filter, project, project
         <Button icon="arrow-right" aria-label="Show this commit in the project" onClick={() => selectCommit(commit?.id)}></Button>
       </ControlGroup>
       <MenuDivider title="Quick actions"/>
+      {!!picker_row && <>
+        <MenuItem text={picker_row.branch ? `Other commits on ${picker_row.branch}…` : 'Other commits…'} label="or click the message" icon="git-commit" onClick={() => menu_picker.open('commits')} />
+        <MenuItem text="Recent batches…" label="or click the author" icon="history" onClick={() => menu_picker.open('batches')} />
+      </>}
       <MenuItem text="Swap new and the reference" icon="swap-vertical" onClick={switchSelection} />
       <MenuItem text={type === 'ref' ? 'Show it as the new results too' : 'Compare with these results'} label={type === 'ref' ? 'replaces new' : 'replaces the reference'} icon={type === 'ref' ? "chevron-up" : "chevron-down"} onClick={copyToOtherType} />
       {type === 'ref' && <MenuItem text="Stack another reference…" icon="layers" label="compare with several" onClick={openAddReference} />}
@@ -557,7 +565,7 @@ const CommitNavbar = ({ update, loading, commit, batch, filter, project, project
           <Button size="small" variant="minimal" icon="info-sign" className={Classes.TEXT_MUTED} aria-label={`About the ${type === 'new' ? 'new' : 'reference'} commit`}/>
         </Tooltip>
       </PopoverNext>
-      <PopoverNext placement="bottom-end" content={change_menu}>
+      <PopoverNext placement="bottom-end" content={change_menu} onClosed={menu_picker.onClosed}>
         <Tooltip content="Another commit, a milestone, another project…" hoverOpenDelay={400}>
           <Button size="small" variant="minimal" icon="edit" className={Classes.TEXT_MUTED} aria-label={`Change the ${type === 'new' ? 'new' : 'reference'} commit`}/>
         </Tooltip>
