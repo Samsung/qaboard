@@ -971,22 +971,22 @@
     },
     "cli/first-run": {
       "alt": "A terminal runs qa run on the slanted-edge chart: qa prints where the outputs go, the pipeline logs each ISP stage and its time, then the run's metrics.",
-      "app_version": "1.2.0+25396ff",
+      "app_version": "1.2.0+b00bbf7",
       "caption": "qa run runs your code on one input, saves its outputs and prints its metrics.",
-      "captured": "2026-11-24",
+      "captured": "2026-12-03",
       "duration": 6.8,
       "files": {
         "mp4": {
-          "bytes": 107942,
-          "key": "shots/cli/first-run/00bc524e9190173d.mp4"
+          "bytes": 107912,
+          "key": "shots/cli/first-run/942941947db232df.mp4"
         },
         "poster": {
-          "bytes": 55706,
-          "key": "shots/cli/first-run/82cc425b9c6f7c1d.webp"
+          "bytes": 55740,
+          "key": "shots/cli/first-run/b208cabbcbec3087.webp"
         },
         "webm": {
-          "bytes": 153905,
-          "key": "shots/cli/first-run/c50a7355a70c41a7.webm"
+          "bytes": 150815,
+          "key": "shots/cli/first-run/e76f24e877851fcd.webm"
         }
       },
       "height": 720,
