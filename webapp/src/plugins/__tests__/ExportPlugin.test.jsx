@@ -57,10 +57,12 @@ const open = (props, options) => {
   </HistoryRouter>, options);
   fireEvent.click(screen.getByRole('button', { name: 'Export files' }));
 };
-// the dialog loads lazily: the first test to open it waits for it
 const moreOptions = async () => fireEvent.click(await screen.findByRole('button', { name: /More options/ }));
 
 describe('ExportPlugin', () => {
+  // the dialog loads lazily: its first import (transforming its module tree) can take longer than a findBy waits on a
+  // busy runner, so it's loaded once here, with its own timeout
+  beforeAll(() => import('../ExportDialog'), 60_000);
   beforeEach(() => usePrefsStore.setState({ exportLast: {}, exportPresets: [] }));
   afterEach(() => vi.restoreAllMocks());
 
