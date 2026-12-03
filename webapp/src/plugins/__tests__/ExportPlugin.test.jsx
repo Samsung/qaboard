@@ -306,7 +306,8 @@ describe('ExportPlugin', () => {
     const runs = () => previews(fetch).at(-1)?.runs.map(r => [r.id, r.side, r.fields.side]);
     await waitFor(() => expect(runs()).toHaveLength(4));
     // several references on the page: the one shown is exported
-    expect(screen.getByText(/The page compares with 2 references/)).toHaveTextContent('the export takes the one shown, v1.0');
+    // (it shows once the page's references are known: not always in the render that lists the runs)
+    expect(await screen.findByText(/The page compares with 2 references/)).toHaveTextContent('the export takes the one shown, v1.0');
     // names only for this export, and what's before them
     fireEvent.click(within(screen.getByLabelText('What names say')).getByRole('button', { name: 'Rename' }));
     fireEvent.change(screen.getByLabelText('Reference'), { target: { value: 'baseline' } });
