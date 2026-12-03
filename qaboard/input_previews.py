@@ -2,7 +2,8 @@
 A small preview of a run's input, for servers that don't read the input's file (in the repository, on the machines
 that run only): QA-Board asks for one in its answer to the run's start, the Inputs page shows it.
 
-Made with Pillow when it is installed and reads the file (images); nothing otherwise. Never fails or delays a run:
+Made by the site's thumbnail decoders when they're installed here (thumbnails.py: the server's, for raw formats),
+else by Pillow for the images it reads; nothing for other files. Never fails or delays a run:
 `qa run` and `start_run()` send it from a thread (reporting.RunReporter.send_input_preview).
 Turned off with `inputs.previews: false` in qaboard.yaml, or QA_INPUT_PREVIEWS=0.
 Server side: backend/backend/input_previews.py (kept per project, encoded again there).
@@ -32,30 +33,49 @@ def enabled(config: dict[str, Any] | None = None) -> bool:
   return not (isinstance(inputs, dict) and inputs.get('previews') is False)
 
 
+def decode(path: Path):
+  """
+  A PIL image of the file, or None: the site's decoders first (qaboard/thumbnails.py: the ones the server uses,
+  for formats only your site reads), then Pillow. A decoder that raises or returns None lets the next one try.
+  """
+  from PIL import Image
+  from .thumbnails import site_decoders
+  for name, decoder in site_decoders():
+    try:
+      image = decoder(str(path), SIZE)
+    except Exception as e:
+      logger.debug("the thumbnail decoder %s failed on %s: %s", name, path, e)
+      continue
+    if image is not None:
+      return image
+  try:
+    image = Image.open(path)
+    if image.width * image.height > MAX_PIXELS:
+      return None
+    # JPEGs decode at a fraction of their size
+    image.draft('RGB', (SIZE, SIZE))
+    image.load()
+    return image
+  except Exception as e:
+    logger.debug("Pillow doesn't read %s: %s", path, e)
+    return None
+
+
 def make(path: str | Path) -> bytes | None:
-  """A JPEG of the file, at most SIZE wide and high, or None: not a file, not an image Pillow reads, too big"""
+  """A JPEG of the file, at most SIZE wide and high, or None: not a file, too big, or no decoder reads it"""
   path = Path(path)
   try:
     if not path.is_file() or path.stat().st_size > MAX_FILE_BYTES:
       return None
-    from PIL import Image
-  except (OSError, ImportError):
-    return None
-  try:
-    with Image.open(path) as image:
-      if image.width * image.height > MAX_PIXELS:
-        return None
-      # JPEGs decode at a fraction of their size
-      image.draft('RGB', (SIZE, SIZE))
-      image.thumbnail((SIZE, SIZE))
-      if image.mode in ('I;16', 'I;16B', 'I;16L', 'I', 'F'):
-        # more than 8 bits: scaled to what the image uses, not clipped
-        low, high = (float(v) if isinstance(v, (int, float)) else 0.0 for v in image.getextrema())  # one band: (min, max)
-        scale = 255.0 / (high - low) if high > low else 1.0
-        image = image.point(lambda v: (v - low) * scale).convert('L')
-      out = io.BytesIO()
-      image.convert('RGB').save(out, format='JPEG', quality=85)
-      return out.getvalue()
+    from .thumbnails import to_8bit_rgb
+    image = decode(path)
+    if image is None:
+      return None
+    # reduced first: 16-bit and float images are stretched to their range on what is shown
+    image.thumbnail((SIZE, SIZE))
+    out = io.BytesIO()
+    to_8bit_rgb(image).save(out, format='JPEG', quality=85)
+    return out.getvalue()
   except Exception as e:
     logger.debug("no preview of %s: %s", path, e)
     return None

@@ -3,7 +3,6 @@ Previews of inputs that runs send to servers that don't read the inputs' files (
 reporting.RunReporter.send_input_preview). The server is the fake one of test_active_run.py, which answers like
 backend/api/inputs.py put_input_preview.
 """
-import importlib.util
 import io
 import tempfile
 import unittest
@@ -16,7 +15,6 @@ from qaboard.reporting import RunReporter
 from .test_active_run import FakeServer
 
 JPEG = b'\xff\xd8\xff\xe0 a small image'
-has_pillow = importlib.util.find_spec('PIL') is not None
 
 
 class TestEnabled(unittest.TestCase):
@@ -46,12 +44,32 @@ class TestMake(unittest.TestCase):
     self.assertIsNone(input_previews.make(self.folder / 'missing.png'))
     self.assertIsNone(input_previews.make(self.folder))
 
-  def test_without_pillow_there_is_none(self):
-    (self.folder / 'a.png').write_bytes(b'\x89PNG')
-    with mock.patch.dict('sys.modules', {'PIL': None}):
-      self.assertIsNone(input_previews.make(self.folder / 'a.png'))
+  def test_the_sites_decoders_read_what_pillow_does_not(self):
+    """The decoders of the "qaboard.thumbnails" entry points, the ones the server uses: tried first, in turn"""
+    import numpy as np
+    from PIL import Image
+    from qaboard import thumbnails
+    raw = self.folder / 'frame.raw'
+    np.full((400, 600), 3000, dtype=np.uint16).tofile(raw)
+    Image.new('RGB', (8, 8), (0, 255, 0)).save(self.folder / 'a.png')
+    calls = []
+    def broken(path, size):
+      calls.append(('broken', path, size))
+      raise RuntimeError('a bug in a decoder')
+    def raw_decoder(path, size):
+      calls.append(('raw', path, size))
+      if not path.endswith('.raw'):
+        return None
+      return thumbnails.from_pixels(np.fromfile(path, dtype=np.uint16).reshape(400, 600), {"isBW": True}, size)
+    with mock.patch.object(thumbnails, 'site_decoders', return_value=(('broken', broken), ('raw', raw_decoder))):
+      with Image.open(io.BytesIO(input_previews.make(raw))) as preview:
+        self.assertEqual((preview.format, preview.mode, preview.size), ('JPEG', 'RGB', (600, 400)))
+      self.assertEqual(calls, [('broken', str(raw), 1024), ('raw', str(raw), 1024)])
+      # what they don't read is left to Pillow
+      with Image.open(io.BytesIO(input_previews.make(self.folder / 'a.png'))) as preview:
+        self.assertEqual(preview.size, (8, 8))
+    self.assertIsNone(input_previews.make(raw))
 
-  @unittest.skipUnless(has_pillow, 'needs Pillow (the previews extra)')
   def test_images_are_small_jpegs(self):
     from PIL import Image
     Image.new('RGBA', (3000, 1000), (255, 0, 0, 128)).save(self.folder / 'wide.png')
@@ -61,7 +79,6 @@ class TestMake(unittest.TestCase):
       with Image.open(io.BytesIO(data)) as preview:
         self.assertEqual((preview.format, preview.mode, preview.size), ('JPEG', 'RGB', size))
 
-  @unittest.skipUnless(has_pillow, 'needs Pillow (the previews extra)')
   def test_big_files_are_not_opened(self):
     from PIL import Image
     Image.new('RGB', (8, 8)).save(self.folder / 'a.png')

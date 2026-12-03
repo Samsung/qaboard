@@ -36,6 +36,8 @@ dependencies = [
     "sentry-sdk",
     # qa run's system metrics (system_metrics.py), the dask and celery runners
     "psutil",
+    # previews of inputs for servers that don't read their files (input_previews.py), thumbnails (thumbnails.py)
+    "pillow",
 ]
 license = {text = "Apache-2.0"}
 
@@ -80,10 +82,6 @@ mlflow = [
 # `qa mcp`: an MCP server for coding agents and chat clients (qaboard/mcp_server.py)
 mcp = [
     "mcp>=2.3",
-]
-# Previews of inputs, for servers that don't read the inputs' files (qaboard/input_previews.py): any installed Pillow does
-previews = [
-    "pillow",
 ]
 # Site packages (qaboard-site-<site>, in your site directory's <site>/cli) are installed next to qaboard, not as extras:
 # uv resolves every extra, even unused ones, and the site packages' dependencies are often on private git hosts.
