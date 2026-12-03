@@ -1,6 +1,6 @@
 # Input identity: who shares an input
 
-Status: proposal (2026-12), for review. Nothing here is built. Follows `inputs-and-collections.md` (inputs are
+Status: accepted (2026-12). Release 1 (the column, the setting) is being built; release 2 (the split) is not. Follows `inputs-and-collections.md` (inputs are
 `test_inputs`: `database` + `path`, unique on the server) and `docs/data-plan.md` (QA-Board is a catalog of inputs,
 not their store). A first draft proposed more (one row per canonical location, merged rows, path rules applied when
 results arrive): a review against the code cut it, see "What was cut".
@@ -26,13 +26,16 @@ test_inputs
   unique (scope, database, path)      next to, then instead of, unique (database, path)
 ```
 
-- A **relative database** (inputs in the repository): `repo/<the repository's project>`. On every server: fixes (2).
-  The repository's project: the project of `project_repos` with an empty `subdir` when the project is linked, else
-  the project id without its subproject (`data.git`'s path), else the project id. Computed once in
+- A **relative database** (inputs in the repository): `repo/<the repository's root project>`. On every server: fixes
+  (2). Subprojects share their root project's inputs: their paths are relative to the repository's root in every
+  other feature. The root project: the project of `project_repos` with an empty `subdir` when the project is
+  linked, else the project id without its subproject (`data.git`'s path), else the project id. Computed once in
   `input_scopes.scope_of(project, database)`, stored on the row.
 - Otherwise the setting **`inputs.shared_by`**: `server` (default: scope `''`, today's behaviour) or `namespace`
   (scope `ns/<first segment of the project id>`, the namespaces of `user-management.md` Appendix G): fixes (1),
   metadata included, with no per-project metadata to design.
+- Scopes are strings the server computes: other ways to share (an organization of several namespaces, a group of
+  projects) are new values of the setting and new prefixes, not a new schema.
 - `database` and `path` never change on a row, and rows are never merged. The folders of runs sent by old clients
   are computed from the row's `path` (`Output.output_folder`), the web app and `compare.py` pair runs across commits
   by these strings, and collection versions are immutable lists of ids: identity that moves would rewrite history.
@@ -44,6 +47,12 @@ test_inputs
   namespace, and overwrites its inputs' metadata. The setting is refused otherwise (and the reverse change too).
 - Changing `inputs.shared_by` on a server with inputs runs the same job as the split below (by namespace instead
   of by repository). Until that job exists for namespaces, the setting is refused when `test_inputs` isn't empty.
+
+### Defaults
+A server someone starts for their team works without configuring any of this: one storage shared by everyone, one
+catalog of inputs (`inputs.shared_by: server`), server-wide path mappings. Servers whose namespaces belong to
+different organizations choose `namespace` at setup, with tokens. Existing servers keep sharing everything: with
+one storage for the whole site, it is the right behaviour.
 
 ### No "root" entity, nothing new in the UI
 A table of roots (`input_roots(scope, name, location)`, inputs as `root_id + path`) was considered. Its case: a
@@ -94,6 +103,16 @@ Two releases, each safe to stop at, old and new code running side by side during
 - **Path rules applied when results arrive.** Rules edited after data exists split inputs until a rewrite job
   runs; today's mappings are also regular expressions and case-insensitive on Windows. `path_mappings` stay what
   they are: display and mounts on clients. Moving a dataset stays a known limit (`docs/warts.md`).
+
+## Related gaps (not this proposal)
+- **Path mappings per namespace or project.** The Linux/Windows mappings (`QABOARD_PATH_MAPPINGS`) are one list for
+  the server: right when one storage is shared, wrong when each organization mounts its own. Keep the server's as
+  the default, let a namespace's or a project's admins override them (the web app and `qa` already get them from
+  `/api/v1/config`: answer the project's). Listed in `docs/warts.md`.
+- **Inputs QA-Board doesn't fetch.** Runs expect inputs to exist where they run. With relative inputs per
+  repository, a flow where datasets are downloaded into the checkout (`./data`) before runs becomes workable, but
+  nothing describes where an input comes from or fetches it. How teams store datasets decides the design: a
+  thread of its own (`docs/data-plan.md`).
 
 ## Open questions
 - **How many relative-database inputs are shared by several repositories** on the large servers: decides how long

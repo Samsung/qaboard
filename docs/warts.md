@@ -268,6 +268,13 @@ Design: `docs/design/inputs-and-collections.md`.
   the unique key), with a migration that splits the shared rows by the projects that ran them, and collections'
   members with them; and record the input's git blob id with each run (`git ls-files -s`, free) to tell when the
   content changed between two runs compared. `qa` doesn't check LFS files that weren't fetched. [M, behaviour]
+- Path mappings (Linux paths to Windows shares, `QABOARD_PATH_MAPPINGS`, sent in `/api/v1/config`) are one list for the
+  server. Fine when everyone shares one storage; a server whose namespaces mount different storages needs them per
+  namespace or project, set by their admins, with the server's as the default
+  (`docs/design/input-identity.md`). [M, behaviour]
+- QA-Board expects inputs to exist where runs start: it doesn't know where a dataset comes from, and fetches
+  nothing. Teams that download datasets before runs (into the checkout, a cache on the runner) script it around
+  `qa`. A product gap more than a bug: decide with `docs/data-plan.md` what QA-Board should manage. [L, product]
 - Inputs are never removed: `test_inputs` and `input_projects` rows stay when their runs are deleted, hard deletes
   too. Projects that generate inputs (a new file, a unique name per run) pile up inputs nobody can run again, hidden
   by the live filter (`input_projects.hidden_runs`): every query still reads their rows (500k hidden: ~35 ms more),
