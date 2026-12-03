@@ -53,6 +53,19 @@ Restart the backend. Several decoders can be installed: they're tried in turn, t
 - Only files users can read are decoded: the same check as for runs' files.
 </details>
 
+## Previews sent by runs {/* #previews-sent-by-runs */}
+The server makes thumbnails of the files it reads. For the others (inputs in a project's repository, or in a storage
+only the machines that run see), it asks runs for a preview when they start, and `qa` sends a small image
+([what users see](/docs/user-guide/inputs-and-collections#previews-sent-by-runs)).
+
+- Previews need a token that can send results to the project, whatever `ingest.auth` says.
+- The server decodes what it gets (JPEG, PNG or WebP, at most 2 MB) and encodes it again: it never serves bytes a
+  client chose.
+- They are kept per project, with the thumbnails (`QABOARD_THUMBNAILS_DIR`, under `QABOARD_THUMBNAILS_MAX_GB`): the
+  least recently shown are removed first, and asked again by the next run of their input. A project's previews are
+  shown to those who read the project.
+- Turn them off in **Admin → Settings → Storage and performance** (`inputs.previews`, `QABOARD_INPUT_PREVIEWS`).
+
 ## Files that come with inputs {/* #sidecars */}
 The input viewer lists the files that come with an input, and scripts get them (`item.sidecars`): by default
 `<stem>.metadata.yaml` and `<stem>.yaml` next to it. Add your formats' with `QABOARD_INPUT_SIDECARS`: patterns

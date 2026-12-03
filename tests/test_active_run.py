@@ -40,10 +40,13 @@ class FakeServer:
     `part_size` bytes, `part_page` parts' URLs per answer (POST .../upload-plan/parts). The parts are in `uploads`
     until they are completed (POST .../upload-plan/complete) or dropped (`aborted`)
   - parts_errors: [(status, body), ...]: what it answers to the next requests for more parts' URLs
+  - input_preview: the id of the run's input, when the server doesn't read its file: its answer to the run's start
+    asks for a preview (backend/input_previews.py), PUT /api/v1/inputs/<id>/preview?project= keeps it in `previews`
   """
   def __init__(self, progress_status=200, output_status=200, output_error=None, port=0, uploads=True, file_errors=None, end_errors=None,
                local_changes_level=None, bucket_min_size=None, bucket_errors=None, plan_errors=None, bucket_max_size=None,
-               part_min_size=None, part_size=4, part_page=2, parts_errors=None):
+               part_min_size=None, part_size=4, part_page=2, parts_errors=None, input_preview=None):
+    self.previews = {}
     self.bucket = {}
     self.uploads = {}
     self.aborted = []
@@ -95,7 +98,9 @@ class FakeServer:
           server.finished = not body.get('is_pending')
           if body.get('storage') == 'upload' and body.get('is_running') and not body.get('keep_previous'):
             server.files.clear()
-          return self.answer(200, {'id': 42, **({'local_changes_level': local_changes_level} if local_changes_level else {})})
+          wants_preview = input_preview is not None and body.get('is_running') and (body.get('project'), input_preview) not in server.previews
+          return self.answer(200, {'id': 42, **({'local_changes_level': local_changes_level} if local_changes_level else {}),
+                                   **({'input_preview': {'input_id': input_preview}} if wants_preview else {})})
         if self.path.endswith('/upload-plan') and bucket_min_size is not None:
           error = server.plan_errors.pop(0) if server.plan_errors else None
           if error is not None:
@@ -178,6 +183,17 @@ class FakeServer:
           self.send_header('Content-Length', '0')
           self.end_headers()
           return
+        if url.path.startswith('/api/v1/inputs/') and url.path.endswith('/preview'):
+          server.requests.append(('PUT', self.path, content, dict(self.headers)))
+          key = (parse_qs(url.query).get('project', [None])[0], int(url.path.split('/')[4]))
+          if key[1] != input_preview:
+            return self.answer(404, {'error': 'No run of the project used this input', 'reason': 'input_not_found'})
+          if key in server.previews:
+            return self.answer(200, {'stored': False, 'reason': 'exists'})
+          if not content.startswith(b'\xff\xd8'):
+            return self.answer(400, {'error': 'Send the preview as a JPEG, PNG or WebP image.', 'reason': 'invalid_preview'})
+          server.previews[key] = content
+          return self.answer(200, {'stored': True})
         path = unquote(url.path).split('/files/', 1)[-1]
         offset = parse_qs(url.query).get('offset', [None])[0]
         server.requests.append(('PUT', self.path, content, dict(self.headers)))

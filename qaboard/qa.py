@@ -35,6 +35,7 @@ from .run import RunContext
 from .conventions import make_batch_dir, make_batch_conf_dir, RUN_DIR_VARIABLE
 from .conventions import serialize_config, deserialize_config, get_settings
 from .utils import PathType, entrypoint_module, load_tuning_search
+from . import input_previews
 from .utils import save_outputs_manifest, total_storage
 from .utils import redirect_std_streams, clean_output_dir, interrupted_by_sigterm, ignored_signals
 from . import attempts
@@ -387,6 +388,8 @@ def run(ctx, input_path, output_path, keep_previous, no_postprocess, forwarded_a
               if qa_run_data:
                 run_context.id = qa_run_data["id"]
                 run_reporter(run_context).start(run_context.id)
+                if input_previews.enabled(config):
+                  run_reporter(run_context).send_input_preview(qa_run_data, Path(project).as_posix(), run_context.input_path)
               # in CI, results QA-Board refuses are lost: don't compute them
               exit_if_results_refused()
           save_local_changes(run_context, qa_run_data, offline=ctx.obj['offline'])

@@ -499,6 +499,8 @@ UNAUTHENTICATED_ENDPOINTS = {
   # runs without a storage shared with the server send their files (backend/uploads.py): a token that can send results
   # to the project is always required (ingest_access(require_token=True)), only for runs that are running
   ("outputs.py", "upload_output_file"),
+  # a preview of a run's input: a token that can send results to the project, always (ingest_access(require_token=True))
+  ("inputs.py", "put_input_preview"),
   # and ask where to send the big ones when their project connected a bucket (backend/buckets.py): the same token,
   # always (ingest_access(require_token=True)), only for runs that are running
   ("outputs.py", "plan_upload"),

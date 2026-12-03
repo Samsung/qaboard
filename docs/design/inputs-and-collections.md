@@ -254,6 +254,12 @@ archived, latest_version, size, favorite, pinned_for, ref}` (`ref`: `name` or `p
 Limits: 50,000 inputs per version (413 above), names 200 characters, descriptions and notes 20,000.
 
 ### Thumbnails
+Files the server doesn't read (a relative database, a storage it doesn't mount) get the preview their runs sent:
+`backend/backend/input_previews.py`, `qaboard/input_previews.py`. The answer to a run's start asks for it
+(`input_preview: {input_id}`), `qa` and the SDK PUT a small image to `/inputs/<id>/preview?project=` from a thread,
+the server encodes it again and keeps it per (project, input) in the thumbnails' folder. Per project: inputs can be
+shared by projects whose people don't read the same files. Limits: `docs/warts.md`.
+
 
 `backend/backend/thumbnails.py`: decoders are tried in order: site decoders from the entry point group
 `qaboard.thumbnails` (a callable `(abs_path: str, size: int) -> PIL.Image | None`; `from_pixels()` makes the image

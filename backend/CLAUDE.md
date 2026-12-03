@@ -60,6 +60,9 @@ details: a new action needs no frontend change. Docs: `website/docs/backend-admi
 - **Inputs** (`test_inputs`): unique per (scope, database, path). The scope says who shares the input and is decided
   by the server (`backend/input_scopes.py` `scope_of`, setting `inputs.shared_by`): code that creates or looks up an
   input by its database and path passes it. Design: `docs/design/input-identity.md`.
+- **Previews of inputs** the server doesn't read: runs send them when the answer to their start asks
+  (`backend/input_previews.py`, `PUT /inputs/<id>/preview`), kept per project in the thumbnails' folder, encoded again
+  here. Client: `qaboard/input_previews.py`.
 - **Heartbeats**: runs report at least every 2 minutes and are failed when silent (`backend/heartbeats.py`).
 - **Local changes**: the server caps `runs.local_changes` and keeps only known fields (`backend/local_changes.py`).
 - **Reference branch**: `backend/reference_branch.py`, kept in sync with the web app and `qa` (root `CLAUDE.md`).

@@ -41,7 +41,7 @@ from fnmatch import fnmatchcase
 from typing import Any
 from collections.abc import Callable, Mapping, Sequence
 
-from . import attempts, heartbeat, local_changes
+from . import attempts, heartbeat, input_previews, local_changes
 from .conventions import run_dir_in_commit, slugify, get_settings, RUN_DIR_VARIABLE, UPLOAD_FIX, UPLOAD_REFUSALS, ci_project
 from .credentials import default_server
 from .metrics import DEFINITIONS_FILE, clean_definition, declared_metrics, read_definitions_file, split_metrics, with_default_direction
@@ -1290,6 +1290,9 @@ class ActiveRun:
             if not self._finished:
               # once the server knows the run: a thread sends its log and series as it goes
               self._reporter.start(self.id)
+              if learned and input_previews.enabled(self._setup.config):
+                # inputs that are files only: runs from code often name theirs freely
+                self._reporter.send_input_preview(answer, self.project, Path(self.database) / self.input)
               if learned and self._local_changes is not None and ((self._local_changes.state or {}).get('patch') or {}).get('omitted') == 'no_answer':
                 # it was away when the run started: we know now how much of the local changes it takes
                 self._save_local_changes()

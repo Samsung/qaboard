@@ -22,7 +22,7 @@ from backend import app, db_session
 from ..models import TestInput, CiCommit, Output
 from ..origins import run_origin, run_user, claim_batch
 from ..storage import check_storage_path, UnsafePathError, shared_folders, NO_SHARED_FOLDERS
-from .. import buckets, bucket_files, heartbeats, input_scopes, local_changes, locations, quotas, uploads, tokens
+from .. import buckets, bucket_files, heartbeats, input_previews, input_scopes, local_changes, locations, quotas, uploads, tokens
 from ..metrics_definitions import MAX_KEY_LENGTH, FORBIDDEN_KEYS
 from ..redo import redo_response
 from ..metrics_definitions import save_metrics_definitions
@@ -1101,7 +1101,11 @@ def new_output_webhook():
       db_session.rollback()
       logger.warning("Could not save the metrics definitions of a run of %s: %s", hexsha, e)
   # the most the run may record of its local changes: runs in a storage shared with us don't write more
-  return jsonify({**output.to_dict(), "local_changes_level": local_changes.level()})
+  answer = {**output.to_dict(), "local_changes_level": local_changes.level()}
+  # a run that starts on an input whose file we don't read: its side sends a preview (backend/input_previews.py)
+  if data.get('is_running') and input_previews.wanted(ci_commit.project_id, test_input):
+    answer["input_preview"] = {"input_id": test_input.id}
+  return jsonify(answer)
 
 
 

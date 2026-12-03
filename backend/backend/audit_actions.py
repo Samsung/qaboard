@@ -202,6 +202,7 @@ NOT_AUDITED = {
   'outputs.py:report_output_progress': "ingest: a run's heartbeat",
   'outputs.py:authorize_upload': "ingest: checks a run may send its files",
   'outputs.py:upload_output_file': "ingest: a run's files",
+  'inputs.py:put_input_preview': "ingest: a preview of a run's input, kept per project with the thumbnails (a cache)",
   'outputs.py:plan_upload': "ingest: where a run sends its big files; nothing changes",
   'outputs.py:plan_upload_parts': "ingest: the URLs of a run's file sent in parts; nothing changes",
   'outputs.py:complete_upload_parts': "ingest: a run's file sent in parts",
