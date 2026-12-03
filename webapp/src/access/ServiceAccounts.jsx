@@ -11,7 +11,7 @@ import {
 
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
-import { Time, scopes } from "../settings/format";
+import { Time, scopes, agent_scope } from "../settings/format";
 import { Loading, QueryError } from "../components/states";
 import { TokensTable } from "../settings/tokens";
 import { CreateTokenDialog } from "../settings/CreateTokenDialog";
@@ -29,7 +29,7 @@ const showSuccess = message => toaster.show({ message, intent: Intent.SUCCESS, i
 // what the server accepts (backend/service_accounts.py)
 export const valid_name = name => /^[a-z0-9][a-z0-9._-]{0,39}$/.test(name);
 // their tokens never use the admin API
-const service_scopes = scopes.filter(scope => !scope.admin_only);
+const service_scopes = [...scopes.filter(scope => !scope.admin_only), agent_scope];
 // instance accounts may have no role on all projects: owners add them to their projects
 const NO_ROLE = '';
 

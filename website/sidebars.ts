@@ -270,7 +270,7 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'Runs and storage',
       collapsed: false,
-      items: ['backend-admin/runners', 'backend-admin/uploads', 'backend-admin/storage', 'backend-admin/storage-quotas', 'backend-admin/annotations', 'backend-admin/thumbnails'],
+      items: ['backend-admin/runners', 'backend-admin/agents', 'backend-admin/uploads', 'backend-admin/storage', 'backend-admin/storage-quotas', 'backend-admin/annotations', 'backend-admin/thumbnails'],
     },
     {
       type: 'category',

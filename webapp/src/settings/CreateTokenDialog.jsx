@@ -49,6 +49,7 @@ export const Snippet = ({ title, code, what, language = 'shell' }) => <div style
 
 export const TokenSecret = ({ token, label = `Your new token, “${token.name}”` }) => {
   const origin = window.location.origin;
+  const { docs_root } = useSiteConfig();
   return <>
     <Callout intent={Intent.WARNING} icon="eye-open" style={{ marginBottom: 16 }} title="Copy your token now">
       You won't be able to see it again. If you lose it, create another one.
@@ -64,11 +65,19 @@ export const TokenSecret = ({ token, label = `Your new token, “${token.name}�
       />
     </FormGroup>
     <h5 className={Classes.HEADING}>Use it</h5>
-    <Snippet what="the export command" title="In CI or a script: qa reads it from the environment" code={`export QABOARD_TOKEN=${token.token}`}/>
-    <Snippet what="the login command" title="On your computer: qa saves it for this server" code={'echo "$QABOARD_TOKEN" | qa auth login --with-token'}/>
-    <Snippet what="the curl command" title="With the API" code={`curl -H "Authorization: Bearer $QABOARD_TOKEN" ${origin}/api/v1/user/me/`}/>
+    {(token.scopes ?? []).includes('agent') ? <>
+      <Snippet what="the agent's command" title="On the machine that runs your batches: an agent asks for the batches people start, and runs them"
+               code={`export QABOARD_URL=${origin}\nexport QABOARD_AGENT_TOKEN=${token.token}\nqa agent run --repos 'github.com/your-organization/*'`}/>
+      <p className={Classes.TEXT_MUTED}>It runs your repositories' code with what that machine reaches: <a href={`${docs_root}docs/backend-admin/agents`} target="_blank" rel="noopener noreferrer">set it up</a> as an account or a container made for it.</p>
+    </> : <TokenUses token={token} origin={origin}/>}
   </>;
 };
+
+const TokenUses = ({ token, origin }) => <>
+  <Snippet what="the export command" title="In CI or a script: qa reads it from the environment" code={`export QABOARD_TOKEN=${token.token}`}/>
+  <Snippet what="the login command" title="On your computer: qa saves it for this server" code={'echo "$QABOARD_TOKEN" | qa auth login --with-token'}/>
+  <Snippet what="the curl command" title="With the API" code={`curl -H "Authorization: Bearer $QABOARD_TOKEN" ${origin}/api/v1/user/me/`}/>
+</>;
 
 
 // `create(body)` => the token with its secret, by default the user's own. `project`: the only project it can access.
@@ -84,7 +93,10 @@ const TokenForm = ({ is_admin, onCreated, onClose, create, offered = scopes, pro
   const [saving, setSaving] = useState(false);
 
   const offered_scopes = offered.filter(scope => !scope.admin_only || is_admin);
-  const toggleScope = id => setScopes(current => current.includes(id) ? current.filter(s => s !== id) : [...current, id]);
+  // an exclusive scope (an agent's) is chosen alone
+  const exclusive = new Set(offered_scopes.filter(scope => scope.exclusive).map(scope => scope.id));
+  const toggleScope = id => setScopes(current => current.includes(id) ? current.filter(s => s !== id)
+    : exclusive.has(id) ? [id] : [...current.filter(s => !exclusive.has(s)), id]);
   const preset = expiry_options.options.find(p => p.value === expiry) ?? expiry_options.options[0];
   const expires_on = preset.days ? DateTime.now().plus({ days: preset.days }).toLocaleString(DateTime.DATE_MED) : null;
   const valid = name.trim().length > 0 && chosen_scopes.length > 0;
