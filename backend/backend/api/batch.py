@@ -171,7 +171,7 @@ def update_batch():
       # we will save the outputs from the best iteration in the batch,
       # so first we need to remove any previous best results
       if not batch_data.get("keep_all_best_iters"):
-        for o in batch.outputs:
+        for o in list(batch.outputs):
           if o.output_type != 'optim_iteration' and (o.data or {}).get('optimization_best'):
             logger.debug("Deleting the previous best run %s", o)
             o.delete(soft=False)
@@ -181,7 +181,8 @@ def update_batch():
 
       # Move results from the best iteration in this batch
       best_batch = ci_commit.get_or_create_batch(iteration_label)
-      for o in best_batch.outputs:
+      # (a copy: moving a run takes it out of the list we go through, which skipped every other one)
+      for o in list(best_batch.outputs):
         o.batch = batch
         o.data = {**(o.data or {}), 'optimization_best': iteration_label}
         db_session.add(o)

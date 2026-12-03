@@ -25,6 +25,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -88,7 +89,18 @@ class Settings:
   clone_url: str | None = None
   pass_env: tuple[str, ...] = ()
   interval: float = 5.0
+  # how many requests it runs at the same time
+  jobs: int = 4
   qa: tuple[str, ...] = field(default_factory=lambda: (sys.executable, '-c', 'from qaboard.qa import main; main()'))
+
+
+# git commands on our clones, one at a time: requests run in threads, and share the clones
+_git_lock = threading.RLock()
+# set when the agent is asked to stop (Ctrl+C): what it runs is stopped, and said stopped
+# (reset by _testing.reset_process_state)
+_shutdown = threading.Event()
+# the biggest search (a tuning's journal) we send to the server, so that another agent can continue it
+JOURNAL_MAX = 2_000_000
 
 
 def repository_url(request: dict[str, Any], settings: Settings) -> str:
@@ -179,6 +191,10 @@ def batch_command(request: dict[str, Any], settings: Settings) -> list[str]:
     folder.mkdir(parents=True, exist_ok=True)
     # data for `qa optimize`: the search space, the objective, the budget (qaboard/optimization.py check_config)
     (folder / 'optim-config.yaml').write_text(config, encoding='utf-8')
+    # the search so far, as the agent that last ran it left it (us, or another): we continue from it
+    journal = request.get('journal')
+    if isinstance(journal, str) and journal:
+      (folder / 'optuna-journal.log').write_text(journal, encoding='utf-8')
     return [*command, 'optimize', *(f'--batch={b}' for b in batches), f"--config-file={folder / 'optim-config.yaml'}",
             f"--checkpoint={folder / 'optuna-journal.log'}"]
   command += ['batch', *(f'--batch={b}' for b in batches), f'--tuning-search={json.dumps(tuning)}',
@@ -244,6 +260,24 @@ def tail(path: Path, size: int = LOG_TAIL) -> str:
     return ''
 
 
+def journal_of(request: dict[str, Any], settings: Settings) -> Path | None:
+  """Where the request's search is saved, for automated tunings"""
+  value = request.get('tuning_search')
+  if not isinstance(value, dict) or value.get('search_type') != 'optimize':
+    return None
+  return optimization_folder(request, settings) / 'optuna-journal.log'
+
+
+def read_journal(path: Path | None) -> str | None:
+  """The search so far, to send to the server: None without one, or when it is too big to send"""
+  try:
+    if path is None or not 0 < path.stat().st_size <= JOURNAL_MAX:
+      return None
+    return path.read_text(encoding='utf-8', errors='replace')
+  except OSError:
+    return None
+
+
 class Api:
   """The server, as the agent sees it (backend/api/agents.py)"""
   def __init__(self, settings: Settings):
@@ -278,22 +312,36 @@ def stop_process(process: subprocess.Popen) -> None:
       continue
 
 
-def run_logged(command: Sequence[str] | str, cwd: Path, env: dict[str, str], log: Path, api: Api, request: dict[str, Any], shell: bool = False) -> int | None:
-  """Runs the command, its output appended to `log`, and says it is running. Its exit code, None if the server stopped it."""
+def run_logged(command: Sequence[str] | str, cwd: Path, env: dict[str, str], log: Path, api: Api, request: dict[str, Any], shell: bool = False,
+               journal: Path | None = None) -> int | None:
+  """
+  Runs the command, its output appended to `log`, and says it is running. Its exit code, None if the server (or
+  whoever stops the agent) stopped it. `journal`: a tuning's search, sent as it grows.
+  """
   with log.open('ab') as out:
     process = subprocess.Popen(command, cwd=str(cwd), env=env, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                shell=shell, start_new_session=True)
     reported = 0.0
+    sent = 0.0
     while True:
       try:
         return process.wait(1)
       except subprocess.TimeoutExpired:
         pass
+      if _shutdown.is_set():
+        stop_process(process)
+        return None
       if time.monotonic() - reported < REPORT_EVERY:
         continue
       reported = time.monotonic()
+      more: dict[str, Any] = {}
       try:
-        if api.report(request, 'running', log=tail(log)).get('stop'):
+        if journal is not None and journal.stat().st_mtime != sent and (text := read_journal(journal)) is not None:
+          more, sent = {"journal": text}, journal.stat().st_mtime
+      except OSError:
+        pass
+      try:
+        if api.report(request, 'running', log=tail(log), **more).get('stop'):
           stop_process(process)
           return None
       except Exception as e:  # the server is away: the batch goes on, its runs report themselves
@@ -309,13 +357,14 @@ def handle(request: dict[str, Any], settings: Settings, api: Api) -> str:
   try:
     url = repository_url(request, settings)
     command = batch_command(request, settings)
-    click.echo(f"{request.get('project')} {str(request.get('commit'))[:12]} {request.get('batch_label')!r}: {', '.join(request.get('batches') or [])} (for {request.get('requested_by')})")
-    clone = clone_of(url, settings)
-    check_commit(clone, request['commit'], settings)
-    if run_dir.exists():
-      shutil.rmtree(run_dir, ignore_errors=True)
-    run_dir.parent.mkdir(parents=True, exist_ok=True)
-    git(clone, 'worktree', 'add', '--quiet', '--detach', str(run_dir), request['commit'])
+    click.echo(f"{request.get('project')} {str(request.get('commit'))[:12]} {request.get('batch_label')!r}: runs {', '.join(request.get('batches') or [])} (for {request.get('requested_by')})")
+    with _git_lock:
+      clone = clone_of(url, settings)
+      check_commit(clone, request['commit'], settings)
+      if run_dir.exists():
+        shutil.rmtree(run_dir, ignore_errors=True)
+      run_dir.parent.mkdir(parents=True, exist_ok=True)
+      git(clone, 'worktree', 'add', '--quiet', '--detach', str(run_dir), request['commit'])
     folder = project_folder(run_dir, request)
     env = batch_environment(request, settings)
     api.report(request, 'running')
@@ -329,12 +378,15 @@ def handle(request: dict[str, Any], settings: Settings, api: Api) -> str:
       if code != 0:
         api.report(request, 'failed', exit_code=code, message=f"agent.setup of qaboard.yaml failed with exit code {code}.", log=tail(log))
         return 'failed'
-    code = run_logged(command, folder, env, log, api, request)
+    journal = journal_of(request, settings)
+    code = run_logged(command, folder, env, log, api, request, journal=journal)
+    # the search as it ended: whoever continues it, on any agent, starts from it
+    search = {"journal": text} if (text := read_journal(journal)) is not None else {}
     if code is None:
-      api.report(request, 'stopped', log=tail(log))
+      api.report(request, 'stopped', log=tail(log), **search)
       return 'stopped'
     status = 'done' if code == 0 else 'failed'
-    api.report(request, status, exit_code=code, log=tail(log), **({} if code == 0 else {"message": f"`qa {'optimize' if 'optimize' in command else 'batch'}` failed with exit code {code}: see the batch's log."}))
+    api.report(request, status, exit_code=code, log=tail(log), **search, **({} if code == 0 else {"message": f"`qa {'optimize' if 'optimize' in command else 'batch'}` failed with exit code {code}: see the batch's log."}))
     return status
   except Refused as e:
     click.secho(f"  refused: {e}", fg='yellow', err=True)
@@ -351,8 +403,9 @@ def handle(request: dict[str, Any], settings: Settings, api: Api) -> str:
     return 'failed'
   finally:
     if clone is not None and run_dir.exists():
-      git(clone, 'worktree', 'remove', '--force', str(run_dir), check=False)
-      shutil.rmtree(run_dir, ignore_errors=True)
+      with _git_lock:
+        git(clone, 'worktree', 'remove', '--force', str(run_dir), check=False)
+        shutil.rmtree(run_dir, ignore_errors=True)
 
 
 def _report_quietly(api: Api, request: dict[str, Any], status: str, **more: Any) -> None:
@@ -363,34 +416,67 @@ def _report_quietly(api: Api, request: dict[str, Any], status: str, **more: Any)
 
 
 def loop(settings: Settings, api: Api | None = None, once: bool = False, timeout: float | None = None) -> int:
-  """Asks for work and does it, until interrupted (or once: after one request, or `timeout` seconds without any)"""
+  """
+  Asks for work and does it, `settings.jobs` requests at a time, until interrupted (or once: after one request, or
+  `timeout` seconds without any). A request that runs for hours doesn't keep the others waiting.
+  """
+  from concurrent.futures import ThreadPoolExecutor, Future
   from .http_client import ResultsError
   api = api or Api(settings)
   started, said_away = time.monotonic(), False
-  while True:
+  jobs = 1 if once else max(1, settings.jobs)
+  running: dict[Future, dict[str, Any]] = {}
+  result: int | None = None
+  _shutdown.clear()
+
+  def name(request: dict[str, Any]) -> str:
+    return f"{request.get('project')} {str(request.get('commit'))[:12]} {request.get('batch_label')!r}"
+
+  with ThreadPoolExecutor(max_workers=jobs, thread_name_prefix='qa-agent') as pool:
     try:
-      request = api.claim()
-      if said_away:
-        click.echo("QA-Board answers again.", err=True)
-        said_away = False
-    except ResultsError as e:
-      if e.status in (401, 403, 409):
-        click.secho(f"QA-Board refused this agent: {e}", fg='red', err=True)
-        return 1
-      if not said_away:
-        click.secho(f"QA-Board doesn't answer ({e}): trying again every {settings.interval:.0f}s.", fg='yellow', err=True)
-        said_away = True
-      request = None
-    if request is not None:
-      status = handle(request, settings, api)
-      click.echo(f"  {status}")
-      if once:
-        return 0 if status == 'done' else 1
-      continue
-    if once and timeout is not None and time.monotonic() - started > timeout:
-      click.echo("No batch to run.", err=True)
-      return 0
-    time.sleep(settings.interval)
+      while result is None:
+        for future in [f for f in running if f.done()]:
+          request = running.pop(future)
+          status = future.result()
+          click.echo(f"{name(request)}: {status}")
+          if once:
+            result = 0 if status == 'done' else 1
+        if result is not None:
+          break
+        try:
+          # with every slot taken we only say that we are here
+          request = api.claim(busy=len(running) >= jobs)
+          if said_away:
+            click.echo("QA-Board answers again.", err=True)
+            said_away = False
+        except ResultsError as e:
+          if e.status in (401, 403, 409):
+            click.secho(f"QA-Board refused this agent: {e}", fg='red', err=True)
+            result = 1
+            break
+          if not said_away:
+            click.secho(f"QA-Board doesn't answer ({e}): trying again every {settings.interval:.0f}s.", fg='yellow', err=True)
+            said_away = True
+          request = None
+        if request is not None:
+          running[pool.submit(handle, request, settings, api)] = request
+          # more may wait: ask again at once, unless we are full
+          if len(running) < jobs:
+            continue
+        elif once and not running and timeout is not None and time.monotonic() - started > timeout:
+          click.echo("No batch to run.", err=True)
+          result = 0
+          break
+        # (a request that ends is seen within a second)
+        waited = 0.0
+        while waited < settings.interval and not any(f.done() for f in running):
+          time.sleep(min(1.0, settings.interval - waited))
+          waited += 1.0
+    finally:
+      # leaving (Ctrl+C, a refusal): what still runs is stopped, and reported stopped, before the pool ends
+      if running:
+        _shutdown.set()
+  return result if result is not None else 0
 
 
 @click.group()
@@ -409,7 +495,8 @@ def agent():
 @click.option('--once', is_flag=True, help="Run one batch and exit (0 if it succeeded), for agents started by a CI job.")
 @click.option('--timeout', type=float, default=120, show_default=True, help="With --once: exit after this many seconds without a batch to run.")
 @click.option('--interval', type=float, default=5, show_default=True, help="Seconds between two questions to the server.")
-def run(repos, refs, all_branches, clone_url, workdir, token_file, pass_env, once, timeout, interval):
+@click.option('--jobs', type=click.IntRange(1, 64), default=4, show_default=True, help="How many batches it runs at the same time: a long one, like an automated tuning, doesn't keep the others waiting. They share this machine and this account.")
+def run(repos, refs, all_branches, clone_url, workdir, token_file, pass_env, once, timeout, interval, jobs):
   """
   Ask QA-Board for the batches people start in your projects, and run them here with `qa batch`.
 
@@ -428,7 +515,7 @@ def run(repos, refs, all_branches, clone_url, workdir, token_file, pass_env, onc
   server = os.environ.get('QABOARD_URL') or default_server()[0]
   settings = Settings(
     server=server.rstrip('/'), token=token, workdir=(workdir or Path.home() / '.cache' / 'qaboard' / 'agent').resolve(),
-    repos=tuple(repos), refs=tuple(refs), all_branches=all_branches, clone_url=clone_url, pass_env=tuple(pass_env), interval=max(1.0, interval),
+    repos=tuple(repos), refs=tuple(refs), all_branches=all_branches, clone_url=clone_url, pass_env=tuple(pass_env), interval=max(1.0, interval), jobs=jobs,
   )
   settings.workdir.mkdir(parents=True, exist_ok=True)
   branches = "any branch" if all_branches else (', '.join(refs) if refs else "their default branch")

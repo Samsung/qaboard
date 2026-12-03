@@ -131,6 +131,21 @@ def test_an_agent_runs_automated_tunings(team, client, make_client):
   report = client.post(f"/api/v1/agents/requests/{request['id']}/report", json={"claim_id": request["claim_id"], "status": "done", "exit_code": 0}, headers=headers)
   assert report.get_json()["status"] == "done"
   assert ingest(client, headers=batch_token, batch_label="tune|iter3").status_code in (401, 403)
+  # the search it sent is where the same tuning continues, on any agent: here another one
+  def report(request, **body):
+    return client.post(f"/api/v1/agents/requests/{request['id']}/report", json={"claim_id": request["claim_id"], **body}, headers=headers)
+  assert "journal" not in request
+  assert start(team['bob'], tuning_search={"search_type": "optimize", "parameter_search": config}).status_code == 200
+  second = claim(client, headers)
+  assert "journal" not in second
+  assert report(second, status="running", journal="trial 1\n").status_code == 200
+  assert report(second, status="stopped", journal="trial 1\ntrial 2\n").status_code == 200
+  other, _ = agent_for(team['alice'], PROJECT, make_client, name='other-site')
+  assert start(team['bob'], tuning_search={"search_type": "optimize", "parameter_search": config}).status_code == 200
+  assert claim(client, other)["journal"] == "trial 1\ntrial 2\n"
+  # another tuning (its label), and batches that aren't tunings, start from nothing
+  assert start(team['bob'], label='elsewhere', tuning_search={"search_type": "optimize", "parameter_search": config}).status_code == 200
+  assert "journal" not in claim(client, other)
 
 
 def test_what_agents_dont_run(team, client, make_client):

@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -217,6 +218,20 @@ class TestWhatItRuns(AgentTestCase):
     self.assertEqual(status, 'done')
     self.assertIn('optimize', self.calls()[-1]["argv"])
 
+  def test_a_tunings_search_goes_to_the_server_and_comes_back(self):
+    request = self.request(tuning_search={"search_type": "optimize", "parameter_search": "evaluations: 3\n"})
+    journal = agent.journal_of(request, self.settings())
+    # another agent ran it before: we continue from what it left
+    agent.batch_command({**request, "journal": "trial 1\n"}, self.settings())
+    self.assertEqual(journal.read_text(), "trial 1\n")
+    journal.write_text("trial 1\ntrial 2\n")
+    status, api = self.handle(request)
+    self.assertEqual((status, api.reports[-1]["journal"]), ('done', "trial 1\ntrial 2\n"))
+    # other batches have none, and a search too big to send isn't sent
+    self.assertIsNone(agent.journal_of(self.request(), self.settings()))
+    with mock.patch.object(agent, 'JOURNAL_MAX', 5):
+      self.assertIsNone(agent.read_journal(journal))
+
   def test_the_server_stops_a_batch(self):
     slow = self.tmp / 'slow.py'
     slow.write_text("import time\ntime.sleep(60)\n")
@@ -225,6 +240,61 @@ class TestWhatItRuns(AgentTestCase):
       status = agent.handle(self.request(), self.settings(qa=(sys.executable, str(slow))), api)
     self.assertEqual(status, 'stopped')
     self.assertEqual(api.reports[-1]["status"], 'stopped')
+
+
+class TestSeveralAtOnce(AgentTestCase):
+  def test_a_long_batch_does_not_keep_the_others_waiting(self):
+    # the first batch runs until the second has ended
+    gate = self.tmp / 'second-ended'
+    script = self.tmp / 'gated.py'
+    script.write_text("import os, sys, time, pathlib\n"
+                      "gate = pathlib.Path(os.environ['GATE'])\n"
+                      "if '--label=first' in sys.argv:\n"
+                      "  for _ in range(300):\n"
+                      "    if gate.exists(): sys.exit(0)\n"
+                      "    time.sleep(0.1)\n"
+                      "  sys.exit(9)\n"
+                      "gate.write_text('x')\n")
+    api = FakeApi([self.request(id='a', batch_label='first'), self.request(id='b', batch_label='second')])
+    ended = []
+    report = api.report
+
+    def reported(request, status, **more):
+      if status in ('done', 'failed'):
+        ended.append((request['id'], status))
+      return report(request, status, **more)
+    api.report = reported
+    settings = self.settings(qa=(sys.executable, str(script)), pass_env=('GATE',), jobs=2, interval=0.2)
+    stopper = threading.Timer(60, agent._shutdown.set)
+    stopper.start()
+    self.addCleanup(stopper.cancel)
+
+    def claim(busy=False):
+      if len(ended) == 2:
+        raise KeyboardInterrupt
+      return None if busy or not api.requests else api.requests.pop(0)
+    api.claim = claim
+    with mock.patch.dict(os.environ, {'GATE': str(gate)}), self.assertRaises(KeyboardInterrupt):
+      agent.loop(settings, api)
+    self.assertEqual(ended, [('b', 'done'), ('a', 'done')])
+
+  def test_stopping_the_agent_stops_what_it_runs(self):
+    slow = self.tmp / 'slow.py'
+    slow.write_text("import time\ntime.sleep(120)\n")
+    api = FakeApi([self.request()])
+    claims = []
+
+    def claim(busy=False):
+      claims.append(busy)
+      if len(claims) > 3:
+        raise KeyboardInterrupt
+      return None if busy or not api.requests else api.requests.pop(0)
+    api.claim = claim
+    with self.assertRaises(KeyboardInterrupt):
+      agent.loop(self.settings(qa=(sys.executable, str(slow)), jobs=1, interval=0.2), api)
+    self.assertEqual(api.reports[-1]["status"], 'stopped')
+    # with its only slot taken, it only says that it is here
+    self.assertEqual(claims[:2], [False, True])
 
 
 class TestLoop(AgentTestCase):

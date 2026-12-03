@@ -25,6 +25,9 @@ def _module(name: str):
 
 def reset_process_state() -> None:
   """Forgets what earlier `qa` commands and start_run() kept for the process: what a run in a fresh process sees"""
+  agent = _module('qaboard.agent')
+  if agent is not None:
+    agent._shutdown.clear()
   qa = _module('qaboard.qa')
   if qa is not None:
     # what runs that didn't end left running
