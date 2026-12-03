@@ -19,6 +19,7 @@ import {
 import { OutputViewer } from "./OutputViewer";
 import { config_visualizations } from "./controls";
 import { is_visualization_shown, run_shown, with_run_files } from "./runView";
+import { added_view, suggest_views } from "./addedViews";
 import { MetricsTags, card_metric_keys } from "../components/metrics";
 import { is_junit } from "./fileTypes";
 import { ConfigurationsTags, OutputTags, PlatformTag, StatusTag, RunBadges, style_skeleton } from '../components/tags'
@@ -289,6 +290,59 @@ const PathHeader = styled.div`
 `;
 
 
+// At most this many visualizations get their own button in an empty card's hint: the others are in the View options
+const MAX_SHOW_BUTTONS = 3;
+const files_or_logs = <>
+  <Button size="small" variant="minimal" icon="folder-open" text="Its files" onClick={() => updateSelected({ selected_views: 'bit-accuracy' })}/>
+  <Button size="small" variant="minimal" icon="console" text="Its logs" onClick={() => updateSelected({ selected_views: 'logs' })}/>
+</>;
+
+// Why a run's card shows no visualization, once its files are listed: nothing is declared, every visualization with
+// files in this run is hidden (e.g. projects that hide them all by default), or none matches the run's files.
+// Nothing when one is shown. onShow(names) shows visualizations; without it (e.g. previews) we only say why.
+// When none matches, onAdd(view) adds one suggested from the run's files (viewers/addedViews.js).
+export const EmptyCardHint = ({ views, is_shown, has_files, onShow, manifest, onAdd }) => {
+  if (views.some(view => is_shown(view) && has_files(view)))
+    return null;
+  const style = { margin: '8px 0 0' };
+  const suggestions = onAdd && manifest ? suggest_views([manifest], views, { max: MAX_SHOW_BUTTONS }) : [];
+  const suggested = suggestions.length > 0 && <p className={Classes.TEXT_MUTED} style={{ margin: '4px 0 0' }} data-testid="empty-card-suggestions">
+    Show its files:{' '}
+    {suggestions.map(suggestion => <Tooltip key={suggestion.path} content={<span>Adds <code>{suggestion.path}</code> to the View options, for all runs</span>}>
+      <Button size="small" variant="minimal" icon="add" text={suggestion.path} onClick={() => onAdd(added_view(suggestion.path, suggestion.name, views))}/>
+    </Tooltip>)}
+  </p>;
+  if (views.length === 0)
+    return <>
+      <p className={Classes.TEXT_MUTED} style={style}>
+        Nothing to show here: the project declares no visualizations, and this run logged no series.
+        {' '}{files_or_logs}
+      </p>
+      {suggested}
+    </>;
+  const hidden = views.filter(view => !is_shown(view) && has_files(view));
+  if (hidden.length > 0) {
+    const label = view => view.label || view.name || view.path;
+    return <p className={Classes.TEXT_MUTED} style={style} data-testid="empty-card-hidden">
+      {hidden.length === 1 ? 'Its visualization is hidden' : `Its ${hidden.length} visualizations are hidden`}: show them from the View options, or here.
+      {onShow && <>
+        {' '}{hidden.slice(0, MAX_SHOW_BUTTONS).map(view => <Button key={view.name ?? view.path} size="small" variant="minimal" icon="eye-open" text={label(view)} onClick={() => onShow([view.name])}/>)}
+        {hidden.length > 1 && <Button size="small" variant="minimal" icon="eye-open" text={`Show all ${hidden.length}`} onClick={() => onShow(hidden.map(view => view.name))}/>}
+      </>}
+    </p>;
+  }
+  const paths = views.map(view => view.path).filter(Boolean);
+  return <>
+    <p className={Classes.TEXT_MUTED} style={style} data-testid="empty-card-no-files">
+      None of the project's {views.length === 1 ? 'visualization' : `${views.length} visualizations`} has files in this run
+      {paths.length > 0 && <>{' '}(<code>{paths.slice(0, MAX_SHOW_BUTTONS).join(', ')}{paths.length > MAX_SHOW_BUTTONS ? ', …' : ''}</code>)</>}.
+      {' '}{files_or_logs}
+    </p>
+    {suggested}
+  </>;
+};
+
+
 const OutputCard = memo(function OutputCard(props) {
   const {
     project, commit, config, metrics, type, output_new, output_ref, files_filter, no_header,
@@ -442,6 +496,14 @@ const OutputCard = memo(function OutputCard(props) {
   // those aren't the project's visualizations: what runs ask to show doesn't hide them
   const is_shown = view => view.automatic || is_visualization_shown(view, controls, shown_by_run);
 
+  // whether the run has the file: projects that switched from PNG to TIFF images still show it
+  const in_new_run = path => path === undefined || !!manifest_new?.[path] || (!!path?.endsWith('.png') && !!manifest_new?.[path.replace(/\.png$/i, '.tiff')]);
+  const has_files = view => generateViewPaths(view, selected_options, manifests).some(in_new_run);
+
+  // the card says why it shows nothing: it doesn't need a viewer's room
+  const shows_nothing = type !== 'bit_accuracy' && query_new.isSuccess && !output_new.is_pending && !output_new.is_failed
+    && !views.some(view => is_shown(view) && has_files(view));
+
   // we display the input for each option before the first visualization that uses it
   const already_shown_options = new Set();
   const render_view = (view, idx) => {
@@ -503,11 +565,7 @@ const OutputCard = memo(function OutputCard(props) {
     const show_ref_if_available = controls.show_reference === undefined || controls.show_reference || is_image(view);
     const viewers = paths.map((path, path_idx) => {
       const key = `${idx}-${path_idx}`;
-      let new_available = path === undefined || !!manifest_new?.[path];
-      // if the file doesn't exist, try TIFF
-      if (!new_available && path?.endsWith('.png'))
-        new_available = !!manifest_new?.[path.replace(/\.png$/i, '.tiff')];
-      if (!new_available)
+      if (!in_new_run(path))
         return null;
 
       // For the reference: only fallback if the exact file doesn't exist
@@ -632,12 +690,18 @@ const OutputCard = memo(function OutputCard(props) {
           />}
       {/* one visualization under the other, with room between them */}
       <div className="output-card-views">{views.map(render_view)}</div>
-      {/* the run's files are loaded, and there is nothing to show: say where its results are rather than an empty card */}
-      {views.length === 0 && query_new.isSuccess && !output_new.is_pending && !output_new.is_failed && <p className={Classes.TEXT_MUTED} style={{ margin: '8px 0 0' }}>
-        Nothing to show here: the project declares no visualizations, and this run logged no series.
-        {' '}<Button size="small" variant="minimal" icon="folder-open" text="Its files" onClick={() => updateSelected({ selected_views: 'bit-accuracy' })}/>
-        <Button size="small" variant="minimal" icon="console" text="Its logs" onClick={() => updateSelected({ selected_views: 'logs' })}/>
-      </p>}
+      {/* the run's files are loaded, and there is nothing to show: say why and where its results are, rather than an empty card */}
+      {query_new.isSuccess && !output_new.is_pending && !output_new.is_failed && <EmptyCardHint
+        views={views}
+        is_shown={is_shown}
+        has_files={has_files}
+        onShow={onControlsChange && (names => onControlsChange({ show: { ...controls.show, ...Object.fromEntries(names.map(name => [name, true])) } }))}
+        manifest={manifest_new}
+        onAdd={onControlsChange && (view => {
+          onControlsChange({ added: [...(Array.isArray(controls.added) ? controls.added : []), view] });
+          track('visualization_added', { source: 'card' }, { project_id: project });
+        })}
+      />}
     </>
   }
 
@@ -661,7 +725,7 @@ const OutputCard = memo(function OutputCard(props) {
         ...maybe_style_skeleton,
         paddingBottom: !viewable ? (compact ? "40px" : "100px") : undefined,
         // a contact sheet's rows are as high as their images
-        minHeight: type !== 'bit_accuracy' && !contact_sheet ? (compact ? "200px" : "400px") : undefined,
+        minHeight: type !== 'bit_accuracy' && !contact_sheet && !shows_nothing ? (compact ? "200px" : "400px") : undefined,
       }}
     >
       {error.new && <span key="error-new">
