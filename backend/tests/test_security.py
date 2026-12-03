@@ -1627,6 +1627,8 @@ PROJECT_CHECKS = {
   "check_create",
   # a project's buckets (api/project_storage.py): project.access for a project's, admins for groups' and everyone's
   "scope_param",
+  # the CI workflow that runs a project's batches (api/agents.py): project.access on the project or folder
+  "dispatch_owner",
   # who sends a commit's artifacts (api/commit_artifacts.py): is_authorized_user, then ingest_access with a token
   "check_sender",
   "get_milestone", "get_collection", "resolved", "managed_account", "check_read_access", "readable_file", "_video_path", "input_path", "github_workflow", "gitlab_project", "jenkins_trigger_access",

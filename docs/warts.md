@@ -663,6 +663,12 @@ Design and what isn't there: `docs/design/storage-quotas.md` §6. Known when it 
   end of its output (64 KB, `batch_requests.log`, sent with each report), not the whole file; the tuning form doesn't list a batch's inputs, and nothing in the
   web app lists a project's agents (`GET /api/v1/agents?project=`). Agents are found by scanning service accounts'
   tokens (fine for tens). Folders' agents are created with the API. Windows wasn't tried. [M]
+- **Batches run by a CI job** (`backend/agent_dispatch.py`): GitHub Actions only (no GitLab pipelines, no Jenkins);
+  set with the API, no page in the web app; one job per batch, started only when no agent is online, even when the
+  one online can't take the project's repository or is busy for hours; we don't follow the job (its run isn't
+  linked from the batch: GitHub's dispatch doesn't say which run it started), so a job that fails before asking
+  shows as "waiting" until the request expires (15 min); the project's GitHub token isn't checked again after it is
+  saved (expired tokens are found at the next batch). Tried against a fake GitHub only. [M]
 
 Design and follow-ups: [docs/design/kubernetes-runner.md](docs/design/kubernetes-runner.md). Security boundaries are
 documented for admins in `website/docs/backend-admin/runners.mdx`: we rely on the cluster's own tools (namespaces,

@@ -82,7 +82,9 @@ details: a new action needs no frontend change. Docs: `website/docs/backend-admi
   `QABOARD_TUNING_RUNNER`, a team's `qa agent run` claims the batches people start in its projects and runs them on
   its machine. An agent's token is a service account's with the `agent` scope alone, refused everywhere but
   `actor.AGENT_ENDPOINTS`. We send agents data only (commit, batch names, label, tuning values): they trust their
-  own checkout. Design: `docs/design/batch-agents.md`.
+  own checkout. When none is online, a CI workflow the project's owners set is started to be the agent
+  (`agent_dispatch.py`: GitHub `workflow_dispatch`, no inputs, the project's token encrypted or the server's with
+  `actions.ci_jobs`). Design: `docs/design/batch-agents.md`.
 - Design and trust model: `docs/design/kubernetes-runner.md`; limits: `docs/warts.md` (Runners).
 
 ## What the server does for projects

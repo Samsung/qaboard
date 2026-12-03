@@ -1,6 +1,6 @@
 # Batches on the project's own machines: `qa agent`
 
-Status: accepted (2026-12). Steps 1, Stop (of 2) and `qa optimize` (of 3) are built (`backend/backend/agents.py`, `qaboard/agent.py`; what it leaves out:
+Status: accepted (2026-12). Steps 1, Stop (of 2), `qa optimize` (of 3) and 4 on GitHub are built (`backend/backend/agents.py`, `qaboard/agent.py`; what it leaves out:
 `docs/warts.md`, Runners); the next steps are not. A first draft was reviewed against the code and narrowed ("What the first
 draft got wrong"); the review's decisions are in: agents serve a prefix of projects, protected branches by default.
 Related: `kubernetes-runner.md` (batches the server starts, its trust model), `ingest-upload-sdk.md` (runs that send
@@ -165,6 +165,12 @@ project's configuration replaced by any commit that claims the reference branch.
 4. CI dispatch: the same requests served by a CI job the server starts (`workflow_dispatch`, a GitLab pipeline)
    that runs `qa agent run --once`: the CI's isolation and branch protections, and free minutes for public
    repositories. Sweeps from the web app on a project with nothing but its CI.
+   Done for GitHub Actions (`backend/agent_dispatch.py`): the workflow is set on the server by the project's (or a
+   folder's) owners, not read from qaboard.yaml (the project's configuration follows whoever claims the reference
+   branch: `docs/warts.md`), with a token of theirs (encrypted) or the server's own (`actions.ci_jobs`). It is
+   started only when no agent is online, without inputs: the job claims like any agent, so the CI learns nothing
+   from us and the agent's rules (repositories, refs) still decide what runs. Requests only go to github.com or a
+   GitHub host the admins configured.
 5. Batches kept in QA-Board, with an allowlist of their keys. The `list` request.
 
 ## Open questions

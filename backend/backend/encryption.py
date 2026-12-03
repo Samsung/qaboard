@@ -265,6 +265,8 @@ def stored_secrets() -> Iterator[StoredSecret]:
     yield StoredSecret('refresh_token', f"Refresh token of a {identity.provider_id} account", identity.refresh_token_encrypted, replace)
   from . import buckets
   yield from buckets.stored_secrets()
+  from . import agent_dispatch
+  yield from agent_dispatch.stored_secrets()
 
 
 def describe_key(key: Optional[Key]) -> Optional[dict]:

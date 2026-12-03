@@ -113,6 +113,10 @@ def refusal(project_id: str) -> Optional[str]:
   if any(a['online'] for a in agents):
     return None
   if agents:
+    # a CI job can be the agent: we start it with the batch (backend/agent_dispatch.py)
+    from . import agent_dispatch
+    if agent_dispatch.available(project_id):
+      return None
     names = ", ".join(a['name'] for a in agents[:3])
     return (f"No agent of {project_id} is running ({names}): start it where it runs (`qa agent run`), "
             "or start the batch from CI or a terminal with `qa batch`.")
@@ -252,7 +256,13 @@ def expire_stale(now: Optional[datetime.datetime] = None) -> int:
       # (an agent that is busy is online: its queue isn't a reason to expire)
       online[request.project_id] = any(is_online(t, now) for t in agent_tokens(request.project_id))
     if not online[request.project_id]:
-      end(request, EXPIRED, f"No agent of {request.project_id} asked for work in {int(EXPIRE_AFTER.total_seconds() // 60)} minutes: start one (`qa agent run`) and start the batch again.")
+      minutes = int(EXPIRE_AFTER.total_seconds() // 60)
+      if (request.request or {}).get('dispatched'):
+        workflow = request.request['dispatched']
+        end(request, EXPIRED, f"The CI job that should run it ({workflow}) didn't ask for work in {minutes} minutes: look at its run in your CI "
+                              "(did it start? does it have the agent's token and QA-Board's address?), and start the batch again.")
+      else:
+        end(request, EXPIRED, f"No agent of {request.project_id} asked for work in {minutes} minutes: start one (`qa agent run`) and start the batch again.")
       ended += 1
   silent = BatchRequest.query.filter(BatchRequest.status.in_((CLAIMED, RUNNING)), BatchRequest.reported_at < now - SILENT_AFTER).all()
   for request in silent:
@@ -330,7 +340,9 @@ def claim(token, info: dict) -> Optional[dict]:
     db_session.commit()
     return {
       "id": request.id, "claim_id": request.claim_id, "project": request.project_id, "commit": request.hexsha,
-      "repository": repository_of(ci_commit), "requested_by": user.user_name, "token": secret, **request.request,
+      "repository": repository_of(ci_commit), "requested_by": user.user_name, "token": secret,
+      # (what we noted for ourselves isn't the agent's)
+      **{k: v for k, v in request.request.items() if k != 'dispatched'},
     }
   db_session.commit()
   return None

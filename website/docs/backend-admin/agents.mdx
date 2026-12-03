@@ -109,8 +109,75 @@ RestartSec=10
 WantedBy=multi-user.target
 ```
 
-In a container, the same command is the entry point. In a CI job that should run one batch and end:
-`qa agent run --once --repos ...` exits after one batch (0 if it succeeded), or after `--timeout` seconds without any.
+In a container, the same command is the entry point.
+
+## Run batches in your CI instead {/* #ci */}
+No machine to keep running: your CI can be the agent. When someone starts a batch and no agent of the project is
+online, QA-Board starts a workflow of your repository, whose job runs `qa agent run --once`: it asks for the batch,
+runs it and ends. You get your CI's isolation, secrets and logs, at the price of the time a job takes to start.
+
+GitHub Actions only for now.
+
+**1. Add the workflow** to the repository's default branch:
+
+```yaml title=".github/workflows/qaboard-agent.yml"
+name: QA-Board batches
+on: workflow_dispatch          # QA-Board starts it, without inputs
+permissions:
+  contents: read
+jobs:
+  batch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - run: pip install qaboard
+      # lets the agent clone this repository when it is private
+      - run: gh auth setup-git
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: qa agent run --once --repos "github.com/${{ github.repository }}"
+        env:
+          QABOARD_URL: https://qaboard.example.com
+          QABOARD_AGENT_TOKEN: ${{ secrets.QABOARD_AGENT_TOKEN }}
+```
+
+`--once` exits after one batch (0 if it succeeded), or after `--timeout` seconds (120) without any. Add what your
+runs need before it (a toolchain, data), and `--refs`/`--all-branches` like for any agent.
+
+**2. Give it an agent's token**: create one ([above](#1-create-the-agents-token)) and save it as the repository's
+secret `QABOARD_AGENT_TOKEN`.
+
+**3. Tell QA-Board which workflow to start**, as an owner of the project (or of a folder, for all its projects),
+with a GitHub token that can start it: a fine-grained token for that repository alone, with the *Actions: read and
+write* permission.
+
+```bash
+curl -X PUT "$QABOARD_URL/api/v1/agents/dispatch?project=acme/app" -b cookies.txt \
+     -H 'Content-Type: application/json' \
+     -d '{"repo": "acme/app", "workflow": "qaboard-agent.yml", "token": "github_pat_..."}'
+# {"dispatch": {"repo": "acme/app", "workflow": "qaboard-agent.yml", "ref": "main", "token": "project", ...}}
+```
+
+QA-Board checks with GitHub that the workflow is there before saving. The token is kept encrypted, is never shown
+again, and is only sent to GitHub's API. `ref` (default: the repository's default branch) is the branch whose
+workflow file is used. `DELETE` on the same address removes it; `GET` shows it.
+
+Then **Run Tests / Tuning** and `qa batch --commit` say that a CI job runs the batch, and start it:
+
+- An agent that is online takes the batches first: the workflow is only started when none is.
+- QA-Board sends the workflow no input. The job asks for the batch with its agent's token, like any agent, and the
+  same rules decide what it runs ([below](#security)).
+- If GitHub refuses to start the workflow, who started the batch is told at once. If the job never asks for the
+  batch (it failed before, the secret is missing), the batch expires after 15 minutes with a pointer to your CI.
+- Each start is in the [audit log](/docs/backend-admin/audit-log) (*Started the CI workflow that runs a batch*).
+
+<details>
+<summary>Without a token of your own, on a server your organization runs</summary>
+
+When the server's administrators gave it a token for your GitHub host and let it
+[start CI jobs](/docs/backend-admin/server-actions), leave `token` out: QA-Board uses the server's. GitHub
+Enterprise hosts work when the administrators added them to the server's git hosts (`"host": "https://github.acme.com"`).
+</details>
 
 ## What a batch needs from your project
 - **A repository the agent can clone.** It finds it in the project's *qaboard.yaml* (`project.url`). Without one,
@@ -183,5 +250,5 @@ to who started it.
 | `--workdir FOLDER` | Its clones, working copies and the batches' logs. Default: `~/.cache/qaboard/agent`. |
 | `--token-file FILE` | The agent's token. Default: `$QABOARD_AGENT_TOKEN`. |
 | `--pass-env NAME` | A variable of the agent's environment that batches get too. Repeatable. |
-| `--once`, `--timeout SECONDS` | Run one batch and exit; give up after this long without one. |
+| `--once`, `--timeout SECONDS` | Run one batch and exit; give up after this long without one. For [CI jobs](#ci). |
 | `--interval SECONDS` | Time between two questions to the server (5). |
