@@ -1,0 +1,197 @@
+"""
+Agents (backend/agents.py, docs/design/batch-agents.md): a team's `qa agent run` asks for the batches people start
+in its projects, and runs them. The server keeps requests; an agent's token does nothing else.
+"""
+import datetime
+
+import pytest
+
+from .conftest import new_token, bearer
+from .test_access import team, ingest, PROJECT, SHA  # noqa: F401 (fixtures)
+
+
+@pytest.fixture(autouse=True)
+def no_server_runner(monkeypatch):
+  monkeypatch.delenv('QABOARD_TUNING_RUNNER', raising=False)
+
+
+def agent_for(owner, project, make_client, name='runner'):
+  """A service account of the project (or folder) with an agent's token: (headers, the account)"""
+  account = owner.post('/api/v1/service-accounts', json={"name": name, "project": project, "role": "viewer"})
+  assert account.status_code == 201, account.get_json()
+  token = owner.post(f"/api/v1/service-accounts/{account.get_json()['id']}/tokens", json={"name": name, "scopes": ["agent"]})
+  assert token.status_code == 201, token.get_json()
+  return bearer(token.get_json()["token"]), account.get_json()
+
+
+def claim(client, headers, **info):
+  response = client.post('/api/v1/agents/claim', json={"version": "1.0", "refs": ["main"], **info}, headers=headers)
+  assert response.status_code == 200, response.get_json()
+  return response.get_json()["request"]
+
+
+def start(client, label='tune', **body):
+  return client.post(f'/api/v1/commit/{SHA}/batch', query_string={"project": PROJECT}, json={"batch_label": label, "selected_group": "images", **body})
+
+
+def check(client, label='tune', **body):
+  return client.post(f'/api/v1/commit/{SHA}/batch/check', query_string={"project": PROJECT}, json={"batch_label": label, "selected_group": "images", **body}).get_json()
+
+
+def test_an_agents_token_does_nothing_else(team, client, make_client):
+  headers, account = agent_for(team['alice'], PROJECT, make_client)
+  for method, url in (('get', '/api/v1/projects'), ('get', f'/api/v1/commits?project={PROJECT}'), ('get', '/api/v1/user/me'),
+                      ('post', '/api/v1/commit/'), ('get', f'/api/v1/agents?project={PROJECT}')):
+    refused = getattr(client, method)(url, headers=headers)
+    assert refused.status_code == 403 and refused.get_json()["reason"] == 'agent_token', (url, refused.get_json())
+  # alone on a service account's token; not on people's tokens
+  mixed = team['alice'].post(f"/api/v1/service-accounts/{account['id']}/tokens", json={"name": "both", "scopes": ["agent", "read"]})
+  assert mixed.status_code == 400 and "alone" in mixed.get_json()["error"]
+  assert team['alice'].post('/api/v1/user/tokens', json={"name": "mine", "scopes": ["agent"]}).status_code == 400
+  # other tokens don't claim
+  mine = bearer(new_token(team['bob'])["token"])
+  assert client.post('/api/v1/agents/claim', json={}, headers=mine).get_json()["reason"] == 'agent_token_required'
+  assert client.post('/api/v1/agents/claim', json={}).status_code in (401, 403)
+  # developers don't create agents: the project's owners do
+  assert team['bob'].post('/api/v1/service-accounts', json={"name": "mine", "project": PROJECT, "role": "viewer"}).status_code == 403
+
+
+def test_without_an_agent_nothing_changes(team):
+  refused = start(team['bob'])
+  assert refused.status_code == 400 and refused.get_json()["reason"] == 'no_server_runner'
+
+
+def test_a_batch_waits_for_an_agent_that_runs_it(team, client, make_client):
+  from backend.models import Batch, AuditEvent
+  headers, _ = agent_for(team['alice'], PROJECT, make_client)
+  # the agent never asked: people are told before they start anything
+  checked = check(team['bob'])
+  assert "No agent of group/secret is running (runner)" in checked["errors"][0] and "qa agent run" in checked["errors"][0]
+  assert start(team['bob']).status_code == 400
+  assert claim(client, headers) is None
+
+  checked = check(team['bob'])
+  assert checked["errors"] == [] and checked["agents"] == ["runner"] and checked["batches"] == ["images"]
+  started = start(team['bob'], tuning_search={"search_type": "grid", "parameter_search": {"threshold": [1, 2]}}, platform="linux")
+  assert started.status_code == 200, started.get_json()
+  submission = started.get_json()["submission"]
+  assert (submission["runner"], submission["status"], submission["agent_status"], submission["user"]) == ("agent", "submitting", "waiting", "bob")
+
+  request = claim(client, headers)
+  assert request["id"] == submission["id"] and request["project"] == PROJECT and request["commit"] == SHA
+  assert (request["batch_label"], request["batches"], request["platform"], request["overwrite"]) == ("tune", ["images"], "linux", False)
+  assert request["tuning_search"] == {"search_type": "grid", "parameter_search": {"threshold": [1, 2]}}
+  assert request["requested_by"] == "bob" and request["repository"]["path"] == PROJECT
+  # data only: no command, no file
+  assert set(request) == {"id", "claim_id", "project", "commit", "repository", "requested_by", "token", "batch_label", "batches", "platform", "tuning_search", "overwrite"}
+  # claimed once
+  assert claim(client, headers) is None
+
+  # the batch's token: bob's, for this batch only
+  batch_token = bearer(request["token"])
+  assert ingest(client, headers=batch_token, batch_label="tune").status_code == 200
+  assert ingest(client, headers=batch_token, batch_label="other").status_code == 403
+
+  def report(**body):
+    return client.post(f"/api/v1/agents/requests/{request['id']}/report", json={"claim_id": request["claim_id"], **body}, headers=headers)
+  # only with the claim's id
+  assert client.post(f"/api/v1/agents/requests/{request['id']}/report", json={"claim_id": "guess", "status": "done"}, headers=headers).status_code == 404
+  assert report(status="paused").status_code == 400
+  assert report(status="running").get_json() == {"status": "running", "stop": False}
+  assert report(status="done", exit_code=0, log="x" * 10).get_json() == {"status": "done", "stop": False}
+  # once over, the agent is told to stop whatever it still runs
+  assert report(status="running").get_json() == {"status": "done", "stop": True}
+
+  batch = Batch.query.filter(Batch.label == 'tune').one()
+  saved = batch.data["submissions"][request["id"]]
+  assert (saved["status"], saved["agent"], saved["agent_status"], saved["exit_code"]) == ("done", "runner", "done", 0)
+  listed = team['carol'].get(f'/api/v1/agents?project={PROJECT}').get_json()
+  assert listed["enabled"] and listed["agents"][0]["name"] == "runner" and listed["agents"][0]["online"] and listed["agents"][0]["refs"] == ["main"]
+  assert listed["requests"][0]["status"] == "done"
+  assert team['dave'].get(f'/api/v1/agents?project={PROJECT}').status_code in (401, 403)
+  actions = [e.action for e in AuditEvent.query.filter(AuditEvent.action.in_(('batch.start', 'batch.claim'))).order_by(AuditEvent.id)]
+  assert actions == ['batch.start', 'batch.claim']
+
+
+def test_what_agents_dont_run(team, client, make_client):
+  headers, _ = agent_for(team['alice'], PROJECT, make_client)
+  claim(client, headers)
+  assert "the CI's" in start(team['bob'], label='default').get_json()["error"]
+  assert "commit's own batch files" in start(team['bob'], batches_files=[{"path": "mine.yaml", "content": "x: {}"}]).get_json()["error"]
+  assert "qa optimize" in start(team['bob'], tuning_search={"search_type": "optimize", "parameter_search": "evaluations: 3\nobjective: {loss: {}}\nsearch_space: []"}).get_json()["error"]
+  assert start(team['bob'], selected_group=None).status_code == 400
+  # viewers don't start batches
+  assert start(team['carol']).status_code == 403
+  # a few waiting at most per person
+  for i in range(5):
+    assert start(team['bob'], label=f'tune{i}').status_code == 200
+  refused = start(team['bob'], label='more')
+  assert refused.status_code == 429 and refused.get_json()["reason"] == 'rate_limited'
+
+
+def test_agents_serve_their_projects_only(team, client, make_client, logged_in):
+  from .conftest import make_projects
+  make_projects('other/repo')
+  root = team['root']
+  other, _ = agent_for(root, 'other', make_client, name='others')
+  folder, _ = agent_for(root, 'group', make_client, name='group-runner')
+  claim(client, folder)
+  assert start(team['bob']).status_code == 200
+  # another team's agent sees nothing; the folder's agent serves the projects under it
+  assert claim(client, other) is None
+  request = claim(client, folder)
+  assert request["project"] == PROJECT
+  # and another agent can't report on it, even with the claim's id
+  stolen = client.post(f"/api/v1/agents/requests/{request['id']}/report", json={"claim_id": request["claim_id"], "status": "done"}, headers=other)
+  assert stolen.status_code == 404
+
+
+def test_who_asked_must_still_be_allowed_when_it_is_claimed(team, client, make_client):
+  from backend.models import RoleGrant, BatchRequest
+  from backend.database import db_session
+  headers, _ = agent_for(team['alice'], PROJECT, make_client)
+  claim(client, headers)
+  assert start(team['bob']).status_code == 200
+  RoleGrant.query.filter(RoleGrant.subject_id == team['ids']['bob'], RoleGrant.subject_type == 'user').delete()
+  db_session.commit()
+  assert claim(client, headers) is None
+  db_session.remove()
+  request = BatchRequest.query.one()
+  assert request.status == 'failed' and "bob can't start batches" in request.message
+
+
+def test_requests_expire_and_silent_agents_fail_theirs(team, client, make_client, monkeypatch):
+  from backend import agents
+  from backend.models import BatchRequest
+  from backend.database import db_session
+  headers, _ = agent_for(team['alice'], PROJECT, make_client)
+  claim(client, headers)
+  assert start(team['bob'], label='first').status_code == 200
+  now = agents.utcnow()
+  # the agent is away for long: the request expires, with what to do
+  monkeypatch.setattr(agents, 'utcnow', lambda: now + datetime.timedelta(minutes=20))
+  assert agents.expire_stale() == 1
+  db_session.commit()
+  expired = BatchRequest.query.one()
+  assert expired.status == 'expired' and "qa agent run" in expired.message
+  # it is back: asking doesn't revive it
+  assert claim(client, headers) is None
+  assert start(team['bob'], label='second').status_code == 200
+  request = claim(client, headers)
+  assert request["batch_label"] == 'second'
+  # it says nothing for 5 minutes: failed, and its token revoked
+  monkeypatch.setattr(agents, 'utcnow', lambda: now + datetime.timedelta(minutes=30))
+  assert agents.expire_stale() == 1
+  db_session.commit()
+  db_session.remove()
+  assert BatchRequest.query.filter(BatchRequest.id == request["id"]).one().status == 'failed'
+  assert ingest(client, headers=bearer(request["token"]), batch_label="second").status_code in (401, 403)
+  late = client.post(f"/api/v1/agents/requests/{request['id']}/report", json={"claim_id": request["claim_id"], "status": "done"}, headers=headers)
+  assert late.get_json() == {"status": "failed", "stop": True}
+
+
+def test_servers_that_start_batches_give_none_to_agents(team, client, make_client, monkeypatch):
+  headers, _ = agent_for(team['alice'], PROJECT, make_client)
+  monkeypatch.setenv('QABOARD_TUNING_RUNNER', 'kubernetes')
+  refused = client.post('/api/v1/agents/claim', json={}, headers=headers)
+  assert refused.status_code == 409 and refused.get_json()["reason"] == 'agents_disabled'

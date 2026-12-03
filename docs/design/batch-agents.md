@@ -1,6 +1,7 @@
 # Batches on the project's own machines: `qa agent`
 
-Status: accepted (2026-12), not built. A first draft was reviewed against the code and narrowed ("What the first
+Status: accepted (2026-12). Step 1 is built (`backend/backend/agents.py`, `qaboard/agent.py`; what it leaves out:
+`docs/warts.md`, Runners); the next steps are not. A first draft was reviewed against the code and narrowed ("What the first
 draft got wrong"); the review's decisions are in: agents serve a prefix of projects, protected branches by default.
 Related: `kubernetes-runner.md` (batches the server starts, its trust model), `ingest-upload-sdk.md` (runs that send
 their files), `bring-your-own-bucket.md`.

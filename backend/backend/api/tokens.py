@@ -91,7 +91,8 @@ def new_token():
   body = request.get_json(silent=True) or {}
   if isinstance(body.get('scopes'), list) and 'admin' in body['scopes'] and not g.actor.is_admin:
     return jsonify({"error": "Only admins can create tokens with the \"admin\" scope.", "reason": "not_admin"}), 403
-  fields, error = token_request(body, list(tokens_lib.SCOPES))
+  # agents are service accounts' tokens (backend/agents.py)
+  fields, error = token_request(body, [s for s in tokens_lib.SCOPES if s != 'agent'])
   if error:
     return error
   token, secret = tokens_lib.mint(user, **fields, created_by=user, kind='personal')

@@ -10,6 +10,14 @@
     "project": {"$ref": "#/$defs/project"},
     "inputs": {"$ref": "#/$defs/inputs"},
     "outputs": {"$ref": "#/$defs/outputs"},
+    "agent": {
+      "type": "object",
+      "description": "For the agents that run this project's batches on your machines (qa agent run).",
+      "properties": {
+        "setup": {"type": "string", "description": "A command the agent runs in the project's folder before the batches of a commit, e.g. to build it: `make`. It runs in the agent's working copy of the commit."}
+      },
+      "additionalProperties": false
+    },
     "artifacts": {"$ref": "#/$defs/artifacts"},
     "storage": {"$ref": "#/$defs/storage"},
     "ci_root": {"$ref": "#/$defs/storage", "deprecated": true, "description": "Old name of `storage`."},

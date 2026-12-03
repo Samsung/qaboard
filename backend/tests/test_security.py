@@ -504,6 +504,9 @@ UNAUTHENTICATED_ENDPOINTS = {
   # and ask where to send the big ones when their project connected a bucket (backend/buckets.py): the same token,
   # always (ingest_access(require_token=True)), only for runs that are running
   ("outputs.py", "plan_upload"),
+  # agents ask for the batches to run and report on them: only with an agent's token (api/agents.py agent_token),
+  # which does nothing else (actor.AGENT_ENDPOINTS)
+  ("agents.py", "agent_claim"), ("agents.py", "agent_report"),
   # and their files sent in parts: more URLs, completing, dropping them. The same token and checks, and the upload
   # must be one the plan made for that run, file and size (buckets.parts_token)
   ("outputs.py", "plan_upload_parts"), ("outputs.py", "complete_upload_parts"), ("outputs.py", "abort_upload_parts"),

@@ -1,0 +1,413 @@
+"""
+`qa agent run`: runs the batches people start from QA-Board (Run Tests, tuning, `qa batch --commit`) on a machine
+of the project's team, for servers that don't reach their compute. It asks the server for work every few seconds
+(HTTPS, outbound only) and runs `qa batch` for each request. Design: docs/design/batch-agents.md.
+Server side: backend/backend/agents.py.
+
+**What it trusts is its own checkout, not the server.** The server only says: which project and commit, which batch
+names, the label, the platform, the tuning values. Here we decide:
+- which repositories (`--repos`): the project's repository must be one of them;
+- which commits (`--refs`, by default the remote's default branch; `--all-branches`): checked in our clone, after
+  a fetch of the remote's branches only (never pull requests' refs);
+- everything else comes from the commit: the code, qaboard.yaml, the batch files, the runner and its options.
+The command is built here as a list of arguments (no shell); the batch gets an environment we choose (not ours:
+our token never reaches the runs), with the batch's own token.
+"""
+from __future__ import annotations
+
+import fnmatch
+import hashlib
+import json
+import logging
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Sequence
+
+import click
+
+logger = logging.getLogger(__name__)
+
+TOKEN_VARIABLE = 'QABOARD_AGENT_TOKEN'
+# what the batch's process keeps of our environment: where programs and the user's files are, the locale
+KEPT_ENVIRONMENT = ('PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TMPDIR', 'TZ',
+                    'SSL_CERT_FILE', 'REQUESTS_CA_BUNDLE', 'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'https_proxy', 'http_proxy', 'no_proxy')
+REPORT_EVERY = 30
+LOG_TAIL = 32 * 1024
+COMMIT = re.compile(r'^[0-9a-f]{40}([0-9a-f]{24})?$')
+
+
+class Refused(Exception):
+  """The agent doesn't run this request: said to who asked, as it is"""
+
+
+def repository_key(url: str) -> str:
+  """host/path of a repository's URL, to compare with --repos: github.com/acme/app for its https and ssh URLs"""
+  url = url.strip()
+  scp = re.match(r'^(?:[\w.-]+@)?([\w.-]+):(?!//)(.+)$', url)
+  if scp and '://' not in url:
+    host, path = scp.group(1), scp.group(2)
+  else:
+    # (file:///srv/git/acme/app: a repository on this machine, "localhost")
+    match = re.match(r'^[a-z][a-z0-9+.-]*://(?:[^@/]*@)?([^/:]*)(?::\d+)?/(.+)$', url, re.IGNORECASE)
+    if not match:
+      raise Refused(f"{url!r} isn't a repository's URL.")
+    host, path = match.group(1) or 'localhost', match.group(2)
+  path = path.strip('/')
+  if path.endswith('.git'):
+    path = path[:-4]
+  return f"{host.lower()}/{path}"
+
+
+def repository_allowed(url: str, patterns: Sequence[str]) -> bool:
+  key = repository_key(url)
+  return any(fnmatch.fnmatchcase(key, pattern.strip().rstrip('/').removesuffix('.git')) for pattern in patterns if pattern.strip())
+
+
+def git(cwd: Path | None, *args: str, check: bool = True, timeout: float | None = 600) -> subprocess.CompletedProcess:
+  # no prompts (credentials come from the machine's helpers or keys), no hooks or config of the repository's choosing
+  env = {**os.environ, 'GIT_TERMINAL_PROMPT': '0'}
+  return subprocess.run(['git', *args], cwd=str(cwd) if cwd else None, check=check, capture_output=True, text=True, env=env, timeout=timeout)
+
+
+@dataclass
+class Settings:
+  server: str
+  token: str
+  workdir: Path
+  repos: tuple[str, ...]
+  refs: tuple[str, ...] = ()
+  all_branches: bool = False
+  clone_url: str | None = None
+  pass_env: tuple[str, ...] = ()
+  interval: float = 5.0
+  qa: tuple[str, ...] = field(default_factory=lambda: (sys.executable, '-c', 'from qaboard.qa import main; main()'))
+
+
+def repository_url(request: dict[str, Any], settings: Settings) -> str:
+  """Where to clone the project's repository from: allowed by --repos, or Refused"""
+  value = request.get('repository')
+  repository: dict[str, Any] = value if isinstance(value, dict) else {}
+  url = repository.get('url')
+  if settings.clone_url:
+    path = str(repository.get('path') or '')
+    if not path or '..' in path.split('/') or not re.fullmatch(r'[\w./-]+', path):
+      raise Refused(f"The project's repository ({path!r}) isn't a path this agent clones.")
+    url = settings.clone_url.replace('{path}', path)
+  if not isinstance(url, str) or not url:
+    raise Refused("QA-Board doesn't know the project's repository: set project.url in qaboard.yaml, or start the agent with --clone-url.")
+  if not repository_allowed(url, settings.repos):
+    raise Refused(f"This agent doesn't run code of {repository_key(url)}: its repositories are {', '.join(settings.repos)} (--repos).")
+  return url
+
+
+def clone_of(url: str, settings: Settings) -> Path:
+  """Our clone of the repository, with the remote's branches as they are now (and nothing else: no pull requests)"""
+  clone = settings.workdir / 'repos' / hashlib.sha1(repository_key(url).encode()).hexdigest()[:16]
+  if not (clone / 'HEAD').exists():
+    clone.parent.mkdir(parents=True, exist_ok=True)
+    git(None, 'init', '--bare', '--quiet', str(clone))
+    git(clone, 'remote', 'add', 'origin', url)
+  else:
+    git(clone, 'remote', 'set-url', 'origin', url)
+  git(clone, 'fetch', '--quiet', '--prune', '--no-tags', 'origin', '+refs/heads/*:refs/remotes/origin/*', timeout=1800)
+  return clone
+
+
+def default_branch(clone: Path) -> str | None:
+  out = git(clone, 'ls-remote', '--symref', 'origin', 'HEAD', check=False).stdout
+  match = re.search(r'^ref: refs/heads/(\S+)\s+HEAD', out, re.MULTILINE)
+  return match.group(1) if match else None
+
+
+def allowed_branches(clone: Path, settings: Settings) -> list[str]:
+  branches = [line.strip().removeprefix('origin/') for line in git(clone, 'for-each-ref', '--format=%(refname:short)', 'refs/remotes/origin').stdout.splitlines() if line.strip()]
+  branches = [b for b in branches if b != 'HEAD' and b != 'origin']
+  if settings.all_branches:
+    return branches
+  patterns = list(settings.refs) or [b for b in [default_branch(clone)] if b]
+  return [b for b in branches if any(fnmatch.fnmatchcase(b, pattern) for pattern in patterns)]
+
+
+def check_commit(clone: Path, commit: str, settings: Settings) -> None:
+  """Refused unless the commit is one of the branches this agent runs, in our clone"""
+  if not isinstance(commit, str) or not COMMIT.match(commit):
+    raise Refused("The request doesn't name a commit by its full id.")
+  if git(clone, 'cat-file', '-e', f'{commit}^{{commit}}', check=False).returncode != 0:
+    raise Refused(f"The commit {commit[:12]} isn't on a branch of the repository's remote: push it first.")
+  branches = allowed_branches(clone, settings)
+  for branch in branches:
+    if git(clone, 'merge-base', '--is-ancestor', commit, f'refs/remotes/origin/{branch}', check=False).returncode == 0:
+      return
+  if settings.all_branches:
+    raise Refused(f"The commit {commit[:12]} isn't on a branch of the repository's remote.")
+  shown = ', '.join(settings.refs) or (default_branch(clone) or 'the default branch')
+  raise Refused(f"The commit {commit[:12]} isn't on {shown}: this agent only runs those branches. "
+                "Merge it, or ask who runs the agent to allow more (--refs, --all-branches).")
+
+
+def batch_command(request: dict[str, Any], settings: Settings) -> list[str]:
+  """`qa batch` for the request, as arguments: values are never options (--name=value) nor shell"""
+  label, batches = request.get('batch_label'), request.get('batches')
+  if not isinstance(label, str) or not label.strip():
+    raise Refused("The request has no label.")
+  if not isinstance(batches, list) or not batches or not all(isinstance(b, str) and b.strip() for b in batches):
+    raise Refused("The request names no batch.")
+  value = request.get('tuning_search')
+  tuning: dict[str, Any] = value if isinstance(value, dict) else {}
+  if tuning.get('search_type', 'grid') not in ('grid', 'sampler'):
+    raise Refused("This agent only runs batches, with or without tuning values: not automated tunings.")
+  command = [*settings.qa, f'--label={label}']
+  if isinstance(request.get('platform'), str) and request['platform']:
+    command.append(f"--platform={request['platform']}")
+  command += ['batch', *(f'--batch={b}' for b in batches), f'--tuning-search={json.dumps(tuning)}',
+              f"--action-on-existing={'run' if request.get('overwrite') is True else 'sync'}"]
+  return command
+
+
+def batch_environment(request: dict[str, Any], settings: Settings) -> dict[str, str]:
+  """The batch's environment: not ours. Our token isn't in it; the batch's is."""
+  env = {k: os.environ[k] for k in (*KEPT_ENVIRONMENT, *settings.pass_env) if k in os.environ and k != TOKEN_VARIABLE}
+  env.update({
+    'QABOARD_URL': settings.server, 'QABOARD_TOKEN': str(request['token']),
+    'CI': 'true', 'GIT_COMMIT': str(request['commit']), 'QA_USER': str(request.get('requested_by') or 'agent'),
+    'QA_BATCH_COMMAND_ID': str(request['id']), 'QABOARD_TUNING': 'true',
+    # our disk isn't the server's: runs send their files
+    'QA_STORAGE': 'upload', 'MPLBACKEND': 'agg',
+  })
+  return env
+
+
+def project_folder(worktree: Path, request: dict[str, Any]) -> Path:
+  value = request.get('repository')
+  subdir = str(value.get('subdir') or '') if isinstance(value, dict) else ''
+  parts = [p for p in subdir.split('/') if p]
+  if any(p in ('.', '..') for p in parts):
+    raise Refused("The project's folder in its repository isn't valid.")
+  folder = worktree.joinpath(*parts)
+  if not (folder / 'qaboard.yaml').is_file():
+    raise Refused(f"No qaboard.yaml in {'/'.join(parts) or 'the root'} of the repository at this commit.")
+  return folder
+
+
+def setup_command(folder: Path) -> str | None:
+  """`agent.setup` of the commit's qaboard.yaml: what builds the project before its batches, e.g. `make`"""
+  import yaml
+  try:
+    config = yaml.safe_load((folder / 'qaboard.yaml').read_text()) or {}
+  except Exception as e:
+    raise Refused(f"The commit's qaboard.yaml can't be read: {e}")
+  agent = config.get('agent') if isinstance(config, dict) else None
+  setup = agent.get('setup') if isinstance(agent, dict) else None
+  return setup if isinstance(setup, str) and setup.strip() else None
+
+
+def tail(path: Path, size: int = LOG_TAIL) -> str:
+  try:
+    with path.open('rb') as f:
+      f.seek(0, os.SEEK_END)
+      f.seek(max(0, f.tell() - size))
+      return f.read().decode('utf-8', 'replace')
+  except OSError:
+    return ''
+
+
+class Api:
+  """The server, as the agent sees it (backend/api/agents.py)"""
+  def __init__(self, settings: Settings):
+    self.settings = settings
+
+  def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
+    from . import http_client
+    return http_client.request_json(self.settings.server, path, method='POST', json=body, token=self.settings.token, timeout=(10, 60))
+
+  def claim(self, busy: bool = False) -> dict[str, Any] | None:
+    from . import __version__
+    answer = self._post('agents/claim', {"version": __version__, "refs": list(self.settings.refs) or (["*"] if self.settings.all_branches else None),
+                                         "repositories": list(self.settings.repos), "busy": busy})
+    request = answer.get('request')
+    return request if isinstance(request, dict) else None
+
+  def report(self, request: dict[str, Any], status: str, **more: Any) -> dict[str, Any]:
+    return self._post(f"agents/requests/{request['id']}/report", {"claim_id": request['claim_id'], "status": status, **more})
+
+
+def stop_process(process: subprocess.Popen) -> None:
+  """Like Ctrl+C on the batch, then harder: it and what it started (its own process group)"""
+  for sig, wait in ((signal.SIGINT, 20), (signal.SIGTERM, 10), (signal.SIGKILL, 5)):
+    try:
+      os.killpg(process.pid, sig) if hasattr(os, 'killpg') else process.send_signal(sig)
+    except (ProcessLookupError, OSError):
+      return
+    try:
+      process.wait(wait)
+      return
+    except subprocess.TimeoutExpired:
+      continue
+
+
+def run_logged(command: Sequence[str] | str, cwd: Path, env: dict[str, str], log: Path, api: Api, request: dict[str, Any], shell: bool = False) -> int | None:
+  """Runs the command, its output appended to `log`, and says it is running. Its exit code, None if the server stopped it."""
+  with log.open('ab') as out:
+    process = subprocess.Popen(command, cwd=str(cwd), env=env, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                               shell=shell, start_new_session=True)
+    reported = 0.0
+    while True:
+      try:
+        return process.wait(1)
+      except subprocess.TimeoutExpired:
+        pass
+      if time.monotonic() - reported < REPORT_EVERY:
+        continue
+      reported = time.monotonic()
+      try:
+        if api.report(request, 'running', log=tail(log)).get('stop'):
+          stop_process(process)
+          return None
+      except Exception as e:  # the server is away: the batch goes on, its runs report themselves
+        logger.warning("could not report on the batch %s: %s", request.get('id'), e)
+
+
+def handle(request: dict[str, Any], settings: Settings, api: Api) -> str:
+  """Runs one request and reports how it went. Returns its final status. Never raises for the request's own problems."""
+  run_dir = settings.workdir / 'runs' / re.sub(r'[^\w.-]', '_', str(request.get('id')))[:80]
+  log = settings.workdir / 'logs' / f"{run_dir.name}.log"
+  log.parent.mkdir(parents=True, exist_ok=True)
+  clone = None
+  try:
+    url = repository_url(request, settings)
+    command = batch_command(request, settings)
+    click.echo(f"{request.get('project')} {str(request.get('commit'))[:12]} {request.get('batch_label')!r}: {', '.join(request.get('batches') or [])} (for {request.get('requested_by')})")
+    clone = clone_of(url, settings)
+    check_commit(clone, request['commit'], settings)
+    if run_dir.exists():
+      shutil.rmtree(run_dir, ignore_errors=True)
+    run_dir.parent.mkdir(parents=True, exist_ok=True)
+    git(clone, 'worktree', 'add', '--quiet', '--detach', str(run_dir), request['commit'])
+    folder = project_folder(run_dir, request)
+    env = batch_environment(request, settings)
+    api.report(request, 'running')
+    setup = setup_command(folder)
+    if setup:
+      # the commit's own command: code of the repository, like the batch
+      code = run_logged(setup, folder, env, log, api, request, shell=True)
+      if code is None:
+        api.report(request, 'stopped', log=tail(log))
+        return 'stopped'
+      if code != 0:
+        api.report(request, 'failed', exit_code=code, message=f"agent.setup of qaboard.yaml failed with exit code {code}.", log=tail(log))
+        return 'failed'
+    code = run_logged(command, folder, env, log, api, request)
+    if code is None:
+      api.report(request, 'stopped', log=tail(log))
+      return 'stopped'
+    status = 'done' if code == 0 else 'failed'
+    api.report(request, status, exit_code=code, log=tail(log), **({} if code == 0 else {"message": f"`qa batch` failed with exit code {code}: see the batch's log."}))
+    return status
+  except Refused as e:
+    click.secho(f"  refused: {e}", fg='yellow', err=True)
+    _report_quietly(api, request, 'failed', message=str(e))
+    return 'failed'
+  except subprocess.CalledProcessError as e:
+    message = f"git {' '.join(e.cmd[1:3])} failed: {(e.stderr or '').strip()[-500:]}"
+    click.secho(f"  {message}", fg='red', err=True)
+    _report_quietly(api, request, 'failed', message=message)
+    return 'failed'
+  except Exception as e:
+    click.secho(f"  failed: {e}", fg='red', err=True)
+    _report_quietly(api, request, 'failed', message=f"The agent failed: {e}", log=tail(log))
+    return 'failed'
+  finally:
+    if clone is not None and run_dir.exists():
+      git(clone, 'worktree', 'remove', '--force', str(run_dir), check=False)
+      shutil.rmtree(run_dir, ignore_errors=True)
+
+
+def _report_quietly(api: Api, request: dict[str, Any], status: str, **more: Any) -> None:
+  try:
+    api.report(request, status, **more)
+  except Exception as e:
+    logger.warning("could not report that the batch %s %s: %s", request.get('id'), status, e)
+
+
+def loop(settings: Settings, api: Api | None = None, once: bool = False, timeout: float | None = None) -> int:
+  """Asks for work and does it, until interrupted (or once: after one request, or `timeout` seconds without any)"""
+  from .http_client import ResultsError
+  api = api or Api(settings)
+  started, said_away = time.monotonic(), False
+  while True:
+    try:
+      request = api.claim()
+      if said_away:
+        click.echo("QA-Board answers again.", err=True)
+        said_away = False
+    except ResultsError as e:
+      if e.status in (401, 403, 409):
+        click.secho(f"QA-Board refused this agent: {e}", fg='red', err=True)
+        return 1
+      if not said_away:
+        click.secho(f"QA-Board doesn't answer ({e}): trying again every {settings.interval:.0f}s.", fg='yellow', err=True)
+        said_away = True
+      request = None
+    if request is not None:
+      status = handle(request, settings, api)
+      click.echo(f"  {status}")
+      if once:
+        return 0 if status == 'done' else 1
+      continue
+    if once and timeout is not None and time.monotonic() - started > timeout:
+      click.echo("No batch to run.", err=True)
+      return 0
+    time.sleep(settings.interval)
+
+
+@click.group()
+def agent():
+  """Run the batches people start from QA-Board, on your machines."""
+
+
+@agent.command()
+@click.option('--repos', multiple=True, required=True, help="Repositories this agent runs code of, as host/path with wildcards: 'github.com/acme/*'. Repeat it for several. A project of another repository is refused.")
+@click.option('--refs', multiple=True, help="Branches whose commits it runs, with wildcards: main, 'release/*'. Repeat it. Default: the repository's default branch.")
+@click.option('--all-branches', is_flag=True, help="Run commits of any branch of the repositories. Anyone who can push a branch there then chooses what runs on this machine: only where that is already true (your CI's runners). Pull requests from forks are never fetched.")
+@click.option('--clone-url', help="How to clone a project's repository, when its qaboard.yaml has no project.url: 'git@github.com:{path}.git'. Still checked against --repos.")
+@click.option('--workdir', type=click.Path(file_okay=False, path_type=Path), default=None, help="Where it keeps its clones, the batches' working copies and their logs. Default: ~/.cache/qaboard/agent.")
+@click.option('--token-file', type=click.Path(dir_okay=False, exists=True, path_type=Path), help=f"A file with the agent's token. Default: ${TOKEN_VARIABLE}.")
+@click.option('--pass-env', multiple=True, help="An environment variable of the agent that batches get too (e.g. a license server's address). Repeat it. They get PATH, HOME and the locale; not the agent's token.")
+@click.option('--once', is_flag=True, help="Run one batch and exit (0 if it succeeded), for agents started by a CI job.")
+@click.option('--timeout', type=float, default=120, show_default=True, help="With --once: exit after this many seconds without a batch to run.")
+@click.option('--interval', type=float, default=5, show_default=True, help="Seconds between two questions to the server.")
+def run(repos, refs, all_branches, clone_url, workdir, token_file, pass_env, once, timeout, interval):
+  """
+  Ask QA-Board for the batches people start in your projects, and run them here with `qa batch`.
+
+  The agent's token is a service account's, with the "agent" scope (a project's or a folder's Access page).
+  It runs code of your repositories with what this machine reaches: start it as an account, or in a container,
+  that only reaches what batches need. Docs: /docs/backend-admin/agents
+  """
+  from .credentials import default_server
+  token = token_file.read_text().strip() if token_file else os.environ.get(TOKEN_VARIABLE, '').strip()
+  if not token:
+    raise click.ClickException(f"Give the agent's token in ${TOKEN_VARIABLE}, or with --token-file.")
+  if refs and all_branches:
+    raise click.ClickException("--refs and --all-branches: choose one.")
+  if shutil.which('git') is None:
+    raise click.ClickException("git isn't installed here: the agent clones your repositories with it.")
+  server = os.environ.get('QABOARD_URL') or default_server()[0]
+  settings = Settings(
+    server=server.rstrip('/'), token=token, workdir=(workdir or Path.home() / '.cache' / 'qaboard' / 'agent').resolve(),
+    repos=tuple(repos), refs=tuple(refs), all_branches=all_branches, clone_url=clone_url, pass_env=tuple(pass_env), interval=max(1.0, interval),
+  )
+  settings.workdir.mkdir(parents=True, exist_ok=True)
+  branches = "any branch" if all_branches else (', '.join(refs) if refs else "their default branch")
+  click.echo(f"Agent of {settings.server}: runs {branches} of {', '.join(repos)}. Ctrl+C stops it.", err=True)
+  try:
+    sys.exit(loop(settings, once=once, timeout=timeout))
+  except KeyboardInterrupt:
+    click.echo("Stopped.", err=True)

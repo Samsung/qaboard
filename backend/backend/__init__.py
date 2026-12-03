@@ -104,6 +104,7 @@ import backend.api.annotations
 import backend.api.video
 import backend.api.milestones
 import backend.api.inputs
+import backend.api.agents
 import backend.api.collections
 import backend.api.auth
 import backend.api.tokens

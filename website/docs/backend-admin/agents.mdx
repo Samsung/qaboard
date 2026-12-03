@@ -1,0 +1,180 @@
+---
+id: agents
+title: Run batches on your own machines with an agent
+sidebar_label: Agents
+description: Let people ask QA-Board for batches when the server doesn't reach your compute - a qa agent on your machine asks for the work and runs it.
+---
+
+People ask QA-Board to run batches on a commit: `qa batch --commit`, and the web app's **Run Tests**. Something must
+run them. When the server sits next to your compute, it starts them itself
+([runners](/docs/backend-admin/runners)). When it doesn't (your machines are behind a firewall, or the server is
+shared by teams that each have their own), start an **agent**:
+
+```bash
+qa agent run --repos 'github.com/acme/*'
+```
+
+The agent runs on a machine of yours. Every few seconds it asks QA-Board whether someone started a batch in your
+projects, and runs it there with `qa batch`. It only makes outbound HTTPS requests: QA-Board never connects to your
+machine, and holds no credentials to it. It works like the self-hosted runners of CI products.
+
+:::note
+A first version. Agents serve servers that start no batches themselves (`QABOARD_TUNING_RUNNER` not set), and run
+batches with or without tuning values, one at a time.
+
+- **Batches are started with `qa batch --commit <commit> --label <name> <batches>`**, from anyone's terminal. The
+  web app's **Run Tests** form doesn't start them yet: it still asks for the commit's artifacts on the server.
+- Not yet: `qa optimize`, redoing runs, stopping a batch before its runs end.
+:::
+
+## Set up an agent
+
+### 1. Create the agent's token
+An agent is a **service account** with a token that can do one thing: ask for batches to run.
+
+1. Open the project's **Access** page, as one of its owners.
+2. Under **Service accounts**, create one, e.g. `runner`, with the *viewer* role.
+3. Create a token for it, check **Agent** (it unchecks the rest), and copy the command it shows: the token is shown
+   once.
+
+One agent can serve **every project of a folder**, those created later too: create its service account for the
+folder (`acme`, or `acme/camera`) instead of one project, as an owner of the folder, with the API:
+
+```bash
+curl -X POST $QABOARD_URL/api/v1/service-accounts -b cookies.txt \
+     -H 'Content-Type: application/json' -d '{"name": "runner", "project": "acme", "role": "viewer"}'
+# {"id": 12, ...}
+curl -X POST $QABOARD_URL/api/v1/service-accounts/12/tokens -b cookies.txt \
+     -H 'Content-Type: application/json' -d '{"name": "runner", "scopes": ["agent"]}'
+# {"token": "qab_svc_...", ...}
+```
+
+An agent's token is refused everywhere else: it reads no project, no run, no file.
+
+### 2. Prepare the machine
+On a machine that can run your batches (it has what your runs need: tools, licenses, access to the inputs):
+
+- install `qa` (`pip install qaboard`, with your organization's site package if you have one) and `git`;
+- make sure `git` can clone your repositories without a prompt (a deploy key, a credential helper);
+- **use an account, or a container, made for the agent**: see [what an agent can be made to run](#security).
+
+### 3. Start it
+```bash
+export QABOARD_URL=https://qaboard.example.com
+export QABOARD_AGENT_TOKEN=qab_svc_...     # or --token-file /etc/qaboard/agent-token
+qa agent run --repos 'github.com/acme/*'
+# Agent of https://qaboard.example.com: runs their default branch of github.com/acme/*. Ctrl+C stops it.
+```
+
+`--repos` lists the repositories whose code the agent runs, as `host/path` with wildcards. Repeat it for several.
+
+Anyone who may start batches in the project can now run one on a pushed commit, from their own terminal:
+
+```bash
+qa --label night-tuning batch --commit 3f2a9c1 --tuning-search '{"threshold": [1, 2, 4]}' images
+# An agent of the project runs it (runner), from its own copy of the repository: the batches are the commit's.
+# Started 'night-tuning' on 3f2a9c1d04 with QA-Board. Its runs and logs: https://qaboard.example.com/acme/app/commit/3f2a9c1d04...
+```
+
+The agent prints each batch it runs, and the runs show up in QA-Board as they go:
+
+```
+acme/app 3f2a9c1d04be 'night-tuning': images (for alice)
+  done
+```
+
+### 4. Keep it running
+Run it as a service. With systemd:
+
+```ini title="/etc/systemd/system/qaboard-agent.service"
+[Unit]
+Description=QA-Board agent
+After=network-online.target
+
+[Service]
+User=qaboard-agent
+Environment=QABOARD_URL=https://qaboard.example.com
+ExecStart=/usr/local/bin/qa agent run --repos github.com/acme/* --token-file /etc/qaboard/agent-token
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+```
+
+In a container, the same command is the entry point. In a CI job that should run one batch and end:
+`qa agent run --once --repos ...` exits after one batch (0 if it succeeded), or after `--timeout` seconds without any.
+
+## What a batch needs from your project
+- **A repository the agent can clone.** It finds it in the project's *qaboard.yaml* (`project.url`). Without one,
+  start the agent with `--clone-url 'git@github.com:{path}.git'`.
+- **Batches defined in the commit's batch files** (`inputs.batches`). The agent reads them in its own copy of the
+  commit: batches kept in QA-Board, or sent with `qa batch --commit --batches-file`, aren't used.
+- **A build step, if runs need one**: the agent runs `agent.setup` before the batches of a commit.
+
+  ```yaml title="qaboard.yaml"
+  agent:
+    setup: make -j8      # in the project's folder, in the agent's copy of the commit
+  ```
+- **Runs that send their files**: the agent sets `storage: upload` for its batches, since its disk isn't the
+  server's. The server must [accept uploads](/docs/backend-admin/uploads), or the project has
+  [its bucket](/docs/storage/buckets).
+- A label other than the CI's (`default`): an agent's runs never replace the CI's results.
+
+The runner comes from the commit's *qaboard.yaml* as usual: the agent's machine can run things itself (`local`) or
+send them to your scheduler or cluster.
+
+## What an agent can be made to run {/* #security */}
+An agent runs your project's code with whatever its machine reaches. Treat it like a CI runner you host.
+
+**What decides what runs is on your side**, not on the server:
+
+| Decided by the agent, in its own clone | Asked by QA-Board |
+|---|---|
+| which repositories (`--repos`) and which branches (`--refs`) | which project and commit |
+| the code, *qaboard.yaml*, the batch files, the runner and its options | which batches, the label, the platform, the tuning values |
+
+- **Branches**: by default an agent only runs commits of each repository's default branch. Add protected branches
+  with `--refs main --refs 'release/*'`. A commit that isn't on them is refused, and who started the batch is told.
+- **`--all-branches`** runs any commit of any branch of your repositories. Then *anyone who can push a branch there
+  chooses what runs on the agent's machine*. Use it where that is already true, like for your CI's runners.
+  Commits of pull requests from forks are never run: the agent only fetches branches.
+- **Who starts batches**: developers of the project, as always. They choose tuning values, which reach your code
+  as parameters.
+- **Isolation**: the code runs as the agent's account. Give that account, or its container, only what batches need:
+  not your deploy keys, not other teams' data. Batches get `PATH`, `HOME` and the locale of the agent's environment,
+  the variables you list with `--pass-env`, and a token of who started the batch, limited to that batch. They don't
+  get the agent's token.
+- **Revoke** an agent by revoking its token, or deleting its service account, on the Access page.
+
+Each batch an agent takes is in the [audit log](/docs/backend-admin/audit-log) (*An agent took a batch to run*), next
+to who started it.
+
+<details>
+<summary>What happens to a request</summary>
+
+- **Waiting**: no agent took it yet. Agents take the oldest first, one at a time each.
+- **Refused before it waits**: when no agent of the project asked for work in the last minutes, the form (and
+  `qa batch --commit`) says so instead of queuing, with the agents' names. A person can have 5 batches waiting per
+  project.
+- **Expired**: no agent that could take it showed up for 15 minutes.
+- **Failed**: the agent refused it (a commit that isn't on its branches, a repository that isn't its own, no
+  *qaboard.yaml* at that commit), `agent.setup` or `qa batch` failed, or the agent said nothing for 5 minutes. The
+  reason is saved with the batch. If who asked lost the right to start batches meanwhile, the request fails when an
+  agent takes it.
+- `GET /api/v1/agents?project=` lists a project's agents (when they were last seen, their version, their
+  repositories and branches) and its latest requests.
+</details>
+
+## Options
+| | |
+|---|---|
+| `--repos PATTERN` | Repositories it runs code of: `github.com/acme/*`. Required, repeatable. |
+| `--refs PATTERN` | Branches whose commits it runs: `main`, `release/*`. Repeatable. Default: the default branch. |
+| `--all-branches` | Any branch. See [above](#security). |
+| `--clone-url TEMPLATE` | How to clone a project's repository when *qaboard.yaml* has no `project.url`: `git@github.com:{path}.git`. Still checked against `--repos`. |
+| `--workdir FOLDER` | Its clones, working copies and the batches' logs. Default: `~/.cache/qaboard/agent`. |
+| `--token-file FILE` | The agent's token. Default: `$QABOARD_AGENT_TOKEN`. |
+| `--pass-env NAME` | A variable of the agent's environment that batches get too. Repeatable. |
+| `--once`, `--timeout SECONDS` | Run one batch and exit; give up after this long without one. |
+| `--interval SECONDS` | Time between two questions to the server (5). |

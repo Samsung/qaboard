@@ -14,6 +14,11 @@ the site provides.
 | `reference_branch` | New commits are compared with this branch's latest results. Usually `main`/`master`/`develop`. |
 | `description`, `avatar_url` | Shown in the web app's project list. |
 
+## agent
+| Key | Meaning |
+|---|---|
+| `setup` | A command an agent (`qa agent run`, on the team's machine) runs in the project's folder before a commit's batches, e.g. `make`. Docs: https://samsung.github.io/qaboard/docs/backend-admin/agents |
+
 ## inputs
 | Key | Meaning |
 |---|---|

@@ -1,0 +1,230 @@
+"""
+`qa agent run` (qaboard/agent.py): what it accepts to run, in real git repositories. It trusts its checkout, not the
+server: the tests' "server" is a list of requests, and says whatever a compromised one could.
+"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from click.testing import CliRunner
+
+from qaboard import agent
+from qaboard.agent import Refused, Settings
+
+
+def git(cwd, *args):
+  return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "init.defaultBranch=main", *args],
+                        cwd=cwd, check=True, capture_output=True, encoding='utf-8').stdout.strip()
+
+
+# Stands for `qa`: writes what it was started with, and where
+FAKE_QA = r'''
+import json, os, sys
+with open(os.environ["FAKE_QA_OUT"], "a") as f:
+  f.write(json.dumps({"argv": sys.argv[1:], "cwd": os.getcwd(), "env": dict(os.environ), "files": sorted(os.listdir("."))}) + "\n")
+sys.exit(int(os.environ.get("FAKE_QA_EXIT", "0")))
+'''
+
+
+class FakeApi:
+  def __init__(self, requests=(), stop=False):
+    self.requests, self.reports, self.stop = list(requests), [], stop
+
+  def claim(self, busy=False):
+    return self.requests.pop(0) if self.requests else None
+
+  def report(self, request, status, **more):
+    self.reports.append({"id": request["id"], "status": status, **more})
+    return {"status": status, "stop": self.stop}
+
+
+class AgentTestCase(unittest.TestCase):
+  def setUp(self):
+    tmp = tempfile.TemporaryDirectory()
+    self.addCleanup(tmp.cleanup)
+    self.tmp = Path(tmp.name).resolve()
+    # the team's repository, with a project in a folder
+    self.origin = self.tmp / 'origin' / 'acme' / 'app'
+    (self.origin / 'sub').mkdir(parents=True)
+    git(self.origin, 'init', '-q')
+    (self.origin / 'sub' / 'qaboard.yaml').write_text("project: {name: acme/app/sub}\n")
+    (self.origin / 'sub' / 'code.txt').write_text("main\n")
+    git(self.origin, 'add', '-A')
+    git(self.origin, 'commit', '-q', '-m', 'first')
+    self.main = git(self.origin, 'rev-parse', 'HEAD')
+    git(self.origin, 'checkout', '-q', '-b', 'feature/x')
+    (self.origin / 'sub' / 'code.txt').write_text("feature\n")
+    git(self.origin, 'commit', '-q', '-am', 'a feature')
+    self.feature = git(self.origin, 'rev-parse', 'HEAD')
+    git(self.origin, 'checkout', '-q', 'main')
+    # a pull request from a fork: a ref of the remote that isn't a branch
+    git(self.origin, 'checkout', '-q', '--detach')
+    (self.origin / 'sub' / 'code.txt').write_text("from a fork\n")
+    git(self.origin, 'commit', '-q', '-am', 'a pull request')
+    self.fork = git(self.origin, 'rev-parse', 'HEAD')
+    git(self.origin, 'update-ref', 'refs/pull/1/head', self.fork)
+    git(self.origin, 'checkout', '-q', 'main')
+    self.url = f"file://{self.origin}"
+    self.out = self.tmp / 'qa-calls.jsonl'
+    fake = self.tmp / 'fake_qa.py'
+    fake.write_text(FAKE_QA)
+    self.qa = (sys.executable, str(fake))
+    patch = mock.patch.dict(os.environ, {"FAKE_QA_OUT": str(self.out), "QABOARD_AGENT_TOKEN": "qab_svc_agents-own", "SECRET_OF_THE_MACHINE": "no"})
+    patch.start()
+    self.addCleanup(patch.stop)
+
+  def settings(self, **options):
+    return Settings(**{"server": "https://qaboard.example.com", "token": "qab_svc_agents-own", "workdir": self.tmp / 'work',
+                       "repos": ("*/acme/*",), "qa": self.qa, "pass_env": ("FAKE_QA_OUT", "FAKE_QA_EXIT"), **options})
+
+  def request(self, **fields):
+    return {"id": "0b9d2c4e-aaaa", "claim_id": "claim", "project": "acme/app/sub", "commit": self.main, "token": "qab_batch_of-the-requester",
+            "repository": {"url": self.url, "path": "acme/app", "subdir": "sub"}, "requested_by": "alice",
+            "batch_label": "tune", "batches": ["images"], "platform": None, "overwrite": False,
+            "tuning_search": {"search_type": "grid", "parameter_search": {"threshold": [1, 2]}}, **fields}
+
+  def calls(self):
+    return [json.loads(line) for line in self.out.read_text().splitlines()] if self.out.exists() else []
+
+  def handle(self, request, **options):
+    api = FakeApi()
+    return agent.handle(request, self.settings(**options), api), api
+
+
+class TestRepositories(unittest.TestCase):
+  def test_urls_are_compared_as_host_and_path(self):
+    for url in ("https://github.com/acme/app.git", "https://token@github.com/acme/app", "git@github.com:acme/app.git",
+                "ssh://git@GitHub.com:22/acme/app.git", "https://github.com/acme/app/"):
+      self.assertEqual(agent.repository_key(url), "github.com/acme/app", url)
+    self.assertTrue(agent.repository_allowed("git@github.com:acme/app.git", ["github.com/acme/*"]))
+    self.assertTrue(agent.repository_allowed("https://gitlab.example.com/team/sub/repo", ["gitlab.example.com/team/*"]))
+    for url, patterns in (("https://github.com/evil/app", ["github.com/acme/*"]), ("https://github.com.evil.io/acme/app", ["github.com/acme/*"]),
+                          ("https://evil.io/github.com/acme/app", ["github.com/acme/*"]), ("https://github.com/acme/app", [" ", ""])):
+      self.assertFalse(agent.repository_allowed(url, patterns), url)
+    with self.assertRaises(Refused):
+      agent.repository_key("--upload-pack=touch /tmp/x")
+
+
+class TestWhatItRuns(AgentTestCase):
+  def test_runs_the_commits_batch_from_its_own_checkout(self):
+    status, api = self.handle(self.request(platform="linux", overwrite=True))
+    self.assertEqual(status, 'done', api.reports)
+    (call,) = self.calls()
+    self.assertEqual(call["argv"], ['--label=tune', '--platform=linux', 'batch', '--batch=images',
+                                    '--tuning-search={"search_type": "grid", "parameter_search": {"threshold": [1, 2]}}', '--action-on-existing=run'])
+    # in the project's folder of the commit, as checked out here
+    self.assertTrue(call["cwd"].endswith('/sub') and call["files"] == ['code.txt', 'qaboard.yaml'])
+    env = call["env"]
+    self.assertEqual((env["QABOARD_TOKEN"], env["QABOARD_URL"], env["GIT_COMMIT"], env["QA_USER"], env["QA_BATCH_COMMAND_ID"], env["QA_STORAGE"], env["CI"]),
+                     ("qab_batch_of-the-requester", "https://qaboard.example.com", self.main, "alice", "0b9d2c4e-aaaa", "upload", "true"))
+    # not the agent's token, nor the rest of its environment
+    self.assertNotIn("QABOARD_AGENT_TOKEN", env)
+    self.assertNotIn("SECRET_OF_THE_MACHINE", env)
+    self.assertNotIn("qab_svc_agents-own", json.dumps(call))
+    self.assertEqual([r["status"] for r in api.reports], ['running', 'done'])
+    self.assertEqual(api.reports[-1]["exit_code"], 0)
+    # its working copy is gone
+    self.assertEqual(list((self.tmp / 'work' / 'runs').iterdir()), [])
+
+  def test_values_are_never_options_or_shell(self):
+    status, _ = self.handle(self.request(batch_label="--runner=local; touch pwned", batches=["--batches-file=/etc/passwd", "$(touch pwned)"], platform="`id`"))
+    self.assertEqual(status, 'done')
+    argv = self.calls()[0]["argv"]
+    self.assertEqual(argv[:5], ['--label=--runner=local; touch pwned', '--platform=`id`', 'batch', '--batch=--batches-file=/etc/passwd', '--batch=$(touch pwned)'])
+    self.assertFalse(list(self.tmp.rglob('pwned')))
+
+  def test_only_its_repositories(self):
+    for options, expected in (({"repos": ("github.com/acme/*",)}, "doesn't run code of"), ({"repos": ()}, "doesn't run code of")):
+      status, api = self.handle(self.request(), **options)
+      self.assertEqual(status, 'failed')
+      self.assertIn(expected, api.reports[-1]["message"])
+    # a server can't point it elsewhere, nor a project without a URL
+    status, api = self.handle(self.request(repository={"url": None, "path": "acme/app", "subdir": "sub"}))
+    self.assertIn("doesn't know the project's repository", api.reports[-1]["message"])
+    self.assertEqual(self.calls(), [])
+    # --clone-url: from the repository's path, still checked
+    status, _ = self.handle(self.request(repository={"url": "https://evil.example.com/x", "path": "acme/app", "subdir": "sub"}), clone_url=f"file://{self.tmp}/origin/{{path}}")
+    self.assertEqual(status, 'done')
+    status, api = self.handle(self.request(repository={"path": "../../etc", "subdir": ""}), clone_url=f"file://{self.tmp}/origin/{{path}}")
+    self.assertIn("isn't a path this agent clones", api.reports[-1]["message"])
+
+  def test_only_its_branches(self):
+    # by default: the remote's default branch
+    status, api = self.handle(self.request(commit=self.feature))
+    self.assertEqual(status, 'failed')
+    self.assertIn("isn't on main: this agent only runs those branches", api.reports[-1]["message"])
+    self.assertEqual(self.calls(), [])
+    for options in ({"refs": ("feature/*",)}, {"all_branches": True}):
+      status, _ = self.handle(self.request(commit=self.feature), **options)
+      self.assertEqual(status, 'done', options)
+    self.assertEqual(len(self.calls()), 2)
+    status, api = self.handle(self.request(commit=self.main), refs=("release/*",))
+    self.assertIn("isn't on release/*", api.reports[-1]["message"])
+
+  def test_never_pull_requests_or_unknown_commits(self):
+    for commit, expected in ((self.fork, "isn't on a branch of the repository's remote"), ("0" * 40, "isn't on a branch"),
+                             ("main", "full id"), (self.main[:12], "full id"), (f"{self.main} --upload-pack=x", "full id")):
+      status, api = self.handle(self.request(commit=commit), all_branches=True)
+      self.assertEqual(status, 'failed', commit)
+      self.assertIn(expected, api.reports[-1]["message"], commit)
+    self.assertEqual(self.calls(), [])
+
+  def test_the_projects_folder_and_setup_come_from_the_commit(self):
+    status, api = self.handle(self.request(repository={"url": self.url, "path": "acme/app", "subdir": "../../.."}))
+    self.assertIn("isn't valid", api.reports[-1]["message"])
+    status, api = self.handle(self.request(repository={"url": self.url, "path": "acme/app", "subdir": "nope"}))
+    self.assertIn("No qaboard.yaml in nope", api.reports[-1]["message"])
+    # agent.setup: the commit's own command, before the batch
+    (self.origin / 'sub' / 'qaboard.yaml').write_text("project: {name: acme/app/sub}\nagent:\n  setup: echo built > built.txt\n")
+    git(self.origin, 'commit', '-q', '-am', 'a build step')
+    status, _ = self.handle(self.request(commit=git(self.origin, 'rev-parse', 'HEAD')))
+    self.assertEqual(status, 'done')
+    self.assertIn('built.txt', self.calls()[-1]["files"])
+    (self.origin / 'sub' / 'qaboard.yaml').write_text("project: {name: acme/app/sub}\nagent:\n  setup: exit 3\n")
+    git(self.origin, 'commit', '-q', '-am', 'a broken build step')
+    status, api = self.handle(self.request(commit=git(self.origin, 'rev-parse', 'HEAD')))
+    self.assertEqual((status, api.reports[-1]["exit_code"]), ('failed', 3))
+    self.assertIn("agent.setup", api.reports[-1]["message"])
+
+  def test_failures_and_what_it_does_not_run(self):
+    with mock.patch.dict(os.environ, {"FAKE_QA_EXIT": "2"}):
+      status, api = self.handle(self.request())
+    self.assertEqual((status, api.reports[-1]["status"], api.reports[-1]["exit_code"]), ('failed', 'failed', 2))
+    for fields, expected in (({"tuning_search": {"search_type": "optimize"}}, "not automated tunings"), ({"batches": []}, "names no batch"),
+                             ({"batches": "images"}, "names no batch"), ({"batch_label": " "}, "no label")):
+      status, api = self.handle(self.request(**fields))
+      self.assertEqual(status, 'failed')
+      self.assertIn(expected, api.reports[-1]["message"])
+
+  def test_the_server_stops_a_batch(self):
+    slow = self.tmp / 'slow.py'
+    slow.write_text("import time\ntime.sleep(60)\n")
+    api = FakeApi(stop=True)
+    with mock.patch.object(agent, 'REPORT_EVERY', 0):
+      status = agent.handle(self.request(), self.settings(qa=(sys.executable, str(slow))), api)
+    self.assertEqual(status, 'stopped')
+    self.assertEqual(api.reports[-1]["status"], 'stopped')
+
+
+class TestLoop(AgentTestCase):
+  def test_once(self):
+    api = FakeApi([self.request()])
+    self.assertEqual(agent.loop(self.settings(), api, once=True, timeout=0), 0)
+    self.assertEqual(len(self.calls()), 1)
+    with mock.patch.object(agent.time, 'sleep'):
+      self.assertEqual(agent.loop(self.settings(interval=0), FakeApi(), once=True, timeout=0), 0)
+
+  def test_the_command_needs_a_token_and_repositories(self):
+    from qaboard.agent import run
+    runner = CliRunner()
+    with mock.patch.dict(os.environ, {"QABOARD_AGENT_TOKEN": ""}):
+      result = runner.invoke(run, ['--repos', 'github.com/acme/*'])
+    self.assertNotEqual(result.exit_code, 0)
+    self.assertIn("QABOARD_AGENT_TOKEN", result.output)
+    self.assertIn("--repos", runner.invoke(run, []).output)
+    self.assertIn("choose one", runner.invoke(run, ['--repos', 'x/*', '--refs', 'main', '--all-branches']).output)

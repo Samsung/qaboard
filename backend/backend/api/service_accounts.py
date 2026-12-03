@@ -150,9 +150,11 @@ def create_service_account_token(account_id):
   project_id = accounts.project_of(user)
   if project_id:
     body = {**body, "projects": [project_id]}
-  fields, response = token_request(body, list(accounts.SCOPES))
+  fields, response = token_request(body, list(accounts.TOKEN_SCOPES))
   if response:
     return response
+  if 'agent' in fields['scopes'] and len(fields['scopes']) > 1:
+    return error("An agent's token has the \"agent\" scope alone: it runs the batches people start, and reads nothing.", 400)
   token, secret = tokens_lib.mint(user, **fields, kind='service', created_by=g.actor.user)
   db_session.commit()
   return jsonify({**tokens_lib.serialize(token), "token": secret}), 201

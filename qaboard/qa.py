@@ -1989,6 +1989,8 @@ from .restore import restore
 qa.add_command(restore)
 from .projects_command import project as project_command
 qa.add_command(project_command)
+from .agent import agent
+qa.add_command(agent)
 
 
 from .mcp_server import mcp_command
