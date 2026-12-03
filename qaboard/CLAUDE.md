@@ -46,7 +46,8 @@ are theirs), `local_changes.py`, `system_metrics.py` (+ `.series`). The web app 
   `qa run` and `start_run()`. Runs report at least every 2 minutes, else the server fails them (`heartbeat.py`).
 - Requests go through `http_client.py` (retries only when a call asks for them); `api.notify_qa_database` and a few
   older callers still use `requests` directly. Refusal codes: `conventions.py` `Reason`, shared with the backend.
-- A run's files fetched from the server, and their cache: `run_files.py`.
+- A run's files fetched from the server, and their cache: `run_files.py` (manifests for bit accuracy; `local_path`,
+  behind `Run.local_path(name)`: the folder's file when mounted, else a copy in a cache kept under a size).
 - A preview of the run's input, when the server's answer to the run's start asks for one (it doesn't read the file):
   `input_previews.py`, sent from a thread by `RunReporter.send_input_preview`. Made by the site's thumbnail
   decoders (`thumbnails.py`: the entry points the server uses too, and `from_pixels`), else by Pillow.

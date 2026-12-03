@@ -39,6 +39,7 @@ for run in qb.runs(url):
 from qaboard import Metric
 for run in qb.runs(url + "%20status:success", dry_run=True):   # finished runs only; dry_run prints, drop it to send
     run.log_metrics({"sharpness": Metric(measure(run.output_dir / "output.png"), smaller_is_better=False)})
+    run.local_path("checkpoints/last.pt")                        # a file of the run as a local path: its folder if mounted here, else downloaded once
     run.log_artifact("sharpness/map.png", png_bytes_or_path)     # a file in the run's folder, shown in the web app
 ```
 `log_metrics`: the server merges the metrics into the run's and records who (the token's user), when and which

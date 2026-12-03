@@ -10,7 +10,7 @@ over HTTP. Pick the way in that fits what you have:
 
 | You want to | Use | Where |
 |---|---|---|
-| Work on the runs you see in the web app: read their metrics and files, add metrics or files | `qaboard.runs(url)`, `run.log_metrics()`, `run.log_artifact()` (Python) | [below](#runs-in-scripts) |
+| Work on the runs you see in the web app: read their metrics and files, add metrics or files | `qaboard.runs(url)`, `run.local_path()`, `run.log_metrics()`, `run.log_artifact()` (Python) | [below](#runs-in-scripts) |
 | The same from the shell: one folder per line, or JSON | `qa runs <url>` | [below](#runs-in-scripts) |
 | Where the runs of a batch of *your* checkout save their files, before or after running them | `qa batch <batch> --list-output-dirs`, `--list`, `--save-runs`, `qa get` | [Find where runs save their outputs](#cli-api) |
 | Compute metrics for a whole batch with the project's own code | `postprocess()` and `qa batch --action-on-existing postprocess` | [Postprocessing](/docs/running-your-code#postprocess) |
@@ -144,6 +144,26 @@ for run in qb.runs(url):
 - `dry_run=True` prints what would be written.
 - To show the file on run cards for every run, declare it in *qaboard.yaml*'s `outputs.visualizations`
   ([visualizations](/docs/visualizations)); otherwise it's in **Output Files**.
+
+### Read a run's files anywhere {/* #local-path */}
+`run.output_dir` is only there on machines that mount the runs' storage. `run.local_path(name)` works everywhere:
+it gives the file in the run's folder when that folder is here, and otherwise downloads it from QA-Board, once.
+For instance, to start a training from the checkpoint of an earlier run:
+
+```python
+import qaboard as qb, torch
+
+run = qb.runs("https://qaboard/group/project/commit/3f2a9c1?batch=training")[0]
+model.load_state_dict(torch.load(run.local_path("checkpoints/last.pt")))
+```
+
+- `name` is the file's path in the run's folder. A folder (`run.local_path("checkpoints")`) gives a folder with the
+  files of the run's manifest in it. A run without that file raises `FileNotFoundError`.
+- Downloads are kept in *~/.cache/qaboard/files* (`$XDG_CACHE_HOME`), per run: asking again costs nothing. The cache
+  stays under 20 GB, or `$QABOARD_CACHE_MAX_GB`: the files used the longest ago are removed first (`0` keeps all).
+- You get the cached copy itself: read it, don't change it.
+- Files of a run that is still running are downloaded again each time, and a run done again is another run.
+- You need to be signed in (`qa auth login` or `QABOARD_TOKEN`) with read access to the project.
 
 To create runs from your own code (training loops, notebooks), with values logged at each step, use
 `qaboard.start_run()` (experimental): see [log from your code](/docs/log-from-code).
