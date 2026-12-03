@@ -43,7 +43,10 @@ def with_log_dir_url(submission, batch_id=None):
   if isinstance(submission, dict) and submission.get('runner') == 'agent':
     # an agent of the project runs it (backend/agents.py): no folder of ours, the end of its output is with its request
     if submission.get('agent_status') == 'waiting':
-      submission = {**submission, 'pending_note': "Waiting for an agent of the project to take it (qa agent run, on its team's machine)."}
+      note = "Waiting for an agent of the project to take it (qa agent run, on its team's machine)."
+      if submission.get('dispatched'):
+        note = f"Waiting for the CI job that runs it to start (the workflow {submission['dispatched']})."
+      submission = {**submission, 'pending_note': note}
     return {**submission, 'log_dir_url': f"/api/v1/agents/requests/{submission.get('id')}"}
   try:
     return {**submission, 'log_dir_url': dir_to_url(Path(submission['log_dir']))}

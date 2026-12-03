@@ -100,6 +100,9 @@ def test_a_batch_starts_the_workflow_when_no_agent_is_online(team, client, make_
   assert github.dispatches() == [('POST', 'https://api.github.com/repos/acme/app/actions/workflows/qaboard-agent.yml/dispatches', 'ghp_secret', {"ref": "main"})]
   command_id = started.get_json()["submission"]["id"]
   assert Batch.query.filter(Batch.label == 'tune').one().data["submissions"][command_id]["dispatched"] == "qaboard-agent.yml of acme/app"
+  from backend.models.Batch import with_log_dir_url
+  shown = with_log_dir_url(Batch.query.filter(Batch.label == 'tune').one().data["submissions"][command_id])
+  assert "CI job" in shown["pending_note"] and "qaboard-agent.yml" in shown["pending_note"]
   event = AuditEvent.query.filter(AuditEvent.action == 'batch.dispatch').one()
   assert (event.meta["status"], event.meta["uses"], event.meta["command_id"]) == ("started", "project", command_id)
   listed = team['carol'].get(f'/api/v1/agents?project={PROJECT}').get_json()
