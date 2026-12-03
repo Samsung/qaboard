@@ -1,5 +1,6 @@
 // The view options of the commit page: the dynamic options shared by the output cards, and the panel docked on the right
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
+import { renderWithProviders as render } from '../../test-utils';
 
 import ViewOptionsPanel from '../ViewOptionsPanel';
 import { rail_width, useSidePanelExpanded } from '../SidePanel';
@@ -327,4 +328,43 @@ test("when runs ask for their own view, a switch turns it off, and visualization
 test("without runs that ask for their own view, there is no switch for it", () => {
   panel({}, { new_batch: { used_metrics: [], outputs: { 1: { id: 1, configurations: ['base', { roi: [{ x: 0, y: 0, w: 1, h: 1 }] }] } } } });
   expect(screen.queryByText(/Each test's own view/)).not.toBeInTheDocument();
+});
+
+describe('adding a visualization', () => {
+  const runs = { 1: { id: 1, output_dir_url: '/s/out/1' }, 2: { id: 2, output_dir_url: '/s/out/2' } };
+  const new_batch = { used_metrics: [], outputs: runs, filtered: { outputs: ['1', '2'] } };
+  const with_files = (props = {}) => {
+    const onUpdateControls = vi.fn();
+    const result = panel({}, { new_batch, onUpdateControls, ...props });
+    act(() => {
+      result.queryClient.setQueryData(['manifest', '/s/out/1/manifest.outputs.json'], { '000/depth.png': {}, '001/depth.png': {}, 'log.txt': {} });
+      result.queryClient.setQueryData(['manifest', '/s/out/2/manifest.outputs.json'], { '000/depth.png': {} });
+    });
+    return onUpdateControls;
+  };
+
+  test('typed: previews what the path shows in the runs, then adds it', async () => {
+    const onUpdateControls = with_files();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Path of the files to show' }), { target: { value: ':frame/depth.png' } });
+    expect(await screen.findByText(/Shows 2 files in 2 of the 2 runs checked/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(onUpdateControls).toHaveBeenCalledWith({ added: [{ name: 'Depth', path: ':frame/depth.png', added: true }] });
+  });
+
+  test('suggested from the runs files', async () => {
+    const onUpdateControls = with_files();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add :frame/depth.png' }));
+    expect(onUpdateControls).toHaveBeenCalledWith({ added: [{ name: 'Depth', path: ':frame/depth.png', added: true }] });
+  });
+
+  test('added ones can be removed, and copied for qaboard.yaml', () => {
+    const added = [{ name: 'Depth', path: ':frame/depth.png', added: true }];
+    const onUpdateControls = with_files({
+      controls: { show: {}, dynamic_options: {}, dynamic_options_sync: {}, added },
+      visualizations: [{ name: 'Out', path: ':frame/out.png' }, ...added],
+    });
+    expect(screen.getByRole('button', { name: 'Copy for qaboard.yaml' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Depth' }));
+    expect(onUpdateControls).toHaveBeenCalledWith({ added: undefined });
+  });
 });

@@ -47,3 +47,16 @@ test('without onShow, only says why', () => {
   render(<EmptyCardHint views={views} is_shown={hidden} has_files={() => true}/>);
   expect(screen.queryByRole('button', { name: 'Show all 2' })).toBeNull();
 });
+
+test('suggests visualizations from the run files when none matches', () => {
+  const onAdd = vi.fn();
+  const manifest = { '000/depth.png': {}, '001/depth.png': {}, 'log.txt': {} };
+  render(<EmptyCardHint views={views} is_shown={() => true} has_files={() => false} onShow={vi.fn()} manifest={manifest} onAdd={onAdd}/>);
+  fireEvent.click(screen.getByRole('button', { name: ':frame/depth.png' }));
+  expect(onAdd).toHaveBeenCalledWith({ name: 'Depth', path: ':frame/depth.png', added: true });
+});
+
+test('no suggestion while hidden visualizations would show the files', () => {
+  render(<EmptyCardHint views={views} is_shown={hidden} has_files={() => true} onShow={vi.fn()} manifest={{ 'a.png': {} }} onAdd={vi.fn()}/>);
+  expect(screen.queryByTestId('empty-card-suggestions')).toBeNull();
+});

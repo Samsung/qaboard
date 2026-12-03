@@ -18,6 +18,7 @@ import { DEFAULT_MODE, MODES } from "../image-viewer/modes";
 import DynamicOptionControl from "./DynamicOptionControl";
 import { defaultRule, optionLabel, resolveOptionValue } from "../utils/dynamicOptions";
 import SidePanel from "./SidePanel";
+import { AddVisualization } from "./AddVisualization";
 import { SharedSettings, useSharedConfiguration, useHideSharedSettings, useShortenLongSettings } from "../configurations/ConfigurationsTags";
 import { HideSharedSwitch, ShortenLongSettingsSwitch } from "../configurations/ConfigurationOverview";
 import { FileOptionSwitches, file_options_summary } from "../viewers/bit_accuracy/utils";
@@ -100,6 +101,7 @@ const matrix_layout_options = [
 ];
 
 const ViewOptionsPanel = ({
+  project,
   controls,
   visualizations,
   controls_extra,
@@ -212,7 +214,8 @@ const ViewOptionsPanel = ({
 
   // Which visualizations have files is known as the cards load their runs' files
   const knows_files = visualizations_with_files.size > 0;
-  const has_files = view => !knows_files || visualizations_with_files.has(view.name || view.path);
+  // those people added stay listed, so they can remove them
+  const has_files = view => !knows_files || !!view.added || visualizations_with_files.has(view.name || view.path);
   const visualizations_in_runs = visualizations.filter(has_files);
   const visualizations_without_files = visualizations.filter(view => !has_files(view));
   const nb_shown = visualizations_in_runs.filter(isVisualizationEnabled).length;
@@ -247,6 +250,10 @@ const ViewOptionsPanel = ({
     />}
   />;
 
+  const added = Array.isArray(controls.added) ? controls.added : [];
+  const changeAdded = views => onUpdateControls({ added: views.length > 0 ? views : undefined });
+  const removeAdded = name => changeAdded(added.filter(view => view.name !== name));
+
   const filter = visualizationFilter.toLowerCase();
   const visualization_switches = visualizations_in_runs
     .filter(view => !filter || (view.label || view.name || view.path).toLowerCase().includes(filter))
@@ -258,6 +265,16 @@ const ViewOptionsPanel = ({
         onChange={onToggleShow(view.name)}
         labelElement={<>
           {view.label || view.name || view.path}
+          {view.added && <Tooltip content={<span>Added from here: <code>{view.path}</code></span>} placement="left">
+            <Button
+              size="small"
+              variant="minimal"
+              icon="cross"
+              aria-label={`Remove ${view.name}`}
+              style={{ marginLeft: 2, minHeight: 0, minWidth: 0, padding: '0 2px' }}
+              onClick={event => { event.preventDefault(); removeAdded(view.name); }}
+            />
+          </Tooltip>}
           {nb_asking > 0 && <Tag minimal style={{ marginLeft: 6 }} title={`${nb_asking} run${nb_asking === 1 ? ' shows' : 's show'} it by default: their own view`}>{nb_asking} run{nb_asking === 1 ? '' : 's'}</Tag>}
         </>}
       />;
@@ -425,7 +442,7 @@ const ViewOptionsPanel = ({
       summary: `${nb_shown} of ${visualizations_in_runs.length} shown`,
       meta: visualizations.length > 0 && <Meta>{nb_shown} of {visualizations_in_runs.length} shown</Meta>,
       content: <>
-        {visualizations.length === 0 && <Hint>None declared in <em>qaboard.yaml</em>. Runs started from code always show what they logged: series, test reports, benchmarks, profiles.</Hint>}
+        {visualizations.length === 0 && <Hint>None declared in <em>qaboard.yaml</em>. Runs started from code always show what they logged: series, test reports, benchmarks, profiles. Add one below.</Hint>}
         {visualizations_in_runs.length > 8 && <InputGroup
           leftIcon="search"
           placeholder="Filter visualizations"
@@ -444,6 +461,14 @@ const ViewOptionsPanel = ({
             explanation={visualizations_without_files.map(view => view.label || view.name || view.path).join(', ')}
           />
         </Hint>}
+        <AddVisualization
+          project={project}
+          views={visualizations}
+          runs={(new_batch.filtered?.outputs ?? Object.keys(new_batch.outputs ?? {})).map(id => new_batch.outputs?.[id])}
+          added={added}
+          onChangeAdded={changeAdded}
+          docs_root={docs_root}
+        />
       </>,
     },
     shows_visualizations && option_rows.length > 0 && {

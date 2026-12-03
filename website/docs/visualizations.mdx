@@ -35,6 +35,13 @@ shows its new visualizations for that batch. The commit's other batches, like th
 `qa run` doesn't change which *qaboard.yaml* a batch uses.
 :::
 
+### Try it in the web app first {/* #try-in-the-web-app */}
+In a commit's **View options**, under **Visualizations**, **Add a visualization** takes a `path` like those above and
+says how many of the runs' files it matches as you type. It also suggests paths from the runs' files: those that
+differ only by a number become an option (`:frame/output.jpg`), like the same file in several folders. What you add
+shows on every card and is kept in the page's link, for you and those you send it to. **Copy for qaboard.yaml** gives
+the YAML to paste, to show it to everyone in every commit.
+
 ## Which viewer opens a file {/* #available-file-viewers */}
 The extension picks the viewer. Set `type` when it doesn't say, e.g. `type: 6dof/txt` for a trajectory saved as
 *poses.tsv*.
@@ -374,6 +381,8 @@ outputs:
 - A run without the file shows nothing for that visualization. A file only the new run has shows alone, without the
   reference's.
 - You changed *qaboard.yaml* but the cards didn't: see [when the web app sees your changes](#show-an-image).
+- A card that only says its visualizations are hidden, or that none of them has files in its run: its buttons show
+  them, or [add one](#try-in-the-web-app) for the run's files.
 
 ## Examples
 The demo projects show complete configurations, with what they look like in the web app:

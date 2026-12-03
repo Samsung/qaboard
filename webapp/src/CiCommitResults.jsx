@@ -7,6 +7,7 @@ import {
   ButtonGroup,
   Classes,
   Card,
+  Intent,
   NonIdealState,
   SegmentedControl,
   Tooltip,
@@ -28,6 +29,7 @@ import TuningBanner from "./components/tuning/TuningBanner";
 import { explorable } from "./components/tuning/explore";
 import { usePrefillLink } from "./components/tuning/LinkPrefill";
 import { useViewerControls, controls_changes, controls_defaults, config_visualizations } from "./viewers/controls";
+import { with_added_views } from "./viewers/addedViews";
 import { started_from_code } from "./viewers/runView";
 import { ExportPlugin } from "./plugins/ExportPlugin";
 import EmptyLoading from "./components/EmptyLoading";
@@ -152,11 +154,13 @@ const CiCommitResults = () => {
   usePrefillLink(project);
 
   const [controls, setControls] = useViewerControls(config);
+  // the project's visualizations and those people added from the View options (viewers/addedViews.js)
+  const views_config = with_added_views(config, controls.added);
   // Registrations are reset when the commit or batch changes, or when the visualizations change.
   // Which visualizations have files is reset when the filter changes (but we keep registrations for performance).
-  const visualizations_key = JSON.stringify(config_visualizations(config.outputs));
+  const visualizations_key = JSON.stringify(config_visualizations(views_config.outputs));
   const dynamic = useDynamicOptions({
-    config,
+    config: views_config,
     reset_key: `${new_commit?.id}|${selected_batch_new}|${visualizations_key}`,
     files_key: filter_batch_new,
   });
@@ -225,7 +229,7 @@ const CiCommitResults = () => {
   />;
 
   const warning_messages = <CommitWarningMessages project={new_project} commit={new_commit} />;
-  const config_outputs = config.outputs || {};
+  const config_outputs = views_config.outputs || {};
   const controls_extra = config_outputs.controls || []
   const visualizations = config_visualizations(config_outputs);
   // Runs started from code (qaboard.start_run()) show the series they logged without any visualization in qaboard.yaml
@@ -271,7 +275,7 @@ const CiCommitResults = () => {
   />;
   const output_cards_props = {
     project: new_project,
-    config,
+    config: views_config,
     metrics,
     new_commit,
     new_batch,
@@ -387,7 +391,7 @@ const CiCommitResults = () => {
     updateSelected({ selected_views: selected_views.map(v => is_metrics_view(v) ? view : v) }, { defaults: { selected_views: comparison.default_views } });
   };
   // What the runs say: whether they have metrics about their results, not only how long they took
-  const facts = batch_facts({ config_outputs: config.outputs, outputs: new_batch.outputs });
+  const facts = batch_facts({ config_outputs: views_config.outputs, outputs: new_batch.outputs });
   const has_result_metrics_ = has_result_metrics(new_batch.used_metrics);
   // the runs shown, for the script that adds metrics to them
   const runs_selection = {
@@ -583,9 +587,10 @@ const CiCommitResults = () => {
                     description={<p>
                       Cards show the files that <em>qaboard.yaml</em> declares in <code>outputs.visualizations</code>, and the series that runs
                       started from code logged. These runs have neither. {docs_link} to declare visualizations.
-                      Meanwhile, nothing is lost: each run's files, logs and metrics are one click away.
+                      Or add one here: the View options suggest some from the runs' files.
                     </p>}
                     action={<ButtonGroup>
+                      <Button icon="add" intent={Intent.PRIMARY} text="Add a visualization" onClick={() => { setViewOptionsExpanded(true); setRevealSection({ id: 'visualizations' }); }}/>
                       <Button icon="folder-open" text="Output files" onClick={() => updateSelected({ selected_views: 'bit-accuracy' })}/>
                       <Button icon="console" text="Logs" onClick={() => updateSelected({ selected_views: 'logs' })}/>
                       <Button icon="th" text="Metrics" onClick={() => updateSelected({ selected_views: 'table-kpi' })}/>
@@ -624,6 +629,7 @@ const CiCommitResults = () => {
           only take room. Without results, there is nothing to change either. */}
       {(!!new_commit) && has_batches && views.some(view => results_views.includes(view)) && (
         <ViewOptionsPanel
+          project={new_project}
           top={header_height}
           controls={controls}
           visualizations={visualizations}
