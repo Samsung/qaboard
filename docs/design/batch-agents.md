@@ -1,7 +1,7 @@
 # Batches on the project's own machines: `qa agent`
 
-Status: proposal (2026-12), for review. Nothing here is built. A first draft was reviewed against the code and
-narrowed: "What the first draft got wrong" lists why.
+Status: accepted (2026-12), not built. A first draft was reviewed against the code and narrowed ("What the first
+draft got wrong"); the review's decisions are in: agents serve a prefix of projects, protected branches by default.
 Related: `kubernetes-runner.md` (batches the server starts, its trust model), `ingest-upload-sdk.md` (runs that send
 their files), `bring-your-own-bucket.md`.
 
@@ -61,18 +61,31 @@ commit, in the agent's own clone:
 - **No artifacts from the server, at first.** `qa save-artifacts` lets any token that sends results replace a
   commit's files (`api/commit_artifacts.py`): they don't prove what the commit's code is. The agent builds from its
   checkout: `agent.setup` in qaboard.yaml (a command, e.g. `make`), from the commit like the rest.
-- **Which commits**: the agent's own list, where it runs: `qa agent run --refs main 'release/*'` (default: the
-  remote's default branch), or `--any-commit`. After `git fetch`, a commit that isn't on those refs *in its clone*
-  is refused. The server's idea of protected branches isn't used: it comes from what clients sent.
+- **Which repositories**: the agent's own list, where it runs: `qa agent run --repos 'github.com/acme/*'`. A project
+  whose repository (qaboard.yaml's `project.url`, in the commit) isn't one of them is refused: an agent runs code
+  committed to its organization's repositories, whatever projects exist on the server.
+- **Which commits**: protected branches by default: the repository's default branch, and `--refs 'release/*'` for
+  more. After `git fetch`, a commit that isn't on those refs *in the agent's clone* is refused. `--all-branches`
+  opts in to every commit the repository's remote has: for teams where whoever pushes a branch may already run it
+  there, as with their CI. Its help and the docs say what it means: anyone who can push a branch (and on GitHub,
+  open a pull request from a fork: `refs/pull/*` are never fetched) chooses what runs on the agent's machine.
+  The server's idea of protected branches isn't used: it comes from what clients sent.
 
-So a developer, or a compromised server, can make an agent run: an allowed commit of the repository, with the
+So a developer, or a compromised server, can make an agent run: an allowed commit of an allowed repository, with the
 batches that commit defines, and chosen tuning values. Not other code, other commands, another runner or image.
+It is the surface of a CI's self-hosted runner, and the same advice holds: the agent's machine should only reach
+what batches need.
 
 ### Agents
-- **Who**: a project's owners create a *service account* for the agent (they exist: Admin → Service accounts) and a
-  token **restricted to the agent endpoints** (a new scope, `agent`, refused everywhere else like the tokens for
-  images are in `actor.resolve_actor`), for explicit projects. Sub-projects aren't included unless listed.
-  Namespace-wide agents come later.
+- **Who**: an agent serves **a prefix of projects**: a namespace (`acme/*`), a folder (`acme/camera/*`) or one
+  project, sub-projects included. One agent for a team's projects, owned by whoever runs their infrastructure, and
+  projects created later under the prefix are served without touching it. It is a *service account* (they exist:
+  Admin → Service accounts) with a token **restricted to the agent endpoints** (a new scope, `agent`, refused
+  everywhere else like the tokens for images are in `actor.resolve_actor`) and to that prefix (tokens' project
+  patterns: `tokens.matches_project`). Created by the prefix's owners (the owner role on the namespace or folder),
+  or admins. An organization of several namespaces, when QA-Board has them, is a longer list of prefixes.
+- Anyone can create a project under a prefix they may write to: what protects the agent is its own lists of
+  repositories and refs, not which projects exist.
 - `qa agent run`: asks `POST /api/v1/agents/requests` every few seconds (a short, indexed query: no long poll, the
   default server has 8 request threads), says it is alive, runs **one request at a time**.
 - **Isolation is the team's**: the doc and `qa agent run` say to run it as a dedicated account or in a container
@@ -141,12 +154,15 @@ project's configuration replaced by any commit that claims the reference branch.
 
 ## Plan
 1. The claim table, the `agent` scope, the endpoints (requests, claim, report), `qa agent run`: one request at a
-   time, `qa batch` only, the commit's batches, the agent's refs, `agent.setup`, runs that send their files. The
-   form's states. Off unless a project has an agent, and only without `QABOARD_TUNING_RUNNER`.
+   time, `qa batch` only, the commit's batches, the agent's repositories and refs, `agent.setup`, runs that send
+   their files. The form's states. Off unless a prefix has an agent, and only without `QABOARD_TUNING_RUNNER`.
 2. Stop, the agents' page in a project's Admin, `qa doctor --agent`.
 3. `qa optimize` (a long driver, its journal on the agent), redo, several requests at a time (each as its own
    account or container), labels.
-4. Batches kept in QA-Board, with an allowlist of their keys. The `list` request. CI dispatch.
+4. CI dispatch: the same requests served by a CI job the server starts (`workflow_dispatch`, a GitLab pipeline)
+   that runs `qa agent run --once`: the CI's isolation and branch protections, and free minutes for public
+   repositories. Sweeps from the web app on a project with nothing but its CI.
+5. Batches kept in QA-Board, with an allowlist of their keys. The `list` request.
 
 ## Open questions
 - **Projects that need what CI builds** (binaries not built by `agent.setup`): artifacts would need to be trusted:
@@ -154,5 +170,3 @@ project's configuration replaced by any commit that claims the reference branch.
   Not in the first steps.
 - **Losing QA-Board's shared batches** in step 1 hurts teams that keep theirs there. How common is it outside SIRC?
 - **Windows**: `qa agent` must run there for some projects. Check the local runner on Windows before promising it.
-- **Fork pull requests**: their commits can be fetched from the upstream remote on GitHub (`refs/pull/*`). The
-  agent's refs don't match them by default; `--any-commit` would. Say it in the docs of that flag.
