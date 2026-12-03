@@ -34,6 +34,8 @@ def test_no_limit_by_default(client):
 def test_new_runs_per_project_and_day(client, monkeypatch):
   from backend import limits
   from backend.models import Output
+  # one day for the whole test, whenever it runs
+  monkeypatch.setattr(limits, '_today', lambda now=None: '2027-02-01')
   set_limit(monkeypatch, 'QABOARD_LIMIT_RUNS_PER_DAY', 2)
   assert run(client, 'a.png').status_code == 200
   assert run(client, 'b.png').status_code == 200
@@ -86,6 +88,9 @@ def test_projects_per_namespace(client, logged_in, monkeypatch):
 
 @pytest.mark.real_ingest_default
 def test_requests_per_person_and_minute(client, logged_in, make_client, monkeypatch):
+  from backend import limits
+  # one minute for the whole test: the count starts again with each minute of the clock
+  monkeypatch.setattr(limits, '_minute', lambda now=None: '2027-02-01T10:00')
   set_limit(monkeypatch, 'QABOARD_LIMIT_REQUESTS_PER_MINUTE', 3)
   alice = logged_in('alice')
   token = bearer(new_token(alice)['token'])   # a request
@@ -106,7 +111,6 @@ def test_requests_per_person_and_minute(client, logged_in, make_client, monkeypa
   assert logged_in('bob').get('/api/v1/projects').status_code == 200
   root = logged_in('root', is_admin=True)
   assert [root.get('/api/v1/projects').status_code for _ in range(5)] == [200] * 5
-  from backend import limits
   limits.reset()  # signing in was counted for the address
   anonymous = [make_client().get('/api/v1/projects').status_code for _ in range(4)]
   assert anonymous[:3] == [200, 200, 200] and anonymous[3] == 429
