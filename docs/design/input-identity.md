@@ -1,6 +1,7 @@
 # Input identity: who shares an input
 
-Status: accepted (2026-12). Release 1 (the column, the setting) is being built; release 2 (the split) is not. Follows `inputs-and-collections.md` (inputs are
+Status: accepted (2026-12). Release 1 is built (`test_inputs.scope`, `inputs.shared_by`, `backend/input_scopes.py`);
+release 2 (the split of relative inputs on servers that share theirs) is not. Follows `inputs-and-collections.md` (inputs are
 `test_inputs`: `database` + `path`, unique on the server) and `docs/data-plan.md` (QA-Board is a catalog of inputs,
 not their store). A first draft proposed more (one row per canonical location, merged rows, path rules applied when
 results arrive): a review against the code cut it, see "What was cut".
@@ -47,6 +48,14 @@ test_inputs
   namespace, and overwrites its inputs' metadata. The setting is refused otherwise (and the reverse change too).
 - Changing `inputs.shared_by` on a server with inputs runs the same job as the split below (by namespace instead
   of by repository). Until that job exists for namespaces, the setting is refused when `test_inputs` isn't empty.
+
+As built (release 1), differences with the plan below:
+- With `inputs.shared_by: namespace`, results always need a token (the server doesn't read `ingest.auth` then),
+  rather than refusing the setting: it also holds when the setting comes from the environment.
+- Relative databases get their `repo/` scope only with `inputs.shared_by: namespace`, until release 2 splits the
+  rows of servers that share their inputs.
+- The unique constraint on (database, path) is dropped by the server the first time a scope is used
+  (`input_scopes.ensure_scoped_uniqueness`), not by a migration: servers that share inputs keep it until release 2.
 
 ### Defaults
 A server someone starts for their team works without configuring any of this: one storage shared by everyone, one

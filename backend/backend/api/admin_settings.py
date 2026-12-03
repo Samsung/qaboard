@@ -6,7 +6,7 @@ from flask import request, jsonify, g
 
 from backend import app, db_session
 from .. import settings as settings_lib
-from .. import encryption
+from .. import encryption, input_scopes
 from ..audit import audit
 from .auth import admin_required
 
@@ -69,6 +69,10 @@ def admin_update_settings():
       return jsonify({"error": f"{key} is set by ${definition.env}: change it in the server's environment, or remove it there to manage it here."}), 400
     if value is not None and definition.secret and value == settings_lib.masked(key, settings_lib.setting(key)):
       return jsonify({"error": f"Type the whole new value of {key}: the current one is hidden."}), 400
+    if key == 'inputs.shared_by' and (refusal := input_scopes.change_refusal(value)):
+      return jsonify({"error": refusal}), 400
+    if key == 'ingest.auth' and value != 'token' and input_scopes.per_namespace():
+      return jsonify({"error": "Results need a token while inputs are shared per namespace (inputs.shared_by)."}), 400
     try:
       prepared[key] = settings_lib.prepare(key, value)
     except settings_lib.SettingError as e:

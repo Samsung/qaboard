@@ -370,6 +370,11 @@ DEFINITIONS = {
     'token', str, env='QABOARD_INGEST_AUTH', choices=('off', 'warn', 'token'),
     label="Authenticate results sent by qa", group='tokens', docs="/docs/backend-admin/user-management#results-sent-by-qa",
   ),
+  'inputs.shared_by': Definition(
+    "Who shares an input (a file runs use), its metadata and the list of its runs: \"server\", every project that names the same path (the default: one storage that everyone shares); \"namespace\", the projects of a namespace only, for servers whose namespaces belong to different organizations. Inputs in a repository are then their repository's. With \"namespace\", results always need a token. Choose when you set up a server: it can't change once the server has inputs.",
+    'server', str, env='QABOARD_INPUTS_SHARED_BY', choices=('server', 'namespace'),
+    label="Inputs are shared by", group='access', docs="/docs/backend-admin/project-access#who-shares-inputs",
+  ),
   'tokens.default_lifetime_days': Definition(
     "The default lifetime of the tokens users create in the web app.",
     90, int, minimum=1, label="Default token lifetime", group='tokens', unit='days',

@@ -3,7 +3,7 @@ Describes the inputs that runs use: a path relative to a database (a folder).
 """
 from pathlib import Path
 
-from sqlalchemy import Column, Integer, String, JSON, Text, Computed, DateTime
+from sqlalchemy import Column, Index, Integer, String, JSON, Text, Computed, DateTime
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy import UniqueConstraint
 from sqlalchemy.orm import relationship
@@ -30,7 +30,15 @@ class TestInput(Base):
   # Relative to the root of the database folder
   path = Column(String(), index=True, nullable=False)
   database = Column(String(), index=True, nullable=False)
-  __table_args__ = (UniqueConstraint('database', 'path', name='_database_path'),)
+  # Who shares the input: '' every project, 'ns/<namespace>', 'repo/<root project>'. Decided by the server
+  # (backend/input_scopes.py), never sent by clients.
+  scope = Column(Text(), nullable=False, default='', server_default='')
+  __table_args__ = (
+    Index('uq_test_inputs_scope_database_path', 'scope', 'database', 'path', unique=True),
+    # For the code of earlier versions (ON CONFLICT (database, path)) while servers share inputs: dropped the first
+    # time a scope is used (input_scopes.ensure_scoped_uniqueness)
+    UniqueConstraint('database', 'path', name='_database_path'),
+  )
 
   outputs = relationship("Output", back_populates="test_input",
                               # If we delete a recording, the corresponding outputs are kept,
@@ -65,24 +73,29 @@ class TestInput(Base):
   def abs_path(self):
     return (self.database + "/" + self.path).replace("//", "/")
 
-  def __init__(self, database, path):
+  def __init__(self, database, path, scope=''):
     self.path = str(path)
     self.database = str(database)
+    self.scope = scope
 
   def __repr__(self):
     return f"<Input id='{self.id}' path='{self.path}'/>"
 
 
   @staticmethod
-  def get_or_create(session, database, path, autocommit=False):
+  def get_or_create(session, database, path, autocommit=False, scope=''):
+    """`scope`: input_scopes.scope_of(project, database)"""
+    if scope:
+      from backend.input_scopes import ensure_scoped_uniqueness
+      ensure_scoped_uniqueness(session)
     try:
       test_input = (session
                     .query(TestInput)
-                    .filter_by(database=str(database), path=str(path))
+                    .filter_by(scope=scope, database=str(database), path=str(path))
                     .one()
       )
     except NoResultFound:
-      test_input = TestInput(database=str(database), path=str(path))
+      test_input = TestInput(database=str(database), path=str(path), scope=scope)
       if autocommit:
         try:
           session.add(test_input)
@@ -91,7 +104,7 @@ class TestInput(Base):
           session.rollback()
           test_input = (session
             .query(TestInput)
-            .filter_by(database=str(database), path=str(path))
+            .filter_by(scope=scope, database=str(database), path=str(path))
             .one()
           )
 

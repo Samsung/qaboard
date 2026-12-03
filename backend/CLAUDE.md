@@ -57,6 +57,9 @@ details: a new action needs no frontend change. Docs: `website/docs/backend-admi
   image server, and are refused everywhere else, first thing in `actor.resolve_actor`: a new way to read files must
   not answer them (`integration_tests/test_image_tokens.py` lists what refuses them: add yours). Design:
   `docs/rfcs/mcp-server.md`.
+- **Inputs** (`test_inputs`): unique per (scope, database, path). The scope says who shares the input and is decided
+  by the server (`backend/input_scopes.py` `scope_of`, setting `inputs.shared_by`): code that creates or looks up an
+  input by its database and path passes it. Design: `docs/design/input-identity.md`.
 - **Heartbeats**: runs report at least every 2 minutes and are failed when silent (`backend/heartbeats.py`).
 - **Local changes**: the server caps `runs.local_changes` and keeps only known fields (`backend/local_changes.py`).
 - **Reference branch**: `backend/reference_branch.py`, kept in sync with the web app and `qa` (root `CLAUDE.md`).
