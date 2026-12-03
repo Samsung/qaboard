@@ -35,3 +35,6 @@ class BatchRequest(Base):
   message = Column(Text(), nullable=True)
   # the end of the driver's output
   log = Column(Text(), nullable=True)
+  # an automated tuning's search so far (the journal `qa optimize` resumes from), as its agent last sent it: the next
+  # request of the same tuning starts from it, on any agent
+  journal = Column(Text(), nullable=True)

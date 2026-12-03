@@ -193,6 +193,26 @@ def create_request(ci_commit, batch, data: dict, user, command_id: str):
   return request
 
 
+# the biggest search we keep for a tuning (the agent sends none above it: qaboard/agent.py)
+JOURNAL_MAX = 2_000_000
+
+
+def previous_journal(request) -> Optional[str]:
+  """
+  The search of the same automated tuning (project, commit, label, platform) as its latest request that sent one
+  left it: what this one continues. None for a first one, and for other batches.
+  """
+  from .models import BatchRequest
+  if not is_optimization(request):
+    return None
+  earlier = BatchRequest.query.filter(
+    BatchRequest.project_id == request.project_id, BatchRequest.hexsha == request.hexsha, BatchRequest.batch_id == request.batch_id,
+    BatchRequest.id != request.id, BatchRequest.journal.isnot(None),
+  ).order_by(BatchRequest.created_at.desc()).limit(20).all()
+  wanted = (request.request or {}).get('platform')
+  return next((r.journal for r in earlier if is_optimization(r) and (r.request or {}).get('platform') == wanted), None)
+
+
 def is_optimization(request) -> bool:
   """An automated tuning: the agent runs `qa optimize`, which starts a batch per evaluation"""
   return ((request.request or {}).get('tuning_search') or {}).get('search_type') == 'optimize'
@@ -343,6 +363,8 @@ def claim(token, info: dict) -> Optional[dict]:
       "repository": repository_of(ci_commit), "requested_by": user.user_name, "token": secret,
       # (what we noted for ourselves isn't the agent's)
       **{k: v for k, v in request.request.items() if k != 'dispatched'},
+      # an automated tuning started again continues its search, whichever agent ran it before
+      **({"journal": journal} if (journal := previous_journal(request)) else {}),
     }
   db_session.commit()
   return None
@@ -372,6 +394,8 @@ def report(token, request_id: str, body: dict) -> dict:
   request.reported_at = utcnow()
   if isinstance(body.get('log'), str):
     request.log = body['log'][-LOG_TAIL:]
+  if isinstance(body.get('journal'), str) and is_optimization(request) and len(body['journal']) <= JOURNAL_MAX:
+    request.journal = body['journal']
   message = str(body['message'])[:2000] if body.get('message') else None
   exit_code = body.get('exit_code') if isinstance(body.get('exit_code'), int) and not isinstance(body.get('exit_code'), bool) else None
   if status == RUNNING:

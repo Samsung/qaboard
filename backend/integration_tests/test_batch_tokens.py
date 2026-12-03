@@ -206,6 +206,15 @@ def test_qa_optimize_sends_its_iterations(logged_in, make_client, uploads_root):
     "optimization": True, "iteration": 2, "is_best_iter": True, "iteration_label": "tuning|iter2"}))
   assert answer.status_code == 200, answer.get_json()
   assert refused(start_run(client, secret, batch_label="tuning|other"))
+  # every run of the best evaluation is kept in the tuning's batch, not every other one
+  for name in ('a.txt', 'b.txt', 'c.txt'):
+    assert start_run(client, secret, batch_label="tuning|iter3", rel_input_path=f"inputs/{name}").status_code == 200
+  answer = client.post('/api/v1/batch/', headers=bearer(secret), json=commit_payload(batch_label="tuning", data={
+    "optimization": True, "iteration": 3, "is_best_iter": True, "iteration_label": "tuning|iter3"}))
+  assert answer.status_code == 200, answer.get_json()
+  from backend.models import Batch
+  kept = sorted(o.test_input.path for o in Batch.query.filter(Batch.label == 'tuning').one().outputs)
+  assert kept == ['inputs/a.txt', 'inputs/b.txt', 'inputs/c.txt']
   assert refused(start_run(client, secret, batch_label="other|iter1"))
   # tokens of other batches can't send iterations
   _, tuning = batch_token('alice', command_id="66666666-6666-4666-8666-666666666666", batch="tuning")

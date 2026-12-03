@@ -20,7 +20,7 @@ machine, and holds no credentials to it. It works like the self-hosted runners o
 
 :::note
 A first version. Agents serve servers that start no batches themselves (`QABOARD_TUNING_RUNNER` not set), and run
-batches with or without tuning values, and [automated tunings](/docs/auto-optimization), one at a time.
+batches with or without tuning values, and [automated tunings](/docs/auto-optimization), several at a time (`--jobs`, 4 by default).
 
 - People start batches from the web app's **Run Tests / Tuning** form, or with
   `qa batch --commit <commit> --label <name> <batches>`. In the form they type the batches' names: the server doesn't
@@ -28,8 +28,8 @@ batches with or without tuning values, and [automated tunings](/docs/auto-optimi
 - **Stop** on the batch's page reaches the agent within seconds: it interrupts `qa batch` like Ctrl+C would. The
   logs page shows the end of what `qa batch` printed there.
 - An automated tuning (`qa optimize --commit`, or **Search automatically** in the form) runs on the agent until its search
-  ends. The agent keeps the search in its `--workdir`: starting the same tuning again with a bigger budget continues
-  it, when the same agent takes it.
+  ends, next to the other batches. Its search is saved in QA-Board as it goes: starting the same tuning again with a
+  bigger budget continues it, whichever agent takes it.
 - Not yet: redoing runs.
 :::
 
@@ -227,7 +227,7 @@ to who started it.
 <details>
 <summary>What happens to a request</summary>
 
-- **Waiting**: no agent took it yet. Agents take the oldest first, one at a time each.
+- **Waiting**: no agent took it yet. Agents take the oldest first, up to their `--jobs` at a time.
 - **Refused before it waits**: when no agent of the project asked for work in the last minutes, the form (and
   `qa batch --commit`) says so instead of queuing, with the agents' names. A person can have 5 batches waiting per
   project.
@@ -252,3 +252,4 @@ to who started it.
 | `--pass-env NAME` | A variable of the agent's environment that batches get too. Repeatable. |
 | `--once`, `--timeout SECONDS` | Run one batch and exit; give up after this long without one. For [CI jobs](#ci). |
 | `--interval SECONDS` | Time between two questions to the server (5). |
+| `--jobs N` | How many batches it runs at the same time (4). They share the machine and the agent's account. |

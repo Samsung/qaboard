@@ -160,8 +160,9 @@ project's configuration replaced by any commit that claims the reference branch.
 2. Stop, the agents' page in a project's Admin, `qa doctor --agent`.
 3. `qa optimize` (done: a long driver; the request carries the search's configuration as text, the agent writes it
    and keeps the journal in `<workdir>/optimize/<project, commit, label, platform>/`; the batch's token also covers
-   the iterations' batches and ends with the driver), redo, several requests at a time (each as its own account or
-   container), labels.
+   the iterations' batches and ends with the driver; the journal is sent with reports and given to the next
+   request of the same tuning, on any agent), several requests at a time (done: `--jobs`, threads in one account;
+   each as its own account or container is not), redo, labels.
 4. CI dispatch: the same requests served by a CI job the server starts (`workflow_dispatch`, a GitLab pipeline)
    that runs `qa agent run --once`: the CI's isolation and branch protections, and free minutes for public
    repositories. Sweeps from the web app on a project with nothing but its CI.

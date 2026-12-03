@@ -655,10 +655,11 @@ Design and what isn't there: `docs/design/storage-quotas.md` §6. Known when it 
   batches with batch names people type (the server has neither the commit's batch files nor its inputs: no list of
   batches, no count of tests, and a typo is only found by the agent, whose refusal is in the request, not on the
   form); "Start from a previous batch" and "Run again" may offer batches kept in QA-Board that agents refuse;
-  one batch at a time (an automated tuning keeps its agent busy until it ends); no redo
-  or batches kept in QA-Board; an automated tuning's search (its journal) stays on the agent that ran it
-  (`<workdir>/optimize/`, never removed): "continue the search" resumes only if the same agent takes it, else starts
-  over, and `qa optimize` passes `forwarded_args` to a shell unquoted (the agent gives it none); stopping a batch ends its request, and the agent interrupts `qa batch` at its next report
+  an agent runs `--jobs` requests at a time (4) as one account on one machine, with nothing between them but their
+  folders; no redo or batches kept in QA-Board; an automated tuning's search (its journal) is sent to the server
+  with the agent's reports (`batch_requests.journal`, at most 2 MB: a bigger one stays on its agent, and is lost to
+  the others) and its copies in `<workdir>/optimize/` are never removed; two requests of the same tuning at once
+  write the same journal; `qa optimize` passes `forwarded_args` to a shell unquoted (the agent gives it none); stopping a batch ends its request, and the agent interrupts `qa batch` at its next report
   (10 s): runs that a scheduler already started only stop if `qa batch` stops them on Ctrl+C; the driver's log is the
   end of its output (64 KB, `batch_requests.log`, sent with each report), not the whole file; the tuning form doesn't list a batch's inputs, and nothing in the
   web app lists a project's agents (`GET /api/v1/agents?project=`). Agents are found by scanning service accounts'
