@@ -22,6 +22,8 @@ export const ArtifactsCallout = ({ deleted, artifacts, waiting, onRestore }) => 
   const warnings = artifacts?.warnings ?? []
   // the server's admins turned off what would bring them back (backend/server_actions.py): it says what to do instead
   const refused = artifacts?.restore_refused
+  // an agent of the project runs its batches from its own copy of the repository: nothing here needs the artifacts
+  if (artifacts?.not_needed) return null
   if (refused) onRestore = undefined
   if (!deleted && !broken && !recreating && warnings.length === 0) return null
 

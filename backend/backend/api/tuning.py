@@ -428,6 +428,10 @@ def get_group():
     # it may run `qa batch --list` in the commit's artifacts
     if forbidden := require_project_access(None, project_id):
         return forbidden
+    if agents.enabled() and agents.agent_tokens(project_id):
+        # an agent of the project runs its batches, from its own copy of the repository: we have neither the commit's
+        # batch files nor its inputs. The form says so, and lets people start (`unlisted`)
+        return jsonify({"tests": [], "unlisted": True, "files": [], "definitions": [], "warnings": []})
     project = Project.get_or_create(session=db_session, id=project_id)
     data = request.get_json()
     try:
@@ -687,6 +691,9 @@ def list_batches():
     if forbidden := require_project_access(None, project_id):
         return forbidden
     data = request.get_json(silent=True) or {}
+    if agents.enabled() and agents.agent_tokens(project_id):
+        # agents run the batches of the commit's own files, which we don't have: people type their names
+        return jsonify({"batches": [], "files": [], "warnings": [], "agents": True, **({"definition": None} if request.args.get("definition") else {})})
     try:
         files = [{"source": "qaboard", "path": f"{group}.yml", "location": get_groups_path(project_id, name=group, create=False), "exists": True} for group in list(data.get("groups") or [])]
     except (ValueError, TypeError) as e:

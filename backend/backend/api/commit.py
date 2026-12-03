@@ -217,6 +217,13 @@ def commit_artifacts_info(ci_commit):
       info["recreate"] = recreate_artifacts.describe(settings)
   except Exception as e:
     info["recreate_errors"] = [f"Could not read `recreate_artifacts`: {e}"]
+  # an agent of the project runs its batches from its own copy of the repository (backend/agents.py): missing
+  # artifacts stop nothing, the web app doesn't warn about them
+  try:
+    from .. import agents
+    info["not_needed"] = bool(agents.enabled() and agents.agent_tokens(ci_commit.project_id))
+  except Exception:
+    info["not_needed"] = False
   return info
 
 

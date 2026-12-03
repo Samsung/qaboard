@@ -124,6 +124,20 @@ describe('BatchPicker', () => {
     expect(onChange).toHaveBeenLastCalledWith('*m*, smoek');
   });
 
+  it("takes typed names when an agent of the project runs the batches: the server doesn't have the commit's batch files", async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => json({ batches: [], files: [], warnings: [], agents: true }));
+    const tests = { group_info: { tests: [], unlisted: true, warnings: [] }, loading: false, error: null };
+    renderWithProviders(<BatchPicker {...props} tests={tests} value="nightly" onChange={vi.fn()} onChangeForThisRun={vi.fn()}/>);
+    // a name the list doesn't have isn't a typo here
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
+    await screen.findByText(/An agent of the project runs the batch from its own copy of the repository/);
+    expect(screen.getByTestId('batch-chip-nightly')).not.toHaveTextContent('not in the batch files');
+    expect(screen.getByText('Tests found when the batch runs')).toBeInTheDocument();
+    // nothing to edit or send from here: the batches are the commit's
+    expect(screen.queryByTestId('batch-edit')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('batch-change-for-this-run')).not.toBeInTheDocument();
+  });
+
   // a chosen batch's chip opens what it is, and what people can do with it
   const details = async name => {
     fireEvent.click(screen.getByLabelText(`${name}: details`));

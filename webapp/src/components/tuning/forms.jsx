@@ -4,6 +4,7 @@ import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { http, errorMessage, isArtifactsError } from "../../api/http";
 import { requestLogin } from "../authentication/login";
 import { useUser, useRefreshCommit, updateSelected, useSiteConfig } from "../../hooks";
+import { useAgents } from "../../agents";
 import { usePrefsStore, useTuningForm } from "../../stores/prefs";
 
 import MonacoEditor from "../MonacoEditor";
@@ -224,6 +225,7 @@ const useTuningCheck = ({ project, commit_id, request, is_logged }) => {
 // Starts tuning experiments. What users enter is remembered per project.
 const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_files, repo_file_url, web_url }) => {
   const logged_user = useUser();
+  const { has_agents } = useAgents(project);
   const { docs_root, support_url, email_notifications } = useSiteConfig();
   const form = useTuningForm(project);
   const updateTuning = usePrefsStore(state => state.updateTuning);
@@ -578,7 +580,8 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
   const chosen = useMemo(() => expand_selection(selection, listed_batches, batches_files), [selection, listed_batches, batches_files]);
   // what to know before starting: where runs execute, and what the server's check found
   const before_start = [
-    ...(!any_runner_configured ? [<>Runs start on the QA-Board server: this project has no runner for a cluster or task queue, so runs share the server's CPUs and stop if it restarts. <a href={`${docs_root}docs/runners`}>Choose where runs execute</a>, and see <a href={`${docs_root}docs/backend-admin/runners`}>what the server needs</a>.</>] : []),
+    // (with agents, runs start where the agent is: the server's check says which agent)
+    ...(!any_runner_configured && !has_agents ? [<>Runs start on the QA-Board server: this project has no runner for a cluster or task queue, so runs share the server's CPUs and stop if it restarts. <a href={`${docs_root}docs/runners`}>Choose where runs execute</a>, and see <a href={`${docs_root}docs/backend-admin/runners`}>what the server needs</a>.</>] : []),
     ...check_warnings,
   ];
   const selected_mode = modes.find(mode => (search_type === 'optimize') === (mode.id === 'optimize'));
