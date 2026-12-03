@@ -7,8 +7,6 @@ import json
 import hashlib
 from pathlib import Path
 
-import yaml
-
 from .git import git_show
 
 
@@ -268,26 +266,6 @@ def pretty_hash(params_str, maxlen=20):
   if len(params_hash_pretty) > maxlen:
     params_hash_pretty = params_hash_pretty[-10:] + '-' + params_hash[:10]
   return params_hash_pretty
-
-
-
-def hash_parameters(parameters):
-  # we can specify either None, directly parameters, or a Path
-  if not parameters:
-    params = {}
-  elif isinstance(parameters, dict):
-    params = parameters
-  else:
-    with parameters.open('r') as f:
-      if parameters.suffix == '.yaml':
-        params = yaml.load(f, Loader=yaml.SafeLoader)
-      elif parameters.suffix == '.cde':
-        from cde import Config
-        params = Config.loads(f.read()).asdict()
-      else:
-        params = json.load(f)
-  return make_hash(params)
-
 
 
 

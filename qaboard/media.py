@@ -379,7 +379,7 @@ def wav(array: Any, sample_rate: int) -> bytes:
   if samples.ndim != 2:
     raise MediaError(f"Audio(): samples are N or NxC values, not an array of shape {tuple(samples.shape)}")
   if samples.dtype.kind == 'f':
-    samples = numpy.clip(numpy.nan_to_num(samples), -1.0, 1.0) * 32767
+    samples = numpy.multiply(numpy.clip(numpy.nan_to_num(samples), -1.0, 1.0), 32767)
   elif samples.dtype.kind == 'u':
     # centered, then like the signed integers of the same width
     bits = 8 * samples.dtype.itemsize

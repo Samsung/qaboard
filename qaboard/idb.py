@@ -71,7 +71,7 @@ def update_idb(run_context, input_files, outputs_manifest, manifest_path_str):
           print(f"Warning: Image file {image_path} does not exist or is empty. Skipping.")
           continue
 
-      image_md5 = Md5HashCalculator.from_image(image_path)
+      image_md5 = Md5HashCalculator.from_image(str(image_path))
 
       image = {
         "md5": image_md5,

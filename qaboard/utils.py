@@ -521,7 +521,7 @@ def _file_info(path : Path, compute_hashes=True):
         if path.suffix.lower() in [".png", ".bmp", ".jpg", ".jpeg"]:
           try: # can fail for corrupted/empty images
             from idb_client.v2.utils import Md5HashCalculator
-            info['md5_data'] = Md5HashCalculator.from_image(path)
+            info['md5_data'] = Md5HashCalculator.from_image(str(path))
           except Exception:
             pass
 
