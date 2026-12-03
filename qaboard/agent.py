@@ -38,7 +38,8 @@ TOKEN_VARIABLE = 'QABOARD_AGENT_TOKEN'
 # what the batch's process keeps of our environment: where programs and the user's files are, the locale
 KEPT_ENVIRONMENT = ('PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TMPDIR', 'TZ',
                     'SSL_CERT_FILE', 'REQUESTS_CA_BUNDLE', 'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'https_proxy', 'http_proxy', 'no_proxy')
-REPORT_EVERY = 30
+# also how long a batch stopped from QA-Board goes on
+REPORT_EVERY = 10
 LOG_TAIL = 32 * 1024
 COMMIT = re.compile(r'^[0-9a-f]{40}([0-9a-f]{24})?$')
 

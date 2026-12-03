@@ -25,7 +25,9 @@ batches with or without tuning values, one at a time.
 - People start batches from the web app's **Run Tests / Tuning** form, or with
   `qa batch --commit <commit> --label <name> <batches>`. In the form they type the batches' names: the server doesn't
   have the commit's batch files, so it lists neither the batches nor their tests.
-- Not yet: `qa optimize`, redoing runs, stopping a batch before its runs end.
+- **Stop** on the batch's page reaches the agent within seconds: it interrupts `qa batch` like Ctrl+C would. The
+  logs page shows the end of what `qa batch` printed there.
+- Not yet: `qa optimize`, redoing runs.
 :::
 
 ## Set up an agent

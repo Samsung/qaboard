@@ -4,8 +4,9 @@ Agents (`qa agent run`, backend/agents.py, docs/design/batch-agents.md).
 POST /api/v1/agents/claim                    an agent asks for work: {request} or {request: null}. Its token only.
 POST /api/v1/agents/requests/<id>/report     what it says of the request it claimed. Its token only.
 GET  /api/v1/agents?project=                 a project's agents and its latest requests, for who reads the project
+GET  /api/v1/agents/requests/<id>/log.txt    the end of the output of the batch an agent ran, for the logs page
 """
-from flask import request, jsonify, g
+from flask import request, jsonify, g, make_response
 
 from backend import app, db_session
 from .. import agents
@@ -57,6 +58,26 @@ def agent_report(request_id):
   except agents.ReportError as e:
     db_session.rollback()
     return jsonify({"error": str(e), **({"reason": e.reason} if e.reason else {})}), e.status
+
+
+@app.route('/api/v1/agents/requests/<request_id>/log.txt', methods=['GET'])
+def agent_request_log(request_id):
+  """The end of the output of the `qa batch` an agent ran for a request, for who reads its project: the logs page reads it like a batch's log file"""
+  found = agents.log_of(request_id)
+  if found is None:
+    return jsonify({"error": "This batch wasn't run by an agent."}), 404
+  project_id, log = found
+  if forbidden := require_project_access(None, project_id, 'project.read'):
+    return forbidden
+  if not log:
+    # like a log file that doesn't exist yet
+    return jsonify({"error": "The agent sent no output yet."}), 404
+  response = make_response(log.encode('utf-8'))
+  response.mimetype = 'text/plain'
+  response.headers['X-Content-Type-Options'] = 'nosniff'
+  response.headers['Cache-Control'] = 'no-store'
+  # the logs page asks for the end of the file (Range: bytes=-N)
+  return response.make_conditional(request, accept_ranges=True, complete_length=response.content_length)
 
 
 @app.route('/api/v1/agents', methods=['GET'])
