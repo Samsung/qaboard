@@ -36,8 +36,8 @@ same way. Each shows:
   they're there, like **main** for the latest commit of the reference branch;
 - the short **commit hash**: click it to copy the full hash;
 - for a reference, why it's there (**Latest on main**, a milestone and its notes...), then the commit message, author
-  and date. Click the message for the branch's other commits, the author and date for your recent batches: see
-  [Go to another commit or batch](#another-commit-or-batch) below;
+  and date. Click the message (its **▾**) for the branch's other commits, the author and date for your recent batches:
+  see [Go to another commit or batch](#another-commit-or-batch) below;
 - the **batch selector**, with how its runs did: the CI batch, your local runs, tuning experiments... See
   [Batches](/docs/user-guide/finding-results#batches);
 - a **filter** box, to keep only some runs: it says how many match. See the
@@ -58,18 +58,24 @@ metrics are compared with, and <kbd>r</kbd> moves it to the next reference. See
 
 <Anchor id="another-commit-or-batch" />
 
-**Go to another commit or batch** from the row you want to change, without leaving the page:
+**Go to another commit or batch** from the row you want to change, without leaving the page (or from its **✎**
+Change menu: **Other commits on _branch_…** and **Recent batches…**):
 - Click the commit's message (or **Latest on main**) for its branch's latest commits that have runs: their message,
-  author, date, batches and how their runs did. **Latest on _branch_** is at the top. The box at the top takes a
-  commit hash (or its start), a link to a commit page, or a branch name: the server checks it as you type, and
-  <kbd>Enter</kbd> goes there.
+  author, date, batches and how their runs did. **Latest on _branch_** is at the top. When new and the reference are
+  on different branches, **Branch** at the top switches to the other row's: e.g. pick an earlier commit of your
+  feature branch as the reference. The box at the top takes a commit hash (or its start), a link to a commit page, or
+  a branch name: the server checks it as you type, and <kbd>Enter</kbd> goes there.
 - Click the author and date (e.g. *Lin Okafor, 2 hours ago*) for your recent batches, in every project: their label,
   project, branch, commit, when they ran and how their runs did, and **new** or **reference** when they're already on
   the page. CI batches are hidden until you switch **CI batches** on; **This project** lists everyone's in the project.
   Type to filter them.
 
 Both lists work with the keyboard: <kbd>↑</kbd> <kbd>↓</kbd> move, <kbd>Enter</kbd> puts the commit or batch in the
-row they opened from, <kbd>Esc</kbd> closes.
+row they opened from, <kbd>Esc</kbd> closes. Their footer says where each key puts it:
+- <kbd>Shift</kbd> <kbd>Enter</kbd> (or Shift-click, or the highlighted line's **as ref** / **as new** button) puts it
+  in the other row: from new, the reference compared; from a reference, new.
+- From new, <kbd>Alt</kbd> <kbd>Enter</kbd> (<kbd>⌥</kbd> <kbd>Enter</kbd> on macOS, or Alt-click) shows it as new,
+  and keeps what new showed as the reference: to compare your latest batch with what you were looking at.
 
 The **Logs**, **Available Tests** and **Run Tests / Tuning** views only concern the new commit: they show only its
 row. While runs are pending, the page refreshes by itself every 15 seconds.
