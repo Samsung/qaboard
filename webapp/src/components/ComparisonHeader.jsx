@@ -42,7 +42,7 @@ import { useComparison, updateSelected, useUrlText } from "../hooks";
 import { usePrefsStore } from "../stores/prefs";
 import {
   add_reference, duplicate_reference, is_default_name, move_reference, rename_reference, resolved_selection, set_base, set_together_mode,
-  show_reference, swap_with_top, switch_new_and_reference, toggle_together, update_reference,
+  handover_of, show_reference, swap_with_top, switch_new_and_reference, toggle_together, update_reference,
 } from "../selection";
 import { commitQuery } from "../api/queries";
 import { errorMessage } from "../api/http";
@@ -515,10 +515,11 @@ const ReferenceFilter = ({ reference, onChange }) => {
 };
 
 // Whether a row's results show: in the image viewers, the metrics and the settings.
-// `locked`: always shown (the anchor, the reference compared): checked, and it says why instead of changing
+// `locked`: always shown (the reference compared while it's the anchor, or the last one shown): checked, and it says
+// why instead of changing
 const ShownCheckbox = ({ name, checked, locked = false, onChange }) => <Tooltip
   content={locked
-    ? 'Always shown: the others are compared to it'
+    ? 'Always shown: the anchor, or the last reference shown'
     : checked ? `Shown in the image viewers and the metrics: uncheck to hide ${name} without removing it` : `Hidden, still on the page: check to show ${name} in the image viewers and the metrics`}
   hoverOpenDelay={300}
 >
@@ -915,7 +916,8 @@ export const ComparisonHeader = () => {
         side={ref_side}
         handle={handle(index)}
         slot={several
-          ? <><ShownCheckbox name={ref_side.label} checked locked/>{anchor_button(index, ref_side.label)}</>
+          // locked while it's the anchor; with new as the anchor, unchecking it hands its place to another shown
+          ? <><ShownCheckbox name={ref_side.label} checked locked={together_mode !== 'all' || handover_of(resolved) === null} onChange={() => toggleShown(index)}/>{anchor_button(index, ref_side.label)}</>
           : <span aria-hidden>vs</span>}
         badge={anchor === index && <AnchorBadge/>}
         match={<MatchTag counts={counts.get(index)} name={ref_side.label} new_label={new_label}/>}

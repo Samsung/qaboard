@@ -201,6 +201,20 @@ test('checkboxes hide references everywhere, new and the reference compared are 
   await waitFor(() => expect(compared_commits()).toEqual([e]));
 });
 
+test('with new as the anchor, the reference compared can be hidden too, but not the last one shown', async () => {
+  show(`/p/commit/${a}?reference=${b}&compare=${e}&base=new`);
+  const shown = name => header().getByRole('checkbox', { name: `Show ${name}` });
+  await waitFor(() => expect(shown('master')).toBeChecked());
+  expect(shown('master')).not.toHaveAttribute('aria-disabled');
+  fireEvent.click(shown('master'));
+  // eeeeeee is compared now, new stays the anchor
+  await waitFor(() => expect(query().get('reference')).toBe(e));
+  expect(query().get('base')).toBe('new');
+  await waitFor(() => expect(shown('master')).not.toBeChecked());
+  // the only reference shown: locked
+  expect(header().getByRole('checkbox', { name: 'eeeeeee is always shown' })).toHaveAttribute('aria-disabled', 'true');
+});
+
 test('on a row, Delete removes the reference, Alt+arrows move it', async () => {
   show(`/p/commit/${a}?reference=${b}&compare=${e}&compare=${f}`);
   await waitFor(() => expect(header().getByRole('button', { name: 'Actions on fffffff' })).toBeInTheDocument());

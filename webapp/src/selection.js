@@ -335,11 +335,26 @@ export const show_reference = (selected, index, { keep_shown = false } = {}) => 
   return references_changes(swapped, index, color_new);
 };
 
-// ...show a reference together with the primary, or not anymore. The primary is always shown.
+// ...show a reference together with the primary, or not anymore. The primary is always shown while it's the base.
+// When the new results are the base, unticking the primary hides it: the next reference shown (else the one before)
+// becomes the one compared. The last reference shown stays: there's always one.
 export const toggle_together = (selected, index) => {
   const { references, ref_index, color_new } = selected;
-  if (index === ref_index || !references[index]) return {};
+  if (!references[index]) return {};
+  if (index === ref_index) {
+    const next = handover_of(selected);
+    if (next === null) return {};
+    return references_changes(references.map((r, i) => i === ref_index ? { ...as_side(r), together: false } : r), next, color_new);
+  }
   return references_changes(references.map((r, i) => i === index ? { ...as_side(r), together: !is_ticked(r) } : r), ref_index, color_new);
+};
+
+// The reference that becomes the one compared if the primary is hidden, or null when it can't be: it's the base, or
+// no other reference is shown
+export const handover_of = ({ references, ref_index, base }) => {
+  if (base !== 'new') return null;
+  const ticked = references.map((r, i) => i !== ref_index && is_ticked(r) ? i : null).filter(i => i !== null);
+  return ticked.find(i => i > ref_index) ?? ticked.at(-1) ?? null;
 };
 
 // ...make the new results ('new') or a reference (its index) the base: what the image viewers compare the other images

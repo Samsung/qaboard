@@ -363,6 +363,27 @@ describe('several references', () => {
       expect(act(on_new.url, set_together_mode, 'one').selected.base).toBe('new');
     });
 
+    test('the reference compared can be hidden when new is the base: the next one shown takes its place', () => {
+      // the base: always shown
+      expect(toggle_together(select(url), 0)).toEqual({});
+      const on_new = act(url, set_base, 'new');
+      const hidden = act(on_new.url, toggle_together, 0);
+      expect(hidden.selected).toMatchObject({ base: 'new', ref_index: 1, ref_commit_id: 'c' });
+      expect(ticked(hidden.selected)).toEqual(['c', 'd']);
+      // the references keep their order, and showing it again keeps the new one compared
+      expect(hidden.selected.references.map(r => r.commit_id)).toEqual(['b', 'c', 'd']);
+      const again = act(hidden.url, toggle_together, 0);
+      expect(ticked(again.selected)).toEqual(['b', 'c', 'd']);
+      expect(primary(again.selected)).toBe('c');
+      // the last one: the one before it takes its place
+      const last = act(act(url, set_base, 2).url, set_base, 'new');
+      expect(primary(act(last.url, toggle_together, 2).selected)).toBe('c');
+      // the last reference shown stays shown
+      const alone = act(act(hidden.url, toggle_together, 2).url, toggle_together, 1);
+      expect(ticked(alone.selected)).toEqual(['c']);
+      expect(toggle_together(alone.selected, 1)).toEqual({});
+    });
+
     test('the primary is always shown', () => {
       expect(toggle_together(select(url), 0)).toEqual({});
       expect(toggle_together(select(url), 9)).toEqual({});
