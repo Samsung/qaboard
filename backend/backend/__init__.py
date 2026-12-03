@@ -83,7 +83,7 @@ repos = Repos(git_hosts, qaboard_data_git_dir)
 
 # Some magic to use sqlalchemy safely with Flask
 # http://flask.pocoo.org/docs/0.12/patterns/sqlalchemy/
-from backend.database import engine, Base
+from backend.database import engine, side_engine, Base
 @app.teardown_appcontext
 def shutdown_session(exception=None):
     db_session.remove()
@@ -175,6 +175,7 @@ def warm_cache():
     # would also close them for the master and the other workers (they share the sockets).
     # https://docs.sqlalchemy.org/en/20/core/pooling.html#using-connection-pools-with-multiprocessing-or-os-fork
     engine.dispose(close=False)
+    side_engine.dispose(close=False)
 
     def warm():
         import logging

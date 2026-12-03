@@ -28,21 +28,24 @@ db_echo = env_flag(os.getenv('QABOARD_DB_ECHO', ''))
 import ujson
 
 # Connections per process. uwsgi runs 4 threads per process (uwsgi.ini), each with its own session: 4 is enough,
-# the overflow covers the occasional extra connection. The database's max_connections must cover
-# (pool_size + max_overflow) * processes * replicas, twice during rolling deploys: see services/db/qaboard.conf
+# the overflow covers the occasional extra connection (the metrics' background thread). Plus SIDE_POOL_SIZE for
+# `side_engine`. The database's max_connections must cover (pool_size + max_overflow + SIDE_POOL_SIZE) * processes *
+# replicas, twice during rolling deploys: see services/db/qaboard.conf
 db_pool_size = int(os.getenv('QABOARD_DB_POOL_SIZE', 4))
-db_max_overflow = int(os.getenv('QABOARD_DB_MAX_OVERFLOW', 2))
+db_max_overflow = int(os.getenv('QABOARD_DB_MAX_OVERFLOW', 1))
+SIDE_POOL_SIZE = 1
 
 # SQLAlchemy 2.1 uses psycopg (3) for postgresql:// URLs: we install psycopg2
 db_driver = 'postgresql+psycopg2' if db_type == 'postgresql' else db_type
 engine_url = f'{db_driver}://{db_user}:{db_password}@{db_host}:{db_port}/{db_name}'
-def make_engine(pool_size=db_pool_size, max_overflow=db_max_overflow):
+def make_engine(pool_size=db_pool_size, max_overflow=db_max_overflow, pool_timeout=30):
 	"""Engines with the app's settings: background jobs with many threads (scans) get their own, with a bigger pool"""
 	return create_engine(
 		engine_url,
 		echo=db_echo,
 		pool_size=pool_size,
 		max_overflow=max_overflow,
+		pool_timeout=pool_timeout,
 		# Checks connections before using them: after a restart of the database (or a connection it closed, e.g.
 		# idle_in_transaction_session_timeout), requests reconnect instead of failing.
 		pool_pre_ping=True,
@@ -54,6 +57,12 @@ def make_engine(pool_size=db_pool_size, max_overflow=db_max_overflow):
 		connect_args={"connect_timeout": 20}, #limit connection timeout
 	)
 engine = make_engine()
+# For the connections code opens while its caller's session may hold one of `engine`'s: reading the settings
+# (settings._database_rows), claiming a refresh of a user's groups (access/refresh.claim). From `engine`'s pool, once
+# every connection was held by a session whose request then asked for a second one, they all waited for each other
+# until pool_timeout, again for each such read (with more threads than connections: werkzeug's, or uwsgi's raised).
+# Short reads: they wait their turn a little, then fail (their callers fall back).
+side_engine = make_engine(pool_size=SIDE_POOL_SIZE, max_overflow=0, pool_timeout=5)
 try:
   if not database_exists(engine_url + "?connect_timeout=20"):
     create_database(engine.url)

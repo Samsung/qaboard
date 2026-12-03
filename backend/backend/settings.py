@@ -853,26 +853,53 @@ class SettingError(ValueError):
 CACHE_SECONDS = 5
 _cache = {"rows": None, "loaded_at": 0.0, "version": 0, "signature": None}
 _lock = threading.Lock()
+# held by the thread that reads the settings again: one at a time per process
+_refreshing = threading.Lock()
+
+
+def _fresh_rows() -> Optional[dict]:
+  rows = _cache["rows"]
+  return rows if rows is not None and time.monotonic() - _cache["loaded_at"] < CACHE_SECONDS else None
 
 
 def _database_rows() -> dict:
-  """{key: Setting row's data} from the database, cached for CACHE_SECONDS"""
-  now = time.monotonic()
-  if _cache["rows"] is not None and now - _cache["loaded_at"] < CACHE_SECONDS:
+  """
+  {key: Setting row's data} from the database, cached for CACHE_SECONDS. One thread per process reads them again
+  when they expire: meanwhile the others use those they have (they wait for it the first time only).
+  """
+  if (rows := _fresh_rows()) is not None:
+    return rows
+  if not _refreshing.acquire(blocking=_cache["rows"] is None):
     return _cache["rows"]
-  from backend import db_session
-  from .models import Setting
   try:
+    if (rows := _fresh_rows()) is not None:
+      return rows
+    return _read_rows()
+  finally:
+    _refreshing.release()
+
+
+def _read_rows() -> dict:
+  from .models import Setting
+  now = time.monotonic()
+  try:
+    from .database import side_engine
     # On a connection of our own, not the caller's session: reading settings must never open, keep or roll back the
     # caller's transaction. E.g. when uWSGI's master imports the app (backend/api/webhooks.py reads the git hosts),
     # a transaction left open in its session would be inherited by every forked worker, on the same connection.
+    # From side_engine's pool, not the sessions' (backend/database.py): the caller's session may hold one of theirs.
     from sqlalchemy import select
-    with db_session.get_bind().connect() as connection:
+    with side_engine.connect() as connection:
       result = connection.execute(select(Setting.key, Setting.value, Setting.updated_by_id, Setting.updated_at))
       rows = {key: {"value": (value or {}).get('value'), "updated_by_id": by, "updated_at": at} for key, value, by, at in result}
   except Exception as e:
-    # e.g. before the migrations ran: the defaults are safe
     logger.warning("Could not read the settings: %s", type(e).__name__)
+    if _cache["rows"] is not None:
+      # those read last, until the next try: the defaults would undo what admins set (e.g. actions they turned off)
+      with _lock:
+        _cache["loaded_at"] = now
+      return _cache["rows"]
+    # never read, e.g. before the migrations ran: the defaults are safe
     rows = {}
   try:
     signature = json.dumps({k: r["value"] for k, r in rows.items()}, sort_keys=True, default=str)
