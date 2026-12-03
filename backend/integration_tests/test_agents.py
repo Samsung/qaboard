@@ -213,3 +213,48 @@ def test_the_web_apps_form_works_without_the_commits_files(team, client, make_cl
   assert artifacts["not_needed"] is True
   # who can't act in the project learns nothing
   assert team['dave'].post('/api/v1/tests/group', query_string={"project": PROJECT, "name": "images"}, json={"groups": []}).status_code in (401, 403)
+
+
+def test_stopping_a_batch_reaches_its_agent_and_the_logs_page_reads_its_output(team, client, make_client):
+  from backend.models import Batch
+  headers, _ = agent_for(team['alice'], PROJECT, make_client)
+  claim(client, headers)
+  assert start(team['bob'], label='long').status_code == 200
+  def submission():
+    commit = team['bob'].get(f'/api/v1/commit/{SHA}', query_string={"project": PROJECT, "batch": "long"}).get_json()
+    return next(iter(commit["batches"]["long"]["data"]["submissions"].values()))
+  # while it waits, the logs page says for what
+  waiting = submission()
+  assert waiting["status"] == "submitting" and "Waiting for an agent" in waiting["pending_note"]
+  request = claim(client, headers)
+  def report(**body):
+    return client.post(f"/api/v1/agents/requests/{request['id']}/report", json={"claim_id": request["claim_id"], **body}, headers=headers).get_json()
+  log_url = submission()["log_dir_url"] + '/log.txt'
+  assert log_url == f"/api/v1/agents/requests/{request['id']}/log.txt"
+  # no output yet: like a log file that isn't there
+  assert team['bob'].get(log_url).status_code == 404
+  assert report(status="running", log="Loading the inputs\n" + "x" * 1000 + "\nlast line\n") == {"status": "running", "stop": False}
+  assert "pending_note" not in submission()
+  whole = team['carol'].get(log_url)
+  assert whole.status_code == 200 and whole.mimetype == 'text/plain' and whole.get_data(as_text=True).endswith("last line\n")
+  # the logs page asks for its end
+  end = team['carol'].get(log_url, headers={"Range": "bytes=-10"})
+  assert end.status_code == 206 and end.get_data(as_text=True) == "last line\n"
+  # who doesn't read the project reads no log, nor another request's
+  assert team['dave'].get(log_url).status_code in (401, 403)
+  assert team['bob'].get('/api/v1/agents/requests/unknown/log.txt').status_code == 404
+
+  batch_id = Batch.query.filter(Batch.label == 'long').one().id
+  stopped = team['bob'].post('/api/v1/batch/stop', json={"id": batch_id})
+  assert stopped.status_code == 200, stopped.get_json()
+  # the agent learns it at its next report, and stops what it runs; the batch's token doesn't work anymore
+  assert report(status="running") == {"status": "stopped", "stop": True}
+  assert report(status="stopped") == {"status": "stopped", "stop": True}
+  saved = submission()
+  assert (saved["status"], saved["agent_status"]) == ("stopped", "stopped") and "Stopped" in saved["error"]
+  assert ingest(client, headers=bearer(request["token"]), batch_label="long").status_code in (401, 403)
+  # a batch stopped before any agent took it is never given
+  assert start(team['bob'], label='never').status_code == 200
+  never = Batch.query.filter(Batch.label == 'never').one().id
+  assert team['bob'].post('/api/v1/batch/stop', json={"id": never}).status_code == 200
+  assert claim(client, headers) is None

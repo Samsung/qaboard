@@ -208,13 +208,33 @@ def _update_submission(request, **fields):
 def end(request, status: str, message: Optional[str] = None, exit_code: Optional[int] = None):
   """The request is over: its submission says so, its token doesn't work anymore unless its runs go on (done)"""
   request.status, request.message, request.exit_code = status, message, exit_code
-  _update_submission(request, status='done' if status == DONE else 'failed', agent_status=status,
+  _update_submission(request, status={DONE: 'done', STOPPED: 'stopped'}.get(status, 'failed'), agent_status=status,
                      **({"error": message} if message else {}), **({"exit_code": exit_code} if exit_code is not None else {}))
   if status != DONE:
     from backend import db_session
     from . import tokens as tokens_lib
     db_session.commit()
     tokens_lib.revoke_batch_tokens([request.id], reason=f"its request {status}")
+
+
+def stop_batch(batch_id: int, by: Optional[str] = None) -> int:
+  """
+  The batch was stopped (Batch.stop): its requests that wait or run end as stopped. Waiting ones are never given;
+  the agent of a running one learns it at its next report (every few seconds) and stops what it runs. Returns how
+  many. The caller commits.
+  """
+  from .models import BatchRequest
+  requests = BatchRequest.query.filter(BatchRequest.batch_id == batch_id, BatchRequest.status.in_((WAITING, CLAIMED, RUNNING))).all()
+  for request in requests:
+    end(request, STOPPED, f"Stopped{f' by {by}' if by else ''} from QA-Board.")
+  return len(requests)
+
+
+def log_of(request_id: str):
+  """(project, the end of the driver's output) of a request, or None"""
+  from .models import BatchRequest
+  request = BatchRequest.query.filter(BatchRequest.id == request_id).one_or_none()
+  return (request.project_id, request.log or '') if request is not None else None
 
 
 def expire_stale(now: Optional[datetime.datetime] = None) -> int:

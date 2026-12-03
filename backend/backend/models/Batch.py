@@ -40,6 +40,11 @@ def with_log_dir_url(submission, batch_id=None):
   note = pending_note(submission)
   if note:
     submission = {**submission, 'pending_note': note}
+  if isinstance(submission, dict) and submission.get('runner') == 'agent':
+    # an agent of the project runs it (backend/agents.py): no folder of ours, the end of its output is with its request
+    if submission.get('agent_status') == 'waiting':
+      submission = {**submission, 'pending_note': "Waiting for an agent of the project to take it (qa agent run, on its team's machine)."}
+    return {**submission, 'log_dir_url': f"/api/v1/agents/requests/{submission.get('id')}"}
   try:
     return {**submission, 'log_dir_url': dir_to_url(Path(submission['log_dir']))}
   except Exception:
@@ -156,6 +161,10 @@ class Batch(Base):
     from backend.local_jobs import stop_local_submissions
     # first the `qa batch` that run on the server, so that they don't start more runs. Those on another replica of
     # the server are errors, not warnings: their runs go on, and stopping again may reach that replica.
+    # the batches an agent of the project runs: their requests end, the agent stops what it runs (backend/agents.py)
+    from backend import agents
+    if agents.stop_batch(self.id):
+      session.commit()
     local = stop_local_submissions(self.data)
     if local["stopped"]:
       self.data = mark_drivers_stopped(self.data, local["stopped"])
