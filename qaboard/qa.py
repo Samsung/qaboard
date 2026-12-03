@@ -269,6 +269,11 @@ def saves_attempts(qa_context, custom_output=None) -> bool:
   return bool(is_ci or qa_context.get('share')) and not custom_output and attempts.reruns_mode(config) != attempts.IN_PLACE
 
 
+
+def _run_on_option(f):
+  from .on_server import run_on_option
+  return run_on_option(f)
+
 @qa.command()
 @click.option('-i', '--input', 'input_path', type=PathType(), shell_complete=complete_inputs, help='Path of the input/recording/test we should work on, relative to the database directory.')
 @click.option('-o', '--output', 'output_path', type=PathType(), default=None, help='Custom output directory path.')
@@ -1228,6 +1233,7 @@ BATCH_HELP_SECTIONS = [
     ignore_unknown_options=True,
     allow_interspersed_args=True,
 ))
+@_run_on_option
 @click.option('--commit', 'on_commit', help="Have QA-Board start the batch on this pushed commit (id, branch, tag), as from its web app, from the commit's artifacts. Batches come from the commit's inputs.batches, then your shared and private batches in QA-Board, then the --batches-file you send (read last, they win). Needs --label. Prints the batch's page and returns.")
 @click.option('--batch', '-b', 'batches', multiple=True, shell_complete=complete_batches, help="A batch to run, like the BATCH_NAMES arguments. Repeat it for several.")
 @click.option('--batches-file', 'batches_files', type=PathType(),  default=default_batches_files, multiple=True, help="A YAML file of batches (inputs, configurations, database). Repeat it for several. Default: inputs.batches in qaboard.yaml.")

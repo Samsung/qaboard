@@ -91,6 +91,10 @@ class Settings:
   interval: float = 5.0
   # how many requests it runs at the same time
   jobs: int = 4
+  # batches run as who started them: the command that switches user, as arguments with {user} ("sudo -n -E -u {user}"),
+  # put before `qa batch`. Only for the users `run_as_users` allows (patterns). Ours, never the server's.
+  run_as_command: str | None = None
+  run_as_users: tuple[str, ...] = ()
   qa: tuple[str, ...] = field(default_factory=lambda: (sys.executable, '-c', 'from qaboard.qa import main; main()'))
 
 
@@ -211,6 +215,28 @@ def optimization_folder(request: dict[str, Any], settings: Settings) -> Path:
   import hashlib
   key = json.dumps([request.get('project'), request.get('commit'), request.get('batch_label'), request.get('platform')])
   return settings.workdir / 'optimize' / hashlib.sha256(key.encode()).hexdigest()[:24]
+
+
+# account names we accept from the server, before the agent's own list is asked
+USER_NAME = re.compile(r'[a-z_][a-z0-9_.-]{0,31}')
+
+
+def run_as(command: list[str], request: dict[str, Any], settings: Settings) -> list[str]:
+  """
+  The batch's command, run as who started it when the agent has a command for that (--run-as-command). The name
+  comes from the server: it must look like an account's, not be root, and be one the agent allows (--run-as-users).
+  It is one argument of our command, never text a shell reads.
+  """
+  if not settings.run_as_command:
+    return command
+  import shlex
+  user = request.get('requested_by')
+  if not isinstance(user, str) or not USER_NAME.fullmatch(user) or user == 'root':
+    raise Refused(f"This agent runs batches as who started them, and {str(user)[:40]!r} isn't an account name it accepts.")
+  if not any(fnmatch.fnmatchcase(user, pattern) for pattern in settings.run_as_users):
+    raise Refused(f"This agent runs batches as who started them, and doesn't run them as {user}: ask who runs it (--run-as-users).")
+  prefix = [part.replace('{user}', user) for part in shlex.split(settings.run_as_command)]
+  return [*prefix, *command]
 
 
 def batch_environment(request: dict[str, Any], settings: Settings) -> dict[str, str]:
@@ -357,6 +383,7 @@ def handle(request: dict[str, Any], settings: Settings, api: Api) -> str:
   try:
     url = repository_url(request, settings)
     command = batch_command(request, settings)
+    run_as(command, request, settings)  # refused before anything is cloned
     click.echo(f"{request.get('project')} {str(request.get('commit'))[:12]} {request.get('batch_label')!r}: runs {', '.join(request.get('batches') or [])} (for {request.get('requested_by')})")
     with _git_lock:
       clone = clone_of(url, settings)
@@ -379,7 +406,7 @@ def handle(request: dict[str, Any], settings: Settings, api: Api) -> str:
         api.report(request, 'failed', exit_code=code, message=f"agent.setup of qaboard.yaml failed with exit code {code}.", log=tail(log))
         return 'failed'
     journal = journal_of(request, settings)
-    code = run_logged(command, folder, env, log, api, request, journal=journal)
+    code = run_logged(run_as(command, request, settings), folder, env, log, api, request, journal=journal)
     # the search as it ended: whoever continues it, on any agent, starts from it
     search = {"journal": text} if (text := read_journal(journal)) is not None else {}
     if code is None:
@@ -496,7 +523,9 @@ def agent():
 @click.option('--timeout', type=float, default=120, show_default=True, help="With --once: exit after this many seconds without a batch to run.")
 @click.option('--interval', type=float, default=5, show_default=True, help="Seconds between two questions to the server.")
 @click.option('--jobs', type=click.IntRange(1, 64), default=4, show_default=True, help="How many batches it runs at the same time: a long one, like an automated tuning, doesn't keep the others waiting. They share this machine and this account.")
-def run(repos, refs, all_branches, clone_url, workdir, token_file, pass_env, once, timeout, interval, jobs):
+@click.option('--run-as-command', metavar='COMMAND', help="Run each batch as who started it, with this command put before `qa batch`: 'sudo -n -E -u {user}'. {user} is their QA-Board user name, which must be an account here. The batch keeps its environment only if your command keeps it (sudo -E). Needs --run-as-users.")
+@click.option('--run-as-users', multiple=True, metavar='PATTERN', help="With --run-as-command: the users batches may run as, with wildcards ('*' for any but root). Repeat it. Batches of others are refused.")
+def run(repos, refs, all_branches, clone_url, workdir, token_file, pass_env, once, timeout, interval, jobs, run_as_command, run_as_users):
   """
   Ask QA-Board for the batches people start in your projects, and run them here with `qa batch`.
 
@@ -510,12 +539,17 @@ def run(repos, refs, all_branches, clone_url, workdir, token_file, pass_env, onc
     raise click.ClickException(f"Give the agent's token in ${TOKEN_VARIABLE}, or with --token-file.")
   if refs and all_branches:
     raise click.ClickException("--refs and --all-branches: choose one.")
+  if run_as_command and ('{user}' not in run_as_command or not run_as_users):
+    raise click.ClickException("--run-as-command needs {user} in it, and --run-as-users: who batches may run as ('*' for anyone but root).")
+  if run_as_users and not run_as_command:
+    raise click.ClickException("--run-as-users needs --run-as-command.")
   if shutil.which('git') is None:
     raise click.ClickException("git isn't installed here: the agent clones your repositories with it.")
   server = os.environ.get('QABOARD_URL') or default_server()[0]
   settings = Settings(
     server=server.rstrip('/'), token=token, workdir=(workdir or Path.home() / '.cache' / 'qaboard' / 'agent').resolve(),
     repos=tuple(repos), refs=tuple(refs), all_branches=all_branches, clone_url=clone_url, pass_env=tuple(pass_env), interval=max(1.0, interval), jobs=jobs,
+    run_as_command=run_as_command, run_as_users=tuple(run_as_users),
   )
   settings.workdir.mkdir(parents=True, exist_ok=True)
   branches = "any branch" if all_branches else (', '.join(refs) if refs else "their default branch")

@@ -84,9 +84,9 @@ fingerprint. `qa restore` (`restore.py`) gets the code back. Design: `docs/rfcs/
   `mlflow`). CI's Python 3.14 job installs them all, 3.11 none: code must work without them.
 - `qa doctor [--runner X] [--test-job]` checks a setup and prints fixes; runners implement `doctor()`.
 - `qa batch --commit <sha>` (`on_server.py`) has the server start the batch on a pushed commit, through the web app's
-  tuning endpoints (`backend/backend/api/tuning.py`).
+  tuning endpoints (`backend/backend/api/tuning.py`); `--run-on agent[:name]` sends it to an agent where the server runs batches too.
 - `qa agent run` (`agent.py`): on a team's machine, asks the server for the batches people start and runs
-  `qa batch` (or `qa optimize`, its search sent to the server so any agent continues it) for them from its own clone, `--jobs` at a time. It trusts its checkout, not the server: the repositories (`--repos`) and
+  `qa batch` (or `qa optimize`, its search sent to the server so any agent continues it) for them from its own clone, `--jobs` at a time, as who started them with `--run-as-command`. It trusts its checkout, not the server: the repositories (`--repos`) and
   branches (`--refs`) it runs are its own lists, the command is built as arguments, the batch's environment is
   chosen (never the agent's token). Server side: `backend/backend/agents.py`. Design: `docs/design/batch-agents.md`.
 - An image per commit (`{commit}` in `runners.kubernetes.image`, with `workdir`) is looked up in its registry before

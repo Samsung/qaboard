@@ -232,6 +232,25 @@ class TestWhatItRuns(AgentTestCase):
     with mock.patch.object(agent, 'JOURNAL_MAX', 5):
       self.assertIsNone(agent.read_journal(journal))
 
+  def test_batches_run_as_who_started_them_when_the_agent_says_how(self):
+    switch = self.tmp / 'as-user.py'
+    # a stand-in for sudo: says who, then runs the rest
+    switch.write_text("import os, subprocess, sys\nos.environ['RAN_AS'] = sys.argv[1]\nsys.exit(subprocess.call(sys.argv[2:]))\n")
+    options = {"run_as_command": f"{sys.executable} {switch} {{user}}", "run_as_users": ("al*",), "pass_env": ("FAKE_QA_OUT", "FAKE_QA_EXIT")}
+    status, _ = self.handle(self.request(), **options)
+    self.assertEqual((status, self.calls()[-1]["env"]["RAN_AS"]), ('done', 'alice'))
+    before = len(self.calls())
+    # names the agent doesn't allow, and names that aren't accounts' (they come from the server)
+    for user, expected in (("bob", "doesn't run them as bob"), ("root", "isn't an account name"), ("alice; rm -rf /", "isn't an account name"),
+                           ("-u root", "isn't an account name"), (None, "isn't an account name")):
+      status, api = self.handle(self.request(requested_by=user), **options)
+      self.assertEqual(status, 'failed', user)
+      self.assertIn(expected, api.reports[-1]["message"])
+    self.assertEqual(len(self.calls()), before)
+    with mock.patch.dict(os.environ, {}):
+      status, _ = self.handle(self.request(requested_by='root'), **{**options, "run_as_users": ("*",)})
+    self.assertEqual(status, 'failed')
+
   def test_the_server_stops_a_batch(self):
     slow = self.tmp / 'slow.py'
     slow.write_text("import time\ntime.sleep(60)\n")

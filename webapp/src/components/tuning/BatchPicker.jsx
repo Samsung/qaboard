@@ -122,9 +122,10 @@ const Layout = styled.div`
 const plural = (n, word, words = `${word}s`) => `${n} ${n === 1 ? word : words}`;
 
 // The batches people can run on the commit: {batches, files, warnings}
-export const useBatches = ({ project, commit_id, files, enabled }) => useQuery({
-  queryKey: ['tests-batches', project, commit_id ?? null, files],
-  queryFn: async ({ signal }) => (await http.post('/api/v1/tests/batches', { groups: files }, { params: { project, commit: commit_id }, signal, background: true })).data,
+// `run_on`: an agent runs it ('agent', 'agent:<name>'), where the server runs batches too: the batches are the commit's then
+export const useBatches = ({ project, commit_id, files, enabled, run_on }) => useQuery({
+  queryKey: ['tests-batches', project, commit_id ?? null, files, run_on ?? null],
+  queryFn: async ({ signal }) => (await http.post('/api/v1/tests/batches', { groups: files, ...(run_on ? { run_on } : {}) }, { params: { project, commit: commit_id }, signal, background: true })).data,
   enabled,
   placeholderData: keepPreviousData,
   staleTime: 60 * 1000,
@@ -206,7 +207,7 @@ const ChipDetails = ({ item, onEdit, onCopy, copying, onRemove, onChangeForThisR
  */
 // `changed`: the names of the batches changed for this run (sent with the request, see BatchesForThisRun.jsx), and
 // `onChangeForThisRun` opens their editor.
-export const BatchPicker = ({ project, commit, value, onChange, tests, available_tests_files, repo_file_url, is_logged, editor_props, missing = false, changed = [], onChangeForThisRun }) => {
+export const BatchPicker = ({ project, commit, value, onChange, tests, available_tests_files, repo_file_url, is_logged, editor_props, missing = false, changed = [], onChangeForThisRun, run_on }) => {
   const queryClient = useQueryClient();
   const id = useId();
   const input = useRef(null);
@@ -222,7 +223,7 @@ export const BatchPicker = ({ project, commit, value, onChange, tests, available
   const shared = available_tests_files?.gr;
   const user = available_tests_files?.usr;
   const files = useMemo(() => Object.values(available_tests_files ?? {}).filter(Boolean), [available_tests_files]);
-  const { data, isFetching, error: list_error } = useBatches({ project, commit_id: commit?.id, files, enabled: is_logged });
+  const { data, isFetching, error: list_error } = useBatches({ project, commit_id: commit?.id, files, enabled: is_logged, run_on });
   const batches = useMemo(() => Array.isArray(data?.batches) ? data.batches : [], [data]);
   const selected = useMemo(() => parse_selection(value), [value]);
   const { group_info, loading, error } = tests;

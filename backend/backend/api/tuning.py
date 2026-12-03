@@ -428,7 +428,7 @@ def get_group():
     # it may run `qa batch --list` in the commit's artifacts
     if forbidden := require_project_access(None, project_id):
         return forbidden
-    if agents.enabled() and agents.agent_tokens(project_id):
+    if agents.wanted(project_id, request.args.get('run_on')):
         # an agent of the project runs its batches, from its own copy of the repository: we have neither the commit's
         # batch files nor its inputs. The form says so, and lets people start (`unlisted`)
         return jsonify({"tests": [], "unlisted": True, "files": [], "definitions": [], "warnings": []})
@@ -691,7 +691,7 @@ def list_batches():
     if forbidden := require_project_access(None, project_id):
         return forbidden
     data = request.get_json(silent=True) or {}
-    if agents.enabled() and agents.agent_tokens(project_id):
+    if agents.wanted(project_id, data.get('run_on') or request.args.get('run_on')):
         # agents run the batches of the commit's own files, which we don't have: people type their names
         return jsonify({"batches": [], "files": [], "warnings": [], "agents": True, **({"definition": None} if request.args.get("definition") else {})})
     try:
@@ -1250,7 +1250,7 @@ def check_tuning(hexsha):
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify({"error": "Send the request as a JSON object.", "errors": ["Send the request as a JSON object."], "warnings": []}), 400
-    if agents.enabled() and agents.agent_tokens(project_id):
+    if agents.wanted(project_id, data.get('run_on')):
         return jsonify(check_agent_request(project_id, with_defaults(data, g.user.get('user_name'))))
     check = check_tuning_request(ci_commit, data, user_name=g.user.get('user_name'))
     return jsonify({k: v for k, v in check.items() if k in ("errors", "warnings", "artifacts", "batches", "definitions")})
@@ -1279,7 +1279,7 @@ def start_tuning(hexsha):
     if not isinstance(data, dict):
         return jsonify({"error": "Send the request as a JSON object.", "errors": ["Send the request as a JSON object."], "warnings": []}), 400
     # the project's team runs its batches: an agent of theirs takes the request (backend/agents.py)
-    if agents.enabled() and agents.agent_tokens(project_id):
+    if agents.wanted(project_id, data.get('run_on')):
         return start_with_agent(ci_commit, with_defaults(data, user_name=user), user)
     # before anything is restored or written
     if refused := runner_refusal():
@@ -1477,10 +1477,10 @@ def check_agent_request(project_id, data):
     files nor its inputs, the agent reads the batches in its checkout. {errors, warnings, artifacts, batches, definitions}
     """
     errors = agents.check_request(data)
-    if problem := agents.refusal(project_id):
+    if problem := agents.refusal(project_id, data.get('run_on')):
         errors.append(problem)
     names, _ = selected_batches(data)
-    online = [a['name'] for a in agents.serving(project_id) if a['online']]
+    online = [a['name'] for a in agents.serving(project_id) if a['online'] and agents.named(data.get('run_on')) in (None, a['name'])]
     warnings = [f"An agent of the project runs it ({', '.join(online[:3])}), from its own copy of the repository: the batches are the commit's."] if online else []
     if not online and not errors and (ci := agent_dispatch.available(project_id)):
         warnings = [f"A CI job runs it: QA-Board starts the workflow {ci['workflow']} of {ci['repo']}, which takes the time a job takes to start there. The batches are the commit's."]
