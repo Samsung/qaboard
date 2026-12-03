@@ -18,7 +18,10 @@ NAME_RE = re.compile(r'^[a-z0-9][a-z0-9._-]{0,39}$')
 # people's sign-in can't create user names like that (api/auth.py: signup refuses brackets)
 SUFFIX = '[bot]'
 # what their tokens can do: no admin API
-SCOPES = ('read', 'ingest', 'act', 'agent')
+SCOPES = ('read', 'ingest', 'act')
+# What their tokens can be created with: also an agent's, alone on its token (backend/agents.py). Not what CI jobs'
+# tokens get (ci_trust.py: SCOPES): a token with the agent scope does nothing else
+TOKEN_SCOPES = (*SCOPES, 'agent')
 
 
 class ServiceAccountError(Exception):

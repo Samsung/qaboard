@@ -150,7 +150,7 @@ def create_service_account_token(account_id):
   project_id = accounts.project_of(user)
   if project_id:
     body = {**body, "projects": [project_id]}
-  fields, response = token_request(body, list(accounts.SCOPES))
+  fields, response = token_request(body, list(accounts.TOKEN_SCOPES))
   if response:
     return response
   if 'agent' in fields['scopes'] and len(fields['scopes']) > 1:
