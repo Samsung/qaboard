@@ -23,6 +23,17 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   They can also replace existing runs, sent with a token or not: runs are found by what anyone can read about them
   (`Output.get_or_create`), and the anonymous request repoints the run's folder. Only runs that sent their files over
   HTTP are protected (403 `ingest_token_required`). Per-project ingest policies and CI OIDC trust are milestone M5 (docs/design/user-management.md). [M, API]
+- **A commit's artifacts can be replaced**, and **a project's configuration follows what senders claim**: any token
+  that sends results to a project can send again the artifacts of one of its commits (`api/commit_artifacts.py`
+  `upload_commit_artifact`: "Sending a file again replaces it"), e.g. of the reference branch's latest, and batches
+  the server starts from them (`QABOARD_TUNING_RUNNER`) then run those files. A commit sent with `commit_branch`
+  equal to the reference branch replaces `Project.data.qatools_config` (`models/CiCommit.py`): its integrations,
+  reference branch, protected milestones. Both are "developers of a project are trusted with it"; they become holes
+  when what runs has more rights than the developer (protected branches, `docs/design/batch-agents.md`). Fix:
+  artifacts immutable once sent (a new attempt is a new set), and the configuration only from commits whose branch is
+  verified (push webhooks, CI tokens with a verified `ref`: `ci_trust.py`). [M, behaviour]
+- **Batch tokens read their whole project** (`actor.py`: any GET), not only their commit: who reads the environment
+  of a batch's runs reads what the requester reads in the project and its sub-projects, while the token lives. [S]
 - The image and webhook proxies only check certificates with `web.proxy_verify_tls`, saved on when a new server's first
   admin is created (first_admin.py `NEW_SERVER_SETTINGS`). Older servers keep it off until admins turn it on. [S, behaviour]
 - **Data folders widen what an admin session can read** (`backend/data_folders.py`) on servers set up before
