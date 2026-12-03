@@ -113,12 +113,33 @@ def test_a_batch_waits_for_an_agent_that_runs_it(team, client, make_client):
   assert actions == ['batch.start', 'batch.claim']
 
 
+def test_an_agent_runs_automated_tunings(team, client, make_client):
+  headers, _ = agent_for(team['alice'], PROJECT, make_client)
+  claim(client, headers)
+  config = "evaluations: 3\nobjective: {loss: {}}\nsearch_space:\n  - Integer: {name: threshold, low: 1, high: 9}\n"
+  started = start(team['bob'], tuning_search={"search_type": "optimize", "parameter_search": config})
+  assert started.status_code == 200, started.get_json()
+  request = claim(client, headers)
+  # the search's configuration as data: the agent writes it for its own `qa optimize`
+  assert request["tuning_search"] == {"search_type": "optimize", "parameter_search": config}
+  # the batch's token also sends the iterations' batches, and nothing else
+  batch_token = bearer(request["token"])
+  assert ingest(client, headers=batch_token, batch_label="tune").status_code == 200
+  assert ingest(client, headers=batch_token, batch_label="tune|iter2").status_code == 200
+  assert ingest(client, headers=batch_token, batch_label="tune2|iter2").status_code == 403
+  # `qa optimize` waits for its runs: when it is done its token is too
+  report = client.post(f"/api/v1/agents/requests/{request['id']}/report", json={"claim_id": request["claim_id"], "status": "done", "exit_code": 0}, headers=headers)
+  assert report.get_json()["status"] == "done"
+  assert ingest(client, headers=batch_token, batch_label="tune|iter3").status_code in (401, 403)
+
+
 def test_what_agents_dont_run(team, client, make_client):
   headers, _ = agent_for(team['alice'], PROJECT, make_client)
   claim(client, headers)
   assert "the CI's" in start(team['bob'], label='default').get_json()["error"]
   assert "commit's own batch files" in start(team['bob'], batches_files=[{"path": "mine.yaml", "content": "x: {}"}]).get_json()["error"]
-  assert "qa optimize" in start(team['bob'], tuning_search={"search_type": "optimize", "parameter_search": "evaluations: 3\nobjective: {loss: {}}\nsearch_space: []"}).get_json()["error"]
+  # an automated tuning's configuration is checked before it waits, like `qa optimize` checks it
+  assert "evaluations" in start(team['bob'], tuning_search={"search_type": "optimize", "parameter_search": "objective: {loss: {}}"}).get_json()["error"]
   assert start(team['bob'], selected_group=None).status_code == 400
   # viewers don't start batches
   assert start(team['carol']).status_code == 403

@@ -292,16 +292,18 @@ def init_optimization(optim_config_file, checkpoint, ctx, parallel_param_samplin
     iteration = trial_number + 1
     params = {**preset_params, **opt_params}
     batch_label = f"{ctx.obj['raw_batch_label']}|iter{iteration}"
+    # a shell runs it: every value is quoted (labels and batches' names come from requests when an agent runs us)
+    from shlex import quote
     command = ' '.join([
       'qa',
-      f"--label '{batch_label}'",
+      f"--label {quote(batch_label)}",
       '--offline' if ctx.obj['offline'] or not ctx.obj['share'] else '',
-      f'--platform "{ctx.obj["platform"]}"' if ctx.obj['platform'] != default_platform else '',
-      f"--configuration '{ctx.obj['configuration']}'" if ctx.params.get('configurations') else '',
-      f"--tuning '{json.dumps(params, sort_keys=True, cls=makeNumpyEncoder())}'",
+      f'--platform {quote(str(ctx.obj["platform"]))}' if ctx.obj['platform'] != default_platform else '',
+      f"--configuration {quote(str(ctx.obj['configuration']))}" if ctx.params.get('configurations') else '',
+      f"--tuning {quote(json.dumps(params, sort_keys=True, cls=makeNumpyEncoder()))}",
       'batch',
-      ' '.join([f'--batches-file "{b}"' for b in ctx.obj["batches_files"]]),
-      ' '.join([f'"{b}"' for b in ctx.obj["batches"]]),
+      ' '.join([f'--batches-file {quote(str(b))}' for b in ctx.obj["batches_files"]]),
+      ' '.join([f'--batch {quote(str(b))}' for b in ctx.obj["batches"]]),
       # we notably forward --batch
       ' '.join(ctx.obj["forwarded_args"]),
     ])

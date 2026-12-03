@@ -154,7 +154,10 @@ def check_commit(clone: Path, commit: str, settings: Settings) -> None:
 
 
 def batch_command(request: dict[str, Any], settings: Settings) -> list[str]:
-  """`qa batch` for the request, as arguments: values are never options (--name=value) nor shell"""
+  """
+  `qa batch` for the request (`qa optimize` for an automated tuning), as arguments: values are never options
+  (--name=value) nor shell.
+  """
   label, batches = request.get('batch_label'), request.get('batches')
   if not isinstance(label, str) or not label.strip():
     raise Refused("The request has no label.")
@@ -162,14 +165,36 @@ def batch_command(request: dict[str, Any], settings: Settings) -> list[str]:
     raise Refused("The request names no batch.")
   value = request.get('tuning_search')
   tuning: dict[str, Any] = value if isinstance(value, dict) else {}
-  if tuning.get('search_type', 'grid') not in ('grid', 'sampler'):
-    raise Refused("This agent only runs batches, with or without tuning values: not automated tunings.")
+  search_type = tuning.get('search_type', 'grid')
+  if search_type not in ('grid', 'sampler', 'optimize'):
+    raise Refused(f"This agent doesn't know the search {str(search_type)[:40]!r}: update its `qa`?")
   command = [*settings.qa, f'--label={label}']
   if isinstance(request.get('platform'), str) and request['platform']:
     command.append(f"--platform={request['platform']}")
+  if search_type == 'optimize':
+    folder = optimization_folder(request, settings)
+    config = tuning.get('parameter_search')
+    if not isinstance(config, str) or not config.strip():
+      raise Refused("The request has no configuration for the automated tuning.")
+    folder.mkdir(parents=True, exist_ok=True)
+    # data for `qa optimize`: the search space, the objective, the budget (qaboard/optimization.py check_config)
+    (folder / 'optim-config.yaml').write_text(config, encoding='utf-8')
+    return [*command, 'optimize', *(f'--batch={b}' for b in batches), f"--config-file={folder / 'optim-config.yaml'}",
+            f"--checkpoint={folder / 'optuna-journal.log'}"]
   command += ['batch', *(f'--batch={b}' for b in batches), f'--tuning-search={json.dumps(tuning)}',
               f"--action-on-existing={'run' if request.get('overwrite') is True else 'sync'}"]
   return command
+
+
+def optimization_folder(request: dict[str, Any], settings: Settings) -> Path:
+  """
+  Where an automated tuning keeps its search (the journal `qa optimize` resumes from): one per project, commit,
+  label and platform, like the batch's folder on a server that starts batches. Starting the same tuning again, with
+  a bigger budget, continues it: on this agent.
+  """
+  import hashlib
+  key = json.dumps([request.get('project'), request.get('commit'), request.get('batch_label'), request.get('platform')])
+  return settings.workdir / 'optimize' / hashlib.sha256(key.encode()).hexdigest()[:24]
 
 
 def batch_environment(request: dict[str, Any], settings: Settings) -> dict[str, str]:
@@ -309,7 +334,7 @@ def handle(request: dict[str, Any], settings: Settings, api: Api) -> str:
       api.report(request, 'stopped', log=tail(log))
       return 'stopped'
     status = 'done' if code == 0 else 'failed'
-    api.report(request, status, exit_code=code, log=tail(log), **({} if code == 0 else {"message": f"`qa batch` failed with exit code {code}: see the batch's log."}))
+    api.report(request, status, exit_code=code, log=tail(log), **({} if code == 0 else {"message": f"`qa {'optimize' if 'optimize' in command else 'batch'}` failed with exit code {code}: see the batch's log."}))
     return status
   except Refused as e:
     click.secho(f"  refused: {e}", fg='yellow', err=True)
