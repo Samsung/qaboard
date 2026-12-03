@@ -213,8 +213,7 @@ run (experimental).
 - **A model registry.** Runs can link to it with badges.
 - **A hosted service.** You run the server: Docker Compose or Kubernetes (see [deploy](/docs/deploy)). Runs save
   their outputs in a storage the server mounts, like an NFS share, or send them to the server over HTTP
-  (experimental). Starting runs from the web app still needs the shared storage, and object storage like S3 works
-  when mounted as a file system: the server talking to buckets itself is on the [roadmap](/docs/roadmap#cloud-native).
+  (experimental), or straight to a project's own S3 bucket ([your own bucket](/docs/storage/buckets), experimental).
 
 ## Where next
 <Cards>
