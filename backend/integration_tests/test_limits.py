@@ -82,3 +82,46 @@ def test_projects_per_namespace(client, logged_in, monkeypatch):
   # admins create more
   root = bearer(new_token(logged_in('root', is_admin=True))['token'])
   assert send(client, 'output', headers=root, project='alice/third').status_code == 200
+
+
+@pytest.mark.real_ingest_default
+def test_requests_per_person_and_minute(client, logged_in, make_client, monkeypatch):
+  set_limit(monkeypatch, 'QABOARD_LIMIT_REQUESTS_PER_MINUTE', 3)
+  alice = logged_in('alice')
+  token = bearer(new_token(alice)['token'])   # a request
+  assert alice.get('/api/v1/projects').status_code == 200
+  assert alice.get('/api/v1/projects').status_code == 200
+  refused = alice.get('/api/v1/projects')
+  assert refused.status_code == 429, refused.get_json()
+  body = refused.get_json()
+  assert (body['reason'], body['limit'], body['per']) == ('rate_limited', 3, 'minute')
+  assert 1 <= int(refused.headers['Retry-After']) <= 60 and body['retry_after'] == int(refused.headers['Retry-After'])
+  # her tokens are hers: the same count
+  assert make_client().get('/api/v1/projects', headers=token).status_code == 429
+  # what nginx asks for each file, and what clients poll, isn't counted
+  assert alice.get('/api/v1/config').status_code == 200
+  assert alice.get('/api/v1/health').status_code == 200
+  assert alice.get('/api/v1/files/authorize', headers={"X-Original-URI": "/s/nothing"}).status_code != 429
+  # other people, and admins, go on; anonymous clients share their address's count
+  assert logged_in('bob').get('/api/v1/projects').status_code == 200
+  root = logged_in('root', is_admin=True)
+  assert [root.get('/api/v1/projects').status_code for _ in range(5)] == [200] * 5
+  from backend import limits
+  limits.reset()  # signing in was counted for the address
+  anonymous = [make_client().get('/api/v1/projects').status_code for _ in range(4)]
+  assert anonymous[:3] == [200, 200, 200] and anonymous[3] == 429
+  # the next minute
+  limits.reset()
+  assert alice.get('/api/v1/projects').status_code == 200
+
+
+def test_the_admin_checklist_says_what_is_not_limited(logged_in, monkeypatch):
+  root = logged_in('root', is_admin=True)
+  def items():
+    return {i['id']: i for i in root.get('/api/v1/admin/overview').get_json()['value_checklist']}
+  found = items()
+  assert found['limits']['ok'] is False and "Nothing limits" in found['limits']['title']
+  assert found['storage_quotas']['ok'] is False and found['storage_quotas']['title'] == "No storage quota is set"
+  set_limit(monkeypatch, 'QABOARD_LIMIT_RUNS_PER_DAY', 500)
+  found = items()
+  assert found['limits']['ok'] is True and found['limits']['detail'] == "Set: limits.runs_per_day."

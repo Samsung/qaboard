@@ -275,6 +275,22 @@ def value_checklist() -> list:
        "Git hosts are configured" if hosts else "No git host is configured",
        "Add your git hosts in Admin → Settings → Git hosts, and their webhooks: commits, branches and messages then show up as they're pushed, before runs arrive.")
 
+  # servers many teams share: what each may do and store
+  capped = [key for key in ('limits.requests_per_minute', 'limits.runs_per_day', 'limits.projects_per_namespace') if settings_lib.setting(key)]
+  item('limits', bool(capped),
+       "Limits are set on what people and projects do" if capped else "Nothing limits requests, runs or projects",
+       "If teams that don't know each other share this server, set limits in Admin → Settings → Projects and access: requests per person and minute, new runs per project and day, projects per namespace.",
+       f"Set: {', '.join(capped)}.")
+  from .. import quotas as quotas_lib
+  try:
+    quotas_set, enforced = len(quotas_lib.quotas()), quotas_lib.mode() == 'enforce'
+  except Exception:
+    quotas_set, enforced = 0, False
+  item('storage_quotas', bool(quotas_set) and enforced,
+       "Storage quotas are enforced" if quotas_set and enforced else ("Storage quotas are only reported, not enforced" if quotas_set else "No storage quota is set"),
+       "Set quotas in Admin → Storage → Storage quotas (a default per project and per person is enough), and enforce them: one project can't fill the storage then." if not quotas_set
+       else "Quotas are set but runs over them are still accepted: enforce them in Admin → Storage → Storage quotas once the numbers look right.")
+
   from ..monitoring import enabled as metrics_enabled
   item('prometheus', metrics_enabled(),
        "Metrics are exported for Prometheus" if metrics_enabled() else "No metrics for Prometheus",

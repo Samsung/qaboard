@@ -88,9 +88,10 @@ starts a process, a Celery task or an HTTP request is listed there: in `GATES` w
 `website/docs/backend-admin/server-actions.mdx`.
 
 ## Limits
-`backend/limits.py`: what admins cap per project and namespace (`limits.*` settings, off by default): new runs per
-day (counted in Redis, refused with 429 `rate_limited` where runs are created), projects per namespace
-(`projects.check_create`). Storage: `quotas.py`. Requests per client: nginx.
+`backend/limits.py`: what admins cap (`limits.*` settings, off by default): API requests per person and minute
+(checked last in `actor.resolve_actor`; an endpoint nginx calls for each file goes in `UNCOUNTED_PATHS`), new runs
+per project and day (where runs are created), projects per namespace (`projects.check_create`). Counted in Redis,
+refused with 429 `rate_limited` and Retry-After. Admin → Overview lists what isn't set. Storage: `quotas.py`.
 
 ## Other
 - Sign-in (`backend/sign_in/`): local, LDAP, SAML and OpenID Connect providers.

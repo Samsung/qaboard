@@ -58,8 +58,10 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
 ## Backend
 - Limits (`backend/limits.py`): new runs per project and day are counted when a run is created, before its commit:
   a request that fails afterwards still counts. Without Redis each process counts on its own (the limit is looser).
-  Nothing limits requests per token or client past sign-in (nginx limits sign-in only), accounts per client, or
-  inputs per project (bounded by the runs). The web app shows no usage of these limits. [M, behaviour]
+  Requests are counted per person in fixed minutes (twice the limit can pass across two minutes), anonymous
+  clients per address (people behind one address share it; `QABOARD_TRUSTED_PROXY_HOPS` must be right behind an
+  ingress), and a run's file uploads count like any request: a batch of many small files waits. Nothing limits
+  accounts per client. The web app shows no usage of these limits. [M, behaviour]
 
 - **celery is held at 5.6** in backend/uv.lock, with kombu, amqp, billiard and click-repl: 5.7 still pulls
   python-dateutil back to 2.9 (checked November 24). Retry `uv lock --upgrade-package celery` when its constraints

@@ -351,7 +351,10 @@ def resolve_actor():
     return error(403, 'missing_scope', "This token can't read: it needs the \"read\" scope.", required='read')
   if tokens_lib.is_batch_token(g.actor.token) and request.method not in SAFE_METHODS and request.endpoint not in BATCH_TOKEN_ENDPOINTS:
     return error(403, tokens_lib.BATCH_TOKEN_REFUSAL, "This is the token of a batch QA-Board started: it can only send the results of its batch.")
-  return None
+  # the most requests a person sends per minute, when admins set it (backend/limits.py)
+  from . import limits
+  from .audit import client_ip
+  return limits.request_refusal(g.actor, request.path, client_ip())
 
 
 class SessionInterface(SecureCookieSessionInterface):

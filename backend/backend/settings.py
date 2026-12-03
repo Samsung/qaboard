@@ -370,6 +370,11 @@ DEFINITIONS = {
     'token', str, env='QABOARD_INGEST_AUTH', choices=('off', 'warn', 'token'),
     label="Authenticate results sent by qa", group='tokens', docs="/docs/backend-admin/user-management#results-sent-by-qa",
   ),
+  'limits.requests_per_minute': Definition(
+    "The most API requests a person sends per minute, with all their tokens and sessions (anonymous clients: per address). More are answered 429 with when to try again: qa and the web app wait. Admins aren't limited, nor the files nginx serves. A page of the web app is tens of requests, a batch's runs send several each per minute: start from 1000. 0: no limit.",
+    0, int, env='QABOARD_LIMIT_REQUESTS_PER_MINUTE', minimum=0, label="Requests per person and minute", group='access', unit='requests',
+    docs="/docs/backend-admin/project-access#limits",
+  ),
   'limits.runs_per_day': Definition(
     "The most new runs a project creates per day (UTC). More are refused until the next day; runs that exist are still updated. 0: no limit.",
     0, int, env='QABOARD_LIMIT_RUNS_PER_DAY', minimum=0, label="New runs per project and day", group='access', unit='runs',
