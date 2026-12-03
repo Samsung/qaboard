@@ -70,7 +70,7 @@ def test_reads_its_images_from_the_image_server_and_nothing_else(logged_in, make
   ('GET', '/s/'),
   # the output of a batch an agent ran (api/agents.py)
   ('GET', '/api/v1/agents/requests/some-id/log.txt'),
-  ('GET', '/api/v1/agents/dispatch?project=group/secret'),
+  ('GET', '/api/v1/agents/dispatch'),
   ('POST', '/api/v1/user/tokens'),
   ('POST', '/api/v1/output/image/access'),
   ('POST', '/api/v1/output/image/diff'),
