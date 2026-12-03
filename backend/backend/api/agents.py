@@ -142,7 +142,7 @@ def set_agent_dispatch():
     db_session.rollback()
     return jsonify({"error": str(e)}), e.status
   audit('agent_dispatch.set', 'project', project, project, project_id=project, meta={
-    "repo": row.repo, "workflow": row.workflow, "ref": row.ref, "host": row.host, "uses": "project" if row.secret_encrypted else "server", "created": created,
+    "provider": row.provider, "repo": row.repo, "workflow": row.workflow, "ref": row.ref, "host": row.host, "uses": "project" if row.secret_encrypted else "server", "created": created,
   })
   db_session.commit()
   return jsonify({"dispatch": agent_dispatch.describe(row)}), 201 if created else 200

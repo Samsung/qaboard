@@ -5,7 +5,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Alert, Button, Callout, Classes, Dialog, DialogBody, DialogFooter, FormGroup, HTMLTable, InputGroup, Intent, Tag,
+  Alert, Button, Callout, Classes, Dialog, DialogBody, DialogFooter, FormGroup, HTMLTable, InputGroup, Intent, Radio, RadioGroup, Tag,
 } from "@blueprintjs/core";
 
 import { http, errorMessage } from "../api/http";
@@ -40,7 +40,8 @@ const WorkflowDialog = ({ project, current, isOpen, onClose }) => {
   const [form, setForm] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  const values = form ?? { repo: current?.repo ?? '', workflow: current?.workflow ?? 'qaboard-agent.yml', ref: current?.ref ?? '', token: '' };
+  const values = form ?? { provider: current?.provider ?? 'github', repo: current?.repo ?? '', workflow: current?.workflow || 'qaboard-agent.yml', ref: current?.ref ?? '', token: '' };
+  const gitlab = values.provider === 'gitlab';
   const set = name => event => setForm({ ...values, [name]: event.currentTarget.value });
   const close = () => {
     setForm(null);
@@ -50,46 +51,62 @@ const WorkflowDialog = ({ project, current, isOpen, onClose }) => {
   const save = () => {
     setBusy(true);
     setError(null);
-    const body = { repo: values.repo.trim(), workflow: values.workflow.trim(), ...(values.ref.trim() ? { ref: values.ref.trim() } : {}), ...(values.token.trim() ? { token: values.token.trim() } : {}) };
+    const body = {
+      ...(gitlab ? { provider: 'gitlab' } : { workflow: values.workflow.trim() }),
+      repo: values.repo.trim(), ...(values.ref.trim() ? { ref: values.ref.trim() } : {}), ...(values.token.trim() ? { token: values.token.trim() } : {}),
+    };
     http.put('/api/v1/agents/dispatch', body, { params: { project } })
       .then(() => queryClient.invalidateQueries({ queryKey: ['agents', project] }))
       .then(() => {
-        toaster.show({ message: `QA-Board starts ${body.workflow} of ${body.repo} when a batch waits`, intent: Intent.SUCCESS, icon: 'tick', timeout: 4000 });
+        toaster.show({ message: `QA-Board starts ${gitlab ? 'a pipeline' : body.workflow} of ${body.repo} when a batch waits`, intent: Intent.SUCCESS, icon: 'tick', timeout: 4000 });
         close();
       })
       // GitHub's answer says what to fix: it stays in the dialog
       .catch(e => setError(errorMessage(e)))
       .finally(() => setBusy(false));
   };
-  const keeps_token = !!current && current.token === 'project' && values.repo.trim() === current.repo;
+  const keeps_token = !!current && current.token === 'project' && values.repo.trim() === current.repo && values.provider === (current.provider ?? 'github');
   return <Dialog isOpen={isOpen} onClose={close} title="Run batches in your CI" icon="git-branch" style={{ width: 560 }}>
     <DialogBody>
       <p className={Classes.TEXT_MUTED}>
-        When a batch waits and no agent of the project is running, QA-Board starts this GitHub Actions workflow. Its job
+        When a batch waits and no agent of the project is running, QA-Board starts a job of your CI. It
         runs <code>qa agent run --once</code> with an agent's token, takes the batch and ends.
       </p>
-      <FormGroup label="Repository" labelFor="agents-workflow-repo" helperText="On GitHub, like acme/app.">
-        <InputGroup id="agents-workflow-repo" value={values.repo} onChange={set('repo')} placeholder="acme/app" autoFocus/>
+      <RadioGroup inline label="Your CI" selectedValue={values.provider} onChange={set('provider')}>
+        <Radio value="github" label="GitHub Actions"/>
+        <Radio value="gitlab" label="GitLab CI"/>
+      </RadioGroup>
+      <FormGroup label={gitlab ? "Project" : "Repository"} labelFor="agents-workflow-repo" helperText={gitlab ? "Its path on GitLab, like acme/camera/app." : "On GitHub, like acme/app."}>
+        <InputGroup id="agents-workflow-repo" value={values.repo} onChange={set('repo')} placeholder={gitlab ? "acme/camera/app" : "acme/app"} autoFocus/>
       </FormGroup>
-      <FormGroup label="Workflow file" labelFor="agents-workflow-file" helperText="In .github/workflows/, with an `on: workflow_dispatch` trigger.">
+      {!gitlab && <FormGroup label="Workflow file" labelFor="agents-workflow-file" helperText="In .github/workflows/, with an `on: workflow_dispatch` trigger.">
         <InputGroup id="agents-workflow-file" value={values.workflow} onChange={set('workflow')} placeholder="qaboard-agent.yml"/>
-      </FormGroup>
-      <FormGroup label="Branch" labelFor="agents-workflow-ref" labelInfo="(optional)" helperText="The branch whose workflow file is used. Default: the repository's default branch.">
+      </FormGroup>}
+      <FormGroup
+        label="Branch"
+        labelFor="agents-workflow-ref"
+        labelInfo={gitlab ? undefined : "(optional)"}
+        helperText={gitlab
+          ? "The branch the pipeline runs on. Its .gitlab-ci.yml has a job that runs for pipelines with the variable QABOARD_AGENT."
+          : "The branch whose workflow file is used. Default: the repository's default branch."}
+      >
         <InputGroup id="agents-workflow-ref" value={values.ref} onChange={set('ref')} placeholder="main"/>
       </FormGroup>
       <FormGroup
-        label="GitHub token"
+        label={gitlab ? "Pipeline trigger token" : "GitHub token"}
         labelFor="agents-workflow-token"
         labelInfo={keeps_token ? "(leave empty to keep the saved one)" : undefined}
-        helperText="A fine-grained token for this repository alone, with the Actions permission (read and write). Kept encrypted, never shown again, only sent to GitHub."
+        helperText={gitlab
+          ? "From the project's Settings > CI/CD > Pipeline trigger tokens: it starts pipelines and does nothing else. Kept encrypted, never shown again, only sent to GitLab. It is checked when the first batch starts."
+          : "A fine-grained token for this repository alone, with the Actions permission (read and write). Kept encrypted, never shown again, only sent to GitHub."}
       >
-        <InputGroup id="agents-workflow-token" type="password" autoComplete="off" value={values.token} onChange={set('token')} placeholder="github_pat_..."/>
+        <InputGroup id="agents-workflow-token" type="password" autoComplete="off" value={values.token} onChange={set('token')} placeholder={gitlab ? "glptt-..." : "github_pat_..."}/>
       </FormGroup>
       {error && <Callout intent={Intent.DANGER} role="alert">{error}</Callout>}
     </DialogBody>
     <DialogFooter actions={<>
       <Button text="Cancel" onClick={close}/>
-      <Button intent={Intent.PRIMARY} text="Check with GitHub and save" loading={busy} disabled={!values.repo.trim() || !values.workflow.trim()} onClick={save}/>
+      <Button intent={Intent.PRIMARY} text={gitlab ? "Save" : "Check with GitHub and save"} loading={busy} disabled={!values.repo.trim() || (gitlab ? !values.ref.trim() : !values.workflow.trim())} onClick={save}/>
     </>}/>
   </Dialog>;
 };
@@ -126,8 +143,8 @@ const Workflow = ({ project, inherited }) => {
     {!isPending && !error && (own
       ? <>
         <p style={{ margin: '4px 0' }}>
-          When a batch waits and no agent is running, QA-Board starts <strong>{own.workflow}</strong> of <strong>{own.repo}</strong> on <code>{own.ref}</code>,
-          with {own.token === 'project' ? "the project's GitHub token" : "the server's GitHub token"}.
+          When a batch waits and no agent is running, QA-Board starts <strong>{own.provider === 'gitlab' ? 'a GitLab pipeline' : own.workflow}</strong> of <strong>{own.repo}</strong> on <code>{own.ref}</code>,
+          with {own.provider === 'gitlab' ? "the project's trigger token" : own.token === 'project' ? "the project's GitHub token" : "the server's GitHub token"}.
         </p>
         {own.usable === false && <Callout intent={Intent.WARNING} compact>{own.problem || "QA-Board can't start it."}</Callout>}
         {own.dispatched_at && <p className={Classes.TEXT_MUTED} style={{ margin: '4px 0' }}>
@@ -136,8 +153,8 @@ const Workflow = ({ project, inherited }) => {
       </>
       : <p className={Classes.TEXT_MUTED} style={{ margin: '4px 0', maxWidth: 720 }}>
         {from_folder
-          ? <>The workflow of <strong>{from_folder.project}</strong> runs this project's batches too: {from_folder.workflow} of {from_folder.repo}. Set one here to use another.</>
-          : <>No machine to keep running: a GitHub Actions workflow of your repository can be the agent. QA-Board starts it when a batch waits and no agent is running.</>}
+          ? <>The CI job of <strong>{from_folder.project}</strong> runs this project's batches too: {from_folder.label ?? `${from_folder.workflow} of ${from_folder.repo}`}. Set one here to use another.</>
+          : <>No machine to keep running: a job of your repository's CI (GitHub Actions, GitLab CI) can be the agent. QA-Board starts it when a batch waits and no agent is running.</>}
       </p>)}
     <WorkflowDialog key={editing ? 'open' : 'closed'} project={project} current={own} isOpen={editing} onClose={() => setEditing(false)}/>
     <Alert
@@ -151,7 +168,7 @@ const Workflow = ({ project, inherited }) => {
       onConfirm={remove}
       canEscapeKeyCancel
     >
-      <p>Stop starting <strong>{own?.workflow}</strong> of <strong>{own?.repo}</strong>? Its saved token is deleted. Batches then wait for an agent that runs.</p>
+      <p>Stop starting <strong>{own?.provider === 'gitlab' ? 'pipelines' : own?.workflow}</strong> of <strong>{own?.repo}</strong>? Its saved token is deleted. Batches then wait for an agent that runs.</p>
     </Alert>
   </div>;
 };

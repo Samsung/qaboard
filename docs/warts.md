@@ -663,12 +663,13 @@ Design and what isn't there: `docs/design/storage-quotas.md` §6. Known when it 
   (10 s): runs that a scheduler already started only stop if `qa batch` stops them on Ctrl+C; the driver's log is the
   end of its output (64 KB, `batch_requests.log`, sent with each report), not the whole file; the tuning form doesn't list a batch's inputs. The Access page lists a project's agents (`webapp/src/access/Agents.jsx`), not a folder's or the server's. Agents are found by scanning service accounts'
   tokens (fine for tens). Folders' agents are created with the API. Windows wasn't tried. On servers that run batches too, a batch sent to an agent (`run_on`) can't use the CI workflow by name, and "Start from a previous batch" doesn't remember who ran it. `--run-as-command` was tried with a stand-in command only, never with sudo or a scheduler's bridge: the working copy's permissions for other users, `agent.setup` running as the agent, and stopping a batch that runs as someone else (signals) are untested. [M]
-- **Batches run by a CI job** (`backend/agent_dispatch.py`): GitHub Actions only (no GitLab pipelines, no Jenkins);
+- **Batches run by a CI job** (`backend/agent_dispatch.py`): GitHub Actions and GitLab CI (no Jenkins); a GitLab trigger token is only checked by the first batch, and the
+  docs' .gitlab-ci.yml (its `--clone-url` with the job's token) was never run;
   a folder's workflow is set with the API (the Access page sets a project's); one job per batch, started only when no agent is online, even when the
   one online can't take the project's repository or is busy for hours; we don't follow the job (its run isn't
   linked from the batch: GitHub's dispatch doesn't say which run it started), so a job that fails before asking
   shows as "waiting" until the request expires (15 min); the project's GitHub token isn't checked again after it is
-  saved (expired tokens are found at the next batch). Tried against a fake GitHub only. [M]
+  saved (expired tokens are found at the next batch). Tried against a fake GitHub and a fake GitLab only. [M]
 
 Design and follow-ups: [docs/design/kubernetes-runner.md](docs/design/kubernetes-runner.md). Security boundaries are
 documented for admins in `website/docs/backend-admin/runners.mdx`: we rely on the cluster's own tools (namespaces,

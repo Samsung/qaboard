@@ -143,3 +143,42 @@ def test_without_a_workflow_nothing_changes(team, client, make_client, github):
   assert "No agent of group/secret is running" in check(team['bob'])["errors"][0]
   assert start(team['bob']).status_code == 400
   assert github.calls == []
+
+
+def test_gitlab_pipelines_are_started_with_a_trigger_token(team, client, make_client, monkeypatch):
+  from backend import agent_dispatch
+  from backend.models import AgentDispatch, AuditEvent
+  agent_for(team['alice'], PROJECT, make_client)
+  sent = []
+
+  class Answer:
+    status_code, ok = 201, True
+
+    def json(self):
+      return {}
+
+  def send_form(url, data):
+    sent.append((url, data))
+    return Answer()
+  monkeypatch.setattr(agent_dispatch, 'send_form', send_form)
+  gitlab = {"provider": "gitlab", "repo": "acme/camera/app", "ref": "main"}
+  # a trigger token is required (the server's own token isn't one), and a branch
+  assert "trigger token" in put(team['alice'], **{**gitlab, "workflow": ""}).get_json()["error"]
+  assert put(team['alice'], **{**gitlab, "ref": "", "token": "glptt-secret"}).status_code == 400
+  assert put(team['alice'], provider="jenkins", token="x").status_code == 400
+  saved = put(team['alice'], **gitlab, token="glptt-secret")
+  assert saved.status_code == 201, saved.get_json()
+  assert saved.get_json()["dispatch"]["label"] == "a pipeline of acme/camera/app" and "glptt" not in str(saved.get_json())
+  # nothing is asked of GitLab before a batch: a trigger token reads nothing
+  assert sent == [] and 'glptt-secret' not in AgentDispatch.query.one().secret_encrypted
+  assert "QA-Board starts a pipeline of acme/camera/app" in check(team['bob'])["warnings"][0]
+  assert start(team['bob']).status_code == 200
+  # the token goes in the form, to GitLab's own address, with the one variable the project's CI reads
+  assert sent == [("https://gitlab.com/api/v4/projects/acme%2Fcamera%2Fapp/trigger/pipeline",
+                   {"token": "glptt-secret", "ref": "main", "variables[QABOARD_AGENT]": "1"})]
+  event = AuditEvent.query.filter(AuditEvent.action == 'batch.dispatch').one()
+  assert (event.meta["provider"], event.meta["status"]) == ("gitlab", "started") and "glptt" not in str(event.meta)
+  # GitLab refuses: who asked is told what to fix
+  Answer.status_code, Answer.ok = 400, False
+  refused = start(team['bob'], label='again')
+  assert refused.status_code == 502 and "QABOARD_AGENT" in refused.get_json()["error"]

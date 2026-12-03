@@ -75,9 +75,25 @@ describe('Agents', () => {
     expect(screen.getByText(/the project's GitHub token/)).toBeInTheDocument();
   });
 
+  it('sets a GitLab pipeline with a trigger token', async () => {
+    const fetch = mockApi({ 'GET /api/v1/agents': agents, 'GET /api/v1/agents/dispatch': { dispatch: null }, 'PUT /api/v1/agents/dispatch': () => [{ dispatch: {} }, 201] });
+    renderWithProviders(<Agents project={project}/>, { user: alice, siteConfig: {} });
+    fireEvent.click(await screen.findByText('Set a workflow'));
+    fireEvent.click(screen.getByLabelText('GitLab CI'));
+    expect(screen.queryByLabelText(/^Workflow file/)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/^Project/), { target: { value: 'acme/camera/app' } });
+    // GitLab needs the branch
+    expect(screen.getByText('Save').closest('button')).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(/^Branch/), { target: { value: 'main' } });
+    fireEvent.change(screen.getByLabelText(/^Pipeline trigger token/), { target: { value: 'glptt-x' } });
+    fireEvent.click(screen.getByText('Save'));
+    await waitFor(() => expect(calls(fetch, 'PUT', '/api/v1/agents/dispatch')).toHaveLength(1));
+    expect(JSON.parse(calls(fetch, 'PUT', '/api/v1/agents/dispatch')[0][1].body)).toEqual({ provider: 'gitlab', repo: 'acme/camera/app', ref: 'main', token: 'glptt-x' });
+  });
+
   it("says when a folder's workflow runs the project's batches", async () => {
     mockApi({
-      'GET /api/v1/agents': { ...agents, dispatch: { project: 'acme', repo: 'acme/app', workflow: 'qaboard-agent.yml', ref: 'main' } },
+      'GET /api/v1/agents': { ...agents, dispatch: { project: 'acme', repo: 'acme/app', workflow: 'qaboard-agent.yml', ref: 'main', label: 'qaboard-agent.yml of acme/app' } },
       'GET /api/v1/agents/dispatch': { dispatch: null },
     });
     renderWithProviders(<Agents project={project}/>, { user: alice, siteConfig: {} });

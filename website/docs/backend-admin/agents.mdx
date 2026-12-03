@@ -119,7 +119,7 @@ No machine to keep running: your CI can be the agent. When someone starts a batc
 online, QA-Board starts a workflow of your repository, whose job runs `qa agent run --once`: it asks for the batch,
 runs it and ends. You get your CI's isolation, secrets and logs, at the price of the time a job takes to start.
 
-GitHub Actions only for now.
+With GitHub Actions (below) or [GitLab CI](#gitlab).
 
 **1. Add the workflow** to the repository's default branch:
 
@@ -181,10 +181,37 @@ Then **Run Tests / Tuning** and `qa batch --commit` say that a CI job runs the b
   batch (it failed before, the secret is missing), the batch expires after 15 minutes with a pointer to your CI.
 - Each start is in the [audit log](/docs/backend-admin/audit-log) (*Started the CI workflow that runs a batch*).
 
+### With GitLab CI {/* #gitlab */}
+QA-Board starts a pipeline on a branch, with the variable `QABOARD_AGENT=1`. Add a job that runs for those
+pipelines, and keep your other jobs out of them:
+
+```yaml title=".gitlab-ci.yml"
+qaboard-agent:
+  rules:
+    - if: $QABOARD_AGENT == "1"
+  script:
+    - pip install qaboard
+    - qa agent run --once --repos "$CI_SERVER_HOST/$CI_PROJECT_PATH" --clone-url "https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/{path}.git"
+  variables:
+    QABOARD_URL: https://qaboard.example.com
+    # QABOARD_AGENT_TOKEN: a masked CI/CD variable of the project, with an agent's token
+
+# your other jobs: not in the pipelines QA-Board starts
+build:
+  rules:
+    - if: $QABOARD_AGENT != "1"
+```
+
+Then, on the project's **Access** page → **Agents** → **Set a workflow**, choose **GitLab CI** and give the
+project's path, the branch, and a **pipeline trigger token** (GitLab: *Settings → CI/CD → Pipeline trigger tokens*).
+A trigger token only starts pipelines of its project. QA-Board can't check it when you save: the first batch does,
+and says what GitLab answered. GitLab hosts other than gitlab.com work when the server's administrators added them
+to its git hosts.
+
 <details>
 <summary>Without a token of your own, on a server your organization runs</summary>
 
-When the server's administrators gave it a token for your GitHub host and let it
+For GitHub: when the server's administrators gave it a token for your GitHub host and let it
 [start CI jobs](/docs/backend-admin/server-actions), leave `token` out: QA-Board uses the server's. GitHub
 Enterprise hosts work when the administrators added them to the server's git hosts (`"host": "https://github.acme.com"`).
 </details>
