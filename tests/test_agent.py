@@ -195,11 +195,27 @@ class TestWhatItRuns(AgentTestCase):
     with mock.patch.dict(os.environ, {"FAKE_QA_EXIT": "2"}):
       status, api = self.handle(self.request())
     self.assertEqual((status, api.reports[-1]["status"], api.reports[-1]["exit_code"]), ('failed', 'failed', 2))
-    for fields, expected in (({"tuning_search": {"search_type": "optimize"}}, "not automated tunings"), ({"batches": []}, "names no batch"),
+    for fields, expected in (({"tuning_search": {"search_type": "optimize"}}, "no configuration"), ({"tuning_search": {"search_type": "evolve"}}, "doesn't know the search"), ({"batches": []}, "names no batch"),
                              ({"batches": "images"}, "names no batch"), ({"batch_label": " "}, "no label")):
       status, api = self.handle(self.request(**fields))
       self.assertEqual(status, 'failed')
       self.assertIn(expected, api.reports[-1]["message"])
+
+  def test_automated_tunings_run_qa_optimize_with_a_search_kept_here(self):
+    config = "evaluations: 3\nobjective: {loss: {}}\n"
+    request = self.request(batch_label="it's; touch pwned", tuning_search={"search_type": "optimize", "parameter_search": config})
+    command = agent.batch_command(request, self.settings())
+    self.assertEqual(command[-5:-2], ["--label=it's; touch pwned", 'optimize', '--batch=images'])
+    config_file, checkpoint = (Path(option.split('=', 1)[1]) for option in command[-2:])
+    self.assertEqual((config_file.read_text(), config_file.parent), (config, checkpoint.parent))
+    self.assertIn(self.settings().workdir / 'optimize', config_file.parents)
+    # the same tuning again continues its search; another label, commit or project starts its own
+    self.assertEqual(agent.batch_command(request, self.settings())[-1], command[-1])
+    for other in ({"batch_label": "other"}, {"commit": "0" * 40}, {"project": "acme/other"}):
+      self.assertNotEqual(agent.batch_command({**request, **other}, self.settings())[-1], command[-1])
+    status, _ = self.handle(request)
+    self.assertEqual(status, 'done')
+    self.assertIn('optimize', self.calls()[-1]["argv"])
 
   def test_the_server_stops_a_batch(self):
     slow = self.tmp / 'slow.py'

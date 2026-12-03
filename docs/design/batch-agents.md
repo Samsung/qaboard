@@ -1,6 +1,6 @@
 # Batches on the project's own machines: `qa agent`
 
-Status: accepted (2026-12). Step 1 is built (`backend/backend/agents.py`, `qaboard/agent.py`; what it leaves out:
+Status: accepted (2026-12). Steps 1, Stop (of 2) and `qa optimize` (of 3) are built (`backend/backend/agents.py`, `qaboard/agent.py`; what it leaves out:
 `docs/warts.md`, Runners); the next steps are not. A first draft was reviewed against the code and narrowed ("What the first
 draft got wrong"); the review's decisions are in: agents serve a prefix of projects, protected branches by default.
 Related: `kubernetes-runner.md` (batches the server starts, its trust model), `ingest-upload-sdk.md` (runs that send
@@ -158,8 +158,10 @@ project's configuration replaced by any commit that claims the reference branch.
    time, `qa batch` only, the commit's batches, the agent's repositories and refs, `agent.setup`, runs that send
    their files. The form's states. Off unless a prefix has an agent, and only without `QABOARD_TUNING_RUNNER`.
 2. Stop, the agents' page in a project's Admin, `qa doctor --agent`.
-3. `qa optimize` (a long driver, its journal on the agent), redo, several requests at a time (each as its own
-   account or container), labels.
+3. `qa optimize` (done: a long driver; the request carries the search's configuration as text, the agent writes it
+   and keeps the journal in `<workdir>/optimize/<project, commit, label, platform>/`; the batch's token also covers
+   the iterations' batches and ends with the driver), redo, several requests at a time (each as its own account or
+   container), labels.
 4. CI dispatch: the same requests served by a CI job the server starts (`workflow_dispatch`, a GitLab pipeline)
    that runs `qa agent run --once`: the CI's isolation and branch protections, and free minutes for public
    repositories. Sweeps from the web app on a project with nothing but its CI.

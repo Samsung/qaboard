@@ -146,8 +146,6 @@ def check_request(data: dict) -> List[str]:
   _, batch_errors = selected_batches(data)
   errors += batch_errors
   errors += check_tuning_search(data.get('tuning_search') or {})
-  if (data.get('tuning_search') or {}).get('search_type') == 'optimize':
-    errors.append("Agents don't run automated tunings (`qa optimize`) yet: start it from CI or a terminal.")
   if data.get('batches_files'):
     # (the batches kept in QA-Board aren't used either: the agent says which batch it doesn't find)
     errors.append("Agents only run the batches defined in the commit's own batch files: commit the batch files you send to the repository.")
@@ -191,6 +189,11 @@ def create_request(ci_commit, batch, data: dict, user, command_id: str):
   return request
 
 
+def is_optimization(request) -> bool:
+  """An automated tuning: the agent runs `qa optimize`, which starts a batch per evaluation"""
+  return ((request.request or {}).get('tuning_search') or {}).get('search_type') == 'optimize'
+
+
 def _update_submission(request, **fields):
   """What people see of the request: the batch's submission"""
   from backend import db_session
@@ -210,7 +213,8 @@ def end(request, status: str, message: Optional[str] = None, exit_code: Optional
   request.status, request.message, request.exit_code = status, message, exit_code
   _update_submission(request, status={DONE: 'done', STOPPED: 'stopped'}.get(status, 'failed'), agent_status=status,
                      **({"error": message} if message else {}), **({"exit_code": exit_code} if exit_code is not None else {}))
-  if status != DONE:
+  # (`qa optimize` waits for its runs: nothing goes on after it)
+  if status != DONE or is_optimization(request):
     from backend import db_session
     from . import tokens as tokens_lib
     db_session.commit()
@@ -316,7 +320,9 @@ def claim(token, info: dict) -> Optional[dict]:
     _, secret = tokens_lib.mint(
       user, name=f"Batch {request.id[:8]} of {request.project_id}", scopes=['read', 'ingest'], kind='batch',
       projects=[request.project_id], expires_at=now + datetime.timedelta(days=30), idle_expiry_days=1, created_by=user,
-      actor=Actor(user), data={"command_id": request.id, "project": request.project_id, "commit": request.hexsha, "batch": label, "agent": token.name},
+      actor=Actor(user), data={"command_id": request.id, "project": request.project_id, "commit": request.hexsha, "batch": label, "agent": token.name,
+                                # `qa optimize` also writes its iterations' batches, "<label>|iter<N>" (tokens.batch_allows)
+                                **({"optimize": True} if is_optimization(request) else {})},
     )
     _update_submission(request, status='submitted', agent=token.name, agent_status=CLAIMED)
     audit('batch.claim', 'batch', request.batch_id, label, project_id=request.project_id, actor=Actor(token.user, token),
