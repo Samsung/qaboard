@@ -81,6 +81,10 @@ mlflow = [
 mcp = [
     "mcp>=2.3",
 ]
+# Previews of inputs, for servers that don't read the inputs' files (qaboard/input_previews.py): any installed Pillow does
+previews = [
+    "pillow",
+]
 # Site packages (qaboard-site-<site>, in your site directory's <site>/cli) are installed next to qaboard, not as extras:
 # uv resolves every extra, even unused ones, and the site packages' dependencies are often on private git hosts.
 

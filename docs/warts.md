@@ -260,7 +260,8 @@ Design: `docs/design/inputs-and-collections.md`.
   outputs without the ORM is seen within a minute (restores within an hour), and so are deletes in a process that
   doesn't reach Redis. Each process refreshes a project once per change: N processes, N refreshes. [S, behaviour]
 - Inputs whose database is relative (`database: tests/data`, relative to the project's qaboard.yaml folder in the
-  repository) have no thumbnail or viewer (the server reads absolute paths only); the web app says they're "in the
+  repository) have no viewer (the server reads absolute paths only), and as thumbnail the preview their runs sent
+  (`backend/input_previews.py`); the web app says they're "in the
   repository", and `qa run` warns when the commit doesn't have the input as it is (`git.input_git_state`, the run's
   `data.input_git`, a tag in the viewer's runs). Left: their identity is (database, path) across every project, and
   across commits. Two repositories' `tests/data/a.png` are one input, with one metadata (global); one path is one input
@@ -269,6 +270,13 @@ Design: `docs/design/inputs-and-collections.md`.
   `backend/input_scopes.py`); for the others, the job that splits the shared rows by the repositories that ran them
   (`docs/design/input-identity.md`, release 2), then drop the unique constraint on (database, path); and record the input's git blob id with each run (`git ls-files -s`, free) to tell when the
   content changed between two runs compared. `qa` doesn't check LFS files that weren't fetched. [M, behaviour]
+- Previews that runs send of inputs the server doesn't read (`backend/input_previews.py`, `qaboard/input_previews.py`):
+  only for files Pillow reads where the run is, when it's installed there (the server's site decoders aren't on that
+  side: a project hook, e.g. `preview(context)` in the entrypoint, would cover raw formats); a folder input has none;
+  kept in the thumbnails' cache, so the least recently shown are lost until their input runs again; never replaced
+  when the file's content changes (one per project and input, until pruned); inputs added with `qa inputs add`
+  have none before their first run. Inputs at absolute paths the server doesn't mount are still hidden by default
+  as "not on the server", preview or not. [M, behaviour]
 - Path mappings (Linux paths to Windows shares, `QABOARD_PATH_MAPPINGS`, sent in `/api/v1/config`) are one list for the
   server. Fine when everyone shares one storage; a server whose namespaces mount different storages needs them per
   namespace or project, set by their admins, with the server's as the default

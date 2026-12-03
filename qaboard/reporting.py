@@ -29,6 +29,9 @@ from . import heartbeat
 from .results import ResultsError, _request
 from .upload import SYNC_INTERVAL, Uploader
 
+# how long the end of a run waits for its input's preview to be sent
+PREVIEW_WAIT = 10
+
 
 class RunReporter:
   """
@@ -69,6 +72,7 @@ class RunReporter:
     self._finished = threading.Event()
     self._closed = False
     self._lock = threading.RLock()
+    self._preview: threading.Thread | None = None
 
   @property
   def known(self) -> bool:
@@ -96,6 +100,19 @@ class RunReporter:
       if self.beat_while_running or self._finishing:
         self._start_heartbeat()
     return self
+
+  def send_input_preview(self, answer: dict[str, Any] | None, project: str, path: str | Path | None) -> None:
+    """
+    When the server's answer to the run's start asks for a preview of its input (it doesn't read the file), makes
+    one and sends it, in a thread: the run doesn't wait (qaboard/input_previews.py). `finish()` gives it a moment.
+    """
+    wanted = (answer or {}).get('input_preview')
+    if not isinstance(wanted, dict) or not isinstance(wanted.get('input_id'), int) or path is None or self._preview is not None:
+      return
+    from . import input_previews
+    self._preview = threading.Thread(target=input_previews.send, name='qaboard-input-preview', daemon=True,
+                                     args=(self.server, project, wanted['input_id'], path, self._token))
+    self._preview.start()
 
   def reported(self) -> None:
     """The server just heard from the run, e.g. it took a request about it: no heartbeat needed for a while"""
@@ -146,6 +163,9 @@ class RunReporter:
     try:
       return self._finish(create)
     finally:
+      # the input's preview, if it's still on its way (a short run): a moment, not more
+      if self._preview is not None:
+        self._preview.join(PREVIEW_WAIT)
       self._finished.set()
 
   def _finish(self, create: Callable[[], int | None] | None) -> bool:

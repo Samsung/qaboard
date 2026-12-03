@@ -8,6 +8,8 @@ GET /api/v1/inputs/metadata-values?...&key=&search=   a key's values that contai
 POST /api/v1/inputs {project, inputs: [{database, path, metadata?}]}   adds inputs before any run (`qa inputs add`)
 GET /api/v1/inputs/<id>?project=         an input, with the project's latest runs on it, and its sidecar files
 GET /api/v1/inputs/<id>/thumbnail?project=&size=  a JPEG, 404 when no decoder reads the input, 422 when one failed on it
+                                         (for files the server doesn't read: the preview the project's runs sent)
+PUT /api/v1/inputs/<id>/preview?project=          that preview, sent by `qa` and the SDK (backend/input_previews.py)
 GET /api/v1/inputs/<id>/file?project=             the input's file, when browsers read its format
 POST /api/v1/inputs/check-files {project, filters, after?}   whether the files of the inputs that match are still there,
                                          a chunk per request (backend/input_files.py)
@@ -33,8 +35,8 @@ from ..access import can
 from ..access.policy import prefixes
 from .. import locations
 from ..audit import audit
-from .. import input_files
-from .auth import get_current_user, require_project_access, login_required
+from .. import input_files, input_previews
+from .auth import get_current_user, require_project_access, login_required, ingest_access
 from .files import readable_file
 
 
@@ -480,10 +482,13 @@ def input_thumbnail(input_id):
   from ..thumbnails import thumbnail_of, is_cached, Busy, DecodeFailed
   path, project_id, error, row = input_path(input_id)
   if error:
-    return error
+    # a file the server doesn't read (in the repository, not in the storage...): what the project's runs sent of it
+    return preview_response(input_id) or error
   try:
     stat = Path(path).stat()
   except OSError:
+    if preview := preview_response(input_id):
+      return preview
     # the inputs people scroll past are checked on the way (input_files: not when its folder is unreachable)
     reach = input_files.Reachability()
     state = input_files.file_state(str(path), str(row['database']), reach)
@@ -528,6 +533,72 @@ def input_thumbnail(input_id):
   response.headers['Cache-Control'] = 'private, max-age=86400' if is_cached(size) else 'private, max-age=604800'
   response.headers['X-Content-Type-Options'] = 'nosniff'
   return response
+
+
+def preview_response(input_id):
+  """
+  The preview that the project's runs sent of an input (backend/input_previews.py), for who reads the project and
+  sees the input from it, else None. Not the file: the file rules don't apply, the project's access does.
+  """
+  try:
+    project_id = clean_project(request.args.get('project'))
+  except CollectionError:
+    return None
+  if require_project_access(None, project_id, 'project.read'):
+    return None
+  row, _ = input_seen_from(input_id, project_id, readable_scope(project_id))
+  if row is None:
+    return None
+  size = thumbnail_size(request.args.get('size'))
+  data = input_previews.get(project_id, input_id, size)
+  if data is None:
+    return None
+  etag = hashlib.sha1(data).hexdigest()
+  response = make_response('', 304) if etag in request.if_none_match else make_response(data)
+  if response.status_code == 200:
+    response.mimetype = 'image/jpeg'
+  response.set_etag(etag)
+  # a new preview replaces it at the same URL
+  response.headers['Cache-Control'] = 'private, max-age=3600'
+  response.headers['X-Content-Type-Options'] = 'nosniff'
+  response.headers['X-QABoard-Preview'] = 'sent-by-runs'
+  return response
+
+
+@app.route("/api/v1/inputs/<int:input_id>/preview", methods=['PUT'])
+def put_input_preview(input_id):
+  """
+  A small image (JPEG, PNG, WebP) of an input whose file the server doesn't read, sent by the run's side when the
+  answer to the run's start asked for it (`input_preview`): ?project= is the run's project, which must have run on
+  the input. Kept per project, encoded again by the server. {stored}: false when it had one already.
+  """
+  try:
+    project_id = clean_project(request.args.get('project'))
+  except CollectionError as e:
+    return error_response(e)
+  if not catalog.project_exists(project_id):
+    return input_not_found(project_id)
+  # a token that can send results to the project, always: no client from before tokens sends previews
+  _, refused = ingest_access(project_id, require_token=True)
+  if refused:
+    return refused
+  if not input_previews.enabled():
+    return jsonify({"error": "This server doesn't keep previews of inputs.", "reason": "previews_off"}), 403
+  row = catalog.input_in_scope(input_id, [project_id])
+  if row is None:
+    return input_not_found(project_id)
+  if input_previews.server_reads(row['database'], row['path']):
+    return jsonify({"stored": False, "reason": "server_reads_the_file"})
+  if input_previews.exists(project_id, input_id):
+    return jsonify({"stored": False, "reason": "exists"})
+  if (request.content_length or 0) > input_previews.MAX_BYTES:
+    return jsonify({"error": f"Previews are at most {input_previews.MAX_BYTES // 1024 // 1024} MB.", "reason": "too_large"}), 413
+  data = request.stream.read(input_previews.MAX_BYTES + 1)
+  try:
+    stored = input_previews.store(project_id, input_id, data)
+  except input_previews.InvalidPreview as e:
+    return jsonify({"error": str(e), "reason": "invalid_preview"}), 400
+  return jsonify({"stored": stored})
 
 
 @app.route("/api/v1/inputs/<int:input_id>/file", methods=['GET'])

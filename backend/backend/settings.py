@@ -375,6 +375,11 @@ DEFINITIONS = {
     'server', str, env='QABOARD_INPUTS_SHARED_BY', choices=('server', 'namespace'),
     label="Inputs are shared by", group='access', docs="/docs/backend-admin/project-access#who-shares-inputs",
   ),
+  'inputs.previews': Definition(
+    "Runs send a small preview of their input when the server doesn't read its file (inputs in the repository, or in a storage the server doesn't mount), and the Inputs page shows it. Each project sees the previews its own runs sent. Kept with the thumbnails, under their size limit.",
+    True, bool, env='QABOARD_INPUT_PREVIEWS', parse_env=env_flag,
+    label="Runs send previews of inputs the server doesn't read", group='storage', docs="/docs/backend-admin/thumbnails#previews-sent-by-runs",
+  ),
   'tokens.default_lifetime_days': Definition(
     "The default lifetime of the tokens users create in the web app.",
     90, int, minimum=1, label="Default token lifetime", group='tokens', unit='days',
