@@ -625,7 +625,9 @@ Design and what isn't there: `docs/design/storage-quotas.md` §6. Known when it 
   rebuild of `storage_usage`, not at the upgrade.
 - **Usage by group reads `storage_usage` with `LIKE 'team/%'`**: no index serves it. It is cached a minute per
   process and only runs when a group has a limit; on a table of millions of rows, measure it. [S]
-- **No notification when a quota fills**, no Prometheus metric: people must look. [M]
+- **Emails when a quota fills** (`backend/quota_alerts.py`) are sent after the storage usage job only (not when a
+  running run fills it), for the 500 biggest projects and people, not for members' quotas, and to the users who
+  own a project (groups with the owner role aren't expanded). No Prometheus metric. [S]
 - **The admin page lists the 500 biggest projects and people**, without search or paging. [S]
 - **Requests aren't in Admin → Access requests' badge**: admins see them in Admin → Storage only. [S]
 - **Cost estimates are one price times bytes**: storage classes, lifecycle and egress are ignored; list prices in the

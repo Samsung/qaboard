@@ -73,3 +73,19 @@ class QuotaRequest(Base):
   decided_by_id = Column(Integer, ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
   decided_at = Column(DateTime, nullable=True)
   created_at = Column(DateTime, nullable=False, default=clock.utcnow)
+
+
+class QuotaAlert(Base):
+  """
+  A storage quota that is nearly full or full, and that we emailed about (backend/quota_alerts.py): a row while it
+  stays at that level, so that the email is sent once.
+  """
+  __tablename__ = 'quota_alerts'
+  # project, user or group, with the project id, the user name or the group (`team/`, `*`)
+  subject = Column(String(), primary_key=True)
+  subject_id = Column(String(), primary_key=True)
+  # server or bucket
+  place = Column(String(), primary_key=True)
+  # warning or full
+  level = Column(String(), nullable=False)
+  sent_at = Column(DateTime, nullable=False)

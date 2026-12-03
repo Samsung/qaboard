@@ -73,6 +73,19 @@ save in a storage shared with the server never ask: they are counted and shown o
 storage's own quotas stop them.
 :::
 
+## Emails when a quota fills {/* #emails */}
+QA-Board emails those who can act when a quota is nearly full (80% by default, `storage.quota_warn_at`), and again
+when it is full:
+
+- a project's quota: the project's owners;
+- a person's quota: that person;
+- the quota of a group of projects, or of all projects: its owners, else the administrators. Projects without
+  owners write to the administrators too.
+
+One email per level: it comes again only after the usage went back under it. Quotas are checked each time the
+storage usage is computed (**Admin → Storage → Schedules**). It needs [emails](/docs/deploy#emails); turn it off with
+`storage.quota_emails`. The limits of a person in one project send no email: they show in the web app.
+
 ## Costs {/* #costs */}
 Set **Storage price, per TB per month** (and the currency) in **Admin → Settings** to show what projects' files cost
 per month, next to their quotas. Buckets that projects connect have their own price, in the bucket's settings.
@@ -84,7 +97,8 @@ them through their API, and a bill also depends on storage classes, discounts, r
 | Setting | Environment variable | Default | |
 |---|---|---|---|
 | `storage.quota_mode` | `QABOARD_STORAGE_QUOTA_MODE` | `report` | `report`: show who is over, refuse nothing. `enforce`: refuse files over a limit |
-| `storage.quota_warn_at` | `QABOARD_STORAGE_QUOTA_WARN_AT` | `80` % | From how full a quota is shown as nearly full |
+| `storage.quota_warn_at` | `QABOARD_STORAGE_QUOTA_WARN_AT` | `80` % | From how full a quota is shown as nearly full, and emailed about |
+| `storage.quota_emails` | `QABOARD_STORAGE_QUOTA_EMAILS` | `true` | [Emails](#emails) when a quota is nearly full, then full |
 | `storage.price_per_tb_month` | `QABOARD_STORAGE_PRICE_PER_TB_MONTH` | none | For cost estimates |
 | `storage.currency` | `QABOARD_STORAGE_CURRENCY` | `USD` | Shown next to cost estimates |
 

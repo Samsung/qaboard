@@ -644,6 +644,11 @@ DEFINITIONS = {
     'report', str, env='QABOARD_STORAGE_QUOTA_MODE', choices=('report', 'enforce'),
     label="Storage quotas", group='storage', docs="/docs/backend-admin/storage-quotas",
   ),
+  'storage.quota_emails': Definition(
+    "Email those who can act when a storage quota is nearly full (storage.quota_warn_at), and when it is full: a project's owners for its quota, each person for their own, the owners of a group of projects for its quota, else the admins. Once per level, after each computation of the storage usage. Needs emails (Admin → Settings → Email).",
+    True, bool, env='QABOARD_STORAGE_QUOTA_EMAILS', parse_env=env_flag,
+    label="Email when a storage quota fills", group='storage', docs="/docs/backend-admin/storage-quotas#emails",
+  ),
   'storage.quota_warn_at': Definition(
     "From how full a storage quota is shown as nearly full, to those it limits and those who can raise it.",
     80, int, env='QABOARD_STORAGE_QUOTA_WARN_AT', parse_env=lambda v: max(1, min(100, round(float(v)))), minimum=1, maximum=100,
