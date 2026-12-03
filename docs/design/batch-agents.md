@@ -172,7 +172,7 @@ project's configuration replaced by any commit that claims the reference branch.
 4. CI dispatch: the same requests served by a CI job the server starts (`workflow_dispatch`, a GitLab pipeline)
    that runs `qa agent run --once`: the CI's isolation and branch protections, and free minutes for public
    repositories. Sweeps from the web app on a project with nothing but its CI.
-   Done for GitHub Actions (`backend/agent_dispatch.py`): the workflow is set on the server by the project's (or a
+   Done for GitHub Actions and GitLab CI (a pipeline trigger token, one variable `QABOARD_AGENT=1`) (`backend/agent_dispatch.py`): the workflow is set on the server by the project's (or a
    folder's) owners, not read from qaboard.yaml (the project's configuration follows whoever claims the reference
    branch: `docs/warts.md`), with a token of theirs (encrypted) or the server's own (`actions.ci_jobs`). It is
    started only when no agent is online, without inputs: the job claims like any agent, so the CI learns nothing

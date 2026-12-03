@@ -22,6 +22,7 @@ import { Loading, QueryError } from "../components/states";
 import { RequestMessage } from "../admin/AccessRequests";
 import { SubjectPicker } from "./SubjectPicker";
 import { ServiceAccounts } from "./ServiceAccounts";
+import { Agents } from "./Agents";
 import { isNoAccessError } from "./NoProjectAccess";
 import {
   roles, roleLabel, roleRank, role_options, RoleTag, visibilities, visibilityLabel, visibilityIcon, visibilityDescription,
@@ -499,6 +500,7 @@ const ProjectAccess = ({ project }) => {
         <Members access={data} onAdd={() => setAdding(true)}/>
         <AddMemberDialog access={data} isOpen={adding} onClose={() => setAdding(false)}/>
         <ServiceAccounts project={project}/>
+        <Agents project={project}/>
       </>
       : <>
         <Owners owners={data.owners}/>

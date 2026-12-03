@@ -1483,7 +1483,7 @@ def check_agent_request(project_id, data):
     online = [a['name'] for a in agents.serving(project_id) if a['online'] and agents.named(data.get('run_on')) in (None, a['name'])]
     warnings = [f"An agent of the project runs it ({', '.join(online[:3])}), from its own copy of the repository: the batches are the commit's."] if online else []
     if not online and not errors and (ci := agent_dispatch.available(project_id)):
-        warnings = [f"A CI job runs it: QA-Board starts the workflow {ci['workflow']} of {ci['repo']}, which takes the time a job takes to start there. The batches are the commit's."]
+        warnings = [f"A CI job runs it: QA-Board starts {ci['label']}, which takes the time a job takes to start there. The batches are the commit's."]
     return {"errors": errors, "warnings": warnings, "artifacts": {"ok": True}, "batches": names, "definitions": [], "agents": online}
 
 
@@ -1529,8 +1529,7 @@ def start_with_agent(ci_commit, data, user):
             agents.end(batch_request, agents.FAILED, problem)
             db_session.commit()
             return jsonify({"error": problem, "errors": [problem], "warnings": []}), 502
-        ci = agent_dispatch.describe(agent_dispatch.for_project(ci_commit.project_id))
-        workflow = f"{ci['workflow']} of {ci['repo']}"
+        workflow = agent_dispatch.label(agent_dispatch.for_project(ci_commit.project_id))
         batch_request.request = {**batch_request.request, "dispatched": workflow}
         agents._update_submission(batch_request, dispatched=workflow)
         db_session.commit()

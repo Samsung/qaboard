@@ -137,6 +137,32 @@ class TestLocalPath(unittest.TestCase):
     self.server.served[f"{self.url}/checkpoints/last.pt"] = b'newer'
     self.assertEqual(self.local_path('checkpoints/last.pt', run=run).read_bytes(), b'newer')
 
+  def test_processes_that_ask_at_once_fetch_it_once(self):
+    import threading
+    started, release = threading.Event(), threading.Event()
+    fetch = run_files.fetch_file
+    fetched = []
+
+    def slow_fetch(*args, **kwargs):
+      fetched.append(args[2])
+      started.set()
+      release.wait(10)
+      return fetch(*args, **kwargs)
+    results = []
+    with mock.patch.object(run_files, 'fetch_file', slow_fetch):
+      threads = [threading.Thread(target=lambda: results.append(self.local_path('checkpoints/last.pt'))) for _ in range(3)]
+      for thread in threads:
+        thread.start()
+      self.assertTrue(started.wait(10))
+      release.set()
+      for thread in threads:
+        thread.join(20)
+    self.assertEqual(len(set(results)), 1)
+    self.assertEqual(results[0].read_bytes(), b'weights')
+    self.assertEqual(fetched, ['checkpoints/last.pt'])
+    # nothing is left next to it
+    self.assertEqual([p.name for p in results[0].parent.iterdir()], ['last.pt'])
+
   def test_no_such_file(self):
     with self.assertRaisesRegex(FileNotFoundError, 'has no such file'):
       self.local_path('missing.bin')

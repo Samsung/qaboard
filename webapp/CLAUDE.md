@@ -97,6 +97,8 @@ lazily, and their CSS doesn't leak. Don't import the app from them.
 - **Logged media**: reads the index `qaboard/media.py` writes (*media.jsonl*, *media/*). Design: `docs/design/logged-media.md`.
 - **Metrics Table / Diff**: `components/tables.jsx`, `components/metricsTable/`.
 - **Local changes** of a run: `components/LocalChanges/`.
+- **Agents** of a project (`qa agent run`) and the CI workflow that runs batches when none runs: `access/Agents.jsx`, on
+  the Access page; the tuning form's **Run on** reads them with `agents.js`.
 - **File types** the viewers recognize: `viewers/fileTypes.js`.
 
 ## Release notes ("What's new")

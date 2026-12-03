@@ -74,6 +74,9 @@ qa agent run --repos 'github.com/acme/*'
 
 `--repos` lists the repositories whose code the agent runs, as `host/path` with wildcards. Repeat it for several.
 
+The project's **Access** page lists its agents under **Agents**: whether each is running, which repositories and
+branches it runs, and the latest batches asked of them.
+
 Anyone who may start batches in the project can now run one on a pushed commit: from the commit's
 **Run Tests / Tuning** page, which says that an agent runs it, or from their own terminal:
 
@@ -116,7 +119,7 @@ No machine to keep running: your CI can be the agent. When someone starts a batc
 online, QA-Board starts a workflow of your repository, whose job runs `qa agent run --once`: it asks for the batch,
 runs it and ends. You get your CI's isolation, secrets and logs, at the price of the time a job takes to start.
 
-GitHub Actions only for now.
+With GitHub Actions (below) or [GitLab CI](#gitlab).
 
 **1. Add the workflow** to the repository's default branch:
 
@@ -147,20 +150,27 @@ runs need before it (a toolchain, data), and `--refs`/`--all-branches` like for 
 **2. Give it an agent's token**: create one ([above](#1-create-the-agents-token)) and save it as the repository's
 secret `QABOARD_AGENT_TOKEN`.
 
-**3. Tell QA-Board which workflow to start**, as an owner of the project (or of a folder, for all its projects),
-with a GitHub token that can start it: a fine-grained token for that repository alone, with the *Actions: read and
-write* permission.
+**3. Tell QA-Board which workflow to start**: on the project's **Access** page, as one of its owners, under
+**Agents** → **Run batches in your CI**, click **Set a workflow**. Give the repository, the workflow's file name, and
+a GitHub token that can start it: a fine-grained token for that repository alone, with the *Actions: read and write*
+permission.
+
+<details>
+<summary>For all the projects of a folder, or from a script</summary>
 
 ```bash
-curl -X PUT "$QABOARD_URL/api/v1/agents/dispatch?project=acme/app" -b cookies.txt \
+curl -X PUT "$QABOARD_URL/api/v1/agents/dispatch?project=acme" -b cookies.txt \
      -H 'Content-Type: application/json' \
      -d '{"repo": "acme/app", "workflow": "qaboard-agent.yml", "token": "github_pat_..."}'
 # {"dispatch": {"repo": "acme/app", "workflow": "qaboard-agent.yml", "ref": "main", "token": "project", ...}}
 ```
 
+`DELETE` on the same address removes it; `GET` shows it. A project's own workflow replaces its folder's.
+</details>
+
 QA-Board checks with GitHub that the workflow is there before saving. The token is kept encrypted, is never shown
-again, and is only sent to GitHub's API. `ref` (default: the repository's default branch) is the branch whose
-workflow file is used. `DELETE` on the same address removes it; `GET` shows it.
+again, and is only sent to GitHub's API. The branch (default: the repository's default branch) is the one whose
+workflow file is used.
 
 Then **Run Tests / Tuning** and `qa batch --commit` say that a CI job runs the batch, and start it:
 
@@ -171,10 +181,37 @@ Then **Run Tests / Tuning** and `qa batch --commit` say that a CI job runs the b
   batch (it failed before, the secret is missing), the batch expires after 15 minutes with a pointer to your CI.
 - Each start is in the [audit log](/docs/backend-admin/audit-log) (*Started the CI workflow that runs a batch*).
 
+### With GitLab CI {/* #gitlab */}
+QA-Board starts a pipeline on a branch, with the variable `QABOARD_AGENT=1`. Add a job that runs for those
+pipelines, and keep your other jobs out of them:
+
+```yaml title=".gitlab-ci.yml"
+qaboard-agent:
+  rules:
+    - if: $QABOARD_AGENT == "1"
+  script:
+    - pip install qaboard
+    - qa agent run --once --repos "$CI_SERVER_HOST/$CI_PROJECT_PATH" --clone-url "https://gitlab-ci-token:${CI_JOB_TOKEN}@${CI_SERVER_HOST}/{path}.git"
+  variables:
+    QABOARD_URL: https://qaboard.example.com
+    # QABOARD_AGENT_TOKEN: a masked CI/CD variable of the project, with an agent's token
+
+# your other jobs: not in the pipelines QA-Board starts
+build:
+  rules:
+    - if: $QABOARD_AGENT != "1"
+```
+
+Then, on the project's **Access** page → **Agents** → **Set a workflow**, choose **GitLab CI** and give the
+project's path, the branch, and a **pipeline trigger token** (GitLab: *Settings → CI/CD → Pipeline trigger tokens*).
+A trigger token only starts pipelines of its project. QA-Board can't check it when you save: the first batch does,
+and says what GitLab answered. GitLab hosts other than gitlab.com work when the server's administrators added them
+to its git hosts.
+
 <details>
 <summary>Without a token of your own, on a server your organization runs</summary>
 
-When the server's administrators gave it a token for your GitHub host and let it
+For GitHub: when the server's administrators gave it a token for your GitHub host and let it
 [start CI jobs](/docs/backend-admin/server-actions), leave `token` out: QA-Board uses the server's. GitHub
 Enterprise hosts work when the administrators added them to the server's git hosts (`"host": "https://github.acme.com"`).
 </details>
