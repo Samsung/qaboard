@@ -200,7 +200,8 @@ run-centric page, screenshots for the docs, gaps against experiment trackers): `
 ## Inputs and collections (`backend/input_catalog.py`, `qa inputs add`, November 2026)
 Design: `docs/design/inputs-and-collections.md`.
 
-- Input metadata is global (`test_inputs.data.metadata`, shared by every project): `POST /inputs` (`qa inputs add`,
+- Input metadata is shared by the projects of the input's scope (`test_inputs.data.metadata`; every project of the
+  server unless `inputs.shared_by: namespace`, `backend/input_scopes.py`): `POST /inputs` (`qa inputs add`,
   `qaboard.inputs.add(metadata=)`) merges what it's sent, so a developer of one project can change the metadata other
   projects see for an input they share, until their next run sends its own (runs replace it, `api/outputs.py`). It is
   audited (`input.add`, `with_metadata`). Per-project metadata, or only adding keys, when metadata becomes filters.
@@ -264,9 +265,9 @@ Design: `docs/design/inputs-and-collections.md`.
   `data.input_git`, a tag in the viewer's runs). Left: their identity is (database, path) across every project, and
   across commits. Two repositories' `tests/data/a.png` are one input, with one metadata (global); one path is one input
   at every commit, whatever its content then, so runs compared across commits may have run on different files.
-  Fix: name relative inputs by their project (a `database` like `repo:<project>/tests/data`, or a project column in
-  the unique key), with a migration that splits the shared rows by the projects that ran them, and collections'
-  members with them; and record the input's git blob id with each run (`git ls-files -s`, free) to tell when the
+  Fix: servers with `inputs.shared_by: namespace` already keep them per repository (`test_inputs.scope`,
+  `backend/input_scopes.py`); for the others, the job that splits the shared rows by the repositories that ran them
+  (`docs/design/input-identity.md`, release 2), then drop the unique constraint on (database, path); and record the input's git blob id with each run (`git ls-files -s`, free) to tell when the
   content changed between two runs compared. `qa` doesn't check LFS files that weren't fetched. [M, behaviour]
 - Path mappings (Linux paths to Windows shares, `QABOARD_PATH_MAPPINGS`, sent in `/api/v1/config`) are one list for the
   server. Fine when everyone shares one storage; a server whose namespaces mount different storages needs them per

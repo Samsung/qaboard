@@ -67,6 +67,8 @@ not `"800"`) to get ranges and histograms.
 
 :::caution
 An input's metadata is shared by every project that uses the input, and a run's metadata replaces what was there.
+Servers whose namespaces belong to different organizations can keep inputs per namespace
+([who shares inputs](/docs/backend-admin/project-access#who-shares-inputs)).
 Keep one source of truth, your `metadata()` or your registration script, not both.
 :::
 

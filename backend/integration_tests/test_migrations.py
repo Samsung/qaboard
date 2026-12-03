@@ -351,3 +351,33 @@ def test_input_metadata_is_backfilled_and_kept(alembic):
   assert rows() == [('d.png', 'camera', 'A', 2)]
   alembic('upgrade', 'head')
   assert [r[:2] for r in rows()] == [('a.png', 'iso'), ('a.png', 'mode'), ('b.png', 'iso'), ('c.png', 'iso'), ('d.png', 'camera')]
+
+
+def test_inputs_get_a_scope(alembic):
+  """d6f8b0c2e4a7: inputs are unique per (scope, database, path); those that exist are shared by the server"""
+  from sqlalchemy.exc import IntegrityError
+  from backend import input_scopes
+  # as before the migration: tests of inputs with scopes dropped the constraint (input_scopes.ensure_scoped_uniqueness),
+  # which is checked again by the next one
+  sql('ALTER TABLE test_inputs DROP CONSTRAINT IF EXISTS "_database_path"')
+  sql('ALTER TABLE test_inputs ADD CONSTRAINT "_database_path" UNIQUE (database, path)')
+  input_scopes._checked.clear()
+  alembic('downgrade', 'c4e6a8b0d2f4')
+  assert 'scope' not in {r[0] for r in sql("SELECT column_name FROM information_schema.columns WHERE table_name = 'test_inputs'")}
+  sql("INSERT INTO test_inputs (database, path, data) VALUES ('/d', 'a.png', '{}')")
+  alembic('upgrade', 'head')
+  assert sql("SELECT scope, database, path FROM test_inputs") == [('', '/d', 'a.png')]
+  with pytest.raises(IntegrityError):
+    sql("INSERT INTO test_inputs (scope, database, path, data) VALUES ('', '/d', 'a.png', '{}')")
+  # the code of the previous version still finds its constraint
+  sql("INSERT INTO test_inputs (database, path, data) VALUES ('/d', 'a.png', '{}') ON CONFLICT (database, path) DO NOTHING")
+  # it runs again
+  alembic('stamp', 'c4e6a8b0d2f4')
+  alembic('upgrade', 'head')
+  assert sql("SELECT count(*) FROM test_inputs") == [(1,)]
+  # a first input with a scope drops the constraint
+  from backend.database import db_session
+  input_scopes.ensure_scoped_uniqueness(db_session)
+  db_session.commit()
+  sql("INSERT INTO test_inputs (scope, database, path, data) VALUES ('ns/acme', '/d', 'a.png', '{}'), ('ns/other', '/d', 'a.png', '{}')")
+  sql("TRUNCATE test_inputs CASCADE")

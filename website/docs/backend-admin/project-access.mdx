@@ -174,6 +174,22 @@ the users waiting for an account, and decide them there. The requester gets an e
   Sub-projects share their repository's folders: reading them needs access to every non-public project stored there.
 - **Milestones**: saving or editing shared ones needs the developer role; favorites only need to see the project.
 
+## Who shares inputs {/* #who-shares-inputs */}
+An input is a file that runs use, with its metadata and the list of its runs. By default every project that names
+the same path shares the input: right when the server and its projects share one storage, where one path is one file.
+
+On a server whose namespaces belong to different organizations, set **Admin → Settings → Projects and access →
+Inputs are shared by** to `namespace` (`inputs.shared_by`, `QABOARD_INPUTS_SHARED_BY`):
+
+- an input, its metadata and its runs belong to the projects of one namespace (`acme/app` and `acme/lib`, not
+  `other/app`), even when another namespace names the same path;
+- inputs in a repository (a relative `inputs.database`, like `tests/data`) belong to that repository's projects:
+  the project at its root and its sub-projects;
+- results always need a token, whatever `ingest.auth` says: without one, anyone could send results as any project.
+
+Choose it when you set up the server: it can't change once the server has inputs. Nothing changes in the web app
+or in `qa`.
+
 ## The YAML file
 `QABOARD_LOGIN_RESTRICTED_YAML` keeps working. Its `projects:` become private projects whose matching users are
 developers, on top of their grants. Its `login:` rules still decide who can sign in, and `paths:` which folders

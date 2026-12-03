@@ -171,6 +171,7 @@ write to. Runs that send their files to the server can't get around it.
 | Setting | Environment variable | Default | What it does |
 |---|---|---|---|
 | `ingest.auth` | `QABOARD_INGEST_AUTH` | `token` | How runs, batches and commits sent by `qa` are authenticated: "off" accepts anonymous results (they're marked unverified), "warn" also warns the senders, "token" requires a token with the ingest scope (the default). |
+| `inputs.shared_by` | `QABOARD_INPUTS_SHARED_BY` | `server` | Who shares an input (a file runs use), its metadata and the list of its runs: "server", every project that names the same path (the default: one storage that everyone shares); "namespace", the projects of a namespace only, for servers whose namespaces belong to different organizations. Inputs in a repository are then their repository's. With "namespace", results always need a token. Choose when you set up a server: it can't change once the server has inputs. |
 | `tokens.default_lifetime_days` |  | `90` days | The default lifetime of the tokens users create in the web app. |
 | `tokens.max_lifetime_days` |  | `365` | The longest lifetime users may choose for their tokens: tokens without an expiry date can't be created. |
 | `tokens.cli_idle_expiry_days` |  | `180` days | Tokens created by `qa auth login` expire after this many days without being used. |

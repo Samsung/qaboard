@@ -16,7 +16,7 @@ from ..models import Export, Output, TestInput, StorageScanEntry, Batch
 from ..storage import check_storage_path
 from ..fs_utils import rmtree, rm_empty_parents
 from qaboard.attempts import split as split_attempt, latest_attempt
-from .. import locations, storage_usage, accounts
+from .. import input_scopes, locations, storage_usage, accounts
 from ..input_catalog import record_run_in_savepoint
 from . import params as p
 from .common import quiet
@@ -205,9 +205,13 @@ class ImportRuns:
       metrics = read_json(Path(path) / 'metrics.json') or {}
       size = sum(f.get('st_size', 0) for f in manifest.values() if isinstance(f, dict)) if isinstance(manifest, dict) else entry.bytes
       database = str(run_info.get('database') or '/')
-      test_input = TestInput.query.filter(TestInput.database == database, TestInput.path == str(run_info['input_path'])).one_or_none()
+      project_id = getattr(getattr(batch, 'ci_commit', None), 'project_id', None)
+      scope = input_scopes.scope_of(project_id, database) if project_id else input_scopes.SERVER
+      if scope:
+        input_scopes.ensure_scoped_uniqueness(db_session)
+      test_input = TestInput.query.filter(TestInput.scope == scope, TestInput.database == database, TestInput.path == str(run_info['input_path'])).one_or_none()
       if test_input is None:
-        test_input = TestInput(database, run_info['input_path'])
+        test_input = TestInput(database, run_info['input_path'], scope=scope)
         db_session.add(test_input)
       output = Output(
         batch_id=batch_id, test_input=test_input, platform=run_info.get('platform') or 'linux',
@@ -220,7 +224,6 @@ class ImportRuns:
       )
       db_session.add(output)
       # the project's Inputs tab lists the input, like for runs `qa` sends (api/outputs.py): never fails the import
-      project_id = getattr(getattr(batch, 'ci_commit', None), 'project_id', None)
       if project_id:
         db_session.flush() # a new input gets its id
         record_run_in_savepoint(db_session, test_input.id, project_id, new_output=True, now=output.created_date)

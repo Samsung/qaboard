@@ -1079,25 +1079,26 @@ def input_refs_after(projects: Sequence[str], filters: InputFilters, after: int 
 # Adding inputs before any run (api/inputs.py add_inputs): `qa inputs add`, qaboard.inputs.add()
 
 ADD_TEST_INPUTS = """
-  INSERT INTO test_inputs (database, path, data)
-  SELECT t.database, t.path, '{}' FROM unnest(CAST(:databases AS text[]), CAST(:paths AS text[])) AS t(database, path)
-  ON CONFLICT (database, path) DO NOTHING
+  INSERT INTO test_inputs (scope, database, path, data)
+  SELECT t.scope, t.database, t.path, '{}' FROM unnest(CAST(:scopes AS text[]), CAST(:databases AS text[]), CAST(:paths AS text[])) AS t(scope, database, path)
+  ON CONFLICT (scope, database, path) DO NOTHING
 """
 # metadata given when adding is merged into data.metadata, where runs write theirs (qaboard.yaml inputs.metadata; a
-# run that sends its own replaces it, api/outputs.py). Inputs are shared by every project: see docs/warts.md.
+# run that sends its own replaces it, api/outputs.py). Inputs are shared by the projects of their scope
+# (input_scopes.py): every project of the server by default, see docs/warts.md.
 MERGE_METADATA = """
   UPDATE test_inputs ti SET data = (
     coalesce(ti.data::jsonb, '{}'::jsonb)
     || jsonb_build_object('metadata', coalesce(ti.data::jsonb -> 'metadata', '{}'::jsonb) || t.metadata::jsonb)
   )::json
-  FROM unnest(CAST(:databases AS text[]), CAST(:paths AS text[]), CAST(:metadatas AS text[])) AS t(database, path, metadata)
-  WHERE ti.database = t.database AND ti.path = t.path AND t.metadata IS NOT NULL
+  FROM unnest(CAST(:scopes AS text[]), CAST(:databases AS text[]), CAST(:paths AS text[]), CAST(:metadatas AS text[])) AS t(scope, database, path, metadata)
+  WHERE ti.scope = t.scope AND ti.database = t.database AND ti.path = t.path AND t.metadata IS NOT NULL
 """
 ADD_INPUT_PROJECTS = """
   INSERT INTO input_projects (test_input_id, project_id, first_run_at, last_run_at, runs)
   SELECT ti.id, :project, :now, :now, 0
-  FROM unnest(CAST(:databases AS text[]), CAST(:paths AS text[])) AS t(database, path)
-  JOIN test_inputs ti ON ti.database = t.database AND ti.path = t.path
+  FROM unnest(CAST(:scopes AS text[]), CAST(:databases AS text[]), CAST(:paths AS text[])) AS t(scope, database, path)
+  JOIN test_inputs ti ON ti.scope = t.scope AND ti.database = t.database AND ti.path = t.path
   ON CONFLICT (test_input_id, project_id) DO NOTHING
   RETURNING test_input_id
 """
@@ -1112,18 +1113,30 @@ def add_inputs(project_id: str, inputs: Sequence[dict], now: Optional[datetime.d
   if not inputs:
     return []
   import json
+  from . import input_scopes
+  # one lookup per kind of database (in the repository or not), not per input
+  scopes: Dict[bool, str] = {}
+  def scope_for(database):
+    relative = input_scopes.is_relative(database)
+    if relative not in scopes:
+      scopes[relative] = input_scopes.scope_of(project_id, database)
+    return scopes[relative]
   params = {
     "project": project_id, "now": now or utcnow(),
     "databases": [i['database'] for i in inputs], "paths": [i['path'] for i in inputs],
+    "scopes": [scope_for(i['database']) for i in inputs],
     "metadatas": [json.dumps(i['metadata']) if i.get('metadata') else None for i in inputs],
   }
+  if any(params['scopes']):
+    from .database import db_session
+    input_scopes.ensure_scoped_uniqueness(db_session)
   execute(ADD_TEST_INPUTS, params)
   if any(m is not None for m in params['metadatas']):
     execute(MERGE_METADATA, params)
   new = {row['test_input_id'] for row in rows_of(ADD_INPUT_PROJECTS, params)}
   rows = rows_of("""
-    SELECT ti.id, ti.database, ti.path FROM unnest(CAST(:databases AS text[]), CAST(:paths AS text[])) WITH ORDINALITY AS t(database, path, position)
-    JOIN test_inputs ti ON ti.database = t.database AND ti.path = t.path ORDER BY t.position
+    SELECT ti.id, ti.database, ti.path FROM unnest(CAST(:scopes AS text[]), CAST(:databases AS text[]), CAST(:paths AS text[])) WITH ORDINALITY AS t(scope, database, path, position)
+    JOIN test_inputs ti ON ti.scope = t.scope AND ti.database = t.database AND ti.path = t.path ORDER BY t.position
   """, params)
   return [{**row, "new": row['id'] in new} for row in rows]
 

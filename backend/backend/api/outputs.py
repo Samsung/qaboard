@@ -22,7 +22,7 @@ from backend import app, db_session
 from ..models import TestInput, CiCommit, Output
 from ..origins import run_origin, run_user, claim_batch
 from ..storage import check_storage_path, UnsafePathError, shared_folders, NO_SHARED_FOLDERS
-from .. import buckets, bucket_files, heartbeats, local_changes, locations, quotas, uploads, tokens
+from .. import buckets, bucket_files, heartbeats, input_scopes, local_changes, locations, quotas, uploads, tokens
 from ..metrics_definitions import MAX_KEY_LENGTH, FORBIDDEN_KEYS
 from ..redo import redo_response
 from ..metrics_definitions import save_metrics_definitions
@@ -944,6 +944,7 @@ def new_output_webhook():
     path=test_input_path,
     database=data['database'],
     autocommit=True,
+    scope=input_scopes.scope_of(ci_commit.project_id, data['database']),
   )
   # A run on it: its file is back (the Inputs page hid it, backend/input_files.py). A write only when it was marked
   input_file_back = test_input.file_missing_since is not None
