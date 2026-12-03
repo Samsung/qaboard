@@ -23,7 +23,7 @@ On the detector's `quant/int8` branch, the commit that calibrates int8 with perc
 
 1. On the commit page, select **Run Tests / Tuning** in the sidebar, under **Tuning**.
 2. Under **1 Choose the tests**, click the field and type the batch to run, `quant-search`: the list narrows as you type, and Enter adds the best match. Below the field, the form says what it runs: **2 tests**. Click that line to list them, with their inputs and configurations. Add several batches to run them together.
-3. If the form lists **platforms** (like Linux and Android), pick the one to run on.
+3. If the form lists **platforms** (like Linux and Android), pick the one to run on. If it has a **Run on** field, your project also has [agents](/docs/backend-admin/agents#other-sites) on other machines, e.g. another site's cluster: choose one to run the batch there, from that site's copy of the code and data.
 4. Under **2 Set the parameters**, keep **Choose the values**. Click **Add a parameter**, name it `score_threshold`, and type the values to try, `0.2, 0.3`, then Enter. Do the same for `nms_iou` with `0.5, 0.7`: the table says **4 combinations**. To run the tests with the commit's own settings, add no parameter.
 5. Check the total in the bar at the bottom of the screen, which stays in view as you scroll: **8 runs** (2 tests × 4 combinations). A step's number turns into a tick once it has what it needs, and the bar says what's still missing.
 6. Under **3 Name the results**, in **Batch label**, name the new batch, e.g. `int8-nms`, or take the name the form suggests. Its runs stay apart from the CI's. Click **Start 8 runs**.

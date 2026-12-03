@@ -74,6 +74,9 @@ qa agent run --repos 'github.com/acme/*'
 
 `--repos` lists the repositories whose code the agent runs, as `host/path` with wildcards. Repeat it for several.
 
+The project's **Access** page lists its agents under **Agents**: whether each is running, which repositories and
+branches it runs, and the latest batches asked of them.
+
 Anyone who may start batches in the project can now run one on a pushed commit: from the commit's
 **Run Tests / Tuning** page, which says that an agent runs it, or from their own terminal:
 
@@ -147,20 +150,27 @@ runs need before it (a toolchain, data), and `--refs`/`--all-branches` like for 
 **2. Give it an agent's token**: create one ([above](#1-create-the-agents-token)) and save it as the repository's
 secret `QABOARD_AGENT_TOKEN`.
 
-**3. Tell QA-Board which workflow to start**, as an owner of the project (or of a folder, for all its projects),
-with a GitHub token that can start it: a fine-grained token for that repository alone, with the *Actions: read and
-write* permission.
+**3. Tell QA-Board which workflow to start**: on the project's **Access** page, as one of its owners, under
+**Agents** → **Run batches in your CI**, click **Set a workflow**. Give the repository, the workflow's file name, and
+a GitHub token that can start it: a fine-grained token for that repository alone, with the *Actions: read and write*
+permission.
+
+<details>
+<summary>For all the projects of a folder, or from a script</summary>
 
 ```bash
-curl -X PUT "$QABOARD_URL/api/v1/agents/dispatch?project=acme/app" -b cookies.txt \
+curl -X PUT "$QABOARD_URL/api/v1/agents/dispatch?project=acme" -b cookies.txt \
      -H 'Content-Type: application/json' \
      -d '{"repo": "acme/app", "workflow": "qaboard-agent.yml", "token": "github_pat_..."}'
 # {"dispatch": {"repo": "acme/app", "workflow": "qaboard-agent.yml", "ref": "main", "token": "project", ...}}
 ```
 
+`DELETE` on the same address removes it; `GET` shows it. A project's own workflow replaces its folder's.
+</details>
+
 QA-Board checks with GitHub that the workflow is there before saving. The token is kept encrypted, is never shown
-again, and is only sent to GitHub's API. `ref` (default: the repository's default branch) is the branch whose
-workflow file is used. `DELETE` on the same address removes it; `GET` shows it.
+again, and is only sent to GitHub's API. The branch (default: the repository's default branch) is the one whose
+workflow file is used.
 
 Then **Run Tests / Tuning** and `qa batch --commit` say that a CI job runs the batch, and start it:
 
