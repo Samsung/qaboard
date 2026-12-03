@@ -87,6 +87,11 @@ starts a process, a Celery task or an HTTP request is listed there: in `GATES` w
 `tests/test_server_actions.py` reads the code and fails on a new one that isn't listed. Docs:
 `website/docs/backend-admin/server-actions.mdx`.
 
+## Limits
+`backend/limits.py`: what admins cap per project and namespace (`limits.*` settings, off by default): new runs per
+day (counted in Redis, refused with 429 `rate_limited` where runs are created), projects per namespace
+(`projects.check_create`). Storage: `quotas.py`. Requests per client: nginx.
+
 ## Other
 - Sign-in (`backend/sign_in/`): local, LDAP, SAML and OpenID Connect providers.
 - Background jobs (deletes, cleanups, schedules, storage usage): `backend/jobs/`, a queue in the database run by

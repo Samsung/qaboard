@@ -22,7 +22,7 @@ from backend import app, db_session
 from ..models import TestInput, CiCommit, Output
 from ..origins import run_origin, run_user, claim_batch
 from ..storage import check_storage_path, UnsafePathError, shared_folders, NO_SHARED_FOLDERS
-from .. import buckets, bucket_files, heartbeats, input_previews, input_scopes, local_changes, locations, quotas, uploads, tokens
+from .. import buckets, bucket_files, heartbeats, input_previews, input_scopes, limits, local_changes, locations, quotas, uploads, tokens
 from ..metrics_definitions import MAX_KEY_LENGTH, FORBIDDEN_KEYS
 from ..redo import redo_response
 from ..metrics_definitions import save_metrics_definitions
@@ -981,6 +981,10 @@ def new_output_webhook():
     return jsonify({"error": "This run's files were sent to the server with a token: send it with a token too.", "reason": "ingest_token_required"}), 403
   # not saved yet: a new run of the input (input_projects counts them)
   is_new_output = getattr(output, "id", None) is None
+  # the most runs a project creates per day, when admins set one (backend/limits.py)
+  if is_new_output and (refused := limits.new_run_refusal(ci_commit.project_id)):
+    db_session.rollback()
+    return refused
   output.output_type = data.get('input_type', '')
   # where the files the server doesn't keep go: the project's bucket, if it connected one (backend/buckets.py)
   storage_url = None

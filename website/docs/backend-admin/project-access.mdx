@@ -174,6 +174,18 @@ the users waiting for an account, and decide them there. The requester gets an e
   Sub-projects share their repository's folders: reading them needs access to every non-public project stored there.
 - **Milestones**: saving or editing shared ones needs the developer role; favorites only need to see the project.
 
+## Limits {/* #limits */}
+Servers open to many teams can cap what each creates, in **Admin → Settings → Projects and access**. Both are off
+by default (`0`):
+
+- **New runs per project and day** (`limits.runs_per_day`, `QABOARD_LIMIT_RUNS_PER_DAY`): beyond, new runs are
+  refused until the next day (UTC), and `qa` says so once. Runs that exist are still updated: a batch that started
+  finishes. The server's processes count together through Redis; without it each counts on its own.
+- **Projects per namespace** (`limits.projects_per_namespace`, `QABOARD_LIMIT_PROJECTS_PER_NAMESPACE`), sub-projects
+  included: beyond, only admins create projects in the namespace, and the refusal says whom to ask.
+
+What projects store has its own limits ([storage quotas](/docs/backend-admin/storage-quotas)).
+
 ## Who shares inputs {/* #who-shares-inputs */}
 An input is a file that runs use, with its metadata and the list of its runs. By default every project that names
 the same path shares the input: right when the server and its projects share one storage, where one path is one file.

@@ -168,6 +168,11 @@ def check_create(actor, project_id: str, root: Optional[str] = None) -> CreateCh
   if actor is not None and actor.is_admin:
     check.allowed = True
     return check
+  from . import limits
+  if full := limits.namespace_is_full(ns_path):
+    admins = admins_to_ask()
+    return deny(CREATE_DENIED, f"{ns_path} has {full} projects, the most this server allows per namespace.",
+                f"Archive or delete projects of {ns_path} you don't use, or ask an admin{_names(admins)} to create {project_id} or to raise the limit.", admins, suggest=False)
   if mode == 'admins':
     admins = admins_to_ask()
     return deny(CREATE_DENIED, f"Only QA-Board admins create projects on this server, and {project_id} doesn't exist yet.",

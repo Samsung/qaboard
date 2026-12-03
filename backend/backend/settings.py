@@ -370,6 +370,16 @@ DEFINITIONS = {
     'token', str, env='QABOARD_INGEST_AUTH', choices=('off', 'warn', 'token'),
     label="Authenticate results sent by qa", group='tokens', docs="/docs/backend-admin/user-management#results-sent-by-qa",
   ),
+  'limits.runs_per_day': Definition(
+    "The most new runs a project creates per day (UTC). More are refused until the next day; runs that exist are still updated. 0: no limit.",
+    0, int, env='QABOARD_LIMIT_RUNS_PER_DAY', minimum=0, label="New runs per project and day", group='access', unit='runs',
+    docs="/docs/backend-admin/project-access#limits",
+  ),
+  'limits.projects_per_namespace': Definition(
+    "The most projects a namespace has, sub-projects included: beyond, only admins create projects in it. 0: no limit.",
+    0, int, env='QABOARD_LIMIT_PROJECTS_PER_NAMESPACE', minimum=0, label="Projects per namespace", group='access', unit='projects',
+    docs="/docs/backend-admin/project-access#limits",
+  ),
   'inputs.shared_by': Definition(
     "Who shares an input (a file runs use), its metadata and the list of its runs: \"server\", every project that names the same path (the default: one storage that everyone shares); \"namespace\", the projects of a namespace only, for servers whose namespaces belong to different organizations. Inputs in a repository are then their repository's. With \"namespace\", results always need a token. Choose when you set up a server: it can't change once the server has inputs.",
     'server', str, env='QABOARD_INPUTS_SHARED_BY', choices=('server', 'namespace'),
