@@ -253,6 +253,31 @@ def _check_footer(value):
     _check_url(url, ('http', 'https', 'mailto'), "a link to a web page or a mailto: link")
 
 
+def _check_welcome_title(value):
+  if len(value) > 80:
+    raise ValueError("must be at most 80 characters")
+  if any(c in value for c in '\n\r<>'):
+    raise ValueError("must be one line, without < or >")
+
+
+def _check_welcome_text(value):
+  if len(value) > 2000:
+    raise ValueError("must be at most 2000 characters")
+  for _, url in FOOTER_LINK.findall(value):
+    _check_url(url, ('http', 'https', 'mailto'), "a link to a web page or a mailto: link")
+
+
+PROJECT_ID = re.compile(r'[^\s/][^\s]*')
+
+
+def _check_project_ids(values):
+  if len(values) > 24:
+    raise ValueError("must list at most 24 projects")
+  for value in values:
+    if not isinstance(value, str) or not PROJECT_ID.fullmatch(value) or value.endswith('/'):
+      raise ValueError(f"{value!r} isn't a project's id, e.g. acme/examples")
+
+
 # The open-source project's footer, on servers that use its name
 CREDITS = "Made with ❤️ at Samsung · [Apache License 2.0](https://github.com/Samsung/qaboard/blob/master/LICENSE)"
 
@@ -576,6 +601,22 @@ DEFINITIONS = {
     placeholder="© Acme · [Terms](https://example.com/terms) · [Privacy](https://example.com/privacy)",
     default_text="With the name QA-Board: \"Made with ❤️ at Samsung · Apache License 2.0\". With another name: nothing.",
     docs="/docs/backend-admin/branding",
+  ),
+  'web.welcome_title': Definition(
+    "The title of the welcome that signed-out visitors see on the first page, above the projects, e.g. \"QA-Board at Acme\". Without a title or a text, there's no welcome.",
+    None, str, env='QABOARD_WELCOME_TITLE', nullable=True, label="Welcome title", group='web_app', check=_check_welcome_title,
+    placeholder="QA-Board at Acme", docs="/docs/backend-admin/branding#the-first-page-visitors-see",
+  ),
+  'web.welcome_text': Definition(
+    "The welcome's text: what this server is for, and where visitors go next. An empty line starts a paragraph; links are written [label](https://...).",
+    None, str, env='QABOARD_WELCOME_TEXT', nullable=True, multiline=True, label="Welcome text", group='web_app', check=_check_welcome_text,
+    placeholder="The quality of Acme's algorithms, commit by commit. Open a featured project, or [read about us](https://example.com).",
+    docs="/docs/backend-admin/branding#the-first-page-visitors-see",
+  ),
+  'web.featured_projects': Definition(
+    "Projects shown first on Explore, under Featured, e.g. examples people can open without an account. Visitors only see those they can read.",
+    [], list, env='QABOARD_FEATURED_PROJECTS', parse_env=env_list, label="Featured projects", group='web_app', check=_check_project_ids,
+    placeholder="acme/examples", docs="/docs/backend-admin/branding#the-first-page-visitors-see",
   ),
   'web.support_url': Definition(
     "Where users report bugs and send feedback: a web page, or a mailto: link.",

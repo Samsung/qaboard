@@ -119,6 +119,9 @@ def get_site_config():
         "footer": setting('web.footer'),
         # Where users report issues
         "support_url": setting('web.support_url'),
+        # What signed-out visitors see first, above the projects, and the projects Explore shows first (who can read them)
+        "welcome": {"title": setting('web.welcome_title'), "text": setting('web.welcome_text')},
+        "featured_projects": featured_projects(),
         # Shown to users who can't log in, e.g. which credentials to use
         "login_hint": setting('auth.login_hint'),
         # Where users install WebCDE, which opens runs whose outputs have a cde.sh
@@ -132,6 +135,12 @@ def get_site_config():
         # The web app sends usage events to /api/v1/events (backend/usage.py)
         "analytics_enabled": setting('analytics.enabled'),
     })
+
+
+def featured_projects() -> list:
+  """The featured projects (web.featured_projects) this user can read: the others' ids aren't told"""
+  from ..access import can
+  return [project_id for project_id in setting('web.featured_projects') or [] if can('project.read', project_id)]
 
 
 @app.route("/api/v1/health")

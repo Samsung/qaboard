@@ -1,6 +1,7 @@
 // Explore: every project, as a tree of their paths. Groups collapse, quiet projects fade (see ./tree.js).
 // <ExploreList/> is the list alone, for other pages; <ExplorePage/> adds the navbar and the footer.
 import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "../router";
 import { project_url } from "../selection";
 
@@ -36,9 +37,11 @@ import Footer, { repository_url } from '../components/Footer'
 import { usePrefetchProject, useProjects, useSiteConfig, useUser } from '../hooks'
 import { usePrefsStore } from '../stores/prefs'
 import { project_web_url } from "../utils"
-import { build_tree, filter_projects, count_projects, is_listed, quiet_tooltip } from "./tree"
+import { build_tree, filter_projects, flat_node, count_projects, is_listed, quiet_tooltip } from "./tree"
 import { Sparkline } from "./Sparkline"
+import { Welcome, useFeaturedProjects } from "./Welcome"
 import { useAppPageTitle } from "../pageTitle";
+import { userQuery } from "../api/queries";
 import { NewProjectButton } from "../projects/NewProjectDialog";
 import { ViewError } from "../components/states";
 
@@ -228,6 +231,9 @@ export const ExploreList = () => {
   const tree = useMemo(() => build_tree(listed, { favorites, now }), [listed, favorites, now]);
   const matches = useMemo(() => query ? filter_projects(listed, query, { favorites, now }) : [], [listed, query, favorites, now]);
   const nb_projects = Object.keys(listed).length;
+  // admins chose them: never marked quiet
+  const featured_ids = useFeaturedProjects();
+  const featured = useMemo(() => featured_ids.filter(id => listed[id]).map(id => ({ ...flat_node(id, listed[id], { favorites, now }), quiet: false })), [featured_ids, listed, favorites, now]);
 
   // When a refresh fails, we keep showing the projects we have
   const failed = !!error && Object.keys(projects).length === 0;
@@ -252,6 +258,10 @@ export const ExploreList = () => {
 
   const nb_shown = query ? matches.length : nb_projects;
   return <>
+    {featured.length > 0 && !query && <section id="featured" aria-labelledby="featured-title" style={{scrollMarginTop: 60}}>
+      <h2 id="featured-title" className={Classes.HEADING} style={{margin: '30px 0 12px'}}><Icon icon="star" color={Colors.GOLD5} style={{marginRight: 8, verticalAlign: 'baseline'}}/>Featured</h2>
+      {featured.map(node => <NodeCard key={node.id} node={node} flat/>)}
+    </section>}
     <h2 className={Classes.HEADING} style={{margin: '30px 0 12px'}}>Explore</h2>
     <div style={{display: "flex", flexWrap: 'wrap', gap: '0 10px', justifyContent: "space-between", alignItems: "baseline", marginBottom: '10px'}}>
       <div style={{width: '300px', maxWidth: '100%'}}>
@@ -307,10 +317,13 @@ export const SiteNavbar = ({ via = "projects-list" }) => {
 
 const ExplorePage = () => {
   useAppPageTitle('Explore');
+  // signed-out visitors get the welcome admins wrote, once we know who they are (no flash for signed-in users)
+  const { data: user, isPending } = useQuery(userQuery);
   return (
     <div style={{minHeight: '100vh', display: 'flex', flexDirection: 'column'}}>
       <SiteNavbar/>
       <Container as="main">
+        {!isPending && !user?.is_logged && <Welcome/>}
         <PrivateContent>
           <ExploreList/>
         </PrivateContent>

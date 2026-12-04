@@ -1660,6 +1660,8 @@ UNCHECKED_PROJECT_ROUTES = {
   ("auth.py", "get_current_user"), ("sign_in.py", "my_access_request"), ("tokens.py", "new_token"),
   # whether actions show in projects' history: it reads no project
   ("audit_log.py", "audit_actions"),
+  # featured_projects() lists only the featured projects the user can read
+  ("api.py", "get_site_config"),
   # users and groups to pick from: it leaves out projects' service accounts, it reads no project
   ("access.py", "directory"),
   # it reads no project: it says which projects the token it mints is restricted to (the service account's)

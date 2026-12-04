@@ -557,7 +557,7 @@ def test_settings_list(admin):
     'jenkins.anonymous_jobs', 'analytics.enabled',
     'auth.login_hint', 'git.hosts', 'git.webhook_secret', 'git.gitlab_web_logins', 'jenkins.servers', 'jenkins.build_token',
     'email.smtp_host', 'email.smtp_security', 'email.smtp_port', 'email.smtp_user', 'email.smtp_password', 'email.smtp_timeout',
-    'email.from', 'email.reply_to', 'email.domain', 'email.timezone', 'web.app_name', 'web.logo_url', 'web.footer', 'web.support_url', 'web.docs_root', 'web.avatar_url',
+    'email.from', 'email.reply_to', 'email.domain', 'email.timezone', 'web.app_name', 'web.logo_url', 'web.footer', 'web.welcome_title', 'web.welcome_text', 'web.featured_projects', 'web.support_url', 'web.docs_root', 'web.avatar_url',
     'web.cli_requirements', 'web.webcde_installer', 'web.proxy_hosts', 'web.proxy_verify_tls', 'web.maintainers_contact', 'analytics.posthog_api_key', 'analytics.posthog_host',
     'storage.image_cache_gb', 'metrics.skip_aggregation', 'runs.local_changes', 'projects.create', 'namespaces.create',
     'storage.quota_mode', 'storage.quota_emails', 'storage.quota_warn_at', 'storage.price_per_tb_month', 'storage.currency',
@@ -874,3 +874,17 @@ def test_sandbox_html_is_on_until_admins_turn_it_off(make_client, monkeypatch):
   assert make_client().get('/api/v1/config').get_json()["sandbox_html"] is False
   monkeypatch.setenv('QABOARD_SANDBOX_HTML', 'false')
   assert make_client().get('/api/v1/config').get_json()["sandbox_html"] is False
+
+
+def test_featured_projects_only_those_people_can_read(admin, make_client):
+  """/api/v1/config is public: it doesn't tell visitors the ids of featured projects they can't read"""
+  response = admin.post('/api/v1/admin/settings', json={
+    "web.welcome_title": "QA-Board at Acme", "web.featured_projects": ["acme/examples"], "projects.default_visibility": "public"})
+  assert response.status_code == 200, response.get_json()
+  config = make_client().get('/api/v1/config').get_json()
+  assert config["welcome"] == {"title": "QA-Board at Acme", "text": None} and config["featured_projects"] == ["acme/examples"]
+  admin.post('/api/v1/admin/settings', json={"projects.default_visibility": "private"})
+  assert make_client().get('/api/v1/config').get_json()["featured_projects"] == []
+  assert admin.get('/api/v1/config').get_json()["featured_projects"] == ["acme/examples"]
+  # checked like every setting
+  assert admin.post('/api/v1/admin/settings', json={"web.featured_projects": ["/etc"]}).status_code == 400

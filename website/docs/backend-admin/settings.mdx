@@ -230,6 +230,9 @@ See [server actions](/docs/backend-admin/server-actions).
 
 | Setting | Environment variable | Default | What it does |
 |---|---|---|---|
+| `web.welcome_title` | `QABOARD_WELCOME_TITLE` | none | The title of the welcome that signed-out visitors see on the first page, above the projects, e.g. "QA-Board at Acme". Without a title or a text, there's no welcome. |
+| `web.welcome_text` | `QABOARD_WELCOME_TEXT` | none | The welcome's text: what this server is for, and where visitors go next. An empty line starts a paragraph; links are written [label](https://...). |
+| `web.featured_projects` | `QABOARD_FEATURED_PROJECTS` | none | Projects shown first on Explore, under Featured, e.g. examples people can open without an account. Visitors only see those they can read. |
 | `web.support_url` | `QABOARD_SUPPORT_URL` | `https://github.com/Samsung/qaboard/issues` | Where users report bugs and send feedback: a web page, or a mailto: link. |
 | `web.docs_root` | `QABOARD_DOCS_ROOT` | `/` | Where the web app's links to the docs point. By default, the docs served by this server at /docs/, which match its version. |
 | `web.avatar_url` | `QABOARD_AVATAR_URL` | none | Users' avatars, e.g. from a company directory, with `{user_name}`: in the user menu, and for GitLab committers who didn't upload one. |

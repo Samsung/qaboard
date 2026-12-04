@@ -52,6 +52,34 @@ Besides the name, set where your users get help, so that they reach you rather t
 | `auth.login_hint` | `QABOARD_LOGIN_HINT` | Which credentials to use, shown when signing in fails. |
 | `web.maintainers_contact` | `QABOARD_MAINTAINERS_CONTACT` | `dismissed`, so that **Admin → Overview** doesn't offer your admins to write to QA-Board's maintainers. |
 
+## The first page visitors see
+On a server that lets people browse without signing in, the first page shows Explore: the projects they can read.
+Add a welcome above it, and choose projects to show first, e.g. examples people can open without an account:
+
+| Setting | Variable | What it changes |
+|---|---|---|
+| `web.welcome_title` | `QABOARD_WELCOME_TITLE` | The welcome's title, one line, e.g. "QA-Board at Acme". |
+| `web.welcome_text` | `QABOARD_WELCOME_TEXT` | What your server is for and where to go next. An empty line starts a paragraph; write links as `[label](https://...)`. |
+| `web.featured_projects` | `QABOARD_FEATURED_PROJECTS` | Projects shown first on Explore, under **Featured**, in your order: their ids, separated by commas. Visitors only see those they can read, so make them [public](/docs/backend-admin/project-access). |
+
+Signed-out visitors see the welcome, with buttons to the featured projects, to sign in and to how QA-Board works.
+Signed-in users go to their home page instead; **Featured** stays on top of Explore for them too. Without a title or a
+text, there's no welcome.
+
+```yaml
+# compose: a text on several lines
+environment:
+  QABOARD_WELCOME_TITLE: QA-Board at Acme
+  QABOARD_WELCOME_TEXT: |
+    The quality of our algorithms, commit by commit.
+
+    Open a featured project, or [read about us](https://example.com/about).
+  QABOARD_FEATURED_PROJECTS: acme/examples, acme/isp
+```
+
+For pages that aren't about results (your product, pricing, terms), keep a site of your own, and link to it from the
+welcome and the footer.
+
 <details>
 <summary>What still says QA-Board</summary>
 
