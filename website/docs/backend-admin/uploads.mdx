@@ -114,6 +114,10 @@ Whoever can send files can put any file on your server, which serves it to every
   (`snippets/qaboard-files-auth.conf` and `qaboard-iiif-auth.conf` in your own nginx configuration, `proxy.restrictFiles`
   with the chart): without them, anyone who can reach the server reads every project's files, at paths they can
   guess from a commit id. Image servers you run elsewhere (`QABOARD_IMAGE_SERVERS`) don't get the check.
+- **Turn off "Runs save files in a storage shared with the server"** (`QABOARD_STORAGE_SHARED_FOLDERS=false`,
+  [servers without a shared storage](#no-shared-storage)) when your users don't trust each other: with it, whoever
+  sends a project's results says in which folder of the storage they are, and the server lists, serves and deletes
+  that folder as the run's.
 - **Batches started from the web app** for these projects get a token of the person who started them, limited to
   reading the project and sending the results of that batch only (its commit and label, and the batches of each
   `qa optimize` evaluation): it can't write other batches' runs, other commits, or any commit's artifacts. It is revoked when the batch is stopped, expires 10 minutes after the
