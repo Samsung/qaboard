@@ -89,13 +89,17 @@ class Handler(BaseHTTPRequestHandler):
   def bucket_file(self, path):
     """
     Like nginx's @qaboard_object (services/nginx/snippets/qaboard-files-server.conf): a file the storage doesn't have
-    may be in its project's bucket. The backend says where (a signed URL), we relay it, without the user's credentials.
+    may be in its project's bucket. The backend says where (a signed URL), we relay it, without the user's credentials;
+    or, for large downloads (X-QABoard-Redirect: browser, from the request's Sec-Fetch-* headers and ?download), we
+    send the browser there, like nginx passes on the backend's 302.
     """
     class NoRedirect(urllib.request.HTTPRedirectHandler):
       def redirect_request(self, *args, **kwargs):
         return None
-    headers = {k: v for k, v in self.headers.items() if k.lower() in ('cookie', 'authorization')}
-    ask = urllib.request.Request(f"{self.backend}/api/v1/files/object?path={urllib.parse.quote(path)}", headers=headers, method=self.command)
+    headers = {k: v for k, v in self.headers.items() if k.lower() in ('cookie', 'authorization', 'sec-fetch-mode', 'sec-fetch-dest')}
+    query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query, keep_blank_values=True)
+    asked = urllib.parse.urlencode({"path": path, **({"download": ""} if 'download' in query else {})})
+    ask = urllib.request.Request(f"{self.backend}/api/v1/files/object?{asked}", headers=headers, method=self.command)
     try:
       urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect).open(ask, timeout=30)
       return self.error(404, "Not found")
@@ -103,6 +107,15 @@ class Handler(BaseHTTPRequestHandler):
       if e.code != 302 or not e.headers.get('Location'):
         return self.error(404 if e.code == 404 else e.code, "Not found" if e.code == 404 else e.read().decode(errors='replace')[:500])
       location = e.headers['Location']
+      if e.headers.get('X-QABoard-Redirect') == 'browser':
+        self.send_response(302)
+        self.cors()
+        self.send_header('Location', location)
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('Referrer-Policy', 'no-referrer')
+        self.send_header('Content-Length', '0')
+        self.end_headers()
+        return
     except Exception as e:  # backend down
       return self.error(502, f"backend: {e}")
     relayed = {k: v for k, v in self.headers.items() if k.lower() in ('range', 'if-none-match', 'if-modified-since', 'if-range')}

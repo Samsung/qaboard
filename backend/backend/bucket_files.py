@@ -1,6 +1,7 @@
 """
 The files of runs that are in a project's bucket (backend/buckets.py), for what reads files by their path under /s/:
-- nginx, when a file isn't in the server's storage (api/files.py `object_location`)
+- nginx, when a file isn't in the server's storage (api/files.py `object_location`): it proxies the bucket, or for
+  large downloads sends the browser there (`browser_redirect`)
 - the file browser's listings (`merge_listing`)
 - the server's own readers: pixel values, image and video differences... get a copy (`local_copy`), kept in a small
   cache ($QABOARD_BUCKET_CACHE_DIR, at most $QABOARD_BUCKET_CACHE_MB, files up to $QABOARD_BUCKET_CACHE_MAX_FILE_MB)
@@ -12,6 +13,7 @@ import fcntl
 import hashlib
 import logging
 import os
+import re
 import threading
 import uuid
 from pathlib import Path
@@ -96,6 +98,59 @@ def find_artifact(path: str, folders: set) -> Optional[BucketFile]:
       return None
     return BucketFile(bucket, buckets.key_of(ci_commit.storage_url, relative), relative, ci_commit.project_id, ci_commit.storage_url)
   return None
+
+
+# What browsers show without running anything, opened in a tab: those that come straight from the bucket are shown
+# there ("inline"), the others are downloaded ("attachment")
+INLINE_TYPES = re.compile(r'image/(png|jpeg|gif|webp|avif|bmp)|video/[\w.+-]+|audio/[\w.+-]+')
+# What a browser's request is for (Sec-Fetch-Dest) when it may be sent to the bucket: a page in a tab, or a download
+# ("empty": some browsers' downloads). Never frames: the HTML sandbox and our CSP are for them
+NAVIGATIONS = ('document', 'empty', '')
+
+
+def redirect_min_bytes() -> int:
+  """From which size files go straight from buckets to browsers (storage.bucket_redirect_min_mb), 0 when never"""
+  from .settings import setting
+  try:
+    return max(0, int(setting('storage.bucket_redirect_min_mb') or 0)) * 1024 * 1024
+  except (TypeError, ValueError):
+    return 0
+
+
+def browser_redirect(found: BucketFile, *, method: str, download: bool, fetch_mode: str, fetch_dest: str) -> Optional[str]:
+  """
+  Whether the client gets this file straight from the bucket, with a redirect to a URL signed for it, instead of
+  through nginx: the Content-Disposition to sign it with (`attachment`, `inline`), or None to proxy it as always.
+  Only what loses nothing by leaving our origin (docs/design/bring-your-own-bucket.md §2):
+  - buckets whose owners turned it on (`redirect_downloads`: users' browsers must reach the storage), files from
+    storage.bucket_redirect_min_mb (one HEAD to the bucket says the size, asked last)
+  - a GET that is a navigation (Sec-Fetch-Mode): a link opened in a tab or downloaded. Never what pages fetch: the
+    viewers read files with fetch() and draw them in canvases (crossOrigin), which a bucket without CORS would refuse
+  - from clients that don't say (no Sec-Fetch-Mode: curl, scripts, `qa`), only with ?download: they may send their
+    token in headers that a redirect keeps, or not follow redirects
+  - never what can run scripts (HTML, SVG, XML: buckets.is_active_type), sandboxed on our origin
+  """
+  if method != 'GET' or not found.bucket.redirects_downloads or not found.relative:
+    return None
+  min_bytes = redirect_min_bytes()
+  if min_bytes <= 0:
+    return None
+  content_type = buckets.content_type_of(found.key)
+  if buckets.is_active_type(content_type):
+    return None
+  if fetch_mode:
+    if fetch_mode.lower() != 'navigate' or (fetch_dest or '').lower() not in NAVIGATIONS:
+      return None
+  elif not download:
+    return None
+  try:
+    size = buckets.head(found.bucket, found.key).get('ContentLength')
+  except buckets.BucketError:
+    # missing, or the bucket fails: proxied, which says so like for other files
+    return None
+  if not isinstance(size, int) or size < min_bytes:
+    return None
+  return 'attachment' if download or not INLINE_TYPES.fullmatch(content_type) else 'inline'
 
 
 def merge_listing(path: str, listing: Optional[dict], max_entries: int) -> Optional[dict]:

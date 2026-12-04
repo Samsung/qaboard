@@ -139,7 +139,12 @@ class TestNginxSnippets(unittest.TestCase):
     self.assertIn("uwsgi_param PATH_INFO /api/v1/files/object;", ask)
     self.assertIn("uwsgi_param QABOARD_ORIGINAL_URI $request_uri;", ask)
     self.assertIn("uwsgi_param QABOARD_ORIGINAL_METHOD $request_method;", ask)
-    proxy = server[server.index("location = /__qaboard/object {"):server.index("location @qaboard_object_missing {")]
+    # large downloads: the backend's 302 to the bucket reaches the browser (bucket_files.browser_redirect), and the
+    # browser's Sec-Fetch-* headers reach the backend, which decides on them
+    self.assertNotIn("uwsgi_intercept_errors", ask)
+    self.assertNotIn("uwsgi_pass_request_headers off", ask)
+    self.assertNotIn("uwsgi_hide_header Location", ask)
+    proxy =server[server.index("location = /__qaboard/object {"):server.index("location @qaboard_object_missing {")]
     # only the backend's answer says where: clients can't reach the location, nor name a URL
     self.assertIn("internal;", proxy)
     self.assertIn("set $qaboard_object_url $upstream_http_x_qaboard_object_url;", proxy)
