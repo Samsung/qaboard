@@ -8,7 +8,8 @@ import datetime
 import pytest
 
 from .test_access import team, PROJECT, SHA  # noqa: F401 (fixtures)
-from .test_agents import agent_for, claim, start, check, no_server_runner  # noqa: F401 (fixture)
+from .test_agents import agent_for, claim, start, check, no_server_runner, accepts_uploads  # noqa: F401 (fixtures)
+from .test_jobs import storage  # noqa: F401 (fixture)
 
 WORKFLOW = {"repo": "acme/app", "workflow": "qaboard-agent.yml"}
 
@@ -111,9 +112,14 @@ def test_a_batch_starts_the_workflow_when_no_agent_is_online(team, client, make_
   # the job is an agent like any other: it gets the request, without our notes
   request = claim(client, headers)
   assert request["id"] == command_id and "dispatched" not in request
-  # while an agent is online, it takes the batches: no job is started
+  # while an agent is free, it takes the batches: no job is started
   assert start(team['bob'], label='second').status_code == 200
   assert len(github.dispatches()) == 1
+  # the job runs its batch and takes no other (--once): the next batch starts another job
+  report = client.post(f"/api/v1/agents/requests/{request['id']}/report", json={"claim_id": request["claim_id"], "status": "running"}, headers=headers)
+  assert report.status_code == 200
+  assert start(team['bob'], label='third').status_code == 200
+  assert len(github.dispatches()) == 2
 
 
 def test_what_people_are_told_when_the_ci_does_not_run_it(team, client, make_client, github, monkeypatch):

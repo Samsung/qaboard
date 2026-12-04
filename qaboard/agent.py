@@ -49,6 +49,10 @@ class Refused(Exception):
   """The agent doesn't run this request: said to who asked, as it is"""
 
 
+class Declined(Refused):
+  """This agent isn't the one to run the request (its repositories, its branches, who it runs as): another may be"""
+
+
 def repository_key(url: str) -> str:
   """host/path of a repository's URL, to compare with --repos: github.com/acme/app for its https and ssh URLs"""
   url = url.strip()
@@ -120,7 +124,7 @@ def repository_url(request: dict[str, Any], settings: Settings) -> str:
   if not isinstance(url, str) or not url:
     raise Refused("QA-Board doesn't know the project's repository: set project.url in qaboard.yaml, or start the agent with --clone-url.")
   if not repository_allowed(url, settings.repos):
-    raise Refused(f"This agent doesn't run code of {repository_key(url)}: its repositories are {', '.join(settings.repos)} (--repos).")
+    raise Declined(f"This agent doesn't run code of {repository_key(url)}: its repositories are {', '.join(settings.repos)} (--repos).")
   return url
 
 
@@ -165,7 +169,7 @@ def check_commit(clone: Path, commit: str, settings: Settings) -> None:
   if settings.all_branches:
     raise Refused(f"The commit {commit[:12]} isn't on a branch of the repository's remote.")
   shown = ', '.join(settings.refs) or (default_branch(clone) or 'the default branch')
-  raise Refused(f"The commit {commit[:12]} isn't on {shown}: this agent only runs those branches. "
+  raise Declined(f"The commit {commit[:12]} isn't on {shown}: this agent only runs those branches. "
                 "Merge it, or ask who runs the agent to allow more (--refs, --all-branches).")
 
 
@@ -234,7 +238,7 @@ def run_as(command: list[str], request: dict[str, Any], settings: Settings) -> l
   if not isinstance(user, str) or not USER_NAME.fullmatch(user) or user == 'root':
     raise Refused(f"This agent runs batches as who started them, and {str(user)[:40]!r} isn't an account name it accepts.")
   if not any(fnmatch.fnmatchcase(user, pattern) for pattern in settings.run_as_users):
-    raise Refused(f"This agent runs batches as who started them, and doesn't run them as {user}: ask who runs it (--run-as-users).")
+    raise Declined(f"This agent runs batches as who started them, and doesn't run them as {user}: ask who runs it (--run-as-users).")
   prefix = [part.replace('{user}', user) for part in shlex.split(settings.run_as_command)]
   return [*prefix, *command]
 
@@ -415,6 +419,15 @@ def handle(request: dict[str, Any], settings: Settings, api: Api) -> str:
     status = 'done' if code == 0 else 'failed'
     api.report(request, status, exit_code=code, log=tail(log), **search, **({} if code == 0 else {"message": f"`qa {'optimize' if 'optimize' in command else 'batch'}` failed with exit code {code}: see the batch's log."}))
     return status
+  except Declined as e:
+    click.secho(f"  not for this agent: {e}", fg='yellow', err=True)
+    try:
+      # the request waits for another agent of the project, and fails with our reason when there is none
+      api.report(request, 'declined', message=str(e))
+      return 'declined'
+    except Exception:  # a server that doesn't know agents give requests back
+      _report_quietly(api, request, 'failed', message=str(e))
+      return 'failed'
   except Refused as e:
     click.secho(f"  refused: {e}", fg='yellow', err=True)
     _report_quietly(api, request, 'failed', message=str(e))

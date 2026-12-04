@@ -142,7 +142,8 @@ class TestWhatItRuns(AgentTestCase):
   def test_only_its_repositories(self):
     for options, expected in (({"repos": ("github.com/acme/*",)}, "doesn't run code of"), ({"repos": ()}, "doesn't run code of")):
       status, api = self.handle(self.request(), **options)
-      self.assertEqual(status, 'failed')
+      # (given back: another agent of the project may be the one that runs this repository)
+      self.assertEqual(status, 'declined')
       self.assertIn(expected, api.reports[-1]["message"])
     # a server can't point it elsewhere, nor a project without a URL
     status, api = self.handle(self.request(repository={"url": None, "path": "acme/app", "subdir": "sub"}))
@@ -157,7 +158,7 @@ class TestWhatItRuns(AgentTestCase):
   def test_only_its_branches(self):
     # by default: the remote's default branch
     status, api = self.handle(self.request(commit=self.feature))
-    self.assertEqual(status, 'failed')
+    self.assertEqual(status, 'declined')
     self.assertIn("isn't on main: this agent only runs those branches", api.reports[-1]["message"])
     self.assertEqual(self.calls(), [])
     for options in ({"refs": ("feature/*",)}, {"all_branches": True}):
@@ -244,12 +245,32 @@ class TestWhatItRuns(AgentTestCase):
     for user, expected in (("bob", "doesn't run them as bob"), ("root", "isn't an account name"), ("alice; rm -rf /", "isn't an account name"),
                            ("-u root", "isn't an account name"), (None, "isn't an account name")):
       status, api = self.handle(self.request(requested_by=user), **options)
-      self.assertEqual(status, 'failed', user)
+      self.assertEqual(status, 'declined' if user == 'bob' else 'failed', user)
       self.assertIn(expected, api.reports[-1]["message"])
     self.assertEqual(len(self.calls()), before)
     with mock.patch.dict(os.environ, {}):
       status, _ = self.handle(self.request(requested_by='root'), **{**options, "run_as_users": ("*",)})
     self.assertEqual(status, 'failed')
+
+  def test_what_another_agent_may_run_is_given_back(self):
+    # not one of our repositories, not one of our branches: another agent of the project may be the one
+    status, api = self.handle(self.request(), repos=("*/other/*",))
+    self.assertEqual((status, api.reports[-1]["status"]), ('declined', 'declined'))
+    self.assertIn("doesn't run code of", api.reports[-1]["message"])
+    status, api = self.handle(self.request(commit=self.feature))
+    self.assertEqual(status, 'declined')
+    # what no agent would run fails
+    status, api = self.handle(self.request(batches=[]))
+    self.assertEqual((status, api.reports[-1]["status"]), ('failed', 'failed'))
+    # a server that doesn't know agents give requests back is told it failed
+    class Old(FakeApi):
+      def report(self, request, status, **more):
+        if status == 'declined':
+          raise ValueError("`status` is one of: running, done, failed, stopped")
+        return super().report(request, status, **more)
+    api = Old()
+    self.assertEqual(agent.handle(self.request(), self.settings(repos=("*/other/*",)), api), 'failed')
+    self.assertEqual(api.reports[-1]["status"], 'failed')
 
   def test_the_server_stops_a_batch(self):
     slow = self.tmp / 'slow.py'

@@ -40,7 +40,7 @@ from ..submissions import submission_request, history_entry
 from ..artifacts import ArtifactsUnavailable, EXIT_TRAP, cd_lines, runner_unsupported
 from ..server_runner import server_runner, runs_in_server, refusal as runner_refusal, DOCS
 from ..runner_jobs import driver_without_storage
-from .. import tokens, agents, agent_dispatch
+from .. import tokens, agents, agent_dispatch, uploads
 from ..audit import audit, capped, fingerprint, update_meta
 from ..notifications.batches import request_batch_notification, cancel_batch_notification
 from .auth import login_required, reads_only, require_project_access, is_authorized_user, forbidden_project
@@ -1479,12 +1479,19 @@ def check_agent_request(project_id, data):
     errors = agents.check_request(data)
     if problem := agents.refusal(project_id, data.get('run_on')):
         errors.append(problem)
+    if not uploads.enabled(project_id):
+        # an agent's disk isn't ours: its runs send their files. Said before anything is cloned or built there
+        errors.append(f"Agents' runs send their files to QA-Board, which doesn't take them for {project_id}: {uploads.disabled_message()}")
     names, _ = selected_batches(data)
-    online = [a['name'] for a in agents.serving(project_id) if a['online'] and agents.named(data.get('run_on')) in (None, a['name'])]
+    serving = [a for a in agents.serving(project_id) if a['online'] and agents.named(data.get('run_on')) in (None, a['name'])]
+    online = [a['name'] for a in serving]
+    # with every agent busy (e.g. a CI job running the batch it was started for), the project's CI can start another
+    idle = [a['name'] for a in serving if not a['busy']]
     warnings = [f"An agent of the project runs it ({', '.join(online[:3])}), from its own copy of the repository: the batches are the commit's."] if online else []
-    if not online and not errors and (ci := agent_dispatch.available(project_id)):
+    ci = None if idle or errors or agents.named(data.get('run_on')) else agent_dispatch.available(project_id)
+    if ci:
         warnings = [f"A CI job runs it: QA-Board starts {ci['label']}, which takes the time a job takes to start there. The batches are the commit's."]
-    return {"errors": errors, "warnings": warnings, "artifacts": {"ok": True}, "batches": names, "definitions": [], "agents": online}
+    return {"errors": errors, "warnings": warnings, "artifacts": {"ok": True}, "batches": names, "definitions": [], "agents": online, "dispatch": bool(ci)}
 
 
 def start_with_agent(ci_commit, data, user):
@@ -1522,8 +1529,8 @@ def start_with_agent(ci_commit, data, user):
         **fingerprint(data['tuning_search']), "status": "waiting",
     })
     db_session.commit()
-    if not check["agents"]:
-        # no agent is online: the project's CI workflow is the agent, started for this batch
+    if check["dispatch"]:
+        # no agent is free: the project's CI workflow is the agent, started for this batch
         problem = agent_dispatch.dispatch(batch_request)
         if problem:
             agents.end(batch_request, agents.FAILED, problem)

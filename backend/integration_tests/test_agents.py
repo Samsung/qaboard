@@ -8,11 +8,22 @@ import pytest
 
 from .conftest import new_token, bearer
 from .test_access import team, ingest, PROJECT, SHA  # noqa: F401 (fixtures)
+from .test_jobs import storage  # noqa: F401 (fixture)
 
 
 @pytest.fixture(autouse=True)
 def no_server_runner(monkeypatch):
   monkeypatch.delenv('QABOARD_TUNING_RUNNER', raising=False)
+
+
+@pytest.fixture(autouse=True)
+def accepts_uploads(storage, monkeypatch):
+  """Agents' runs send their files: the server takes them"""
+  from backend import config
+  root = storage / "uploads"
+  root.mkdir(exist_ok=True)
+  monkeypatch.setattr(config, "upload_root", root)
+  return root
 
 
 def agent_for(owner, project, make_client, name='runner'):
@@ -146,6 +157,56 @@ def test_an_agent_runs_automated_tunings(team, client, make_client):
   # another tuning (its label), and batches that aren't tunings, start from nothing
   assert start(team['bob'], label='elsewhere', tuning_search={"search_type": "optimize", "parameter_search": config}).status_code == 200
   assert "journal" not in claim(client, other)
+
+
+def test_an_agent_gives_back_what_another_one_runs(team, client, make_client):
+  """Two agents of a project, e.g. at two sites or for two repositories: one that isn't the one to run a batch doesn't fail it"""
+  from backend.models import BatchRequest
+  from backend.database import db_session
+  first, _ = agent_for(team['alice'], PROJECT, make_client, name='first')
+  second, _ = agent_for(team['alice'], PROJECT, make_client, name='second')
+  claim(client, first), claim(client, second)
+  assert start(team['bob']).status_code == 200
+  request = claim(client, first)
+  declined = client.post(f"/api/v1/agents/requests/{request['id']}/report", headers=first,
+                         json={"claim_id": request["claim_id"], "status": "declined", "message": "This agent doesn't run code of github.com/acme/app."})
+  assert declined.get_json() == {"status": "waiting", "stop": True}
+  # its token for the batch doesn't work anymore, it isn't offered the request again, the other agent is
+  assert ingest(client, headers=bearer(request["token"]), batch_label="tune").status_code in (401, 403)
+  assert claim(client, first) is None
+  again = claim(client, second)
+  assert again["id"] == request["id"] and again["claim_id"] != request["claim_id"] and "declined" not in again
+  # nobody is left: it fails, with what the last one said
+  client.post(f"/api/v1/agents/requests/{again['id']}/report", headers=second,
+              json={"claim_id": again["claim_id"], "status": "declined", "message": "The commit isn't on main."})
+  db_session.remove()
+  failed = BatchRequest.query.one()
+  assert failed.status == 'failed' and "first, second" in failed.message and "isn't on main" in failed.message
+
+
+def test_agents_whose_token_expired_say_so(team, client, make_client):
+  from backend import agents
+  from backend.models import Token
+  from backend.database import db_session
+  headers, _ = agent_for(team['alice'], PROJECT, make_client)
+  claim(client, headers)
+  token = Token.query.filter(Token.kind == 'service').one()
+  token.expires_at = agents.utcnow() - datetime.timedelta(days=1)
+  db_session.commit()
+  assert client.post('/api/v1/agents/claim', json={}, headers=headers).status_code in (401, 403)
+  # still listed, as expired: not as if the project never had an agent
+  listed = team['bob'].get(f'/api/v1/agents?project={PROJECT}').get_json()["agents"]
+  assert [(a["name"], a["online"], a["expired"]) for a in listed] == [("runner", False, True)]
+  assert "expired" in check(team['bob'])["errors"][0] and "Access page" in check(team['bob'])["errors"][0]
+
+
+def test_runs_that_could_not_send_their_files_are_refused_before_they_start(team, client, make_client, monkeypatch):
+  from backend import config
+  headers, _ = agent_for(team['alice'], PROJECT, make_client)
+  claim(client, headers)
+  monkeypatch.setattr(config, "upload_root", None)
+  assert "send their files" in check(team['bob'])["errors"][0]
+  assert start(team['bob']).status_code == 400
 
 
 def test_what_agents_dont_run(team, client, make_client):
