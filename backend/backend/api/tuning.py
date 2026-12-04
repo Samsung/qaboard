@@ -149,6 +149,29 @@ def _is_file(path):
     return False, str(e)
 
 
+def outside_artifacts(path: Path, root: Path) -> Optional[str]:
+  """
+  None if the server may read a batches file the commit's qaboard.yaml names: in the commit's artifacts, else why not.
+  Its senders choose the path: not any file the server reads (another project's, the server's own...). Servers with a
+  storage shared with runs (storage.shared_folders) also read those in that storage, outside of the uploaded runs.
+  """
+  from ..storage import shared_folders
+  from ..files import is_readable
+  real = Path(os.path.realpath(path))
+  if real.is_relative_to(os.path.realpath(root)):
+    return None
+  if shared_folders() and is_readable(str(real)) and not uploads.project_of(str(real)):
+    return None
+  return "QA-Board only reads the batches files in the commit's artifacts: give its path relative to the root qaboard.yaml."
+
+
+def _readable_batches_file(path: Path, root: Path):
+  """(exists, error) of a batches file the commit's qaboard.yaml names: see outside_artifacts"""
+  if problem := outside_artifacts(path, root):
+    return False, problem
+  return _is_file(path)
+
+
 def commit_batches_files(ci_commit, config):
   """
   The batch files listed in a commit's qaboard.yaml (`inputs.batches`), as saved in its artifacts.
@@ -175,10 +198,10 @@ def commit_batches_files(ci_commit, config):
       if not matches:
         files.append({"source": "commit", "path": str(path), "location": root / path, "exists": False})
       for match in matches:
-        exists, error = _is_file(root / match)
+        exists, error = _readable_batches_file(root / match, root)
         files.append({"source": "commit", "path": match, "location": root / match, "exists": exists, **({"error": error} if error else {})})
     else:
-      exists, error = _is_file(root / path)
+      exists, error = _readable_batches_file(root / path, root)
       files.append({"source": "commit", "path": str(path), "location": root / path, "exists": exists, **({"error": error} if error else {})})
   return files
 

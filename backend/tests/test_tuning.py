@@ -487,6 +487,29 @@ def test_patterns_and_the_commits_project_in_paths(dummy_app, batches_setup):
     assert data["warnings"] == []
 
 
+def test_batches_files_stay_in_the_commits_artifacts(dummy_app, batches_setup, monkeypatch):
+    # qaboard.yaml is its senders': its paths don't make the server read its other files
+    other = batches_setup.tmp_path / "shared" / "other" / "project"
+    other.mkdir(parents=True)
+    (other / "default.yml").write_text("their-batch:\n  inputs: [secret]\n")
+    batches_setup.config["inputs"]["batches"] = [str(other / "default.yml"), "../../../../../shared/other/project/*.yml"]
+    import backend.storage
+    for shared in (False, True):
+        monkeypatch.setattr(backend.storage, "shared_folders", lambda: shared)
+        data = list_tests(dummy_app, "ci")
+        assert "their-batch" not in str(data)
+        assert [f["status"] for f in data["files"] if f["source"] == "commit"] == ["invalid", "invalid"]
+
+
+def test_paths_in_qaboard_yaml_dont_read_the_servers_environment(dummy_app, batches_setup, monkeypatch):
+    monkeypatch.setenv("QABOARD_TEST_SECRET", "s3cr3t")
+    batches_setup.config["inputs"]["batches"] = ["$QABOARD_TEST_SECRET/a.yaml", "{project.__class__.__init__.__globals__[os].environ[QABOARD_TEST_SECRET]}.yaml"]
+    data = list_tests(dummy_app, "ci")
+    assert "s3cr3t" not in str(data)
+    assert data["files"][0]["path"] == "$QABOARD_TEST_SECRET/a.yaml"
+    assert "private attributes" in data["files"][1]["error"]
+
+
 def test_missing_inputs_from_qa_batch_logs():
     from backend.api.tuning import missing_inputs_from_logs
     logs = "\n".join([
