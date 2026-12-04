@@ -63,6 +63,33 @@ def test_public_endpoints_stay_open(client, monkeypatch, url):
   assert client.get(url).status_code == 200
 
 
+def test_config_without_sign_in(client, logged_in, make_client, monkeypatch):
+  """Callers who aren't signed in don't get how the server's organization is set up (api.py SIGNED_IN_ONLY)"""
+  monkeypatch.setenv('QABOARD_LOGIN_REQUIRED', '1')
+  monkeypatch.setenv('QABOARD_CLI_REQUIREMENTS', 'qaboard-site-acme')
+  monkeypatch.setenv('QABOARD_AVATAR_URL', 'https://directory.example.com/{user_name}.jpg')
+  monkeypatch.setenv('QABOARD_WEBCDE_INSTALLER', 'https://tools.example.com/WebCDE.exe')
+  monkeypatch.setenv('QABOARD_LOGIN_HINT', 'Use your Acme credentials')
+  alice = logged_in('alice')
+  token = new_token(alice)["token"]
+  anonymous = client.get('/api/v1/config')
+  assert anonymous.status_code == 200
+  assert anonymous.headers['Cache-Control'] == 'private, no-cache' and 'Cookie' in anonymous.headers['Vary']
+  config = anonymous.get_json()
+  assert (config["cli_requirements"], config["avatar_url_template"], config["webcde_installer"]) == (['qaboard'], None, None)
+  assert (config["path_mappings"], config["git_hosts"], config["git_web_url"], config["annotation_sources"]) == ([], [], None, [])
+  # the sign-in page's
+  assert config["require_sign_in"] is True and config["login_hint"] == 'Use your Acme credentials' and config["image_servers"]
+  # signed in, with a session or a token (`qa`)
+  for config in (alice.get('/api/v1/config').get_json(), make_client().get('/api/v1/config', headers=bearer(token)).get_json()):
+    assert config["cli_requirements"] == ['qaboard', 'qaboard-site-acme']
+    assert config["avatar_url_template"] == 'https://directory.example.com/{user_name}.jpg'
+    assert config["webcde_installer"] == 'https://tools.example.com/WebCDE.exe'
+  # signed out again
+  assert alice.post('/api/v1/user/logout/').status_code == 200
+  assert alice.get('/api/v1/config').get_json()["cli_requirements"] == ['qaboard']
+
+
 def test_anonymous_can_log_in_and_out(client, make_user, monkeypatch):
   """Logging in works when sign-in is required, then the API answers"""
   monkeypatch.setenv('QABOARD_LOGIN_REQUIRED', '1')

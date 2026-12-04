@@ -82,10 +82,12 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   404 for runs, batches, milestones and collections that exist and can't be seen as for missing ones, public ids of
   runs, `projects.hide_from_outsiders`, `users.directory`, avatars only with their hash, `/health` without the
   database's error). What is left:
-  - **`GET /api/v1/config` answers anonymous users even with sign-in required**: path mappings (`/mnt/...` to
-    `\\server\...`), git hosts, image servers, annotation sources, pip requirements. The web app reads it before signing in and
-    keeps it (excluded from the invalidation at sign-in): split it into what the sign-in page needs and the rest,
-    fetched once signed in. [M, API]
+  - **`GET /api/v1/config` still tells anonymous callers some of the setup** (since the audit, it leaves out path
+    mappings, git hosts, annotation sources, pip requirements, the avatar and WebCDE URLs: `SIGNED_IN_ONLY` in
+    `api/api.py`): the image servers' paths, the Sentry DSN and PostHog host (the web app reports from the sign-in
+    page), the server actions admins turned off, `ingest.auth` and whether uploads are on (`qa doctor` reads them
+    without a token). Anonymous visitors of public projects get git links from the projects' data only, so a project
+    without push webhooks nor `project.url` links to gitlab.com for them (webapp `git.js` `default_git_hostname`). [S, behaviour]
   - **`projects.hide_from_outsiders` is off by default**: without it, 403 vs 404 on project endpoints says which
     projects exist, and refusals list owners. Where outsiders may create projects in a namespace
     (`projects.create: anywhere`), the New project dialog and ingest must say that a name is taken: an inherent

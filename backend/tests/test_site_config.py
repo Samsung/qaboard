@@ -27,11 +27,15 @@ def reload_config(monkeypatch, tmp_path):
   sa_sql.label = MagicMock()
   monkeypatch.setitem(sys.modules, 'sqlalchemy.sql', sa_sql)
 
-  def reload(site_defaults):
+  def reload(site_defaults, signed_in=True):
     monkeypatch.setattr(qaboard.site_config, '_site_defaults', site_defaults)
     sys.modules.pop('qaboard.compat', None)
     sys.modules.pop('backend.api.api', None)
-    return importlib.import_module('backend.api.api')
+    api = importlib.import_module('backend.api.api')
+    # most tests read what signed-in users get (test_what_anonymous_callers_get: the others)
+    if signed_in:
+      monkeypatch.setattr(api, '_signed_in', lambda: True)
+    return api
 
   yield reload
   # Don't leak the patched configuration to other tests
@@ -171,3 +175,49 @@ def test_welcome_and_featured_projects_checks():
                        (featured, ['/root']), (featured, ['a b']), (featured, ['group/']), (featured, [1]), (featured, [f'p{i}' for i in range(25)])]:
     with pytest.raises(ValueError):
       check(value)
+
+
+def config_as(dummy_app, api, user):
+  from types import SimpleNamespace
+  from flask import g
+  with dummy_app.test_request_context('/api/v1/config'):
+    g.actor = SimpleNamespace(user=user)
+    response = api.get_site_config()
+    return response.get_json(), response.headers
+
+
+def test_what_anonymous_callers_get(dummy_app, reload_config, monkeypatch):
+  """Not how the server's organization is set up: paths, git hosts, a company directory, packages, annotation sources"""
+  import backend.git_hosts as git_hosts
+  env = {"GITLAB_HOST": "https://gitlab.example.com", "GITLAB_ACCESS_TOKEN": "secret"}
+  monkeypatch.setattr(git_hosts, 'git_hosts', git_hosts.load_git_hosts(lambda key, default=None: env.get(key, default)))
+  monkeypatch.setenv('QABOARD_PATH_MAPPINGS', json.dumps(SITE_MAPPINGS))
+  monkeypatch.setenv('QABOARD_CLI_REQUIREMENTS', 'qaboard-site-acme @ git+ssh://git@git.example.com/infra/qaboard')
+  monkeypatch.setenv('QABOARD_WEBCDE_INSTALLER', '\\\\server\\share\\WebCDE_Setup.exe')
+  monkeypatch.setenv('QABOARD_AVATAR_URL', 'https://directory.example.com/photos/{user_name}.jpg')
+  monkeypatch.setenv('QABOARD_LOGIN_HINT', 'Use your Acme credentials')
+  monkeypatch.setenv('QABOARD_IMAGE_SERVERS', '{"default": "/iiif/2/"}')
+  api = reload_config({}, signed_in=False)
+  sources = [{"id": "labels", "label": "Labels", "description": "On \\\\labels\\share", "group_noun": None}]
+  monkeypatch.setattr(api, 'describe_sources', lambda: sources)
+  signed_in, _ = config_as(dummy_app, api, user=object())
+  anonymous, headers = config_as(dummy_app, api, user=None)
+  assert signed_in['path_mappings'] == SITE_MAPPINGS and signed_in['annotation_sources'] == sources
+  assert signed_in['git_web_url'] == "https://gitlab.example.com" and signed_in['git_hosts']
+  assert signed_in['avatar_url_template'] and signed_in['webcde_installer'] and len(signed_in['cli_requirements']) == 2
+  assert {key: anonymous[key] for key in api.SIGNED_IN_ONLY} == {
+    "path_mappings": [], "git_web_url": None, "git_hosts": [], "annotation_sources": [], "cli_requirements": ['qaboard'],
+    "avatar_url_template": None, "webcde_installer": None,
+  }
+  text = json.dumps(anonymous)
+  for internal in ('netapp', 'gitlab.example.com', 'git.example.com', 'directory.example.com', 'WebCDE', 'labels'):
+    assert internal not in text, internal
+  # what the web app needs to show the sign-in page, public projects and their images, and what `qa doctor` reads
+  for key in ('image_servers', 'login_type', 'require_sign_in', 'local_signup', 'setup_required', 'login_hint', 'app_name',
+              'logo_url', 'footer', 'support_url', 'welcome', 'featured_projects', 'docs_root', 'sandbox_html', 'ingest_auth',
+              'uploads', 'sentry_dsn', 'analytics_enabled', 'server_actions'):
+    assert anonymous[key] == signed_in[key], key
+  assert anonymous['image_servers'] == {"default": "/iiif/2/"} and anonymous['login_hint'] == 'Use your Acme credentials'
+  # the answer depends on who asks: browsers and proxies don't give one user's to another
+  assert headers['Cache-Control'] == 'private, no-cache'
+  assert {'Cookie', 'Authorization'} <= {v.strip() for v in headers['Vary'].split(',')}
