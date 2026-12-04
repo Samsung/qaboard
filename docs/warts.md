@@ -656,8 +656,12 @@ Design and what isn't there: `docs/design/storage-quotas.md` §6. Known when it 
   batches, no count of tests, and a typo is only found by the agent, whose refusal is in the request, not on the
   form); "Start from a previous batch" and "Run again" may offer batches kept in QA-Board that agents refuse;
   an agent runs `--jobs` requests at a time (4) as one account on one machine, with nothing between them but their
-  folders; batches kept in QA-Board run only on agents started with `--server-batches` (no allowlist of their keys: a batch
-  chooses its runner and its database), and the form still doesn't list them for agents (people type their names); redo trusts the server for which inputs (under the commit's `inputs.database`, `--databases`) and
+  folders; batches kept in QA-Board run on agents unless `--commit-batches-only` (no allowlist of their keys: a batch chooses
+  its runner and its database); the form lists them for agents but not the commit's own (typed), and doesn't let
+  people edit them there; the commit's artifacts are added to the agent's working copy from the server (also from
+  a storage it shares: `?shared=1`, where a manifest without SHA-256 makes the server hash every file at each
+  listing), never over tracked files, without removing files a later save dropped, and a failed fetch only shows in
+  the batch's log; redo trusts the server for which inputs (under the commit's `inputs.database`, `--databases`) and
   doesn't know batches' own databases; a request given back by every agent that is online fails, even if another one
   starts later; a commit the agent already has on an allowed branch isn't fetched again, so a branch rewritten on
   the remote is seen at the next fetch; batches on a commit share its working copy (`builds/`, built once): two that write the same files there at once

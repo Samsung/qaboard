@@ -81,6 +81,8 @@ class AgentTestCase(unittest.TestCase):
     self.addCleanup(patch.stop)
 
   def settings(self, **options):
+    # (no server here to ask for artifacts, nor batches of its own: the tests that are about them turn them on)
+    options = {"artifacts": "none", "server_batches": False, **options}
     return Settings(**{"server": "https://qaboard.example.com", "token": "qab_svc_agents-own", "workdir": self.tmp / 'work',
                        "repos": ("*/acme/*",), "qa": self.qa, "pass_env": ("FAKE_QA_OUT", "FAKE_QA_EXIT"), **options})
 
@@ -396,6 +398,56 @@ class TestSeveralAtOnce(AgentTestCase):
     self.assertEqual(api.reports[-1]["status"], 'stopped')
     # with its only slot taken, it only says that it is here
     self.assertEqual(claims[:2], [False, True])
+
+
+class TestArtifacts(AgentTestCase):
+  """What the commit's CI saved (binaries, models) is added to its working copy, once, around the commit's own files"""
+  def setUp(self):
+    super().setUp()
+    from qaboard import commit_artifacts
+    self.fetched = self.tmp / 'fetched'
+    (self.fetched / 'sub' / 'build').mkdir(parents=True)
+    (self.fetched / 'sub' / 'build' / 'app.bin').write_text("binary")
+    (self.fetched / 'sub' / 'code.txt').write_text("not the commit's code")
+    (self.fetched / commit_artifacts.MARKER).write_text("{}")
+    self.known = {"files": {}, "hash": "abc", "url": "/s/x", "subproject": "sub", "sent_by": {"user_name": "ci[bot]", "trusted": True}}
+    self.listings = []
+
+    def listing(server, project, commit, token=None, shared=False):
+      self.listings.append((project, commit, token, shared))
+      return self.known
+    for patch in (mock.patch.object(commit_artifacts, 'listing', listing), mock.patch.object(commit_artifacts, 'fetch', lambda *args, **kwargs: self.fetched)):
+      patch.start()
+      self.addCleanup(patch.stop)
+
+  def test_fetched_once_per_commit_with_the_batchs_token_around_the_commits_files(self):
+    self.assertEqual(self.handle(self.request(id='one'), artifacts='any')[0], 'done')
+    self.assertEqual(self.handle(self.request(id='two'), artifacts='any')[0], 'done')
+    # asked once, as who started the batch, also for artifacts kept in a storage the agent doesn't see
+    self.assertEqual(self.listings, [("acme/app/sub", self.main, "qab_batch_of-the-requester", True)])
+    build = next(p for p in (self.tmp / 'work' / 'builds').iterdir() if p.is_dir())
+    self.assertEqual((build / 'sub' / 'build' / 'app.bin').read_text(), "binary")
+    # files git tracks stay the commit's
+    self.assertEqual((build / 'sub' / 'code.txt').read_text(), "main\n")
+    self.assertIn("1 files added to the working copy, sent by ci[bot]", (self.tmp / 'work' / 'logs' / 'one.log').read_text())
+
+  def test_only_the_projects_own_when_asked(self):
+    self.known = {**self.known, "sent_by": {"user_name": "bob", "trusted": False}}
+    self.assertEqual(self.handle(self.request(id='one'), artifacts='trusted')[0], 'done')
+    build = next(p for p in (self.tmp / 'work' / 'builds').iterdir() if p.is_dir())
+    self.assertFalse((build / 'sub' / 'build').exists())
+    self.assertIn("sent by bob, not by the project's CI", (self.tmp / 'work' / 'logs' / 'one.log').read_text())
+    # in a storage the server shares, the filesystem said who writes them
+    self.known = {k: v for k, v in self.known.items() if k != 'sent_by'} | {"shared_storage": True}
+    self.assertEqual(self.handle(self.request(id='two'), artifacts='trusted')[0], 'done')
+    self.assertTrue((build / 'sub' / 'build' / 'app.bin').exists())
+
+  def test_a_commit_without_artifacts_runs_from_its_checkout(self):
+    self.known = None
+    self.assertEqual(self.handle(self.request(id='one'), artifacts='any')[0], 'done')
+    self.assertIn("no artifacts for this commit", (self.tmp / 'work' / 'logs' / 'one.log').read_text())
+    self.assertEqual(self.handle(self.request(id='two'), artifacts='none')[0], 'done')
+    self.assertEqual(len(self.listings), 1)
 
 
 class TestItsWorkFolder(AgentTestCase):

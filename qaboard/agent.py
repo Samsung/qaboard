@@ -108,7 +108,10 @@ class Settings:
   # the QA-Board projects it runs batches of (patterns), besides what its token covers: () for all of those
   projects: tuple[str, ...] = ()
   # also run the batches people keep in QA-Board (and send with a request), not only the commit's own batch files
-  server_batches: bool = False
+  server_batches: bool = True
+  # the commit's saved artifacts (what its CI built: `qa save-artifacts`) are fetched into its working copy:
+  # 'any', 'trusted' (only those the project's CI or an owner sent), or 'none'
+  artifacts: str = 'any'
   qa: tuple[str, ...] = field(default_factory=lambda: (sys.executable, '-c', 'from qaboard.qa import main; main()'))
 
 
@@ -348,7 +351,7 @@ def evict_builds(settings: Settings) -> int:
         if _builds_in_use.get(build):
           continue
       shutil.rmtree(build, ignore_errors=True)
-      for marker in builds.glob(f".{build.name}.*.built"):
+      for marker in (*builds.glob(f".{build.name}.*.built"), builds / f".{build.name}.artifacts"):
         marker.unlink(missing_ok=True)
       removed += 1
     finally:
@@ -358,6 +361,52 @@ def evict_builds(settings: Settings) -> int:
       for clone in (settings.workdir / 'repos').glob('*'):
         git(clone, 'worktree', 'prune', check=False)
   return removed
+
+
+def fetch_artifacts(build: Path, request: dict[str, Any], settings: Settings, log: Path) -> None:
+  """
+  Adds the commit's saved artifacts to its working copy, once: what its CI built and saved with `qa save-artifacts`
+  (binaries, models), from QA-Board, with the batch's token. Only files git doesn't track there: the commit's source
+  stays the commit's. Without artifacts, or when they can't be fetched, the batch goes on, and its log says so:
+  projects that build with `agent.setup` have none.
+  """
+  from . import commit_artifacts
+  marker = build.parent / f".{build.name}.artifacts"
+  if settings.artifacts == 'none' or marker.exists():
+    return
+
+  def note(message: str) -> None:
+    with log.open('ab') as out:
+      out.write(f"(artifacts) {message}\n".encode())
+  project, commit = str(request.get('project')), str(request.get('commit'))
+  sent_by: dict[str, Any] = {}
+  try:
+    known = commit_artifacts.listing(settings.server, project, commit, token=str(request['token']), shared=True)
+    if not known:
+      note("QA-Board has no artifacts for this commit: the batch runs from its checkout (and agent.setup, if any).")
+      marker.write_text('none')
+      return
+    value = known.get('sent_by')
+    sent_by: dict[str, Any] = value if isinstance(value, dict) else {}
+    if settings.artifacts == 'trusted' and not (sent_by.get('trusted') or known.get('shared_storage')):
+      note(f"not fetched: they were sent by {sent_by.get('user_name') or 'someone'}, not by the project's CI or an owner (--artifacts trusted).")
+      return
+    folder = commit_artifacts.fetch(settings.server, project, commit, token=str(request['token']), cache=settings.workdir / 'artifacts', echo=note, known=known)
+  except (commit_artifacts.ArtifactsError, OSError) as e:
+    note(f"could not be fetched: {e}")
+    return
+  tracked = set(git(build, 'ls-files', '-z').stdout.split('\0'))
+  copied = 0
+  for file in folder.rglob('*'):
+    relative = file.relative_to(folder).as_posix()
+    if not file.is_file() or relative == commit_artifacts.MARKER or relative in tracked:
+      continue
+    target = build / relative
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(file, target)
+    copied += 1
+  note(f"{copied} files added to the working copy" + (f", sent by {sent_by['user_name']}" if sent_by.get('user_name') else '') + ".")
+  marker.write_text(str(known.get('hash')))
 
 
 def request_folder(request: dict[str, Any], settings: Settings) -> Path:
@@ -619,6 +668,8 @@ def handle(request: dict[str, Any], settings: Settings, api: Api) -> str:
     if request.get('kind') == 'redo':
       redo_runs(request, folder, build, settings)
     api.report(request, 'running')
+    with build_lock(build):
+      fetch_artifacts(build, request, settings, log)
     setup = setup_command(folder)
     if setup:
       marker = built_marker(build, folder, setup)
@@ -693,7 +744,7 @@ def clean_up(settings: Settings, now: float | None = None) -> int:
   limit = (now or time.time()) - settings.keep_days * 86400
   removed = 0
   # (runs/: the working copies of agents before commits' were shared, builds/)
-  for folder in ('logs', 'optimize', 'runs', 'requests', 'builds'):
+  for folder in ('logs', 'optimize', 'runs', 'requests', 'builds', 'artifacts'):
     try:
       entries = list((settings.workdir / folder).iterdir())
     except OSError:
@@ -799,7 +850,8 @@ def agent():
 @click.option('--refs', multiple=True, help="Branches whose commits it runs, with wildcards: main, 'release/*'. Repeat it. Default: the repository's default branch.")
 @click.option('--all-branches', is_flag=True, help="Run commits of any branch of the repositories. Anyone who can push a branch there then chooses what runs on this machine: only where that is already true (your CI's runners). Pull requests from forks are never fetched.")
 @click.option('--projects', multiple=True, metavar='PATTERN', help="QA-Board projects it runs batches of, with wildcards: 'acme/camera/*'. Repeat it. Default: every project its token covers. Its own list: the token's is set on the server.")
-@click.option('--server-batches', is_flag=True, help="Also run the batches people keep in QA-Board, or send with a batch, not only those of the commit's own batch files. A batch chooses its runner, its options and where inputs are: whoever may start batches in the project then chooses what runs on this machine.")
+@click.option('--server-batches/--commit-batches-only', default=True, show_default=True, help="Also run the batches people keep in QA-Board, or send with a batch, besides those of the commit's own batch files. A batch chooses its runner, its options and where inputs are: with them, whoever may start batches in the project chooses what runs on this machine, not only who pushes to its branches. --commit-batches-only: the commit's files alone.")
+@click.option('--artifacts', type=click.Choice(['any', 'trusted', 'none']), default='any', show_default=True, help="The commit's saved artifacts (what its CI built: `qa save-artifacts`) are added to its working copy, except over files git tracks. trusted: only those sent by the project's CI (a service account) or an owner. none: never, the commit builds with agent.setup.")
 @click.option('--clone-url', help="How to clone a project's repository, when its qaboard.yaml has no project.url: 'git@github.com:{path}.git'. Still checked against --repos.")
 @click.option('--workdir', type=click.Path(file_okay=False, path_type=Path), default=None, help="Where it keeps its clones, the batches' working copies and their logs. Default: ~/.cache/qaboard/agent.")
 @click.option('--token-file', type=click.Path(dir_okay=False, exists=True, path_type=Path), help=f"A file with the agent's token. Default: ${TOKEN_VARIABLE}.")
@@ -813,7 +865,7 @@ def agent():
 @click.option('--databases', multiple=True, metavar='PATTERN', help="Folders that runs to redo may read their inputs from, besides where the commit's qaboard.yaml says the project's inputs are: '/data/shared/*'. Repeat it.")
 @click.option('--run-as-command', metavar='COMMAND', help="Run each batch as who started it, with this command put before `qa batch`: 'sudo -n -E -u {user}'. {user} is their QA-Board user name, which must be an account here. The batch keeps its environment only if your command keeps it (sudo -E). Needs --run-as-users.")
 @click.option('--run-as-users', multiple=True, metavar='PATTERN', help="With --run-as-command: the users batches may run as, with wildcards ('*' for any but root). Repeat it. Batches of others are refused.")
-def run(repos, refs, all_branches, projects, server_batches, clone_url, workdir, token_file, pass_env, once, timeout, interval, jobs, keep_builds, keep_days, databases, run_as_command, run_as_users):
+def run(repos, refs, all_branches, projects, server_batches, artifacts, clone_url, workdir, token_file, pass_env, once, timeout, interval, jobs, keep_builds, keep_days, databases, run_as_command, run_as_users):
   """
   Ask QA-Board for the batches people start in your projects, and run them here with `qa batch`.
 
@@ -838,7 +890,7 @@ def run(repos, refs, all_branches, projects, server_batches, clone_url, workdir,
     server=server.rstrip('/'), token=token, workdir=(workdir or Path.home() / '.cache' / 'qaboard' / 'agent').resolve(),
     repos=tuple(repos), refs=tuple(refs), all_branches=all_branches, clone_url=clone_url, pass_env=tuple(pass_env), interval=max(1.0, interval), jobs=jobs,
     run_as_command=run_as_command, run_as_users=tuple(run_as_users), databases=tuple(databases), keep_days=keep_days, keep_builds=keep_builds,
-    projects=tuple(projects), server_batches=server_batches,
+    projects=tuple(projects), server_batches=server_batches, artifacts=artifacts,
   )
   settings.workdir.mkdir(parents=True, exist_ok=True)
   if not run_as_command and os.name != 'nt':

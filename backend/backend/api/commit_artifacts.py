@@ -96,6 +96,16 @@ def uploaded_files(ci_commit, in_bucket: Optional[dict] = None) -> dict:
 
 # ==========================================
 # Artifacts in a bucket
+def shared_artifacts(ci_commit) -> bool:
+  """Whether the commit's artifacts are in a storage folder of ours, with manifests that list them"""
+  from ..storage import is_storage_path
+  try:
+    folder = ci_commit.artifacts_dir
+    return is_storage_path(folder) and bool(manifests(folder))
+  except Exception:
+    return False
+
+
 def artifacts_storage_url(bucket: buckets.Bucket, project_id: str, hexsha: str) -> str:
   """Where a commit's artifacts go in a bucket: the same path as their folder on the server (uploads.commit_artifacts_dir), from its root"""
   relative = PurePosixPath(project_id.strip('/'), uploads.RUNS_FOLDER, *uploads.commit_folder(hexsha).parts, uploads.ARTIFACTS_FOLDER)
@@ -447,8 +457,14 @@ def get_commit_artifacts(commit_id):
   ci_commit = find_commit(project_id, commit_id)
   if ci_commit is None:
     return jsonify({"error": f"QA-Board doesn't know the commit {commit_id} of {project_id}.", "reason": Reason.UNKNOWN_COMMIT}), 404
+  shared = False
   if ci_commit.uploaded_artifacts_dir is None:
-    return jsonify({"error": f"The artifacts of {commit_id[:8]} weren't sent to QA-Board: they are in a storage it shares with its runs, or weren't saved (`qa save-artifacts`).", "reason": Reason.NOT_UPLOADED}), 404
+    # In a storage the server shares with whoever saved them: served too when asked (`?shared=1`: agents, which run
+    # elsewhere and don't see that storage), as their manifests list them. Not by default: `qa save-artifacts` asks
+    # what was *sent*.
+    shared = request.args.get('shared') in ('1', 'true') and shared_artifacts(ci_commit)
+    if not shared:
+      return jsonify({"error": f"The artifacts of {commit_id[:8]} weren't sent to QA-Board: they are in a storage it shares with its runs, or weren't saved (`qa save-artifacts`).", "reason": Reason.NOT_UPLOADED}), 404
   if ci_commit.artifacts_deleted:
     return jsonify({"error": f"The artifacts of {commit_id[:8]} were deleted. Run `qa save-artifacts` on this commit again.", "reason": Reason.DELETED}), 404
   in_bucket = None
@@ -472,4 +488,9 @@ def get_commit_artifacts(commit_id):
     "hash": bundle_hash(files),
     "url": dir_to_url(ci_commit.repo_artifacts_dir),
     "subproject": ci_commit.project.id_relative or "",
+    # who sent them (claim_artifacts), for clients that only take the project's own: its CI's or an owner's.
+    # In a shared storage, the filesystem says who could write them: we don't know
+    **({"shared_storage": True} if shared else {}),
+    **({"sent_by": {"user_name": sent_by.get('user_name'), "trusted": bool(sent_by.get('trusted'))}}
+       if isinstance(sent_by := (ci_commit.data or {}).get(ARTIFACTS_SENT_BY), dict) else {}),
   })

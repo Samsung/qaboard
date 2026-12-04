@@ -59,7 +59,9 @@ commit, in the agent's own clone:
   LSF options end up in a shell command (`runners/lsf.py`), so whoever writes a batch file runs commands on the
   agent. Later: accept them with the allowlist that redo already has (`redo.SAFE_JOB_OPTIONS`), without runner
   keys or absolute databases.
-- **No artifacts from the server, at first.** `qa save-artifacts` lets any token that sends results replace a
+- **Artifacts** (since: the agent adds the commit's saved artifacts to its checkout, around tracked files, now that
+  artifacts belong to their sender, `--artifacts trusted` for the project's own only). At first: no artifacts from
+  the server. `qa save-artifacts` lets any token that sends results replace a
   commit's files (`api/commit_artifacts.py`): they don't prove what the commit's code is. The agent builds from its
   checkout: `agent.setup` in qaboard.yaml (a command, e.g. `make`), from the commit like the rest.
 - **Which repositories**: the agent's own list, where it runs: `qa agent run --repos 'github.com/acme/*'`. A project

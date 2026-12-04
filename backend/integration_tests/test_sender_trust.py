@@ -129,3 +129,34 @@ def test_a_ci_job_speaks_for_the_branch_it_ran_on():
   # a service account's own token; and requests without an identity, as before
   assert sender_trust.speaks_for_branch(PROJECT, 'main', N(user=service, token=N(kind='service', data={})))
   assert sender_trust.speaks_for_branch(PROJECT, 'main', N(user=None, token=None))
+
+
+def test_the_list_of_artifacts_says_who_sent_them_and_serves_a_shared_storage_when_asked(team, client, uploads_root, storage):
+  """For agents: they add the commit's artifacts to their checkout, from wherever the server keeps them"""
+  import json
+  from backend.models import CiCommit
+  from backend.database import db_session
+  bob = new_token(team['bob'])["token"]
+  url = f"/api/v1/commit/{SHA}/artifacts?project={PROJECT}"
+  # in a storage the server shares with who saved them: only when asked (`qa save-artifacts` asks what was *sent*)
+  commit = CiCommit.query.filter(CiCommit.hexsha == SHA).one()
+  commit.commit_dir_override = str(storage / 'commits' / SHA)
+  db_session.commit()
+  folder = commit.artifacts_dir
+  (folder / 'manifests').mkdir(parents=True)
+  (folder / 'build').mkdir()
+  (folder / 'build' / 'app.bin').write_bytes(b"binary")
+  (folder / 'manifests' / 'build.json').write_text(json.dumps({"build/app.bin": {"st_size": 6}}))
+  assert client.get(url, headers=bearer(bob)).get_json()["reason"] == 'not_uploaded'
+  shared = client.get(f"{url}&shared=1", headers=bearer(bob))
+  assert shared.status_code == 200, shared.get_json()
+  listed = shared.get_json()
+  assert listed["shared_storage"] is True and "sent_by" not in listed
+  assert listed["files"]["build/app.bin"] == {"sha256": hashlib.sha256(b"binary").hexdigest(), "size": 6, "executable": False}
+  # who can't read the project doesn't
+  assert client.get(f"{url}&shared=1", headers=bearer(new_token(team['dave'])["token"])).status_code in (401, 403, 404)
+  # sent over HTTP: with who sent them
+  assert send(client, bob, "build/app.bin").status_code == 200
+  manifest = json.dumps({"build/app.bin": {"sha256": hashlib.sha256(b"content\n").hexdigest(), "st_size": 8}}).encode()
+  assert send(client, bob, "manifests/build.json", manifest).status_code == 200
+  assert client.get(url, headers=bearer(bob)).get_json()["sent_by"] == {"user_name": "bob", "trusted": False}
