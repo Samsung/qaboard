@@ -86,8 +86,9 @@ def expired_agent_tokens(project_id: str) -> list:
   """Agents' tokens that expired (not those revoked: someone removed them): their agents stopped, and say why"""
   from .models import Token
   now = utcnow()
-  return [token for token in Token.query.filter(Token.kind == 'service', Token.revoked.is_(False), Token.expires_at <= now).all()
-          if is_agent_token(token) and token.user is not None and token.user.status == 'active' and _covers(token, project_id)]
+  return [token for token in Token.query.filter(Token.kind == 'service', Token.revoked.is_(False)).all()
+          if is_agent_token(token) and token.expires_at is not None and token.expires_at <= now
+          and token.user is not None and token.user.status == 'active' and _covers(token, project_id)]
 
 
 def seen_at(token) -> Optional[datetime.datetime]:
