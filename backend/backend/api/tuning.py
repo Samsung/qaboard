@@ -691,7 +691,8 @@ def list_batches():
     if forbidden := require_project_access(None, project_id):
         return forbidden
     data = request.get_json(silent=True) or {}
-    if agents.wanted(project_id, data.get('run_on') or request.args.get('run_on')):
+    for_agents = agents.wanted(project_id, data.get('run_on') or request.args.get('run_on'))
+    if for_agents and not agents.takes_server_batches(project_id):
         # agents run the batches of the commit's own files, which we don't have: people type their names
         return jsonify({"batches": [], "files": [], "warnings": [], "agents": True, **({"definition": None} if request.args.get("definition") else {})})
     try:
@@ -704,7 +705,9 @@ def list_batches():
     files = [f for f in files if f["exists"]]
 
     warnings = []
-    commit_id = request.args.get("commit")
+    # for agents that also run the batches kept in QA-Board: those are listed; the commit's own are still typed
+    # (`agents`: names that aren't listed are the commit's, not typos)
+    commit_id = None if for_agents else request.args.get("commit")
     artifacts_dir = None
     if commit_id:
         try:
@@ -726,6 +729,7 @@ def list_batches():
         "batches": describe_batches(files_batches),
         "files": [{"source": f["source"], "path": f["path"], "status": f["status"], **{k: f[k] for k in ("error", "batches") if k in f}} for f in files],
         "warnings": warnings,
+        **({"agents": True} if for_agents else {}),
     })
 
 
@@ -1479,6 +1483,9 @@ def check_agent_request(project_id, data):
     errors = agents.check_request(data)
     if problem := agents.refusal(project_id, data.get('run_on')):
         errors.append(problem)
+    if data.get('batches_files') and not agents.takes_server_batches(project_id):
+        errors.append("The project's agents only run the batches of the commit's own batch files: commit the ones you send, "
+                      "or who runs an agent starts it with --server-batches.")
     if not uploads.enabled(project_id):
         # an agent's disk isn't ours: its runs send their files. Said before anything is cloned or built there
         errors.append(f"Agents' runs send their files to QA-Board, which doesn't take them for {project_id}: {uploads.disabled_message()}")

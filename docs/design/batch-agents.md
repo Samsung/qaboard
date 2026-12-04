@@ -59,7 +59,9 @@ commit, in the agent's own clone:
   LSF options end up in a shell command (`runners/lsf.py`), so whoever writes a batch file runs commands on the
   agent. Later: accept them with the allowlist that redo already has (`redo.SAFE_JOB_OPTIONS`), without runner
   keys or absolute databases.
-- **No artifacts from the server, at first.** `qa save-artifacts` lets any token that sends results replace a
+- **Artifacts** (since: the agent adds the commit's saved artifacts to its checkout, around tracked files, now that
+  artifacts belong to their sender, `--artifacts trusted` for the project's own only). At first: no artifacts from
+  the server. `qa save-artifacts` lets any token that sends results replace a
   commit's files (`api/commit_artifacts.py`): they don't prove what the commit's code is. The agent builds from its
   checkout: `agent.setup` in qaboard.yaml (a command, e.g. `make`), from the commit like the rest.
 - **Which repositories**: the agent's own list, where it runs: `qa agent run --repos 'github.com/acme/*'`. A project
@@ -181,7 +183,11 @@ any commit that claims the reference branch. Both are narrowed since (`backend/s
    started only when no agent is online, without inputs: the job claims like any agent, so the CI learns nothing
    from us and the agent's rules (repositories, refs) still decide what runs. Requests only go to github.com or a
    GitHub host the admins configured.
-5. Batches kept in QA-Board, with an allowlist of their keys. The `list` request.
+5. Batches kept in QA-Board: done as an opt-in of the agent (`--server-batches`, the files come as data and are read
+   after the commit's own), without an allowlist of their keys: who runs the agent decides that the project's
+   developers are trusted with its machine. The `list` request: not done.
+6. One working copy per commit (`builds/<clone>-<commit>`), built once, shared by its batches, evicted least recently
+   used: a sweep builds once, and the paths runs record stay true while it is kept.
 
 ## Open questions
 - **Projects that need what CI builds** (binaries not built by `agent.setup`): artifacts would need to be trusted:

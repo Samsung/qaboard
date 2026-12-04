@@ -656,12 +656,17 @@ Design and what isn't there: `docs/design/storage-quotas.md` §6. Known when it 
   batches, no count of tests, and a typo is only found by the agent, whose refusal is in the request, not on the
   form); "Start from a previous batch" and "Run again" may offer batches kept in QA-Board that agents refuse;
   an agent runs `--jobs` requests at a time (4) as one account on one machine, with nothing between them but their
-  folders; no batches kept in QA-Board (they'd need an allowlist of their keys: a batch chooses its runner and its
-  database); redo trusts the server for which inputs (under the commit's `inputs.database`, `--databases`) and
+  folders; batches kept in QA-Board run on agents unless `--commit-batches-only` (no allowlist of their keys: a batch chooses
+  its runner and its database); the form lists them for agents but not the commit's own (typed), and doesn't let
+  people edit them there; the commit's artifacts are added to the agent's working copy from the server (also from
+  a storage it shares: `?shared=1`, where a manifest without SHA-256 makes the server hash every file at each
+  listing), never over tracked files, without removing files a later save dropped, and a failed fetch only shows in
+  the batch's log; redo trusts the server for which inputs (under the commit's `inputs.database`, `--databases`) and
   doesn't know batches' own databases; a request given back by every agent that is online fails, even if another one
   starts later; a commit the agent already has on an allowed branch isn't fetched again, so a branch rewritten on
-  the remote is seen at the next fetch; each request still builds its own working copy (`agent.setup` runs again
-  for a sweep on one commit); claims scan every service token (`agent_tokens`); an automated tuning's search (its journal) is sent to the server
+  the remote is seen at the next fetch; batches on a commit share its working copy (`builds/`, built once): two that write the same files there at once
+  aren't kept apart, a build that depends on the first requester's environment is everyone's, and a commit's
+  working copy keeps its runs' files until it is evicted (`--keep-builds`); claims scan every service token (`agent_tokens`); an automated tuning's search (its journal) is sent to the server
   with the agent's reports (`batch_requests.journal`, at most 2 MB: a bigger one stays on its agent, and is lost to
   the others) and its copies in `<workdir>/optimize/` are never removed; two requests of the same tuning at once
   write the same journal; `qa optimize` passes `forwarded_args` to a shell unquoted (the agent gives it none); stopping a batch ends its request, and the agent interrupts `qa batch` at its next report

@@ -86,7 +86,7 @@ fingerprint. `qa restore` (`restore.py`) gets the code back. Design: `docs/rfcs/
 - `qa batch --commit <sha>` (`on_server.py`) has the server start the batch on a pushed commit, through the web app's
   tuning endpoints (`backend/backend/api/tuning.py`); `--run-on agent[:name]` sends it to an agent where the server runs batches too.
 - `qa agent run` (`agent.py`): on a team's machine, asks the server for the batches people start and runs
-  `qa batch` (or `qa optimize`, its search sent to the server so any agent continues it) for them from its own clone, `--jobs` at a time, as who started them with `--run-as-command`; it redoes runs the server lists (`redo_runs`), and gives back what another agent may run (`Declined`). It trusts its checkout, not the server: the repositories (`--repos`) and
+  `qa batch` (or `qa optimize`, its search sent to the server so any agent continues it) for them from its own clone, `--jobs` at a time, as who started them with `--run-as-command`; one working copy per commit, built once (`acquire_build`), with the commit's saved artifacts added around tracked files (`fetch_artifacts`); it redoes runs the server lists (`redo_runs`), and gives back what another agent may run (`Declined`). It trusts its checkout, not the server: the repositories (`--repos`) and
   branches (`--refs`) it runs are its own lists, the command is built as arguments, the batch's environment is
   chosen (never the agent's token). Server side: `backend/backend/agents.py`. Design: `docs/design/batch-agents.md`.
 - An image per commit (`{commit}` in `runners.kubernetes.image`, with `workdir`) is looked up in its registry before

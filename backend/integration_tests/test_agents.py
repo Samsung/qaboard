@@ -238,6 +238,21 @@ def test_what_agents_dont_run(team, client, make_client):
   claim(client, headers)
   assert "the CI's" in start(team['bob'], label='default').get_json()["error"]
   assert "commit's own batch files" in start(team['bob'], batches_files=[{"path": "mine.yaml", "content": "x: {}"}]).get_json()["error"]
+  # unless who runs an agent chose to take batches that aren't the commit's (--server-batches): they come as data
+  claim(client, headers, server_batches=True)
+  assert team['bob'].get(f'/api/v1/agents?project={PROJECT}').get_json()["agents"][0]["server_batches"] is True
+  # the form then lists the batches kept in QA-Board; the commit's own are still typed
+  saved = team['bob'].post('/api/v1/tests/groups', query_string={"project": PROJECT, "name": "bob"}, json={"project": PROJECT, "groups": "kept:\n  inputs: [a.jpg]\n"})
+  assert saved.status_code == 200, saved.get_json()
+  listed = team['bob'].post('/api/v1/tests/batches', query_string={"project": PROJECT, "commit": SHA}, json={"groups": ["bob"]}).get_json()
+  assert listed["agents"] is True and [b["name"] for b in listed["batches"]] == ["kept"]
+  assert start(team['bob'], label='kept-batch', selected_group='kept', groups=["bob"]).status_code == 200
+  kept = claim(client, headers, server_batches=True)
+  assert kept["batches"] == ["kept"] and kept["batches_files"] == [{"path": "qaboard/bob.yml", "content": "kept:\n  inputs: [a.jpg]\n"}]
+  assert start(team['bob'], label='mine', batches_files=[{"path": "mine.yaml", "content": "x: {}"}]).status_code == 200
+  # (after those kept in QA-Board: read last, the ones sent for this run win)
+  assert claim(client, headers, server_batches=True)["batches_files"][-1] == {"path": "mine.yaml", "content": "x: {}"}
+  claim(client, headers)
   # an automated tuning's configuration is checked before it waits, like `qa optimize` checks it
   assert "evaluations" in start(team['bob'], tuning_search={"search_type": "optimize", "parameter_search": "objective: {loss: {}}"}).get_json()["error"]
   assert start(team['bob'], selected_group=None).status_code == 400

@@ -1292,6 +1292,8 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
                            action_on_existing=action_on_existing if given_action else None,
                            forwarded_args=forwarded if forwarded is not None else ctx.obj.get("forwarded_args", []))
   check_storage(ctx)
+  from .conventions import with_extra_batches_files
+  batches_files = with_extra_batches_files(batches_files)
   if not batches_files and not runs_file:
     ui.warning("No batches are defined: qa batch doesn't know your inputs.",
                hint=["Add to qaboard.yaml:\ninputs:\n  batches: batches.yaml",

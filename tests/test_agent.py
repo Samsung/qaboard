@@ -81,6 +81,8 @@ class AgentTestCase(unittest.TestCase):
     self.addCleanup(patch.stop)
 
   def settings(self, **options):
+    # (no server here to ask for artifacts, nor batches of its own: the tests that are about them turn them on)
+    options = {"artifacts": "none", "server_batches": False, **options}
     return Settings(**{"server": "https://qaboard.example.com", "token": "qab_svc_agents-own", "workdir": self.tmp / 'work',
                        "repos": ("*/acme/*",), "qa": self.qa, "pass_env": ("FAKE_QA_OUT", "FAKE_QA_EXIT"), **options})
 
@@ -130,8 +132,9 @@ class TestWhatItRuns(AgentTestCase):
     self.assertNotIn("qab_svc_agents-own", json.dumps(call))
     self.assertEqual([r["status"] for r in api.reports], ['running', 'done'])
     self.assertEqual(api.reports[-1]["exit_code"], 0)
-    # its working copy is gone
-    self.assertEqual(list((self.tmp / 'work' / 'runs').iterdir()), [])
+    # the commit's working copy is kept for the next batch on it, in nobody's use
+    self.assertEqual([p.name.split('-')[-1] for p in (self.tmp / 'work' / 'builds').iterdir() if p.is_dir()], [self.main])
+    self.assertEqual(agent._builds_in_use, {})
 
   def test_values_are_never_options_or_shell(self):
     status, _ = self.handle(self.request(batch_label="--runner=local; touch pwned", batches=["--batches-file=/etc/passwd", "$(touch pwned)"], platform="`id`"))
@@ -295,7 +298,7 @@ class TestWhatItRuns(AgentTestCase):
       agent.handle(request, self.settings(), FakeApi())
     written = json.loads((agent.request_folder(request, self.settings()) / 'runs.json').read_text())["runs"]
     self.assertEqual([Path(run["database"]).name for run in written], ['data', 'data'])
-    self.assertTrue(all('runs/kept/sub/data' in run["database"] for run in written))
+    self.assertTrue(all(f'-{commit}/sub/data' in run["database"] and '/builds/' in run["database"] for run in written))
     self.assertEqual(written[0]["job_options"], {"max_memory": 100})
     self.assertNotIn("anything", written[0])
     # inputs elsewhere: not unless who runs the agent allows the folder
@@ -307,6 +310,29 @@ class TestWhatItRuns(AgentTestCase):
       self.assertIn(expected, api.reports[-1]["message"])
     status, _ = self.handle(self.request(kind='redo', batches=[], runs=[{"input_path": "x", "database": "/shared/inputs/set"}], commit=commit), databases=("/shared/inputs/*",))
     self.assertEqual(status, 'done')
+
+  def test_its_own_list_of_projects(self):
+    status, api = self.handle(self.request(), projects=("other/*",))
+    self.assertEqual(status, 'declined')
+    self.assertIn("doesn't run batches of acme/app/sub", api.reports[-1]["message"])
+    self.assertEqual(self.handle(self.request(), projects=("other/*", "acme/app/*"))[0], 'done')
+
+  def test_batches_that_are_not_the_commits_only_when_asked(self):
+    from qaboard.conventions import EXTRA_BATCHES_FILES, with_extra_batches_files
+    files = [{"path": "qaboard/extra-batches.yml", "content": "kept:\n  inputs: [a.jpg]\n"}, {"path": "x", "content": 3}, "nope"]
+    status, _ = self.handle(self.request(batches_files=files))
+    self.assertEqual(status, 'done')
+    self.assertNotIn(EXTRA_BATCHES_FILES, self.calls()[-1]["env"])
+    with mock.patch.object(agent.shutil, 'rmtree'):
+      status, _ = self.handle(self.request(batches_files=files, id='with-batches'), server_batches=True, pass_env=("FAKE_QA_OUT", "FAKE_QA_EXIT"))
+    self.assertEqual(status, 'done')
+    extra = self.calls()[-1]["env"][EXTRA_BATCHES_FILES].split(os.pathsep)
+    self.assertEqual([Path(p).read_text() for p in extra], ["kept:\n  inputs: [a.jpg]\n"])
+    # `qa batch` reads them after the commit's own, once
+    with mock.patch.dict(os.environ, {EXTRA_BATCHES_FILES: os.pathsep.join(extra)}):
+      self.assertEqual(with_extra_batches_files([Path('batches.yaml')]), [Path('batches.yaml'), Path(extra[0])])
+      self.assertEqual(with_extra_batches_files([Path('batches.yaml'), Path(extra[0])]), [Path('batches.yaml'), Path(extra[0])])
+    self.assertEqual(with_extra_batches_files([Path('batches.yaml')]), [Path('batches.yaml')])
 
   def test_the_server_stops_a_batch(self):
     slow = self.tmp / 'slow.py'
@@ -352,7 +378,8 @@ class TestSeveralAtOnce(AgentTestCase):
     api.claim = claim
     with mock.patch.dict(os.environ, {'GATE': str(gate)}), self.assertRaises(KeyboardInterrupt):
       agent.loop(settings, api)
-    self.assertEqual(ended, [('b', 'done'), ('a', 'done')])
+    # (the first could only end because the second ran meanwhile; which is reported first isn't ours to say)
+    self.assertEqual(sorted(ended), [('a', 'done'), ('b', 'done')])
 
   def test_stopping_the_agent_stops_what_it_runs(self):
     slow = self.tmp / 'slow.py'
@@ -373,7 +400,100 @@ class TestSeveralAtOnce(AgentTestCase):
     self.assertEqual(claims[:2], [False, True])
 
 
+class TestArtifacts(AgentTestCase):
+  """What the commit's CI saved (binaries, models) is added to its working copy, once, around the commit's own files"""
+  def setUp(self):
+    super().setUp()
+    from qaboard import commit_artifacts
+    self.fetched = self.tmp / 'fetched'
+    (self.fetched / 'sub' / 'build').mkdir(parents=True)
+    (self.fetched / 'sub' / 'build' / 'app.bin').write_text("binary")
+    (self.fetched / 'sub' / 'code.txt').write_text("not the commit's code")
+    (self.fetched / commit_artifacts.MARKER).write_text("{}")
+    self.known = {"files": {}, "hash": "abc", "url": "/s/x", "subproject": "sub", "sent_by": {"user_name": "ci[bot]", "trusted": True}}
+    self.listings = []
+
+    def listing(server, project, commit, token=None, shared=False):
+      self.listings.append((project, commit, token, shared))
+      return self.known
+    for patch in (mock.patch.object(commit_artifacts, 'listing', listing), mock.patch.object(commit_artifacts, 'fetch', lambda *args, **kwargs: self.fetched)):
+      patch.start()
+      self.addCleanup(patch.stop)
+
+  def test_fetched_once_per_commit_with_the_batchs_token_around_the_commits_files(self):
+    self.assertEqual(self.handle(self.request(id='one'), artifacts='any')[0], 'done')
+    self.assertEqual(self.handle(self.request(id='two'), artifacts='any')[0], 'done')
+    # asked once, as who started the batch, also for artifacts kept in a storage the agent doesn't see
+    self.assertEqual(self.listings, [("acme/app/sub", self.main, "qab_batch_of-the-requester", True)])
+    build = next(p for p in (self.tmp / 'work' / 'builds').iterdir() if p.is_dir())
+    self.assertEqual((build / 'sub' / 'build' / 'app.bin').read_text(), "binary")
+    # files git tracks stay the commit's
+    self.assertEqual((build / 'sub' / 'code.txt').read_text(), "main\n")
+    self.assertIn("1 files added to the working copy, sent by ci[bot]", (self.tmp / 'work' / 'logs' / 'one.log').read_text())
+
+  def test_only_the_projects_own_when_asked(self):
+    self.known = {**self.known, "sent_by": {"user_name": "bob", "trusted": False}}
+    self.assertEqual(self.handle(self.request(id='one'), artifacts='trusted')[0], 'done')
+    build = next(p for p in (self.tmp / 'work' / 'builds').iterdir() if p.is_dir())
+    self.assertFalse((build / 'sub' / 'build').exists())
+    self.assertIn("sent by bob, not by the project's CI", (self.tmp / 'work' / 'logs' / 'one.log').read_text())
+    # in a storage the server shares, the filesystem said who writes them
+    self.known = {k: v for k, v in self.known.items() if k != 'sent_by'} | {"shared_storage": True}
+    self.assertEqual(self.handle(self.request(id='two'), artifacts='trusted')[0], 'done')
+    self.assertTrue((build / 'sub' / 'build' / 'app.bin').exists())
+
+  def test_a_commit_without_artifacts_runs_from_its_checkout(self):
+    self.known = None
+    self.assertEqual(self.handle(self.request(id='one'), artifacts='any')[0], 'done')
+    self.assertIn("no artifacts for this commit", (self.tmp / 'work' / 'logs' / 'one.log').read_text())
+    self.assertEqual(self.handle(self.request(id='two'), artifacts='none')[0], 'done')
+    self.assertEqual(len(self.listings), 1)
+
+
 class TestItsWorkFolder(AgentTestCase):
+  def test_a_commit_is_checked_out_and_built_once(self):
+    (self.origin / 'sub' / 'qaboard.yaml').write_text("project: {name: acme/app/sub}\nagent:\n  setup: echo built >> ../../../built-times.txt && touch built.txt\n")
+    git(self.origin, 'commit', '-q', '-am', 'a build step')
+    commit = git(self.origin, 'rev-parse', 'HEAD')
+    for id in ('one', 'two', 'three'):
+      self.assertEqual(self.handle(self.request(id=id, commit=commit))[0], 'done')
+    builds = self.tmp / 'work' / 'builds'
+    self.assertEqual((self.tmp / 'work' / 'built-times.txt').read_text().splitlines(), ['built'])
+    # every batch ran in the same working copy, with what the build left
+    self.assertEqual({call["cwd"] for call in self.calls()}, {str(builds / f"{next(builds.glob('*-' + commit)).name}" / 'sub')})
+    self.assertTrue(all('built.txt' in call["files"] for call in self.calls()))
+    self.assertIn("already ran", (self.tmp / 'work' / 'logs' / 'two.log').read_text())
+    # a build that failed is tried again by the next batch
+    (self.origin / 'sub' / 'qaboard.yaml').write_text("project: {name: acme/app/sub}\nagent:\n  setup: test -f ../../../fixed.txt\n")
+    git(self.origin, 'commit', '-q', '-am', 'a build that fails')
+    broken = git(self.origin, 'rev-parse', 'HEAD')
+    self.assertEqual(self.handle(self.request(id='four', commit=broken))[0], 'failed')
+    (self.tmp / 'work' / 'fixed.txt').write_text("x")
+    self.assertEqual(self.handle(self.request(id='five', commit=broken))[0], 'done')
+
+  def test_the_working_copies_used_longest_ago_are_removed(self):
+    commits = [self.main]
+    for n in range(2):
+      (self.origin / 'sub' / 'code.txt').write_text(f"main {n}\n")
+      git(self.origin, 'commit', '-q', '-am', f'change {n}')
+      commits.append(git(self.origin, 'rev-parse', 'HEAD'))
+    builds = self.tmp / 'work' / 'builds'
+    for n, commit in enumerate(commits):
+      self.assertEqual(self.handle(self.request(id=f'r{n}', commit=commit), keep_builds=2)[0], 'done')
+      # (as if hours apart)
+      for build in builds.iterdir():
+        if build.is_dir() and build.name.endswith(commit):
+          os.utime(build, (1000 + n, 1000 + n))
+    agent.evict_builds(self.settings(keep_builds=2))
+    kept = sorted(p.name.split('-')[-1] for p in builds.iterdir() if p.is_dir())
+    self.assertEqual(kept, sorted(commits[1:]))
+    # one in use isn't removed, however old
+    in_use = next(p for p in builds.iterdir() if p.is_dir())
+    agent._builds_in_use[in_use] = 1
+    self.addCleanup(agent._builds_in_use.clear)
+    self.assertEqual(agent.evict_builds(self.settings(keep_builds=0)), 1)
+    self.assertTrue(in_use.exists())
+
   def test_a_commit_it_has_is_not_fetched_again(self):
     calls = []
     real = agent.git

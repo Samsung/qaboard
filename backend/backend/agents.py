@@ -111,7 +111,7 @@ def describe(token, now: Optional[datetime.datetime] = None) -> dict:
     "id": token.id, "name": token.name, "account": token.user.user_name, "projects": token.projects or [],
     "seen_at": seen.isoformat() + 'Z' if seen else None, "online": is_online(token, now),
     "version": info.get('version'), "refs": info.get('refs'), "repositories": info.get('repositories'),
-    "busy": bool(info.get('busy')),
+    "busy": bool(info.get('busy')), "server_batches": bool(info.get('server_batches')),
     "expires_at": token.expires_at.isoformat() + 'Z' if token.expires_at else None,
     "expired": token.expires_at is not None and token.expires_at <= (now or utcnow()),
   }
@@ -205,7 +205,7 @@ def mark_seen(token, info: dict):
   now = utcnow()
   before = (token.data or {}).get('agent') or {}
   seen = seen_at(token)
-  kept = {k: info.get(k) for k in ('version', 'refs', 'repositories', 'busy')}
+  kept = {k: info.get(k) for k in ('version', 'refs', 'repositories', 'busy', 'server_batches')}
   if seen is not None and now - seen < SEEN_EVERY and all(before.get(k) == v for k, v in kept.items()):
     return
   token.data = {**(token.data or {}), "agent": {**kept, "seen_at": now.isoformat()}}
@@ -226,10 +226,38 @@ def check_request(data: dict) -> List[str]:
   _, batch_errors = selected_batches(data)
   errors += batch_errors
   errors += check_tuning_search(data.get('tuning_search') or {})
-  if data.get('batches_files'):
-    # (the batches kept in QA-Board aren't used either: the agent says which batch it doesn't find)
-    errors.append("Agents only run the batches defined in the commit's own batch files: commit the batch files you send to the repository.")
   return errors
+
+
+def takes_server_batches(project_id: str) -> bool:
+  """Whether an agent of the project that is online also runs batches that aren't its commit's (`--server-batches`)"""
+  now = utcnow()
+  return any(is_online(t, now) and ((t.data or {}).get('agent') or {}).get('server_batches') for t in agent_tokens(project_id))
+
+
+# what a request carries of batches files, at most
+BATCHES_FILES_MAX, BATCHES_FILES_SIZE = 20, 1_000_000
+
+
+def batches_files_of(project_id: str, data: dict) -> list:
+  """
+  The batches files a request brings an agent, as data: those people keep in QA-Board for the project (`groups`: the
+  shared one, the requester's), then those sent with the request (read last, they win). The agent uses them only
+  when who runs it asked (`--server-batches`).
+  """
+  from .api.tuning import get_groups_path
+  files = []
+  for group in list(data.get('groups') or [])[:BATCHES_FILES_MAX]:
+    try:
+      path = get_groups_path(project_id, name=group, create=False)
+      if path.exists() and path.stat().st_size <= BATCHES_FILES_SIZE:
+        files.append({"path": f"qaboard/{group}.yml", "content": path.read_text(encoding='utf-8', errors='replace')})
+    except (ValueError, OSError):
+      continue
+  for file in list(data.get('batches_files') or [])[:BATCHES_FILES_MAX]:
+    if isinstance(file, dict) and isinstance(file.get('content'), str) and len(file['content']) <= BATCHES_FILES_SIZE:
+      files.append({"path": str(file.get('path') or 'sent.yaml')[:200], "content": file['content']})
+  return files[:BATCHES_FILES_MAX]
 
 
 def waiting_of(user_id: int, project_id: str) -> int:
@@ -263,6 +291,8 @@ def create_request(ci_commit, batch, data: dict, user, command_id: str):
       "platform": str(data['platform']) if data.get('platform') else None,
       "tuning_search": data.get('tuning_search') or {},
       "overwrite": data.get('overwrite') in ("on", True),
+      # batches that aren't the commit's: kept in QA-Board, or sent for this run. Used by agents that take them.
+      **({"batches_files": files} if (files := batches_files_of(ci_commit.project_id, data)) else {}),
       # the agent asked for by name (`run_on: agent:<name>`): only it takes the request
       **({"agent": named(data.get('run_on'))} if named(data.get('run_on')) else {}),
     },

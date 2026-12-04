@@ -28,6 +28,8 @@ def reset_process_state() -> None:
   agent = _module('qaboard.agent')
   if agent is not None:
     agent._shutdown.clear()
+    agent._builds_in_use.clear()
+    agent._build_locks.clear()
   qa = _module('qaboard.qa')
   if qa is not None:
     # what runs that didn't end left running
