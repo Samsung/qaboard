@@ -1479,6 +1479,9 @@ def check_agent_request(project_id, data):
     errors = agents.check_request(data)
     if problem := agents.refusal(project_id, data.get('run_on')):
         errors.append(problem)
+    if data.get('batches_files') and not agents.takes_server_batches(project_id):
+        errors.append("The project's agents only run the batches of the commit's own batch files: commit the ones you send, "
+                      "or who runs an agent starts it with --server-batches.")
     if not uploads.enabled(project_id):
         # an agent's disk isn't ours: its runs send their files. Said before anything is cloned or built there
         errors.append(f"Agents' runs send their files to QA-Board, which doesn't take them for {project_id}: {uploads.disabled_message()}")

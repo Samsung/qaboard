@@ -181,7 +181,11 @@ any commit that claims the reference branch. Both are narrowed since (`backend/s
    started only when no agent is online, without inputs: the job claims like any agent, so the CI learns nothing
    from us and the agent's rules (repositories, refs) still decide what runs. Requests only go to github.com or a
    GitHub host the admins configured.
-5. Batches kept in QA-Board, with an allowlist of their keys. The `list` request.
+5. Batches kept in QA-Board: done as an opt-in of the agent (`--server-batches`, the files come as data and are read
+   after the commit's own), without an allowlist of their keys: who runs the agent decides that the project's
+   developers are trusted with its machine. The `list` request: not done.
+6. One working copy per commit (`builds/<clone>-<commit>`), built once, shared by its batches, evicted least recently
+   used: a sweep builds once, and the paths runs record stay true while it is kept.
 
 ## Open questions
 - **Projects that need what CI builds** (binaries not built by `agent.setup`): artifacts would need to be trusted:

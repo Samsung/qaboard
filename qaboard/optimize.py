@@ -57,6 +57,8 @@ def optimize(ctx, on_commit, batches, batches_files, config_file, checkpoint, pa
     return start_on_server(ctx, on_commit, list(batches), batches_files, optimize_config=config_file, forwarded_args=forwarded_args)
   from .qa import check_storage
   check_storage(ctx)
+  from .conventions import with_extra_batches_files
+  batches_files = with_extra_batches_files(batches_files)
   import random
   random.seed(seed)
   import numpy as np

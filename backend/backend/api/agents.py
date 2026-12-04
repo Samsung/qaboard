@@ -35,7 +35,7 @@ def info_of(body: dict) -> dict:
   return {
     "version": str(body['version'])[:50] if body.get('version') else None,
     "refs": texts(body.get('refs')), "repositories": texts(body.get('repositories')),
-    "busy": body.get('busy') is True,
+    "busy": body.get('busy') is True, "server_batches": body.get('server_batches') is True,
   }
 
 

@@ -33,7 +33,9 @@ batches with or without tuning values, and [automated tunings](/docs/auto-optimi
 - **Redo** on a batch or a run asks an agent to do those runs again, from its copy of the commit. Their inputs must be
   where the commit's *qaboard.yaml* says the project's inputs are (`inputs.database`); allow other folders with
   `--databases`.
-- Not yet: batches kept in QA-Board (agents run the commit's own batch files).
+- Agents run the batches of the commit's own batch files. To also run the batches people keep in QA-Board (the
+  shared and personal ones edited from the form), start the agent with `--server-batches`: see
+  [what an agent can be made to run](#security).
 :::
 
 ## Set up an agent
@@ -73,7 +75,7 @@ On a machine that can run your batches (it has what your runs need: tools, licen
 - the machine reaches QA-Board over HTTPS (through your proxy if it needs one: `HTTPS_PROXY`), and the runs it
   starts do too: they send their results and files there;
 - give it disk for its work folder (`--workdir`, by default *~/.cache/qaboard/agent*): a clone of each repository, a
-  working copy per running batch, and the batches' logs. **When runs go to a cluster** (LSF, Slurm...), put
+  working copy per commit (with its build and its runs' files, the last 5 by default), and the batches' logs. **When runs go to a cluster** (LSF, Slurm...), put
   `--workdir` on a storage the cluster's nodes see: they run in the working copy;
 - make sure `git` can clone your repositories without a prompt (a deploy key, a credential helper);
 - **use an account, or a container, made for the agent**: see [what an agent can be made to run](#security).
@@ -264,11 +266,15 @@ qa agent run --repos 'github.com/acme/*' --run-as-command 'sudo -n -E -u {user}'
   runs as the agent.
 
 ## What a batch needs from your project
+- **A git repository, not saved artifacts.** Where QA-Board starts batches itself, it runs them from the files your CI
+  saved with `qa save-artifacts`. An agent doesn't use them: it checks out the commit, so nothing has to be saved
+  first, and the code is the commit's. It keeps one working copy per commit, built once and shared by the batches on
+  that commit (the last 5 commits by default: `--keep-builds`).
 - **A repository the agent can clone.** It finds it in the project's *qaboard.yaml* (`project.url`). Without one,
   start the agent with `--clone-url 'git@github.com:{path}.git'`.
 - **Batches defined in the commit's batch files** (`inputs.batches`). The agent reads them in its own copy of the
   commit: batches kept in QA-Board, or sent with `qa batch --commit --batches-file`, aren't used.
-- **A build step, if runs need one**: the agent runs `agent.setup` before the batches of a commit.
+- **A build step, if runs need one**: the agent runs `agent.setup` once per commit, before its first batch.
 
   ```yaml title="qaboard.yaml"
   agent:
@@ -291,9 +297,15 @@ An agent runs your project's code with whatever its machine reaches. Treat it li
 
 | Decided by the agent, in its own clone | Asked by QA-Board |
 |---|---|
-| which repositories (`--repos`) and which branches (`--refs`) | which project and commit |
+| which repositories (`--repos`), projects (`--projects`) and branches (`--refs`) | which project and commit |
 | the code, *qaboard.yaml*, the batch files, the runner and its options | which batches (or which runs to redo), the label, the platform, the tuning values or an automated tuning's search space, objective and budget |
 
+- **Projects**: an agent's token covers a project or a folder, which is set in QA-Board. `--projects 'acme/camera/*'`
+  is the agent's own list on top of it: batches of other projects are given back.
+- **Batches that aren't the commit's** (`--server-batches`): the batches kept in QA-Board, and those sent with a
+  batch (`qa batch --commit --batches-file`). A batch chooses its runner, its options and where its inputs are, so
+  with this option *whoever may start batches in the project chooses what runs on the agent's machine*, not only
+  who pushes to its branches. Fine where everyone who uses the project is trusted with that machine.
 - **Branches**: by default an agent only runs commits of each repository's default branch. Add protected branches
   with `--refs main --refs 'release/*'`. A commit that isn't on them is refused, and who started the batch is told.
 - **`--all-branches`** runs any commit of any branch of your repositories. Then *anyone who can push a branch there
@@ -349,5 +361,8 @@ to who started it.
 | `--interval SECONDS` | Time between two questions to the server (5). |
 | `--jobs N` | How many batches it runs at the same time (4). They share the machine and the agent's account. |
 | `--keep-days N` | Days it keeps the logs and searches of ended batches in its work folder (30; 0: forever). |
+| `--keep-builds N` | How many commits' working copies it keeps, each built once and shared by the batches on it (5). |
+| `--projects PATTERN` | QA-Board projects it runs batches of. Repeatable. Default: all those its token covers. |
+| `--server-batches` | Also run batches kept in QA-Board or sent with a batch. See [above](#security). |
 | `--databases PATTERN` | Folders that runs to redo may read inputs from, besides the commit's `inputs.database`. Repeatable. |
 | `--run-as-command COMMAND`, `--run-as-users PATTERN` | Run batches as who started them. See [above](#run-as). |

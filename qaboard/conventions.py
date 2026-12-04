@@ -159,6 +159,18 @@ def get_settings(inputs_type, config):
 
 
 
+# Batches files read after the others (theirs win), listed with the system's path separator: how `qa agent run
+# --server-batches` adds the batches people keep in QA-Board to the commit's own, without knowing which those are
+EXTRA_BATCHES_FILES = 'QA_EXTRA_BATCHES_FILES'
+
+
+def with_extra_batches_files(files):
+  import os
+  extra = [Path(p) for p in os.environ.get(EXTRA_BATCHES_FILES, '').split(os.pathsep) if p]
+  # (once: `qa optimize` passes its files on to the `qa batch` of each evaluation, which reads the variable too)
+  return [*files, *(p for p in extra if p not in [Path(f) for f in files])] if extra else files
+
+
 def batches_files(config, batch_paths, project, subproject, root_qatools):
   if root_qatools:
     assert bool(config) ^ bool(batch_paths)

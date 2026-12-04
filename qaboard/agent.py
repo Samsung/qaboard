@@ -103,6 +103,12 @@ class Settings:
   databases: tuple[str, ...] = ()
   # how long we keep the logs and searches of batches that ended (0: forever)
   keep_days: float = 30
+  # how many commits' working copies (checked out, built, with their runs' files) we keep
+  keep_builds: int = 5
+  # the QA-Board projects it runs batches of (patterns), besides what its token covers: () for all of those
+  projects: tuple[str, ...] = ()
+  # also run the batches people keep in QA-Board (and send with a request), not only the commit's own batch files
+  server_batches: bool = False
   qa: tuple[str, ...] = field(default_factory=lambda: (sys.executable, '-c', 'from qaboard.qa import main; main()'))
 
 
@@ -113,6 +119,40 @@ _git_lock = threading.RLock()
 _shutdown = threading.Event()
 # the biggest search (a tuning's journal) we send to the server, so that another agent can continue it
 JOURNAL_MAX = 2_000_000
+
+
+def check_project(request: dict[str, Any], settings: Settings) -> None:
+  """Declined unless the request's project is one this agent serves (--projects): its own list, besides its token's"""
+  project = request.get('project')
+  if settings.projects and not (isinstance(project, str) and any(fnmatch.fnmatchcase(project, pattern) for pattern in settings.projects)):
+    raise Declined(f"This agent doesn't run batches of {project}: its projects are {', '.join(settings.projects)} (--projects).")
+
+
+# what batches files from the server may weigh, and how many
+SERVER_BATCHES_MAX, SERVER_BATCHES_SIZE = 20, 1_000_000
+
+
+def server_batches(request: dict[str, Any], settings: Settings) -> list[Path]:
+  """
+  The batches files that come with the request (those people keep in QA-Board, or sent for one run), written for
+  `qa batch` to read after the commit's own: only when who runs the agent asked for it (--server-batches). A batch
+  chooses its runner, its options and where inputs are: with them, whoever starts batches in the project chooses
+  what the agent's machine runs, not only who pushes to its branches.
+  """
+  files = request.get('batches_files')
+  if not settings.server_batches or not isinstance(files, list):
+    return []
+  folder = request_folder(request, settings) / 'batches'
+  written = []
+  for index, file in enumerate(files[:SERVER_BATCHES_MAX]):
+    content = file.get('content') if isinstance(file, dict) else None
+    if not isinstance(content, str) or len(content) > SERVER_BATCHES_SIZE:
+      continue
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{index}.yaml"
+    path.write_text(content, encoding='utf-8')
+    written.append(path)
+  return written
 
 
 def repository_url(request: dict[str, Any], settings: Settings) -> str:
@@ -235,6 +275,91 @@ def batch_command(request: dict[str, Any], settings: Settings) -> list[str]:
   return command
 
 
+# Working copies of commits, built once and shared by the batches on that commit (<workdir>/builds/<clone>-<commit>):
+# how many requests use each, and a lock per working copy while it is checked out or built.
+# (reset by _testing.reset_process_state)
+_builds_in_use: dict[Path, int] = {}
+_build_locks: dict[Path, threading.Lock] = {}
+_builds_guard = threading.Lock()
+
+
+def build_lock(build: Path) -> threading.Lock:
+  with _builds_guard:
+    return _build_locks.setdefault(build, threading.Lock())
+
+
+def acquire_build(clone: Path, commit: str, settings: Settings) -> Path:
+  """
+  The working copy of the commit, checked out if we don't have it, and marked as in use until release_build: every
+  batch on a commit runs in the same one, so the commit is checked out and built once (built_marker), and what runs
+  recorded about where their inputs were stays true while we keep it.
+  """
+  build = settings.workdir / 'builds' / f"{clone.name}-{commit}"
+  with _builds_guard:
+    _builds_in_use[build] = _builds_in_use.get(build, 0) + 1
+  try:
+    with build_lock(build):
+      if not (build / '.git').exists():
+        with _git_lock:
+          shutil.rmtree(build, ignore_errors=True)
+          build.parent.mkdir(parents=True, exist_ok=True)
+          git(clone, 'worktree', 'prune', check=False)
+          git(clone, 'worktree', 'add', '--quiet', '--detach', '--force', str(build), commit)
+      os.utime(build)
+  except BaseException:
+    release_build(build)
+    raise
+  return build
+
+
+def release_build(build: Path) -> None:
+  with _builds_guard:
+    left = _builds_in_use.get(build, 0) - 1
+    if left > 0:
+      _builds_in_use[build] = left
+    else:
+      _builds_in_use.pop(build, None)
+
+
+def built_marker(build: Path, folder: Path, setup: str) -> Path:
+  """Says that `setup` ran in the project's `folder` of the working copy: next to it, not in it (the commit's files stay the commit's)"""
+  key = hashlib.sha1(f"{folder.relative_to(build).as_posix()}\0{setup}".encode()).hexdigest()[:12]
+  return build.parent / f".{build.name}.{key}.built"
+
+
+def evict_builds(settings: Settings) -> int:
+  """Removes the working copies used the longest ago, beyond `keep_builds`, that no request uses. Returns how many."""
+  builds = settings.workdir / 'builds'
+  try:
+    entries = sorted((e for e in builds.iterdir() if e.is_dir()), key=lambda e: e.stat().st_mtime, reverse=True)
+  except OSError:
+    return 0
+  removed = 0
+  for build in entries[max(0, settings.keep_builds):]:
+    with _builds_guard:
+      if _builds_in_use.get(build):
+        continue
+      # (taken while we remove it: nobody checks it out half-removed)
+      lock = _build_locks.setdefault(build, threading.Lock())
+    if not lock.acquire(blocking=False):
+      continue
+    try:
+      with _builds_guard:
+        if _builds_in_use.get(build):
+          continue
+      shutil.rmtree(build, ignore_errors=True)
+      for marker in builds.glob(f".{build.name}.*.built"):
+        marker.unlink(missing_ok=True)
+      removed += 1
+    finally:
+      lock.release()
+  if removed:
+    with _git_lock:
+      for clone in (settings.workdir / 'repos').glob('*'):
+        git(clone, 'worktree', 'prune', check=False)
+  return removed
+
+
 def request_folder(request: dict[str, Any], settings: Settings) -> Path:
   """Where we write what a request's command reads (the runs to redo): ours, removed with the request"""
   return settings.workdir / 'requests' / re.sub(r'[^\w.-]', '_', str(request.get('id')))[:80]
@@ -272,7 +397,6 @@ def redo_runs(request: dict[str, Any], folder: Path, run_dir: Path, settings: Se
   if not isinstance(runs, list) or not runs or len(runs) > MAX_RUNS or not all(isinstance(r, dict) for r in runs):
     raise Refused("The request lists no runs to redo.")
   allowed = [*project_databases(folder), run_dir]
-  earlier = settings.workdir / 'runs'
   checked = []
   for run in runs:
     if not isinstance(run.get('input_path'), str) or not isinstance(run.get('database'), str):
@@ -280,9 +404,11 @@ def redo_runs(request: dict[str, Any], folder: Path, run_dir: Path, settings: Se
     if '..' in Path(run['input_path']).parts or Path(run['input_path']).is_absolute():
       raise Refused(f"A run to redo names an input outside of its database: {run['input_path'][:200]!r}.")
     database = Path(os.path.normpath(run['database']))
-    if database.is_relative_to(earlier) and len(database.relative_to(earlier).parts) >= 1:
-      # the working copy of the batch that first ran it, gone since: the same folder of this one
-      database = run_dir.joinpath(*database.relative_to(earlier).parts[1:])
+    for earlier in (settings.workdir / 'builds', settings.workdir / 'runs'):
+      if database.is_relative_to(earlier) and len(database.relative_to(earlier).parts) >= 1:
+        # a working copy of ours (maybe removed since): the same folder of this commit's
+        database = run_dir.joinpath(*database.relative_to(earlier).parts[1:])
+        break
     if not database.is_absolute():
       database = Path(os.path.normpath(folder / database))
     if not any(database == root or database.is_relative_to(root) for root in allowed) and not any(fnmatch.fnmatchcase(str(database), p) for p in settings.databases):
@@ -407,7 +533,9 @@ class Api:
   def claim(self, busy: bool = False) -> dict[str, Any] | None:
     from . import __version__
     answer = self._post('agents/claim', {"version": __version__, "refs": list(self.settings.refs) or (["*"] if self.settings.all_branches else None),
-                                         "repositories": list(self.settings.repos), "busy": busy})
+                                         "repositories": list(self.settings.repos), "busy": busy,
+                                         # what the server tells people: whether batches kept in QA-Board run here
+                                         "server_batches": self.settings.server_batches})
     request = answer.get('request')
     return request if isinstance(request, dict) else None
 
@@ -467,11 +595,12 @@ def run_logged(command: Sequence[str] | str, cwd: Path, env: dict[str, str], log
 
 def handle(request: dict[str, Any], settings: Settings, api: Api) -> str:
   """Runs one request and reports how it went. Returns its final status. Never raises for the request's own problems."""
-  run_dir = settings.workdir / 'runs' / re.sub(r'[^\w.-]', '_', str(request.get('id')))[:80]
-  log = settings.workdir / 'logs' / f"{run_dir.name}.log"
+  name = re.sub(r'[^\w.-]', '_', str(request.get('id')))[:80]
+  log = settings.workdir / 'logs' / f"{name}.log"
   log.parent.mkdir(parents=True, exist_ok=True)
-  clone = None
+  build = None
   try:
+    check_project(request, settings)
     url = repository_url(request, settings)
     command = batch_command(request, settings)
     run_as(command, request, settings)  # refused before anything is cloned
@@ -480,25 +609,34 @@ def handle(request: dict[str, Any], settings: Settings, api: Api) -> str:
     with _git_lock:
       clone = clone_of(url, settings, request.get('commit'))
       check_commit(clone, request['commit'], settings)
-      if run_dir.exists():
-        shutil.rmtree(run_dir, ignore_errors=True)
-      run_dir.parent.mkdir(parents=True, exist_ok=True)
-      git(clone, 'worktree', 'add', '--quiet', '--detach', str(run_dir), request['commit'])
-    folder = project_folder(run_dir, request)
+    # the commit's working copy: shared by the batches on it, checked out and built once
+    build = acquire_build(clone, request['commit'], settings)
+    folder = project_folder(build, request)
     env = batch_environment(request, settings)
+    if extra := server_batches(request, settings):
+      from .conventions import EXTRA_BATCHES_FILES
+      env[EXTRA_BATCHES_FILES] = os.pathsep.join(str(path) for path in extra)
     if request.get('kind') == 'redo':
-      redo_runs(request, folder, run_dir, settings)
+      redo_runs(request, folder, build, settings)
     api.report(request, 'running')
     setup = setup_command(folder)
     if setup:
-      # the commit's own command: code of the repository, like the batch
-      code = run_logged(setup, folder, env, log, api, request, shell=True)
-      if code is None:
-        api.report(request, 'stopped', log=tail(log))
-        return 'stopped'
-      if code != 0:
-        api.report(request, 'failed', exit_code=code, message=f"agent.setup of qaboard.yaml failed with exit code {code}.", log=tail(log))
-        return 'failed'
+      marker = built_marker(build, folder, setup)
+      # one request builds, those that came meanwhile wait for it
+      with build_lock(build):
+        if marker.exists():
+          with log.open('ab') as out:
+            out.write(f"(agent.setup already ran for this commit: {setup})\n".encode())
+        else:
+          # the commit's own command: code of the repository, like the batch
+          code = run_logged(setup, folder, env, log, api, request, shell=True)
+          if code is None:
+            api.report(request, 'stopped', log=tail(log))
+            return 'stopped'
+          if code != 0:
+            api.report(request, 'failed', exit_code=code, message=f"agent.setup of qaboard.yaml failed with exit code {code}.", log=tail(log))
+            return 'failed'
+          marker.write_text(setup, encoding='utf-8')
     journal = journal_of(request, settings)
     code = run_logged(run_as(command, request, settings), folder, env, log, api, request, journal=journal)
     # the search as it ended: whoever continues it, on any agent, starts from it
@@ -533,10 +671,9 @@ def handle(request: dict[str, Any], settings: Settings, api: Api) -> str:
     return 'failed'
   finally:
     shutil.rmtree(request_folder(request, settings), ignore_errors=True)
-    if clone is not None and run_dir.exists():
-      with _git_lock:
-        git(clone, 'worktree', 'remove', '--force', str(run_dir), check=False)
-        shutil.rmtree(run_dir, ignore_errors=True)
+    if build is not None:
+      release_build(build)
+      evict_builds(settings)
 
 
 def _report_quietly(api: Api, request: dict[str, Any], status: str, **more: Any) -> None:
@@ -555,7 +692,8 @@ def clean_up(settings: Settings, now: float | None = None) -> int:
     return 0
   limit = (now or time.time()) - settings.keep_days * 86400
   removed = 0
-  for folder in ('logs', 'optimize', 'runs', 'requests'):
+  # (runs/: the working copies of agents before commits' were shared, builds/)
+  for folder in ('logs', 'optimize', 'runs', 'requests', 'builds'):
     try:
       entries = list((settings.workdir / folder).iterdir())
     except OSError:
@@ -660,6 +798,8 @@ def agent():
 @click.option('--repos', multiple=True, required=True, help="Repositories this agent runs code of, as host/path with wildcards: 'github.com/acme/*'. Repeat it for several. A project of another repository is refused.")
 @click.option('--refs', multiple=True, help="Branches whose commits it runs, with wildcards: main, 'release/*'. Repeat it. Default: the repository's default branch.")
 @click.option('--all-branches', is_flag=True, help="Run commits of any branch of the repositories. Anyone who can push a branch there then chooses what runs on this machine: only where that is already true (your CI's runners). Pull requests from forks are never fetched.")
+@click.option('--projects', multiple=True, metavar='PATTERN', help="QA-Board projects it runs batches of, with wildcards: 'acme/camera/*'. Repeat it. Default: every project its token covers. Its own list: the token's is set on the server.")
+@click.option('--server-batches', is_flag=True, help="Also run the batches people keep in QA-Board, or send with a batch, not only those of the commit's own batch files. A batch chooses its runner, its options and where inputs are: whoever may start batches in the project then chooses what runs on this machine.")
 @click.option('--clone-url', help="How to clone a project's repository, when its qaboard.yaml has no project.url: 'git@github.com:{path}.git'. Still checked against --repos.")
 @click.option('--workdir', type=click.Path(file_okay=False, path_type=Path), default=None, help="Where it keeps its clones, the batches' working copies and their logs. Default: ~/.cache/qaboard/agent.")
 @click.option('--token-file', type=click.Path(dir_okay=False, exists=True, path_type=Path), help=f"A file with the agent's token. Default: ${TOKEN_VARIABLE}.")
@@ -668,11 +808,12 @@ def agent():
 @click.option('--timeout', type=float, default=120, show_default=True, help="With --once: exit after this many seconds without a batch to run.")
 @click.option('--interval', type=float, default=5, show_default=True, help="Seconds between two questions to the server.")
 @click.option('--jobs', type=click.IntRange(1, 64), default=4, show_default=True, help="How many batches it runs at the same time: a long one, like an automated tuning, doesn't keep the others waiting. They share this machine and this account.")
+@click.option('--keep-builds', type=click.IntRange(1, 1000), default=5, show_default=True, help="How many commits' working copies it keeps: each is checked out and built once (agent.setup), and shared by the batches on that commit, with their runs' files.")
 @click.option('--keep-days', type=float, default=30, show_default=True, help="Days it keeps the logs and searches of batches that ended, in its work folder. 0: forever.")
 @click.option('--databases', multiple=True, metavar='PATTERN', help="Folders that runs to redo may read their inputs from, besides where the commit's qaboard.yaml says the project's inputs are: '/data/shared/*'. Repeat it.")
 @click.option('--run-as-command', metavar='COMMAND', help="Run each batch as who started it, with this command put before `qa batch`: 'sudo -n -E -u {user}'. {user} is their QA-Board user name, which must be an account here. The batch keeps its environment only if your command keeps it (sudo -E). Needs --run-as-users.")
 @click.option('--run-as-users', multiple=True, metavar='PATTERN', help="With --run-as-command: the users batches may run as, with wildcards ('*' for any but root). Repeat it. Batches of others are refused.")
-def run(repos, refs, all_branches, clone_url, workdir, token_file, pass_env, once, timeout, interval, jobs, keep_days, databases, run_as_command, run_as_users):
+def run(repos, refs, all_branches, projects, server_batches, clone_url, workdir, token_file, pass_env, once, timeout, interval, jobs, keep_builds, keep_days, databases, run_as_command, run_as_users):
   """
   Ask QA-Board for the batches people start in your projects, and run them here with `qa batch`.
 
@@ -696,7 +837,8 @@ def run(repos, refs, all_branches, clone_url, workdir, token_file, pass_env, onc
   settings = Settings(
     server=server.rstrip('/'), token=token, workdir=(workdir or Path.home() / '.cache' / 'qaboard' / 'agent').resolve(),
     repos=tuple(repos), refs=tuple(refs), all_branches=all_branches, clone_url=clone_url, pass_env=tuple(pass_env), interval=max(1.0, interval), jobs=jobs,
-    run_as_command=run_as_command, run_as_users=tuple(run_as_users), databases=tuple(databases), keep_days=keep_days,
+    run_as_command=run_as_command, run_as_users=tuple(run_as_users), databases=tuple(databases), keep_days=keep_days, keep_builds=keep_builds,
+    projects=tuple(projects), server_batches=server_batches,
   )
   settings.workdir.mkdir(parents=True, exist_ok=True)
   if not run_as_command and os.name != 'nt':
