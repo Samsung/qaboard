@@ -4,11 +4,42 @@ The conventions about where QA-Board stores results.
 import os
 import re
 import json
+import string
 import hashlib
 from pathlib import Path
 
 from .git import git_show
 
+
+# Which $VARIABLES of the environment paths in qaboard.yaml get: True for all of them, else the names allowed. The
+# server allows only those its admins list (backend/backend/config.py): there, qaboard.yaml is whatever its senders
+# wrote, and the environment is the server's own, with its secrets. Set once when the backend is imported, never by `qa`.
+EXPAND_ENVIRONMENT_VARIABLES: bool | frozenset = True
+ENVIRONMENT_VARIABLE = re.compile(r'\$(\w+|\{([^}]*)\})')
+
+
+def expand_variables(location: str) -> str:
+  """os.path.expandvars, with only the variables EXPAND_ENVIRONMENT_VARIABLES allows"""
+  allowed = EXPAND_ENVIRONMENT_VARIABLES
+  if allowed is True:
+    return os.path.expandvars(location)
+  def replace(match):
+    name = match.group(2) if match.group(2) is not None else match.group(1)
+    return os.environ[name] if allowed and name in allowed and name in os.environ else match.group(0)
+  return ENVIRONMENT_VARIABLE.sub(replace, location)
+
+
+class PathFormatter(string.Formatter):
+  """
+  str.format for qaboard.yaml's paths: {subproject.name} and {subproject.parts[0]}, but no private attribute
+  ({project.__class__...} reaches any module's globals, e.g. os.environ).
+  """
+  def get_field(self, field_name, args, kwargs):
+    # the attributes: what isn't between [] (those index what the values hold)
+    attributes = re.sub(r'\[[^\]]*\]', '', field_name).split('.')[1:]
+    if any(attribute.startswith('_') for attribute in attributes):
+      raise ValueError(f"Paths in qaboard.yaml can't use private attributes: {{{field_name}}}")
+    return super().get_field(field_name, args, kwargs)
 
 
 def location_from_spec(spec: str | dict | os.PathLike, interpolation_vars: dict | None = None) -> Path:
@@ -21,9 +52,9 @@ def location_from_spec(spec: str | dict | os.PathLike, interpolation_vars: dict 
       raise ValueError(f"Expected a key named {mount_flavor} or path in {spec}.")
   else:
     location = spec
-  location = os.path.expandvars(location)
+  location = expand_variables(os.fspath(location))
   if interpolation_vars:
-    location = location.format(**interpolation_vars)
+    location = PathFormatter().format(str(location), **interpolation_vars)
   return Path(location)
 
 
