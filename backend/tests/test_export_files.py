@@ -858,3 +858,23 @@ def test_copies_check_what_the_user_can_do(export_api, dummy_app, monkeypatch):
     assert check['folder_error'] is None and len(check['unreadable']) == 1
   finally:
     shutil.rmtree(base)
+
+
+def test_exports_dont_go_in_the_folders_of_uploaded_runs(export_api, tmp_path, monkeypatch):
+  """Those folders are the server's: another project's run would list what an export adds there"""
+  from backend import uploads
+  monkeypatch.setattr(sys.modules['backend.models'], 'Export', MagicMock(), raising=False)
+  monkeypatch.setitem(sys.modules, 'backend.exports', MagicMock())
+  monkeypatch.setattr(export_api, 'check_storage_path', lambda path: None)
+  runs = tmp_path / 'their' / 'project' / '-'
+  monkeypatch.setattr(uploads, 'project_of', lambda path: (str(tmp_path / 'their/project'), 'their/project') if path.startswith(str(runs)) else None)
+  with pytest.raises(export_api.ExportError) as refused:
+    export_api.check_folder(runs / 'ab' / 'cdef' / 'output' / 'mine')
+  assert refused.value.status == 403
+  # through a symbolic link too
+  runs.mkdir(parents=True)
+  (tmp_path / 'share').mkdir()
+  (tmp_path / 'share' / 'link').symlink_to(runs)
+  with pytest.raises(export_api.ExportError):
+    export_api.check_folder(tmp_path / 'share' / 'link')
+  assert export_api.check_folder(tmp_path / 'share' / 'new') == (True, True)
