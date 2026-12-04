@@ -254,6 +254,9 @@ def claim_artifacts(ci_commit):
   """
   import shutil
   actor = g.get('actor')
+  if sender_trust.is_anonymous(actor):
+    # (check_sender always asks for a token: there is a sender. Without one there is nobody to tell apart)
+    return None
   user = actor.user
   trusted = sender_trust.is_trusted(ci_commit.project_id, actor)
   sent_by = (ci_commit.data or {}).get(ARTIFACTS_SENT_BY)
