@@ -507,8 +507,8 @@ object storage mount.
   `qaboard-iiif-auth.conf`, `proxy.restrictFiles`), not in sites' own configurations that leave the snippets out, nor
   on image servers hosted elsewhere (`QABOARD_IMAGE_SERVERS`, e.g. SIRC's). nginx keeps the backend's answer for an
   image a minute per image and credentials: access removed takes up to a minute to apply to images. [S]
-- **`run.local_path()` (`qaboard/run_files.py`)**: downloads aren't checked against the run's manifest (its hashes
-  are of text files with normalized line ends, and MD5); two processes that ask for the same file at once fetch it once (a lock file; where the
+- **`run.local_path()` (`qaboard/run_files.py`)**: downloads are checked for their size only (the size the server announced, and not shorter than
+  the run's manifest lists: its hashes are of text files with normalized line ends, and MD5); two processes that ask for the same file at once fetch it once (a lock file; where the
   cache's filesystem has no locks, each downloads it); a cut download starts over; the cache's eviction can remove a file another process was just given
   (it sorts by when files were last asked for, so only under a limit smaller than what is in use); folders need the
   run's manifest (files the manifest skips, like *log.txt*, are only fetched by name); commits' artifacts aren't
@@ -656,7 +656,12 @@ Design and what isn't there: `docs/design/storage-quotas.md` §6. Known when it 
   batches, no count of tests, and a typo is only found by the agent, whose refusal is in the request, not on the
   form); "Start from a previous batch" and "Run again" may offer batches kept in QA-Board that agents refuse;
   an agent runs `--jobs` requests at a time (4) as one account on one machine, with nothing between them but their
-  folders; no redo or batches kept in QA-Board; an automated tuning's search (its journal) is sent to the server
+  folders; no batches kept in QA-Board (they'd need an allowlist of their keys: a batch chooses its runner and its
+  database); redo trusts the server for which inputs (under the commit's `inputs.database`, `--databases`) and
+  doesn't know batches' own databases; a request given back by every agent that is online fails, even if another one
+  starts later; a commit the agent already has on an allowed branch isn't fetched again, so a branch rewritten on
+  the remote is seen at the next fetch; each request still builds its own working copy (`agent.setup` runs again
+  for a sweep on one commit); claims scan every service token (`agent_tokens`); an automated tuning's search (its journal) is sent to the server
   with the agent's reports (`batch_requests.journal`, at most 2 MB: a bigger one stays on its agent, and is lost to
   the others) and its copies in `<workdir>/optimize/` are never removed; two requests of the same tuning at once
   write the same journal; `qa optimize` passes `forwarded_args` to a shell unquoted (the agent gives it none); stopping a batch ends its request, and the agent interrupts `qa batch` at its next report

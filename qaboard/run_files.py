@@ -178,7 +178,28 @@ def _fetch_once(server: str, run: dict[str, Any], name: str, target: Path, token
     if target.is_file():
       _used(target)
       return True
-    return fetch_file(server, run, name, target, token=token, timeout=None)
+    if not fetch_file(server, run, name, target, token=token, timeout=None):
+      return False
+    _check_size(server, run, name, target, token)
+    return True
+
+
+def _check_size(server: str, run: dict[str, Any], name: str, target: Path, token: str | None) -> None:
+  """
+  A finished run's file, against the size its manifest lists: a copy that is shorter isn't the run's file (removed
+  here, ResultsError). Sizes only: the manifest's hashes, and its sizes for text files, are of the text with its line
+  ends normalized (qaboard/utils.py file_info), which can only be shorter than the file (or a byte longer: the last
+  line's end).
+  """
+  entry = _listed(server, run, target.parents[len(Path(name).parts) - 1], token).get(name)
+  listed = entry.get('st_size') if isinstance(entry, dict) else None
+  if not isinstance(listed, int) or isinstance(listed, bool):
+    return
+  size = target.stat().st_size
+  if size + 1 < listed:
+    target.unlink(missing_ok=True)
+    raise ResultsError(f"{name}: got {size} bytes from the server, the manifest of run {run.get('id')} lists {listed}: "
+                       "the download was cut, or the file changed since the run. Try again.")
 
 
 def local_path(server: str | None, run: dict[str, Any], name: str | os.PathLike, token: str | None = None,

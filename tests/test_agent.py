@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -370,6 +371,39 @@ class TestSeveralAtOnce(AgentTestCase):
     self.assertEqual(api.reports[-1]["status"], 'stopped')
     # with its only slot taken, it only says that it is here
     self.assertEqual(claims[:2], [False, True])
+
+
+class TestItsWorkFolder(AgentTestCase):
+  def test_a_commit_it_has_is_not_fetched_again(self):
+    calls = []
+    real = agent.git
+
+    def counting(clone, *args, **kwargs):
+      calls.append(args[0])
+      return real(clone, *args, **kwargs)
+    with mock.patch.object(agent, 'git', counting):
+      self.assertEqual(self.handle(self.request())[0], 'done')
+      self.assertEqual(calls.count('fetch'), 1)
+      self.assertEqual(self.handle(self.request(id='again'))[0], 'done')
+      self.assertEqual(calls.count('fetch'), 1)
+      # a commit it doesn't have, or that isn't on its branches as it knows them: it asks the remote
+      self.assertEqual(self.handle(self.request(id='feature', commit=self.feature))[0], 'declined')
+      self.assertEqual(calls.count('fetch'), 2)
+
+  def test_old_logs_and_searches_are_removed(self):
+    settings = self.settings(keep_days=30)
+    old, recent = settings.workdir / 'logs' / 'old.log', settings.workdir / 'logs' / 'recent.log'
+    search = settings.workdir / 'optimize' / 'abc'
+    for folder in (old.parent, search):
+      folder.mkdir(parents=True, exist_ok=True)
+    for file in (old, recent, search / 'optuna-journal.log'):
+      file.write_text("x")
+    long_ago = time.time() - 40 * 86400
+    os.utime(old, (long_ago, long_ago))
+    os.utime(search, (long_ago, long_ago))
+    self.assertEqual(agent.clean_up(settings), 2)
+    self.assertEqual((old.exists(), recent.exists(), search.exists()), (False, True, False))
+    self.assertEqual(agent.clean_up(self.settings(keep_days=0)), 0)
 
 
 class TestLoop(AgentTestCase):

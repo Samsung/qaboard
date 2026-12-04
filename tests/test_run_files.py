@@ -159,9 +159,24 @@ class TestLocalPath(unittest.TestCase):
         thread.join(20)
     self.assertEqual(len(set(results)), 1)
     self.assertEqual(results[0].read_bytes(), b'weights')
-    self.assertEqual(fetched, ['checkpoints/last.pt'])
+    # (and the run's manifest, once, for the file's size)
+    self.assertEqual([name for name in fetched if name != 'manifest.outputs.json'], ['checkpoints/last.pt'])
     # nothing is left next to it
     self.assertEqual([p.name for p in results[0].parent.iterdir()], ['last.pt'])
+
+  def test_a_copy_shorter_than_the_manifest_says_is_not_kept(self):
+    import json
+    self.server.served[f"{self.url}/manifest.outputs.json"] = json.dumps({
+      'checkpoints/last.pt': {'st_size': 4096}, 'notes.txt': {'st_size': 5}, 'big.bin': {'st_size': 3},
+    }).encode()
+    with self.assertRaisesRegex(run_files.ResultsError, 'got 7 bytes'):
+      self.local_path('checkpoints/last.pt')
+    self.assertFalse(list((self.tmp / 'qaboard/files').rglob('last.pt')))
+    # text files are listed with their line ends normalized: the file can be longer than listed
+    self.server.served[f"{self.url}/notes.txt"] = b'a\r\nb\r\n'
+    self.server.served[f"{self.url}/big.bin"] = b'abc'
+    self.assertEqual(self.local_path('notes.txt').read_bytes(), b'a\r\nb\r\n')
+    self.assertEqual(self.local_path('big.bin').read_bytes(), b'abc')
 
   def test_no_such_file(self):
     with self.assertRaisesRegex(FileNotFoundError, 'has no such file'):
