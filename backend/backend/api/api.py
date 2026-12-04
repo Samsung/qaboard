@@ -69,11 +69,44 @@ def _setup_required() -> bool:
         return False
 
 
+# What callers who aren't signed in don't get: how the server's organization is set up (shares and paths, git hosts, a
+# company directory, package requirements...). The sign-in page doesn't need it, and on servers that require sign-in it
+# would be all that strangers learn. They get the values of a server without these settings. The web app fetches the
+# config again when people sign in or out (setUser in webapp/src/api/queries.js).
+SIGNED_IN_ONLY = {
+  "path_mappings": [],
+  "git_web_url": None,
+  "git_hosts": [],
+  "annotation_sources": [],
+  "cli_requirements": ['qaboard'],
+  "avatar_url_template": None,
+  "webcde_installer": None,
+}
+
+
+def _signed_in() -> bool:
+    actor = g.get('actor')
+    return actor is not None and actor.user is not None
+
+
 @app.route("/api/v1/config")
 def get_site_config():
-    """Return runtime site configuration for the frontend."""
+    """
+    Return runtime site configuration for the frontend, and `qa` (doctor, uploads). Open without sign-in (actor.py
+    PUBLIC_ENDPOINTS): callers who aren't signed in get it without SIGNED_IN_ONLY. It depends on who asks: not cached.
+    """
+    config = _site_config()
+    if not _signed_in():
+        config.update(SIGNED_IN_ONLY)
+    response = jsonify(config)
+    response.headers['Cache-Control'] = 'private, no-cache'
+    response.vary.update(('Cookie', 'Authorization'))
+    return response
+
+
+def _site_config() -> dict:
     from ..git_hosts import git_hosts
-    return jsonify({
+    return {
         "image_servers": _image_servers,
         # what the server does for projects, e.g. {"batches": false, "ci_jobs": true}: the admins' choices (server_actions.py)
         "server_actions": server_actions.summary(),
@@ -137,7 +170,7 @@ def get_site_config():
         "annotation_sources": describe_sources(),
         # The web app sends usage events to /api/v1/events (backend/usage.py)
         "analytics_enabled": setting('analytics.enabled'),
-    })
+    }
 
 
 def featured_projects() -> list:

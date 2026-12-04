@@ -180,7 +180,7 @@ keep projects private by default and also turn on:
 
 | Setting | What it changes |
 |---|---|
-| `projects.hide_from_outsiders` (`QABOARD_HIDE_FROM_OUTSIDERS=1`) | People who can't see a project get the same answer as for a project that doesn't exist: no "this project is private", no list of its owners. Access requests are accepted the same way for both, and only reach owners when the project exists. |
+| `projects.hide_from_outsiders` (`QABOARD_HIDE_FROM_OUTSIDERS=1`) | People who can't see a project get the same answer as for a project that doesn't exist: no "this project is private", no list of its owners. Access requests are accepted the same way for both, and only reach owners when the project exists. Results sent without a token (`ingest.auth: off` or `warn`) to a project the sender can't see are refused like for a new project they may not create. |
 | `users.directory: shared` (`QABOARD_USERS_DIRECTORY=shared`) | The member pickers find only the people and groups who share a project, namespace or group with you. Others are found by their exact user name, email or group name. Admins still find everyone. |
 
 Whatever these settings, runs, batches, milestones and collections that someone can't see answer like ones that
@@ -200,6 +200,14 @@ are named by a random public id in links and API answers, rather than by numbers
   with them keep working.
 - Response times differ a little between projects that exist and those that don't.
 </details>
+
+### What visitors who aren't signed in see {/* #what-visitors-who-arent-signed-in-see */}
+Whatever the settings, the web app's configuration (`/api/v1/config`) tells people who aren't signed in only what the
+sign-in page and public projects need: the server's name, logo, footer, welcome text and featured projects they can
+read, how to sign in, the image servers. It leaves out how your organization is set up: path mappings
+(`QABOARD_PATH_MAPPINGS`), git hosts, annotation sources, the packages scripts install (`web.cli_requirements`),
+`web.avatar_url` and `web.webcde_installer`. So on public projects, visitors who aren't signed in don't get Windows
+paths, annotations or avatars from your directory. The web app fetches the configuration again when people sign in or out.
 
 ## Limits {/* #limits */}
 Servers open to many teams can cap what each does, in **Admin → Settings → Projects and access**. All are off by

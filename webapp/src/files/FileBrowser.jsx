@@ -126,14 +126,16 @@ export default function FileBrowser() {
   })
 
   // The site's configuration (Windows paths, how users sign in) and who the user is
+  // (signed out, the server leaves out its path mappings: we fetch it again when users sign out; signing in comes back to a new page)
   const loadUser = useCallback(() => fetchJson('/api/v1/user/me/').then(setUser).catch(() => setUser(null)), [])
+  const loadConfig = useCallback(() => fetchJson('/api/v1/config').then(config => {
+    setPathMappings(config.path_mappings)
+    setConfig(config)
+  }).catch(() => {}), [])
   useEffect(() => {
-    fetchJson('/api/v1/config').then(config => {
-      setPathMappings(config.path_mappings)
-      setConfig(config)
-    }).catch(() => {})
+    loadConfig()
     loadUser()
-  }, [loadUser])
+  }, [loadConfig, loadUser])
 
   // Folders' content: cached, requests deduplicated
   const getListing = useCallback(folder => {
@@ -317,6 +319,7 @@ export default function FileBrowser() {
     cache.current.clear()
     setUser(null)
     loadUser()
+    loadConfig()
     setReloads(n => n + 1)
   }
 
