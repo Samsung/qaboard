@@ -55,19 +55,30 @@ curl -X POST $QABOARD_URL/api/v1/service-accounts/12/tokens -b cookies.txt \
 # {"token": "qab_svc_...", ...}
 ```
 
-An agent's token is refused everywhere else: it reads no project, no run, no file.
+An agent's token is refused everywhere else: it reads no project, no run, no file. Like every token it expires (90
+days by default, a year at most: choose it when you create it): the Access page shows when, and an agent whose token
+expired stops with *QA-Board refused this agent*. Create a new token for the same service account and restart it.
+
+(These calls need your browser's session: sign in, and copy its cookies into *cookies.txt*. A token can't create
+tokens.)
 
 ### 2. Prepare the machine
 On a machine that can run your batches (it has what your runs need: tools, licenses, access to the inputs):
 
-- install `qa` (`pip install qaboard`, with your organization's site package if you have one) and `git`;
+- install `qa` (`pip install qaboard`, with your organization's site package if you have one) and `git`. Batches
+  run with **this** `qa` and its Python environment, whatever the commit pins: keep it recent;
+- the machine reaches QA-Board over HTTPS (through your proxy if it needs one: `HTTPS_PROXY`), and the runs it
+  starts do too: they send their results and files there;
+- give it disk for its work folder (`--workdir`, by default *~/.cache/qaboard/agent*): a clone of each repository, a
+  working copy per running batch, and the batches' logs. **When runs go to a cluster** (LSF, Slurm...), put
+  `--workdir` on a storage the cluster's nodes see: they run in the working copy;
 - make sure `git` can clone your repositories without a prompt (a deploy key, a credential helper);
 - **use an account, or a container, made for the agent**: see [what an agent can be made to run](#security).
 
 ### 3. Start it
 ```bash
 export QABOARD_URL=https://qaboard.example.com
-export QABOARD_AGENT_TOKEN=qab_svc_...     # or --token-file /etc/qaboard/agent-token
+export QABOARD_AGENT_TOKEN=qab_svc_...     # or --token-file /etc/qaboard/agent-token (install -m 600: only the agent's account reads it)
 qa agent run --repos 'github.com/acme/*'
 # Agent of https://qaboard.example.com: runs their default branch of github.com/acme/*. Ctrl+C stops it.
 ```
@@ -89,8 +100,8 @@ qa --label night-tuning batch --commit 3f2a9c1 --tuning-search '{"threshold": [1
 The agent prints each batch it runs, and the runs show up in QA-Board as they go:
 
 ```
-acme/app 3f2a9c1d04be 'night-tuning': images (for alice)
-  done
+acme/app 3f2a9c1d04be 'night-tuning': runs images (for alice)
+acme/app 3f2a9c1d04be 'night-tuning': done
 ```
 
 ### 4. Keep it running
@@ -285,10 +296,16 @@ An agent runs your project's code with whatever its machine reaches. Treat it li
   Commits of pull requests from forks are never run: the agent only fetches branches.
 - **Who starts batches**: developers of the project, as always. They choose tuning values, which reach your code
   as parameters.
-- **Isolation**: the code runs as the agent's account. Give that account, or its container, only what batches need:
-  not your deploy keys, not other teams' data. Batches get `PATH`, `HOME` and the locale of the agent's environment,
-  the variables you list with `--pass-env`, and a token of who started the batch, limited to that batch. They don't
-  get the agent's token.
+- **Isolation**: the code runs as the agent's account, so it reaches what that account reaches. Give the account,
+  or its container, only what batches need: not other teams' data, and a deploy key that only *reads* your
+  repositories.
+- **What batch code can read**: batches get `PATH`, `HOME` and the locale of the agent's environment, the variables
+  you list with `--pass-env`, and a token of who started the batch, limited to that batch. The agent's token isn't
+  in their environment, **but code that runs as the agent's account can still read it** (its token file, the agent's
+  process), like the credentials git clones with, and the tokens of the other batches the agent runs at that
+  time. What an agent's token allows is small (taking batches of its projects), and the branches the agent runs
+  are your protection: only people who may push to them choose that code. Where that isn't enough, run batches as
+  [who started them](#run-as), or one agent per team in its own container.
 - **Revoke** an agent by revoking its token, or deleting its service account, on the Access page.
 
 Each batch an agent takes is in the [audit log](/docs/backend-admin/audit-log) (*An agent took a batch to run*), next

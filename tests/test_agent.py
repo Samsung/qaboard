@@ -324,6 +324,15 @@ class TestLoop(AgentTestCase):
     with mock.patch.object(agent.time, 'sleep'):
       self.assertEqual(agent.loop(self.settings(interval=0), FakeApi(), once=True, timeout=0), 0)
 
+  def test_a_job_that_never_reached_the_server_fails(self):
+    from qaboard.http_client import ResultsError
+
+    class Away(FakeApi):
+      def claim(self, busy=False):
+        raise ResultsError("connection refused")
+    with mock.patch.object(agent.time, 'sleep'):
+      self.assertEqual(agent.loop(self.settings(interval=0), Away(), once=True, timeout=0), 1)
+
   def test_the_command_needs_a_token_and_repositories(self):
     from qaboard.agent import run
     runner = CliRunner()

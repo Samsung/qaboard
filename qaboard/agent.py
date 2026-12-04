@@ -491,8 +491,13 @@ def loop(settings: Settings, api: Api | None = None, once: bool = False, timeout
           if len(running) < jobs:
             continue
         elif once and not running and timeout is not None and time.monotonic() - started > timeout:
-          click.echo("No batch to run.", err=True)
-          result = 0
+          if said_away:
+            # (a job that never reached the server didn't do its work: its CI must not show it green)
+            click.secho("QA-Board never answered: no batch was run.", fg='red', err=True)
+            result = 1
+          else:
+            click.echo("No batch to run.", err=True)
+            result = 0
           break
         # (a request that ends is seen within a second)
         waited = 0.0
@@ -552,6 +557,12 @@ def run(repos, refs, all_branches, clone_url, workdir, token_file, pass_env, onc
     run_as_command=run_as_command, run_as_users=tuple(run_as_users),
   )
   settings.workdir.mkdir(parents=True, exist_ok=True)
+  if not run_as_command and os.name != 'nt':
+    # the batches' logs, working copies and searches are the agent's alone (other users run in them with --run-as-command)
+    try:
+      settings.workdir.chmod(0o700)
+    except OSError:
+      pass
   branches = "any branch" if all_branches else (', '.join(refs) if refs else "their default branch")
   click.echo(f"Agent of {settings.server}: runs {branches} of {', '.join(repos)}. Ctrl+C stops it.", err=True)
   try:
