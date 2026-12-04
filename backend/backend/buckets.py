@@ -1145,7 +1145,7 @@ def _project(scope: str) -> Optional[str]:
 def serialize(row, runs: Optional[int] = None, commits: Optional[int] = None) -> dict:
   options = dict(row.options or {})
   return {
-    "id": row.id,
+    "id": row.id, "public_id": row.public_id,
     "scope": row.scope,
     "url": row.url,
     "enabled": bool(row.enabled),

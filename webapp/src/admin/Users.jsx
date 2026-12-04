@@ -11,6 +11,7 @@ import { Loading } from "../components/states";
 import { AdminError } from "./states";
 import { usersQuery, users_page_size } from "./api";
 import { CreateUserDialog } from "./CreateUserDialog";
+import { ref } from '../publicIds';
 
 
 export const UserTags = ({ user }) => <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 4 }}>
@@ -116,12 +117,12 @@ export const Users = () => {
               </tr>
             </thead>
             <tbody>
-              {users.map(user => <tr key={user.id} onClick={event => { if (!event.target.closest('a')) history.push(`/admin/users/${user.id}`); }} style={{ cursor: 'pointer' }}>
+              {users.map(user => <tr key={user.id} onClick={event => { if (!event.target.closest('a')) history.push(`/admin/users/${ref(user)}`); }} style={{ cursor: 'pointer' }}>
                 <td>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <UserAvatar user={user} size="24px" alt=""/>
                     <div style={{ minWidth: 0 }}>
-                      <Link to={`/admin/users/${user.id}`}><strong>{user.full_name || user.user_name}</strong></Link>
+                      <Link to={`/admin/users/${ref(user)}`}><strong>{user.full_name || user.user_name}</strong></Link>
                       {user.full_name && <div className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>{user.user_name}</div>}
                     </div>
                   </div>

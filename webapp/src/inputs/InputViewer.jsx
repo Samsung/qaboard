@@ -13,6 +13,7 @@ import { path_segment, stringify_query } from "../selection";
 import { inputQuery, input_name, input_file_url, thumbnail_url, is_browser_image, full_path, collection_path, pretty_name, in_repository, input_git_labels } from "./api";
 import { CopyPathButtons } from "./CopyPaths";
 import { thumbnail_retry, no_preview_reasons } from "./InputGrid";
+import { ref } from '../publicIds';
 
 const InputImage = lazy(() => import("./InputImage"));
 
@@ -263,7 +264,7 @@ const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`
 
 // Which batches ran on it (their names are those of the batch files), the latest first: more telling than a list of runs
 const Batches = ({ project, input, onNavigate }) => {
-  const { data } = useQuery(inputQuery(project, input.id));
+  const { data } = useQuery(inputQuery(project, ref(input)));
   const batches = data?.batches ?? [];
   if (batches.length === 0) return null;
   return <section>
@@ -286,7 +287,7 @@ const Batches = ({ project, input, onNavigate }) => {
 
 // The collections that have it
 const InCollections = ({ project, input, onNavigate }) => {
-  const { data } = useQuery(inputQuery(project, input.id));
+  const { data } = useQuery(inputQuery(project, ref(input)));
   const collections = data?.collections ?? [];
   if (collections.length === 0) return null;
   return <section>
@@ -307,7 +308,7 @@ const InCollections = ({ project, input, onNavigate }) => {
 
 // The latest runs on it: the server lists `runs_limit` at most, and the list says when there are more
 const Runs = ({ project, input, onNavigate }) => {
-  const { data, isPending, error } = useQuery(inputQuery(project, input.id));
+  const { data, isPending, error } = useQuery(inputQuery(project, ref(input)));
   if (isPending) return <p className={Classes.SKELETON}>Loading the runs that used it</p>;
   if (error) return <p style={{ color: Colors.RED5 }}>Could not load its runs: {errorMessage(error)}</p>;
   const runs = data?.runs ?? [];
@@ -336,7 +337,7 @@ const Runs = ({ project, input, onNavigate }) => {
 
 // The files that come with the input, next to it (`0001.raw` has `0001.imgprops`): the server finds them when asked
 const Sidecars = ({ project, input }) => {
-  const { data } = useQuery(inputQuery(project, input.id));
+  const { data } = useQuery(inputQuery(project, ref(input)));
   const sidecars = data?.sidecars;
   if (!sidecars?.length) return null;
   return <section>

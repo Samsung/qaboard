@@ -22,6 +22,7 @@ from .auth import admin_required, is_login_restricted
 from . import audit_log
 from ..sign_in.profiles import avatar_url, public as public_profile
 from ..sign_in import identities
+from ..public_ids import resolves
 
 
 USER_STATUSES = ('active', 'pending', 'disabled')
@@ -36,7 +37,7 @@ def active_tokens_query():
 
 def serialize_user(user, active_tokens=None) -> dict:
   return {
-    "id": user.id,
+    "id": user.id, "public_id": user.public_id,
     "user_name": user.user_name,
     "full_name": user.full_name,
     "email": user.email,
@@ -431,9 +432,10 @@ def admin_create_user():
   return jsonify({"user": serialize_user(user, 0), **({"password": password} if generated else {})}), 201
 
 
-@app.route('/api/v1/admin/users/<int:user_id>/password', methods=['POST'])
-@app.route('/api/v1/admin/users/<int:user_id>/password/', methods=['POST'])
+@app.route('/api/v1/admin/users/<ref:user_id>/password', methods=['POST'])
+@app.route('/api/v1/admin/users/<ref:user_id>/password/', methods=['POST'])
 @admin_required
+@resolves(User, 'user_id')
 def admin_reset_password(user_id):
   """
   {password?}: a new password for a local account, generated without one (the answer has it, once).
@@ -461,9 +463,10 @@ def admin_reset_password(user_id):
   return jsonify({"signed_out": signed_out, **({"password": password} if generated else {})})
 
 
-@app.route('/api/v1/admin/users/<int:user_id>', methods=['GET'])
-@app.route('/api/v1/admin/users/<int:user_id>/', methods=['GET'])
+@app.route('/api/v1/admin/users/<ref:user_id>', methods=['GET'])
+@app.route('/api/v1/admin/users/<ref:user_id>/', methods=['GET'])
 @admin_required
+@resolves(User, 'user_id')
 def admin_user(user_id):
   user, error = get_user_or_404(user_id)
   if error:
@@ -485,9 +488,10 @@ def admin_user(user_id):
   })
 
 
-@app.route('/api/v1/admin/users/<int:user_id>', methods=['POST'])
-@app.route('/api/v1/admin/users/<int:user_id>/', methods=['POST'])
+@app.route('/api/v1/admin/users/<ref:user_id>', methods=['POST'])
+@app.route('/api/v1/admin/users/<ref:user_id>/', methods=['POST'])
 @admin_required
+@resolves(User, 'user_id')
 def admin_update_user(user_id):
   user, error = get_user_or_404(user_id)
   if error:
@@ -532,9 +536,10 @@ def admin_update_user(user_id):
   return jsonify(serialize_user(user, counts.get(user.id, 0)))
 
 
-@app.route('/api/v1/admin/users/<int:user_id>/revoke-tokens', methods=['POST'])
-@app.route('/api/v1/admin/users/<int:user_id>/revoke-tokens/', methods=['POST'])
+@app.route('/api/v1/admin/users/<ref:user_id>/revoke-tokens', methods=['POST'])
+@app.route('/api/v1/admin/users/<ref:user_id>/revoke-tokens/', methods=['POST'])
 @admin_required
+@resolves(User, 'user_id')
 def admin_revoke_user_tokens(user_id):
   user, error = get_user_or_404(user_id)
   if error:
@@ -573,9 +578,10 @@ def admin_tokens():
   return jsonify({"tokens": [tokens_lib.serialize(t, with_user=True) for t in page], "total": len(tokens)})
 
 
-@app.route('/api/v1/admin/tokens/<int:token_id>', methods=['DELETE'])
-@app.route('/api/v1/admin/tokens/<int:token_id>/', methods=['DELETE'])
+@app.route('/api/v1/admin/tokens/<ref:token_id>', methods=['DELETE'])
+@app.route('/api/v1/admin/tokens/<ref:token_id>/', methods=['DELETE'])
 @admin_required
+@resolves(Token, 'token_id')
 def admin_revoke_token(token_id):
   token = Token.query.filter(Token.id == token_id).one_or_none()
   if token is None:

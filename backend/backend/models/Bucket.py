@@ -12,6 +12,7 @@ from sqlalchemy import Boolean, Column, Integer, String, DateTime, UniqueConstra
 from sqlalchemy.dialects.postgresql import JSONB
 
 from backend.models import Base
+from backend.public_ids import public_id_column
 
 
 class Bucket(Base):
@@ -19,6 +20,8 @@ class Bucket(Base):
   __table_args__ = (UniqueConstraint('scope', 'url', name='uq_buckets_scope_url'),)
 
   id = Column(Integer, primary_key=True)
+  # what URLs and answers use instead of `id` (backend/public_ids.py); null for rows from before, until the public_ids job
+  public_id = public_id_column()
   # whose runs it is for: a project's id (its sub-projects too), a group's ("team-a/"), or "*". Owners manage their
   # project's, admins the others
   scope = Column(String(), nullable=False, index=True)

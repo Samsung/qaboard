@@ -20,6 +20,8 @@ from ..access import can, visibility_rules, yaml_key, role_of
 from ..access.policy import allows
 from ..settings import setting
 from .. import accounts
+from ..public_ids import resolves
+from ..models import Export
 
 
 # What users start from Storage usage
@@ -273,9 +275,10 @@ def storage_delete_exports():
   return jsonify({"job": queue.serialize_job(job)}), 201
 
 
-@app.route('/api/v1/storage/exports/<int:export_id>/measure', methods=['POST'])
-@app.route('/api/v1/storage/exports/<int:export_id>/measure/', methods=['POST'])
+@app.route('/api/v1/storage/exports/<ref:export_id>/measure', methods=['POST'])
+@app.route('/api/v1/storage/exports/<ref:export_id>/measure/', methods=['POST'])
 @login_required
+@resolves(Export, 'export_id')
 def storage_measure_export(export_id):
   """Measures an export again, e.g. after deleting some of its files"""
   from ..models import Export
@@ -547,9 +550,10 @@ def storage_jobs():
   return jsonify({"jobs": [queue.serialize_job(j) for j in jobs]})
 
 
-@app.route('/api/v1/storage/jobs/<int:job_id>', methods=['GET'])
-@app.route('/api/v1/storage/jobs/<int:job_id>/', methods=['GET'])
+@app.route('/api/v1/storage/jobs/<ref:job_id>', methods=['GET'])
+@app.route('/api/v1/storage/jobs/<ref:job_id>/', methods=['GET'])
 @login_required
+@resolves(Job, 'job_id')
 def storage_job(job_id):
   job, error = get_own_job(job_id)
   if error:
@@ -557,9 +561,10 @@ def storage_job(job_id):
   return jsonify(queue.serialize_job(job, with_log=True))
 
 
-@app.route('/api/v1/storage/jobs/<int:job_id>/cancel', methods=['POST'])
-@app.route('/api/v1/storage/jobs/<int:job_id>/cancel/', methods=['POST'])
+@app.route('/api/v1/storage/jobs/<ref:job_id>/cancel', methods=['POST'])
+@app.route('/api/v1/storage/jobs/<ref:job_id>/cancel/', methods=['POST'])
 @login_required
+@resolves(Job, 'job_id')
 def storage_cancel_job(job_id):
   job, error = get_own_job(job_id)
   if error:
@@ -572,9 +577,10 @@ def storage_cancel_job(job_id):
   return jsonify(queue.serialize_job(job, with_log=True))
 
 
-@app.route('/api/v1/storage/jobs/<int:job_id>/errors', methods=['GET'])
-@app.route('/api/v1/storage/jobs/<int:job_id>/errors/', methods=['GET'])
+@app.route('/api/v1/storage/jobs/<ref:job_id>/errors', methods=['GET'])
+@app.route('/api/v1/storage/jobs/<ref:job_id>/errors/', methods=['GET'])
 @login_required
+@resolves(Job, 'job_id')
 def storage_job_errors(job_id):
   job, error = get_own_job(job_id)
   if error:

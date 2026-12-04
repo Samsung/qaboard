@@ -206,6 +206,62 @@ def install_stdout():
     event.listen(Session, 'after_soft_rollback', forget_rolled_back)
 
 
+# The models of the events' targets that have public ids: answers say them next to target_id (with_public_refs)
+def target_models() -> dict:
+  from . import models
+  return {
+    'run': models.Output, 'batch': models.Batch, 'milestone': models.Milestone, 'collection': models.Collection,
+    'user': models.User, 'group': models.Group, 'token': models.Token, 'job': models.Job, 'session': models.UserSession,
+    'oauth_grant': models.OAuthGrant,
+  }
+
+
+def public_ids_of(model, ids, session=None) -> dict:
+  """{integer id: public id} of the rows of `model` that have one"""
+  ids = {int(i) for i in ids if i is not None and str(i).isdigit()}
+  if not ids:
+    return {}
+  query = session.query(model.id, model.public_id) if session is not None else model.query.with_entities(model.id, model.public_id)
+  rows = query.filter(model.id.in_(ids), model.public_id.isnot(None)).all()
+  return {id: public_id for id, public_id in rows}
+
+
+def with_public_refs(events: list, session=None) -> list:
+  """
+  Serialized events with the public ids of who did it and of what it was about (actor_user_public_id,
+  actor_token_public_id, target_public_id): what the web app links and filters with (docs/design/public-ids.md)
+  """
+  from . import models
+  users = public_ids_of(models.User, [e.get('actor_user_id') for e in events], session)
+  tokens = public_ids_of(models.Token, [e.get('actor_token_id') for e in events], session)
+  targets = {}
+  for target_type, model in target_models().items():
+    ids = [e.get('target_id') for e in events if e.get('target_type') == target_type]
+    if ids:
+      targets[target_type] = public_ids_of(model, ids, session)
+  def target_public_id(e):
+    target_id = e.get('target_id')
+    if target_id is None or not str(target_id).isdigit():
+      return None
+    return targets.get(e.get('target_type'), {}).get(int(target_id))
+  return [{
+    **e,
+    "actor_user_public_id": users.get(e.get('actor_user_id')),
+    "actor_token_public_id": tokens.get(e.get('actor_token_id')),
+    "target_public_id": target_public_id(e),
+  } for e in events]
+
+
+def target_id_of(target_type: str, target_id: str) -> str:
+  """The integer id events record for a target named by its public id (filters of the audit log), else `target_id`"""
+  from .public_ids import is_public_id, id_of, MISSING
+  model = target_models().get(target_type)
+  if model is None or not is_public_id(target_id):
+    return target_id
+  found = id_of(model, target_id)
+  return str(MISSING if found is None else found)
+
+
 def system_audit(action: str, label='qaboard-admin', **kwargs):
   """Events from scripts, e.g. the qaboard-admin CLI"""
   from .actor import Actor
@@ -216,6 +272,8 @@ def serialize(event) -> dict:
   from .tokens import iso
   return {
     "id": event.id,
+    # what pages and links use (backend/public_ids.py): null for events from before public ids
+    "public_id": getattr(event, 'public_id', None),
     "created_at": iso(event.created_at),
     "actor_kind": event.actor_kind,
     "actor_user_id": event.actor_user_id,

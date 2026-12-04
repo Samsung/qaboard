@@ -107,7 +107,7 @@ def store_refresh_token(identity, refresh_token: Optional[str]):
 def serialize(identity, providers_by_id=None) -> dict:
   provider = (providers_by_id or {}).get(identity.provider_id)
   return {
-    "id": identity.id,
+    "id": identity.id, "public_id": identity.public_id,
     "provider_id": identity.provider_id,
     "provider_name": provider.name if provider else identity.provider_id,
     "provider_type": provider.type if provider else None,

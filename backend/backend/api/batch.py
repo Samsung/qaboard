@@ -4,7 +4,6 @@ from pathlib import Path
 
 from flask import request, jsonify, g
 from sqlalchemy.orm.attributes import flag_modified
-from sqlalchemy.orm.exc import NoResultFound
 
 from backend import app, db_session
 from ..models import CiCommit, Batch
@@ -18,7 +17,8 @@ from ..notifications.batches import request_batch_notification
 from .export_to_folder import filter_outputs
 from ..access import invalid_project
 from .auth import login_required, require_project_access, ingest_access, hidden_refusal
-from ..public_ids import parse_ref
+from sqlalchemy.orm.exc import NoResultFound
+from ..public_ids import parse_ref, ref_filter, ref_of
 from ..actor import batch_token_limits, is_batch_request
 from ..audit import audit, capped
 
@@ -40,20 +40,18 @@ SERVER_OWNED_BATCH_DATA = ('submitted_by', 'run_context', 'submissions', 'comman
 
 
 def find_batch(batch_id):
-  """(the batch, None), or (None, a 404 response)"""
-  # ids come from JSON bodies too: anything but a number would fail in the SQL query
-  if isinstance(batch_id, str) and batch_id.isdigit():
-    batch_id = int(batch_id)
-  if isinstance(batch_id, int) and not isinstance(batch_id, bool):
-    try:
-      batch = Batch.query.filter(Batch.id == batch_id).one()
-    except NoResultFound:
-      batch = None
-    # who can't see its project gets the same answer as for batches that don't exist
-    if batch is not None and not (refused := hidden_refusal(batch.ci_commit.project_id, batch_not_found(batch_id))):
-      return batch, None
-    if batch is not None:
-      return None, refused
+  """(the batch, None), or (None, a 404 response). `batch_id`: its integer or public id (backend/public_ids.py)"""
+  # ids come from JSON bodies too: anything but an integer or a public id would fail in the SQL query
+  condition = ref_filter(Batch, batch_id)
+  try:
+    batch = Batch.query.filter(condition).one() if condition is not None else None
+  except NoResultFound:
+    batch = None
+  # who can't see its project gets the same answer as for batches that don't exist
+  if batch is not None and not (refused := hidden_refusal(batch.ci_commit.project_id, batch_not_found(batch_id))):
+    return batch, None
+  if batch is not None:
+    return None, refused
   return None, batch_not_found(batch_id)
 
 
@@ -209,7 +207,7 @@ def update_batch():
 
   db_session.add(batch)
   db_session.commit()
-  response = {"status": "OK", "id": batch.id}
+  response = {"status": "OK", "id": batch.id, "public_id": batch.public_id}
   notification = cli_notification(data, command, ci_commit, batch)
   if notification:
     response["notification"] = notification
@@ -397,15 +395,15 @@ def move_batch():
 def milestone_names(batch, user_id):
   """The milestones a batch is, to say why its runs are kept. Others' personal milestones aren't named."""
   milestones = [m for m in batch.ci_commit.project.milestones_on(batch.ci_commit.hexsha) if (m.batch or 'default') == batch.label]
-  names = [f'"{m.label}"' if m.label else f"#{m.id}" for m in milestones if m.shared or m.user_id == user_id]
+  names = [f'"{m.label}"' if m.label else f"#{ref_of(m)}" for m in milestones if m.shared or m.user_id == user_id]
   others = len(milestones) - len(names)
   if others:
     names.append(f"{others} personal milestone{'s' if others > 1 else ''} of other users")
   return names
 
 
-@app.route('/api/v1/batch/<int:batch_id>', methods=['DELETE'])
-@app.route('/api/v1/batch/<int:batch_id>/', methods=['DELETE'])
+@app.route('/api/v1/batch/<ref:batch_id>', methods=['DELETE'])
+@app.route('/api/v1/batch/<ref:batch_id>/', methods=['DELETE'])
 @login_required
 def delete_batch(batch_id):
   batch, not_found = find_batch(batch_id)

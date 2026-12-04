@@ -3,6 +3,7 @@
 import { queryOptions, keepPreviousData } from "@tanstack/react-query";
 
 import { http } from "../api/http";
+import { ref } from '../publicIds';
 
 
 // {project, my_role, via, can_manage, visibility: {own, effective, inherited_from, default}, owners, grants, requests,
@@ -44,7 +45,7 @@ export const setVisibility = async (queryClient, project, visibility) => {
 export const saveGrant = async (queryClient, project, { subject, role, expires_at }) => {
   const { data } = await http.post('/api/v1/project/access/grants', {
     project,
-    subject: { type: subject.type, id: subject.id },
+    subject: { type: subject.type, id: ref(subject) },
     role,
     ...(expires_at ? { expires_at } : {}),
   });

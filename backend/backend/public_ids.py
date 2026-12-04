@@ -1,16 +1,19 @@
 """
-Public ids of runs (`outputs.public_id`): what URLs and API answers use instead of the integer primary key, which
-tells how many runs the whole server has and how fast it grows, and invites probing the ids around one's own.
-Design and what's left: docs/design/public-ids.md.
+Public ids (`<table>.public_id`): what URLs and API answers use instead of the integer primary key, which tells how
+many runs, batches, users... the whole server has and how fast it grows, and invites probing the ids around one's own.
+Integer ids stay the primary keys, and what foreign keys and joins use. Design and what's left: docs/design/public-ids.md.
 
 - 16 characters of lowercase base32 (a-z, 2-7): 80 random bits from `secrets`, never only digits, so that a path
   segment or a filter token is a public id or an integer id, never both.
-- Given to new runs when they're created (the model's default). Runs created before have none until the
+- Given to new rows when they're created (`public_id_column()`'s default). Rows created before have none until the
   `public_ids` job gives them one (jobs/public_ids.py): until then they keep using their integer id.
-- Requests accept both: old links, bookmarks and older `qa` clients send integers. Access checks remain the
-  protection: a public id only makes ids hard to guess and says nothing about counts.
+- Requests accept both (`<ref:...>` in routes, `find()`, `ref_filter()`): old links, bookmarks and older `qa` clients
+  send integers. Answers send `public_id` next to `id`; links use `ref_of()`. Access checks remain the protection: a
+  public id only makes ids hard to guess and says nothing about counts.
 """
 import base64
+import functools
+import inspect
 import re
 import secrets
 from typing import Optional, Tuple, Union
@@ -22,6 +25,14 @@ PATTERN = re.compile(r'[a-z2-7]{%d}' % LENGTH)
 INTEGER = re.compile(r'[0-9]{1,18}')
 # ids are PostgreSQL integers: larger ones would be a database error, they're just not found
 MAX_ID = 2**31 - 1
+
+# The tables whose rows have a public id, in the order the backfill job gives them one (jobs/public_ids.py). Migrations
+# a7c3e5f1b9d2 (outputs) and c8e2a4f6b1d3 (the others) added their column and unique index ix_<table>_public_id.
+TABLES = (
+  'outputs', 'batches', 'test_inputs', 'milestones', 'collections', 'users', 'groups', 'role_grants', 'access_requests',
+  'tokens', 'user_sessions', 'user_identities', 'oauth_grants', 'jobs', 'exports', 'buckets', 'storage_quotas',
+  'quota_requests', 'audit_events',
+)
 
 
 def new_public_id() -> str:
@@ -61,13 +72,72 @@ def ref_filter(model, value):
   return (model.id if kind == 'id' else model.public_id) == parsed_value
 
 
-def ref_of(row) -> Union[int, str]:
+def public_id_column():
+  """
+  A model's `public_id`: nullable (rows from before have none until the job gives them one), its unique index is
+  ix_<table>_public_id. Add the table to TABLES, and to a migration (a7c3e5f1b9d2 is the example to follow).
+  """
+  from sqlalchemy import Column, String
+  return Column(String(32), default=new_public_id, nullable=True, unique=True, index=True)
+
+
+def find(model, ref, query=None):
+  """The row of `model` whose integer or public id is `ref`, or None (also when `ref` is neither)"""
+  condition = ref_filter(model, ref)
+  if condition is None:
+    return None
+  return (query if query is not None else model.query).filter(condition).one_or_none()
+
+
+def id_of(model, ref) -> Optional[int]:
+  """
+  The integer id of the row of `model` whose integer or public id is `ref`, for code that goes on with integer ids
+  (raw SQL): None if `ref` is a public id no row has, or neither kind. Integer ids are returned as they are.
+  """
+  parsed = parse_ref(ref)
+  if parsed is None:
+    return None
+  kind, value = parsed
+  if kind == 'id':
+    return int(value)
+  found = model.query.with_entities(model.id).filter(model.public_id == value).first()
+  return found[0] if found is not None else None
+
+
+# What `resolves` gives views for a public id that no row has: ids start at 1, nothing is found
+MISSING = 0
+
+
+def resolves(model, *names: str):
+  """
+  A view's decorator, below @app.route and the access checks: its `names` arguments (<ref:...> in the route: an
+  integer or a public id) become the integer ids of `model`'s rows, MISSING for public ids no row has. For views
+  written around integer ids: they find rows by id as before, answer 404 for MISSING as for any other id.
+  """
+  def decorator(view):
+    signature = inspect.signature(view)
+    @functools.wraps(view)
+    def wrapper(*args, **kwargs):
+      bound = signature.bind(*args, **kwargs)
+      for name in names:
+        found = id_of(model, bound.arguments[name])
+        bound.arguments[name] = MISSING if found is None else found
+      return view(*bound.args, **bound.kwargs)
+    return wrapper
+  return decorator
+
+
+def ref_of(row) -> Union[int, str, None]:
   """How to refer to a row in URLs: its public id, else (rows from before public ids) its integer id"""
+  if row is None:
+    return None
+  if isinstance(row, dict):
+    return row.get('public_id') or row.get('id')
   return getattr(row, 'public_id', None) or row.id
 
 
 class RefConverter(BaseConverter):
-  """URL segments that are an integer id or a public id: <ref:output_id>. Integers are given to the view as int."""
+  """URL segments that are an integer id or a public id: <ref:batch_id>. Integers are given to the view as int."""
   regex = r'(?:[0-9]{1,18}|[a-z2-7]{%d})' % LENGTH
 
   def to_python(self, value):

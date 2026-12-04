@@ -21,7 +21,7 @@ import { toaster } from "../toaster";
 import {
   collectionQuery, collectionInputsQuery, collection_ref, collection_path, inputs_path, pretty_name, python_snippet,
   yaml_snippet, batch_name, export_yaml_url, fetchMemberIds, next_members, is_conflict, pin_label, pin_key, is_pinned_for, creator_name,
-  name_parts, collections_index_path, conflict_data,
+  name_parts, collections_index_path, conflict_data, collection_keys,
 } from "./api";
 import { useCollections, useCollectionActions } from "./hooks";
 import { collections_icon } from "./icons";
@@ -32,6 +32,7 @@ import { Page } from "./InputsPage";
 import { empty_selection } from "./gridSelection";
 import { CodeBlock } from "../components/CodeBlock";
 import { ViewError } from "../components/states";
+import { ref, parse_ref } from '../publicIds';
 
 
 const Columns = styled.div`
@@ -252,7 +253,8 @@ const CollectionPage = () => {
   const { match } = useRouter();
   const user = useUser();
   const queryClient = useQueryClient();
-  const id = Number(match.params.collection_id);
+  // its public id, or integer id (links from before public ids)
+  const id = parse_ref(match.params.collection_id);
   const version_param = /^\d+$/.test(query.version ?? '') ? Number(query.version) : null;
   const tab = ['python', 'yaml'].includes(query.tab) ? query.tab : 'inputs';
   const set = (changes, options) => updateSelected(changes, { defaults: { tab: 'inputs', q: '', input: '', version: '' }, ...options });
@@ -270,7 +272,7 @@ const CollectionPage = () => {
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState(null);
 
-  if (Number.isNaN(id)) return <Page><Problem error={{ response: { status: 404 } }} project={project}/></Page>;
+  if (id === null) return <Page><Problem error={{ response: { status: 404 } }} project={project}/></Page>;
   if (error) return <Page><Problem error={error} project={project}/></Page>;
   if (isPending || !collection) return <Page aria-busy="true">
     <h1 className={`${Classes.HEADING} ${Classes.SKELETON}`}>Loading the collection</h1>
@@ -314,7 +316,7 @@ const CollectionPage = () => {
       set({ version: '' });
     } catch (err) {
       if (is_conflict(err)) {
-        const fresh = await queryClient.fetchQuery({ ...collectionQuery(collection.id, null, project), staleTime: 0 }).catch(() => null);
+        const fresh = await queryClient.fetchQuery({ ...collectionQuery(ref(collection), null, project), staleTime: 0 }).catch(() => null);
         setConflict({ latest: conflict_data(err).latest_version ?? fresh?.latest_version ?? null, by: creator_name(fresh?.version ?? fresh) });
       }
     } finally {
@@ -324,8 +326,10 @@ const CollectionPage = () => {
   const reload = () => {
     setConflict(null);
     setEditing(null);
-    queryClient.invalidateQueries({ queryKey: ['collection', collection.id] });
-    queryClient.invalidateQueries({ queryKey: ['collection-inputs', collection.id] });
+    for (const key of collection_keys(collection)) {
+      queryClient.invalidateQueries({ queryKey: ['collection', key] });
+      queryClient.invalidateQueries({ queryKey: ['collection-inputs', key] });
+    }
     set({ version: '' });
   };
 
@@ -461,7 +465,7 @@ const CollectionPage = () => {
               ? <NonIdealState
                   icon={search ? 'search' : 'folder-close'}
                   title={search ? 'No inputs match' : 'This version has no inputs'}
-                  action={can_write && !search ? <Link to={inputs_path(project, { add_to: collection.id })}><Button icon="add" text="Add inputs"/></Link> : undefined}
+                  action={can_write && !search ? <Link to={inputs_path(project, { add_to: ref(collection) })}><Button icon="add" text="Add inputs"/></Link> : undefined}
                 />
               : <InputGrid
                   project={project}
@@ -486,7 +490,7 @@ const CollectionPage = () => {
           </span>
           {selected.length > 0 && !selected.every(i => removed.has(i.id)) && <Button intent={Intent.DANGER} icon="remove" text={`Remove ${selected.length}`} onClick={removeSelected}/>}
           {selected.some(i => removed.has(i.id)) && <Button icon="undo" text="Keep them" onClick={restoreSelected}/>}
-          <AnchorButton icon="add" text="Add inputs" href={inputs_path(project, { add_to: collection.id })} onClick={event => { event.preventDefault(); history.push(inputs_path(project, { add_to: collection.id })); }} title="Pick inputs on the Inputs page: they're added as a new version"/>
+          <AnchorButton icon="add" text="Add inputs" href={inputs_path(project, { add_to: ref(collection) })} onClick={event => { event.preventDefault(); history.push(inputs_path(project, { add_to: ref(collection) })); }} title="Pick inputs on the Inputs page: they're added as a new version"/>
           <span style={{ flex: 1 }}/>
           <TextArea
             aria-label="Notes for the new version"

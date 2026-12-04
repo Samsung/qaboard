@@ -9,6 +9,7 @@ import { http } from "../api/http";
 import { commitQuery } from "../api/queries";
 import { path_segment, stringify_query, show_reference, add_reference, is_default_name, other_refs_to_query } from "../selection";
 import { pretty_label, match_query } from "../utils";
+import { ref, REF_PATTERN, parse_ref } from '../publicIds';
 
 
 // What lookups need, computed once per answer: by id, by commit, and those with a short commit id (rare)
@@ -18,6 +19,7 @@ export const index_milestones = (list = [], favorite_groups = []) => {
   const by_commit = {};
   for (const m of list) {
     by_id[m.id] = m;
+    if (m.public_id) by_id[m.public_id] = m;
     (by_commit[m.commit] ??= []).push(m);
   }
   const short = list.filter(m => (m.commit?.length ?? 40) < 40);
@@ -46,22 +48,23 @@ export const milestoneQuery = id => queryOptions({
 // Where its results are
 export const results_project = m => m.commit_project ?? m.project;
 
-// e.g. "/acme/vision/milestone/12-best-denoiser". Only the id matters: renaming a milestone keeps its links.
-export const milestone_path = m => `/${path_segment(m.project)}/milestone/${m.id}${m.slug ? `-${m.slug}` : ''}`;
+// e.g. "/acme/vision/milestone/x7kq2m4rtb5vnc3p-best-denoiser" (its public id, else its integer id: links from before
+// public ids, "/acme/vision/milestone/12-best-denoiser", keep working). Only the id matters: renaming keeps its links.
+export const milestone_path = m => `/${path_segment(m.project)}/milestone/${ref(m)}${m.slug ? `-${m.slug}` : ''}`;
 export const milestone_url = m => `${window.location.origin}${milestone_path(m)}`;
-// "12-best-denoiser"
-const milestone_ref = m => `${m.id}${m.slug ? `-${m.slug}` : ''}`;
+// "x7kq2m4rtb5vnc3p-best-denoiser"
+const milestone_ref = m => `${ref(m)}${m.slug ? `-${m.slug}` : ''}`;
 // A milestone compared with others: /<project>/milestone/12-best-denoiser?vs=14-release-1-0&vs=15-release-1-1
 // `references`: a milestone or a list, the first is the reference shown, the others are stacked after it
 export const comparison_path = (m, references) => `${milestone_path(m)}?${[references].flat().map(r => `vs=${encodeURIComponent(milestone_ref(r))}`).join('&')}`;
 export const comparison_url = (m, references) => `${window.location.origin}${comparison_path(m, references)}`;
-// "12-best-denoiser" => 12
+// "12-best-denoiser" => 12, "x7kq2m4rtb5vnc3p-best-denoiser" => "x7kq2m4rtb5vnc3p"
 export const milestone_id_from_path = name => {
-  const match = /^(\d+)(-|$)/.exec(name ?? '');
-  return match ? Number(match[1]) : null;
+  const match = new RegExp(`^(${REF_PATTERN})(-|$)`).exec(name ?? '');
+  return match ? parse_ref(match[1]) : null;
 };
 // "12-best-denoiser" => "best denoiser": what a link says about a milestone, e.g. once it's deleted
-export const milestone_name_from_path = name => (/^\d+-(.+)$/.exec(name ?? '')?.[1] ?? '').replace(/-/g, ' ');
+export const milestone_name_from_path = name => (new RegExp(`^(?:${REF_PATTERN})-(.+)$`).exec(name ?? '')?.[1] ?? '').replace(/-/g, ' ');
 
 // Older milestones may have no label
 export const milestone_name = m => m.label || [m.branch ?? m.commit?.slice(0, 8), m.batch !== 'default' ? pretty_label({ label: m.batch }) : null].filter(Boolean).join(' · ');

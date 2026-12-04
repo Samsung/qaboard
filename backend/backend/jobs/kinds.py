@@ -34,7 +34,7 @@ LABELS = {
   'delete_exports': 'Delete exports',
   'import_runs': 'Add untracked runs',
   'fail_stuck_runs': 'Fail stuck runs',
-  'public_ids': 'Give old runs public ids',
+  'public_ids': 'Give old runs, batches, users... public ids',
 }
 
 # Kinds run in the worker's interactive lane, next to the long maintenance jobs: users wait for them

@@ -155,7 +155,7 @@ def write_hosts(hosts: dict[str, Any]):
     raise
 
 
-def save_login(server_url: str, user: str, token: str, token_id: Any = None, minted_by: str = 'with-token'):
+def save_login(server_url: str, user: str, token: str, token_id: Any = None, minted_by: str = 'with-token', token_public_id: Any = None):
   """`minted_by`: "device" when `qa auth login` created the token (`qa auth logout` revokes those), else "with-token"."""
   hosts = read_hosts()
   key, _ = find_login(hosts, server_url)
@@ -165,6 +165,8 @@ def save_login(server_url: str, user: str, token: str, token_id: Any = None, min
     'user': user,
     'token': token,
     'token_id': token_id,
+    # what `qa auth logout` names the token by on servers with public ids (docs/design/public-ids.md)
+    **({'token_public_id': token_public_id} if token_public_id else {}),
     'minted_by': minted_by,
     'created_at': datetime.datetime.now(datetime.UTC).isoformat(timespec='seconds'),
   }

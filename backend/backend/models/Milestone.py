@@ -12,12 +12,15 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship
 
 from backend.models import Base
+from backend.public_ids import public_id_column
 
 
 class Milestone(Base):
   __tablename__ = 'milestones'
 
   id = Column(Integer, primary_key=True)
+  # what URLs and answers use instead of `id` (backend/public_ids.py); null for rows from before, until the public_ids job
+  public_id = public_id_column()
   # where the milestone is listed
   project_id = Column(String(), ForeignKey('projects.id', ondelete='CASCADE'), nullable=False, index=True)
   # who saved it. Milestones imported from older versions may have no owner: any logged-in user can edit them.

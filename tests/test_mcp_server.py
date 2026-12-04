@@ -374,7 +374,7 @@ class TestOutputs(FakeServer):
     profile = gzip.compress(fake.profile_of_new().encode(), mtime=0)
     with mock.patch.dict(fake.FILES, {'cpu.folded.gz': {'st_size': len(bomb), 'md5': 'xyz'}}):
       with mock.patch.dict(fake.TEXTS, {'cpu.folded.gz': (bomb, profile)}):
-        with self.assertRaisesRegex(evidence.EvidenceError, r"`cpu.folded.gz` of run 2 is larger than 32.0 MB once decompressed: too large to compare here, open it from http.*/cpu.folded.gz$"):
+        with self.assertRaisesRegex(evidence.EvidenceError, r"`cpu.folded.gz` of run runcqqqqqqqqqqqq is larger than 32.0 MB once decompressed: too large to compare here, open it from http.*/cpu.folded.gz$"):
           evidence.look_at_output(self.api, 2, 'cpu.folded.gz')
       with mock.patch.dict(fake.TEXTS, {'cpu.folded.gz': (profile, bomb)}):
         answer = evidence.look_at_output(self.api, 2, 'cpu.folded.gz')
@@ -434,7 +434,7 @@ class TestOutputContent(FakeServer):
   def test_files_too_large_for_a_chat(self):
     with mock.patch.object(evidence, 'APP_BYTES', 100):
       # formats are read whole or not at all
-      with self.assertRaisesRegex(evidence.EvidenceError, r"junit.xml of run 2 is larger than 100 B: open it from http.*/junit.xml$"):
+      with self.assertRaisesRegex(evidence.EvidenceError, r"junit.xml of run runcqqqqqqqqqqqq is larger than 100 B: open it from http.*/junit.xml$"):
         evidence.output_content(self.api, 2, 'junit.xml', 12)
       # once decompressed too
       with mock.patch.dict(fake.TEXTS, {'cpu.folded.gz': (gzip.compress(b'main;work 1\n' * 1000, mtime=0),) * 2}):
@@ -447,13 +447,13 @@ class TestOutputContent(FakeServer):
 
   def test_binary_files(self):
     with mock.patch.dict(fake.TEXTS, {'weights.bin': (b'\x00\x01\x02',) * 2}):
-      with self.assertRaisesRegex(evidence.EvidenceError, 'weights.bin of run 2 is a binary file'):
+      with self.assertRaisesRegex(evidence.EvidenceError, 'weights.bin of run runcqqqqqqqqqqqq is a binary file'):
         evidence.output_content(self.api, 2, 'weights.bin')
 
   def test_unknown_runs_and_files(self):
     with self.assertRaisesRegex(evidence.EvidenceError, 'No run 999'):
       evidence.output_content(self.api, 999, 'junit.xml')
-    with self.assertRaisesRegex(evidence.EvidenceError, "Can't read nope.txt of run 2"):
+    with self.assertRaisesRegex(evidence.EvidenceError, "Can't read nope.txt of run runcqqqqqqqqqqqq"):
       evidence.output_content(self.api, 2, 'nope.txt')
 
 
@@ -578,7 +578,7 @@ class TestHistoryAndLists(FakeServer):
     self.assertIn('- `group/repo`: last results 2026-11-12', evidence.find_results(self.api).text)
     answer = evidence.find_results(self.api, fake.PROJECT)
     # compare finds shared milestones by label, the others by id
-    self.assertIn('Milestones (usable as `reference`): `v1.0`, `#2`', answer.text)
+    self.assertIn('Milestones (usable as `reference`): `v1.0`, `#mstnpublicidqqqq`', answer.text)
     self.assertIn('`default` 7 runs (3 failed)', answer.text)
 
   def test_runs_table(self):

@@ -18,6 +18,8 @@ from ..access.groups import groups_overage
 from .auth import login_required, session_required, safe_redirect_url, is_login_restricted, is_authorized_user, ldap_lookup, update_user, login_type
 from .tokens import public_url
 from ..first_admin import setup_open
+from ..public_ids import resolves
+from ..models import UserIdentity, UserSession
 
 logger = logging.getLogger(__name__)
 
@@ -174,9 +176,10 @@ def revoke_my_other_sessions():
   return jsonify({"revoked": count})
 
 
-@app.route('/api/v1/user/sessions/<int:session_id>', methods=['DELETE'])
-@app.route('/api/v1/user/sessions/<int:session_id>/', methods=['DELETE'])
+@app.route('/api/v1/user/sessions/<ref:session_id>', methods=['DELETE'])
+@app.route('/api/v1/user/sessions/<ref:session_id>/', methods=['DELETE'])
 @session_required
+@resolves(UserSession, 'session_id')
 def revoke_my_session(session_id):
   from ..models import UserSession
   from ..tokens import utcnow
@@ -203,9 +206,10 @@ def my_identities():
   return jsonify({"identities": [identities.serialize(r, by_id) for r in rows], "linkable": linkable})
 
 
-@app.route('/api/v1/user/identities/<int:identity_id>', methods=['DELETE'])
-@app.route('/api/v1/user/identities/<int:identity_id>/', methods=['DELETE'])
+@app.route('/api/v1/user/identities/<ref:identity_id>', methods=['DELETE'])
+@app.route('/api/v1/user/identities/<ref:identity_id>/', methods=['DELETE'])
 @session_required
+@resolves(UserIdentity, 'identity_id')
 def unlink_my_identity(identity_id):
   from ..models import UserIdentity
   user = g.actor.user

@@ -194,7 +194,7 @@ def test_add_inputs_before_any_run(apis, dummy_app):
   ]}
   response = add(dummy_app, apis, body)
   assert response.status_code == 200, response.get_json()
-  assert response.get_json() == {'inputs': [{'id': 7, 'database': '/d', 'path': 'n/a.raw', 'new': True}, {'id': 8, 'database': '/d', 'path': 'n/b.raw', 'new': False}], 'added': 1, 'known': 1}
+  assert response.get_json() == {'inputs': [{'id': 7, 'public_id': None, 'database': '/d', 'path': 'n/a.raw', 'new': True}, {'id': 8, 'public_id': None, 'database': '/d', 'path': 'n/b.raw', 'new': False}], 'added': 1, 'known': 1}
   # databases like runs send them: /d/ and /d are one
   body = {'project': 'a', 'inputs': [{'database': d, 'path': 'x'} for d in ('/d/', '/d', '//d', '//srv/share/', 'C:\\data\\')]}
   add(dummy_app, apis, body)
@@ -235,13 +235,13 @@ def test_an_input_with_its_runs(apis, dummy_app):
   data = call(dummy_app, apis.inputs.get_input, 1, url='/api/v1/inputs/1?project=a').get_json()
   # what uses it: the batches of the projects the user reads, the collections the project sees (the user's too)
   assert data['batches'] == [{'batch': 'default', 'project': 'a/b', 'runs': 3, 'last_run_at': "2026-11-20T10:30:00Z", 'commit': 'abc', 'branch': 'main'}]
-  assert data['collections'] == [{'id': 4, 'name': 'night', 'project': 'a', 'latest_version': 2, 'versions': 1, 'in_latest': False}]
+  assert data['collections'] == [{'id': 4, 'public_id': None, 'name': 'night', 'project': 'a', 'latest_version': 2, 'versions': 1, 'in_latest': False}]
   assert apis.sql.input_batches.call_args[0] == (1, ['a', 'a/b'])
   assert apis.sql.input_collections.call_args[0] == (1, ['a'], 2)
   # `runs` is the list of the latest: how many in all, and how many are listed at most
   assert (data['runs_count'], data['runs_limit']) == (1, 50)
   assert data['id'] == 1 and data['runs'] == [{
-    'id': 9, 'project': 'a/b', 'batch': 'default', 'commit': 'abc', 'branch': 'main', 'user': 'bob', 'origin': 'ci', 'platform': 'linux',
+    'id': 9, 'public_id': None, 'project': 'a/b', 'batch': 'default', 'commit': 'abc', 'branch': 'main', 'user': 'bob', 'origin': 'ci', 'platform': 'linux',
     'configurations': ['base'], 'created_date': "2026-11-20T10:30:00Z", 'deleted': False, 'is_failed': True, 'is_pending': False,
     'is_running': False, 'output_dir_url': '/s/storage/run',
     # its input is in the repository, and its commit doesn't have it: it can't be reproduced from it
@@ -429,7 +429,7 @@ def test_list_the_projects_and_its_ancestors_collections(apis, dummy_app):
   apis.sql.groups_of.return_value = [{'id': 5, 'name': 'night-team'}]
   apis.permissions.grant('a', 'project.access')
   data = call(dummy_app, apis.collections.list_collections, url='/api/v1/collections?project=a').get_json()
-  assert (data['my_groups'], data['can_pin_everyone'], data['can_create'], data['can_share']) == ([{'id': 5, 'name': 'night-team'}], True, True, True)
+  assert (data['my_groups'], data['can_pin_everyone'], data['can_create'], data['can_share']) == ([{'id': 5, 'public_id': None, 'name': 'night-team'}], True, True, True)
   assert data['collections'][0]['can_pin_everyone'] is True
   apis.sql.pins_of.return_value = {3: [{'id': 5, 'name': 'night-team'}]}
   assert call(dummy_app, apis.collections.list_collections, url='/api/v1/collections?project=a').get_json()['collections'][0]['pinned'] is True
@@ -531,7 +531,7 @@ def test_read_with_a_version(apis, dummy_app):
   apis.sql.versions_of.return_value = [version_row(2), version_row(1)]
   data = call(dummy_app, apis.collections.read_collection, 3, url='/api/v1/collections/3?version=1').get_json()
   assert data['version']['version'] == 1 and [v['version'] for v in data['versions']] == [2, 1]
-  assert data['version']['created_by'] == {'id': 2, 'user_name': 'bob', 'full_name': 'Bob B'}
+  assert data['version']['created_by'] == {'id': 2, 'public_id': None, 'user_name': 'bob', 'full_name': 'Bob B'}
   response = call(dummy_app, apis.collections.read_collection, 3, url='/api/v1/collections/3?version=9')
   assert (response.status_code, response.get_json()['reason']) == (404, 'version_not_found')
   assert call(dummy_app, apis.collections.read_collection, 3, url='/api/v1/collections/3?version=x').status_code == 400
@@ -657,7 +657,7 @@ def test_resolve(apis, dummy_app):
   data = call(dummy_app, apis.collections.resolve_collection, url='/api/v1/collections/resolve?project=a/b&ref=night/hard@1').get_json()
   assert apis.sql.find_collection.call_args[0] == (['a/b', 'a'], 'night/hard')
   assert (data['version'], data['project'], data['ref'], data['name']) == (1, 'a', 'a:night/hard@1', 'night/hard')
-  assert data['inputs'] == [{'id': 5, 'database': '/d', 'path': 'x.png'}]
+  assert data['inputs'] == [{'id': 5, 'public_id': None, 'database': '/d', 'path': 'x.png'}]
   assert data['collection']['id'] == 3
   assert apis.sql.member_refs.call_args[0] == (11,)
   assert 'metadata' not in data['inputs'][0]

@@ -20,6 +20,7 @@ from backend.models import Base, Output
 from backend.models.Output import outputs_of_batches
 from backend.metrics_aggregation import metric_names
 from backend.storage import UnsafePathError
+from backend.public_ids import public_id_column
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +58,8 @@ def with_log_dir_url(submission, batch_id=None):
 class Batch(Base):
   __tablename__ = 'batches'
   id = Column(Integer, primary_key=True)
+  # what URLs and answers use instead of `id` (backend/public_ids.py); null for rows from before, until the public_ids job
+  public_id = public_id_column()
   created_date = Column(DateTime, default=clock.utcnow, nullable=False)
   data = Column(
     JSONB(),
@@ -131,6 +134,8 @@ class Batch(Base):
       data = {**data, 'submissions': {id: with_log_dir_url(s, self.id) for id, s in data['submissions'].items()}}
     return {
         'id': self.id,
+        # what links and clients use (backend/public_ids.py): null for batches from before public ids
+        'public_id': self.public_id,
         'commit_id': self.ci_commit.hexsha,
         'label': self.label,
         'created_date': self.created_date.isoformat(),

@@ -343,7 +343,7 @@ class Handler(BaseHTTPRequestHandler):
     if path == '/api/v1/milestones':
       recently = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=2)).strftime('%Y-%m-%dT%H:%M:%SZ')
       return self.answer(200, {'milestones': [{'id': 1, 'label': 'v1.0', 'shared': True, 'is_mine': False, 'updated_at': recently},
-                                              {'id': 2, 'label': 'mine', 'shared': False, 'is_mine': True, 'updated_at': recently, 'commit': REF, 'batch': 'default',
+                                              {'id': 2, 'public_id': 'mstnpublicidqqqq', 'label': 'mine', 'shared': False, 'is_mine': True, 'updated_at': recently, 'commit': REF, 'batch': 'default',
                                                'owner': {'user_name': 'alice', 'full_name': 'Alice'}},
                                               {'id': 3, 'label': 'bobs', 'shared': True, 'is_mine': False, 'updated_at': recently, 'commit': REF, 'batch': 'default',
                                                'owner': {'user_name': 'bob', 'full_name': 'Bob'}}],

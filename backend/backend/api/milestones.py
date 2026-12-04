@@ -3,7 +3,8 @@ Milestones: results saved to compare with later. See models/Milestone.py, and ba
 
 GET    /api/v1/milestones?project=     the milestones the user sees: shared ones, and their own
 POST   /api/v1/milestones              save a milestone
-GET    /api/v1/milestones/<id>         one milestone, e.g. to open its link
+GET    /api/v1/milestones/<id>         one milestone, e.g. to open its link. <id>: its public id, or integer id
+                                       (backend/public_ids.py)
 POST   /api/v1/milestones/<id>         edit it (its owner)
 DELETE /api/v1/milestones/<id>         delete it (its owner)
 PUT    /api/v1/milestones/<id>/favorite, DELETE: add to / remove from the user's favorites
@@ -18,6 +19,7 @@ from backend import app, db_session
 from backend.models import Project, Milestone, MilestoneFavorite, MilestoneGroupFavorite, CiCommit, Batch, Output, TestInput
 from backend.milestones import summarize_runs, normalize_group, clean_fields, from_legacy, same_results, can_edit, serialize
 from backend.audit import audit, capped, diff
+from backend.public_ids import find, ref_of
 from .auth import get_current_user, require_project_access, is_authorized_user, login_required, forbidden_project, hidden_refusal
 
 logger = logging.getLogger(__name__)
@@ -45,7 +47,7 @@ def audited_fields(milestone) -> dict:
 
 
 def audit_milestone(action, milestone, **kwargs):
-  audit(action, 'milestone', milestone.id, capped(milestone.label or f"#{milestone.id}"), project_id=milestone.project_id, **kwargs)
+  audit(action, 'milestone', milestone.id, capped(milestone.label or f"#{ref_of(milestone)}"), project_id=milestone.project_id, **kwargs)
 
 
 def login_error():
@@ -64,7 +66,7 @@ def favorite_ids(user_id, milestone_ids=None):
 def get_milestone(milestone_id):
   """The milestone, or an error response. Anyone who can see its project can see it: links work."""
   user_info, user_id = current_user_info()
-  milestone = Milestone.query.filter(Milestone.id == milestone_id).one_or_none()
+  milestone = find(Milestone, milestone_id)
   # who can't see its project gets the same answer as for milestones that don't exist
   not_found = (jsonify({"error": "This milestone doesn't exist, or you can't see it: it may have been deleted.", "reason": "not_found"}), 404)
   if milestone is None:
@@ -189,8 +191,8 @@ def create_milestone():
   return jsonify(answer(milestone, user_info, set())), 201
 
 
-@app.route("/api/v1/milestones/<int:milestone_id>", methods=['GET'])
-@app.route("/api/v1/milestones/<int:milestone_id>/", methods=['GET'])
+@app.route("/api/v1/milestones/<ref:milestone_id>", methods=['GET'])
+@app.route("/api/v1/milestones/<ref:milestone_id>/", methods=['GET'])
 def read_milestone(milestone_id):
   milestone, user_info, error = get_milestone(milestone_id)
   if error:
@@ -199,8 +201,8 @@ def read_milestone(milestone_id):
 
 
 # Edits use POST: some proxies drop the body of other methods
-@app.route("/api/v1/milestones/<int:milestone_id>", methods=['POST', 'DELETE'])
-@app.route("/api/v1/milestones/<int:milestone_id>/", methods=['POST', 'DELETE'])
+@app.route("/api/v1/milestones/<ref:milestone_id>", methods=['POST', 'DELETE'])
+@app.route("/api/v1/milestones/<ref:milestone_id>/", methods=['POST', 'DELETE'])
 @login_required
 def edit_milestone(milestone_id):
   milestone, user_info, error = get_milestone(milestone_id)
@@ -218,9 +220,10 @@ def edit_milestone(milestone_id):
 
   if request.method == 'DELETE':
     audit_milestone('milestone.delete', milestone, meta=capped({**audited_fields(milestone), "owner_id": milestone.user_id}))
+    ids = {"id": milestone.id, "public_id": milestone.public_id}
     db_session.delete(milestone)
     db_session.commit()
-    return jsonify({"status": "OK", "id": milestone_id})
+    return jsonify({"status": "OK", **ids})
 
   fields, error = clean_fields(request.get_json(silent=True) or {}, partial=True)
   if error:
@@ -247,8 +250,8 @@ def edit_milestone(milestone_id):
   return jsonify(answer(milestone, user_info))
 
 
-@app.route("/api/v1/milestones/<int:milestone_id>/favorite", methods=['PUT', 'DELETE'])
-@app.route("/api/v1/milestones/<int:milestone_id>/favorite/", methods=['PUT', 'DELETE'])
+@app.route("/api/v1/milestones/<ref:milestone_id>/favorite", methods=['PUT', 'DELETE'])
+@app.route("/api/v1/milestones/<ref:milestone_id>/favorite/", methods=['PUT', 'DELETE'])
 @login_required
 def favorite_milestone(milestone_id):
   milestone, user_info, error = get_milestone(milestone_id)
@@ -257,13 +260,13 @@ def favorite_milestone(milestone_id):
   user_id = user_info.get('user_id') if user_info.get('is_authenticated') else None
   if not user_id:
     return jsonify({"error": "Log in to add milestones to your favorites."}), 401
-  favorite = MilestoneFavorite.query.filter_by(user_id=user_id, milestone_id=milestone_id).one_or_none()
+  favorite = MilestoneFavorite.query.filter_by(user_id=user_id, milestone_id=milestone.id).one_or_none()
   if request.method == 'PUT' and favorite is None:
-    db_session.add(MilestoneFavorite(user_id=user_id, milestone_id=milestone_id))
+    db_session.add(MilestoneFavorite(user_id=user_id, milestone_id=milestone.id))
   if request.method == 'DELETE' and favorite is not None:
     db_session.delete(favorite)
   db_session.commit()
-  return jsonify({"id": milestone_id, "is_favorite": request.method == 'PUT'})
+  return jsonify({"id": milestone.id, "public_id": milestone.public_id, "is_favorite": request.method == 'PUT'})
 
 
 # POST: some proxies drop the body of DELETE requests

@@ -14,6 +14,8 @@ from ..models import AuditEvent
 from .. import tokens as tokens_lib
 from .auth import login_required
 from .audit_log import page_of_events
+from ..public_ids import resolves
+from ..models import User
 
 
 MAX_PREFERENCES_BYTES = 64 * 1024
@@ -74,7 +76,7 @@ def groups_answer(user, refreshed=None):
   rows = (db_session.query(Group, GroupMember).join(GroupMember, GroupMember.group_id == Group.id)
           .filter(GroupMember.user_id == user.id).order_by(Group.name).all())
   return {
-    "groups": [{"id": group.id, "name": group.name, "source": member.source} for group, member in rows],
+    "groups": [{"id": group.id, "public_id": group.public_id, "name": group.name, "source": member.source} for group, member in rows],
     # where we read them from, when: nothing for local and SAML accounts (admins add them, or they sign in again)
     "sources": refresh.source_names(user) if refresh.refreshable_user(g.actor) else [],
     "refreshed_at": tokens_lib.iso(user.groups_refreshed_at),
@@ -107,9 +109,10 @@ def refresh_my_groups():
   return jsonify(groups_answer(user, refreshed))
 
 
-@app.route('/api/v1/users/<int:user_id>/picture', methods=['GET'])
-@app.route('/api/v1/users/<int:user_id>/picture/', methods=['GET'])
+@app.route('/api/v1/users/<ref:user_id>/picture', methods=['GET'])
+@app.route('/api/v1/users/<ref:user_id>/picture/', methods=['GET'])
 @login_required
+@resolves(User, 'user_id')
 def user_picture(user_id):
   """
   Users' pictures, from their sign-in method (backend/sign_in/profiles.py), for signed-in users. The web app links them

@@ -28,7 +28,7 @@ DEVICE_CODE = {
   "verification_uri": f"{SERVER}/device", "verification_uri_complete": f"{SERVER}/device?code=WDJB-MJHT",
   "expires_in": 900, "interval": 5,
 }
-APPROVED = {"access_token": "qab_pat_new", "token_type": "Bearer", "token_id": 12, "user_name": "alice",
+APPROVED = {"access_token": "qab_pat_new", "token_type": "Bearer", "token_id": 12, "token_public_id": "tokenpublicidqqq", "user_name": "alice",
             "scopes": ["read", "ingest", "act"], "expires_at": None, "idle_expiry_days": 180}
 
 
@@ -305,6 +305,7 @@ class TestLogin(AuthTestCase):
     self.assertEqual((me_call[1], me_call[2]['Authorization']), ('/api/v1/user/me/', 'Bearer qab_pat_new'))
     login = self.hosts()[SERVER]
     self.assertEqual((login['user'], login['token'], login['token_id'], login['minted_by']), ('alice', 'qab_pat_new', 12, 'device'))
+    self.assertEqual(login['token_public_id'], 'tokenpublicidqqq')
 
   def test_denied(self):
     result = self.qa_auth('login', '--server', SERVER, '--no-browser', server=self.device_server(
@@ -577,6 +578,20 @@ class TestStatusLogoutToken(AuthTestCase):
     self.assertIn('Revoked the token on the server.', result.output)
     self.assertIn(f'Signed out of {SERVER}.', result.output)
     self.assertEqual(self.hosts(), {})
+
+  def test_logout_names_the_token_by_its_public_id(self):
+    self.save({'user': 'alice', 'token': 'qab_pat_saved', 'token_id': 12, 'token_public_id': 'tokenpublicidqqq', 'minted_by': 'device'})
+    server = FakeServer({('DELETE', '/api/v1/user/tokens/tokenpublicidqqq'): [response(200, {"id": 12, "status": "revoked"})]})
+    result = self.qa_auth('logout', '--server', SERVER, server=server)
+    self.assertEqual(result.exit_code, 0, result.output)
+    self.assertEqual(server.paths('DELETE'), ['/api/v1/user/tokens/tokenpublicidqqq'])
+    self.assertIn('Revoked the token on the server.', result.output)
+    # a server rolled back to a version without public ids: its integer id
+    self.save({'user': 'alice', 'token': 'qab_pat_saved', 'token_id': 12, 'token_public_id': 'tokenpublicidqqq', 'minted_by': 'device'})
+    server = FakeServer({('DELETE', '/api/v1/user/tokens/12'): [response(200, {"id": 12, "status": "revoked"})]})
+    result = self.qa_auth('logout', '--server', SERVER, server=server)
+    self.assertEqual(server.paths('DELETE'), ['/api/v1/user/tokens/tokenpublicidqqq', '/api/v1/user/tokens/12'])
+    self.assertIn('Revoked the token on the server.', result.output)
 
   def test_logout_of_a_token_qa_did_not_create(self):
     # --with-token, or older hosts.yaml that don't say

@@ -159,7 +159,7 @@ def my_work(api: Api, project: Optional[str] = None, days: int = 14, include_ci:
       owner = m.get('owner') or {}
       return bool(m.get('shared')) and isinstance(owner, dict) and str(owner.get('user_name') or '').lower() in {n.lower() for n in [*names, person]}
     mine = [m for m in found if isinstance(m, dict) and saved_by_them(m) and str(m.get('updated_at') or '') >= since[:19]]
-    milestones += [{'project': proj, 'label': m.get('label'), 'id': m.get('id'), 'shared': m.get('shared'), 'commit': m.get('commit'), 'batch': m.get('batch')} for m in mine]
+    milestones += [{'project': proj, 'label': m.get('label'), 'id': m.get('public_id') or m.get('id'), 'shared': m.get('shared'), 'commit': m.get('commit'), 'batch': m.get('batch')} for m in mine]
   if milestones:
     lines.append(f"\n### Milestones {'they shared' if person else 'you saved'} (usable as `reference`)")
     lines += [f"- {code(m['project'])}: {code(m['label'] if m['shared'] else '#' + str(m['id']))} ({m['label']}, {str(m['commit'] or '')[:8]}, label {code(m['batch'])})"

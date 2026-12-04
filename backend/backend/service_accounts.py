@@ -122,7 +122,7 @@ def set_role(actor, user, role: Optional[str]):
   previous = grant.role if grant is not None else None
   if role == previous:
     return
-  subject = {"type": "user", "id": user.id, "name": user.user_name}
+  subject = {"type": "user", "id": user.id, "public_id": user.public_id, "name": user.user_name}
   if role is None:
     if resource_type == 'project':
       raise ServiceAccountError("A project's service account needs a role on it: delete the account instead.")
@@ -164,7 +164,7 @@ def serialize(user, with_tokens: bool = False) -> dict:
   grant = grant_of(user)
   tokens = sorted(user.tokens, key=lambda t: (t.created_at is not None, t.created_at, t.id), reverse=True)
   info = {
-    "id": user.id,
+    "id": user.id, "public_id": user.public_id,
     "name": user.full_name,
     "user_name": user.user_name,
     "description": (user.data or {}).get('description') or '',

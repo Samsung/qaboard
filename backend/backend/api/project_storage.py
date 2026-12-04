@@ -15,6 +15,8 @@ from ..access import authorize, can, denied
 from ..buckets import BucketError
 from .access import project_param
 from .auth import login_required
+from ..public_ids import resolves
+from ..models import Bucket
 
 
 def refused(e: BucketError):
@@ -95,8 +97,9 @@ def answer(scope: str) -> dict:
 
 
 def row_of(bucket_id, scope):
-  from ..models import Bucket
-  return Bucket.query.filter(Bucket.id == bucket_id, Bucket.scope == scope).one_or_none()
+  """The bucket of the scope whose integer or public id (backend/public_ids.py) is `bucket_id`, or None"""
+  from ..public_ids import find
+  return find(Bucket, bucket_id, Bucket.query.filter(Bucket.scope == scope))
 
 
 @app.route('/api/v1/project/storage', methods=['GET'])
@@ -208,9 +211,10 @@ def draft(body: dict, scope: str, row):
   return options, str(secret).strip()
 
 
-@app.route('/api/v1/project/storage/<int:bucket_id>', methods=['POST', 'DELETE'])
-@app.route('/api/v1/project/storage/<int:bucket_id>/', methods=['POST', 'DELETE'])
+@app.route('/api/v1/project/storage/<ref:bucket_id>', methods=['POST', 'DELETE'])
+@app.route('/api/v1/project/storage/<ref:bucket_id>/', methods=['POST', 'DELETE'])
 @login_required
+@resolves(Bucket, 'bucket_id')
 def change_project_bucket(bucket_id):
   """
   POST {scope, enabled}: whether the scope's new runs (or artifacts: its purposes) go there. POST {scope, test: true}:

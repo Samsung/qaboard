@@ -6,6 +6,7 @@ import { queryOptions, infiniteQueryOptions, keepPreviousData } from "@tanstack/
 
 import { http } from "../api/http";
 import { path_segment, stringify_query } from "../selection";
+import { ref, is_ref } from '../publicIds';
 
 
 // -- Inputs
@@ -284,8 +285,8 @@ export const inputQuery = (project, id) => queryOptions({
 // The project the input is seen from: the server checks that it sees the input (its ids are sequential), like
 // GET /inputs/<id>. 256 pixels, the grid's: no size, like the server's `thumbnail_url`.
 const project_param = project => `project=${encodeURIComponent(project ?? '')}`;
-export const thumbnail_url = (project, input, size = 256) => `/api/v1/inputs/${input.id}/thumbnail?${project_param(project)}${size === 256 ? '' : `&size=${size}`}`;
-export const input_file_url = (project, input) => `/api/v1/inputs/${input.id}/file?${project_param(project)}`;
+export const thumbnail_url = (project, input, size = 256) => `/api/v1/inputs/${ref(input)}/thumbnail?${project_param(project)}${size === 256 ? '' : `&size=${size}`}`;
+export const input_file_url = (project, input) => `/api/v1/inputs/${ref(input)}/file?${project_param(project)}`;
 
 // Formats browsers decode: the image viewer opens their file. For the others (raw...), the server's preview.
 export const is_browser_image = path => /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(path ?? '');
@@ -379,7 +380,7 @@ export const parse_ref = ref => {
   return { project: project ?? null, name: normalize_name(name), version: version === undefined ? null : version === 'latest' ? 'latest' : Number(version) };
 };
 
-export const collection_path = (project, collection, version) => `/${path_segment(project)}/collections/${collection.id ?? collection}${version ? `?version=${version}` : ''}`;
+export const collection_path = (project, collection, version) => `/${path_segment(project)}/collections/${typeof collection === 'object' ? ref(collection) : collection}${version ? `?version=${version}` : ''}`;
 export const collections_index_path = project => `/${path_segment(project)}/collections`;
 export const inputs_path = (project, query = {}) => {
   const search = stringify_query(Object.fromEntries(Object.entries(query).filter(([, v]) => v !== undefined && v !== null && v !== '')));
@@ -408,7 +409,7 @@ export const yaml_snippet = (ref, name, configurations = ['base']) => [
   `    - ${ref}`,
 ].join('\n');
 
-export const export_yaml_url = (collection, version) => `/api/v1/collections/${collection.id}/export.yaml${version ? `?version=${version}` : ''}`;
+export const export_yaml_url = (collection, version) => `/api/v1/collections/${ref(collection)}/export.yaml${version ? `?version=${version}` : ''}`;
 
 
 // {collections: [Collection], ...}: the project's and its ancestors'.
@@ -425,18 +426,22 @@ export const collectionsQuery = (project, { archived = false } = {}) => queryOpt
 
 // A collection, a version of it (the latest by default) and its versions
 // `project`: the project users look from, the collection's or a subproject's
+// `id`: its public or integer id (the page's URL has either); cached by it, as a text (collection_keys)
 export const collectionQuery = (id, version, project) => queryOptions({
-  queryKey: ['collection', Number(id), version ? Number(version) : 'latest', project ?? null],
+  queryKey: ['collection', String(id), version ? Number(version) : 'latest', project ?? null],
   queryFn: async ({ signal }) => (await http.get(`/api/v1/collections/${id}`, { params: { version: version || undefined, project: project || undefined }, signal })).data,
-  enabled: id !== undefined && id !== null && !Number.isNaN(Number(id)),
+  enabled: is_ref(id),
   retry: false,
   staleTime: 60 * 1000,
 });
 
+// What collection pages are cached by: their URL's id, public or integer
+export const collection_keys = collection => [String(collection?.id ?? ''), collection?.public_id].filter(Boolean);
+
 // The inputs of a version, in their order. The server answers {inputs, total}, or a list
 const as_members = data => Array.isArray(data) ? { inputs: data, total: data.length } : { ...data, inputs: data?.inputs ?? [], total: data?.total ?? data?.inputs?.length ?? 0 };
 export const collectionInputsQuery = (id, version, { q, project } = {}) => infiniteQueryOptions({
-  queryKey: ['collection-inputs', Number(id), version ? Number(version) : 'latest', { q: q?.trim() || undefined, project: project || undefined }],
+  queryKey: ['collection-inputs', String(id), version ? Number(version) : 'latest', { q: q?.trim() || undefined, project: project || undefined }],
   queryFn: async ({ pageParam, signal }) => as_members((await http.get(`/api/v1/collections/${id}/inputs`, {
     params: { version: version || undefined, q: q?.trim() || undefined, project: project || undefined, limit: inputs_page_size, offset: pageParam }, signal,
   })).data),

@@ -6,6 +6,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship
 
 from backend.models import Base
+from backend.public_ids import public_id_column
 
 
 
@@ -13,6 +14,8 @@ class User(Base, UserMixin):
   __tablename__ = 'users'
 
   id = Column(Integer, primary_key=True)
+  # what URLs and answers use instead of `id` (backend/public_ids.py); null for rows from before, until the public_ids job
+  public_id = public_id_column()
   created_date = Column(DateTime, default=clock.utcnow, nullable=False)
 
   user_name = Column(String(), unique=True)
@@ -112,6 +115,8 @@ class Token(Base):
     __tablename__ = 'tokens'
 
     id = Column(Integer, primary_key=True)
+    # what URLs and answers use instead of `id` (backend/public_ids.py); null for rows from before, until the public_ids job
+    public_id = public_id_column()
     # Before 2026-10 tokens were stored in clear: the migration hashed them and emptied this column
     token = Column(String(64), nullable=True)
     token_hash = Column(String(64), unique=True, nullable=True, index=True)

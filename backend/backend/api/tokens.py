@@ -14,6 +14,7 @@ from ..settings import setting
 from ..audit import audit
 from .. import tokens as tokens_lib
 from .auth import login_required, session_required, authenticated
+from ..public_ids import resolves
 
 
 MAX_NAME_LENGTH = 100
@@ -113,9 +114,10 @@ def create_token():
   return jsonify({"token": secret, "created_at": tokens_lib.iso(token.created_at), "expires_at": tokens_lib.iso(token.expires_at)})
 
 
-@app.route('/api/v1/user/tokens/<int:token_id>', methods=['DELETE'])
-@app.route('/api/v1/user/tokens/<int:token_id>/', methods=['DELETE'])
+@app.route('/api/v1/user/tokens/<ref:token_id>', methods=['DELETE'])
+@app.route('/api/v1/user/tokens/<ref:token_id>/', methods=['DELETE'])
 @authenticated
+@resolves(Token, 'token_id')
 def revoke_token(token_id):
   """Users revoke their tokens, whatever the token's scopes. With a token, only itself (`qa auth logout`)."""
   actor = g.actor
@@ -257,6 +259,7 @@ def device_token():
     "access_token": token_secret,
     "token_type": "Bearer",
     "token_id": token.id,
+    "token_public_id": token.public_id,
     "user_name": user.user_name,
     "scopes": token.scopes,
     "expires_at": tokens_lib.iso(token.expires_at),

@@ -178,7 +178,7 @@ def iso(date):
 
 def serialize(export: Export) -> dict:
   return {
-    "id": export.id,
+    "id": export.id, "public_id": export.public_id,
     "path": export.path,
     "name": (export.data or {}).get('name'),
     "project_id": export.project_id,

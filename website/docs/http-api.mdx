@@ -255,7 +255,7 @@ curl -H "Authorization: Bearer $QABOARD_TOKEN" \
 |---|---|---|
 | `project` | required | The project's name, as in *qaboard.yaml*. |
 | `batch` | `default` | The label of the runs to compare, as `qa --label` sets it: `default` for the CI's. |
-| `reference` | the commit's `gate.reference`, else `project.reference_branch` | A shared milestone's name (or `#<id>`), a commit or a branch. |
+| `reference` | the commit's `gate.reference`, else `project.reference_branch` | A shared milestone's name (or `#<id>`, its public or integer id), a commit or a branch. |
 | `reference_batch` | `batch` | The reference's label, to compare runs with two different labels. |
 | `metrics` | all | Metrics to compare, separated by commas. |
 | `bit_accuracy` | `false` | `true` compares the runs' output files. |

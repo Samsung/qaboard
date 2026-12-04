@@ -91,7 +91,7 @@ def new_request_text(user, request_row) -> str:
   who = f"{user.full_name} ({user.user_name})" if user.full_name else user.user_name
   email = f", {user.email}" if user.email else ''
   message = f"\nTheir message: {request_row.message}" if request_row.message else ''
-  return f"{who}{email} signed in to {app_name()} and waits for an admin.{message}\nApprove or deny: {public_url()}/admin/users/{user.id}"
+  return f"{who}{email} signed in to {app_name()} and waits for an admin.{message}\nApprove or deny: {public_url()}/admin/users/{user.public_id or user.id}"
 
 
 def notify(text: str, subject: str, to_admins: bool = False, to_user=None, to_users=()):
@@ -129,7 +129,7 @@ def _send(text, subject, recipients, webhook):
 def serialize(request_row) -> dict:
   user = request_row.user
   return {
-    "id": request_row.id,
+    "id": request_row.id, "public_id": request_row.public_id,
     "kind": request_row.kind,
     "message": request_row.message,
     "status": request_row.status,
@@ -138,5 +138,5 @@ def serialize(request_row) -> dict:
     # project requests: which project, which role
     "project": request_row.resource_id,
     "role": request_row.role,
-    "user": {"id": user.id, "user_name": user.user_name, "full_name": user.full_name, "email": user.email, "avatar_url": avatar_url(user)} if user else None,
+    "user": {"id": user.id, "public_id": user.public_id, "user_name": user.user_name, "full_name": user.full_name, "email": user.email, "avatar_url": avatar_url(user)} if user else None,
   }

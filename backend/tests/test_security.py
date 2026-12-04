@@ -424,7 +424,7 @@ def test_signup_requires_user_name_and_password(auth, signup, monkeypatch, form)
 
 
 def test_signup_creates_users(auth, signup, monkeypatch):
-  user = MagicMock(id=1, email="new@example.com", user_name="newuser", full_name=None, login_type="LOCAL")
+  user = MagicMock(id=1, public_id="abcdefghijklmnop", email="new@example.com", user_name="newuser", full_name=None, login_type="LOCAL")
   monkeypatch.setattr(auth, "create_user", MagicMock(return_value=user))
   response = signup()
   assert response.get_json()["user_name"] == "newuser"

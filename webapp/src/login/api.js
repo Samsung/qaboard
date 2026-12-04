@@ -4,6 +4,7 @@ import { queryOptions } from "@tanstack/react-query";
 
 import { http } from "../api/http";
 import { userQuery, logged_out_user, setUser } from "../api/queries";
+import { ref } from '../publicIds';
 
 
 // Where to go after signing in: only our own pages, like the server's safe_redirect_url. Never back to /login.
@@ -109,7 +110,7 @@ export const sessionsQuery = queryOptions({
 });
 
 export const revokeSession = async (queryClient, session) => {
-  const { data } = await http.delete(`/api/v1/user/sessions/${session.id}`);
+  const { data } = await http.delete(`/api/v1/user/sessions/${ref(session)}`);
   if (session.current) setUser(queryClient, logged_out_user);
   else queryClient.invalidateQueries({ queryKey: ['sessions'] });
   queryClient.invalidateQueries({ queryKey: ['audit'] });

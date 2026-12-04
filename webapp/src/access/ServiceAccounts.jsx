@@ -21,6 +21,7 @@ import {
   createServiceAccountToken, revokeServiceAccountToken,
 } from "./serviceAccountsApi";
 import { CiTrust } from "./CiTrust";
+import { ref } from '../publicIds';
 
 
 const showError = error => toaster.show({ message: errorMessage(error), intent: Intent.DANGER, timeout: 8000 });
@@ -106,7 +107,7 @@ const CreateServiceAccountDialog = ({ project, isOpen, onClose, onCreated }) => 
 // The account's tokens: create and revoke them
 const TokensDialog = ({ account, onClose }) => {
   const queryClient = useQueryClient();
-  const { data, isPending, error, refetch } = useQuery({ ...serviceAccountQuery(account?.id), enabled: !!account });
+  const { data, isPending, error, refetch } = useQuery({ ...serviceAccountQuery(ref(account)), enabled: !!account });
   const [creating, setCreating] = useState(false);
   const [show_inactive, setShowInactive] = useState(false);
   const tokens = data?.tokens ?? [];
@@ -132,7 +133,7 @@ const TokensDialog = ({ account, onClose }) => {
         ? <NonIdealState icon="key" title="No tokens yet" description="Create one, then save it in your CI's secrets."/>
         : <>
           {shown.length > 0
-            ? <TokensTable tokens={shown} onRevoke={token => revokeServiceAccountToken(queryClient, account, token.id)}/>
+            ? <TokensTable tokens={shown} onRevoke={token => revokeServiceAccountToken(queryClient, account, ref(token))}/>
             : <p className={Classes.TEXT_MUTED}>None of its tokens can be used anymore.</p>}
           {tokens.length > active.length && <Switch
             style={{ marginTop: 12 }}

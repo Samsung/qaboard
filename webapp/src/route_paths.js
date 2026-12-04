@@ -23,7 +23,8 @@ export const route_paths = {
   access: "/:project_id+/access",
   // the inputs runs used, and the collections saved from them (docs/design/inputs-and-collections.md)
   inputs: "/:project_id+/inputs",
-  collection: "/:project_id+/collections/:collection_id(\\d+)",
+  // collections and the pages below: their public id, or integer id (links from before public ids)
+  collection: "/:project_id+/collections/:collection_id(\\d+|[a-z2-7]{16})",
   collections: "/:project_id+/collections",
   project: "/:project_id+",
 };
@@ -38,10 +39,10 @@ export const project_routes = Object.entries(route_paths).map(([name, path]) => 
 // have the same name, e.g. /admin/commits stays the commits of a project named "admin".
 export const app_paths = {
   settings: "/settings/:tab(profile|preferences|sign-in|sessions|tokens|cli|apps|activity)?",
-  admin_user: "/admin/users/:user_id(\\d+)",
+  admin_user: "/admin/users/:user_id(\\d+|[a-z2-7]{16})",
   // group ids: whatever the server uses
   admin_group: "/admin/groups/:group_id",
-  admin_job: "/admin/storage/jobs/:job_id(\\d+)",
+  admin_job: "/admin/storage/jobs/:job_id(\\d+|[a-z2-7]{16})",
   admin_scan: "/admin/storage/scans/:scan_id(\\d+)",
   // how much storage runs use, and deleting their files
   storage: "/storage/:view(projects|users|batches|commits|branches|folders|exports|untracked|quotas)?",

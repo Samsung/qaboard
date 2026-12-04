@@ -34,7 +34,7 @@ class Busy(Exception):
   """A job of the same kind is already queued or running"""
   def __init__(self, job):
     self.job = job
-    super().__init__(f"Job #{job.id} ({kinds.LABELS.get(job.kind, job.kind)}) is already {job.status}: wait for it to finish, or cancel it.")
+    super().__init__(f"Job #{job.public_id or job.id} ({kinds.LABELS.get(job.kind, job.kind)}) is already {job.status}: wait for it to finish, or cancel it.")
 
 
 def active_job(kind: str) -> Optional[Job]:
@@ -293,6 +293,8 @@ def serialize_job(job: Job, with_log=False) -> dict:
     description = job.kind
   answer = {
     "id": job.id,
+    # what links use (backend/public_ids.py): null for jobs from before public ids
+    "public_id": job.public_id,
     "kind": job.kind,
     "kind_label": kinds.LABELS.get(job.kind, job.kind),
     "description": description,
