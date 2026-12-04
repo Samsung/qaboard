@@ -17,7 +17,7 @@ from ..models import Project, CiCommit, latest_successful_commit
 from ..reference_branch import reference_branch_of
 from ..storage import UnsafePathError
 from .. import recreate_artifacts
-from ..artifacts import UPLOADED_ARTIFACTS
+from ..artifacts import UPLOADED_ARTIFACTS, ARTIFACTS_SENT_BY
 from ..metrics_aggregation import parse_metrics_arg
 
 logger = logging.getLogger(__name__)
@@ -66,7 +66,7 @@ def api_ci_commit(commit_id=None):
     if not isinstance(commit_data, dict):
       commit_data = {}
     # QA-Board's own bookkeeping, clients can't change it
-    commit_data = {k: v for k, v in commit_data.items() if k not in ('artifacts_recreation', 'artifacts_deleted', 'submitted_by', UPLOADED_ARTIFACTS)}
+    commit_data = {k: v for k, v in commit_data.items() if k not in ('artifacts_recreation', 'artifacts_deleted', 'submitted_by', UPLOADED_ARTIFACTS, ARTIFACTS_SENT_BY)}
     commit.data = {**commit.data, **commit_data}
     if submitted_by:
       commit.data['submitted_by'] = submitted_by
