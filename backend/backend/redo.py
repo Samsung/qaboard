@@ -256,6 +256,74 @@ def redo_outputs(batch, outputs, user_info, actor=None, selection=None) -> dict:
   return submission
 
 
+# what an agent is asked to redo at once, at most
+AGENT_MAX_RUNS = 5000
+
+
+def agent_run_spec(output) -> dict:
+  """
+  How an agent redoes an output: what run_spec says, without the runner (the agent takes it from the commit's
+  qaboard.yaml, in its checkout: we don't choose where its runs go).
+  """
+  spec = run_spec(output)
+  return {**spec, "job_options": {k: v for k, v in spec["job_options"].items() if k != "type"}}
+
+
+def redo_with_agent(batch, outputs, user_info, selection=None):
+  """The runs wait for an agent of the project, as a request: recorded like the redos we start ourselves"""
+  from flask import jsonify, g
+  from . import agents, agent_dispatch, uploads
+  from .models import BatchRequest
+  ci_commit = batch.ci_commit
+  project_id = ci_commit.project_id
+  if not outputs:
+    return jsonify({"error": "There are no runs to redo."}), 400
+  if len(outputs) > AGENT_MAX_RUNS:
+    return jsonify({"error": f"Agents redo at most {AGENT_MAX_RUNS} runs at once: {len(outputs)} were asked."}), 400
+  if batch.label in agents.RESERVED_LABELS:
+    return jsonify({"error": f"The runs of '{batch.label}' are the CI's: an agent doesn't replace them. Run it again from your CI."}), 400
+  if problem := agents.refusal(project_id):
+    return jsonify({"error": problem}), 400
+  if not uploads.enabled(project_id):
+    return jsonify({"error": f"Agents' runs send their files to QA-Board, which doesn't take them for {project_id}: {uploads.disabled_message()}"}), 400
+  if agents.waiting_of(g.actor.user.id, project_id) >= agents.MAX_WAITING:
+    return jsonify({"error": f"{agents.MAX_WAITING} batches you started in {project_id} already wait for an agent: wait for them to start.", "reason": Reason.RATE_LIMITED}), 429
+  user = safe_user_name(user_info['user_name'])
+  command_id = str(uuid.uuid4())
+  created_at = clock.utcnow()
+  submission = {
+    "id": command_id, "created_at": created_at.isoformat() + 'Z', "user": user, "kind": "redo", "runs": len(outputs),
+    "runner": "agent", "status": "submitting", "agent_status": agents.WAITING,
+  }
+  record_submission(batch, submission)
+  db_session.add(batch)
+  request = BatchRequest(
+    id=command_id, project_id=project_id, batch_id=batch.id, hexsha=ci_commit.hexsha, status=agents.WAITING,
+    requested_by_id=g.actor.user.id, created_at=created_at,
+    # data only, like the batches agents run: which runs, not how or where
+    request={"kind": "redo", "batch_label": batch.label, "batches": [], "runs": [agent_run_spec(output) for output in outputs],
+             "platform": None, "tuning_search": {}, "overwrite": True},
+  )
+  db_session.add(request)
+  audit('batch.redo', 'batch', batch.id, batch.label, project_id=project_id, meta={
+    "commit": ci_commit.hexsha, "runs": len(outputs), "output_ids": capped([output.id for output in outputs]),
+    "runner": "agent", "command_id": command_id, **(selection or {}), "status": "waiting",
+  })
+  db_session.commit()
+  online = [a for a in agents.serving(project_id) if a['online']]
+  if not any(not a['busy'] for a in online) and agent_dispatch.available(project_id):
+    if problem := agent_dispatch.dispatch(request):
+      agents.end(request, agents.FAILED, problem)
+      db_session.commit()
+      return jsonify({"error": problem}), 502
+    workflow = agent_dispatch.label(agent_dispatch.for_project(project_id))
+    request.request = {**request.request, "dispatched": workflow}
+    agents._update_submission(request, dispatched=workflow)
+    db_session.commit()
+  from .local_changes import redo_warning
+  return jsonify({"status": "OK", "submission": submission, "warning": redo_warning(outputs)})
+
+
 def log_tail(submission, size=4000) -> str:
   """The end of the logs, to tell users why the runs failed to start"""
   try:
@@ -268,6 +336,10 @@ def log_tail(submission, size=4000) -> str:
 def redo_response(batch, outputs, user_info, selection=None):
   """The API's response when users ask to redo runs. `selection`: how they were chosen (only_failed...), for the audit log"""
   from flask import jsonify, g
+  from . import agents
+  if agents.wanted(batch.ci_commit.project_id, 'agent' if agents.ran_by_agent(outputs) else None):
+    # the project's agents run its batches (or ran these runs): they redo them, from their own copy of the commit
+    return redo_with_agent(batch, outputs, user_info, selection)
   # before anything is restored or written
   if refused := refusal(redo=True):
     return jsonify({"error": refused, "reason": Reason.NO_SERVER_RUNNER}), 400

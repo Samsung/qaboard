@@ -209,6 +209,30 @@ def test_runs_that_could_not_send_their_files_are_refused_before_they_start(team
   assert start(team['bob']).status_code == 400
 
 
+def test_an_agent_redoes_runs(team, client, make_client):
+  from backend.models import Batch, BatchRequest, Output
+  headers, _ = agent_for(team['alice'], PROJECT, make_client)
+  claim(client, headers)
+  # runs of a batch (here sent by anyone), that bob asks to do again
+  assert ingest(client, batch_label="tune", rel_input_path="inputs/a.txt").status_code == 200
+  assert ingest(client, batch_label="tune", rel_input_path="inputs/b.txt", data={"job_options": {"type": "lsf", "queue": "evil; id", "max_memory": 4000}}).status_code == 200
+  batch_id = Batch.query.filter(Batch.label == 'tune').one().id
+  default_id = Batch.query.filter(Batch.label == 'default').one().id
+  redo = team['bob'].post('/api/v1/batch/redo', json={"id": batch_id})
+  assert redo.status_code == 200, redo.get_json()
+  assert redo.get_json()["submission"]["runner"] == "agent" and redo.get_json()["submission"]["runs"] == 2
+  request = claim(client, headers)
+  assert (request["kind"], request["batch_label"], request["batches"]) == ("redo", "tune", [])
+  runs = sorted(request["runs"], key=lambda run: run["input_path"])
+  assert [run["input_path"] for run in runs] == ["inputs/a.txt", "inputs/b.txt"] and runs[0]["database"]
+  # which runs is ours to say; where they go isn't: no runner, no queue
+  assert runs[1]["job_options"] == {"max_memory": 4000}
+  # viewers don't, the CI's batch isn't an agent's to replace
+  assert team['carol'].post('/api/v1/batch/redo', json={"id": batch_id}).status_code == 403
+  assert "the CI's" in team['bob'].post('/api/v1/batch/redo', json={"id": default_id}).get_json()["error"]
+  assert BatchRequest.query.count() == 1 and Output.query.count() >= 2
+
+
 def test_what_agents_dont_run(team, client, make_client):
   headers, _ = agent_for(team['alice'], PROJECT, make_client)
   claim(client, headers)

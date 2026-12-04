@@ -135,6 +135,19 @@ def exclusive() -> bool:
   return server_runner() is None
 
 
+def ran_by_agent(outputs) -> bool:
+  """Whether these runs were started by a batch an agent ran: their batch's token says which agent"""
+  from .models import Token
+  ids = set()
+  for output in outputs[:20]:
+    submitted_by = (output.data or {}).get('submitted_by')
+    if isinstance(submitted_by, dict) and isinstance(submitted_by.get('token_id'), int):
+      ids.add(submitted_by['token_id'])
+  if not ids:
+    return False
+  return any((token.data or {}).get('agent') for token in Token.query.filter(Token.id.in_(ids), Token.kind == 'batch').all())
+
+
 def named(run_on) -> Optional[str]:
   """The agent that "agent:<name>" asks for, None for any ("agent") and for what isn't an agent"""
   if isinstance(run_on, str) and run_on.startswith('agent:') and run_on[6:].strip():

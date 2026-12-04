@@ -272,6 +272,41 @@ class TestWhatItRuns(AgentTestCase):
     self.assertEqual(agent.handle(self.request(), self.settings(repos=("*/other/*",)), api), 'failed')
     self.assertEqual(api.reports[-1]["status"], 'failed')
 
+  def test_redoes_the_runs_it_is_given_where_the_commit_says_inputs_are(self):
+    (self.origin / 'sub' / 'qaboard.yaml').write_text("project: {name: acme/app/sub}\ninputs:\n  database: {linux: data, windows: 'D:/data'}\n")
+    git(self.origin, 'commit', '-q', '-am', 'where inputs are')
+    commit = git(self.origin, 'rev-parse', 'HEAD')
+    earlier = self.settings().workdir / 'runs' / 'an-earlier-request' / 'sub' / 'data'
+    runs = [
+      {"input_path": "a.jpg", "database": "data", "configurations": ["base"], "extra_parameters": {"t": 1},
+       "job_options": {"type": "lsf", "queue": "x", "max_memory": 100, "bridge": "ssh evil"}, "anything": "else"},
+      # as the batch that first ran it recorded it: in its working copy, gone since
+      {"input_path": "b.jpg", "database": str(earlier)},
+    ]
+    status, api = self.handle(self.request(kind='redo', batches=[], runs=runs, commit=commit))
+    self.assertEqual(status, 'done', api.reports[-1])
+    argv = self.calls()[-1]["argv"]
+    self.assertEqual(argv[1], 'batch')
+    self.assertEqual(argv[-2:], ['--action-on-existing=run', '--action-on-pending=run'])
+    # the list is removed with the request: read what was written from the call's own copy
+    with mock.patch.object(agent.shutil, 'rmtree'):
+      request = self.request(kind='redo', batches=[], runs=runs, commit=commit, id='kept')
+      agent.handle(request, self.settings(), FakeApi())
+    written = json.loads((agent.request_folder(request, self.settings()) / 'runs.json').read_text())["runs"]
+    self.assertEqual([Path(run["database"]).name for run in written], ['data', 'data'])
+    self.assertTrue(all('runs/kept/sub/data' in run["database"] for run in written))
+    self.assertEqual(written[0]["job_options"], {"max_memory": 100})
+    self.assertNotIn("anything", written[0])
+    # inputs elsewhere: not unless who runs the agent allows the folder
+    for run, expected in (({"input_path": "shadow", "database": "/etc"}, "isn't where this commit's qaboard.yaml says"),
+                          ({"input_path": "../../etc/shadow", "database": "data"}, "outside of its database"),
+                          ({"input_path": "a.jpg"}, "doesn't say its input")):
+      status, api = self.handle(self.request(kind='redo', batches=[], runs=[run], commit=commit))
+      self.assertEqual(status, 'failed')
+      self.assertIn(expected, api.reports[-1]["message"])
+    status, _ = self.handle(self.request(kind='redo', batches=[], runs=[{"input_path": "x", "database": "/shared/inputs/set"}], commit=commit), databases=("/shared/inputs/*",))
+    self.assertEqual(status, 'done')
+
   def test_the_server_stops_a_batch(self):
     slow = self.tmp / 'slow.py'
     slow.write_text("import time\ntime.sleep(60)\n")
