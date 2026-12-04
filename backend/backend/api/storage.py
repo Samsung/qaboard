@@ -456,11 +456,14 @@ def preview(body: dict) -> dict:
   kept = {"milestones": {"runs": 0, "bytes": 0, "batches": set()}, "others": {"runs": 0, "bytes": 0, "batches": set(), "users": set()}}
   deleted = {"runs": 0, "bytes": 0, "batches": set(), "commits": set(), "projects": defaultdict(int)}
   partial = 0
+  # deleting runs needs what deleting a batch needs (runs.act): their name says whose runs are, but in a project where
+  # the user is only a viewer, a run that claims their name isn't theirs to delete (runs sent without a token)
+  may_delete = {project_id: is_admin() or can('runs.act', project_id) for project_id in by_project}
   for row in rows:
-    if owner is not None and row['user_name'] != owner:
+    if (owner is not None and row['user_name'] != owner) or not may_delete[row['project_id']]:
       k = kept['others']
       # their names, only where the user may see other people's runs
-      if others is None or row['project_id'] in others:
+      if row['user_name'] != owner and (others is None or row['project_id'] in others):
         k['users'].add(row['user_name'] or 'unknown')
     elif row['batch_id'] in milestones:
       k = kept['milestones']

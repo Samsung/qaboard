@@ -200,6 +200,10 @@ def export_to_folder():
     check_storage_path(export_dir)
   except UnsafePathError as e:
     return jsonify({"error": f"ERROR: {e}"}), 403
+  # the folders of the files runs send the server are its own: like api/export_files.py check_folder
+  from .. import uploads
+  if any(uploads.project_of(p) for p in {os.path.normpath(export_dir), os.path.realpath(export_dir)}):
+    return jsonify({"error": f"ERROR: '{export_dir}' is where the server keeps the files runs send it: exports can't go there."}), 403
 
   # In folders that were there before, we only add files: they're someone's, maybe not the user's.
   # We replace files only in the folders of our exports, and never delete folders.
