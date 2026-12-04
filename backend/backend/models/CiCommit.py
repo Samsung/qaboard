@@ -532,6 +532,10 @@ class CiCommit(Base):
           is_initialization = not project.data or 'qatools_config' not in project.data
           reference_branch = reference_branch_of(project.data, data["qaboard_config"])
           is_reference = data.get("commit_branch") == reference_branch
+          if is_reference and not is_initialization:
+            # the branch is what the sender says: only those who speak for the project change its configuration
+            from backend.sender_trust import speaks_for_branch
+            is_reference = speaks_for_branch(project_id, reference_branch)
           if is_initialization or is_reference:
             # FIXME: We put in Project.data.git the content of
             #       https://docs.gitlab.com/ee/user/project/integrations/webhooks.html#push-events

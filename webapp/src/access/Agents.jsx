@@ -179,7 +179,7 @@ export const Agents = ({ project }) => {
   const { data, isPending, error, refetch } = useQuery(agentsQuery(project));
   const agents = data?.agents ?? [];
   const requests = (data?.requests ?? []).slice(0, 8);
-  const docs = docs_root ? <a href={`${docs_root}/backend-admin/agents`} target="_blank" rel="noopener noreferrer">How agents work</a> : null;
+  const docs = docs_root ? <a href={`${docs_root}docs/backend-admin/agents`} target="_blank" rel="noopener noreferrer">How agents work</a> : null;
   return <section aria-label="Agents" style={{ marginTop: 24 }}>
     <h4 className={Classes.HEADING} style={{ margin: '0 0 8px' }}>Agents</h4>
     <p className={Classes.TEXT_MUTED} style={{ margin: '0 0 12px', maxWidth: 720 }}>

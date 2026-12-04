@@ -23,15 +23,15 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   They can also replace existing runs, sent with a token or not: runs are found by what anyone can read about them
   (`Output.get_or_create`), and the anonymous request repoints the run's folder. Only runs that sent their files over
   HTTP are protected (403 `ingest_token_required`). Per-project ingest policies and CI OIDC trust are milestone M5 (docs/design/user-management.md). [M, API]
-- **A commit's artifacts can be replaced**, and **a project's configuration follows what senders claim**: any token
-  that sends results to a project can send again the artifacts of one of its commits (`api/commit_artifacts.py`
-  `upload_commit_artifact`: "Sending a file again replaces it"), e.g. of the reference branch's latest, and batches
-  the server starts from them (`QABOARD_TUNING_RUNNER`) then run those files. A commit sent with `commit_branch`
-  equal to the reference branch replaces `Project.data.qatools_config` (`models/CiCommit.py`): its integrations,
-  reference branch, protected milestones. Both are "developers of a project are trusted with it"; they become holes
-  when what runs has more rights than the developer (protected branches, `docs/design/batch-agents.md`). Fix:
-  artifacts immutable once sent (a new attempt is a new set), and the configuration only from commits whose branch is
-  verified (push webhooks, CI tokens with a verified `ref`: `ci_trust.py`). [M, behaviour]
+- **Who speaks for a project** (`backend/sender_trust.py`, December 2026: a commit's uploaded artifacts belong to
+  their sender, the project's configuration follows the reference branch only from owners, service accounts and CI
+  jobs verified on that branch). What is left: a developer can still send the artifacts of a commit before its CI
+  does, and batches started in between run them (nothing in the web app says who sent a commit's artifacts:
+  `data.artifacts_sent_by`); artifacts in a storage shared with clients are the filesystem's to protect; a project
+  without a configuration takes its first from whoever sends one; servers that accept results without a token
+  (`ingest.auth`) have nobody to tell apart; a CI that sends with a developer's personal token silently stops
+  updating the project's configuration (the server logs it, `qa` isn't told); when the CI replaces a developer's
+  artifacts, their objects in a bucket stay (unlisted). [M]
 - **Batch tokens read their whole project** (`actor.py`: any GET), not only their commit: who reads the environment
   of a batch's runs reads what the requester reads in the project and its sub-projects, while the token lives. [S]
 - The image and webhook proxies only check certificates with `web.proxy_verify_tls`, saved on when a new server's first

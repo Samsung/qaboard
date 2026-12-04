@@ -96,7 +96,7 @@ project in the repository:
 | `project.namespace` | Optional: for a `name` without namespace (`isp`), where to create it, e.g. your user name. | [The project on the server](#the-project-on-the-server) |
 | `project.url` | Where your git repository is hosted. | [Connect your git host](#optional-connect-your-git-host) |
 | `project.entrypoint` | The Python file with your `run()` function. | [Running your code](/docs/running-your-code) |
-| `project.reference_branch` | The branch whose latest results every commit is compared with. | [References](/docs/references-and-milestones) |
+| `project.reference_branch` | The branch whose latest results every commit is compared with. QA-Board also takes the project's settings (integrations, this key...) from that branch's *qaboard.yaml*, when the results are sent by the project's CI (a [service account](/docs/user-guide/project-access#service-accounts)) or one of its owners: results a developer sends as being on that branch don't change them. | [References](/docs/references-and-milestones) |
 | `inputs` | Where your inputs are, how to recognize them, and the files that list your batches. | [Inputs](/docs/inputs), [Batches](/docs/batches-running-on-multiple-inputs) |
 | `outputs` | Your metrics file, and which output files the web app shows, and how. | [Metrics](/docs/computing-quantitative-metrics), [Visualizations](/docs/visualizations) |
 | `storage` | Where shared results are saved: a folder that the QA-Board server mounts too. `$QA_STORAGE` wins over it. Without it, or with `storage: upload`, they are [sent to the server](/docs/storage/uploads). | [Where is the data?](/docs/storage/where-is-the-data) |

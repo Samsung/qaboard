@@ -75,7 +75,9 @@ details: a new action needs no frontend change. Docs: `website/docs/backend-admi
 - `QABOARD_TUNING_RUNNER`, decided in `backend/server_runner.py`: unset, the server starts no batches; `local` and
   `celery` (in its own container) are opt-ins (`runner_jobs.py`, `local_jobs.py`).
 - `qa batch --commit <sha>` and the web app start batches through the tuning endpoints (`backend/api/tuning.py`).
-- Commit artifacts sent with `qa save-artifacts`: `backend/api/commit_artifacts.py`. Batches started from them get a
+- Commit artifacts sent with `qa save-artifacts`: `backend/api/commit_artifacts.py`. They belong to who sent them
+  (`claim_artifacts`): owners and service accounts replace anyone's, a developer only their own (`sender_trust.py`,
+  which also says who changes the project's configuration from its reference branch: `models/CiCommit.py`). Batches started from them get a
   token of the user that only changes that batch: `tokens.mint_for_batch`, `batch_allows` in `backend/tokens.py`,
   `actor.BATCH_TOKEN_ENDPOINTS`.
 - **Agents** (`backend/agents.py`, `api/agents.py`, `models/BatchRequest.py`): a team's `qa agent run` claims the

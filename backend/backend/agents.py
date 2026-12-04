@@ -6,7 +6,8 @@ agents. Design, and what an agent trusts (its checkout, not us): docs/design/bat
 - An agent is a service account's token with the `agent` scope alone (SCOPE): refused everywhere but on the agents'
   endpoints (actor.resolve_actor), for the projects its account and its patterns cover: a namespace, a folder or a
   project, with what is under them.
-- Only on servers that start no batches themselves (server_runner.server_runner() is None).
+- On servers that start no batches themselves they run every batch of their projects; on the others, those that
+  ask for them (`run_on`: exclusive(), wanted()).
 - A request: waiting → claimed → running → done / failed / stopped, or expired. Claimed once, by one agent (an
   UPDATE of the waiting row: one wins): only that agent reports on it, with the claim's id. Never given again.
 - What we send an agent is data: the commit, the batch names, the label, the platform, the tuning values. It reads

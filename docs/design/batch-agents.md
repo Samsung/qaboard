@@ -148,8 +148,9 @@ Checked against the code:
 - **The existing flow assumes the server's disk** (the batch's folder, the snapshot, `QA_OUTPUTS_COMMIT`, the
   optimizer's journal) and refuses requests without `QABOARD_TUNING_RUNNER`.
 
-Two of these are holes of today's flows too, listed in `docs/warts.md` (Security): replaceable artifacts, and the
-project's configuration replaced by any commit that claims the reference branch.
+Two of these were holes of the other flows too: replaceable artifacts, and the project's configuration replaced by
+any commit that claims the reference branch. Both are narrowed since (`backend/sender_trust.py`; what is left:
+`docs/warts.md`, Security).
 
 ## Alternatives considered
 - **The server starts a CI job** (`workflow_dispatch`, a GitLab pipeline with variables) that runs `qa batch`. No

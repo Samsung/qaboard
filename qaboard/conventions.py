@@ -66,6 +66,8 @@ class Reason:
   UPLOADS_FOLDER = 'uploads_folder'                            # results saved directly in the folder of uploaded files
   INVALID_RUN = 'invalid_run'                                  # the run's names can't be folders' names
   NOT_UPLOADED = 'not_uploaded'                                # the run (or commit's artifacts) is in a shared storage, not sent
+  # a commit's artifacts were sent by someone else: only they, the project's owners and its service accounts replace them
+  ARTIFACTS_OWNED = 'artifacts_owned'
   NOT_RUNNING = 'not_running'                                  # the run ended: its files and progress don't change anymore
   PROXY_MISCONFIGURED = 'proxy_misconfigured'                  # nginx didn't check the token first: its configuration misses a snippet
   METRICS_EXIST = 'metrics_exist'                              # run.log_metrics() of metrics the run returned, without overwrite
