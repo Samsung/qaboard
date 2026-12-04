@@ -456,6 +456,7 @@ def ingest_access(project_id: str, require_token: bool = False):
     # they could create it if it didn't exist: refusing that can't hide it
     if project.archived_at is not None:
       return None, projects.archived_refusal(project_id)
+  if actor is None or actor.user is None:
     if new and (refused := _create_for_ingest(None, project_id)):
       return None, refused
     if mode == 'warn':
