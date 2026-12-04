@@ -38,6 +38,10 @@ export const default_site_config = {
   // the line at the bottom of the pages, with [label](url) links (web.footer). null: none. Until the server answers:
   // none, so that servers with another name never show the open-source project's credits
   footer: null,
+  // what signed-out visitors see first, above the projects (web.welcome_title, web.welcome_text)
+  welcome: { title: null, text: null },
+  // the projects Explore shows first (web.featured_projects): visitors see those they can read
+  featured_projects: [],
   // a square image shown before the name, and as the tabs' icon (web.logo_url)
   logo_url: null,
   login_hint: null,
