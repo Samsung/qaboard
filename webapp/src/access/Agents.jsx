@@ -206,9 +206,14 @@ export const Agents = ({ project }) => {
                   <div className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>{agent.account}</div>
                 </td>
                 <td>
-                  {agent.online
-                    ? <Tag minimal intent={Intent.SUCCESS}>{agent.busy ? 'Running, busy' : 'Running'}</Tag>
-                    : <Tag minimal>{agent.seen_at ? 'Not running' : 'Never started'}</Tag>}
+                  {agent.expired
+                    ? <Tag minimal intent={Intent.DANGER}>Token expired</Tag>
+                    : agent.online
+                      ? <Tag minimal intent={Intent.SUCCESS}>{agent.busy ? 'Running, busy' : 'Running'}</Tag>
+                      : <Tag minimal>{agent.seen_at ? 'Not running' : 'Never started'}</Tag>}
+                  {agent.expired
+                    ? <div className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>Create a new token for {agent.account}, and restart the agent with it.</div>
+                    : agent.expires_at && <div className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>Its token expires <Time iso={agent.expires_at}/></div>}
                 </td>
                 <td><Time iso={agent.seen_at} never="Never"/></td>
                 <td style={{ fontSize: 12 }}>

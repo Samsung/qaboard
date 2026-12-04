@@ -41,6 +41,11 @@ def _docs() -> str:
   return docs_link(DOCS)
 
 
+def _agents_docs() -> str:
+  from .api.tuning import docs_link
+  return docs_link('/docs/backend-admin/agents')
+
+
 def refusal(redo: bool = False) -> Optional[str]:
   """Why the server can't start this batch (or redo runs, with `redo`) at all, for users: None if it can"""
   runner = server_runner()
@@ -53,6 +58,7 @@ def refusal(redo: bool = False) -> Optional[str]:
     if redo and runner == 'lsf':
       return ("QA-Board redoes runs on LSF through its LSF bridge, which isn't set up (QA_RUNNERS_LSF_BRIDGE). "
               f"Ask its administrators to set it. {elsewhere} See {_docs()}")
-    return (f"This QA-Board server doesn't {what} itself: its administrators haven't chosen where they run "
-            f"(QABOARD_TUNING_RUNNER, e.g. on Kubernetes or LSF). Ask them to set it up. {elsewhere} See {_docs()}")
+    return (f"This QA-Board server doesn't {what} itself. A machine of your team can: the project's owners start an "
+            f"agent there (`qa agent run`, see {_agents_docs()}). {elsewhere} "
+            f"Or its administrators choose where the server runs them (QABOARD_TUNING_RUNNER: {_docs()}).")
   return None

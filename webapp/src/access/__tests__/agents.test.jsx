@@ -27,6 +27,7 @@ const agents = {
   agents: [
     { id: 1, name: 'korea', account: 'acme/runner[bot]', online: true, busy: false, seen_at: new Date().toISOString(), version: '1.2.0', refs: ['main'], repositories: ['github.com/acme/*'] },
     { id: 2, name: 'india', account: 'acme/runner[bot]', online: false, seen_at: null, version: null, refs: null, repositories: null },
+    { id: 3, name: 'old', account: 'acme/runner[bot]', online: false, expired: true, expires_at: '2026-01-01T00:00:00Z', seen_at: '2025-12-31T00:00:00Z' },
   ],
   requests: [{ id: 'a', status: 'failed', commit: '3f2a9c1d04', batch_label: 'night', agent: 'korea', created_at: new Date().toISOString(), message: "The commit isn't on main." }],
 };
@@ -42,6 +43,7 @@ describe('Agents', () => {
     expect(within(korea).getByText('github.com/acme/*')).toBeInTheDocument();
     expect(within(screen.getByTestId('agent-india')).getByText('Never started')).toBeInTheDocument();
     expect(screen.getByText("The commit isn't on main.")).toBeInTheDocument();
+    expect(within(screen.getByTestId('agent-old')).getByText('Token expired')).toBeInTheDocument();
     expect(await screen.findByText(/No machine to keep running/)).toBeInTheDocument();
   });
 

@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -142,7 +143,8 @@ class TestWhatItRuns(AgentTestCase):
   def test_only_its_repositories(self):
     for options, expected in (({"repos": ("github.com/acme/*",)}, "doesn't run code of"), ({"repos": ()}, "doesn't run code of")):
       status, api = self.handle(self.request(), **options)
-      self.assertEqual(status, 'failed')
+      # (given back: another agent of the project may be the one that runs this repository)
+      self.assertEqual(status, 'declined')
       self.assertIn(expected, api.reports[-1]["message"])
     # a server can't point it elsewhere, nor a project without a URL
     status, api = self.handle(self.request(repository={"url": None, "path": "acme/app", "subdir": "sub"}))
@@ -157,7 +159,7 @@ class TestWhatItRuns(AgentTestCase):
   def test_only_its_branches(self):
     # by default: the remote's default branch
     status, api = self.handle(self.request(commit=self.feature))
-    self.assertEqual(status, 'failed')
+    self.assertEqual(status, 'declined')
     self.assertIn("isn't on main: this agent only runs those branches", api.reports[-1]["message"])
     self.assertEqual(self.calls(), [])
     for options in ({"refs": ("feature/*",)}, {"all_branches": True}):
@@ -244,12 +246,67 @@ class TestWhatItRuns(AgentTestCase):
     for user, expected in (("bob", "doesn't run them as bob"), ("root", "isn't an account name"), ("alice; rm -rf /", "isn't an account name"),
                            ("-u root", "isn't an account name"), (None, "isn't an account name")):
       status, api = self.handle(self.request(requested_by=user), **options)
-      self.assertEqual(status, 'failed', user)
+      self.assertEqual(status, 'declined' if user == 'bob' else 'failed', user)
       self.assertIn(expected, api.reports[-1]["message"])
     self.assertEqual(len(self.calls()), before)
     with mock.patch.dict(os.environ, {}):
       status, _ = self.handle(self.request(requested_by='root'), **{**options, "run_as_users": ("*",)})
     self.assertEqual(status, 'failed')
+
+  def test_what_another_agent_may_run_is_given_back(self):
+    # not one of our repositories, not one of our branches: another agent of the project may be the one
+    status, api = self.handle(self.request(), repos=("*/other/*",))
+    self.assertEqual((status, api.reports[-1]["status"]), ('declined', 'declined'))
+    self.assertIn("doesn't run code of", api.reports[-1]["message"])
+    status, api = self.handle(self.request(commit=self.feature))
+    self.assertEqual(status, 'declined')
+    # what no agent would run fails
+    status, api = self.handle(self.request(batches=[]))
+    self.assertEqual((status, api.reports[-1]["status"]), ('failed', 'failed'))
+    # a server that doesn't know agents give requests back is told it failed
+    class Old(FakeApi):
+      def report(self, request, status, **more):
+        if status == 'declined':
+          raise ValueError("`status` is one of: running, done, failed, stopped")
+        return super().report(request, status, **more)
+    api = Old()
+    self.assertEqual(agent.handle(self.request(), self.settings(repos=("*/other/*",)), api), 'failed')
+    self.assertEqual(api.reports[-1]["status"], 'failed')
+
+  def test_redoes_the_runs_it_is_given_where_the_commit_says_inputs_are(self):
+    (self.origin / 'sub' / 'qaboard.yaml').write_text("project: {name: acme/app/sub}\ninputs:\n  database: {linux: data, windows: 'D:/data'}\n")
+    git(self.origin, 'commit', '-q', '-am', 'where inputs are')
+    commit = git(self.origin, 'rev-parse', 'HEAD')
+    earlier = self.settings().workdir / 'runs' / 'an-earlier-request' / 'sub' / 'data'
+    runs = [
+      {"input_path": "a.jpg", "database": "data", "configurations": ["base"], "extra_parameters": {"t": 1},
+       "job_options": {"type": "lsf", "queue": "x", "max_memory": 100, "bridge": "ssh evil"}, "anything": "else"},
+      # as the batch that first ran it recorded it: in its working copy, gone since
+      {"input_path": "b.jpg", "database": str(earlier)},
+    ]
+    status, api = self.handle(self.request(kind='redo', batches=[], runs=runs, commit=commit))
+    self.assertEqual(status, 'done', api.reports[-1])
+    argv = self.calls()[-1]["argv"]
+    self.assertEqual(argv[1], 'batch')
+    self.assertEqual(argv[-2:], ['--action-on-existing=run', '--action-on-pending=run'])
+    # the list is removed with the request: read what was written from the call's own copy
+    with mock.patch.object(agent.shutil, 'rmtree'):
+      request = self.request(kind='redo', batches=[], runs=runs, commit=commit, id='kept')
+      agent.handle(request, self.settings(), FakeApi())
+    written = json.loads((agent.request_folder(request, self.settings()) / 'runs.json').read_text())["runs"]
+    self.assertEqual([Path(run["database"]).name for run in written], ['data', 'data'])
+    self.assertTrue(all('runs/kept/sub/data' in run["database"] for run in written))
+    self.assertEqual(written[0]["job_options"], {"max_memory": 100})
+    self.assertNotIn("anything", written[0])
+    # inputs elsewhere: not unless who runs the agent allows the folder
+    for run, expected in (({"input_path": "shadow", "database": "/etc"}, "isn't where this commit's qaboard.yaml says"),
+                          ({"input_path": "../../etc/shadow", "database": "data"}, "outside of its database"),
+                          ({"input_path": "a.jpg"}, "doesn't say its input")):
+      status, api = self.handle(self.request(kind='redo', batches=[], runs=[run], commit=commit))
+      self.assertEqual(status, 'failed')
+      self.assertIn(expected, api.reports[-1]["message"])
+    status, _ = self.handle(self.request(kind='redo', batches=[], runs=[{"input_path": "x", "database": "/shared/inputs/set"}], commit=commit), databases=("/shared/inputs/*",))
+    self.assertEqual(status, 'done')
 
   def test_the_server_stops_a_batch(self):
     slow = self.tmp / 'slow.py'
@@ -314,6 +371,39 @@ class TestSeveralAtOnce(AgentTestCase):
     self.assertEqual(api.reports[-1]["status"], 'stopped')
     # with its only slot taken, it only says that it is here
     self.assertEqual(claims[:2], [False, True])
+
+
+class TestItsWorkFolder(AgentTestCase):
+  def test_a_commit_it_has_is_not_fetched_again(self):
+    calls = []
+    real = agent.git
+
+    def counting(clone, *args, **kwargs):
+      calls.append(args[0])
+      return real(clone, *args, **kwargs)
+    with mock.patch.object(agent, 'git', counting):
+      self.assertEqual(self.handle(self.request())[0], 'done')
+      self.assertEqual(calls.count('fetch'), 1)
+      self.assertEqual(self.handle(self.request(id='again'))[0], 'done')
+      self.assertEqual(calls.count('fetch'), 1)
+      # a commit it doesn't have, or that isn't on its branches as it knows them: it asks the remote
+      self.assertEqual(self.handle(self.request(id='feature', commit=self.feature))[0], 'declined')
+      self.assertEqual(calls.count('fetch'), 2)
+
+  def test_old_logs_and_searches_are_removed(self):
+    settings = self.settings(keep_days=30)
+    old, recent = settings.workdir / 'logs' / 'old.log', settings.workdir / 'logs' / 'recent.log'
+    search = settings.workdir / 'optimize' / 'abc'
+    for folder in (old.parent, search):
+      folder.mkdir(parents=True, exist_ok=True)
+    for file in (old, recent, search / 'optuna-journal.log'):
+      file.write_text("x")
+    long_ago = time.time() - 40 * 86400
+    os.utime(old, (long_ago, long_ago))
+    os.utime(search, (long_ago, long_ago))
+    self.assertEqual(agent.clean_up(settings), 2)
+    self.assertEqual((old.exists(), recent.exists(), search.exists()), (False, True, False))
+    self.assertEqual(agent.clean_up(self.settings(keep_days=0)), 0)
 
 
 class TestLoop(AgentTestCase):

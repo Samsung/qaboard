@@ -287,14 +287,20 @@ def download(server: str, path: str, file: Path, *, sha256: str | None = None, t
 
   def attempt() -> str:
     digest = hashlib.sha256()
+    received = 0
     with request(server, path, token=token, timeout=timeout or FILE_TIMEOUT, stream=True) as r:
       try:
         with open(file, 'wb') as f:
           for chunk in r.iter_content(CHUNK):
             f.write(chunk)
             digest.update(chunk)
+            received += len(chunk)
       except requests.RequestException as e:  # the connection was lost while reading
         raise ResultsError(f"Could not download {url_for(server, path)}: {e}") from e
+      # all of it: the size the server announced (not of compressed answers: theirs is the compressed size)
+      announced = r.headers.get('Content-Length')
+      if announced and announced.isdigit() and not r.headers.get('Content-Encoding') and received != int(announced):
+        raise DigestMismatch(f"The download of {url_for(server, path)} was cut: {received} of {announced} bytes.")
     if sha256 is not None and digest.hexdigest() != sha256:
       raise DigestMismatch(f"{path} doesn't have the SHA-256 the server listed: it was replaced while we fetched it? Try again.")
     return digest.hexdigest()

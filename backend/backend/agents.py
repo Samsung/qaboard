@@ -24,8 +24,13 @@ logger = logging.getLogger(__name__)
 SCOPE = 'agent'
 WAITING, CLAIMED, RUNNING, DONE, FAILED, STOPPED, EXPIRED = 'waiting', 'claimed', 'running', 'done', 'failed', 'stopped', 'expired'
 ENDED = (DONE, FAILED, STOPPED, EXPIRED)
+# an agent that isn't the one to run a request (not one of its repositories or branches, a user it doesn't run as)
+# gives it back: it waits again, for another agent
+DECLINED = 'declined'
 # what agents report
-REPORTED = (RUNNING, DONE, FAILED, STOPPED)
+REPORTED = (RUNNING, DONE, FAILED, STOPPED, DECLINED)
+# what we note in a request for ourselves: never sent to agents
+OURS = ('dispatched', 'agent', 'declined')
 
 # an agent asks every few seconds: seen within this, it is online
 ONLINE = datetime.timedelta(seconds=90)
@@ -45,6 +50,11 @@ RESERVED_LABELS = ('default',)
 def utcnow() -> datetime.datetime:
   from . import clock
   return clock.utcnow()
+
+
+# how often a process looks for requests to expire, at most
+EXPIRE_EVERY = datetime.timedelta(seconds=20)
+_expired_at: Optional[datetime.datetime] = None
 
 
 def is_agent_token(token) -> bool:
@@ -72,6 +82,15 @@ def agent_tokens(project_id: Optional[str] = None) -> list:
   return found
 
 
+def expired_agent_tokens(project_id: str) -> list:
+  """Agents' tokens that expired (not those revoked: someone removed them): their agents stopped, and say why"""
+  from .models import Token
+  now = utcnow()
+  return [token for token in Token.query.filter(Token.kind == 'service', Token.revoked.is_(False)).all()
+          if is_agent_token(token) and token.expires_at is not None and token.expires_at <= now
+          and token.user is not None and token.user.status == 'active' and _covers(token, project_id)]
+
+
 def seen_at(token) -> Optional[datetime.datetime]:
   value = ((token.data or {}).get('agent') or {}).get('seen_at')
   try:
@@ -93,13 +112,19 @@ def describe(token, now: Optional[datetime.datetime] = None) -> dict:
     "seen_at": seen.isoformat() + 'Z' if seen else None, "online": is_online(token, now),
     "version": info.get('version'), "refs": info.get('refs'), "repositories": info.get('repositories'),
     "busy": bool(info.get('busy')),
+    "expires_at": token.expires_at.isoformat() + 'Z' if token.expires_at else None,
+    "expired": token.expires_at is not None and token.expires_at <= (now or utcnow()),
   }
 
 
 def serving(project_id: str) -> List[dict]:
   """The agents of the project, those online first"""
   now = utcnow()
-  return sorted((describe(t, now) for t in agent_tokens(project_id)), key=lambda a: (not a['online'], a['name']))
+  agents = [describe(t, now) for t in agent_tokens(project_id)]
+  # expired ones are listed (never online): else their agents look like they were never set up
+  names = {a['name'] for a in agents}
+  agents += [{**describe(t, now), "online": False} for t in expired_agent_tokens(project_id) if t.name not in names]
+  return sorted(agents, key=lambda a: (not a['online'], a['name']))
 
 
 def exclusive() -> bool:
@@ -109,6 +134,19 @@ def exclusive() -> bool:
   """
   from .server_runner import server_runner
   return server_runner() is None
+
+
+def ran_by_agent(outputs) -> bool:
+  """Whether these runs were started by a batch an agent ran: their batch's token says which agent"""
+  from .models import Token
+  ids = set()
+  for output in outputs[:20]:
+    submitted_by = (output.data or {}).get('submitted_by')
+    if isinstance(submitted_by, dict) and isinstance(submitted_by.get('token_id'), int):
+      ids.add(submitted_by['token_id'])
+  if not ids:
+    return False
+  return any((token.data or {}).get('agent') for token in Token.query.filter(Token.id.in_(ids), Token.kind == 'batch').all())
 
 
 def named(run_on) -> Optional[str]:
@@ -125,7 +163,8 @@ def asked(run_on) -> bool:
 def wanted(project_id: str, run_on=None) -> bool:
   """Whether a batch of the project goes to its agents: all of them without a server runner, else those that ask"""
   if exclusive():
-    return bool(agent_tokens(project_id))
+    # (an agent whose token expired is still the project's: people are told to renew it, not that the server runs nothing)
+    return bool(agent_tokens(project_id) or expired_agent_tokens(project_id))
   return asked(run_on)
 
 
@@ -145,6 +184,10 @@ def refusal(project_id: str, run_on=None) -> Optional[str]:
     return f"{project_id} has no agent: its owners create one from its Access page (a service account's token with the Agent scope)."
   if any(a['online'] for a in agents):
     return None
+  if agents and all(a['expired'] for a in agents):
+    names = ", ".join(a['name'] for a in agents[:3])
+    return (f"The token of the project's agent expired ({names}): its owners create a new one for the same service account "
+            "(the project's Access page), and restart the agent with it.")
   if agents:
     # a CI job can be the agent: we start it with the batch (backend/agent_dispatch.py)
     from . import agent_dispatch
@@ -351,18 +394,27 @@ def claim(token, info: dict) -> Optional[dict]:
   from . import tokens as tokens_lib
   from .actor import Actor
   from .audit import audit
+  global _expired_at
   now = utcnow()
   mark_seen(token, info)
-  expire_stale(now)
+  # (every agent asks every few seconds: once in a while is enough, in each process)
+  if _expired_at is None or now - _expired_at >= EXPIRE_EVERY:
+    _expired_at = now
+    expire_stale(now)
   db_session.commit()
   if info.get('busy'):
     return None
-  waiting = BatchRequest.query.filter(BatchRequest.status == WAITING).order_by(BatchRequest.created_at, BatchRequest.id).limit(200).all()
+  # this agent's projects among those with something waiting: other teams' queues, however long, aren't read
+  projects = [p for (p,) in db_session.query(BatchRequest.project_id).filter(BatchRequest.status == WAITING).distinct().all() if _covers(token, p)]
+  if not projects:
+    return None
+  waiting = (BatchRequest.query.filter(BatchRequest.status == WAITING, BatchRequest.project_id.in_(projects))
+             .order_by(BatchRequest.created_at, BatchRequest.id).limit(200).all())
   for request in waiting:
     if not _covers(token, request.project_id):
       continue
-    # asked of another agent by name
-    if (request.request or {}).get('agent') not in (None, token.name):
+    # asked of another agent by name, or given back by this one
+    if (request.request or {}).get('agent') not in (None, token.name) or token.name in ((request.request or {}).get('declined') or {}):
       continue
     if problem := requester_may_still(request):
       end(request, FAILED, problem)
@@ -401,12 +453,37 @@ def claim(token, info: dict) -> Optional[dict]:
       "id": request.id, "claim_id": request.claim_id, "project": request.project_id, "commit": request.hexsha,
       "repository": repository_of(ci_commit), "requested_by": user.user_name, "token": secret,
       # (what we noted for ourselves isn't the agent's)
-      **{k: v for k, v in request.request.items() if k not in ('dispatched', 'agent')},
+      **{k: v for k, v in request.request.items() if k not in OURS},
       # an automated tuning started again continues its search, whichever agent ran it before
       **({"journal": journal} if (journal := previous_journal(request)) else {}),
     }
   db_session.commit()
   return None
+
+
+def decline(request, token, message: str):
+  """
+  The agent that claimed the request isn't the one to run it (its repositories, its branches, who it runs as): the
+  request waits again for the project's other agents, and fails with what this one said when none is left. The
+  token minted for the claim is revoked. The caller commits.
+  """
+  from backend import db_session
+  from sqlalchemy.orm.attributes import flag_modified
+  from . import tokens as tokens_lib
+  declined = {**((request.request or {}).get('declined') or {}), token.name: message}
+  request.request = {**(request.request or {}), "declined": declined}
+  flag_modified(request, "request")
+  db_session.commit()
+  tokens_lib.revoke_batch_tokens([request.id], reason="its agent gave the request back")
+  asked_of = request.request.get('agent')
+  now = utcnow()
+  others = [t for t in agent_tokens(request.project_id) if t.name not in declined and is_online(t, now) and asked_of in (None, t.name)]
+  if not others:
+    names = ", ".join(declined)
+    end(request, FAILED, message if len(declined) == 1 else f"None of the project's agents runs it ({names}). The last one said: {message}")
+    return
+  request.status, request.claim_id, request.agent, request.agent_token_id, request.claimed_at = WAITING, None, None, None, None
+  _update_submission(request, status='submitting', agent=None, agent_status=WAITING)
 
 
 class ReportError(Exception):
@@ -428,6 +505,10 @@ def report(token, request_id: str, body: dict) -> dict:
     raise ReportError(f"`status` is one of: {', '.join(REPORTED)}")
   if request.status in ENDED:
     # e.g. it failed for silence and the agent came back: it stops what it runs
+    return {"status": request.status, "stop": True}
+  if status == DECLINED:
+    decline(request, token, str(body['message'])[:2000] if body.get('message') else "The agent doesn't run it.")
+    db_session.commit()
     return {"status": request.status, "stop": True}
   mark_seen(token, {**((token.data or {}).get('agent') or {}), "busy": status == RUNNING})
   request.reported_at = utcnow()

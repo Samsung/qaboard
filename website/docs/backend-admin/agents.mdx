@@ -30,7 +30,10 @@ batches with or without tuning values, and [automated tunings](/docs/auto-optimi
 - An automated tuning (`qa optimize --commit`, or **Search automatically** in the form) runs on the agent until its search
   ends, next to the other batches. Its search is saved in QA-Board as it goes: starting the same tuning again with a
   bigger budget continues it, whichever agent takes it.
-- Not yet: redoing runs.
+- **Redo** on a batch or a run asks an agent to do those runs again, from its copy of the commit. Their inputs must be
+  where the commit's *qaboard.yaml* says the project's inputs are (`inputs.database`); allow other folders with
+  `--databases`.
+- Not yet: batches kept in QA-Board (agents run the commit's own batch files).
 :::
 
 ## Set up an agent
@@ -271,6 +274,8 @@ qa agent run --repos 'github.com/acme/*' --run-as-command 'sudo -n -E -u {user}'
   agent:
     setup: make -j8      # in the project's folder, in the agent's copy of the commit
   ```
+- **One agent per site is usually enough**: it only starts batches, the runs go to your scheduler. Add another for
+  another site or another set of repositories: agents share the work they can both run.
 - **Runs that send their files**: the agent sets `storage: upload` for its batches, since its disk isn't the
   server's. The server must [accept uploads](/docs/backend-admin/uploads), or the project has
   [its bucket](/docs/storage/buckets).
@@ -287,7 +292,7 @@ An agent runs your project's code with whatever its machine reaches. Treat it li
 | Decided by the agent, in its own clone | Asked by QA-Board |
 |---|---|
 | which repositories (`--repos`) and which branches (`--refs`) | which project and commit |
-| the code, *qaboard.yaml*, the batch files, the runner and its options | which batches, the label, the platform, the tuning values or an automated tuning's search space, objective and budget |
+| the code, *qaboard.yaml*, the batch files, the runner and its options | which batches (or which runs to redo), the label, the platform, the tuning values or an automated tuning's search space, objective and budget |
 
 - **Branches**: by default an agent only runs commits of each repository's default branch. Add protected branches
   with `--refs main --refs 'release/*'`. A commit that isn't on them is refused, and who started the batch is told.
@@ -319,8 +324,11 @@ to who started it.
   `qa batch --commit`) says so instead of queuing, with the agents' names. A person can have 5 batches waiting per
   project.
 - **Expired**: no agent that could take it showed up for 15 minutes.
-- **Failed**: the agent refused it (a commit that isn't on its branches, a repository that isn't its own, no
-  *qaboard.yaml* at that commit), `agent.setup` or `qa batch` failed, or the agent said nothing for 5 minutes. The
+- **Given back**: an agent that isn't the one to run it (not one of its repositories or branches, a user it doesn't
+  run as) gives it back, and the project's other agents are offered it. So two agents of a project, at two sites or
+  for two repositories, don't fail each other's batches.
+- **Failed**: no agent of the project runs it (with what the last one said), the commit has no *qaboard.yaml*,
+  `agent.setup` or `qa batch` failed, or the agent said nothing for 5 minutes. The
   reason is saved with the batch. If who asked lost the right to start batches meanwhile, the request fails when an
   agent takes it.
 - `GET /api/v1/agents?project=` lists a project's agents (when they were last seen, their version, their
@@ -340,4 +348,6 @@ to who started it.
 | `--once`, `--timeout SECONDS` | Run one batch and exit; give up after this long without one. For [CI jobs](#ci). |
 | `--interval SECONDS` | Time between two questions to the server (5). |
 | `--jobs N` | How many batches it runs at the same time (4). They share the machine and the agent's account. |
+| `--keep-days N` | Days it keeps the logs and searches of ended batches in its work folder (30; 0: forever). |
+| `--databases PATTERN` | Folders that runs to redo may read inputs from, besides the commit's `inputs.database`. Repeatable. |
 | `--run-as-command COMMAND`, `--run-as-users PATTERN` | Run batches as who started them. See [above](#run-as). |

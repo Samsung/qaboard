@@ -169,7 +169,9 @@ any commit that claims the reference branch. Both are narrowed since (`backend/s
    and keeps the journal in `<workdir>/optimize/<project, commit, label, platform>/`; the batch's token also covers
    the iterations' batches and ends with the driver; the journal is sent with reports and given to the next
    request of the same tuning, on any agent), several requests at a time (done: `--jobs`, threads in one account;
-   each as its own account or container is not), redo, labels.
+   each as its own account or container is not), redo (done: the runs as data, without their runner; the agent
+   checks their databases against the commit's `inputs.database`), labels. An agent gives back what isn't its to
+   run (`declined`): the request waits for the project's other agents.
 4. CI dispatch: the same requests served by a CI job the server starts (`workflow_dispatch`, a GitLab pipeline)
    that runs `qa agent run --once`: the CI's isolation and branch protections, and free minutes for public
    repositories. Sweeps from the web app on a project with nothing but its CI.
