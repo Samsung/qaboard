@@ -15,7 +15,7 @@ actions**, and `QABOARD_TUNING_RUNNER` for batches, shown under **Server** on th
 | Start batches and redo runs | `QABOARD_TUNING_RUNNER` (environment only) | Off | Users start, redo and stop batches from the web app, and with `qa batch --commit`. See [batches from the web app](/docs/backend-admin/runners) | Users run `qa batch` from CI or a terminal |
 | Restore artifacts from the source code | `actions.restore_artifacts` | On | When a commit's artifacts are missing, the server checks the commit out and runs `qa save-artifacts` | Users send them again with `qa save-artifacts`, or the project sets `recreate_artifacts` in its *qaboard.yaml* |
 | Start CI jobs | `actions.ci_jobs` | On | The server starts GitLab jobs, GitHub workflows and Jenkins builds with its credentials: for the projects' [integrations](/docs/triggering-third-party-tools), `recreate_artifacts`, and `qa`'s Jenkins runner | It still shows their statuses. Users start jobs from the CI's pages |
-| Send projects' webhooks | `actions.webhooks` | On | The server sends the HTTP requests of the projects' webhook integrations, checks their links, and calls `recreate_artifacts`' webhook. Only to the hosts of the project's integrations, your git hosts and `web.proxy_hosts` | Webhook buttons answer that the server doesn't send them |
+| Send projects' webhooks | `actions.webhooks` | On | The server sends the HTTP requests of the projects' webhook integrations, checks their links, and calls `recreate_artifacts`' webhook. Only to the hosts of the project's integrations, your git hosts and `web.proxy_hosts`, and not to link-local addresses or, if you choose, private networks ([below](#private-networks)) | Webhook buttons answer that the server doesn't send them |
 | Start SSH sessions on Celery workers | `actions.ssh_sessions` | On | Signed-in users start tasks on the Celery workers that wait for an SSH connection | The request is refused |
 
 Each `actions.*` setting also has an environment variable (`QABOARD_ACTIONS_RESTORE_ARTIFACTS=false`,
@@ -42,6 +42,22 @@ For scripts, a request for an action that is off answers `403` with what to do i
 ```json
 {"server_actions": {"batches": false, "restore_artifacts": true, "ci_jobs": true, "webhooks": true, "ssh_sessions": true}}
 ```
+
+## Private networks
+A project's *qaboard.yaml* chooses where its webhooks go: anyone who sends results to a project can make your server
+call a host of their choice. The server checks the address each request connects to, also after redirects and when
+a host answers another address to the connection than to the check:
+
+- **Never**: link-local addresses, such as the metadata service of cloud machines (`169.254.169.254`), which can give
+  the machine's credentials.
+- **Private networks** (`actions.webhooks_private_networks`, `QABOARD_WEBHOOKS_PRIVATE_NETWORKS`): your own network,
+  private addresses and loopback. On by default, as before, since webhooks often call internal CI and tools. **New
+  servers save it off** when their first admin is created. Turn it off when the people who send results shouldn't
+  reach what your server can, e.g. users from other teams or companies.
+- **The hosts you configured** are reached wherever they are: `web.proxy_hosts`, your git hosts, Jenkins servers and
+  QA-Board's own URL. To let projects call an internal tool with the setting off, add its host to `web.proxy_hosts`.
+
+Requests that go through a proxy (`HTTPS_PROXY`) are checked before they're sent: the proxy resolves the host itself.
 
 ## A server that only stores and shows results
 Leave `QABOARD_TUNING_RUNNER` unset and turn the four settings off. The server then starts no process and no job

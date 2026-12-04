@@ -29,7 +29,7 @@ from urllib.parse import quote, urlparse
 
 import requests
 
-from . import server_actions
+from . import outbound, server_actions
 from .server_actions import require
 
 logger = logging.getLogger(__name__)
@@ -237,8 +237,18 @@ def _trigger_webhook(spec) -> Optional[str]:
   kwargs = {k: spec[k] for k in ('params', 'json', 'data', 'headers') if k in spec}
   if 'auth' in spec:
     kwargs['auth'] = (spec['auth']['username'], spec['auth']['password'])
-  # no redirects: the server would follow them to any address
-  r = requests.request(method, spec['url'], timeout=60, allow_redirects=False, **kwargs)
+  # only to addresses projects' requests reach (backend/outbound.py). No redirects: the server would follow them anywhere
+  from .api.integrations import admin_webhook_hosts
+  checks = outbound.policy(admin_webhook_hosts())
+  if refusal := outbound.check_url(spec['url'], checks):
+    raise ValueError(refusal)
+  with outbound.session(checks) as session:
+    try:
+      r = session.request(method, spec['url'], timeout=60, allow_redirects=False, **kwargs)
+    except requests.RequestException as e:
+      if refusal := outbound.refusal_of(e):
+        raise ValueError(refusal) from None
+      raise
   r.raise_for_status()
   try:
     body = r.json()

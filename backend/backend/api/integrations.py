@@ -12,7 +12,7 @@ from urllib.parse import urlparse, urljoin, unquote
 
 from flask import request, jsonify, make_response, g
 import requests
-from requests import Request, Session
+from requests import Request
 from requests.utils import quote
 from requests.auth import HTTPBasicAuth
 
@@ -23,7 +23,7 @@ from ..git_utils import check_project_path
 from ..models import Project, CiCommit
 from ..settings import setting
 from ..audit import audit, capped, update_meta
-from .. import server_actions
+from .. import server_actions, outbound
 from .auth import login_required, require_project_access
 from ..access import can
 from ..logs import url_for_logs
@@ -352,14 +352,20 @@ def configs_of(project_id, commit_id=None, with_batches=True):
         yield None, (batch.data or {}).get('qatools_config')
 
 
-def webhook_allowed_hosts(project_id=None, commit_id=None):
-  """(hostnames, hostname templates) the webhook proxy can call"""
-  hosts = {*proxy_hosts(), *jenkins_credentials()}
+def admin_webhook_hosts() -> set:
+  """The hosts admins configured that webhooks can call, whatever their address (backend/outbound.py)"""
+  hosts = {h.lower() for h in proxy_hosts() if h} | set(jenkins_credentials())
   # our own pages, at the URL admins configured (the Host header is the client's choice)
   for url in [os.environ.get('QABOARD_URL'), *(setting('auth.allowed_origins') or [])]:
     hostname = urlparse(url).hostname if isinstance(url, str) and '//' in url else None
     if hostname:
       hosts.add(hostname.lower())
+  return hosts
+
+
+def webhook_allowed_hosts(project_id=None, commit_id=None):
+  """(hostnames, hostname templates) the webhook proxy can call"""
+  hosts = admin_webhook_hosts()
   templates = set()
   if project_id:
     for project_data, config in configs_of(project_id, commit_id):
@@ -421,17 +427,25 @@ def proxy_webook():
     auth = HTTPBasicAuth(str(auth.get('username', '')), str(auth.get('password', '')))
 
   allowed = webhook_allowed_hosts(request.args.get('project'), request.args.get('commit'))
+  # the integrations' hosts must also resolve to addresses projects' requests reach, where they connect too
+  checks = outbound.policy(admin_webhook_hosts())
   url = data['url']
   logger.info("Webhook: %s %s", method, url_for_logs(url), extra={"project": request.args.get('project')})
-  session = Session()
+  session = outbound.session(checks)
   for _ in range(5):
     if not is_webhook_allowed(url, allowed):
       logger.info("Refused to call %s: not an allowed host", url_for_logs(url))
       return jsonify({"error": f"QA-Board's server doesn't call {urlparse(url).hostname or url}: it only calls the hosts of the project's integrations, git hosts and QABOARD_PROXY_HOSTS."}), 403
+    if refusal := outbound.check_url(url, checks):
+      logger.info("Refused to call %s: %s", url_for_logs(url), refusal)
+      return jsonify({"error": refusal}), 403
     prepared = Request(method, url, params=data.get('params'), data=data.get('data'), json=data.get('json'), headers=headers, auth=auth).prepare()
     try:
       r = session.send(prepared, verify=verify_tls(), allow_redirects=False, timeout=(10, 60))
     except requests.RequestException as e:
+      if refusal := outbound.refusal_of(e):
+        logger.info("Refused to call %s: %s", url_for_logs(url), refusal)
+        return jsonify({"error": refusal}), 403
       return jsonify({"error": f"Could not reach {urlparse(url).hostname}: {type(e).__name__}"}), 502
     if not r.is_redirect:
       break

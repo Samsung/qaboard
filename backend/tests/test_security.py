@@ -5,6 +5,7 @@ import ast
 import contextlib
 import sys
 import json
+import socket
 import types
 import subprocess
 import importlib.util
@@ -1365,7 +1366,12 @@ def webhook_proxy(monkeypatch, tmp_path):
   monkeypatch.setattr(integrations, "CiCommit", CiCommit)
   session = MagicMock()
   session.send.return_value = fake_response(200, {"Content-Type": "application/json"}, b'{"status": "pending"}')
-  monkeypatch.setattr(integrations, "Session", lambda: session)
+  monkeypatch.setattr(integrations.outbound, "session", lambda checks: session)
+  # where hosts resolve (backend/outbound.py): the integrations' hosts are on the internet, unless a test says otherwise
+  integrations.addresses = {}
+  def resolve(host, port=None):
+    return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (a, port or 0)) for a in integrations.addresses.get(host, ["93.184.215.14"])]
+  monkeypatch.setattr(integrations.outbound, "resolve", resolve)
   integrations.sent = session.send
   return integrations
 
@@ -1444,6 +1450,36 @@ def test_webhook_proxy_refuses_other_hosts(webhook_proxy, dummy_app, url, projec
   response, status = proxy(webhook_proxy, dummy_app, {"method": "POST", "url": url, "json": {}}, project=project)
   assert status == 403
   webhook_proxy.sent.assert_not_called()
+
+
+@pytest.mark.parametrize("private_networks", [True, False])
+def test_webhook_proxy_checks_where_hosts_resolve(webhook_proxy, dummy_app, monkeypatch, private_networks):
+  """The integrations' hosts must also resolve to addresses projects' requests reach (backend/outbound.py)"""
+  monkeypatch.setattr(webhook_proxy.outbound, "private_networks_allowed", lambda: private_networks)
+  webhook_proxy.addresses.update({"docs.example.com": ["169.254.169.254"], "bench.internal.example.com": ["10.0.0.5"], "jenkins.example.com": ["10.0.0.6"]})
+  # link-local addresses (cloud metadata services): never
+  assert proxy(webhook_proxy, dummy_app, {"url": "https://docs.example.com/camera"})[1] == 403
+  # private networks: with the setting
+  assert proxy(webhook_proxy, dummy_app, {"url": "http://bench.internal.example.com:8080/api/jobs"})[1] == (200 if private_networks else 403)
+  # the hosts admins configured, wherever they are
+  assert proxy(webhook_proxy, dummy_app, {"url": "http://jenkins.example.com/job/x"})[1] == 200
+  assert webhook_proxy.sent.call_count == (2 if private_networks else 1)
+
+
+def test_webhook_proxy_checks_redirects_targets_addresses(webhook_proxy, dummy_app):
+  webhook_proxy.addresses["branch.example.com"] = ["169.254.169.254"]
+  webhook_proxy.sent.side_effect = [fake_response(302, {"Location": "https://branch.example.com/x"})]
+  response, status = proxy(webhook_proxy, dummy_app, {"url": "https://batch.example.com"}, commit="abc")
+  assert status == 403 and webhook_proxy.sent.call_count == 1
+
+
+def test_webhook_proxy_refusals_at_connection(webhook_proxy, dummy_app):
+  """What the connection refuses (a host that resolved elsewhere when connecting) is a 403 too"""
+  from urllib3.exceptions import MaxRetryError
+  refused = webhook_proxy.outbound.AddressRefused(None, "ci.example.com isn't on the internet")
+  webhook_proxy.sent.side_effect = requests.ConnectionError(MaxRetryError(None, "/", refused))
+  response, status = proxy(webhook_proxy, dummy_app, {"url": "https://docs.example.com/camera"})
+  assert status == 403 and "isn't on the internet" in response.get_json()["error"]
 
 
 def test_webhook_proxy_checks_the_request(webhook_proxy, dummy_app):

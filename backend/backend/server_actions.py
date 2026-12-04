@@ -107,6 +107,7 @@ GATES = {
 
 # The others, and why they need no action: 'file.py:function': "why"
 NOT_GATED = {
+  'outbound.py:session': "makes a session, sends nothing: its callers (proxy_webook, recreate_artifacts._trigger_webhook) ask for webhooks first",
   'fs_utils.py:_as_user_or_sudo': "deletes files as their owner, with a command the server builds: what deletes decides",
   'accounts.py:_run': "the admins' own commands (QABOARD_ACCOUNTS_COMMAND, QABOARD_GROUPS_COMMAND), from the environment only",
   'local_jobs.py:start_detached': "starts a batch: its callers ask server_runner.refusal() first (QABOARD_TUNING_RUNNER)",
