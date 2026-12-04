@@ -376,7 +376,8 @@ class TestSeveralAtOnce(AgentTestCase):
     api.claim = claim
     with mock.patch.dict(os.environ, {'GATE': str(gate)}), self.assertRaises(KeyboardInterrupt):
       agent.loop(settings, api)
-    self.assertEqual(ended, [('b', 'done'), ('a', 'done')])
+    # (the first could only end because the second ran meanwhile; which is reported first isn't ours to say)
+    self.assertEqual(sorted(ended), [('a', 'done'), ('b', 'done')])
 
   def test_stopping_the_agent_stops_what_it_runs(self):
     slow = self.tmp / 'slow.py'
