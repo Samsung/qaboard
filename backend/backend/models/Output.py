@@ -25,6 +25,7 @@ from backend.fs_utils import rm_empty_parents, rmtree, mkdir_shared, chmod_share
 from backend.storage import check_storage_path, check_inside
 from backend.attempts import forget_attempts
 from backend.locations import local_path
+from backend.public_ids import new_public_id
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +46,7 @@ def run_output_folder(platform, configurations, extra_parameters, input_path):
 # What the API sends about runs, as is
 SERIALIZED_COLUMNS = (
   'id',
+  'public_id',
   'output_type',
   'platform',
   'configurations',
@@ -140,6 +142,9 @@ def outputs_of_batches(session, batches):
 class Output(Base):
   __tablename__ = 'outputs'
   id = Column(Integer, primary_key=True)
+  # What URLs and answers use instead of `id`, which tells how many runs the server has (backend/public_ids.py).
+  # Null for runs from before it, until the public_ids job gives them one. Unique index: migration a7c3e5f1b9d2.
+  public_id = Column(String(32), default=new_public_id, nullable=True)
 
   batch_id = Column(Integer(), ForeignKey('batches.id'), index=True)
   batch = relationship("Batch", back_populates="outputs",)
@@ -181,6 +186,8 @@ class Output(Base):
     # https://sqlalche.me/e/14/f405
     Index('idx_outputs_data_user', text("(data->>'user')")),#, postgresql_ops={'user': 'text_pattern_ops'}),
     Index('idx_outputs_filter', "batch_id", "test_input_id", "platform"),
+    # Runs found by their public id (backend/public_ids.py)
+    Index('ix_outputs_public_id', "public_id", unique=True),
     # The file browser finds the run a folder belongs to
     Index('idx_outputs_output_dir_override', "output_dir_override"),
     # When a run ends, we check if the `qa batch` command that started it has pending runs (backend/notifications/)

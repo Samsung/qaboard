@@ -51,7 +51,7 @@ Each `Run` has:
 | `output_dir` | Where its files are, as a `Path`: like `context.output_dir`. |
 | `series(key)` | What the run logged while it ran with [`run.log()`](/docs/log-from-code#series): `(step, value, time)` rows, empty when it logged no such series. |
 | `state`, `is_failed` | `pending`, `running` or `finished`; whether it failed. |
-| `id`, `commit`, `batch`, `project`, `url` | Where it is in QA-Board, and its link in the web app. |
+| `id`, `public_id`, `commit`, `batch`, `project`, `url` | Where it is in QA-Board, and its link in the web app. Links and `qa restore` use `public_id`, random, when the server gives one; `id` is the integer id. |
 | `type`, `input_metadata`, `data`, `created_at`, `finished_at` | The input's type and metadata, what else the server knows (who ran it, where...), when. |
 | `extra_parameters`, `rel_input_path` | The tuning parameters alone (they're the last of `configs`), and `input` as a `Path`: rarely needed, named like in `run()`. |
 

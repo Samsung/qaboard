@@ -5,7 +5,7 @@ Nothing here depends on MCP.
 """
 import math
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Union
 from urllib.parse import quote, urlencode, urlsplit
 
 from .credentials import default_server, same_server, read_hosts, find_login
@@ -151,8 +151,10 @@ class Api:
     return self.page(project, 'commit', commit, reference=reference, batch=label, batch_ref=reference_label or label, selected_views='table-compare')
 
   def run_url(self, project: str, commit: str, label: str, run_id: Any, reference: Optional[str] = None, reference_label: Optional[str] = None) -> str:
-    # filters are regular expressions, the text searched ends with the run's id (like Run.url)
-    return self.page(project, 'commit', commit, batch=label, filter=f"id:{run_id}$", reference=reference, batch_ref=reference_label)
+    # like Run.url: a public id is random, nothing else matches it; filters are regular expressions, and the text
+    # searched ends with the integer id (id:12 would match id:123)
+    run_filter = f"id:{run_id}" if is_public_id(run_id) else f"id:{run_id}$"
+    return self.page(project, 'commit', commit, batch=label, filter=run_filter, reference=reference, batch_ref=reference_label)
 
   def file_path(self, output_dir_url: str, path: str) -> str:
     """A run's file, as a path on the server, to fetch()"""
@@ -161,6 +163,25 @@ class Api:
   def file_url(self, output_dir_url: str, path: str) -> str:
     """A run's file, for people"""
     return f"{self.public_url}{self.file_path(output_dir_url, path)}"
+
+
+# A run, as tools take it: its public id (a text), or its integer id (older runs and servers)
+RunRef = Union[int, str]
+
+
+def is_public_id(value: Any) -> bool:
+  """A run's public id (backend/public_ids.py), not its integer id"""
+  return isinstance(value, str) and not value.isdigit()
+
+
+def run_ref(run: Dict[str, Any]) -> Any:
+  """How answers name a run: its public id, else (older runs and servers) its integer id. The server takes both."""
+  return run.get('public_id') or run.get('id')
+
+
+def reference_ref(test: Dict[str, Any]) -> Any:
+  """The same for the reference's run of a test of /api/v1/compare"""
+  return test.get('reference_public_id') or test.get('reference_id')
 
 
 def first_bytes(r: Any, most: Optional[int]) -> bytes:

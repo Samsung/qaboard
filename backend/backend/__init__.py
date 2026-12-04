@@ -8,6 +8,9 @@ from .database import db_session
 from flask import Flask
 from flask_cors import CORS
 app = Flask(__name__)
+# <ref:output_id>: an integer id or a public id (backend/public_ids.py)
+from .public_ids import RefConverter
+app.url_map.converters['ref'] = RefConverter
 # first: it times the other hooks too
 register_requests(app)
 # Metrics for Prometheus at /metrics, if $QABOARD_METRICS is set: see backend/monitoring.py

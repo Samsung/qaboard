@@ -383,6 +383,16 @@ DEFINITIONS = {
     'anyone', str, env='QABOARD_NAMESPACES_CREATE', choices=('anyone', 'admins'),
     label="Who claims new namespaces", group='access', docs="/docs/backend-admin/project-access#who-creates-projects",
   ),
+  'projects.hide_from_outsiders': Definition(
+    "People who can't see a project don't learn whether it exists, nor who owns it: refusals are the same for projects that exist and those that don't, and don't name their owners (access requests still reach them); creating a project in a namespace one isn't a member of doesn't say whether it exists. Turn it on when users from different organizations share the server. Off: refusals name the owners to ask.",
+    False, bool, env='QABOARD_HIDE_FROM_OUTSIDERS', parse_env=env_flag,
+    label="Hide projects from outsiders", group='access', docs="/docs/backend-admin/project-access#servers-shared-by-several-organizations",
+  ),
+  'users.directory': Definition(
+    "Whom signed-in users find in the member pickers (users and groups): \"everyone\", or \"shared\": the people and groups who share a project, namespace or group with them, and anyone else only by their exact user name, email or group name. Admins find everyone.",
+    'everyone', str, env='QABOARD_USERS_DIRECTORY', choices=('everyone', 'shared'),
+    label="Who users find in the directory", group='access', docs="/docs/backend-admin/project-access#servers-shared-by-several-organizations",
+  ),
   'storage.others_visible_to': Definition(
     "Who sees other people's storage usage (Storage usage > Everyone's, Users): \"members\" (the project's developers and owners, from a grant, a group or qaboard.yaml: not every signed-in user) or \"signed_in\" (everyone who can see the project). Admins see everything.",
     'members', str, env='QABOARD_STORAGE_OTHERS_VISIBLE_TO', choices=('members', 'signed_in'),

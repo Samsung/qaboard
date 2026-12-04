@@ -19,7 +19,7 @@ import sys
 import logging
 import base64
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, List, Literal, Optional
+from typing import TYPE_CHECKING, Any, Callable, List, Literal, Optional, Union
 
 import click
 
@@ -201,9 +201,9 @@ def build_server(apis: Callable[[], 'Api'], *, local: bool, app: Optional[Callab
     "reference is the one compared."))
   @guarded
   def look_at_output(
-      run_id: Annotated[int, Field(description="The run's id.")],
+      run_id: Annotated[Union[int, str], Field(description="The run's id, as compare and failures give it.")],
       path: Annotated[Optional[str], Field(description="The file, relative to the run's folder, e.g. output.png. Omit to list the files.")] = None,
-      reference_run_id: Annotated[Optional[int], Field(description="The run to compare with, as compare gives it. Default: the run of the same test in the project's default reference.")] = None,
+      reference_run_id: Annotated[Optional[Union[int, str]], Field(description="The run to compare with, as compare gives it. Default: the run of the same test in the project's default reference.")] = None,
       reference: Annotated[Optional[str], Field(description="Without reference_run_id: find the run of the same test in this branch, milestone or commit.")] = None,
       compare_with_reference: Annotated[bool, Field(description="Show the reference's output too.")] = True,
       where: Annotated[Literal['differences', 'whole'], Field(description="For images: `differences` (the whole image, then crops of where they differ most) or `whole`.")] = 'differences',
@@ -219,9 +219,9 @@ def build_server(apis: Callable[[], 'Api'], *, local: bool, app: Optional[Callab
     "at an output, call look_at_output."))
   @guarded
   def read_output(
-      run_id: Annotated[int, Field(description="The run's id.")],
+      run_id: Annotated[Union[int, str], Field(description="The run's id, as compare and failures give it.")],
       path: Annotated[str, Field(description="The file, relative to the run's folder.")],
-      reference_run_id: Annotated[Optional[int], Field(description="The run to compare with. Default: none.")] = None):
+      reference_run_id: Annotated[Optional[Union[int, str]], Field(description="The run to compare with. Default: none.")] = None):
     return answer_result(evidence.output_content(apis(), run_id, path, reference_run_id))
 
   @app_tool(name='image_access', title='Stream an image (for the app)', annotations=read_only, visibility=['app'], description=(
@@ -229,9 +229,9 @@ def build_server(apis: Callable[[], 'Api'], *, local: bool, app: Optional[Callab
     "QA-Board, for an hour. To look at an image, call look_at_output."))
   @guarded
   def image_access(
-      run_id: Annotated[int, Field(description="The run's id.")],
+      run_id: Annotated[Union[int, str], Field(description="The run's id, as compare and failures give it.")],
       path: Annotated[str, Field(description="The image, relative to the run's folder.")],
-      reference_run_id: Annotated[Optional[int], Field(description="The run to compare with. Default: none.")] = None):
+      reference_run_id: Annotated[Optional[Union[int, str]], Field(description="The run to compare with. Default: none.")] = None):
     return answer_result(evidence.image_access(apis(), run_id, path, reference_run_id))
 
   @app_tool(name='metric_history', title='Metrics over commits', annotations=read_only, description=(

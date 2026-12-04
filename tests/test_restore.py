@@ -186,6 +186,9 @@ class TestPlan(unittest.TestCase):
     self.assertEqual(_glob_literal("*"), "[*]")
     self.assertEqual(parse_run('12', None), (12, None))
     self.assertEqual(parse_run('https://qa.example.com/a/b/commit/c?batch=x&filter=id:12', None), (12, 'https://qa.example.com'))
+    # public ids (backend/public_ids.py), what newer links use
+    self.assertEqual(parse_run('abcdefghijklmnop', None), ('abcdefghijklmnop', None))
+    self.assertEqual(parse_run('https://qa.example.com/a/b/commit/c?filter=id%3Aabcdefghijklmnop&batch=x', None), ('abcdefghijklmnop', 'https://qa.example.com'))
 
 
 if __name__ == '__main__':

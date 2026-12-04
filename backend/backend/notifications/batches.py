@@ -142,7 +142,8 @@ def command_runs(session, notification):
     .all()
   )
   return [{
-    'id': output.id,
+    # what links to the run (filter=id:...): its public id, else its integer id (backend/public_ids.py)
+    'id': output.public_id or output.id,
     'input': shorten(output.test_input.path if output.test_input else None, 72),
     'platform': output.platform,
     'batch': label,

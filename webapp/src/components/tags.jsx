@@ -19,7 +19,7 @@ import { run_status } from "../runStatus";
 import { http, errorMessage, isAbort, isArtifactsError } from "../api/http";
 import { useRefreshCommit, useSiteConfig, useUser } from "../hooks";
 import { LoginMenuItem } from "./authentication/login";
-import { linux_to_windows } from '../utils'
+import { linux_to_windows, run_ref } from '../utils'
 import { folder_url, hasPathMappings } from '../utils/paths'
 import { toaster } from "../toaster"
 import { track } from "../analytics"
@@ -136,6 +136,8 @@ const RunActionsMenu = ({ output, project, commit, children }) => {
   const [confirming, setConfirming] = useState(null)
   const refreshCommit = useRefreshCommit()
   const { id, deleted, is_pending } = output
+  // the server takes both ids, links and calls name runs by their public id
+  const ref = run_ref(output)
   const name = runName(output)
   const refresh = () => refreshCommit(project, commit.id)
   const act = (request, requested, done) => {
@@ -157,7 +159,7 @@ const RunActionsMenu = ({ output, project, commit, children }) => {
   }
   const local = ran_local_changes(output)
   const redo = () => act(
-    () => http.post(`/api/v1/output/redo/${id}/`, {is_pending: false, is_running: false}).then(response => {
+    () => http.post(`/api/v1/output/redo/${ref}/`, {is_pending: false, is_running: false}).then(response => {
       track('batch_start', { kind: 'redo', commit_id: commit?.id, n_runs: 1 }, { project_id: project })
       return response
     }),
@@ -176,7 +178,7 @@ const RunActionsMenu = ({ output, project, commit, children }) => {
         minimal
         disabled={waiting || !is_logged}
         onClick={() => act(
-          () => http.put(`/api/v1/output/${id}/`, {is_pending: false, is_running: false, is_failed: true}),
+          () => http.put(`/api/v1/output/${ref}/`, {is_pending: false, is_running: false, is_failed: true}),
           `Marking ${name} as failed…`,
           `Marked ${name} as failed`,
         )}
@@ -229,7 +231,7 @@ const RunActionsMenu = ({ output, project, commit, children }) => {
           const files_only = confirming === 'delete-files'
           setConfirming(null)
           act(
-            () => http.delete(`/api/v1/output/${id}/`, files_only ? {params: {soft: true}} : undefined),
+            () => http.delete(`/api/v1/output/${ref}/`, files_only ? {params: {soft: true}} : undefined),
             `Deleting ${files_only ? 'the files of ' : ''}${name}…`,
             `Deleted ${files_only ? 'the files of ' : ''}${name}`,
           )

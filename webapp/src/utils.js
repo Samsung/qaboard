@@ -164,6 +164,12 @@ const make_output_filter = output_filter => {
   };
 };
 
+// A run's ids in the text filters search, like searched_text in qaboard/filters.py: the public id (backend/public_ids.py)
+// before the integer id, so that links with id:<id>$ keep matching
+const run_ids_text = (output, id) => output.public_id ? `id:${output.public_id} id:${id}` : `id:${id}`
+// How links and API calls name a run: its public id, else (older runs and servers) its integer id. The server takes both.
+const run_ref = output => output?.public_id ?? output?.id
+
 const filter_batch = (batch, filter_values) => {
   if (filter_values === undefined || filter_values === null || filter_values.length === 0)
     return {
@@ -191,7 +197,7 @@ const filter_batch = (batch, filter_values) => {
     let failed = output.is_failed ? 'fail crash status:failed' : '';
     let pending = output.is_pending ? 'pending running' : ''
     let status = !output.is_failed && !output.is_pending && !output.is_running ? 'status:success' : '';
-    let searched = `${output.test_input_path} ${output.configurations_str} ${metadata} ${JSON.stringify(output.params)} ${output.data?.batch} ${failed} ${pending} ${status} ${output.platform} id:${id}${changes_keyword(output)}`;
+    let searched = `${output.test_input_path} ${output.configurations_str} ${metadata} ${JSON.stringify(output.params)} ${output.data?.batch} ${failed} ${pending} ${status} ${output.platform} ${run_ids_text(output, id)}${changes_keyword(output)}`;
     // console.log(searched)
     if (matcher(searched)) {
       filtered.outputs.push(id);
@@ -218,7 +224,8 @@ const shows_only_failed = filter => filter_tokens(filter).some(t => t.toLowerCas
 const only_failed_filter = filter => shows_only_failed(filter) ? (filter ?? '') : [...filter_tokens(filter), failed_token].join(' ')
 const without_failed_filter = filter => filter_tokens(filter).filter(t => t.toLowerCase() !== failed_token).join(' ')
 // ...that keeps only one of them
-const only_run_filter = (filter, id) => [...filter_tokens(filter).filter(t => !/^id:\d+$/i.test(t)), `id:${id}`].join(' ')
+const run_id_token = /^id:(\d+\$?|[a-z2-7]{16})$/i
+const only_run_filter = (filter, ref) => [...filter_tokens(filter).filter(t => !run_id_token.test(t)), `id:${ref}`].join(' ')
 
 const plotly_palette_colors = [
   '#1f77b4',  // muted blue
@@ -503,6 +510,7 @@ export {
   only_failed_filter,
   without_failed_filter,
   only_run_filter,
+  run_ref,
   hash_numeric,
   project_avatar_style,
   hash_color,

@@ -33,7 +33,7 @@ from ..input_collections import (
 from ..access import can
 from ..audit import audit, capped, diff
 from ..access.policy import prefixes
-from .auth import login_required, require_project_access
+from .auth import login_required, require_project_access, hidden_refusal
 from .inputs import error_response, current_user_info, readable_scope
 
 
@@ -94,8 +94,9 @@ def get_collection(collection_id: int, permission: Optional[str] = None, for_upd
     # only from its project and the projects under it
     return None, None, not_found()
   project_id = project_id or row['project_id']
-  if forbidden := require_project_access(None, project_id, 'project.read'):
-    return None, None, forbidden
+  # who can't see its project gets the same answer as for collections that don't exist
+  if refused := hidden_refusal(project_id, not_found()):
+    return None, None, refused
   if permission == 'collections.write' and not is_shared(row):
     # personal: its creator's, whatever their role
     return row, project_id, None

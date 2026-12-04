@@ -236,6 +236,9 @@ def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_
     tests.append({
       'id': o['id'],
       'reference_id': output_ref['id'] if output_ref else None,
+      # what links and clients use (backend/public_ids.py): null for runs from before public ids
+      'public_id': o.get('public_id'),
+      'reference_public_id': output_ref.get('public_id') if output_ref else None,
       'reference_mismatch': mismatch,
       'test_input_path': o.get('test_input_path'),
       'test_input_database': o.get('test_input_database'),

@@ -12,7 +12,7 @@ import { ConfigurationsTags } from './tags'
 import { RunName } from './runNames'
 import { http, errorMessage, isArtifactsError } from "../api/http";
 import { useRefreshCommit, updateSelected, useUser } from "../hooks";
-import { pretty_label, shows_only_failed, only_failed_filter, without_failed_filter, only_run_filter } from "../utils";
+import { pretty_label, shows_only_failed, only_failed_filter, without_failed_filter, only_run_filter, run_ref } from "../utils";
 import { toaster } from "../toaster"
 import { track } from "../analytics"
 import { SubmissionCallout } from "./logs/SubmissionCallout"
@@ -110,7 +110,7 @@ const FailedRunsCallout = ({ runs, filter, onShowLogs }) => {
       intent={Intent.DANGER}
       link_logs
       actions={o => <Tooltip content="Show only this run" placement="right">
-        <Button size="small" variant="minimal" icon="locate" aria-label="Show only this run" onClick={() => goToRun(o.id, filter)}/>
+        <Button size="small" variant="minimal" icon="locate" aria-label="Show only this run" onClick={() => goToRun(run_ref(o), filter)}/>
       </Tooltip>}
     />}
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>

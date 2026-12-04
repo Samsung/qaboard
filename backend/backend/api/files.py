@@ -304,6 +304,7 @@ def describe_run(output) -> dict:
   params.update({"filter": input_path, "selected_views": "logs"})
   return {
     "id": output.id,
+    "public_id": output.public_id,
     "folder": normalize(str(locations.local_path(output.output_dir_override))),
     "is_failed": bool(output.is_failed),
     "is_pending": bool(output.is_pending),

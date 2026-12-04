@@ -1621,8 +1621,8 @@ def test_auth_module_defines_each_name_once():
 # Routes that mention projects without calling one of PROJECT_CHECKS, and why
 PROJECT_CHECKS = {
   "is_authorized_user", "require_project_access", "forbidden_project", "ingest_access", "can", "authorize", "may_manage",
-  # api/outputs.py: is_authorized_user on the run's project
-  "manifest_output",
+  # api/outputs.py: hidden_refusal on the run's project (objects found by their id: 404 for who can't see it)
+  "manifest_output", "readable_output", "hidden_refusal",
   # who creates projects (backend/projects.py)
   "check_create",
   # a project's buckets (api/project_storage.py): project.access for a project's, admins for groups' and everyone's

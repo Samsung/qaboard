@@ -617,6 +617,8 @@ class ActiveRun:
     self.share = share
     self.server: str | None = server if share else None
     self.id: int | None = None
+    # what links use (backend/public_ids.py): None with servers older than it
+    self.public_id: str | None = None
     self.is_failed = False
     self.error: str | None = None
     # once finished: whether the server has the run's results, and its files if it sends them. None before, and when not shared
@@ -706,7 +708,7 @@ class ActiveRun:
       run = Run(
         project=self.project, commit=self.commit, batch=self.batch, input=self.input, database=str(self.database),
         platform=self.platform, configs=self.configs, params=self.params, metrics=self._current_metrics(final=self._finished),
-        type=self._setup.input_type, id=self.id, output_dir=self.output_dir,
+        type=self._setup.input_type, id=self.id, public_id=self.public_id, output_dir=self.output_dir,
         is_pending=not self._finished, is_running=not self._finished, is_failed=self.is_failed, data=_jsonable(data),
         created_at=datetime.datetime.fromtimestamp(self._started_at, datetime.UTC).isoformat(timespec='seconds'),
         server=self.server,
@@ -1287,6 +1289,7 @@ class ActiveRun:
           if isinstance(answer.get('id'), int):
             learned = self.id is None
             self.id = answer['id']
+            self.public_id = answer.get('public_id') or self.public_id
             if not self._finished:
               # once the server knows the run: a thread sends its log and series as it goes
               self._reporter.start(self.id)

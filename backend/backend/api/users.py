@@ -118,7 +118,10 @@ def user_picture(user_id):
   from flask import make_response
   from ..models import UserPicture
   row = db_session.get(UserPicture, user_id)
-  if row is None:
+  # only with the ?v= of the URLs answers give (avatar_url): user ids are sequential, and enumerating them must not
+  # list everyone's pictures (users.directory)
+  version = request.args.get('v') or ''
+  if row is None or len(version) < 12 or not row.sha256.startswith(version):
     return jsonify({"error": "This user has no picture."}), 404
   etag = f'"{row.sha256[:32]}"'
   if request.if_none_match and etag.strip('"') in request.if_none_match:

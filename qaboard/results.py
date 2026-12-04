@@ -140,6 +140,16 @@ def _plain(value: Any) -> Any:
   return value
 
 
+def run_filter(id: Any, public_id: str | None = None) -> str | None:
+  """
+  The web app's filter that shows only this run: its public id (random: nothing else matches it), else its integer id,
+  at the end of the text searched (filters are regular expressions: id:12 would match id:123).
+  """
+  if public_id:
+    return f"id:{public_id}"
+  return f"id:{id}$" if id is not None else None
+
+
 @dataclass
 class Run:
   """
@@ -160,6 +170,7 @@ class Run:
   metrics: Mapping[str, Any] = field(default_factory=dict)
   type: str = ''                               # the input type (qaboard.yaml's inputs.types), 'optim_iteration' for qa optimize's iterations
   id: int | None = None                     # QA-Board's id, None until the server knows the run
+  public_id: str | None = None              # what links use instead of `id`: None for runs older than it, and older servers
   output_dir: Path | None = None            # where its files are
   is_pending: bool = True
   is_running: bool = False
@@ -202,6 +213,7 @@ class Run:
       metrics=dict(output.get('metrics') or {}),
       type=output.get('output_type') or '',
       id=output.get('id'),
+      public_id=output.get('public_id'),
       output_dir=url_to_dir(output['output_dir_url']) if output.get('output_dir_url') else None,
       is_pending=bool(output.get('is_pending')),
       is_running=bool(output.get('is_running')),
@@ -238,8 +250,7 @@ class Run:
     """The run in the web app"""
     if not (self.server and self.commit):
       return None
-    # filters are regular expressions, and the text searched ends with the id
-    query = urlencode({'batch': self.batch, 'filter': f"id:{self.id}$" if self.id is not None else self.input})
+    query = urlencode({'batch': self.batch, 'filter': run_filter(self.id, self.public_id) or self.input})
     return f"{self.server}/{quote(self.project)}/commit/{self.commit}?{query}"
 
   def log_metrics(self, metrics: Mapping[str, Any], *, note: str | None = None, overwrite: bool = False, dry_run: bool | None = None) -> dict[str, Any]:

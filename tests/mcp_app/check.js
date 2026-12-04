@@ -7,6 +7,8 @@ const assert = require('assert');
 const fs = require('fs');
 const HOST = process.env.HOST || 'http://127.0.0.1:5199';
 const NEW = 'a1b2c3d4' + '0'.repeat(32);
+// the run of night/02 by its public id (fake_qaboard.public_id); the reference's runs are older than public ids
+const RUN2 = 'runcqqqqqqqqqqqq';
 
 (async () => {
   const fake = await (await fetch(`${HOST}/fake`)).text();
@@ -41,14 +43,14 @@ const NEW = 'a1b2c3d4' + '0'.repeat(32);
   let seen = await events();
   assert.ok(seen.some(e => e.type === 'open-link' && e.url.includes('selected_views=table-compare')));
   assert.ok(seen.some(e => e.type === 'message' && e.content[0].text.includes('night/02')));
-  assert.deepStrictEqual((await calls()).slice(0, 2), [['look_at_output', { run_id: 2, reference_run_id: 12 }], ['look_at_output', { run_id: 2, path: 'output.png', reference_run_id: 12 }]]);
-  assert.match(await looking(), /the outputs of the test "night\/02" \(run 2, reference run 12\); the file "output.png" of run 2/);
+  assert.deepStrictEqual((await calls()).slice(0, 2), [['look_at_output', { run_id: RUN2, reference_run_id: 12 }], ['look_at_output', { run_id: RUN2, path: 'output.png', reference_run_id: 12 }]]);
+  assert.match(await looking(), /the outputs of the test "night\/02" \(run runcqqqqqqqqqqqq, reference run 12\); the file "output.png" of run runcqqqqqqqqqqqq/);
   assert.deepStrictEqual(errors, []);
 
   // another output of the test opens in the web app's viewer, from the files' content
   await frame.click('.qa-output button:has-text("junit.xml")');
   await frame.waitForSelector('.qa-junit', { timeout: 30000 });
-  assert.deepStrictEqual((await calls()).at(-1), ['read_output', { run_id: 2, path: 'junit.xml', reference_run_id: 12 }]);
+  assert.deepStrictEqual((await calls()).at(-1), ['read_output', { run_id: RUN2, path: 'junit.xml', reference_run_id: 12 }]);
   assert.match(await frame.locator('.qa-junit').innerText(), /Failed/);
   await page.screenshot({ path: 'screenshots/compare-junit.png', fullPage: true });
   assert.deepStrictEqual(errors, []);

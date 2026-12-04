@@ -386,7 +386,7 @@ def fake_output(id, folder, project="group/repo", label="default"):
   from types import SimpleNamespace
   ci_commit = SimpleNamespace(project_id=project, hexsha="a" * 40)
   return SimpleNamespace(
-    id=id, output_dir_override=folder, is_failed=True, is_pending=False, is_running=False, deleted=False,
+    id=id, public_id=None, output_dir_override=folder, is_failed=True, is_pending=False, is_running=False, deleted=False,
     platform="linux", configurations=["base"], data={"user": "alice"},
     test_input=SimpleNamespace(path=Path("inputs/a b.raw")), batch=SimpleNamespace(label=label, ci_commit=ci_commit),
   )

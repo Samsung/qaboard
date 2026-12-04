@@ -74,9 +74,33 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   turn it off when users don't trust each other (uploads.mdx "Keep it safe"). Next: check those folders against the
   project's own storage settings, or default it to off on new servers (first_admin.py `NEW_SERVER_SETTINGS`). [M, behaviour]
 - **Any signed-in user lists the server's users** (`GET /api/v1/directory?q=`, the member pickers): user names, full
-  names, pictures, matched on emails too (`q=@example.com` finds an organization's people). Fine inside one company;
-  on servers whose users come from several organizations, limit it to who manages a project's access, and to users who
-  share a project or group with them. [S, behaviour]
+  names, pictures, matched on emails too (`q=@example.com` finds an organization's people), unless admins set
+  `users.directory: shared` (December 2026, `backend/directory.py`): then only people who share a project prefix,
+  namespace or group, and others by exact user name or email. Still off by default; a new server's setup could save it
+  for servers that open sign-in to the internet. [S, behaviour]
+- **What outsiders learn on servers whose users don't trust each other** (December 2026 audit; fixed then: the same
+  404 for runs, batches, milestones and collections that exist and can't be seen as for missing ones, public ids of
+  runs, `projects.hide_from_outsiders`, `users.directory`, avatars only with their hash, `/health` without the
+  database's error). What is left:
+  - **`GET /api/v1/config` answers anonymous users even with sign-in required**: path mappings (`/mnt/...` to
+    `\\server\...`), git hosts, image servers, annotation sources, pip requirements. The web app reads it before signing in and
+    keeps it (excluded from the invalidation at sign-in): split it into what the sign-in page needs and the rest,
+    fetched once signed in. [M, API]
+  - **`projects.hide_from_outsiders` is off by default**: without it, 403 vs 404 on project endpoints says which
+    projects exist, and refusals list owners. Where outsiders may create projects in a namespace
+    (`projects.create: anywhere`), the New project dialog and ingest must say that a name is taken: an inherent
+    oracle. Namespaces are visible, with their owners when people ask to create there. Save the setting on new servers
+    (`first_admin.NEW_SERVER_SETTINGS`) once the web app's refusal pages read well without owners. [S, behaviour]
+  - **Other integer ids are sequential**: batches, milestones, collections, inputs, users, groups, tokens, access
+    requests, jobs. They tell how many the server has and how fast it grows (access checks still apply). Batches are
+    the next to get public ids, like runs (`docs/design/public-ids.md`). [M, API]
+  - **Runs from before public ids** keep their integer id in links and answers until an admin runs the `public_ids`
+    job; runs sent by older servers' code paths while it runs need it again (it says how many are left). [S]
+  - **Files under `/s/`** are checked by nginx's `auth_request` per project folder: the answer for a folder of a
+    private project and of no project may differ (401/403 vs 404), and run folders name the project and commit. [S]
+  - **Response times** differ between existing projects (access checks, queries) and missing ones. [S, no change]
+  - **Paths in answers**: runs' `output_dir_url` and the upload folder (`QABOARD_UPLOAD_ROOT`) are shown to whoever
+    reads the run, which also tells the server's storage layout. [S, no change]
 - **Agents' tokens get the batches of every project their service account covers, whatever its role there**
   (agents.py `_covers`: the token's projects and the account's own project, not `authorize`). An owner who makes a
   *viewer* service account and gives it an agent token still lets it receive batch tokens that send results as the

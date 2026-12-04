@@ -24,7 +24,7 @@ from urllib.parse import quote, unquote
 
 from . import evidence_outputs
 from .evidence_base import (Answer, Api, EvidenceError, TooLarge, DIRECT_IMAGES, EPSILON, MAX_ITEMS, MIN_SIGN_TEST, TEXTS,
-                            code, consistency, extension, format_bytes, format_change, format_number, one_line, verdict)
+                            code, consistency, extension, format_bytes, format_change, format_number, one_line, verdict, run_ref, reference_ref, RunRef)
 from .evidence_base import sign_test  # noqa: F401 (imported from here)
 from .results import parse_url, Run, ResultsError, HIDDEN_RUN_TYPES
 
@@ -331,8 +331,8 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
     scored.sort(key=lambda s: s[0])
     def describe(entries):
       return [{
-        'run_id': t['id'], 'reference_run_id': t.get('reference_id'), 'test': test_name(t, index), 'new': c.get('new'), 'ref': c.get('ref'),
-        'delta_relative': c.get('delta_relative'), 'url': api.run_url(project, commit_id, selection.label, t['id'], ref_id, ref_label),
+        'run_id': run_ref(t), 'reference_run_id': reference_ref(t), 'test': test_name(t, index), 'new': c.get('new'), 'ref': c.get('ref'),
+        'delta_relative': c.get('delta_relative'), 'url': api.run_url(project, commit_id, selection.label, run_ref(t), ref_id, ref_label),
       } for _, t, c in entries]
     movers.append({
       'metric': row['metric'],
@@ -342,8 +342,8 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
 
   failed = [t for t in tests if t.get('is_failed')]
   ref_failed = reference_failures(api, selection, data) if failed else {}
-  failures_data: List[Dict[str, Any]] = [{'run_id': t['id'], 'test': test_name(t, index), 'reference_failed': ref_failed.get(t['id']),
-                                          'url': api.run_url(project, commit_id, selection.label, t['id'])} for t in failed[:MAX_ITEMS]]
+  failures_data: List[Dict[str, Any]] = [{'run_id': run_ref(t), 'test': test_name(t, index), 'reference_failed': ref_failed.get(t['id']),
+                                          'url': api.run_url(project, commit_id, selection.label, run_ref(t))} for t in failed[:MAX_ITEMS]]
   new_failures = [t for t in failed if ref_failed.get(t['id']) is False]
   old_failures = [t for t in failed if ref_failed.get(t['id'])]
   unmatched = [t for t in tests if not t.get('reference_id')]
@@ -520,16 +520,16 @@ def failures(api: Api, selection: Selection, max_groups: int = 8, max_runs: int 
     group = groups.setdefault(key, {'signature': line, 'runs': [], 'excerpt': None, 'excerpt_run': None})
     attempts = (output.get('data') or {}).get('previous_attempts') or []
     group['runs'].append({
-      'run_id': output['id'],
+      'run_id': run_ref(output),
       'test': test_name({**output, 'label': (output.get('test_input_metadata') or {}).get('label')}, all_tests),
       'reference_failed': reference_failed.get(output['id']),
       'attempts': len(attempts) + 1 if attempts else 1,
-      'url': api.run_url(selection.project, selection.commit, selection.label, output['id']),
+      'url': api.run_url(selection.project, selection.commit, selection.label, run_ref(output)),
       'log_url': api.file_url(output['output_dir_url'], 'log.txt') if output.get('output_dir_url') else None,
     })
     if group['excerpt'] is None and log:
       group['excerpt'] = '\n'.join(ANSI.sub('', log).rstrip().splitlines()[-excerpt_lines:])
-      group['excerpt_run'] = output['id']
+      group['excerpt_run'] = run_ref(output)
   ordered = sorted(groups.values(), key=lambda g: -len(g['runs']))
 
   lines = [f"## {len(failed)} failed run(s) in {selection.project} {selection.commit[:8]} (label `{selection.label}`), of {len(runs)}",
@@ -643,10 +643,10 @@ def find_reference_run(api: Api, run: Dict[str, Any], reference: Optional[str]) 
   except EvidenceError:
     return None
   test = next((t for t in comparison.get('tests') or [] if t.get('id') == run['id']), None)
-  return test.get('reference_id') if test else None
+  return reference_ref(test) if test else None
 
 
-def look_at_output(api: Api, run_id: int, path: Optional[str] = None, reference_run_id: Optional[int] = None, compare_with_reference: bool = True,
+def look_at_output(api: Api, run_id: RunRef, path: Optional[str] = None, reference_run_id: Optional[RunRef] = None, compare_with_reference: bool = True,
                    reference: Optional[str] = None, where: str = 'differences', region: Optional[Sequence[int]] = None, max_size: int = 768,
                    top: int = 10) -> Answer:
   """
@@ -831,7 +831,7 @@ def decode_text(content: bytes) -> Optional[str]:
   return content.decode('utf-8', errors='replace')
 
 
-def run_with_files(api: Api, run_id: int) -> Dict[str, Any]:
+def run_with_files(api: Api, run_id: RunRef) -> Dict[str, Any]:
   try:
     run = api.get(f"output/{run_id}")
   except ResultsError as e:
@@ -845,7 +845,7 @@ def is_log(path: str) -> bool:
   return path in NOT_IN_MANIFESTS or bool(re.fullmatch(r'log\.attempt\d+\.txt', path))
 
 
-def output_content(api: Api, run_id: int, path: str, reference_run_id: Optional[int] = None) -> Answer:
+def output_content(api: Api, run_id: RunRef, path: str, reference_run_id: Optional[RunRef] = None) -> Answer:
   """
   A run's file and the reference run's, whole, as text: what the viewers of the app (webapp/src/mcp-app/) read, like
   the web app's viewers. Not an answer for models: look_at_output is. The runs are the ones look_at_output answered
@@ -898,7 +898,7 @@ def output_content(api: Api, run_id: int, path: str, reference_run_id: Optional[
      'kind': kind.kind, 'declared': kind.declared, 'new': new, 'reference': reference, 'truncated': truncated, 'notes': notes, 'links': links})
 
 
-def image_access(api: Api, run_id: int, path: str, reference_run_id: Optional[int] = None) -> Answer:
+def image_access(api: Api, run_id: RunRef, path: str, reference_run_id: Optional[RunRef] = None) -> Answer:
   """
   What the image viewer of the app (webapp/src/mcp-app/) needs to stream a run's image and the reference run's from
   the image server, like the web app's: their IIIF services, and a token that reads these images there and nothing
@@ -1126,7 +1126,7 @@ def runs_table(api: Api, selection: Selection, metrics: Optional[Sequence[str]] 
   writer.writerow(['run_id', 'input', *[name for name, _ in extra], 'status', *[f"param.{k}" for k in varying], *metric_names])
   for r in runs[:max_rows]:
     status = 'failed' if r.is_failed else r.state
-    writer.writerow([r.id, r.input, *[get(r) for _, get in extra], status,
+    writer.writerow([r.public_id or r.id, r.input, *[get(r) for _, get in extra], status,
                      *[json.dumps(r.params.get(k), default=str) if isinstance(r.params.get(k), (dict, list)) else r.params.get(k) for k in varying],
                      *[r.metrics.get(m) for m in metric_names]])
   header = (f"## {len(runs)} run(s) of {selection.project} {selection.commit[:8]} (label `{selection.label}`{', filter ' + repr(selection.filter) if selection.filter else ''})"

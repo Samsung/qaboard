@@ -24,17 +24,28 @@ from . import ui
 from .local_changes import PATCH_FILE, UNPUSHED_FILE
 
 
-def parse_run(run: str, server: str | None) -> tuple[int, str | None]:
-  """(run id, server) from a run id, or a web app URL that names one run (filter=id:<n>, or /output/<n>)"""
+# a run's public id (backend/public_ids.py): 16 characters of base32
+PUBLIC_ID = r'[a-z2-7]{16}'
+
+
+def parse_run(run: str, server: str | None) -> tuple[int | str, str | None]:
+  """
+  (run id, server) from a run's id (integer or public), or a web app URL that names one run
+  (filter=id:<id>, or /output/<id>)
+  """
   if re.fullmatch(r'\d+', run.strip()):
     return int(run), server
+  if re.fullmatch(PUBLIC_ID, run.strip()):
+    return run.strip(), server
   parts = urlsplit(run.strip())
   if not parts.scheme or not parts.netloc:
     raise click.UsageError(f"{run!r}: give a run's id, or the address of its page in the web app.")
-  found = re.search(r'(?:^|[?&])filter=id(?::|%3A)(\d+)', parts.query) or re.search(r'/output/(\d+)', unquote(parts.path))
+  found = (re.search(rf'(?:^|[?&])filter=id(?::|%3A)(\d+|{PUBLIC_ID})(?![a-z2-7])', parts.query)
+           or re.search(rf'/output/(\d+|{PUBLIC_ID})(?![a-z2-7])', unquote(parts.path)))
   if not found:
     raise click.UsageError(f"{run} doesn't name one run: open the run in the web app (its menu has \"Copy link\"), or give its id.")
-  return int(found.group(1)), server or f"{parts.scheme}://{parts.netloc}"
+  ref = found.group(1)
+  return int(ref) if ref.isdigit() else ref, server or f"{parts.scheme}://{parts.netloc}"
 
 
 SHA = re.compile(r'[0-9a-f]{40}([0-9a-f]{24})?')

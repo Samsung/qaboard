@@ -28,9 +28,15 @@ def png(width: int, height: int, value: int = 128) -> bytes:
   return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 0, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b'')
 
 
+def public_id(id):
+  """A run's public id (backend/public_ids.py): 16 characters of base32"""
+  return ('run' + chr(ord('a') + id)).ljust(16, 'q')
+
+
 def output(id, input, metrics, is_failed=False, commit=NEW, configurations=('base',), data=None):
   return {
-    'id': id, 'output_type': '', 'platform': 'linux', 'configurations': list(configurations), 'extra_parameters': {},
+    # the new commit's runs are recent, with a public id; the reference's are older than public ids
+    'id': id, 'public_id': public_id(id) if commit == NEW else None, 'output_type': '', 'platform': 'linux', 'configurations': list(configurations), 'extra_parameters': {},
     'metrics': metrics, 'is_failed': is_failed, 'is_pending': False, 'is_running': False, 'data': data or {}, 'deleted': False,
     'created_date': '2026-11-10T10:00:00', 'output_dir_url': f"/s/mnt/qaboard/{commit[:8]}/{input.replace('/', '_')}",
     'test_input_database': '/data', 'test_input_path': input, 'test_input_metadata': {},
@@ -161,7 +167,8 @@ def compare_answer(reference=None):
   for id, o in NEW_OUTPUTS.items():
     ref = REF_OUTPUTS[pairs[id]]
     cells = {k: c for k in ('psnr', 'latency_ms') if (c := cell(o['metrics'].get(k), ref['metrics'].get(k)))}
-    tests.append({'id': id, 'reference_id': pairs[id], 'reference_mismatch': None, 'test_input_path': o['test_input_path'],
+    tests.append({'id': id, 'reference_id': pairs[id], 'public_id': o['public_id'], 'reference_public_id': ref['public_id'],
+                  'reference_mismatch': None, 'test_input_path': o['test_input_path'],
                   'test_input_database': '/data', 'label': None, 'platform': 'linux', 'configurations': o['configurations'],
                   'extra_parameters': {}, 'is_failed': o['is_failed'], 'batch': 'ci', 'metrics': cells, 'bit_accurate': None})
   return {
@@ -358,14 +365,16 @@ class Handler(BaseHTTPRequestHandler):
       return self.answer(200, commit_answer(REF, REF_OUTPUTS))
     if path.startswith('/api/v1/output/'):
       rest = path[len('/api/v1/output/'):].strip('/')
-      run_id, _, what = rest.partition('/')
-      run = NEW_OUTPUTS.get(int(run_id)) or REF_OUTPUTS.get(int(run_id))
+      ref, _, what = rest.partition('/')
+      # the integer or the public id, like the server
+      run = next((o for o in [*NEW_OUTPUTS.values(), *REF_OUTPUTS.values()] if ref in (str(o['id']), o['public_id'])), None)
       if not run:
-        return self.answer(404, {'error': f"Cannot find output {run_id}"})
+        return self.answer(404, {'error': f"There is no run {ref}, or you can't see it.", 'reason': 'not_found'})
+      run_id = run['id']
       if what == 'manifest':
         # the same files in every run, with different contents except same.txt
         return self.answer(200, {name: {**meta, 'md5': meta['md5'] if name == 'same.txt' else f"{meta['md5']}{run_id}"} for name, meta in FILES.items()})
-      sha = NEW if int(run_id) in NEW_OUTPUTS else REF
+      sha = NEW if run_id in NEW_OUTPUTS else REF
       return self.answer(200, {**run, 'project': PROJECT, 'commit_id': sha, 'batch_label': 'default', 'batch_id': 1})
     if path.startswith('/s/'):
       run = next((o for o in [*NEW_OUTPUTS.values(), *REF_OUTPUTS.values()] if path.startswith(o['output_dir_url'] + '/')), None)

@@ -228,7 +228,7 @@ def test_unknown_batches(batch_api, dummy_app, web_batch, call):
     response, status = call(batch_api)
   finally:
     context.pop()
-  assert status == 404 and response.get_json() == {"error": "Batch 7 not found"}
+  assert status == 404 and response.get_json() == {"error": "There is no batch 7, or you can't see it.", "reason": "not_found"}
 
 
 def test_unknown_commits_are_json_errors(batch_api, dummy_app):

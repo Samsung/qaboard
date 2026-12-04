@@ -5,7 +5,7 @@
 import { screen, fireEvent, waitFor } from '@testing-library/react';
 import { renderWithProviders } from '../../test-utils';
 import { BatchStatusMessages } from '../messages';
-import { match_query, shows_only_failed, only_failed_filter, without_failed_filter, only_run_filter } from '../../utils';
+import { match_query, shows_only_failed, only_failed_filter, without_failed_filter, only_run_filter, filter_batch } from '../../utils';
 
 const run = (id, path, more = {}) => ({ id, test_input_path: path, test_input_database: 'db', configurations: [], is_failed: true, output_dir_url: `/s/${id}`, ...more });
 const batch_of = runs => ({
@@ -80,6 +80,19 @@ describe('the failed runs filters', () => {
 
   it('keeps one run', () => {
     expect(only_run_filter('night id:4', 12)).toBe('night id:12');
+    // by its public id (backend/public_ids.py), replacing either kind of id
+    expect(only_run_filter('night id:4$', 'abcdefghijklmnop')).toBe('night id:abcdefghijklmnop');
+    expect(only_run_filter('id:abcdefghijklmnop night', 12)).toBe('night id:12');
+  });
+
+  it('finds a run by either of its ids', () => {
+    // the text searched has the public id, then the integer id: links from before public ids keep working
+    const batch = { outputs: { 12: { test_input_path: 'a.raw', public_id: 'abcdefghijklmnop', configurations_str: '', params: {}, data: {} },
+                               13: { test_input_path: 'b.raw', configurations_str: '', params: {}, data: {} } } };
+    const found = filter => filter_batch(batch, filter).outputs;
+    expect(found('id:abcdefghijklmnop')).toEqual(['12']);
+    expect(found('id:12$')).toEqual(['12']);
+    expect(found('id:13')).toEqual(['13']);
   });
 
   it('matches run ids exactly', () => {
