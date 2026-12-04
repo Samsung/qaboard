@@ -168,7 +168,23 @@ with its exact size and SHA-256, for an hour. Big files get an address per part 
   without being listed. `qa` cancels them when it gives up, and QA-Board when the run starts again or is deleted. Add
   a lifecycle rule that deletes incomplete multipart uploads after a few days, for the ones nobody cancels.
 - **Reading files costs what your cloud charges** for requests and data going out: people look at files through
-  the QA-Board server, which reads them from the bucket.
+  the QA-Board server, which reads them from the bucket. [Large downloads](#large-downloads) can come straight from
+  the bucket instead.
+
+### Large downloads straight from the bucket {/* #large-downloads */}
+Turn on **Large downloads come straight from the bucket** under *Advanced*, and big files that people download or
+open in a browser tab go from the bucket to their computer, with a link to that file that works for 15 minutes,
+instead of through QA-Board: they don't load the QA-Board server, nor its network. It's off by default:
+- **Turn it on only if your users' computers reach the storage**, not only the QA-Board server: a storage on a
+  private network, or behind a firewall that only lets the server in, would fail their downloads.
+- **What changes for people**: the browser's address bar and history show the bucket's address and the link's
+  signature, while it works. Who may download is checked as always, before the link is made.
+- **What still goes through QA-Board**: files under the size your administrators chose (100 MB by default), what the
+  web app's viewers read (images, videos, logs, reports: they need the files on QA-Board's address), HTML, SVG and XML
+  files (shown sandboxed), and requests from `qa` and scripts. Scripts get the bucket's link if they add `?download`
+  to the file's address and follow redirects (`curl -L`).
+- The bucket needs no CORS settings for it. Files open in a tab are shown when browsers show them (images, videos,
+  audio), else downloaded.
 - **Archive classes** (Glacier, Deep Archive) make files unreadable until restored: QA-Board shows them as missing.
 
 ## Limit what the bucket takes {/* #quotas */}
@@ -197,7 +213,9 @@ Every change is in the project's [audit log](/docs/backend-admin/audit-log), wit
   in logs. To change it, enter a new one.
 - **People who run `qa` never get the key**, only addresses that each work for one file and expire.
 - **People read files through QA-Board**, with the project's [access rules](/docs/backend-admin/project-access): the
-  bucket stays private, and its address isn't shown to browsers.
+  bucket stays private, and its address isn't shown to browsers, unless you turn on
+  [large downloads straight from the bucket](#large-downloads): then a person who may download a big file gets a link
+  to that one file, valid 15 minutes.
 - **Another project can't use your bucket** by naming it: a bucket only serves the runs of the project (and
   sub-projects) it was connected to.
 - **Give QA-Board its own credentials, limited to its folder**, as the form's policy does. Don't reuse a key that
@@ -232,6 +250,9 @@ Every change is in the project's [audit log](/docs/backend-admin/audit-log), wit
   needs to reach the bucket's address, as `qa` does. Images your site sends to another image server (e.g. raw
   formats) are [not read from buckets yet](#limits).
 - ***... is 7.2 GB: the project's bucket takes files up to ...***: see [the largest file](#largest-file).
+- **A large download fails, or shows the storage's error** (with [large downloads straight from the
+  bucket](#large-downloads) on): the person's computer can't reach the storage, or the link expired (15 minutes)
+  before the download started. Open the file again from QA-Board, or turn the option off.
 
 **Exports**
 

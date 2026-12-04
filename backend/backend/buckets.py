@@ -96,7 +96,7 @@ BUCKET_NAME = re.compile(r'[a-z0-9][a-z0-9.\-_]{1,61}[a-z0-9]')
 REGION = re.compile(r'[a-z0-9][a-z0-9\-]{0,30}')
 ROLE_ARN = re.compile(r'arn:(aws|aws-cn|aws-us-gov):iam::\d{12}:role/[\w+=,.@\-/]{1,512}')
 OPTION_KEYS = ('provider', 'bucket', 'prefix', 'region', 'endpoint', 'addressing', 'credentials', 'access_key_id',
-               'role_arn', 'external_id', 'checksums', 'delete', 'inline_max', 'max_file_size', 'price_per_tb_month')
+               'role_arn', 'external_id', 'checksums', 'delete', 'redirect_downloads', 'inline_max', 'max_file_size', 'price_per_tb_month')
 
 
 class BucketError(ValueError):
@@ -222,6 +222,11 @@ class Bucket:
   @property
   def deletes(self) -> bool:
     return self.options.get('delete', True) is not False
+
+  @property
+  def redirects_downloads(self) -> bool:
+    """Browsers get large downloads straight from the bucket (bucket_files.browser_redirect): the owners' choice, off by default"""
+    return self.options.get('redirect_downloads') is True
 
 
 def max_file_size_of(options: dict) -> int:
@@ -414,6 +419,22 @@ def content_type_of(path: str) -> str:
   return mimetypes.guess_type(path)[0] or 'application/octet-stream'
 
 
+# What can run scripts when a browser opens it: HTML, SVG, XML (XSLT, XHTML's namespace). The types nginx sandboxes
+# with QABOARD_SANDBOX_HTML ($qaboard_object_csp in services/nginx/conf.d/qaboard-files.conf): always proxied, never
+# sent to the bucket's origin, whatever that setting says
+ACTIVE_TYPE = re.compile(r'(text/html|application/xhtml\+xml|image/svg\+xml|text/xml|text/xsl|application/xml|application/[^;]*\+xml)(;.*)?', re.I)
+
+
+def is_active_type(content_type: str) -> bool:
+  return bool(ACTIVE_TYPE.fullmatch(content_type.strip()))
+
+
+def content_disposition(disposition: str, name: str) -> str:
+  """`attachment` or `inline`, with the file's name: ASCII only in filename=, all of it in filename*= (RFC 6266)"""
+  ascii_name = ''.join(c if 32 <= ord(c) < 127 and c not in '"\\;' else '_' for c in name) or 'file'
+  return f"{disposition}; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name, safe='')}"
+
+
 def sign_upload(bucket: Bucket, key: str, size: int, sha256: Optional[str] = None) -> dict:
   """
   {"url", "headers"} to PUT one object: exactly `size` bytes (signed: the storage refuses another size), and with
@@ -428,11 +449,16 @@ def sign_upload(bucket: Bucket, key: str, size: int, sha256: Optional[str] = Non
   return {"url": url, "headers": headers}
 
 
-def sign_download(bucket: Bucket, key: str, method: str = 'GET', lifetime: int = DOWNLOAD_URL_LIFETIME) -> str:
-  """A URL that reads one object (GET, or HEAD: URLs are signed per method)"""
+def sign_download(bucket: Bucket, key: str, method: str = 'GET', lifetime: int = DOWNLOAD_URL_LIFETIME, disposition: Optional[str] = None) -> str:
+  """
+  A URL that reads one object (GET, or HEAD: URLs are signed per method). The storage answers with the type the
+  file's name says; with `disposition` (`attachment` or `inline`), also with that Content-Disposition and the name.
+  """
   if method == 'HEAD':
     return client(bucket).generate_presigned_url('head_object', Params={"Bucket": bucket.name, "Key": key}, ExpiresIn=lifetime)
   params = {"Bucket": bucket.name, "Key": key, "ResponseContentType": content_type_of(key)}
+  if disposition:
+    params["ResponseContentDisposition"] = content_disposition(disposition, key.rsplit('/', 1)[-1])
   return client(bucket).generate_presigned_url('get_object', Params=params, ExpiresIn=lifetime)
 
 
@@ -926,6 +952,12 @@ def clean_options(body: dict, existing: Optional[dict] = None, admin: bool = Fal
       raise BucketError(f"`{flag}` is true or false.")
     if not value:
       options[flag] = False
+  # off unless owners say so: their users' browsers must reach the storage, which the server reaching it doesn't prove
+  redirect_downloads = body.get('redirect_downloads', existing.get('redirect_downloads', False))
+  if not isinstance(redirect_downloads, bool):
+    raise BucketError("`redirect_downloads` is true or false.")
+  if redirect_downloads:
+    options["redirect_downloads"] = True
   smallest = body.get('inline_max', existing.get('inline_max'))
   if smallest is not None:
     if isinstance(smallest, bool) or not isinstance(smallest, int) or smallest < 0:
@@ -1121,6 +1153,7 @@ def serialize(row, runs: Optional[int] = None, commits: Optional[int] = None) ->
     **{key: options[key] for key in OPTION_KEYS if key in options},
     "checksums": options.get('checksums', True) is not False,
     "delete": options.get('delete', True) is not False,
+    "redirect_downloads": options.get('redirect_downloads') is True,
     "inline_max": options.get('inline_max'),
     "max_file_size": max_file_size_of(options),
     # never the secret: whether there is one

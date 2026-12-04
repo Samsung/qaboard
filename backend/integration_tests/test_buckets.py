@@ -390,6 +390,88 @@ def test_files_in_the_bucket_are_read_like_the_servers(team, s3, client):
     assert error.value.status == 404
 
 
+def test_large_downloads_go_straight_from_the_bucket_when_its_owners_say_so(team, s3, monkeypatch):
+  from urllib.parse import parse_qs, urlsplit
+  from backend import bucket_files, buckets
+  files = (('plots/big.bin', BIG), ('clip.mp4', BIG), ('report.html', BIG), ('drawing.svg', BIG))
+  run_id, folder, prefix = uploaded_run(team, s3, files=files)
+  # files from 1 KiB, for the test (the setting is in MB)
+  setting = bucket_files.redirect_min_bytes
+  monkeypatch.setattr(bucket_files, 'redirect_min_bytes', lambda: 1024)
+  tab = {"HTTP_SEC_FETCH_MODE": "navigate", "HTTP_SEC_FETCH_DEST": "document"}
+
+  def read(name, query='', method='GET', **headers):
+    environ = {"QABOARD_ORIGINAL_URI": f"/s{folder}/{name}{query}", "QABOARD_ORIGINAL_METHOD": method, **headers}
+    return team['carol'].get('/api/v1/files/object', environ_overrides=environ)
+
+  def proxied(response):
+    return response.status_code == 200 and response.headers['X-Accel-Redirect'] == '/__qaboard/object' and 'Location' not in response.headers
+
+  # off by default: owners know whether their users' browsers reach the storage
+  assert storage(team['alice'])["buckets"][0]["redirect_downloads"] is False
+  assert proxied(read('plots/big.bin', '?download', **tab))
+  bucket = storage(team['alice'])["buckets"][0]
+  assert team['alice'].post('/api/v1/project/storage', json={"scope": PROJECT, "id": bucket["id"], "redirect_downloads": "yes"}).status_code == 400
+  assert team['alice'].post('/api/v1/project/storage', json={"scope": PROJECT, "id": bucket["id"], "redirect_downloads": True}).status_code == 200
+  buckets.invalidate()
+  assert storage(team['alice'])["buckets"][0]["redirect_downloads"] is True
+  assert storage(team['alice'])["server"]["redirect_min_bytes"] == 1024
+  # (other changes keep it)
+  assert team['alice'].post('/api/v1/project/storage', json={"scope": PROJECT, "id": bucket["id"], "max_file_size": 8192}).status_code == 200
+  buckets.invalidate()
+  assert storage(team['alice'])["buckets"][0]["redirect_downloads"] is True
+
+  # a link opened in a tab, or downloaded: the browser goes to the bucket, with a URL signed for that file
+  response = read('plots/big.bin', **tab)
+  assert response.status_code == 302 and 'X-Accel-Redirect' not in response.headers and 'X-QABoard-Redirect' not in response.headers
+  assert response.headers['Cache-Control'] == 'no-store' and response.headers['Referrer-Policy'] == 'no-referrer'
+  location = response.headers['Location']
+  assert location.startswith(f"https://{BUCKET}.s3.") and 'plots/big.bin?' in location
+  signed = parse_qs(urlsplit(location).query)
+  assert signed['response-content-disposition'] == ['attachment; filename="big.bin"; filename*=UTF-8\'\'big.bin']
+  assert signed['response-content-type'] == ['application/octet-stream'] and int(signed['X-Amz-Expires'][0]) <= 900
+  got = requests.get(location)
+  assert got.content == BIG and got.headers['Content-Disposition'].startswith('attachment;')
+  # some browsers' downloads say "empty"
+  assert read('plots/big.bin', HTTP_SEC_FETCH_MODE='navigate', HTTP_SEC_FETCH_DEST='empty').status_code == 302
+  # media opened in a tab are shown there; with ?download, saved
+  assert parse_qs(urlsplit(read('clip.mp4', **tab).headers['Location']).query)['response-content-disposition'][0].startswith('inline;')
+  assert parse_qs(urlsplit(read('clip.mp4', '?download', **tab).headers['Location']).query)['response-content-disposition'][0].startswith('attachment;')
+
+  # what pages fetch (the viewers: fetch(), canvases with crossOrigin) stays on our origin: the bucket has no CORS
+  assert proxied(read('plots/big.bin', HTTP_SEC_FETCH_MODE='cors', HTTP_SEC_FETCH_DEST='empty'))
+  assert proxied(read('plots/big.bin', '?download', HTTP_SEC_FETCH_MODE='no-cors', HTTP_SEC_FETCH_DEST='video'))
+  assert proxied(read('plots/big.bin', HTTP_SEC_FETCH_MODE='same-origin', HTTP_SEC_FETCH_DEST='empty'))
+  # frames: the HTML viewer's sandbox and our CSP are for them
+  assert proxied(read('plots/big.bin', HTTP_SEC_FETCH_MODE='navigate', HTTP_SEC_FETCH_DEST='iframe'))
+  # HEAD, and Range requests other than navigations, are proxied
+  assert proxied(read('plots/big.bin', method='HEAD', **tab))
+  # what can run scripts is never sent elsewhere, even as a download
+  assert proxied(read('report.html', '?download', **tab)) and proxied(read('drawing.svg', '?download'))
+  # smaller files: little to save (the bucket says the size)
+  monkeypatch.setattr(bucket_files, 'redirect_min_bytes', lambda: len(BIG) + 1)
+  assert proxied(read('plots/big.bin', '?download', **tab))
+  monkeypatch.setattr(bucket_files, 'redirect_min_bytes', lambda: 1024)
+  # clients that don't say what the request is for (curl, scripts, qa: its token is in a header a redirect keeps)
+  assert proxied(read('plots/big.bin'))
+  assert read('plots/big.bin', '?download').status_code == 302
+  # access is checked first, as always
+  assert team['dave'].get('/api/v1/files/object', environ_overrides={"QABOARD_ORIGINAL_URI": f"/s{folder}/plots/big.bin?download", **tab}).status_code == 403
+  # relays that ask with ?path= (the dev server's): told when to send the browser there
+  response = team['carol'].get('/api/v1/files/object', query_string={"path": f"{folder}/plots/big.bin", "download": ""})
+  assert response.status_code == 302 and response.headers['X-QABoard-Redirect'] == 'browser' and 'attachment' in parse_qs(urlsplit(response.headers['Location']).query)['response-content-disposition'][0]
+  response = team['carol'].get('/api/v1/files/object', query_string={"path": f"{folder}/plots/big.bin"}, headers={"Sec-Fetch-Mode": "cors"})
+  assert response.status_code == 302 and 'X-QABoard-Redirect' not in response.headers and 'response-content-disposition' not in response.headers['Location']
+
+  # admins turn it off for every bucket
+  monkeypatch.setattr(bucket_files, 'redirect_min_bytes', setting)
+  monkeypatch.setenv('QABOARD_BUCKET_REDIRECT_MIN_MB', '0')
+  assert bucket_files.redirect_min_bytes() == 0
+  assert proxied(read('plots/big.bin', '?download', **tab))
+  monkeypatch.setenv('QABOARD_BUCKET_REDIRECT_MIN_MB', '100')
+  assert bucket_files.redirect_min_bytes() == 100 * 1024 * 1024 and proxied(read('plots/big.bin', '?download', **tab))
+
+
 def test_the_server_copies_files_of_buckets_up_to_a_size_once_at_a_time(team, s3, client, monkeypatch):
   import threading
   from backend import bucket_files, buckets

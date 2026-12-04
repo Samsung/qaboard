@@ -161,6 +161,8 @@ const form_of = (bucket, server) => {
     role_arn: bucket?.role_arn ?? '',
     checksums: bucket?.checksums ?? true,
     delete: bucket?.delete ?? true,
+    // large downloads straight from the bucket to browsers: off unless owners say their users reach it
+    redirect_downloads: bucket?.redirect_downloads ?? false,
     // null: the server's default (server.default_max_file_size)
     max_file_size: bucket?.max_file_size ?? null,
     // what a TB costs per month there, as text while it is typed: for cost estimates (the project's quotas)
@@ -205,6 +207,7 @@ export const body_of = (scope, form, bucket) => {
     ...(form.credentials === 'role' ? { role_arn: form.role_arn.trim() } : {}),
     checksums: form.checksums,
     delete: form.delete,
+    redirect_downloads: !!form.redirect_downloads,
     ...(form.max_file_size != null ? { max_file_size: form.max_file_size } : {}),
     // null removes a price the bucket had
     ...(price_of(form.price_per_tb_month) != null || bucket?.price_per_tb_month != null ? { price_per_tb_month: price_of(form.price_per_tb_month) } : {}),
@@ -244,7 +247,7 @@ export const BucketForm = ({ scope: given_scope, scopeEditable = false, server, 
   const editing = bucket?.id != null;
   const [scope, setScope] = useState(given_scope ?? '');
   const [form, setForm] = useState(() => form_of(bucket, server));
-  const [advanced, setAdvanced] = useState(() => !!bucket && (!bucket.checksums || !bucket.delete || !!bucket.addressing));
+  const [advanced, setAdvanced] = useState(() => !!bucket && (!bucket.checksums || !bucket.delete || !!bucket.redirect_downloads || !!bucket.addressing));
   const [busy, setBusy] = useState(null);  // test | save
   const [test, setTest] = useState(null);
   const [refused, setRefused] = useState(false);  // the server tested before saving, and didn't save
@@ -448,6 +451,12 @@ export const BucketForm = ({ scope: given_scope, scopeEditable = false, server, 
           <p className={`${Classes.TEXT_MUTED} qa-note`}>Turn it off only if the storage refuses checksums.</p>
           <Switch checked={form.delete} onChange={e => update({ delete: e.target.checked })} label={purpose_choice(form.purposes) === 'runs' ? "QA-Board deletes the files of deleted runs" : purpose_choice(form.purposes) === 'artifacts' ? "QA-Board deletes the files of deleted artifacts" : "QA-Board deletes the files of deleted runs and artifacts"}/>
           <p className={`${Classes.TEXT_MUTED} qa-note`}>When off, the policy has no <code>s3:DeleteObject</code>: the bucket's lifecycle rules decide what goes.</p>
+          <Switch checked={form.redirect_downloads} disabled={!server.redirect_min_bytes && !form.redirect_downloads} onChange={e => update({ redirect_downloads: e.target.checked })} label="Large downloads come straight from the bucket"/>
+          <p className={`${Classes.TEXT_MUTED} qa-note`}>
+            {server.redirect_min_bytes
+              ? <>Files from {binary_size(server.redirect_min_bytes)} that people download or open in a tab go from the bucket to their browser with a link valid a few minutes, not through QA-Board: less bandwidth for the server. Turn it on only if your users' computers reach the storage. The viewers, HTML, SVG and XML files still go through QA-Board.</>
+              : <>The server's administrators turned this off: every file goes through QA-Board.</>}
+          </p>
           <FormGroup label="Price per TB per month" labelFor="bucket-price" labelInfo="(optional)" helperText={<>What 1000 GB cost you per month in this bucket, to show an estimate of what the project's files cost next to its quotas: QA-Board can't see your bill. List prices, for reference: about 23 USD on Amazon S3 Standard (us-east-1), 15 USD on Cloudflare R2.</>}>
             <InputGroup id="bucket-price" value={form.price_per_tb_month} onChange={e => update({ price_per_tb_month: e.target.value })} inputMode="decimal" placeholder="e.g. 23" style={{ width: 140 }}/>
           </FormGroup>
@@ -648,6 +657,7 @@ export const BucketList = ({ storage, admin = false, empty = null }) => {
             {' · '}{credentials_text(bucket)}
             {!bucket.checksums && <> · no checksums</>}
             {!bucket.delete && <> · QA-Board never deletes its files</>}
+            {bucket.redirect_downloads && <> · large downloads straight from the bucket</>}
             {bucket.max_file_size != null && <> · files up to {binary_size(bucket.max_file_size)}</>}
           </p>
           <p className="qa-bucket-line">

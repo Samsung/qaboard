@@ -561,7 +561,7 @@ def test_settings_list(admin):
     'web.cli_requirements', 'web.webcde_installer', 'web.proxy_hosts', 'web.proxy_verify_tls', 'web.maintainers_contact', 'analytics.posthog_api_key', 'analytics.posthog_host',
     'storage.image_cache_gb', 'metrics.skip_aggregation', 'runs.local_changes', 'projects.create', 'namespaces.create',
     'storage.quota_mode', 'storage.quota_emails', 'storage.quota_warn_at', 'storage.price_per_tb_month', 'storage.currency',
-    'storage.shared_folders', 'actions.restore_artifacts', 'actions.ci_jobs', 'actions.webhooks', 'actions.ssh_sessions',
+    'storage.shared_folders', 'storage.bucket_redirect_min_mb', 'actions.restore_artifacts', 'actions.ci_jobs', 'actions.webhooks', 'actions.ssh_sessions',
   }
   groups = {g["id"] for g in admin.get('/api/v1/admin/settings').get_json()["groups"]}
   assert {s["group"] for s in settings.values()} <= groups

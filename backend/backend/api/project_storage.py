@@ -10,7 +10,7 @@ Secrets come in, and never go out.
 from flask import request, jsonify, g
 
 from backend import app, db_session
-from .. import buckets, uploads
+from .. import bucket_files, buckets, uploads
 from ..access import authorize, can, denied
 from ..buckets import BucketError
 from .access import project_param
@@ -62,6 +62,8 @@ def server_info() -> dict:
     # a bucket's largest file when its owners don't choose: more is their choice
     "default_max_file_size": buckets.DEFAULT_MAX_FILE_SIZE,
     "index_files": sorted(buckets.INDEX_FILES),
+    # from which size downloads come straight from buckets that allow it (storage.bucket_redirect_min_mb), 0: never
+    "redirect_min_bytes": bucket_files.redirect_min_bytes(),
   }
 
 
@@ -162,7 +164,7 @@ def preview_project_bucket():
 def save_project_bucket():
   """
   Connects a bucket for `scope`, or with `id` changes one: {scope, purposes, provider, bucket, prefix, region,
-  endpoint, credentials, access_key_id, secret_access_key, role_arn, checksums, delete, inline_max, max_file_size}.
+  endpoint, credentials, access_key_id, secret_access_key, role_arn, checksums, delete, redirect_downloads, inline_max, max_file_size}.
   `purposes`: what it takes, ["runs"] (the default), ["artifacts"] or both; the scope's other buckets stop taking it.
   The server tests it first, step by step (write with a signed URL, read, list, delete): 422 with the steps when one
   fails, and nothing is saved. `dry_run: true` only tests. A secret that isn't sent stays.

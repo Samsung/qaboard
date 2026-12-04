@@ -245,7 +245,8 @@ buckets, the backend answers these requests at once.
   for each part, then checks the file's size.
 - When someone opens a file that isn't in the server's storage, nginx asks the backend, which checks that they can
   see the project, then gives nginx an address signed for that file for 15 minutes. nginx reads the bucket and
-  answers, without the person's cookies or token, and without showing them the address.
+  answers, without the person's cookies or token, and without showing them the address. Large downloads of buckets
+  whose owners allow it are the exception: [below](#downloads-straight-from-the-bucket).
 - When a run ends, the jobs worker sends the run's log and series to the bucket, checks each file there (its size,
   and the storage checks a SHA-256 of what it received), and only then removes it from your disk: the file is
   readable at its address all along. Then it lists what the bucket has for the run, and records the size: storage
@@ -279,6 +280,24 @@ choose more, up to 1 TB in the form. Big files never cross your server: only cli
 to it, within `QABOARD_UPLOAD_MAX_FILE_MB`, and it passes them on.
 
 What isn't there yet: [the list](/docs/storage/buckets#limits).
+
+### Downloads straight from the bucket {/* #downloads-straight-from-the-bucket */}
+Every byte read from a bucket goes through your server by default: the bucket's network out to the server, then
+the server's out to the browser. For big files that people download, the bucket can send them itself: owners turn
+on **Large downloads come straight from the bucket** in the bucket's settings (off by default: only they know whether
+their users reach the storage), and the backend answers those requests with a redirect to an address signed for
+that file, for 15 minutes, that sets the file's type and `Content-Disposition`. Who may read is checked first, as
+for any file. It applies only to:
+- files from [`storage.bucket_redirect_min_mb`](/docs/backend-admin/settings) (`QABOARD_BUCKET_REDIRECT_MIN_MB`,
+  100 MB by default; the backend asks the bucket for the size). `0` turns it off for every bucket;
+- links opened in a tab or downloaded (the browser's `Sec-Fetch-Mode: navigate`), or requests with `?download`
+  from clients that don't send `Sec-Fetch-Mode` (scripts). What pages fetch stays on your server's address: the
+  viewers read files with `fetch()` and draw them in canvases, which a bucket without CORS settings would refuse.
+  So do frames, `HEAD` requests, and `qa`, which sends its token in a header that a redirect would keep;
+- never HTML, SVG or XML files, which stay [sandboxed](#security) on your server whatever `QABOARD_SANDBOX_HTML` says.
+
+With your own nginx configuration, nothing to change: `@qaboard_object` passes the backend's redirect on, and the
+browser's `Sec-Fetch-*` headers reach the backend like the others.
 
 ### The image server and buckets {/* #buckets-images */}
 TIFF and images too large for a browser are shown tile by tile by the image server (Cantaloupe). It reads your

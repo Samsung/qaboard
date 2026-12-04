@@ -55,7 +55,7 @@ const bucket = props => ({
   status: test_ok, created_by: 'alice', created_at: '2026-11-01T10:00:00Z', updated_at: '2026-11-01T10:00:00Z', runs: 12, policy,
   ...props,
 });
-const server = props => ({ policy: 'owners', endpoints: [], identity: null, inline_max: 1048576, max_object_size: 5 * 1024 ** 4, default_max_file_size: 5 * 1024 ** 3, index_files: ['log.txt'], ...props });
+const server = props => ({ policy: 'owners', endpoints: [], identity: null, inline_max: 1048576, max_object_size: 5 * 1024 ** 4, default_max_file_size: 5 * 1024 ** 3, index_files: ['log.txt'], redirect_min_bytes: 100 * 1024 ** 2, ...props });
 const storage = props => ({ scope: project, can_manage: true, buckets: [], effective: null, uploads: { enabled: true, off_reason: null }, server: server(), ...props });
 const connected = props => storage({ buckets: [bucket()], effective: { url: 's3://team-results/qaboard/', scope: project, inherited: false, inline_max: 1048576 }, ...props });
 
@@ -233,7 +233,7 @@ describe('connecting a bucket', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(body(calls(fetch, 'POST', api)[1])).toEqual({
       scope: project, provider: 'aws', bucket: 'team-results', prefix: 'qaboard', region: 'eu-west-1', endpoint: '', addressing: '',
-      credentials: 'keys', access_key_id: 'AKIAEXAMPLEKEY', secret_access_key: secret, checksums: true, delete: true, purposes: ['runs'],
+      credentials: 'keys', access_key_id: 'AKIAEXAMPLEKEY', secret_access_key: secret, checksums: true, delete: true, redirect_downloads: false, purposes: ['runs'],
     });
     expect(toaster.show).toHaveBeenCalledWith(expect.objectContaining({ message: 'Connected s3://team-results/qaboard/: new runs go there' }));
     // the page shows it without asking again, and never the secret
@@ -359,6 +359,11 @@ describe('connecting a bucket', () => {
     fireEvent.click(form.getByRole('button', { name: 'Advanced' }));
     fireEvent.click(form.getByLabelText('Check uploads with SHA-256'));
     fireEvent.click(form.getByLabelText('QA-Board deletes the files of deleted runs'));
+    // off unless owners know their users reach the storage
+    const redirects = form.getByLabelText('Large downloads come straight from the bucket');
+    expect(redirects).not.toBeChecked();
+    expect(form.getByText(/Files from 100 MiB that people download/)).toBeInTheDocument();
+    fireEvent.click(redirects);
     // most files over the limit are there by mistake: 5 GiB unless owners choose more (files are sent in parts)
     const largest = form.getByLabelText('Largest file a run can keep');
     expect(within(largest).getAllByRole('option').map(option => option.textContent)).toEqual(['100 MiB', '500 MiB', '1 GiB', '2 GiB', '5 GiB (default)', '20 GiB', '50 GiB', '100 GiB', '500 GiB', '1 TiB']);
@@ -367,7 +372,7 @@ describe('connecting a bucket', () => {
     fireEvent.change(form.getByLabelText('Addressing style'), { target: { value: 'path' } });
     fireEvent.click(form.getByRole('button', { name: 'Test connection' }));
     await form.findByRole('status', { name: 'Connection test' });
-    expect(body(calls(fetch, 'POST', api)[0])).toMatchObject({ checksums: false, delete: false, max_file_size: 1024 ** 3, addressing: 'path' });
+    expect(body(calls(fetch, 'POST', api)[0])).toMatchObject({ checksums: false, delete: false, redirect_downloads: true, max_file_size: 1024 ** 3, addressing: 'path' });
     // the policy follows: no DeleteObject to ask for
     await waitFor(() => expect(body(calls(fetch, 'POST', `${api}/preview`).at(-1))).toMatchObject({ delete: false }));
   });

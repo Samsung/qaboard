@@ -681,6 +681,11 @@ DEFINITIONS = {
     True, bool, env='QABOARD_STORAGE_SHARED_FOLDERS', parse_env=env_flag,
     label="Runs save files in a storage shared with the server", group='storage', docs="/docs/backend-admin/uploads#no-shared-storage",
   ),
+  'storage.bucket_redirect_min_mb': Definition(
+    "Files of projects' buckets from this size that people download, or open in a tab, come straight from the bucket instead of through this server, for the buckets whose owners turned it on: their bytes don't count in the server's bandwidth. Never HTML, SVG or XML, nor what the web app's viewers read. 0: every file goes through the server.",
+    100, int, env='QABOARD_BUCKET_REDIRECT_MIN_MB', minimum=0, label="Downloads straight from buckets, from", group='storage', unit='MB',
+    docs="/docs/backend-admin/uploads#downloads-straight-from-the-bucket",
+  ),
   'storage.data_roots_required': Definition(
     "Data folders can only be added inside QABOARD_DATA_ROOTS: without it, none can be added, and those added before read nothing. Saved by the setup of new servers. Only the environment changes it: an admin's session can't turn it off.",
     False, bool, env='QABOARD_DATA_ROOTS_REQUIRED', parse_env=env_flag,
