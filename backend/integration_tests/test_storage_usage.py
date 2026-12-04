@@ -226,6 +226,24 @@ def test_delete_in_a_folder_and_by_filters(alice, world, storage):
   assert nothing.status_code == 400 and 'kept' in nothing.get_json()["error"]
 
 
+def test_viewers_dont_delete_runs(alice, world, storage):
+  """Deleting runs needs the developer role, like deleting a batch: a run that claims a viewer's name isn't theirs to delete"""
+  from backend.database import db_session
+  from backend.models import Setting
+  from backend import settings
+  ids = setup_runs(world, storage)
+  db_session.add(Setting(key='projects.signed_in_role', value={"value": 'viewer'}))
+  db_session.commit()
+  settings.invalidate_cache()
+  selection = {"group": "batch", "keys": [ids["big"]]}
+  preview = alice.post('/api/v1/storage/preview', json=selection).get_json()
+  assert (preview["runs"], preview["kept"]["others"]["runs"], preview["kept"]["others"]["users"]) == (0, 3, [])
+  refused = alice.post('/api/v1/storage/delete', json=selection)
+  assert refused.status_code == 400 and 'kept' in refused.get_json()["error"]
+  member(world, 'alice', 'proj/a')
+  assert alice.post('/api/v1/storage/preview', json=selection).get_json()["runs"] == 3
+
+
 def test_only_admins_delete_other_users_runs(alice, admin, logged_in, world, storage):
   ids = setup_runs(world, storage)
   preview = admin.post('/api/v1/storage/preview', json={"scope": "all", "group": "batch", "keys": [ids["big"]]}).get_json()
