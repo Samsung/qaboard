@@ -528,6 +528,11 @@ DEFINITIONS = {
     True, bool, env='QABOARD_ACTIONS_WEBHOOKS', parse_env=env_flag,
     label="Send projects' webhooks", group='actions', docs="/docs/backend-admin/server-actions",
   ),
+  'actions.webhooks_private_networks': Definition(
+    "Projects' webhooks reach private networks: hosts on the server's own network, private addresses and loopback. Off: only addresses on the internet, except the hosts admins configured (web.proxy_hosts, git hosts, Jenkins servers, QA-Board's URL). Link-local addresses, e.g. cloud metadata services, are never reached. New servers save it off.",
+    True, bool, env='QABOARD_WEBHOOKS_PRIVATE_NETWORKS', parse_env=env_flag,
+    label="Webhooks reach private networks", group='actions', docs="/docs/backend-admin/server-actions#private-networks",
+  ),
   'actions.ssh_sessions': Definition(
     "Signed-in users start tasks on the Celery workers that wait for an SSH connection (WebCDE sessions).",
     True, bool, env='QABOARD_ACTIONS_SSH_SESSIONS', parse_env=env_flag,

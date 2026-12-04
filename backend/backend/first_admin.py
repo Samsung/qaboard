@@ -143,6 +143,8 @@ NEW_SERVER_SETTINGS = {
   'web.proxy_verify_tls': True,
   # data folders only inside QABOARD_DATA_ROOTS (backend/data_folders.py)
   'storage.data_roots_required': True,
+  # projects' webhooks only reach the internet, and the hosts admins configured (backend/outbound.py)
+  'actions.webhooks_private_networks': False,
 }
 
 
