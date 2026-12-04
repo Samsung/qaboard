@@ -2,7 +2,7 @@
  * Explore: sites have hundreds of projects, we render them progressively, as a tree. It shows each project's description.
  * Run with: cd webapp && npm test -- ExplorePage
  */
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 
 import ExplorePage from '../ExplorePage';
@@ -102,12 +102,12 @@ const project = (description, git = {}) => ({
   },
 });
 
-const renderProjects = (projects, siteConfig = {}) => {
+const renderProjects = (projects, siteConfig = {}, user = { is_logged: true, user_name: 'ines' }) => {
   const queryClient = makeQueryClient();
   queryClient.setQueryData(projectsQuery.queryKey, normalize_projects(projects));
   return renderWithProviders(<MemoryRouter><ExplorePage /></MemoryRouter>, {
     queryClient,
-    user: { is_logged: true, user_name: 'ines' },
+    user,
     siteConfig: { docs_root: '/', login_required: false, ...siteConfig },
   });
 };
@@ -231,5 +231,59 @@ describe('SubprojectsCard', () => {
   it('shows nothing without subprojects', () => {
     const { container } = renderCard('other', { 'repo': used, 'repo/a': used, 'other': used });
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+
+describe('ExplorePage for signed-out visitors', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    usePrefsStore.setState({ favorites: {}, exploreGroups: {} });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const projects = { 'acme/isp': used, 'acme/examples': used, 'acme/private': used };
+  const welcome = {
+    title: 'QA-Board at Acme',
+    text: 'The quality of our algorithms, commit by commit.\nOne line.\n\nOpen a project, or [read about us](https://example.com/about). [Not a link](javascript:alert(1))',
+  };
+  const signed_out = { is_logged: false, user_name: null };
+
+  it("shows the welcome admins wrote, with its paragraphs and links", () => {
+    renderProjects(projects, { welcome }, signed_out);
+    const section = screen.getByTestId('welcome');
+    expect(screen.getByRole('heading', { level: 1, name: 'QA-Board at Acme' })).toBeInTheDocument();
+    expect(section.querySelectorAll('p')).toHaveLength(2);
+    expect(section.querySelectorAll('p br')).toHaveLength(1);
+    expect(screen.getByRole('link', { name: 'read about us' })).toHaveAttribute('href', 'https://example.com/about');
+    // only web pages and mailto: links
+    expect(screen.queryByRole('link', { name: 'Not a link' })).not.toBeInTheDocument();
+    // Blueprint's AnchorButtons are links with the role of buttons
+    expect(within(section).getByRole('button', { name: /Sign in/ })).toHaveAttribute('href', '/login');
+    expect(within(section).getByRole('button', { name: /How QA-Board works/ })).toHaveAttribute('href', '/docs/get-started/overview');
+  });
+
+  it('shows no welcome to signed-in users, or when admins wrote none', () => {
+    renderProjects(projects, { welcome }).unmount();
+    expect(screen.queryByTestId('welcome')).not.toBeInTheDocument();
+    renderProjects(projects, {}, signed_out);
+    expect(screen.queryByTestId('welcome')).not.toBeInTheDocument();
+  });
+
+  it('lists the featured projects first, in the order admins chose, only those the visitor can read', () => {
+    // acme/hidden isn't in the projects the server sent: the visitor can't read it
+    renderProjects(projects, { welcome, featured_projects: ['acme/examples', 'acme/hidden', 'acme/isp'] }, signed_out);
+    const featured = within(screen.getByRole('region', { name: 'Featured' }));
+    expect(featured.getAllByRole('heading', { level: 5 }).map(h => h.textContent)).toEqual(['acme/examples', 'acme/isp']);
+    expect(within(screen.getByTestId('welcome')).getByRole('button', { name: /Featured projects/ })).toHaveAttribute('href', '#featured');
+    // filtering hides them: the matches are the list
+    fireEvent.change(screen.getByLabelText('Filter projects'), { target: { value: 'isp' } });
+    expect(screen.queryByRole('region', { name: 'Featured' })).not.toBeInTheDocument();
+  });
+
+  it('shows no Featured section when no featured project is readable', () => {
+    renderProjects(projects, { welcome, featured_projects: ['acme/hidden'] }, signed_out);
+    expect(screen.queryByRole('region', { name: 'Featured' })).not.toBeInTheDocument();
+    expect(within(screen.getByTestId('welcome')).queryByRole('button', { name: /Featured projects/ })).not.toBeInTheDocument();
   });
 });

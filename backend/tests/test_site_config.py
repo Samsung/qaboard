@@ -139,3 +139,35 @@ def test_app_name_and_footer(dummy_app, reload_config, monkeypatch):
   with dummy_app.test_request_context('/api/v1/config'):
     config = api.get_site_config().get_json()
   assert config['app_name'] == 'QA Marks' and config['footer'] == '© Acme' and config['logo_url'] is None
+
+
+def test_welcome_and_featured_projects(dummy_app, reload_config, monkeypatch):
+  """What signed-out visitors see first (web.welcome_title, web.welcome_text), and the projects Explore shows first"""
+  api = reload_config({})
+  values = {'web.welcome_title': 'QA-Board at Acme', 'web.welcome_text': 'Open a project.\n\n[About us](https://example.com)',
+            'web.featured_projects': ['acme/examples']}
+  monkeypatch.setattr(api, 'setting', lambda key: values.get(key))
+  import backend.access
+  monkeypatch.setattr(backend.access, 'can', lambda permission, project_id: permission == 'project.read' and project_id != 'acme/private')
+  values['web.featured_projects'] = ['acme/examples', 'acme/private']
+  with dummy_app.test_request_context('/api/v1/config'):
+    config = api.get_site_config().get_json()
+  assert config['welcome'] == {'title': 'QA-Board at Acme', 'text': 'Open a project.\n\n[About us](https://example.com)'}
+  # the others' ids aren't told
+  assert config['featured_projects'] == ['acme/examples']
+  values.clear()
+  with dummy_app.test_request_context('/api/v1/config'):
+    config = api.get_site_config().get_json()
+  assert config['welcome'] == {'title': None, 'text': None} and config['featured_projects'] == []
+
+
+def test_welcome_and_featured_projects_checks():
+  from backend.settings import DEFINITIONS
+  title, text, featured = (DEFINITIONS[key].check for key in ('web.welcome_title', 'web.welcome_text', 'web.featured_projects'))
+  title('QA-Board at Acme')
+  text('Line\n\nAnother, with [a link](https://example.com) and [mail](mailto:qa@example.com)')
+  featured(['acme/examples', 'demo', 'a/b/c'])
+  for check, value in [(title, 'two\nlines'), (title, '<b>'), (title, 'x' * 81), (text, '[x](javascript:alert(1))'), (text, 'x' * 2001),
+                       (featured, ['/root']), (featured, ['a b']), (featured, ['group/']), (featured, [1]), (featured, [f'p{i}' for i in range(25)])]:
+    with pytest.raises(ValueError):
+      check(value)

@@ -10,7 +10,7 @@ const api = '/api/v1/project/storage';
 const storageKey = scope => ['project-storage', scope];
 const adminBucketsKey = ['admin', 'buckets'];
 
-const no_server = { policy: 'owners', endpoints: [], identity: null, inline_max: 0, max_object_size: null, default_max_file_size: null, index_files: [] };
+const no_server = { policy: 'owners', endpoints: [], identity: null, inline_max: 0, max_object_size: null, default_max_file_size: null, index_files: [], redirect_min_bytes: 0 };
 
 // What the calls answer, with defaults for what the server doesn't say
 const asStorage = (data, scope) => ({
@@ -25,10 +25,10 @@ const asStorage = (data, scope) => ({
 });
 
 // {scope, can_manage, buckets: [{id, scope, url, enabled, purposes: ["runs" | "artifacts"], provider, bucket, prefix, region, endpoint, addressing,
-// credentials: keys | role | server, access_key_id, role_arn, external_id, checksums, delete, inline_max, has_secret,
+// credentials: keys | role | server, access_key_id, role_arn, external_id, checksums, delete, redirect_downloads, inline_max, has_secret,
 // status: {ok, at, steps: [{id, label, ok, error, hint}]} | null, runs, commits, policy, trust_policy}],
 // effective: {url, scope, inherited, inline_max} | null, effective_artifacts: {url, scope, inherited} | null, uploads: {enabled, off_reason},
-// server: {policy: owners | admins | off, endpoints, identity, inline_max}}. 403 for those who can't manage access.
+// server: {policy: owners | admins | off, endpoints, identity, inline_max, redirect_min_bytes}}. 403 for those who can't manage access.
 export const projectStorageQuery = scope => queryOptions({
   queryKey: storageKey(scope),
   queryFn: async ({ signal }) => {

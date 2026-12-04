@@ -20,7 +20,7 @@ import logging
 import os
 import time
 from pathlib import Path
-from urllib.parse import quote, urlencode
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 from flask import request, jsonify
 
@@ -225,15 +225,21 @@ def object_location():
     method in QABOARD_ORIGINAL_METHOD): we answer with X-Accel-Redirect to its internal location that proxies
     X-QABoard-Object-URL, a URL signed for this one file, for a few minutes. The browser never sees it: same
     origin, same headers as the server's files.
-  - others ask with ?path=/the/run/folder/file: a redirect to the signed URL.
+    Large downloads of buckets whose owners turned it on (bucket_files.browser_redirect: links opened in a tab or
+    downloaded, ?download): a 302 to a URL signed for the file instead, with its Content-Disposition. The bytes go
+    from the bucket to the browser, not through the server.
+  - others ask with ?path=/the/run/folder/file: a redirect to the signed URL. With X-QABoard-Redirect: browser when
+    nginx would send the browser there (the dev server's relay, docs-media/demo/local-stack/fileserver.py, reads it).
   404 when the file isn't in a bucket. Same access checks as the server's files, made here again: nginx's check was
   for the path, this gives out the file.
   """
   original_uri = request.environ.get('QABOARD_ORIGINAL_URI')
   if original_uri:
     path = path_from_url(original_uri)
+    download = 'download' in parse_qs(urlsplit(original_uri).query, keep_blank_values=True)
   else:
     path = normalize(request.args['path']) if request.args.get('path') else None
+    download = 'download' in request.args
   if path is None:
     return jsonify({"error": "Which file? ?path= is missing"}), 400
   missing = jsonify({"error": f"{path} doesn't exist (yet, or anymore).", "reason": "not-found"}), 404
@@ -247,15 +253,19 @@ def object_location():
   if found is None or not found.relative or found.relative.split('/')[-1].startswith(uploads.TEMPORARY_PREFIX):
     return missing
   method = request.environ.get('QABOARD_ORIGINAL_METHOD') or request.method
+  disposition = bucket_files.browser_redirect(found, method=method, download=download, fetch_mode=request.headers.get('Sec-Fetch-Mode', ''),
+                                              fetch_dest=request.headers.get('Sec-Fetch-Dest', ''))
   try:
-    url = buckets.sign_download(found.bucket, found.key, method='HEAD' if method == 'HEAD' else 'GET')
+    url = buckets.sign_download(found.bucket, found.key, method='HEAD' if method == 'HEAD' else 'GET', disposition=disposition)
   except Exception as e:
     logger.warning("Could not sign a URL for %s in %s: %s", found.key, found.bucket.url, buckets.describe(e))
     return jsonify({"error": f"The project's bucket ({found.bucket.url}) can't be reached: {e if isinstance(e, buckets.BucketError) else buckets.describe(e)}", "reason": "bucket_refused"}), 502
-  if original_uri:
+  # the bucket needn't know which page linked to the file
+  redirect = {'Location': url, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}
+  if original_uri and disposition is None:
     # nginx keeps some of this answer's headers for the file (Content-Type, Cache-Control...): nothing to keep
     return '', 200, {'X-Accel-Redirect': OBJECT_REDIRECT, 'X-QABoard-Object-URL': url, 'Content-Type': buckets.content_type_of(found.key)}
-  return '', 302, {'Location': url, 'Cache-Control': 'no-store'}
+  return '', 302, {**redirect, **({'X-QABoard-Redirect': 'browser'} if disposition and not original_uri else {})}
 
 
 @app.route('/api/v1/files/image-server', methods=['GET', 'HEAD'])

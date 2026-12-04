@@ -1049,10 +1049,15 @@ def check_folder(export_dir):
   """(created, ours): if QA-Board will create the folder, and if it's one of its exports' folders. Raises ExportError"""
   from ..models import Export
   from ..exports import in_chosen_folder
+  from .. import uploads
   try:
     check_storage_path(export_dir)
   except UnsafePathError as e:
     raise ExportError(f"ERROR: {e}", 403)
+  # the folders of the runs and artifacts sent to the server are its own (backend/uploads.py): nobody adds files there,
+  # e.g. to another project's runs, whose folders are listed as theirs
+  if any(uploads.project_of(p) for p in {os.path.normpath(export_dir), os.path.realpath(export_dir)}):
+    raise ExportError(f"ERROR: '{export_dir}' is where the server keeps the files runs send it: exports can't go there.", 403)
   created = not os.path.lexists(export_dir)
   if not created:
     if not export_dir.is_dir() or export_dir.is_symlink():

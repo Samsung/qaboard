@@ -66,6 +66,25 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   refresh token at once (an app without a lock) revoke the grant: RFC 9700 asks for it, a short grace period would be
   kinder. No dynamic client registration (RFC 7591) yet: MCP clients that require it can't connect. [M, API]
 
+- **Servers with `storage.shared_folders` on (the default) trust whoever sends results with the storage**: a run
+  says which folder of the storage roots is its own, a commit where its artifacts are (`output_directory`,
+  `artifacts_commit` in api/outputs.py, only checked by `check_storage_path` and `uploads.overlaps_uploads`), and a
+  project's *qaboard.yaml* which folders are its own. Its sender then reads that folder through the run's endpoints
+  (manifest, thumbnails, exports), and deleting the run deletes its files, whoever's they are. The admin docs say to
+  turn it off when users don't trust each other (uploads.mdx "Keep it safe"). Next: check those folders against the
+  project's own storage settings, or default it to off on new servers (first_admin.py `NEW_SERVER_SETTINGS`). [M, behaviour]
+- **Any signed-in user lists the server's users** (`GET /api/v1/directory?q=`, the member pickers): user names, full
+  names, pictures, matched on emails too (`q=@example.com` finds an organization's people). Fine inside one company;
+  on servers whose users come from several organizations, limit it to who manages a project's access, and to users who
+  share a project or group with them. [S, behaviour]
+- **Agents' tokens get the batches of every project their service account covers, whatever its role there**
+  (agents.py `_covers`: the token's projects and the account's own project, not `authorize`). An owner who makes a
+  *viewer* service account and gives it an agent token still lets it receive batch tokens that send results as the
+  people who start batches. Owners already decide, and instance accounts are admins': check `runs.ingest` there too. [S, behaviour]
+- **Personal namespaces are named after user names**, which public sign-in providers (GitHub, Google...) let people
+  choose: the first to sign in as `acme` owns the namespace `acme` if no admin created it first. Servers with
+  `namespaces.create: admins` should create their organizations' namespaces before opening sign-in. [S, behaviour]
+
 ## Backend
 - Limits (`backend/limits.py`): new runs per project and day are counted when a run is created, before its commit:
   a request that fails afterwards still counts. Without Redis each process counts on its own (the limit is looser).
