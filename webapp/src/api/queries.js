@@ -326,10 +326,11 @@ export const findCachedCommit = (queryClient, project, id) => {
   return undefined;
 };
 
-// Who users are changes what they can see: we refetch everything
+// Who users are changes what they can see: we refetch everything, the site's configuration too (signed out, the
+// server leaves out how it's set up: path mappings, git hosts... and the featured projects depend on who asks)
 export const setUser = (queryClient, user) => {
   queryClient.setQueryData(userQuery.queryKey, user);
-  return queryClient.invalidateQueries({ predicate: query => !['config', 'me'].includes(query.queryKey[0]) });
+  return queryClient.invalidateQueries({ predicate: query => query.queryKey[0] !== 'me' });
 };
 
 // Files of finished outputs rarely change: only when runs are redone

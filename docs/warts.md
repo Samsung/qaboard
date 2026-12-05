@@ -77,6 +77,12 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   names, pictures, matched on emails too (`q=@example.com` finds an organization's people). Fine inside one company;
   on servers whose users come from several organizations, limit it to who manages a project's access, and to users who
   share a project or group with them. [S, behaviour]
+- **`GET /api/v1/config` still tells anonymous callers some of the setup** (it leaves out path mappings, git hosts,
+  annotation sources, pip requirements, the avatar and WebCDE URLs: `SIGNED_IN_ONLY` in `api/api.py`): the image
+  servers' paths, the Sentry DSN and PostHog host (the web app reports from the sign-in page), the server actions
+  admins turned off, `ingest.auth` and whether uploads are on (`qa doctor` reads them without a token). Anonymous
+  visitors of public projects get git links from the projects' data only, so a project without push webhooks nor
+  `project.url` links to gitlab.com for them (webapp `git.js` `default_git_hostname`). [S, behaviour]
 - **Agents' tokens get the batches of every project their service account covers, whatever its role there**
   (agents.py `_covers`: the token's projects and the account's own project, not `authorize`). An owner who makes a
   *viewer* service account and gives it an agent token still lets it receive batch tokens that send results as the
