@@ -80,7 +80,7 @@ services:
 
 The server reads tokens and webhook secrets (including the variables named by `token_env` and `webhook_secret_env`) from its **environment** only, not from the CLI's shared secrets file (`QA_SECRETS`): it may have e.g. a CI token that isn't meant for the server. Other settings can also come from your site package.
 
-The `/api/v1/config` endpoint tells the web app the type, URL and name of each host, never their tokens or their other hostnames. It's public: the web app needs it to build links to the code, and the hosts' URLs are in the projects' `web_url` anyway.
+The `/api/v1/config` endpoint tells the web app the type, URL and name of each host, never their tokens or their other hostnames: the web app needs them to build links to the code. Only signed-in users get them ([what visitors who aren't signed in see](/docs/backend-admin/project-access#what-visitors-who-arent-signed-in-see)): for them, links to the code of projects that don't say where they are hosted (no push webhook, no `project.url` in qaboard.yaml) can be wrong.
 
 If a setting is invalid (e.g. `QABOARD_GIT_HOSTS` is not valid JSON, its file can't be read, or an entry has an unknown key), the server still starts and migrations still run: it logs the error, ignores what's invalid, and **refuses all webhooks** (`503`) until it's fixed, since it can't know which webhook secrets you meant.
 
