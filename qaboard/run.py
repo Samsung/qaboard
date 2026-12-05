@@ -64,7 +64,7 @@ class RunContext:
     # (qaboard/input_collections.py). Set by `qa batch`, that sends them when it creates the run: not in `qa run`.
     collection: str | None = None
     collection_version: int | None = None
-    collection_id: int | None = None
+    collection_id: int | str | None = None
 
     @property
     def rel_input_path(self):

@@ -6,15 +6,16 @@ import { updateSelected } from "../../hooks";
 import { LocalChangesDialogLoader } from "./LocalChangesTag";
 import { changes_sentence, saved_file, short_sha, unpushed_text } from "./localChanges";
 import "./LocalChanges.css";
+import { ref as run_ref, is_ref } from "../../publicIds";
 
 const max_runs_listed = 50;
 // "Show only these runs" sets the filter to their ids: up to this many
 const max_runs_filtered = 100;
-const run_name = output => output.test_input_path || `run ${output.id}`;
+const run_name = output => output.test_input_path || `run ${run_ref(output)}`;
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-// id:(1|2)(?!\d) keeps runs 1 and 2, not 12
-const ids_filter = outputs => `id:(${outputs.map(o => o.id).join('|')})(?!\\d)`;
+// id:(1|2)(?![0-9a-z]) keeps runs 1 and 2, not 12: by their public id when they have one (publicIds.js)
+const ids_filter = outputs => `id:(${outputs.map(run_ref).join('|')})(?![0-9a-z])`;
 const showRuns = outputs => updateSelected({ filter_batch_new: ids_filter(outputs) });
 
 const kind_text = group => group.kind === 'changes'
@@ -31,7 +32,7 @@ const GroupRow = ({ group, ref_batch }) => {
   const unpushed = unpushed_text(changes);
   const viewable = kind === 'changes' || (kind === 'clean' && !!saved_file(changes, 'unpushed'));
   const id = kind === 'changes' ? patch_id(changes) : null;
-  const ids = outputs.every(o => Number.isInteger(Number(o.id)));
+  const ids = outputs.every(o => is_ref(run_ref(o)));
   return <>
     <tr>
       <td>

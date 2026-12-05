@@ -15,6 +15,7 @@ import logging
 import os
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 logger = logging.getLogger(__name__)
 
@@ -81,14 +82,14 @@ def make(path: str | Path) -> bytes | None:
     return None
 
 
-def send(server: str, project: str, input_id: int, path: str | Path, token: str | None = None) -> bool:
+def send(server: str, project: str, input_id: int | str, path: str | Path, token: str | None = None) -> bool:
   """Makes the preview and sends it. False when there is none, or the server didn't take it: never raises."""
   try:
     data = make(path)
     if data is None:
       return False
     from . import http_client
-    answer = http_client.request_json(server, f'inputs/{int(input_id)}/preview', method='PUT', params={"project": project},
+    answer = http_client.request_json(server, f'inputs/{quote(str(input_id), safe="")}/preview', method='PUT', params={"project": project},
                                       data=data, headers={"Content-Type": "image/jpeg"}, token=token, timeout=TIMEOUT)
     logger.debug("preview of %s: %s", path, answer)
     return bool(answer.get('stored'))

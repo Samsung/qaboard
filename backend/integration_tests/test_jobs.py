@@ -1028,7 +1028,7 @@ def test_delete_artifacts(admin, world, storage):
   db_session.expire_all()
   deleted = {c.id: c for c in CiCommit.query.filter(CiCommit.artifacts_deleted.is_(True))}
   assert set(deleted) == {old, gone}
-  assert deleted[old].data['artifacts_deleted']['by'] == f'admin job #{answer["id"]}'
+  assert deleted[old].data['artifacts_deleted']['by'] == f'admin job #{answer["public_id"]}'
   assert deleted[gone].data['artifacts_deleted']['already_gone'] is True
 
   # the reference branch's older commits, when asked (its latest stays)

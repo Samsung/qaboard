@@ -42,7 +42,7 @@ from typing import Any
 from collections.abc import Callable, Mapping, Sequence
 
 from . import attempts, heartbeat, input_previews, local_changes
-from .conventions import run_dir_in_commit, slugify, get_settings, RUN_DIR_VARIABLE, UPLOAD_FIX, UPLOAD_REFUSALS, ci_project
+from .conventions import run_dir_in_commit, slugify, get_settings, is_id, RUN_DIR_VARIABLE, UPLOAD_FIX, UPLOAD_REFUSALS, ci_project
 from .credentials import default_server
 from .metrics import DEFINITIONS_FILE, clean_definition, declared_metrics, read_definitions_file, split_metrics, with_default_direction
 from .payloads import results_payload, serialize_path
@@ -616,7 +616,7 @@ class ActiveRun:
     self.output_dir = output_dir
     self.share = share
     self.server: str | None = server if share else None
-    self.id: int | None = None
+    self.id: int | str | None = None
     # what links use (backend/public_ids.py): None with servers older than it
     self.public_id: str | None = None
     self.is_failed = False
@@ -1286,7 +1286,8 @@ class ActiveRun:
           self._reporter.reported()
           if answer.get('local_changes_level'):
             self._local_changes_level = answer['local_changes_level']
-          if isinstance(answer.get('id'), int):
+          # an integer id, or a public id from servers that hide integer ids
+          if is_id(answer.get('id')):
             learned = self.id is None
             self.id = answer['id']
             self.public_id = answer.get('public_id') or self.public_id
@@ -1359,7 +1360,7 @@ class ActiveRun:
     if not self._uploads_files:
       return True
 
-    def create() -> int | None:
+    def create() -> int | str | None:
       # the server never heard of the run: it has to know it, as running, to take its files
       self._sync()
       return self.id

@@ -38,7 +38,7 @@ from ..audit import audit
 from .. import input_files, input_previews
 from .auth import get_current_user, require_project_access, login_required, ingest_access
 from .files import readable_file
-from ..public_ids import resolves
+from ..public_ids import resolves, ref_of
 from ..models import TestInput
 
 
@@ -618,7 +618,7 @@ def input_file_content(input_id):
   if suffix not in BROWSER_IMAGES:
     return jsonify({
       "error": f"Browsers can't show {suffix or 'these'} files: use the thumbnail.", "reason": "unsupported_format",
-      "thumbnail_url": thumbnail_url(input_id, project_id, 1024),
+      "thumbnail_url": thumbnail_url(ref_of(db_session.get(TestInput, input_id)), project_id, 1024),
     }), 415
   if not Path(path).is_file():
     return jsonify({"error": "The input's file doesn't exist (anymore?).", "reason": "missing_file"}), 404

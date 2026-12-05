@@ -24,7 +24,8 @@ from urllib.parse import quote, unquote
 
 from . import evidence_outputs
 from .evidence_base import (Answer, Api, EvidenceError, TooLarge, DIRECT_IMAGES, EPSILON, MAX_ITEMS, MIN_SIGN_TEST, TEXTS,
-                            code, consistency, extension, format_bytes, format_change, format_number, one_line, verdict, run_ref, reference_ref, RunRef)
+                            code, consistency, extension, format_bytes, format_change, format_number, one_line, verdict, run_ref, reference_ref, RunRef,
+                            is_public_id)
 from .evidence_base import sign_test  # noqa: F401 (imported from here)
 from .results import parse_url, Run, ResultsError, HIDDEN_RUN_TYPES
 
@@ -490,7 +491,9 @@ def log_tail(api: Api, output: Dict[str, Any]) -> Optional[str]:
 def failures(api: Api, selection: Selection, max_groups: int = 8, max_runs: int = 60, excerpt_lines: int = 25) -> Answer:
   outputs = batch_outputs(api, selection.project, selection.commit, selection.label)
   runs = [o for o in outputs.values() if o.get('output_type') not in HIDDEN_RUN_TYPES and not o.get('deleted')]
-  failed = sorted((o for o in runs if o.get('is_failed') and not o.get('is_pending')), key=lambda o: o['id'])
+  # oldest first: by integer id, or when they were created on servers that send public ids only
+  failed = sorted((o for o in runs if o.get('is_failed') and not o.get('is_pending')),
+                  key=lambda o: (o['id'], '') if isinstance(o['id'], int) else (0, o.get('created_date') or ''))
   unfinished = [o for o in runs if o.get('is_pending')]
   commit_page = api.page(selection.project, 'commit', selection.commit, batch=selection.label)
   if not failed:
@@ -658,6 +661,9 @@ def look_at_output(api: Api, run_id: RunRef, path: Optional[str] = None, referen
     run = api.get(f"output/{run_id}")
   except ResultsError as e:
     raise EvidenceError(f"No run {run_id}: {e}") from e
+  # servers that hide integer ids answer the public id of a run asked by its integer id: links filter on it
+  if is_public_id(run.get('id')):
+    run_id = run['id']
   if not run.get('output_dir_url') or run.get('deleted'):
     raise EvidenceError(f"Run {run_id}'s files were deleted.")
   manifest = api.get(f"output/{run_id}/manifest") or {}

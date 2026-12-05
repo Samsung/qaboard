@@ -95,12 +95,24 @@ def test_groups(alice, world):
   batches = alice.get('/api/v1/activity/items?group=batch&scope=all').get_json()
   assert batches["total"] == 3
   first = batches["items"][0]
-  assert (first["key"], first["waiting"], first["running"], first["done"], first["batch_label"], first["nb_users"]) == (ids["tuning"], 1, 2, 1, 'tuning', 2)
+  assert (first["batch_id"], first["waiting"], first["running"], first["done"], first["batch_label"], first["nb_users"]) == (ids["tuning"], 1, 2, 1, 'tuning', 2)
+  # batches are keyed by their public id, which filters take back (and their integer id, from older links)
+  assert first["key"] == first["batch_public_id"] and len(first["key"]) == 16
+  for batch in (first["key"], ids["tuning"]):
+    assert len(alice.get(f'/api/v1/activity/runs?scope=all&batch={batch}').get_json()["runs"]) == 4
+    assert len(alice.get(f'/api/v1/activity/runs?scope=all&group=batch&key={batch}').get_json()["runs"]) == 4
+  # commits by their project and sha
+  commits = alice.get('/api/v1/activity/items?group=commit&scope=all').get_json()["items"]
+  assert all(c["key"] == f'{c["project_id"]}@{c["hexsha"]}' for c in commits)
+  for commit in commits:
+    for key in (commit["key"], commit["ci_commit_id"]):
+      assert len(alice.get(f'/api/v1/activity/runs?scope=all&commit={key}').get_json()["runs"]) == commit["runs"]
+  assert alice.get('/api/v1/activity/runs?scope=all&commit=proj/a@' + 'f' * 40).get_json()["runs"] == []
   assert first["queues"] == ['gpu'] and first["runners"] == ['lsf']
   assert first["run_seconds"] == 1800 and first["wait_seconds"] is not None
   # the run pending for 20 days
   oldest = alice.get('/api/v1/activity/items?group=batch&scope=all&sort=oldest').get_json()["items"][0]
-  assert oldest["key"] == ids["tuning"] and oldest["active_since"] < first["latest"]
+  assert oldest["batch_id"] == ids["tuning"] and oldest["active_since"] < first["latest"]
 
   def keys(**params):
     query = '&'.join(f"{k}={v}" for k, v in params.items())
@@ -113,7 +125,7 @@ def test_groups(alice, world):
   assert keys(group='option', option='project', status='active') == [('', 2), ('isp', 2)]
   assert keys(group='status') == [('running', 3), ('waiting', 1), ('done', 1), ('failed', 1)]
   assert keys(group='project', search='bbbb') == [('proj/b', 1)]
-  assert keys(group='batch', search='tun') == [(ids["tuning"], 4)]
+  assert keys(group='batch', search='tun') == [(first["key"], 4)]
   assert alice.get('/api/v1/activity/items?group=nope').status_code == 400
   assert alice.get('/api/v1/activity/items?group=option').status_code == 400
 

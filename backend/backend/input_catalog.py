@@ -1050,7 +1050,7 @@ def list_input_ids(projects: Sequence[str], filters: InputFilters, sort: str = '
   params = {**query_params(projects, filters), **order_params, "limit": cap + 1}
   rows = rows_of(f"""
     WITH s AS ({scope_sql(projects)})
-    SELECT ti.id
+    SELECT ti.id, ti.public_id
     FROM {SCOPE_INPUTS}
     {where(filters.search() + filters.narrow())}
     ORDER BY {order}
@@ -1058,7 +1058,10 @@ def list_input_ids(projects: Sequence[str], filters: InputFilters, sort: str = '
   """, params)
   if len(rows) > cap:
     return {"ids": [], "total": None, "too_many": True}
-  return {"ids": [int(row['id']) for row in rows], "total": len(rows), "too_many": False}
+  # named like the inputs of the list: by their public id with api.hide_integer_ids (backend/integer_ids.py)
+  from .integer_ids import hidden
+  public = hidden()
+  return {"ids": [row['public_id'] if public and row['public_id'] else int(row['id']) for row in rows], "total": len(rows), "too_many": False}
 
 
 def input_refs_after(projects: Sequence[str], filters: InputFilters, after: int = 0, limit: int = 500) -> List[dict]:
@@ -1365,7 +1368,7 @@ def update_collection(collection_id: int, fields: dict, now: Optional[datetime.d
 
 VERSION_COLUMNS = """
   v.id, v.version, v.created_at, v.notes, v.size,
-  u.id AS created_by_id, u.user_name AS created_by_user_name, u.full_name AS created_by_full_name
+  u.id AS created_by_id, u.public_id AS created_by_public_id, u.user_name AS created_by_user_name, u.full_name AS created_by_full_name
 """
 
 

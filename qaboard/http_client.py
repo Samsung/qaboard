@@ -170,6 +170,9 @@ def _session(keep_cookies: bool | str = True):
     from . import __version__
     session = requests.Session()
     session.headers['User-Agent'] = f"qaboard/{__version__}"
+    # we read ids as integers or public ids alike: servers that hide integer ids answer us (conventions.ID_HEADER)
+    from .conventions import ID_HEADER
+    session.headers[ID_HEADER[0]] = ID_HEADER[1]
     if keep_cookies is not True:
       # cookies of no domain are allowed: none is kept, none is sent
       session.cookies.set_policy(http.cookiejar.DefaultCookiePolicy(allowed_domains=()))

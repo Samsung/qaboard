@@ -238,7 +238,7 @@ const RunActionsMenu = ({ output, project, commit, children }) => {
         }}
       >
         {confirming === 'redo'
-          ? <><p><strong>Redo {name} without its local changes?</strong></p><p>{redo_local_note([output])}</p><p>To run it with them, get its code with <code>qa restore {Number.isInteger(id) ? id : '<run id>'}</code> and run it from there.</p></>
+          ? <><p><strong>Redo {name} without its local changes?</strong></p><p>{redo_local_note([output])}</p><p>To run it with them, get its code with <code>qa restore {run_ref(output) ?? '<run id>'}</code> and run it from there.</p></>
           : confirming === 'delete-files'
           ? <><p><strong>Delete the files of {name}?</strong></p><p>Its metrics are kept.</p></>
           : <><p><strong>Delete {name}?</strong></p><p>Its output files and metrics will be deleted. This can't be undone.</p></>}

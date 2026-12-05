@@ -79,6 +79,20 @@ def ci_project() -> str | None:
   return os.environ.get('QA_PROJECT') or os.environ.get('GITHUB_REPOSITORY') or os.environ.get('CI_PROJECT_PATH') or None
 
 
+# How the server names its rows (runs, inputs, collections...): an integer id, or a public id (16 characters of a-z and
+# 2-7). Servers with api.hide_integer_ids answer with public ids only, `id` included (backend/backend/integer_ids.py):
+# code reads ids as either, never as an int. ID_HEADER says it to the server: older `qa` are refused there.
+PUBLIC_ID = re.compile(r'^[a-z2-7]{16}$')
+ID_HEADER = ('X-QABoard-Ids', 'public')
+
+
+def is_id(value) -> bool:
+  """An id the server gave: an integer id or a public id"""
+  if isinstance(value, bool):
+    return False
+  return isinstance(value, int) or (isinstance(value, str) and PUBLIC_ID.match(value) is not None)
+
+
 class Reason:
   """
   Why the server refuses what clients send: the `reason` of its JSON errors, {"error": <for people>, "reason": <for
@@ -125,6 +139,8 @@ class Reason:
   BATCH_TOKEN_REQUIRED = 'batch_token_required'                # only the batch's own token sends its log
   INVALID_LOG_DIR = 'invalid_log_dir'
   BATCH_TOKEN_LIMITED = 'batch_token_limited'                  # a batch's token only changes its batch (commit + label) of its project
+  # --- api.hide_integer_ids (backend/backend/integer_ids.py) ---
+  CLIENT_OUTDATED = 'client_outdated'                          # 409: this qa reads ids as integers, the server sends public ids: upgrade
 
 
 # Refusals whose fix the server says (`hint`), e.g. whom to ask to create the project: qa shows it as is

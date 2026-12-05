@@ -17,6 +17,10 @@ info:
       tokens**, or use `qa auth token`. In this page, signed-in users are already authenticated by their session.
     - **Errors** are JSON: `{"error": "<what went wrong>", "reason": "<a stable code, when there is one>"}`.
     - Runs are called *outputs* in the API.
+    - **Ids**: objects have an integer `id` and a random `public_id`; paths and bodies take either. Servers with
+      `api.hide_integer_ids` send the public id as `id` (and in `batch_id`, `user_id`...): read ids as strings or
+      integers. Those servers answer 409 `client_outdated` to older `qa` versions, which need integer ids (a
+      `qaboard/<version>` User-Agent without the `X-QABoard-Ids: public` header).
 
     This document covers the endpoints for reading results, adding metrics to runs and starting batches on a commit.
     Others serve the web app and may change. It is written

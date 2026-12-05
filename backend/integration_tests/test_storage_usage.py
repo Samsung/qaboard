@@ -121,10 +121,13 @@ def test_batches_commits_branches(alice, world, storage):
   ids = setup_runs(world, storage)
   batches = alice.get('/api/v1/storage/items?group=batch').get_json()
   assert batches["total"] == 3 and batches["totals"]["bytes"] == 39 * GB
-  assert [(i["key"], i["bytes"], i["runs"], i["milestone"]) for i in batches["items"]] == [
+  assert [(i["batch_id"], i["bytes"], i["runs"], i["milestone"]) for i in batches["items"]] == [
     (ids["big"], 30 * GB, 3, False), (ids["saved"], 5 * GB, 1, True), (ids["elsewhere"], 4 * GB, 2, False)]
   assert batches["items"][2]["folder"] == str(storage / 'users' / 'alice' / 'x')
+  # batches by their public id, commits by their project and sha (backend/public_ids.py)
+  assert all(i["key"] == i["batch_public_id"] and len(i["key"]) == 16 for i in batches["items"])
   commits = alice.get('/api/v1/storage/items?group=commit').get_json()["items"]
+  assert all(c["key"] == f'{c["project_id"]}@{c["hexsha"]}' for c in commits)
   assert [(c["hexsha"][:1], c["bytes"], c["batches"], c["milestones"]) for c in commits] == [('a', 35 * GB, 2, ['saved']), ('b', 4 * GB, 1, [])]
   branches = alice.get('/api/v1/storage/items?group=branch').get_json()["items"]
   assert [b["key"] for b in branches] == [['proj/a', 'feature'], ['proj/b', 'master']]
@@ -138,7 +141,7 @@ def test_batches_commits_branches(alice, world, storage):
   assert oldest[0]["runs"] == 3
   # page
   page = alice.get('/api/v1/storage/items?limit=1&offset=1').get_json()
-  assert page["total"] == 3 and [i["key"] for i in page["items"]] == [ids["saved"]]
+  assert page["total"] == 3 and [i["batch_id"] for i in page["items"]] == [ids["saved"]]
 
 
 def test_folders(alice, world, storage):

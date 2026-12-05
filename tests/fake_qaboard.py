@@ -253,6 +253,25 @@ def pattern(x: int, y: int, w: int, h: int, width: int, height: int, changed: bo
 APP = '<!doctype html><html><head><meta name="qaboard-mcp-app" content="1"></head><body>ui/initialize</body></html>'
 
 
+def without_integer_ids(value):
+  """Like the server with api.hide_integer_ids (backend/integer_ids.py scrub): ids are public ids, every row has one"""
+  if isinstance(value, list):
+    return [without_integer_ids(v) for v in value]
+  if not isinstance(value, dict):
+    return value
+  if value and all(k.isdigit() for k in value) and all(isinstance(v, dict) and str(v.get('id')) == k for k, v in value.items()):
+    value = {v.get('public_id') or public_id(v['id']): v for v in value.values()}
+  scrubbed = {}
+  for key, item in value.items():
+    item = item if key in ('metrics', 'extra_parameters', 'configurations') else without_integer_ids(item)
+    if isinstance(item, int) and not isinstance(item, bool) and (key == 'id' or key.endswith('_id')):
+      item = value.get('public_id' if key == 'id' else key[:-3] + '_public_id') or public_id(item)
+    scrubbed[key] = item
+  if 'public_id' in scrubbed and isinstance(scrubbed.get('id'), str):
+    scrubbed['public_id'] = scrubbed['id']
+  return scrubbed
+
+
 class Handler(BaseHTTPRequestHandler):
   requests_seen: list = []
   signed_in = True
@@ -260,11 +279,18 @@ class Handler(BaseHTTPRequestHandler):
   has_app = True
   # whether the server gives tokens for images (POST output/image/access: servers older than it don't)
   has_image_access = True
+  # api.hide_integer_ids (backend/integer_ids.py): ids are public ids, and older qa are refused
+  hide_integer_ids = False
 
   def log_message(self, *args):
     pass
 
   def answer(self, status, body, content_type='application/json', headers=None):
+    if Handler.hide_integer_ids and not isinstance(body, bytes):
+      # like the server: older qa (without the header) are told to upgrade
+      if self.path.startswith('/api/') and (self.headers.get('User-Agent') or '').startswith('qaboard/') and self.headers.get('X-QABoard-Ids') != 'public':
+        status, body = 409, {'error': 'Upgrade qa', 'reason': 'client_outdated'}
+      body = without_integer_ids(json.loads(json.dumps(body)))
     data = body if isinstance(body, bytes) else json.dumps(body).encode()
     self.send_response(status)
     self.send_header('Content-Type', content_type)
@@ -367,7 +393,7 @@ class Handler(BaseHTTPRequestHandler):
       rest = path[len('/api/v1/output/'):].strip('/')
       ref, _, what = rest.partition('/')
       # the integer or the public id, like the server
-      run = next((o for o in [*NEW_OUTPUTS.values(), *REF_OUTPUTS.values()] if ref in (str(o['id']), o['public_id'])), None)
+      run = next((o for o in [*NEW_OUTPUTS.values(), *REF_OUTPUTS.values()] if ref in (str(o['id']), o['public_id'], public_id(o['id']))), None)
       if not run:
         return self.answer(404, {'error': f"There is no run {ref}, or you can't see it.", 'reason': 'not_found'})
       run_id = run['id']

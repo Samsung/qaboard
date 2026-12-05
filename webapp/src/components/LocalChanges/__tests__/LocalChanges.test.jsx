@@ -243,7 +243,15 @@ describe('LocalChangesView', () => {
     expect(screen.getByText('in2.raw')).toBeInTheDocument();
     expect(screen.getByText('abcdef0')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Show only these 2 runs' }));
-    await waitFor(() => expect(new URLSearchParams(window.location.search).get('filter')).toBe('id:(1|2)(?!\\d)'));
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('filter')).toBe('id:(1|2)(?![0-9a-z])'));
+  });
+
+  it('filters runs by their public ids, from servers that hide integer ids', async () => {
+    const public_run = (id, ...rest) => ({ ...run(1, ...rest), id, public_id: id });
+    const groups = group_local_changes([public_run('aaaaaaaaaaaaaaaa', changes()), public_run('bbbbbbbbbbbbbbbb', changes())]);
+    renderWithProviders(<LocalChangesView groups={groups}/>);
+    fireEvent.click(screen.getByRole('button', { name: 'Show only these 2 runs' }));
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get('filter')).toBe('id:(aaaaaaaaaaaaaaaa|bbbbbbbbbbbbbbbb)(?![0-9a-z])'));
   });
 });
 

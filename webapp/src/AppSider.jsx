@@ -42,6 +42,7 @@ import { tuning_kind } from "./components/tuning/analysis"
 import { has_result_metrics } from "./defaultViews"
 import { has_local_changes_data, local_changes_view, unpushed_commit } from "./components/LocalChanges/localChanges"
 import { useIntegrationStatuses } from "./useIntegrationStatuses"
+import { parse_ref, is_named } from "./publicIds"
 import { repo_url, tree_url, commit_url, commits_url as git_commits_url, default_integrations } from "./git"
 
 // The sidebar's width, also what the page leaves free for it: a CSS variable (App.css), smaller when collapsed.
@@ -702,7 +703,7 @@ const SiderData = ({ project }) => {
   const { list } = useCollections(project);
   const { pinned, favorites } = organize_collections(list, project);
   const shown = [...pinned, ...favorites];
-  const current = selected.route.is_collection && match.params.collection_id ? Number(match.params.collection_id) : null;
+  const current = selected.route.is_collection && match.params.collection_id ? parse_ref(match.params.collection_id) : null;
   const page = { paddingLeft: 24, minHeight: 26, fontSize: 13 };
   const extra = { ...page, paddingLeft: 40 };
   const hidden = shown.length - max_sider_collections;
@@ -747,7 +748,7 @@ const SiderData = ({ project }) => {
       icon={<Icon icon={is_pinned(c) ? 'pin' : 'heart'} size={12} color={is_pinned(c) ? Colors.BLUE5 : Colors.RED5}/>}
       text={pretty_name(c.name)}
       title={`${pretty_name(c.ref ?? c.name)}@${c.latest_version}: ${is_pinned(c) ? 'pinned' : 'your favorite'}. ${c.description ?? ''}`}
-      active={current === c.id}
+      active={is_named(c, current)}
       style={extra}
     />)}
     {hidden > 0 && <NavRouterItem

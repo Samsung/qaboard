@@ -399,12 +399,14 @@ def test_thumbnails_and_files_need_the_project(apis, image, dummy_app, endpoint)
   response.close()
 
 
-def test_files(apis, image, dummy_app):
+def test_files(apis, image, dummy_app, monkeypatch):
   response = call(dummy_app, apis.inputs.input_file_content, 1, url='/api/v1/inputs/1/file?project=a')
   response.direct_passthrough = False
   assert response.status_code == 200 and response.mimetype == 'image/png'
   assert response.get_data() == (image / 'red.png').read_bytes()
   response.close()
+  # the thumbnail's link names the input like links do: its public id, else its integer id (backend/public_ids.py ref_of)
+  monkeypatch.setattr(apis.inputs.db_session, 'get', lambda model, id: SimpleNamespace(id=id, public_id=None))
   response = call(dummy_app, apis.inputs.input_file_content, 2, url='/api/v1/inputs/2/file?project=a')
   assert (response.status_code, response.get_json()['reason']) == (415, 'unsupported_format')
   assert response.get_json()['thumbnail_url'] == '/api/v1/inputs/2/thumbnail?project=a&size=1024'

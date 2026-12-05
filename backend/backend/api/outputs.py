@@ -33,7 +33,7 @@ from ..input_catalog import record_run_in_savepoint, metadata_changed as input_m
 from ..access import invalid_project
 from ..audit import audit, capped, diff
 from .auth import login_required, ingest_access, require_project_access, hidden_refusal
-from ..public_ids import ref_filter
+from ..public_ids import ref_filter, ref_of
 from ..actor import batch_token_limits, output_batch_token_limits, batch_token_refused, is_batch_request, unauthenticated
 
 logger = logging.getLogger(__name__)
@@ -217,7 +217,7 @@ def get_output(output_id):
 
 def run_label(output) -> str:
   """How people recognize a run: its input, and its configuration"""
-  input_path = str(output.test_input.path) if output.test_input is not None else f"run {output.id}"
+  input_path = str(output.test_input.path) if output.test_input is not None else f"run {ref_of(output)}"
   configurations = output.configurations if isinstance(output.configurations, list) else []
   # configurations can be objects: only their names
   names = [c for c in configurations if isinstance(c, str)]

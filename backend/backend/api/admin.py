@@ -13,7 +13,7 @@ from sqlalchemy.orm import selectinload
 from backend import app, db_session
 from ..models import User, Token, AuditEvent
 from ..admins import is_admin, is_env_admin, env_admin_candidates
-from ..audit import audit, diff, serialize as serialize_event
+from ..audit import audit, diff, serialize as serialize_event, with_public_refs
 from .. import settings as settings_lib
 from .. import tokens as tokens_lib
 from .. import usage as usage_lib
@@ -198,6 +198,11 @@ def checklist() -> list:
        "Signed-in users are viewers of public and internal projects" if signed_in_role == 'viewer' else "Everyone signed in can send results and act on every project",
        f"projects.signed_in_role is developer, as before project roles. {owned} project owner grant{'s' if owned != 1 else ''} so far: once projects have owners, set it to viewer, and owners make their teams developers (Project → Access).",
        "Owners make their teams developers in Project → Access. Private projects only follow their members.")
+
+  from .. import integer_ids
+  if integer_ids.hidden() and (missing := integer_ids.rows_without_public_ids()):
+    item('integer_ids', False, 'warning', "Some rows still have no public id: answers send their integer id",
+         f"api.hide_integer_ids is on, but rows of {', '.join(sorted(missing))} have no public id (created before the migration, or by an older server during an upgrade). Start the public_ids job (Admin → Jobs, or `qaboard-admin jobs start public_ids`).")
 
   if is_login_restricted:
     item('restrictions_yaml', True, 'info', "Project restrictions also come from QABOARD_LOGIN_RESTRICTED_YAML",
@@ -482,7 +487,7 @@ def admin_user(user_id):
   return jsonify({
     "user": {**serialize_user(user, counts.get(user.id, 0)), "profile": public_profile(user)},
     "tokens": [tokens_lib.serialize(t) for t in tokens],
-    "audit": [serialize_event(e) for e in events],
+    "audit": with_public_refs([serialize_event(e) for e in events]),
     # the latest, pending or decided
     "access_request": serialize_request(access_request) if access_request else None,
   })
