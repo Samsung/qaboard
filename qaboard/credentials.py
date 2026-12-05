@@ -14,6 +14,9 @@ Requests to a server use the first token found (see `resolve_token`):
     $QABOARD_TOKEN > $QA_TOKEN (alias) > the CI job's OIDC ID token, exchanged > hosts.yaml's sign-in for the server
     > QA_TOKEN in ~/.qaboard/secrets.yaml (legacy, only for the default server)
 
+qa never sends anything to a server you didn't configure or sign in to: when no setting gives the server and DEFAULT_SERVER
+isn't on this machine, every request to it waits for explicit auth (`fallback_credential`), see `check_destination`.
+
 CI without stored secrets: GitHub Actions (with `permissions: id-token: write`) and GitLab CI (with `id_tokens:
 QABOARD_ID_TOKEN`) give jobs an ID token. qa exchanges it once for a short-lived token of the service account that
 trusts the job ($QABOARD_SERVICE_ACCOUNT picks one when several do), and puts it in $QABOARD_TOKEN for the qa
@@ -39,6 +42,7 @@ EXCHANGE_FAILED_ENV = 'QA_CI_TOKEN_EXCHANGE_FAILED'
 CI_TOKEN_SOURCE = 'ci-id-token'
 # Set once qa printed a warning about signing in, so that the runs `qa batch` starts don't repeat it
 WARNING_SHOWN_ENV = 'QA_AUTH_WARNING_SHOWN'
+# The server when nothing says which (default_server). Requests to it need explicit auth unless it's local (may_send_to)
 DEFAULT_SERVER = 'http://localhost:5151'
 # what gives the server when no setting does, but you signed in to one server only (default_server)
 SIGNED_IN_SOURCE = 'your only sign-in (qa auth login)'
@@ -80,11 +84,8 @@ def setting_source(key: str) -> str:
   return key
 
 
-def default_server() -> tuple[str, str | None]:
-  """
-  The URL of the server qa sends results to, and which setting gives it, e.g. "$QABOARD_URL",
-  "QABOARD_HOST from the site package"... None when nothing does and qa uses http://localhost:5151.
-  """
+def configured_server() -> tuple[str, str] | None:
+  """The server a setting gives (QABOARD_HOSTNAME and QABOARD_PORT, QABOARD_HOST, QABOARD_URL), and which setting, else None."""
   protocol = site_config('QABOARD_PROTOCOL', 'http')
   hostname, port, host = site_config('QABOARD_HOSTNAME'), site_config('QABOARD_PORT'), site_config('QABOARD_HOST')
   if hostname and port:
@@ -94,14 +95,136 @@ def default_server() -> tuple[str, str | None]:
   url = site_config('QABOARD_URL')
   if url:
     return url, setting_source('QABOARD_URL')
-  # `qa auth login --server X` says which server people use: without a setting, the only one they signed in to
+  return None
+
+
+def _saved_logins() -> list[tuple[str, dict[str, Any]]]:
   try:
-    logins = saved_logins()
+    return saved_logins()
   except Exception:
-    logins = []
+    return []
+
+
+def default_server() -> tuple[str, str | None]:
+  """
+  The URL of the server qa sends results to, and which setting gives it, e.g. "$QABOARD_URL",
+  "QABOARD_HOST from the site package"... None when nothing does and qa uses DEFAULT_SERVER.
+  """
+  configured = configured_server()
+  if configured:
+    return configured
+  # `qa auth login --server X` says which server people use: without a setting, the only one they signed in to
+  logins = _saved_logins()
   if len(logins) == 1:
     return logins[0][0], SIGNED_IN_SOURCE
   return DEFAULT_SERVER, None
+
+
+def is_local(url: str | None) -> bool:
+  """Whether a server's URL is on this machine: localhost, 127.0.0.1 or ::1."""
+  try:
+    return bool(url) and urlsplit(normalize_url(str(url))).hostname in ('localhost', '127.0.0.1', '::1')
+  except ValueError:
+    return False
+
+
+def ci_exchange_requested() -> bool:
+  """
+  Whether the CI job asked for a QA-Board token for its ID token: GitLab's `id_tokens: {QABOARD_ID_TOKEN: ...}`, or on
+  GitHub Actions $QABOARD_SERVICE_ACCOUNT or $QABOARD_ID_TOKEN_AUDIENCE. GitHub gives an ID token to every job with
+  `id-token: write` (e.g. to deploy): that alone doesn't say the job wants a QA-Board token.
+  """
+  if os.environ.get(ID_TOKEN_ENV, '').strip():
+    return True
+  github = os.environ.get('ACTIONS_ID_TOKEN_REQUEST_URL') and os.environ.get('ACTIONS_ID_TOKEN_REQUEST_TOKEN')
+  hint = os.environ.get('QABOARD_SERVICE_ACCOUNT', '').strip() or os.environ.get('QABOARD_ID_TOKEN_AUDIENCE', '').strip()
+  return bool(github and hint)
+
+
+def fallback_credential() -> str | None:
+  """
+  The explicit auth that lets qa send to DEFAULT_SERVER when no setting names it: a sign-in saved for it (`qa auth
+  login`), $QABOARD_TOKEN or $QA_TOKEN, or a CI ID token qa was asked to exchange (ci_exchange_requested). Where it
+  comes from (as resolve_token says it), else None. Reads no network.
+  An environment token doesn't count when you signed in to other servers only: it's for them.
+  """
+  logins = _saved_logins()
+  if any(same_server(url, DEFAULT_SERVER) for url, _ in logins):
+    return 'hosts.yaml'
+  if _exchanged.get(normalize_url(DEFAULT_SERVER)):
+    return CI_TOKEN_SOURCE
+  if logins:
+    return None
+  for name in ENV_TOKENS:
+    if os.environ.get(name, '').strip():
+      return name
+  if ci_exchange_requested() and not os.environ.get(EXCHANGE_FAILED_ENV):
+    return CI_TOKEN_SOURCE
+  return None
+
+
+def guards_fallback(url: str | None) -> bool:
+  """Whether `url` is the built-in fallback, not on this machine, and no setting names it: then it needs explicit auth."""
+  if not url or not same_server(url, DEFAULT_SERVER) or is_local(DEFAULT_SERVER):
+    return False
+  configured = configured_server()
+  return not (configured and same_server(configured[0], url))
+
+
+def may_send_to(url: str | None) -> bool:
+  """
+  Whether qa may send a request to a server: always, except to a server you didn't configure or sign in to, i.e. the
+  built-in DEFAULT_SERVER when it isn't on this machine, no setting names it, and there is no explicit auth for it
+  (fallback_credential). Requests without a token count too: their URLs name projects and commits.
+  """
+  return not guards_fallback(url) or fallback_credential() is not None
+
+
+NOT_CONFIGURED = "No QA-Board server is configured: qa sent nothing, results stay on this machine."
+NOT_CONFIGURED_HINTS = [
+  "Set QABOARD_URL to your QA-Board server (e.g. https://qaboard.example.com), or install your organization's site package.",
+  "Or sign in to a server with `qa auth login --server <url>`.",
+]
+# Set once qa said it, so that the qa processes it starts don't say it again
+NOT_CONFIGURED_SHOWN_ENV = 'QA_NOT_CONFIGURED_SHOWN'
+
+
+def say_not_configured() -> None:
+  """Says NOT_CONFIGURED and how to fix it, on stderr, once per process and the qa processes it starts."""
+  if os.environ.get(NOT_CONFIGURED_SHOWN_ENV):
+    return
+  os.environ[NOT_CONFIGURED_SHOWN_ENV] = '1'
+  from .ui import warning
+  warning(NOT_CONFIGURED, hint=NOT_CONFIGURED_HINTS)
+
+
+# The class of not_configured_error's exceptions, made with the first one: it subclasses requests' ConnectionError,
+# so that callers handle it like a server they couldn't reach, and importing this module doesn't import requests
+ServerNotConfigured: Any = None
+
+
+def not_configured_error() -> Exception:
+  import requests
+  global ServerNotConfigured
+  if ServerNotConfigured is None:
+    class ServerNotConfigured_(requests.exceptions.ConnectionError):
+      """qa didn't send a request to a server you didn't configure or sign in to (check_destination)."""
+      not_configured = True
+    ServerNotConfigured_.__name__ = ServerNotConfigured_.__qualname__ = 'ServerNotConfigured'
+    ServerNotConfigured = ServerNotConfigured_
+  return ServerNotConfigured(NOT_CONFIGURED)
+
+
+def check_destination(url: str | None) -> None:
+  """
+  The guard before every request to a QA-Board server (http_client.request, api.py, and the callers that use
+  `requests` themselves): when qa may not send to `url` (may_send_to), says why once and raises ServerNotConfigured,
+  a requests.ConnectionError that callers already handle as "not sent".
+  """
+  if may_send_to(url):
+    return
+  say_not_configured()
+  raise not_configured_error()
 
 
 def hosts_path() -> Path:
@@ -214,6 +337,9 @@ def exchange_ci_token(server_url: str) -> str | None:
     return _exchanged[key]
   if os.environ.get(EXCHANGE_FAILED_ENV):
     return None
+  # the job's ID token doesn't go to a server nobody configured, unless the job asked for the exchange
+  if guards_fallback(server_url) and not ci_exchange_requested():
+    return None
   audience = os.environ.get('QABOARD_ID_TOKEN_AUDIENCE', '').strip() or key
   id_token, problem = ci_id_token(audience)
   if not id_token and not problem:
@@ -273,7 +399,8 @@ def resolve_token(server_url: str | None) -> tuple[str | None, str | None]:
     if login and login.get('token'):
       return str(login['token']).strip(), 'hosts.yaml'
   token = str(user_secrets.get('QA_TOKEN') or '').strip()
-  if token and (not server_url or same_server(server_url, default_server()[0])):
+  # (not explicit auth for a built-in default that isn't local: may_send_to)
+  if token and (not server_url or same_server(server_url, default_server()[0])) and not guards_fallback(server_url or default_server()[0]):
     return token, 'secrets.yaml'
   return None, None
 

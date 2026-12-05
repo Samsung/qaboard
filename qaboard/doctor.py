@@ -377,8 +377,13 @@ def check_server(server, verify: Any = True, timeout=TIMEOUT) -> tuple[Check, di
   """
   import requests
   from .credentials import describe_body
+  from .credentials import may_send_to, NOT_CONFIGURED, NOT_CONFIGURED_HINTS
   name = "QA-Board server"
   where = server.described()
+  # qa never sends anything to a server you didn't configure or sign in to, not even this check
+  if not may_send_to(server.url):
+    return Check(name, ERROR, f"{NOT_CONFIGURED} (qa would use {server.url}, but you didn't configure it or sign in to it)",
+                 fix='\n'.join(NOT_CONFIGURED_HINTS)), None
   try:
     r = requests.get(f"{server.api_prefix}/health", verify=verify, timeout=timeout, hooks=LOG_HOOKS)
   except requests.RequestException as e:
@@ -544,6 +549,9 @@ def check_server_sees(server, path: Path, token: str | None, verify: Any = True,
   posix = serialize_path(path)
   url = f"{server.url}/s{quote(posix)}/"
   headers = {'Accept': 'application/json', **({'Authorization': f"Bearer {token}"} if token else {})}
+  from .credentials import may_send_to, NOT_CONFIGURED
+  if not may_send_to(url):
+    return Check(name, SKIPPED, NOT_CONFIGURED)
   try:
     r = requests.get(url, headers=headers, verify=verify, timeout=timeout, hooks=LOG_HOOKS)
   except requests.RequestException as e:
@@ -721,7 +729,8 @@ def check_bucket(server, token: str | None, project: str | None, verify: Any = T
   """
   import requests
   name = "Project's bucket"
-  if not token or not project:
+  from .credentials import may_send_to
+  if not token or not project or not may_send_to(server.url):
     return None
   try:
     r = requests.get(f"{server.api_prefix}/project/storage/destination", params={'project': project},

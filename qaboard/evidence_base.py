@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import quote, urlencode, urlsplit
 
-from .credentials import default_server, same_server, read_hosts, find_login
+from .credentials import default_server, same_server, read_hosts, find_login, check_destination
 from .http_client import CHUNK, REQUEST_TIMEOUT, request_json
 from .results import parse_url, ResultsError, _token_for
 from .site_config import site_config, as_requests_verify
@@ -106,6 +106,7 @@ class Api:
     extra = {'Range': f"bytes=-{tail}"} if tail else ({'Range': f"bytes=0-{max_bytes}"} if max_bytes else {})
     headers = self._headers(extra) if self.is_ours(url) else extra
     try:
+      check_destination(url)
       # streamed: servers that ignore Range send the whole file, we keep no more of it than asked
       with requests.get(url, headers=headers, timeout=REQUEST_TIMEOUT, verify=as_requests_verify(site_config('QABOARD_API_VERIFY')), stream=True) as r:
         if r.status_code == 416:  # an empty file
