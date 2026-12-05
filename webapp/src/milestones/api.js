@@ -1,6 +1,6 @@
 // Milestones: results (a commit's batch, maybe filtered) saved to compare with later.
 // They are saved in the user's account: personal ones are listed only for them, shared ones for everyone on the project.
-// Anyone who can see the project can open a milestone from its link: /<project>/milestone/<id>-<label>
+// Anyone who can see the project can open a milestone from its link: /<project>/milestone/<number>-<label>
 // The API is backend/backend/api/milestones.py
 import { queryOptions } from "@tanstack/react-query";
 import { DateTime } from "luxon";
@@ -37,26 +37,33 @@ export const milestonesQuery = project => queryOptions({
   staleTime: 60 * 1000,
 });
 
-export const milestoneQuery = id => queryOptions({
-  queryKey: ['milestone', id],
-  queryFn: async ({ signal }) => (await http.get(`/api/v1/milestones/${id}`, { signal })).data,
+// `id`: from a link, its number in `project` (else its public id, or integer id from older links)
+export const milestoneQuery = (project, id) => queryOptions({
+  queryKey: ['milestone', project, String(id)],
+  queryFn: async ({ signal }) => (await http.get(`/api/v1/milestones/${id}`, { params: { project }, signal })).data,
   enabled: id !== undefined && id !== null,
   retry: false,
 });
+// How links and `#12` references name a milestone: its number in the project (backend/milestone_numbers.py), else
+// its public id (saved by an older server), else its integer id
+export const link_ref = m => m?.number ?? ref(m);
+// its cached answer, for milestoneQuery
+export const milestone_key = m => ['milestone', m.project, String(link_ref(m))];
 
 
 // Where its results are
 export const results_project = m => m.commit_project ?? m.project;
 
-// e.g. "/acme/vision/milestone/x7kq2m4rtb5vnc3p-best-denoiser" (its public id, else its integer id: links from before
-// public ids, "/acme/vision/milestone/12-best-denoiser", keep working). Only the id matters: renaming keeps its links.
-export const milestone_path = m => `/${path_segment(m.project)}/milestone/${ref(m)}${m.slug ? `-${m.slug}` : ''}`;
+// e.g. "/acme/vision/milestone/12-best-denoiser": its number in the project. Links with its public id, or its global
+// integer id from before numbers (older milestones' number is that id), keep working. Only the number matters:
+// renaming keeps its links.
+export const milestone_path = m => `/${path_segment(m.project)}/milestone/${link_ref(m)}${m.slug ? `-${m.slug}` : ''}`;
 export const milestone_url = m => `${window.location.origin}${milestone_path(m)}`;
-// "x7kq2m4rtb5vnc3p-best-denoiser"
-const milestone_ref = m => `${ref(m)}${m.slug ? `-${m.slug}` : ''}`;
+// "12-best-denoiser". Numbers are those of the page's project: another project's milestone by its public id
+const milestone_ref = (m, project) => `${m.project === project ? link_ref(m) : ref(m)}${m.slug ? `-${m.slug}` : ''}`;
 // A milestone compared with others: /<project>/milestone/12-best-denoiser?vs=14-release-1-0&vs=15-release-1-1
 // `references`: a milestone or a list, the first is the reference shown, the others are stacked after it
-export const comparison_path = (m, references) => `${milestone_path(m)}?${[references].flat().map(r => `vs=${encodeURIComponent(milestone_ref(r))}`).join('&')}`;
+export const comparison_path = (m, references) => `${milestone_path(m)}?${[references].flat().map(r => `vs=${encodeURIComponent(milestone_ref(r, m.project))}`).join('&')}`;
 export const comparison_url = (m, references) => `${window.location.origin}${comparison_path(m, references)}`;
 // "12-best-denoiser" => 12, "x7kq2m4rtb5vnc3p-best-denoiser" => "x7kq2m4rtb5vnc3p"
 export const milestone_id_from_path = name => {

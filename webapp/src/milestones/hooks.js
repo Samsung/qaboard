@@ -8,7 +8,7 @@ import { usePrefsStore } from "../stores/prefs";
 import { toaster } from "../toaster";
 import { track } from "../analytics";
 import {
-  milestonesQuery, no_milestones, index_milestones, milestone_name,
+  milestonesQuery, no_milestones, index_milestones, milestone_name, milestone_key,
   createMilestone, updateMilestone, deleteMilestone, setFavorite, setGroupFavorite, importMilestones,
 } from "./api";
 import { ref } from '../publicIds';
@@ -38,7 +38,7 @@ export const useMilestoneActions = project => {
       const saved = existing ? await updateMilestone(ref(existing), fields) : await createMilestone({ project, ...fields });
       track('milestone_save', { existing: !!existing }, { project_id: project });
       update(list => existing ? list.map(m => m.id === saved.id ? saved : m) : [saved, ...list]);
-      queryClient.setQueryData(['milestone', saved.id], saved);
+      queryClient.setQueryData(milestone_key(saved), saved);
       toaster.show({
         message: existing ? `Saved “${milestone_name(saved)}”` : `Saved the milestone “${milestone_name(saved)}”${saved.shared ? ', shared with the project' : ''}`,
         intent: Intent.SUCCESS, icon: 'star', timeout: 4000,
@@ -54,7 +54,7 @@ export const useMilestoneActions = project => {
     try {
       await deleteMilestone(ref(milestone));
       update(list => list.filter(m => m.id !== milestone.id));
-      queryClient.removeQueries({ queryKey: ['milestone', milestone.id] });
+      queryClient.removeQueries({ queryKey: milestone_key(milestone) });
       toaster.show({ message: `Deleted the milestone “${milestone_name(milestone)}”`, intent: Intent.SUCCESS, timeout: 4000 });
       refresh();
     } catch (error) {
@@ -105,7 +105,7 @@ export const useMilestoneActions = project => {
     const is_favorite = !milestone.is_favorite;
     const set = value => {
       update(list => list.some(m => m.id === milestone.id) ? list.map(m => m.id === milestone.id ? { ...m, is_favorite: value } : m) : [...list, { ...milestone, is_favorite: value }]);
-      queryClient.setQueryData(['milestone', milestone.id], m => m ? { ...m, is_favorite: value } : m);
+      queryClient.setQueryData(milestone_key(milestone), m => m ? { ...m, is_favorite: value } : m);
     };
     set(is_favorite);
     try {

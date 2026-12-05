@@ -58,13 +58,12 @@ and a filter. They're shared with everyone on the project, or private. See
 
 For integrators:
 - **Gate on a release:** `qa gate --reference kd-1.2`, or `gate.reference: kd-1.2` in *qaboard.yaml*, compares with a
-  shared milestone, by its name (see [Quality gate](/docs/quality-gate#set-the-rules)). `#x7kq2m4rtb5vnc3p` names the
-  milestone whose link is `/<project>/milestone/x7kq2m4rtb5vnc3p-...`, shared or not (older links have a number,
-  `#12` works too).
+  shared milestone, by its name (see [Quality gate](/docs/quality-gate#set-the-rules)). `#12` names the
+  milestone whose link is `/<project>/milestone/12-...`, shared or not: its number in the project.
 - **Read them from scripts:** `GET /api/v1/milestones?project=<project>` lists the shared milestones (and yours, with
   your [API token](/docs/http-api#authentication)): each with its `label`, `group`, `notes`, `commit`, `batch` and
-  `filter`.
-- **Link to them:** each milestone has a link, `/<project>/milestone/<id>-<name>`, that anyone who can see the
+  `filter`, and its `number` in the project. `GET /api/v1/milestones/<number>?project=<project>` reads one.
+- **Link to them:** each milestone has a link, `/<project>/milestone/<number>-<name>`, that anyone who can see the
   project can open. Renaming a milestone keeps its link.
 - **Keep their results:** the [cleanup of old results](/docs/storage/deleting-old-data) keeps the batches that are
   milestones, and the web app won't delete all their runs.

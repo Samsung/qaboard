@@ -3258,8 +3258,14 @@ components:
         public_id:
           type: [string, "null"]
           description: >-
-            What links and clients use to name it: random, unlike `id`. Null for rows from before public ids, until
-            an admin gives them one (the `public_ids` job). Endpoints take either.
+            Random, unlike `id`. Null for rows from before public ids, until an admin gives them one (the `public_ids`
+            job). Endpoints take either.
+        number:
+          type: [integer, "null"]
+          description: >-
+            Its number in the project, what links (`/<project>/milestone/<number>-<slug>`) and `#<number>` references
+            use: `GET /milestones/<number>?project=<project>`. Older milestones' number is their `id`. Null for
+            milestones an older server saved, until the next one saved in the project.
         project: {type: string}
         label: {type: string}
         group: {type: string}

@@ -100,6 +100,9 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   - **Rows from before public ids** keep their integer id in links and answers until an admin runs the `public_ids`
     job; rows created by older servers while it runs need it again (it says how many are left, per table, and
     Admin → Overview warns with `api.hide_integer_ids` on). [S]
+  - **Milestone numbers are max + 1** in their project: deleting the latest milestone gives its number to the next
+    one saved, and its old links then open that one. A counter per project would keep them, in a column of
+    `projects`. Numbers also tell project members how many milestones the project had, personal ones included. [S]
   - **Integer ids of tables without public ids**, even with `api.hide_integer_ids`: the ids of a job's errors
     (Admin → Jobs) and the admins' own tables (storage scans and locations, OAuth apps, job schedules, group rules).
     Only admins see them, and they see counts anyway. [S, API]

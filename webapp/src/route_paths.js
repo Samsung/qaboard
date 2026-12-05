@@ -13,7 +13,7 @@ export const route_paths = {
   trends: "/:project_id+/trends",
   history_branch: "/:project_id+/history/:name+",
   history: "/:project_id+/history",
-  // links to milestones: /<project>/milestone/<id>-<label>
+  // links to milestones: /<project>/milestone/<number>-<label>
   milestone: "/:project_id+/milestone/:name+",
   // the project's Admin pages, next to Access: /<project>/admin/gate (docs/rfcs/project-admin.md),
   // /<project>/admin/storage (the bucket its uploaded runs' big files go to),

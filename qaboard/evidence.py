@@ -1089,8 +1089,9 @@ def find_results(api: Api, project: Optional[str] = None, branch: Optional[str] 
     milestones = api.get('milestones', {'project': project}) or []
     if isinstance(milestones, dict):
       milestones = milestones.get('milestones') or list(milestones.values())
-    # compare finds shared milestones by their label, the others by #<id>
-    names = [m.get('label') if m.get('shared', True) else f"#{m.get('public_id') or m.get('id')}" for m in milestones if isinstance(m, dict) and (m.get('label') or m.get('id'))][:10]
+    # compare finds shared milestones by their label, the others by #<number> (their number in the project, from
+    # their link; older servers: their public id or id)
+    names = [m.get('label') if m.get('shared', True) else f"#{m.get('number') or m.get('public_id') or m.get('id')}" for m in milestones if isinstance(m, dict) and (m.get('label') or m.get('id'))][:10]
     if names:
       lines.append(f"Milestones (usable as `reference`): {', '.join(code(n) for n in names)}")
   except ResultsError:

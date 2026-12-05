@@ -1,0 +1,111 @@
+"""
+Milestones' numbers in their project (backend/milestone_numbers.py): links and `#12` references name milestones by
+them. Public ids and integer ids still find them. Migration: test_migrations.py.
+"""
+import threading
+
+from .test_access import ingest, team, PROJECT, SHA  # noqa: F401 (fixture)
+
+OTHER = 'group/other'
+
+
+def save(client, project=PROJECT, **fields):
+  answer = client.post('/api/v1/milestones', json={"project": project, "commit": SHA, "label": "v", "shared": True, **fields})
+  assert answer.status_code == 201, answer.get_json()
+  return answer.get_json()
+
+
+def sql(statement, **params):
+  from sqlalchemy import text
+  from backend.database import engine
+  with engine.begin() as connection:
+    result = connection.execute(text(statement), params)
+    return result.fetchall() if result.returns_rows else None
+
+
+def test_numbers_count_in_each_project(team):
+  bob, alice = team['bob'], team['alice']
+  assert ingest(team['root'], project=OTHER).status_code == 200
+  first, personal, third = save(bob), save(bob, shared=False), save(alice)
+  # shared and personal milestones share the numbering
+  assert [m["number"] for m in (first, personal, third)] == [1, 2, 3]
+  assert save(team['root'], project=OTHER)["number"] == 1
+  # max + 1: deleting the latest milestone gives its number again (docs/warts.md); others' are never given again
+  assert bob.delete(f'/api/v1/milestones/{first["public_id"]}').get_json()["number"] == 1
+  assert save(alice)["number"] == 4
+
+
+def test_numbers_public_ids_and_integer_ids_find_milestones(team):
+  bob, carol = team['bob'], team['carol']
+  assert ingest(team['root'], project=OTHER).status_code == 200
+  save(team['root'], project=OTHER)
+  milestone = save(bob, label="best")
+  number, public_id, id = milestone["number"], milestone["public_id"], milestone["id"]
+  # links: /<project>/milestone/<number>-<slug>
+  for path in (f'{number}?project={PROJECT}', public_id, f'{public_id}?project={PROJECT}', str(id), f'{id}?project={PROJECT}'):
+    response = carol.get(f'/api/v1/milestones/{path}')
+    assert response.status_code == 200 and response.get_json()["public_id"] == public_id, path
+  # a number of another project isn't this one
+  assert carol.get(f'/api/v1/milestones/{number}?project={OTHER}').get_json()["public_id"] != public_id
+  # edits and favorites too
+  assert bob.post(f'/api/v1/milestones/{number}?project={PROJECT}', json={"notes": "n"}).get_json()["notes"] == "n"
+  assert bob.put(f'/api/v1/milestones/{number}/favorite?project={PROJECT}').get_json()["number"] == number
+  # can't see the project: like a milestone that doesn't exist
+  hidden = team['dave'].get(f'/api/v1/milestones/{number}?project={PROJECT}')
+  missing = team['dave'].get(f'/api/v1/milestones/999?project={PROJECT}')
+  assert hidden.status_code == missing.status_code == 404
+
+
+def test_references_by_number(team):
+  bob = team['bob']
+  save(bob, label="first")
+  personal = save(bob, label="mine", shared=False)
+  for reference in (f'#{personal["number"]}', f'#{personal["public_id"]}', f'#{personal["id"]}'):
+    answer = bob.get(f'/api/v1/commit/{SHA}/compare', query_string={"project": PROJECT, "reference": reference})
+    assert answer.status_code == 200, answer.get_json()
+    assert answer.get_json()["reference"]["type"] == "milestone", reference
+    assert answer.get_json()["reference"]["milestone"] == "mine"
+
+
+def test_milestones_saved_at_once_get_different_numbers(team, make_client):
+  """Each waits for the others' transactions (an advisory lock per project): never the same number twice"""
+  from .conftest import login
+  clients = [login(make_client(), 'bob') for _ in range(8)]
+  barrier, answers = threading.Barrier(len(clients)), []
+  def create(client):
+    from backend.database import db_session
+    barrier.wait()
+    try:
+      answers.append(client.post('/api/v1/milestones', json={"project": PROJECT, "commit": SHA, "label": "same time", "shared": True}))
+    finally:
+      db_session.remove()
+  threads = [threading.Thread(target=create, args=(c,)) for c in clients]
+  for t in threads:
+    t.start()
+  for t in threads:
+    t.join(timeout=60)
+  assert [a.status_code for a in answers] == [201] * len(clients), [a.get_json() for a in answers]
+  assert sorted(a.get_json()["number"] for a in answers) == list(range(1, len(clients) + 1))
+
+
+def test_milestones_an_older_server_saved_get_a_number(team):
+  """During a rolling deploy, an older server saves milestones without a number: the next one saved numbers them"""
+  bob = team['bob']
+  first = save(bob)
+  sql("UPDATE milestones SET number = NULL WHERE id = :id", id=first["id"])
+  older = bob.get(f'/api/v1/milestones/{first["public_id"]}').get_json()
+  assert older["number"] is None
+  later = save(bob)
+  numbered = bob.get(f'/api/v1/milestones/{first["public_id"]}').get_json()["number"]
+  # its id when no milestone of the project has it as number, like the migration gives older milestones
+  assert (numbered, later["number"]) == (first["id"], first["id"] + 1)
+
+
+def test_numbers_stay_when_integer_ids_are_hidden(team, monkeypatch):
+  """api.hide_integer_ids replaces integer ids (backend/integer_ids.py), not numbers: links use them"""
+  monkeypatch.setenv('QABOARD_HIDE_INTEGER_IDS', '1')
+  milestone = save(team['bob'])
+  assert milestone["id"] == milestone["public_id"] and milestone["number"] == 1
+  listed = team['carol'].get(f'/api/v1/milestones?project={PROJECT}').get_json()["milestones"]
+  assert [(m["id"], m["number"]) for m in listed] == [(milestone["public_id"], 1)]
+  assert team['carol'].get(f'/api/v1/milestones/1?project={PROJECT}').get_json()["public_id"] == milestone["public_id"]

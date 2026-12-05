@@ -3,8 +3,8 @@ Milestones: results saved to compare with later. See models/Milestone.py, and ba
 
 GET    /api/v1/milestones?project=     the milestones the user sees: shared ones, and their own
 POST   /api/v1/milestones              save a milestone
-GET    /api/v1/milestones/<id>         one milestone, e.g. to open its link. <id>: its public id, or integer id
-                                       (backend/public_ids.py)
+GET    /api/v1/milestones/<id>?project=  one milestone, e.g. to open its link. <id>: with `project`, its number in
+                                       the project (backend/milestone_numbers.py); its public id; else its integer id
 POST   /api/v1/milestones/<id>         edit it (its owner)
 DELETE /api/v1/milestones/<id>         delete it (its owner)
 PUT    /api/v1/milestones/<id>/favorite, DELETE: add to / remove from the user's favorites
@@ -19,7 +19,7 @@ from backend import app, db_session
 from backend.models import Project, Milestone, MilestoneFavorite, MilestoneGroupFavorite, CiCommit, Batch, Output, TestInput
 from backend.milestones import summarize_runs, normalize_group, clean_fields, from_legacy, same_results, can_edit, serialize
 from backend.audit import audit, capped, diff
-from backend.public_ids import find, ref_of
+from backend.milestone_numbers import find, next_number, link_ref
 from .auth import get_current_user, require_project_access, is_authorized_user, login_required, forbidden_project, hidden_refusal
 
 logger = logging.getLogger(__name__)
@@ -47,7 +47,7 @@ def audited_fields(milestone) -> dict:
 
 
 def audit_milestone(action, milestone, **kwargs):
-  audit(action, 'milestone', milestone.id, capped(milestone.label or f"#{ref_of(milestone)}"), project_id=milestone.project_id, **kwargs)
+  audit(action, 'milestone', milestone.id, capped(milestone.label or f"#{link_ref(milestone)}"), project_id=milestone.project_id, **kwargs)
 
 
 def login_error():
@@ -66,7 +66,7 @@ def favorite_ids(user_id, milestone_ids=None):
 def get_milestone(milestone_id):
   """The milestone, or an error response. Anyone who can see its project can see it: links work."""
   user_info, user_id = current_user_info()
-  milestone = find(Milestone, milestone_id)
+  milestone = find(milestone_id, request.args.get('project'))
   # who can't see its project gets the same answer as for milestones that don't exist
   not_found = (jsonify({"error": "This milestone doesn't exist, or you can't see it: it may have been deleted.", "reason": "not_found"}), 404)
   if milestone is None:
@@ -183,6 +183,8 @@ def create_milestone():
   milestone = Milestone(project_id=project_id, user_id=user_id, data={}, **fields)
   set_commit_info(milestone, commit_info)
   try_compute_runs(milestone)
+  # last: it waits for other milestones saved in the project at the same time
+  milestone.number = next_number(db_session, project_id)
   db_session.add(milestone)
   # its id
   db_session.flush()
@@ -220,7 +222,7 @@ def edit_milestone(milestone_id):
 
   if request.method == 'DELETE':
     audit_milestone('milestone.delete', milestone, meta=capped({**audited_fields(milestone), "owner_id": milestone.user_id}))
-    ids = {"id": milestone.id, "public_id": milestone.public_id}
+    ids = {"id": milestone.id, "public_id": milestone.public_id, "number": milestone.number}
     db_session.delete(milestone)
     db_session.commit()
     return jsonify({"status": "OK", **ids})
@@ -266,7 +268,7 @@ def favorite_milestone(milestone_id):
   if request.method == 'DELETE' and favorite is not None:
     db_session.delete(favorite)
   db_session.commit()
-  return jsonify({"id": milestone.id, "public_id": milestone.public_id, "is_favorite": request.method == 'PUT'})
+  return jsonify({"id": milestone.id, "public_id": milestone.public_id, "number": milestone.number, "is_favorite": request.method == 'PUT'})
 
 
 # POST: some proxies drop the body of DELETE requests
@@ -347,7 +349,9 @@ def import_milestones():
       if any(same_results(fields, e) for e in existing):
         continue
       existing.append(fields)
-      db_session.add(Milestone(user_id=user_id, shared=False, **fields))
+      db_session.add(Milestone(user_id=user_id, shared=False, number=next_number(db_session, project_id), **fields))
+      # the next number sees it
+      db_session.flush()
       imported += 1
       imported_here.append(fields.get('label') or fields.get('commit_hexsha'))
     if imported_here:

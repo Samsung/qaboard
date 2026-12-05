@@ -1572,7 +1572,7 @@ def run_gate(gate: GateConfig, project: str, commit: str, fetch: Callable[[str],
 
 
 @click.command()
-@click.option('--reference', help="Compare with this branch, milestone (its name, or #<id> from its link) or commit. Default: gate.reference in qaboard.yaml, else project.reference_branch.")
+@click.option('--reference', help="Compare with this branch, milestone (its name, or #<number> from its link) or commit. Default: gate.reference in qaboard.yaml, else project.reference_branch.")
 @click.option('--label', 'labels', multiple=True, help="The label of the results to check, as `qa --label` sets it (repeat for several). Default: gate.labels, else the CI's (default).")
 @click.option('--batch', '-b', 'batches', multiple=True, help="Same as --label, its older name.")
 @click.option('--reference-label', help="The label of the reference's results, when it differs, e.g. `default` (the CI's). Default: the same label.")

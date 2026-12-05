@@ -409,3 +409,31 @@ def test_public_ids_of_batches_users_and_the_rest(alembic, make_user):
   from sqlalchemy.exc import IntegrityError
   with pytest.raises(IntegrityError):
     sql("UPDATE users SET public_id = 'abcdefghijklmnop' WHERE user_name = 'newer'")
+
+
+def test_milestones_get_numbers(alembic, make_user):
+  """d5a7c9e1f3b4: milestones' numbers in their project, their id for older ones (their links keep working)"""
+  def index_is_valid():
+    return sql("SELECT pg_index.indisvalid, pg_index.indisunique FROM pg_index JOIN pg_class ON pg_class.oid = pg_index.indexrelid "
+               "WHERE pg_class.relname = 'ix_milestones_project_number'")
+  alembic('downgrade', 'c8e2a4f6b1d3')
+  assert index_is_valid() == []
+  assert not sql("SELECT 1 FROM information_schema.columns WHERE table_name = 'milestones' AND column_name = 'number'")
+  for project in ('a/one', 'a/two'):
+    sql("INSERT INTO projects (id, data) VALUES (:id, '{}')", id=project)
+  for project in ('a/one', 'a/two', 'a/one'):
+    sql("INSERT INTO milestones (project_id, label, commit_hexsha, data, created_at, updated_at) VALUES (:p, 'm', 'abc', '{}', now(), now())", p=project)
+  alembic('upgrade', 'head')
+  rows = sql("SELECT id, number FROM milestones ORDER BY id")
+  assert len(rows) == 3 and all(number == id for id, number in rows)
+  assert index_is_valid() == [(True, True)]
+  # down and up again (a rollback, then the deploy again)
+  alembic('downgrade', 'c8e2a4f6b1d3')
+  alembic('upgrade', 'head')
+  assert sql("SELECT id, number FROM milestones ORDER BY id") == rows and index_is_valid() == [(True, True)]
+  # unique in a project
+  from sqlalchemy.exc import IntegrityError
+  first, _, third = rows
+  with pytest.raises(IntegrityError):
+    sql("UPDATE milestones SET number = :number WHERE id = :id", number=first[1], id=third[0])
+  sql("DELETE FROM milestones")
