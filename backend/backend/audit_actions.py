@@ -174,6 +174,7 @@ ACTIONS = {
   'setting.update': Action("Changed a setting", 'settings'),
   'setting.import_env': Action("Saved a setting from the environment", 'settings'),
   'setting.test_email': Action("Sent a test email", 'settings'),
+  'setting.test_notification': Action("Sent a test notification", 'settings'),
   'encryption.rotate': Action("Re-encrypted the stored secrets", 'settings'),
   'encryption.show_key': Action("Printed the encryption key", 'settings'),
   # Audit log

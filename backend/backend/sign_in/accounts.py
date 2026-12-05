@@ -21,6 +21,8 @@ def finish(user, provider_id: str, subject: Optional[str] = None, email: Optiona
   identities.record(user, provider_id, subject or user.user_name, email=email or user.email, claims=claims, refresh_token=refresh_token)
   if user.status == 'pending':
     request_access(user)
+  # the notification auth.first_login (backend/notifications/events.py)
+  first_login = user.last_login_at is None
   user.last_login_at = utcnow()
   # groups whose rules match this sign-in's claims (backend/access/groups.py)
   from ..access.groups import sync as sync_groups
@@ -35,6 +37,7 @@ def finish(user, provider_id: str, subject: Optional[str] = None, email: Optiona
     groups = None
   audit('auth.login', 'user', user.id, user.user_name, user=user, meta={
     "provider": provider_id, **({"pending": True} if user.status == 'pending' else {}),
+    **({"first_login": True} if first_login else {}),
     **({"groups": groups} if groups else {}), **meta,
   })
   sessions.start(user, provider_id)

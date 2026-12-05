@@ -1,0 +1,66 @@
+---
+id: notifications
+sidebar_label: Notifications
+title: Notifications
+description: "Get told when a project is created, someone signs up or signs in for the first time, or anything else the audit log records: by email, Telegram, or a webhook (Slack, Mattermost, Teams...)."
+---
+Admins can be told when things happen on the server: a new project, a new user, someone's first sign-in. Each
+**rule** picks events and a channel: email, Telegram, or a webhook.
+
+One rule is there by default, **Requests for the admins**: it emails the admins when someone asks them for access
+(with the `approval` or `domains` [access policy](/docs/backend-admin/sign-in)) or for more storage. Change its
+recipients, send it to a chat instead, or disable it. Requests that a project's owners decide (access to a project,
+more storage for a member) are emailed to them, not through rules.
+
+## Add a rule
+Open **Admin → Settings → Notifications**, and **Add a notification**:
+- **Events**: pick them by what happened (*Created a project*, *Signed up*, *Signed in for the first time*...), or
+  type a pattern: `*` matches anything, e.g. `project.*`.
+- **Send by**, and the fields of that channel:
+  - **email**: **To**: *All admins*, users (type their name to find them), or any email address. One email each.
+    Needs the [SMTP server](/docs/deploy#emails): without it, emails are skipped with a warning in the logs.
+  - **telegram**: the **Chat ids** (groups' ids start with `-100`), and the **Bot token** from @BotFather. Add the
+    bot to the group first.
+  - **webhook**: the **URL**, and a **Bearer token**, if it needs one: sent as `Authorization: Bearer <token>`.
+    The URL is a secret, encrypted like the tokens: incoming webhooks' URLs are credentials.
+
+**Send a test** in the dialog, before you save, or with <code>➤</code> on a rule's line: it sends the latest event
+the rule matches now (or a made-up one), and shows what went wrong if it can't.
+
+Or set `QABOARD_NOTIFICATIONS` in the server's environment, as a JSON list:
+```bash
+QABOARD_NOTIFICATIONS='[{"name": "New projects", "events": ["project.create"], "channel": "email", "emails": ["admins"]}]'
+```
+Telegram rules have `chat_ids` and `bot_token`, webhooks `url` and `bearer_token`.
+
+## Events
+Every action of the [audit log](/docs/backend-admin/audit-log), named like `category.verb`: the server refuses names
+that match none. The useful ones:
+
+| Event | When |
+|---|---|
+| `project.create` | A project is created |
+| `auth.signup` | Someone creates a local account |
+| `user.create` | An account is created: at a first sign-in with LDAP, SAML or OpenID Connect, or by an admin |
+| `auth.first_login` | Someone signs in for the first time |
+| `access_request.create` | Someone asks for access, to the server or to a project |
+| `access_request.to_admins` | Someone asks the admins for access to the server, or adds a message to their request |
+| `quota_request.to_admins` | Someone asks the admins for more storage |
+
+<details>
+<summary>What webhooks receive</summary>
+
+A `POST` with a JSON body: `text` (what Slack, Mattermost and Teams' incoming webhooks show), `event` (e.g.
+`auth.first_login`), `label` (*Signed in for the first time*), and `audit`, the audit event: who, what, the project,
+its details. Tests also have `"test": true`.
+</details>
+
+## Upgrading: the access requests webhook
+The `auth.access_request_webhook` setting became a webhook rule, **Access requests webhook**, with the same URL.
+`QABOARD_ACCESS_REQUEST_WEBHOOK` still works, as a rule you don't see in the list, but it's deprecated: Admin →
+Settings warns while it's set. Add a webhook rule instead, then remove the variable.
+
+## When it fails
+Notifications are sent right after the change is saved, in the background: they never slow down or fail what people do.
+They are not retried: a notification that can't be sent (SMTP server down, wrong bot token, webhook answering an
+error) is logged as an error in the backend's [logs](/docs/backend-admin/logs), with what went wrong.

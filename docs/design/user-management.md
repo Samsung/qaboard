@@ -814,8 +814,9 @@ the sign-in audit event, never used for access (M3 decides with group rules).
 - **`access_requests(id, user_id, kind, message, status, decided_by, decided_at, created_at)`**, kind `instance` in M2.
   Approving or denying a user, from the panel or the API, decides their request. The requester gets an email, if
   email is set up.
-- **Notifications**: admins get an email (`notifications/mail.py`, when SMTP is configured), and a POST to
-  `auth.access_request_webhook` (Slack/Teams/Mattermost incoming webhooks: `{"text": ...}`). The admin panel shows a
+- **Notifications**: through the notification rules (`notifications/events.py`, `notifications.rules`): the event
+  `access_request.to_admins`, emailed to the admins by the default rule (`auth.access_request_webhook` became a
+  webhook rule). The admin panel shows a
   badge with the pending count.
 
 ### C.5 Sign-in page and errors

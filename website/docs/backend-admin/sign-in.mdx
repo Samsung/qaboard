@@ -202,9 +202,8 @@ downloads a picture URL again at most once a day.
 - `approval`: everyone waits for an admin.
 
 Users who wait can sign in, and see a page saying so, where they write why they need access. Admins get an email
-(when [QA-Board sends emails](/docs/deploy#emails)), and a message on `auth.access_request_webhook` if you set it: a
-Slack, Teams or Mattermost incoming webhook (QA-Board posts `{"text": "..."}`; the panel and the audit log only show
-its host, since its URL is a credential). Admins approve or deny them in
+(when [QA-Board sends emails](/docs/deploy#emails)), with the default [notification](/docs/backend-admin/notifications)
+rule: change it there to tell a Slack, Teams or Mattermost channel, or Telegram. Admins approve or deny them in
 **Admin → Users**; users get an email either way.
 
 The policy applies to new accounts. To stop someone who already has one, disable them in **Admin → Users**.

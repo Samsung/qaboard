@@ -146,8 +146,8 @@ def my_access_request():
   message = body.get('message')
   if not isinstance(message, str) or not message.strip():
     return jsonify({"error": "Say why you need access, e.g. your team and your projects."}), 400
+  # audited there: the admins are told
   request_row = request_access(user, message.strip())
-  audit('access_request.update', 'user', user.id, user.user_name, user=user)
   db_session.commit()
   return jsonify(serialize_request(request_row))
 
