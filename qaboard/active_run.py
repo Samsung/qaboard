@@ -42,10 +42,11 @@ from typing import Any
 from collections.abc import Callable, Mapping, Sequence
 
 from . import attempts, heartbeat, input_previews, local_changes
-from .conventions import run_dir_in_commit, slugify, get_settings, RUN_DIR_VARIABLE, UPLOAD_FIX, UPLOAD_REFUSALS, ci_project
+from .conventions import run_dir_in_commit, slugify, get_settings, RUN_DIR_VARIABLE, UPLOAD_FIX, UPLOAD_REFUSALS, ci_project, Reason
 from .credentials import default_server
 from .metrics import DEFINITIONS_FILE, clean_definition, declared_metrics, read_definitions_file, split_metrics, with_default_direction
 from .payloads import results_payload, serialize_path
+from .public_ids import new_public_id, is_public_id
 from .http_client import FINAL_RETRY_DELAYS
 from .results import ResultsError, Run, _request, _script_source
 from .series import Point, SeriesWriter, as_number, flatten, read_series
@@ -617,8 +618,11 @@ class ActiveRun:
     self.share = share
     self.server: str | None = server if share else None
     self.id: int | None = None
-    # what links use (backend/public_ids.py): None with servers older than it
+    # what links use (qaboard/public_ids.py), as the server answered: None until it does, and with servers older than it
     self.public_id: str | None = None
+    # the one we chose for the run before the server knows it: sent until it answers. A new run takes it, a run it
+    # knew (done again on the same commit, batch and input) keeps its own. None if the server refused it
+    self._chosen_public_id: str | None = new_public_id()
     self.is_failed = False
     self.error: str | None = None
     # once finished: whether the server has the run's results, and its files if it sends them. None before, and when not shared
@@ -1256,6 +1260,7 @@ class ActiveRun:
       **({'batch': self._batch_name} if self._batch_name else {}),
       # the server keeps the files a resumed run sent before
       **({'keep_previous': True} if self._resume and self._uploads_files else {}),
+      'public_id': self.public_id or self._chosen_public_id,
     }, is_ci=setup.is_ci, run_context=setup.run_context, commit_id=self.commit, commit=_jsonable(setup.commit_data),
        # without a qaboard.yaml we send no configuration: the project keeps the one it has
        config=setup.config if setup.has_qaboard_yaml else None, metrics_file=_jsonable(setup.metrics_file),
@@ -1281,15 +1286,24 @@ class ActiveRun:
         if self.id is None or final:
           # creates the run, or says how it ended: everything, like `qa run` does
           # how it ended is lost if this fails: tried longer (idempotent, the server only empties a run's folder when it starts)
-          answer = _request(self.server, 'output/', method='POST', json=self._payload(final), token=self._token, timeout=TIMEOUT,
-                            retries=FINAL_RETRY_DELAYS if final else ())
+          try:
+            answer = _request(self.server, 'output/', method='POST', json=self._payload(final), token=self._token, timeout=TIMEOUT,
+                              retries=FINAL_RETRY_DELAYS if final else ())
+          except ResultsError as e:
+            if e.reason != Reason.INVALID_PUBLIC_ID or not self._chosen_public_id:
+              raise
+            # the server doesn't take the public id we chose: it chooses one
+            self._chosen_public_id = None
+            answer = _request(self.server, 'output/', method='POST', json=self._payload(final), token=self._token, timeout=TIMEOUT,
+                              retries=FINAL_RETRY_DELAYS if final else ())
           self._reporter.reported()
           if answer.get('local_changes_level'):
             self._local_changes_level = answer['local_changes_level']
           if isinstance(answer.get('id'), int):
             learned = self.id is None
             self.id = answer['id']
-            self.public_id = answer.get('public_id') or self.public_id
+            # the server's: ours for a new run, its own for a run it knew, none from servers older than public ids
+            self.public_id = answer['public_id'] if is_public_id(answer.get('public_id')) else None
             if not self._finished:
               # once the server knows the run: a thread sends its log and series as it goes
               self._reporter.start(self.id)

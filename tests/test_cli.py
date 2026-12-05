@@ -586,6 +586,35 @@ class TestQaCli(unittest.TestCase):
     assert result.exit_code == 0, result.output
     assert sent and all(s == {} for s in sent), sent
 
+  def test_runs_choose_their_public_id(self):
+    """`qa run` chooses the run's public id before the server knows the run, then uses the one the server answered"""
+    import re
+    import sys
+    import tempfile
+    from unittest import mock
+    from qaboard.public_ids import is_public_id
+    for answered in ['answeredpublicid', 'chosen', None]:
+      with self.subTest(answered=answered):
+        sent = []
+        def notify(**kwargs):
+          sent.append(kwargs.get('public_id'))
+          # a new run takes ours; a run the server knew keeps its own; servers older than public ids answer none
+          public_id = sent[0] if answered == 'chosen' else answered
+          return {'id': 7, **({'public_id': public_id} if public_id else {})} if kwargs.get('is_running') else None
+        with tempfile.TemporaryDirectory() as storage, self.bit_accuracy_env(storage, QA_OFFLINE='false', QABOARD_URL='http://127.0.0.1:9'):
+          self.qa('get', 'project') # loads the modules we patch
+          with mock.patch.object(sys.modules['qaboard.qa'], 'notify_qa_database', side_effect=notify):
+            result = self.qa('--share', 'run', '-i', 'cli_tests/a.jpg', 'echo hi', reload_modules=False)
+        assert result.exit_code == 0, result.output
+        assert len(sent) >= 2 and is_public_id(sent[0]), sent
+        expected = sent[0] if answered == 'chosen' else answered
+        # what follows the start sends the server's, or none
+        assert all(public_id == expected for public_id in sent[1:]), sent
+        # the run's own page, by the id the server knows: never one it doesn't
+        url = re.search(r'Run: (\S+)', click.unstyle(result.output))
+        assert url, result.output
+        assert url.group(1).endswith(f"filter=id%3A{expected}" if expected else "filter=id%3A7%24"), url.group(1)
+
   def test_runs_say_when_their_commit_lacks_their_input(self):
     """Inputs in the repository (a relative database) that aren't committed: qa warns, and tells the server"""
     import sys
@@ -680,6 +709,39 @@ class TestQaCli(unittest.TestCase):
     assert [job['output_dir'] for job in jobs] == [run['output_dir'] for run in runs]
     assert [job['skipped'] for job in jobs] == [True, False, True]
     assert ' run --input ' in jobs[1]['command']
+
+  def test_batch_chooses_the_public_ids_of_new_runs(self):
+    """`qa batch` creates its runs with public ids it chose, and the ids of those QA-Board knows; it uses what it answers"""
+    import sys
+    import tempfile
+    from unittest import mock
+    from qaboard.api import dir_to_url
+    from qaboard.public_ids import is_public_id
+    with tempfile.TemporaryDirectory() as storage, self.bit_accuracy_env(storage, QA_OFFLINE='false', QABOARD_URL='http://127.0.0.1:9'):
+      result = self.qa('--share', 'batch', '--batches-file', 'image.batches.yaml', 'images', '--list')
+      runs = json.loads(result.stdout)
+      assert len(runs) == 3, result.output
+      known = {"id": 1, "public_id": 'knownpublicidqqq', "output_dir_url": dir_to_url(Path(runs[0]['output_dir'])), "is_pending": False, "is_failed": True,
+               "test_input_path": runs[0]['rel_input_path'], "test_input_database": runs[0]['database'], "configurations": runs[0]['configurations'],
+               "extra_parameters": runs[0]['extra_parameters'], "platform": runs[0]['platform'], "output_type": runs[0]['type']}
+      sent = []
+      def notify(**kwargs):
+        if kwargs.get('object_type', 'output') == 'output' and kwargs.get('is_pending'):
+          sent.append(kwargs.get('public_id'))
+          # an older server: no public id
+          return {'id': 10 + len(sent), **({'public_id': kwargs['public_id']} if len(sent) < 3 else {})}
+        return None
+      started = []
+      def start(group, blocking=True, qa_context=None):
+        started.extend(job.run_context.public_id for job in group)
+        return False
+      with mock.patch.object(sys.modules['qaboard.qa'], 'notify_qa_database', side_effect=notify), \
+           mock.patch.object(sys.modules['qaboard.qa'], 'get_outputs', return_value={1: known}), \
+           mock.patch('qaboard.runners.job.JobGroup.start', autospec=True, side_effect=start):
+        result = self.qa('--share', 'batch', '--batches-file', 'image.batches.yaml', 'images', '--no-wait', reload_modules=False)
+    assert result.exit_code == 0, result.output
+    assert sent[0] == 'knownpublicidqqq' and all(is_public_id(p) for p in sent[1:]) and len(set(sent)) == 3, sent
+    assert started == [*sent[:2], None], started
 
   def test_batch_when_the_server_wont_read_runs(self):
     """When signing in is required: qa batch says so, and doesn't redo every run when asked to skip the existing ones"""

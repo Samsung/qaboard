@@ -105,7 +105,18 @@ def print_auth_error(r, message="Failed to update QA-Board", ingest=False):
 
 # Why a server doesn't take the results of runs that would send it their files (backend/api/outputs.py)
 
-from .conventions import UPLOAD_FIX, UPLOAD_REFUSALS, SERVER_HINTED_REFUSALS, SERVER_LIMITS  # noqa: E402 (shared with qaboard/active_run.py)
+from .conventions import UPLOAD_FIX, UPLOAD_REFUSALS, SERVER_HINTED_REFUSALS, SERVER_LIMITS, Reason  # noqa: E402 (shared with qaboard/active_run.py)
+
+
+def refuses_public_id(r) -> bool:
+  """Whether QA-Board refused the public id we chose for a run (qaboard/public_ids.py): it then chooses one"""
+  if r.status_code != 400:
+    return False
+  try:
+    body = r.json()
+  except ValueError:
+    return False
+  return isinstance(body, dict) and body.get('reason') == Reason.INVALID_PUBLIC_ID
 
 
 def print_upload_refusal(r) -> bool:
@@ -180,6 +191,16 @@ def results_url(qa_context):
   from .config import project, commit_id
   batch_label = qa_context["batch_label"]
   return f"{qaboard_url}/{project.as_posix()}/commit/{commit_id[:10] if commit_id else ''}{f'?batch={quote(batch_label)}' if batch_label != 'default' else ''}"
+
+
+def run_url(qa_context, id, public_id=None) -> str | None:
+  """The web app's page with only this run: by its public id, else its integer id (qaboard/results.py run_filter)"""
+  from .results import run_filter
+  run = run_filter(id, public_id)
+  if run is None:
+    return None
+  page = results_url(qa_context)
+  return f"{page}{'&' if '?' in page else '?'}filter={quote(run)}"
 
 
 def print_url(ctx, status="starting"):
@@ -308,8 +329,15 @@ def notify_qa_database(object_type='output', **kwargs):
 
   try:
     payload = json.dumps(json_ready(data), cls=makeNumpyEncoder())
-    r = _post_results(url, payload, ends=object_type == 'output' and not data.get('is_running') and not data.get('is_pending'))
+    ends = object_type == 'output' and not data.get('is_running') and not data.get('is_pending')
+    r = _post_results(url, payload, ends=ends)
     logger.info("QA-Board answered %s: %s", r.status_code, r.text)
+    if 'public_id' in data and refuses_public_id(r):
+      # the public id we chose for the run (qaboard/public_ids.py): the server chooses one
+      logger.info("QA-Board doesn't take the run's public id %s: sent again without it", data['public_id'])
+      data.pop('public_id')
+      r = _post_results(url, json.dumps(json_ready(data), cls=makeNumpyEncoder()), ends=ends)
+      logger.info("QA-Board answered %s: %s", r.status_code, r.text)
     print_server_warning(r)
     if print_auth_error(r, "QA-Board refused the results", ingest=True):
       return None

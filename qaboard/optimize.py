@@ -25,6 +25,7 @@ from .conventions import batch_dir
 from .utils import PathType, getenvs
 from .batch_logs import saves_logs, batch_log, run_in_log
 from .run import RunContext
+from .public_ids import new_public_id
 
 seed = int(os.environ.get('QA_SEED', 101))
 
@@ -171,6 +172,8 @@ def optimize(ctx, on_commit, batches, batches_files, config_file, checkpoint, pa
           # we want to show in the summary tab the best results for the tuning experiment
           # but in the exploration see the results per iteration....
           "input_type": 'optim_iteration', # or... single ? don't show them in the UI
+          # a new run per iteration: we choose its public id (qaboard/public_ids.py)
+          "public_id": new_public_id(),
           "is_pending": False,
           "is_failed": failed,
           "metrics": {

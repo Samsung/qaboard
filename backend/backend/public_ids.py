@@ -4,24 +4,24 @@ many runs, batches, users... the whole server has and how fast it grows, and inv
 Integer ids stay the primary keys, and what foreign keys and joins use. Design and what's left: docs/design/public-ids.md.
 
 - 16 characters of lowercase base32 (a-z, 2-7): 80 random bits from `secrets`, never only digits, so that a path
-  segment or a filter token is a public id or an integer id, never both.
+  segment or a filter token is a public id or an integer id, never both. Defined in qaboard/public_ids.py, shared with
+  `qa`: it chooses the public id of the runs it creates, the server checks it (api/outputs.py `requested_public_id`).
 - Given to new rows when they're created (`public_id_column()`'s default). Rows created before have none until the
   `public_ids` job gives them one (jobs/public_ids.py): until then they keep using their integer id.
 - Requests accept both (`<ref:...>` in routes, `find()`, `ref_filter()`): old links, bookmarks and older `qa` clients
   send integers. Answers send `public_id` next to `id`; links use `ref_of()`. Access checks remain the protection: a
   public id only makes ids hard to guess and says nothing about counts.
 """
-import base64
 import functools
 import inspect
 import re
-import secrets
 from typing import Optional, Tuple, Union
 
 from werkzeug.routing import BaseConverter
 
-LENGTH = 16
-PATTERN = re.compile(r'[a-z2-7]{%d}' % LENGTH)
+# The format, and the generator: shared with `qa`, which chooses the public id of the runs it creates (POST /api/v1/output/)
+from qaboard.public_ids import LENGTH, PATTERN, new_public_id, is_public_id  # noqa: F401 (used across the backend)
+
 INTEGER = re.compile(r'[0-9]{1,18}')
 # ids are PostgreSQL integers: larger ones would be a database error, they're just not found
 MAX_ID = 2**31 - 1
@@ -33,18 +33,6 @@ TABLES = (
   'tokens', 'user_sessions', 'user_identities', 'oauth_grants', 'jobs', 'exports', 'buckets', 'storage_quotas',
   'quota_requests', 'audit_events',
 )
-
-
-def new_public_id() -> str:
-  while True:
-    value = base64.b32encode(secrets.token_bytes(10)).decode().lower()
-    # 2e-12 of them are only digits: they'd read as integer ids
-    if not value.isdigit():
-      return value
-
-
-def is_public_id(value) -> bool:
-  return isinstance(value, str) and PATTERN.fullmatch(value) is not None
 
 
 def parse_ref(value: Union[int, str, None]) -> Optional[Tuple[str, Union[int, str]]]:

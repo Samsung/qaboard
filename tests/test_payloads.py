@@ -58,6 +58,12 @@ class TestResultsPayload(unittest.TestCase):
     # what doesn't say (qa sync, batches, commits): nothing, not even an empty `data`
     self.assertNotIn('data', self.payload({'project': 'g/repo'}))
 
+  def test_the_public_id_the_client_chose(self):
+    # sent as it is when it's one (qaboard/public_ids.py), never something the server would refuse
+    self.assertEqual(self.payload({'project': 'g/repo', 'public_id': 'abcdefghijklmnop'})['public_id'], 'abcdefghijklmnop')
+    for value in [None, '', '2222222222222222', 'ABCDEFGHIJKLMNOP', 'abc', 12]:
+      self.assertNotIn('public_id', self.payload({'project': 'g/repo', 'public_id': value}), value)
+
   def test_qa_and_the_sdk_build_it_here(self):
     root = Path(__file__).resolve().parent.parent / 'qaboard'
     for module in ('api.py', 'active_run.py'):
@@ -65,7 +71,7 @@ class TestResultsPayload(unittest.TestCase):
       self.assertIn('results_payload', names, module)
     # no side effects: nothing read from the current project
     imported = {node.module for node in ast.walk(ast.parse((root / 'payloads.py').read_text())) if isinstance(node, ast.ImportFrom) and node.level}
-    self.assertLessEqual(imported, {'compat'})
+    self.assertLessEqual(imported, {'compat', 'public_ids'})
 
 
 if __name__ == '__main__':

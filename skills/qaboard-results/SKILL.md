@@ -22,7 +22,7 @@ for run in qb.runs(url):
     run.metrics          # {'map': 0.31, 'latency_ms': 21.3, 'is_failed': False, ...}
     run.output_dir       # Path to its files (shared storage); None if deleted
     run.state            # 'pending' | 'running' | 'finished'; run.is_failed
-    run.id, run.public_id (what links use; None on older servers), run.commit, run.batch, run.project, run.url, run.input_metadata, run.data, run.created_at
+    run.id, run.public_id (what links use, random; None on older servers. `qa` and `start_run()` choose it for the runs they create, a run done again keeps its own), run.commit, run.batch, run.project, run.url, run.input_metadata, run.data, run.created_at
 ```
 
 - The filter in the URL is applied like the web app does, so you see exactly the runs the person saw. Add

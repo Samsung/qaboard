@@ -32,3 +32,14 @@ def test_routes_take_both_kinds_of_ids():
   assert client.get('/runs/abcdefghijklmnop').get_json() == {'type': 'str', 'value': 'abcdefghijklmnop'}
   assert client.get('/runs/abc').status_code == 404
   assert client.get('/runs/-1').status_code == 404
+
+
+def test_the_same_definition_as_qa():
+  # qa chooses the public ids of the runs it creates (POST /api/v1/output/): one definition for both
+  import qaboard.public_ids
+  import backend.public_ids
+  assert backend.public_ids.new_public_id is qaboard.public_ids.new_public_id
+  assert backend.public_ids.is_public_id is qaboard.public_ids.is_public_id
+  assert is_public_id(qaboard.public_ids.new_public_id())
+  # only digits would read as integer ids: never taken from a client
+  assert not is_public_id('2222222222222222')
