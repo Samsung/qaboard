@@ -24,7 +24,10 @@ from ..sign_in.profiles import avatar_url, public as public_profile
 from ..sign_in import identities
 
 
+# what admins set
 USER_STATUSES = ('active', 'pending', 'disabled')
+# and what they filter on: also local sign-ups that didn't confirm their email (sign_in/email_verification.py)
+LISTED_STATUSES = (*USER_STATUSES, 'unverified')
 
 
 def active_tokens_query():
@@ -94,6 +97,7 @@ def admin_overview():
     "admins": sum(1 for u in User.query.filter(User.status == 'active').all() if is_admin(u)),
     "pending": User.query.filter(User.status == 'pending').count(),
     "disabled": User.query.filter(User.status == 'disabled').count(),
+    "unverified": User.query.filter(User.status == 'unverified').count(),
     "active_tokens": sum(active_token_counts([u for (u,) in db_session.query(User.id).all()]).values()),
   }
   from ..maintainers import contact
@@ -167,6 +171,17 @@ def checklist() -> list:
        "With LDAP or SAML, local accounts could take the names of directory users who never signed in. Turn auth.local_signup off."
        if login_type != 'LOCAL' else "Sign-in is required, but anyone can create an account: turn auth.local_signup off, and create accounts in Admin → Users (New user), or with qaboard-admin create-admin --password.",
        "Turn auth.local_signup off if only admins should create accounts (Admin → Users → New user)." if local_signup else None)
+  if local_signup:
+    from ..sign_in import email_verification, captcha
+    verify_email, unavailable = email_verification.required(), email_verification.unavailable_reason()
+    item('signup_verify_email', verify_email and not unavailable, 'danger' if verify_email else 'warning',
+         ("Sign-ups are refused" if verify_email and unavailable else "Sign-ups confirm their email" if verify_email else "Sign-ups' emails aren't confirmed"),
+         f"Sign-ups must confirm their email, but {unavailable}." if verify_email
+         else "Anyone can sign up with any email, or none. Set an SMTP server (Email) and QABOARD_URL, then turn auth.signup_verify_email on: accounts sign in once they opened the link we email them.")
+    item('signup_captcha', captcha.provider() is not None, 'warning',
+         "Sign-up has a captcha" if captcha.provider() else ("The captcha has no keys" if captcha.misconfigured() else "Sign-up has no captcha"),
+         "auth.captcha is set, but its site key or secret key isn't: sign-ups aren't checked." if captcha.misconfigured()
+         else "Bots can create accounts. Set auth.captcha (Cloudflare Turnstile, hCaptcha or reCAPTCHA) and its keys.")
 
   from ..git_hosts import git_hosts
   webhooks_signed = git_hosts.has_webhook_secrets()
@@ -379,8 +394,8 @@ def admin_users():
     query = query.filter(or_(User.user_name.ilike(pattern), User.full_name.ilike(pattern), User.email.ilike(pattern)))
   status = request.args.get('status')
   if status:
-    if status not in USER_STATUSES:
-      return jsonify({"error": f"status must be one of {', '.join(USER_STATUSES)}"}), 400
+    if status not in LISTED_STATUSES:
+      return jsonify({"error": f"status must be one of {', '.join(LISTED_STATUSES)}"}), 400
     query = query.filter(User.status == status)
   if request.args.get('admin') in ('true', '1'):
     # few admins: we check $QABOARD_ADMINS's rules in Python

@@ -1,14 +1,14 @@
 """
 Who gets an account (`auth.access_policy`), and the requests of users waiting for an admin.
-Admins hear about new requests by email (when QA-Board can send emails) and through `auth.access_request_webhook`.
-Requesters get an email when an admin decides.
+Admins hear about new requests through notifications (backend/notifications/events.py: the event
+access_request.to_admins, emailed to the admins by default). Requesters get an email when an admin decides.
 """
 import logging
 import threading
 from html import escape
 from typing import Optional
 
-from ..settings import app_name, setting
+from ..settings import setting
 from ..tokens import utcnow, iso
 from .profiles import avatar_url
 
@@ -35,9 +35,13 @@ def pending_request(user):
           .order_by(AccessRequest.id.desc()).first())
 
 
-def request_access(user, message: str = '', notify_admins: bool = True):
-  """The user's pending request, created if needed. Added to the database session: the caller commits."""
+def request_access(user, message: str = ''):
+  """
+  The user's pending request, created if needed. Added to the database session: the caller commits.
+  Audited when new, or when the user says why: the admins are told (notifications' access_request.to_admins).
+  """
   from backend import db_session
+  from ..audit import audit
   from ..models import AccessRequest
   request_row = pending_request(user)
   is_new = request_row is None
@@ -46,8 +50,11 @@ def request_access(user, message: str = '', notify_admins: bool = True):
     db_session.add(request_row)
   if message:
     request_row.message = message[:2000]
-  if notify_admins and (is_new or message):
-    notify(new_request_text(user, request_row), subject=f"QA-Board: {user.full_name or user.user_name} asks for access", to_admins=True)
+  if is_new or message:
+    who = f"{user.full_name} ({user.user_name})" if user.full_name and user.full_name != user.user_name else user.user_name
+    audit('access_request.create' if is_new else 'access_request.update', 'user', user.id, who, user=user, meta={
+      "kind": 'instance', **({"email": user.email} if user.email else {}), **({"message": request_row.message} if request_row.message else {}),
+    })
   return request_row
 
 
@@ -87,43 +94,27 @@ def public_url() -> str:
   return (os.environ.get('QABOARD_URL') or '').rstrip('/') or 'QA-Board'
 
 
-def new_request_text(user, request_row) -> str:
-  who = f"{user.full_name} ({user.user_name})" if user.full_name else user.user_name
-  email = f", {user.email}" if user.email else ''
-  message = f"\nTheir message: {request_row.message}" if request_row.message else ''
-  return f"{who}{email} signed in to {app_name()} and waits for an admin.{message}\nApprove or deny: {public_url()}/admin/users/{user.id}"
-
-
-def notify(text: str, subject: str, to_admins: bool = False, to_user=None, to_users=()):
-  """Emails and the webhook, in the background: they never block or fail the request"""
+def notify(text: str, subject: str, to_user=None, to_users=()):
+  """Emails people about their requests, or those they decide (not the admins: notifications do), in the background"""
   from ..notifications.mail import email_enabled, is_email
-  recipients = []
-  if email_enabled():
-    if to_admins:
-      recipients = [u.email for u in reviewers() if is_email(u.email)]
-    for user in [to_user, *to_users]:
-      if user is not None and is_email(user.email) and user.email not in recipients:
-        recipients.append(user.email)
-  webhook = setting('auth.access_request_webhook') if to_admins else None
-  if not recipients and not webhook:
+  if not email_enabled():
     return
-  threading.Thread(target=_send, args=(text, subject, recipients, webhook), name='access-notify', daemon=True).start()
+  recipients = []
+  for user in [to_user, *to_users]:
+    if user is not None and is_email(user.email) and user.email not in recipients:
+      recipients.append(user.email)
+  if recipients:
+    threading.Thread(target=_send, args=(text, subject, recipients), name='access-notify', daemon=True).start()
 
 
-def _send(text, subject, recipients, webhook):
+def _send(text, subject, recipients):
   from ..notifications.mail import send_email
   for to in recipients:
     try:
       html = '<p>' + escape(text).replace('\n', '<br>') + '</p>'
       send_email(to, subject, html, text, headers={'X-QABoard-Notification': 'access-request'})
     except Exception as e:
-      logger.warning("Could not email %s about an access request: %s: %s", to, type(e).__name__, e)
-  if webhook:
-    import requests
-    try:
-      requests.post(webhook, json={"text": text}, timeout=10).raise_for_status()
-    except Exception as e:
-      logger.warning("The access request webhook failed: %s", type(e).__name__)
+      logger.warning("Could not email %s about a request: %s: %s", to, type(e).__name__, e)
 
 
 def serialize(request_row) -> dict:

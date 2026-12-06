@@ -2,7 +2,7 @@
  * The admin panel: only for admins, the users list with its filters, a user's page and its actions, the settings.
  * Run with: cd webapp && npm test -- admin
  */
-import { act, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
 import { history, RouteMatch, matchRoutes } from '../../router';
@@ -350,7 +350,8 @@ describe('Settings', () => {
     secrets: { total: 2, by_key: { a1b2c3d4e5f6: 2 }, unreadable: [], plaintext: 0, to_rotate: 0 }, weak: false, problems: [] };
   let settings;
   beforeEach(() => { settings = initial(); });
-  const mockSettings = () => mockApi({
+  const mockSettings = (routes = {}) => mockApi({
+    ...routes,
     'GET /api/v1/admin/settings': () => [{ settings, groups, server, encryption }, 200],
     'POST /api/v1/admin/settings': (url, init) => {
       const [[key, value]] = Object.entries(JSON.parse(init.body));
@@ -495,6 +496,57 @@ describe('Settings', () => {
     expect(added.getByText('User is required.')).toBeInTheDocument();
     expect(added.getByText('API token is required.')).toBeInTheDocument();
     expect(posted(fetch)).toHaveLength(1);
+  });
+
+  it('edits notifications: the fields of their channel, events picked by name, and tests', async () => {
+    const notification_fields = [
+      { name: 'name', label: 'Name', required: true },
+      { name: 'events', label: 'Events', type: 'list', required: true, options: [
+        { value: 'project.create', label: 'Created a project', group: 'Project settings' },
+        { value: 'auth.first_login', label: 'Signed in for the first time', group: 'Sign-in' },
+      ] },
+      { name: 'channel', label: 'Send by', type: 'choice', required: true, choices: ['email', 'telegram', 'webhook'], default: 'email' },
+      { name: 'emails', label: 'To', type: 'list', required: true, when: { channel: ['email'] } },
+      { name: 'chat_ids', label: 'Chat ids', type: 'list', required: true, when: { channel: ['telegram'] } },
+      { name: 'bot_token', label: 'Bot token', secret: true, required: true, when: { channel: ['telegram'] } },
+    ];
+    settings = [...initial(), setting({ key: 'notifications.rules', label: 'Notifications', group: 'jenkins', type: 'records', record_key: 'name', record_noun: 'notification',
+      fields: notification_fields, default: [], source: 'database', value: [{ name: 'New projects', events: ['project.create'], channel: 'email', emails: ['admins'], chat_ids: [], bot_token: null }] })];
+    const fetch = mockSettings({ 'POST /api/v1/admin/notifications/test': () => [{ error: 'SMTPConnectError: down' }, 502] });
+    renderSettings();
+    const row = within(await screen.findByTestId('setting-notifications.rules'));
+    // events by their label
+    expect(row.getByText(/Created a project · email · admins/)).toBeInTheDocument();
+
+    fireEvent.click(row.getByRole('button', { name: 'Send a test of New projects' }));
+    await waitFor(() => expect(toaster.show).toHaveBeenCalledWith(expect.objectContaining({ intent: 'danger' })));
+    render(toaster.show.mock.calls.at(-1)[0].message);
+    expect(screen.getByText(/SMTPConnectError: down/)).toBeInTheDocument();
+    expect(calls(fetch, 'POST', '/api/v1/admin/notifications/test').map(([, init]) => JSON.parse(init.body))).toEqual([
+      { rule: { name: 'New projects', events: ['project.create'], channel: 'email', emails: ['admins'], chat_ids: [], bot_token: null } },
+    ]);
+
+    fireEvent.click(row.getByRole('button', { name: 'Edit New projects' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText('Created a project')).toBeInTheDocument();
+    expect(dialog.getByLabelText(/^To/)).toBeInTheDocument();
+    expect(dialog.queryByLabelText(/^Chat ids/)).not.toBeInTheDocument();
+    fireEvent.change(dialog.getByLabelText(/^Send by/), { target: { value: 'telegram' } });
+    expect(dialog.queryByLabelText(/^To/)).not.toBeInTheDocument();
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    expect(dialog.getByText('Chat ids is required.')).toBeInTheDocument();
+    expect(dialog.getByText('Bot token is required.')).toBeInTheDocument();
+    fireEvent.change(dialog.getByLabelText(/^Chat ids/), { target: { value: '-100' } });
+    fireEvent.change(dialog.getByLabelText('Bot token'), { target: { value: '1:x' } });
+    // tested before it's saved, as it is in the dialog
+    fireEvent.click(dialog.getByRole('button', { name: 'Send a test' }));
+    await waitFor(() => expect(calls(fetch, 'POST', '/api/v1/admin/notifications/test')).toHaveLength(2));
+    expect(JSON.parse(calls(fetch, 'POST', '/api/v1/admin/notifications/test')[1][1].body)).toEqual(
+      { rule: { name: 'New projects', events: ['project.create'], channel: 'telegram', emails: [], chat_ids: ['-100'], bot_token: '1:x' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(posted(fetch)).toEqual([{ 'notifications.rules': [
+      { name: 'New projects', events: ['project.create'], channel: 'telegram', emails: [], chat_ids: ['-100'], bot_token: '1:x' },
+    ] }]));
   });
 
   it('links to a setting', async () => {

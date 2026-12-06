@@ -452,6 +452,9 @@ def status(server, as_json):
     print_json(data)
     raise click.exceptions.Exit(0 if data['signed_in'] else 1)
   click.echo(f"QA-Board server: {srv.described()}")
+  from .credentials import may_send_to
+  if not may_send_to(srv.url):
+    click.echo("  qa sends nothing to it: you didn't configure it (QABOARD_URL) or sign in to it.")
   if not token:
     hints = [f"Run `{srv.login_command()}`."]
     others = [(url, login_) for url, login_ in saved_logins() if url != srv.url]

@@ -271,9 +271,6 @@ def set_storage_quota():
                   "now": subject_meter(subject, scope, user_name, place) if not quotas.Quota(None, subject, scope, user_name, place, None).is_default else None})
 
 
-def deciders(row) -> dict:
-  """Who is told about a request: {"to_users": [...]} or {"to_admins": True}"""
-  return {"to_users": managers_of(row.scope)} if row.subject == 'member' else {"to_admins": True}
 
 
 @app.route('/api/v1/storage/quotas/requests', methods=['POST'])
@@ -320,13 +317,16 @@ def request_storage_quota():
   db_session.add(row)
   about = quotas.describe(subject, scope, user_name, place)
   audit('quota_request.create', 'quota', f"{subject}:{scope}:{user_name}:{place}", about, project_id=scope or None,
-        meta={"subject": subject, "wanted": quotas.human(wanted), "limit": quotas.human(now["limit"]), "used": quotas.human(now["used"])})
+        meta={"subject": subject, "wanted": quotas.human(wanted), "limit": quotas.human(now["limit"]), "used": quotas.human(now["used"]),
+              **({"message": row.message} if row.message else {})})
   db_session.commit()
   who = f"{user.full_name} ({user.user_name})" if user.full_name else user.user_name
   page = f"{quotas.public_url() or 'QA-Board'}/{scope}/admin/storage" if subject == 'member' else f"{quotas.public_url() or 'QA-Board'}/admin/storage"
   text = (f"{who} asks for a storage quota of {quotas.human(wanted)} for {about}: it is {quotas.human(now['limit'])}, {quotas.human(now['used'])} used."
           + (f"\nTheir message: {row.message}" if row.message else '') + f"\nApprove or deny: {page}")
-  notify(text, subject=f"{app_name()}: {who} asks for more storage ({about})", **deciders(row))
+  # a member's request: the project's owners decide. Admins decide the others: notifications tell them (quota_request.to_admins)
+  if subject == 'member':
+    notify(text, subject=f"{app_name()}: {who} asks for more storage ({about})", to_users=managers_of(row.scope))
   return jsonify(serialize_request(row)), 200 if existing else 201
 
 

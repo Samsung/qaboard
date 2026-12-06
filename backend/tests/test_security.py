@@ -378,6 +378,8 @@ def signup(auth, dummy_app, monkeypatch):
   monkeypatch.setattr(auth, "User", MagicMock())
   monkeypatch.setattr(auth, "db_session", MagicMock())
   auth.User.query.filter.return_value.first.return_value = None
+  # unconfirmed accounts are released in SQL (integration_tests/test_signup_verification.py)
+  monkeypatch.setattr(auth.email_verification, "release_stale", lambda *args: False)
   def post(form=SIGNUP_FORM):
     with dummy_app.test_request_context("/api/v1/user/signup/", method="POST", data=form):
       return auth.signup()
@@ -424,7 +426,7 @@ def test_signup_requires_user_name_and_password(auth, signup, monkeypatch, form)
 
 
 def test_signup_creates_users(auth, signup, monkeypatch):
-  user = MagicMock(id=1, email="new@example.com", user_name="newuser", full_name=None, login_type="LOCAL")
+  user = MagicMock(id=1, email="new@example.com", user_name="newuser", full_name=None, login_type="LOCAL", status="active")
   monkeypatch.setattr(auth, "create_user", MagicMock(return_value=user))
   response = signup()
   assert response.get_json()["user_name"] == "newuser"
@@ -482,6 +484,8 @@ def test_sign_in_upgrades_old_password_hashes(auth, dummy_app, monkeypatch):
 UNAUTHENTICATED_ENDPOINTS = {
   # login, signup... or checks the login itself
   ("auth.py", "signup"), ("auth.py", "auth_post"), ("auth.py", "logout"), ("auth.py", "saml_auth"),
+  # sign-ups confirm their email: the signed link is the credential; asking for it again needs the password
+  ("auth.py", "verify_email"), ("auth.py", "resend_verification_email"),
   # the device flow of `qa auth login`: the CLI isn't logged-in yet, approving it needs a session (session_required)
   ("tokens.py", "device_code"), ("tokens.py", "device_token"),
   # CI jobs exchange their OIDC ID token for a token: the ID token is the credential, checked by backend/ci_trust.py

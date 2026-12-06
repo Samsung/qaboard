@@ -25,6 +25,7 @@ const DevicePage = page(() => import("./device/DevicePage"));
 const ConsentPage = page(() => import("./oauth/ConsentPage"));
 const LoginPage = page(() => import("./login/LoginPage"));
 const SetupPage = page(() => import("./login/SetupPage"));
+const VerifyEmailPage = page(() => import("./login/VerifyEmailPage"));
 
 // The pages most clicks lead to are fetched ahead of time (App.jsx): the first click shows them at once
 export const preloadMainPages = () => Promise.all([CiCommitList.preload(), CiCommitResults.preload()]);
@@ -66,6 +67,7 @@ const app_pages = {
   oauth_consent: ConsentPage,
   login: LoginPage,
   setup: SetupPage,
+  verify_email: VerifyEmailPage,
   explore: ExplorePage,
 };
 export const app_routes = Object.entries(app_paths).map(([name, path]) => ({ name, path, exact: true, main: app_pages[name] }));
