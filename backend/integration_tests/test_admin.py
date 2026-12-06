@@ -552,10 +552,11 @@ def test_settings_list(admin):
   assert set(settings) == {
     'auth.require_sign_in', 'auth.local_signup', 'auth.allowed_origins', 'ingest.auth', 'inputs.shared_by', 'inputs.previews', 'limits.requests_per_minute', 'limits.runs_per_day', 'limits.projects_per_namespace',
     'tokens.default_lifetime_days', 'tokens.max_lifetime_days', 'tokens.cli_idle_expiry_days', 'tokens.ci_lifetime_minutes', 'oauth.refresh_idle_expiry_days', 'audit.retention_days',
-    'auth.access_policy', 'auth.allowed_email_domains', 'auth.access_request_webhook', 'auth.provider_order', 'auth.sso_auto_redirect',
+    'auth.access_policy', 'auth.allowed_email_domains', 'auth.provider_order', 'auth.sso_auto_redirect',
+    'auth.signup_verify_email', 'auth.captcha', 'auth.captcha_site_key', 'auth.captcha_secret_key',
     'sessions.idle_days', 'sessions.max_days', 'projects.default_visibility', 'projects.signed_in_role', 'projects.hide_from_outsiders', 'users.directory',
     'storage.exports_root', 'storage.others_visible_to', 'jobs.failure_emails', 'jobs.failure_email_to',
-    'jenkins.anonymous_jobs', 'analytics.enabled',
+    'jenkins.anonymous_jobs', 'analytics.enabled', 'notifications.rules',
     'auth.login_hint', 'git.hosts', 'git.webhook_secret', 'git.gitlab_web_logins', 'jenkins.servers', 'jenkins.build_token',
     'email.smtp_host', 'email.smtp_security', 'email.smtp_port', 'email.smtp_user', 'email.smtp_password', 'email.smtp_timeout',
     'email.from', 'email.reply_to', 'email.domain', 'email.timezone', 'web.app_name', 'web.logo_url', 'web.footer', 'web.welcome_title', 'web.welcome_text', 'web.featured_projects', 'web.support_url', 'web.docs_root', 'web.avatar_url',
@@ -604,21 +605,21 @@ def test_settings_validation(admin, body, message):
 
 
 def test_secret_settings_are_never_shown(admin):
-  """Webhook URLs are credentials: admins see the host, the audit log too"""
+  """Secrets are never shown again: not to admins, not in the audit log"""
   from backend.models import AuditEvent
-  from backend.settings import setting
-  url = 'https://hooks.slack.com/services/T000/B000/XXXX'
-  response = admin.post('/api/v1/admin/settings', json={"auth.access_request_webhook": url})
+  from backend.settings import setting, MASK
+  secret = 'webhook-secret-XXXX'
+  response = admin.post('/api/v1/admin/settings', json={"git.webhook_secret": secret})
   assert response.status_code == 200
-  described = {s["key"]: s for s in response.get_json()["settings"]}["auth.access_request_webhook"]
-  assert described["value"] == 'https://hooks.slack.com/…' and described["secret"] is True
-  assert setting('auth.access_request_webhook') == url
+  described = {s["key"]: s for s in response.get_json()["settings"]}["git.webhook_secret"]
+  assert described["value"] == MASK and described["secret"] is True
+  assert setting('git.webhook_secret') == secret
   event = AuditEvent.query.filter(AuditEvent.action == 'setting.update').one()
-  assert 'XXXX' not in str(event.changes) and event.changes["value"]["to"] == 'https://hooks.slack.com/…'
-  # saving what's shown would lose the real URL
-  response = admin.post('/api/v1/admin/settings', json={"auth.access_request_webhook": 'https://hooks.slack.com/…'})
+  assert 'XXXX' not in str(event.changes) and event.changes == {"value": {"from": "not set", "to": "set"}}
+  # saving what's shown would lose the real secret
+  response = admin.post('/api/v1/admin/settings', json={"git.webhook_secret": MASK})
   assert response.status_code == 400 and "hidden" in response.get_json()["error"]
-  assert setting('auth.access_request_webhook') == url
+  assert setting('git.webhook_secret') == secret
   assert 'XXXX' not in admin.get('/api/v1/admin/settings').get_data(as_text=True)
 
 
@@ -718,7 +719,7 @@ def test_overview(people, make_client):
   new_token(login(make_client(), 'bob'))
   overview = people.get('/api/v1/admin/overview').get_json()
   # root, alice, bob signed in; erin is an admin from the env; carol disabled; dave pending
-  assert overview["counts"] == {"users": 6, "active_30d": 3, "admins": 2, "pending": 1, "disabled": 1, "active_tokens": 1}
+  assert overview["counts"] == {"users": 6, "active_30d": 3, "admins": 2, "pending": 1, "disabled": 1, "unverified": 0, "active_tokens": 1}
   checklist = {item["id"]: item for item in overview["checklist"]}
   assert set(checklist) >= {"require_sign_in", "ingest_auth", "sandbox_html", "https", "secret_key", "legacy_tokens", "local_signup"}
   for item in overview["checklist"]:

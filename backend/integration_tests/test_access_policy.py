@@ -68,18 +68,20 @@ def test_a_stale_request_is_decided(logged_in, make_client, monkeypatch):
 
 
 def test_admins_are_notified(make_client, monkeypatch):
-  """By the webhook here (and by email when QA-Board can send emails)"""
+  """By the notifications of access requests (backend/notifications/events.py): here the deprecated webhook variable"""
   import responses
   monkeypatch.setenv('QABOARD_ACCESS_POLICY', 'approval')
   monkeypatch.setenv('QABOARD_ACCESS_REQUEST_WEBHOOK', 'https://hooks.example.com/qaboard')
-  sent = []
-  import backend.sign_in.access as access
-  monkeypatch.setattr(access.threading, 'Thread', lambda target, args, **kwargs: type('T', (), {'start': lambda self: target(*args)})())
+  from backend.notifications import events
+  committed = []
+  # sent here once committed, not in a thread
+  monkeypatch.setattr(events, 'dispatch', committed.extend)
   with responses.RequestsMock() as mocked:
     mocked.add(responses.POST, 'https://hooks.example.com/qaboard', json={}, status=200)
     client = make_client()
     signup(client, 'alice', 'alice@example.com')
     login(client, 'alice', 'pw')
+    events.send_all(committed)
     assert len(mocked.calls) == 1
     import json
     text = json.loads(mocked.calls[0].request.body)["text"]

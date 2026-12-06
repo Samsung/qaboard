@@ -76,12 +76,14 @@ def verified_emails(user, identities=None) -> set:
   """
   The user's emails we can trust (lowercase), e.g. for email_domain group rules, the `domains` access policy and
   $QABOARD_ADMINS: the directory's (LDAP, SAML accounts, and accounts with LDAP's attributes), and those an OIDC
-  provider says are verified (`email_verified`). Not local accounts': sign-up doesn't verify them.
+  provider says are verified (`email_verified`), and local accounts' that their owner confirmed (sign_in/email_verification.py,
+  while it's still their email). Not other local accounts': admins and sign-ups without confirmation don't verify them.
   `identities`: the user's, if already loaded.
   """
   from ..access.groups import directory_attributes
+  from .email_verification import is_verified
   emails = set()
-  if user.email and ((getattr(user, 'login_type', None) or '').upper() in ('LDAP', 'SAML') or directory_attributes(user)):
+  if user.email and ((getattr(user, 'login_type', None) or '').upper() in ('LDAP', 'SAML') or directory_attributes(user) or is_verified(user)):
     emails.add(user.email.lower())
   if identities is None:
     from ..models import UserIdentity

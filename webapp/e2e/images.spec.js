@@ -109,6 +109,9 @@ const setup = async (page, { metadata = {}, manifests, qatools_config = default_
         });
       return route.fulfill({ json: { values, meta: { mode } } });
     }
+    // like a server that doesn't analyze images: the viewer reads their pixels
+    if (url.pathname === '/api/v1/output/image/analysis' || url.pathname === '/api/v1/output/image/highlight')
+      return route.fulfill({ status: 404, json: { error: 'Not Found' } });
     const key = Object.keys(api).sort((a, b) => b.length - a.length).find(k => url.pathname.startsWith(k));
     return route.fulfill({ json: key ? api[key] : {} });
   });
@@ -138,9 +141,11 @@ const navigate = (page, url) => page.evaluate(url => {
 }, url);
 
 const errors = [];
+// the 404s of the server that doesn't analyze images (setup), which the browser logs
+const unanalyzed = msg => /\/api\/v1\/output\/image\/(analysis|highlight)\?/.test(msg.location()?.url ?? '');
 test.beforeEach(async ({ page }) => {
   errors.length = 0;
-  page.on('console', msg => msg.type() === 'error' && errors.push(msg.text()));
+  page.on('console', msg => msg.type() === 'error' && !unanalyzed(msg) && errors.push(msg.text()));
   page.on('pageerror', error => errors.push(error.message));
 });
 test.afterEach(() => {
@@ -156,6 +161,18 @@ const settledZoom = async page => {
     last = await zoom(page);
     return last === previous;
   }, { intervals: [250] }).toBe(true);
+  return last;
+};
+
+// The box of an element once it stopped moving (e.g. the page scrolling)
+const settledBox = async locator => {
+  let last = null;
+  await expect.poll(async () => {
+    const box = await locator.boundingBox();
+    const same = !!last && box.x === last.x && box.y === last.y;
+    last = box;
+    return same;
+  }).toBe(true);
   return last;
 };
 
@@ -352,7 +369,9 @@ test('analyzes the view: histogram, row and column profiles, statistics, and rem
   await page.getByRole('radio', { name: 'Row / column' }).click();
   await expect(page.locator('.qiv-profile')).toHaveCount(2);
   await page.getByLabel('Profiles of').selectOption('pointer');
-  await page.mouse.move(box.x + box.width * 300 / 512, box.y + box.height * 300 / 384);
+  // opening the panel scrolled the page to it
+  const here = await settledBox(page.locator('.qiv-pane').first());
+  await page.mouse.move(here.x + here.width * 300 / 512, here.y + here.height * 300 / 384);
   await expect(page.locator('.qiv-profile-title').first()).toContainText(/Row (29\d|30[0-4])(?!\d)/);
   await expect(page.locator('.qiv-profile-readout').first()).toContainText('B 128.0 / 128.0');
   // hovering a profile shows its column on the images

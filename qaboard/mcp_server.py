@@ -87,6 +87,8 @@ def fetch_app(server: str) -> str:
   from .site_config import site_config, as_requests_verify
   url = f"{server.rstrip('/')}{APP_PATH}"
   try:
+    from .credentials import check_destination
+    check_destination(url)
     with requests.get(url, timeout=REQUEST_TIMEOUT, verify=as_requests_verify(site_config('QABOARD_API_VERIFY')), stream=True) as r:
       if r.status_code >= 400:
         raise EvidenceError(f"{url} answered {r.status_code}")

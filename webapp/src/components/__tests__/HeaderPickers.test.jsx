@@ -29,6 +29,7 @@ const my_batches = [
   batch(12, 'default', 'ci', a),
   batch(13, 'tune', 'webapp', c, 'other/project'),
 ];
+const others_batches = [batch(14, 'denoise', 'webapp', c)];
 
 let requests;
 const show = (url, { logged = true } = {}) => {
@@ -40,8 +41,11 @@ const show = (url, { logged = true } = {}) => {
     if (pathname.startsWith('/api/v1/project/branches')) return new Response(JSON.stringify(['master', 'feature/denoise', 'feature/other'].filter(name => name.includes(searchParams.get('q') ?? ''))));
     if (pathname.startsWith('/api/v1/project')) return new Response(JSON.stringify({ git: {}, qatools_config: { project: { reference_branch: 'master' } } }));
     if (pathname === '/api/v1/batches') {
+      // like the server: ?project= and ?scope=mine both filter
       const origin = searchParams.get('origin');
-      return new Response(JSON.stringify(my_batches.filter(b => !origin || origin.split(',').includes(b.origin))));
+      const project = searchParams.get('project');
+      const listed = searchParams.get('scope') === 'mine' ? my_batches : [...my_batches, ...others_batches];
+      return new Response(JSON.stringify(listed.filter(b => (!origin || origin.split(',').includes(b.origin)) && (!project || b.project === project))));
     }
     if (pathname === '/api/v1/commits') {
       const prefix = (searchParams.get('q') ?? '').replace('id:', '');
@@ -146,19 +150,19 @@ test('takes a commit id, checked by the server, or a branch name', async () => {
   await waitFor(() => expect(requests).toContain('/api/v1/commit/?project=p&branch=feature%2Fother'));
 });
 
-test('the person part lists your recent batches, without the CI’s unless asked, and says where they are on the page', async () => {
+test('the person part lists your recent batches in the project, without the CI’s unless asked, and says where they are on the page', async () => {
   show(`/p/commit/${a}?reference=${b}`);
   await waitFor(() => expect(header().getAllByRole('button', { name: /Ada, .*recent batches/ })).toHaveLength(2));
   fireEvent.click(header().getAllByRole('button', { name: /Ada, .*recent batches/ })[1]);
   const input = await screen.findByRole('combobox', { name: 'Filter the batches' });
   expect(input).toHaveFocus();
   let options = await within(listbox()).findAllByRole('option');
-  expect(options.map(o => o.textContent)).toEqual([expect.stringContaining('sweep'), expect.stringContaining('tune')]);
-  expect(options[1]).toHaveTextContent('other/project');
-  expect(requests).toContain('/api/v1/batches?scope=mine&origin=webapp%2Clocal&limit=30');
+  // not those of other projects
+  expect(options.map(o => o.textContent)).toEqual([expect.stringContaining('sweep')]);
+  expect(requests).toContain('/api/v1/batches?scope=mine&project=p&origin=webapp%2Clocal&limit=30');
   // the CI's: the new results' batch is one of them
   fireEvent.click(screen.getByRole('checkbox', { name: 'CI batches' }));
-  await waitFor(() => expect(within(listbox()).getAllByRole('option')).toHaveLength(3));
+  await waitFor(() => expect(within(listbox()).getAllByRole('option')).toHaveLength(2));
   options = within(listbox()).getAllByRole('option');
   expect(options[1]).toHaveTextContent('CI batch');
   expect(options[1]).toHaveTextContent('new');
@@ -174,13 +178,15 @@ test('the person part lists your recent batches, without the CI’s unless asked
   expect(window.location.pathname).toBe(`/p/commit/${a}`);
 });
 
-test('a batch from another project goes in the row with its project; signed out, the project’s batches', async () => {
+test('everyone’s batches in the project: who ran them', async () => {
   show(`/p/commit/${a}?reference=${b}`);
   fireEvent.click((await header().findAllByRole('button', { name: /Ada, .*recent batches/ }))[0]);
-  fireEvent.click(await screen.findByRole('option', { name: /tune/ }));
-  await waitFor(() => expect(window.location.pathname).toBe(`/p/commit/${c}`));
-  expect(query().get('new_project')).toBe('other/project');
-  expect(query().get('batch')).toBe('tune');
+  await screen.findByRole('option', { name: /sweep/ });
+  fireEvent.click(screen.getByRole('radio', { name: 'Everyone’s' }));
+  // theirs too, still not those of other projects
+  await waitFor(() => expect(within(listbox()).getAllByRole('option')).toHaveLength(2));
+  expect(within(listbox()).getAllByRole('option').map(o => o.textContent)).toEqual([expect.stringContaining('sweep'), expect.stringContaining('Commit ccc')]);
+  expect(requests).toContain('/api/v1/batches?project=p&origin=webapp%2Clocal&limit=30');
 });
 
 test('signed out, the person part lists the project’s batches', async () => {
