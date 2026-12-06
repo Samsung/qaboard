@@ -89,6 +89,8 @@ from backend.export_problems import Problems, DownloadError, MISSING, REFUSED, w
 from backend import buckets
 from backend.accounts import groups_known
 from ..models import Batch, Output
+from ..public_ids import parse_ref, id_of, ref_of
+from .. import integer_ids
 from ..config import qaboard_url
 from .auth import login_required, require_project_access
 
@@ -156,7 +158,7 @@ def default_fields(output) -> dict:
     'platform': output.platform or '',
     'commit': (commit.hexsha or '')[:8],
     'batch': output.batch.label or '',
-    'run': str(output.id),
+    'run': str(integer_ids.name_of(output)),
     'side': '',
     'settings': '',
     # set for each crop
@@ -390,7 +392,7 @@ def list_runs(items, pattern, listing):
       files, folders, in_bucket, note = list_files(output, pattern)
       listing[output.id] = (files, folders, note, in_bucket)
     except (OSError, ValueError) as e:
-      listing[output.id] = ([], [], f"Could not list the files of run {output.id}: {e}", {})
+      listing[output.id] = ([], [], f"Could not list the files of run {ref_of(output)}: {e}", {})
   return listing
 
 
@@ -555,7 +557,7 @@ def describe(plan, items, export_dir, ours, created):
   """The plan, for the web app"""
   def source(f):
     item = items[f['item']]
-    return {"run": item.output.id, "side": item.side, "file": f['file'], "region": f['region']['name'] if f['region'] else None}
+    return {"run": integer_ids.name_of(item.output), "side": item.side, "file": f['file'], "region": f['region']['name'] if f['region'] else None}
   def stored(f):
     return {"storage": "bucket", "size": f['bucket'].size} if f.get('bucket') else {}
   collisions = plan['collisions']
@@ -1014,7 +1016,7 @@ def write_mapping(export_dir, key, exported, items, details, replace):
     item = items[f['item']]
     output = item.output
     fields = {**default_fields(output), **item.fields}
-    runs[str(output.id)] = {
+    runs[str(integer_ids.name_of(output))] = {
       "project": output.batch.ci_commit.project_id,
       "commit": output.batch.ci_commit.hexsha,
       "batch": output.batch.label,
@@ -1026,7 +1028,7 @@ def write_mapping(export_dir, key, exported, items, details, replace):
       "folder": str(output.output_dir),
     }
     rows.append({"name": f['to'], "side": item.side, "side_label": fields.get('side', ''), "input": str(output.test_input.path),
-                 "settings": fields.get('settings', ''), "file": f['file'], "run": output.id, "source": str(f['source']),
+                 "settings": fields.get('settings', ''), "file": f['file'], "run": integer_ids.name_of(output), "source": str(f['source']),
                  "region": f['region']['name'] if f['region'] else '', "crop": f.get('crop') or '',
                  "exported_as": exported_as(f, details.get('type')), "storage": "bucket" if f.get('bucket') else "server"})
   text = io.StringIO()
@@ -1221,8 +1223,13 @@ def export_runs():
   if not project_id:
     return jsonify({"error": "Which project? `project`"}), 400
   runs = body.get('runs')
-  if not isinstance(runs, list) or not runs or not all(isinstance(r, dict) and isinstance(r.get('id'), int) for r in runs):
+  if not isinstance(runs, list) or not runs or not all(isinstance(r, dict) and parse_ref(r.get('id')) is not None for r in runs):
     return jsonify({"error": "Which runs? `runs`: [{id, side, fields, regions}]"}), 400
+  # runs named by their public id or their integer id (backend/public_ids.py)
+  found = {str(r['id']): id_of(Output, r['id']) for r in runs}
+  if unknown := [ref for ref, id in found.items() if id is None]:
+    return jsonify({"error": f"Unknown runs: {', '.join(unknown[:10])}"}), 404
+  runs = [{**r, 'id': found[str(r['id'])]} for r in runs]
   if len(runs) > MAX_RUNS:
     return jsonify({"error": f"Too many runs: at most {MAX_RUNS}. Filter them."}), 400
   # it creates links or copies in a folder: an action on the project's runs

@@ -9,7 +9,8 @@ import datetime
 from flask import request, jsonify
 
 from backend import app, db_session
-from ..models import JobSchedule
+from ..models import JobSchedule, Output
+from ..public_ids import parse_ref, id_of
 from ..audit import audit
 from .. import run_activity as activity
 from ..jobs.params import ParamsError
@@ -88,10 +89,10 @@ def matched(filters: activity.Filters) -> dict:
   from sqlalchemy import text
   answer = {}
   if 'batch' in filters.match:
-    row = db_session.execute(text("""SELECT b.id, b.label, c.id, c.hexsha, c.branch, c.project_id FROM batches b
+    row = db_session.execute(text("""SELECT b.id, b.public_id, b.label, c.id, c.hexsha, c.branch, c.project_id FROM batches b
       JOIN ci_commits c ON c.id = b.ci_commit_id WHERE b.id = :id"""), {"id": filters.match['batch']}).first()
-    if row and (filters.allowed_projects is None or row[5] in filters.allowed_projects):
-      answer['batch'] = dict(zip(('batch_id', 'batch_label', 'ci_commit_id', 'hexsha', 'branch', 'project_id'), row))
+    if row and (filters.allowed_projects is None or row[6] in filters.allowed_projects):
+      answer['batch'] = dict(zip(('batch_id', 'batch_public_id', 'batch_label', 'ci_commit_id', 'hexsha', 'branch', 'project_id'), row))
   if 'commit' in filters.match:
     row = db_session.execute(text("SELECT id, hexsha, branch, project_id FROM ci_commits WHERE id = :id"), {"id": filters.match['commit']}).first()
     if row and (filters.allowed_projects is None or row[3] in filters.allowed_projects):
@@ -154,8 +155,11 @@ def activity_fail():
   group, key = group_and_key(body)
   filters = filters_from(body.get('filters') or {}, owner, group=group, key=key)
   ids = body.get('ids')
-  if ids is not None and (not isinstance(ids, list) or not ids or not all(isinstance(i, int) for i in ids)):
+  if ids is not None and (not isinstance(ids, list) or not ids or not all(parse_ref(i) is not None for i in ids)):
     raise ParamsError("`ids` must be a list of run ids")
+  if ids is not None:
+    # public ids or integer ids
+    ids = [found for found in (id_of(Output, i) for i in ids) if found is not None]
   if group is None and ids is None and not filters.projects:
     raise ParamsError("Choose a group of runs, runs or a project")
   preview = activity.fail_runs(filters, '', ids=ids, dry_run=True)

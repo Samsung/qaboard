@@ -48,11 +48,13 @@ class FakeServer:
     ignores the field)
   - known: the server knows the run already (done before on the same commit, batch and input): it keeps `public_id`
   - refuse_public_id: it refuses the public id the client sent (400 invalid_public_id), as for another run's
+  - hide_integer_ids: a server with api.hide_integer_ids (backend/integer_ids.py): `id`s are public ids (input_preview
+    too), and it refuses clients that don't say they read them (409 client_outdated), like older `qa`
   """
   def __init__(self, progress_status=200, output_status=200, output_error=None, port=0, uploads=True, file_errors=None, end_errors=None,
                local_changes_level=None, bucket_min_size=None, bucket_errors=None, plan_errors=None, bucket_max_size=None,
                part_min_size=None, part_size=4, part_page=2, parts_errors=None, input_preview=None, public_id='runpublicidqqqqq',
-               client_ids=True, known=False, refuse_public_id=False):
+               client_ids=True, known=False, refuse_public_id=False, hide_integer_ids=False):
     self.public_id = public_id
     # the run's, once it created it
     self.run_public_id = public_id if known else None
@@ -71,6 +73,10 @@ class FakeServer:
     self.finished = False
     self.served = {}
     server = self
+
+    def run_id():
+      # servers that hide integer ids answer the run's public id as its id
+      return (server.run_public_id or server.public_id) if hide_integer_ids else 42
 
     class Handler(BaseHTTPRequestHandler):
       def log_message(self, *args):
@@ -98,6 +104,8 @@ class FakeServer:
       def handle_request(self):
         body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
         server.requests.append((self.command, self.path, body, dict(self.headers)))
+        if hide_integer_ids and self.headers.get('X-QABoard-Ids') != 'public':
+          return self.answer(409, {'error': "This QA-Board server doesn't send integer ids", 'reason': 'client_outdated'})
         if self.path.rstrip('/') == '/api/v1/output':
           if output_status != 200:
             return self.answer(output_status, output_error or {'error': 'no'})
@@ -114,7 +122,7 @@ class FakeServer:
           if body.get('storage') == 'upload' and body.get('is_running') and not body.get('keep_previous'):
             server.files.clear()
           wants_preview = input_preview is not None and body.get('is_running') and (body.get('project'), input_preview) not in server.previews
-          return self.answer(200, {'id': 42, **({'public_id': server.run_public_id} if server.public_id else {}),
+          return self.answer(200, {'id': run_id(), **({'public_id': server.run_public_id} if server.public_id else {}),
                                    **({'local_changes_level': local_changes_level} if local_changes_level else {}),
                                    **({'input_preview': {'input_id': input_preview}} if wants_preview else {})})
         if self.path.endswith('/upload-plan') and bucket_min_size is not None:
@@ -161,7 +169,7 @@ class FakeServer:
           del server.uploads[body['upload_id']]
           return self.answer(200, {'path': upload['path'], 'size': upload['size']})
         if self.path.endswith('/progress'):
-          return self.answer(progress_status, {'id': 42} if progress_status == 200 else {'error': 'not found'})
+          return self.answer(progress_status, {'id': run_id()} if progress_status == 200 else {'error': 'not found'})
         self.answer(404, {'error': 'not found'})
 
       def do_PUT(self):
@@ -201,7 +209,8 @@ class FakeServer:
           return
         if url.path.startswith('/api/v1/inputs/') and url.path.endswith('/preview'):
           server.requests.append(('PUT', self.path, content, dict(self.headers)))
-          key = (parse_qs(url.query).get('project', [None])[0], int(url.path.split('/')[4]))
+          segment = url.path.split('/')[4]
+          key = (parse_qs(url.query).get('project', [None])[0], int(segment) if segment.isdigit() else segment)
           if key[1] != input_preview:
             return self.answer(404, {'error': 'No run of the project used this input', 'reason': 'input_not_found'})
           if key in server.previews:
@@ -1018,6 +1027,18 @@ class TestRunsThatSendTheirFiles(ActiveRunTestCase):
     # the files are there before the run shows as finished
     kinds = [method for method, path, *_ in server.requests if method == 'PUT' or path.rstrip('/') == '/api/v1/output']
     self.assertEqual((kinds[0], kinds[-1], kinds[-2]), ('POST', 'POST', 'PUT'))
+
+  def test_servers_that_hide_integer_ids(self):
+    """api.hide_integer_ids (backend/integer_ids.py): the run's id is its public id, its files are sent the same"""
+    server = self.server(hide_integer_ids=True)
+    result = self.python(server=server)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertNotIn('client_outdated', result.stderr)
+    self.assertIn('training done', server.files['log.txt'].decode())
+    files = [path for method, path, *_ in server.requests if method == 'PUT' and '/files/' in path]
+    # the run took the public id `qa` chose (client ids): its files are sent under it
+    self.assertTrue(server.run_public_id)
+    self.assertTrue(files and all(path.startswith(f'/api/v1/output/{server.run_public_id}/files/') for path in files), files)
 
   def test_storage_upload_in_the_settings_or_the_environment(self):
     server = self.server()

@@ -93,17 +93,16 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
     (`projects.create: anywhere`), the New project dialog and ingest must say that a name is taken: an inherent
     oracle. Namespaces are visible, with their owners when people ask to create there. Save the setting on new servers
     (`first_admin.NEW_SERVER_SETTINGS`) once the web app's refusal pages read well without owners. [S, behaviour]
-  - **Integer ids are still in answers**, next to the public ids of runs, batches, users, milestones, collections,
-    inputs, groups, grants, requests, tokens, sessions, jobs, exports, buckets, quotas and audit events
-    (`docs/design/public-ids.md`): who can read an object still learns its sequential id. Dropping `id` breaks older
-    `qa` and scripts: stop sending it to clients that say they know public ids first. Bodies sent by older clients
-    (a collection's `inputs`, exports' `ids`) carry integers too. [M, API]
+  - **Integer ids are still in answers** unless `api.hide_integer_ids` is on (`docs/design/public-ids.md`), next to
+    the public ids of runs, batches, users, milestones and the other objects: who can read an object learns its
+    sequential id. The setting refuses older `qa`, so it is off by default. Bodies sent by older clients (a
+    collection's `inputs`, exports' `ids`) carry integers too. [M, API]
   - **Rows from before public ids** keep their integer id in links and answers until an admin runs the `public_ids`
-    job; rows created by older servers while it runs need it again (it says how many are left, per table). [S]
-  - **Integer ids inside other data**: audit events' `meta` (`batch_id`, `to_batch_id`, `owner_id`...), the activity
-    page's `ci_commit_id` and its batches' and runs' integer ids, the ids of a job's errors (Admin → Jobs), and the
-    admins' own tables (storage scans and locations, OAuth apps, job schedules, group rules). Admins see counts anyway;
-    the activity page and audit `meta` reach project admins and members. [S, API]
+    job; rows created by older servers while it runs need it again (it says how many are left, per table, and
+    Admin → Overview warns with `api.hide_integer_ids` on). [S]
+  - **Integer ids of tables without public ids**, even with `api.hide_integer_ids`: the ids of a job's errors
+    (Admin → Jobs) and the admins' own tables (storage scans and locations, OAuth apps, job schedules, group rules).
+    Only admins see them, and they see counts anyway. [S, API]
   - **Totals where no project is private**: storage and activity totals cover the projects a user can see, which is
     every project of a server without private ones: any signed-in user then reads the server's size and growth. Fine
     while projects are public by default; servers shared by several organizations should make projects private

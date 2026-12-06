@@ -22,7 +22,8 @@ export const run_sort_keys = {
   test_input_database: { label: 'Database', value: output => output.test_input_database, text: true },
   status: { label: 'Status', value: status_rank },
   configuration: { label: 'Configuration', value: output => configurationSummary(output) || undefined, text: true },
-  id: { label: 'Run id', value: (output, id) => Number(output.id ?? id) },
+  // integer ids are in creation order; public ids aren't (servers that hide integer ids send only them): their date is
+  id: { label: 'Run id', value: (output, id) => { const n = Number(output.id ?? id); return Number.isFinite(n) ? n : Date.parse(output.created_date) || undefined; } },
   'data.storage': { label: 'Storage', value: output => output.data?.storage },
 };
 

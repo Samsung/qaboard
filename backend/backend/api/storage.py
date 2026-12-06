@@ -20,7 +20,7 @@ from ..access import can, visibility_rules, yaml_key, role_of
 from ..access.policy import allows
 from ..settings import setting
 from .. import accounts
-from ..public_ids import resolves
+from ..public_ids import resolves, parse_ref, id_of
 from ..models import Export
 
 
@@ -253,8 +253,10 @@ def can_delete_export(export) -> bool:
 def storage_delete_exports():
   from ..models import Export
   ids = (request.get_json(silent=True) or {}).get('ids')
-  if not isinstance(ids, list) or not ids or not all(isinstance(i, int) for i in ids):
+  if not isinstance(ids, list) or not ids or not all(parse_ref(i) is not None for i in ids):
     raise ParamsError("Select the exports to delete: `ids`")
+  # public ids or integer ids
+  ids = [found for found in (id_of(Export, i) for i in ids) if found is not None]
   exports = Export.query.filter(Export.id.in_(ids), Export.deleted_at.is_(None)).all()
   refused = [e for e in exports if not can_delete_export(e)]
   if refused and is_theirs(refused[0]):

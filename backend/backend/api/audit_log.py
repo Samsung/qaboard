@@ -14,6 +14,7 @@ from backend import app, db_session
 from ..models import AuditEvent
 from ..audit import serialize as serialize_event, with_public_refs, target_id_of
 from ..public_ids import parse_ref, id_of, ref_of, MISSING
+from .. import integer_ids
 from ..audit_actions import ACTIONS, CATEGORIES, PROJECT_ACTIONS
 from ..access import authorize, denied
 from ..access.grants import AccessError, clean_path
@@ -127,6 +128,8 @@ def export(query, name: str, redact=False):
   count = query.count()
   if count > MAX_EXPORT:
     return jsonify({"error": f"That's {count} events: export at most {MAX_EXPORT} at once, with narrower dates (since, until)."}), 400
+  # read now: the response streams after the request ended
+  hide_ids = integer_ids.hidden()
   def rows():
     # The response streams after the request ended: each batch is read in its own short session, always closed
     from sqlalchemy.orm import Session
@@ -139,6 +142,8 @@ def export(query, name: str, redact=False):
           batch = batch.filter(AuditEvent.id < before_id)
         events = batch.order_by(AuditEvent.id.desc()).limit(1000).all()
         serialized = with_public_refs([serialize_event(e) for e in events], session)
+        if hide_ids:
+          serialized = integer_ids.scrub(serialized, session)
       for data in serialized:
         yield {c: data[c] for c in columns}
       if len(events) < 1000:

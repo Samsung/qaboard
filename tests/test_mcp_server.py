@@ -24,6 +24,9 @@ except ImportError:
 
 
 class FakeServer(unittest.TestCase):
+  # how answers name the reference's run (older than public ids): HidesIntegerIds
+  REF_RUN: object = 12
+
   @classmethod
   def setUpClass(cls):
     cls.server, cls.url = fake.start()
@@ -154,7 +157,7 @@ class TestCompare(FakeServer):
     # the main metric first, and the metrics whose direction we don't know say so
     self.assertEqual([m['metric'] for m in data['metrics']], ['psnr', 'latency_ms'])
     self.assertIn("doesn't know which way is better for latency_ms", text)
-    self.assertIn(f"`night/02`: 28.00 → 25.00 (-10.71%), run {fake.public_id(2)} vs reference run 12", text)
+    self.assertIn(f"`night/02`: 28.00 → 25.00 (-10.71%), run {fake.public_id(2)} vs reference run {self.REF_RUN}", text)
     self.assertEqual(data['movers'][0]['regressions'][0]['run_id'], fake.public_id(2))
     self.assertEqual([i['run_id'] for i in data['movers'][0]['improvements']], [fake.public_id(1), fake.public_id(3), fake.public_id(4)])
     # links to one run filter on its public id
@@ -224,7 +227,7 @@ class TestOutputs(FakeServer):
     self.assertTrue(answer.text.split('\nAlso')[0].endswith('- `same.txt` (10 B, text, identical)'))
     # the type qaboard.yaml gives it
     self.assertIn('- `timings.txt` (700 B, benchmarks, changed)', answer.text)
-    self.assertIn('`reference_run_id=12`', answer.text)
+    self.assertIn(f'`reference_run_id={self.REF_RUN}`', answer.text)
     self.assertEqual(answer.data['view'], 'files')
     types = {f['path']: f['type'] for f in answer.data['files']}
     self.assertEqual(types, {'cpu.folded': 'flame', 'detections.json': 'text', 'figure.plotly.json': 'plotly', 'junit.xml': 'junit',
@@ -270,7 +273,7 @@ class TestOutputs(FakeServer):
     self.assertIn('Only in this run: `export/png`.', answer.text)
     self.assertIn('Geometric mean speedup: 0.974x', answer.text)
     data = answer.data
-    self.assertEqual((data['view'], data['kind'], data['reference_run_id']), ('table', 'benchmarks', 12))
+    self.assertEqual((data['view'], data['kind'], data['reference_run_id']), ('table', 'benchmarks', self.REF_RUN))
     self.assertEqual(data['columns'], ['benchmark', 'reference', 'new', 'change', 'spread (new)'])
     self.assertEqual(data['rows'][0], {'cells': ['render/tile_256', '4.210 ms', '5.000 ms', '+18.76% worse', '±2.4% iqr'], 'verdict': 'worse'})
     self.assertTrue(data['links']['file'].endswith('/s/mnt/qaboard/a1b2c3d4/night_02/kitefin.benchmarks.json'))
@@ -378,7 +381,7 @@ class TestOutputs(FakeServer):
           evidence.look_at_output(self.api, 2, 'cpu.folded.gz')
       with mock.patch.dict(fake.TEXTS, {'cpu.folded.gz': (profile, bomb)}):
         answer = evidence.look_at_output(self.api, 2, 'cpu.folded.gz')
-    self.assertIn("Can't read the reference's file (`cpu.folded.gz` of run 12 is larger than 32.0 MB once decompressed", answer.text)
+    self.assertIn(f"Can't read the reference's file (`cpu.folded.gz` of run {self.REF_RUN} is larger than 32.0 MB once decompressed", answer.text)
     self.assertIn('parse (gateway.py)', [row['cells'][0] for row in answer.data['rows']])
 
   def test_top(self):
@@ -824,6 +827,50 @@ class TestMcp(FakeServer):
         result = await client.call_tool('find_results', {'project': fake.PROJECT})
         return result.content[0].text
     self.assertIn('Milestones', asyncio.run(main()))
+
+
+class HidesIntegerIds:
+  """The same tests, with a server that hides integer ids (api.hide_integer_ids): run ids are public ids"""
+  REF_RUN = fake.public_id(12)
+
+  def setUp(self):
+    super().setUp()
+    patcher = mock.patch.object(fake.Handler, 'hide_integer_ids', True)
+    patcher.start()
+    self.addCleanup(patcher.stop)
+
+
+class TestCompareHidingIds(HidesIntegerIds, TestCompare):
+  pass
+
+
+class TestFailuresHidingIds(HidesIntegerIds, TestFailures):
+  pass
+
+
+class TestOutputsHidingIds(HidesIntegerIds, TestOutputs):
+  def test_runs_asked_by_their_integer_id(self):
+    answer = evidence.look_at_output(self.api, 2)
+    self.assertIn(f"## Files of run {fake.public_id(2)} ", answer.text)
+    # the web app's filter matches the public id it shows
+    self.assertTrue(answer.data['links']['run'].endswith(f"filter=id%3A{fake.public_id(2)}"))
+
+  def test_older_qa_are_told_to_upgrade(self):
+    import requests
+    answer = requests.get(f"{self.url}/api/v1/output/2", headers={'User-Agent': 'qaboard/1.1.0'})
+    self.assertEqual((answer.status_code, answer.json()['reason']), (409, 'client_outdated'))
+
+
+class TestOutputContentHidingIds(HidesIntegerIds, TestOutputContent):
+  pass
+
+
+class TestHistoryAndListsHidingIds(HidesIntegerIds, TestHistoryAndLists):
+  pass
+
+
+class TestMyWorkHidingIds(HidesIntegerIds, TestMyWork):
+  pass
 
 
 if __name__ == '__main__':

@@ -124,6 +124,25 @@ def ref_of(row) -> Union[int, str, None]:
   return getattr(row, 'public_id', None) or row.id
 
 
+# Commits are named by their project and sha (they have no public id): `group/project@<sha>` where pages and
+# filters named them by their integer id (the activity and storage pages' groups). Integer ids are still taken.
+def commit_key(project_id: str, hexsha: str) -> str:
+  return f"{project_id}@{hexsha}"
+
+
+def commit_id_of(value) -> Optional[int]:
+  """The integer id of the commit named by `commit_key()` or by its integer id, None if it's neither (or unknown)"""
+  if isinstance(value, str) and '@' in value:
+    project_id, hexsha = value.rsplit('@', 1)
+    from sqlalchemy import text
+    from .database import db_session
+    found = db_session.execute(text("SELECT id FROM ci_commits WHERE project_id = :project AND hexsha = :hexsha"),
+                               {"project": project_id, "hexsha": hexsha}).first()
+    return found[0] if found is not None else MISSING
+  parsed = parse_ref(value)
+  return int(parsed[1]) if parsed is not None and parsed[0] == 'id' else None
+
+
 class RefConverter(BaseConverter):
   """URL segments that are an integer id or a public id: <ref:batch_id>. Integers are given to the view as int."""
   regex = r'(?:[0-9]{1,18}|[a-z2-7]{%d})' % LENGTH

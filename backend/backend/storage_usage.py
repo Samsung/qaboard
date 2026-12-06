@@ -20,6 +20,7 @@ from typing import Iterable, List, Optional
 from sqlalchemy import text
 
 from .database import db_session
+from .public_ids import parse_ref, id_of, commit_id_of, commit_key
 
 logger = logging.getLogger(__name__)
 
@@ -330,8 +331,16 @@ def items(filters: Filters, group='batch', sort='size', limit=50, offset=0) -> d
   answer = []
   for r in rows:
     item = {k: (iso(v) if isinstance(v, datetime.datetime) else int(v) if k in ('bytes', 'runs') else v) for k, v in r.items()}
-    item['key'] = r['batch_id'] if group == 'batch' else r['ci_commit_id'] if group == 'commit' else [r['project_id'], r['branch']]
+    item['key'] = r['batch_id'] if group == 'batch' else commit_key(r['project_id'], r['hexsha']) if group == 'commit' else [r['project_id'], r['branch']]
     answer.append(item)
+  if group == 'batch':
+    # what pages and filters name batches with (backend/public_ids.py)
+    from .models import Batch
+    from .audit import public_ids_of
+    public_ids = public_ids_of(Batch, [item['batch_id'] for item in answer])
+    for item in answer:
+      item['batch_public_id'] = public_ids.get(item['batch_id'])
+      item['key'] = item['batch_public_id'] or item['key']
   add_commits(answer)
   return {"items": answer, "total": total}
 
@@ -438,12 +447,14 @@ def selected_rows(filters: Filters, group: str, keys: Optional[list] = None, max
   """The rows (batch, user) of a selection: some batches, commits or branches, or all that match the filters"""
   where, params = filters.where()
   if keys is not None:
+    # batches by their public or integer id, commits by `project@sha` or their integer id: what items() keys them by
     if group == 'batch':
+      from .models import Batch
       where += " AND u.batch_id = ANY(:keys)"
-      params['keys'] = [int(k) for k in keys]
+      params['keys'] = [found for found in (id_of(Batch, k) if parse_ref(k) is not None else None for k in keys) if found is not None]
     elif group == 'commit':
       where += " AND u.ci_commit_id = ANY(:keys)"
-      params['keys'] = [int(k) for k in keys]
+      params['keys'] = [found for found in (commit_id_of(k) for k in keys) if found is not None]
     elif group == 'branch':
       pairs = [(str(k[0]), str(k[1] or '')) for k in keys]
       where += " AND (u.project_id, coalesce(u.branch, '')) IN (SELECT * FROM unnest(CAST(:key_projects AS text[]), CAST(:key_branches AS text[])))"

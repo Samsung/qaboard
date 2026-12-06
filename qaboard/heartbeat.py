@@ -20,14 +20,14 @@ INTERVAL = float(os.environ.get('QA_HEARTBEAT_INTERVAL') or 120.0)  # seconds
 TIMEOUT = (10.0, 30.0)
 
 
-def beat(server: str, run_id: int, token: str | None = None, body: dict[str, Any] | None = None) -> None:
+def beat(server: str, run_id: int | str, token: str | None = None, body: dict[str, Any] | None = None) -> None:
   """Says once that the run still runs, with `body`, e.g. {"resources": {...}}, but no metrics. Raises ResultsError"""
   _request(server, f"output/{run_id}/progress", method='PATCH', json=body or {}, token=token, timeout=TIMEOUT)
 
 
 class Heartbeat:
   """`body()`: what each heartbeat says besides "still running" (see `beat`)"""
-  def __init__(self, server: str, run_id: int, token: str | None = None, interval: float = INTERVAL,
+  def __init__(self, server: str, run_id: int | str, token: str | None = None, interval: float = INTERVAL,
                body: Callable[[], dict[str, Any]] | None = None):
     self.server, self.run_id, self.interval = server, run_id, interval
     self._token = token

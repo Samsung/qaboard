@@ -20,7 +20,7 @@ from ..tokens import utcnow
 from .access import may_manage, managers_of, project_exists
 from .auth import login_required, hidden_refusal
 from .storage import me, others_projects
-from ..public_ids import resolves
+from ..public_ids import resolves, ref_of
 from ..models import QuotaRequest
 
 
@@ -371,7 +371,7 @@ def decide_storage_quota(request_id):
       granted = quotas.parse_limit(body['limit']) if body.get('limit') is not None else row.requested_bytes
     except QuotaError as e:
       return refused(e)
-    before, after = quotas.set_quota(db_session, row.subject, row.scope, row.user_name, row.place, granted, by=me(), note=f"request #{row.id}")
+    before, after = quotas.set_quota(db_session, row.subject, row.scope, row.user_name, row.place, granted, by=me(), note=f"request #{ref_of(row)}")
     row.granted_bytes = granted
     audit('quota.set', 'quota', target, about, project_id=project_id, changes={"limit": {"from": (before or {}).get('limit'), "to": granted}},
           meta={"subject": row.subject, "scope": row.scope, "user": row.user_name, "place": row.place, "limit": quotas.human(granted), "request": row.id})

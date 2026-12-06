@@ -33,6 +33,8 @@ from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple, Union, 
 
 import click
 
+from .conventions import is_id
+
 
 class CollectionError(click.ClickException, ValueError):
   """We could not get a collection: the message says why, and what to do. `qa` prints "Error: <message>"."""
@@ -60,7 +62,7 @@ class CollectionInput:
   `database` and `path` are the input's identity, as QA-Board stores them; `absolute_path` is where this machine
   finds the file.
   """
-  id: Optional[int]
+  id: Optional[Union[int, str]]
   database: str
   path: str
   data: Dict[str, Any] = field(default_factory=dict, compare=False, hash=False)
@@ -168,7 +170,7 @@ class Collection:
   name: str
   version: int
   inputs: List[CollectionInput] = field(default_factory=list)
-  id: Optional[int] = None
+  id: Optional[Union[int, str]] = None
   # what URLs name it by (servers before public ids, and collections from before them, have none): docs/design/public-ids.md
   public_id: Optional[str] = None
 
@@ -362,19 +364,20 @@ def from_api(data: Dict[str, Any], ref: str, project: Optional[str] = None) -> C
   )
 
 
-def input_ids(inputs: Iterable[Any]) -> List[int]:
+def input_ids(inputs: Iterable[Any]) -> List[Union[int, str]]:
   """
   The ids of inputs given as objects with an `id` (items of a collection, of qaboard.inputs.find() or .add()),
   {"id": ...} mappings, or ids. Collections list inputs QA-Board knows: paths are added first.
   """
-  ids: List[int] = []
+  ids: List[Union[int, str]] = []
   for item in inputs:
-    value = item.get('id') if isinstance(item, dict) else item if isinstance(item, int) and not isinstance(item, bool) else getattr(item, 'id', None)
-    if not isinstance(value, int) or isinstance(value, bool):
+    # integer ids, or public ids from servers that hide integer ids
+    value = item.get('id') if isinstance(item, dict) else item if is_id(item) else getattr(item, 'id', None)
+    if not is_id(value):
       raise CollectionError(
         f"Collections list inputs QA-Board knows, by id: {item!r} has none. Give items of a collection, of "
         "qaboard.inputs.find(), or of qaboard.inputs.add(paths, database=...), which adds paths and returns their inputs.")
-    ids.append(value)
+    ids.append(cast(Union[int, str], value))
   return ids
 
 
@@ -448,7 +451,7 @@ def save(collection: Union[Collection, str], inputs: Iterable[Any], *, notes: Op
 @dataclass(frozen=True)
 class CollectionInfo:
   """A collection in a list: what it is, not its inputs (`qaboard.collections.get(info.ref)` gives them)"""
-  id: int
+  id: Union[int, str]
   project: str
   name: str
   ref: str
@@ -471,7 +474,7 @@ def list_collections(project: Optional[str] = None, *, archived: bool = False, s
   answer, _ = _call(f"list the collections of {project}", 'collections', params={"project": project, **({"archived": "1"} if archived else {})},
                     project=project, server=server, token=token)
   return [
-    CollectionInfo(id=int(c['id']), project=str(c.get('project') or project), name=str(c['name']), ref=str(c.get('ref') or c['name']),
+    CollectionInfo(id=c['id'] if is_id(c['id']) else int(c['id']), project=str(c.get('project') or project), name=str(c['name']), ref=str(c.get('ref') or c['name']),
                    latest_version=int(c.get('latest_version') or 1), size=_int_or_none(c.get('size')), description=c.get('description') or None,
                    shared=c.get('shared') is not False, archived=bool(c.get('archived')),
                    public_id=_str_or_none(c.get('public_id')))

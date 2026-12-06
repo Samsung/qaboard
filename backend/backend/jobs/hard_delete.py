@@ -31,6 +31,7 @@ from ..attempts import forget_attempts
 from . import params as p
 from .common import matching_projects, quiet, Folders, StorageUnavailable, Protection
 from .report import Reporter, utcnow
+from ..public_ids import ref_of
 
 
 PARAMS = ('projects', 'exclude_projects', 'runs', 'created_before', 'created_after', 'dry_run')
@@ -245,7 +246,7 @@ class HardDelete:
         try:
           output_dir = output.get_output_dir(batch_dir)
         except Exception as e:  # e.g. legacy runs without their input
-          report.error('other', f"Could not find the folder of run {output.id}: {e}", output_id=output.id, **context)
+          report.error('other', f"Could not find the folder of run {ref_of(output)}: {e}", output_id=output.id, **context)
           report.add(runs_failed=1)
           continue
         self.delete_run(output.id, bool(output.deleted), output_dir, folders, to_delete, context)

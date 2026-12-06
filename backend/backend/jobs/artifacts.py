@@ -77,6 +77,14 @@ def project_keep(project: Project) -> list:
   return [keep] if isinstance(keep, str) else [str(k) for k in keep if k]
 
 
+def job_ref(job_id):
+  """How messages name the job: its public id (backend/public_ids.py)"""
+  from ..models import Job
+  from ..public_ids import ref_of
+  job = db_session.get(Job, job_id)
+  return ref_of(job) if job is not None else job_id
+
+
 class DeleteArtifacts:
   def __init__(self, params: dict, report: Reporter):
     self.params = params
@@ -84,7 +92,7 @@ class DeleteArtifacts:
     self.dry_run = params['dry_run']
     self.threshold = utcnow() - parse_time(params['older_than'])
     job_id = getattr(report, 'job_id', None)
-    self.by = f"admin job #{job_id}" if job_id else "qaboard-admin"
+    self.by = f"admin job #{job_ref(job_id)}" if job_id else "qaboard-admin"
 
   def run(self):
     report = self.report

@@ -177,7 +177,7 @@ class Uploader:
   - after `sync()`: `refused` says why the server takes no file of this run, `failed` which files it doesn't have
     and why (`problems()` says both in a few lines), `sent_files` and `sent_bytes` what was sent.
   """
-  def __init__(self, server: str, run_id: int, directory: Path, token: str | None = None, live: str | Sequence[str] | None = None):
+  def __init__(self, server: str, run_id: int | str, directory: Path, token: str | None = None, live: str | Sequence[str] | None = None):
     self.server = server
     self.run_id = run_id
     self.directory = Path(directory)

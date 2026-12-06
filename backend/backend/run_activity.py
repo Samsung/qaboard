@@ -93,7 +93,7 @@ COMPUTE_TIME = """CASE WHEN jsonb_typeof(metrics::jsonb->'compute_time') = 'numb
   THEN least(greatest((metrics::jsonb->>'compute_time')::numeric, 0), 31536000)::float END"""
 
 RUNS = """
-  SELECT o.id, o.batch_id, b.label AS batch_label, c.id AS ci_commit_id, c.hexsha, c.branch, c.project_id,
+  SELECT o.id, o.public_id, o.batch_id, b.public_id AS batch_public_id, b.label AS batch_label, c.id AS ci_commit_id, c.hexsha, c.branch, c.project_id,
          """ + STATUS + """ AS status, o.created_date, o.queued_at,
          coalesce(o.started_at, CASE WHEN o.compute_time IS NOT NULL THEN o.created_date END) AS started_at,
          CASE WHEN o.is_pending THEN NULL
@@ -139,6 +139,31 @@ def like_escape(value: str) -> str:
   return value.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
 
 
+def row_id_of(group: str, value, name: str) -> int:
+  """
+  The integer id of a batch named by its public id or integer id, of a commit by its `public_ids.commit_key()`
+  (`project@sha`) or integer id: what `key` gives clients (`group_key`). Unknown: MISSING, which matches nothing.
+  """
+  from .public_ids import id_of, commit_id_of, parse_ref, MISSING
+  from .models import Batch
+  found = commit_id_of(value) if group == 'commit' else (id_of(Batch, value) if parse_ref(value) is not None else None)
+  if found is None and group == 'batch' and parse_ref(value) is not None:
+    return MISSING
+  if found is None:
+    raise ValueError(f"`{name}` must be the id of a {group}")
+  return found
+
+
+def group_key(group: str, item: dict):
+  """The `key` of a group of runs, as filters take it back: batches by their public id, commits by project and sha"""
+  from .public_ids import commit_key
+  if group == 'batch':
+    return item.get('batch_public_id') or item['key']
+  if group == 'commit' and item.get('hexsha') and item.get('project_id'):
+    return commit_key(item['project_id'], item['hexsha'])
+  return item['key']
+
+
 class Filters:
   """Whose runs, in which projects, which statuses, how far back, and maybe only one group's (`group` and `key`)"""
   def __init__(self, user: Optional[str] = None, projects: Optional[List[str]] = None, allowed_projects: Optional[List[str]] = None,
@@ -154,10 +179,7 @@ class Filters:
     if group == 'option' and not (option or '').strip():
       raise ValueError("Which job option? `option`, e.g. queue or project")
     if group in INTEGER_GROUPS and key is not None:
-      try:
-        key = int(key)
-      except (TypeError, ValueError):
-        raise ValueError(f"`key` must be the id of a {group}")
+      key = row_id_of(group, key, 'key')
     match = {k: v for k, v in (match or {}).items() if v is not None}
     for name, value in match.items():
       if name not in MATCHES:
@@ -165,10 +187,7 @@ class Filters:
       if name == 'option' and not (option or '').strip():
         raise ValueError("Which job option? `option`, e.g. queue or project")
       if name in INTEGER_GROUPS:
-        try:
-          match[name] = int(value)
-        except (TypeError, ValueError):
-          raise ValueError(f"`{name}` must be the id of a {name}")
+        match[name] = row_id_of(name, value, name)
       else:
         match[name] = str(value)
     self.match = match
@@ -368,7 +387,8 @@ def items(filters: Filters, group='batch', sort='active', limit=50, offset=0) ->
            max(coalesce(r.finished_at, r.started_at, r.queued_at, r.created_date)) AS latest,
            min(r.project_id) AS project_id, count(DISTINCT r.project_id) AS nb_projects,
            min(r.ci_commit_id) AS ci_commit_id, min(r.hexsha) AS hexsha, min(r.branch) AS branch, count(DISTINCT r.ci_commit_id) AS commits,
-           min(r.batch_id) AS batch_id, min(r.batch_label) AS batch_label, count(DISTINCT r.batch_id) AS batches,
+           min(r.batch_id) AS batch_id, (array_agg(r.batch_public_id ORDER BY r.batch_id))[1] AS batch_public_id,
+           min(r.batch_label) AS batch_label, count(DISTINCT r.batch_id) AS batches,
            (array_agg(DISTINCT r.batch_label))[1:6] AS labels,
            (array_agg(DISTINCT r.user_name))[1:4] AS users, count(DISTINCT r.user_name) AS nb_users,
            (array_agg(DISTINCT r.runner) FILTER (WHERE r.runner <> ''))[1:3] AS runners,
@@ -386,6 +406,7 @@ def items(filters: Filters, group='batch', sort='active', limit=50, offset=0) ->
     item = {k: iso(v) if isinstance(v, datetime.datetime) else v for k, v in row.items() if k != 'total'}
     for k in ('run_seconds', 'wait_seconds'):
       item[k] = round(float(item[k])) if item[k] is not None else None
+    item['key'] = group_key(group, item)
     answer.append(item)
   if group == 'command':
     add_commands(answer)
@@ -493,7 +514,7 @@ def starting_soon(filters: Filters, limit=100) -> list:
     params['search'] = f"%{like_escape(filters.search)}%"
     params['search_sha'] = f"{like_escape(filters.search.lower())}%"
   rows = db_session.execute(text(f"""
-    SELECT b.id AS batch_id, b.label AS batch_label, c.id AS ci_commit_id, c.hexsha, c.branch, c.project_id, s.value AS submission
+    SELECT b.id AS batch_id, b.public_id AS batch_public_id, b.label AS batch_label, c.id AS ci_commit_id, c.hexsha, c.branch, c.project_id, s.value AS submission
     FROM batches b
     JOIN ci_commits c ON c.id = b.ci_commit_id
     CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(b.data->'submissions') = 'object' THEN b.data->'submissions' ELSE '{{}}'::jsonb END) s
@@ -509,7 +530,7 @@ def starting_soon(filters: Filters, limit=100) -> list:
     submission = with_log_dir_url(row['submission'], row['batch_id'])
     answer.append({
       **{k: submission.get(k) for k in ('id', 'created_at', 'user', 'runner', 'status', 'lsf_job_id', 'queue', 'kubernetes_job', 'namespace', 'pid', 'host', 'batch', 'log_dir_url', 'exit_code', 'error', 'pending_note')},
-      **{k: row[k] for k in ('batch_id', 'batch_label', 'ci_commit_id', 'hexsha', 'branch', 'project_id')},
+      **{k: row[k] for k in ('batch_id', 'batch_public_id', 'batch_label', 'ci_commit_id', 'hexsha', 'branch', 'project_id')},
     })
   return answer
 

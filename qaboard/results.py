@@ -169,7 +169,7 @@ class Run:
   extra_parameters: Mapping[str, Any] = field(default_factory=dict)  # the tuning parameters alone (qa --tuning): rarely needed, they're in configs
   metrics: Mapping[str, Any] = field(default_factory=dict)
   type: str = ''                               # the input type (qaboard.yaml's inputs.types), 'optim_iteration' for qa optimize's iterations
-  id: int | None = None                     # QA-Board's id, None until the server knows the run
+  id: int | str | None = None               # QA-Board's id (a public id from servers that hide integer ids), None until the server knows the run
   public_id: str | None = None              # what links use instead of `id`: None for runs older than it, and older servers
   output_dir: Path | None = None            # where its files are
   is_pending: bool = True

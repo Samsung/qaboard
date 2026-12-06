@@ -352,6 +352,11 @@ def _check_logo(value):
     _check_url(value, ('https', 'http'), "a URL, a path on this server or a data:image/ URL")
 
 
+def _check_integer_ids(value):
+  from .integer_ids import check_backfilled
+  check_backfilled(value)
+
+
 def app_name() -> str:
   """What users see this server called: in the web app, its emails and the tab titles"""
   return setting('web.app_name') or DEFAULT_APP_NAME
@@ -461,6 +466,12 @@ DEFINITIONS = {
     "Whom signed-in users find in the member pickers (users and groups): \"everyone\", or \"shared\": the people and groups who share a project, namespace or group with them, and anyone else only by their exact user name, email or group name. Admins find everyone.",
     'everyone', str, env='QABOARD_USERS_DIRECTORY', choices=('everyone', 'shared'),
     label="Who users find in the directory", group='access', docs="/docs/backend-admin/project-access#servers-shared-by-several-organizations",
+  ),
+  'api.hide_integer_ids': Definition(
+    "Answers, links, emails and exports name runs, batches, users, milestones... by their public id only, never by the integer id that tells how many the server has and how fast they grow. Requests still take both. Older qa can't read such answers: they're refused and told to upgrade. Rows from before public ids need the public_ids job first (Admin → Jobs). Turn it on when users from different organizations share the server.",
+    False, bool, env='QABOARD_HIDE_INTEGER_IDS', parse_env=env_flag,
+    label="Hide integer ids", group='access', docs="/docs/backend-admin/project-access#servers-shared-by-several-organizations",
+    check=lambda value: _check_integer_ids(value),
   ),
   'storage.others_visible_to': Definition(
     "Who sees other people's storage usage (Storage usage > Everyone's, Users): \"members\" (the project's developers and owners, from a grant, a group or qaboard.yaml: not every signed-in user) or \"signed_in\" (everyone who can see the project). Admins see everything.",

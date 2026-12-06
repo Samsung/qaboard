@@ -17,6 +17,7 @@ from .. import storage_usage
 from . import params as p
 from .common import quiet
 from .report import Reporter
+from ..public_ids import ref_of
 
 
 PARAMS = ('batch_ids', 'owner', 'folder', 'description', 'dry_run')
@@ -103,7 +104,7 @@ def run(params: dict, report: Reporter):
             report.add(runs_kept_outside_folder=1)
             continue
         except Exception as e:
-          report.error('other', f"Could not find the folder of run {output.id}: {e}", output_id=output.id, **context)
+          report.error('other', f"Could not find the folder of run {ref_of(output)}: {e}", output_id=output.id, **context)
           report.add(runs_failed=1)
           continue
       if dry_run:

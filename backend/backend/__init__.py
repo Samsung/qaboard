@@ -155,6 +155,9 @@ def first_start():
 # Who is calling, and whether they may call the API at all: see backend/actor.py
 from .actor import register as register_actor
 register_actor(app)
+# api.hide_integer_ids: answers with public ids only, older `qa` told to upgrade (backend/integer_ids.py)
+from .integer_ids import register as register_integer_ids
+register_integer_ids(app)
 
 # Enable cross-origin requests to avoid development headaches
 # cors = CORS(app, resources={r"/api/*": {"origins": "*"}})

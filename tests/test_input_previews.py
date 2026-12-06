@@ -119,6 +119,16 @@ class TestSending(unittest.TestCase):
     self.assertEqual(self.previews_sent(), [('/api/v1/inputs/7/preview?project=group%2Frepo', JPEG, 'Bearer token')])
     self.make.assert_called_once_with(self.input)
 
+  def test_servers_that_hide_integer_ids(self):
+    """The input is named by its public id (backend/integer_ids.py)"""
+    self.server.close()
+    self.server = FakeServer(input_preview='inputpublicidqqq', hide_integer_ids=True)
+    reporter = self.reporter()
+    reporter.start('runpublicidqqqqq')
+    reporter.send_input_preview({"id": 'runpublicidqqqqq', "input_preview": {"input_id": 'inputpublicidqqq'}}, 'group/repo', self.input)
+    reporter.finish()
+    self.assertEqual(self.server.previews, {('group/repo', 'inputpublicidqqq'): JPEG})
+
   def test_not_sent_when_the_server_does_not_ask(self):
     reporter = self.reporter()
     reporter.start(42)

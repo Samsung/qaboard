@@ -1,7 +1,7 @@
 # Public ids
 
 Status: shipped (December 2026): runs first, then batches, users and every other object whose id is in an answer, a
-route or a link (below). Next: stop sending integer ids (Next steps).
+route or a link (below). Servers can stop sending integer ids (`api.hide_integer_ids`, "Hiding integer ids").
 
 ## Why
 Runs (and batches, users, milestones...) are named by their integer primary key in URLs (`?filter=id:184467$`), API paths (`/api/v1/output/184467`),
@@ -157,7 +157,8 @@ Left with integer ids, and why:
   agent dispatches, batch notifications, storage admissions and quota alerts, unreachable folders, project repos.
 - Named, not numbered: projects and namespaces (their names), commits (their sha), `batch_requests` and
   `auth_providers` (string ids).
-- `ci_commits`: commits are named by sha, but the activity page still sends `ci_commit_id` (`docs/warts.md`).
+- `ci_commits`: commits are named by sha. The activity and storage pages key commits by `<project id>@<sha>`
+  (`commit_key`), and take the integer id too.
 
 ### Compatibility, every object
 - Old `qa`, new server: `qa` sends integer ids, the server takes them. New `qa`, old server: `qa` uses
@@ -168,13 +169,36 @@ Left with integer ids, and why:
 - The web app comes with its server, so it can send public ids. Rows from before the migration have none until the
   job: links use their integer id.
 
+## Hiding integer ids
+`api.hide_integer_ids` (`QABOARD_HIDE_INTEGER_IDS`, off by default): nothing the server sends names a row that has a
+public id by its integer id. One place, `backend/integer_ids.py`:
+- `scrub()`, an `after_request` on every JSON answer (streamed answers scrub their rows themselves: the audit
+  log's export, CSV exports). It *replaces* integer ids rather than removing them: `id` takes the value of the
+  `public_id` next to it, `<x>_id` of `<x>_public_id`; foreign keys without a neighbour (`FOREIGN_KEYS`: audit
+  events' `meta`, a job's `data`...) are looked up, one query per table and answer; dicts keyed by ids are re-keyed.
+  Clients that send back the `id` they read keep working, since requests take both kinds of ids. What clients sent
+  (metrics, parameters, configurations, metadata: `OPAQUE_KEYS`) is never changed. `ci_commit_id` is dropped.
+- Texts (messages, emails, file names, X- headers) name rows with `ref_of()` (or `name_of()` where the integer id is
+  kept when the setting is off, e.g. exports' files).
+- Rows without a public id would keep their integer id: the setting's `check` refuses to turn it on until the
+  `public_ids` job filled every table, and Admin → Overview warns when such rows appear later (an older server
+  during a rolling upgrade): run the job again.
+- `qa`, the SDK and `qa mcp` read ids as integers or strings, and say so with `X-QABoard-Ids: public`. Older
+  versions crash or lose a run's files on a string id (`isinstance(id, int)`, `int(collection['id'])`): with the
+  setting on, requests from a `qaboard/*` User-Agent without the header answer 409 `client_outdated`
+  (`Reason.CLIENT_OUTDATED`) with an `X-QABoard-Warning` to upgrade, which they print. Browsers and scripts get the
+  scrubbed answers.
+- New servers don't save it (`first_admin`): it refuses every older `qa`, a choice for admins who know their users.
+- Checked by `integration_tests/test_integer_ids.py`: each table's ids come from their own range, every GET route
+  (and the seed's POSTs) is called as an admin and a member, and no body or header may hold one of them.
+
+What it costs: one parse and dump of every JSON answer, and a query per table with foreign keys in it.
+
 ## What still exposes integers
-- `id` is still in every answer next to `public_id`, to who can read the object: dropping it would break older `qa`
-  and scripts. Next: stop sending it to clients that say they know public ids, then deprecate.
-- Integer ids inside other data: audit events' `meta` (`batch_id`, `owner_id`...), the activity page's
-  `ci_commit_id`, ids in bodies sent by older clients (`docs/warts.md`, Security).
+- Without `api.hide_integer_ids`, `id` is in every answer next to `public_id`, for older `qa` and scripts.
+- With it: the ids of a job's errors (`job_errors`, Admin → Jobs) and admins' own tables, which have no public id.
+- Ids in bodies sent by older clients (`docs/warts.md`, Security): the server takes them, it doesn't send them.
 
 ## Next steps
 1. Save the backfill as a scheduled job on new servers, or run it after the upgrade on its own.
-2. Stop sending integer ids to clients that send public ids (a `qa` version header), and to anonymous readers.
-3. Public ids in audit events' `meta`, and for commits' ids on the activity page.
+2. Turn `api.hide_integer_ids` on by default once older `qa` versions are rare.
