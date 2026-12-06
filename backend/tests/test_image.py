@@ -337,8 +337,25 @@ def _png16(path, values):
   path.write_bytes(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 16, color_type, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b''))
 
 
+def _cde_like(path):
+  """Like cde's read_image, for PNGs and TIFFs: Pillow's values"""
+  import numpy as np
+  from PIL import Image
+  with Image.open(path) as image:
+    return np.asarray(image), ('cde',)
+
+
+@pytest.fixture(params=['pillow', 'cde'])
+def reader(request):
+  """Images read without cde, or with a cde that reads PNGs and TIFFs with Pillow (it does)"""
+  import backend.api.image as image_api
+  from backend.images import reader
+  with patch.object(image_api, 'read_image', reader(_cde_like if request.param == 'cde' else None)):
+    yield request.param
+
+
 @pytest.mark.parametrize('channels', [2, 3, 4])
-def test_16_bit_color_pngs_keep_their_bits(tmp_path, get_pixels, channels):
+def test_16_bit_color_pngs_keep_their_bits(tmp_path, get_pixels, channels, reader):
   """Pillow cuts them to 8 bits: the viewer's values looked clipped at 255"""
   import numpy as np
   values = (np.arange(4 * 5 * channels).reshape(4, 5, channels) * 1000).astype(np.uint16)
@@ -350,7 +367,7 @@ def test_16_bit_color_pngs_keep_their_bits(tmp_path, get_pixels, channels):
   assert data['meta']['mode'] == {2: 'LA;16', 3: 'RGB;16', 4: 'RGBA;16'}[channels]
 
 
-def test_16_bit_color_tiffs_keep_their_bits(tmp_path, get_pixels):
+def test_16_bit_color_tiffs_keep_their_bits(tmp_path, get_pixels, reader):
   import numpy as np
   import tifffile
   values = (np.arange(4 * 5 * 3).reshape(4, 5, 3) * 1000).astype(np.uint16)
@@ -369,6 +386,30 @@ def test_16_bit_color_tiffs_keep_their_bits(tmp_path, get_pixels):
 def test_8_bit_images_are_still_read_by_pillow(test_image, get_pixels):
   status, data = get_pixels(test_image, x=0, y=0, w=1, h=1)
   assert data['meta'] == {'mode': 'RGB'}
+
+
+def test_cde_still_reads_the_images_pillow_doesnt_cut(test_image, tmp_path):
+  from backend.images import reader
+  read = reader(_cde_like)
+  assert read(test_image)[1] == ('cde',)
+  # raw formats: cde's
+  raw = tmp_path / 'image.raw'
+  raw.write_bytes(b'')
+  assert reader(lambda path: ('raw', path))(raw) == ('raw', raw)
+
+
+def test_images_decoded_before_a_decoder_change_arent_served(tmp_path, cache_dir):
+  """Values cut to 8 bits by an older version stay in the cache: a new version doesn't read them"""
+  import numpy as np
+  import backend.api.image as image_api
+  path = tmp_path / 'image.png'
+  _png16(path, np.full((2, 2, 3), 1000, dtype=np.uint16))
+  with patch.object(image_api, 'image_cache_dir', cache_dir):
+    with patch.object(image_api, 'DECODER_VERSION', 1):
+      with patch.object(image_api, 'read_image', lambda p: (np.full((2, 2, 3), 3, dtype=np.uint8), {"mode": "RGB"})):
+        assert image_api.decoded_image(path)[0].max() == 3
+    image_api._opened.clear()
+    assert image_api.decoded_image(path)[0].max() == 1000
 
 
 # --- The analysis of a region, on the server ---

@@ -3,7 +3,10 @@ Read images as numpy arrays.
 
 At SIRC we use the (internal) cde package, which also reads raw/hex formats.
 Without it, we read common image formats with Pillow, and the images Pillow would cut to 8 bits with others.
+With it too: cde reads PNGs and TIFFs with Pillow.
 """
+from pathlib import Path
+
 import numpy as np
 
 import logging
@@ -11,27 +14,64 @@ import logging
 logger = logging.getLogger(__name__)
 
 try:
-  from cde.image import read_image, ImageType
+  from cde.image import read_image as cde_read_image, ImageType
 except ImportError as e:
   # cde is installed but one of its dependencies isn't: say so, rather than reading raws with Pillow silently
   if e.name not in ('cde', 'cde.image'):
     logger.warning("cde can't be imported (%s): images are read with Pillow, raw formats aren't", e)
+  cde_read_image = None
   ImageType = None
 
+
+def read_common_image(image_path):
+  """(values, {"mode": ...}) of the formats Pillow reads, with all their bits"""
+  from PIL import Image, UnidentifiedImageError
+  image_path = Path(image_path)
+  try:
+    with Image.open(image_path) as image:
+      if not _cut_by_pillow(image):
+        return np.asarray(image), {"mode": image.mode}
+      image_format = image.format
+  except UnidentifiedImageError:
+    # e.g. TIFFs of floats with several channels
+    if image_path.suffix.lower() not in ('.tif', '.tiff'):
+      raise
+    image_format = 'TIFF'
+  values = _read_tiff(image_path) if image_format == 'TIFF' else _read_with_ffmpeg(image_path)
+  return values, {"mode": _mode_of(values)}
+
+
+def reader(cde_read=None):
+  """read_image, with cde's reader or without: images Pillow would cut to 8 bits are never read by cde"""
+  if cde_read is None:
+    return read_common_image
   def read_image(image_path):
-    from PIL import Image, UnidentifiedImageError
+    if _cut_by_pillow_at(image_path):
+      return read_common_image(image_path)
     try:
-      with Image.open(image_path) as image:
-        if not _cut_by_pillow(image):
-          return np.asarray(image), {"mode": image.mode}
-        image_format = image.format
-    except UnidentifiedImageError:
-      # e.g. TIFFs of floats with several channels
-      if image_path.suffix.lower() not in ('.tif', '.tiff'):
+      return cde_read(image_path)
+    except Exception:
+      # e.g. TIFFs of floats in color, which Pillow doesn't read
+      if Path(image_path).suffix.lower() not in ('.tif', '.tiff'):
         raise
-      image_format = 'TIFF'
-    values = _read_tiff(image_path) if image_format == 'TIFF' else _read_with_ffmpeg(image_path)
-    return values, {"mode": _mode_of(values)}
+      return read_common_image(image_path)
+  return read_image
+
+
+read_image = reader(cde_read_image)
+
+
+def _cut_by_pillow_at(image_path):
+  """Whether the file is a PNG or TIFF that Pillow, so cde, would read with fewer bits than it has"""
+  if Path(image_path).suffix.lower() not in ('.png', '.tif', '.tiff'):
+    return False
+  from PIL import Image
+  try:
+    with Image.open(image_path) as image:
+      return _cut_by_pillow(image)
+  except Exception:
+    # what Pillow doesn't read, cde may
+    return False
 
 
 def _cut_by_pillow(image):

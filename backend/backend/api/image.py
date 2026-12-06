@@ -130,9 +130,13 @@ def _open_cached(hash, data_path, info_path):
   return entry[0], entry[1]
 
 
+# Changes when images are decoded differently, so that what was decoded before isn't served (evicted as least used).
+# 2: 16-bit color PNGs and TIFFs keep their 16 bits
+DECODER_VERSION = 2
+
 def decoded_image(image_path):
   """The image's pixel values as a (memory-mapped) numpy array, and what they are. Raises if it can't be read."""
-  key = f"{image_path}-{image_path.stat().st_mtime}"
+  key = f"{DECODER_VERSION}-{image_path}-{image_path.stat().st_mtime}"
   hash = hashlib.sha1(key.encode()).hexdigest()
   data_path = image_cache_dir / f"{hash}.dat"
   info_path = image_cache_dir / f"{hash}.json"
