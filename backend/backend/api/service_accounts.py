@@ -14,6 +14,7 @@ from .. import service_accounts as accounts
 from .. import tokens as tokens_lib
 from .auth import authenticated, session_required
 from .tokens import token_request
+from ..public_ids import resolves
 
 
 def error(message: str, status: int = 400, **extra):
@@ -94,9 +95,10 @@ def create_service_account():
   return jsonify(accounts.serialize(user, with_tokens=True)), 201
 
 
-@app.route('/api/v1/service-accounts/<int:account_id>', methods=['GET'])
-@app.route('/api/v1/service-accounts/<int:account_id>/', methods=['GET'])
+@app.route('/api/v1/service-accounts/<ref:account_id>', methods=['GET'])
+@app.route('/api/v1/service-accounts/<ref:account_id>/', methods=['GET'])
 @authenticated
+@resolves(User, 'account_id')
 def get_service_account(account_id):
   user, response = managed_account(account_id)
   if response:
@@ -104,9 +106,10 @@ def get_service_account(account_id):
   return jsonify(accounts.serialize(user, with_tokens=True))
 
 
-@app.route('/api/v1/service-accounts/<int:account_id>', methods=['POST'])
-@app.route('/api/v1/service-accounts/<int:account_id>/', methods=['POST'])
+@app.route('/api/v1/service-accounts/<ref:account_id>', methods=['POST'])
+@app.route('/api/v1/service-accounts/<ref:account_id>/', methods=['POST'])
 @session_required
+@resolves(User, 'account_id')
 def update_service_account(account_id):
   """{role}: null removes the role of an instance's service account"""
   user, response = managed_account(account_id)
@@ -125,9 +128,10 @@ def update_service_account(account_id):
   return jsonify(accounts.serialize(user, with_tokens=True))
 
 
-@app.route('/api/v1/service-accounts/<int:account_id>', methods=['DELETE'])
-@app.route('/api/v1/service-accounts/<int:account_id>/', methods=['DELETE'])
+@app.route('/api/v1/service-accounts/<ref:account_id>', methods=['DELETE'])
+@app.route('/api/v1/service-accounts/<ref:account_id>/', methods=['DELETE'])
 @session_required
+@resolves(User, 'account_id')
 def delete_service_account(account_id):
   user, response = managed_account(account_id)
   if response:
@@ -138,9 +142,10 @@ def delete_service_account(account_id):
   return jsonify({"status": "OK"})
 
 
-@app.route('/api/v1/service-accounts/<int:account_id>/tokens', methods=['POST'])
-@app.route('/api/v1/service-accounts/<int:account_id>/tokens/', methods=['POST'])
+@app.route('/api/v1/service-accounts/<ref:account_id>/tokens', methods=['POST'])
+@app.route('/api/v1/service-accounts/<ref:account_id>/tokens/', methods=['POST'])
 @session_required
+@resolves(User, 'account_id')
 def create_service_account_token(account_id):
   """Like POST /api/v1/user/tokens. A project's service account's tokens are restricted to the project."""
   user, response = managed_account(account_id)
@@ -160,9 +165,11 @@ def create_service_account_token(account_id):
   return jsonify({**tokens_lib.serialize(token), "token": secret}), 201
 
 
-@app.route('/api/v1/service-accounts/<int:account_id>/tokens/<int:token_id>', methods=['DELETE'])
-@app.route('/api/v1/service-accounts/<int:account_id>/tokens/<int:token_id>/', methods=['DELETE'])
+@app.route('/api/v1/service-accounts/<ref:account_id>/tokens/<ref:token_id>', methods=['DELETE'])
+@app.route('/api/v1/service-accounts/<ref:account_id>/tokens/<ref:token_id>/', methods=['DELETE'])
 @session_required
+@resolves(User, 'account_id')
+@resolves(Token, 'token_id')
 def revoke_service_account_token(account_id, token_id):
   user, response = managed_account(account_id)
   if response:

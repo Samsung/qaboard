@@ -32,6 +32,7 @@ import { projectAccessQuery, setVisibility, saveGrant, deleteGrant, requestAcces
 import { usePageTitle, join_title, project_name } from "../pageTitle";
 import { ProjectAdminTabs } from "../projectAdmin/ProjectAdminTabs";
 import { ProjectLifecycle } from "../projects/Lifecycle";
+import { ref } from '../publicIds';
 
 
 // Below the fixed navbar, like the other project pages
@@ -215,7 +216,7 @@ const Members = ({ access, onAdd }) => {
   const remove = grant => {
     setBusy(grant.id);
     setError(null);
-    deleteGrant(queryClient, project, grant.id)
+    deleteGrant(queryClient, project, ref(grant))
       .then(() => showSuccess(`Removed ${subjectText(grant.subject)}`))
       .catch(error => setError(errorMessage(error)))
       .finally(() => {
@@ -365,7 +366,7 @@ const PendingRequest = ({ access, request }) => {
   const name = subjectText(user);
   const decide = decision => {
     setBusy(decision);
-    decideRequest(queryClient, access.project, request.id, { decision, role: decision === 'approve' ? role : undefined })
+    decideRequest(queryClient, access.project, ref(request), { decision, role: decision === 'approve' ? role : undefined })
       .then(() => showSuccess(decision === 'approve' ? `${name} is now ${roleLabel(role).toLowerCase()}` : `Denied ${name}'s request`))
       .catch(showError)
       .finally(() => setBusy(null));

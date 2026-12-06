@@ -3,6 +3,7 @@ import md5 from "js-md5";
 
 import { setPathMappings, linux_to_windows } from "./utils/paths";
 import { repo_url } from "./git";
+import { ref } from './publicIds';
 
 
 const calendarStrings = {
@@ -168,7 +169,7 @@ const make_output_filter = output_filter => {
 // before the integer id, so that links with id:<id>$ keep matching
 const run_ids_text = (output, id) => output.public_id ? `id:${output.public_id} id:${id}` : `id:${id}`
 // How links and API calls name a run: its public id, else (older runs and servers) its integer id. The server takes both.
-const run_ref = output => output?.public_id ?? output?.id
+const run_ref = ref
 
 const filter_batch = (batch, filter_values) => {
   if (filter_values === undefined || filter_values === null || filter_values.length === 0)

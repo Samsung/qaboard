@@ -29,6 +29,7 @@ def batch_api(monkeypatch):
   ci_commit = module.CiCommit.get_or_create.return_value
   ci_commit.data = {}
   ci_commit.get_or_create_batch.return_value.id = 1
+  ci_commit.get_or_create_batch.return_value.public_id = 'abcdefghijklmnop'
   ci_commit.get_or_create_batch.return_value.data = {}
   return module
 
@@ -38,7 +39,7 @@ def test_update_batch_commit(batch_api, dummy_app, commit):
   # The CLI also sends git_commit_sha for backward-compatibility, other clients don't have to
   body = {"project": "group/project", "batch_label": "default", **commit}
   with dummy_app.test_request_context("/api/v1/batch/", method="POST", json=body):
-    assert batch_api.update_batch().get_json() == {"status": "OK", "id": 1}
+    assert batch_api.update_batch().get_json() == {"status": "OK", "id": 1, "public_id": 'abcdefghijklmnop'}
   assert batch_api.CiCommit.get_or_create.call_args.kwargs["hexsha"] == HEXSHA
 
 
@@ -82,7 +83,7 @@ class FakeOutput:
 
 class FakeBatch:
   def __init__(self, label, outputs=()):
-    self.label, self.id, self.data = label, 1, {}
+    self.label, self.id, self.public_id, self.data = label, 1, None, {}
     self.outputs = list(outputs)
     self.deleted = False
     for o in self.outputs:

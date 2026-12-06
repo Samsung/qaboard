@@ -19,6 +19,7 @@ import {
   JobStatus, counters, error_kinds, errorKindLabel, nbErrors, number, formatBytes, formatDuration, jobDuration, isStale, kind_labels,
 } from "./jobs";
 import { Workers } from "./Storage";
+import { ref } from '../publicIds';
 
 
 const Counters = styled.div`
@@ -69,7 +70,7 @@ const ErrorGroup = ({ title, rows, field, label = value => value ?? 'Unknown', f
 
 const Errors = ({ job }) => {
   const [filters, setFilters] = useState({ kind: '', owner: '', project: '', offset: 0 });
-  const { data, isPending, error, refetch, isFetching } = useQuery(jobErrorsQuery(job.id, filters, { active: isActiveJob(job) }));
+  const { data, isPending, error, refetch, isFetching } = useQuery(jobErrorsQuery(ref(job), filters, { active: isActiveJob(job) }));
   const filter = changes => setFilters(current => ({ ...current, offset: 0, ...changes }));
   if (isPending) return <Loading label="Loading the errors"/>;
   if (error) return <AdminError error={error} refetch={refetch} what="the errors"/>;
@@ -77,7 +78,7 @@ const Errors = ({ job }) => {
   return <section aria-label="Errors" style={{ marginBottom: 24 }}>
     <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 10 }}>
       <h4 className={Classes.HEADING} style={{ margin: 0 }}>Errors <Tag minimal intent={Intent.DANGER} round>{number(nbErrors(job))}</Tag></h4>
-      <AnchorButton icon="download" variant="minimal" text="Download all (CSV)" href={`/api/v1/admin/jobs/${job.id}/errors.csv`}/>
+      <AnchorButton icon="download" variant="minimal" text="Download all (CSV)" href={`/api/v1/admin/jobs/${ref(job)}/errors.csv`}/>
       {filtered && <Button variant="minimal" icon="cross" text="Clear the filters" onClick={() => filter({ kind: '', owner: '', project: '' })}/>}
     </div>
     {data.not_saved > 0 && <Callout intent={Intent.WARNING} style={{ marginBottom: 12 }}>
@@ -133,9 +134,9 @@ export const JobDetail = ({ id }) => {
       })
       .finally(() => setBusy(false));
   };
-  const again = changes => act(retryJob(queryClient, job.id, changes)).then(new_job => new_job && history.push(`/admin/storage/jobs/${new_job.id}`));
-  const cancel = () => act(cancelJob(queryClient, job.id)).then(job => job && toaster.show({ message: job.status === 'cancelled' ? 'Cancelled' : 'It stops in a few seconds', intent: Intent.SUCCESS, timeout: 3000 }));
-  const forceCancel = () => act(cancelJob(queryClient, job.id, { force: true })).then(job => job && toaster.show({ message: 'Cancelled', intent: Intent.SUCCESS, timeout: 3000 }));
+  const again = changes => act(retryJob(queryClient, ref(job), changes)).then(new_job => new_job && history.push(`/admin/storage/jobs/${ref(new_job)}`));
+  const cancel = () => act(cancelJob(queryClient, ref(job))).then(job => job && toaster.show({ message: job.status === 'cancelled' ? 'Cancelled' : 'It stops in a few seconds', intent: Intent.SUCCESS, timeout: 3000 }));
+  const forceCancel = () => act(cancelJob(queryClient, ref(job), { force: true })).then(job => job && toaster.show({ message: 'Cancelled', intent: Intent.SUCCESS, timeout: 3000 }));
 
   const progress = job.progress ?? {};
   const active = isActiveJob(job);

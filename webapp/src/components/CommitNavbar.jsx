@@ -48,6 +48,7 @@ import { copyDirectory } from "./logs/DirectoryActions"
 import { hasPathMappings } from "../utils/paths"
 import { CopyLinkButton } from "./CopyLinkButton"
 import { usePickerFromMenu, usePickerRow } from "./HeaderPickers"
+import { ref } from '../publicIds';
 
 
 // error: why we could not load the commit, e.g. "404 ..."
@@ -178,7 +179,7 @@ const CommitNavbar = ({ update, loading, commit, batch, filter, project, project
   const renameBatch = () => {
     const label = dst_batch_label
     setShowRenameDialog(false)
-    batchAction(() => http.post(`/api/v1/batch/rename/`, {id: batch.id, label}), {
+    batchAction(() => http.post(`/api/v1/batch/rename/`, {id: ref(batch), label}), {
       requested: `Renaming ${batch.label}…`,
       done: `Renamed ${batch.label} to ${label}`,
     })
@@ -187,7 +188,7 @@ const CommitNavbar = ({ update, loading, commit, batch, filter, project, project
   const moveBatch = () => {
     const label = dst_batch_label
     setShowMoveDialog(false)
-    batchAction(() => http.post(`/api/v1/batch/move/`, {id: batch.id, label, filter: batch_filter}), {
+    batchAction(() => http.post(`/api/v1/batch/move/`, {id: ref(batch), label, filter: batch_filter}), {
       requested: `Moving the runs of ${batch.label}…`,
       done: `Moved the runs of ${batch.label} to ${label}`,
     })
@@ -200,7 +201,7 @@ const CommitNavbar = ({ update, loading, commit, batch, filter, project, project
     const key = `redo-${type}`
     setWaiting(true)
     toaster.show({message: `Starting the runs of ${pretty_label(batch)} again…`, icon: 'time'}, key);
-    http.post(`/api/v1/batch/redo/`, {id: batch.id, only_failed, only_deleted, output_ids})
+    http.post(`/api/v1/batch/redo/`, {id: ref(batch), only_failed, only_deleted, output_ids})
       .then(({ data }) => {
         setWaiting(false)
         const runs = data?.submission?.runs
@@ -223,7 +224,7 @@ const CommitNavbar = ({ update, loading, commit, batch, filter, project, project
   const deleteBatch = ({ only_failed = false } = {}) => {
     const what = `${only_failed ? 'the failed runs' : 'all the runs'} of ${pretty_label(batch)}`
     const files = soft_delete ? 'the files of ' : ''
-    return batchAction(() => http.delete(`/api/v1/batch/${batch.id}/`, {
+    return batchAction(() => http.delete(`/api/v1/batch/${ref(batch)}/`, {
       params: {...(only_failed ? {only_failed} : {}), soft: soft_delete, filter: files_delete_filter},
     }), {
       requested: `Deleting ${files}${what}…`,
@@ -256,7 +257,7 @@ const CommitNavbar = ({ update, loading, commit, batch, filter, project, project
         toaster.show({message: `Kept ${pretty_label(batch)}: it is a milestone`, intent: Intent.WARNING});
         continue
       }
-      requests.push(http.delete(`/api/v1/batch/${batch.id}/`, {
+      requests.push(http.delete(`/api/v1/batch/${ref(batch)}/`, {
         params: {soft: soft_delete, filter: files_delete_filter}
       }))
     }
@@ -599,12 +600,12 @@ const CommitNavbar = ({ update, loading, commit, batch, filter, project, project
             className={Classes.TEXT_MUTED}
             minimal
             icon="history"
-            href={target_audit_location(selected[project_attr] ?? project, 'batch', batch.id)}
+            href={target_audit_location(selected[project_attr] ?? project, 'batch', ref(batch))}
             onClick={event => {
               // ctrl/cmd/shift-click open it in a new tab or window, as links do
               if (event.button !== 0 || event.metaKey || event.altKey || event.ctrlKey || event.shiftKey) return;
               event.preventDefault();
-              history.push(target_audit_location(selected[project_attr] ?? project, 'batch', batch.id));
+              history.push(target_audit_location(selected[project_attr] ?? project, 'batch', ref(batch)));
             }}
           />}
           <MenuDivider/>

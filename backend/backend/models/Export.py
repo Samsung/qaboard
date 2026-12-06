@@ -8,12 +8,15 @@ from sqlalchemy import Column, Integer, BigInteger, String, Text, DateTime, Inde
 from sqlalchemy.dialects.postgresql import JSONB
 
 from backend.models import Base
+from backend.public_ids import public_id_column
 
 
 class Export(Base):
   __tablename__ = 'exports'
 
   id = Column(Integer, primary_key=True)
+  # what URLs and answers use instead of `id` (backend/public_ids.py); null for rows from before, until the public_ids job
+  public_id = public_id_column()
   # several exports can go to the same folder: one row per folder
   path = Column(Text(), nullable=False, unique=True)
   project_id = Column(String(), nullable=True)

@@ -1,12 +1,14 @@
-# Public ids of runs
+# Public ids
 
-Status: first step shipped (December 2026): runs. Next: batches.
+Status: shipped (December 2026): runs first, then batches, users and every other object whose id is in an answer, a
+route or a link (below). Next: stop sending integer ids (Next steps).
 
 ## Why
-Runs are named by their integer primary key in URLs (`?filter=id:184467$`), API paths (`/api/v1/output/184467`),
+Runs (and batches, users, milestones...) are named by their integer primary key in URLs (`?filter=id:184467$`), API paths (`/api/v1/output/184467`),
 answers, emails, CI comments, webhooks and the tools of `qa mcp`. On servers whose users don't trust each other
 (several organizations, servers reachable from the internet) sequential ids:
-- tell how many runs the server has and how fast it grows, and roughly when a run was created;
+- tell how many runs, batches, users, projects' collections... the server has and how fast they grow, and roughly
+  when one was created (a new user's id says how many signed up before them);
 - invite probing the ids around one's own. Until December 2026 a run that someone can't see answered 401/403 with
   its project's name (`Sign in to see group/secret`), and a missing one 404: an oracle of private project names.
 
@@ -30,9 +32,11 @@ again). New runs get a public id when they're created.
 Old runs are **not** backfilled in the migration: a single `UPDATE` of a table with tens of millions of rows would
 hold row locks for a long time, bloat the table and make the upgrade's downtime depend on the table's size. They
 keep using their integer id (`public_id` is null in answers) until an admin runs
-`qaboard-admin jobs start public_ids` (`backend/jobs/public_ids.py`): pages of 5000 runs by id, each in its own
-transaction, resumable (`progress.resume`), retried on a collision. It reports `runs_left` at the end: runs created
-meanwhile by an older server (a rolling deploy) are given one by starting it again.
+`qaboard-admin jobs start public_ids` (`backend/jobs/public_ids.py`): table after table (`TABLES`, or the
+`tables` param for some), pages of 5000 rows by id, each in its own transaction, resumable (`progress.resume`:
+`{table, id}`; jobs started by a server that only knew runs resume from `{output_id}`), retried on a collision. It
+reports `left` (rows without one, per table) and `runs_left` at the end: rows created meanwhile by an older server
+(a rolling deploy) are given one by starting it again.
 
 Downgrade drops the index and the column: links with public ids stop working, integer links keep working.
 
@@ -70,14 +74,61 @@ Downgrade drops the index and the column: links with public ids stop working, in
 The web app is served by the server: always the same version. `qa mcp` gets the app from the server: an older app
 shows string run ids as text, without the buttons that need a number.
 
+## Every other object
+The same design, for every table whose id is in an API answer, a route, a link, an email, a CSV export or `qa`
+output: a nullable `public_id` (`public_id_column()` in `backend/public_ids.py`, the same format), filled on insert
+(raw SQL inserts give one themselves: `input_catalog.py`), a unique index built `CONCURRENTLY` by `c8e2a4f6b1d3`,
+the `public_ids` job for older rows, routes that take both ids, answers with `public_id` next to `id`.
+
+Helpers (`backend/public_ids.py`), rather than one per table:
+- `<ref:x_id>` routes, then `@resolves(Model, 'x_id')` under the route decorators: the handler gets the integer id
+  (`MISSING`, 0, for a public id no row has: the handler's own 404). Handlers that load the row use
+  `find(Model, ref, query=None)`; `id_of(Model, ref)` for a body's field.
+- `ref_of(row)`: the public id, else the integer id, for links, messages and audit labels.
+- Web app: `ref(row)` (`webapp/src/publicIds.js`) builds links and API calls; pages' routes take
+  `\d+|[a-z2-7]{16}`; `is_named(row, value)` finds a row by either id.
+
+| Table | Where its id travels | Now |
+|---|---|---|
+| `outputs` (runs) | see above | public ids |
+| `batches` | `/api/v1/batch/<ref>`, `{id}` of stop/rename/move/redo, `batch_public_id` of runs | public ids; the web app's actions send them |
+| `test_inputs` | `/api/v1/inputs/<ref>` (thumbnail, file, preview), collection members | public ids; collections take members by either id |
+| `milestones` | `/<project>/milestone/<ref>-<slug>`, `/api/v1/milestones/<ref>`, `#<ref>` references in compare | public ids; old links and `#12` keep working |
+| `collections` | `/<project>/collections/<ref>`, `/api/v1/collections/<ref>/...`, the SDK's `Collection.public_id` | public ids |
+| `users` (and service accounts) | `/admin/users/<ref>`, pictures, `/me`'s `user_public_id`, emails to admins | public ids |
+| `groups`, `role_grants`, `access_requests` | admin and project access pages and their API | public ids; grants take a subject by either id |
+| `tokens`, `user_sessions`, `user_identities`, `oauth_grants` | Settings' tabs, `qa auth logout` (`token_public_id` in hosts.yaml) | public ids |
+| `jobs`, `exports` | Storage, Admin → Jobs, alert emails, the errors CSV's filename | public ids |
+| `buckets`, `storage_quotas`, `quota_requests` | project storage settings, quota requests | public ids |
+| `audit_events` | `next_before_id` pages, `?target=` filters, CSV exports (`*_public_id` columns) | public ids |
+
+Left with integer ids, and why:
+- Server admins' own tables (`storage_scans`, `storage_locations`, `oauth_clients`, `job_schedules`, `group_rules`,
+  `job_workers`, encryption keys, `usage_events`): only admins see them, and admins see every count anyway.
+- `job_errors`: ids of a job's errors, in Admin → Jobs only.
+- Never in an answer, a route or a link: `group_members`, `collection_versions`/`members`/`pins`/`favorites`,
+  milestone favorites, `project_views`, metadata tables, device authorizations, OAuth codes and refresh tokens,
+  agent dispatches, batch notifications, storage admissions and quota alerts, unreachable folders, project repos.
+- Named, not numbered: projects and namespaces (their names), commits (their sha), `batch_requests` and
+  `auth_providers` (string ids).
+- `ci_commits`: commits are named by sha, but the activity page still sends `ci_commit_id` (`docs/warts.md`).
+
+### Compatibility, every object
+- Old `qa`, new server: `qa` sends integer ids, the server takes them. New `qa`, old server: `qa` uses
+  `public_id` only when an answer has one (`Collection.public_id`, `token_public_id`); `qa auth logout` falls back
+  to the integer id when a server rolled back without public ids answers 404.
+- Every existing URL keeps working: routes take integer ids; pages' routes take both; `#12` milestone references too.
+- Bodies keep integers where a client sends them (a collection's `inputs`, `exports` `ids`): the server takes both.
+- The web app comes with its server, so it can send public ids. Rows from before the migration have none until the
+  job: links use their integer id.
+
 ## What still exposes integers
-- `id` is still in every answer next to `public_id`, to who can read the run: dropping it would break older `qa`
+- `id` is still in every answer next to `public_id`, to who can read the object: dropping it would break older `qa`
   and scripts. Next: stop sending it to clients that say they know public ids, then deprecate.
-- Batches (`/api/v1/batch/<id>`, `batch_id` in answers), milestones, collections, inputs, users, groups, tokens,
-  access requests and jobs keep sequential ids (`docs/warts.md`, Security).
+- Integer ids inside other data: audit events' `meta` (`batch_id`, `owner_id`...), the activity page's
+  `ci_commit_id`, ids in bodies sent by older clients (`docs/warts.md`, Security).
 
 ## Next steps
-1. Batches: `batches.public_id`, the same converter on their routes, `batch_id` in answers and links.
-2. Save the backfill as a scheduled job on new servers, or run it after the upgrade on its own.
-3. Stop sending integer ids to clients that send public ids (a `qa` version header), and to anonymous readers.
-4. Milestones and collections, which are shared by link.
+1. Save the backfill as a scheduled job on new servers, or run it after the upgrade on its own.
+2. Stop sending integer ids to clients that send public ids (a `qa` version header), and to anonymous readers.
+3. Public ids in audit events' `meta`, and for commits' ids on the activity page.

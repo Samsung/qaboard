@@ -149,7 +149,7 @@ def clean_project_patterns(patterns) -> List[str]:
 
 def serialize(token, with_user=False) -> dict:
   info = {
-    "id": token.id,
+    "id": token.id, "public_id": token.public_id,
     "name": token.name,
     "kind": token.kind,
     "prefix": token.prefix,
@@ -167,7 +167,7 @@ def serialize(token, with_user=False) -> dict:
   }
   if with_user:
     user = token.user
-    info["user"] = {"id": user.id, "user_name": user.user_name, "full_name": user.full_name} if user else None
+    info["user"] = {"id": user.id, "public_id": user.public_id, "user_name": user.user_name, "full_name": user.full_name} if user else None
   return info
 
 

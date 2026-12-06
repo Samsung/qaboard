@@ -11,6 +11,7 @@ import {
   milestonesQuery, no_milestones, index_milestones, milestone_name,
   createMilestone, updateMilestone, deleteMilestone, setFavorite, setGroupFavorite, importMilestones,
 } from "./api";
+import { ref } from '../publicIds';
 
 
 // The project's milestones the user sees, indexed (see index_milestones). Empty while they load.
@@ -34,7 +35,7 @@ export const useMilestoneActions = project => {
 
   const save = async (fields, existing) => {
     try {
-      const saved = existing ? await updateMilestone(existing.id, fields) : await createMilestone({ project, ...fields });
+      const saved = existing ? await updateMilestone(ref(existing), fields) : await createMilestone({ project, ...fields });
       track('milestone_save', { existing: !!existing }, { project_id: project });
       update(list => existing ? list.map(m => m.id === saved.id ? saved : m) : [saved, ...list]);
       queryClient.setQueryData(['milestone', saved.id], saved);
@@ -51,7 +52,7 @@ export const useMilestoneActions = project => {
 
   const remove = async milestone => {
     try {
-      await deleteMilestone(milestone.id);
+      await deleteMilestone(ref(milestone));
       update(list => list.filter(m => m.id !== milestone.id));
       queryClient.removeQueries({ queryKey: ['milestone', milestone.id] });
       toaster.show({ message: `Deleted the milestone “${milestone_name(milestone)}”`, intent: Intent.SUCCESS, timeout: 4000 });
@@ -63,7 +64,7 @@ export const useMilestoneActions = project => {
 
   // Several milestones at once, from the Manage dialog: one toast for all of them
   const updateMany = async (milestones, fields, what) => {
-    const results = await Promise.allSettled(milestones.map(m => updateMilestone(m.id, fields)));
+    const results = await Promise.allSettled(milestones.map(m => updateMilestone(ref(m), fields)));
     const saved = results.filter(r => r.status === 'fulfilled').map(r => r.value);
     update(list => list.map(m => saved.find(s => s.id === m.id) ?? m));
     refresh();
@@ -74,7 +75,7 @@ export const useMilestoneActions = project => {
   };
 
   const removeMany = async milestones => {
-    const results = await Promise.allSettled(milestones.map(m => deleteMilestone(m.id)));
+    const results = await Promise.allSettled(milestones.map(m => deleteMilestone(ref(m))));
     const deleted = milestones.filter((_, i) => results[i].status === 'fulfilled').map(m => m.id);
     update(list => list.filter(m => !deleted.includes(m.id)));
     refresh();
@@ -108,7 +109,7 @@ export const useMilestoneActions = project => {
     };
     set(is_favorite);
     try {
-      await setFavorite(milestone.id, is_favorite);
+      await setFavorite(ref(milestone), is_favorite);
     } catch (error) {
       set(!is_favorite);
       return fail(is_favorite ? 'add the milestone to your favorites' : 'remove the milestone from your favorites', error);

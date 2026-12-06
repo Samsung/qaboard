@@ -558,7 +558,7 @@ def serialize_grant(grant) -> dict:
   # the app's last API call, or its last refresh: it refreshes when it needs to call
   last_used = max(filter(None, [grant.refreshed_at, *(token.last_used_at for token in grant.tokens)]))
   return {
-    "id": grant.id,
+    "id": grant.id, "public_id": grant.public_id,
     "client": {"id": grant.client.id, "name": grant.client.name, "client_id": grant.client.client_id},
     "scopes": [{"id": s, "description": SCOPES.get(s, s)} for s in grant.scopes or []],
     "resource": grant.resource,
@@ -577,7 +577,7 @@ def serialize_client(client, nb_users: int = 0) -> dict:
     "redirect_uris": client.redirect_uris or [],
     "secret_prefix": client.secret_prefix,
     "created_at": tokens_lib.iso(client.created_at),
-    "created_by": {"id": creator.id, "user_name": creator.user_name} if creator is not None else None,
+    "created_by": {"id": creator.id, "public_id": creator.public_id, "user_name": creator.user_name} if creator is not None else None,
     "revoked_at": tokens_lib.iso(client.revoked_at),
     "status": 'revoked' if client.revoked_at else 'active',
     # who allowed it, and can use it now

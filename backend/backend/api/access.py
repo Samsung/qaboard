@@ -13,7 +13,9 @@ from ..sign_in.access import notify, public_url, serialize as serialize_request
 from ..settings import app_name
 from ..tokens import utcnow
 from ..sign_in.profiles import avatar_url
-from .auth import authenticated, login_required
+from .auth import authenticated, login_required, hidden_refusal
+from ..public_ids import resolves
+from ..models import AccessRequest, RoleGrant
 
 
 def access_error(e: AccessError):
@@ -121,14 +123,19 @@ def create_project_grant():
   return jsonify(serialized), 201 if created else 200
 
 
-@app.route('/api/v1/project/access/grants/<int:grant_id>', methods=['DELETE'])
-@app.route('/api/v1/project/access/grants/<int:grant_id>/', methods=['DELETE'])
+@app.route('/api/v1/project/access/grants/<ref:grant_id>', methods=['DELETE'])
+@app.route('/api/v1/project/access/grants/<ref:grant_id>/', methods=['DELETE'])
 @login_required
+@resolves(RoleGrant, 'grant_id')
 def delete_project_grant(grant_id):
   from ..models import RoleGrant
   grant = RoleGrant.query.filter(RoleGrant.id == grant_id, RoleGrant.resource_type == 'project').one_or_none()
+  not_found = (jsonify({"error": "This member doesn't exist, or you can't see it.", "reason": "not_found"}), 404)
   if grant is None:
-    return jsonify({"error": "This member doesn't exist."}), 404
+    return not_found
+  # who can't see the project gets the same answer as for grants that don't exist
+  if refused := hidden_refusal(grant.resource_id, not_found):
+    return refused
   if forbidden := may_manage(grant.resource_id):
     return forbidden
   try:
@@ -200,14 +207,19 @@ def request_project_access():
   return jsonify(serialize_request(request_row)), 201 if not existing else 200
 
 
-@app.route('/api/v1/project/access/requests/<int:request_id>', methods=['POST'])
-@app.route('/api/v1/project/access/requests/<int:request_id>/', methods=['POST'])
+@app.route('/api/v1/project/access/requests/<ref:request_id>', methods=['POST'])
+@app.route('/api/v1/project/access/requests/<ref:request_id>/', methods=['POST'])
 @login_required
+@resolves(AccessRequest, 'request_id')
 def decide_project_access(request_id):
   from ..models import AccessRequest
   request_row = AccessRequest.query.filter(AccessRequest.id == request_id, AccessRequest.kind == 'project').one_or_none()
+  not_found = (jsonify({"error": "This request doesn't exist, or you can't see it.", "reason": "not_found"}), 404)
   if request_row is None:
-    return jsonify({"error": "This request doesn't exist."}), 404
+    return not_found
+  # who can't see the project gets the same answer as for requests that don't exist
+  if refused := hidden_refusal(request_row.resource_id, not_found):
+    return refused
   if forbidden := may_manage(request_row.resource_id):
     return forbidden
   if request_row.status != 'pending':
@@ -277,7 +289,7 @@ def directory():
            .order_by(User.user_name).limit(10).all())
   groups = Group.query.filter(matches_group).order_by(Group.name).limit(10).all()
   return jsonify({
-    "users": [{"id": u.id, "user_name": u.user_name, "full_name": u.full_name, "kind": u.kind, "avatar_url": avatar_url(u)} for u in users],
-    "groups": [{"id": group.id, "name": group.name, "description": group.description} for group in groups],
+    "users": [{"id": u.id, "public_id": u.public_id, "user_name": u.user_name, "full_name": u.full_name, "kind": u.kind, "avatar_url": avatar_url(u)} for u in users],
+    "groups": [{"id": group.id, "public_id": group.public_id, "name": group.name, "description": group.description} for group in groups],
   })
 

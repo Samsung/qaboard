@@ -34,7 +34,7 @@ from .junit import FAILING, is_junit, parse_junit
 from .media import INDEX as MEDIA_INDEX, parse_media_index
 from .series import is_series, parse_series
 from .evidence_base import (Answer, Api, EvidenceError, TooLarge, IMAGES, TEXTS, MAX_ITEMS, code, consistency, extension, format_bytes,
-                            format_change, format_number, one_line, verdict)
+                            format_change, format_number, one_line, verdict, run_ref)
 from .http_client import ResultsError
 
 
@@ -241,10 +241,10 @@ def parsed(api: Api, form: Format, run: Dict[str, Any], context: Context) -> Any
     return form.parse(api.fetch(api.file_path(run['output_dir_url'], path), max_bytes=FORMAT_BYTES, truncate=False), context)
   except TooLarge as e:
     size = f"larger than {format_bytes(FORMAT_BYTES)}" + (' once decompressed' if isinstance(e, Expanded) else '')
-    raise EvidenceError(f"{code(path)} of run {run.get('id')} is {size}: too large to compare here, open it from "
+    raise EvidenceError(f"{code(path)} of run {run_ref(run)} is {size}: too large to compare here, open it from "
                         f"{api.file_url(run['output_dir_url'], path)}") from e
   except ResultsError as e:
-    raise EvidenceError(f"Can't read {path} of run {run.get('id')}: {e}") from e
+    raise EvidenceError(f"Can't read {path} of run {run_ref(run)}: {e}") from e
   except MALFORMED as e:
     raise ValueError(f"{type(e).__name__}: {e}") from e
 

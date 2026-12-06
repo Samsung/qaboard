@@ -106,7 +106,7 @@ def member_role(user, project_id: str) -> Optional[str]:
 
 def admins_to_ask(limit=3) -> list:
   from .sign_in.access import reviewers
-  return [{"type": "user", "id": u.id, "name": u.user_name, "full_name": u.full_name} for u in reviewers()[:limit]]
+  return [{"type": "user", "id": u.id, "public_id": u.public_id, "name": u.user_name, "full_name": u.full_name} for u in reviewers()[:limit]]
 
 
 def _names(subjects) -> str:

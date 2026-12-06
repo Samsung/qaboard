@@ -14,6 +14,7 @@ import { parseDate } from "../settings/format";
 import { DateTime } from "luxon";
 import { startJob, saveSchedule, estimateJob, matchingProjectsQuery, nextRunsQuery } from "./api";
 import { kind_labels, number } from "./jobs";
+import { ref } from '../publicIds';
 
 
 // "a*, b" => ["a*", "b"]
@@ -269,9 +270,9 @@ export const JobDialog = ({ kind, isOpen, onClose, initial, title }) => {
     setServerError(null);
     startJob(queryClient, kind, toParams(kind, form))
       .then(job => {
-        toaster.show({ message: `Started job #${job.id}${job.dry_run ? ' (dry run)' : ''}`, intent: Intent.SUCCESS, icon: 'tick', timeout: 3000 });
+        toaster.show({ message: `Started job #${ref(job)}${job.dry_run ? ' (dry run)' : ''}`, intent: Intent.SUCCESS, icon: 'tick', timeout: 3000 });
         onClose();
-        history.push(`/admin/storage/jobs/${job.id}`);
+        history.push(`/admin/storage/jobs/${ref(job)}`);
       })
       .catch(error => setServerError({ message: errorMessage(error), job: error?.response?.data?.job }))
       .finally(() => setBusy(false));
@@ -282,7 +283,7 @@ export const JobDialog = ({ kind, isOpen, onClose, initial, title }) => {
       <DialogBody>
         {server_error && <Callout intent={Intent.DANGER} style={{ marginBottom: 16 }} role="alert" title="The server refused it">
           {server_error.message}
-          {server_error.job && <div><Button variant="minimal" size="small" text={`See job #${server_error.job.id}`} onClick={() => { onClose(); history.push(`/admin/storage/jobs/${server_error.job.id}`); }}/></div>}
+          {server_error.job && <div><Button variant="minimal" size="small" text={`See job #${ref(server_error.job)}`} onClick={() => { onClose(); history.push(`/admin/storage/jobs/${ref(server_error.job)}`); }}/></div>}
         </Callout>}
         <p className={Classes.TEXT_MUTED}>{what_is_kept[kind]}</p>
         <JobParamsFields kind={kind} form={form} set={set} errors={errors}/>

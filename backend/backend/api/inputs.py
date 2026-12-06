@@ -38,6 +38,8 @@ from ..audit import audit
 from .. import input_files, input_previews
 from .auth import get_current_user, require_project_access, login_required, ingest_access
 from .files import readable_file
+from ..public_ids import resolves
+from ..models import TestInput
 
 
 logger = logging.getLogger(__name__)
@@ -214,7 +216,7 @@ def add_inputs():
   # their grid thumbnails, in the background: the first visit of their folder doesn't wait for decodes
   warm_thumbnails(new)
   return jsonify({
-    "inputs": [{"id": row['id'], "database": row['database'], "path": row['path'], "new": row['new']} for row in added],
+    "inputs": [{"id": row['id'], "public_id": row.get('public_id'), "database": row['database'], "path": row['path'], "new": row['new']} for row in added],
     "added": len(new), "known": len(added) - len(new),
   })
 
@@ -240,6 +242,7 @@ def serialize_run(row) -> dict:
       output_dir_url = None
   return {
     'id': row['id'],
+    'public_id': row.get('public_id'),
     'project': row['project'],
     'batch': row['batch'],
     'commit': row['commit'],
@@ -259,8 +262,9 @@ def serialize_run(row) -> dict:
   }
 
 
-@app.route("/api/v1/inputs/<int:input_id>", methods=['GET'])
-@app.route("/api/v1/inputs/<int:input_id>/", methods=['GET'])
+@app.route("/api/v1/inputs/<ref:input_id>", methods=['GET'])
+@app.route("/api/v1/inputs/<ref:input_id>/", methods=['GET'])
+@resolves(TestInput, 'input_id')
 def get_input(input_id):
   """
   An input (`Input`) and the latest runs on it (`runs`) of the project and of its subprojects.
@@ -283,7 +287,7 @@ def get_input(input_id):
   # what uses it, beyond the latest runs: the batches that ran on it, the collections that have it
   batches = [{"batch": b['batch'], "project": b['project'], "runs": int(b['runs']), "last_run_at": iso(b['last_run_at']),
               "commit": b['commit'], "branch": b['branch']} for b in catalog.input_batches(input_id, scope)]
-  collections = [{"id": c['id'], "name": c['name'], "project": c['project'], "latest_version": c['latest_version'],
+  collections = [{"id": c['id'], "public_id": c.get('public_id'), "name": c['name'], "project": c['project'], "latest_version": c['latest_version'],
                   "versions": int(c['versions']), "in_latest": bool(c['in_latest'])}
                  for c in catalog.input_collections(input_id, prefixes(project_id), user_id)]
   return jsonify({**serialize_input(row, project_id), "runs": [serialize_run(r) for r in runs], "runs_limit": MAX_RUNS,
@@ -477,7 +481,8 @@ def busy_response():
   return response
 
 
-@app.route("/api/v1/inputs/<int:input_id>/thumbnail", methods=['GET'])
+@app.route("/api/v1/inputs/<ref:input_id>/thumbnail", methods=['GET'])
+@resolves(TestInput, 'input_id')
 def input_thumbnail(input_id):
   from ..thumbnails import thumbnail_of, is_cached, Busy, DecodeFailed
   path, project_id, error, row = input_path(input_id)
@@ -565,7 +570,8 @@ def preview_response(input_id):
   return response
 
 
-@app.route("/api/v1/inputs/<int:input_id>/preview", methods=['PUT'])
+@app.route("/api/v1/inputs/<ref:input_id>/preview", methods=['PUT'])
+@resolves(TestInput, 'input_id')
 def put_input_preview(input_id):
   """
   A small image (JPEG, PNG, WebP) of an input whose file the server doesn't read, sent by the run's side when the
@@ -601,7 +607,8 @@ def put_input_preview(input_id):
   return jsonify({"stored": stored})
 
 
-@app.route("/api/v1/inputs/<int:input_id>/file", methods=['GET'])
+@app.route("/api/v1/inputs/<ref:input_id>/file", methods=['GET'])
+@resolves(TestInput, 'input_id')
 def input_file_content(input_id):
   """The file, for the image viewer, when browsers read its format: else 415 (show the thumbnail instead)"""
   path, project_id, error, _ = input_path(input_id)

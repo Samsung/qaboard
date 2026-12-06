@@ -17,6 +17,7 @@ import {
 } from "./api";
 import { useCollections, useCollectionActions } from "./hooks";
 import { Thumbnail } from "./InputGrid";
+import { ref } from '../publicIds';
 
 
 const Strip = styled.div`
@@ -232,12 +233,12 @@ export const addInputs = async ({ actions, project, collection, ids, notes }) =>
     return saved;
   };
   let latest = collection.latest_version;
-  if (!latest) latest = (await http.get(`/api/v1/collections/${collection.id}`, { params: { project } })).data.latest_version;
+  if (!latest) latest = (await http.get(`/api/v1/collections/${ref(collection)}`, { params: { project } })).data.latest_version;
   try {
     return await attempt(latest);
   } catch (error) {
     if (!is_conflict(error)) throw error;
-    return attempt(conflict_data(error).latest_version ?? (await http.get(`/api/v1/collections/${collection.id}`, { params: { project } })).data.latest_version);
+    return attempt(conflict_data(error).latest_version ?? (await http.get(`/api/v1/collections/${ref(collection)}`, { params: { project } })).data.latest_version);
   }
 };
 

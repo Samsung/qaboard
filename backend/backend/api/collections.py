@@ -35,6 +35,8 @@ from ..audit import audit, capped, diff
 from ..access.policy import prefixes
 from .auth import login_required, require_project_access, hidden_refusal
 from .inputs import error_response, current_user_info, readable_scope
+from ..public_ids import resolves
+from ..models import Collection
 
 
 def not_found(message="This collection doesn't exist.", reason='collection_not_found'):
@@ -149,7 +151,7 @@ def list_collections():
   ids = [row['id'] for row in rows]
   favorites = catalog.favorite_ids(user_id, ids)
   pins = catalog.pins_of(ids)
-  my_groups = [{"id": g['id'], "name": g['name']} for g in catalog.groups_of(user_id)]
+  my_groups = [{"id": g['id'], "public_id": g.get('public_id'), "name": g['name']} for g in catalog.groups_of(user_id)]
   group_ids = [g['id'] for g in my_groups]
   projects = {row['project_id'] for row in rows} | {project_id}
   writable = {p: can('collections.write', p) for p in projects}
@@ -264,7 +266,7 @@ def resolved(ref_text, project_id, with_metadata=False):
     "version": version['version'],
     "project": row['project_id'],
     "inputs": [
-      {"id": r['id'], "database": r['database'], "path": r['path'], **({"metadata": r.get('metadata') or {}} if with_metadata else {})}
+      {"id": r['id'], "public_id": r.get('public_id'), "database": r['database'], "path": r['path'], **({"metadata": r.get('metadata') or {}} if with_metadata else {})}
       for r in (catalog.member_refs(version['id'], with_metadata=True) if with_metadata else catalog.member_refs(version['id']))
     ],
   }, None
@@ -298,8 +300,9 @@ def in_process_resolver(project_id: str):
   return resolve
 
 
-@app.route("/api/v1/collections/<int:collection_id>", methods=['GET'])
-@app.route("/api/v1/collections/<int:collection_id>/", methods=['GET'])
+@app.route("/api/v1/collections/<ref:collection_id>", methods=['GET'])
+@app.route("/api/v1/collections/<ref:collection_id>/", methods=['GET'])
+@resolves(Collection, 'collection_id')
 def read_collection(collection_id):
   """The Collection, with `version` (?version=, by default the latest) and `versions`, the latest first"""
   row, project_id, error = get_collection(collection_id)
@@ -315,9 +318,10 @@ def read_collection(collection_id):
 
 
 # Edits also take POST: some proxies drop the body of other methods
-@app.route("/api/v1/collections/<int:collection_id>", methods=['PATCH', 'POST'])
-@app.route("/api/v1/collections/<int:collection_id>/", methods=['PATCH', 'POST'])
+@app.route("/api/v1/collections/<ref:collection_id>", methods=['PATCH', 'POST'])
+@app.route("/api/v1/collections/<ref:collection_id>/", methods=['PATCH', 'POST'])
 @login_required
+@resolves(Collection, 'collection_id')
 def edit_collection(collection_id):
   """{name?, description?, archived?, shared?}: `shared` by its creator only, and sharing needs collections.write"""
   _, user_id = current_user_info()
@@ -367,7 +371,8 @@ def edit_collection(collection_id):
   return jsonify(answer(catalog.collection_by_id(collection_id), project_id, user_id))
 
 
-@app.route("/api/v1/collections/<int:collection_id>/inputs", methods=['GET'])
+@app.route("/api/v1/collections/<ref:collection_id>/inputs", methods=['GET'])
+@resolves(Collection, 'collection_id')
 def collection_inputs(collection_id):
   """{inputs: [Input with position], total, version, limit, offset}: a version's inputs, in their order. ?q= filters by path."""
   row, project_id, error = get_collection(collection_id)
@@ -389,9 +394,10 @@ def collection_inputs(collection_id):
   })
 
 
-@app.route("/api/v1/collections/<int:collection_id>/versions", methods=['POST'])
-@app.route("/api/v1/collections/<int:collection_id>/versions/", methods=['POST'])
+@app.route("/api/v1/collections/<ref:collection_id>/versions", methods=['POST'])
+@app.route("/api/v1/collections/<ref:collection_id>/versions/", methods=['POST'])
 @login_required
+@resolves(Collection, 'collection_id')
 def save_version(collection_id):
   """{inputs: [id], base_version, notes?} => the Collection with its new `version`, 201. 409 if base_version isn't the latest."""
   _, user_id = current_user_info()
@@ -429,9 +435,10 @@ def save_version(collection_id):
   return jsonify(answer(row, project_id, user_id, version=serialize_version(catalog.version_of(collection_id, number)))), 201
 
 
-@app.route("/api/v1/collections/<int:collection_id>/favorite", methods=['PUT', 'DELETE'])
-@app.route("/api/v1/collections/<int:collection_id>/favorite/", methods=['PUT', 'DELETE'])
+@app.route("/api/v1/collections/<ref:collection_id>/favorite", methods=['PUT', 'DELETE'])
+@app.route("/api/v1/collections/<ref:collection_id>/favorite/", methods=['PUT', 'DELETE'])
 @login_required
+@resolves(Collection, 'collection_id')
 def favorite_collection(collection_id):
   """{id, favorite}: anyone who sees it adds it to their favorites"""
   _, user_id = current_user_info()
@@ -454,9 +461,10 @@ def is_instance_admin() -> bool:
     return False
 
 
-@app.route("/api/v1/collections/<int:collection_id>/pins", methods=['PUT', 'DELETE'])
-@app.route("/api/v1/collections/<int:collection_id>/pins/", methods=['PUT', 'DELETE'])
+@app.route("/api/v1/collections/<ref:collection_id>/pins", methods=['PUT', 'DELETE'])
+@app.route("/api/v1/collections/<ref:collection_id>/pins/", methods=['PUT', 'DELETE'])
 @login_required
+@resolves(Collection, 'collection_id')
 def pin_collection(collection_id):
   """
   Pins for a group ({group: id}: developers of the project who are in the group) or for everyone ({group: null}:
@@ -499,7 +507,8 @@ def pin_collection(collection_id):
   return jsonify(answer(catalog.collection_by_id(collection_id), project_id, user_id))
 
 
-@app.route("/api/v1/collections/<int:collection_id>/export.yaml", methods=['GET'])
+@app.route("/api/v1/collections/<ref:collection_id>/export.yaml", methods=['GET'])
+@resolves(Collection, 'collection_id')
 def export_collection(collection_id):
   """qaboard.yaml for a batch on the collection: with ?version=, that version, else the latest when the batch starts"""
   row, project_id, error = get_collection(collection_id)

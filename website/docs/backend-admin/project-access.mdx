@@ -184,7 +184,8 @@ keep projects private by default and also turn on:
 | `users.directory: shared` (`QABOARD_USERS_DIRECTORY=shared`) | The member pickers find only the people and groups who share a project, namespace or group with you. Others are found by their exact user name, email or group name. Admins still find everyone. |
 
 Whatever these settings, runs, batches, milestones and collections that someone can't see answer like ones that
-don't exist, and runs are named by a random public id in links and API answers.
+don't exist, and runs, batches, milestones, collections, inputs, users, groups, tokens, jobs and the other objects
+are named by a random public id in links and API answers, rather than by numbers that tell how many there are.
 
 <details>
 <summary>What outsiders can still tell</summary>
@@ -192,10 +193,11 @@ don't exist, and runs are named by a random public id in links and API answers.
 - **Names that are taken**: where outsiders may create projects in a namespace (`projects.create: anywhere`), the
   New project dialog and `qa` must refuse a name that exists. Choose `namespace-members` or `admins`.
 - **Namespaces** that exist, and their owners when they ask to create a project there.
-- **Runs from before public ids** keep their integer id in links until an admin gives them one: run
-  `qaboard-admin jobs start public_ids` in the backend's container. It updates a few thousand runs per transaction,
-  shows in **Admin → Storage**, and can be stopped and started again. Batches, milestones and other objects still
-  have integer ids, which tell how many the server has.
+- **Objects from before public ids** keep their integer id in links until an admin gives them one: run
+  `qaboard-admin jobs start public_ids` in the backend's container. It updates a few thousand rows per transaction,
+  table after table, shows in **Admin → Storage**, and can be stopped and started again.
+- **Integer ids** are still in API answers next to public ids, for older `qa` versions and scripts, and old links
+  with them keep working.
 - Response times differ a little between projects that exist and those that don't.
 </details>
 

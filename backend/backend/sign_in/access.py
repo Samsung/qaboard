@@ -120,7 +120,7 @@ def _send(text, subject, recipients):
 def serialize(request_row) -> dict:
   user = request_row.user
   return {
-    "id": request_row.id,
+    "id": request_row.id, "public_id": request_row.public_id,
     "kind": request_row.kind,
     "message": request_row.message,
     "status": request_row.status,
@@ -129,5 +129,5 @@ def serialize(request_row) -> dict:
     # project requests: which project, which role
     "project": request_row.resource_id,
     "role": request_row.role,
-    "user": {"id": user.id, "user_name": user.user_name, "full_name": user.full_name, "email": user.email, "avatar_url": avatar_url(user)} if user else None,
+    "user": {"id": user.id, "public_id": user.public_id, "user_name": user.user_name, "full_name": user.full_name, "email": user.email, "avatar_url": avatar_url(user)} if user else None,
   }

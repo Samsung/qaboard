@@ -18,6 +18,7 @@ import { StorageLocations } from "./StorageLocations";
 import { DataFolders } from "./DataFolders";
 import { Buckets } from "./Buckets";
 import { AdminQuotas } from "../quotas/AdminQuotas";
+import { ref } from '../publicIds';
 
 
 // Jobs only run if a worker does: admins must know when none does
@@ -53,9 +54,9 @@ const JobsTable = ({ jobs }) => <div style={{ overflowX: 'auto' }}>
     <tbody>
       {jobs.map(job => {
         const errors = nbErrors(job);
-        return <tr key={job.id} onClick={event => { if (!event.target.closest('a')) history.push(`/admin/storage/jobs/${job.id}`); }} style={{ cursor: 'pointer' }}>
+        return <tr key={job.id} onClick={event => { if (!event.target.closest('a')) history.push(`/admin/storage/jobs/${ref(job)}`); }} style={{ cursor: 'pointer' }}>
           <td style={{ minWidth: 220 }}>
-            <Link to={`/admin/storage/jobs/${job.id}`}><strong>#{job.id} {job.kind_label ?? kind_labels[job.kind] ?? job.kind}</strong></Link>
+            <Link to={`/admin/storage/jobs/${ref(job)}`}><strong>#{ref(job)} {job.kind_label ?? kind_labels[job.kind] ?? job.kind}</strong></Link>
             <div className={Classes.TEXT_MUTED} style={{ fontSize: 12, overflowWrap: 'anywhere' }}>{job.description}</div>
           </td>
           <td>
@@ -131,7 +132,7 @@ const Schedules = () => {
     .then(saved => toaster.show({ message: `"${saved.name}" is ${saved.enabled ? 'enabled' : 'disabled'}`, intent: Intent.SUCCESS, timeout: 3000 }))
     .catch(fail);
   const run = schedule => runSchedule(queryClient, schedule.id)
-    .then(job => history.push(`/admin/storage/jobs/${job.id}`))
+    .then(job => history.push(`/admin/storage/jobs/${ref(job)}`))
     .catch(fail);
   const remove = schedule => deleteSchedule(queryClient, schedule.id)
     .then(() => toaster.show({ message: `Deleted "${schedule.name}"`, intent: Intent.SUCCESS, timeout: 3000 }))
@@ -176,7 +177,7 @@ const Schedules = () => {
               <td>{schedule.enabled ? <Time iso={schedule.next_run_at} never="—"/> : <span className={Classes.TEXT_MUTED}>Disabled</span>}</td>
               <td>
                 {schedule.last_job
-                  ? <Link to={`/admin/storage/jobs/${schedule.last_job.id}`} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+                  ? <Link to={`/admin/storage/jobs/${ref(schedule.last_job)}`} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
                     <JobStatus job={schedule.last_job}/> <Time iso={schedule.last_job.created_at}/>
                   </Link>
                   : <span className={Classes.TEXT_MUTED}>Never</span>}

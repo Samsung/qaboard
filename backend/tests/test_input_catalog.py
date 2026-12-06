@@ -36,20 +36,20 @@ def db(request, monkeypatch):
     # Temporary tables hide the real ones, if any
     cursor.execute("""
       CREATE TEMPORARY TABLE projects (id text PRIMARY KEY) ON COMMIT DROP;
-      CREATE TEMPORARY TABLE users (id serial PRIMARY KEY, user_name text, full_name text) ON COMMIT DROP;
-      CREATE TEMPORARY TABLE groups (id serial PRIMARY KEY, name text) ON COMMIT DROP;
+      CREATE TEMPORARY TABLE users (id serial PRIMARY KEY, public_id varchar(32) UNIQUE, user_name text, full_name text) ON COMMIT DROP;
+      CREATE TEMPORARY TABLE groups (id serial PRIMARY KEY, public_id varchar(32) UNIQUE, name text) ON COMMIT DROP;
       CREATE TEMPORARY TABLE group_members (id serial PRIMARY KEY, group_id integer, user_id integer) ON COMMIT DROP;
       CREATE TEMPORARY TABLE test_inputs (
-        id serial PRIMARY KEY, scope text NOT NULL DEFAULT '', path text NOT NULL, database text NOT NULL, data json NOT NULL DEFAULT '{}',
+        id serial PRIMARY KEY, public_id varchar(32) UNIQUE, scope text NOT NULL DEFAULT '', path text NOT NULL, database text NOT NULL, data json NOT NULL DEFAULT '{}',
         UNIQUE (scope, database, path),
         meta jsonb GENERATED ALWAYS AS (CASE WHEN json_typeof(data -> 'metadata') = 'object' THEN (data -> 'metadata')::jsonb END) STORED,
         full_path text GENERATED ALWAYS AS (CASE WHEN database IN ('', '.') THEN path ELSE rtrim(database, '/') || '/' || ltrim(path, '/') END) STORED,
         file_missing_since timestamp
       ) ON COMMIT DROP;
       CREATE TEMPORARY TABLE ci_commits (id serial PRIMARY KEY, hexsha text, project_id text REFERENCES projects (id), branch text) ON COMMIT DROP;
-      CREATE TEMPORARY TABLE batches (id serial PRIMARY KEY, ci_commit_id integer, label text, origin text) ON COMMIT DROP;
+      CREATE TEMPORARY TABLE batches (id serial PRIMARY KEY, public_id varchar(32) UNIQUE, ci_commit_id integer, label text, origin text) ON COMMIT DROP;
       CREATE TEMPORARY TABLE outputs (
-        id serial PRIMARY KEY, batch_id integer, test_input_id integer, created_date timestamp, deleted boolean,
+        id serial PRIMARY KEY, public_id varchar(32) UNIQUE, batch_id integer, test_input_id integer, created_date timestamp, deleted boolean,
         is_failed boolean, is_pending boolean, is_running boolean, platform text, configurations jsonb NOT NULL DEFAULT '[]',
         output_dir_override text, data json NOT NULL DEFAULT '{}'
       ) ON COMMIT DROP;
@@ -64,7 +64,7 @@ def db(request, monkeypatch):
       ) ON COMMIT DROP;
       CREATE INDEX ON input_projects (project_id, last_run_at DESC);
       CREATE TEMPORARY TABLE collections (
-        id serial PRIMARY KEY, project_id text NOT NULL REFERENCES projects (id) ON DELETE CASCADE, name text NOT NULL,
+        id serial PRIMARY KEY, public_id varchar(32) UNIQUE, project_id text NOT NULL REFERENCES projects (id) ON DELETE CASCADE, name text NOT NULL,
         description text NOT NULL DEFAULT '', created_by integer REFERENCES users (id) ON DELETE SET NULL,
         created_at timestamp NOT NULL, updated_at timestamp NOT NULL, archived_at timestamp, latest_version integer NOT NULL DEFAULT 1,
         shared boolean NOT NULL DEFAULT true,
@@ -841,14 +841,14 @@ def test_favorites_and_pins(db, inputs, people):
   for changed in (True, False):
     assert catalog.set_pin(first, None, True, 1) is changed
     assert catalog.set_pin(first, 5, True, 2) is changed
-  assert catalog.pins_of([first, second]) == {first: [{'id': None, 'name': None}, {'id': 5, 'name': 'night-team'}]}
+  assert catalog.pins_of([first, second]) == {first: [{'id': None, 'public_id': None, 'name': None}, {'id': 5, 'public_id': None, 'name': 'night-team'}]}
   catalog.set_pin(first, None, False, 1)
-  assert catalog.pins_of([first]) == {first: [{'id': 5, 'name': 'night-team'}]}
+  assert catalog.pins_of([first]) == {first: [{'id': 5, 'public_id': None, 'name': 'night-team'}]}
   assert catalog.set_pin(first, 5, False, 2) is True and catalog.set_pin(first, 5, False, 2) is False
   assert catalog.pins_of([first]) == {} and catalog.pins_of([]) == {}
 
   db.cursor.execute("INSERT INTO group_members (group_id, user_id) VALUES (6, 2)")
-  assert catalog.groups_of(2) == [{'id': 6, 'name': 'day-team'}, {'id': 5, 'name': 'night-team'}] and catalog.groups_of(None) == []
+  assert catalog.groups_of(2) == [{'id': 6, 'public_id': None, 'name': 'day-team'}, {'id': 5, 'public_id': None, 'name': 'night-team'}] and catalog.groups_of(None) == []
   db.cursor.execute("DELETE FROM group_members WHERE group_id = 6")
   assert catalog.group_ids_of(2) == [5] and catalog.group_ids_of(1) == [] and catalog.group_ids_of(None) == []
   assert catalog.group_exists(6) and not catalog.group_exists(7)

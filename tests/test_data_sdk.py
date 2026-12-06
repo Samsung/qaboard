@@ -40,9 +40,12 @@ class FakeServer:
     self.stale = False
     # a server from before only/exclude: it ignores them
     self.old = False
+    # a server from before public ids (docs/design/public-ids.md): collections only have their integer id
+    self.public_ids = True
 
   def described(self, name):
-    return {"id": 1 + list(self.collections).index(name), "project": PROJECT, "name": name, "ref": name, "latest_version": len(self.collections[name]),
+    index = list(self.collections).index(name)
+    return {"id": 1 + index, **({"public_id": f"collectionpubid{'abcdefgh'[index]}"} if self.public_ids else {}), "project": PROJECT, "name": name, "ref": name, "latest_version": len(self.collections[name]),
             "size": len(self.collections[name][-1]), "description": "", "shared": False, "archived": False}
 
   def __call__(self, method, url, params=None, headers=None, json=None, **kwargs):
@@ -67,7 +70,10 @@ class FakeServer:
       self.collections[json['name']] = [json['inputs']]
       return response(201, self.described(json['name']))
     if method == 'POST' and path.endswith('/versions'):
-      name = list(self.collections)[int(path.split('/')[1]) - 1]
+      ref = path.split('/')[1]
+      if not self.public_ids and not ref.isdigit():
+        return response(404, {"error": "not found"})
+      name = list(self.collections)[int(ref) - 1 if ref.isdigit() else 'abcdefgh'.index(ref[-1])]
       if self.stale or json['base_version'] != len(self.collections[name]):
         return response(409, {"error": "Someone saved a version meanwhile", "reason": "stale_version", "latest_version": len(self.collections[name]) + self.stale})
       self.collections[name].append(json['inputs'])
@@ -173,6 +179,9 @@ class TestCollections(DataTestCase):
 
     second = collection.save([i for i in collection if i.metadata.get('iso')], notes="Only those with an ISO")
     self.assertEqual((second.version, [i.id for i in second], second.pinned_ref), (2, [2, 3], 'night/all@2'))
+    # URLs name collections by their public id (docs/design/public-ids.md)
+    self.assertEqual(collection.public_id, 'collectionpubida')
+    self.assertIn('/api/v1/collections/collectionpubida/versions', [r['url'].split(SERVER)[-1] for r in self.server.requests if r['method'] == 'POST'])
     self.assertEqual([i.id for i in get('night/all@1', project=PROJECT)], [2, 3, 4])
 
     # from a version that isn't the latest anymore: nobody's changes are lost
@@ -191,8 +200,18 @@ class TestCollections(DataTestCase):
     listed = qaboard.collections.list(project=PROJECT)
     self.assertEqual(listed, list_collections(project=PROJECT))
     self.assertEqual([(c.ref, c.latest_version, c.size, c.shared) for c in listed], [('night/all', 3, 2, False)])
+    self.assertEqual([c.public_id for c in listed], ['collectionpubida'])
     # the module still has Python's list
     self.assertEqual(qaboard.collections.sidecar_rules()['*'], ['{stem}.metadata.yaml', '{stem}.yaml'])
+
+  def test_servers_from_before_public_ids(self):
+    from qaboard.input_collections import create
+    self.server.public_ids = False
+    collection = create("night/all", [2, 3], project=PROJECT)
+    self.assertEqual((collection.id, collection.public_id), (1, None))
+    second = collection.save([2])
+    self.assertEqual(second.version, 2)
+    self.assertIn('/api/v1/collections/1/versions', [r['url'].split(SERVER)[-1] for r in self.server.requests if r['method'] == 'POST'])
 
   def test_inputs_need_ids(self):
     from qaboard.input_collections import create, CollectionError

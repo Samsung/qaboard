@@ -9,12 +9,15 @@ from sqlalchemy import Column, BigInteger, Integer, String, Text, Boolean, DateT
 from sqlalchemy.dialects.postgresql import JSONB
 
 from backend.models import Base
+from backend.public_ids import public_id_column
 
 
 class Job(Base):
   __tablename__ = 'jobs'
 
   id = Column(BigInteger, primary_key=True)
+  # what URLs and answers use instead of `id` (backend/public_ids.py); null for rows from before, until the public_ids job
+  public_id = public_id_column()
   # what it does, see backend/jobs/kinds.py: hard_delete, garbage_collect
   kind = Column(String(), nullable=False)
   # what admins asked for, validated by the job's kind (e.g. projects, dates, dry_run)

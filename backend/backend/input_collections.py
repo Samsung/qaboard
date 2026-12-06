@@ -8,7 +8,7 @@ Not named collections.py: migrate.sh runs Python from this folder, where it woul
 """
 import re
 import datetime
-from typing import Optional, Tuple, List, NamedTuple, Iterable
+from typing import Optional, Tuple, List, NamedTuple, Iterable, Dict
 from urllib.parse import quote, urlencode
 
 import yaml
@@ -82,20 +82,36 @@ def clean_text(value, max_length: int, name: str) -> str:
 
 
 def clean_input_ids(value) -> List[int]:
-  """The ids of the inputs of a version, in their order, without duplicates"""
+  """
+  The integer ids of the inputs of a version, in their order, without duplicates. The client sends their integer or
+  public ids (backend/public_ids.py); public ids no input has become 0, an input that doesn't exist.
+  """
+  from .public_ids import is_public_id, MISSING
   if not isinstance(value, list):
     raise CollectionError("`inputs` must be a list of input ids")
   if len(value) > MAX_INPUTS:
     raise CollectionError(f"Collections have at most {MAX_INPUTS:,} inputs: this one has {len(value):,}.", status=413, reason='too_many_inputs')
-  ids, seen = [], set()
   for item in value:
     # True is an int in Python, not an id
-    if isinstance(item, bool) or not isinstance(item, int) or item <= 0 or item > 2**31 - 1:
-      raise CollectionError("`inputs` must be a list of input ids (integers)")
+    if not is_public_id(item) and (isinstance(item, bool) or not isinstance(item, int) or item <= 0 or item > 2**31 - 1):
+      raise CollectionError("`inputs` must be a list of input ids")
+  public = [item for item in value if isinstance(item, str)]
+  found = public_input_ids(public) if public else {}
+  ids, seen = [], set()
+  for item in value:
+    item = found.get(item, MISSING) if isinstance(item, str) else item
     if item not in seen:
       seen.add(item)
       ids.append(item)
   return ids
+
+
+def public_input_ids(public_ids: List[str]) -> Dict[str, int]:
+  """{public id: integer id} of the inputs that have these public ids"""
+  from .database import db_session
+  from sqlalchemy import text
+  rows = db_session.execute(text("SELECT public_id, id FROM test_inputs WHERE public_id = ANY(:ids)"), {"ids": list(set(public_ids))})
+  return {public_id: id for public_id, id in rows}
 
 
 # inputs added in one request (POST /inputs): `qa inputs add` sends them by chunks of this many
@@ -516,7 +532,7 @@ def input_file(database: str, path: str) -> Optional[str]:
   return (database.rstrip('/') + '/' + path.lstrip('/')) if path else database
 
 
-def thumbnail_url(input_id: int, project_id: str, size: Optional[int] = None) -> str:
+def thumbnail_url(input_id, project_id: str, size: Optional[int] = None) -> str:
   """The thumbnail endpoint of an input seen from a project: it needs the project (the ids are sequential)"""
   query = {'project': project_id, **({'size': size} if size is not None else {})}
   return f"/api/v1/inputs/{input_id}/thumbnail?{urlencode(query)}"
@@ -532,6 +548,8 @@ def serialize_input(row, project_id: str) -> dict:
   absolute = input_file(row['database'], path)
   answer = {
     'id': row['id'],
+    # what links and calls use (backend/public_ids.py): null for inputs from before public ids
+    'public_id': row.get('public_id'),
     'database': row['database'],
     'path': path,
     'name': name if slash else path,
@@ -544,7 +562,7 @@ def serialize_input(row, project_id: str) -> dict:
     'last_run_at': iso(row.get('last_run_at')),
     # when the server found its file missing (backend/input_files.py), None if it's there or wasn't checked
     'file_missing_since': iso(row.get('file_missing_since')),
-    'thumbnail_url': thumbnail_url(row['id'], project_id),
+    'thumbnail_url': thumbnail_url(row.get('public_id') or row['id'], project_id),
     # the file, under /s/ like runs' output_dir_url: the image viewer and file browser read it from there
     'url': quote(f"/s{absolute}") if absolute else None,
   }
@@ -556,7 +574,7 @@ def serialize_input(row, project_id: str) -> dict:
 def user_of(row, prefix: str = 'created_by_') -> Optional[dict]:
   if row.get(f'{prefix}id') is None:
     return None
-  return {'id': row[f'{prefix}id'], 'user_name': row.get(f'{prefix}user_name'), 'full_name': row.get(f'{prefix}full_name')}
+  return {'id': row[f'{prefix}id'], 'public_id': row.get(f'{prefix}public_id'), 'user_name': row.get(f'{prefix}user_name'), 'full_name': row.get(f'{prefix}full_name')}
 
 
 def serialize_collection(row, project_id: Optional[str] = None, favorite: bool = False, pins: Iterable[dict] = (),
@@ -572,6 +590,8 @@ def serialize_collection(row, project_id: Optional[str] = None, favorite: bool =
   pins = [pin for pin in pins if can_edit or pin['id'] is None or pin['id'] in groups]
   return {
     'id': row['id'],
+    # what links and calls use (backend/public_ids.py): null for collections from before public ids
+    'public_id': row.get('public_id'),
     'project': row['project_id'],
     'name': row['name'],
     'description': row.get('description') or '',
@@ -656,11 +676,18 @@ def stale_error(base_version: Optional[int], latest_version: int) -> dict:
 
 
 def clean_group_id(value) -> Optional[int]:
-  """The group of a pin: an id, None for everyone. Query strings send it as text ('' or 'null': everyone)."""
+  """
+  The group of a pin: its integer or public id (backend/public_ids.py), None for everyone. Query strings send it as
+  text ('' or 'null': everyone). Public ids no group has are 0: no group.
+  """
+  from .public_ids import parse_ref, id_of, MISSING
   if value is None or value in ('', 'null', 'everyone'):
     return None
-  if isinstance(value, str) and value.isdigit():
-    value = int(value)
-  if isinstance(value, bool) or not isinstance(value, int) or value <= 0 or value > 2**31 - 1:
+  parsed = parse_ref(value)
+  if parsed is None or parsed == ('id', 0):
     raise CollectionError("`group` must be a group id, or null for everyone")
-  return value
+  if parsed[0] == 'id':
+    return parsed[1]
+  from .models import Group
+  found = id_of(Group, value)
+  return MISSING if found is None else found

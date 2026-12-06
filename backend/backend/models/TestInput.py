@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError
 
 from qaboard.conventions import slugify_hash
 from backend.models import Base
+from backend.public_ids import public_id_column
 
 
 
@@ -26,6 +27,8 @@ def input_output_folder(path):
 class TestInput(Base):
   __tablename__ = 'test_inputs'
   id = Column(Integer(), primary_key=True)
+  # what URLs and answers use instead of `id` (backend/public_ids.py); null for rows from before, until the public_ids job
+  public_id = public_id_column()
 
   # Relative to the root of the database folder
   path = Column(String(), index=True, nullable=False)

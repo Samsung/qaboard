@@ -18,6 +18,7 @@ from typing import Dict, Iterable, List, Optional, Sequence, Union
 
 from .hybrid_cache import hybrid_cache, redis_client, redis_available, redis_failed
 from .input_collections import like_escape, MAX_RUNS
+from .public_ids import new_public_id
 # NUMERIC_TEXT: text the facets and the web app's ranges read as a number; METADATA_TYPES: input_metadata.type
 from .metadata_sync import NUMERIC_TEXT, METADATA_TYPES, MAX_VALUE_LENGTH
 
@@ -131,7 +132,7 @@ HIDDEN = "coalesce(hidden_runs = runs AND runs > 0, false)"
 # it into a join). Joined, PostgreSQL read every input of every project (test_inputs is global) and filtered them
 # before keeping the scope's: the cost grew with the whole server's inputs, not the project's (~100 ms for 220k).
 SCOPE_INPUTS = """s CROSS JOIN LATERAL (
-  SELECT t.id, t.database, t.path, t.data, t.meta, t.full_path, t.file_missing_since FROM test_inputs t WHERE t.id = s.test_input_id OFFSET 0
+  SELECT t.id, t.public_id, t.database, t.path, t.data, t.meta, t.full_path, t.file_missing_since FROM test_inputs t WHERE t.id = s.test_input_id OFFSET 0
 ) ti"""
 
 
@@ -578,7 +579,7 @@ def common_folder(first: Optional[str], last: Optional[str]) -> str:
   return first[:n].rpartition('/')[0]
 
 
-INPUT_COLUMNS = "ti.id, ti.database, ti.path, ti.data, ti.file_missing_since, s.first_run_at, s.last_run_at, s.runs"
+INPUT_COLUMNS = "ti.id, ti.public_id, ti.database, ti.path, ti.data, ti.file_missing_since, s.first_run_at, s.last_run_at, s.runs"
 ORDERS = {
   'last_run': "s.last_run_at DESC, ti.id DESC",
   'first_run': "s.first_run_at DESC, ti.id DESC",
@@ -729,7 +730,7 @@ def matches_sql(scope: str, filters: InputFilters, with_meta: bool = True) -> st
   return f"""
     WITH s AS ({scope}),
     m AS MATERIALIZED (
-      SELECT ti.id, ti.database, ti.path, {full_path_sql()} AS full_path,
+      SELECT ti.id, ti.public_id, ti.database, ti.path, {full_path_sql()} AS full_path,
              {meta} AS meta, ti.file_missing_since{passes}
       FROM {SCOPE_INPUTS}
       {where(filters.search())}
@@ -1079,8 +1080,9 @@ def input_refs_after(projects: Sequence[str], filters: InputFilters, after: int 
 # Adding inputs before any run (api/inputs.py add_inputs): `qa inputs add`, qaboard.inputs.add()
 
 ADD_TEST_INPUTS = """
-  INSERT INTO test_inputs (scope, database, path, data)
-  SELECT t.scope, t.database, t.path, '{}' FROM unnest(CAST(:scopes AS text[]), CAST(:databases AS text[]), CAST(:paths AS text[])) AS t(scope, database, path)
+  INSERT INTO test_inputs (scope, database, path, data, public_id)
+  SELECT t.scope, t.database, t.path, '{}', t.public_id
+  FROM unnest(CAST(:scopes AS text[]), CAST(:databases AS text[]), CAST(:paths AS text[]), CAST(:public_ids AS text[])) AS t(scope, database, path, public_id)
   ON CONFLICT (scope, database, path) DO NOTHING
 """
 # metadata given when adding is merged into data.metadata, where runs write theirs (qaboard.yaml inputs.metadata; a
@@ -1130,19 +1132,20 @@ def add_inputs(project_id: str, inputs: Sequence[dict], now: Optional[datetime.d
   if any(params['scopes']):
     from .database import db_session
     input_scopes.ensure_scoped_uniqueness(db_session)
-  execute(ADD_TEST_INPUTS, params)
+  # raw SQL: the model's default doesn't give them their public id (backend/public_ids.py)
+  execute(ADD_TEST_INPUTS, {**params, "public_ids": [new_public_id() for _ in params['paths']]})
   if any(m is not None for m in params['metadatas']):
     execute(MERGE_METADATA, params)
   new = {row['test_input_id'] for row in rows_of(ADD_INPUT_PROJECTS, params)}
   rows = rows_of("""
-    SELECT ti.id, ti.database, ti.path FROM unnest(CAST(:scopes AS text[]), CAST(:databases AS text[]), CAST(:paths AS text[])) WITH ORDINALITY AS t(scope, database, path, position)
+    SELECT ti.id, ti.public_id, ti.database, ti.path FROM unnest(CAST(:scopes AS text[]), CAST(:databases AS text[]), CAST(:paths AS text[])) WITH ORDINALITY AS t(scope, database, path, position)
     JOIN test_inputs ti ON ti.scope = t.scope AND ti.database = t.database AND ti.path = t.path ORDER BY t.position
   """, params)
   return [{**row, "new": row['id'] in new} for row in rows]
 
 
 def input_by_id(input_id: int) -> Optional[dict]:
-  return one_of("SELECT id, database, path, data, file_missing_since FROM test_inputs WHERE id = :id", {"id": input_id})
+  return one_of("SELECT id, public_id, database, path, data, file_missing_since FROM test_inputs WHERE id = :id", {"id": input_id})
 
 
 def input_in_scope(input_id: int, projects: Sequence[str]) -> Optional[dict]:
@@ -1175,7 +1178,7 @@ def in_collections_of(input_id: int, collection_projects: Sequence[str], user_id
 def input_runs(input_id: int, projects: Sequence[str], limit: int = MAX_RUNS) -> List[dict]:
   """The latest runs of the projects on the input, deleted or not"""
   return rows_of("""
-    SELECT o.id, b.label AS batch, c.hexsha AS commit, c.branch, c.project_id AS project,
+    SELECT o.id, o.public_id, b.label AS batch, c.hexsha AS commit, c.branch, c.project_id AS project,
            o.data->>'user' AS "user", coalesce(o.data->>'origin', b.origin) AS origin, o.created_date,
            coalesce(o.deleted, false) AS deleted, coalesce(o.is_failed, false) AS is_failed,
            coalesce(o.is_pending, false) AS is_pending, coalesce(o.is_running, false) AS is_running,
@@ -1215,7 +1218,7 @@ def input_collections(input_id: int, collection_projects: Sequence[str], user_id
   versions: how many have it, in_latest}]: those whose latest version has it first. Not the archived ones.
   """
   return rows_of(f"""
-    SELECT c.id, c.name, c.project_id AS project, c.latest_version, count(*)::int AS versions,
+    SELECT c.id, c.public_id, c.name, c.project_id AS project, c.latest_version, count(*)::int AS versions,
            bool_or(v.version = c.latest_version) AS in_latest
     FROM collection_members m
     JOIN collection_versions v ON v.id = m.version_id JOIN collections c ON c.id = v.collection_id
@@ -1244,9 +1247,9 @@ def inputs_outside(input_ids: Sequence[int], projects: Sequence[str]) -> List[in
 VISIBLE = "(c.shared OR c.created_by = :user_id)"
 
 COLLECTION_COLUMNS = """
-  c.id, c.project_id, c.name, c.description, c.created_at, c.updated_at, c.archived_at, c.latest_version, c.shared,
-  v.size, u.id AS created_by_id, u.user_name AS created_by_user_name, u.full_name AS created_by_full_name,
-  uv.id AS updated_by_id, uv.user_name AS updated_by_user_name, uv.full_name AS updated_by_full_name
+  c.id, c.public_id, c.project_id, c.name, c.description, c.created_at, c.updated_at, c.archived_at, c.latest_version, c.shared,
+  v.size, u.id AS created_by_id, u.public_id AS created_by_public_id, u.user_name AS created_by_user_name, u.full_name AS created_by_full_name,
+  uv.id AS updated_by_id, uv.public_id AS updated_by_public_id, uv.user_name AS updated_by_user_name, uv.full_name AS updated_by_full_name
 """
 COLLECTION_FROM = """
   FROM collections c
@@ -1317,9 +1320,9 @@ def create_collection(project_id: str, name: str, description: str, input_ids: S
   """A new collection, with its version 1, shared with the project or personal (its creator's). Its id."""
   now = now or utcnow()
   row = one_of("""
-    INSERT INTO collections (project_id, name, description, created_by, created_at, updated_at, latest_version, shared)
-    VALUES (:project, :name, :description, :user_id, :now, :now, 1, :shared) RETURNING id
-  """, {"project": project_id, "name": name, "description": description, "user_id": user_id, "now": now, "shared": bool(shared)})
+    INSERT INTO collections (project_id, name, description, created_by, created_at, updated_at, latest_version, shared, public_id)
+    VALUES (:project, :name, :description, :user_id, :now, :now, 1, :shared, :public_id) RETURNING id
+  """, {"public_id": new_public_id(), "project": project_id, "name": name, "description": description, "user_id": user_id, "now": now, "shared": bool(shared)})
   insert_version(row['id'], 1, input_ids, notes, user_id, now)
   return row['id']
 
@@ -1391,9 +1394,9 @@ def members(version_id: int, projects: Sequence[str], tokens: Iterable[str] = ()
   search = "".join(f" AND {full_path_sql()} ILIKE :token_{i} ESCAPE '\\'" for i in range(len(tokens)))
   # the page first, then its runs: the total counts members, not their runs (versions have up to MAX_MEMBERS)
   rows = rows_of(f"""
-    SELECT p.position, p.id, p.database, p.path, p.data, p.file_missing_since, s.first_run_at, s.last_run_at, coalesce(s.runs, 0) AS runs, p.total
+    SELECT p.position, p.id, p.public_id, p.database, p.path, p.data, p.file_missing_since, s.first_run_at, s.last_run_at, coalesce(s.runs, 0) AS runs, p.total
     FROM (
-      SELECT m.position, ti.id, ti.database, ti.path, ti.data, ti.file_missing_since, count(*) OVER () AS total
+      SELECT m.position, ti.id, ti.public_id, ti.database, ti.path, ti.data, ti.file_missing_since, count(*) OVER () AS total
       FROM collection_members m JOIN test_inputs ti ON ti.id = m.test_input_id
       WHERE m.version_id = :version_id{search}
       ORDER BY m.position
@@ -1434,12 +1437,12 @@ def member_ids(version_id: int) -> set:
 def member_refs(version_id: int, with_metadata: bool = False) -> List[dict]:
   """[{id, database, path}] of a version, in their order: what the CLI runs. `with_metadata`: and their `metadata`"""
   rows = rows_of(f"""
-    SELECT ti.id, ti.database, ti.path{', ti.data' if with_metadata else ''} FROM collection_members m JOIN test_inputs ti ON ti.id = m.test_input_id
+    SELECT ti.id, ti.public_id, ti.database, ti.path{', ti.data' if with_metadata else ''} FROM collection_members m JOIN test_inputs ti ON ti.id = m.test_input_id
     WHERE m.version_id = :version_id ORDER BY m.position
   """, {"version_id": version_id})
   if not with_metadata:
     return rows
-  return [{"id": r['id'], "database": r['database'], "path": r['path'],
+  return [{"id": r['id'], "public_id": r['public_id'], "database": r['database'], "path": r['path'],
            "metadata": (r.get('data') or {}).get('metadata') or {} if isinstance(r.get('data'), dict) else {}} for r in rows]
 
 
@@ -1469,12 +1472,12 @@ def pins_of(collection_ids: Sequence[int]) -> Dict[int, List[dict]]:
   if not collection_ids:
     return {}
   rows = rows_of("""
-    SELECT p.collection_id, p.group_id, g.name FROM collection_pins p LEFT JOIN groups g ON g.id = p.group_id
+    SELECT p.collection_id, p.group_id, g.public_id, g.name FROM collection_pins p LEFT JOIN groups g ON g.id = p.group_id
     WHERE p.collection_id = ANY(:ids) ORDER BY p.collection_id, p.group_id NULLS FIRST
   """, {"ids": list(collection_ids)})
   pins: Dict[int, List[dict]] = {}
   for row in rows:
-    pins.setdefault(row['collection_id'], []).append({"id": row['group_id'], "name": row['name']})
+    pins.setdefault(row['collection_id'], []).append({"id": row['group_id'], "public_id": row['public_id'], "name": row['name']})
   return pins
 
 
@@ -1508,11 +1511,11 @@ def group_ids_of(user_id: Optional[int]) -> List[int]:
 
 
 def groups_of(user_id: Optional[int]) -> List[dict]:
-  """[{id, name}] of the user's groups, by name"""
+  """[{id, public_id, name}] of the user's groups, by name"""
   if not user_id:
     return []
   return rows_of("""
-    SELECT g.id, g.name FROM group_members m JOIN groups g ON g.id = m.group_id
+    SELECT g.id, g.public_id, g.name FROM group_members m JOIN groups g ON g.id = m.group_id
     WHERE m.user_id = :user_id ORDER BY g.name, g.id
   """, {"user_id": user_id})
 

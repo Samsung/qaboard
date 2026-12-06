@@ -150,7 +150,7 @@ def test_name(test: Dict[str, Any], tests: Any = ()) -> str:
   A test's name: its input (or label), with its configurations when other tests have the same input.
   `tests`: the other tests, as tests_by_name() indexes them (or a list, for a few calls).
   """
-  name = test.get('label') or test.get('test_input_path') or f"run {test.get('id')}"
+  name = test.get('label') or test.get('test_input_path') or f"run {run_ref(test)}"
   same = tests.get(test_key(test), []) if isinstance(tests, dict) else [t for t in tests if test_key(t) == test_key(test)]
   if len(same) > 1:
     configs = [c if isinstance(c, str) else json.dumps(c, sort_keys=True) for c in (test.get('configurations') or [])]
@@ -860,7 +860,7 @@ def output_content(api: Api, run_id: RunRef, path: str, reference_run_id: Option
   def content_of(run: Dict[str, Any]) -> str:
     nonlocal truncated
     url = api.file_path(run['output_dir_url'], path)
-    too_large = EvidenceError(f"{path} of run {run['id']} is larger than {format_bytes(APP_BYTES)}: open it from {api.file_url(run['output_dir_url'], path)}")
+    too_large = EvidenceError(f"{path} of run {run_ref(run)} is larger than {format_bytes(APP_BYTES)}: open it from {api.file_url(run['output_dir_url'], path)}")
     try:
       # one byte more tells a file that was cut
       content = api.fetch(url, tail=APP_BYTES + 1) if is_log(path) else api.fetch(url, max_bytes=APP_BYTES + 1 if cut else APP_BYTES, truncate=cut)
@@ -868,9 +868,9 @@ def output_content(api: Api, run_id: RunRef, path: str, reference_run_id: Option
     except TooLarge as e:
       raise too_large from e
     except ResultsError as e:
-      raise EvidenceError(f"Can't read {path} of run {run['id']}: {e}") from e
+      raise EvidenceError(f"Can't read {path} of run {run_ref(run)}: {e}") from e
     except (OSError, EOFError, zlib.error) as e:
-      raise EvidenceError(f"Can't decompress {path} of run {run['id']}: {e}") from e
+      raise EvidenceError(f"Can't decompress {path} of run {run_ref(run)}: {e}") from e
     if len(content) > APP_BYTES:
       if not cut:
         raise too_large
@@ -878,7 +878,7 @@ def output_content(api: Api, run_id: RunRef, path: str, reference_run_id: Option
       content = content[-APP_BYTES:] if is_log(path) else content[:APP_BYTES]
     text = decode_text(content)
     if text is None:
-      raise EvidenceError(f"{path} of run {run['id']} is a binary file: open it from {api.file_url(run['output_dir_url'], path)}")
+      raise EvidenceError(f"{path} of run {run_ref(run)} is a binary file: open it from {api.file_url(run['output_dir_url'], path)}")
     return text
 
   new = content_of(run)
@@ -1084,7 +1084,7 @@ def find_results(api: Api, project: Optional[str] = None, branch: Optional[str] 
     if isinstance(milestones, dict):
       milestones = milestones.get('milestones') or list(milestones.values())
     # compare finds shared milestones by their label, the others by #<id>
-    names = [m.get('label') if m.get('shared', True) else f"#{m.get('id')}" for m in milestones if isinstance(m, dict) and (m.get('label') or m.get('id'))][:10]
+    names = [m.get('label') if m.get('shared', True) else f"#{m.get('public_id') or m.get('id')}" for m in milestones if isinstance(m, dict) and (m.get('label') or m.get('id'))][:10]
     if names:
       lines.append(f"Milestones (usable as `reference`): {', '.join(code(n) for n in names)}")
   except ResultsError:

@@ -272,9 +272,14 @@ def revoke(server: Server, login: dict[str, Any], quiet: bool = False) -> bool:
   if not token or token_id is None:
     warn("qa doesn't know the token's id, it could not revoke it.")
     return False
-  url = f"{server.api_prefix}/user/tokens/{quote(str(token_id), safe='')}"
+  def delete(ref):
+    return request('DELETE', f"{server.api_prefix}/user/tokens/{quote(str(ref), safe='')}", str(token))
   try:
-    r = request('DELETE', url, str(token))
+    # its public id, when the server gave one; a server rolled back to a version without public ids knows its integer id only
+    public_id = login.get('token_public_id')
+    r = delete(public_id) if public_id else None
+    if r is None or r.status_code == 404:
+      r = delete(token_id)
   except requests.RequestException as e:
     warn(f"Could not revoke the token on the server ({describe_network_error(e)}).")
     return False
@@ -323,12 +328,12 @@ def login(server, with_token, no_browser):
     fail("qa auth login needs a browser.", hint=f"In CI, set QABOARD_TOKEN ({ACCESS_TOKENS_PAGE}).")
   _, previous = find_login(read_hosts(), srv.url)
   try:
-    token_id = None
+    token_id, token_public_id = None, None
     if with_token:
       token = read_token_from_stdin()
     else:
       approved = device_flow(srv, open_browser=not no_browser)
-      token, token_id = approved['access_token'], approved.get('token_id')
+      token, token_id, token_public_id = approved['access_token'], approved.get('token_id'), approved.get('token_public_id')
     try:
       me = fetch_me(srv, token)
     except AuthError as e:
@@ -345,8 +350,10 @@ def login(server, with_token, no_browser):
   if not isinstance(token_info, dict):
     token_info = {}
   token_id = token_info.get('id', token_id)
+  token_public_id = token_info.get('public_id') or token_public_id
   try:
-    save_login(srv.url, user=me['user_name'], token=token, token_id=token_id, minted_by='with-token' if with_token else 'device')
+    save_login(srv.url, user=me['user_name'], token=token, token_id=token_id, token_public_id=token_public_id,
+               minted_by='with-token' if with_token else 'device')
   except OSError as e:
     fail(f"Could not save the sign-in in {hosts_path()}: {e}")
   from .ui import success

@@ -210,6 +210,7 @@ def get_output(output_id):
     'project': batch.ci_commit.project_id,
     'commit_id': batch.ci_commit.hexsha,
     'batch_id': batch.id,
+    'batch_public_id': batch.public_id,
     'batch_label': batch.label,
   })
 

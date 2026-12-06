@@ -9,6 +9,8 @@ from ..access.grants import AccessError, set_grant, serialize as serialize_grant
 from ..tokens import iso, utcnow
 from ..sign_in.profiles import avatar_url
 from .auth import admin_required
+from ..public_ids import resolves, find
+from ..models import Group, RoleGrant, User
 
 
 def access_error(e: AccessError):
@@ -18,13 +20,13 @@ def access_error(e: AccessError):
 def serialize_group(group, members=None, rules=None) -> dict:
   from ..models import GroupMember, GroupRule
   body = {
-    "id": group.id, "name": group.name, "description": group.description, "created_at": iso(group.created_at),
+    "id": group.id, "public_id": group.public_id, "name": group.name, "description": group.description, "created_at": iso(group.created_at),
     "member_count": GroupMember.query.filter(GroupMember.group_id == group.id).count(),
     "rule_count": GroupRule.query.filter(GroupRule.group_id == group.id).count(),
   }
   if members is not None:
     body["members"] = [{
-      "user": {"id": m.user.id, "user_name": m.user.user_name, "full_name": m.user.full_name, "email": m.user.email, "avatar_url": avatar_url(m.user)} if m.user else None,
+      "user": {"id": m.user.id, "public_id": m.user.public_id, "user_name": m.user.user_name, "full_name": m.user.full_name, "email": m.user.email, "avatar_url": avatar_url(m.user)} if m.user else None,
       "source": m.source, "added_at": iso(m.added_at),
     } for m in members]
   if rules is not None:
@@ -91,9 +93,10 @@ def admin_groups():
   return jsonify(serialize_group(group, [], [])), 201
 
 
-@app.route('/api/v1/admin/groups/<int:group_id>', methods=['GET', 'POST', 'DELETE'])
-@app.route('/api/v1/admin/groups/<int:group_id>/', methods=['GET', 'POST', 'DELETE'])
+@app.route('/api/v1/admin/groups/<ref:group_id>', methods=['GET', 'POST', 'DELETE'])
+@app.route('/api/v1/admin/groups/<ref:group_id>/', methods=['GET', 'POST', 'DELETE'])
 @admin_required
+@resolves(Group, 'group_id')
 def admin_group(group_id):
   from ..models import Group, GroupMember, GroupRule, RoleGrant
   group, error = get_group(group_id)
@@ -128,19 +131,19 @@ def admin_group(group_id):
   return jsonify(serialize_group(group, members, rules))
 
 
-@app.route('/api/v1/admin/groups/<int:group_id>/members', methods=['POST'])
-@app.route('/api/v1/admin/groups/<int:group_id>/members/', methods=['POST'])
+@app.route('/api/v1/admin/groups/<ref:group_id>/members', methods=['POST'])
+@app.route('/api/v1/admin/groups/<ref:group_id>/members/', methods=['POST'])
 @admin_required
+@resolves(Group, 'group_id')
 def admin_add_group_member(group_id):
   from ..models import GroupMember, User
   group, error = get_group(group_id)
   if error:
     return error
   body = request.get_json(silent=True) or {}
-  try:
-    user = User.query.filter(User.id == int(body.get('user_id'))).one_or_none()
-  except (TypeError, ValueError):
-    user = None
+  # its integer or public id
+  user_ref = body.get('user_id')
+  user = find(User, str(user_ref)) if isinstance(user_ref, (int, str)) and not isinstance(user_ref, bool) else None
   if user is None:
     return jsonify({"error": "Which user? Send `user_id`."}), 400
   member = GroupMember.query.filter(GroupMember.group_id == group.id, GroupMember.user_id == user.id).one_or_none()
@@ -155,9 +158,11 @@ def admin_add_group_member(group_id):
   return jsonify({"status": "OK"}), 201
 
 
-@app.route('/api/v1/admin/groups/<int:group_id>/members/<int:user_id>', methods=['DELETE'])
-@app.route('/api/v1/admin/groups/<int:group_id>/members/<int:user_id>/', methods=['DELETE'])
+@app.route('/api/v1/admin/groups/<ref:group_id>/members/<ref:user_id>', methods=['DELETE'])
+@app.route('/api/v1/admin/groups/<ref:group_id>/members/<ref:user_id>/', methods=['DELETE'])
 @admin_required
+@resolves(Group, 'group_id')
+@resolves(User, 'user_id')
 def admin_remove_group_member(group_id, user_id):
   from ..models import GroupMember
   group, error = get_group(group_id)
@@ -175,9 +180,10 @@ def admin_remove_group_member(group_id, user_id):
   return jsonify({"status": "OK"})
 
 
-@app.route('/api/v1/admin/groups/<int:group_id>/rules', methods=['POST'])
-@app.route('/api/v1/admin/groups/<int:group_id>/rules/', methods=['POST'])
+@app.route('/api/v1/admin/groups/<ref:group_id>/rules', methods=['POST'])
+@app.route('/api/v1/admin/groups/<ref:group_id>/rules/', methods=['POST'])
 @admin_required
+@resolves(Group, 'group_id')
 def admin_add_group_rule(group_id):
   from ..models import GroupRule
   from ..sign_in import providers
@@ -205,9 +211,10 @@ def admin_add_group_rule(group_id):
                   "sync_job": apply_rules()}), 201
 
 
-@app.route('/api/v1/admin/groups/<int:group_id>/rules/<int:rule_id>', methods=['DELETE'])
-@app.route('/api/v1/admin/groups/<int:group_id>/rules/<int:rule_id>/', methods=['DELETE'])
+@app.route('/api/v1/admin/groups/<ref:group_id>/rules/<int:rule_id>', methods=['DELETE'])
+@app.route('/api/v1/admin/groups/<ref:group_id>/rules/<int:rule_id>/', methods=['DELETE'])
 @admin_required
+@resolves(Group, 'group_id')
 def admin_delete_group_rule(group_id, rule_id):
   from ..models import GroupRule
   group, error = get_group(group_id)
@@ -248,9 +255,10 @@ def admin_grants():
   return jsonify(serialized), 201 if created else 200
 
 
-@app.route('/api/v1/admin/grants/<int:grant_id>', methods=['DELETE'])
-@app.route('/api/v1/admin/grants/<int:grant_id>/', methods=['DELETE'])
+@app.route('/api/v1/admin/grants/<ref:grant_id>', methods=['DELETE'])
+@app.route('/api/v1/admin/grants/<ref:grant_id>/', methods=['DELETE'])
 @admin_required
+@resolves(RoleGrant, 'grant_id')
 def admin_delete_grant(grant_id):
   from ..models import RoleGrant
   grant = RoleGrant.query.filter(RoleGrant.id == grant_id).one_or_none()

@@ -173,7 +173,7 @@ def signup():
     email_verification.send(user)
   db_session.commit()
   return jsonify({
-    "id": user.id,
+    "id": user.id, "public_id": user.public_id,
     "email": user.email,
     "user_name": user.user_name,
     "full_name": user.full_name,
@@ -291,6 +291,7 @@ def sign_in_response(user_info: dict, user) -> dict:
     "status": user.status,
     "is_admin": is_admin(user),
     "user_id": user.id,
+    "user_public_id": user.public_id,
   }
 
 
@@ -326,6 +327,8 @@ def get_current_user(to_jsonify=True):
   else:
     info.update({
       "user_id": user.id,
+      # what links use (backend/public_ids.py): null for users from before public ids
+      "user_public_id": getattr(user, "public_id", None),
       "user_name": user.user_name,
       "full_name": user.full_name,
       "email": user.email,
@@ -345,7 +348,7 @@ def get_current_user(to_jsonify=True):
     if actor is not None and actor.token is not None:
       token = actor.token
       info["token"] = {
-        "id": token.id,
+        "id": token.id, "public_id": token.public_id,
         "name": token.name,
         "prefix": token.prefix,
         "kind": token.kind,

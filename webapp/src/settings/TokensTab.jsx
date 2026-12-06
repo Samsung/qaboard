@@ -7,6 +7,7 @@ import { QueryError, Loading } from "../components/states";
 import { tokensQuery, revokeToken } from "./api";
 import { TokensTable, legacy_tooltip } from "./tokens";
 import { CreateTokenDialog } from "./CreateTokenDialog";
+import { ref } from '../publicIds';
 
 
 export const TokensTab = ({ user }) => {
@@ -47,7 +48,7 @@ export const TokensTab = ({ user }) => {
       />
       : <>
         {shown.length > 0
-          ? <TokensTable tokens={shown} onRevoke={token => revokeToken(queryClient, token.id)}/>
+          ? <TokensTable tokens={shown} onRevoke={token => revokeToken(queryClient, ref(token))}/>
           : <p className={Classes.TEXT_MUTED}>None of your tokens can be used anymore.</p>}
         {nb_inactive > 0 && <Switch
           style={{ marginTop: 12 }}

@@ -381,3 +381,31 @@ def test_inputs_get_a_scope(alembic):
   db_session.commit()
   sql("INSERT INTO test_inputs (scope, database, path, data) VALUES ('ns/acme', '/d', 'a.png', '{}'), ('ns/other', '/d', 'a.png', '{}')")
   sql("TRUNCATE test_inputs CASCADE")
+
+
+def test_public_ids_of_batches_users_and_the_rest(alembic, make_user):
+  """c8e2a4f6b1d3: nullable public_id columns with a unique index, filled by the app for new rows only"""
+  from backend.public_ids import TABLES
+  tables = [t for t in TABLES if t != 'outputs']
+  def columns():
+    return {r[0] for r in sql("SELECT table_name FROM information_schema.columns WHERE column_name = 'public_id' AND table_name = ANY(:tables)", tables=tables)}
+  def indexes():
+    return {r[0] for r in sql("SELECT indexname FROM pg_indexes WHERE indexname = ANY(:names)", names=[f'ix_{t}_public_id' for t in tables])}
+  make_user('older')
+  assert columns() == set(tables) and len(indexes()) == len(tables)
+  alembic('downgrade', 'a7c3e5f1b9d2')
+  assert columns() == set() and indexes() == set()
+  alembic('upgrade', 'head')
+  assert columns() == set(tables) and len(indexes()) == len(tables)
+  # rows from before keep working without one, until the `public_ids` job
+  assert sql("SELECT public_id FROM users WHERE user_name = 'older'") == [(None,)]
+  # down and up again (a rollback, then the deploy again): the indexes are built again, valid and unique
+  alembic('downgrade', 'a7c3e5f1b9d2')
+  alembic('upgrade', 'head')
+  assert sql("SELECT count(*) FROM pg_index JOIN pg_class ON pg_class.oid = pg_index.indexrelid WHERE pg_class.relname = ANY(:names) AND pg_index.indisvalid",
+             names=[f'ix_{t}_public_id' for t in tables]) == [(len(tables),)]
+  make_user('newer')
+  sql("UPDATE users SET public_id = 'abcdefghijklmnop' WHERE user_name = 'older'")
+  from sqlalchemy.exc import IntegrityError
+  with pytest.raises(IntegrityError):
+    sql("UPDATE users SET public_id = 'abcdefghijklmnop' WHERE user_name = 'newer'")

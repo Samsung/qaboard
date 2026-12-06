@@ -1195,7 +1195,7 @@ paths:
         - name: reference
           in: query
           description: >-
-            A shared milestone's label (or `#<id>` for any milestone), a commit sha, or a branch: its latest commit
+            A shared milestone's label (or `#<id>` for any milestone, its public or integer id), a commit sha, or a branch: its latest commit
             with runs in the batch, other than this one. Default: `gate.reference` in the commit's *qaboard.yaml*, else
             `project.reference_branch`.
           schema: {type: string}
@@ -2195,7 +2195,14 @@ paths:
       summary: Revoke an app you allowed
       description: Its tokens stop working, it must ask you again. Recorded in the audit log (`oauth_grant.revoke`).
       parameters:
-        - {name: grant_id, in: path, required: true, schema: {type: integer}}
+        - name: grant_id
+          in: path
+          required: true
+          description: The grant's public id (`public_id`), or its integer id (`id`).
+          schema:
+            oneOf:
+              - {type: string, pattern: '^[a-z2-7]{16}$'}
+              - {type: integer}
       responses:
         "200":
           description: Revoked.
@@ -2412,13 +2419,20 @@ components:
       name: input_id
       in: path
       required: true
-      description: The input's id (`id` of an `Input`).
-      schema: {type: integer}
+      description: The input's public id (`public_id` of an `Input`), or its integer id (`id`).
+      schema:
+        oneOf:
+          - {type: string, pattern: '^[a-z2-7]{16}$'}
+          - {type: integer}
     collectionId:
       name: collection_id
       in: path
       required: true
-      schema: {type: integer}
+      description: The collection's public id (`public_id`), or its integer id (`id`).
+      schema:
+        oneOf:
+          - {type: string, pattern: '^[a-z2-7]{16}$'}
+          - {type: integer}
     collectionVersion:
       name: version
       in: query
@@ -2685,6 +2699,11 @@ components:
       description: An app a user allowed.
       properties:
         id: {type: integer}
+        public_id:
+          type: [string, "null"]
+          description: >-
+            What links and clients use to name it: random, unlike `id`. Null for rows from before public ids, until
+            an admin gives them one (the `public_ids` job). Endpoints take either.
         client:
           type: object
           properties:
@@ -2969,6 +2988,11 @@ components:
         A batch: runs started together with the same label, e.g. by the CI (`default`) or from the web app.
       properties:
         id: {type: integer}
+        public_id:
+          type: [string, "null"]
+          description: >-
+            What links and clients use to name it: random, unlike `id`. Null for rows from before public ids, until
+            an admin gives them one (the `public_ids` job). Endpoints take either.
         commit_id: {type: string, description: The commit's sha.}
         label: {type: string, description: "`default` for the CI batch, shown as **CI** in the web app."}
         created_date: {type: string, format: date-time}
@@ -3227,6 +3251,11 @@ components:
       type: object
       properties:
         id: {type: integer}
+        public_id:
+          type: [string, "null"]
+          description: >-
+            What links and clients use to name it: random, unlike `id`. Null for rows from before public ids, until
+            an admin gives them one (the `public_ids` job). Endpoints take either.
         project: {type: string}
         label: {type: string}
         group: {type: string}
@@ -3283,6 +3312,11 @@ components:
       description: An input runs used. Inputs are global, a database and a path in it.
       properties:
         id: {type: integer}
+        public_id:
+          type: [string, "null"]
+          description: >-
+            What links and clients use to name it: random, unlike `id`. Null for rows from before public ids, until
+            an admin gives them one (the `public_ids` job). Endpoints take either.
         database: {type: string}
         path: {type: string, description: Relative to the database.}
         name: {type: string, description: "The path's last part, e.g. `street.raw`."}
@@ -3320,6 +3354,7 @@ components:
       type: [object, "null"]
       properties:
         id: {type: integer}
+        public_id: {type: [string, "null"], description: "What links name the user by: random, unlike `id`."}
         user_name: {type: [string, "null"]}
         full_name: {type: [string, "null"]}
 
@@ -3328,6 +3363,11 @@ components:
       description: A named, versioned list of inputs of a project. Its subprojects see it too.
       properties:
         id: {type: integer}
+        public_id:
+          type: [string, "null"]
+          description: >-
+            What links and clients use to name it: random, unlike `id`. Null for rows from before public ids, until
+            an admin gives them one (the `public_ids` job). Endpoints take either.
         project: {type: string}
         name: {type: string, description: "`/` nests groups, e.g. `night/hard-cases`."}
         description: {type: string}

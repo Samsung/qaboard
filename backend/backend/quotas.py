@@ -64,6 +64,7 @@ class Quota(NamedTuple):
   note: str = ''
   updated_by: Optional[str] = None
   updated_at: Optional[str] = None
+  public_id: Optional[str] = None
 
   @property
   def is_default(self) -> bool:
@@ -120,7 +121,7 @@ def _engine():
 
 def of_row(row) -> Quota:
   return Quota(row.id, row.subject, row.scope, row.user_name, row.place, row.limit_bytes, row.note or '', row.updated_by,
-               row.updated_at.isoformat() if getattr(row, 'updated_at', None) else None)
+               row.updated_at.isoformat() if getattr(row, 'updated_at', None) else None, getattr(row, 'public_id', None))
 
 
 def quotas() -> Tuple[Quota, ...]:
@@ -130,7 +131,7 @@ def quotas() -> Tuple[Quota, ...]:
     try:
       with _engine().connect() as connection:
         loaded = tuple(of_row(row) for row in connection.execute(text(
-          "SELECT id, subject, scope, user_name, place, limit_bytes, note, updated_by, updated_at FROM storage_quotas")))
+          "SELECT id, subject, scope, user_name, place, limit_bytes, note, updated_by, updated_at, public_id FROM storage_quotas")))
     except Exception as e:  # e.g. before the migration: the server works without
       logger.warning("Could not read the storage quotas: %s", e)
       loaded = ()
@@ -391,7 +392,7 @@ def meter(scope: str, subject_id: str, place: str, usage: int, row: Optional[Quo
   state = 'unlimited' if limit is None else 'over' if usage >= limit else 'warning' if ratio >= warn_at() else 'ok'
   return {
     "subject": scope, "id": subject_id, "place": place, "used": int(usage), "limit": limit, "ratio": ratio, "state": state,
-    "source": None if row is None else {"id": row.id, "subject": row.subject, "scope": row.scope, "user_name": row.user_name, "default": not own,
+    "source": None if row is None else {"id": row.id, "public_id": row.public_id, "subject": row.subject, "scope": row.scope, "user_name": row.user_name, "default": not own,
                                          "note": row.note, "updated_by": row.updated_by, "updated_at": row.updated_at},
   }
 

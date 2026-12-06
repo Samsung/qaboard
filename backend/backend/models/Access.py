@@ -9,12 +9,15 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship
 
 from backend.models import Base
+from backend.public_ids import public_id_column
 
 
 class Group(Base):
   __tablename__ = 'groups'
 
   id = Column(Integer, primary_key=True)
+  # what URLs and answers use instead of `id` (backend/public_ids.py); null for rows from before, until the public_ids job
+  public_id = public_id_column()
   name = Column(String(), nullable=False, unique=True)
   description = Column(Text(), nullable=False, default='', server_default='')
   created_at = Column(DateTime, nullable=False, default=clock.utcnow)
@@ -54,6 +57,8 @@ class RoleGrant(Base):
   __table_args__ = (UniqueConstraint('subject_type', 'subject_id', 'resource_type', 'resource_id', name='uq_role_grants_subject_resource'),)
 
   id = Column(Integer, primary_key=True)
+  # what URLs and answers use instead of `id` (backend/public_ids.py); null for rows from before, until the public_ids job
+  public_id = public_id_column()
   # user, group
   subject_type = Column(String(), nullable=False)
   subject_id = Column(Integer, nullable=False, index=True)

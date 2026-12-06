@@ -108,7 +108,7 @@ def describe(token, now: Optional[datetime.datetime] = None) -> dict:
   info = (token.data or {}).get('agent') or {}
   seen = seen_at(token)
   return {
-    "id": token.id, "name": token.name, "account": token.user.user_name, "projects": token.projects or [],
+    "id": token.id, "public_id": token.public_id, "name": token.name, "account": token.user.user_name, "projects": token.projects or [],
     "seen_at": seen.isoformat() + 'Z' if seen else None, "online": is_online(token, now),
     "version": info.get('version'), "refs": info.get('refs'), "repositories": info.get('repositories'),
     "busy": bool(info.get('busy')), "server_batches": bool(info.get('server_batches')),

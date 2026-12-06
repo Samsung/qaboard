@@ -107,12 +107,25 @@ def rules() -> List[dict]:
 
 # Rendering
 
+def _user_ref(user_id):
+  """A user's public id, else (older users, or it can't be read) their integer id"""
+  try:
+    from ..models import User
+    from ..public_ids import ref_of
+    user = User.query.get(int(user_id))
+    return ref_of(user) if user is not None else user_id
+  except Exception:
+    return user_id
+
+
 def link_of(event: dict) -> Optional[str]:
   from ..config import qaboard_url
   from urllib.parse import quote
   base = qaboard_url.rstrip('/')
   if event.get("target_type") == 'user' and event.get("target_id"):
-    return f"{base}/admin/users/{event['target_id']}"
+    # links name users by their public id (docs/design/public-ids.md), else (older users) their integer id
+    ref = event.get("target_public_id") or _user_ref(event['target_id'])
+    return f"{base}/admin/users/{ref}"
   if event.get("target_type") == 'quota':
     return f"{base}/admin/storage"
   if event.get("project_id"):

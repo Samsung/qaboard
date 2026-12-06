@@ -9,6 +9,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship
 
 from backend.models import Base
+from backend.public_ids import public_id_column
 
 
 class AuthProvider(Base):
@@ -34,6 +35,8 @@ class UserIdentity(Base):
   __tablename__ = 'user_identities'
 
   id = Column(Integer, primary_key=True)
+  # what URLs and answers use instead of `id` (backend/public_ids.py); null for rows from before, until the public_ids job
+  public_id = public_id_column()
   user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
   user = relationship("User")
   # local, ldap, saml, sso (OIDC from the environment), or an AuthProvider's id. No foreign key: env providers aren't rows
@@ -58,6 +61,8 @@ class UserSession(Base):
   __tablename__ = 'user_sessions'
 
   id = Column(Integer, primary_key=True)
+  # what URLs and answers use instead of `id` (backend/public_ids.py); null for rows from before, until the public_ids job
+  public_id = public_id_column()
   id_hash = Column(String(64), nullable=False, unique=True)
   user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
   user = relationship("User")
@@ -75,6 +80,8 @@ class AccessRequest(Base):
   __tablename__ = 'access_requests'
 
   id = Column(Integer, primary_key=True)
+  # what URLs and answers use instead of `id` (backend/public_ids.py); null for rows from before, until the public_ids job
+  public_id = public_id_column()
   user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
   user = relationship("User", foreign_keys=[user_id])
   # instance: a pending user waits for an admin (M2). project: a role on resource_id, decided by its owners (M3)

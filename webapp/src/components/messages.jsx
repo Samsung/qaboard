@@ -20,6 +20,7 @@ import { ArtifactsCallout } from "./ArtifactsCallout"
 import { LoginHint } from "./authentication/login"
 import { LocalChangesCallout } from "./LocalChanges/LocalChangesCallout"
 import { group_local_changes } from "./LocalChanges/localChanges"
+import { ref } from '../publicIds';
 
 
 const CommitWarningMessages = ({ project, commit }) => {
@@ -150,7 +151,7 @@ const BatchStatusMessages = ({ project, commit, batch, ref_batch, filter, local_
     setWaitingStop(true)
     const key = `stop-${batch.id}`
     toaster.show({message: `Stopping the runs of ${pretty_label(batch)}…`, icon: 'time'}, key);
-    http.post(`/api/v1/batch/stop/`, {id: batch.id})
+    http.post(`/api/v1/batch/stop/`, {id: ref(batch)})
       .then(() => {
         toaster.show({message: `Stopping the runs of ${pretty_label(batch)}`, intent: Intent.SUCCESS}, key);
         track('batch_stop', { commit_id: commit?.id }, { project_id: project })
@@ -168,7 +169,7 @@ const BatchStatusMessages = ({ project, commit, batch, ref_batch, filter, local_
     const key = `redo-deleted-${batch.id}`
     const show_logs = { text: "Show the logs", onClick: () => updateSelected({ selected_views: 'logs' }) }
     toaster.show({message: `Starting the deleted runs of ${pretty_label(batch)} again…`, icon: 'time'}, key);
-    http.post(`/api/v1/batch/redo/`, {id: batch.id, only_deleted: true})
+    http.post(`/api/v1/batch/redo/`, {id: ref(batch), only_deleted: true})
       .then(({ data }) => {
         toaster.show({message: `Redoing the deleted runs of ${pretty_label(batch)}`, intent: Intent.SUCCESS, action: show_logs}, key);
         track('batch_start', { kind: 'redo', commit_id: commit?.id, n_runs: typeof data?.submission?.runs === 'number' ? data.submission.runs : undefined }, { project_id: project })

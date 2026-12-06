@@ -123,7 +123,9 @@ const AuditEvent = ({ event, registry, self_id, onFilter }) => {
   const login_failed = event.action === 'auth.login_failed';
   const show_actor = (self_id === null || event.actor_user_id !== self_id) && !(login_failed && event.actor_kind === 'anonymous');
   const actor = event.actor_label || actor_kinds[event.actor_kind] || 'unknown';
-  const target = event.target_label || (event.target_type ? `${event.target_type} ${event.target_id ?? ''}`.trim() : null);
+  // its public id, when it has one (backend/public_ids.py): integer ids tell how many there are
+  const target_ref = event.target_public_id ?? event.target_id;
+  const target = event.target_label || (event.target_type ? `${event.target_type} ${target_ref ?? ''}`.trim() : null);
   const meta = event.meta ?? {};
   const failure = login_failed ? login_failure_reasons[meta.reason] ?? meta.reason : null;
   const changes = Object.entries(event.changes ?? {});
@@ -142,8 +144,8 @@ const AuditEvent = ({ event, registry, self_id, onFilter }) => {
     <Icon icon={category?.icon ?? guessed_icon(event.action)} title={category?.label ?? false} size={14} intent={failed ? 'danger' : undefined} className={failed ? undefined : Classes.TEXT_MUTED}/>
     <span className="what">
       <strong>{actionLabel(event.action, registry)}</strong>
-      {target && <>{login_failed ? ' as ' : ' · '}{onFilter && event.target_type && event.target_id
-        ? <a href="#filter" onClick={e => { e.preventDefault(); onFilter({ target_type: event.target_type, target_id: event.target_id }); }} title="Only events about it">{target}</a>
+      {target && <>{login_failed ? ' as ' : ' · '}{onFilter && event.target_type && target_ref
+        ? <a href="#filter" onClick={e => { e.preventDefault(); onFilter({ target_type: event.target_type, target_id: target_ref }); }} title="Only events about it">{target}</a>
         : target}</>}
       {failure && <>: {failure}</>}
       {batch_label && <> · batch <strong>{batch_label}</strong></>}

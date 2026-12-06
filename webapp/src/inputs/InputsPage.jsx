@@ -43,6 +43,7 @@ import { useCollections } from "./hooks";
 import { empty_selection, toggle_selection, select_matching, selected_inputs } from "./gridSelection";
 import { toaster } from "../toaster";
 import { ViewError } from "../components/states";
+import { ref, parse_ref, is_named } from '../publicIds';
 
 
 // Saving collections needs the collections.write permission: developers and owners of the project
@@ -455,7 +456,8 @@ const Folders = ({ project, filters, setFilters }) => {
 
 // The input to show in the viewer when it's not in the list (e.g. a shared link with other filters)
 const useViewed = (project, id, items) => {
-  const index = id === null ? -1 : items.findIndex(i => String(i.id) === String(id));
+  // links name it by its public id, or integer id
+  const index = id === null ? -1 : items.findIndex(i => is_named(i, id));
   const alone = useQuery({ ...inputQuery(project, id), enabled: id !== null && index < 0 && !!project });
   return { index, alone: alone.data, alone_error: alone.error };
 };
@@ -546,15 +548,16 @@ const InputsPage = () => {
   const [guide_hidden, setGuideHidden] = useState(false);
   const [collections_open, setCollectionsOpen] = useState(false);
 
-  const add_to = query.add_to !== undefined ? Number(query.add_to) : null;
-  const add_to_collection = useQuery({ ...collectionQuery(add_to, null, project), enabled: add_to !== null && !Number.isNaN(add_to) });
+  // the collection's public id, or integer id
+  const add_to = query.add_to !== undefined ? parse_ref(String(query.add_to)) : null;
+  const add_to_collection = useQuery({ ...collectionQuery(add_to, null, project), enabled: add_to !== null });
 
   // the viewer: ?input=<id>
   const viewed_id = query.input !== undefined && query.input !== '' ? String(query.input) : null;
   const { index: viewed_index, alone } = useViewed(project, viewed_id, items);
   const openViewer = index => {
     const input = item_at(index);
-    if (input) setFilters({ input: String(input.id) }, { replace: true });
+    if (input) setFilters({ input: String(ref(input)) }, { replace: true });
   };
   const closeViewer = () => {
     const id = viewed_id;
@@ -755,7 +758,7 @@ const InputsPage = () => {
     </Layout>
 
     {dialog === 'save' && <SaveCollectionDialog project={project} ids={selected_ids} inputs={selected} notes={provenance} isOpen onClose={() => setDialog(null)} onSaved={() => setSelection(empty_selection)}/>}
-    {(dialog === 'add' || dialog === 'add-to') && <AddToCollectionDialog project={project} ids={selected_ids} inputs={selected} notes={provenance} isOpen initial={dialog === 'add-to' ? add_to : null} onClose={() => setDialog(null)}/>}
+    {(dialog === 'add' || dialog === 'add-to') && <AddToCollectionDialog project={project} ids={selected_ids} inputs={selected} notes={provenance} isOpen initial={dialog === 'add-to' ? (add_to_collection.data?.id ?? add_to) : null} onClose={() => setDialog(null)}/>}
 
     {viewed_id !== null && (viewed_index >= 0
       ? <InputViewer

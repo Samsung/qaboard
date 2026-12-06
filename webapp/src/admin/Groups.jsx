@@ -20,6 +20,7 @@ import {
   groupsQuery, groupQuery, signInAdminQuery, createGroup, deleteGroup, addGroupMember, removeGroupMember, addGroupRule, deleteGroupRule,
   startJob, isActiveJob,
 } from "./api";
+import { ref } from '../publicIds';
 
 
 const showError = error => toaster.show({ message: errorMessage(error), intent: Intent.DANGER, timeout: 8000 });
@@ -50,7 +51,7 @@ const NewGroupDialog = ({ isOpen, onClose }) => {
       .then(group => {
         showSuccess(`Created the group ${name.trim()}`);
         close();
-        if (group?.id !== undefined) history.push(`/admin/groups/${group.id}`);
+        if (group?.id !== undefined) history.push(`/admin/groups/${ref(group)}`);
       })
       // e.g. the name is taken
       .catch(error => setError(errorMessage(error)))
@@ -92,7 +93,7 @@ const GroupsSync = ({ sync }) => {
   return <div aria-label="Updates of users' groups" role="group" className={Classes.TEXT_MUTED} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, fontSize: 13, marginBottom: 12 }}>
     <span>
       Rules apply when users sign in, and {sync?.schedule?.enabled === false ? 'when you update them' : 'every day'}, from LDAP and single sign-on.
-      {job && <> Last update: <Link to={`/admin/storage/jobs/${job.id}`}>{active ? 'running…' : job.status === 'done' ? 'done' : job.status.replace(/_/g, ' ')}</Link>{job.finished_at && <>, <Time iso={job.finished_at}/></>}.</>}
+      {job && <> Last update: <Link to={`/admin/storage/jobs/${ref(job)}`}>{active ? 'running…' : job.status === 'done' ? 'done' : job.status.replace(/_/g, ' ')}</Link>{job.finished_at && <>, <Time iso={job.finished_at}/></>}.</>}
     </span>
     <Button size="small" variant="minimal" icon="refresh" text="Update now" loading={starting || active} onClick={start}/>
   </div>;
@@ -122,8 +123,8 @@ export const Groups = () => {
             <tr><th>Group</th><th>Description</th><th>Members</th><th>Rules</th></tr>
           </thead>
           <tbody>
-            {groups.map(group => <tr key={group.id} onClick={event => { if (!event.target.closest('a')) history.push(`/admin/groups/${group.id}`); }} style={{ cursor: 'pointer' }}>
-              <td><Link to={`/admin/groups/${group.id}`} style={{ fontWeight: 600 }}>{group.name}</Link></td>
+            {groups.map(group => <tr key={group.id} onClick={event => { if (!event.target.closest('a')) history.push(`/admin/groups/${ref(group)}`); }} style={{ cursor: 'pointer' }}>
+              <td><Link to={`/admin/groups/${ref(group)}`} style={{ fontWeight: 600 }}>{group.name}</Link></td>
               <td className={Classes.TEXT_MUTED}>{group.description || '—'}</td>
               <td>{count(group, 'member')}</td>
               <td>{count(group, 'rule')}</td>
@@ -183,7 +184,7 @@ const Members = ({ group, members }) => {
               const member_user = memberUser(member);
               const name = member_user.full_name || member_user.user_name;
               return <tr key={member_user.id}>
-                <td><Link to={`/admin/users/${member_user.id}`}><SubjectName subject={{ type: 'user', ...member_user }}/></Link></td>
+                <td><Link to={`/admin/users/${ref(member_user)}`}><SubjectName subject={{ type: 'user', ...member_user }}/></Link></td>
                 <td>
                   {member.source === 'rule' && <Tooltip content="Added by a rule: they leave when their sign-in's groups don't match it anymore (checked daily)." hoverOpenDelay={300}><Tag minimal icon="automatic-updates" style={{ marginRight: 6 }}>Rule</Tag></Tooltip>}
                   <Time iso={member.added_at} never="—"/>

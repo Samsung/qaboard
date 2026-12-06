@@ -113,7 +113,7 @@ def test_access_requests_are_answered_the_same(team, client, setting):
   answers = []
   for project in (PROJECT, MISSING):
     response = dave.post('/api/v1/project/access/requests', json={"project": project, "role": "viewer"})
-    body = {k: v for k, v in response.get_json().items() if k not in ('id', 'created_at')}
+    body = {k: v for k, v in response.get_json().items() if k not in ('id', 'public_id', 'created_at')}
     answers.append((response.status_code, json.dumps(body, sort_keys=True).replace(project, '<project>')))
     # again: updates the request
     again = dave.post('/api/v1/project/access/requests', json={"project": project, "role": "developer"})

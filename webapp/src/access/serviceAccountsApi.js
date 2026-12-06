@@ -3,6 +3,7 @@
 import { queryOptions } from "@tanstack/react-query";
 
 import { http } from "../api/http";
+import { ref } from '../publicIds';
 
 
 // [{id, name, user_name, description, owner_type, project, role, status, created_at, created_by, active_tokens, last_used_at,
@@ -40,27 +41,27 @@ export const createServiceAccount = async (queryClient, project, account) => {
 
 // `role`: null removes the role of an instance's account
 export const setServiceAccountRole = async (queryClient, account, role) => {
-  const { data } = await http.post(`/api/v1/service-accounts/${account.id}`, { role });
+  const { data } = await http.post(`/api/v1/service-accounts/${ref(account)}`, { role });
   await invalidate(queryClient, account.project);
   return data;
 };
 
 // Its tokens stop working
 export const deleteServiceAccount = async (queryClient, account) => {
-  const { data } = await http.delete(`/api/v1/service-accounts/${account.id}`);
+  const { data } = await http.delete(`/api/v1/service-accounts/${ref(account)}`);
   await invalidate(queryClient, account.project);
   return data;
 };
 
 // {name, scopes, projects, expires_in_days} => the token, with its secret in `token`
 export const createServiceAccountToken = async (queryClient, account, token) => {
-  const { data } = await http.post(`/api/v1/service-accounts/${account.id}/tokens`, token);
+  const { data } = await http.post(`/api/v1/service-accounts/${ref(account)}/tokens`, token);
   await invalidate(queryClient, account.project);
   return data;
 };
 
 export const revokeServiceAccountToken = async (queryClient, account, token_id) => {
-  const { data } = await http.delete(`/api/v1/service-accounts/${account.id}/tokens/${token_id}`);
+  const { data } = await http.delete(`/api/v1/service-accounts/${ref(account)}/tokens/${token_id}`);
   await invalidate(queryClient, account.project);
   return data;
 };
@@ -68,13 +69,13 @@ export const revokeServiceAccountToken = async (queryClient, account, token_id) 
 // The CI jobs it trusts, that get its tokens without a stored secret (backend/ci_trust.py).
 // {provider: github|gitlab|other, issuer?, repository, ref?, environment?} => the account, with its `ci_trust`
 export const addCiTrust = async (queryClient, account, policy) => {
-  const { data } = await http.post(`/api/v1/service-accounts/${account.id}/ci-trust`, policy);
+  const { data } = await http.post(`/api/v1/service-accounts/${ref(account)}/ci-trust`, policy);
   await invalidate(queryClient, account.project);
   return data;
 };
 
 export const removeCiTrust = async (queryClient, account, policy_id) => {
-  const { data } = await http.delete(`/api/v1/service-accounts/${account.id}/ci-trust/${policy_id}`);
+  const { data } = await http.delete(`/api/v1/service-accounts/${ref(account)}/ci-trust/${policy_id}`);
   await invalidate(queryClient, account.project);
   return data;
 };

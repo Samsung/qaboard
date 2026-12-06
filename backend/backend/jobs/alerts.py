@@ -124,9 +124,11 @@ def email_content(job, status: str, schedule=None, error_summary: Optional[str] 
     'failed': "failed",
     'done_with_errors': f"ended with {sum(((job.progress or {}).get('errors') or {}).values())} errors",
   }.get(status, status)
-  link = f"{qaboard_url.rstrip('/')}/admin/storage/jobs/{job.id}"
+  # its public id (backend/public_ids.py), else its integer id
+  ref = getattr(job, 'public_id', None) or job.id
+  link = f"{qaboard_url.rstrip('/')}/admin/storage/jobs/{ref}"
   lines = [
-    f"The scheduled job \"{name}\" ({label}, job #{job.id}) {what}.",
+    f"The scheduled job \"{name}\" ({label}, job #{ref}) {what}.",
     "",
   ]
   if error_summary:

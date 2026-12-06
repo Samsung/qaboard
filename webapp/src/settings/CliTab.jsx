@@ -7,6 +7,7 @@ import { QueryError, Loading } from "../components/states";
 import { tokensQuery, revokeToken } from "./api";
 import { TokensTable } from "./tokens";
 import { CodeBlock } from "../components/CodeBlock";
+import { ref } from '../publicIds';
 
 
 const LoginInstructions = () => <div style={{ marginBottom: 20, maxWidth: 680 }}>
@@ -34,7 +35,7 @@ export const CliTab = () => {
     {error && <QueryError error={error} refetch={refetch} what="your CLI sign-ins"/>}
     {!isPending && !error && (cli_tokens.length === 0
       ? <NonIdealState icon="console" title="No CLI sign-ins yet" description={<>Computers where you run <code>qa auth login</code> show up here.</>}/>
-      : <TokensTable kind="cli" tokens={cli_tokens} onRevoke={token => revokeToken(queryClient, token.id)}/>)}
+      : <TokensTable kind="cli" tokens={cli_tokens} onRevoke={token => revokeToken(queryClient, ref(token))}/>)}
   </section>;
 };
 

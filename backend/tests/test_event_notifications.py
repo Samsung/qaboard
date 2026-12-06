@@ -101,10 +101,10 @@ def test_text(monkeypatch):
   text = events.text_of('project.create', audit_event())
   assert text.splitlines()[0] == "[QA-Board] Created a project: isp/denoiser"
   assert "By jdoe" in text and text.splitlines()[-1].endswith('/isp/denoiser')
-  signup = audit_event('auth.signup', actor_label='alice', target_type='user', target_id='9', target_label='alice', project_id=None)
+  signup = audit_event('auth.signup', actor_label='alice', target_type='user', target_id='9', target_public_id='abcdefghijklmnop', target_label='alice', project_id=None)
   text = events.text_of('auth.signup', signup)
   # who signed up is who acted: said once
-  assert "By" not in text and text.splitlines()[-1].endswith('/admin/users/9')
+  assert "By" not in text and text.splitlines()[-1].endswith('/admin/users/abcdefghijklmnop')
 
 
 @pytest.fixture

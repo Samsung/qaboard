@@ -15,6 +15,7 @@ from sqlalchemy import Column, Integer, String, Text, Boolean, DateTime, Foreign
 from sqlalchemy.dialects.postgresql import JSONB
 
 from backend.models import Base
+from backend.public_ids import public_id_column
 
 
 class InputProject(Base):
@@ -39,6 +40,8 @@ class Collection(Base):
   __tablename__ = 'collections'
 
   id = Column(Integer, primary_key=True)
+  # what URLs and answers use instead of `id` (backend/public_ids.py); null for rows from before, until the public_ids job
+  public_id = public_id_column()
   project_id = Column(String(), ForeignKey('projects.id', ondelete='CASCADE'), nullable=False)
   # "night/hard-cases": "/" nests groups
   name = Column(String(), nullable=False)

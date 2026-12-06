@@ -11,6 +11,7 @@ import { Loading, QueryError } from "../components/states";
 import { copyWithToast } from "../utils/clipboard";
 import { exportsQuery, deleteExports, measureExport } from "./api";
 import { formatBytes, formatNumber, plural, SizeBar, Path } from "./format";
+import { ref } from '../publicIds';
 
 
 // Exports are hard links by default: the files are the runs' files, under another name
@@ -75,7 +76,7 @@ export const ExportsView = ({ filters, me }) => {
       .catch(error => toaster.show({ message: errorMessage(error), intent: Intent.DANGER, timeout: 8000 }))
       .finally(() => setBusy(false));
   };
-  const measure = item => measureExport(queryClient, item.id)
+  const measure = item => measureExport(queryClient, ref(item))
     .then(measured => toaster.show({ message: `${formatBytes(measured.bytes)} in ${plural(measured.files, 'file')}`, timeout: 3000 }))
     .catch(error => toaster.show({ message: errorMessage(error), intent: Intent.DANGER }));
 

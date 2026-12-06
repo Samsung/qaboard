@@ -93,11 +93,21 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
     (`projects.create: anywhere`), the New project dialog and ingest must say that a name is taken: an inherent
     oracle. Namespaces are visible, with their owners when people ask to create there. Save the setting on new servers
     (`first_admin.NEW_SERVER_SETTINGS`) once the web app's refusal pages read well without owners. [S, behaviour]
-  - **Other integer ids are sequential**: batches, milestones, collections, inputs, users, groups, tokens, access
-    requests, jobs. They tell how many the server has and how fast it grows (access checks still apply). Batches are
-    the next to get public ids, like runs (`docs/design/public-ids.md`). [M, API]
-  - **Runs from before public ids** keep their integer id in links and answers until an admin runs the `public_ids`
-    job; runs sent by older servers' code paths while it runs need it again (it says how many are left). [S]
+  - **Integer ids are still in answers**, next to the public ids of runs, batches, users, milestones, collections,
+    inputs, groups, grants, requests, tokens, sessions, jobs, exports, buckets, quotas and audit events
+    (`docs/design/public-ids.md`): who can read an object still learns its sequential id. Dropping `id` breaks older
+    `qa` and scripts: stop sending it to clients that say they know public ids first. Bodies sent by older clients
+    (a collection's `inputs`, exports' `ids`) carry integers too. [M, API]
+  - **Rows from before public ids** keep their integer id in links and answers until an admin runs the `public_ids`
+    job; rows created by older servers while it runs need it again (it says how many are left, per table). [S]
+  - **Integer ids inside other data**: audit events' `meta` (`batch_id`, `to_batch_id`, `owner_id`...), the activity
+    page's `ci_commit_id` and its batches' and runs' integer ids, the ids of a job's errors (Admin → Jobs), and the
+    admins' own tables (storage scans and locations, OAuth apps, job schedules, group rules). Admins see counts anyway;
+    the activity page and audit `meta` reach project admins and members. [S, API]
+  - **Totals where no project is private**: storage and activity totals cover the projects a user can see, which is
+    every project of a server without private ones: any signed-in user then reads the server's size and growth. Fine
+    while projects are public by default; servers shared by several organizations should make projects private
+    (`projects.hide_from_outsiders`). [S, behaviour]
   - **Files under `/s/`** are checked by nginx's `auth_request` per project folder: the answer for a folder of a
     private project and of no project may differ (401/403 vs 404), and run folders name the project and commit. [S]
   - **Response times** differ between existing projects (access checks, queries) and missing ones. [S, no change]

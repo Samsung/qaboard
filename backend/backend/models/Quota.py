@@ -8,6 +8,7 @@ from sqlalchemy.orm import relationship
 from sqlalchemy import Column, BigInteger, Integer, String, Text, DateTime, ForeignKey, UniqueConstraint, Index
 
 from backend.models import Base
+from backend.public_ids import public_id_column
 
 
 class StorageQuota(Base):
@@ -16,6 +17,8 @@ class StorageQuota(Base):
   __table_args__ = (UniqueConstraint('subject', 'scope', 'user_name', 'place', name='uq_storage_quotas_subject'),)
 
   id = Column(Integer, primary_key=True)
+  # what URLs and answers use instead of `id` (backend/public_ids.py); null for rows from before, until the public_ids job
+  public_id = public_id_column()
   # project: each project `scope` names (a project id: that project; `team/` or `*`: the default of each project there)
   # group:   the sum of the projects under `scope` (`team/`, or `*` for the server)
   # user:    what `user_name` stores in all projects (`*`: the default for each user); scope is ''
@@ -57,6 +60,8 @@ class QuotaRequest(Base):
   __tablename__ = 'quota_requests'
 
   id = Column(Integer, primary_key=True)
+  # what URLs and answers use instead of `id` (backend/public_ids.py); null for rows from before, until the public_ids job
+  public_id = public_id_column()
   user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
   user = relationship("User", foreign_keys=[user_id])
   # the quota asked for: like StorageQuota's

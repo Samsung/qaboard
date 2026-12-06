@@ -38,7 +38,7 @@ def test_oidc_sign_in_saves_the_profile_and_picture(idp, make_client):
   client = make_client()
   idp.sign_in(client)
   me = client.get('/api/v1/user/me/').get_json()
-  assert me["avatar_url"].startswith(f"/api/v1/users/{me['user_id']}/picture?v=")
+  assert me["avatar_url"].startswith(f"/api/v1/users/{me['user_public_id']}/picture?v=")
   assert me["profile"]["title"] == "Algorithm engineer" and me["profile"]["department"] == "Camera"
   assert me["profile"]["organization"] == "sirc"
   assert me["profile"]["picture_source"] == "Single sign-on"

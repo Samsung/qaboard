@@ -8,7 +8,8 @@ from werkzeug.routing import RequestRedirect
 from .conftest import login, new_token, bearer, make_projects
 
 
-PLACEHOLDERS = {'IntegerConverter': '1', 'PathConverter': 'a/b'}
+# <ref:...> (backend/public_ids.py) takes integer ids too
+PLACEHOLDERS = {'IntegerConverter': '1', 'RefConverter': '1', 'PathConverter': 'a/b'}
 
 
 def api_routes(app, prefix='/api/'):

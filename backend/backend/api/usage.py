@@ -19,6 +19,8 @@ from ..audit import client_ip
 from ..hybrid_cache import hybrid_cache
 from ..settings import setting
 from .auth import admin_required, login_required
+from ..public_ids import resolves
+from ..models import User
 
 
 # Over this many events per minute, an actor is told to slow down (429): a loop in a client, not people
@@ -279,9 +281,10 @@ def admin_usage_events():
   return csv_response((usage_lib.event_as_text(row) for row in rows), usage_lib.EVENT_COLUMNS, f"qaboard-usage-events-{period_label(filters)}.csv")
 
 
-@app.route('/api/v1/admin/usage/users/<int:user_id>', methods=['GET'])
-@app.route('/api/v1/admin/usage/users/<int:user_id>/', methods=['GET'])
+@app.route('/api/v1/admin/usage/users/<ref:user_id>', methods=['GET'])
+@app.route('/api/v1/admin/usage/users/<ref:user_id>/', methods=['GET'])
 @admin_required
+@resolves(User, 'user_id')
 def admin_usage_user(user_id):
   period, error = period_from_args()
   if error:

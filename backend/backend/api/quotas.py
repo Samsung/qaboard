@@ -18,8 +18,10 @@ from ..sign_in.access import notify
 from ..settings import app_name
 from ..tokens import utcnow
 from .access import may_manage, managers_of, project_exists
-from .auth import login_required
+from .auth import login_required, hidden_refusal
 from .storage import me, others_projects
+from ..public_ids import resolves
+from ..models import QuotaRequest
 
 
 MAX_ROWS = 500
@@ -66,13 +68,13 @@ def serialize_request(row, with_meter=False) -> dict:
   from ..models import User
   decided_by = db_session.get(User, row.decided_by_id) if row.decided_by_id else None
   answer = {
-    "id": row.id, "subject": row.subject, "scope": row.scope, "user_name": row.user_name, "place": row.place,
+    "id": row.id, "public_id": row.public_id, "subject": row.subject, "scope": row.scope, "user_name": row.user_name, "place": row.place,
     "about": quotas.describe(row.subject, row.scope, row.user_name, row.place),
     "requested": row.requested_bytes, "granted": row.granted_bytes, "message": row.message, "answer": row.answer, "status": row.status,
     "created_at": row.created_at.isoformat() + 'Z' if row.created_at else None,
     "decided_at": row.decided_at.isoformat() + 'Z' if row.decided_at else None,
     "decided_by": decided_by.user_name if decided_by else None,
-    "user": {"id": row.user.id, "user_name": row.user.user_name, "full_name": row.user.full_name} if row.user else None,
+    "user": {"id": row.user.id, "public_id": row.user.public_id, "user_name": row.user.user_name, "full_name": row.user.full_name} if row.user else None,
     # who decides: the project's owners, or the admins
     "decided_by_owners": row.subject == 'member',
   }
@@ -205,7 +207,7 @@ def admin_storage_quotas():
   by_project = quotas.usage_by('project_id', "TRUE", {}, limit=MAX_ROWS)
   by_user = quotas.usage_by('user_name', "TRUE", {}, limit=MAX_ROWS)
   listed = lambda row: {
-    "id": row.id, "subject": row.subject, "scope": row.scope, "user_name": row.user_name, "place": row.place, "limit": row.limit,
+    "id": row.id, "public_id": row.public_id, "subject": row.subject, "scope": row.scope, "user_name": row.user_name, "place": row.place, "limit": row.limit,
     "default": row.is_default, "about": quotas.describe(row.subject, row.scope, row.user_name, row.place),
     "note": row.note, "updated_by": row.updated_by, "updated_at": row.updated_at,
     # defaults limit each of many: only limits on one subject have a usage
@@ -330,15 +332,23 @@ def request_storage_quota():
   return jsonify(serialize_request(row)), 200 if existing else 201
 
 
-@app.route('/api/v1/storage/quotas/requests/<int:request_id>', methods=['POST'])
-@app.route('/api/v1/storage/quotas/requests/<int:request_id>/', methods=['POST'])
+@app.route('/api/v1/storage/quotas/requests/<ref:request_id>', methods=['POST'])
+@app.route('/api/v1/storage/quotas/requests/<ref:request_id>/', methods=['POST'])
 @login_required
+@resolves(QuotaRequest, 'request_id')
 def decide_storage_quota(request_id):
   """{decision: approve | deny | cancel, limit?, answer?}: approving sets the limit asked for, or `limit` instead"""
   from ..models import QuotaRequest
   row = db_session.get(QuotaRequest, request_id)
+  not_found = (jsonify({"error": "This request doesn't exist, or you can't see it.", "reason": "not_found"}), 404)
   if row is None:
-    return jsonify({"error": "This request doesn't exist."}), 404
+    return not_found
+  # who didn't ask and can't decide doesn't learn that the request exists, nor its project
+  if row.user_id != g.actor.user.id and not is_admin():
+    if row.subject != 'member':
+      return not_found
+    if refused := hidden_refusal(row.scope, not_found):
+      return refused
   body = request.get_json(silent=True) or {}
   decision = body.get('decision')
   if decision not in ('approve', 'deny', 'cancel'):

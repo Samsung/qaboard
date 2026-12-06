@@ -13,6 +13,7 @@ import { useAppName, useUser } from "../hooks";
 import { SignInError } from "../login/SignInError";
 import { QueryError, Loading } from "../components/states";
 import { Time } from "./format";
+import { ref } from '../publicIds';
 
 
 const only_one = "It's your only way to sign in: link another one first.";
@@ -80,7 +81,7 @@ export const SignInTab = () => {
     const identity = unlinking;
     setBusy(true);
     setUnlinkError(null);
-    unlinkIdentity(queryClient, identity.id)
+    unlinkIdentity(queryClient, ref(identity))
       .then(() => toaster.show({ message: `Unlinked ${identity.provider_name}`, intent: Intent.SUCCESS, icon: 'tick', timeout: 3000 }))
       // e.g. "It's your only way to sign in: add another one first." (400)
       .catch(error => setUnlinkError(errorMessage(error)))

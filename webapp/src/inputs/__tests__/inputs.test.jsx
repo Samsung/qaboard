@@ -148,9 +148,13 @@ describe('the API', () => {
   });
 
   test('collections: keys, the project users look from, every member', async () => {
-    expect(collectionQuery('7', null, 'p/sub').queryKey).toEqual(['collection', 7, 'latest', 'p/sub']);
-    expect(collectionQuery(7, '2').queryKey).toEqual(['collection', 7, 2, null]);
-    expect(collectionInputsQuery(7, 2, { q: ' ', project: 'p' }).queryKey).toEqual(['collection-inputs', 7, 2, { q: undefined, project: 'p' }]);
+    // keyed by the id as the URL says it: an integer id, or a public id (publicIds.js)
+    expect(collectionQuery('7', null, 'p/sub').queryKey).toEqual(['collection', '7', 'latest', 'p/sub']);
+    expect(collectionQuery(7, '2').queryKey).toEqual(['collection', '7', 2, null]);
+    expect(collectionQuery('abcdefgh234567ab').queryKey).toEqual(['collection', 'abcdefgh234567ab', 'latest', null]);
+    expect(collectionQuery('abcdefgh234567ab').enabled).toBe(true);
+    expect(collectionQuery('nope').enabled).toBe(false);
+    expect(collectionInputsQuery(7, 2, { q: ' ', project: 'p' }).queryKey).toEqual(['collection-inputs', '7', 2, { q: undefined, project: 'p' }]);
     const calls = stubApi({
       'GET /api/v1/collections/7/inputs?version=2&project=p&limit=2&offset=0': { inputs: [input(1), input(2)], total: 3 },
       'GET /api/v1/collections/7/inputs?version=2&project=p&limit=2&offset=2': { inputs: [input(3)], total: 3 },

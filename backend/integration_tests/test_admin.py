@@ -520,7 +520,8 @@ def test_audit_keyset_pagination(people, make_client):
     before_id = answer["next_before_id"]
     if before_id is None:
       break
-    assert before_id == answer["events"][-1]["id"]
+    # the last event's public id (backend/public_ids.py)
+    assert before_id == answer["events"][-1]["public_id"]
   assert ids == sorted(ids, reverse=True) and len(set(ids)) == len(ids) == total
   assert pages == -(-total // 3)
   # with a filter
