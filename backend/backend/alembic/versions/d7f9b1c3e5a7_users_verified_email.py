@@ -18,13 +18,23 @@ branch_labels = None
 depends_on = None
 
 
+def has_column(table, column):
+  inspector = sa.inspect(op.get_bind())
+  return inspector.has_table(table) and any(c['name'] == column for c in inspector.get_columns(table))
+
+
 def upgrade():
-  op.add_column('users', sa.Column('verified_email', sa.String(), nullable=True))
-  op.add_column('users', sa.Column('email_verification_sent_at', sa.DateTime(), nullable=True))
+  # databases created from the models already have them
+  if not has_column('users', 'verified_email'):
+    op.add_column('users', sa.Column('verified_email', sa.String(), nullable=True))
+  if not has_column('users', 'email_verification_sent_at'):
+    op.add_column('users', sa.Column('email_verification_sent_at', sa.DateTime(), nullable=True))
 
 
 def downgrade():
   # older versions don't know `unverified`: they would let those accounts sign in
   op.execute("UPDATE users SET status = 'disabled' WHERE status = 'unverified'")
-  op.drop_column('users', 'email_verification_sent_at')
-  op.drop_column('users', 'verified_email')
+  if has_column('users', 'email_verification_sent_at'):
+    op.drop_column('users', 'email_verification_sent_at')
+  if has_column('users', 'verified_email'):
+    op.drop_column('users', 'verified_email')
