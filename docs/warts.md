@@ -151,6 +151,12 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   per-project filter. Emails of the default rule are skipped with a warning without SMTP. Requests decided by projects'
   owners (project access, member storage) are still emailed by `sign_in/access.py` `notify`, outside the rules.
   `QABOARD_ACCESS_REQUEST_WEBHOOK` is a hidden rule until removed. [S, behaviour]
+- The analysis of image values (`backend/image_analysis.py`, `/api/v1/output/image/analysis` and `/highlight`) reads the
+  whole view in the request: ~1 s and a few hundred MB of temporaries per 100 MP of 16-bit values, in a uWSGI worker,
+  uncached (panning back computes it again). No cap on the view's size yet: sample rows past N pixels, or cache by
+  (image, region, layout). Floats' percentiles come from 65536 bins (exact for 8/16-bit integers). Without the site's
+  reader, 16-bit color PNGs are read by FFmpeg (PyAV) and color TIFFs by tifffile (`backend/images.py`); whether the
+  site's reader keeps 16-bit color PNGs/TIFFs wasn't checked. [M, performance]
 
 ## CLI
 - Tests and `qa`'s process-wide state: what a run keeps for the process is reset by `qaboard/_testing.py`

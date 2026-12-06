@@ -213,9 +213,17 @@ export const isLight = color => {
   return 0.299 * r + 0.587 * g + 0.114 * b > 128;
 };
 
+// On a log counts axis, the histograms show this many decades under their highest bin
+const LOG_DECADES = 5;
+const heightOf = (share, max, logY) => {
+  if (!logY) return Math.min(1, share / max);
+  if (!(share > 0)) return 0;
+  return Math.min(1, Math.max(0, (Math.log10(share / max) + LOG_DECADES) / LOG_DECADES));
+};
+
 // A channel's curve, through the middle of the bins, from the left to the right: closed, it's the area under it
-const trace = (context, bins, total, max, width, height, closed) => {
-  const y = i => height - Math.min(1, bins[i] / (total || 1) / max) * (height - PAD_TOP);
+const trace = (context, bins, total, max, width, height, closed, logY = false) => {
+  const y = i => height - heightOf(bins[i] / (total || 1), max, logY) * (height - PAD_TOP);
   context.beginPath();
   context.moveTo(0, y(0));
   for (let i = 0; i < 256; i++) context.lineTo((i + 0.5) / 256 * width, y(i));
@@ -226,7 +234,7 @@ const trace = (context, bins, total, max, width, height, closed) => {
   context.closePath();
 };
 
-const drawHistograms = (element, series, channels) => {
+const drawHistograms = (element, series, channels, logY = false) => {
   const ratio = window.devicePixelRatio || 1;
   const width = element.clientWidth;
   const height = element.clientHeight;
@@ -249,6 +257,13 @@ const drawHistograms = (element, series, channels) => {
     context.moveTo(x, 0);
     context.lineTo(x, height);
   }
+  // the decades of a log counts axis
+  if (logY)
+    for (let k = 1; k < LOG_DECADES; k++) {
+      const y = Math.round((PAD_TOP + k / LOG_DECADES * (height - PAD_TOP)) * ratio) / ratio + 0.5 / ratio;
+      context.moveTo(0, y);
+      context.lineTo(width, y);
+    }
   context.stroke();
 
   const max = histogramMax(series, channels);
@@ -266,7 +281,7 @@ const drawHistograms = (element, series, channels) => {
       fill.globalCompositeOperation = 'lighter';
       for (const c of rgb) {
         fill.fillStyle = `rgb(${LIGHT_FILLS[c].join()})`;
-        trace(fill, first.bins[c], first.total, max, width, height, true);
+        trace(fill, first.bins[c], first.total, max, width, height, true, logY);
         fill.fill();
       }
       fade.addColorStop(0, 'rgba(0, 0, 0, 0.9)');
@@ -278,7 +293,7 @@ const drawHistograms = (element, series, channels) => {
       fill.globalCompositeOperation = 'multiply';
       for (const c of rgb) {
         fill.fillStyle = `rgb(${INK_FILLS[c].join()})`;
-        trace(fill, first.bins[c], first.total, max, width, height, true);
+        trace(fill, first.bins[c], first.total, max, width, height, true, logY);
         fill.fill();
       }
       fade.addColorStop(0, 'rgba(255, 255, 255, 0)');
@@ -295,7 +310,7 @@ const drawHistograms = (element, series, channels) => {
     fade.addColorStop(0, text_color.replace(/rgba?\(([^,]+),([^,]+),([^,)]+).*/, 'rgba($1,$2,$3,0.35)'));
     fade.addColorStop(1, text_color.replace(/rgba?\(([^,]+),([^,]+),([^,)]+).*/, 'rgba($1,$2,$3,0.08)'));
     context.fillStyle = fade;
-    trace(context, first.bins[3], first.total, max, width, height, true);
+    trace(context, first.bins[3], first.total, max, width, height, true, logY);
     context.fill();
   }
 
@@ -304,7 +319,7 @@ const drawHistograms = (element, series, channels) => {
   for (const s of series) {
     s.bins.forEach((bins, c) => {
       if (!channels[c]) return;
-      trace(context, bins, s.total, max, width, height, false);
+      trace(context, bins, s.total, max, width, height, false, logY);
       context.strokeStyle = c === 3 ? text_color : CHANNEL_COLORS[c];
       context.globalAlpha = c === 3 ? 0.85 : 1;
       context.lineWidth = c === 3 ? 1.5 : 1.25;
@@ -334,6 +349,36 @@ export const ChannelButtons = ({ channels, onChange, hint }) => {
   </span>;
 };
 
+// The scales of a histogram's axes: log values (x), log counts (y). On the plot, in its top right corner: they don't
+// start a drag. Without logX (undefined), no button for the values axis.
+export const ScaleToggles = ({ logX, logY, onChange, logXUnavailable = null }) => <span className="qiv-scale-toggles" role="group" aria-label="Scales of the axes">
+  {logX !== undefined && <ScaleToggle
+    on={!!logX}
+    disabled={!!logXUnavailable}
+    title={logXUnavailable ?? (logX ? 'Values on a linear scale' : 'Values on a log scale: the dark values spread out, e.g. in HDR or linear images')}
+    onClick={() => onChange({ logX: !logX })}
+  >log x</ScaleToggle>}
+  <ScaleToggle
+    on={!!logY}
+    title={logY ? 'Counts on a linear scale' : 'Counts on a log scale: rare values show, e.g. hot pixels or a few clipped ones'}
+    onClick={() => onChange({ logY: !logY })}
+  >log y</ScaleToggle>
+</span>;
+
+const stopPropagation = event => event.stopPropagation();
+const ScaleToggle = ({ on, disabled = false, title, onClick, children }) => <button
+  type="button"
+  className={`qiv-scale-toggle ${on ? 'qiv-active' : ''}`}
+  aria-pressed={on}
+  disabled={disabled}
+  title={title}
+  onClick={onClick}
+  onPointerDown={stopPropagation}
+  onPointerMove={stopPropagation}
+  onDoubleClick={stopPropagation}
+  onKeyDown={stopPropagation}
+>{children}</button>;
+
 // Which image is drawn how: solid lines for the first, dashed for the other
 export const LineLegend = ({ names, comparing }) => <>
   <span className="qiv-muted" title={`${names.a}: solid lines`}><svg width="16" height="8" aria-hidden="true"><path d="M0 4H16" stroke="currentColor" strokeWidth="1.5" /></svg> {names.a}</span>
@@ -341,6 +386,10 @@ export const LineLegend = ({ names, comparing }) => <>
 </>;
 
 const ChannelNames = ({ channels }) => HISTOGRAM_CHANNELS.map((name, c) => channels[c] && <span key={name} className="qiv-histogram-channel-name" style={{ color: CHANNEL_COLORS[c] }}>{name}</span>);
+
+// How users like the counts axis of the histogram of the displayed values, for the next viewers of the page. Its values
+// are 8-bit and gamma-encoded already: no log scale for them (the histogram of the image values has one).
+const display_histogram = { logY: false };
 
 // What the viewers display, by value, per channel. Users drag on it to highlight a range of values on the images.
 // channels: those shown, [r, g, b, y]. range: { lo, hi } or null. The highlighted pixels have the channels shown in the range.
@@ -356,6 +405,11 @@ export const Histogram = ({ controller, comparing, names, channels, onChannelsCh
   const timer = useRef(null);
   const range_timer = useRef(null);
   const drag = useRef(null);
+  const [log_y, setLogY] = useState(() => display_histogram.logY);
+  const changeScale = ({ logY }) => {
+    display_histogram.logY = logY;
+    setLogY(logY);
+  };
 
   const draw = useEffectEvent(() => {
     const element = canvas.current;
@@ -364,7 +418,7 @@ export const Histogram = ({ controller, comparing, names, channels, onChannelsCh
     setError(series ? null : "The image server doesn't allow reading the pixels (CORS)");
     if (!series) return;
     setStats(series.map(({ name, bins, total, selected }) => ({ name, bins, total, selected })));
-    drawHistograms(element, series, channels);
+    drawHistograms(element, series, channels, log_y);
   });
   useEffect(() => controller.onDraw(() => {
     if (timer.current) return;
@@ -382,7 +436,7 @@ export const Histogram = ({ controller, comparing, names, channels, onChannelsCh
       range_timer.current = null;
       draw();
     }, 0);
-  }, [comparing, channels_key]);
+  }, [comparing, channels_key, log_y]);
   useEffect(() => {
     if (range_timer.current) return;
     range_timer.current = setTimeout(() => {
@@ -487,6 +541,7 @@ export const Histogram = ({ controller, comparing, names, channels, onChannelsCh
       {range && <div className="qiv-histogram-range" style={{ left: percent(range.lo), width: percent(range.hi - range.lo + 1) }} />}
       {hover !== null && <div className="qiv-histogram-cursor" style={{ left: percent(hover + 0.5) }} />}
       {error && <div className="qiv-message qiv-histogram-message">{error}</div>}
+      <ScaleToggles logY={log_y} onChange={changeScale} />
     </div>
     <div className="qiv-histogram-axis qiv-muted" aria-hidden="true">
       {TICKS.map(value => <span

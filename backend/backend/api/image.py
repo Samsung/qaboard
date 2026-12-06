@@ -225,7 +225,8 @@ def get_pixel():
   })
 
 
-# The image viewer asks for the values of the regions users hover or zoom on, by tiles of 64x64 pixels
+# The image viewer asks for the values of the regions users hover or zoom on, by tiles of 64x64 pixels, and the
+# analysis panel for a patch of 256x256 to guess the sensor's CFA (the rest of its analysis: /analysis)
 MAX_REGION_PIXELS = 256 * 256
 
 # The types of JavaScript's typed arrays
@@ -299,6 +300,97 @@ def get_pixels():
     "sensor": sensor,
     "width": int(width),
     "height": int(height),
+  })
+
+
+def _analysis_request(image_path):
+  """The image (at image_path, readable_file's), region and layout of an analysis request, or (None, an error response)"""
+  from .. import image_analysis
+  args = request.args
+  try:
+    region = tuple(int(args[k]) for k in ('x', 'y', 'w', 'h'))
+  except (KeyError, ValueError):
+    return None, (jsonify({"error": "x, y, w and h must be integers"}), 400)
+  if region[2] <= 0 or region[3] <= 0:
+    return None, (jsonify({"error": "The region must have pixels"}), 400)
+  try:
+    cells = [int(v) for v in args.get('cells', '0').split(',')]
+    count = int(args['count']) if args.get('count') else None
+    layout = image_analysis.Layout(args.get('layout', 'cfa'), int(args.get('period', 1)), cells, args.get('plane', 'first'), count)
+    levels = {k: float(args[k]) if args.get(k) not in (None, '') else None for k in ('black', 'white')}
+  except ValueError as e:
+    return None, (jsonify({"error": f"Invalid layout: {e}"}), 400)
+  if not image_path.is_file():
+    return None, (jsonify({"error": f"Cannot find {image_path.name}"}), 404)
+  image, _, error = maybe_memmapped_read_image(image_path)
+  if error:
+    return None, (jsonify({"error": str(error)}), 400)
+  height, width = image.shape[:2]
+  if region[0] >= width or region[1] >= height or region[0] + region[2] <= 0 or region[1] + region[3] <= 0:
+    return None, (jsonify({"error": f"The region is outside the {width}x{height} image"}), 400)
+  return (image, region, layout, levels), None
+
+
+@app.route("/api/v1/output/image/analysis", methods=['GET'])
+@login_required
+def get_image_analysis():
+  """
+  The analysis of a region of an image's own values, per channel, over all its pixels: statistics, histograms (linear
+  and log bins) and the profiles of its columns and rows (see image_analysis.py). For the image viewer's analysis
+  panel, which used to read every pixel of the region to compute them.
+  Query: image_url, x, y, w, h (cut at the image's edges); the channels: layout=cfa (period, cells: the channel of
+  each pixel of a period x period cell from the image's first pixel, -1 for none; plane=first|max for images with
+  channels) or layout=channels (count: how many of the pixels' channels); black and white: the levels known, for the
+  shares of clipped values.
+  """
+  from .. import image_analysis
+  image_path, denied = readable_file(request.args.get('image_url'))
+  if denied:
+    return denied
+  parsed, error = _analysis_request(image_path)
+  if error:
+    return error
+  image, region, layout, levels = parsed
+  start = time.time()
+  result = image_analysis.analyze(image, region, layout, **levels)
+  body = json.dumps(result, separators=(',', ':'))
+  return Response(body, mimetype='application/json', headers={'Server-Timing': f"analysis;dur={1000 * (time.time() - start):.0f}"})
+
+
+@app.route("/api/v1/output/image/highlight", methods=['GET'])
+@login_required
+def get_image_highlight():
+  """
+  Which pixels of a region of an image have their values in a range [lo, hi], for the viewer to highlight them: the
+  query of /analysis, with lo, hi, shown (1 or 0 per channel: those whose values are compared) and max_pixels (the
+  mask's size: it is downsampled by a power of 2 to fit, default 2M).
+  Answers the mask, binary: its cells' share of pixels in the range (0 to 255), then of those out of it, h x w bytes
+  each. Headers: X-Mask-Shape (h,w), X-Mask-Scale (pixels per cell, along x and y), X-Mask-Region (x,y,w,h, in the
+  image's pixels), X-Mask-Selected and X-Mask-Total (pixels in the range, and with a value).
+  """
+  from .. import image_analysis
+  image_path, denied = readable_file(request.args.get('image_url'))
+  if denied:
+    return denied
+  parsed, error = _analysis_request(image_path)
+  if error:
+    return error
+  image, region, layout, _ = parsed
+  try:
+    lo, hi = float(request.args['lo']), float(request.args['hi'])
+    shown = [v.strip() not in ('0', '', 'false') for v in request.args.get('shown', '1').split(',')]
+    max_pixels = min(image_analysis.MASK_PIXELS * 4, max(1024, int(request.args.get('max_pixels', image_analysis.MASK_PIXELS))))
+  except (KeyError, ValueError):
+    return jsonify({"error": "lo and hi must be numbers, max_pixels an integer"}), 400
+  start = time.time()
+  where, scale, inside, outside, selected, total = image_analysis.highlight(image, region, layout, lo, hi, shown, max_pixels)
+  return Response(inside.tobytes() + outside.tobytes(), mimetype='application/octet-stream', headers={
+    'X-Mask-Shape': f"{inside.shape[0]},{inside.shape[1]}",
+    'X-Mask-Scale': str(scale),
+    'X-Mask-Region': f"{where['x']},{where['y']},{where['w']},{where['h']}",
+    'X-Mask-Selected': str(selected),
+    'X-Mask-Total': str(total),
+    'Server-Timing': f"highlight;dur={1000 * (time.time() - start):.0f}",
   })
 
 

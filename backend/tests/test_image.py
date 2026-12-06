@@ -320,3 +320,153 @@ def test_different_images_decode_at_the_same_time(tmp_path, cache_dir):
       fast_time = time.time() - start
       slow_future.result()
   assert fast_time < 0.8
+
+
+# --- Images Pillow would read with fewer bits ---
+
+def _png16(path, values):
+  """A 16-bit PNG in color (Pillow can't write them): values (h, w, 3 or 4)"""
+  import zlib
+  import struct
+  import numpy as np
+  values = np.asarray(values, dtype='>u2')
+  h, w, channels = values.shape
+  chunk = lambda kind, body: struct.pack('>I', len(body)) + kind + body + struct.pack('>I', zlib.crc32(kind + body) & 0xffffffff)
+  color_type = {2: 4, 3: 2, 4: 6}[channels]
+  raw = b''.join(b'\x00' + row.tobytes() for row in values)
+  path.write_bytes(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 16, color_type, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b''))
+
+
+@pytest.mark.parametrize('channels', [2, 3, 4])
+def test_16_bit_color_pngs_keep_their_bits(tmp_path, get_pixels, channels):
+  """Pillow cuts them to 8 bits: the viewer's values looked clipped at 255"""
+  import numpy as np
+  values = (np.arange(4 * 5 * channels).reshape(4, 5, channels) * 1000).astype(np.uint16)
+  path = tmp_path / 'color16.png'
+  _png16(path, values)
+  status, data = get_pixels(path, x=0, y=0, w=5, h=4)
+  assert status == 200, data
+  assert np.array_equal(np.array(data['values']), values)
+  assert data['meta']['mode'] == {2: 'LA;16', 3: 'RGB;16', 4: 'RGBA;16'}[channels]
+
+
+def test_16_bit_color_tiffs_keep_their_bits(tmp_path, get_pixels):
+  import numpy as np
+  import tifffile
+  values = (np.arange(4 * 5 * 3).reshape(4, 5, 3) * 1000).astype(np.uint16)
+  tifffile.imwrite(tmp_path / 'color16.tiff', values, photometric='rgb')
+  status, data = get_pixels(tmp_path / 'color16.tiff', x=0, y=0, w=5, h=4)
+  assert status == 200, data
+  assert np.array_equal(np.array(data['values']), values)
+  # Pillow doesn't read TIFFs of floats in color at all
+  floats = values.astype(np.float32) / 7
+  tifffile.imwrite(tmp_path / 'floats.tiff', floats, photometric='rgb')
+  status, data = get_pixels(tmp_path / 'floats.tiff', x=0, y=0, w=5, h=4)
+  assert status == 200, data
+  assert np.allclose(np.array(data['values']), floats)
+
+
+def test_8_bit_images_are_still_read_by_pillow(test_image, get_pixels):
+  status, data = get_pixels(test_image, x=0, y=0, w=1, h=1)
+  assert data['meta'] == {'mode': 'RGB'}
+
+
+# --- The analysis of a region, on the server ---
+
+@pytest.fixture
+def analysis_request(cache_dir, dummy_app):
+  """Requests /analysis or /highlight: (status, JSON or the response)"""
+  def _request(endpoint, image_path, **params):
+    import backend.api.image as image_api
+    query = '&'.join(f'{k}={v}' for k, v in params.items())
+    handler = {'analysis': image_api.get_image_analysis, 'highlight': image_api.get_image_highlight}[endpoint]
+    with patch.object(image_api, 'image_cache_dir', cache_dir):
+      with dummy_app.test_request_context(f'/api/v1/output/image/{endpoint}?image_url=/s{image_path}&{query}', method='GET'):
+        response = handler()
+        if isinstance(response, tuple):
+          return response[1], json.loads(response[0].data)
+        if response.mimetype == 'application/json':
+          return response.status_code, json.loads(response.data)
+        return response.status_code, response
+  return _request
+
+
+@pytest.fixture
+def mosaic(tmp_path):
+  """A 12-bit raw-like image: 16-bit values up to 4000, beyond 255 everywhere but its top-left corner"""
+  import numpy as np
+  values = np.full((60, 80), 3000, dtype=np.uint16)
+  values[:20, :20] = 100
+  values[::2, ::2] += 1000  # one channel of the CFA is brighter
+  path = tmp_path / 'mosaic.png'
+  Image.fromarray(values).save(path)
+  return path, values
+
+
+def test_analysis_counts_all_the_values(mosaic, analysis_request):
+  path, values = mosaic
+  status, data = analysis_request('analysis', path, x=0, y=0, w=80, h=60, layout='cfa', period=2, cells='0,1,1,2', white=4095)
+  assert status == 200, data
+  assert data['channels'] == 3 and data['integers']
+  assert [s['count'] for s in data['stats']] == [1200, 2400, 1200]
+  assert [s['max'] for s in data['stats']] == [4000, 3000, 3000]
+  assert data['range'] == [100, 4000]
+  linear = data['histograms']['linear']
+  # nothing is clipped at 255: the axis goes to the white level, the bins have the values
+  assert linear['edges'][0] == 0 and linear['edges'][-1] == 4096
+  assert [sum(c) for c in linear['counts']] == [1200, 2400, 1200]
+  top = max(i for i, n in enumerate(linear['counts'][0]) if n)
+  assert linear['edges'][top] <= 4000 < linear['edges'][top + 1]
+  # log bins: one per integer for the small values
+  log = data['histograms']['log']
+  assert log['edges'][:4] == [0, 1, 2, 3] and log['edges'][-1] == 4096 and log['c'] == 1
+  assert [sum(c) for c in log['counts']] == [1200, 2400, 1200]
+  # the profiles: a position per period of the CFA
+  assert data['columns']['length'] == 40 and data['columns']['stride'] == 3
+  assert data['columns']['x'][:2] == [1.0, 3.0]
+  assert data['rows']['mean'][-3:] == [4000, 3000, 3000]
+
+
+def test_analysis_of_color_images(test_image, analysis_request):
+  status, data = analysis_request('analysis', test_image, x=10, y=20, w=3, h=2, layout='channels', count=3)
+  assert status == 200, data
+  # pixels[i, j] = (i, j, i + j) with i the column
+  assert [(s['min'], s['max']) for s in data['stats']] == [(10, 12), (20, 21), (30, 33)]
+  assert data['region'] == {'x': 10, 'y': 20, 'w': 3, 'h': 2}
+
+
+@pytest.mark.parametrize('params', [
+  dict(x=0, y=0, w=0, h=1),
+  dict(x='a', y=0, w=1, h=1),
+  dict(x=500, y=0, w=1, h=1),
+  dict(x=0, y=0, w=1, h=1, layout='cfa', period=2, cells='0,1'),
+  dict(x=0, y=0, w=1, h=1, layout='other'),
+])
+def test_analysis_rejects_invalid_requests(test_image, analysis_request, params):
+  status, data = analysis_request('analysis', test_image, **params)
+  assert status == 400
+  assert 'error' in data
+
+
+def test_analysis_only_reads_the_storage(analysis_request):
+  status, data = analysis_request('analysis', Path('/etc/passwd'), x=0, y=0, w=1, h=1)
+  assert status == 403
+
+
+def test_highlight(mosaic, analysis_request):
+  import numpy as np
+  path, values = mosaic
+  status, response = analysis_request('highlight', path, x=0, y=0, w=80, h=60, layout='cfa', period=2, cells='0,1,1,2', lo=3500, hi=5000, shown='1,1,1')
+  assert status == 200
+  h, w = map(int, response.headers['X-Mask-Shape'].split(','))
+  assert (h, w, response.headers['X-Mask-Scale'], response.headers['X-Mask-Region']) == (60, 80, '1', '0,0,80,60')
+  mask = np.frombuffer(response.data, dtype=np.uint8).reshape(2, h, w)
+  assert np.array_equal(mask[0] == 255, values >= 3500)
+  assert np.array_equal(mask[1] == 255, values < 3500)
+  assert int(response.headers['X-Mask-Selected']) == int((values >= 3500).sum())
+  assert int(response.headers['X-Mask-Total']) == values.size
+  # downsampled: the share of each cell's pixels
+  status, response = analysis_request('highlight', path, x=0, y=0, w=80, h=60, layout='cfa', period=2, cells='0,1,1,2', lo=3500, hi=5000, shown='1,1,1', max_pixels=1200)
+  assert response.headers['X-Mask-Scale'] == '2'
+  mask = np.frombuffer(response.data, dtype=np.uint8).reshape(2, 30, 40)
+  assert mask[0, 20, 20] == round(255 / 4) and mask[1, 20, 20] == round(3 * 255 / 4)
