@@ -9,6 +9,8 @@ from pathlib import Path
 from typing import Any
 from collections.abc import Mapping
 
+from .public_ids import is_public_id
+
 
 def serialize_path(path: Any) -> str:
   """Paths as the server expects them: linux-style, also from Windows clients"""
@@ -57,6 +59,7 @@ def results_payload(fields: Mapping[str, Any], *, is_ci: bool, run_context: Mapp
     outside a project: the project then keeps the configuration it has.
   - default_branch: the repository's default branch (git.default_branch): the server keeps the first it gets, the
     reference of projects whose qaboard.yaml doesn't set project.reference_branch.
+  - fields' `public_id`: the run's public id, sent only if it is one (qaboard/public_ids.py)
   - uploads_files: the results aren't in a storage the server reads, their files are sent to it ("storage": "upload").
     The folders of this computer mean nothing to the server: they aren't sent.
   """
@@ -74,6 +77,10 @@ def results_payload(fields: Mapping[str, Any], *, is_ci: bool, run_context: Mapp
     # We send it with every object type, even if it's wasteful: it makes init easier
     **serialize_paths(dict(commit)),
   }
+  # The run's public id, chosen here before the server knows the run (qaboard/public_ids.py): new runs take it, runs it
+  # knows keep theirs, servers older than it ignore it. Callers send the one the server answered once they have it
+  if not is_public_id(payload.get('public_id')):
+    payload.pop('public_id', None)
   # top-level fields the server doesn't read go in the run's `data`, that it keeps as they are
   run_data = {key: payload.pop(key) for key in RUN_DATA_FIELDS if key in payload}
   if run_data:

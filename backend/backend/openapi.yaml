@@ -489,6 +489,63 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
 
+  /output/:
+    post:
+      tags: [Runs]
+      operationId: sendRun
+      summary: Create or update a run
+      description: |
+        What `qa run`, `qa batch` and `qaboard.start_run()` send when a run is queued, starts and ends: the run is
+        found by its project, commit, batch label, input, platform, configurations and tuning parameters, and created
+        the first time. Its commit, batch and project are created too. Same access as the results `qa` sends
+        (`ingest.auth`). The body has more fields than listed here (`qaboard/payloads.py` builds it).
+
+        **The run's public id** can be chosen by the client (`public_id`), so that it knows the run's link before the
+        answer, and a request sent again (after a timeout) never makes two runs: a new run takes it; a run that exists
+        keeps its own (it was done before, e.g. by `qa batch` that queued it, or again on the same commit), and so do
+        runs that sent the same one. Use the answer's `public_id`. Refused (`400`, `reason: invalid_public_id`, the same
+        answer whatever the cause) when it isn't 16 characters of `a-z` and `2-7`, is only digits, or is another
+        run's: send the run again without it. Servers from before public ids ignore it, and answer none.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [commit_sha, project, batch_label, database, input_path, platform, configurations, extra_parameters, job_type, user]
+              additionalProperties: true
+              properties:
+                project: {type: string}
+                commit_sha: {type: string}
+                batch_label: {type: string}
+                database: {type: string}
+                input_path: {type: string, description: "The input's path, relative to its database."}
+                platform: {type: string}
+                configurations: {type: array, items: {}}
+                extra_parameters: {type: object, additionalProperties: true}
+                job_type: {type: string, enum: [ci, local]}
+                user: {type: string}
+                is_pending: {type: boolean}
+                is_running: {type: boolean}
+                is_failed: {type: boolean}
+                metrics: {type: object, additionalProperties: true}
+                public_id:
+                  type: string
+                  pattern: "^[a-z2-7]{16}$"
+                  description: The public id the client chose for the run (not only digits). Taken by new runs only.
+      responses:
+        "200":
+          description: The run, as saved.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Run"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+
   /output/{output_id}:
     get:
       tags: [Runs]
@@ -3056,8 +3113,9 @@ components:
         public_id:
           type: [string, "null"]
           description: >-
-            What links and clients use to name the run: random, unlike `id`. Null for runs from before public ids,
-            until an admin gives them one (the `public_ids` job). Endpoints take either.
+            What links and clients use to name the run: random, unlike `id`. `qa` chooses it for the runs it
+            creates (`POST /output/`). Null for runs from before public ids, until an admin gives them one (the
+            `public_ids` job). Endpoints take either.
         output_type:
           type: string
           description: "`optim_iteration` for the evaluations of automated tunings, else usually empty."

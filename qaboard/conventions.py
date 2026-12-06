@@ -96,6 +96,9 @@ class Reason:
   NO_SHARED_STORAGE = 'no_shared_storage'                      # the server reads no folder runs name: set `storage: upload`
   UPLOADS_FOLDER = 'uploads_folder'                            # results saved directly in the folder of uploaded files
   INVALID_RUN = 'invalid_run'                                  # the run's names can't be folders' names
+  # --- the run's public id, that qa chooses (qaboard/public_ids.py) ---
+  # not 16 characters of a-z and 2-7, only digits, or another run's: one answer for all, it says nothing of other runs. qa sends the run again without it
+  INVALID_PUBLIC_ID = 'invalid_public_id'
   NOT_UPLOADED = 'not_uploaded'                                # the run (or commit's artifacts) is in a shared storage, not sent
   # a commit's artifacts were sent by someone else: only they, the project's owners and its service accounts replace them
   ARTIFACTS_OWNED = 'artifacts_owned'

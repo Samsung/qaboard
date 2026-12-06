@@ -13,6 +13,7 @@ from typing import Optional
 
 from flask import request, jsonify, make_response, g
 from sqlalchemy.orm.attributes import flag_modified
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import NoResultFound
 
 from qaboard.conventions import deserialize_config, Reason
@@ -33,7 +34,7 @@ from ..input_catalog import record_run_in_savepoint, metadata_changed as input_m
 from ..access import invalid_project
 from ..audit import audit, capped, diff
 from .auth import login_required, ingest_access, require_project_access, hidden_refusal
-from ..public_ids import ref_filter
+from ..public_ids import ref_filter, is_public_id
 from ..actor import batch_token_limits, output_batch_token_limits, batch_token_refused, is_batch_request, unauthenticated
 
 logger = logging.getLogger(__name__)
@@ -859,15 +860,48 @@ def refresh_output_manifest(output_id):
     return jsonify({"error": f"{e}"}), 400
 
 
+INVALID_PUBLIC_ID = ("public_id must be 16 characters of a-z and 2-7, not only digits, and not another run's. "
+                     "Send the run without it: the server chooses one.")
+
+
+def invalid_public_id():
+  """The one answer to a public id we don't take, whatever the reason: it says nothing about other runs"""
+  return jsonify({"error": INVALID_PUBLIC_ID, "reason": Reason.INVALID_PUBLIC_ID}), 400
+
+
+def is_public_id_conflict(error: IntegrityError) -> bool:
+  """Whether the database refused a row because another has its public id (ix_outputs_public_id)"""
+  constraint = getattr(getattr(error.orig, 'diag', None), 'constraint_name', None)
+  return 'public_id' in str(constraint or error.orig)
+
+
 @app.route('/api/v1/output', methods=['POST'])
 @app.route('/api/v1/output/', methods=['POST'])
 def new_output_webhook():
   """Updates the database when we get new results."""
   data = request.get_json()
+  try:
+    return save_output(data)
+  except IntegrityError as e:
+    # a request for the same run, with the same public id, created it meanwhile (e.g. a retry after a timeout):
+    # we find it now, by what it ran on, and update it. Another run with this id: refused, like any id we don't take
+    if not (isinstance(data, dict) and data.get('public_id') is not None and is_public_id_conflict(e)):
+      raise
+    db_session.rollback()
+    return save_output(data)
+
+
+def save_output(data):
+  """new_output_webhook. Raises IntegrityError when another request just gave the run's public id to a run"""
   # git_commit_sha for backward-compatibility
   hexsha = data.get('commit_sha') or data.get('git_commit_sha')
   if not hexsha:
     return jsonify({"error": "the commit (commit_sha) was not provided"}), 400
+  # The run's public id, chosen by the client (qaboard/public_ids.py), so that it knows the run's link before we
+  # answer. New runs take it; a run we know keeps its own (docs/design/public-ids.md). Older clients send none: we choose
+  requested_public_id = data.get('public_id')
+  if requested_public_id is not None and not is_public_id(requested_public_id):
+    return invalid_public_id()
 
   # Runs without a storage shared with us send their files after this request: we choose their folder (backend/uploads.py)
   uploads_files = data.get('storage') == 'upload'
@@ -988,6 +1022,16 @@ def new_output_webhook():
   if is_new_output and (refused := limits.new_run_refusal(ci_commit.project_id)):
     db_session.rollback()
     return refused
+  if requested_public_id is not None and output.public_id != requested_public_id:
+    # it's free, or this run's: the unique index checks again when we save (new_output_webhook)
+    with db_session.no_autoflush:
+      taken = Output.query.with_entities(Output.id).filter(Output.public_id == requested_public_id).first()
+    if taken is not None:
+      db_session.rollback()
+      return invalid_public_id()
+    # runs created before public ids have none until the public_ids job: they take the client's
+    if is_new_output or output.public_id is None:
+      output.public_id = requested_public_id
   output.output_type = data.get('input_type', '')
   # where the files the server doesn't keep go: the project's bucket, if it connected one (backend/buckets.py)
   storage_url = None

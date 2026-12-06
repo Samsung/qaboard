@@ -42,12 +42,20 @@ class FakeServer:
   - parts_errors: [(status, body), ...]: what it answers to the next requests for more parts' URLs
   - input_preview: the id of the run's input, when the server doesn't read its file: its answer to the run's start
     asks for a preview (backend/input_previews.py), PUT /api/v1/inputs/<id>/preview?project= keeps it in `previews`
-  - public_id: the run's public id in its answers (backend/public_ids.py). None: a server from before public ids
+  - public_id: the run's public id in its answers (backend/public_ids.py) when the server chooses it. None: a server
+    from before public ids
+  - client_ids: like the server, a new run takes the public id the client sent. False: a server from before it (it
+    ignores the field)
+  - known: the server knows the run already (done before on the same commit, batch and input): it keeps `public_id`
+  - refuse_public_id: it refuses the public id the client sent (400 invalid_public_id), as for another run's
   """
   def __init__(self, progress_status=200, output_status=200, output_error=None, port=0, uploads=True, file_errors=None, end_errors=None,
                local_changes_level=None, bucket_min_size=None, bucket_errors=None, plan_errors=None, bucket_max_size=None,
-               part_min_size=None, part_size=4, part_page=2, parts_errors=None, input_preview=None, public_id='runpublicidqqqqq'):
+               part_min_size=None, part_size=4, part_page=2, parts_errors=None, input_preview=None, public_id='runpublicidqqqqq',
+               client_ids=True, known=False, refuse_public_id=False):
     self.public_id = public_id
+    # the run's, once it created it
+    self.run_public_id = public_id if known else None
     self.previews = {}
     self.bucket = {}
     self.uploads = {}
@@ -97,11 +105,16 @@ class FakeServer:
             return self.answer(*server.end_errors.pop(0))
           if body.get('storage') == 'upload' and not uploads:
             return self.answer(400, {'error': "This server doesn't accept uploaded files.", 'reason': 'uploads_disabled'})
+          sent_public_id = body.get('public_id') if client_ids and server.public_id else None
+          if sent_public_id is not None and refuse_public_id and sent_public_id != server.run_public_id:
+            return self.answer(400, {'error': "public_id must be 16 characters of a-z and 2-7, not only digits, and not another run's.", 'reason': 'invalid_public_id'})
+          if server.public_id and server.run_public_id is None:
+            server.run_public_id = sent_public_id or server.public_id
           server.finished = not body.get('is_pending')
           if body.get('storage') == 'upload' and body.get('is_running') and not body.get('keep_previous'):
             server.files.clear()
           wants_preview = input_preview is not None and body.get('is_running') and (body.get('project'), input_preview) not in server.previews
-          return self.answer(200, {'id': 42, **({'public_id': server.public_id} if server.public_id else {}),
+          return self.answer(200, {'id': 42, **({'public_id': server.run_public_id} if server.public_id else {}),
                                    **({'local_changes_level': local_changes_level} if local_changes_level else {}),
                                    **({'input_preview': {'input_id': input_preview}} if wants_preview else {})})
         if self.path.endswith('/upload-plan') and bucket_min_size is not None:
@@ -318,8 +331,13 @@ class TestSharedRuns(ActiveRunTestCase):
     server = self.server()
     result = self.python(server=server)
     self.assertEqual(result.returncode, 0, result.stderr)
-    # links to the run by its public id: random, nothing else matches it
-    self.assertIn(f"results: {server.url}/kitefin/detector/commit/{self.commit}?batch=%40alice%7C+lr-sweep&filter=id%3Arunpublicidqqqqq", result.stderr)
+    # links to the run by its public id: random, nothing else matches it. The run chose it, and sends it every time
+    public_ids = {body.get('public_id') for body in server.outputs()}
+    self.assertEqual(len(public_ids), 1, public_ids)
+    public_id = public_ids.pop()
+    self.assertRegex(public_id, r'^[a-z2-7]{16}$')
+    self.assertEqual(server.run_public_id, public_id)
+    self.assertIn(f"results: {server.url}/kitefin/detector/commit/{self.commit}?batch=%40alice%7C+lr-sweep&filter=id%3A{public_id}", result.stderr)
     started, *_, finished = server.outputs()
     run_dir = self.shared_dir()
 
@@ -371,11 +389,35 @@ class TestSharedRuns(ActiveRunTestCase):
       self.assertEqual((run_dir / 'checkpoints').stat().st_mode & 0o777, 0o777)
 
   def test_servers_from_before_public_ids(self):
-    # they answer the integer id only: links filter on it, at the end of the text searched
+    # they answer the integer id only, and ignore the one the run chose: links filter on the integer id, at the end of
+    # the text searched, never on an id the server doesn't know
     server = self.server(public_id=None)
     result = self.python(server=server)
     self.assertEqual(result.returncode, 0, result.stderr)
     self.assertIn(f"results: {server.url}/kitefin/detector/commit/{self.commit}?batch=%40alice%7C+lr-sweep&filter=id%3A42%24", result.stderr)
+    self.assertNotIn("filter=id%3A42%24", result.stderr.replace(f"{self.commit}?batch=%40alice%7C+lr-sweep&filter=id%3A42%24", ''))
+
+  def test_servers_that_choose_the_public_id(self):
+    # servers from before clients chose them ignore the field, and so does any server for a run it knew (done again
+    # on the same commit): links use the one it answered
+    for options in [{'client_ids': False}, {'known': True}]:
+      with self.subTest(**options):
+        server = self.server(**options)
+        result = self.python(server=server)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"results: {server.url}/kitefin/detector/commit/{self.commit}?batch=%40alice%7C+lr-sweep&filter=id%3Arunpublicidqqqqq", result.stderr)
+        # once the server answered, the run sends the server's
+        self.assertEqual(server.outputs()[-1]['public_id'], 'runpublicidqqqqq')
+
+  def test_a_refused_public_id_is_left_to_the_server(self):
+    server = self.server(refuse_public_id=True)
+    result = self.python(server=server)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertNotIn("refused", result.stderr)
+    bodies = server.outputs()
+    self.assertIn('public_id', bodies[0])
+    self.assertNotIn('public_id', bodies[1])
+    self.assertIn(f"filter=id%3Arunpublicidqqqqq", result.stderr)
 
   def test_the_end_of_a_run_is_tried_again(self):
     # e.g. a cloud load balancer while the server restarts: else the run would stay running, then be failed
