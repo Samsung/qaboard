@@ -220,9 +220,18 @@ describe('helpers', () => {
     expect(in_repository({ database: '.', path: 'a.png' })).toBe(true);
     for (const database of ['/data', 'C:/data', '//server/share', '\\\\server\\share']) expect(in_repository({ database, path: 'a.png' })).toBe(false);
     expect(in_repository({})).toBe(false);
-    expect(folder_from('/data/x/night/cam0/1.png', '/data/x')).toBe('night/cam0');
-    expect(folder_from('/data/x/1.png', '/data/x')).toBe('');
-    expect(folder_from('/data/x/1.png', '')).toBe('data/x');
+    expect(folder_from('/data/x/night/cam0/1.png', '/data/x')).toBe('./night/cam0');
+    expect(folder_from('/data/x/1.png', '/data/x')).toBe('./');
+    expect(folder_from('/data/x/1.png', '/data/x/')).toBe('./');
+    // no folder in common ("/" or none): the full folder, its "/" kept
+    expect(folder_from('/data/x/1.png', '')).toBe('/data/x');
+    expect(folder_from('/data/x/1.png', '/')).toBe('/data/x');
+    expect(folder_from('/data/x/1.png', undefined)).toBe('/data/x');
+    expect(folder_from('/1.png', '')).toBe('/');
+    expect(folder_from('/other/1.png', '/data')).toBe('/other');
+    // in the repository: relative, as they are
+    expect(folder_from('tests/data/1.png', '')).toBe('tests/data');
+    expect(folder_from('1.png', '')).toBe('');
   });
 
   test('metadata filters', () => {
