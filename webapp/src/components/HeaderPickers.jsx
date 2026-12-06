@@ -5,7 +5,7 @@
 //
 // - The commit part lists the branch's latest commits with runs, and takes a commit id, a link to a commit page or a
 //   branch name, checked against the server: typed or pasted in it.
-// - The person part lists your recent batches (else the project's), without the CI's unless asked, and says which
+// - The person part lists your recent batches in the row's project (else everyone's), without the CI's unless asked, and says which
 //   are already on the page, as new or as which reference.
 // Both are comboboxes: ↑ ↓ Home End move, Esc closes. Enter (or a click) puts what's picked in the row they opened
 // from; Shift+Enter (or the option's "as ref" / "as new" button) in the other row: from new, the reference compared;
@@ -81,13 +81,15 @@ const commits_limit = 15;
 // all of a branch's history: the server would else only look at its last days with commits
 const since_ever = '2000-01-01T00:00:00.000Z';
 
-// Under ['batches']: what refreshes batches (a redo, a deletion) refreshes these too. `scope`: 'mine', or the project's
+// Under ['batches']: what refreshes batches (a redo, a deletion) refreshes these too. `scope`: 'mine', or everyone's.
+// Always in the row's project: your batches elsewhere are rarely what you compare with.
 const recentBatchesQuery = ({ viewer, project, scope, show_ci }) => queryOptions({
-  queryKey: ['batches', 'header-picker', viewer, scope === 'mine' ? null : project, show_ci],
+  queryKey: ['batches', 'header-picker', viewer, project, scope, show_ci],
   queryFn: async ({ signal }) => {
     const { data } = await http.get('/api/v1/batches', {
       params: {
-        ...(scope === 'mine' ? { scope: 'mine' } : { project }),
+        ...(scope === 'mine' ? { scope: 'mine' } : {}),
+        project,
         // servers that don't know origins list them all: we filter again
         origin: show_ci ? undefined : 'webapp,local',
         limit: recent_limit,
@@ -527,7 +529,7 @@ const Footer = ({ row }) => {
 // The person part: recent batches
 export const BatchesPanel = ({ row, close }) => {
   const user = useUser();
-  // signed out, or while we learn who they are: the project's
+  // signed out, or while we learn who they are: everyone's
   const [chosen_scope, setScope] = useState('mine');
   const scope = user.is_logged ? chosen_scope : 'project';
   const [show_ci, setShowCi] = useState(false);
@@ -552,7 +554,6 @@ export const BatchesPanel = ({ row, close }) => {
           <span className="qa-line">
             <span className="qa-strong qa-ellipsis" title={batch.label}>{name}</span>
             {is_ci(batch) && name !== 'CI batch' && <span className="qa-place qa-none" style={{ '--place-color': 'var(--qa-side-other)' }}>CI</span>}
-            {batch.project !== row.project && <span className={`qa-ellipsis ${Classes.TEXT_MUTED}`} style={{ flex: '0 1 auto', fontSize: 12 }}><Icon icon="git-repo" size={11} style={{ marginRight: 3, verticalAlign: -1 }}/>{batch.project}</span>}
             {scope !== 'mine' && batch.user_name && !is_ci(batch) && <span className={`qa-none ${Classes.TEXT_MUTED}`} style={{ fontSize: 12 }}>{batch.user_name}</span>}
           </span>
           <span className="qa-line is-muted">
@@ -574,7 +575,7 @@ export const BatchesPanel = ({ row, close }) => {
   const empty = query.error
       ? <div className="qa-empty">Could not load the batches: {errorMessage(query.error)}</div>
       : <div className="qa-empty">
-        {text ? <>No batch matches <b>{text}</b>.</> : scope === 'mine' ? 'You have no recent batches.' : 'No recent batches in this project.'}
+        {text ? <>No batch matches <b>{text}</b>.</> : scope === 'mine' ? 'You have no recent batches in this project.' : 'No recent batches in this project.'}
         {hidden_ci > 0 && <><br/>{hidden_ci} CI batch{hidden_ci === 1 ? ' is' : 'es are'} hidden: switch on <b>CI batches</b> to see {hidden_ci === 1 ? 'it' : 'them'}.</>}
       </div>;
   return <Panel className="qa-picker" style={{ '--row-color': row.color }}>
@@ -590,13 +591,13 @@ export const BatchesPanel = ({ row, close }) => {
         size="small"
         value={scope}
         onValueChange={setScope}
-        options={[{ label: 'Yours', value: 'mine' }, { label: 'This project', value: 'project' }]}
+        options={[{ label: 'Yours', value: 'mine' }, { label: 'Everyone’s', value: 'project' }]}
         aria-label="Whose batches"
       />}
     </div>
     <Combobox
       row={row}
-      label={scope === 'mine' ? 'Your recent batches' : 'Recent batches in this project'}
+      label={scope === 'mine' ? 'Your recent batches in this project' : 'Recent batches in this project'}
       loading={query.isPending}
       current={current ? String(current.id) : undefined}
       groups={[{ id: 'batches', label: 'Batches', options }]}
@@ -791,7 +792,7 @@ const Picker = ({ kind, children, label, className = '' }) => {
       {...props}
       className={`qa-pick ${className} ${isOpen ? 'is-open' : ''}`}
       aria-haspopup="dialog"
-      title={kind === 'commits' ? (row.branch ? `Other commits on ${row.branch}` : 'Other commits') : 'Recent batches: yours, or the project\'s'}
+      title={kind === 'commits' ? (row.branch ? `Other commits on ${row.branch}` : 'Other commits') : 'Recent batches in this project: yours, or everyone\'s'}
     >
       {children}
       <Icon icon="caret-down" size={12} className="qa-pick-caret"/>
