@@ -139,7 +139,7 @@ Helpers (`backend/public_ids.py`), rather than one per table:
 | `outputs` (runs) | see above | public ids |
 | `batches` | `/api/v1/batch/<ref>`, `{id}` of stop/rename/move/redo, `batch_public_id` of runs | public ids; the web app's actions send them |
 | `test_inputs` | `/api/v1/inputs/<ref>` (thumbnail, file, preview), collection members | public ids; collections take members by either id |
-| `milestones` | `/<project>/milestone/<ref>-<slug>`, `/api/v1/milestones/<ref>`, `#<ref>` references in compare | public ids; old links and `#12` keep working |
+| `milestones` | `/<project>/milestone/<number>-<slug>`, `/api/v1/milestones/<ref>?project=`, `#<number>` references in compare | numbers in the project (below); public ids and old links keep working |
 | `collections` | `/<project>/collections/<ref>`, `/api/v1/collections/<ref>/...`, the SDK's `Collection.public_id` | public ids |
 | `users` (and service accounts) | `/admin/users/<ref>`, pictures, `/me`'s `user_public_id`, emails to admins | public ids |
 | `groups`, `role_grants`, `access_requests` | admin and project access pages and their API | public ids; grants take a subject by either id |
@@ -193,6 +193,35 @@ public id by its integer id. One place, `backend/integer_ids.py`:
   (and the seed's POSTs) is called as an admin and a member, and no body or header may hold one of them.
 
 What it costs: one parse and dump of every JSON answer, and a query per table with foreign keys in it.
+
+## Milestone numbers
+Milestones are named by people, in links and references (`qa gate --reference '#12'`): a 16-character random id is
+hard to say or type. Like issues, they get a number in their project, `milestones.number`, unique per project
+(`ix_milestones_project_number`), in `backend/milestone_numbers.py`:
+- Migration d5a7c9e1f3b4 numbers existing milestones with their integer id, in small transactions, and builds the
+  index CONCURRENTLY. Links and `#12` references from before (global ids) keep pointing to the same milestone,
+  since `/<project>/milestone/12` now looks for number 12 of the project first.
+- **Numbers are never given twice** in a project, even once their milestone is deleted: its links and `#12`
+  references then find nothing, rather than another milestone. Each project counts the numbers it gave,
+  `projects.last_milestone_number` (nullable, no default: added without a table rewrite), which only grows; the
+  migration fills it with the project's highest number, after numbering the milestones, and never lowers it.
+- New milestones take the counter + 1 (`next_number`): one `UPDATE projects ... RETURNING`, whose row lock lasts
+  until the transaction commits, so milestones saved at once wait for each other; the unique index refuses any
+  duplicate. The counter starts from `greatest(counter, max(number))`: projects whose milestones were numbered
+  before the counter was filled. Milestones an older server saved without a number (rolling deploys, rollbacks;
+  it doesn't know the counter) are numbered under the same lock when the next one is saved: their id when it's above
+  the counter (an id the project never gave, and what the older server's links used), else the next number.
+  Imported personal milestones are numbered one by one the same way.
+- Shared and personal milestones share the numbering: a number names one milestone, whoever saved it.
+- `GET /api/v1/milestones/<ref>?project=`: a number of the project, else an integer id of the project's milestones;
+  a public id anywhere; without `project`, an integer id anywhere (older clients). `#<ref>` references in compare
+  are looked up in the commit's project the same way.
+- `public_id` stays: API clients and older links use it, and links to a milestone of another project (`?vs=`) use it.
+  The web app's links, `qa mcp` and messages use the number.
+- `api.hide_integer_ids` keeps numbers: they're not ids. They tell how many milestones a project had, to whoever can
+  see the project (personal ones included); older milestones' numbers are their former ids, already in their links.
+
+Collections are project-scoped too, but named by their name in links and `qa` (`ref`), so they keep public ids.
 
 ## What still exposes integers
 - Without `api.hide_integer_ids`, `id` is in every answer next to `public_id`, for older `qa` and scripts.

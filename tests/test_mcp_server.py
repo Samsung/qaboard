@@ -581,7 +581,7 @@ class TestHistoryAndLists(FakeServer):
     self.assertIn('- `group/repo`: last results 2026-11-12', evidence.find_results(self.api).text)
     answer = evidence.find_results(self.api, fake.PROJECT)
     # compare finds shared milestones by label, the others by id
-    self.assertIn('Milestones (usable as `reference`): `v1.0`, `#mstnpublicidqqqq`', answer.text)
+    self.assertIn('Milestones (usable as `reference`): `v1.0`, `#7`', answer.text)
     self.assertIn('`default` 7 runs (3 failed)', answer.text)
 
   def test_runs_table(self):

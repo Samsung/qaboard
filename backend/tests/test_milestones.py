@@ -17,7 +17,7 @@ SHA = 'aaaaaaaa11111111aaaaaaaa11111111aaaaaaaa'
 
 def make_milestone(**kwargs):
   defaults = dict(
-    id=1, public_id=None, project_id='p', user_id=1, shared=True, label='v1.0', group='', notes='', commit_hexsha=SHA, commit_project_id=None,
+    id=1, public_id=None, number=None, project_id='p', user_id=1, shared=True, label='v1.0', group='', notes='', commit_hexsha=SHA, commit_project_id=None,
     batch='default', filter='', data={}, user=SimpleNamespace(user_name='alice', full_name='Alice A'),
     created_at=datetime.datetime(2026, 1, 15, 10), updated_at=datetime.datetime(2026, 1, 15, 10),
   )
@@ -143,6 +143,8 @@ def api(monkeypatch):
   monkeypatch.setattr(milestones, 'is_authorized_user', auth.is_authorized_user)
   monkeypatch.setattr(milestones, 'get_current_user', auth.get_current_user)
   monkeypatch.setattr(milestones, 'favorite_ids', lambda user_id, ids=None: set())
+  # numbers need the database's counter: integration_tests/test_milestone_numbers.py
+  monkeypatch.setattr(milestones, 'next_number', lambda session, project_id: 1)
   db_session = MagicMock()
   monkeypatch.setattr(milestones, 'db_session', db_session)
   milestones.db = db_session

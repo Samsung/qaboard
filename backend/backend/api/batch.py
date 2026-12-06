@@ -18,7 +18,8 @@ from .export_to_folder import filter_outputs
 from ..access import invalid_project
 from .auth import login_required, require_project_access, ingest_access, hidden_refusal
 from sqlalchemy.orm.exc import NoResultFound
-from ..public_ids import parse_ref, ref_filter, ref_of
+from ..public_ids import parse_ref, ref_filter
+from ..milestone_numbers import link_ref
 from ..actor import batch_token_limits, is_batch_request
 from ..audit import audit, capped
 
@@ -395,7 +396,7 @@ def move_batch():
 def milestone_names(batch, user_id):
   """The milestones a batch is, to say why its runs are kept. Others' personal milestones aren't named."""
   milestones = [m for m in batch.ci_commit.project.milestones_on(batch.ci_commit.hexsha) if (m.batch or 'default') == batch.label]
-  names = [f'"{m.label}"' if m.label else f"#{ref_of(m)}" for m in milestones if m.shared or m.user_id == user_id]
+  names = [f'"{m.label}"' if m.label else f"#{link_ref(m)}" for m in milestones if m.shared or m.user_id == user_id]
   others = len(milestones) - len(names)
   if others:
     names.append(f"{others} personal milestone{'s' if others > 1 else ''} of other users")

@@ -8,7 +8,7 @@ the median of each metric and its change, each run next to its reference run, an
 Query parameters:
 - `project` (required)
 - `batch`: the batch label, default `default` (the CI batch, shown as "CI": `ci` also names it)
-- `reference`: a shared milestone (its label, or `#<id>` for any milestone, its public or integer id), a commit sha or a branch (its latest commit with runs in the batch).
+- `reference`: a shared milestone (its label, or `#<number>` for any milestone of the project, from its link; its public id too), a commit sha or a branch (its latest commit with runs in the batch).
    Default: the commit's `gate.reference` in qaboard.yaml, else `project.reference_branch`.
 - `reference_batch`: the reference's batch label, default `batch` (for a milestone: its batch)
 - `metrics`: a comma-separated list of metrics, default all those with numbers in the commit's runs
@@ -27,7 +27,7 @@ from ..reference_branch import reference_branch_of
 from ..compare import compare_outputs, run_counts, manifests_mismatch
 from ..metrics_definitions import available_metrics
 from ..storage import is_storage_path
-from ..public_ids import ref_filter, parse_ref
+from ..milestone_numbers import find as find_by_ref
 from ..attempts import reruns_of, rerun_counts
 from ..project_settings import gate_settings
 
@@ -87,24 +87,21 @@ def find_branch_commit(project_id: str, branch: str, label: str, commit):
   return None
 
 
-def milestones_of(project_id: str, milestone_id=None):
-  """The project's shared milestones, the most recently saved first. With an id (integer or public), that milestone, shared or not."""
-  query = Milestone.query.filter(Milestone.project_id == project_id)
-  if milestone_id is not None:
-    return query.filter(ref_filter(Milestone, milestone_id)).all()
+def milestones_of(project_id: str):
+  """The project's shared milestones, the most recently saved first"""
   # not updated_at: editing an older milestone's notes must not change which one a label means
-  return query.filter(Milestone.shared == True).order_by(Milestone.created_at.desc()).all()
+  return Milestone.query.filter(Milestone.project_id == project_id, Milestone.shared == True).order_by(Milestone.created_at.desc()).all()
 
 
 def find_milestone(project_id: str, reference: str):
   """
-  The shared milestone with this label (the latest if there are several), or with this id: `#<public id>` or `#12`,
-  from its link.
+  The shared milestone with this label (the latest if there are several), or the milestone `#12` (its number in the
+  project, from its link), `#<public id>`, or `#<integer id>` of a milestone of the project.
   Keys of milestones from before October 2026 ("project/commit/batch") still work.
   """
   by_id = re.fullmatch(r'#([0-9]{1,18}|[a-z2-7]{16})', reference)
-  if by_id and (parsed := parse_ref(by_id.group(1))) is not None:
-    return next(iter(milestones_of(project_id, parsed[1])), None)
+  if by_id:
+    return find_by_ref(by_id.group(1), project_id, query=Milestone.query.filter(Milestone.project_id == project_id))
   milestones = milestones_of(project_id)
   return (next((m for m in milestones if m.label == reference), None)
           or next((m for m in milestones if (m.data or {}).get('legacy_key') == reference), None))

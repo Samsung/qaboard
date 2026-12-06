@@ -1,7 +1,7 @@
 // Milestone links open the milestone's results:
-//   /<project>/milestone/<id>-<label>                     the milestone, as the new results
-//   /<project>/milestone/<id>-<label>?vs=<id>-<label>     compared with another milestone
-//   ...?vs=<id>-<label>&vs=<id>-<label>                   with several, stacked as references
+//   /<project>/milestone/<number>-<label>                     the milestone, as the new results
+//   /<project>/milestone/<number>-<label>?vs=<number>-<label>     compared with another milestone
+//   ...?vs=<number>-<label>&vs=<number>-<label>                   with several, stacked as references
 // When one of them doesn't exist anymore (or can't be seen), we say which, and what users can do.
 import { useEffect, useRef } from "react";
 import { useQuery, useQueries } from "@tanstack/react-query";
@@ -41,8 +41,8 @@ const MilestonePage = () => {
   const id = milestone_id_from_path(path);
   const vs_ids = vs_paths.map(milestone_id_from_path);
   usePageTitle(join_title(milestone_name_from_path(path) || 'Milestone', project_name(project)));
-  const main = useQuery(milestoneQuery(id));
-  const references = useQueries({ queries: vs_ids.map(vs_id => milestoneQuery(vs_id)) });
+  const main = useQuery(milestoneQuery(project, id));
+  const references = useQueries({ queries: vs_ids.map(vs_id => milestoneQuery(project, vs_id)) });
   const vs_problems = vs_paths.map((_, i) => vs_ids[i] === null || !!references[i].error);
   const ready = main.data && references.every((r, i) => r.data || vs_problems[i]);
   // we leave this page once: after that, the URL no longer says what to open
