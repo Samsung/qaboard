@@ -24,6 +24,52 @@ either an integer id or a public id, never both. Lowercase because the web app l
 URLs and filters. Generated in Python (the model's `default`), not by PostgreSQL: the server runs PostgreSQL 12,
 without `gen_random_uuid()` outside `pgcrypto`.
 
+## Chosen by the client
+`qa` and the SDK choose the public id of the runs they create, before the server knows them, with the same generator
+(`qaboard/public_ids.py`, which `backend/public_ids.py` imports: one definition, stdlib only), and send it as
+`public_id` with each request of the run (`POST /api/v1/output/`, built in `qaboard/payloads.py`, which sends only
+well-formed ids). Why: a request sent again after a timeout, or racing the first, finds the run instead of making a
+second one (the server finds runs by what they ran on, without a unique constraint: before, two concurrent
+requests could make two rows, `Output.get_or_create`'s `MultipleResultsFound`); and `qa` knows the id to use in the
+run's requests and logs without depending on which answer it got first.
+
+The server (`save_output` in `api/outputs.py`):
+- Checks the format (`is_public_id`: 16 characters of `a-z2-7`, not only digits). Malformed, only digits, or another
+  run's: `400 {"reason": "invalid_public_id"}`, one message for all three, that says nothing about the other run
+  (an id can't be guessed anyway). `qa` and the SDK then send the run again without it: the server chooses.
+- A new run takes it. The unique index is the final check: when another request inserted a row with that id after our
+  lookup, the `IntegrityError` is caught, the transaction rolled back and the request handled again once: the same
+  run (a retry) is found by what it ran on and updated; another run's id is refused like above.
+- **A run that exists keeps its id** (created by `qa batch` when it queued it, by an older `qa`, or done again on the
+  same commit, batch and input): links to it keep working. The id sent is ignored, unless the run has none (from
+  before public ids, until the job): it takes it.
+- No id (older clients): the server chooses, as before.
+
+The server's answer is authoritative: `qa` and the SDK use its `public_id` from then on, and drop theirs when it has
+none (servers from before public ids: links use the integer id). The run's link is printed once the server
+answered, which happens before any of the run's code runs (`qa run` prints `Run: <url>` in its log; `start_run()`
+says `results: <url>`): printing it earlier could show a wrong link for a run done again, which keeps its id, or
+on a server that ignores the field. `Run.url` is None until then, as before.
+
+| Creates runs | Who chooses the id |
+|---|---|
+| `qa run` (alone, or each job of `qa batch` on any runner: local, LSF, Celery, Dask, Kubernetes, Jenkins) | `qa run`, when it starts; jobs of a batch find the run `qa batch` queued, which keeps its id |
+| `qa batch` (also when the server or `qa agent run` starts it: Run Tests, tuning, `qa batch --commit`) | `qa batch`, when it queues each run: a new id, or the id of the run QA-Board already has |
+| `qaboard.start_run()`, `qa upload` | the SDK |
+| `qa optimize`'s iterations | `qa optimize` |
+| Redo (web app, agents) | nobody: it runs again runs that exist, which keep their id |
+| Storage import (`storage_actions` job: folders without a run) | the server: a folder's *run.json* is whatever was written in the storage |
+| `qa sync`, runs settled by `qa batch` | nobody: they update runs that exist |
+
+No migration: the unique index `ix_outputs_public_id` of `a7c3e5f1b9d2` is all it needs.
+
+| `qa` / SDK | Server | Result |
+|---|---|---|
+| new | new | new runs take the client's id; links from the answer |
+| new | public ids, but not client ids | the field is ignored (unknown body fields always were); the server's id is answered and used |
+| new | from before public ids | ignored; no `public_id` in answers: links use `id:<id>$` |
+| old | new | no id sent: the server chooses |
+
 ## Migration: lazy assignment, then a job
 `a7c3e5f1b9d2` adds a nullable `varchar(32)` (no table rewrite, no lock beyond a moment) and a unique index built
 `CONCURRENTLY` (outside the migration's transaction; an index left invalid by an interrupted run is dropped and built
@@ -55,7 +101,7 @@ Downgrade drops the index and the column: links with public ids stop working, in
 | API answers (`Output.to_dict`, `/api/v1/compare`) | `public_id` next to `id`; compare's tests also `reference_public_id` |
 | Web app links (failed runs' "show only this run", run menus' actions, manifests) | `run_ref(output)`: public id, else integer |
 | Emails at the end of batches | the run's filter uses its public id |
-| `Run.url`, `qa` run links, `qa runs --json` | `Run.public_id`; links use it when the server sent one |
+| `Run.url`, `qa` run links, `qa runs --json` | `Run.public_id`; links use it when the server sent one. `qa` chooses it for the runs it creates (above) |
 | `qa mcp` (compare, failures, groups, read/look at outputs, CSV exports) | `run_id`s are public ids when there's one; tools take both |
 | The app of `qa mcp` | run ids are strings or integers (`runId` in `format.js` keeps letters and digits only) |
 | File browser (`describe_run`) | `public_id` added; its actions still call with the integer id |

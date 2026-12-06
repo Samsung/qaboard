@@ -227,7 +227,8 @@ that sends it gives the project its settings; after that, runs on the reference 
 Starting a run with the same input and configurations, on the same commit and batch, is a new **attempt** of that
 run: it gets its own folder, the web app shows the latest attempt with an **attempt N** tag, and keeps the earlier
 attempts' logs and metrics ([When a run is done again](/docs/storage/where-is-the-data#reruns)). The earlier
-attempt's other files are removed.
+attempt's other files are removed. The run keeps its link: `run.public_id` (what `run.url` uses) is the one the run
+got first. `start_run()` chooses it for a new run, and takes the server's once it answers.
 
 To continue a run instead, after a preemption or to train longer, pass `resume=True`: the run keeps its folder,
 its files, the metrics and parameters it logged, and its steps go on from the last one logged. Without a previous
