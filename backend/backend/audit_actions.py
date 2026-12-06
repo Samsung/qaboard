@@ -47,6 +47,8 @@ ACTIONS = {
   'auth.login_failed': Action("Failed to sign in", 'sign_in'),
   'auth.logout': Action("Signed out", 'sign_in'),
   'auth.signup': Action("Signed up", 'sign_in'),
+  'auth.email_verify': Action("Confirmed their email", 'sign_in'),
+  'auth.email_verify_resend': Action("Asked for the link to confirm their email again", 'sign_in'),
   'session.revoke': Action("Signed out a session", 'sign_in'),
   'session.revoke_all': Action("Signed out all sessions", 'sign_in'),
   'identity.link': Action("Linked a sign-in identity", 'sign_in'),
@@ -174,6 +176,7 @@ ACTIONS = {
   'setting.update': Action("Changed a setting", 'settings'),
   'setting.import_env': Action("Saved a setting from the environment", 'settings'),
   'setting.test_email': Action("Sent a test email", 'settings'),
+  'setting.test_notification': Action("Sent a test notification", 'settings'),
   'encryption.rotate': Action("Re-encrypted the stored secrets", 'settings'),
   'encryption.show_key': Action("Printed the encryption key", 'settings'),
   # Audit log

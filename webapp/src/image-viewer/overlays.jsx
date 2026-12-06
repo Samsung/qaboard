@@ -72,27 +72,30 @@ export const HighlightLayer = ({ controller, pane, highlight, active, width, hei
 
 
 // The pixels of a pane's image within a range of its own values (raw, 16-bit…), picked on the histogram of the image
-// values: the mask of the pixels read (highlightMask in imageAnalysis.js), in the image's pixels. It follows the image
-// as users pan and zoom; the pixels not read show as they are.
+// values: the mask of the pixels read (highlightMask in imageAnalysis.js), or the app's (highlightFromApp), in the
+// image's pixels. It follows the image as users pan and zoom; the pixels not read show as they are.
 const rgba = ([r, g, b, a]) => `rgba(${r}, ${g}, ${b}, ${a})`;
 
 // The chunks of a mask as alpha masks: { inside, outside } canvases, made once per mask
 const mask_canvases = new WeakMap();
+// A chunk has the state of each pixel (states: MASK), or, downsampled by `scale`, the share of each cell's pixels in the
+// range and out of it (inside, outside: 0 to 255, highlightFromApp)
 const canvasesOf = chunk => {
   let canvases = mask_canvases.get(chunk);
   if (canvases) return canvases;
   const { w, h, states } = chunk;
-  const make = state => {
+  const make = (state, alphas) => {
     const canvas = document.createElement('canvas');
     canvas.width = w;
     canvas.height = h;
     const context = canvas.getContext('2d');
     const image = context.createImageData(w, h);
-    for (let p = 0; p < states.length; p++) if (states[p] === state) image.data[4 * p + 3] = 255;
+    if (alphas) for (let p = 0; p < alphas.length; p++) image.data[4 * p + 3] = alphas[p];
+    else for (let p = 0; p < states.length; p++) if (states[p] === state) image.data[4 * p + 3] = 255;
     context.putImageData(image, 0, 0);
     return canvas;
   };
-  canvases = { inside: make(MASK.in), outside: make(MASK.out) };
+  canvases = { inside: make(MASK.in, chunk.inside), outside: make(MASK.out, chunk.outside) };
   mask_canvases.set(chunk, canvases);
   return canvases;
 };
@@ -138,7 +141,11 @@ export const ImageHighlightLayer = ({ controller, pane, mask, active, width, hei
       target_context.globalCompositeOperation = 'source-over';
       target_context.imageSmoothingEnabled = scale < 1;
       target_context.setTransform(scale, 0, 0, scale, transform.origin.x * ratio, transform.origin.y * ratio);
-      for (const chunk of mask.chunks) target_context.drawImage(canvasesOf(chunk)[which], chunk.x, chunk.y);
+      for (const chunk of mask.chunks) {
+        const cell = chunk.scale ?? 1;
+        target_context.imageSmoothingEnabled = scale * cell < 1 || cell > 1;
+        target_context.drawImage(canvasesOf(chunk)[which], chunk.x, chunk.y, chunk.w * cell, chunk.h * cell);
+      }
       target_context.setTransform(1, 0, 0, 1, 0, 0);
       target_context.globalCompositeOperation = 'source-in';
       target_context.fillStyle = fill(target_context);

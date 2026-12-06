@@ -134,6 +134,8 @@ def send(payload_: dict[str, Any]) -> None:
     import requests
     from .api import api_prefix, headers, api_verify
     url = f"{api_prefix}/events"
+    from .credentials import check_destination
+    check_destination(url)
     logger.debug("analytics: POST %s %s", url, json.dumps(payload_))
     from .http_client import LOG_HOOKS
     r = requests.post(url, data=json.dumps(payload_), headers=headers, verify=api_verify, timeout=TIMEOUT, hooks=LOG_HOOKS)

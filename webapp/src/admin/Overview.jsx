@@ -51,6 +51,8 @@ const item_links = {
   require_sign_in: '/admin/settings?setting=auth.require_sign_in',
   ingest_auth: '/admin/settings?setting=ingest.auth',
   local_signup: '/admin/settings?setting=auth.local_signup',
+  signup_verify_email: '/admin/settings?setting=auth.signup_verify_email',
+  signup_captcha: '/admin/settings?setting=auth.captcha',
   jenkins_anonymous_jobs: '/admin/settings?setting=jenkins.anonymous_jobs',
   signed_in_role: '/admin/settings?setting=projects.signed_in_role',
   webhook_secret: '/admin/settings?setting=git.webhook_secret',
@@ -73,7 +75,7 @@ const item_links = {
 // invalid_env:<key>, undecryptable:<key>: the setting
 const item_link = item => item.link ?? item_links[item.id] ?? (/^(invalid_env|undecryptable):/.test(item.id) ? `/admin/settings?setting=${encodeURIComponent(item.id.split(':')[1])}` : undefined);
 // The settings named in the details, e.g. "Set auth.require_sign_in to...", link to the settings
-const setting_name = /\b((?:auth|ingest|tokens|audit|projects|sessions|jenkins|git|email|web|analytics|storage|metrics|jobs)\.[a-z_]+[a-z])\b/;
+const setting_name = /\b((?:auth|ingest|tokens|audit|projects|sessions|jenkins|git|email|web|analytics|storage|metrics|jobs|notifications)\.[a-z_]+[a-z])\b/;
 export const Detail = ({ text }) => text.split(setting_name).map((part, i) => i % 2
   ? <Link key={i} to={`/admin/settings?setting=${part}`}><code>{part}</code></Link>
   : part);

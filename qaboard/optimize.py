@@ -396,8 +396,10 @@ def code_definitions() -> dict[str, dict[str, Any]]:
   """
   import requests
   from .api import api_prefix, api_verify, api_timeout, headers
+  from .credentials import check_destination
   from .http_client import LOG_HOOKS
   try:
+    check_destination(api_prefix)
     r = requests.get(f'{api_prefix}/commit/{commit_id}', params={
       "project": Path(project).as_posix() if project else '',
       "with_outputs": "false",

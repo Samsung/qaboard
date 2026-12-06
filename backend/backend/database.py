@@ -83,9 +83,9 @@ db_session = scoped_session(
 )
 Base = declarative_base() # prints (no name)
 
-# QABOARD_AUDIT_STDOUT: audit events are also printed once committed
-from .audit import install_stdout
-install_stdout()
+# Committed audit events: printed (QABOARD_AUDIT_STDOUT), and notifications (backend/notifications/events.py)
+from .audit import install_listeners
+install_listeners()
 # Counts runs and the pool's connections, for Prometheus (backend/monitoring.py)
 from .monitoring import install_database
 install_database(engine)

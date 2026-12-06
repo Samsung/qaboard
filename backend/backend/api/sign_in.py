@@ -10,7 +10,7 @@ from flask import request, jsonify, redirect, g, session
 from backend import app, db_session
 from ..settings import setting
 from ..audit import audit
-from ..sign_in import providers as providers_lib, sessions, identities, oidc, profiles
+from ..sign_in import email_verification, captcha, providers as providers_lib, sessions, identities, oidc, profiles
 from ..sign_in.oidc import SignInError
 from ..sign_in.accounts import finish as finish_sign_in, oidc_account, refresh_name
 from ..sign_in.access import request_access, serialize as serialize_request
@@ -34,6 +34,8 @@ def sign_in_providers():
     "providers": [p.public(next_url) for p in options],
     "password_form": any(p.kind == 'password' for p in options),
     "local_signup": setting('auth.local_signup'),
+    # the sign-up form: whether it asks for an email to confirm, and its captcha {provider, site_key, script}
+    "signup": {"verify_email": email_verification.required(), "captcha": captcha.public()} if setting('auth.local_signup') else None,
     # a new server: the first account is the admin's, on the setup page
     "setup_required": setup_open(),
     # go straight to the only single sign-on
@@ -148,8 +150,8 @@ def my_access_request():
   message = body.get('message')
   if not isinstance(message, str) or not message.strip():
     return jsonify({"error": "Say why you need access, e.g. your team and your projects."}), 400
+  # audited there: the admins are told
   request_row = request_access(user, message.strip())
-  audit('access_request.update', 'user', user.id, user.user_name, user=user)
   db_session.commit()
   return jsonify(serialize_request(request_row))
 
