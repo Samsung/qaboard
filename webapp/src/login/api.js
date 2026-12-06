@@ -26,7 +26,8 @@ export const loginUrl = (next = `${window.location.pathname}${window.location.se
 };
 
 
-// {providers: [{id, type, kind: "password"|"redirect", name, recommended, start_url}], password_form, local_signup, auto_redirect, setup_required}
+// {providers: [{id, type, kind: "password"|"redirect", name, recommended, start_url}], password_form, local_signup, auto_redirect, setup_required,
+//  signup: {verify_email, captcha: {provider, site_key, script} | null}}
 // `start_url` comes back to `next` once signed in. `local`: also the password form, for break-glass admins.
 export const providersQuery = ({ next = null, local = false } = {}) => queryOptions({
   queryKey: ['auth', 'providers', { next, local }],
@@ -36,13 +37,15 @@ export const providersQuery = ({ next = null, local = false } = {}) => queryOpti
       data = (await http.get('/api/v1/auth/providers', { params: { next: next ?? undefined, local: local ? 1 : undefined }, signal })).data;
     } catch (error) {
       // servers that predate single sign-on only have the password form
-      if (error?.response?.status === 404) return { providers: [], password_form: true, local_signup: false, auto_redirect: false };
+      if (error?.response?.status === 404) return { providers: [], password_form: true, local_signup: false, signup: { verify_email: false, captcha: null }, auto_redirect: false };
       throw error;
     }
     return {
       providers: Array.isArray(data?.providers) ? data.providers : [],
       password_form: data?.password_form ?? true,
       local_signup: !!data?.local_signup,
+      // older servers: no email to confirm, no captcha
+      signup: { verify_email: !!data?.signup?.verify_email, captcha: data?.signup?.captcha?.site_key ? data.signup.captcha : null },
       auto_redirect: !!data?.auto_redirect,
       // a new server: its first account is the admin's, on /setup
       setup_required: !!data?.setup_required,
@@ -77,14 +80,23 @@ export const signIn = async (queryClient, { username, password }) => {
   return data;
 };
 
-export const signUp = async ({ user_name, full_name, email, password }) => {
+// => {id, user_name, email, status}: "unverified" when the account must confirm its email first (auth.signup_verify_email)
+export const signUp = async ({ user_name, full_name, email, password, captcha }) => {
   const form = new FormData();
   form.set('user_name', user_name ?? '');
   form.set('full_name', full_name ?? '');
   form.set('email', email ?? '');
   form.set('password', password ?? '');
+  if (captcha) form.set('captcha', captcha);
   return (await http.post('/api/v1/user/signup/', form)).data;
 };
+
+// Accounts that didn't confirm their email ask for the link again, with their password => {email}
+export const resendVerificationEmail = async ({ username, password }) =>
+  (await http.post('/api/v1/user/verify-email/resend', { username, password })).data;
+
+// The link we emailed: /verify-email?token=... => {user_name, status}
+export const verifyEmail = async token => (await http.post('/api/v1/user/verify-email', { token })).data;
 
 export const signOut = async queryClient => {
   await http.post('/api/v1/user/logout/');

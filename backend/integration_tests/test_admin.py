@@ -552,6 +552,7 @@ def test_settings_list(admin):
     'auth.require_sign_in', 'auth.local_signup', 'auth.allowed_origins', 'ingest.auth', 'inputs.shared_by', 'inputs.previews', 'limits.requests_per_minute', 'limits.runs_per_day', 'limits.projects_per_namespace',
     'tokens.default_lifetime_days', 'tokens.max_lifetime_days', 'tokens.cli_idle_expiry_days', 'tokens.ci_lifetime_minutes', 'oauth.refresh_idle_expiry_days', 'audit.retention_days',
     'auth.access_policy', 'auth.allowed_email_domains', 'auth.provider_order', 'auth.sso_auto_redirect',
+    'auth.signup_verify_email', 'auth.captcha', 'auth.captcha_site_key', 'auth.captcha_secret_key',
     'sessions.idle_days', 'sessions.max_days', 'projects.default_visibility', 'projects.signed_in_role',
     'storage.exports_root', 'storage.others_visible_to', 'jobs.failure_emails', 'jobs.failure_email_to',
     'jenkins.anonymous_jobs', 'analytics.enabled', 'notifications.rules',
@@ -717,7 +718,7 @@ def test_overview(people, make_client):
   new_token(login(make_client(), 'bob'))
   overview = people.get('/api/v1/admin/overview').get_json()
   # root, alice, bob signed in; erin is an admin from the env; carol disabled; dave pending
-  assert overview["counts"] == {"users": 6, "active_30d": 3, "admins": 2, "pending": 1, "disabled": 1, "active_tokens": 1}
+  assert overview["counts"] == {"users": 6, "active_30d": 3, "admins": 2, "pending": 1, "disabled": 1, "unverified": 0, "active_tokens": 1}
   checklist = {item["id"]: item for item in overview["checklist"]}
   assert set(checklist) >= {"require_sign_in", "ingest_auth", "sandbox_html", "https", "secret_key", "legacy_tokens", "local_signup"}
   for item in overview["checklist"]:

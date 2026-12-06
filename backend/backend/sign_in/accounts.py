@@ -119,7 +119,8 @@ def oidc_account(provider, claims: dict, linking_user=None):
   from .presets import public_account
   user = None
   if match == 'username':
-    user = User.query.filter(User.user_name == user_name).one_or_none()
+    from .email_verification import discard_unconfirmed
+    user = discard_unconfirmed(User.query.filter(User.user_name == user_name).one_or_none())
     # its name was chosen at a public provider by whoever signed in first
     if user is not None and public_account(user):
       raise SignInError('account_exists', f"The account {user_name} was created by a public sign-in method: link {provider.name} from it, or ask an admin")
