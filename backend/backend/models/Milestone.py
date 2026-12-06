@@ -23,8 +23,9 @@ class Milestone(Base):
   public_id = public_id_column()
   # where the milestone is listed
   project_id = Column(String(), ForeignKey('projects.id', ondelete='CASCADE'), nullable=False, index=True)
-  # what links and `#12` references use, unique in the project: 1, 2, 3... (backend/milestones.py next_number). Shared
-  # and personal milestones share the numbering. Milestones from before kept their integer id as number, so that
+  # what links and `#12` references use, unique in the project: 1, 2, 3... (backend/milestone_numbers.py next_number),
+  # never given twice, even after a deletion (projects.last_milestone_number). Shared and personal milestones share
+  # the numbering. Milestones from before kept their integer id as number, so that
   # their links keep working. Null for milestones an older server saved, until the next one saved in the project.
   number = Column(Integer, nullable=True)
   # who saved it. Milestones imported from older versions may have no owner: any logged-in user can edit them.

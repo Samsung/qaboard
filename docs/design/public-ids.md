@@ -155,10 +155,17 @@ hard to say or type. Like issues, they get a number in their project, `milestone
 - Migration d5a7c9e1f3b4 numbers existing milestones with their integer id, in small transactions, and builds the
   index CONCURRENTLY. Links and `#12` references from before (global ids) keep pointing to the same milestone,
   since `/<project>/milestone/12` now looks for number 12 of the project first.
-- New milestones get max + 1 in their project, under a transaction-level advisory lock per project
-  (`next_number`): milestones saved at once wait for each other, and the unique index refuses any duplicate. Milestones
-  an older server saved without a number (rolling deploys, rollbacks) are numbered under the same lock when the next
-  one is saved: their id if it's free in the project, else the next number.
+- **Numbers are never given twice** in a project, even once their milestone is deleted: its links and `#12`
+  references then find nothing, rather than another milestone. Each project counts the numbers it gave,
+  `projects.last_milestone_number` (nullable, no default: added without a table rewrite), which only grows; the
+  migration fills it with the project's highest number, after numbering the milestones, and never lowers it.
+- New milestones take the counter + 1 (`next_number`): one `UPDATE projects ... RETURNING`, whose row lock lasts
+  until the transaction commits, so milestones saved at once wait for each other; the unique index refuses any
+  duplicate. The counter starts from `greatest(counter, max(number))`: projects whose milestones were numbered
+  before the counter was filled. Milestones an older server saved without a number (rolling deploys, rollbacks;
+  it doesn't know the counter) are numbered under the same lock when the next one is saved: their id when it's above
+  the counter (an id the project never gave, and what the older server's links used), else the next number.
+  Imported personal milestones are numbered one by one the same way.
 - Shared and personal milestones share the numbering: a number names one milestone, whoever saved it.
 - `GET /api/v1/milestones/<ref>?project=`: a number of the project, else an integer id of the project's milestones;
   a public id anywhere; without `project`, an integer id anywhere (older clients). `#<ref>` references in compare

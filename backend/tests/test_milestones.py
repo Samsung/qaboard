@@ -143,7 +143,7 @@ def api(monkeypatch):
   monkeypatch.setattr(milestones, 'is_authorized_user', auth.is_authorized_user)
   monkeypatch.setattr(milestones, 'get_current_user', auth.get_current_user)
   monkeypatch.setattr(milestones, 'favorite_ids', lambda user_id, ids=None: set())
-  # numbers need the database's lock: integration_tests/test_milestone_numbers.py
+  # numbers need the database's counter: integration_tests/test_milestone_numbers.py
   monkeypatch.setattr(milestones, 'next_number', lambda session, project_id: 1)
   db_session = MagicMock()
   monkeypatch.setattr(milestones, 'db_session', db_session)

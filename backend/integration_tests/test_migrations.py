@@ -423,17 +423,33 @@ def test_milestones_get_numbers(alembic, make_user):
     sql("INSERT INTO projects (id, data) VALUES (:id, '{}')", id=project)
   for project in ('a/one', 'a/two', 'a/one'):
     sql("INSERT INTO milestones (project_id, label, commit_hexsha, data, created_at, updated_at) VALUES (:p, 'm', 'abc', '{}', now(), now())", p=project)
+  sql("INSERT INTO projects (id, data) VALUES ('a/none', '{}')")
+  def counters():
+    return sql("SELECT id, last_milestone_number FROM projects WHERE id LIKE 'a/%' ORDER BY id")
   alembic('upgrade', 'head')
   rows = sql("SELECT id, number FROM milestones ORDER BY id")
   assert len(rows) == 3 and all(number == id for id, number in rows)
   assert index_is_valid() == [(True, True)]
+  # each project's counter starts at its highest number
+  expected = [('a/none', None), ('a/one', rows[2][0]), ('a/two', rows[1][0])]
+  assert counters() == expected
   # down and up again (a rollback, then the deploy again)
   alembic('downgrade', 'c8e2a4f6b1d3')
+  assert not sql("SELECT 1 FROM information_schema.columns WHERE table_name = 'projects' AND column_name = 'last_milestone_number'")
   alembic('upgrade', 'head')
   assert sql("SELECT id, number FROM milestones ORDER BY id") == rows and index_is_valid() == [(True, True)]
+  assert counters() == expected
+  # up again on the new columns (the app created them on a new database, or a deploy ran it already): keeps the
+  # numbers, never lowers a counter
+  sql("UPDATE projects SET last_milestone_number = 1000 WHERE id = 'a/two'")
+  alembic('stamp', 'c8e2a4f6b1d3')
+  alembic('upgrade', 'head')
+  assert sql("SELECT id, number FROM milestones ORDER BY id") == rows and index_is_valid() == [(True, True)]
+  assert counters() == [('a/none', None), ('a/one', rows[2][0]), ('a/two', 1000)]
   # unique in a project
   from sqlalchemy.exc import IntegrityError
   first, _, third = rows
   with pytest.raises(IntegrityError):
     sql("UPDATE milestones SET number = :number WHERE id = :id", number=first[1], id=third[0])
   sql("DELETE FROM milestones")
+  sql("DELETE FROM projects WHERE id LIKE 'a/%'")

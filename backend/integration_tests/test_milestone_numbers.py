@@ -30,9 +30,12 @@ def test_numbers_count_in_each_project(team):
   # shared and personal milestones share the numbering
   assert [m["number"] for m in (first, personal, third)] == [1, 2, 3]
   assert save(team['root'], project=OTHER)["number"] == 1
-  # max + 1: deleting the latest milestone gives its number again (docs/warts.md); others' are never given again
+  # never given twice, even the latest's once deleted: its links find nothing rather than another milestone
+  assert alice.delete(f'/api/v1/milestones/{third["public_id"]}').get_json()["number"] == 3
   assert bob.delete(f'/api/v1/milestones/{first["public_id"]}').get_json()["number"] == 1
   assert save(alice)["number"] == 4
+  assert bob.get(f'/api/v1/milestones/3?project={PROJECT}').status_code == 404
+  assert sql("SELECT last_milestone_number FROM projects WHERE id = :id", id=PROJECT) == [(4,)]
 
 
 def test_numbers_public_ids_and_integer_ids_find_milestones(team):
@@ -68,7 +71,7 @@ def test_references_by_number(team):
 
 
 def test_milestones_saved_at_once_get_different_numbers(team, make_client):
-  """Each waits for the others' transactions (an advisory lock per project): never the same number twice"""
+  """Each waits for the others' transactions (they lock the project's counter): never the same number twice"""
   from .conftest import login
   clients = [login(make_client(), 'bob') for _ in range(8)]
   barrier, answers = threading.Barrier(len(clients)), []
@@ -91,14 +94,38 @@ def test_milestones_saved_at_once_get_different_numbers(team, make_client):
 def test_milestones_an_older_server_saved_get_a_number(team):
   """During a rolling deploy, an older server saves milestones without a number: the next one saved numbers them"""
   bob = team['bob']
+  first, second = save(bob), save(bob)
+  # as if an older server had saved the second: no number, and it doesn't know the counter
+  sql("UPDATE milestones SET number = NULL WHERE id = :id", id=second["id"])
+  sql("UPDATE projects SET last_milestone_number = :n WHERE id = :id", n=first["number"], id=PROJECT)
+  assert bob.get(f'/api/v1/milestones/{second["public_id"]}').get_json()["number"] is None
+  later = save(bob)
+  numbered = bob.get(f'/api/v1/milestones/{second["public_id"]}').get_json()["number"]
+  # its id, like the migration gives older milestones: the older server's links used it
+  assert second["id"] > first["number"]
+  assert (numbered, later["number"]) == (second["id"], second["id"] + 1)
+
+
+def test_older_milestones_never_get_a_number_given_before(team):
+  """An id the counter already passed may be the number of a deleted milestone: the next number instead"""
+  bob = team['bob']
   first = save(bob)
+  sql("UPDATE projects SET last_milestone_number = :n WHERE id = :id", n=first["id"] + 100, id=PROJECT)
   sql("UPDATE milestones SET number = NULL WHERE id = :id", id=first["id"])
-  older = bob.get(f'/api/v1/milestones/{first["public_id"]}').get_json()
-  assert older["number"] is None
   later = save(bob)
   numbered = bob.get(f'/api/v1/milestones/{first["public_id"]}').get_json()["number"]
-  # its id when no milestone of the project has it as number, like the migration gives older milestones
-  assert (numbered, later["number"]) == (first["id"], first["id"] + 1)
+  assert (numbered, later["number"]) == (first["id"] + 101, first["id"] + 102)
+
+
+def test_imported_milestones_get_numbers_after_the_others(team):
+  bob = team['bob']
+  first = save(bob)
+  bob.delete(f'/api/v1/milestones/{first["public_id"]}')
+  legacy = {f"{SHA}-a": {"commit": SHA, "label": "a"}, f"{SHA}-b": {"commit": SHA, "label": "b", "batch": "other"}}
+  answer = bob.post('/api/v1/milestones/import', json={"milestones": {PROJECT: legacy}})
+  assert answer.status_code == 200 and answer.get_json()["imported"] == 2, answer.get_json()
+  listed = bob.get(f'/api/v1/milestones?project={PROJECT}').get_json()["milestones"]
+  assert sorted(m["number"] for m in listed) == [2, 3]
 
 
 def test_numbers_stay_when_integer_ids_are_hidden(team, monkeypatch):

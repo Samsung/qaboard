@@ -4,41 +4,43 @@ issues (docs/design/public-ids.md, "Milestone numbers"). Unique in a project (ix
 and personal milestones share the numbering.
 
 Milestones from before took their integer id as number (migration d5a7c9e1f3b4): their links, /<project>/milestone/<id>,
-and `#<id>` references keep pointing to them. Public ids, and integer ids, still find milestones.
+and `#<id>` references keep pointing to them. Public ids, and integer ids, still find milestones. A number is never
+given twice in a project, even once its milestone is deleted: links to it then find nothing rather than another one.
 """
-import zlib
 from typing import Optional, Union
 
 from sqlalchemy import text
 
 from .public_ids import parse_ref, ref_of
 
-# the first key of the advisory locks that number a project's milestones (the second is the project's)
-LOCK_SPACE = 0x4d534e4f  # "MSNO"
-
-
-def lock_key(project_id: str) -> int:
-  """A signed 32-bit key for the project (pg_advisory_xact_lock(int, int))"""
-  key = zlib.crc32(project_id.encode('utf-8'))
-  return key - 2**32 if key >= 2**31 else key
-
 
 def next_number(session, project_id: str) -> int:
   """
-  The number of a milestone about to be saved in the project: max + 1. Waits for any other transaction numbering the
-  project's milestones until it commits, so that two milestones saved at once don't get the same number; call it
-  right before the insert, in the transaction that commits it. Numbers first the project's milestones an older
-  server saved without one: their id if no other milestone of the project has it as number, else the next number.
+  The number of a milestone about to be saved in the project. Numbers are never given twice, even after a deletion:
+  `projects.last_milestone_number` is the highest number the project gave, and only grows. Bumping it locks the
+  project's row until the transaction commits: milestones saved at once wait for each other and get different
+  numbers. Call it right before the insert, in the transaction that commits it.
+
+  Numbers first the project's milestones an older server saved without one (rolling deploys, rollbacks): their id
+  when it's above the counter (never given in the project), else the next number.
   """
-  session.execute(text("SELECT pg_advisory_xact_lock(:space, :key)"), {"space": LOCK_SPACE, "key": lock_key(project_id)})
-  top = session.execute(text("SELECT coalesce(max(number), 0) FROM milestones WHERE project_id = :project"), {"project": project_id}).scalar()
+  # max(number): milestones the migration numbered before it filled the counter, or while the new server ran
+  last = session.execute(text("""
+    UPDATE projects SET last_milestone_number = greatest(
+      coalesce(last_milestone_number, 0),
+      (SELECT coalesce(max(number), 0) FROM milestones WHERE project_id = :project)
+    )
+    WHERE id = :project RETURNING last_milestone_number
+  """), {"project": project_id}).scalar()
+  if last is None:
+    raise LookupError(f"No project {project_id}")
   missing = session.execute(text("SELECT id FROM milestones WHERE project_id = :project AND number IS NULL ORDER BY id"), {"project": project_id}).all()
   for (id,) in missing:
-    taken = session.execute(text("SELECT 1 FROM milestones WHERE project_id = :project AND number = :id"), {"project": project_id, "id": id}).first()
-    number = top + 1 if taken else id
-    session.execute(text("UPDATE milestones SET number = :number WHERE id = :id"), {"number": number, "id": id})
-    top = max(top, number)
-  return top + 1
+    last = id if id > last else last + 1
+    session.execute(text("UPDATE milestones SET number = :number WHERE id = :id"), {"number": last, "id": id})
+  last += 1
+  session.execute(text("UPDATE projects SET last_milestone_number = :last WHERE id = :project"), {"last": last, "project": project_id})
+  return last
 
 
 def find(ref, project_id: Optional[str] = None, query=None):
