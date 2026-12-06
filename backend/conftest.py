@@ -79,6 +79,10 @@ def pytest_configure():
         from flask import jsonify
         return jsonify({"error": "Forbidden: You don't have permission to access this project"}), 403
     auth_mod.require_project_access = require_project_access
+    # Like the real one: objects of projects users can't see answer like those that don't exist
+    def hidden_refusal(project_id, not_found):
+        return None if auth_mod.is_authorized_user(None, project_id) else not_found
+    auth_mod.hidden_refusal = hidden_refusal
     auth_mod.forbidden_project = lambda project_id=None, permission='project.read': (jsonify_forbidden())
     sys.modules['backend.api.auth'] = auth_mod
     api_mod.auth = auth_mod

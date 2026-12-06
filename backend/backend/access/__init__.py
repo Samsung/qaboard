@@ -138,6 +138,9 @@ def role_of(user, project_id: str):
     if resource_type == 'instance' or (resource_type == 'project' and applies_to(resource_id, project_id)):
       consider(grant_role, how)
   visibility = effective_visibility(project_id)['effective']
+  # projects.hide_from_outsiders: projects that don't exist are private, like those outsiders can't tell them from
+  if visibility in ('public', 'internal') and project_id and hides_projects() and not project_exists(project_id):
+    visibility = 'private'
   if visibility == 'public':
     consider('viewer', 'visibility')
   if visibility in ('public', 'internal') and user is not None:
@@ -215,6 +218,45 @@ VERBS = {
 }
 
 
+def project_exists(project_id: str) -> bool:
+  """The project, or projects under it (e.g. a/b for a): from all the projects' ids, read once per request"""
+  from ..models import Project
+  path = (project_id or '').strip('/')
+  cache = _request_cache()
+  if 'project_paths' not in cache:
+    paths = set()
+    for (id,) in Project.query.with_entities(Project.id).all():
+      paths.update(prefixes(id))
+    cache['project_paths'] = paths
+  if path in cache['project_paths']:
+    return True
+  # created since we read them (the first results of a project): asked again, misses aren't kept
+  from ..search import escape_like
+  found = Project.query.filter((Project.id == path) | Project.id.like(f"{escape_like(path)}/%", escape='\\')).first() is not None
+  if found:
+    cache['project_paths'].add(path)
+  return found
+
+
+def hides_projects() -> bool:
+  from ..settings import setting
+  return bool(setting('projects.hide_from_outsiders'))
+
+
+def no_such_project(project_id: str):
+  """
+  The answer for a project that doesn't exist. With projects.hide_from_outsiders, the refusal its caller would get if
+  it existed and were private: who can't see a project can't tell it from one that doesn't exist.
+  """
+  from ..actor import error
+  if not hides_projects():
+    return error(404, 'not_found', f"There is no project {project_id}.")
+  actor = current_actor()
+  user = actor.user if actor is not None else None
+  return denied(Decision(allowed=False, permission='project.read', project_id=project_id, required=required_role('project.read'),
+                         reason='missing_role' if user is not None else 'sign_in_required'))
+
+
 def invalid_project(project_id):
   """None, or the 400 for a project id we refuse (policy.is_valid_project_id), where `qa` sends results: it creates projects"""
   if is_valid_project_id(project_id, new=True):
@@ -289,9 +331,11 @@ def denied(decision: Decision):
   else:
     message = f"You need the {decision.required} role to {verb} {project}: you're a {decision.role}."
   refreshed = decision.groups
+  # projects.hide_from_outsiders: who can't see the project doesn't learn who owns it (access requests still reach them)
+  named = decision.project_id and (decision.role is not None or not hides_projects())
   body = {
     "error": message + groups_hint(refreshed), "reason": "missing_role", "required": decision.required, "role": decision.role,
-    "project": decision.project_id, "owners": owners(decision.project_id) if decision.project_id else [],
+    "project": decision.project_id, "owners": owners(decision.project_id) if named else [],
     "can_request": bool(decision.project_id),
     **({"groups": refreshed.as_json()} if refreshed is not None else {}),
   }

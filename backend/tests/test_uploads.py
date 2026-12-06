@@ -421,7 +421,7 @@ def outputs_api(monkeypatch, upload_root):
     module.required_tokens.append(require_token)
     return ({"user_id": 1, "user_name": "ci"} if require_token else module.token_user), None
   monkeypatch.setattr(module, "ingest_access", ingest_access)
-  monkeypatch.setattr(module, "is_authorized_user", lambda user, project_id: True)
+  monkeypatch.setattr(module, "hidden_refusal", lambda project_id, not_found: None)
   monkeypatch.setattr(module, "invalid_project", lambda project_id: None)
   ci_commit = module.CiCommit.get_or_create.return_value
   ci_commit.project.latest_output_datetime = None
@@ -669,10 +669,11 @@ def test_put_needs_access_to_the_project(outputs_api, dummy_app, monkeypatch):
   monkeypatch.setattr(outputs_api, "ingest_access", lambda project_id, require_token=False: (None, ("refused", 403)))
   with dummy_app.test_request_context("/api/v1/output/7/files/a.txt", method="PUT", data=b"x"):
     assert outputs_api.upload_output_file(7, "a.txt") == ("refused", 403)
-  monkeypatch.setattr(outputs_api, "is_authorized_user", lambda user, project_id: False)
-  monkeypatch.setattr(outputs_api, "forbidden_project", lambda project_id: ("hidden", 403))
+  # who can't see the project gets what runs that don't exist get
+  monkeypatch.setattr(outputs_api, "hidden_refusal", lambda project_id, not_found: not_found)
   with dummy_app.test_request_context("/api/v1/output/7/files/a.txt", method="PUT", data=b"x"):
-    assert outputs_api.upload_output_file(7, "a.txt") == ("hidden", 403)
+    response, status = outputs_api.upload_output_file(7, "a.txt")
+    assert status == 404 and response.get_json()["reason"] == "not_found"
   assert not (directory / "a.txt").exists()
 
 

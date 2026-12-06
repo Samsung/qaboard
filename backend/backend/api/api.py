@@ -3,6 +3,7 @@ Access data related to Projects.
 """
 import os
 import re
+import logging
 import pytz
 import json
 import datetime
@@ -31,9 +32,11 @@ from ..settings import app_name, setting, sandbox_html
 from .. import uploads, server_actions
 from ..config import upload_max_file_size
 from ..annotations import describe_sources
+from ..access import no_such_project
 
 to_datetime = lambda s: timezone.localize(datetime.datetime.strptime(s, '%Y-%m-%dT%H:%M:%S.%fZ'))
 timezone = pytz.timezone("utc")
+logger = logging.getLogger(__name__)
 
 
 def _parse_json_env(key, default):
@@ -185,7 +188,9 @@ def health():
     try:
         db_session.execute(text("SELECT 1"))
     except Exception as e:
-        return jsonify({"status": "error", "database": str(e)}), 503
+        # anyone can call it: the error's text (the database's host, user...) goes to the logs only
+        logger.warning("Health check: the database doesn't answer: %s", e)
+        return jsonify({"status": "error", "database": "unavailable"}), 503
     return jsonify({"status": "ok"})
 
 
@@ -768,7 +773,7 @@ def get_project():
     return forbidden_project(project_id)
   project = Project.query.filter(Project.id == project_id).one_or_none()
   if project is None:
-    return jsonify({"error": f"There is no project {project_id}."}), 404
+    return no_such_project(project_id)
 
   # Milestones from older versions, kept for rollbacks: they are in their own table, see /api/v1/milestones
   return jsonify({k: v for k, v in project.data.items() if k != 'milestones'})
@@ -790,7 +795,7 @@ def post_project_view():
   if not is_authorized_user(user_info, project_id):
     return forbidden_project(project_id)
   if db_session.get(Project, project_id) is None:
-    return jsonify({"error": f"There is no project {project_id}."}), 404
+    return no_such_project(project_id)
 
   from sqlalchemy.dialects.postgresql import insert
   now = clock.utcnow()

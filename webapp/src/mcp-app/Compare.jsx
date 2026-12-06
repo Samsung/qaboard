@@ -2,7 +2,7 @@
 import { useState } from "react";
 
 import { ask, openLink, useLooking } from "./host";
-import { change, number, quoted, text, verdictClass } from "./format";
+import { change, number, quoted, runId, text, verdictClass } from "./format";
 import { TestOutputs } from "./outputs";
 
 const list = value => Array.isArray(value) ? value.filter(item => item && typeof item === "object") : [];
@@ -39,7 +39,7 @@ export function Compare({ data }) {
   const moved = (title, entries, cls) => entries.length > 0 && <>
     <tr><th colSpan={4}>{title}</th></tr>
     {entries.map((e, i) => <tr key={i} className="qa-clickable" aria-selected={picked === e} tabIndex={0}
-      title={`Show the outputs of run ${Number(e.run_id)} next to the reference's`}
+      title={`Show the outputs of run ${runId(e.run_id)} next to the reference's`}
       onClick={() => setPicked(e)} onKeyDown={event => event.key === "Enter" && setPicked(e)}>
       <td className="qa-name">{text(e.test)}</td><td className="qa-num">{number(e.ref)}</td><td className="qa-num">{number(e.new)}</td>
       <td className={`qa-num ${cls}`}>{change(e.delta_relative)}</td>
@@ -54,7 +54,7 @@ export function Compare({ data }) {
     {(Array.isArray(data.messages) ? data.messages : []).map((message, i) => <div className="qa-muted" key={i}>• {text(message)}</div>)}
     <div className="qa-row qa-links">
       <button type="button" className="qa-button" onClick={() => openLink(data.links?.metrics_diff)}>Open the Metrics Diff</button>
-      {worst && <button type="button" className="qa-button" onClick={() => ask(`Why did the metric ${quoted(worst.metric)} regress on the test ${quoted(worst.test)} (run ${Number(worst.run_id)} vs reference run ${Number(worst.reference_run_id)})? Look at its outputs with look_at_output.`)}>Ask about the worst regression</button>}
+      {worst && <button type="button" className="qa-button" onClick={() => ask(`Why did the metric ${quoted(worst.metric)} regress on the test ${quoted(worst.test)} (run ${runId(worst.run_id)} vs reference run ${runId(worst.reference_run_id)})? Look at its outputs with look_at_output.`)}>Ask about the worst regression</button>}
       {!!data.failed && <button type="button" className="qa-button" onClick={() => ask(`Use failures to explain why runs failed in the project ${quoted(data.project)}, commit ${quoted(commit.id)}, label ${quoted(label)}.`)}>Why did {Number(data.failed)} run(s) fail?</button>}
     </div>
     <div className="qa-scroll"><table>

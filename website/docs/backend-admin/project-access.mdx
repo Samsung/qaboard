@@ -174,7 +174,32 @@ the users waiting for an account, and decide them there. The requester gets an e
   Sub-projects share their repository's folders: reading them needs access to every non-public project stored there.
 - **Milestones**: saving or editing shared ones needs the developer role; favorites only need to see the project.
 
-## What visitors who aren't signed in see {/* #what-visitors-who-arent-signed-in-see */}
+## Servers shared by several organizations {/* #servers-shared-by-several-organizations */}
+On a server whose users don't all trust each other (several teams or companies, people who sign in with GitHub),
+keep projects private by default and also turn on:
+
+| Setting | What it changes |
+|---|---|
+| `projects.hide_from_outsiders` (`QABOARD_HIDE_FROM_OUTSIDERS=1`) | People who can't see a project get the same answer as for a project that doesn't exist: no "this project is private", no list of its owners. Access requests are accepted the same way for both, and only reach owners when the project exists. Results sent without a token (`ingest.auth: off` or `warn`) to a project the sender can't see are refused like for a new project they may not create. |
+| `users.directory: shared` (`QABOARD_USERS_DIRECTORY=shared`) | The member pickers find only the people and groups who share a project, namespace or group with you. Others are found by their exact user name, email or group name. Admins still find everyone. |
+
+Whatever these settings, runs, batches, milestones and collections that someone can't see answer like ones that
+don't exist, and runs are named by a random public id in links and API answers.
+
+<details>
+<summary>What outsiders can still tell</summary>
+
+- **Names that are taken**: where outsiders may create projects in a namespace (`projects.create: anywhere`), the
+  New project dialog and `qa` must refuse a name that exists. Choose `namespace-members` or `admins`.
+- **Namespaces** that exist, and their owners when they ask to create a project there.
+- **Runs from before public ids** keep their integer id in links until an admin gives them one: run
+  `qaboard-admin jobs start public_ids` in the backend's container. It updates a few thousand runs per transaction,
+  shows in **Admin → Storage**, and can be stopped and started again. Batches, milestones and other objects still
+  have integer ids, which tell how many the server has.
+- Response times differ a little between projects that exist and those that don't.
+</details>
+
+### What visitors who aren't signed in see {/* #what-visitors-who-arent-signed-in-see */}
 Whatever the settings, the web app's configuration (`/api/v1/config`) tells people who aren't signed in only what the
 sign-in page and public projects need: the server's name, logo, footer, welcome text and featured projects they can
 read, how to sign in, the image servers. It leaves out how your organization is set up: path mappings

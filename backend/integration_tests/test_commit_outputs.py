@@ -8,7 +8,7 @@ from .test_ingest import PROJECT, SHA, send
 
 # what the web app reads about runs (src/api/normalize.js and the viewers)
 OUTPUT_KEYS = {
-  'id', 'output_type', 'platform', 'configurations', 'extra_parameters', 'metrics', 'is_failed', 'is_pending',
+  'id', 'public_id', 'output_type', 'platform', 'configurations', 'extra_parameters', 'metrics', 'is_failed', 'is_pending',
   'is_running', 'data', 'deleted', 'created_date', 'queued_at', 'started_at', 'finished_at', 'output_dir_url',
   'test_input_database', 'test_input_path', 'test_input_metadata',
 }

@@ -59,6 +59,8 @@ def apis(monkeypatch):
     monkeypatch.setattr(module, 'require_project_access', permissions.require)
     monkeypatch.setattr(module, 'can', permissions.can)
     monkeypatch.setattr(module, 'get_current_user', lambda to_jsonify=True: user, raising=False)
+  # like the real one: what the caller can't see answers like what doesn't exist
+  monkeypatch.setattr(collections, 'hidden_refusal', lambda project_id, not_found: None if permissions.can('project.read', project_id) else not_found)
   db_session = MagicMock()
   monkeypatch.setattr(collections, 'db_session', db_session)
   monkeypatch.setattr(inputs, 'db_session', db_session)
@@ -544,9 +546,9 @@ def test_collections_are_seen_from_their_project_and_subprojects(apis, dummy_app
   # a subproject bob can't read, an ancestor's collection: 403 before anything
   apis.sql.collection_by_id.return_value = collection_row()
   assert call(dummy_app, apis.collections.read_collection, 3, url='/api/v1/collections/3?project=a/secret').status_code == 403
-  # without ?project=, the collection's project
+  # without ?project=, the collection's project: who can't see it gets what collections that don't exist get
   apis.sql.collection_by_id.return_value = collection_row(project_id='other')
-  assert call(dummy_app, apis.collections.read_collection, 3, url='/api/v1/collections/3').status_code == 403
+  assert call(dummy_app, apis.collections.read_collection, 3, url='/api/v1/collections/3').status_code == 404
   apis.sql.collection_by_id.return_value = None
   assert call(dummy_app, apis.collections.read_collection, 3, url='/api/v1/collections/3').status_code == 404
 

@@ -130,17 +130,40 @@ def check_create(actor, project_id: str, root: Optional[str] = None) -> CreateCh
   `root`: the project.name of its qaboard.yaml, for sub-projects (group/repo for group/repo/sub): what hints suggest to change.
   """
   from .access.policy import is_valid_project_id
-  from .access import owners
   from .models import Project
-  from .settings import setting
   check = CreateCheck(allowed=False, project_id=project_id)
   if not is_valid_project_id(project_id, new=True):
     check.reason, check.error = 'invalid_project', "This isn't a valid project: name it like namespace/name, without . or .. or empty parts."
     return check
   from backend import db_session
   if db_session.get(Project, project_id) is not None:
+    if hidden_from(actor, project_id):
+      # projects.hide_from_outsiders: refused like a project that doesn't exist, unless they could create that one
+      refused = _check_new(actor, project_id, root, check, hide=True)
+      if not refused.allowed:
+        return refused
+      check = CreateCheck(allowed=False, project_id=project_id)
     check.reason, check.error = 'exists', f"{project_id} already exists."
     return check
+  return _check_new(actor, project_id, root, check, hide=hides_projects())
+
+
+def hides_projects() -> bool:
+  from .settings import setting
+  return bool(setting('projects.hide_from_outsiders'))
+
+
+def hidden_from(actor, project_id: str) -> bool:
+  """Whether the project must look like it doesn't exist to the actor (projects.hide_from_outsiders)"""
+  from .access import authorize
+  return hides_projects() and not authorize(actor, 'project.read', project_id).allowed
+
+
+def _check_new(actor, project_id: str, root: Optional[str], check: CreateCheck, hide: bool) -> CreateCheck:
+  """check_create for a project that doesn't exist, or must look so (`hide`: nothing says whether it exists)"""
+  from .access import owners
+  from .settings import setting
+  yet = '' if hide else f", and {project_id} doesn't exist yet"
   user = actor.user if actor is not None else None
   if actor is not None and actor.token is not None and not actor.allows_project(project_id):
     check.reason, check.error = 'token_project', f"This token can't create {project_id}."
@@ -175,7 +198,7 @@ def check_create(actor, project_id: str, root: Optional[str] = None) -> CreateCh
                 f"Archive or delete projects of {ns_path} you don't use, or ask an admin{_names(admins)} to create {project_id} or to raise the limit.", admins, suggest=False)
   if mode == 'admins':
     admins = admins_to_ask()
-    return deny(CREATE_DENIED, f"Only QA-Board admins create projects on this server, and {project_id} doesn't exist yet.",
+    return deny(CREATE_DENIED, f"Only QA-Board admins create projects on this server{yet}.",
                 f"Ask an admin{_names(admins)} to create {project_id} (`qa project create {project_id}`, or New project on QA-Board's home page), then send your results again.",
                 admins, suggest=False)
   single = '/' not in project_id.strip('/')
@@ -207,9 +230,10 @@ def check_create(actor, project_id: str, root: Optional[str] = None) -> CreateCh
   if allows(member_role(user, project_id), 'runs.ingest'):
     check.allowed = True
     return check
-  namespace_owners = owners(ns_path)
+  # who isn't a member doesn't learn who is
+  namespace_owners = owners(ns_path) if not hide else []
   own_fix = f", or use your own namespace: set project.name to {name_suggestion} in qaboard.yaml" if name_suggestion else ''
-  return deny(CREATE_DENIED, f"Only the developers and owners of the namespace {ns_path} create its projects, and {project_id} doesn't exist yet.",
+  return deny(CREATE_DENIED, f"Only the developers and owners of the namespace {ns_path} create its projects{yet}.",
               f"Ask an owner of {ns_path}{_names(namespace_owners) if namespace_owners else _names(admins_to_ask())} for the developer role on {ns_path}, or to create {project_id}{own_fix}.",
               namespace_owners or admins_to_ask())
 

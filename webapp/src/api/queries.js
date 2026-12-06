@@ -8,7 +8,7 @@ import { is_running } from "../runStatus";
 
 import { http, errorMessage, errorReason, errorStatus } from "./http";
 import { normalize_projects, normalize_project, normalize_commit } from "./normalize";
-import { setPathMappings, setDefaultGitHostname } from "../utils";
+import { setPathMappings, setDefaultGitHostname, run_ref } from "../utils";
 import { isStarting } from "../components/logs/submissions";
 
 
@@ -346,7 +346,7 @@ export const fileQuery = (url, { is_running = false, responseType } = {}) => que
 });
 
 export const manifest_url = output => is_running(output)
-  ? `/api/v1/output/${output?.id}/manifest/`
+  ? `/api/v1/output/${run_ref(output)}/manifest/`
   : `${output?.output_dir_url}/manifest.outputs.json`;
 
 // The manifest lists all the files created by a run, with their size and hash.
@@ -362,7 +362,7 @@ export const manifestQuery = output => {
       if (saved !== undefined && typeof saved !== 'string') return saved;
       // Missing (runs that crashed before saving it) or corrupt (e.g. a running output updated it while it ended):
       // the server lists the run's files again and saves them. For people who aren't signed in, it lists them only.
-      const api_url = `/api/v1/output/${output.id}/manifest/`;
+      const api_url = `/api/v1/output/${run_ref(output)}/manifest/`;
       const { data } = await http.post(api_url, undefined, { signal, background: true }).catch(error => {
         if (![401, 403].includes(errorStatus(error))) throw error;
         return http.get(api_url, { signal });

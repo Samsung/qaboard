@@ -134,7 +134,7 @@ def test_unknown_outputs(outputs_api, dummy_app, method, call):
   outputs_api.Output.query.filter.return_value.one.side_effect = outputs_api.NoResultFound
   with dummy_app.test_request_context("/api/v1/output/7/", method=method, json={}):
     response, status = call(outputs_api)
-  assert status == 404 and response.get_json() == {"error": "Cannot find output 7"}
+  assert status == 404 and response.get_json() == {"error": "There is no run 7, or you can't see it.", "reason": "not_found"}
 
 
 def test_a_run_says_where_it_is(outputs_api, dummy_app):
@@ -240,7 +240,7 @@ def test_added_metrics_need_a_token_and_the_project(outputs_api, dummy_app, adde
   monkeypatch.setattr(auth.ingest_access, "return_value", (ALICE, None))
   monkeypatch.setattr(auth.is_authorized_user, "return_value", False)
   response, status = add_metrics(outputs_api, dummy_app, {"metrics": {"x": 1}})
-  assert status == 403
+  assert status == 404 and response.get_json()["reason"] == "not_found"
   outputs_api.Output.query.filter.return_value.with_for_update.return_value.one.side_effect = outputs_api.NoResultFound
   response, status = add_metrics(outputs_api, dummy_app, {"metrics": {"x": 1}})
   assert status == 404
@@ -537,8 +537,9 @@ def test_progress_needs_access_to_the_project(outputs_api, dummy_app, running_ru
   assert status == 403 and running_run.metrics == {}
   monkeypatch.setattr(auth.ingest_access, "return_value", (ALICE, None))
   monkeypatch.setattr(auth.is_authorized_user, "return_value", False)
+  # the same answer as runs that don't exist
   _, status = report_progress(outputs_api, dummy_app, {"metrics": {"x": 1}})
-  assert status == 403
+  assert status == 404
   # refused callers take no lock on the run
   outputs_api.Output.query.filter.return_value.with_for_update.assert_not_called()
   outputs_api.Output.query.filter.return_value.one.side_effect = outputs_api.NoResultFound

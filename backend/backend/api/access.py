@@ -6,7 +6,7 @@ from flask import request, jsonify, g
 
 from backend import app, db_session
 from ..audit import audit
-from ..access import authorize, can, denied, effective_visibility, owners, role_of
+from ..access import authorize, can, denied, effective_visibility, owners, role_of, hides_projects
 from ..access.grants import AccessError, clean_path, set_grant, grants_on, serialize as serialize_grant, set_visibility, check_keeps_an_owner, changed
 from ..access.policy import ROLES, LEVELS
 from ..sign_in.access import notify, public_url, serialize as serialize_request
@@ -173,7 +173,9 @@ def request_project_access():
   project_id, error = project_param(body.get('project'))
   if error:
     return error
-  if not project_exists(project_id):
+  exists = project_exists(project_id)
+  # projects.hide_from_outsiders: answered like a project that exists (nobody is told: it has no owners)
+  if not exists and not hides_projects():
     return jsonify({"error": f"There is no project {project_id}."}), 404
   wanted = body.get('role')
   if wanted not in ROLES:
@@ -193,7 +195,8 @@ def request_project_access():
   who = f"{user.full_name} ({user.user_name})" if user.full_name else user.user_name
   text = (f"{who} asks for the {wanted} role on {project_id}." + (f"\nTheir message: {request_row.message}" if request_row.message else '')
           + f"\nApprove or deny: {public_url()}/{project_id}/access")
-  notify(text, subject=f"{app_name()}: {who} asks for access to {project_id}", to_users=managers_of(project_id))
+  if exists:
+    notify(text, subject=f"{app_name()}: {who} asks for access to {project_id}", to_users=managers_of(project_id))
   return jsonify(serialize_request(request_row)), 201 if not existing else 200
 
 
@@ -245,21 +248,34 @@ def decide_project_access(request_id):
 @app.route('/api/v1/directory/', methods=['GET'])
 @login_required
 def directory():
-  """Users and groups, for the member pickers"""
+  """
+  Users and groups, for the member pickers. With users.directory "shared" (servers whose users come from several
+  organizations), only those who share a project, namespace or group with the caller match what they type; anyone
+  else only by their exact user name, email or group name (backend/directory.py). Admins find everyone.
+  """
   from ..models import User, Group
   from ..search import escape_like
-  from sqlalchemy import or_
+  from ..settings import setting
+  from .. import directory as directory_lib
+  from sqlalchemy import or_, func
   q = (request.args.get('q') or '').strip()[:100]
   if not q:
     return jsonify({"users": [], "groups": []})
   pattern = f"%{escape_like(q)}%"
+  matches_user = User.user_name.ilike(pattern, escape='\\') | User.full_name.ilike(pattern, escape='\\') | User.email.ilike(pattern, escape='\\')
+  matches_group = Group.name.ilike(pattern, escape='\\')
+  if setting('users.directory') == 'shared' and not (g.actor.user is not None and directory_lib.sees_everyone(g.actor.user)):
+    shared = directory_lib.shared_with(g.actor.user)
+    exact = q.lower()
+    matches_user = (matches_user & User.id.in_(sorted(shared.user_ids))) | (func.lower(User.user_name) == exact) | (func.lower(User.email) == exact)
+    matches_group = (matches_group & Group.id.in_(sorted(shared.group_ids))) | (func.lower(Group.name) == exact)
   users = (User.query
            .filter(User.status == 'active')
            # a project's service accounts can't reach other projects: no need to offer them
            .filter(or_(User.owner_type.is_(None), User.owner_type != 'project'))
-           .filter(User.user_name.ilike(pattern, escape='\\') | User.full_name.ilike(pattern, escape='\\') | User.email.ilike(pattern, escape='\\'))
+           .filter(matches_user)
            .order_by(User.user_name).limit(10).all())
-  groups = Group.query.filter(Group.name.ilike(pattern, escape='\\')).order_by(Group.name).limit(10).all()
+  groups = Group.query.filter(matches_group).order_by(Group.name).limit(10).all()
   return jsonify({
     "users": [{"id": u.id, "user_name": u.user_name, "full_name": u.full_name, "kind": u.kind, "avatar_url": avatar_url(u)} for u in users],
     "groups": [{"id": group.id, "name": group.name, "description": group.description} for group in groups],

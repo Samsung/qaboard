@@ -79,21 +79,22 @@ def test_signed_in_users_as_viewers(client, logged_in, monkeypatch):
   assert body["error"] == f"You need the developer role to change the runs of {PROJECT}: you're a viewer."
 
 
-# endpoint: (method, url, json), expected for (outsider, viewer, developer): "ok" (not 401/403), or the status
+# endpoint: (method, url, json), expected for (outsider, viewer, developer): "ok" (not 401/403), or the status.
+# 404: objects found by their id (runs, batches) answer outsiders like ids that don't exist
 def endpoints(batch_id, output_id):
   return {
     "commits": (("GET", f'/api/v1/commits?project={PROJECT}', None), (403, "ok", "ok")),
     "project": (("GET", f'/api/v1/project?project={PROJECT}', None), (403, "ok", "ok")),
     "commit": (("GET", f'/api/v1/commit/{SHA}?project={PROJECT}', None), (403, "ok", "ok")),
     "branches": (("GET", f'/api/v1/project/branches?project={PROJECT}', None), (403, "ok", "ok")),
-    "output": (("GET", f'/api/v1/output/{output_id}', None), (403, "ok", "ok")),
-    "manifest": (("GET", f'/api/v1/output/{output_id}/manifest', None), (403, "ok", "ok")),
+    "output": (("GET", f'/api/v1/output/{output_id}', None), (404, "ok", "ok")),
+    "manifest": (("GET", f'/api/v1/output/{output_id}/manifest', None), (404, "ok", "ok")),
     "milestones": (("GET", f'/api/v1/milestones?project={PROJECT}', None), (403, "ok", "ok")),
     "compare": (("GET", f'/api/v1/commit/{SHA}/compare?project={PROJECT}', None), (403, "ok", "ok")),
     "groups": (("GET", f'/api/v1/tests/groups?project={PROJECT}&name=extra-batches', None), (403, "ok", "ok")),
     "access": (("GET", f'/api/v1/project/access?project={PROJECT}', None), (403, "ok", "ok")),
-    "rename": (("POST", '/api/v1/batch/rename/', {"id": batch_id, "label": "renamed"}), (403, 403, "ok")),
-    "update run": (("PUT", f'/api/v1/output/{output_id}', {"is_failed": True}), (403, 403, "ok")),
+    "rename": (("POST", '/api/v1/batch/rename/', {"id": batch_id, "label": "renamed"}), (404, 403, "ok")),
+    "update run": (("PUT", f'/api/v1/output/{output_id}', {"is_failed": True}), (404, 403, "ok")),
     "save groups": (("POST", f'/api/v1/tests/groups?project={PROJECT}&name=extra-batches', {"groups": {}}), (403, 403, "ok")),
     "export": (("POST", f'/api/v1/export?project={PROJECT}&new_commit_id={SHA}', None), (403, 403, "ok")),
     "milestone": (("POST", '/api/v1/milestones', {"project": PROJECT, "label": "m", "commit_hexsha": SHA, "commit_project_id": PROJECT, "batch": "default"}), (403, 403, "ok")),
@@ -111,6 +112,8 @@ ACCESS_REASONS = {"sign_in_required", "missing_role", "token_project", "missing_
 
 def refused(response) -> bool:
   """Refused because of who's calling (not, e.g., a missing storage folder)"""
+  if response.status_code == 404:
+    return (response.get_json(silent=True) or {}).get("reason") == "not_found"
   if response.status_code not in (401, 403):
     return False
   return (response.get_json(silent=True) or {}).get("reason") in ACCESS_REASONS

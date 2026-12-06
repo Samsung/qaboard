@@ -2461,9 +2461,14 @@ components:
       name: output_id
       in: path
       required: true
-      description: The run's id (`id` in the commit's `outputs`).
-      schema: {type: integer}
-      example: 184467
+      description: >-
+        The run's public id (`public_id`), or its integer id (`id` in the commit's `outputs`): runs from before
+        public ids have none until an admin gives them one, and older clients send integers.
+      schema:
+        oneOf:
+          - {type: string, pattern: '^[a-z2-7]{16}$'}
+          - {type: integer}
+      example: k3vq7ztd2mxw5abc
     commitsQuery:
       name: q
       in: query
@@ -3024,6 +3029,11 @@ components:
       description: A run of the code on an input with configurations (an *output* in the API).
       properties:
         id: {type: integer}
+        public_id:
+          type: [string, "null"]
+          description: >-
+            What links and clients use to name the run: random, unlike `id`. Null for runs from before public ids,
+            until an admin gives them one (the `public_ids` job). Endpoints take either.
         output_type:
           type: string
           description: "`optim_iteration` for the evaluations of automated tunings, else usually empty."

@@ -42,10 +42,12 @@ class FakeServer:
   - parts_errors: [(status, body), ...]: what it answers to the next requests for more parts' URLs
   - input_preview: the id of the run's input, when the server doesn't read its file: its answer to the run's start
     asks for a preview (backend/input_previews.py), PUT /api/v1/inputs/<id>/preview?project= keeps it in `previews`
+  - public_id: the run's public id in its answers (backend/public_ids.py). None: a server from before public ids
   """
   def __init__(self, progress_status=200, output_status=200, output_error=None, port=0, uploads=True, file_errors=None, end_errors=None,
                local_changes_level=None, bucket_min_size=None, bucket_errors=None, plan_errors=None, bucket_max_size=None,
-               part_min_size=None, part_size=4, part_page=2, parts_errors=None, input_preview=None):
+               part_min_size=None, part_size=4, part_page=2, parts_errors=None, input_preview=None, public_id='runpublicidqqqqq'):
+    self.public_id = public_id
     self.previews = {}
     self.bucket = {}
     self.uploads = {}
@@ -99,7 +101,8 @@ class FakeServer:
           if body.get('storage') == 'upload' and body.get('is_running') and not body.get('keep_previous'):
             server.files.clear()
           wants_preview = input_preview is not None and body.get('is_running') and (body.get('project'), input_preview) not in server.previews
-          return self.answer(200, {'id': 42, **({'local_changes_level': local_changes_level} if local_changes_level else {}),
+          return self.answer(200, {'id': 42, **({'public_id': server.public_id} if server.public_id else {}),
+                                   **({'local_changes_level': local_changes_level} if local_changes_level else {}),
                                    **({'input_preview': {'input_id': input_preview}} if wants_preview else {})})
         if self.path.endswith('/upload-plan') and bucket_min_size is not None:
           error = server.plan_errors.pop(0) if server.plan_errors else None
@@ -315,7 +318,8 @@ class TestSharedRuns(ActiveRunTestCase):
     server = self.server()
     result = self.python(server=server)
     self.assertEqual(result.returncode, 0, result.stderr)
-    self.assertIn(f"results: {server.url}/kitefin/detector/commit/{self.commit}?batch=%40alice%7C+lr-sweep&filter=id%3A42%24", result.stderr)
+    # links to the run by its public id: random, nothing else matches it
+    self.assertIn(f"results: {server.url}/kitefin/detector/commit/{self.commit}?batch=%40alice%7C+lr-sweep&filter=id%3Arunpublicidqqqqq", result.stderr)
     started, *_, finished = server.outputs()
     run_dir = self.shared_dir()
 
@@ -365,6 +369,13 @@ class TestSharedRuns(ActiveRunTestCase):
       # others, like the server, can list and delete the run's folder
       self.assertEqual(run_dir.stat().st_mode & 0o777, 0o777)
       self.assertEqual((run_dir / 'checkpoints').stat().st_mode & 0o777, 0o777)
+
+  def test_servers_from_before_public_ids(self):
+    # they answer the integer id only: links filter on it, at the end of the text searched
+    server = self.server(public_id=None)
+    result = self.python(server=server)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertIn(f"results: {server.url}/kitefin/detector/commit/{self.commit}?batch=%40alice%7C+lr-sweep&filter=id%3A42%24", result.stderr)
 
   def test_the_end_of_a_run_is_tried_again(self):
     # e.g. a cloud load balancer while the server restarts: else the run would stay running, then be failed

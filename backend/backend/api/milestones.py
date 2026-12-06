@@ -18,7 +18,7 @@ from backend import app, db_session
 from backend.models import Project, Milestone, MilestoneFavorite, MilestoneGroupFavorite, CiCommit, Batch, Output, TestInput
 from backend.milestones import summarize_runs, normalize_group, clean_fields, from_legacy, same_results, can_edit, serialize
 from backend.audit import audit, capped, diff
-from .auth import get_current_user, require_project_access, is_authorized_user, login_required, forbidden_project
+from .auth import get_current_user, require_project_access, is_authorized_user, login_required, forbidden_project, hidden_refusal
 
 logger = logging.getLogger(__name__)
 
@@ -65,10 +65,12 @@ def get_milestone(milestone_id):
   """The milestone, or an error response. Anyone who can see its project can see it: links work."""
   user_info, user_id = current_user_info()
   milestone = Milestone.query.filter(Milestone.id == milestone_id).one_or_none()
+  # who can't see its project gets the same answer as for milestones that don't exist
+  not_found = (jsonify({"error": "This milestone doesn't exist, or you can't see it: it may have been deleted.", "reason": "not_found"}), 404)
   if milestone is None:
-    return None, user_info, (jsonify({"error": "This milestone doesn't exist anymore: it was deleted."}), 404)
-  if not is_authorized_user(user_info, milestone.project_id):
-    return None, user_info, forbidden_project(milestone.project_id)
+    return None, user_info, not_found
+  if refused := hidden_refusal(milestone.project_id, not_found):
+    return None, user_info, refused
   return milestone, user_info, None
 
 
@@ -162,10 +164,13 @@ def create_milestone():
     return login_error()
   body = request.get_json(silent=True) or {}
   project_id = body.get('project')
-  if not project_id or not Project.query.filter(Project.id == project_id).one_or_none():
-    return jsonify({"error": "Project not found"}), 404
+  if not project_id:
+    return jsonify({"error": "Which project? Send `project`."}), 400
+  # access first: who can't see a project doesn't learn whether it exists
   if forbidden := require_project_access(user_info, project_id, 'milestones.write'):
     return forbidden
+  if not Project.query.filter(Project.id == project_id).one_or_none():
+    return jsonify({"error": "Project not found"}), 404
   fields, error = clean_fields(body)
   if error:
     return jsonify({"error": error}), 400
@@ -274,11 +279,11 @@ def favorite_group():
   group = normalize_group(body.get('group') or '') if isinstance(body.get('group'), str) else ''
   if not project_id or section not in ('mine', 'shared') or not group or len(group) > 200:
     return jsonify({"error": "Expected {project, section: mine|shared, group}"}), 400
-  if not Project.query.filter(Project.id == project_id).one_or_none():
-    return jsonify({"error": "Project not found"}), 404
-  # favorites are personal: seeing the project is enough
+  # favorites are personal: seeing the project is enough. Checked first: who can't see a project doesn't learn whether it exists
   if forbidden := require_project_access(user_info, project_id, 'project.read'):
     return forbidden
+  if not Project.query.filter(Project.id == project_id).one_or_none():
+    return jsonify({"error": "Project not found"}), 404
   is_favorite = body.get('is_favorite', True) in (True, 'true')
   key = dict(user_id=user_id, project_id=project_id, section=section, group=group)
   favorite = MilestoneGroupFavorite.query.filter_by(**key).one_or_none()

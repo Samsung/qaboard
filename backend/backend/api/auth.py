@@ -479,6 +479,23 @@ def forbidden_project(project_id=None, permission: str = 'project.read'):
   return jsonify({"error": "Forbidden: You don't have permission to access this project", "reason": "forbidden_project"}), 403
 
 
+def hidden_refusal(project_id: str, not_found):
+  """
+  For an object found by its id (a run, a batch...): None if the caller can read its project, else `not_found`, the
+  answer ids that don't exist get. Who can't see the project doesn't learn that the object exists, nor its project's
+  name or owners (sequential ids would list every private project). Only a token's missing scope is said: it says
+  nothing about the project.
+  """
+  from ..access import authorize, regained, current_actor, denied
+  actor = current_actor()
+  decision = authorize(actor, 'project.read', project_id)
+  if decision.allowed or regained(actor, decision) is not None:
+    return None
+  if decision.reason == 'missing_scope':
+    return denied(decision)
+  return not_found
+
+
 def ingest_access(project_id: str, require_token: bool = False):
   """
   For the endpoints where `qa` sends results: (submitted_by, None) or (None, an error response).
@@ -494,7 +511,9 @@ def ingest_access(project_id: str, require_token: bool = False):
   mode = 'token' if require_token or input_scopes.per_namespace() else setting('ingest.auth')
   actor = g.get('actor')
   project = _existing_project(project_id)
-  if project is not None and project.archived_at is not None:
+  # projects.hide_from_outsiders: who can't see the project is refused like for a project that doesn't exist
+  hidden = project is not None and projects.hidden_from(actor, project_id)
+  if project is not None and project.archived_at is not None and not hidden:
     return None, projects.archived_refusal(project_id)
   new = project is None and is_valid_project_id(project_id, new=True)
   if actor is None or actor.user is None:
@@ -503,6 +522,14 @@ def ingest_access(project_id: str, require_token: bool = False):
         "error": "This server only accepts results sent with a token." if not require_token else "Sign in to do this: run `qa auth login`, or send a token with the ingest scope.",
         "reason": "ingest_token_required" if not require_token else "login_required",
       }), 401 if require_token else 403)
+  if hidden:
+    check = projects.check_create(actor, project_id, root=_project_root())
+    if check.reason != 'exists':
+      return None, projects.refusal(check)
+    # they could create it if it didn't exist: refusing that can't hide it
+    if project.archived_at is not None:
+      return None, projects.archived_refusal(project_id)
+  if actor is None or actor.user is None:
     if new and (refused := _create_for_ingest(None, project_id)):
       return None, refused
     if mode == 'warn':
@@ -537,12 +564,18 @@ def _existing_project(project_id):
   return db_session.get(Project, project_id)
 
 
+def _project_root():
+  """The project.name of the sender's qaboard.yaml, for sub-projects: what refusals suggest to change"""
+  body = request.get_json(silent=True) if request.is_json else None
+  root = body.get('project_root') if isinstance(body, dict) else None
+  return root if isinstance(root, str) else None
+
+
 def _create_for_ingest(actor, project_id):
   """Creates the project of the first results it gets, if the policy allows the sender: None, or the refusal"""
   from .. import projects
   body = request.get_json(silent=True) if request.is_json else None
-  root = body.get('project_root') if isinstance(body, dict) else None
-  check = projects.check_create(actor, project_id, root=root if isinstance(root, str) else None)
+  check = projects.check_create(actor, project_id, root=_project_root())
   if check.reason == 'exists':
     return None
   if not check.allowed:

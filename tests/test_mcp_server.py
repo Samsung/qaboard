@@ -148,18 +148,20 @@ class TestCompare(FakeServer):
     # the medians moved one way, most tests the other: both are said, and 4 tests are too few to tell
     self.assertIn('| `psnr` | higher | 31.50 dB | 30.00 dB | -4.76% worse | +2.90% | 3/1/0 of 7 | too few tests |', text)
     self.assertIn('**3 failed** (2 new, 1 also failed in the reference)', text)
-    self.assertIn('- `crash/02` (run 6): also failed in the reference', text)
+    # the new commit's runs by their public id, the reference's (older than public ids) by their integer id
+    self.assertIn(f"- `crash/02` (run {fake.public_id(6)}): also failed in the reference", text)
     self.assertEqual((data['failed'], data['new_failures']), (3, 2))
     # the main metric first, and the metrics whose direction we don't know say so
     self.assertEqual([m['metric'] for m in data['metrics']], ['psnr', 'latency_ms'])
     self.assertIn("doesn't know which way is better for latency_ms", text)
-    self.assertIn('`night/02`: 28.00 → 25.00 (-10.71%), run 2 vs reference run 12', text)
-    self.assertEqual(data['movers'][0]['regressions'][0]['run_id'], 2)
-    self.assertEqual([i['run_id'] for i in data['movers'][0]['improvements']], [1, 3, 4])
+    self.assertIn(f"`night/02`: 28.00 → 25.00 (-10.71%), run {fake.public_id(2)} vs reference run 12", text)
+    self.assertEqual(data['movers'][0]['regressions'][0]['run_id'], fake.public_id(2))
+    self.assertEqual([i['run_id'] for i in data['movers'][0]['improvements']], [fake.public_id(1), fake.public_id(3), fake.public_id(4)])
+    # links to one run filter on its public id
+    self.assertIn(f"filter=id%3A{fake.public_id(2)}&", data['movers'][0]['regressions'][0]['url'])
     self.assertEqual(len(data['failures']), 3)
     self.assertIn('selected_views=table-compare', data['links']['metrics_diff'])
     self.assertIn(f"reference={fake.REF}", data['links']['metrics_diff'])
-    self.assertIn('filter=id%3A2%24', data['movers'][0]['regressions'][0]['url'])
     self.assertNotIn('Reruns', text)  # none only passed after another attempt
     self.assertEqual(data['view'], 'compare')
 
@@ -197,11 +199,12 @@ class TestFailures(FakeServer):
     groups = answer.data['groups']
     self.assertEqual([len(g['runs']) for g in groups], [2, 1])
     crash = {r['run_id']: r for r in groups[0]['runs']}
-    self.assertEqual((crash[5]['reference_failed'], crash[6]['reference_failed']), (False, True))
-    self.assertEqual(crash[5]['attempts'], 2)
+    five, six = crash[fake.public_id(5)], crash[fake.public_id(6)]
+    self.assertEqual((five['reference_failed'], six['reference_failed']), (False, True))
+    self.assertEqual(five['attempts'], 2)
     self.assertIn('1 new vs the reference', answer.text)
     self.assertIn('1 also failed in the reference', answer.text)
-    self.assertIn('`crash/01` (run 5, new), `crash/02` (run 6, also failed in the reference)', answer.text)
+    self.assertIn(f"`crash/01` (run {fake.public_id(5)}, new), `crash/02` (run {fake.public_id(6)}, also failed in the reference)", answer.text)
     self.assertIn('```log\nloading model\nKilled: out of memory\n```', answer.text)  # without the colors
     self.assertNotIn('\x1b', answer.text)
 
@@ -580,7 +583,7 @@ class TestHistoryAndLists(FakeServer):
 
   def test_runs_table(self):
     answer = evidence.runs_table(self.api, self.selection())
-    self.assertIn('run_id,input,status,latency_ms,psnr\n5,crash/01,failed,,\n', answer.text)
+    self.assertIn(f"run_id,input,status,latency_ms,psnr\n{fake.public_id(5)},crash/01,failed,,\n", answer.text)
 
 
 class TestMyWork(FakeServer):

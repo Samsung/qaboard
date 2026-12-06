@@ -17,7 +17,8 @@ from ..origins import run_origin, run_user, claim_batch, clean_run_context
 from ..notifications.batches import request_batch_notification
 from .export_to_folder import filter_outputs
 from ..access import invalid_project
-from .auth import login_required, require_project_access, ingest_access
+from .auth import login_required, require_project_access, ingest_access, hidden_refusal
+from ..public_ids import parse_ref
 from ..actor import batch_token_limits, is_batch_request
 from ..audit import audit, capped
 
@@ -45,10 +46,19 @@ def find_batch(batch_id):
     batch_id = int(batch_id)
   if isinstance(batch_id, int) and not isinstance(batch_id, bool):
     try:
-      return Batch.query.filter(Batch.id == batch_id).one(), None
+      batch = Batch.query.filter(Batch.id == batch_id).one()
     except NoResultFound:
-      pass
-  return None, (jsonify({"error": f"Batch {batch_id} not found"}), 404)
+      batch = None
+    # who can't see its project gets the same answer as for batches that don't exist
+    if batch is not None and not (refused := hidden_refusal(batch.ci_commit.project_id, batch_not_found(batch_id))):
+      return batch, None
+    if batch is not None:
+      return None, refused
+  return None, batch_not_found(batch_id)
+
+
+def batch_not_found(batch_id):
+  return jsonify({"error": f"There is no batch {batch_id}, or you can't see it.", "reason": "not_found"}), 404
 
 
 @app.route('/api/v1/batch', methods=['POST'])
@@ -311,12 +321,17 @@ def redo_batch():
   only_deleted = data.get('only_deleted', False)
   try:
     # the web application sends the runs users see, e.g. those matching a filter
-    output_ids = {int(id) for id in data['output_ids']} if data.get('output_ids') is not None else None
+    # their integer or public ids (backend/public_ids.py)
+    refs = [parse_ref(id) for id in data['output_ids']] if data.get('output_ids') is not None else None
+    if refs is not None and None in refs:
+      raise ValueError
+    output_ids = {value for _, value in refs} if refs is not None else None
   except (TypeError, ValueError):
-    return jsonify({"error": "output_ids must be a list of output IDs"}), 400
+    return jsonify({"error": "output_ids must be a list of run ids"}), 400
   outputs = [
     o for o in batch.outputs
-    if (not only_failed or o.is_failed) and (not only_deleted or o.deleted) and (output_ids is None or o.id in output_ids)
+    if (not only_failed or o.is_failed) and (not only_deleted or o.deleted)
+    and (output_ids is None or o.id in output_ids or (o.public_id is not None and o.public_id in output_ids))
   ]
   selection = {"only_failed": bool(only_failed), "only_deleted": bool(only_deleted), "selected": output_ids is not None}
   return redo_response(batch, outputs, g.user, selection=selection)

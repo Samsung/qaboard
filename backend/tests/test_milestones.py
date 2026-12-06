@@ -204,7 +204,8 @@ def test_links_need_access_to_the_project(api, dummy_app):
   with_milestone(api, make_milestone(shared=False, user_id=1))
   assert call(dummy_app, api.read_milestone, 1).status_code == 200
   api.is_authorized_user.return_value = False
-  assert call(dummy_app, api.read_milestone, 1).status_code == 403
+  # the same answer as milestones that don't exist: ids are sequential
+  assert call(dummy_app, api.read_milestone, 1).status_code == 404
 
 
 def test_saving_needs_a_login(api, dummy_app):
