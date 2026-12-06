@@ -47,6 +47,8 @@ ACTIONS = {
   'auth.login_failed': Action("Failed to sign in", 'sign_in'),
   'auth.logout': Action("Signed out", 'sign_in'),
   'auth.signup': Action("Signed up", 'sign_in'),
+  'auth.email_verify': Action("Confirmed their email", 'sign_in'),
+  'auth.email_verify_resend': Action("Asked for the link to confirm their email again", 'sign_in'),
   'session.revoke': Action("Signed out a session", 'sign_in'),
   'session.revoke_all': Action("Signed out all sessions", 'sign_in'),
   'identity.link': Action("Linked a sign-in identity", 'sign_in'),

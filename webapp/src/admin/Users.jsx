@@ -16,6 +16,9 @@ import { CreateUserDialog } from "./CreateUserDialog";
 export const UserTags = ({ user }) => <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 4 }}>
   {user.status === 'disabled' && <Tag minimal intent={Intent.DANGER}>Disabled</Tag>}
   {user.status === 'pending' && <Tag minimal intent={Intent.WARNING}>Pending</Tag>}
+  {user.status === 'unverified' && <Tooltip content="Signed up, but didn't confirm their email yet: they can't sign in." hoverOpenDelay={300}>
+    <Tag minimal>Email not confirmed</Tag>
+  </Tooltip>}
   {user.is_admin && <Tooltip content={user.is_admin_from_env ? "Admin from the server's environment (QABOARD_ADMINS)" : "Admin"} hoverOpenDelay={300}>
     <AdminTag from_env={user.is_admin_from_env}/>
   </Tooltip>}
@@ -27,6 +30,7 @@ const status_options = [
   { value: 'active', label: 'Active' },
   { value: 'pending', label: 'Pending' },
   { value: 'disabled', label: 'Disabled' },
+  { value: 'unverified', label: 'Email not confirmed' },
 ];
 
 const readFilters = search => {

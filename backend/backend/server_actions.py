@@ -123,6 +123,7 @@ NOT_GATED = {
   'buckets.py:check': "checks a bucket its owners connect, with URLs the server signed (hosts are checked in buckets.py)",
   'notifications/events.py:send_telegram': "the notifications admins configure (notifications.rules), to Telegram's API",
   'notifications/events.py:send_webhook': "the notifications admins configure (notifications.rules), to the webhooks they set",
+  'sign_in/captcha.py:verify': "checks sign-ups' captcha answers with the provider admins set (auth.captcha)",
   'sign_in/doctor.py:check_github': "checks a sign-in provider the admins added",
   'sign_in/doctor.py:redirect_uri_accepted': "checks a sign-in provider the admins added",
   'sign_in/github.py:get': "reads the profile of who signs in, from the provider the admins added",

@@ -1,0 +1,168 @@
+/**
+ * Local sign-up: the email to confirm (auth.signup_verify_email), the captcha (auth.captcha), and /verify-email.
+ * Run with: cd webapp && npm test -- signUp
+ */
+import { act, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
+
+import { history } from '../../router';
+import { LoginPage } from '../LoginPage';
+import { VerifyEmailPage } from '../VerifyEmailPage';
+import { renderWithProviders } from '../../test-utils';
+
+const json = (data, status = 200) => Promise.resolve(new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } }));
+const anonymous_me = { is_authenticated: false, is_anonymous: true, is_active: false };
+const local = { id: 'local', type: 'local', kind: 'password', name: 'QA-Board account', recommended: false, start_url: null };
+const options = signup => ({ providers: [local], password_form: true, local_signup: true, auto_redirect: false, signup });
+
+const mockApi = routes => vi.spyOn(globalThis, 'fetch').mockImplementation((url, init = {}) => {
+  const { pathname } = new URL(url, 'http://localhost');
+  const answer = routes[`${init.method ?? 'GET'} ${pathname}`];
+  if (!answer) return json({});
+  const [data, status] = typeof answer === 'function' ? answer(url, init) : [answer, 200];
+  return json(data, status);
+});
+
+const render = (Page, url) => {
+  act(() => history.replace(url));
+  return renderWithProviders(<HistoryRouter history={history}><Page/></HistoryRouter>, { siteConfig: {} });
+};
+
+const openSignUp = async () => {
+  fireEvent.click(await screen.findByRole('button', { name: 'Create one' }));
+  return within(screen.getByRole('form', { name: 'Create an account' }));
+};
+const fill = (form, values) => {
+  for (const [label, value] of Object.entries(values))
+    fireEvent.change(form.getByLabelText(label, { exact: false }), { target: { value } });
+};
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  delete window.turnstile;
+});
+
+
+describe('sign-up', () => {
+  it('signs in right away when emails are not confirmed', async () => {
+    const fetch = mockApi({
+      'GET /api/v1/auth/providers': options({ verify_email: false, captcha: null }),
+      'GET /api/v1/user/me/': anonymous_me,
+      'POST /api/v1/user/signup/': { id: 1, user_name: 'alice', status: 'active' },
+      'POST /api/v1/user/auth/': { user_id: 1, user_name: 'alice', status: 'active' },
+    });
+    render(LoginPage, '/login');
+    const form = await openSignUp();
+    expect(form.getByLabelText(/^Email/)).not.toBeRequired();
+    fill(form, { 'User name': ' alice ', Password: 'pw' });
+    fireEvent.click(form.getByRole('button', { name: 'Create the account' }));
+    await waitFor(() => expect(fetch.mock.calls.some(([url]) => url === '/api/v1/user/auth/')).toBe(true));
+    const [, init] = fetch.mock.calls.find(([url]) => url === '/api/v1/user/signup/');
+    expect(init.body.get('user_name')).toBe('alice');
+    expect(init.body.has('captcha')).toBe(false);
+  });
+
+  it('asks for an email, then says to open the link, and sends it again', async () => {
+    const fetch = mockApi({
+      'GET /api/v1/auth/providers': options({ verify_email: true, captcha: null }),
+      'GET /api/v1/user/me/': anonymous_me,
+      'POST /api/v1/user/signup/': { id: 1, user_name: 'alice', email: 'alice@example.com', status: 'unverified' },
+      'POST /api/v1/user/verify-email/resend': { email: 'alice@example.com' },
+    });
+    render(LoginPage, '/login');
+    const form = await openSignUp();
+    expect(form.getByText('We send you a link to confirm it.')).toBeInTheDocument();
+    expect(form.getByLabelText('Email')).toBeRequired();
+    fill(form, { 'User name': 'alice', Email: 'alice@example.com', Password: 'pw' });
+    fireEvent.click(form.getByRole('button', { name: 'Create the account' }));
+    expect(await screen.findByText('Confirm your email')).toBeInTheDocument();
+    expect(screen.getByText('alice@example.com')).toBeInTheDocument();
+    // not signed in
+    expect(fetch.mock.calls.some(([url]) => url === '/api/v1/user/auth/')).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Send the link again' }));
+    expect(await screen.findByText(/We sent it again/)).toBeInTheDocument();
+    const [, init] = fetch.mock.calls.find(([url]) => url === '/api/v1/user/verify-email/resend');
+    expect(JSON.parse(init.body)).toEqual({ username: 'alice', password: 'pw' });
+  });
+
+  it('shows the captcha, sends its answer, and a new one after an error', async () => {
+    let widgets = 0;
+    window.turnstile = { render: vi.fn((element, { callback }) => { widgets += 1; callback(`answer-${widgets}`); }) };
+    let tries = 0;
+    const fetch = mockApi({
+      'GET /api/v1/auth/providers': options({ verify_email: false, captcha: { provider: 'turnstile', site_key: 'site-key', script: 'https://challenges.cloudflare.com/turnstile/v0/api.js' } }),
+      'GET /api/v1/user/me/': anonymous_me,
+      'POST /api/v1/user/signup/': () => (tries += 1) === 1
+        ? [{ error: 'This user name is already taken' }, 409]
+        : [{ id: 1, user_name: 'alice2', status: 'active' }, 200],
+      'POST /api/v1/user/auth/': { user_id: 1, user_name: 'alice2', status: 'active' },
+    });
+    render(LoginPage, '/login');
+    const form = await openSignUp();
+    await waitFor(() => expect(window.turnstile.render).toHaveBeenCalledWith(form.getByTestId('captcha'), expect.objectContaining({ sitekey: 'site-key' })));
+    fill(form, { 'User name': 'alice', Password: 'pw' });
+    fireEvent.click(form.getByRole('button', { name: 'Create the account' }));
+    expect(await screen.findByText('This user name is already taken')).toBeInTheDocument();
+    // answers are good once
+    await waitFor(() => expect(window.turnstile.render).toHaveBeenCalledTimes(2));
+    fill(form, { 'User name': 'alice2' });
+    fireEvent.click(form.getByRole('button', { name: 'Create the account' }));
+    await waitFor(() => expect(fetch.mock.calls.some(([url]) => url === '/api/v1/user/auth/')).toBe(true));
+    const answers = fetch.mock.calls.filter(([url]) => url === '/api/v1/user/signup/').map(([, init]) => init.body.get('captcha'));
+    expect(answers).toEqual(['answer-1', 'answer-2']);
+  });
+});
+
+
+describe('signing in before confirming the email', () => {
+  it('says where the link went, and sends it again', async () => {
+    const fetch = mockApi({
+      'GET /api/v1/auth/providers': options({ verify_email: true, captcha: null }),
+      'GET /api/v1/user/me/': anonymous_me,
+      'POST /api/v1/user/auth/': () => [{ error: 'Confirm your email first: open the link we emailed you.', reason: 'email_unverified', email: 'alice@example.com' }, 403],
+      'POST /api/v1/user/verify-email/resend': () => [{ error: 'We just sent it: check your spam folder, or try again in a few minutes.', reason: 'rate_limited' }, 429],
+    });
+    render(LoginPage, '/login');
+    const form = within(await screen.findByRole('form', { name: 'Sign in with a user name and password' }));
+    fill(form, { 'User name': 'alice', Password: 'pw' });
+    fireEvent.click(form.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByText('Confirm your email')).toBeInTheDocument();
+    expect(screen.getByText('alice@example.com')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Send the link again' }));
+    expect(await screen.findByText(/We just sent it/)).toBeInTheDocument();
+    const [, init] = fetch.mock.calls.find(([url]) => url === '/api/v1/user/verify-email/resend');
+    expect(JSON.parse(init.body)).toEqual({ username: 'alice', password: 'pw' });
+  });
+});
+
+
+describe('/verify-email', () => {
+  it('confirms the email with the token, then offers to sign in', async () => {
+    const fetch = mockApi({ 'POST /api/v1/user/verify-email': { user_name: 'alice', status: 'active' } });
+    render(VerifyEmailPage, '/verify-email?token=abc.def');
+    expect(await screen.findByText('Your email is confirmed')).toBeInTheDocument();
+    expect(screen.getByText('alice')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
+    const [, init] = fetch.mock.calls.find(([url]) => url === '/api/v1/user/verify-email');
+    expect(JSON.parse(init.body)).toEqual({ token: 'abc.def' });
+  });
+
+  it('says when an admin still needs to approve the account', async () => {
+    mockApi({ 'POST /api/v1/user/verify-email': { user_name: 'alice', status: 'pending' } });
+    render(VerifyEmailPage, '/verify-email?token=abc.def');
+    expect(await screen.findByText(/An admin still needs to approve your account/)).toBeInTheDocument();
+  });
+
+  it("says why the link doesn't work", async () => {
+    mockApi({ 'POST /api/v1/user/verify-email': () => [{ error: 'This link expired: sign in with your user name and password to get a new one.', reason: 'link_expired' }, 400] });
+    render(VerifyEmailPage, '/verify-email?token=abc.def');
+    expect(await screen.findByText(/This link expired/)).toBeInTheDocument();
+  });
+
+  it('says when the link has no token', async () => {
+    const fetch = mockApi({});
+    render(VerifyEmailPage, '/verify-email');
+    expect(await screen.findByText(/This link has no token/)).toBeInTheDocument();
+    expect(fetch).not.toHaveBeenCalledWith('/api/v1/user/verify-email', expect.anything());
+  });
+});

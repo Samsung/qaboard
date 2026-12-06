@@ -111,8 +111,8 @@ account, the provider's `match_users` decides:
   the user names are the same people. Set the claim with the directory's user names, e.g.
   `QABOARD_OIDC_USERNAME_CLAIM=samaccountname`.
 - `email`: the account with the same email, if the IdP says it's verified (`email_verified`) and the account's email
-  is verified too: a directory account, or one with a sign-in method that verified it. Not a local account: anyone can
-  sign up with someone else's email.
+  is verified too: a directory account, one with a sign-in method that verified it, or a local account whose owner
+  [confirmed it](#local-sign-up). Not other local accounts: anyone can sign up with someone else's email.
 
 With LDAP and its service account (`QABOARD_LDAP_BIND_DN`), SSO sign-ins matched by user name also refresh the user's
 directory attributes, which the rules of `QABOARD_LOGIN_RESTRICTED_YAML` can use.
@@ -141,8 +141,8 @@ from GitHub's API during the sign-in, and keeps no token.
   tenants, anyone picks their user name. So their accounts are never matched by user name, and SAML or a provider
   matching by user name never signs in to an account they created. Their `qa` usage before signing in isn't counted
   as theirs.
-- **Matching by email** only finds accounts whose email is verified: directory accounts, or accounts with a sign-in
-  method that verified it. Not local accounts: anyone can sign up with someone else's email.
+- **Matching by email** only finds accounts whose email is verified: directory accounts, accounts with a sign-in
+  method that verified it, or local accounts that [confirmed it](#local-sign-up).
 - **Self-hosted GitHub and GitLab, and Microsoft with your tenant**, can match by user name. With Microsoft, guests
   of your tenant sign in too, with their own home user names: prefer matching by email.
 - **Who gets in**: anyone with an account there can reach the sign-in. Restrict it with the Google Workspace domain,
@@ -197,8 +197,8 @@ downloads a picture URL again at most once a day.
 `auth.access_policy`, in **Admin → Settings**:
 - `open` (the default): anyone a sign-in method accepts gets an account.
 - `domains`: users whose verified email is in `auth.allowed_email_domains` (e.g. `example.com`) get one. The others
-  wait for an admin. Verified emails are those of LDAP and SAML, and those single sign-on says are verified
-  (`email_verified`): not the emails of local sign-up.
+  wait for an admin. Verified emails are those of LDAP and SAML, those single sign-on says are verified
+  (`email_verified`), and those local sign-ups [confirmed](#local-sign-up): not the other local accounts'.
 - `approval`: everyone waits for an admin.
 
 Users who wait can sign in, and see a page saying so, where they write why they need access. Admins get an email
@@ -207,6 +207,35 @@ rule: change it there to tell a Slack, Teams or Mattermost channel, or Telegram.
 **Admin → Users**; users get an email either way.
 
 The policy applies to new accounts. To stop someone who already has one, disable them in **Admin → Users**.
+
+## Local sign-up
+With `auth.local_signup` on, anyone can create an account with **Create one** on the sign-in page. Two settings, in
+**Admin → Sign-in**, keep it for people:
+
+- **Confirm their email** (`auth.signup_verify_email`, `QABOARD_SIGNUP_VERIFY_EMAIL`): sign-up asks for an email and
+  sends a link to confirm it. The account can't sign in before; once confirmed, it gets what
+  [the access policy](#decide-who-gets-an-account) gives a verified email. It's on by default when QA-Board
+  [sends emails](/docs/deploy#emails) and `QABOARD_URL` is set: the link uses it, never the address of the request.
+  The link works for 2 days, and users who lost it get a new one when they sign in. Accounts never confirmed give
+  their user name and email back to the next sign-up once their link expired, and LDAP, SAML or single sign-on
+  matching by user name takes the name from them. Admins see them in **Admin → Users** (*Email not confirmed*), and
+  can activate them.
+- **A captcha** (`auth.captcha`): `turnstile` (Cloudflare), `hcaptcha` or `recaptcha` (v2 checkbox), with the site key
+  and secret key the provider gives you. With Cloudflare Turnstile, add a widget for your server's hostname in the
+  Cloudflare dashboard, then:
+
+  ```bash
+  QABOARD_CAPTCHA=turnstile
+  QABOARD_CAPTCHA_SITE_KEY=0x4AAAAAAA...
+  QABOARD_CAPTCHA_SECRET_KEY=0x4AAAAAAA...   # a secret: also in Admin → Settings, stored encrypted
+  ```
+
+  The backend checks each answer with the provider: it must reach it (`challenges.cloudflare.com`,
+  `api.hcaptcha.com` or `www.google.com`, through `HTTPS_PROXY` if you have one). When it can't, sign-ups are
+  refused until it can. Without both keys, there's no captcha, and **Admin → Overview** says so.
+
+Admins still create accounts in **Admin → Users → New user**, without either. Turn `auth.local_signup` off if only
+they should.
 
 ## Sessions
 Browser sessions are stored on the server:
@@ -233,7 +262,7 @@ servers often accept them as anonymous binds.
 
 ## Rate limits and proxies
 QA-Board's nginx allows 30 sign-in attempts per minute per client, with bursts: sign-in, sign-up, `qa auth login`
-codes and SSO redirects. Beyond, it answers 429. It counts by the address it sees: behind a load balancer or an
+codes, the links that confirm emails and SSO redirects. Beyond, it answers 429. It counts by the address it sees: behind a load balancer or an
 ingress, that's the proxy's, so all users share the limit.
 
 The audit log records users' IPs. If there are proxies in front of QA-Board's nginx (a Kubernetes ingress, a load

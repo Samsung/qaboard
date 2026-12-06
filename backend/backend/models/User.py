@@ -18,6 +18,10 @@ class User(Base, UserMixin):
   user_name = Column(String(), unique=True)
   full_name = Column(String(), unique=False)
   email = Column(String(), unique=True)
+  # local sign-ups: the email they confirmed by opening the link we sent (backend/sign_in/email_verification.py).
+  # Trusted only while it's still `email`. When we last sent that link.
+  verified_email = Column(String(), nullable=True)
+  email_verification_sent_at = Column(DateTime(), nullable=True)
 
   password = Column(String())
   tokens = relationship("Token", back_populates="user", foreign_keys="Token.user_id")
@@ -31,7 +35,8 @@ class User(Base, UserMixin):
   # owner_id is the project). Its tokens can't reach outside of its project. None for people.
   owner_type = Column(String(), nullable=True)
   owner_id = Column(String(), nullable=True, index=True)
-  # active, pending (waiting for an admin), disabled (can't sign in, their tokens stop working)
+  # active, pending (waiting for an admin), disabled (can't sign in, their tokens stop working), unverified (local
+  # sign-ups that didn't confirm their email yet: can't sign in, sign_in/email_verification.py)
   status = Column(String(), nullable=False, default='active', server_default='active')
   # admins from $QABOARD_ADMINS are admins whatever this says, see backend/admins.py
   is_admin = Column(Boolean(), nullable=False, default=False, server_default='false')
@@ -62,8 +67,8 @@ class User(Base, UserMixin):
 
   @property
   def is_active(self):
-    # flask-login: disabled users can't log in
-    return self.status != 'disabled'
+    # flask-login: disabled users can't log in, nor sign-ups that didn't confirm their email
+    return self.status not in ('disabled', 'unverified')
 
   @property
   def is_authenticated(self):

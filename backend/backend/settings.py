@@ -385,6 +385,27 @@ DEFINITIONS = {
     label="Local sign-up", group='sign_in',
     default_text="On when QABOARD_LOGIN_TYPE is LOCAL, off with LDAP or SAML.",
   ),
+  'auth.signup_verify_email': Definition(
+    "Local sign-up asks for an email and sends a link to confirm it: the account can't sign in before. Confirmed emails count like a directory's: for auth.access_policy \"domains\", QABOARD_ADMINS and groups. Needs an SMTP server.",
+    lambda: bool(setting('email.smtp_host') and os.environ.get('QABOARD_URL')), bool, env='QABOARD_SIGNUP_VERIFY_EMAIL', parse_env=env_flag,
+    label="Confirm the emails of sign-ups", group='sign_in', docs="/docs/backend-admin/sign-in#local-sign-up",
+    default_text="On when an SMTP server is set (Email) and QABOARD_URL too: links in emails need it.",
+  ),
+  'auth.captcha': Definition(
+    "A captcha on the sign-up form: \"off\", \"turnstile\" (Cloudflare), \"hcaptcha\" or \"recaptcha\" (Google's v2 checkbox). Needs the site's keys below, from the provider.",
+    'off', str, env='QABOARD_CAPTCHA', choices=('off', 'turnstile', 'hcaptcha', 'recaptcha'),
+    label="Captcha on sign-up", group='sign_in', docs="/docs/backend-admin/sign-in#captcha",
+  ),
+  'auth.captcha_site_key': Definition(
+    "The captcha's site key (public: the sign-up page shows it).",
+    None, str, env='QABOARD_CAPTCHA_SITE_KEY', nullable=True,
+    label="Captcha site key", group='sign_in',
+  ),
+  'auth.captcha_secret_key': Definition(
+    "The captcha's secret key, that QA-Board checks the answers with.",
+    None, str, env='QABOARD_CAPTCHA_SECRET_KEY', nullable=True, secret=True,
+    label="Captcha secret key", group='sign_in',
+  ),
   'auth.provider_order': Definition(
     "The order of the sign-in methods on the sign-in page, by id (e.g. sso, keycloak, ldap, local). Admin → Sign-in sets it with its arrows. Methods not listed come after, in their default order.",
     [], list, env='QABOARD_SIGN_IN_ORDER', parse_env=env_list,

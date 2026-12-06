@@ -53,6 +53,8 @@ export const app_paths = {
   login: "/login",
   // a new server's first admin (see login/SetupPage.jsx)
   setup: "/setup",
+  // the link we email local sign-ups to confirm their email (see login/VerifyEmailPage.jsx)
+  verify_email: "/verify-email",
   // where `qa auth login` sends users to approve the login
   device: "/device",
   // where apps (MCP clients) send users to allow them to use QA-Board (QA-Board's OAuth authorization endpoint)

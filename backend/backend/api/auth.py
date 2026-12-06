@@ -29,6 +29,8 @@ from ..admins import is_admin
 from ..actor import unauthenticated
 from ..sign_in import sessions, identities
 from ..sign_in.accounts import finish as finish_sign_in, new_user_status
+from ..sign_in import email_verification, captcha
+from ..sign_in.email_verification import UNVERIFIED, discard_unconfirmed
 from ..sign_in.profiles import avatar_url, public as public_profile
 from .. import tokens as tokens_lib
 from ..access import can, authorize, regained, groups_hint
@@ -107,17 +109,40 @@ not_authorized_error = "The user is not authorized, please contact QA-Board admi
 
 @app.route('/api/v1/user/signup/', methods=['POST'])
 def signup():
+  """
+  Local accounts (auth.local_signup). With auth.captcha, the form sends the widget's answer as `captcha`. With
+  auth.signup_verify_email, the email is required, the account is `unverified` and we email a link to confirm it
+  (backend/sign_in/email_verification.py): it signs in once confirmed.
+  """
   from ..first_admin import setup_open
+  from ..audit import client_ip
+  from ..notifications.mail import is_email
   if setup_open():
     return jsonify({"error": "QA-Board isn't set up yet: its first account is the admin's, created on the setup page.", "reason": "setup_required"}), 403
   if not setting('auth.local_signup'):
     return jsonify({"error": "Signing up is disabled on this server: sign in with your usual account, or ask an admin.", "reason": "signup_disabled"}), 403
-  user_name = request.form.get('user_name')
+  verify_email = email_verification.required()
+  if verify_email and email_verification.unavailable_reason():
+    logger.warning("Sign-ups must confirm their email, but %s", email_verification.unavailable_reason())
+    return jsonify({"error": "Signing up is unavailable: this server can't send the email that confirms your address. Ask an admin.", "reason": "signup_unavailable"}), 503
+  user_name = (request.form.get('user_name') or '').strip()
+  email = (request.form.get('email') or '').strip() or None
   if not user_name or not request.form.get('password'):
     return jsonify({"error": "Both user_name and password are required"}), 400
   # service accounts are named like ci[bot] or group/repo/ci[bot] (backend/service_accounts.py)
   if any(c in user_name for c in '[]/'):
     return jsonify({"error": "User names can't have [, ] or /."}), 400
+  if verify_email and not email:
+    return jsonify({"error": "Enter your email: we send you a link to confirm it.", "reason": "email_required"}), 400
+  if email and not is_email(email):
+    return jsonify({"error": "This email doesn't look valid.", "reason": "email_invalid"}), 400
+  # before looking at the name: bots don't learn which are taken
+  try:
+    captcha.verify(request.form.get('captcha'), client_ip())
+  except captcha.CaptchaError as e:
+    return jsonify({"error": e.message, "reason": e.reason}), 503 if e.reason == 'captcha_unavailable' else 400
+  # the names and emails of sign-ups that never confirmed them, once their link expired
+  email_verification.release_stale(user_name, email)
   # "ALICE" next to "alice" would be confusing, and look like an admin from $QABOARD_ADMINS
   from ..search import escape_like
   if User.query.filter(User.user_name.ilike(escape_like(user_name), escape='\\')).first():
@@ -129,12 +154,13 @@ def signup():
   # Never log or return the form or the exception: they contain the password, its hash, or the SQL query
   try:
     user = create_user({
-      "email": request.form.get('email'),
+      "email": email,
       "user_name": user_name,
       "full_name": request.form.get('full_name'),
       "password": request.form.get('password'),
       "login_type": "LOCAL",
       "data": {},
+      **({"status": UNVERIFIED} if verify_email else {}),
     })
   except Exception as e:
     db_session.rollback()
@@ -142,7 +168,9 @@ def signup():
     if type(e).__name__ == "IntegrityError": # sqlalchemy.exc, e.g. the email is already used
       return jsonify({"error": "This user name or email is already used"}), 409
     return jsonify({"error": "Could not create the user"}), 500
-  audit('auth.signup', 'user', user.id, user.user_name, user=user)
+  audit('auth.signup', 'user', user.id, user.user_name, user=user, meta={"verify_email": True} if verify_email else None)
+  if verify_email:
+    email_verification.send(user)
   db_session.commit()
   return jsonify({
     "id": user.id,
@@ -150,7 +178,47 @@ def signup():
     "user_name": user.user_name,
     "full_name": user.full_name,
     "login_type": user.login_type,
+    "status": user.status,
   })
+
+
+@app.route('/api/v1/user/verify-email', methods=['POST'])
+@app.route('/api/v1/user/verify-email/', methods=['POST'])
+def verify_email():
+  """{token}, from the link we emailed (/verify-email?token=...) => {user_name, status}. Doesn't sign in."""
+  body = request.get_json(silent=True) or {}
+  try:
+    user, changed = email_verification.confirm(body.get('token') if isinstance(body.get('token'), str) else '')
+  except email_verification.VerificationError as e:
+    return jsonify({"error": e.message, "reason": e.reason}), 400
+  if changed:
+    audit('auth.email_verify', 'user', user.id, user.user_name, user=user, meta={"email": user.email, "status": user.status})
+  db_session.commit()
+  return jsonify({"user_name": user.user_name, "status": user.status})
+
+
+@app.route('/api/v1/user/verify-email/resend', methods=['POST'])
+@app.route('/api/v1/user/verify-email/resend/', methods=['POST'])
+def resend_verification_email():
+  """
+  {username, password}: the sign-in form asks for the link again, for accounts that didn't confirm their email. Only
+  with the password, so that nobody learns which accounts exist or sends emails to others; at most every few minutes.
+  """
+  body = request.get_json(silent=True) or {}
+  username, password = body.get('username'), body.get('password')
+  user = User.query.filter_by(user_name=username).one_or_none() if isinstance(username, str) and username else None
+  if user is None or user.kind == 'service' or not user.password or not isinstance(password, str) or not check_password_hash(user.password, password):
+    return jsonify({"error": LOGIN_ERRORS["invalid-password"], "reason": "invalid_credentials"}), 403
+  if user.status != UNVERIFIED:
+    return jsonify({"error": "This account's email is already confirmed: sign in.", "reason": "already_verified"}), 409
+  if email_verification.unavailable_reason():
+    return jsonify({"error": "This server can't send emails right now. Ask an admin.", "reason": "signup_unavailable"}), 503
+  if not email_verification.can_resend(user):
+    return jsonify({"error": "We just sent it: check your spam folder, or try again in a few minutes.", "reason": "rate_limited"}), 429
+  email_verification.send(user)
+  audit('auth.email_verify_resend', 'user', user.id, user.user_name, user=user)
+  db_session.commit()
+  return jsonify({"email": user.email})
 
 
 # What users see when they can't sign in. We don't say whether the user name exists.
@@ -160,6 +228,7 @@ LOGIN_ERRORS = {
   "disabled": "This account is disabled. Ask a QA-Board admin if you need it back.",
   "pending": "This account is waiting for an admin's approval.",
   "unlinked": "This sign-in method was unlinked from this account: sign in another way, or ask a QA-Board admin.",
+  "unverified": "Confirm your email first: open the link we emailed you.",
 }
 
 @app.route('/api/v1/user/auth/', methods=['POST'])
@@ -177,7 +246,7 @@ def auth_post():
     # service accounts only use tokens
     if user is None or user.kind == 'service':
       user_info = {"login_success": False, "error": "invalid-username"}
-    elif user.status == 'disabled':
+    elif user.status in ('disabled', UNVERIFIED):
       user_info = {"login_success": False, "error": user.status}
     elif identities.is_unlinked(user, sign_in_provider(user)):
       user_info = {"login_success": False, "error": "unlinked"}
@@ -190,13 +259,17 @@ def auth_post():
     db_session.commit()
     if error in ("disabled", "pending"):
       reason = f"user_{error}"
+    elif error == UNVERIFIED:
+      # only once the password is right: the form offers to send the link again
+      reason = "email_unverified"
     elif error == "unlinked":
       reason = "unlinked"
     elif error in LOGIN_ERRORS or not error:
       reason = "invalid_credentials"
     else:
       reason = "not_allowed"
-    return jsonify({"error": LOGIN_ERRORS.get(error) or error or LOGIN_ERRORS["invalid-password"], "reason": reason}), 403
+    return jsonify({"error": LOGIN_ERRORS.get(error) or error or LOGIN_ERRORS["invalid-password"], "reason": reason,
+                    **({"email": user.email} if error == UNVERIFIED and user is not None else {})}), 403
 
   finish_sign_in(user, sign_in_provider(user))
   logger.info("Signed in: %s", username)
@@ -519,15 +592,17 @@ def create_user(info):
     data=info["data"],
     # werkzeug's default (scrypt). Older hashes are upgraded when their users sign in: upgrade_password_hash
     password=generate_password_hash(info["password"]) if "password" in info else None,
-    # active, or waiting for an admin (auth.access_policy)
-    status=new_user_status(info.get("email"), verified=info["login_type"] != "LOCAL"),
+    # active, or waiting for an admin (auth.access_policy). Sign-ups confirming their email: unverified until they do.
+    status=info.get("status") or new_user_status(info.get("email"), verified=info["login_type"] != "LOCAL"),
   )
   db_session.add(user)
   db_session.flush()
   apply_profile(user, info)
-  # the `qa` commands they ran before signing in, as this name, are theirs (backend/usage.py)
-  from ..usage import claim_events
-  claim_events(user)
+  # the `qa` commands they ran before signing in, as this name, are theirs (backend/usage.py). Once they confirmed
+  # their email for sign-ups that must: anyone can sign up with any free name
+  if user.status != UNVERIFIED:
+    from ..usage import claim_events
+    claim_events(user)
   db_session.commit()
   logger.info("Created the user %s%s", user.user_name, " (waiting for an admin)" if user.status == 'pending' else "")
   return user
@@ -634,8 +709,12 @@ def is_authorized_user(user_info: dict, project=None):
 def auth(username, password):
   user = User.query.filter_by(user_name=username).first() # if this returns a user, then the user_name already exists in database
   # FIXME: check we render the error field in JS, not invalid_password=True..
-  if login_type == "LDAP" and (not user or (user.login_type == 'LDAP')):
+  # sign-ups that never confirmed their email don't keep a directory user out (email_verification.discard_unconfirmed)
+  if login_type == "LDAP" and (not user or user.login_type == 'LDAP'):
     return auth_ldap(username, password)
+  if login_type == "LDAP" and user.status == UNVERIFIED:
+    info = auth_ldap(username, password)
+    return auth_local(username, password) if info.get("error") == "invalid-username" else info
   # elif login_type == "SAML" and (not user or (user.login_type == 'SAML')):
   #   return auth_sso(username, password)
   else:
@@ -826,7 +905,7 @@ def auth_ldap(user_name, password):
       session.clear()
       # return user_info
     else:
-      user = User.query.filter_by(user_name=user_name).one_or_none()
+      user = discard_unconfirmed(User.query.filter_by(user_name=user_name).one_or_none())
       if user:
         user = update_user(user, user_info)
       else:
@@ -905,7 +984,7 @@ def saml_auth():
                 session.clear()
                 return " ".join(errors), 403
 
-            user = User.query.filter_by(user_name=user_info.get("user_name")).one_or_none()
+            user = discard_unconfirmed(User.query.filter_by(user_name=user_info.get("user_name")).one_or_none())
             # a name chosen at a public provider (GitHub, Google...) by whoever signed in first isn't this person's
             from ..sign_in.presets import public_account
             if user is not None and public_account(user):
