@@ -543,7 +543,7 @@ export const InputGrid = ({
             </div>
             <div className="qa-input-caption">
               <span className="qa-input-name">{name}</span>
-              <span className={`qa-input-meta ${Classes.TEXT_MUTED}`}>{meta(input)}</span>
+              <span className={`qa-input-meta ${Classes.TEXT_MUTED}`} title={full_path(input)}>{meta(input)}</span>
             </div>
           </div>;
         })}

@@ -43,7 +43,7 @@ from collections.abc import Callable, Mapping, Sequence
 
 from . import attempts, heartbeat, input_previews, local_changes
 from .conventions import run_dir_in_commit, slugify, get_settings, RUN_DIR_VARIABLE, UPLOAD_FIX, UPLOAD_REFUSALS, ci_project
-from .credentials import default_server
+from .credentials import default_server, may_send_to
 from .metrics import DEFINITIONS_FILE, clean_definition, declared_metrics, read_definitions_file, split_metrics, with_default_direction
 from .payloads import results_payload, serialize_path
 from .http_client import FINAL_RETRY_DELAYS
@@ -425,7 +425,8 @@ def plan_run(input: str | None = None, *, configs: Sequence[Any] | None = None, 
   # why the run stays here, when nobody asked for it: said once per process (start_run)
   local_because: str | None = None
   if share is None:
-    share = not offline and can_share and (setup.is_ci or server_source is not None)
+    # never to a server you didn't configure or sign in to (credentials.may_send_to)
+    share = not offline and can_share and (setup.is_ci or server_source is not None) and may_send_to(server_url)
     if not share and not offline:
       local_because = 'no_server' if can_share else 'no_storage'
   elif share and not can_share:

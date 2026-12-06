@@ -140,7 +140,7 @@ const App = ({ persist = true }) => {
 
 // A new server, without accounts: its first admin comes first (login/SetupPage.jsx). Not from the sign-in page, that
 // says so itself, nor from `qa auth login`'s page.
-const setup_exempt = ['/setup', '/login', '/device'];
+const setup_exempt = ['/setup', '/login', '/device', '/verify-email'];
 
 const SetupRedirect = () => {
   useEffect(() => { history.replace('/setup'); }, []);

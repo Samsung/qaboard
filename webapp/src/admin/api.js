@@ -190,6 +190,8 @@ export const importSettingFromEnv = async (queryClient, key) => {
 };
 
 // => {sent, to, server, sender}, or throws with what the SMTP server answered
+// a rule as the settings send it: secrets `true` are the saved ones
+export const sendTestNotification = async rule => (await http.post('/api/v1/admin/notifications/test', { rule })).data;
 export const sendTestEmail = async to => (await http.post('/api/v1/admin/settings/test-email', { to: to || undefined })).data;
 
 // => {key_id, rotated: [labels], unreadable: [labels], status}

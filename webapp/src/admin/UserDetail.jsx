@@ -116,6 +116,10 @@ const Actions = ({ user, me }) => {
       <Button icon="tick" intent={Intent.PRIMARY} text="Approve" loading={busy === 'approve'} onClick={actions.approve}/>
       <Button icon="cross" intent={Intent.DANGER} variant="outlined" text="Deny" loading={busy === 'deny'} onClick={() => setConfirming('deny')}/>
     </>}
+    {/* local sign-ups that didn't open the link we emailed: admins vouch for them */}
+    {user.status === 'unverified' && <Tooltip content="They signed up but didn't confirm their email. Activating them lets them sign in; their email stays unconfirmed.">
+      <Button icon="tick" text="Activate" loading={busy === 'enable'} onClick={actions.enable}/>
+    </Tooltip>}
     {user.status === 'disabled'
       ? <Button icon="unlock" intent={Intent.SUCCESS} text="Enable" loading={busy === 'enable'} onClick={actions.enable}/>
       : user.status !== 'pending' && <Tooltip content="You can't disable yourself." disabled={!is_me}>

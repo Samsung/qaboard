@@ -1,0 +1,196 @@
+"""
+Confirming the emails of local sign-ups (`auth.signup_verify_email`).
+
+With it, sign-up asks for an email, creates the account with the status `unverified`, and emails a link to
+/verify-email?token=<token>. The account can't sign in until the link is opened: then `users.verified_email` holds the
+address, and the account gets the status the access policy gives a verified email (active, or pending for an admin).
+Confirmed emails count like a directory's (identities.verified_emails): for the `domains` access policy,
+$QABOARD_ADMINS and groups' email rules. Only while the account's email is still the one confirmed.
+
+- Tokens are signed with the server's SECRET_KEY (itsdangerous), for an account and its email, and expire after
+  LINK_MAX_AGE. They're not stored: opening a link again, once confirmed, changes nothing.
+- Links use QABOARD_URL, never the request's Host header: someone signing up with another person's email could have
+  the link sent to their own host, open it, and own a "verified" account with that email.
+- Users who lost the email sign in: with the right password, they're told to confirm their email and can ask for
+  the link again (`resend`), at most every RESEND_EVERY.
+- Accounts never confirmed don't keep their user name and email forever: a sign-up that wants them deletes them once
+  their link expired (`release_stale`). They never signed in: nothing else refers to them.
+"""
+import datetime
+import logging
+import os
+import threading
+from html import escape
+from typing import Optional
+
+from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
+
+from ..settings import setting
+from ..tokens import utcnow
+
+logger = logging.getLogger(__name__)
+
+
+UNVERIFIED = 'unverified'
+LINK_MAX_AGE = datetime.timedelta(days=2)
+RESEND_EVERY = datetime.timedelta(minutes=2)
+SALT = 'qaboard-email-verification'
+
+
+def public_url() -> Optional[str]:
+  return (os.environ.get('QABOARD_URL') or '').strip().rstrip('/') or None
+
+
+def unavailable_reason() -> Optional[str]:
+  """Why emails can't be confirmed, or None"""
+  from ..notifications.mail import email_enabled
+  if not email_enabled():
+    return "this server can't send emails (Admin → Settings → Email)"
+  if not public_url():
+    return "QABOARD_URL isn't set: links in emails need the server's address"
+  return None
+
+
+def required() -> bool:
+  """Whether local sign-ups must confirm their email"""
+  return bool(setting('auth.signup_verify_email'))
+
+
+def _serializer():
+  from backend import app
+  return URLSafeTimedSerializer(app.secret_key, salt=SALT)
+
+
+def make_token(user) -> str:
+  return _serializer().dumps({"u": user.id, "e": (user.email or '').lower()})
+
+
+def is_verified(user) -> bool:
+  """Whether the account's current email is the one confirmed"""
+  verified = getattr(user, 'verified_email', None)
+  return bool(verified and user.email and verified.lower() == user.email.lower())
+
+
+def link(user) -> str:
+  return f"{public_url()}/verify-email?token={make_token(user)}"
+
+
+def send(user):
+  """Emails the link, in the background. Saves when: the caller commits."""
+  from ..settings import app_name
+  user.email_verification_sent_at = utcnow()
+  url = link(user)
+  name = app_name()
+  hours = int(LINK_MAX_AGE.total_seconds() // 3600)
+  text = (f"Hi {user.full_name or user.user_name},\n\n"
+          f"Confirm your email to start using your {name} account ({user.user_name}):\n{url}\n\n"
+          f"The link works for {hours} hours. If you didn't create this account, ignore this email.")
+  html = (f"<p>Hi {escape(user.full_name or user.user_name)},</p>"
+          f"<p>Confirm your email to start using your {escape(name)} account (<strong>{escape(user.user_name)}</strong>):</p>"
+          f"<p><a href=\"{escape(url)}\">Confirm my email</a></p>"
+          f"<p>The link works for {hours} hours. If you didn't create this account, ignore this email.</p>")
+  deliver(user.email, f"{name}: confirm your email", html, text)
+
+
+def deliver(to, subject, html, text):
+  """In the background: SMTP servers can take seconds. Tests replace it."""
+  threading.Thread(target=_send, args=(to, subject, html, text), name='verify-email', daemon=True).start()
+
+
+def _send(to, subject, html, text):
+  from ..notifications.mail import send_email
+  try:
+    send_email(to, subject, html, text, headers={'X-QABoard-Notification': 'verify-email'})
+  except Exception as e:
+    logger.warning("Could not send the email to confirm %s: %s: %s", to, type(e).__name__, e)
+
+
+def can_resend(user, now=None) -> bool:
+  sent = getattr(user, 'email_verification_sent_at', None)
+  return sent is None or (now or utcnow()) - sent >= RESEND_EVERY
+
+
+class VerificationError(Exception):
+  def __init__(self, reason: str, message: str):
+    super().__init__(message)
+    self.reason = reason
+    self.message = message
+
+
+def confirm(token: str):
+  """
+  The account whose email the token confirms, now confirmed, with the status the access policy gives it. Raises
+  VerificationError. Doesn't commit.
+  """
+  from backend import db_session
+  from ..models import User
+  from .access import initial_status
+  try:
+    data = _serializer().loads(token or '', max_age=int(LINK_MAX_AGE.total_seconds()))
+  except SignatureExpired:
+    raise VerificationError('link_expired', "This link expired: sign in with your user name and password to get a new one.")
+  except BadSignature:
+    raise VerificationError('link_invalid', "This link isn't valid: copy the whole link from the email, or sign in to get a new one.")
+  user = db_session.get(User, data.get('u')) if isinstance(data, dict) and isinstance(data.get('u'), int) else None
+  if user is None or not user.email or user.email.lower() != data.get('e'):
+    raise VerificationError('link_invalid', "This link is for an account or an email that changed since: sign in to get a new one.")
+  if user.status == 'disabled':
+    raise VerificationError('user_disabled', "This account is disabled. Ask a QA-Board admin if you need it back.")
+  was_unverified = user.status == UNVERIFIED
+  user.verified_email = user.email
+  if was_unverified:
+    user.status = initial_status(user.email)
+    # the `qa` commands they ran before signing up, as this name, are theirs (backend/usage.py)
+    from ..usage import claim_events
+    claim_events(user)
+  return user, was_unverified
+
+
+def release_stale(user_name: Optional[str], email: Optional[str]) -> bool:
+  """
+  Deletes the accounts never confirmed whose link expired, that have this user name or email, so that a new sign-up
+  can take them. Whether any was. Doesn't commit.
+  """
+  from sqlalchemy import func, or_
+  from backend import db_session
+  from ..models import User
+  from ..search import escape_like
+  rules = []
+  if user_name:
+    rules.append(User.user_name.ilike(escape_like(user_name), escape='\\'))
+  if email:
+    rules.append(func.lower(User.email) == email.lower())
+  if not rules:
+    return False
+  expired = utcnow() - LINK_MAX_AGE
+  stale = (User.query
+           .filter(User.status == UNVERIFIED, User.kind == 'human', or_(*rules))
+           .filter(func.coalesce(User.email_verification_sent_at, User.created_date) < expired)
+           .all())
+  released = False
+  for user in stale:
+    try:
+      with db_session.begin_nested():
+        db_session.delete(user)
+        db_session.flush()
+      released = True
+      logger.info("Deleted the account %s: its email was never confirmed", user.user_name)
+    except Exception as e:
+      # e.g. an admin added it to a project meanwhile: it stays
+      logger.warning("Could not delete the unconfirmed account %s: %s", user.user_name, type(e).__name__)
+  return released
+
+
+def discard_unconfirmed(user):
+  """
+  For sign-ins that find accounts by user name (LDAP, SAML, OIDC's match_users: username): an account whose email was
+  never confirmed is someone's sign-up, not proof of who has the name. It's deleted, and the sign-in creates the
+  account as if there were none. Returns the user, or None once deleted. Doesn't commit.
+  """
+  if user is None or user.status != UNVERIFIED:
+    return user
+  from backend import db_session
+  logger.info("Deleted the account %s, whose email was never confirmed: a sign-in method says who has this name", user.user_name)
+  db_session.delete(user)
+  db_session.flush()
+  return None

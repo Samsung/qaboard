@@ -193,6 +193,12 @@ LOG_HOOKS = {'response': log_response}
 def _once(server: str, path: str, *, method: str, params, json, data: Body, headers: dict[str, str] | None, token: str | None,
           timeout: Timeout, stream: bool, keep_cookies: bool):
   import requests
+  from .credentials import may_send_to, say_not_configured, NOT_CONFIGURED
+  if not may_send_to(server):
+    say_not_configured()
+    error = ResultsError(NOT_CONFIGURED, transient=False)
+    error.unreachable = True
+    raise error
   from .results import _token_for
   token = _token_for(server, token)
   headers = {**(headers or {}), **({'Authorization': f"Bearer {token}"} if token else {})}
