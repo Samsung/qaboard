@@ -334,12 +334,14 @@ export const normalize_folder = folder => {
   return /^[\\/]/.test(raw) && parts ? `/${parts}` : parts;
 };
 
-// Where an input is from the folder shown: ("/data/x/night/cam0/1.png", "/data/x") => "night/cam0"
+// Where an input is from the folder shown: ("/data/x/night/cam0/1.png", "/data/x") => "./night/cam0", "./" in it.
+// "./" says the folder shown was taken away; without one (inputs in several top folders: "/"), the full folder: "/data/x"
 export const folder_from = (path, location) => {
-  const folder = String(path ?? '').split('/').slice(0, -1).join('/');
+  const parts = String(path ?? '').split('/').slice(0, -1);
+  const folder = parts.join('/') || (parts.length ? '/' : '');
   const base = normalize_folder(location);
-  if (!base) return folder.replace(/^\//, '');
-  return folder === base ? '' : folder.startsWith(`${base}/`) ? folder.slice(base.length + 1) : folder;
+  if (!base) return folder;
+  return folder === base ? './' : folder.startsWith(`${base}/`) ? `./${folder.slice(base.length + 1)}` : folder;
 };
 
 // -- Collections
