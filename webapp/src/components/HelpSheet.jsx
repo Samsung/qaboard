@@ -6,6 +6,7 @@ import styled from "styled-components";
 
 import { useSiteConfig } from "../hooks";
 import { useReleaseNotes } from "../releaseNotes/ReleaseNotes";
+import { useFeedback } from "../feedback/Feedback";
 
 const HelpSheetContext = createContext({ open: () => {}, isOpen: false });
 export const useHelpSheet = () => useContext(HelpSheetContext);
@@ -128,6 +129,7 @@ const shortcuts = [
 const HelpSheet = ({ isOpen, onClose }) => {
   const { docs_root, support_url } = useSiteConfig();
   const { open: openReleaseNotes } = useReleaseNotes();
+  const { open: openFeedback } = useFeedback();
   return <Dialog
     isOpen={isOpen}
     onClose={onClose}
@@ -173,7 +175,8 @@ const HelpSheet = ({ isOpen, onClose }) => {
       </Columns>
     </DialogBody>
     <DialogFooter actions={<>
-      {support_url && <AnchorButton variant="minimal" icon="chat" text="Ask for help" href={support_url} target="_blank" rel="noopener noreferrer"/>}
+      <Button variant="minimal" icon="chat" text="Send feedback" onClick={() => { onClose(); openFeedback('cheat-sheet'); }}/>
+      {support_url && <AnchorButton variant="minimal" icon="help" text="Ask for help" href={support_url} target="_blank" rel="noopener noreferrer"/>}
       <Button variant="minimal" icon="clean" text="What's new" onClick={() => { onClose(); openReleaseNotes('cheat-sheet'); }}/>
       <AnchorButton intent="primary" icon="manual" text="User guide" href={`${docs_root}docs/user-guide/overview`} target="_blank" rel="noopener noreferrer"/>
     </>}>

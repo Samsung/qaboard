@@ -7,10 +7,22 @@ description: "Get told when a project is created, someone signs up or signs in f
 Admins can be told when things happen on the server: a new project, a new user, someone's first sign-in. Each
 **rule** picks events and a channel: email, Telegram, or a webhook.
 
-One rule is there by default, **Requests for the admins**: it emails the admins when someone asks them for access
-(with the `approval` or `domains` [access policy](/docs/backend-admin/sign-in)) or for more storage. Change its
-recipients, send it to a chat instead, or disable it. Requests that a project's owners decide (access to a project,
-more storage for a member) are emailed to them, not through rules.
+Two rules are there by default. Change their recipients, send them to a chat instead, or disable them:
+- **Requests for the admins** emails the admins when someone asks them for access (with the `approval` or `domains`
+  [access policy](/docs/backend-admin/sign-in)) or for more storage. Requests that a project's owners decide (access to
+  a project, more storage for a member) are emailed to them, not through rules.
+- **Feedback** emails the admins what people send with the web app's
+  [Feedback button](/docs/user-guide/sharing#bug-reports-and-support): their message, the page's link, its project,
+  their browser and the page's last errors. When they let you, **replying to the email answers them**. Servers whose
+  admins had saved rules get this one when they upgrade.
+
+<details>
+<summary>Feedback: where it's kept, and how often people can send it</summary>
+
+Feedback is an audit event, *Sent feedback* (`feedback.send`): find it all in **Admin → Audit log**, in the
+*Feedback* category, kept as long as the audit log keeps events (`audit.retention_days`). Pick problems and ideas
+apart with `feedback.problem` and `feedback.idea`, e.g. problems to your team's chat. A person can send 10 an hour.
+</details>
 
 ## Add a rule
 Open **Admin → Settings → Notifications**, and **Add a notification**:
@@ -46,6 +58,7 @@ that match none. The useful ones:
 | `access_request.create` | Someone asks for access, to the server or to a project |
 | `access_request.to_admins` | Someone asks the admins for access to the server, or adds a message to their request |
 | `quota_request.to_admins` | Someone asks the admins for more storage |
+| `feedback.send` | Someone sends feedback from the web app; `feedback.problem` and `feedback.idea` for problems and ideas |
 
 <details>
 <summary>What webhooks receive</summary>

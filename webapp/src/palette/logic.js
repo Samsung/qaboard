@@ -203,6 +203,7 @@ export function app_items({ user, docs_root = '/', is_dark = false }) {
   const actions = [
     { key: 'whats-new', title: "What's new", icon: 'clean', action: 'whats-new', keywords: 'release notes changelog news', suggested: true },
     { key: 'theme', title: is_dark ? 'Switch to the light theme' : 'Switch to the dark theme', icon: is_dark ? 'flash' : 'moon', action: 'theme', keywords: 'theme dark light mode appearance colors', suggested: true },
+    { key: 'feedback', title: 'Send feedback', icon: 'chat', action: 'feedback', keywords: 'report a bug problem issue idea suggestion feature request contact admins', suggested: true },
     { key: 'cheat-sheet', title: 'Keyboard shortcuts', icon: 'key-command', action: 'cheat-sheet', shortcut: '?', keywords: 'cheat sheet help keys' },
     logged
       ? { key: 'sign-out', title: 'Sign out', icon: 'log-out', action: 'sign-out', keywords: 'logout log out' }

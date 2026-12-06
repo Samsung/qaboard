@@ -32,12 +32,21 @@ DERIVED = {
                                lambda e: e["action"] in ('access_request.create', 'access_request.update') and _meta(e).get("kind") == 'instance'),
   'quota_request.to_admins': ("Asked the admins for more storage", 'storage',
                               lambda e: e["action"] == 'quota_request.create' and _meta(e).get("subject") != 'member'),
+  # feedback by kind (backend/feedback.py), e.g. problems to the team's chat, ideas by email
+  'feedback.problem': ("Reported a problem", 'feedback', lambda e: e["action"] == 'feedback.send' and _meta(e).get("kind") == 'problem'),
+  'feedback.idea': ("Suggested an idea", 'feedback', lambda e: e["action"] == 'feedback.send' and _meta(e).get("kind") == 'idea'),
 }
 
-# The rules of servers whose admins saved none: what admins were told before notifications.rules
+# Feedback from the web app's button (backend/feedback.py), emailed to the admins. Added to the rules servers had saved
+# by the migration that brought feedback (alembic/versions/e8a0c2d4f6b8_feedback_notifications.py).
+FEEDBACK_RULE = {"id": 'default-feedback', "name": "Feedback", "events": ['feedback.*'],
+                 "channel": 'email', "emails": ['admins'], "chat_ids": [], "bot_token": None, "url": None, "bearer_token": None, "enabled": True}
+
+# The rules of servers whose admins saved none: what admins were told before notifications.rules, and feedback
 DEFAULT_RULES = [
   {"id": 'default-requests', "name": "Requests for the admins", "events": ['access_request.to_admins', 'quota_request.to_admins'],
    "channel": 'email', "emails": ['admins'], "chat_ids": [], "bot_token": None, "url": None, "bearer_token": None, "enabled": True},
+  FEEDBACK_RULE,
 ]
 
 # Before notifications.rules, a webhook told about access requests: still read from the environment, as a rule
@@ -120,8 +129,11 @@ def _user_ref(user_id):
 
 def link_of(event: dict) -> Optional[str]:
   from ..config import qaboard_url
-  from urllib.parse import quote
+  from urllib.parse import quote, urljoin
   base = qaboard_url.rstrip('/')
+  # the page people were on: a path on this server (feedback.clean_page)
+  if event.get("action") == 'feedback.send' and _meta(event).get("page"):
+    return urljoin(f"{base}/", _meta(event)["page"])
   if event.get("target_type") == 'user' and event.get("target_id"):
     # links name users by their public id (docs/design/public-ids.md), else (older users) their integer id
     ref = event.get("target_public_id") or _user_ref(event['target_id'])
@@ -133,9 +145,47 @@ def link_of(event: dict) -> Optional[str]:
   return None
 
 
+def feedback_text(name: str, event: dict, test: bool = False) -> str:
+  """Feedback (backend/feedback.py): its first words in the subject, who wrote, the message, then what the page knew"""
+  from ..settings import app_name
+  meta = _meta(event)
+  message = str(meta.get("message") or '')
+  first = message.strip().splitlines()[0] if message.strip() else ''
+  first = first if len(first) <= 70 else first[:70].rstrip() + '…'
+  lines = [f"[{app_name()}] {'Test: ' if test else ''}{label_of(name)}" + (f": {first}" if first else '')]
+  sender = event.get("target_label") or event.get("actor_label") or 'someone'
+  if meta.get("email"):
+    lines.append(f"From {sender} <{meta['email']}>")
+  else:
+    lines.append(f"From {sender}" + ('' if meta.get("contact", True) else ", who would rather not be contacted"))
+  if event.get("project_id"):
+    lines.append(f"Project: {event['project_id']}")
+  link = link_of(event)
+  if link:
+    lines.append(f"Page: {link}")
+  lines += ['', message, '']
+  context = meta.get("context") or {}
+  details = [
+    ("Page title", context.get("title")),
+    ("Version", context.get("version")),
+    ("Browser", event.get("user_agent")),
+    ("Window", context.get("viewport")),
+    ("Theme", context.get("theme")),
+    ("Time zone", context.get("timezone")),
+  ]
+  lines += [f"{label}: {value}" for label, value in details if value]
+  errors = context.get("errors") or []
+  if errors:
+    lines.append("Errors on the page, latest last:")
+    lines += [f"- {e.get('message')}" + (f" ({e['at']})" if e.get('at') else '') for e in errors]
+  return '\n'.join(lines).rstrip()
+
+
 def text_of(name: str, event: dict, test: bool = False) -> str:
   """One or a few lines, for chats and email subjects (the first line)"""
   from ..settings import app_name
+  if event.get("action") == 'feedback.send':
+    return feedback_text(name, event, test)
   target = f": {event['target_label']}" if event.get("target_label") else ''
   lines = [f"[{app_name()}] {'Test: ' if test else ''}{label_of(name)}{target}"]
   actor = event.get("actor_label")
@@ -187,20 +237,30 @@ def send_email(rule: dict, name: str, event: dict, text: str, test: bool = False
   to = email_recipients(rule)
   if not to:
     raise RuntimeError(f"No email address for {', '.join(rule.get('emails') or [])}")
+  # feedback: answering the email answers who wrote, when they said the admins can (backend/feedback.py)
+  reply_to = _meta(event).get("email") if event.get("action") == 'feedback.send' else None
+  if reply_to:
+    text = f"{text}\n\nReply to this email to answer them."
   html = '<p>' + escape(text).replace('\n', '<br>') + '</p>'
   failed = []
   for address in to:
     try:
       send(address, text.splitlines()[0], html, text, settings=settings,
-           headers={'X-QABoard-Notification': name, 'X-QABoard-Project': event.get("project_id")})
+           headers={'X-QABoard-Notification': name, 'X-QABoard-Project': event.get("project_id"), 'Reply-To': reply_to})
     except Exception as e:
       failed.append(f"{address}: {type(e).__name__}: {e}")
   if failed:
     raise RuntimeError(f"Not sent to {len(failed)} of {len(to)}: {'; '.join(failed)}")
 
 
+TELEGRAM_MAX = 4096
+
+
 def send_telegram(rule: dict, name: str, event: dict, text: str, test: bool = False):
   import requests
+  # Telegram refuses longer messages, e.g. long feedback
+  if len(text) > TELEGRAM_MAX:
+    text = text[:TELEGRAM_MAX - 1] + '…'
   for chat_id in rule.get('chat_ids') or []:
     response = requests.post(f"https://api.telegram.org/bot{rule['bot_token']}/sendMessage", timeout=TIMEOUT,
                              json={"chat_id": chat_id, "text": text, "disable_web_page_preview": True})

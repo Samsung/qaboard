@@ -122,6 +122,8 @@ def build_message(to, subject, html, text, settings: EmailSettings, headers=None
   # e.g. X-QABoard-Project, for users' mail rules
   for name, value in (headers or {}).items():
     if value:
+      # e.g. a Reply-To of their own, instead of the server's
+      del message[name]
       message[name] = str(value).replace('\n', ' ')
   message.set_content(text)
   message.add_alternative(html, subtype='html')

@@ -30,6 +30,7 @@ CATEGORIES = {
   'jobs': Category("Jobs", 'time'),
   'settings': Category("Server settings", 'cog'),
   'audit': Category("Audit log", 'history'),
+  'feedback': Category("Feedback", 'chat'),
 }
 
 
@@ -181,6 +182,8 @@ ACTIONS = {
   'encryption.show_key': Action("Printed the encryption key", 'settings'),
   # Audit log
   'audit.purge': Action("Deleted old audit events", 'audit'),
+  # Feedback: what people tell the admins from the web app (backend/feedback.py). Admins are notified of it.
+  'feedback.send': Action("Sent feedback", 'feedback'),
 }
 
 assert all(action.category in CATEGORIES for action in ACTIONS.values())

@@ -1,5 +1,7 @@
 // URL patterns of project pages, first match wins. Project ids and branches can contain slashes.
 // src/routes.js says which components render them.
+import { matchRoutes } from "./router";
+
 export const route_paths = {
   committer: "/:project_id+/committer/:committer+",
   branch: "/:project_id+/commits/:name+",
@@ -62,4 +64,14 @@ export const app_paths = {
   oauth_consent: "/oauth/consent",
   // every project, as a tree (also at / for signed-out visitors, signed-in users get their home page there)
   explore: "/projects",
+};
+
+
+// The project whose page we're on, if any (the app's own pages are matched first, like in App.jsx)
+const app_routes = Object.values(app_paths).map(path => ({ path, exact: true }));
+export const current_project = pathname => {
+  if (pathname === '/' || matchRoutes(app_routes, pathname)) return null;
+  const id = matchRoutes(project_routes, pathname)?.match.params.project_id;
+  if (!id) return null;
+  try { return decodeURIComponent(id) } catch { return id }
 };

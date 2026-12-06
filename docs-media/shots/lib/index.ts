@@ -149,12 +149,15 @@ function contextOptions(kind: Kind, base: BrowserContextOptions = {}, viewport?:
 /**
  * Every page starts with this localStorage (docs-media/README.md#determinism), plus the shot's `storage`:
  * - What's new was seen up to T0's date, so it doesn't pop up (webapp/src/releaseNotes/logic.js accepts a date);
- * - the View options (the controls panel) are collapsed.
+ * - the View options (the controls panel) are collapsed;
+ * - the Feedback button (webapp/src/feedback/) is hidden: it would sit on every capture's bottom right. Preferences are
+ *   merged into their defaults (webapp/src/stores/prefs.js), the demo accounts have none saved.
  */
 export function defaultStorage(demo: Demo): Record<string, string> {
   return {
     'qaboard.release-notes.last-seen': demo.t0.toISOString().slice(0, 10),
     'controls-panel-expanded': 'false',
+    'qaboard-prefs': JSON.stringify({ state: { feedbackButton: false }, version: 1 }),
   };
 }
 

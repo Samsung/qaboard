@@ -7,6 +7,8 @@
 // - non-2xx responses throw an HttpError, with error.response = { status, statusText, data, headers }
 // - cancel with an AbortController's signal, then check isAbort(error)
 
+import { rememberError } from "../feedback/recentErrors";
+
 export class HttpError extends Error {
   constructor(response) {
     super(`Request failed with status code ${response.status}`);
@@ -90,7 +92,14 @@ export async function request(method, url, { params, data, signal, headers, resp
       init.headers['Content-Type'] ??= 'application/json';
     }
   }
-  const response = await fetch(buildUrl(url, params), init);
+  let response;
+  try {
+    response = await fetch(buildUrl(url, params), init);
+  } catch (error) {
+    // the feedback people send says what failed (feedback/recentErrors.js)
+    if (!isAbort(error) && !background) rememberError(`${method} ${url} failed: ${error?.message ?? error}`);
+    throw error;
+  }
   const result = {
     data: await parseBody(response, responseType).catch(error => {
       if (isAbort(error)) throw error;
@@ -101,6 +110,7 @@ export async function request(method, url, { params, data, signal, headers, resp
     headers: response.headers,
   };
   if (!response.ok) {
+    if (response.status >= 500) rememberError(`${method} ${url}: ${response.status} ${response.statusText}`.trim());
     // the handler answers whether it told users about it
     if (response.status === 401 && unauthorized_handler?.({ url, background, data: result.data }))
       rememberHandled(result.data);

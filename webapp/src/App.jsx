@@ -40,6 +40,7 @@ import "./App.css";
 import { routes, matchAppRoute, preloadMainPages } from './routes'
 import { ReleaseNotesProvider } from "./releaseNotes/ReleaseNotes"
 import { HelpSheetProvider } from "./components/HelpSheet"
+import { FeedbackProvider } from "./feedback/Feedback"
 import { CommandPaletteProvider } from "./palette/CommandPalette"
 import PrivateContent from "./components/authentication/PrivateContent"
 import AppSider, { sider_width } from './AppSider'
@@ -118,6 +119,8 @@ const App = ({ persist = true }) => {
     <PageErrorBoundary name="app" fallback={appFallback}>
       <StyleSheetManager shouldForwardProp={shouldForwardProp}>
         <ReleaseNotesProvider>
+          {/* the Feedback button, on every page; the cheat sheet and the command palette open it too */}
+          <FeedbackProvider>
           <HelpSheetProvider>
             <HistoryRouter history={history}>
               {/* Ctrl+K on every page: projects, app pages, Home and Explore */}
@@ -130,6 +133,7 @@ const App = ({ persist = true }) => {
               </CommandPaletteProvider>
             </HistoryRouter>
           </HelpSheetProvider>
+          </FeedbackProvider>
         </ReleaseNotesProvider>
       </StyleSheetManager>
     </PageErrorBoundary>

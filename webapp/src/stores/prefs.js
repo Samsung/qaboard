@@ -78,6 +78,8 @@ export const usePrefsStore = create()(persist(
     exportLast: {},
     // export settings users saved: [{id, name, project (null: all projects), settings}]
     exportPresets: [],
+    // the Feedback button at the bottom right of the pages (feedback/Feedback.jsx). Hidden, feedback is in the cheat sheet and Ctrl+K
+    feedbackButton: true,
     // project => { [key]: true }: the logged media keys users pinned on top of run cards (viewers/media/)
     mediaPins: {},
     // project => { [group]: true }: the groups of logged media keys users collapsed
@@ -102,6 +104,7 @@ export const usePrefsStore = create()(persist(
       return { exploreGroups: !!expanded === default_expanded ? others : { ...others, [path]: !!expanded } };
     }),
     setTheme: theme => set({ theme }),
+    setFeedbackButton: shown => set({ feedbackButton: !!shown }),
     setSiderCollapsed: collapsed => set({ siderCollapsed: !!collapsed }),
     setImagePixelValues: values => set({ imagePixelValues: values }),
     setImageAnalysis: view => set({ imageAnalysis: view }),

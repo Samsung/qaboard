@@ -416,6 +416,7 @@ shot('commit/pixel-tooltip', {
   - `qaboard.release-notes.last-seen`: the slug of the newest release note whose period ended before T0 (a
     `YYYY-MM-DD` date works too), so What's new doesn't pop up (except in `whats-new/*`);
   - `controls-panel-expanded`: `false` unless the shot needs the panel;
+  - `qaboard-prefs`: the Feedback button hidden (`feedbackButton: false`), else it sits at every capture's bottom right;
   - no redux-persist state (favorites and date ranges come from the URL or the actions).
 - **Waits** (`ui.settle()`, called after navigation and after `actions`):
   1. `document.fonts.ready`;

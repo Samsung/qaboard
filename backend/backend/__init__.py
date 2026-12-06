@@ -138,6 +138,7 @@ import backend.api.projects
 import backend.api.admin_access
 import backend.api.openapi
 import backend.api.setup
+import backend.api.feedback
 from backend import server_actions
 
 

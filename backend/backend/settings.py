@@ -682,7 +682,7 @@ DEFINITIONS = {
   'notifications.rules': Definition(
     "Who is told when which events happen. Events are the audit log's actions (project.create, auth.signup, user.create...) and auth.first_login; patterns like auth.* pick several.",
     _default_notification_rules, Records, env='QABOARD_NOTIFICATIONS', parse_env=_parse_notification_rules,
-    default_text="Requests for the admins (access, more storage): emailed to the admins.",
+    default_text="Requests for the admins (access, more storage) and feedback from the web app: emailed to the admins.",
     label="Notifications", group='notifications', docs="/docs/backend-admin/notifications", record_key='name', record_noun="notification",
     check=_check_notification_rules,
     fields=(

@@ -92,7 +92,7 @@ const Sections = styled.div`
   .qa-tuning-bar {
     position: sticky; bottom: 0; z-index: 5;
     display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px;
-    margin: 0 -20px; padding: 12px 20px;
+    margin: 0 -20px; padding: 12px calc(20px + var(--qa-feedback-room, 0px)) 12px 20px;
     background: var(--qa-surface); border-top: 1px solid var(--qa-border);
     box-shadow: 0 -6px 12px -8px rgba(0, 0, 0, 0.25);
   }

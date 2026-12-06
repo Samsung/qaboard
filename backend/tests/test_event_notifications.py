@@ -187,7 +187,7 @@ def test_requests_for_the_admins():
   assert events.names_of(audit_event('access_request.create', meta={"role": 'developer'})) == ['access_request.create']
   assert events.names_of(audit_event('quota_request.create', meta={"subject": 'project'}))[-1] == 'quota_request.to_admins'
   assert events.names_of(audit_event('quota_request.create', meta={"subject": 'member'})) == ['quota_request.create']
-  [default] = events.DEFAULT_RULES
+  default = events.DEFAULT_RULES[0]
   assert [(r['name'], n) for r, n, _ in events.deliveries([access], [default])] == [("Requests for the admins", 'access_request.to_admins')]
   assert "Message: I'm in the ISP team" in events.text_of('access_request.to_admins', access)
 
