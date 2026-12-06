@@ -428,10 +428,13 @@ def default_share(offline: bool = False) -> tuple[bool, str | None]:
   """
   if offline or not root_qatools_config:
     return False, None
+  from .credentials import default_server, may_send_to
+  server, source = default_server()
+  if not may_send_to(server):
+    return False, "no QA-Board server is configured: set QABOARD_URL, or sign in with `qa auth login --server <url>`"
   if is_ci:
     return True, None
-  from .credentials import default_server
-  if default_server()[1] is None:
+  if source is None:
     return False, "no QA-Board server is set: set QABOARD_URL, or sign in with `qa auth login --server <url>`"
   if missing_storage and not uploads_files:
     paths = ', '.join(str(p) for p in missing_storage)

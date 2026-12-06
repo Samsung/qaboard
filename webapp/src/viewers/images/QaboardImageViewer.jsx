@@ -103,7 +103,8 @@ const useComparedStore = create(set => ({
   })),
 }));
 
-// The image's own values (e.g. 16-bit, raw...), read by the server, as binary: the viewer asks for tiles of 64x64
+// The image's own values (e.g. 16-bit, raw...), read by the server, as binary: the viewer asks for tiles of 64x64, and
+// a patch of 256x256 to guess the sensor of the analysis panel
 const TYPED_ARRAYS = {
   uint8: Uint8Array, int8: Int8Array, uint16: Uint16Array, int16: Int16Array,
   uint32: Uint32Array, int32: Int32Array, float32: Float32Array, float64: Float64Array,
@@ -117,6 +118,46 @@ const getPixels = async (image, { x, y, w, h }, { signal }) => {
   const [height, width, channels = 1] = headers.get('X-Pixels-Shape').split(',').map(Number);
   const TypedArray = TYPED_ARRAYS[headers.get('X-Pixels-Dtype')] ?? Float64Array;
   return { data: new TypedArray(data), width, height, channels, mode: headers.get('X-Pixels-Mode') ?? undefined, sensor: sensorOf(headers.get('X-Pixels-Sensor')) };
+};
+
+// The analysis of an image's own values over a region, computed by the server over all its pixels
+// (backend/backend/image_analysis.py): the viewer doesn't read them all
+const layoutParams = layout => layout.kind === 'channels'
+  ? { layout: 'channels', count: layout.count }
+  : { layout: 'cfa', period: layout.period, cells: layout.cells.join(','), plane: layout.plane };
+const levelParams = ({ black, white }) => ({ ...(black != null ? { black } : {}), ...(white != null ? { white } : {}) });
+const getImageAnalysis = async (image, { region, layout, ...levels }, { signal }) => {
+  try {
+    const { data } = await http.get('/api/v1/output/image/analysis', {
+      params: { image_url: image.file, ...region, ...layoutParams(layout), ...levelParams(levels) },
+      signal,
+    });
+    return data;
+  } catch (error) {
+    // a server without it: the viewer reads the pixels
+    if (error?.response?.status === 404) return null;
+    throw error;
+  }
+};
+
+// The pixels of a region in a range of values: a mask, downsampled to about maxPixels cells
+const getImageHighlight = async (image, { region, layout, lo, hi, shown, maxPixels }, { signal }) => {
+  const { data, headers } = await http.get('/api/v1/output/image/highlight', {
+    params: { image_url: image.file, ...region, ...layoutParams(layout), lo, hi, shown: shown.map(Number).join(','), max_pixels: maxPixels },
+    responseType: 'arraybuffer',
+    signal,
+  });
+  const [h, w] = headers.get('X-Mask-Shape').split(',').map(Number);
+  const [x, y] = headers.get('X-Mask-Region').split(',').map(Number);
+  const bytes = new Uint8Array(data);
+  return {
+    x, y, w, h,
+    scale: Number(headers.get('X-Mask-Scale')),
+    inside: bytes.subarray(0, w * h),
+    outside: bytes.subarray(w * h, 2 * w * h),
+    selected: Number(headers.get('X-Mask-Selected')),
+    total: Number(headers.get('X-Mask-Total')),
+  };
 };
 
 // What the image's reader on the server says about its sensor (backend/backend/sensor.py), for the viewer's analysis
@@ -487,6 +528,8 @@ const ImageViewerForRuns = ({
     blindTest={blind_test}
     onBlindTestChange={blindTestPage}
     getPixels={signed_in ? getPixels : undefined}
+    getImageAnalysis={signed_in ? getImageAnalysis : undefined}
+    getImageHighlight={signed_in ? getImageHighlight : undefined}
     imageValuesUnavailable={signed_in ? undefined : SIGN_IN_VALUES}
     onUse={use}
     maxHeight={height => height - (fullscreen ? 120 : 260)}

@@ -22,6 +22,7 @@ import { SourceTag, EnvActions, Hint } from "./Provenance";
 import { SettingValue, ReadOnlyValue, NotSet, CopyCode, SecretValue } from "./values";
 import { BoolControl, ChoiceControl, TextControl, ListControl, SecretControl, ErrorText } from "./controls";
 import { RecordsControl } from "./RecordsEditor";
+import { TestNotification } from "./TestNotification";
 
 
 export const Rows = styled.div`
@@ -113,7 +114,12 @@ export const SettingRow = ({ setting, highlighted, wide }) => {
   if (!can_edit)
     control = type === 'records' ? <RecordsControl {...control_props} readOnly/> : <ReadOnlyValue setting={setting}/>;
   else if (type === 'records')
-    control = <RecordsControl {...control_props} onRemoveAll={() => save(null)}/>;
+    control = <RecordsControl
+      {...control_props}
+      onRemoveAll={() => save(null)}
+      rowActions={setting.key === 'notifications.rules' ? record => <TestNotification setting={setting} record={record}/> : undefined}
+      formActions={setting.key === 'notifications.rules' ? record => <TestNotification setting={setting} record={record} text="Send a test"/> : undefined}
+    />;
   else if (setting.secret)
     control = <SecretControl {...control_props}/>;
   else if (type === 'bool')

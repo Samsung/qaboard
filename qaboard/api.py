@@ -21,7 +21,7 @@ from .config import is_ci, is_doctor_command, is_command_without_project
 from .run import RunContext
 
 from .site_config import site_config, as_requests_verify
-from .credentials import resolve_token, default_server, refusal, fix_for
+from .credentials import resolve_token, default_server, refusal, fix_for, check_destination
 from .auth import print_server_warning, first_time
 from .http_client import LOG_HOOKS
 from .compat import url_to_dir # noqa: F401 (qaboard.api.url_to_dir is used across qa)
@@ -44,9 +44,14 @@ qaboard_url, qaboard_url_source = default_server()
 # Outside a CI, results then stay local, and `qa` says it in one line (qa.py, config.default_share)
 if not qaboard_url_source and is_ci and sys.argv[1:2] not in (['auth'], ['runs']) and not is_doctor_command and not is_command_without_project:
   from .ui import warning
-  warning(f"No QA-Board server is set: qa uses {qaboard_url}.",
-          hint=["Set QABOARD_URL (e.g. https://qaboard.example.com), or QABOARD_HOST (e.g. qaboard-srv:443) with QABOARD_PROTOCOL.",
-                "If your organization has a site package (qaboard-site-...), install it: it says where the server is."])
+  from .credentials import may_send_to, say_not_configured
+  if not may_send_to(qaboard_url):
+    # a built-in default that isn't on this machine: qa sends it nothing (credentials.check_destination)
+    say_not_configured()
+  else:
+    warning(f"No QA-Board server is set: qa uses {qaboard_url}.",
+            hint=["Set QABOARD_URL (e.g. https://qaboard.example.com), or QABOARD_HOST (e.g. qaboard-srv:443) with QABOARD_PROTOCOL.",
+                  "If your organization has a site package (qaboard-site-...), install it: it says where the server is."])
 
 api_prefix = site_config('QABOARD_API_PREFIX', f"{qaboard_url}/api/v1")
 # Whether requests to the API check TLS certificates: true (default), false, or the path to a CA bundle.
@@ -105,7 +110,18 @@ def print_auth_error(r, message="Failed to update QA-Board", ingest=False):
 
 # Why a server doesn't take the results of runs that would send it their files (backend/api/outputs.py)
 
-from .conventions import UPLOAD_FIX, UPLOAD_REFUSALS, SERVER_HINTED_REFUSALS, SERVER_LIMITS  # noqa: E402 (shared with qaboard/active_run.py)
+from .conventions import UPLOAD_FIX, UPLOAD_REFUSALS, SERVER_HINTED_REFUSALS, SERVER_LIMITS, Reason  # noqa: E402 (shared with qaboard/active_run.py)
+
+
+def refuses_public_id(r) -> bool:
+  """Whether QA-Board refused the public id we chose for a run (qaboard/public_ids.py): it then chooses one"""
+  if r.status_code != 400:
+    return False
+  try:
+    body = r.json()
+  except ValueError:
+    return False
+  return isinstance(body, dict) and body.get('reason') == Reason.INVALID_PUBLIC_ID
 
 
 def print_upload_refusal(r) -> bool:
@@ -180,6 +196,16 @@ def results_url(qa_context):
   from .config import project, commit_id
   batch_label = qa_context["batch_label"]
   return f"{qaboard_url}/{project.as_posix()}/commit/{commit_id[:10] if commit_id else ''}{f'?batch={quote(batch_label)}' if batch_label != 'default' else ''}"
+
+
+def run_url(qa_context, id, public_id=None) -> str | None:
+  """The web app's page with only this run: by its public id, else its integer id (qaboard/results.py run_filter)"""
+  from .results import run_filter
+  run = run_filter(id, public_id)
+  if run is None:
+    return None
+  page = results_url(qa_context)
+  return f"{page}{'&' if '?' in page else '?'}filter={quote(run)}"
 
 
 def print_url(ctx, status="starting"):
@@ -260,6 +286,7 @@ def _post_results(url: str, payload: str, ends: bool):
   delays = list(FINAL_RETRY_DELAYS if ends else ())
   for tried, delay in enumerate((*delays, None)):
     try:
+      check_destination(url)
       r = requests.post(url, data=payload, headers=headers, verify=api_verify, timeout=api_timeout, hooks=LOG_HOOKS)
     except (requests.ConnectionError, requests.Timeout) as e:
       # nothing that answers there, e.g. no server: we don't wait long
@@ -308,8 +335,15 @@ def notify_qa_database(object_type='output', **kwargs):
 
   try:
     payload = json.dumps(json_ready(data), cls=makeNumpyEncoder())
-    r = _post_results(url, payload, ends=object_type == 'output' and not data.get('is_running') and not data.get('is_pending'))
+    ends = object_type == 'output' and not data.get('is_running') and not data.get('is_pending')
+    r = _post_results(url, payload, ends=ends)
     logger.info("QA-Board answered %s: %s", r.status_code, r.text)
+    if 'public_id' in data and refuses_public_id(r):
+      # the public id we chose for the run (qaboard/public_ids.py): the server chooses one
+      logger.info("QA-Board doesn't take the run's public id %s: sent again without it", data['public_id'])
+      data.pop('public_id')
+      r = _post_results(url, json.dumps(json_ready(data), cls=makeNumpyEncoder()), ends=ends)
+      logger.info("QA-Board answered %s: %s", r.status_code, r.text)
     print_server_warning(r)
     if print_auth_error(r, "QA-Board refused the results", ingest=True):
       return None
@@ -351,6 +385,7 @@ def get_output(output_id):
   import requests
   url = f"{api_prefix}/output/{output_id}/"
   try:
+    check_destination(url)
     r = requests.get(url, headers=headers, verify=api_verify, timeout=api_timeout, hooks=LOG_HOOKS)
     if print_auth_error(r, f"Failed to get output {output_id} from QA-Board"):
       return None
@@ -390,6 +425,7 @@ def batch_info(reference, batch, is_branch=False, project=None, metrics: list[st
     params["branch"] = reference
   commit_id = reference if not is_branch else ''
   url = f'{api_prefix}/commit/{commit_id}'
+  check_destination(url)
   r = requests.get(url, params=params, headers=headers, verify=api_verify, timeout=api_timeout, hooks=LOG_HOOKS)
   try:
     r.raise_for_status()

@@ -745,6 +745,8 @@ def fetch_comparison(api_prefix: str, project: str, commit: str, reference: str 
     params['bit_accuracy'] = 'true'
   url = f"{api_prefix}/commit/{commit}/compare"
   try:
+    from .credentials import check_destination
+    check_destination(url)
     r = requests.get(url, params=params, headers=headers, verify=verify, timeout=300, hooks=LOG_HOOKS)
   except requests.RequestException as e:
     # e.g. requests' InvalidHeader quotes the header, with the token

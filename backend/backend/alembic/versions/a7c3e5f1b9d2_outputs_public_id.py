@@ -7,7 +7,7 @@ built CONCURRENTLY: writes go on. Older versions of the server, during a rolling
 runs without one: fine, they're nullable.
 
 Revision ID: a7c3e5f1b9d2
-Revises: b4d6f8a0c2e5
+Revises: d7f9b1c3e5a7
 Create Date: 2026-12-04 12:00:00.000000
 """
 from alembic import op
@@ -16,7 +16,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision = 'a7c3e5f1b9d2'
-down_revision = 'b4d6f8a0c2e5'
+down_revision = 'd7f9b1c3e5a7'
 branch_labels = None
 depends_on = None
 

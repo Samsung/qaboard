@@ -419,7 +419,9 @@ values**, **Displayed values** or **Off**); <kbd>p</kbd> hides or shows them. Yo
 
 ## Histograms, profiles and statistics {/* #analysis */}
 The analysis button, in the toolbar above the images, left of the zoom (or <kbd>a</kbd>), opens a panel under the images with three views: **Histogram**,
-**Row / column** profiles and **Statistics**. Your browser remembers the view you picked last. The three views measure
+**Row / column** profiles and **Statistics**. The page scrolls to show it, and when you scroll it
+out of sight, a **Histogram below** button (or **Statistics below**) at the bottom of the images brings
+it back. Your browser remembers the view you picked last. The three views measure
 what the images show (the displayed values, from 0 to 255) in the view: zoom on a region to measure that region. Click
 **R**, **G**, **B** or **Y** (luminance) at the top right to show one channel alone, click it again to show them all
 (<kbd>Shift</kbd>+click shows or hides one channel).
@@ -427,7 +429,8 @@ what the images show (the displayed values, from 0 to 255) in the view: zoom on 
 ### Histograms {/* #histograms */}
 The histogram shows the red, green, blue and luminance (**Y**) histograms of what the images show, new in solid
 lines and the reference dashed. Zoom on a region to see its histograms. Hover them to read the share of the pixels at a
-value, in each channel. They count the displayed values, from 0 to 255.
+value, in each channel. They count the displayed values, from 0 to 255. **log y**, in the histogram's corner, puts the
+counts on a log scale: a few clipped or hot pixels show.
 
 **Highlight a range of values** by dragging on the histogram: stripes mark the pixels in the range on the images, the
 rest is dimmed, and below the histogram you read the share of each image in the range. A pixel is highlighted when all
@@ -509,19 +512,24 @@ automatic** also goes back to the metadata.
 - **Statistics** adds the mean without the black level, the SNR from it, the share of values at or under the black
   level and at the white level, and the ratios R/G, B/G (the white balance) and Gr/Gb (the greens' imbalance).
 - **Row / column** plots each channel, averaged over a period of the CFA, with the black and white levels.
-- **Histogram** shows each channel's values, on a linear or log scale. Drag on it to highlight a range of values on the
-  images, like on the displayed values: the pixels of the channels shown within the range, one sensor pixel at a time,
-  e.g. click **R** to find the reds near the white level. Below the histogram, the share of each image in the range.
+- **Histogram** shows each channel's values, from 0 to the white level or the highest value, whichever is higher:
+  nothing is cut at 255. **log x** and **log y**, in its corner, put the values and the counts on a log scale: the dark
+  values of HDR and linear images spread out (integers keep one bin each for the small values), rare values show.
+  Log x isn't offered when values go below 0. Drag on it to highlight a range of values on the images, like on the
+  displayed values: the pixels of the channels shown within the range, one sensor pixel at a time, e.g. click **R** to
+  find the reds near the white level. Below the histogram, the share of each image in the range.
 
 <details>
 <summary>What is read</summary>
 
-- Views of up to 2 million pixels are read whole. Larger ones are read in strips across them, evenly spaced, and the
-  views say how many rows and columns: zoom in to read every pixel. The range you highlight then shows on those strips
-  only.
+- The server measures every pixel of the view, however large, where the image is: your browser only receives the
+  results. A 100-megapixel view takes about a second. Zoomed out, the range you highlight is shown at about the
+  screen's resolution.
+- 16-bit color images (PNG, TIFF) keep their 16 bits, and TIFFs of floats in color are read too.
 - Without a black level, the statistics use 0. Set it with the **Sensor** button: your browser remembers it for the
   project.
-- Without metadata, the bit depth comes from the largest value: 10-bit values in a 16-bit file read as 10-bit.
+- Without metadata, the bit depth comes from the largest value seen in the views: 10-bit values in a 16-bit file read as
+  10-bit, until a larger value shows.
 
 </details>
 

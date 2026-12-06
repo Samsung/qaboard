@@ -1,4 +1,6 @@
 """
-Telling users when something they wait for happens. For now: an email when a batch they started ends.
-Email only for now: other channels (chat...) would add a `channel` to BatchNotification.
+Telling people when things happen:
+- batches.py: an email to who started a batch when it ends;
+- events.py: the notifications admins configure (notifications.rules) of audit events, e.g. a project created or a
+  first sign-in, by email, Telegram or webhook.
 """

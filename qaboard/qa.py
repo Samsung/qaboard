@@ -385,6 +385,8 @@ def run(ctx, input_path, output_path, keep_previous, no_postprocess, forwarded_a
           input_git = input_in_git(ctx.obj["database"], run_context)
           qa_run_data = None
           if not ctx.obj['offline']:
+              # the run's public id, ours until QA-Board answers: sent with each of the run's requests (qaboard/payloads.py)
+              choose_public_id(ctx, run_context)
               # heartbeat: we say every few minutes that the run still runs, else the server fails it (qaboard/heartbeat.py)
               # The collection of the run's input: `qa batch` says it (or that there's none) when it creates the run
               # (run_context.obj). Runs send nothing about it, not to erase it, whatever the runner forwards.
@@ -392,6 +394,8 @@ def run(ctx, input_path, output_path, keep_previous, no_postprocess, forwarded_a
                                                data={**attempts.kept_logs_data(run_context.output_dir), **local_changes_data(), **input_git})
               if qa_run_data:
                 run_context.id = qa_run_data["id"]
+                confirm_public_id(ctx, run_context, qa_run_data)
+                print_run_url(ctx, run_context)
                 run_reporter(run_context).start(run_context.id)
                 if input_previews.enabled(config):
                   run_reporter(run_context).send_input_preview(qa_run_data, Path(project).as_posix(), run_context.input_path)
@@ -460,6 +464,40 @@ def run(ctx, input_path, output_path, keep_previous, no_postprocess, forwarded_a
           if not getattr(run_context, 'end_sent', False):
             mark_aborted(run_context, message="qa could not save the run's results: marked as failed.")
           raise
+
+
+def choose_public_id(ctx, run_context) -> None:
+  """
+  `qa run` chooses the run's public id (qaboard/public_ids.py) before QA-Board knows the run: its requests send it
+  (ctx.obj is what they send), so that one sent again after a timeout finds the run instead of making another.
+  """
+  from .public_ids import new_public_id
+  run_context.public_id = new_public_id()
+  ctx.obj['public_id'] = run_context.public_id
+
+
+def confirm_public_id(ctx, run_context, answer: dict) -> None:
+  """
+  The public id QA-Board answered is the run's: ours for a new run, its own for a run it knew (queued by `qa batch`,
+  or done again), none from servers older than public ids (links then use the integer id).
+  """
+  from .public_ids import is_public_id
+  public_id = answer.get('public_id')
+  run_context.public_id = public_id if is_public_id(public_id) else None
+  if ctx is None:
+    return
+  if run_context.public_id:
+    ctx.obj['public_id'] = run_context.public_id
+  else:
+    ctx.obj.pop('public_id', None)
+
+
+def print_run_url(ctx, run_context) -> None:
+  """The run's own page, once QA-Board said which id it has: in the run's log, and the CI's"""
+  from .api import run_url
+  url = run_url(ctx.obj, run_context.id, run_context.public_id)
+  if url:
+    click.echo(click.style("Run: ", fg='cyan') + click.style(url, fg='cyan', underline=True), err=True)
 
 
 # What the run uses of its machine (qaboard/system_metrics.py). One run per process.
@@ -704,6 +742,7 @@ def finish_upload(run_context):
     started = notify_qa_database(**run_context.obj, is_pending=True, is_running=True, keep_previous=True, heartbeat=True)
     if started:
       run_context.id = started["id"]
+      confirm_public_id(run_context.click_context, run_context, started)
       return started["id"]
     return None
 
@@ -927,6 +966,7 @@ def postprocess_(runtime_metrics, run_context, skip=False, save_manifests_in_dat
         json.dump(
           {
             "id": run_context.id,
+            "public_id": run_context.public_id,
             "input_path": str(run_context.input_path),
             "output_dir": str(run_context.output_dir),
             "batch_label": run_context.obj['batch_label'],
@@ -1185,6 +1225,8 @@ def listed_runs(listed) -> list[dict]:
     qaboard_output = item.qaboard_output or {}
     if run.get('id') is None and qaboard_output.get('id') is not None:
       run['id'] = qaboard_output['id']
+    if run.get('public_id') is None and qaboard_output.get('public_id'):
+      run['public_id'] = qaboard_output['public_id']
     local_dir = item.run_context.output_dir
     output_dir_url = qaboard_output.get('output_dir_url')
     if output_dir_url:
@@ -1720,10 +1762,13 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
           raise ValueError("Sorry you are sending too many runs at once. Consider using --offline or get an approval.")
           sys.exit(1)
         # TODO: accumulate and send all at once to avoid 100s of requests?
+        from .public_ids import new_public_id, is_public_id
         db_output = notify_qa_database(**{
           **ctx.obj,
           **run_context.obj, # for now we don't want to worry about backward compatibility, and input_path being abs vs relative...
           "is_pending": True,
+          # we choose the public id of the runs we create (qaboard/public_ids.py); a run QA-Board knows keeps its own
+          "public_id": (matching_existing_output or {}).get('public_id') or new_public_id(),
           "data": {
             "job_options": run_context.job_options,
             "root_command_id": root_command_id,
@@ -1731,6 +1776,8 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
         })
         if db_output: # Note: the ID is already in the matching job above
           job.id = db_output["id"]
+          # the one QA-Board answered: none from servers older than public ids
+          job.run_context.public_id = db_output.get('public_id') if is_public_id(db_output.get('public_id')) else None
       if is_pending and matching_existing_output:
         wait_command = f"qa wait --output-id {matching_existing_output['id']}"
         # we find the run's results by its id: if it has to run again, it will be in another directory

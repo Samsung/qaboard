@@ -2,6 +2,7 @@
 The audit log: who did what to whom, when, from where. The actions are listed in backend/audit_actions.py.
 Events are added to the current database session: they're saved with the change they describe, by the caller's commit.
 With QABOARD_AUDIT_STDOUT=1, committed events are also printed as JSON lines, for log collectors and SIEMs.
+Committed events also send the notifications admins configure (backend/notifications/events.py).
 """
 import os
 import sys
@@ -156,15 +157,29 @@ def audit(action: str, target_type: Optional[str] = None, target_id=None, target
   return event
 
 
-def print_committed(session):
-  """Called after commits (database.py): prints the events the transaction saved, see QABOARD_AUDIT_STDOUT"""
+def on_commit(session):
+  """
+  Called after commits (database.py), with the events the transaction saved: prints them (QABOARD_AUDIT_STDOUT), and
+  sends the notifications admins asked for (backend/notifications/events.py), for the events it created.
+  """
   flushed = session.info.pop('audit_flushed', None) or []
   # an event completed in the same transaction is printed once, as it ends up
-  latest = {}
-  for _, event in flushed:
+  latest, created = {}, set()
+  for _, event, is_new in flushed:
     latest[event["id"]] = event
-  for event in latest.values():
-    print(f"qaboard-audit {json.dumps(event, default=str, separators=(',', ':'))}", file=sys.stdout, flush=True)
+    if is_new:
+      created.add(event["id"])
+  if to_stdout:
+    for event in latest.values():
+      print(f"qaboard-audit {json.dumps(event, default=str, separators=(',', ':'))}", file=sys.stdout, flush=True)
+  # completed later (update_meta) in another transaction: not notified again
+  new_events = [e for id_, e in latest.items() if id_ in created]
+  if new_events:
+    from .notifications.events import dispatch
+    try:
+      dispatch(new_events)
+    except Exception:
+      logger.exception("Could not send the notifications of %d audit events", len(new_events))
 
 
 def remember_flushed(session, flush_context=None):
@@ -172,12 +187,12 @@ def remember_flushed(session, flush_context=None):
   from .models import AuditEvent
   # with the events whose details were completed later (update_meta): printed again, with the same id,
   # unless they're progress that will be completed again (audit_quiet, e.g. a garbage collection's counts)
-  events = [serialize(o) for o in session.new if isinstance(o, AuditEvent)]
-  events += [serialize(o) for o in session.dirty if isinstance(o, AuditEvent) and not getattr(o, 'audit_quiet', False)]
+  events = [(serialize(o), True) for o in session.new if isinstance(o, AuditEvent)]
+  events += [(serialize(o), False) for o in session.dirty if isinstance(o, AuditEvent) and not getattr(o, 'audit_quiet', False)]
   if events:
     # by transaction: a savepoint that rolls back forgets only its own
     transaction = session.get_nested_transaction() or session.get_transaction()
-    session.info.setdefault('audit_flushed', []).extend((transaction, e) for e in events)
+    session.info.setdefault('audit_flushed', []).extend((transaction, e, is_new) for e, is_new in events)
 
 
 def forget_rolled_back(session, previous_transaction):
@@ -190,19 +205,17 @@ def forget_rolled_back(session, previous_transaction):
     return False
   flushed = session.info.get('audit_flushed')
   if flushed:
-    session.info['audit_flushed'] = [(t, e) for t, e in flushed if not within(t)]
+    session.info['audit_flushed'] = [(t, e, n) for t, e, n in flushed if not within(t)]
 
 
-def install_stdout():
-  """Prints committed events if QABOARD_AUDIT_STDOUT is set: from every session (requests, jobs, scripts)"""
-  if not to_stdout:
-    return
+def install_listeners():
+  """What happens to committed events, from every session (requests, jobs, scripts): see on_commit"""
   from sqlalchemy import event
   from sqlalchemy.orm import Session
-  if not event.contains(Session, 'after_commit', print_committed):
+  if not event.contains(Session, 'after_commit', on_commit):
     event.listen(Session, 'after_flush', remember_flushed)
     # not for savepoints: only once the whole transaction is committed
-    event.listen(Session, 'after_commit', print_committed)
+    event.listen(Session, 'after_commit', on_commit)
     event.listen(Session, 'after_soft_rollback', forget_rolled_back)
 
 

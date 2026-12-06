@@ -58,6 +58,9 @@ class RunContext:
 
     # QA-Board ID
     id: str | None = None
+    # what links name the run by (qaboard/public_ids.py): chosen by `qa run` before QA-Board knows the run, then the
+    # one QA-Board answered (a run it knew keeps its own). None with servers from before public ids
+    public_id: str | None = None
 
     # When the input comes from a collection of the batch (`collections: [night/hard@2]`): the reference, as written,
     # the version it resolved to when the batch started, and the collection's id: names can be reused after a rename

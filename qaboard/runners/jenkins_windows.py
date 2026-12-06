@@ -53,6 +53,7 @@ from ..compat import linux_to_windows, linux_to_windows_path
 from ..config import config
 
 from ..api import api_prefix, api_verify, api_timeout, headers as api_headers, project_name
+from ..credentials import check_destination
 
 # Valid values for PowerShell's $ErrorActionPreference (case-insensitive)
 ERROR_ACTION_PREFERENCES = frozenset({"continue", "stop", "silentlycontinue", "inquire", "ignore"})
@@ -171,6 +172,7 @@ def trigger_run(task: str) -> dict:
         "project": project_name(),
         "commit": commit_id,
     }
+    check_destination(api_prefix)
     r = requests.post(f"{api_prefix}/jenkins/build/trigger/", json=data, headers=api_headers, verify=api_verify, timeout=api_timeout, hooks=LOG_HOOKS)
     try:
         r.raise_for_status()
@@ -221,6 +223,7 @@ def build_status(build_info):
   )
   session.mount('https://', adapter)
   session.mount('http://', adapter)
+  check_destination(api_prefix)
   r = session.post(f"{api_prefix}/jenkins/build/", json=build_info, headers=api_headers, verify=api_verify, timeout=api_timeout, hooks=LOG_HOOKS)
   try:
       r.raise_for_status()
