@@ -15,9 +15,13 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
 - **Users' files are served in QA-Board's origin**. `QABOARD_SANDBOX_HTML` (on by default since November 2026)
   sandboxes their HTML, SVG and XML (`services/nginx/conf.d/qaboard-files.conf`, the HTML and plotly viewers):
   in the web app's frames their scripts run in an origin of their own, opened in a tab they show without scripts, so
-  their images still load with the session where files are restricted. Sites that turn it off get stored XSS. Next,
-  serve the storage from another host name (e.g. `files.<qaboard>`, with its own sign-in handoff): reports opened in
-  a tab could run their scripts too, and the class of bugs goes away. [L, behaviour]
+  their images still load with the session where files are restricted. Sites that turn it off get stored XSS. Since
+  December 2026, `QABOARD_FRAME_HTML` (on with the sandbox) answers top-level navigations to them with the file page,
+  which frames them under a "who uploaded it" header (`Sec-Fetch-Dest: document`; older browsers still get the file).
+  Left: they are still served from our host name, so a user's fake sign-in page has our domain; PDFs and images
+  still show on their own; reports that redirect to the app (exports' `0.qa.html`) show a link in the frame. Next,
+  serve the storage from another registrable domain, with a sign-in handoff: [docs/design/user-content-host.md](design/user-content-host.md).
+  [L, behaviour]
 - **Anonymous results**: where `ingest.auth` is `off` or `warn` (the default is `token` since November 2026), anyone can send results to any project, and through
   the `qaboard_config` they send, add hosts to the integrations' allow-list or Jenkins jobs that anonymous `qa` may start.
   They can also replace existing runs, sent with a token or not: runs are found by what anyone can read about them

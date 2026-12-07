@@ -19,6 +19,14 @@ case "$(printf %s "${QABOARD_SANDBOX_HTML:-true}" | tr '[:upper:]' '[:lower:]')"
   *) sandbox_html=on ;;
 esac
 echo "map \$host \$qaboard_sandbox_html { default $sandbox_html; }" > /etc/nginx.new/conf.d/qaboard-sandbox-html.conf
+# QABOARD_FRAME_HTML: users' HTML, SVG and XML files opened in a tab show in QA-Board's file page, in a frame that
+# says who uploaded them (conf.d/qaboard-files.conf). On by default, only with QABOARD_SANDBOX_HTML: it runs their
+# scripts sandboxed
+case "$(printf %s "${QABOARD_FRAME_HTML:-true}" | tr '[:upper:]' '[:lower:]')" in
+  0|false|no|off) frame_html=off ;;
+  *) frame_html=$sandbox_html ;;
+esac
+echo "map \$host \$qaboard_frame_html { default $frame_html; }" > /etc/nginx.new/conf.d/qaboard-frame-html.conf
 # The limits per client on files (QABOARD_FILES_*), and who the client is (QABOARD_TRUSTED_PROXY_HOPS). Off unless set
 sh /etc/nginx.new/limits.sh /etc/nginx.new
 # The DNS servers nginx asks for the hosts it only learns with a request: projects' buckets (/__qaboard/object in

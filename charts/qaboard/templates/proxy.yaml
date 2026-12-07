@@ -76,6 +76,8 @@ spec:
             - {name: NGINX_USER, value: nginx}
             # like the backend, from config (website/docs/viewers.mdx)
             - {name: QABOARD_SANDBOX_HTML, value: {{ .Values.config.QABOARD_SANDBOX_HTML | default "" | quote }}}
+            # users' HTML opened in a tab shows framed in QA-Board's file page (website/docs/backend-admin/security.mdx)
+            - {name: QABOARD_FRAME_HTML, value: {{ .Values.config.QABOARD_FRAME_HTML | default "" | quote }}}
             # like the backend (Admin → Security reads them), from config: the limits per client on files, off unless
             # set, and who the client is behind the ingress (services/nginx/limits.sh)
             {{- range $name := list "QABOARD_TRUSTED_PROXY_HOPS" "QABOARD_FILES_REQUESTS_PER_SECOND" "QABOARD_FILES_REQUESTS_BURST" "QABOARD_FILES_CONNECTIONS" "QABOARD_FILES_BYTES_PER_SECOND" "QABOARD_FILES_THROTTLE_AFTER" }}

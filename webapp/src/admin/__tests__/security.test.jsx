@@ -59,9 +59,9 @@ const posted = fetch => fetch.mock.calls
   .filter(([url, init]) => init?.method === 'POST' && url.startsWith('/api/v1/admin/settings'))
   .map(([, init]) => JSON.parse(init.body));
 
-const renderPage = () => {
+const renderPage = (siteConfig = undefined) => {
   act(() => history.replace('/admin/security'));
-  return renderWithProviders(<HistoryRouter history={history}><Security me={admin}/></HistoryRouter>, { user: admin });
+  return renderWithProviders(<HistoryRouter history={history}><Security me={admin}/></HistoryRouter>, { user: admin, siteConfig });
 };
 
 
@@ -145,4 +145,30 @@ it('links the overview item to the page', async () => {
     { id: 'security_review', ok: false, severity: 'info', title: '12 settings differ from the recommendations for exposed servers', detail: 'Review them in Admin → Security.' },
   ]}/></HistoryRouter>);
   expect(screen.getByRole('link', { name: /12 settings differ/ })).toHaveAttribute('href', '/admin/security');
+});
+
+
+it("highlights that users' files are served from the server's address, where people you don't know upload them", async () => {
+  const files_host = check({ id: 'files_host', kind: 'environment', key: 'QABOARD_FILES_URL', label: "A host for users' files",
+    current: "The web app's host", recommended_text: 'A host of its own, on another domain (not available yet)',
+    docs: '/docs/backend-admin/security#users-files', note: 'Not available yet.' });
+  checks = [...initial(), files_host];
+  mockApi();
+  const { unmount } = renderPage();
+  const callout = (await screen.findByText("People's files are served from this server's address")).closest('.bp6-callout');
+  expect(within(callout).getByText(/isn't\s+available yet/)).toBeInTheDocument();
+  // where people report them, until admins set it
+  expect(within(callout).getByRole('link', { name: 'Support link' })).toHaveAttribute('href', expect.stringContaining('web.support_url'));
+  expect(within(callout).getByRole('link', { name: 'What to do meanwhile' })).toHaveAttribute('href', '/docs/backend-admin/security#users-files');
+  unmount();
+  const second = renderPage({ report_url: 'mailto:admins@example.com' });
+  const set = (await screen.findByText("People's files are served from this server's address")).closest('.bp6-callout');
+  expect(within(set).queryByRole('link', { name: 'Support link' })).toBeNull();
+  expect(within(set).getByText(/with a link to report it/)).toBeInTheDocument();
+  second.unmount();
+  // not where only people you let in upload files
+  checks = [...initial(), { ...files_host, ok: true, not_needed: 'New accounts wait for an admin.' }];
+  renderPage();
+  await screen.findByText(/defaults suit trusted teams/);
+  expect(screen.queryByText("People's files are served from this server's address")).toBeNull();
 });

@@ -31,6 +31,8 @@ config:
   # QABOARD_DATA_ROOTS: /mnt/nas
   # The runs' HTML and SVG files can't act as whoever opens them (website/docs/viewers.mdx). The proxy reads it too
   # QABOARD_SANDBOX_HTML: "true"
+  # Opened in a tab, they show in QA-Board's file page, in a frame that says who uploaded them (proxy only)
+  # QABOARD_FRAME_HTML: "true"
   # Behind the ingress: the proxy and the backend see users' addresses, for the audit log and the limits per client
   # QABOARD_TRUSTED_PROXY_HOPS: "1"
   # Limits per client on runs' files and images, off unless set (website/docs/backend-admin/deployment.mdx#limits-per-client).

@@ -100,7 +100,7 @@ Pieces in different directories that must agree; each side's `CLAUDE.md` points 
   `prepare_tuning` in `qaboard/evidence_work.py`, read by `webapp/src/components/tuning/prefill_link.js`.
 
 ## Design docs, known warts, TODO
-- Design: `docs/design/` (ingest/upload/SDK, buckets projects bring, storage quotas, Kubernetes runner, logged media, user management...), `docs/rfcs/`
+- Design: `docs/design/` (ingest/upload/SDK, buckets projects bring, storage quotas, Kubernetes runner, logged media, user management, a host for users' files...), `docs/rfcs/`
   (SDK runs, local changes, ...). Read the relevant one before changing a subsystem.
 - Plans: `docs/quality-ledger-plan.md` (noise, the gate, the decision record), `docs/evals-and-reviews-plan.md`
   (LLM evals, trials, blind reviews by several people), `docs/data-plan.md` (inputs, collections, annotations,

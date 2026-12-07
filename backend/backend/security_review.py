@@ -145,6 +145,22 @@ def _sandbox_html() -> dict:
   return {"current": "on" if sandboxed else "off", "ok": sandboxed, "set": bool(os.environ.get('QABOARD_SANDBOX_HTML', '').strip())}
 
 
+def _files_host() -> dict:
+  """
+  Users' files (runs' outputs, reports, artifacts) are served from the web app's own host: an HTML page anyone uploads,
+  e.g. a fake sign-in page, has an address on it. A host of their own (docs/design/user-content-host.md) isn't
+  available yet: the check says so on servers where people you don't know upload files
+  """
+  current = "The web app's host"
+  closed = _signups_closed()
+  anonymous = settings.setting('ingest.auth') != 'token'
+  if closed and not anonymous:
+    return {"current": current, "ok": True, "set": False, "not_needed": f"{closed} Only people you let in upload files."}
+  return {"current": current, "ok": False, "set": False,
+          "note": "Not available yet. Meanwhile, users' HTML, SVG and XML files are sandboxed, and opened in a tab they "
+                  "show in a frame that says who uploaded them (QABOARD_SANDBOX_HTML, QABOARD_FRAME_HTML)."}
+
+
 def _https() -> dict:
   from backend import app
   url = os.environ.get('QABOARD_URL', '').strip() or None
@@ -354,6 +370,12 @@ CHECKS = [
         recommended_text="on (unset)",
         why="Off, a run's HTML or SVG report runs its scripts as whoever opens it, admins included.",
         docs="/docs/viewers#html-reports"),
+  Check('files_host', 'medium', env='QABOARD_FILES_URL', label="A host for users' files", probe=_files_host,
+        recommended_text="A host of its own, on another domain (not available yet)",
+        why="Users' files are served from this server's address: whoever can send results uploads an HTML page, e.g. a "
+            "fake sign-in form, and links to it with your domain. People trust it for the domain, and browsers' "
+            "phishing lists can block the whole domain.",
+        docs=f"{DOCS}#users-files"),
   Check('https', 'high', env='QABOARD_URL', label="HTTPS", probe=_https,
         recommended_text="https://…",
         why="Over plain HTTP, passwords, sessions and tokens cross the network readable, and session cookies aren't "
@@ -427,7 +449,7 @@ def _evaluate_environment(check: Check) -> dict:
     "recommended": None,
     "recommended_text": check.recommended_text,
     "ok": bool(probed.get("ok")),
-    "not_needed": None,
+    "not_needed": probed.get("not_needed"),
     "note": probed.get("note"),
     "can_apply": False,
     "edited_in": None,

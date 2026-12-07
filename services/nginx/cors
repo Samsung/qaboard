@@ -4,6 +4,9 @@
     # users' HTML files under /s/, see conf.d/qaboard-files.conf
     add_header "Content-Security-Policy" $qaboard_files_csp always;
     add_header "X-Content-Type-Options" $qaboard_files_nosniff always;
+    # ?download saves them; users' HTML has a file page at the same URL (QABOARD_FRAME_HTML)
+    add_header "Content-Disposition" $qaboard_files_disposition always;
+    add_header "Vary" $qaboard_files_vary always;
   }
   # Preflighted requests
   if ($request_method = OPTIONS ) {

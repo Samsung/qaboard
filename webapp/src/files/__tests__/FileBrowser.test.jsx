@@ -33,11 +33,19 @@ const LISTINGS = {
   ],
 }
 
+// The files nginx sends to pages' requests (users' HTML opened in a tab gets this page: QABOARD_FRAME_HTML)
+const FILES = {
+  '/algo/project/outputs/report.html': ['text/html', '<html><head><title>Report</title></head><body><h1>PSNR</h1><script>draw()</script></body></html>'],
+  '/algo/project/outputs/drawing.svg': ['image/svg+xml', '<svg xmlns="http://www.w3.org/2000/svg"></svg>'],
+  '/algo/project/outputs/results.xml': ['application/xml; charset=utf-8', '<testsuite name="unit"><testcase name="a"/></testsuite>'],
+  '/algo/project/outputs/log.txt': ['text/plain', 'done'],
+}
+
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } })
 
 let server
 const makeServer = () => {
-  const state = { user: { is_authenticated: false }, restricted: new Set(), run: null, actions: [], config: { login_type: 'LOCAL', path_mappings: [], docs_root: '/' } }
+  const state = { user: { is_authenticated: false }, restricted: new Set(), run: null, actions: [], files: [], config: { login_type: 'LOCAL', path_mappings: [], docs_root: '/' } }
   state.fetch = vi.fn(async (url, options = {}) => {
     if (url === '/api/v1/config') return json(state.config)
     if (url === '/api/v1/user/me/') return json(state.user)
@@ -69,6 +77,13 @@ const makeServer = () => {
       }
       if (!LISTINGS[path]) return json({ error: `${path} is not a folder`, reason: 'not-found' }, 404)
       return json({ path, entries: LISTINGS[path], truncated: false })
+    }
+    if (url.startsWith('/s/')) {
+      const path = decodeURIComponent(url.slice(2))
+      if (state.restricted.has(path) && !state.user.is_authenticated)
+        return new Response('<html></html>', { status: 401, headers: { 'Content-Type': 'text/html' } })
+      state.files.push({ path, options })
+      if (FILES[path]) return new Response(FILES[path][1], { headers: { 'Content-Type': FILES[path][0] } })
     }
     return new Response('Not Found', { status: 404 })
   })
@@ -299,5 +314,70 @@ describe('runs', () => {
     fireEvent.click(within(bar).getByRole('button', { name: /Redo/ }))
     await waitFor(() => expect(navigateTo).toHaveBeenCalledWith('/login?next=%2Fs%2Falgo%2Fproject%2Foutputs%2F'))
     expect(server.actions).toEqual([])
+  })
+})
+
+
+describe("users' HTML opened in a tab", () => {
+  const RUN = {
+    id: 42, folder: '/algo/project/outputs', is_failed: false, is_pending: false, is_running: false, deleted: false,
+    input: 'recordings/a.raw', batch: 'default', platform: 'linux', user: 'bob', sent_by: 'bob', configurations: ['base'],
+    project: 'group/project', commit: 'abc', url: '/group/project/commit/abc?filter=recordings%2Fa.raw&selected_views=logs',
+  }
+
+  it('shows the file in a sandboxed frame, under a header that says whose it is', async () => {
+    server.run = RUN
+    renderAt('/s/algo/project/outputs/report.html')
+    const header = await screen.findByRole('region', { name: 'About this file' })
+    expect(within(header).getByRole('note').textContent).toBe(
+      "A file uploaded to group/project by bob, hosted by QA-Board. QA-Board didn't write it: don't type passwords or personal details in it.")
+    expect(within(header).getByText('Results').closest('a').getAttribute('href')).toBe(RUN.url)
+    expect(within(header).getByText('Folder').closest('a').getAttribute('href')).toBe('/s/algo/project/outputs/')
+    expect(within(header).getByText('Download').closest('a').getAttribute('href')).toBe('/s/algo/project/outputs/report.html?download')
+    // no link to report it until admins say where
+    expect(within(header).queryByText('Report')).toBeNull()
+    const frame = screen.getByTitle('report.html')
+    // its scripts run in an origin of their own, like in the run cards
+    expect(frame.getAttribute('sandbox')).not.toContain('allow-same-origin')
+    expect(frame.getAttribute('sandbox')).toContain('allow-scripts')
+    expect(frame.getAttribute('srcdoc')).toContain('<base href="http://localhost:3000/s/algo/project/outputs/" target="_blank">')
+    expect(frame.getAttribute('srcdoc')).toContain('<h1>PSNR</h1>')
+    // the file, not this page from the browser's cache
+    expect(server.files.find(f => f.path === '/algo/project/outputs/report.html').options.cache).toBe('no-store')
+    // the last crumb is the file: not a link to a folder of its name
+    expect(within(screen.getByRole('navigation', { name: 'Path' })).getByText('report.html').closest('a')).toBeNull()
+  })
+
+  it('says when the run was sent without a token, and offers to report the file', async () => {
+    server.run = { ...RUN, sent_by: null }
+    server.config = { ...server.config, report_url: 'mailto:admins@example.com' }
+    renderAt('/s/algo/project/outputs/report.html')
+    const header = await screen.findByRole('region', { name: 'About this file' })
+    await within(header).findByText('Report')
+    expect(within(header).getByRole('note').textContent).toContain('by bob (unverified)')
+    const report = new URL(within(header).getByText('Report').closest('a').getAttribute('href'))
+    expect(report.pathname).toBe('admins@example.com')
+    expect(report.searchParams.get('body')).toContain('http://localhost:3000/s/algo/project/outputs/report.html')
+  })
+
+  it('shows SVG files as images, and XML files as text', async () => {
+    renderAt('/s/algo/project/outputs/drawing.svg')
+    const image = await screen.findByAltText('drawing.svg')
+    expect(image.getAttribute('src')).toBe('/s/algo/project/outputs/drawing.svg')
+    // files outside a run
+    expect(screen.getByRole('note').textContent).toContain("A file one of QA-Board's users stored on it.")
+    renderAt('/s/algo/project/outputs/results.xml')
+    expect(await screen.findByText('<testsuite name="unit"><testcase name="a"/></testsuite>')).toBeInTheDocument()
+  })
+
+  it('explains files it can\'t show', async () => {
+    renderAt('/s/algo/project/outputs/missing.html')
+    expect(await screen.findByText('Not found')).toBeInTheDocument()
+  })
+
+  it('downloads files rather than opening them', async () => {
+    renderAt('/s/algo/project/outputs/')
+    await screen.findByText('log.txt')
+    expect(screen.getByLabelText('Download log.txt').getAttribute('href')).toBe('/s/algo/project/outputs/log.txt?download')
   })
 })

@@ -108,20 +108,26 @@ def test_sentry(dummy_app, reload_config, monkeypatch):
 def test_site_texts(dummy_app, reload_config, monkeypatch):
   monkeypatch.setenv('QABOARD_LOGIN_HINT', 'Use your Windows credentials')
   monkeypatch.setenv('QABOARD_WEBCDE_INSTALLER', '\\\\server\\share\\WebCDE_Setup.exe')
+  monkeypatch.setenv('QABOARD_SUPPORT_URL', 'mailto:qaboard-admins@example.com')
   api = reload_config({})
   with dummy_app.test_request_context('/api/v1/config'):
     config = api.get_site_config().get_json()
   assert config['login_hint'] == 'Use your Windows credentials'
+  # people report abusive files to this server's admins
+  assert config['report_url'] == 'mailto:qaboard-admins@example.com'
   assert config['webcde_installer'] == '\\\\server\\share\\WebCDE_Setup.exe'
 
 
 def test_site_texts_default(dummy_app, reload_config, monkeypatch):
   monkeypatch.delenv('QABOARD_LOGIN_HINT', raising=False)
   monkeypatch.delenv('QABOARD_WEBCDE_INSTALLER', raising=False)
+  monkeypatch.delenv('QABOARD_SUPPORT_URL', raising=False)
   api = reload_config({})
   with dummy_app.test_request_context('/api/v1/config'):
     config = api.get_site_config().get_json()
   assert config['login_hint'] is None
+  # the default support link is QA-Board's issue tracker: not where to report a file of this server
+  assert config['support_url'] and config['report_url'] is None
   assert config['webcde_installer'] is None
 
 

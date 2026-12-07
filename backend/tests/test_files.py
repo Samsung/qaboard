@@ -416,6 +416,10 @@ def test_run_of_folder(api_files, dummy_app, monkeypatch):
   assert described["id"] == 2
   assert described["url"] == f"/group/repo/commit/{'a' * 40}?batch=tuning&filter=inputs%2Fa+b.raw&selected_views=logs"
   assert described["is_failed"] and described["input"] == "inputs/a b.raw" and described["user"] == "alice"
+  # who sent it with a token, not who the run says it is
+  assert described["sent_by"] is None
+  outputs[1].data = {"user": "alice", "submitted_by": {"user_name": "bob", "user_id": 2}}
+  assert run("/algo/public/batch/run/nested/x")["run"]["sent_by"] == "bob"
   assert run("/algo/public/batch/")["run"] is None
   # projects users can't see
   outputs.append(fake_output(3, "/algo/public/secret-run", project="secret/repo"))
@@ -539,3 +543,20 @@ def test_check_read_access_unix_permissions(api_files, dummy_app, monkeypatch, h
   login(monkeypatch, api_files, "bob")
   with dummy_app.test_request_context("/"):
     assert status(api_files.check_read_access(str(home.parent / "link/secret.txt"))) == 403
+
+
+def test_users_html_opened_in_a_tab_gets_the_file_page(api_files, dummy_app):
+  """QABOARD_FRAME_HTML, for the files of projects' buckets (nginx decides for the storage's)"""
+  def frames(content_type, dest='document', frame='on', download=False):
+    headers = {"Sec-Fetch-Dest": dest} if dest else {}
+    with dummy_app.test_request_context("/api/v1/files/object", headers=headers, environ_base={"QABOARD_FRAME_HTML": frame}):
+      return api_files.frames_file(content_type, download=download)
+  for content_type in ("text/html", "application/xhtml+xml", "image/svg+xml", "application/xml", "text/xml; charset=utf-8"):
+    assert frames(content_type), content_type
+  assert not frames("image/png") and not frames("application/pdf") and not frames("text/plain")
+  # what pages fetch, frames, images, and clients that don't say
+  for dest in ("iframe", "empty", "image", None):
+    assert not frames("text/html", dest=dest), dest
+  assert not frames("text/html", download=True)
+  # nginx says whether it's on
+  assert not frames("text/html", frame="off") and not frames("text/html", frame="")

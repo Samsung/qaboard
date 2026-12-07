@@ -135,6 +135,29 @@ const Intro = ({ maintainers }) => {
 };
 
 
+// Users' files are served from this server's address (backend/security_review.py `files_host`): what QA-Board does
+// meanwhile, and what admins can do. Only where it's to review: servers where people you don't know upload files
+const UsersFiles = ({ check }) => {
+  const { docs_root = '/', report_url } = useSiteConfig();
+  if (check?.ok !== false) return null;
+  return <Callout intent={Intent.WARNING} icon="globe-network" style={{ maxWidth: 900, marginBottom: 20 }} title="People's files are served from this server's address">
+    <p>
+      Whoever can send results can upload an HTML page, e.g. a fake sign-in form, and share a link to it with your
+      domain. QA-Board sandboxes its scripts and, opened in a tab, shows it in a frame that says who uploaded it
+      {report_url ? ', with a link to report it' : ''}. A host of its own for users' files, on another domain, isn't
+      available yet.
+    </p>
+    {!report_url && <p>
+      Set the <Link to={settingsUrl({ setting: 'web.support_url' })}>Support link</Link> to a page or an email of your
+      admins: people then report such files from their frame.
+    </p>}
+    <p style={{ margin: 0 }}>
+      <a href={docsUrl(docs_root, check.docs)} target="_blank" rel="noopener noreferrer">What to do meanwhile</a>
+    </p>
+  </Callout>;
+};
+
+
 const Summary = ({ summary }) => {
   if (!summary) return null;
   if (!summary.to_review) return <Tag minimal round intent={Intent.SUCCESS} icon="tick">Everything follows the recommendations</Tag>;
@@ -155,6 +178,7 @@ export const Security = () => {
   const checks = sortChecks(data?.checks ?? []);
   return <section aria-label="Security review">
     <Intro maintainers={data?.maintainers}/>
+    <UsersFiles check={checks.find(check => check.id === 'files_host')}/>
     <div style={{ marginBottom: 12 }}><Summary summary={data?.summary}/></div>
     {/* on narrow screens, the table scrolls sideways instead of the page */}
     <div style={{ overflowX: 'auto' }}>

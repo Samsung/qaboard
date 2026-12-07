@@ -226,6 +226,24 @@ def test_the_servers_environment(no_database, monkeypatch):
   assert sentry["ok"] is False and "SENTRY_CA_CERTS" in sentry["note"]
 
 
+def test_users_files_on_a_host_of_their_own(no_database, monkeypatch):
+  """Not available yet: recommended where people you don't know upload files, else not needed"""
+  monkeypatch.delenv('QABOARD_FILES_URL', raising=False)
+  # LOCAL sign-in, "open": anyone signs up and sends results
+  check = by_id(security_review.review())["files_host"]
+  assert check["kind"] == "environment" and check["severity"] == "medium" and check["ok"] is False
+  assert check["not_needed"] is None and check["can_apply"] is False and check["source"] == "default"
+  assert "Not available yet" in check["note"] and "QABOARD_FRAME_HTML" in check["note"]
+  assert check["docs"] == "/docs/backend-admin/security#users-files"
+  # every new account waits for an admin
+  no_database['auth.access_policy'] = 'approval'
+  check = by_id(security_review.review())["files_host"]
+  assert check["ok"] is True and "approval" in check["not_needed"] and check["note"] is None
+  # unless anyone sends results without an account
+  no_database['ingest.auth'] = 'warn'
+  assert by_id(security_review.review())["files_host"]["ok"] is False
+
+
 def test_the_proxys_limits_per_client(no_database, monkeypatch):
   """The backend gets the variables nginx reads (services/nginx/limits.sh), to show them: off by default"""
   limits = by_id(security_review.review())["files_limits"]

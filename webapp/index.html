@@ -25,6 +25,22 @@
   <body>
     <noscript>You need to enable JavaScript to run this app.</noscript>
     <div id="root"></div>
+    <script>
+      // In the sandboxed frame of a user's file (src/files/UserFile.jsx), e.g. an export's 0.qa.html that redirects
+      // here: without an origin of its own, the app can't sign in or keep anything. A link to open it in a tab instead
+      if (window.origin === 'null' && window.parent !== window) {
+        var root = document.getElementById('root');
+        // the app doesn't start without it
+        root.id = 'sandboxed';
+        root.style.cssText = 'font: 14px system-ui, sans-serif; margin: 24px';
+        var link = document.createElement('a');
+        link.href = location.href;
+        link.target = '_blank';
+        link.rel = 'noopener';
+        link.textContent = 'Open this QA-Board page in a new tab';
+        root.appendChild(link);
+      }
+    </script>
     <script type="module" src="/src/index.jsx"></script>
   </body>
 </html>

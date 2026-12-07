@@ -31,6 +31,13 @@ Results live on a shared storage, and QA-Board serves its files under `/s/`: the
 
 Files open in the browser as usual. Large files and logs open fast.
 
+## HTML reports and other pages {/* #html-files */}
+HTML, SVG and XML files open in QA-Board's file page: the file shows in a frame, under a header that says it's a
+file a run uploaded, to which project, and who sent it, with links to the run's **Results**, its folder,
+**Download**, and **Report** when your admins set where to report files. A report's scripts run in the frame,
+sandboxed: they can't act as you in QA-Board. The link in your browser's address bar stays the file's, to share as
+before. Scripts and `qa` still get the file itself; add `?download` to a link to save the file instead.
+
 ## Redo or delete a run from its folder {/* #runs */}
 In a run's output folder, or in a folder inside it, a bar shows the run: its status, the input it ran on, its batch and who started it. From there you can:
 - open its **Results** (metrics, logs...) in QA-Board,

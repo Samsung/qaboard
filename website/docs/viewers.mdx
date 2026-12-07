@@ -386,8 +386,11 @@ them, QA-Board sandboxes them (`QABOARD_SANDBOX_HTML`, on by default since Novem
   scripts run (e.g. to draw charts) but can't read QA-Board's pages, cookies or local storage, or call its API as the
   user. What they load is requested without the user's session: if your server restricts who can read files, they
   can't load files of restricted projects. Reports without scripts load them as usual.
-- Opened in a tab, HTML and SVG files show in QA-Board's origin, but their scripts don't run. To see a report's
-  charts, open it in QA-Board.
+- Opened in a tab, HTML, SVG and XML files show in QA-Board's file page, in a frame under a header that says which
+  project and run they belong to and who sent them: reports run their scripts there too, sandboxed like in the run
+  cards (`QABOARD_FRAME_HTML`, on by default). Scripts and `qa` still get the file itself, and **Download** (or
+  `?download` in the link) saves it ([open files](/docs/user-guide/files#html-files)). Browsers that don't send
+  `Sec-Fetch-Dest` (before 2023) show the file on its own, without its scripts.
 
 Server admins who trust everyone who saves runs can turn it off, `QABOARD_SANDBOX_HTML=false` for the backend and the
 proxy (with Docker Compose, in your env file or `.env`; with the helm chart, `config.QABOARD_SANDBOX_HTML`): HTML and

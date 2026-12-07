@@ -284,6 +284,8 @@ services:
     - NGINX_USER=nginx
     # Set it for the backend too: the runs' HTML files can't act as whoever opens them (website/docs/viewers.mdx)
     - QABOARD_SANDBOX_HTML=${QABOARD_SANDBOX_HTML:-}
+    # Users' HTML files opened in a tab show in QA-Board's file page, framed (website/docs/backend-admin/security.mdx)
+    - QABOARD_FRAME_HTML=${QABOARD_FRAME_HTML:-}
     # Behind a load balancer, an ingress or a CDN that adds X-Forwarded-For: how many. The limits per client count the
     # address they saw, like the backend's audit log and sign-up limits. deploy.py passes it from .env
     - QABOARD_TRUSTED_PROXY_HOPS=${QABOARD_TRUSTED_PROXY_HOPS:-}

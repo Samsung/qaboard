@@ -214,6 +214,20 @@ def authorize_files():
 
 
 OBJECT_REDIRECT = '/__qaboard/object'
+# The web app's file page (snippets/qaboard-files-server.conf), which frames users' HTML opened in a tab
+FILE_PAGE = '/__qaboard/files.html'
+
+
+def frames_file(content_type: str, download: bool) -> bool:
+  """
+  Whether nginx answers with the file page rather than the file: users' HTML, SVG and XML opened in a tab, when nginx
+  says QABOARD_FRAME_HTML is on (conf.d/qaboard-files.conf). nginx decides for the extensions it knows; we do for the
+  types only Python's mimetypes gives (e.g. .xht, .xsl in a project's bucket). Not for ?download, nor for what pages
+  fetch, frames or images: their Sec-Fetch-Dest isn't "document". Clients that don't send it get the file.
+  """
+  if download or request.environ.get('QABOARD_FRAME_HTML') != 'on':
+    return False
+  return request.headers.get('Sec-Fetch-Dest', '').lower() == 'document' and buckets.is_active_type(content_type)
 
 
 @app.route('/api/v1/files/object', methods=['GET', 'HEAD'])
@@ -228,6 +242,7 @@ def object_location():
     Large downloads of buckets whose owners turned it on (bucket_files.browser_redirect: links opened in a tab or
     downloaded, ?download): a 302 to a URL signed for the file instead, with its Content-Disposition. The bytes go
     from the bucket to the browser, not through the server.
+    HTML, SVG and XML opened in a tab, with QABOARD_FRAME_HTML: X-Accel-Redirect to the file page (frames_file).
   - others ask with ?path=/the/run/folder/file: a redirect to the signed URL. With X-QABoard-Redirect: browser when
     nginx would send the browser there (the dev server's relay, docs-media/demo/local-stack/fileserver.py, reads it).
   404 when the file isn't in a bucket. Same access checks as the server's files, made here again: nginx's check was
@@ -253,6 +268,9 @@ def object_location():
   if found is None or not found.relative or found.relative.split('/')[-1].startswith(uploads.TEMPORARY_PREFIX):
     return missing
   method = request.environ.get('QABOARD_ORIGINAL_METHOD') or request.method
+  if original_uri and frames_file(buckets.content_type_of(found.key), download=download):
+    # nginx keeps the type for the page; its location sets the rest (Cache-Control, Vary)
+    return '', 200, {'X-Accel-Redirect': FILE_PAGE, 'Content-Type': 'text/html; charset=utf-8'}
   disposition = bucket_files.browser_redirect(found, method=method, download=download, fetch_mode=request.headers.get('Sec-Fetch-Mode', ''),
                                               fetch_dest=request.headers.get('Sec-Fetch-Dest', ''))
   try:
@@ -314,6 +332,8 @@ def describe_run(output) -> dict:
     "platform": output.platform,
     "configurations": output.configurations,
     "user": (output.data or {}).get('user'),
+    # who really sent it (their token's account), when it was sent with one: `user` is who it says it is
+    "sent_by": ((output.data or {}).get('submitted_by') or {}).get('user_name'),
     "project": project_id,
     "commit": ci_commit.hexsha,
     "batch": batch.label,

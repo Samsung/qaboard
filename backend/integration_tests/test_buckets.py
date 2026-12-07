@@ -472,6 +472,35 @@ def test_large_downloads_go_straight_from_the_bucket_when_its_owners_say_so(team
   assert bucket_files.redirect_min_bytes() == 100 * 1024 * 1024 and proxied(read('plots/big.bin', '?download', **tab))
 
 
+def test_users_html_opened_in_a_tab_gets_the_file_page(team, s3):
+  """QABOARD_FRAME_HTML (services/nginx/conf.d/qaboard-files.conf): nginx knows the extensions of its mime.types, we
+  decide for the active types only Python knows. Never for what pages fetch, frames, ?download, nor clients that don't
+  say what the request is for"""
+  run_id, folder, prefix = uploaded_run(team, s3, files=(('report.html', BIG), ('style.xsl', BIG), ('plots/big.bin', BIG)))
+  tab = {"HTTP_SEC_FETCH_MODE": "navigate", "HTTP_SEC_FETCH_DEST": "document"}
+
+  def read(name, query='', frame='on', **headers):
+    environ = {"QABOARD_ORIGINAL_URI": f"/s{folder}/{name}{query}", "QABOARD_ORIGINAL_METHOD": "GET", "QABOARD_FRAME_HTML": frame, **headers}
+    return team['carol'].get('/api/v1/files/object', environ_overrides=environ)
+
+  def target(response):
+    return response.status_code, response.headers.get('X-Accel-Redirect')
+
+  for name in ('report.html', 'style.xsl'):
+    response = read(name, **tab)
+    assert target(response) == (200, '/__qaboard/files.html'), name
+    assert response.headers['Content-Type'].startswith('text/html') and 'X-QABoard-Object-URL' not in response.headers
+  assert target(read('style.xsl', frame='off', **tab)) == (200, '/__qaboard/object')
+  assert target(read('style.xsl', '?download', **tab)) == (200, '/__qaboard/object')
+  assert target(read('style.xsl', HTTP_SEC_FETCH_MODE='navigate', HTTP_SEC_FETCH_DEST='iframe')) == (200, '/__qaboard/object')
+  assert target(read('style.xsl', HTTP_SEC_FETCH_MODE='cors', HTTP_SEC_FETCH_DEST='empty')) == (200, '/__qaboard/object')
+  assert target(read('style.xsl')) == (200, '/__qaboard/object')
+  # other files are files
+  assert target(read('plots/big.bin', **tab)) == (200, '/__qaboard/object')
+  # who can't read the file gets refused, not the page
+  assert team['dave'].get('/api/v1/files/object', environ_overrides={"QABOARD_ORIGINAL_URI": f"/s{folder}/style.xsl", "QABOARD_FRAME_HTML": "on", **tab}).status_code == 403
+
+
 def test_the_server_copies_files_of_buckets_up_to_a_size_once_at_a_time(team, s3, client, monkeypatch):
   import threading
   from backend import bucket_files, buckets

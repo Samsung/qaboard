@@ -97,11 +97,42 @@ These only come from the backend's environment: change them where you deploy it.
 |---|---|---|
 | `QABOARD_TUNING_RUNNER` | unset, `kubernetes` or `lsf` | With `local` or `celery`, batches started from the web app run the projects' code in the server's container: anyone who can send a project's artifacts or start its batches runs code with what the server reads ([runners](/docs/backend-admin/runners#security)). |
 | `QABOARD_SANDBOX_HTML` | on (unset) | Off, a run's HTML or SVG report runs its scripts as whoever opens it, admins included ([HTML reports](/docs/viewers#html-reports)). |
+| A host for users' files | a host of its own, on another domain (not available yet) | Users' files are served from your server's address: whoever can send results uploads an HTML page, e.g. a fake sign-in form, and links to it with your domain ([users' files](#users-files)). Not needed when every new account waits for an admin. |
 | `QABOARD_URL` | `https://...` | Over plain HTTP, passwords, sessions and tokens cross the network readable, and session cookies aren't marked Secure. |
 | `QABOARD_FILES_*` | requests per second, downloads at once and bytes per second of each download, e.g. `20`, `8` and `2m` | Off, one client downloads runs' files and images as fast and as often as the server sends them: a loop runs up the bandwidth bill and slows the server down for everyone. The proxy reads them: set them for the proxy and the backend, and `QABOARD_TRUSTED_PROXY_HOPS` behind a load balancer ([limits per client](/docs/backend-admin/deployment#limits-per-client)). |
 | `QABOARD_METRICS` | off, or with `QABOARD_METRICS_TOKEN` | `/metrics`, on the backend's own port, tells request rates, projects' names and jobs to whoever reaches it ([who can read them](/docs/backend-admin/monitoring#who-can-read-them)). |
 | `QABOARD_YAML_VARIABLES` | unset, or variables without secrets | Projects' *qaboard.yaml* read these variables of the server's environment in their paths: whoever writes a project's *qaboard.yaml* can read their values back. |
 | `SENTRY_DSN` | a traces rate you chose (`SENTRY_TRACES_SAMPLE_RATE`, `0` for errors only), certificates checked | Errors and a share of the requests' traces go to Sentry, with URLs, database queries and user names. Tokens and cookies are filtered out ([Sentry](/docs/backend-admin/monitoring#sentry)). |
+
+## Users' files {/* #users-files */}
+Runs' outputs, reports and artifacts are files their senders chose: QA-Board serves them under `/s/`, on your
+server's address. On a server open to people you don't know, someone can upload an HTML page, e.g. a fake sign-in
+form, and send its link around: it has your domain in it. People may trust it for that, and browsers' phishing lists
+(Google Safe Browsing...) can then flag your whole domain, the web app included.
+
+What QA-Board does today:
+- **Scripts can't act as whoever opens the file**: HTML, SVG and XML files are sandboxed
+  (`QABOARD_SANDBOX_HTML`, on by default, [HTML reports](/docs/viewers#html-reports)).
+- **Never a page of their own**: opened in a tab, HTML, SVG and XML files show in QA-Board's file page, in a frame
+  under a header that says it's a file a user uploaded, to which project and by whom, with a link to report it
+  (`QABOARD_FRAME_HTML`, on by default with `QABOARD_SANDBOX_HTML`; set it for the proxy). Scripts, `qa` and
+  `?download` links still get the file itself.
+- **Report it** links to your **Support link** (`web.support_url`, in **Admin → Settings**) once you set it: a page
+  or an email address where your admins take files down. Without it, the header has no link: the default support
+  link is QA-Board's own issue tracker.
+
+What we recommend on servers open beyond a trusted team:
+- Set the **Support link**, and take reported files down by deleting their run.
+- Keep `QABOARD_SANDBOX_HTML` and `QABOARD_FRAME_HTML` on.
+- Let new accounts wait for an admin (`auth.access_policy` `approval`), or limit sign-ups
+  ([sign-in](/docs/backend-admin/sign-in#limit-sign-ups)): only people you know upload files.
+- Watch your domain in [Google Search Console](https://search.google.com/search-console) to hear about phishing
+  reports early.
+
+**Next: a host of its own for users' files.** Like GitHub serves users' content from other domains than github.com,
+QA-Board will serve the storage from a host you choose, on another registrable domain, so that what users upload never
+has your server's domain. It isn't available yet: the plan is in
+[*docs/design/user-content-host.md*](https://github.com/Samsung/qaboard/blob/master/docs/design/user-content-host.md).
 
 ## Internet-facing servers {/* #internet-facing-servers */}
 Beyond the settings, what to do around the server:

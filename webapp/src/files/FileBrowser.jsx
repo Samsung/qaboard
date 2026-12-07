@@ -35,6 +35,7 @@ import {
   joinPath, linuxPath, parentPath, parseLocation, pathFromUrl, sortEntries, summarize, urlFromPath, windowsPath,
 } from "./logic";
 import { usePageTitle, app_title } from "../pageTitle"
+import { UserFile } from "./UserFile"
 
 
 const theme_icons = { system: <DesktopIcon/>, light: <FlashIcon/>, dark: <MoonIcon/> };
@@ -323,7 +324,7 @@ export default function FileBrowser() {
     setReloads(n => n + 1)
   }
 
-  return <div className="fb-page">
+  return <div className={isFolder ? 'fb-page' : 'fb-page fb-page-file'}>
     <header className={`fb-header ${Classes.DARK}`}>
       <div className="fb-header-row">
         <a className="fb-brand" href="/" title="QA-Board's home">QA-Board</a>
@@ -415,16 +416,19 @@ export default function FileBrowser() {
             />
           </>}
         </main>
-      : <main className="fb-main">
-          <FileAccess path={path} user={user} navigate={navigate} onSignIn={requestSignIn} support_url={config.support_url}/>
+      : <main className="fb-main fb-main-file">
+          {/* nginx shows this page for a file it refused to send, or for users' HTML opened in a tab (UserFile.jsx) */}
+          <UserFile path={path} config={config} appName={app_name} fallback={error => error?.status === 404
+            ? <ErrorState error={error} path={path} user={user} navigate={navigate} onSignIn={requestSignIn} retry={() => window.location.reload()}/>
+            : <FileAccess path={path} user={user} navigate={navigate} onSignIn={requestSignIn} support_url={config.support_url}/>}/>
         </main>
     }
 
-    <footer className={`fb-footer ${Classes.TEXT_MUTED}`}>
+    {isFolder && <footer className={`fb-footer ${Classes.TEXT_MUTED}`}>
       <span><kbd className="fb-kbd">?</kbd> keyboard shortcuts</span>
-      {isFolder && <a href={`${urlFromPath(path)}?view=nginx`}>Plain index</a>}
+      <a href={`${urlFromPath(path)}?view=nginx`}>Plain index</a>
       {config.docs_root && <a href={`${config.docs_root}docs/user-guide/files`} target="_blank" rel="noopener noreferrer">Help</a>}
-    </footer>
+    </footer>}
 
   </div>
 }
@@ -544,7 +548,7 @@ function PathBar({ path, editing, setEditing, navigate }) {
   const crumbs = breadcrumbs(path)
   return <nav ref={navRef} className="fb-pathbar" aria-label="Path">
     {crumbs.map((crumb, index) => {
-      const isLast = index === crumbs.length - 1 && path.endsWith('/')
+      const isLast = index === crumbs.length - 1
       return <span key={crumb.path} className="fb-crumb">
         {index > 1 && <ChevronRightIcon size={12} className="fb-crumb-separator"/>}
         {isLast
@@ -743,7 +747,7 @@ const FileRow = memo(function FileRow({ index, entry, folder, now, isSelected, s
       <span className="fb-actions">
         <button className="fb-action" title="Copy the path" aria-label={`Copy the path of ${entry.name}`} onClick={() => copyPath(target)}><DuplicateIcon size={14}/></button>
         {showWindows && <button className="fb-action fb-action-text" title="Copy the Windows path" aria-label={`Copy the Windows path of ${entry.name}`} onClick={() => copyPath(target, true)}>Win</button>}
-        {!isDirectory && <a className="fb-action" href={href} download title="Download" aria-label={`Download ${entry.name}`}><DownloadIcon size={14}/></a>}
+        {!isDirectory && <a className="fb-action" href={`${href}?download`} download={entry.name} title="Download" aria-label={`Download ${entry.name}`}><DownloadIcon size={14}/></a>}
       </span>
     </td>
   </tr>

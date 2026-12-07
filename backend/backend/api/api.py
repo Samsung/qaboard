@@ -28,7 +28,7 @@ from ..metrics_aggregation import parse_metrics_arg
 from .auth import is_authorized_user, get_current_user, forbidden_project
 from ..mine import identity_of, identity_named, commit_is_mine, batch_is_mine, batch_is_not_mine, batch_origin_in, parse_origins, SCOPES, BATCH_SCOPES
 from ..notifications.mail import email_enabled
-from ..settings import app_name, setting, sandbox_html
+from ..settings import app_name, setting, sandbox_html, source as settings_source
 from .. import uploads, server_actions, maintenance
 from ..maintenance import UNAVAILABLE_RETRY_AFTER
 from ..config import upload_max_file_size
@@ -156,6 +156,9 @@ def _site_config() -> dict:
         "footer": setting('web.footer'),
         # Where users report issues
         "support_url": setting('web.support_url'),
+        # Where people report a user's file that abuses the server (e.g. a fake sign-in page): the support link when
+        # admins set one, else null. The default one is QA-Board's issue tracker, not this server's admins
+        "report_url": setting('web.support_url') if settings_source('web.support_url') != 'default' else None,
         # What signed-out visitors see first, above the projects, and the projects Explore shows first (who can read them)
         "welcome": {"title": setting('web.welcome_title'), "text": setting('web.welcome_text')},
         "featured_projects": featured_projects(),

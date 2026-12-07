@@ -61,12 +61,17 @@ const compiler_logger = {
 }
 
 // In production nginx serves files.html for the folders under /s/ (services/nginx/snippets/qaboard-files.conf),
-// we do the same here, so the file browser can be developed with `npm start`
+// we do the same here, so the file browser can be developed with `npm start`. Also for users' HTML, SVG and XML opened
+// in a tab (QABOARD_FRAME_HTML, conf.d/qaboard-files.conf), which the file page frames
+const USER_PAGES = /\.(html?|shtml|xhtml|xml|svgz?|atom|rss|kml|xspf)$/i
 const fileBrowser = () => {
   const middleware = (req, res, next) => {
     const [pathname, search = ''] = req.url.split('?')
+    const query = new URLSearchParams(search)
     const isFolder = pathname.startsWith('/s/') && pathname.endsWith('/')
-    if (isFolder && (req.headers.accept ?? '').includes('text/html') && !new URLSearchParams(search).has('view'))
+    if (isFolder && (req.headers.accept ?? '').includes('text/html') && !query.has('view'))
+      req.url = '/files.html'
+    else if (pathname.startsWith('/s/') && USER_PAGES.test(pathname) && req.headers['sec-fetch-dest'] === 'document' && !query.has('download'))
       req.url = '/files.html'
     next()
   }

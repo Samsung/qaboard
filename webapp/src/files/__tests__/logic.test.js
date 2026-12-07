@@ -4,7 +4,7 @@
  */
 import {
   pathFromUrl, urlFromPath, parentPath, baseName, breadcrumbs, parseLocation, windowsPath, linuxPath,
-  sortEntries, filterEntries, makeMatcher, summarize, formatSummary, formatRelativeTime, iconName,
+  sortEntries, filterEntries, makeMatcher, summarize, formatSummary, formatRelativeTime, iconName, userFileKind, downloadUrl, reportUrl,
 } from '../logic';
 import { setPathMappings, linux_to_windows, windows_to_linux, folder_url } from '../../utils/paths';
 
@@ -171,5 +171,35 @@ describe('iconName', () => {
     expect(iconName({ name: 'log.txt', type: 'file' })).toBe('align-left')
     expect(iconName({ name: 'run', type: 'file' })).toBe('document')
     expect(iconName({ name: 'x', type: 'file', link: '/y', broken: true })).toBe('error')
+  })
+})
+
+
+describe("users' files", () => {
+  it('knows the types that can run scripts', () => {
+    expect(userFileKind('text/html; charset=utf-8')).toBe('html')
+    expect(userFileKind('application/xhtml+xml')).toBe('html')
+    expect(userFileKind('image/svg+xml')).toBe('svg')
+    expect(userFileKind('text/xml')).toBe('xml')
+    expect(userFileKind('application/rss+xml')).toBe('xml')
+    expect(userFileKind('image/png')).toBe(null)
+    expect(userFileKind('application/pdf')).toBe(null)
+    expect(userFileKind(null)).toBe(null)
+  })
+
+  it('downloads files', () => {
+    expect(downloadUrl('/algo/a b/report.html')).toBe('/s/algo/a%20b/report.html?download')
+  })
+
+  it('reports files to the admins', () => {
+    expect(reportUrl(null, 'http://x/s/a.html')).toBe(null)
+    expect(reportUrl('https://help.example.com/abuse', 'http://x/s/a.html')).toBe('https://help.example.com/abuse')
+    const mail = new URL(reportUrl('mailto:admins@example.com', 'http://x/s/a b.html'))
+    expect(mail.searchParams.get('subject')).toBe('A file to take down')
+    expect(mail.searchParams.get('body')).toContain('http://x/s/a b.html')
+    // spaces as %20: mail clients don't read + as a space
+    expect(reportUrl('mailto:admins@example.com', 'http://x/s/a.html')).not.toContain('+')
+    // a link that already says what to write stays as it is
+    expect(reportUrl('mailto:admins@example.com?subject=QA-Board', 'http://x/s/a.html')).toBe('mailto:admins@example.com?subject=QA-Board')
   })
 })

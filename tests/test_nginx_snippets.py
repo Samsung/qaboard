@@ -107,7 +107,8 @@ class TestNginxSnippets(unittest.TestCase):
     self.assertIn("map $uri $qaboard_files_nosniff {", (nginx / "conf.d" / "qaboard-files.conf").read_text())
 
   def test_xml_files_are_sandboxed(self):
-    csp = (SNIPPETS.parent / "conf.d" / "qaboard-files.conf").read_text()
+    text = (SNIPPETS.parent / "conf.d" / "qaboard-files.conf").read_text()
+    csp = ''.join(re.findall(r'map [^{]* \$qaboard_(?:files|object)_csp \{[^}]*\}', text))
     pattern = re.findall(r'^\s*"(~\*\^on[^"]*)"', csp, re.M)
     # the storage's files ($qaboard_files_csp), and the same for the files proxied from projects' buckets
     # ($qaboard_object_csp: no path, $uri is the internal location's)
@@ -119,6 +120,68 @@ class TestNginxSnippets(unittest.TestCase):
         self.assertTrue(re.search(regex[2:], key.format(content_type), re.I), (regex, content_type))
       for content_type in ("application/pdf", "image/png", "text/plain", "application/json"):
         self.assertFalse(re.search(regex[2:], key.format(content_type), re.I), (regex, content_type))
+
+  def test_users_html_opened_in_a_tab_gets_the_file_page(self):
+    """QABOARD_FRAME_HTML: users' HTML, SVG and XML are never a page of their own on our host"""
+    nginx = SNIPPETS.parent
+    files = (nginx / "conf.d" / "qaboard-files.conf").read_text()
+    block = files[files.index('$qaboard_files_frame {'):]
+    regex = re.search(r'"~\*(\^on[^"]*)"\s+frame;', block[:block.index('}')]).group(1)
+
+    def frames(dest="document", download="", uri="/s/algo/run/report.html", frame="on"):
+      return bool(re.search(regex, f"{frame}|{dest}|{download}|{uri}", re.I))
+    self.assertTrue(frames())
+    for uri in ("/s/a/b.htm", "/s/a/Report.HTML", "/s/a/drawing.svg", "/s/a/d.svgz", "/s/a/junit.xml", "/s/a/feed.rss", "/s/a/x.xhtml", "/s/a|b/r.html"):
+      self.assertTrue(frames(uri=uri), uri)
+    for uri in ("/s/a/image.png", "/s/a/report.pdf", "/s/a/log.txt", "/s/a/report.html.txt", "/s/a/folder/", "/api/v1/x.html", "/report.html"):
+      self.assertFalse(frames(uri=uri), uri)
+    # what pages fetch, frames, images, ?download, clients that don't say (scripts, `qa`), and when it's off
+    for dest in ("iframe", "empty", "image", "object", ""):
+      self.assertFalse(frames(dest=dest), dest)
+    self.assertFalse(frames(download="attachment"))
+    self.assertFalse(frames(frame="off"))
+    # every extension nginx gives a type that can run scripts (those the CSP sandboxes)
+    active = re.compile(r'(text/html|application/xhtml\+xml|image/svg\+xml|text/xml|text/xsl|application/xml|application/[^;]*\+xml)$')
+    extensions = [ext for line in (nginx / "mime.types").read_text().splitlines()
+                  if (m := re.match(r'\s*(\S+/\S+)\s+([^;]+);', line)) and active.match(m.group(1)) for ext in m.group(2).split()]
+    self.assertIn("html", extensions)
+    for ext in extensions:
+      self.assertTrue(frames(uri=f"/s/a/file.{ext}"), ext)
+    # the web app's dev server does the same
+    vite = (nginx.parent.parent / "webapp" / "vite.config.js").read_text()
+    self.assertIn(re.search(r'\\\.\(([^)]+)\)\$', regex).group(1), vite)
+    # ?download, anywhere in the query
+    download = re.search(r'map \$request_uri \$qaboard_files_download \{[^}]*"~([^"]*)" attachment;', files).group(1)
+    for uri in ("/s/a.html?download", "/s/a.html?x=1&download=1", "/s/a.html?download&x"):
+      self.assertTrue(re.search(download, uri), uri)
+    for uri in ("/s/a.html", "/s/a.html?downloads", "/s/download.html", "/s/a.html?x=download"):
+      self.assertFalse(re.search(download, uri), uri)
+
+    snippet = (SNIPPETS / "qaboard-files.conf").read_text()
+    self.assertIn("if ($qaboard_files_frame = frame) {\n  rewrite ^ /__qaboard/files.html last;", snippet)
+    # the page and the file have the same URL: browsers' caches keep them apart
+    server = (SNIPPETS / "qaboard-files-server.conf").read_text()
+    page = server[server.index("location = /__qaboard/files.html {"):]
+    self.assertIn('add_header Vary "Accept, Sec-Fetch-Dest";', page[:page.index("\n}")])
+    # add_header in an "if" drops the others: every block that sets the files' CSP sets these too
+    for text in ((nginx / "cors").read_text(), snippet):
+      count = text.count('$qaboard_files_csp always;')
+      self.assertEqual(count, text.count('add_header "Content-Disposition" $qaboard_files_disposition always;'))
+      self.assertEqual(count, text.count('add_header "Vary" $qaboard_files_vary always;'))
+    proxy = server[server.index("location = /__qaboard/object {"):server.index("location @qaboard_object_missing {")]
+    self.assertIn('add_header "Content-Disposition" $qaboard_files_download always;', proxy)
+    self.assertIn('add_header "Vary" $qaboard_object_vary always;', proxy)
+    # files of buckets: the backend decides for the types nginx doesn't know, with nginx's setting
+    ask = server[server.index("location @qaboard_object {"):server.index("location = /__qaboard/object {")]
+    self.assertIn("uwsgi_param QABOARD_FRAME_HTML $qaboard_frame_html;", ask)
+    api = (nginx.parent.parent / "backend" / "backend" / "api" / "files.py").read_text()
+    self.assertIn("FILE_PAGE = '/__qaboard/files.html'", api)
+    self.assertIn("request.environ.get('QABOARD_FRAME_HTML') != 'on'", api)
+    # on by default, only with the sandbox: its scripts run sandboxed in the page
+    configure = (nginx / "configure.sh").read_text()
+    self.assertIn('"${QABOARD_FRAME_HTML:-true}"', configure)
+    self.assertIn("*) frame_html=$sandbox_html ;;", configure)
+    self.assertIn("map \\$host \\$qaboard_frame_html { default $frame_html; }", configure)
 
   def test_servers_that_serve_files_include_the_server_snippet(self):
     """snippets/qaboard-files.conf sends the storage's 404 to @qaboard_object, a location of the server snippet. nginx
