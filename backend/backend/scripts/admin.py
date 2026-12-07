@@ -48,7 +48,7 @@ def create_admin(user_name, with_password, email, full_name):
     if not password:
       raise click.ClickException("The password can't be empty.")
     from backend.api.auth import create_user
-    user = create_user({"user_name": user_name, "full_name": full_name, "email": email, "password": password, "login_type": "LOCAL", "data": {}})
+    user = create_user({"user_name": user_name, "full_name": full_name, "email": email, "password": password, "login_type": "LOCAL", "data": {}}, sign_up=False)
     system_audit('user.create', target_type='user', target_id=user.id, target_label=user.user_name, meta={"login_type": "LOCAL"})
   changes = {}
   if not user.is_admin:

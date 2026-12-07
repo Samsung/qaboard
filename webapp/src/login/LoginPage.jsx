@@ -158,13 +158,16 @@ const SignUpForm = ({ signup, onSignedIn }) => {
   const [created, setCreated] = useState(null);
   const captcha = signup?.captcha;
   const verify_email = !!signup?.verify_email;
+  // older servers don't say
+  const min_length = signup?.min_password_length;
 
   const submit = event => {
     event.preventDefault();
     const form = Object.fromEntries(new FormData(event.target));
-    if (!form.user_name?.trim() || !form.password) return setError("Choose a user name and a password.");
-    if (verify_email && !form.email?.trim()) return setError("Enter your email: we send you a link to confirm it.");
-    if (captcha && !answer) return setError("Answer the captcha first.");
+    if (!form.user_name?.trim() || !form.password) return setError({ message: "Choose a user name and a password." });
+    if (min_length && form.password.length < min_length) return setError({ field: 'password', message: `Passwords need at least ${min_length} characters.` });
+    if (verify_email && !form.email?.trim()) return setError({ field: 'email', message: "Enter your email: we send you a link to confirm it." });
+    if (captcha && !answer) return setError({ message: "Answer the captcha first." });
     setBusy(true);
     setError(null);
     const credentials = { username: form.user_name.trim(), password: form.password };
@@ -174,17 +177,20 @@ const SignUpForm = ({ signup, onSignedIn }) => {
         return signIn(queryClient, credentials).then(onSignedIn);
       })
       .catch(error => {
-        setError(errorMessage(error));
+        // {error, field} when the server says which field is wrong: the password's too short, the email's domain is blocked
+        const field = error.response?.data?.field;
+        setError({ field: ['email', 'password'].includes(field) ? field : null, message: errorMessage(error) });
         setAnswer(null);
         setAttempt(attempt => attempt + 1);
       })
       .finally(() => setBusy(false));
   };
+  const fieldError = field => error?.field === field ? { intent: Intent.DANGER, helperText: <span role="alert">{error.message}</span> } : {};
 
   if (created)
     return <ConfirmYourEmail email={created.email} credentials={created.credentials}/>;
   return <form onSubmit={submit} aria-label="Create an account">
-    {error && <Callout intent={Intent.DANGER} icon={null} style={{ marginBottom: 12 }} role="alert">{error}</Callout>}
+    {error && !error.field && <Callout intent={Intent.DANGER} icon={null} style={{ marginBottom: 12 }} role="alert">{error.message}</Callout>}
     <FormGroup label="User name" labelFor="signup-user-name">
       <InputGroup id="signup-user-name" name="user_name" autoComplete="username" autoFocus required/>
     </FormGroup>
@@ -192,11 +198,12 @@ const SignUpForm = ({ signup, onSignedIn }) => {
       <InputGroup id="signup-full-name" name="full_name" autoComplete="name"/>
     </FormGroup>
     <FormGroup label="Email" labelFor="signup-email" labelInfo={verify_email ? undefined : "(optional)"}
-               helperText={verify_email ? "We send you a link to confirm it." : undefined}>
-      <InputGroup id="signup-email" name="email" type="email" autoComplete="email" required={verify_email}/>
+               helperText={verify_email ? "We send you a link to confirm it." : undefined} {...fieldError('email')}>
+      <InputGroup id="signup-email" name="email" type="email" autoComplete="email" required={verify_email} intent={fieldError('email').intent}/>
     </FormGroup>
-    <FormGroup label="Password" labelFor="signup-password">
-      <InputGroup id="signup-password" name="password" type="password" autoComplete="new-password" required/>
+    <FormGroup label="Password" labelFor="signup-password"
+               helperText={min_length ? `At least ${min_length} characters.` : undefined} {...fieldError('password')}>
+      <InputGroup id="signup-password" name="password" type="password" autoComplete="new-password" required intent={fieldError('password').intent}/>
     </FormGroup>
     {captcha && <Captcha key={attempt} captcha={captcha} onAnswer={setAnswer}/>}
     <Button type="submit" size="large" intent={Intent.PRIMARY} fill loading={busy} text="Create the account"/>

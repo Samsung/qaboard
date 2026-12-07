@@ -119,7 +119,8 @@ class VerificationError(Exception):
 
 def confirm(token: str):
   """
-  The account whose email the token confirms, now confirmed, with the status the access policy gives it. Raises
+  The account whose email the token confirms, now confirmed, with the status the access policy gives it (pending
+  beyond auth.signups_per_day: signup_limits.hold). Raises
   VerificationError. Doesn't commit.
   """
   from backend import db_session
@@ -140,6 +141,9 @@ def confirm(token: str):
   user.verified_email = user.email
   if was_unverified:
     user.status = initial_status(user.email)
+    # counted by auth.signups_per_day now that it can sign in
+    from .signup_limits import hold
+    hold(user, 'local')
     # the `qa` commands they ran before signing up, as this name, are theirs (backend/usage.py)
     from ..usage import claim_events
     claim_events(user)

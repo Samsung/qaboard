@@ -119,6 +119,12 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
 - **Personal namespaces are named after user names**, which public sign-in providers (GitHub, Google...) let people
   choose: the first to sign in as `acme` owns the namespace `acme` if no admin created it first. Servers with
   `namespaces.create: admins` should create their organizations' namespaces before opening sign-in. [S, behaviour]
+- **Sign-ups over `auth.signups_per_day` still create accounts** (`backend/sign_in/signup_limits.py`): they wait for
+  an admin, each with an access request that notifies the admins. A flood from many addresses (which
+  `auth.signups_per_address_per_day` and the captcha don't stop) fills Admin → Users and the admins' inboxes. Next: a
+  hard cap past the limit (e.g. twice it), one digest of held sign-ups instead of a notification each, and a way to
+  delete pending accounts in bulk. The limit by address applies to local sign-up only, not to first sign-ins with
+  GitHub or Google. [S, behaviour]
 
 ## Backend
 - Limits (`backend/limits.py`): new runs per project and day are counted when a run is created, before its commit:

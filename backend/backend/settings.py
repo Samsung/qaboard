@@ -411,6 +411,22 @@ DEFINITIONS = {
     None, str, env='QABOARD_CAPTCHA_SECRET_KEY', nullable=True, secret=True,
     label="Captcha secret key", group='sign_in',
   ),
+  'auth.signups_per_day': Definition(
+    "The most new accounts per day (UTC) that get in without an admin, from local sign-up and first sign-ins with any sign-in method. Beyond, new accounts wait for an admin's approval, as with auth.access_policy \"approval\". Accounts admins create aren't counted. 0: no limit.",
+    0, int, env='QABOARD_SIGNUPS_PER_DAY', minimum=0, label="New accounts per day", group='sign_in', unit='accounts',
+    docs="/docs/backend-admin/sign-in#limit-sign-ups",
+  ),
+  'auth.signups_per_address_per_day': Definition(
+    "The most local sign-ups per client address and day (UTC). More are refused until the next day. Behind a proxy that adds X-Forwarded-For, set QABOARD_TRUSTED_PROXY_HOPS, or every sign-up shares the proxy's address. 0: no limit.",
+    0, int, env='QABOARD_SIGNUPS_PER_ADDRESS_PER_DAY', minimum=0, label="Sign-ups per address and day", group='sign_in', unit='accounts',
+    docs="/docs/backend-admin/sign-in#limit-sign-ups",
+  ),
+  'auth.blocked_email_domains': Definition(
+    "Emails at these domains, or their subdomains, can't sign up nor get an account from a sign-in method, e.g. disposable email services. Existing accounts aren't affected.",
+    [], list, env='QABOARD_BLOCKED_EMAIL_DOMAINS', parse_env=env_list,
+    label="Blocked email domains", group='sign_in', placeholder="example.net",
+    docs="/docs/backend-admin/sign-in#limit-sign-ups",
+  ),
   'auth.provider_order': Definition(
     "The order of the sign-in methods on the sign-in page, by id (e.g. sso, keycloak, ldap, local). Admin → Sign-in sets it with its arrows. Methods not listed come after, in their default order.",
     [], list, env='QABOARD_SIGN_IN_ORDER', parse_env=env_list,

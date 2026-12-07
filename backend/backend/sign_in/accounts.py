@@ -144,6 +144,9 @@ def oidc_account(provider, claims: dict, linking_user=None):
       f"create this account from it. If it's really them, add their verified email or {provider.id}:{subject} to $QABOARD_ADMINS, "
       f"or create the account another way (e.g. qaboard-admin)."
     ))
+  from .signup_limits import is_blocked, hold
+  if is_blocked(email):
+    raise SignInError('not_allowed', f"{email}'s domain is in auth.blocked_email_domains: QA-Board doesn't create the account {user_name}")
   if email and User.query.filter(User.email == email).one_or_none() is not None:
     email_for_account = None # emails are unique: the other account keeps it
   else:
@@ -158,6 +161,8 @@ def oidc_account(provider, claims: dict, linking_user=None):
   )
   db_session.add(user)
   db_session.flush()
+  # auth.signups_per_day
+  hold(user, provider.id)
   from ..audit import audit
   audit('user.create', 'user', user.id, user.user_name, user=user, meta={"provider": provider.id, "status": user.status})
   # the `qa` commands they ran before signing in, as this name, are theirs (backend/usage.py). Not for names

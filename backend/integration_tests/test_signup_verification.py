@@ -7,7 +7,7 @@ import pytest
 from .conftest import login
 
 
-def signup(client, user_name='alice', email='alice@example.com', password='pw', **form):
+def signup(client, user_name='alice', email='alice@example.com', password='pw-secret', **form):
   return client.post('/api/v1/user/signup/', data={"user_name": user_name, "password": password, **({"email": email} if email else {}), **form})
 
 
@@ -35,7 +35,7 @@ def user(name='alice'):
 
 def test_off_without_emails(client, monkeypatch):
   """The default needs an SMTP server and QABOARD_URL. Turned on without them, sign-ups are refused rather than stuck."""
-  assert client.get('/api/v1/auth/providers').get_json()["signup"] == {"verify_email": False, "captcha": None}
+  assert client.get('/api/v1/auth/providers').get_json()["signup"] == {"verify_email": False, "captcha": None, "min_password_length": 8}
   assert signup(client).get_json()["status"] == "active"
   monkeypatch.setenv('QABOARD_SIGNUP_VERIFY_EMAIL', 'true')
   answer = signup(client, 'bob', 'bob@example.com')
@@ -57,13 +57,13 @@ def test_confirm_then_sign_in(client, emails, monkeypatch):
   # can't sign in yet: told why only with the right password
   answer = client.post('/api/v1/user/auth/', data={"username": "alice", "password": "wrong"})
   assert answer.get_json()["reason"] == "invalid_credentials"
-  answer = client.post('/api/v1/user/auth/', data={"username": "alice", "password": "pw"})
+  answer = client.post('/api/v1/user/auth/', data={"username": "alice", "password": "pw-secret"})
   assert answer.status_code == 403
   assert answer.get_json()["reason"] == "email_unverified" and answer.get_json()["email"] == "alice@example.com"
   assert client.get('/api/v1/user/me/').get_json().get("user_name") is None
 
   # the link again: only with the password, not right away
-  resend = lambda password='pw': client.post('/api/v1/user/verify-email/resend', json={"username": "alice", "password": password})
+  resend = lambda password='pw-secret': client.post('/api/v1/user/verify-email/resend', json={"username": "alice", "password": password})
   assert resend('wrong').status_code == 403
   assert resend().status_code == 429
   from backend.database import db_session
@@ -80,7 +80,7 @@ def test_confirm_then_sign_in(client, emails, monkeypatch):
   # again: nothing changes
   assert client.post('/api/v1/user/verify-email', json={"token": token_in(emails[1])}).status_code == 200
   assert resend().get_json()["reason"] == "already_verified"
-  login(client, 'alice', 'pw')
+  login(client, 'alice', 'pw-secret')
   assert client.get('/api/v1/user/me/').get_json()["user_name"] == "alice"
   from backend.models import AuditEvent
   assert [e.action for e in AuditEvent.query.order_by(AuditEvent.id) if e.action.startswith('auth.')] == [
@@ -99,7 +99,7 @@ def test_confirmed_emails_count(client, emails, make_client, monkeypatch):
   monkeypatch.setenv('QABOARD_ADMINS', 'boss@example.com')
   signup(client, 'mallory', 'boss@example.com')
   client.post('/api/v1/user/verify-email', json={"token": token_in(emails[0])})
-  boss = login(make_client(), 'mallory', 'pw')
+  boss = login(make_client(), 'mallory', 'pw-secret')
   assert boss.get('/api/v1/user/me/').get_json()["is_admin"] is True
   from backend.database import db_session
   user('mallory').email = 'other@example.com'
@@ -135,7 +135,7 @@ def test_unconfirmed_accounts_give_their_name_back(client, emails):
   from backend.database import db_session
   user().email_verification_sent_at -= datetime.timedelta(days=3)
   db_session.commit()
-  answer = signup(client, 'ALICE', 'alice@example.com', password='new')
+  answer = signup(client, 'ALICE', 'alice@example.com', password='new-password')
   assert answer.status_code == 200
   from backend.models import User
   assert [u.user_name for u in User.query.all()] == ["ALICE"]
@@ -170,7 +170,7 @@ def test_admins_see_and_activate_them(client, emails, logged_in, monkeypatch):
   # admins don't make accounts unverified
   assert root.post(f'/api/v1/admin/users/{users[0]["id"]}', json={"status": "unverified"}).status_code == 400
   assert root.post(f'/api/v1/admin/users/{users[0]["id"]}', json={"status": "active"}).status_code == 200
-  login(client, 'alice', 'pw')
+  login(client, 'alice', 'pw-secret')
   # their email stays unconfirmed
   assert user().verified_email is None
 

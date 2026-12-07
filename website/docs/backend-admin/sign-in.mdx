@@ -237,6 +237,33 @@ With `auth.local_signup` on, anyone can create an account with **Create one** on
 Admins still create accounts in **Admin → Users → New user**, without either. Turn `auth.local_signup` off if only
 they should.
 
+Passwords chosen at sign-up need at least 8 characters, as everywhere else.
+
+## Limit sign-ups
+Servers open to sign-up, e.g. internet-facing ones with local sign-up or GitHub and Google sign-in, can cap how many
+accounts people create. These settings are in **Admin → Settings → Sign-in**, all off by default:
+
+- **New accounts per day** (`auth.signups_per_day`, `QABOARD_SIGNUPS_PER_DAY`): beyond this many new accounts in a day
+  (UTC), the next ones wait for an admin, as with [the `approval` policy](#decide-who-gets-an-account): people aren't
+  turned away, admins are told, and approve them in **Admin → Users**. It counts local sign-ups and first sign-ins with
+  every method (single sign-on, GitHub, SAML, LDAP). Not counted: accounts that wait for an admin anyway, those admins
+  create, and sign-ups that must [confirm their email](#local-sign-up) until they do.
+- **Sign-ups per address and day** (`auth.signups_per_address_per_day`, `QABOARD_SIGNUPS_PER_ADDRESS_PER_DAY`): local
+  sign-ups from one client address. Beyond, sign-up answers *Too many accounts were created from your network today*
+  until the next day. Only accounts created count, not typos. Sign-ins with a provider aren't limited by address: the
+  people of an office often share one. Behind proxies, set [`QABOARD_TRUSTED_PROXY_HOPS`](#rate-limits-and-proxies),
+  else every sign-up has the proxy's address and they all share one count.
+- **Blocked email domains** (`auth.blocked_email_domains`, `QABOARD_BLOCKED_EMAIL_DOMAINS`, comma-separated): emails
+  at these domains, or their subdomains, can't sign up, nor get a new account from a sign-in method. People see that
+  the server doesn't accept their email, not the list. Accounts that exist keep signing in. QA-Board ships no list of
+  disposable email services, which change all the time: paste the domains of a maintained one, such as the
+  open-source *disposable-email-domains* project. Local sign-ups that don't confirm their email can type any email,
+  or none: turn on `auth.signup_verify_email` too.
+
+Held sign-ups and refusals are in the [audit log](/docs/backend-admin/audit-log): *Signed up over the day's limit*
+and *Was refused signing up* (once per address and day for the limit by address). The counts are kept in Redis,
+shared by the server's processes; without Redis, each process counts its own, and the limits are looser.
+
 ## Sessions
 Browser sessions are stored on the server:
 - They end after `sessions.idle_days` (30) without activity, and after `sessions.max_days` (180) in any case.

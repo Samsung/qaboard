@@ -139,7 +139,7 @@ def make_user():
     user = create_user({
       "user_name": user_name, "full_name": user_name.title(), "email": email or f"{user_name}@example.com",
       "password": password, "login_type": "LOCAL", "data": {},
-    })
+    }, sign_up=False)
     for key, value in fields.items():
       setattr(user, key, value)
     db_session.commit()

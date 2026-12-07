@@ -5,7 +5,7 @@ from .conftest import login
 
 
 def signup(client, user_name, email):
-  return client.post('/api/v1/user/signup/', data={"user_name": user_name, "password": "pw", "email": email})
+  return client.post('/api/v1/user/signup/', data={"user_name": user_name, "password": "pw-secret", "email": email})
 
 
 @pytest.mark.parametrize('policy, email, status', [
@@ -22,7 +22,7 @@ def test_access_policy(client, monkeypatch, policy, email, status):
   assert signup(client, 'alice', email).status_code == 200
   from backend.models import User, AccessRequest
   assert User.query.one().status == status
-  login(client, 'alice', 'pw')
+  login(client, 'alice', 'pw-secret')
   assert AccessRequest.query.count() == (1 if status == 'pending' else 0)
 
 
@@ -33,7 +33,7 @@ def test_admins_decide(logged_in, make_client, monkeypatch):
   monkeypatch.setenv('QABOARD_ACCESS_POLICY', 'approval')
   alice = make_client()
   signup(alice, 'alice', 'alice@example.com')
-  login(alice, 'alice', 'pw')
+  login(alice, 'alice', 'pw-secret')
   alice.post('/api/v1/user/access-request', json={"message": "camera team"})
   requests = root.get('/api/v1/admin/access-requests').get_json()["requests"]
   assert [(r["user"]["user_name"], r["message"], r["status"]) for r in requests] == [("alice", "camera team", "pending")]
@@ -58,7 +58,7 @@ def test_a_stale_request_is_decided(logged_in, make_client, monkeypatch):
   monkeypatch.setenv('QABOARD_ACCESS_POLICY', 'approval')
   alice = make_client()
   signup(alice, 'alice', 'alice@example.com')
-  login(alice, 'alice', 'pw')
+  login(alice, 'alice', 'pw-secret')
   User.query.filter(User.user_name == 'alice').one().status = 'active'
   db_session.commit()
   alice_id = root.get('/api/v1/admin/access-requests').get_json()["requests"][0]["user"]["id"]
@@ -80,7 +80,7 @@ def test_admins_are_notified(make_client, monkeypatch):
     mocked.add(responses.POST, 'https://hooks.example.com/qaboard', json={}, status=200)
     client = make_client()
     signup(client, 'alice', 'alice@example.com')
-    login(client, 'alice', 'pw')
+    login(client, 'alice', 'pw-secret')
     events.send_all(committed)
     assert len(mocked.calls) == 1
     import json
@@ -124,7 +124,7 @@ def test_the_admins_of_the_environment(client, make_user, make_client, monkeypat
   for name in ('Root', 'root', 'ROOT'):
     assert signup(client, name, f'{name}@other.com').status_code == 409
   assert signup(client, 'mallory', 'boss@example.com').status_code == 200
-  mallory = login(make_client(), 'mallory', 'pw')
+  mallory = login(make_client(), 'mallory', 'pw-secret')
   assert mallory.get('/api/v1/user/me/').get_json()["is_admin"] is False
   assert mallory.get('/api/v1/admin/users').status_code == 403
   # the directory's emails, and the names (e.g. a local account from qaboard-admin create-admin)

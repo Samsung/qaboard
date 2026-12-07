@@ -45,8 +45,12 @@ export const providersQuery = ({ next = null, local = false } = {}) => queryOpti
       providers: Array.isArray(data?.providers) ? data.providers : [],
       password_form: data?.password_form ?? true,
       local_signup: !!data?.local_signup,
-      // older servers: no email to confirm, no captcha
-      signup: { verify_email: !!data?.signup?.verify_email, captcha: data?.signup?.captcha?.site_key ? data.signup.captcha : null },
+      // older servers: no email to confirm, no captcha, no length said for passwords
+      signup: {
+        verify_email: !!data?.signup?.verify_email,
+        captcha: data?.signup?.captcha?.site_key ? data.signup.captcha : null,
+        min_password_length: Number.isInteger(data?.signup?.min_password_length) ? data.signup.min_password_length : null,
+      },
       auto_redirect: !!data?.auto_redirect,
       // a new server: its first account is the admin's, on /setup
       setup_required: !!data?.setup_required,
