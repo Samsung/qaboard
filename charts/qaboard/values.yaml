@@ -31,6 +31,14 @@ config:
   # QABOARD_DATA_ROOTS: /mnt/nas
   # The runs' HTML and SVG files can't act as whoever opens them (website/docs/viewers.mdx). The proxy reads it too
   # QABOARD_SANDBOX_HTML: "true"
+  # Behind the ingress: the proxy and the backend see users' addresses, for the audit log and the limits per client
+  # QABOARD_TRUSTED_PROXY_HOPS: "1"
+  # Limits per client on runs' files and images, off unless set (website/docs/backend-admin/deployment.mdx#limits-per-client).
+  # For servers open to people outside a trusted team, e.g.:
+  # QABOARD_FILES_REQUESTS_PER_SECOND: "20"  # with bursts of QABOARD_FILES_REQUESTS_BURST (default: 10 s worth)
+  # QABOARD_FILES_CONNECTIONS: "8"           # downloads at once
+  # QABOARD_FILES_BYTES_PER_SECOND: 2m       # per download...
+  # QABOARD_FILES_THROTTLE_AFTER: 20m        # ...after its first bytes
   # Emails when the batches users start end (website/docs/start-server.mdx#emails). A QABOARD_SMTP_PASSWORD goes in the secret
   # QABOARD_SMTP_HOST: smtp.example.com
   # QABOARD_EMAIL_FROM: QA-Board <qaboard-noreply@example.com>

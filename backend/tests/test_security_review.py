@@ -10,6 +10,7 @@ import pytest
 
 from backend import settings
 from backend import security_review
+from backend import proxy_limits
 from backend.security_review import Check, CHECKS, SEVERITIES
 
 REPO = Path(__file__).resolve().parents[2]
@@ -24,7 +25,8 @@ def no_database(monkeypatch):
     if definition.env:
       monkeypatch.delenv(definition.env, raising=False)
   for name in ('QABOARD_LOGIN_TYPE', 'QABOARD_TUNING_RUNNER', 'QABOARD_SANDBOX_HTML', 'QABOARD_YAML_VARIABLES', 'SENTRY_DSN',
-               'SENTRY_TRACES_SAMPLE_RATE', 'SENTRY_SAMPLE_RATE', 'SENTRY_CA_CERTS', 'QABOARD_METRICS'):
+               'SENTRY_TRACES_SAMPLE_RATE', 'SENTRY_SAMPLE_RATE', 'SENTRY_CA_CERTS', 'QABOARD_METRICS',
+               'QABOARD_TRUSTED_PROXY_HOPS', *proxy_limits.VARIABLES):
     monkeypatch.delenv(name, raising=False)
   return values
 
@@ -222,6 +224,37 @@ def test_the_servers_environment(no_database, monkeypatch):
   monkeypatch.setenv('SENTRY_CA_CERTS', 'false')
   sentry = by_id(security_review.review())["sentry"]
   assert sentry["ok"] is False and "SENTRY_CA_CERTS" in sentry["note"]
+
+
+def test_the_proxys_limits_per_client(no_database, monkeypatch):
+  """The backend gets the variables nginx reads (services/nginx/limits.sh), to show them: off by default"""
+  limits = by_id(security_review.review())["files_limits"]
+  assert limits["kind"] == "environment" and limits["key"] == "QABOARD_FILES_*"
+  assert limits["ok"] is False and limits["current"] is None and limits["source"] == "default" and limits["note"] is None
+  assert limits["docs"] == "/docs/backend-admin/deployment#limits-per-client"
+  # some: what's missing, and without trusted proxies, who they count
+  monkeypatch.setenv('QABOARD_FILES_REQUESTS_PER_SECOND', '20')
+  limits = by_id(security_review.review())["files_limits"]
+  assert limits["ok"] is False and limits["source"] == "env" and limits["current"] == "20 requests/s (bursts of 200)"
+  assert "QABOARD_FILES_CONNECTIONS, QABOARD_FILES_BYTES_PER_SECOND" in limits["note"]
+  assert "QABOARD_TRUSTED_PROXY_HOPS" in limits["note"]
+  # all of them
+  monkeypatch.setenv('QABOARD_FILES_REQUESTS_BURST', '100')
+  monkeypatch.setenv('QABOARD_FILES_CONNECTIONS', '8')
+  monkeypatch.setenv('QABOARD_FILES_BYTES_PER_SECOND', '2m')
+  monkeypatch.setenv('QABOARD_FILES_THROTTLE_AFTER', '20m')
+  monkeypatch.setenv('QABOARD_TRUSTED_PROXY_HOPS', '1')
+  limits = by_id(security_review.review())["files_limits"]
+  assert limits["ok"] is True and limits["note"] is None
+  assert limits["current"] == "20 requests/s (bursts of 100), 8 downloads at once, 2m/s per download after 20m"
+  # values nginx refuses (it doesn't start) or that mean no limit
+  monkeypatch.setenv('QABOARD_FILES_BYTES_PER_SECOND', '2 MB/s')
+  monkeypatch.setenv('QABOARD_FILES_CONNECTIONS', '0')
+  assert proxy_limits.missing() == ['QABOARD_FILES_CONNECTIONS', 'QABOARD_FILES_BYTES_PER_SECOND']
+  assert proxy_limits.files_limits().throttle_after is None
+  # Admin → Settings shows them too
+  [variable] = [v for v in settings.SERVER_VARIABLES if v.name == 'QABOARD_FILES_*']
+  assert variable.value() == "20 requests/s (bursts of 100)"
 
 
 def test_unknown_settings_are_skipped_and_broken_checks_dont_hide_the_others(no_database):

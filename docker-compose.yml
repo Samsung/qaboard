@@ -130,6 +130,12 @@ services:
     - QABOARD_JENKINS_ANONYMOUS_JOBS=${QABOARD_JENKINS_ANONYMOUS_JOBS:-}
     # Set it for the proxy too: the runs' HTML files can't act as whoever opens them (website/docs/viewers.mdx)
     - QABOARD_SANDBOX_HTML=${QABOARD_SANDBOX_HTML:-}
+    # The proxy's limits per client on files, off unless set: the backend only shows them (Admin → Security). See the proxy
+    - QABOARD_FILES_REQUESTS_PER_SECOND=${QABOARD_FILES_REQUESTS_PER_SECOND:-}
+    - QABOARD_FILES_REQUESTS_BURST=${QABOARD_FILES_REQUESTS_BURST:-}
+    - QABOARD_FILES_CONNECTIONS=${QABOARD_FILES_CONNECTIONS:-}
+    - QABOARD_FILES_BYTES_PER_SECOND=${QABOARD_FILES_BYTES_PER_SECOND:-}
+    - QABOARD_FILES_THROTTLE_AFTER=${QABOARD_FILES_THROTTLE_AFTER:-}
     # Set in .env, not here (see above): single sign-on with OpenID Connect (QABOARD_OIDC_ISSUER, QABOARD_OIDC_CLIENT_ID,
     # QABOARD_OIDC_CLIENT_SECRET, see website/docs/backend-admin/sign-in.mdx), Google, Microsoft, GitHub and GitLab
     # (QABOARD_GITHUB_CLIENT_ID, QABOARD_GITHUB_CLIENT_SECRET...), and QABOARD_ENCRYPTION_KEY, that encrypts
@@ -278,6 +284,18 @@ services:
     - NGINX_USER=nginx
     # Set it for the backend too: the runs' HTML files can't act as whoever opens them (website/docs/viewers.mdx)
     - QABOARD_SANDBOX_HTML=${QABOARD_SANDBOX_HTML:-}
+    # Behind a load balancer, an ingress or a CDN that adds X-Forwarded-For: how many. The limits per client count the
+    # address they saw, like the backend's audit log and sign-up limits. deploy.py passes it from .env
+    - QABOARD_TRUSTED_PROXY_HOPS=${QABOARD_TRUSTED_PROXY_HOPS:-}
+    # Limits per client on runs' files (/s/) and images (/iiif/), all off unless set, for servers open to people outside
+    # a trusted team: requests per second (and bursts), downloads at once, bytes per second of each download after
+    # its first bytes. Set them for the backend too (above). See services/nginx/limits.sh and
+    # website/docs/backend-admin/deployment.mdx#limits-per-client
+    - QABOARD_FILES_REQUESTS_PER_SECOND=${QABOARD_FILES_REQUESTS_PER_SECOND:-}
+    - QABOARD_FILES_REQUESTS_BURST=${QABOARD_FILES_REQUESTS_BURST:-}
+    - QABOARD_FILES_CONNECTIONS=${QABOARD_FILES_CONNECTIONS:-}
+    - QABOARD_FILES_BYTES_PER_SECOND=${QABOARD_FILES_BYTES_PER_SECOND:-}
+    - QABOARD_FILES_THROTTLE_AFTER=${QABOARD_FILES_THROTTLE_AFTER:-}
     ports:
     - ${QABOARD_PORT_HTTP:-5151}:80
     volumes:

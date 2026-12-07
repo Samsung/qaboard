@@ -312,11 +312,13 @@ servers often accept them as anonymous binds.
 
 ## Rate limits and proxies
 QA-Board's nginx allows 30 sign-in attempts per minute per client, with bursts: sign-in, sign-up, `qa auth login`
-codes, the links that confirm emails or reset passwords, and SSO redirects. Beyond, it answers 429. It counts by the address it sees: behind a load balancer or an
-ingress, that's the proxy's, so all users share the limit.
+codes, the links that confirm emails or reset passwords, and SSO redirects. Beyond, it answers 429 (`rate_limited`).
+It counts by the address it sees: behind a load balancer or an ingress, that's the proxy's, so all users share the
+limit, unless the proxy gets `QABOARD_TRUSTED_PROXY_HOPS` too (docker-compose.yml and the Helm chart pass it on).
 
 The audit log records users' IPs. If there are proxies in front of QA-Board's nginx (a Kubernetes ingress, a load
-balancer), set `QABOARD_TRUSTED_PROXY_HOPS` to how many: `1` for one ingress. With `0` (the default), the IP is the
+balancer), set `QABOARD_TRUSTED_PROXY_HOPS` to how many: `1` for one ingress. nginx's limits per client (sign-in, and
+[files](/docs/backend-admin/deployment#limits-per-client)) then count the same addresses. With `0` (the default), the IP is the
 address nginx sees. Don't set it without proxies: clients could then choose the IP that gets recorded.
 
 ## Troubleshooting

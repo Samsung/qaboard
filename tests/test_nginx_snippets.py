@@ -3,7 +3,11 @@ The nginx snippets that check tokens fail closed (services/nginx/snippets). Here
 those in the backend's image, which doesn't have the nginx configuration.
 """
 import json
+import os
 import re
+import shutil
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -232,6 +236,9 @@ class TestNginxErrors(unittest.TestCase):
     self.assertEqual(error_type("text/html,application/xhtml+xml,*/*;q=0.8", "/api/v1/user/auth/oidc/callback?code=1"), "html")
     self.assertEqual(error_type("text/html", "/committish/a"), "html")
     self.assertEqual(error_type("*/*", "/apis"), "html")
+    # runs' files: programs read them, browsers open them
+    self.assertEqual(error_type("*/*", "/s/mnt/qaboard/a/log.txt"), "json")
+    self.assertEqual(error_type("text/html,application/xhtml+xml,*/*;q=0.8", "/s/mnt/qaboard/a/report.html"), "html")
 
   def test_the_json_answers(self):
     """The shape `qa` and the web app read (reason unavailable or maintenance), whichever the server-side include writes"""
@@ -249,7 +256,9 @@ class TestNginxErrors(unittest.TestCase):
     self.assertEqual((answer["reason"], answer["retry_after"]), ("unavailable", 30))
     self.assertTrue(answer["error"])
     snippet = (SNIPPETS / "qaboard-errors.conf").read_text()
-    self.assertIn("add_header Retry-After 30 always;", snippet)
+    self.assertIn("add_header Retry-After $qaboard_error_retry_after always;", snippet)
+    self.assertRegex((SNIPPETS.parent / "conf.d" / "qaboard-errors.conf").read_text(),
+                     r'map \$uri \$qaboard_error_retry_after \{\s*default 30;')
     self.assertIn("alias /etc/qaboard/maintenance/message.json;", snippet)
 
   def test_the_maintenance_switch_is_where_the_tools_write_it(self):
@@ -267,6 +276,169 @@ class TestNginxErrors(unittest.TestCase):
     checksum = re.search(r'checksum/nginx: ([^\n]*)', proxy).group(1)
     self.assertNotIn("maintenance", checksum)
 
+
+def directives(text: str) -> list:
+  """An nginx file's directives, without comments and blank lines"""
+  return [line.strip() for line in re.sub(r'#[^\n]*', '', text).splitlines() if line.strip()]
+
+
+class TestNginxLimits(unittest.TestCase):
+  """The limits per client on files (services/nginx/limits.sh, run by configure.sh): off unless set"""
+  root = SNIPPETS.parent.parent.parent
+  generated = ("conf.d/qaboard-client.conf", "conf.d/qaboard-limits.conf", "snippets/qaboard-files-limits.conf",
+               "snippets/qaboard-images-limits.conf", "snippets/qaboard-object-limits.conf")
+  variables = ('QABOARD_FILES_REQUESTS_PER_SECOND', 'QABOARD_FILES_REQUESTS_BURST', 'QABOARD_FILES_CONNECTIONS',
+               'QABOARD_FILES_BYTES_PER_SECOND', 'QABOARD_FILES_THROTTLE_AFTER')
+
+  def render(self, **env):
+    """What limits.sh writes with these variables: {file: its text}, or the CompletedProcess when it fails"""
+    with tempfile.TemporaryDirectory() as folder:
+      for sub in ("conf.d", "snippets"):
+        os.makedirs(os.path.join(folder, sub))
+      result = subprocess.run(["sh", str(SNIPPETS.parent / "limits.sh"), folder], capture_output=True, text=True,
+                              env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), **env})
+      if result.returncode != 0:
+        return result
+      return {name: (Path(folder) / name).read_text() for name in self.generated}
+
+  @unittest.skipUnless(shutil.which("sh"), "needs a POSIX shell")
+  def test_unset_the_configuration_is_todays(self):
+    """Without variables: no limit, and the files limits.sh writes say the same as the repository's"""
+    rendered = self.render()
+    self.assertEqual(directives(rendered["conf.d/qaboard-client.conf"]),
+                     ["map $http_x_forwarded_for $qaboard_client {", "default $remote_addr;", "}"])
+    for name in ("conf.d/qaboard-limits.conf", "snippets/qaboard-files-limits.conf", "snippets/qaboard-images-limits.conf"):
+      self.assertEqual(directives(rendered[name]), [], name)
+    # the files of buckets come as they always did
+    self.assertEqual(directives(rendered["snippets/qaboard-object-limits.conf"]), ["proxy_buffering off;"])
+    for name, text in rendered.items():
+      self.assertEqual(directives((SNIPPETS.parent / name).read_text()), directives(text), name)
+    # 0 and empty values are unset
+    self.assertEqual(self.render(**{name: "0" for name in self.variables}, QABOARD_TRUSTED_PROXY_HOPS=""), rendered)
+
+  @unittest.skipUnless(shutil.which("sh"), "needs a POSIX shell")
+  def test_the_limits_when_set(self):
+    rendered = self.render(QABOARD_FILES_REQUESTS_PER_SECOND="20", QABOARD_FILES_CONNECTIONS="8",
+                           QABOARD_FILES_BYTES_PER_SECOND="2m", QABOARD_FILES_THROTTLE_AFTER="20m")
+    http = rendered["conf.d/qaboard-limits.conf"]
+    self.assertIn("limit_req_zone $qaboard_client zone=qaboard_files:10m rate=20r/s;", directives(http))
+    self.assertIn("limit_conn_zone $qaboard_client zone=qaboard_files_connections:10m;", directives(http))
+    # each refusal is logged, with the client, without the query (tokens can be there)
+    self.assertIn("access_log /dev/stderr qaboard_limits if=$qaboard_limit_refused;", directives(http))
+    log_format = http[http.index("log_format"):http.index("access_log")]
+    self.assertIn("$qaboard_client", log_format)
+    self.assertIn("$qaboard_log_path", log_format)
+    self.assertNotIn("$request_uri", log_format)
+    files = directives(rendered["snippets/qaboard-files-limits.conf"])
+    # bursts of 10 seconds' worth by default, refused with 429 (snippets/qaboard-errors.conf)
+    self.assertEqual(files, ["limit_req zone=qaboard_files burst=200 nodelay;", "limit_req_status 429;", "limit_req_log_level warn;",
+                             "limit_conn qaboard_files_connections 8;", "limit_conn_status 429;", "limit_conn_log_level warn;",
+                             "limit_rate 2m;", "limit_rate_after 20m;"])
+    # images: no limit on downloads at once, viewers ask for many tiles together
+    self.assertEqual(directives(rendered["snippets/qaboard-images-limits.conf"]), [line for line in files if "limit_conn" not in line])
+    # nginx only throttles what it buffers: the files of buckets in memory, never on its disk
+    self.assertEqual(directives(rendered["snippets/qaboard-object-limits.conf"]),
+                     ["proxy_buffering on;", "proxy_max_temp_file_size 0;", "limit_rate 2m;", "limit_rate_after 20m;"])
+    # one alone
+    only = self.render(QABOARD_FILES_CONNECTIONS="3")
+    self.assertEqual(directives(only["snippets/qaboard-files-limits.conf"]),
+                     ["limit_conn qaboard_files_connections 3;", "limit_conn_status 429;", "limit_conn_log_level warn;"])
+    self.assertEqual(directives(only["snippets/qaboard-images-limits.conf"]), [])
+    self.assertEqual(directives(only["snippets/qaboard-object-limits.conf"]), ["proxy_buffering off;"])
+    burst = self.render(QABOARD_FILES_REQUESTS_PER_SECOND="5", QABOARD_FILES_REQUESTS_BURST="7")
+    self.assertIn("limit_req zone=qaboard_files burst=7 nodelay;", directives(burst["snippets/qaboard-files-limits.conf"]))
+
+  @unittest.skipUnless(shutil.which("sh"), "needs a POSIX shell")
+  def test_invalid_values_stop_the_proxy(self):
+    """Rather than run without the limit: the message names the variable"""
+    for name, value in (("QABOARD_FILES_REQUESTS_PER_SECOND", "20r/s"), ("QABOARD_FILES_CONNECTIONS", "-1"),
+                        ("QABOARD_FILES_BYTES_PER_SECOND", "2 MB/s"), ("QABOARD_TRUSTED_PROXY_HOPS", "one")):
+      result = self.render(**{name: value})
+      self.assertIsInstance(result, subprocess.CompletedProcess, name)
+      self.assertEqual(result.returncode, 1, name)
+      self.assertIn(name, result.stderr)
+    # what only means something with another
+    for env in ({"QABOARD_FILES_REQUESTS_BURST": "10"}, {"QABOARD_FILES_THROTTLE_AFTER": "10m"}):
+      self.assertIsInstance(self.render(**env), subprocess.CompletedProcess, env)
+
+  @unittest.skipUnless(shutil.which("sh"), "needs a POSIX shell")
+  def test_the_client_behind_trusted_proxies_is_the_backends(self):
+    """QABOARD_TRUSTED_PROXY_HOPS: the address the proxies saw, like backend/audit.py client_ip"""
+    def client(hops, forwarded, remote="10.0.0.2"):
+      text = self.render(QABOARD_TRUSTED_PROXY_HOPS=str(hops))["conf.d/qaboard-client.conf"]
+      for regex, group in re.findall(r'^\s*"~([^"]*)"\s+\$(\w+);', text, re.M):
+        match = re.search(regex.replace("(?<", "(?P<"), forwarded)
+        if match:
+          return match.group(group)
+      return remote
+
+    def backend(hops, forwarded, remote="10.0.0.2"):
+      entries = [ip.strip() for ip in forwarded.split(',') if ip.strip()]
+      return entries[-min(hops, len(entries))] if entries and hops > 0 else remote
+
+    for hops in (1, 2, 3):
+      for forwarded in ("", "203.0.113.7", "6.6.6.6, 203.0.113.7", "6.6.6.6,203.0.113.7, 10.0.0.9", "2001:db8::1, 10.0.0.9"):
+        self.assertEqual(client(hops, forwarded), backend(hops, forwarded), (hops, forwarded))
+    self.assertEqual(client(1, "6.6.6.6, 203.0.113.7"), "203.0.113.7")
+    # without it, the address nginx sees, whatever clients send
+    self.assertNotIn('"~', self.render()["conf.d/qaboard-client.conf"])
+
+  def test_configure_runs_it_and_locations_apply_it(self):
+    configure = (SNIPPETS.parent / "configure.sh").read_text()
+    # after the site's conf.d is copied, before the reload's check
+    self.assertLess(configure.index("/tmp/deployment/nginx/conf.d/"), configure.index("sh /etc/nginx.new/limits.sh /etc/nginx.new"))
+    files = (SNIPPETS / "qaboard-files.conf").read_text()
+    self.assertIn("include snippets/qaboard-files-limits.conf;", files)
+    self.assertIn("error_page 429 /__qaboard/errors/rate-limited.$qaboard_error_type;", files)
+    server = (SNIPPETS / "qaboard-files-server.conf").read_text()
+    proxy = server[server.index("location = /__qaboard/object {"):server.index("location @qaboard_object_unavailable {")]
+    self.assertIn("include snippets/qaboard-object-limits.conf;", proxy)
+    self.assertNotIn("proxy_buffering", re.sub(r'#[^\n]*', '', proxy))
+    for conf in (SNIPPETS.parent / "conf.d" / "qaboard.conf", self.root / "charts" / "qaboard" / "files" / "qaboard.conf"):
+      text = conf.read_text()
+      block = text[text.index("location /iiif/ {"):text.index("\n  }", text.index("location /iiif/ {"))]
+      self.assertIn("include snippets/qaboard-images-limits.conf;", block, conf)
+      # the sign-in's limit counts the same clients
+      self.assertIn("limit_req_zone $qaboard_client zone=qaboard_sign_in:10m rate=30r/m;", text, conf)
+    chart = (self.root / "charts" / "qaboard" / "files" / "qaboard.conf").read_text()
+    iiif = chart[chart.index("location /iiif/ {"):]
+    # not only with proxy.restrictFiles
+    self.assertLess(iiif.index("{{- end }}"), iiif.index("include snippets/qaboard-images-limits.conf;"))
+
+  def test_the_proxy_and_the_backend_get_the_variables(self):
+    """The backend shows them (backend/proxy_limits.py, Admin → Security): compose, the chart and deploy.py pass both"""
+    proxy_limits = (self.root / "backend" / "backend" / "proxy_limits.py").read_text()
+    limits = (SNIPPETS.parent / "limits.sh").read_text()
+    compose = (self.root / "docker-compose.yml").read_text()
+    backend = compose[compose.index("\n  backend:\n"):compose.index("\n  frontend:\n")]
+    proxy = compose[compose.index("\n  proxy:\n"):compose.index("\n  cantaloupe:\n")]
+    chart = (self.root / "charts" / "qaboard" / "templates" / "proxy.yaml").read_text()
+    deploy = (self.root / "deployments" / "deploy.py").read_text()
+    for name in self.variables:
+      self.assertIn(f"'{name}'", proxy_limits, name)
+      self.assertIn(f'"${name}"', limits, name)
+      self.assertIn(f"- {name}=${{{name}:-}}", backend, name)
+      self.assertIn(f"- {name}=${{{name}:-}}", proxy, name)
+      self.assertIn(f'"{name}"', chart, name)
+      self.assertIn(f'"{name}"', deploy, name)
+    self.assertIn("- QABOARD_TRUSTED_PROXY_HOPS=${QABOARD_TRUSTED_PROXY_HOPS:-}", proxy)
+    self.assertIn('"QABOARD_TRUSTED_PROXY_HOPS"', chart)
+
+  def test_the_refusals_answers(self):
+    """The error pages' contract: 429, rate_limited, retry_after as Retry-After says"""
+    from qaboard.conventions import Reason
+    text = (SNIPPETS.parent / "errors" / "rate-limited.json").read_text()
+    connections = re.search(r'<!--# if expr="\$limit_conn_status = REJECTED" -->(.*?)<!--# else -->', text, re.S).group(1)
+    requests = re.search(r'<!--# else -->(.*?)<!--# endif -->', text, re.S).group(1)
+    retry = re.search(r'"~\^/__qaboard/errors/rate-limited\\\." (\d+);', (SNIPPETS.parent / "conf.d" / "qaboard-errors.conf").read_text())
+    for answer, limit in ((json.loads(connections), "connections"), (json.loads(requests), "requests")):
+      self.assertEqual((answer["reason"], answer["limit"]), (Reason.RATE_LIMITED, limit))
+      self.assertEqual(answer["retry_after"], int(retry.group(1)))
+      self.assertTrue(answer["error"])
+    errors = (SNIPPETS / "qaboard-errors.conf").read_text()
+    self.assertIn("error_page 429 /__qaboard/errors/rate-limited.$qaboard_error_type;", errors)
+    self.assertIn("add_header Retry-After $qaboard_error_retry_after always;", errors)
+    self.assertTrue((SNIPPETS.parent / "errors" / "rate-limited.html").is_file())
 
 if __name__ == '__main__':
   unittest.main()

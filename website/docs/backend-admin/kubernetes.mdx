@@ -139,8 +139,20 @@ ingress:
 ```
 
 Users and the `qa` CLI then use `QABOARD_URL=https://qaboard.example.com`. Behind the ingress, set
-`QABOARD_TRUSTED_PROXY_HOPS: "1"` in `config`, so that the audit log records users' IPs (see
-[rate limits and proxies](/docs/backend-admin/sign-in#rate-limits-and-proxies)).
+`QABOARD_TRUSTED_PROXY_HOPS: "1"` in `config`, so that the audit log records users' IPs and the proxy's limits count
+each user, not the ingress (see [rate limits and proxies](/docs/backend-admin/sign-in#rate-limits-and-proxies)).
+
+On a server open to people outside a trusted team, limit what each client downloads: the chart passes these from
+`config` to the proxy and to the backend ([limits per client](/docs/backend-admin/deployment#limits-per-client)).
+
+```yaml title="my-values.yaml"
+config:
+  QABOARD_TRUSTED_PROXY_HOPS: "1"
+  QABOARD_FILES_REQUESTS_PER_SECOND: "20"
+  QABOARD_FILES_CONNECTIONS: "8"
+  QABOARD_FILES_BYTES_PER_SECOND: 2m
+  QABOARD_FILES_THROTTLE_AFTER: 20m
+```
 
 ### Authentication
 Set the [sign-in settings](./managing-users.mdx#environment-variables) in `config`, and their secrets in the secret.

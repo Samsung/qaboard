@@ -1,0 +1,3 @@
+<!--# if expr="$limit_conn_status = REJECTED" -->{"error": "Too many downloads at once from your address: this server sends a few at a time to each client. Try again when one is done.", "reason": "rate_limited", "limit": "connections", "retry_after": 2}
+<!--# else -->{"error": "Too many requests from your address: this server limits how many each client sends. Try again in a moment.", "reason": "rate_limited", "limit": "requests", "retry_after": 2}
+<!--# endif -->

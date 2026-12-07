@@ -181,6 +181,21 @@ def _sentry() -> dict:
           "note": None if verify else "SENTRY_CA_CERTS=false: the errors and traces go to a server whose certificate isn't checked."}
 
 
+def _files_limits() -> dict:
+  """The proxy's limits per client on files: the backend gets the same variables as nginx (proxy_limits.py)"""
+  from . import proxy_limits
+  limits = proxy_limits.files_limits()
+  missing = proxy_limits.missing(limits)
+  is_set = any(os.environ.get(name, '').strip() for name in proxy_limits.VARIABLES)
+  notes = []
+  if missing and len(missing) < 3:
+    notes.append(f"Not set: {', '.join(missing)}.")
+  if is_set and not limits.trusted_proxy_hops:
+    notes.append("They count the address the proxy sees: behind a load balancer, an ingress or a CDN, set "
+                 "QABOARD_TRUSTED_PROXY_HOPS for the proxy too, else all your users share one limit.")
+  return {"current": proxy_limits.describe(limits), "ok": not missing, "set": is_set, "note": ' '.join(notes) or None}
+
+
 SET_A_LIMIT = "Set a limit (0: none)"
 
 
@@ -344,6 +359,13 @@ CHECKS = [
         why="Over plain HTTP, passwords, sessions and tokens cross the network readable, and session cookies aren't "
             "marked Secure.",
         docs=f"{DOCS}#internet-facing-servers"),
+  Check('files_limits', 'medium', env='QABOARD_FILES_*', label="Limits per client on files", probe=_files_limits,
+        recommended_text="Requests per second, downloads at once and bytes per second of each download, set for the proxy "
+                         "and the backend (e.g. 20, 8 and 2m)",
+        why="Off, one client downloads runs' files and images as fast and as often as the server sends them: a loop runs "
+            "up the bandwidth bill and slows the server down for everyone. The proxy's limits per client cap that; downloads "
+            "that buckets send straight to browsers (storage.bucket_redirect_min_mb) aren't throttled.",
+        docs="/docs/backend-admin/deployment#limits-per-client"),
   Check('metrics', 'medium', env='QABOARD_METRICS', label="Metrics for Prometheus", probe=_metrics,
         recommended_text="Off, or with QABOARD_METRICS_TOKEN",
         why="/metrics, on the backend's own port, tells request rates, projects' names and jobs to whoever reaches it.",

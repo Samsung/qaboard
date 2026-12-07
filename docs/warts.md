@@ -970,3 +970,12 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
   rebuilds it: Storage usage shows a fraction of the demo's runs until the nightly rebuild. The storage/* shots start
   a rebuild (`storageUsageReady` in docs-media/shots/demoState.ts). Fix: `snapshot.py save` rebuilds it, or leaves
   out the storage_usage jobs' rows, before dumping the database (then reseed). [S, behaviour]
+- **Limits per client on files** (`services/nginx/limits.sh`, `QABOARD_FILES_*`, December 2026): per address, in one
+  nginx's memory (several proxy replicas each count their own: the limits multiply by the replicas). No budget of
+  bytes per account or per day: nginx can't keep one, and many addresses still download a lot. Downloads that
+  buckets send straight to browsers (`storage.bucket_redirect_min_mb`) aren't throttled, only the request that gets
+  the signed URL (15 minutes, `buckets.DOWNLOAD_URL_LIFETIME`), nor what `qa`/agents download with commit artifacts'
+  signed URLs. The web app's and docs' files, and the API's own downloads (input files, thumbnails: limited per person
+  by `limits.requests_per_minute`) aren't covered. Refusals are logged on the proxy's stderr, a line each: a long
+  attack fills Docker's log without `max-size`. A per-account byte budget belongs in the backend (count the bytes
+  nginx sent per token/session from its log, refuse in `files/authorize`). [M, behaviour]

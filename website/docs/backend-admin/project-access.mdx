@@ -217,7 +217,8 @@ default (`0`), and **Admin → Overview** says so:
 - **Requests per person and minute** (`limits.requests_per_minute`, `QABOARD_LIMIT_REQUESTS_PER_MINUTE`): a
   person's sessions and tokens count together; anonymous clients count per address. Beyond, requests are answered
   `429` with when to try again: `qa` and the web app wait and go on, nothing is lost. Admins aren't limited, nor
-  the files of runs that nginx serves. A page of the web app is tens of requests, and each run of a batch sends
+  the files of runs that nginx serves: the proxy limits those per client
+  ([limits per client](/docs/backend-admin/deployment#limits-per-client)). A page of the web app is tens of requests, and each run of a batch sends
   several per minute: start from 1000.
 - **New runs per project and day** (`limits.runs_per_day`, `QABOARD_LIMIT_RUNS_PER_DAY`): beyond, new runs are
   refused until the next day (UTC), and `qa` says so once. Runs that exist are still updated: a batch that started

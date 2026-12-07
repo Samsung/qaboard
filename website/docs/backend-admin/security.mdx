@@ -98,6 +98,7 @@ These only come from the backend's environment: change them where you deploy it.
 | `QABOARD_TUNING_RUNNER` | unset, `kubernetes` or `lsf` | With `local` or `celery`, batches started from the web app run the projects' code in the server's container: anyone who can send a project's artifacts or start its batches runs code with what the server reads ([runners](/docs/backend-admin/runners#security)). |
 | `QABOARD_SANDBOX_HTML` | on (unset) | Off, a run's HTML or SVG report runs its scripts as whoever opens it, admins included ([HTML reports](/docs/viewers#html-reports)). |
 | `QABOARD_URL` | `https://...` | Over plain HTTP, passwords, sessions and tokens cross the network readable, and session cookies aren't marked Secure. |
+| `QABOARD_FILES_*` | requests per second, downloads at once and bytes per second of each download, e.g. `20`, `8` and `2m` | Off, one client downloads runs' files and images as fast and as often as the server sends them: a loop runs up the bandwidth bill and slows the server down for everyone. The proxy reads them: set them for the proxy and the backend, and `QABOARD_TRUSTED_PROXY_HOPS` behind a load balancer ([limits per client](/docs/backend-admin/deployment#limits-per-client)). |
 | `QABOARD_METRICS` | off, or with `QABOARD_METRICS_TOKEN` | `/metrics`, on the backend's own port, tells request rates, projects' names and jobs to whoever reaches it ([who can read them](/docs/backend-admin/monitoring#who-can-read-them)). |
 | `QABOARD_YAML_VARIABLES` | unset, or variables without secrets | Projects' *qaboard.yaml* read these variables of the server's environment in their paths: whoever writes a project's *qaboard.yaml* can read their values back. |
 | `SENTRY_DSN` | a traces rate you chose (`SENTRY_TRACES_SAMPLE_RATE`, `0` for errors only), certificates checked | Errors and a share of the requests' traces go to Sentry, with URLs, database queries and user names. Tokens and cookies are filtered out ([Sentry](/docs/backend-admin/monitoring#sentry)). |
@@ -109,6 +110,9 @@ Beyond the settings, what to do around the server:
   (`Strict-Transport-Security`). Set `QABOARD_URL=https://...`. Behind your own proxy or a load balancer, set
   `QABOARD_TRUSTED_PROXY_HOPS` so that the audit log and the limits see your users' addresses
   ([HTTPS and reverse proxies](/docs/deploy#using-ssl--hosting-behind-a-reverse-proxy)).
+- **Limit what each client downloads**: requests per second, downloads at once and their speed, at the proxy
+  ([limits per client](/docs/backend-admin/deployment#limits-per-client)). They are per address: nginx keeps no
+  budget per account or per day, so also watch your bandwidth and use your CDN's or provider's limits.
 - **Change the default passwords** before the first deploy: the database (`QABOARD_DB_PASSWORD`, `password` by
   default), RabbitMQ (`QABOARD_RABBITMQ_USER` and `QABOARD_RABBITMQ_PASSWORD`, `guest:guest`), pgAdmin
   (`PGADMIN_DEFAULT_PASSWORD`). With Helm: `database.embedded.password` and `celery.rabbitmq.password`, or the

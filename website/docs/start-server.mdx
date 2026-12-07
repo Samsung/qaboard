@@ -379,7 +379,9 @@ server {
 ```
 
 Behind your proxy, a load balancer or an ingress, set `QABOARD_TRUSTED_PROXY_HOPS=1`, so that the audit log records
-users' IPs (see [rate limits and proxies](/docs/backend-admin/sign-in#rate-limits-and-proxies)).
+users' IPs and the proxy's limits count each user (see [rate limits and proxies](/docs/backend-admin/sign-in#rate-limits-and-proxies)).
+On a server open to people outside a trusted team, also limit what each client downloads
+([limits per client](/docs/backend-admin/deployment#limits-per-client)).
 
 ## Run it day to day
 <Anchor id="optional-for-production" />

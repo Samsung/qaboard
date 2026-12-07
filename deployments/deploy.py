@@ -27,7 +27,7 @@ QABOARD_SITE_DIR, which the overlays use in their paths, e.g. ${QABOARD_SITE_DIR
 
 Secrets stay in .env next to ENV_FILE ($QABOARD_DOTENV overrides it; without it, or for env files in this repository,
 this repository's .env): the backend reads it (docker-compose.yml), and we pass the compose files the ones they need
-(DOTENV_SECRETS).
+(DOTENV_SECRETS), and the settings the proxy reads like the backend (DOTENV_PROXY).
 The deployed versions, for `rollback` and `status`, are kept next to ENV_FILE too, in .deploy-state.<project>.json.
 
 `up` does:
@@ -70,6 +70,9 @@ MAINTENANCE_DIR = "/etc/qaboard/maintenance"
 # given --env-file: we pass them on, unless the shell or ENV_FILE sets them.
 DOTENV_SECRETS = ["QABOARD_DB_PASSWORD", "QABOARD_RABBITMQ_USER", "QABOARD_RABBITMQ_PASSWORD", "FLOWER_BASIC_AUTH",
                   "PGADMIN_DEFAULT_EMAIL", "PGADMIN_DEFAULT_PASSWORD", "QABOARD_IMAGE_SERVER_SECRET"]
+# Not secrets, but often in .env with the backend's other settings: the proxy reads them too (services/nginx/limits.sh)
+DOTENV_PROXY = ["QABOARD_TRUSTED_PROXY_HOPS", "QABOARD_FILES_REQUESTS_PER_SECOND", "QABOARD_FILES_REQUESTS_BURST",
+                "QABOARD_FILES_CONNECTIONS", "QABOARD_FILES_BYTES_PER_SECOND", "QABOARD_FILES_THROTTLE_AFTER"]
 
 
 def log(msg: str) -> None:
@@ -170,7 +173,7 @@ class Deployment:
             if self.dotenv == ROOT / ".env" and not is_relative_to(self.env_file, ROOT):
                 log(f"The secrets are read from {self.dotenv}: move them next to the env file, to {self.env_file.parent / '.env'}")
             secrets = read_env_file(self.dotenv)
-            for key in DOTENV_SECRETS:
+            for key in DOTENV_SECRETS + DOTENV_PROXY:
                 if key in secrets and key not in self.env and key not in file_env:
                     self.env[key] = secrets[key]
         if self.version:

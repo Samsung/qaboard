@@ -269,6 +269,55 @@ Going further on a single host doesn't buy much: the host is the single point of
 4. If you pull images from a private registry, `docker login` to it once, as the user who deploys.
 5. When you move an existing deployment to `deploy.py`, check that the compose project name matches the existing one: `docker compose ls`. It must be `COMPOSE_PROJECT_NAME` in the env file, or compose would start with new, empty volumes. `deploy.py` refuses to deploy into a project that doesn't exist, unless you pass `--init`.
 
+## Limits per client {/* #limits-per-client */}
+On a server open to people outside a trusted team, one client in a loop downloads runs' files and images as fast and
+as often as the server sends them: it runs up the bandwidth bill, and the server slows down for everyone. The proxy
+(nginx) can limit each client. **Every limit is off unless you set it**: without them, nothing changes.
+
+| Variable | For an internet-facing server | What it limits |
+|---|---|---|
+| `QABOARD_FILES_REQUESTS_PER_SECOND` | `20` | Requests per second and client for runs' files (`/s/`) and images (`/iiif/`). The image viewer asks for many tiles at once: |
+| `QABOARD_FILES_REQUESTS_BURST` | `200` (default: 10 seconds' worth) | ...that many more go through at once, then the rate applies. |
+| `QABOARD_FILES_CONNECTIONS` | `8` | Downloads at once per client, under `/s/`. Not images: a viewer's tiles are counted by the requests per second. |
+| `QABOARD_FILES_BYTES_PER_SECOND` | `2m` | The speed of each download (`/s/`, `/iiif/`), in nginx's sizes: `500k`, `2m`, `1g`. |
+| `QABOARD_FILES_THROTTLE_AFTER` | `20m` | ...after its first bytes, sent at full speed: small files and the start of big ones aren't slowed down. |
+| `QABOARD_TRUSTED_PROXY_HOPS` | `1` behind a load balancer, an ingress or a CDN | Who a client is: the address nginx sees, or with proxies that add `X-Forwarded-For`, the address they saw ([rate limits and proxies](/docs/backend-admin/sign-in#rate-limits-and-proxies)). |
+
+With these values, a client downloads at most 8 × 2 MB/s, 16 MB/s, and an image viewer still loads a screen of
+tiles at once. People behind one address (an office, a VPN) share its limits: raise them if they get refused.
+
+- **Set them for the proxy and the backend**: in your env file (or `.env`, which `deploy.py` passes on), then
+  `deploy.py <env file> up`. The backend only reads them to show them in **Admin → Security** and **Admin →
+  Settings**. With Helm, set them in `config` ([Kubernetes](/docs/backend-admin/kubernetes#ingress-and-tls)). A value
+  the proxy can't read stops it, with a message that names the variable, rather than leave the limit off.
+- **What they cover**: files on the server's storage, and those nginx reads for browsers from
+  [projects' buckets](/docs/backend-admin/uploads#buckets); the image server, which also computes the tiles. Behind
+  a load balancer, an ingress or a CDN, set `QABOARD_TRUSTED_PROXY_HOPS`, else all your users are one client. The
+  sign-in's own limit, 30 attempts per minute, counts by the same client.
+- **What they don't**: the API, which has its own limit per person ([limits](/docs/backend-admin/project-access#limits));
+  the web app's and the docs' files, small and cached by browsers; and
+  [downloads straight from a bucket](/docs/backend-admin/uploads#downloads-straight-from-the-bucket), whose bytes don't
+  go through the server: the request that gets the address is counted, the download isn't slowed down. Each address
+  is signed for one file, for 15 minutes. If the bucket's storage bills its traffic out, leave that off, or set
+  `storage.bucket_redirect_min_mb` to `0`, so that every byte goes through the proxy's limits.
+- **They are per address, not per account**, and per proxy: with several proxy replicas (the Helm chart's
+  `proxy.replicas`), each counts on its own. nginx can't keep a budget of bytes per person or per day. Many
+  addresses can still download a lot: watch your bandwidth, and put a CDN or your provider's limits in front of a
+  public server.
+
+**What a refused client sees**: a `429` with `Retry-After: 2`. Programs (`qa`, the web app's requests, scripts) get
+`{"error": "...", "reason": "rate_limited", "limit": "requests", "retry_after": 2}` (`"limit": "connections"` for too
+many downloads at once), browsers opening a file a page that says so. `qa` waits and tries again. The same answer
+replaces nginx's own page when the sign-in's limit refuses.
+
+**Where it's logged**: each refusal is a line on the proxy's output, with the limit, the client, the path without its
+query and the request id, also in the proxy's `/tmp/access.log`:
+```bash
+deployments/deploy.py <env file> compose logs proxy | grep qaboard-limit
+# qaboard-limit refused=connections client=203.0.113.7 [07/Dec/2026:13:33:16 +0000] "GET /s/mnt/qaboard/a/b.bin" status=429 request_id=1eaa8df7...
+```
+When the proxy starts, its log says which limits apply.
+
 ## Settings
 In the env file, or the shell's environment (which takes precedence):
 
