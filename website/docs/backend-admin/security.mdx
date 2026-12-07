@@ -40,6 +40,12 @@ Each check names the setting, the value recommended for an exposed server, and w
 | `auth.access_policy` | `approval` or `domains`; `open` only with a captcha and confirmed emails | `open` gives an account to everyone a sign-in method accepts: with local sign-up, to anyone, scripts included. Providers anyone can join (GitHub, Google...) also give everyone an account ([who gets an account](/docs/backend-admin/sign-in#decide-who-gets-an-account)). |
 | `auth.captcha` | `turnstile`, `hcaptcha` or `recaptcha`, with its keys | Without one, scripts create accounts with the sign-up form. Not needed without local sign-up. |
 | `auth.signup_verify_email` | on, with an SMTP server and `QABOARD_URL` | Unconfirmed, sign-ups give any email, or none: one person creates as many accounts as they like ([local sign-up](/docs/backend-admin/sign-in#local-sign-up)). |
+| `auth.signups_per_day` | a limit that suits your server | Unlimited, scripts or many people at once create accounts without end. Beyond the limit, new accounts wait for an admin ([limit sign-ups](/docs/backend-admin/sign-in#limit-sign-ups)). |
+| `auth.signups_per_address_per_day` | a limit that suits your server | Unlimited, one address creates as many local accounts as it likes. Behind your own proxy or a load balancer, set `QABOARD_TRUSTED_PROXY_HOPS`, else every sign-up has the proxy's address and they all share one count ([rate limits and proxies](/docs/backend-admin/sign-in#rate-limits-and-proxies)). |
+| `auth.blocked_email_domains` | the domains of disposable email services (low severity) | Disposable emails make throwaway accounts. Only holds with confirmed emails: local sign-ups that don't confirm theirs type any email, or none. |
+
+The sign-up limits and the blocked domains aren't needed with the `approval` policy, nor without local sign-up and
+without a sign-in method anyone can join (GitHub, Google...); the limit per address only applies to local sign-up.
 
 ### Projects and access
 | Setting | Recommended | Why |
@@ -128,7 +134,7 @@ Beyond the settings, what to do around the server:
 
 <Cards>
   <Card title="Sign-in" to="/docs/backend-admin/sign-in">
-    Single sign-on, who gets an account, local sign-up with a captcha and confirmed emails.
+    Single sign-on, who gets an account, local sign-up with a captcha and confirmed emails, sign-up limits.
   </Card>
   <Card title="Project access and roles" to="/docs/backend-admin/project-access">
     Owners, private projects, servers shared by several organizations, limits.

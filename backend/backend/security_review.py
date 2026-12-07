@@ -60,6 +60,32 @@ def _no_local_signup() -> Optional[str]:
   return None if _local_signup() else "Local sign-up is off."
 
 
+def _public_providers() -> list:
+  """The enabled sign-in methods anyone can make an account at (GitHub, Google...): sign_in/presets.py"""
+  from .sign_in.providers import all_providers
+  from .sign_in.presets import public_service
+  return [p.id for p in all_providers() if p.enabled and p.type == 'oidc' and public_service(p.config)]
+
+
+def _signups_closed() -> Optional[str]:
+  """None when people we don't know can get an account without an admin, else why not"""
+  if settings.setting('auth.access_policy') == 'approval':
+    return "New accounts wait for an admin (auth.access_policy \"approval\")."
+  if not _local_signup() and not _public_providers():
+    return "Local sign-up is off, and no sign-in method is open to anyone."
+  return None
+
+
+def _no_local_signup_or_closed() -> Optional[str]:
+  return _signups_closed() or _no_local_signup()
+
+
+def _blocked_domains_note(value) -> Optional[str]:
+  if _local_signup() and not _verified_signups():
+    return "Local sign-ups don't confirm their email: they can type another one. The list only stops sign-in methods' emails."
+  return None
+
+
 def _email_unavailable() -> Optional[str]:
   from .sign_in import email_verification
   return email_verification.unavailable_reason()
@@ -178,6 +204,22 @@ CHECKS = [
         why="Unconfirmed, sign-ups give any email, or none: one person creates as many accounts as they like, and you "
             "can't reach them.",
         docs="/docs/backend-admin/sign-in#local-sign-up"),
+  Check('signups_per_day', 'medium', setting='auth.signups_per_day', ok=_is_set, not_needed=_signups_closed,
+        recommended_text=SET_A_LIMIT,
+        why="Unlimited, scripts or many people at once create accounts without end, with local sign-up or a sign-in "
+            "method anyone can join. Beyond the limit, new accounts wait for an admin: people aren't turned away.",
+        docs="/docs/backend-admin/sign-in#limit-sign-ups"),
+  Check('signups_per_address_per_day', 'low', setting='auth.signups_per_address_per_day', ok=_is_set,
+        not_needed=_no_local_signup_or_closed, recommended_text=SET_A_LIMIT,
+        why="Unlimited, one address creates as many local accounts as it likes. Behind proxies, set "
+            "QABOARD_TRUSTED_PROXY_HOPS, else every sign-up has the proxy's address and they share one count.",
+        docs="/docs/backend-admin/sign-in#limit-sign-ups"),
+  Check('blocked_email_domains', 'low', setting='auth.blocked_email_domains', ok=_is_set, not_needed=_signups_closed,
+        note=_blocked_domains_note,
+        recommended_text="The domains of disposable email services, from a maintained list",
+        why="Disposable emails make throwaway accounts. A suggestion, that only holds with confirmed emails: local "
+            "sign-ups that don't confirm theirs type any email, or none.",
+        docs="/docs/backend-admin/sign-in#limit-sign-ups"),
 
   # ——— Projects and access
   Check('default_visibility', 'high', setting='projects.default_visibility', recommended='private',

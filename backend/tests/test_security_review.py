@@ -155,6 +155,53 @@ def test_open_sign_up_needs_a_captcha_and_confirmed_emails(no_database, monkeypa
   assert checks["signup_verify_email"]["ok"] is True and checks["signup_verify_email"]["can_apply"] is False
 
 
+def test_sign_up_limits_when_anyone_can_get_an_account(no_database, monkeypatch):
+  from backend.sign_in import providers
+  from backend.sign_in.providers import Provider
+  monkeypatch.setattr(providers, "all_providers", lambda: [Provider(id='local', type='local', name="Local")])
+  # LOCAL sign-in, "open": anyone signs up
+  checks = by_id(security_review.review())
+  for id in ('signups_per_day', 'signups_per_address_per_day', 'blocked_email_domains'):
+    check = checks[id]
+    assert check["ok"] is False and check["not_needed"] is None, id
+    # limits and lists: no one value to apply
+    assert check["recommended"] is None and check["recommended_text"] and check["can_apply"] is False, id
+  assert checks["signups_per_address_per_day"]["severity"] == 'low' and checks["blocked_email_domains"]["severity"] == 'low'
+  assert "QABOARD_TRUSTED_PROXY_HOPS" in checks["signups_per_address_per_day"]["why"]
+  # unconfirmed sign-ups type any email
+  assert "confirm" in checks["blocked_email_domains"]["note"]
+  no_database['auth.signups_per_day'] = 50
+  no_database['auth.signups_per_address_per_day'] = 3
+  no_database['auth.blocked_email_domains'] = ['example.net']
+  checks = by_id(security_review.review())
+  assert all(checks[id]["ok"] is True for id in ('signups_per_day', 'signups_per_address_per_day', 'blocked_email_domains'))
+  # every new account waits for an admin
+  no_database.clear()
+  no_database['auth.access_policy'] = 'approval'
+  checks = by_id(security_review.review())
+  for id in ('signups_per_day', 'signups_per_address_per_day', 'blocked_email_domains'):
+    assert checks[id]["ok"] is True and "approval" in checks[id]["not_needed"], id
+  # no local sign-up, nor a sign-in method anyone can join
+  no_database.clear()
+  no_database['auth.local_signup'] = False
+  checks = by_id(security_review.review())
+  for id in ('signups_per_day', 'signups_per_address_per_day', 'blocked_email_domains'):
+    assert checks[id]["ok"] is True and checks[id]["not_needed"], id
+  # GitHub sign-in: anyone gets an account, but not with the sign-up form
+  github = Provider(id='github', type='oidc', name="GitHub", source='database', config={"preset": "github"})
+  monkeypatch.setattr(providers, "all_providers", lambda: [github])
+  checks = by_id(security_review.review())
+  assert checks["signups_per_day"]["ok"] is False and checks["blocked_email_domains"]["ok"] is False
+  assert checks["blocked_email_domains"]["note"] is None
+  assert checks["signups_per_address_per_day"]["not_needed"] == "Local sign-up is off."
+  # a company's own single sign-on isn't open to anyone, nor a disabled method
+  monkeypatch.setattr(providers, "all_providers", lambda: [
+    Provider(id='sso', type='oidc', name="SSO", config={"issuer": "https://sso.example.com"}),
+    Provider(id='github', type='oidc', name="GitHub", enabled=False, config={"preset": "github"}),
+  ])
+  assert by_id(security_review.review())["signups_per_day"]["not_needed"]
+
+
 def test_the_servers_environment(no_database, monkeypatch):
   checks = by_id(security_review.review())
   assert checks["tuning_runner"]["kind"] == "environment" and checks["tuning_runner"]["ok"] is True
