@@ -47,6 +47,7 @@ import { track } from "../analytics"
 import { copyDirectory } from "./logs/DirectoryActions"
 import { hasPathMappings } from "../utils/paths"
 import { CopyLinkButton } from "./CopyLinkButton"
+import { changeWithUndo } from "../selectionUndo"
 import { usePickerFromMenu, usePickerRow } from "./HeaderPickers"
 import { ref } from '../publicIds';
 
@@ -335,12 +336,16 @@ const CommitNavbar = ({ update, loading, commit, batch, filter, project, project
     typing_timer.current = setTimeout(() => selectCommit(id), 300)
   }
 
+  // What the Change menu does only changes what the page shows (the URL): each change says so, with an Undo
+  const row_name = type === 'new' ? 'New' : 'The reference'
+  const changeProject = input => changeWithUndo(() => selectCommit(commit?.id, input), `${row_name} shows the project ${input || project} now`)
+
   // with several references, the next one is shown
   const removeSelection = () => references?.length > 1
     ? removeReference({ ...selected, references }, selected.ref_index, side?.label)
-    : updateSelected({ [commit_attr]: '' })
+    : changeWithUndo(() => updateSelected({ [commit_attr]: '' }), type === 'new' ? 'Cleared the new commit' : 'Removed the reference', { icon: 'cross' })
 
-  const selectBranch = async branch => {
+  const showBranch = async branch => {
     const commit_project = selected[project_attr]
     try {
       const branch_commit = await queryClient.fetchQuery(commitQuery({project: commit_project, branch}))
@@ -350,25 +355,26 @@ const CommitNavbar = ({ update, loading, commit, batch, filter, project, project
       toaster.show({message: `Could not find the latest commit on ${branch}: ${errorMessage(error)}`, intent: Intent.DANGER});
     }
   };
+  const selectBranch = branch => changeWithUndo(() => showBranch(branch), `${row_name} shows the latest commit on ${branch} now`)
 
-  const selectMilestone = milestone => {
+  const selectMilestone = milestone => changeWithUndo(() => {
     // milestones from qaboard.yaml are only a branch, tag or commit
     if (!milestone.commit && milestone.branch)
-      return selectBranch(milestone.branch)
+      return showBranch(milestone.branch)
     // the page asks for the commit once it re-rendered for the new URL: we start now
     prefetch_milestone(queryClient, milestone)
     // with several references: one of them is shown, not added twice
     updateSelected(milestone_selection_changes(milestone, type, { ...selected, references }))
-  };
+  }, `${row_name} shows ${milestone_name(milestone)} now`);
   // ...or added to them: the reference row's menu stacks milestones too
-  const stackMilestone = milestone => {
+  const stackMilestone = milestone => changeWithUndo(() => {
     if (!milestone.commit && milestone.branch)
-      return selectBranch(milestone.branch)
+      return showBranch(milestone.branch)
     prefetch_milestone(queryClient, milestone)
     updateSelected(stack_milestone_changes(milestone, { ...selected, references }))
-  };
+  }, `Added ${milestone_name(milestone)} to the references`);
 
-  const copyToOtherType = () => {
+  const copyToOtherType = () => changeWithUndo(() => {
     const other_commit_attr = `${other_type}_commit_id`
     const other_batch_attr = `selected_batch_${other_type}`
     const other_filter_attr = `filter_batch_${other_type}`
@@ -379,10 +385,10 @@ const CommitNavbar = ({ update, loading, commit, batch, filter, project, project
       [other_filter_attr]: selected[filter_attr],
       [other_project_attr]: selected[project_attr],
     })
-  }
+  }, type === 'new' ? 'The reference shows the same results as new now' : 'New shows the same results as the reference now')
 
   // names users gave follow their results, "new" and "ref" stay in their bars
-  const switchSelection = () => updateSelected(switch_new_and_reference(selected))
+  const switchSelection = () => changeWithUndo(() => updateSelected(switch_new_and_reference(selected)), 'Swapped new and the reference')
 
 
   const reference_branch = reference_branch_of(project_data);
@@ -397,6 +403,10 @@ const CommitNavbar = ({ update, loading, commit, batch, filter, project, project
     onSelect={selectMilestone}
     onStack={type === 'ref' ? stackMilestone : undefined}
     before={<>
+      <li className={`qa-view-only ${Classes.TEXT_MUTED}`} style={{ display: 'flex', gap: 6, fontSize: 12, padding: '4px 7px 6px', lineHeight: 1.4, maxWidth: 320 }}>
+        <Icon icon="eye-open" size={12} style={{ marginTop: 2, flex: 'none' }}/>
+        <span>Choose what this row shows. Only your view changes: nothing is saved or deleted, and <b>Undo</b> or your browser's Back brings it back.</span>
+      </li>
       <MenuDivider title="Change project"/>
       <ControlGroup>
         <InputGroup
@@ -406,11 +416,11 @@ const CommitNavbar = ({ update, loading, commit, batch, filter, project, project
           onChange={e => setProjectInput(e.target.value)}
           onBlur={e => {
             setProjectInput(e.target.value)
-            selectCommit(commit?.id, e.target.value)
+            changeProject(e.target.value)
           }}
           fill
         />
-        <Button icon="arrow-right" aria-label="Show this commit in the project" onClick={() => selectCommit(commit?.id)}></Button>
+        <Button icon="arrow-right" aria-label="Show this commit in the project" onClick={() => changeProject(project_input)}></Button>
       </ControlGroup>
       <MenuDivider title="Quick actions"/>
       {!!picker_row && <>
@@ -567,8 +577,13 @@ const CommitNavbar = ({ update, loading, commit, batch, filter, project, project
         </Tooltip>
       </PopoverNext>
       <PopoverNext placement="bottom-end" content={change_menu} onClosed={menu_picker.onClosed}>
-        <Tooltip content="Another commit, a milestone, another project…" hoverOpenDelay={400}>
-          <Button size="small" variant="minimal" icon="edit" className={Classes.TEXT_MUTED} aria-label={`Change the ${type === 'new' ? 'new' : 'reference'} commit`}/>
+        <Tooltip content={<span>
+          <b>Show other results</b> in this row: another commit, a milestone, another project…
+          <br/>Only changes what you see, nothing is modified.
+        </span>} hoverOpenDelay={200}>
+          {/* labelled, it's the row's main action; the caret says it opens a list to pick from, as the row's message
+              and author do. Not a pencil: in QA-Board that is for what changes results, like renaming a batch */}
+          <Button size="small" variant="minimal" endIcon="caret-down" className="qa-change" text="Change" aria-label={`Change what the ${type === 'new' ? 'new' : 'reference'} row shows`}/>
         </Tooltip>
       </PopoverNext>
       {!!commit && <>

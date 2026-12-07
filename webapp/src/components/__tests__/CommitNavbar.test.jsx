@@ -2,13 +2,14 @@
  * Tests for the navbars of the commits we compare.
  * Run with: cd webapp && npm test -- CommitNavbar
  */
-import { screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 
 import { CommitNavbar } from '../CommitNavbar';
 import { commitQuery } from '../../api/queries';
 import { selection_from_url } from '../../selection';
 import { renderWithProviders } from '../../test-utils';
+import { toaster } from '../../toaster';
 
 
 const commit = {
@@ -65,6 +66,20 @@ describe('CommitNavbar', () => {
     fireEvent.change(input, { target: { value: '1234abcd' } });
     expect(window.location.pathname).not.toBe('/p/commit/1234');
     await waitFor(() => expect(window.location.pathname).toBe('/p/commit/1234abcd'));
+  });
+
+  it("the Change menu says it only changes the view, and its changes can be undone", async () => {
+    renderNavbar({}, '?reference=1234567890abcdef');
+    const before = `${window.location.pathname}${window.location.search}`;
+    fireEvent.click(screen.getByRole('button', { name: 'Change what the new row shows' }));
+    expect(await screen.findByText(/Only your view changes: nothing is saved or deleted/)).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Swap new and the reference'));
+    await waitFor(() => expect(window.location.pathname).toBe('/p/commit/1234567890abcdef'));
+    await waitFor(() => expect(toaster.show).toHaveBeenCalledWith(expect.objectContaining({ message: 'Swapped new and the reference' }), 'selection-undo'));
+    const { action } = toaster.show.mock.calls.at(-1)[0];
+    expect(action.text).toBe('Undo');
+    act(() => action.onClick());
+    await waitFor(() => expect(`${window.location.pathname}${window.location.search}`).toBe(before));
   });
 
   it('asks before deleting a batch, and says the filter does not apply', async () => {

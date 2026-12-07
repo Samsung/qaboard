@@ -253,7 +253,7 @@ test('on the same branch, no branch to choose', async () => {
 
 test('the Change menu opens the pickers too', async () => {
   show(`/p/commit/${a}?reference=${b}`);
-  fireEvent.click(await header().findByRole('button', { name: 'Change the new commit' }));
+  fireEvent.click(await header().findByRole('button', { name: 'Change what the new row shows' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: /Other commits on feature\/denoise/ }));
   expect(await screen.findByRole('combobox', { name: /A commit id/ })).toBeInTheDocument();
   expect(document.querySelector('.qa-picker-foot')).toHaveTextContent('Enter into new');

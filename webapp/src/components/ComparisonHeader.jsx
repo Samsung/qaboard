@@ -296,6 +296,10 @@ const Ledger = styled(Navbar)`
     width: 32px;
     flex: none;
   }
+  /* a row's Change menu: its caret like the pickers' (.qa-pick-caret) */
+  .qa-change .bp6-icon {
+    color: var(--qa-text-muted);
+  }
   .qa-row-hover {
     opacity: 0;
   }
@@ -419,6 +423,16 @@ const Ledger = styled(Navbar)`
     }
     .qa-hide-narrow, .qa-row-sha {
       display: none;
+    }
+  }
+  /* the Change menu: only its caret, as narrow as the icons next to it, before the commits' messages get too short */
+  @container commit-header (max-width: 1150px) {
+    .qa-change .bp6-button-text {
+      display: none;
+    }
+    .qa-change {
+      padding: 0;
+      min-width: 24px;
     }
   }
   @container commit-header (max-width: 1250px) {

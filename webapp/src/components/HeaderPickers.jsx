@@ -24,6 +24,7 @@ import { http, errorMessage } from "../api/http";
 import { branchesQuery, commitQuery, commitsQuery } from "../api/queries";
 import { useUser } from "../hooks";
 import { toaster } from "../toaster";
+import { changeWithUndo } from "../selectionUndo";
 import { batch_counts, commit_counts, filter_batches, is_ci, next_index, own_label, parse_go, places_of } from "./pickerLogic";
 
 
@@ -63,12 +64,16 @@ export const pick_mode = (event, row) => {
   if (event?.altKey && row.pickKeeping) return 'keep';
   return 'here';
 };
-// The functions that put results in rows, by mode
+// The functions that put results in rows, by mode. They only change what the page shows: with an Undo
 const placer = (row, close) => (side, mode = 'here') => {
   close();
-  if (mode === 'other' && row.other_row) return row.other_row.pick(side);
-  if (mode === 'keep' && row.pickKeeping) return row.pickKeeping(side);
-  row.pick(side);
+  const target = mode === 'other' && row.other_row ? row.other_row : row;
+  const what = [short(side.commit_id), side.batch && side.batch !== 'default' ? side.batch : null].filter(Boolean).join(' · ');
+  return changeWithUndo(() => {
+    if (mode === 'other' && row.other_row) return row.other_row.pick(side);
+    if (mode === 'keep' && row.pickKeeping) return row.pickKeeping(side);
+    return row.pick(side);
+  }, `${target.label ?? 'The row'} shows ${what || 'other results'} now`);
 };
 
 

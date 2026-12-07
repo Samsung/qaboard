@@ -1262,7 +1262,7 @@ shot('commit/change-menu', {
   caption: 'Change the reference from its commit bar: swap new and reference, or pick the reference branch or a milestone.',
   actions: async ui => {
     await milestonesAsSaved(ui);
-    await ui.click(ui.page.getByRole('button', { name: 'Change the reference commit' }));
+    await ui.click(ui.page.getByRole('button', { name: 'Change what the reference row shows' }));
     const menu = ui.page.locator('.bp6-popover .bp6-menu', { hasText: 'Swap new and the reference' });
     await menu.waitFor();
     await ui.hover(menu.getByText('Quick actions', { exact: true }));

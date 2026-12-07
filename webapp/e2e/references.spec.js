@@ -196,7 +196,7 @@ test('drag the new results on a reference to swap them', async ({ page }) => {
 // the milestone's name. A milestone that is a reference already is shown, not added twice.
 test('a milestone picked in the Change menu replaces the reference compared, not another', async ({ page }) => {
   const pick = async name => {
-    await page.getByRole('button', { name: 'Change the reference commit' }).click();
+    await page.getByRole('button', { name: 'Change what the reference row shows' }).click();
     // once on the page, it's listed first, "On this page", and again in its section
     await page.getByRole('menu', { name: 'Milestones' }).getByText(name, { exact: true }).first().click();
   };
