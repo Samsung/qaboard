@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from typing import Optional
 from urllib.parse import urlparse
 
-from flask import request, g, jsonify, session
+from flask import request, g, jsonify, session, current_app
 from flask.sessions import SecureCookieSessionInterface
 
 from .settings import setting
@@ -218,6 +218,10 @@ def touch(token):
   """Saves when and from where tokens were used, at most every few minutes per token"""
   from backend import db_session
   from .audit import audit, client_ip
+  from .maintenance import read_only
+  if read_only():
+    # nothing is written while the server is read-only, not even this
+    return
   now = clock.utcnow()
   ip = client_ip()
   # /user/me says when the token was used before this request
@@ -352,6 +356,10 @@ def resolve_actor():
   if SCOPE_AGENT in (getattr(g.actor.token, 'scopes', None) or []) and request.endpoint not in AGENT_ENDPOINTS:
     return error(403, 'agent_token', "This is an agent's token: it only asks for the batches to run (qa agent run).")
   if not is_api or request.method == 'OPTIONS':
+    # git hosts' push webhooks change things too: refused while the server is read-only
+    if request.path.startswith('/webhook/') and request.method not in SAFE_METHODS:
+      from . import maintenance
+      return maintenance.read_only_refusal(request.method, request.endpoint)
     return None
   if g.actor.via == 'session' and request.method not in SAFE_METHODS and is_cross_site():
     return error(403, 'cross_site_write', "This change was sent from another website: QA-Board refused it. If it's expected, ask an admin to add it to auth.allowed_origins.")
@@ -361,6 +369,10 @@ def resolve_actor():
     return error(403, 'missing_scope', "This token can't read: it needs the \"read\" scope.", required='read')
   if tokens_lib.is_batch_token(g.actor.token) and request.method not in SAFE_METHODS and request.endpoint not in BATCH_TOKEN_ENDPOINTS:
     return error(403, tokens_lib.BATCH_TOKEN_REFUSAL, "This is the token of a batch QA-Board started: it can only send the results of its batch.")
+  # read-only mode (backend/maintenance.py): changes are refused, but signing in and out, and admins' settings
+  from . import maintenance
+  if refused := maintenance.read_only_refusal(request.method, request.endpoint, current_app.view_functions.get(request.endpoint or '')):
+    return refused
   # the most requests a person sends per minute, when admins set it (backend/limits.py)
   from . import limits
   from .audit import client_ip
@@ -379,6 +391,11 @@ class SessionInterface(SecureCookieSessionInterface):
 def after_request(response):
   # browsers use the Content-Type we send: e.g. they don't run a JSON answer that looks like HTML
   response.headers.setdefault('X-Content-Type-Options', 'nosniff')
+  # the banner admins set (backend/maintenance.py), that `qa` prints once per command
+  if request.path.startswith('/api/'):
+    from .maintenance import banner_header
+    if text := banner_header():
+      response.headers['X-QABoard-Banner'] = text
   warning = g.get('qaboard_warning')
   if warning:
     # HTTP headers are latin-1: uWSGI drops the whole response's body if they aren't

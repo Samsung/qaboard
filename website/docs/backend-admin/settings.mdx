@@ -261,6 +261,17 @@ See [server actions](/docs/backend-admin/server-actions).
 | `web.proxy_verify_tls` | `QABOARD_PROXY_VERIFY_TLS` | `false`, `true` on [new servers](#new-servers) | Whether the server checks the TLS certificates of the hosts it calls for the web app: images through its proxy (avatars, CI badges) and qaboard.yaml's webhooks. Off on servers set up before it existed, as internal hosts often have certificates the server doesn't trust: before turning it on, make sure the backend's image trusts your CA (its `CA_CERT_URL` build argument). |
 | `web.maintainers_contact` | `QABOARD_MAINTAINERS_CONTACT` | none | Whether admins wrote to QA-Board's maintainers from Admin → Overview (sent), or said no thanks (dismissed). Empty: the overview offers it. QA-Board sends them nothing by itself. |
 
+**Maintenance** ([maintenance](/docs/backend-admin/maintenance))
+
+| Setting | Environment variable | Default | What it does |
+|---|---|---|---|
+| `banner.text` | `QABOARD_BANNER_TEXT` | none | A banner on every page of the web app, signed in or not, e.g. to announce maintenance. Links are written [label](https://...). `qa` prints it once per command. |
+| `banner.level` | `QABOARD_BANNER_LEVEL` | `info` | How the banner looks: info, warning or danger. People close info and warning banners until the text changes; danger banners stay. |
+| `banner.starts_at` | `QABOARD_BANNER_STARTS_AT` | none | When the banner shows, e.g. `2026-12-24T08:00Z` (UTC unless the time says otherwise). Empty: now. |
+| `banner.ends_at` | `QABOARD_BANNER_ENDS_AT` | none | When the banner hides itself. Empty: when you clear its text. |
+| `maintenance.read_only` | `QABOARD_READ_ONLY` | `false` | Read-only mode: reads work, changes are refused (503 `read_only`), the jobs worker pauses. Signing in and out, and admins changing settings, still work. Set the variable while the database itself is under maintenance. |
+| `maintenance.read_only_message` | `QABOARD_READ_ONLY_MESSAGE` | none | What the read-only banner and refusals say, e.g. when it ends. |
+
 **Usage analytics**
 
 | Setting | Environment variable | Default | What it does |

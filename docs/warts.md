@@ -136,6 +136,15 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   usage → Quotas). Runs per person and month: results sent without a token (`ingest.auth` off/warn) count for no
   one; people are counted from when a limit applies to them; no email at 80% (only `qa`'s warning); `run_counters`
   keeps a row per counted person and month, never cleaned (small). [M, behaviour]
+- Maintenance (`backend/maintenance.py`, December 2026): read-only mode refuses by method (POST, PUT, PATCH,
+  DELETE, with a list of exemptions): GETs that write still do (sign-ins' callbacks, caches), a `POST` that only reads
+  and isn't in `ALLOWED_WHILE_READ_ONLY` or marked `@reads_only` is refused. Heartbeats and progress are refused too:
+  `qa` doesn't retry them, runs only catch up at their next report. The backend doesn't start while its database is
+  down (`Base.metadata.create_all` when it's imported): nginx answers `unavailable` meanwhile. The web app learns of a
+  new banner or read-only mode when it fetches the config again (up to 5 minutes), or at a refused change. In the web
+  app read-only mode is handled in the HTTP layer only (a banner, failed actions say why): buttons that change things
+  aren't disabled. Turning read-only mode on with `QABOARD_READ_ONLY` isn't in the audit log (settings saved in the
+  page are). [M, behaviour]
 
 - **celery is held at 5.6** in backend/uv.lock, with kombu, amqp, billiard and click-repl: 5.7 still pulls
   python-dateutil back to 2.9 (checked November 24). Retry `uv lock --upgrade-package celery` when its constraints

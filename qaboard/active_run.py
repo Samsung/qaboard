@@ -1289,14 +1289,14 @@ class ActiveRun:
           # how it ended is lost if this fails: tried longer (idempotent, the server only empties a run's folder when it starts)
           try:
             answer = _request(self.server, 'output/', method='POST', json=self._payload(final), token=self._token, timeout=TIMEOUT,
-                              retries=FINAL_RETRY_DELAYS if final else ())
+                              retries=FINAL_RETRY_DELAYS if final else (), outlast_maintenance=final)
           except ResultsError as e:
             if e.reason != Reason.INVALID_PUBLIC_ID or not self._chosen_public_id:
               raise
             # the server doesn't take the public id we chose: it chooses one
             self._chosen_public_id = None
             answer = _request(self.server, 'output/', method='POST', json=self._payload(final), token=self._token, timeout=TIMEOUT,
-                              retries=FINAL_RETRY_DELAYS if final else ())
+                              retries=FINAL_RETRY_DELAYS if final else (), outlast_maintenance=final)
           self._reporter.reported()
           if answer.get('local_changes_level'):
             self._local_changes_level = answer['local_changes_level']

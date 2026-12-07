@@ -26,6 +26,7 @@ import { PageErrorFallback, error_tab_title } from "./components/ErrorFallback";
 import { PageShell } from "./components/PageShell";
 import EmptyLoading from "./components/EmptyLoading";
 import Footer from "./components/Footer";
+import ServerStatusBanner from "./components/ServerStatusBanner";
 import { ThemeSync } from "./theme";
 import { PrefsSync } from "./stores/prefsSync";
 
@@ -136,6 +137,10 @@ const App = ({ persist = true }) => {
           </FeedbackProvider>
         </ReleaseNotesProvider>
       </StyleSheetManager>
+    </PageErrorBoundary>
+    {/* QA-Board down, in maintenance or read-only, and what admins announce: on every page, whatever happens in it */}
+    <PageErrorBoundary name="server-status" fallback={() => null}>
+      <ServerStatusBanner/>
     </PageErrorBoundary>
     <Suspense><ReactQueryDevtools buttonPosition="bottom-right"/></Suspense>
   </Provider>

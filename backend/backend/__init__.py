@@ -148,6 +148,10 @@ from backend import server_actions
 def server_action_disabled(e):
     return server_actions.response(e.action)
 
+# The database is down: 503 `unavailable` with Retry-After, not a 500 (backend/maintenance.py)
+from . import maintenance
+maintenance.register(app)
+
 # A new server: QABOARD_ADMIN_PASSWORD's admin, else the setup token in the logs (backend/first_admin.py)
 @app.before_request
 def first_start():

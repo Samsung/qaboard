@@ -21,13 +21,20 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 ROOT = Path(__file__).resolve().parent.parent
 
 
+def maintenance(reason='maintenance', retry_after=1, message=None):
+  """What QA-Board (or nginx in front of it) answers while it's in maintenance, read-only or without its database"""
+  return (503, {'error': 'QA-Board is in maintenance.', 'reason': reason, 'retry_after': retry_after, **({'message': message} if message else {})},
+          {'Retry-After': str(retry_after)})
+
+
 class FakeServer:
   """
   Answers POST /api/v1/output/, PATCH /api/v1/output/<id>/progress and PUT /api/v1/output/<id>/files/<path> like
   QA-Board (backend/api/outputs.py), and keeps the requests, and the files it was sent in `files`.
   - uploads=False: a server that doesn't accept files
   - file_errors: {path: [(status, body), ...]}: what it answers to the next requests for a file, before accepting it
-  - end_errors: [(status, body), ...]: what it answers to the next requests that end a run, before accepting one
+  - end_errors: [(status, body) or (status, body, headers), ...]: what it answers to the next requests that end a
+    run, before accepting one. E.g. maintenance(): the server is in maintenance (backend/backend/maintenance.py)
   - served: {URL path: bytes}: files it serves, like nginx under /s/
   - local_changes_level: the most runs may record of their local changes, as it answers (backend/api/outputs.py)
   - bucket_min_size: the project connected a bucket (backend/buckets.py): POST /api/v1/output/<id>/upload-plan gives
@@ -443,6 +450,21 @@ class TestSharedRuns(ActiveRunTestCase):
     self.assertEqual(result.returncode, 0, result.stderr)
     self.assertTrue(server.finished)
     self.assertEqual([b['is_running'] for b in server.outputs()][-2:], [False, False])
+
+  def test_the_end_of_a_run_outlasts_a_maintenance(self):
+    # longer than the usual tries: e.g. an upgrade, or the database's maintenance with the server read-only
+    server = self.server(end_errors=[maintenance('read_only', message='Back in a few minutes.')] * 7)
+    result = self.python(server=server)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertTrue(server.finished)
+    # said once
+    self.assertEqual(result.stderr.count("QA-Board is read-only for maintenance (Back in a few minutes.): trying again for up to 10 min"), 1, result.stderr)
+
+  def test_the_end_of_a_run_waits_for_maintenance_for_a_while(self):
+    server = self.server(end_errors=[maintenance()] * 100)
+    result = self.python(server=server, QA_MAINTENANCE_WAIT='0.05')
+    self.assertFalse(server.finished)
+    self.assertIn("QA_MAINTENANCE_WAIT", result.stderr)
 
   def test_the_web_app_sees_the_metrics_while_the_run_goes_on(self):
     server = self.server()

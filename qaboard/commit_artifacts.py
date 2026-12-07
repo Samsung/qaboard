@@ -166,7 +166,7 @@ def send(server: str, project: str, commit: str, groups: dict[str, tuple[Path, l
       request(server, _commit_path(commit, 'files', quote(path)), params={'project': project}, token=token, method='PUT', data=content,
               headers={'Content-Type': 'application/octet-stream', 'X-Content-SHA256': sha256}, timeout=TIMEOUT,
               # idempotent, and a CI job that fails here has nothing to run its batches on
-              retries=FINAL_RETRY_DELAYS).close()
+              retries=FINAL_RETRY_DELAYS, outlast_maintenance=True).close()
     except ResultsError as e:
       raise ArtifactsError(f"QA-Board refused {path}: {explain(e, server, path, size)}") from e
 

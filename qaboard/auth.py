@@ -46,7 +46,8 @@ def first_time(message: str) -> bool:
 
 
 def print_server_warning(r):
-  """Prints the X-QABoard-Warning header the server sends (e.g. for runs sent without a token), once."""
+  """Prints the X-QABoard-Warning header the server sends (e.g. for runs sent without a token), once. And its banner."""
+  print_server_banner(r)
   try:
     warning = r.headers.get('X-QABoard-Warning')
   except Exception:
@@ -55,6 +56,24 @@ def print_server_warning(r):
     return
   from .ui import warning as print_warning
   print_warning(warning.strip())
+
+
+def print_server_banner(r):
+  """
+  Prints the banner admins set (X-QABoard-Banner, backend/backend/maintenance.py), e.g. an announced maintenance:
+  once per command, and not again in the runs `qa batch` starts
+  """
+  try:
+    banner = r.headers.get('X-QABoard-Banner')
+  except Exception:
+    return
+  if not isinstance(banner, str) or not banner.strip() or not first_time(f"banner: {banner.strip()}"):
+    return
+  import re
+  from .ui import echo
+  # [label](url) links, as the web app shows them
+  text = re.sub(r'\[([^\]\n]+)\]\(([^)\s]+)\)', r'\1 (\2)', banner.strip())
+  echo(f"QA-Board: {text}", err=True, fg='cyan')
 
 
 def is_ci() -> bool:

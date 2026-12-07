@@ -12,6 +12,9 @@ Runs the jobs: `qaboard-admin jobs worker`, started by the backend's container n
 - A heartbeat says it's alive: if it's killed, its jobs are queued again after a few minutes (queue.STALE_AFTER).
 - A thread of its own moves the files of runs that ended to their project's bucket (backend/bucket_moves.py): not
   slowed by long jobs, never slowing them.
+- While the server is read-only (maintenance.read_only, backend/maintenance.py) it pauses: no job starts, running jobs
+  stop at their next check and are queued again, housekeeping and file moves wait. Runs can't report then: they
+  aren't failed for being silent until they could for QABOARD_SILENT_RUN_TIMEOUT_MINUTES.
 """
 import os
 import time
@@ -26,7 +29,8 @@ from sqlalchemy import update, text
 from ..database import db_session, engine
 from ..models import Job, JobWorker, JobSchedule
 from . import queue, alerts
-from .. import bucket_moves, heartbeats, uploads, oauth
+from .. import bucket_moves, heartbeats, uploads, oauth, maintenance
+from .. import config as server_config
 from ..notifications import batches as batch_notifications
 from .report import utcnow
 
@@ -38,6 +42,8 @@ PURGE_EVERY = 3600
 USAGE_EVERY = 300
 # the files uploads left when the server was killed: walking runs' folders isn't free
 SWEEP_EVERY = 6 * 3600
+# How often we check whether the server is read-only (maintenance.read_only)
+READ_ONLY_EVERY = 5.0
 USAGE_LOCK = 802_517  # pg_advisory_lock key: one worker at a time updates the storage usage
 # The worker schedules a nightly rebuild of the storage usage, and runs one if there was none. QABOARD_STORAGE_USAGE_AUTO=0 to manage it yourself.
 USAGE_SCHEDULE = {"name": "Storage usage", "kind": "storage_usage", "cron": "17 3 * * *", "timezone": "UTC", "params": {}}
@@ -65,6 +71,9 @@ class Worker:
     self.swept_at = None
     self.usage_since = utcnow() - datetime.timedelta(hours=1)
     self.mover = bucket_moves.Mover()
+    # read-only mode: whether it was on when we last checked, when, and when we last saw it on (time.monotonic())
+    self._read_only = (False, None)
+    self.read_only_seen_at = None
 
   @property
   def job_id(self):
@@ -72,6 +81,31 @@ class Worker:
 
   def stopping(self) -> bool:
     return self.stop_event.is_set()
+
+  def paused(self) -> bool:
+    """Whether the server is read-only: then the worker changes nothing"""
+    now = time.monotonic()
+    value, checked_at = self._read_only
+    if checked_at is None or now - checked_at >= READ_ONLY_EVERY:
+      value = maintenance.read_only()
+      if value and not self._read_only[0]:
+        logger.info("worker %s: the server is read-only: jobs, housekeeping and file moves pause", self.id)
+      elif not value and self._read_only[0]:
+        logger.info("worker %s: the server isn't read-only anymore: jobs start again", self.id)
+      self._read_only = (value, now)
+    if value:
+      self.read_only_seen_at = now
+    return value
+
+  def job_stopping(self) -> bool:
+    """Running jobs stop, and are queued again, when the worker stops or the server becomes read-only"""
+    return self.stopping() or self.paused()
+
+  def fails_silent_runs(self) -> bool:
+    """Runs couldn't report while the server was read-only: they get the time they'd have had after it"""
+    if self.read_only_seen_at is None:
+      return True
+    return time.monotonic() - self.read_only_seen_at > server_config.silent_run_timeout_minutes * 60
 
   def stop(self, *args):
     if not self.stop_event.is_set():
@@ -133,9 +167,12 @@ class Worker:
         lock.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": USAGE_LOCK})
 
   def housekeeping(self):
+    if self.paused():
+      return
     queue.requeue_stale()
     try:
-      heartbeats.fail_silent_runs()
+      if self.fails_silent_runs():
+        heartbeats.fail_silent_runs()
     except Exception as e:
       db_session.rollback()
       logger.warning("worker %s: could not fail the silent runs: %s", self.id, e)
@@ -174,8 +211,10 @@ class Worker:
 
   def move_files(self) -> int:
     """The files of the runs that ended, to their project's bucket. Never raises"""
+    if self.paused():
+      return 0
     try:
-      return self.mover.tick(stopping=self.stopping)
+      return self.mover.tick(stopping=self.job_stopping)
     except Exception as e:
       # e.g. the database restarts: we try again
       logger.warning("worker %s: could not move the files of runs that ended to their buckets", self.id, exc_info=True)
@@ -189,6 +228,8 @@ class Worker:
 
   def run_next(self, lane: str) -> bool:
     """The next job of the lane, if there's one. Returns whether a job ran."""
+    if self.paused():
+      return False
     job_id = queue.claim(self.id, interactive=lane == 'interactive')
     if job_id is None:
       return False
@@ -196,7 +237,7 @@ class Worker:
     self.heartbeat()
     started = time.monotonic()
     try:
-      status = queue.run(job_id, stopping=self.stopping, echo=self.echo)
+      status = queue.run(job_id, stopping=self.job_stopping, echo=self.echo)
       duration = time.monotonic() - started
       logger.log(logging.WARNING if status in ('failed', 'done_with_errors') else logging.INFO, "worker %s: job %d: %s in %.1fs", self.id, job_id, status, duration,
                  extra={"job_id": job_id, "status": status, "duration_s": round(duration, 3)})
@@ -251,7 +292,8 @@ class Worker:
     beats = threading.Thread(target=self.heartbeats, daemon=True)
     beats.start()
     try:
-      self.defaults()
+      if not self.paused():
+        self.defaults()
     except Exception as e:
       db_session.rollback()
       logger.warning("worker %s: could not create the default schedules", self.id, exc_info=True)

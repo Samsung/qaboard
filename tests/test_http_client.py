@@ -152,6 +152,100 @@ class TestRetries(RequestTestCase):
       request('http://qa', 'output/1/files/a', method='PUT', data=Body(), token='t', retries=(0,))
 
 
+def maintenance(reason='maintenance', retry_after='30', message=None):
+  """What the server or nginx answer during maintenance (backend/backend/maintenance.py, services/nginx/)"""
+  body = {'error': 'QA-Board is in maintenance.', 'reason': reason, 'retry_after': int(retry_after), **({'message': message} if message else {})}
+  return answer(503, body, headers={'Retry-After': retry_after})
+
+
+class TestMaintenance(RequestTestCase):
+  """Requests whose failure loses results keep trying while the server is in maintenance, for a while"""
+  def setUp(self):
+    super().setUp()
+    from qaboard._testing import reset_process_state
+    reset_process_state()
+    self.addCleanup(reset_process_state)
+    self.now = 0.0
+    clock = mock.patch.object(http_client.time, 'monotonic', side_effect=lambda: self.now)
+    clock.start()
+    self.addCleanup(clock.stop)
+    def sleep(seconds):
+      self.now += seconds
+    self.sleep.side_effect = sleep
+    environ = mock.patch.dict('os.environ', {'QA_AUTH_WARNING_SHOWN': ''})
+    environ.start()
+    self.addCleanup(environ.stop)
+
+  def test_outlasts_a_short_maintenance(self):
+    for reason in ('maintenance', 'read_only', 'unavailable'):
+      sent = self.requests(*[maintenance(reason)] * 12, answer(200, {'ok': True}))
+      with mock.patch('qaboard.ui.warning') as warning:
+        answer_ = request_json('http://qa', 'output/', method='POST', json={}, token='t', retries=http_client.FINAL_RETRY_DELAYS, outlast_maintenance=True)
+      self.assertEqual(answer_, {'ok': True})
+      self.assertEqual(sent.call_count, 13, reason)
+      # said once, with how long we try
+      warning.assert_called_once()
+      self.assertIn('trying again for up to 10 min', warning.call_args.args[0])
+
+  def test_says_the_admins_message(self):
+    self.requests(maintenance('read_only', message='Back at 10:00 UTC.'), answer(200, {}))
+    with mock.patch('qaboard.ui.warning') as warning:
+      request('http://qa', 'output/', method='POST', json={}, token='t', retries=(1,), outlast_maintenance=True)
+    self.assertIn('read-only', warning.call_args.args[0])
+    self.assertIn('Back at 10:00 UTC.', warning.call_args.args[0])
+
+  def test_gives_up_after_a_while(self):
+    with mock.patch.dict('os.environ', {'QA_MAINTENANCE_WAIT': '2'}), mock.patch('qaboard.ui.warning'):
+      sent = self.requests(*[maintenance()] * 100)
+      with self.assertRaises(ResultsError) as e:
+        request('http://qa', 'output/', method='POST', json={}, token='t', retries=http_client.FINAL_RETRY_DELAYS, outlast_maintenance=True)
+      self.assertEqual(sent.call_count, 5)  # 4 waits of 30s
+      self.assertFalse(e.exception.is_transient)
+      self.assertEqual(e.exception.reason, 'maintenance')
+      self.assertIn('QA_MAINTENANCE_WAIT', str(e.exception))
+      # the time is shared: the next requests don't wait again
+      sent = self.requests(maintenance())
+      with self.assertRaises(ResultsError):
+        request('http://qa', 'output/1/files/a', method='PUT', data=b'x', token='t', retries=http_client.FINAL_RETRY_DELAYS, outlast_maintenance=True)
+      self.assertEqual(sent.call_count, 1)
+      # until the server answers again: the next maintenance gets its own time
+      self.requests(answer(200, {}))
+      request('http://qa', 'commit', token='t')
+      sent = self.requests(maintenance(), answer(200, {}))
+      request('http://qa', 'output/', method='POST', json={}, token='t', retries=(), outlast_maintenance=True)
+      self.assertEqual(sent.call_count, 2)
+
+  def test_off(self):
+    with mock.patch.dict('os.environ', {'QA_MAINTENANCE_WAIT': '0'}):
+      sent = self.requests(*[maintenance()] * 3)
+      with self.assertRaises(ResultsError):
+        request('http://qa', 'output/', method='POST', json={}, token='t', retries=(1, 1), outlast_maintenance=True)
+      self.assertEqual(sent.call_count, 1)
+
+  def test_only_when_asked(self):
+    # the other requests try as usual: a 503 is transient
+    sent = self.requests(*[maintenance()] * 3)
+    with self.assertRaises(ResultsError) as e:
+      request('http://qa', 'commit', token='t', retries=(1, 1))
+    self.assertEqual((sent.call_count, e.exception.reason), (3, 'maintenance'))
+
+  def test_not_for_long_maintenances(self):
+    # an hour: not worth waiting for, the sender should know now
+    sent = self.requests(*[maintenance(retry_after='3600')] * 3)
+    with self.assertRaises(ResultsError):
+      request('http://qa', 'output/', method='POST', json={}, token='t', retries=(1, 1), outlast_maintenance=True)
+    self.assertEqual(sent.call_count, 1)
+
+  def test_banner_printed_once(self):
+    """The banner admins set (X-QABoard-Banner), once per command"""
+    self.requests(*[answer(200, {}, headers={'X-QABoard-Banner': 'Maintenance on Saturday 8:00 UTC'})] * 2)
+    with mock.patch('qaboard.ui.echo') as echo:
+      request('http://qa', 'commit', token='t')
+      request('http://qa', 'commit', token='t')
+    echo.assert_called_once()
+    self.assertIn('Maintenance on Saturday 8:00 UTC', echo.call_args.args[0])
+
+
 class TestErrors(RequestTestCase):
   def test_the_servers_reason_and_words(self):
     self.requests(answer(400, {'error': "This server doesn't accept uploaded files.", 'reason': 'uploads_disabled'}))

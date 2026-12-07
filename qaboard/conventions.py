@@ -148,12 +148,20 @@ class Reason:
   BATCH_TOKEN_LIMITED = 'batch_token_limited'                  # a batch's token only changes its batch (commit + label) of its project
   # --- api.hide_integer_ids (backend/backend/integer_ids.py) ---
   CLIENT_OUTDATED = 'client_outdated'                          # 409: this qa reads ids as integers, the server sends public ids: upgrade
+  # --- maintenance (backend/backend/maintenance.py; nginx answers the last two too, services/nginx/) ---
+  # Answered with `retry_after` (seconds, also in Retry-After), maybe a `message` from the admins. qa keeps trying the
+  # requests whose failure loses results for a while (http_client.MAINTENANCE_WAIT), the web app shows one banner.
+  READ_ONLY = 'read_only'                                      # 503: the server is in read-only mode (maintenance.read_only): changes are refused, reads work
+  UNAVAILABLE = 'unavailable'                                  # 502/503/504: the server or its database isn't answering (nginx when the backend is down, the backend when its database is)
+  MAINTENANCE = 'maintenance'                                  # 503: an admin put the whole server in maintenance (nginx's flag file): nothing answers
 
 
 # Refusals whose fix the server says (`hint`), e.g. whom to ask to create the project: qa shows it as is
 SERVER_HINTED_REFUSALS = (Reason.PROJECT_CREATE_DENIED, Reason.PROJECT_ARCHIVED)
 # Refusals that say it all in their error: nothing to fix on the sender's side
 SERVER_LIMITS = (Reason.RATE_LIMITED,)
+# The server is under maintenance or down for a while: the same request works later (qaboard/http_client.py)
+MAINTENANCE_REASONS = (Reason.READ_ONLY, Reason.UNAVAILABLE, Reason.MAINTENANCE)
 # Why the server refuses runs that send their files, and what to do about it (qa run, start_run(), qa upload)
 UPLOAD_REFUSALS = (Reason.UPLOADS_DISABLED, Reason.UPLOADS_UNSUPPORTED_PROJECT, Reason.INVALID_RUN)
 # Why the server takes no more file of a run: the uploader stops asking (qaboard/upload.py)

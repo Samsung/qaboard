@@ -29,7 +29,8 @@ from .auth import is_authorized_user, get_current_user, forbidden_project
 from ..mine import identity_of, identity_named, commit_is_mine, batch_is_mine, batch_is_not_mine, batch_origin_in, parse_origins, SCOPES, BATCH_SCOPES
 from ..notifications.mail import email_enabled
 from ..settings import app_name, setting, sandbox_html
-from .. import uploads, server_actions
+from .. import uploads, server_actions, maintenance
+from ..maintenance import UNAVAILABLE_RETRY_AFTER
 from ..config import upload_max_file_size
 from ..annotations import describe_sources
 from ..access import no_such_project
@@ -170,6 +171,10 @@ def _site_config() -> dict:
         "annotation_sources": describe_sources(),
         # The web app sends usage events to /api/v1/events (backend/usage.py)
         "analytics_enabled": setting('analytics.enabled'),
+        # What admins announce on every page: {text, level, starts_at, ends_at}, or null (backend/maintenance.py)
+        "banner": maintenance.banner(),
+        # Read-only mode: {message}, or null. Changes are refused with 503 read_only
+        "read_only": maintenance.read_only_status(),
     }
 
 
@@ -190,7 +195,12 @@ def health():
     except Exception as e:
         # anyone can call it: the error's text (the database's host, user...) goes to the logs only
         logger.warning("Health check: the database doesn't answer: %s", e)
-        return jsonify({"status": "error", "database": "unavailable"}), 503
+        # the contract of maintenance answers (backend/maintenance.py): the web app polls it until it's back
+        response = jsonify({"status": "error", "database": "unavailable", "reason": "unavailable", "retry_after": UNAVAILABLE_RETRY_AFTER,
+                            "error": "QA-Board can't reach its database right now."})
+        response.status_code = 503
+        response.headers['Retry-After'] = str(UNAVAILABLE_RETRY_AFTER)
+        return response
     return jsonify({"status": "ok"})
 
 

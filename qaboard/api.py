@@ -280,18 +280,23 @@ def _post_results(url: str, payload: str, ends: bool):
   """
   POSTs results. What ends a run, a batch or a commit is tried again when the server or the network may be back
   later: it's idempotent (the server only empties a run's folder when it starts), and when lost, so are the results.
+  While the server is in maintenance, it keeps trying for longer (http_client.maintenance_wait).
   """
   import time
   import requests
-  from .http_client import FINAL_RETRY_DELAYS, RETRY_DELAYS, TRANSIENT_STATUSES, MAX_RETRY_AFTER, _retry_after
-  delays = list(FINAL_RETRY_DELAYS if ends else ())
-  for tried, delay in enumerate((*delays, None)):
+  from .http_client import FINAL_RETRY_DELAYS, RETRY_DELAYS, TRANSIENT_STATUSES, MAX_RETRY_AFTER, _retry_after, error_for, is_maintenance, \
+    _wait_for_maintenance, _maintenance_over
+  delays = [*(FINAL_RETRY_DELAYS if ends else ()), None]
+  tried = 0
+  while True:
+    delay = delays[min(tried, len(delays) - 1)]
+    tried += 1
     try:
       check_destination(url)
       r = requests.post(url, data=payload, headers=headers, verify=api_verify, timeout=api_timeout, hooks=LOG_HOOKS)
     except (requests.ConnectionError, requests.Timeout) as e:
       # nothing that answers there, e.g. no server: we don't wait long
-      unreachable = isinstance(e, requests.ConnectionError) and not isinstance(e, requests.Timeout) and tried >= len(RETRY_DELAYS)
+      unreachable = isinstance(e, requests.ConnectionError) and not isinstance(e, requests.Timeout) and tried > len(RETRY_DELAYS)
       if delay is None or unreachable or isinstance(e, requests.exceptions.SSLError):
         raise
       if not isinstance(e, requests.Timeout):
@@ -301,6 +306,17 @@ def _post_results(url: str, payload: str, ends: bool):
         continue
       problem = "QA-Board didn't answer in time"
     else:
+      if r.status_code < 400:
+        _maintenance_over()
+      if ends and r.status_code >= 500:
+        # in maintenance, read-only, or its database is down: we wait longer, said once
+        error = error_for(r, qaboard_url, url, 'POST')
+        if is_maintenance(error):
+          if not _wait_for_maintenance(error):
+            return r
+          r.close()
+          tried -= 1
+          continue
       if delay is None or r.status_code not in TRANSIENT_STATUSES:
         return r
       # the server's limits (Reason.RATE_LIMITED): we wait for a minute's, the day's or the month's are said now

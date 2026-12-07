@@ -52,6 +52,10 @@ export const default_site_config = {
   ingest_auth: 'off',
   // the lifetime of the tokens users create (null: no maximum, tokens without an expiry date are allowed)
   tokens: { default_lifetime_days: 90, max_lifetime_days: null },
+  // what admins announce on every page: {text, level: info | warning | danger, starts_at, ends_at}, or null (banner.*)
+  banner: null,
+  // read-only mode: {message}, or null (maintenance.read_only)
+  read_only: null,
 };
 
 // Some helpers read the site's configuration outside of React

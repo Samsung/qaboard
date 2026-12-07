@@ -15,6 +15,10 @@ How qa talks to the QA-Board server: one request, tried again when it may work l
   Retry-After is waited for, up to MAX_RETRY_AFTER: a 429 that asks for longer (the server's limits of a day or a
   month, Reason.RATE_LIMITED) isn't transient, its message is for the sender now. None by default: requests that
   aren't idempotent (appending to a log at an offset, creating a run) decide themselves what to do when an answer is lost.
+- `outlast_maintenance`: for the requests whose failure loses results (a run's end, its last files). When the server
+  says it's in maintenance, read-only or can't reach its database (conventions.MAINTENANCE_REASONS) and asks to wait
+  at most MAX_RETRY_AFTER, they keep trying for up to $QA_MAINTENANCE_WAIT minutes (10 by default, MAINTENANCE_WAIT),
+  together: the time is the process's, from the first such answer to the next request that works. One line says it.
 - Errors are `ResultsError`: `status` (None when the server didn't answer), `reason` (the server's reason code, for
   programs: qaboard/conventions.py `Reason`), `body` (its JSON answer), and a message for people.
 """
@@ -28,7 +32,7 @@ from pathlib import Path
 from typing import Any
 from collections.abc import Callable, Sequence
 
-from .conventions import Reason
+from .conventions import Reason, MAINTENANCE_REASONS
 from .site_config import site_config, as_requests_verify
 
 
@@ -46,6 +50,9 @@ TRANSIENT_STATUSES = (408, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524)
 FINAL_REASONS = (Reason.PROXY_MISCONFIGURED,)
 # We wait for the server's Retry-After up to this, in seconds: longer, we'd rather fail and say so
 MAX_RETRY_AFTER = 60.0
+# How long the requests that ask for it (`outlast_maintenance`) keep trying while the server is in maintenance, in
+# minutes: long enough for a restart or a short upgrade. QA_MAINTENANCE_WAIT changes it, 0 turns it off
+MAINTENANCE_WAIT = 10.0
 # Refusals of the token: signing in again, or another token, fixes them
 # (backend/backend/actor.py; invalid_token: older servers)
 TOKEN_REASONS = ('sign_in_required', 'login_required', 'ingest_token_required', 'missing_scope', 'token_invalid', 'token_expired',
@@ -233,6 +240,9 @@ def _once(server: str, path: str, *, method: str, params, json, data: Body, head
     if callable(data) and callable(close):
       close()
   log_response(r)
+  # the banner admins set, e.g. an announced maintenance: once per command
+  from .auth import print_server_banner
+  print_server_banner(r)
   if r.status_code >= 400:
     error = error_for(r, server, path, method, params)
     r.close()
@@ -246,12 +256,94 @@ def _log_failure(method: str, server: str, path: str, started: float, error: Exc
     logger.debug("%s %s failed after %.0fms: %s", method, scrub(url_for(server, path)), (time.monotonic() - started) * 1000, scrub(str(error)))
 
 
-def retried(attempt: Callable[[], Any], retries: Sequence[float] = (), give_up: Callable[[], bool] | None = None) -> Any:
-  """`attempt()`, tried again after each delay of `retries` when it raised a transient ResultsError (unless `give_up()`)"""
-  for tried, delay in enumerate((*retries, None)):
+def maintenance_wait() -> float:
+  """How long requests keep trying while the server is in maintenance, in seconds ($QA_MAINTENANCE_WAIT, in minutes)"""
+  value = os.environ.get('QA_MAINTENANCE_WAIT', '').strip()
+  try:
+    minutes = float(value) if value else MAINTENANCE_WAIT
+  except ValueError:
+    logger.warning("QA_MAINTENANCE_WAIT must be a number of minutes: %r, we use %g", value, MAINTENANCE_WAIT)
+    minutes = MAINTENANCE_WAIT
+  return max(0.0, minutes) * 60
+
+
+def is_maintenance(error: ResultsError) -> bool:
+  """The server is in maintenance, read-only or can't reach its database, and asks to wait a little"""
+  return (error.reason in MAINTENANCE_REASONS and error.status is not None and error.status >= 500
+          and (error.retry_after is None or error.retry_after <= MAX_RETRY_AFTER))
+
+
+# Since when the server answers it's in maintenance (time.monotonic()), until a request works: the requests that
+# outlast maintenance share the time. Process-wide: reset by qaboard/_testing.py reset_process_state()
+_maintenance: dict[str, Any] = {"since": None, "said": False}
+_maintenance_lock = threading.Lock()
+# what we tell people the server said
+MAINTENANCE_SAYS = {
+  Reason.MAINTENANCE: "QA-Board is in maintenance",
+  Reason.READ_ONLY: "QA-Board is read-only for maintenance",
+  Reason.UNAVAILABLE: "QA-Board can't be reached right now",
+}
+
+
+def _wait_for_maintenance(error: ResultsError) -> bool:
+  """Waits before trying again while the server is in maintenance: False once it lasted too long"""
+  budget = maintenance_wait()
+  now = time.monotonic()
+  with _maintenance_lock:
+    if _maintenance["since"] is None:
+      _maintenance["since"] = now
+    left = _maintenance["since"] + budget - now
+    say = left > 0 and not _maintenance["said"]
+    if say:
+      _maintenance["said"] = True
+  if left <= 0:
+    return False
+  if say:
+    from .ui import warning
+    message = error.body.get('message') if isinstance(error.body.get('message'), str) else None
+    warning(f"{MAINTENANCE_SAYS.get(error.reason or '', 'QA-Board is in maintenance')}{f' ({message})' if message else ''}: "
+            f"trying again for up to {budget / 60:g} min...")
+  wait = min(left, max(1.0, error.retry_after if error.retry_after is not None else 30.0))
+  logger.info("in maintenance (%s), trying again in %.0fs", error.reason, wait)
+  time.sleep(wait)
+  return True
+
+
+def _maintenance_over() -> None:
+  with _maintenance_lock:
+    if _maintenance["since"] is not None:
+      _maintenance.update(since=None, said=False)
+
+
+def _gave_up(error: ResultsError) -> ResultsError:
+  """The error, saying how long we tried"""
+  minutes = maintenance_wait() / 60
+  failed = ResultsError(f"{error} (still after trying for {minutes:g} min: QA_MAINTENANCE_WAIT sets how long)" if minutes else str(error),
+                        status=error.status, reason=error.reason, body=error.body, transient=False, retry_after=error.retry_after)
+  failed.unreachable = error.unreachable
+  return failed
+
+
+def retried(attempt: Callable[[], Any], retries: Sequence[float] = (), give_up: Callable[[], bool] | None = None,
+            outlast_maintenance: bool = False) -> Any:
+  """
+  `attempt()`, tried again after each delay of `retries` when it raised a transient ResultsError (unless `give_up()`).
+  `outlast_maintenance`: also while the server is in maintenance, for up to maintenance_wait() (see the module's doc).
+  """
+  delays = (*retries, None)
+  tried = 0
+  while True:
+    delay = delays[min(tried, len(delays) - 1)]
     try:
-      return attempt()
+      answer = attempt()
+      # the server answers: a later maintenance gets its own time
+      _maintenance_over()
+      return answer
     except ResultsError as e:
+      if outlast_maintenance and is_maintenance(e) and not (give_up is not None and give_up()):
+        if _wait_for_maintenance(e):
+          continue
+        raise _gave_up(e) from e
       if delay is None or not e.is_transient or (give_up is not None and give_up()):
         raise
       if e.unreachable and tried >= len(RETRY_DELAYS):
@@ -261,23 +353,26 @@ def retried(attempt: Callable[[], Any], retries: Sequence[float] = (), give_up: 
       wait = max(delay, e.retry_after or 0.0)
       logger.info("trying again in %.0fs (%d/%d): %s", wait, tried + 1, len(retries), e)
       time.sleep(wait)
+      tried += 1
 
 
 def request(server: str, path: str, *, method: str = 'GET', params: dict[str, Any] | None = None, json: Any = None,
             data: Body = None, headers: dict[str, str] | None = None, token: str | None = None,
             timeout: Timeout | None = None, retries: Sequence[float] = (), give_up: Callable[[], bool] | None = None,
-            stream: bool = False, keep_cookies: bool = True):
+            stream: bool = False, keep_cookies: bool = True, outlast_maintenance: bool = False):
   """
   The server's answer (a `requests.Response`, status < 400), else raises ResultsError.
   `data`: a body that isn't JSON, e.g. a file's content. With `retries`, give a callable that gives it for each try.
   `give_up()`: checked before trying again, e.g. another thread learned the server refuses everything.
   `stream`: the caller reads the answer as it comes, and closes it.
   `keep_cookies=False`: the cookies the server sets aren't sent with later requests (see _session).
+  `outlast_maintenance`: keeps trying while the server is in maintenance, see the module's doc.
   """
   if retries and data is not None and not callable(data) and not isinstance(data, (bytes, bytearray, str)):
     raise ValueError("A file sent with retries must be given as a callable that opens it: each try reads it again")
   return retried(lambda: _once(server, path, method=method, params=params, json=json, data=data, headers=headers, token=token,
-                               timeout=timeout or REQUEST_TIMEOUT, stream=stream, keep_cookies=keep_cookies), retries, give_up)
+                               timeout=timeout or REQUEST_TIMEOUT, stream=stream, keep_cookies=keep_cookies), retries, give_up,
+                 outlast_maintenance=outlast_maintenance)
 
 
 def request_json(server: str, path: str, **kwargs) -> dict[str, Any]:

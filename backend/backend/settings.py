@@ -143,6 +143,7 @@ GROUPS = [
   Group('email', "Email", "envelope", "How QA-Board sends emails: to users when their batches end, and to admins when scheduled jobs fail.", "/docs/deploy#emails"),
   Group('notifications', "Notifications", "notifications", "Tell admins when things happen: projects created, people signing up or signing in for the first time... by email, Telegram or webhooks.", "/docs/backend-admin/notifications"),
   Group('web_app', "Web app", "application", "What the web app shows users: its name, logo and footer, where they get help, the docs, avatars, install instructions."),
+  Group('maintenance', "Maintenance", "wrench", "A banner on every page, e.g. to announce maintenance, and read-only mode while it happens.", "/docs/backend-admin/maintenance"),
   Group('analytics', "Usage analytics", "timeline-line-chart", "What QA-Board records about how people use it (Admin → Usage).", "/docs/backend-admin/usage-analytics"),
   Group('storage', "Storage and performance", "database", "Where exports go, and caches and shortcuts for large projects.", "/docs/backend-admin/storage"),
   Group('actions', "Server actions", "play", "What the server does for projects beyond storing and showing their results. Batches started from the web app follow QABOARD_TUNING_RUNNER, under Server.", "/docs/backend-admin/server-actions"),
@@ -319,6 +320,23 @@ def _check_welcome_text(value):
     raise ValueError("must be at most 2000 characters")
   for _, url in FOOTER_LINK.findall(value):
     _check_url(url, ('http', 'https', 'mailto'), "a link to a web page or a mailto: link")
+
+
+def _check_banner_text(value):
+  if len(value) > 500:
+    raise ValueError("must be at most 500 characters")
+  for _, url in FOOTER_LINK.findall(value):
+    _check_url(url, ('http', 'https', 'mailto'), "a link to a web page or a mailto: link")
+
+
+def _check_time(value):
+  from .maintenance import parse_time
+  parse_time(value)
+
+
+def _check_read_only_message(value):
+  if len(value) > 300:
+    raise ValueError("must be at most 300 characters")
 
 
 PROJECT_ID = re.compile(r'[^\s/][^\s]*')
@@ -808,6 +826,38 @@ DEFINITIONS = {
     "Whether admins wrote to QA-Board's maintainers from Admin → Overview (sent), or said no thanks (dismissed). Empty: the overview offers it. QA-Board sends them nothing by itself.",
     None, str, env='QABOARD_MAINTAINERS_CONTACT', choices=('sent', 'dismissed'), nullable=True,
     label="Wrote to QA-Board's maintainers", group='web_app', docs="/docs/backend-admin/support",
+  ),
+
+  # ---- Maintenance (backend/maintenance.py)
+  'banner.text': Definition(
+    "A banner on every page of the web app, signed in or not, e.g. \"Maintenance on Saturday 8:00-10:00 UTC: QA-Board will be read-only.\" Links are written [label](https://...). `qa` prints it once per command. Empty: no banner.",
+    None, str, env='QABOARD_BANNER_TEXT', nullable=True, label="Banner", group='maintenance', check=_check_banner_text,
+    placeholder="Maintenance on Saturday 8:00-10:00 UTC: QA-Board will be read-only.", docs="/docs/backend-admin/maintenance#banners",
+  ),
+  'banner.level': Definition(
+    "How the banner looks: info (blue), warning (orange) or danger (red). People can close info and warning banners, until the text changes; danger banners stay.",
+    'info', str, env='QABOARD_BANNER_LEVEL', choices=('info', 'warning', 'danger'), label="Banner level", group='maintenance',
+    docs="/docs/backend-admin/maintenance#banners",
+  ),
+  'banner.starts_at': Definition(
+    "When the banner shows, e.g. 2026-12-24T08:00Z (UTC unless the time says otherwise). Empty: now.",
+    None, str, env='QABOARD_BANNER_STARTS_AT', nullable=True, label="Banner from", group='maintenance', check=_check_time,
+    placeholder="2026-12-24T08:00Z", docs="/docs/backend-admin/maintenance#banners",
+  ),
+  'banner.ends_at': Definition(
+    "When the banner hides itself, e.g. once the maintenance is over (UTC unless the time says otherwise). Empty: when you clear its text.",
+    None, str, env='QABOARD_BANNER_ENDS_AT', nullable=True, label="Banner until", group='maintenance', check=_check_time,
+    placeholder="2026-12-24T10:00Z", docs="/docs/backend-admin/maintenance#banners",
+  ),
+  'maintenance.read_only': Definition(
+    "Read-only mode: people and `qa` read results, but changes are refused (503, reason read_only), the jobs worker pauses, and every page says so. Signing in and out, and admins changing settings, still work. Set QABOARD_READ_ONLY=true while the database is under maintenance: settings saved here can't be read then.",
+    False, bool, env='QABOARD_READ_ONLY', parse_env=env_flag, label="Read-only mode", group='maintenance',
+    docs="/docs/backend-admin/maintenance#read-only-mode",
+  ),
+  'maintenance.read_only_message': Definition(
+    "What the read-only banner and refusals say, e.g. \"The database moves to a new server until 10:00 UTC.\"",
+    None, str, env='QABOARD_READ_ONLY_MESSAGE', nullable=True, label="Read-only message", group='maintenance', check=_check_read_only_message,
+    placeholder="The database moves to a new server until 10:00 UTC.", docs="/docs/backend-admin/maintenance#read-only-mode",
   ),
 
   # ---- Usage analytics

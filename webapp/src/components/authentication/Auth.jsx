@@ -182,7 +182,8 @@ export const useSignOut = ({ onLeave } = {}) => {
 
 const AuthButton = ({ appSider }) => {
   // until we know who users are, we don't flash a "Sign in" button
-  const { data: known_user, isPending: user_pending } = useQuery(userQuery);
+  // (nor when the server can't say: a 401 resolves to a signed-out user, other errors leave it unknown)
+  const { data: known_user, isPending: user_pending, isError: user_unknown } = useQuery(userQuery);
   const user = known_user ?? logged_out_user;
   const { avatar_url_template } = useSiteConfig();
   const [is_loading, setLoading] = useState(false);
@@ -190,7 +191,7 @@ const AuthButton = ({ appSider }) => {
 
   if (is_loading)
     return appSider ? <li><Button loading={true}/></li> : <Button loading={true}/>;
-  if (user_pending)
+  if (user_pending || (user_unknown && !known_user))
     return appSider
       ? <NavItem icon="log-in" text="Sign in" className={Classes.SKELETON} disabled/>
       : <Button icon="log-in" text="Sign in" className={Classes.SKELETON} disabled/>;

@@ -446,13 +446,15 @@ def _token_for(server: str, token: str | None) -> str | None:
 
 def _request(server: str, path: str, params: dict[str, Any] | None = None, token: str | None = None,
              method: str = 'GET', json: dict[str, Any] | None = None, timeout: tuple[float, float] | None = None,
-             data: Any = None, headers: dict[str, str] | None = None, retries: Sequence[float] = ()) -> dict[str, Any]:
+             data: Any = None, headers: dict[str, str] | None = None, retries: Sequence[float] = (), outlast_maintenance: bool = False) -> dict[str, Any]:
   """
   The API's JSON answer to `path` (under /api/v1/), else raises ResultsError: qaboard/http_client.py `request()`.
   `data`: a request body that isn't JSON, e.g. a file's content (qaboard/upload.py), with its `headers`.
   `retries`: the delays before trying again when the request may work later, none by default.
+  `outlast_maintenance`: also while the server is in maintenance, for a while (http_client.maintenance_wait).
   """
-  return request_json(server, path, params=params, token=token, method=method, json=json, timeout=timeout, data=data, headers=headers, retries=retries)
+  return request_json(server, path, params=params, token=token, method=method, json=json, timeout=timeout, data=data, headers=headers, retries=retries,
+                      outlast_maintenance=outlast_maintenance)
 
 
 def _side_runs(server: str, side: _Side, *, token: str | None, include_deleted: bool, include_hidden: bool, dry_run: bool = False) -> Runs:

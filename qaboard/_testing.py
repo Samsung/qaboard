@@ -52,6 +52,10 @@ def reset_process_state() -> None:
     api._said_unreachable.clear()
     api.aggregated_metrics.cache_clear()
 
+  http_client = _module('qaboard.http_client')
+  if http_client is not None:
+    http_client._maintenance.update(since=None, said=False)
+
   auth = _module('qaboard.auth')
   if auth is not None:
     auth._warnings_shown.clear()

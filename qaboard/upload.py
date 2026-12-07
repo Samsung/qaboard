@@ -430,7 +430,8 @@ class Uploader:
     final = self._final
     # "parts": we send big files in parts (_put_parts)
     return request_json(self.server, f"output/{self.run_id}/upload-plan", method='POST', json={"files": files, "parts": True}, token=self._token,
-                        retries=FINAL_RETRY_DELAYS if final else RETRY_DELAYS, give_up=lambda: bool(self.refused) or (final and self._unreachable))
+                        retries=FINAL_RETRY_DELAYS if final else RETRY_DELAYS, give_up=lambda: bool(self.refused) or (final and self._unreachable),
+                        outlast_maintenance=final)
 
   def _learn(self, answer: dict) -> None:
     self._direct = bool(answer.get('direct'))
@@ -526,7 +527,7 @@ class Uploader:
 
     try:
       if all(_in_parallel(send, range(1, upload.count + 1))):
-        request_json(self.server, f"output/{self.run_id}/upload-plan/complete", method='POST', token=self._token, retries=retries,
+        request_json(self.server, f"output/{self.run_id}/upload-plan/complete", method='POST', token=self._token, retries=retries, outlast_maintenance=final,
                      json={**upload.ids, "parts": [{"number": number, "etag": upload.etags[number]} for number in range(1, upload.count + 1)]},
                      give_up=lambda: bool(self.refused) or (final and self._unreachable))
       elif upload.error is None:
@@ -556,7 +557,7 @@ class Uploader:
       signed = None if refresh else upload.url(number)
       if signed is None:
         answer = request_json(self.server, f"output/{self.run_id}/upload-plan/parts", method='POST', json={**upload.ids, "first": number},
-                              token=self._token, retries=retries, give_up=lambda: upload.error is not None or bool(self.refused))
+                              token=self._token, retries=retries, give_up=lambda: upload.error is not None or bool(self.refused), outlast_maintenance=self._final)
         upload.learn(answer.get('parts') or [], float(answer.get('expires_in') or 3600))
         # just signed: good to use, whatever the margin
         signed = upload.urls[number][0] if number in upload.urls else None
@@ -645,7 +646,7 @@ class Uploader:
     try:
       request(self.server, f"output/{self.run_id}/files/{quote(path)}", params=params, token=self._token, method='PUT', data=body,
               headers={'Content-Type': 'application/octet-stream', **(headers or {})}, timeout=TIMEOUT, retries=FINAL_RETRY_DELAYS if final else RETRY_DELAYS,
-              give_up=lambda: bool(self.refused) or (final and self._unreachable)).close()
+              give_up=lambda: bool(self.refused) or (final and self._unreachable), outlast_maintenance=final).close()
     except ResultsError as e:
       if final and e.is_transient:
         self._unreachable = True
