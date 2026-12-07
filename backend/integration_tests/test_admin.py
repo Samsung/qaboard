@@ -819,6 +819,31 @@ def test_overview_checklist_follows_settings(admin, monkeypatch):
   assert checklist["local_signup"]["ok"] is False and "qaboard-admin create-admin" in checklist["local_signup"]["detail"]
 
 
+def test_security_review(admin, logged_in, monkeypatch):
+  """Admin → Security: what the server has against what is recommended for exposed servers. Reading changes nothing."""
+  from backend.models import AuditEvent, Setting
+  assert logged_in('bob').get('/api/v1/admin/security').status_code == 403
+  monkeypatch.setenv('QABOARD_LOGIN_REQUIRED', 'false')
+  review = admin.get('/api/v1/admin/security').get_json()
+  checks = {check["id"]: check for check in review["checks"]}
+  assert review["summary"]["to_review"] > 0 and review["maintainers"]["email"]
+  visibility = checks["default_visibility"]
+  assert visibility["current"] == "public" and visibility["source"] == "default" and visibility["recommended"] == "private"
+  assert visibility["ok"] is False and visibility["can_apply"] is True
+  # the environment wins: it's changed there
+  sign_in = checks["require_sign_in"]
+  assert sign_in["source"] == "env" and sign_in["env"] == "QABOARD_LOGIN_REQUIRED" and sign_in["can_apply"] is False
+  assert Setting.query.count() == 0 and AuditEvent.query.filter(AuditEvent.action == 'setting.update').count() == 0
+  # "Apply" is the settings' endpoint, audited
+  assert admin.post('/api/v1/admin/settings', json={"projects.default_visibility": "private"}).status_code == 200
+  checks = {check["id"]: check for check in admin.get('/api/v1/admin/security').get_json()["checks"]}
+  assert checks["default_visibility"]["ok"] is True and checks["default_visibility"]["source"] == "database"
+  assert AuditEvent.query.filter(AuditEvent.action == 'setting.update').count() == 1
+  # the overview counts them, and links to the page
+  item = next(i for i in admin.get('/api/v1/admin/overview').get_json()["checklist"] if i["id"] == "security_review")
+  assert item["ok"] is False and item["severity"] == "info" and "Admin → Security" in item["detail"]
+
+
 def test_overview_checklist_says_what_to_do_next(admin, monkeypatch):
   monkeypatch.setenv('QABOARD_INGEST_AUTH', 'warn')
   checklist = {item["id"]: item for item in admin.get('/api/v1/admin/overview').get_json()["checklist"]}

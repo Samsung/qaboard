@@ -15,6 +15,7 @@ import { ServiceAccounts } from "../access/ServiceAccounts";
 import { ConnectedApps } from "./ConnectedApps";
 import { Audit } from "./Audit";
 import { Settings } from "./Settings";
+import { Security } from "./Security";
 import { SignIn } from "./SignIn";
 import { AccessRequests } from "./AccessRequests";
 import { Storage } from "./Storage";
@@ -38,6 +39,7 @@ export const sections = [
   { id: 'apps', title: 'Connected apps', icon: 'applications', Panel: ConnectedApps },
   { id: 'storage', title: 'Storage', icon: 'database', Panel: Storage },
   { id: 'audit', title: 'Audit', icon: 'history', Panel: Audit },
+  { id: 'security', title: 'Security', icon: 'shield', Panel: Security },
   { id: 'settings', title: 'Settings', icon: 'cog', Panel: Settings },
 ];
 

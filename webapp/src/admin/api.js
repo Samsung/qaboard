@@ -17,6 +17,14 @@ export const overviewUsageQuery = queryOptions({
   staleTime: 5 * 60 * 1000,
 });
 
+// Admin → Security: {checks, summary, maintainers}, the security-relevant settings and what is recommended for servers
+// open to sign-up or on the internet (backend/security_review.py)
+export const securityReviewQuery = queryOptions({
+  queryKey: ['admin', 'security'],
+  queryFn: async ({ signal }) => (await http.get('/api/v1/admin/security', { signal })).data,
+  staleTime: 30 * 1000,
+});
+
 export const users_page_size = 50;
 // {search, status, admin, offset} => {users, total}
 export const usersQuery = ({ search = '', status = '', admin = false, offset = 0 }) => queryOptions({

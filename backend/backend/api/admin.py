@@ -1,6 +1,6 @@
 """
-The admin panel's API: users, tokens, the audit log, settings, a security checklist, and what to configure or look at
-to get more from QA-Board.
+The admin panel's API: users, tokens, the audit log, settings, a security checklist, the security review for exposed
+servers, and what to configure or look at to get more from QA-Board.
 Admins are users with `is_admin` and those in $QABOARD_ADMINS (see backend/admins.py).
 """
 import os
@@ -222,6 +222,16 @@ def checklist() -> list:
   if is_login_restricted:
     item('restrictions_yaml', True, 'info', "Project restrictions also come from QABOARD_LOGIN_RESTRICTED_YAML",
          "Its projects are private, and the users its rules match are their developers. Owners can add members in Project → Access.")
+
+  # the defaults suit trusted teams: an info item, that points exposed servers to Admin → Security
+  from .. import security_review
+  reviewed = security_review.review()["summary"]
+  to_review = reviewed["to_review"]
+  item('security_review', to_review == 0, 'info',
+       "Settings follow the recommendations for exposed servers" if to_review == 0
+       else f"{to_review} setting{'s differ' if to_review > 1 else ' differs'} from the recommendations for exposed servers",
+       "QA-Board's defaults suit trusted teams. If this server is open to sign-up or on the internet, review them in Admin → Security.",
+       "Admin → Security shows them, with why each matters.")
   return items
 
 
@@ -376,6 +386,22 @@ def usage_checklist() -> list:
        else f"{len(without_tuning)} product{'s' if len(without_tuning) > 1 else ''} in use didn't start a tuning in {USAGE_LOOKBACK_DAYS} days",
        f"Tuning from the web app may not be known there: {', '.join(without_tuning[:5])}{'…' if len(without_tuning) > 5 else ''}.")
   return items
+
+
+@app.route('/api/v1/admin/security', methods=['GET'])
+@app.route('/api/v1/admin/security/', methods=['GET'])
+@admin_required
+def admin_security_review():
+  """Admin → Security: the security-relevant settings, what this server has and what is recommended for exposed servers (backend/security_review.py)"""
+  from .. import security_review
+  from ..maintainers import contact, MAINTAINERS_EMAIL
+  try:
+    # the page offers their help setting up, with the overview's message (backend/maintainers.py)
+    maintainers = contact(g.actor.user)
+  except Exception:
+    db_session.rollback()
+    maintainers = {"email": MAINTAINERS_EMAIL}
+  return jsonify({**security_review.review(), "maintainers": maintainers})
 
 
 @app.route('/api/v1/admin/overview/usage', methods=['GET'])
