@@ -156,6 +156,8 @@ export const Security = () => {
   return <section aria-label="Security review">
     <Intro maintainers={data?.maintainers}/>
     <div style={{ marginBottom: 12 }}><Summary summary={data?.summary}/></div>
+    {/* on narrow screens, the table scrolls sideways instead of the page */}
+    <div style={{ overflowX: 'auto' }}>
     <Table compact aria-label="Security settings">
       <thead>
         <tr><th>Setting</th><th>Now</th><th>Recommended</th><th>Why</th><th>Status</th></tr>
@@ -177,6 +179,7 @@ export const Security = () => {
         </tr>)}
       </tbody>
     </Table>
+    </div>
     <ApplyAlert check={applying} onClose={() => setApplying(null)}/>
   </section>;
 };

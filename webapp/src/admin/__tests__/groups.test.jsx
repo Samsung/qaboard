@@ -44,13 +44,14 @@ afterEach(() => vi.restoreAllMocks());
 
 
 describe('Groups', () => {
-  it('is a tab of the admin page, and groups have their page', async () => {
+  it('is a section of the admin page, and groups have their page', async () => {
     mockApi({ 'GET /api/v1/admin/groups': { groups: [group] }, 'GET /api/v1/admin/groups/7': { group, members: [], rules: [] } });
     for (const pathname of ['/admin/groups', '/admin/groups/7']) {
       const { route, match } = matchRoutes(app_routes, pathname);
       const { unmount } = renderAt(pathname, <RouteMatch match={match}><AdminPage/></RouteMatch>, { user: admin });
       expect(route.main).toBeDefined();
-      expect(await screen.findByRole('tab', { name: 'Groups', selected: true })).toBeInTheDocument();
+      const nav = await screen.findByRole('navigation', { name: 'Admin' });
+      expect(within(nav).getByRole('link', { name: 'Groups' })).toHaveAttribute('aria-current', 'page');
       unmount();
     }
   });

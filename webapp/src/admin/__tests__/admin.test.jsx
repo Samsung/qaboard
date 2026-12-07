@@ -7,7 +7,7 @@ import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
 import { history, RouteMatch, matchRoutes } from '../../router';
 import { app_routes, matchAppRoute } from '../../routes';
-import { AdminPage, sections } from '../AdminPage';
+import { AdminPage, narrow_admin_query, section_groups, sections } from '../AdminPage';
 import { Users } from '../Users';
 import { UserDetail } from '../UserDetail';
 import { Settings } from '../Settings';
@@ -53,9 +53,75 @@ describe('AdminPage', () => {
   };
 
   // else /admin/<section> would be a project's page
-  it('has a URL for each tab', () => {
+  it('has a URL for each section', () => {
     for (const { id } of sections)
       expect(matchAppRoute(`/admin/${id}`)?.match.params.section).toBe(id);
+  });
+
+  it('lists every section in a side navigation, grouped, the current one marked', async () => {
+    mockApi({});
+    renderPage('/admin/settings', admin);
+    // navigation, not a menu: links
+    const nav = await screen.findByRole('navigation', { name: 'Admin' });
+    expect(within(nav).queryByRole('menu')).not.toBeInTheDocument();
+    expect(within(nav).queryByRole('tab')).not.toBeInTheDocument();
+    for (const { id, title } of sections)
+      expect(within(nav).getByRole('link', { name: title })).toHaveAttribute('href', `/admin/${id}`);
+    expect(within(nav).getAllByRole('link')).toHaveLength(sections.length);
+    // grouped under headings
+    for (const group of section_groups.filter(group => group.title))
+      expect(within(nav).getByRole('list', { name: group.title })).toBeInTheDocument();
+    expect(within(within(nav).getByRole('list', { name: 'Server' })).getAllByRole('link').map(link => link.textContent))
+      .toEqual(['Settings', 'Security', 'Storage']);
+    // the current section, and only it
+    expect(within(nav).getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page');
+    expect(nav.querySelectorAll('[aria-current]')).toHaveLength(1);
+    expect(document.title).toMatch(/^Settings/);
+  });
+
+  it('opens a section within the app, keeping ctrl/cmd+click for a new tab', async () => {
+    mockApi({ 'GET /api/v1/admin/users': { users: [user()], total: 1 } });
+    renderPage('/admin', admin);
+    const nav = await screen.findByRole('navigation', { name: 'Admin' });
+    expect(within(nav).getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');
+    // a plain click navigates (the event is handled), ctrl+click is left to the browser
+    expect(fireEvent.click(within(nav).getByRole('link', { name: 'Users' }), { ctrlKey: true })).toBe(true);
+    expect(history.location.pathname).toBe('/admin');
+    expect(fireEvent.click(within(nav).getByRole('link', { name: 'Users' }))).toBe(false);
+    expect(history.location.pathname).toBe('/admin/users');
+  });
+
+  it("marks the section of deep links: a user's, a group's, a job's page", async () => {
+    mockApi({});
+    for (const [pathname, title] of [['/admin/users/2', 'Users'], ['/admin/groups/7', 'Groups'], ['/admin/storage/jobs/7', 'Storage'], ['/admin/storage/scans/3', 'Storage'], ['/admin', 'Overview']]) {
+      const { unmount } = renderPage(pathname, admin);
+      const nav = await screen.findByRole('navigation', { name: 'Admin' });
+      expect(within(nav).getByRole('link', { name: title })).toHaveAttribute('aria-current', 'page');
+      unmount();
+    }
+  });
+
+  it('is a button that lists the sections on narrow screens', async () => {
+    const matchMedia = vi.fn(query => ({ matches: query === narrow_admin_query, addEventListener: () => {}, removeEventListener: () => {} }));
+    vi.stubGlobal('matchMedia', matchMedia);
+    try {
+      mockApi({ 'GET /api/v1/admin/access-requests': { requests: [{ id: 5, user: { id: 7, user_name: 'carol' } }] } });
+      renderPage('/admin/settings', admin);
+      const nav = await screen.findByRole('navigation', { name: 'Admin' });
+      const button = within(nav).getByRole('button', { name: 'Admin sections: Settings' });
+      expect(button).toHaveAttribute('aria-expanded', 'false');
+      expect(within(nav).queryByRole('link')).not.toBeInTheDocument();
+      // users waiting for an admin are still counted
+      expect(await within(button).findByText('1')).toBeInTheDocument();
+      fireEvent.click(button);
+      expect(button).toHaveAttribute('aria-expanded', 'true');
+      expect(within(nav).getAllByRole('link')).toHaveLength(sections.length);
+      expect(within(nav).getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page');
+      fireEvent.click(within(nav).getByRole('link', { name: 'Security' }));
+      expect(history.location.pathname).toBe('/admin/security');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('is only for admins', async () => {
@@ -85,7 +151,9 @@ describe('AdminPage', () => {
     expect(await screen.findByText('12')).toBeInTheDocument();
     expect(screen.getByText('1 to review')).toBeInTheDocument();
     // what's left to do comes first
-    const items = screen.getAllByRole('listitem').map(item => item.textContent);
+    const items = within(screen.getByRole('main')).getAllByRole('listitem')
+      .filter(item => !item.closest('nav'))
+      .map(item => item.textContent);
     expect(items[0]).toMatch(/Anyone who can reach the server can send results/);
     // where to fix it
     expect(screen.getByRole('link', { name: 'Anyone who can reach the server can send results' })).toHaveAttribute('href', '/admin/settings?setting=ingest.auth');

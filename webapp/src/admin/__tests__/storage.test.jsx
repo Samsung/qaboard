@@ -49,12 +49,12 @@ describe('routes', () => {
     expect(matchAppRoute('/admin/storage/jobs/12')).toMatchObject({ route: { name: 'admin_job' }, match: { params: { job_id: '12' } } });
   });
 
-  it('opens a job on the storage tab', async () => {
+  it('opens a job in the storage section', async () => {
     mockApi({ 'GET /api/v1/admin/jobs/7': { ...job(), workers: worker } });
     const { match } = matchRoutes(app_routes, '/admin/storage/jobs/7');
     renderAt('/admin/storage/jobs/7', <RouteMatch match={match}><AdminPage/></RouteMatch>, { user: admin });
     expect(await screen.findByRole('heading', { name: '#7 Hard-delete deleted runs' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: /Storage/, selected: true })).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'Admin' }).querySelector('[aria-current="page"]')).toHaveTextContent('Storage');
   });
 });
 

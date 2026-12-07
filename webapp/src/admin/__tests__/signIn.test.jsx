@@ -337,13 +337,14 @@ describe('Access requests', () => {
     expect(await screen.findByText('No one is waiting')).toBeInTheDocument();
   });
 
-  it('counts the pending users on the tab, and in the menu', async () => {
+  it('counts the pending users next to their section, and in the menu', async () => {
     mockApi({ 'GET /api/v1/admin/access-requests': { requests: [request(), request({ id: 6, user: { id: 8, user_name: 'dan' } })] } });
     const { route, match } = matchRoutes(app_routes, '/admin');
     expect(route.main).toBeDefined();
     renderAt('/admin', <RouteMatch match={match}><AdminPage/></RouteMatch>);
-    const tab = await screen.findByRole('tab', { name: /Access requests/ });
-    expect(await within(tab).findByText('2')).toBeInTheDocument();
+    const link = await screen.findByRole('link', { name: 'Access requests 2 pending' });
+    expect(link).toHaveAttribute('href', '/admin/requests');
+    expect(within(link).getByText('2')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Root: your account' }));
     expect(await screen.findByRole('menuitem', { name: /Admin/ })).toHaveAttribute('href', '/admin/requests');

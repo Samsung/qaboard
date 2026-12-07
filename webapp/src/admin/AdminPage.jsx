@@ -1,10 +1,15 @@
 // /admin: for admins only. The server decides who they are (`is_admin` from /api/v1/user/me/), and checks each call.
+// The sections are in a side navigation, grouped, drawn with the app's sidebar pieces (components/SiderNav.jsx).
+// Each has its URL (route_paths.js `admin`).
+import { Fragment, useId, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Intent, Tab, Tabs } from "@blueprintjs/core";
+import { Classes, Intent, Tag } from "@blueprintjs/core";
+import styled from "styled-components";
 
-import { useRouter } from "../router";
+import { useLinkClickHandler, useRouter } from "../router";
 import { NotAdmin } from "./states";
-import { PageShell, RequireLogin, ScrollingTabs } from "../components/PageShell";
+import { PageShell, RequireLogin } from "../components/PageShell";
+import { NavDisclosure, NavLink, NavList } from "../components/SiderNav";
 import { Overview } from "./Overview";
 import { Usage } from "./Usage";
 import { Users } from "./Users";
@@ -27,52 +32,206 @@ import { accessRequestsQuery } from "./api";
 // the instance's: projects' owners manage theirs from the project's Access page
 const InstanceServiceAccounts = () => <ServiceAccounts project={null}/>;
 
-export const sections = [
-  { id: 'overview', title: 'Overview', icon: 'dashboard', Panel: Overview },
-  { id: 'usage', title: 'Usage', icon: 'timeline-line-chart', Panel: Usage },
-  { id: 'users', title: 'Users', icon: 'people', Panel: Users },
-  { id: 'groups', title: 'Groups', icon: 'inherited-group', Panel: Groups },
-  { id: 'requests', title: 'Access requests', icon: 'endorsed', Panel: AccessRequests },
-  { id: 'sign-in', title: 'Sign-in', icon: 'log-in', Panel: SignIn },
-  { id: 'tokens', title: 'Tokens', icon: 'key', Panel: AdminTokens },
-  { id: 'service-accounts', title: 'Service accounts', icon: 'build', Panel: InstanceServiceAccounts },
-  { id: 'apps', title: 'Connected apps', icon: 'applications', Panel: ConnectedApps },
-  { id: 'storage', title: 'Storage', icon: 'database', Panel: Storage },
-  { id: 'audit', title: 'Audit', icon: 'history', Panel: Audit },
-  { id: 'security', title: 'Security', icon: 'shield', Panel: Security },
-  { id: 'settings', title: 'Settings', icon: 'cog', Panel: Settings },
+// The navigation's groups, in order: a heading each, but the first
+export const section_groups = [
+  { id: 'start', title: null },
+  { id: 'people', title: 'People & access' },
+  { id: 'tokens', title: 'Tokens & apps' },
+  { id: 'server', title: 'Server' },
+  { id: 'activity', title: 'Activity' },
 ];
 
-// The tabs, and the selected one. Users waiting for an admin are counted on their tab.
-const AdminSections = ({ me, selected, user_id, group_id, job_id, scan_id, history }) => {
+// In the navigation's order
+export const sections = [
+  { id: 'overview', group: 'start', title: 'Overview', icon: 'dashboard', Panel: Overview },
+  { id: 'users', group: 'people', title: 'Users', icon: 'people', Panel: Users },
+  { id: 'groups', group: 'people', title: 'Groups', icon: 'inherited-group', Panel: Groups },
+  { id: 'requests', group: 'people', title: 'Access requests', icon: 'endorsed', Panel: AccessRequests },
+  { id: 'sign-in', group: 'people', title: 'Sign-in', icon: 'log-in', Panel: SignIn },
+  { id: 'tokens', group: 'tokens', title: 'Tokens', icon: 'key', Panel: AdminTokens },
+  { id: 'service-accounts', group: 'tokens', title: 'Service accounts', icon: 'build', Panel: InstanceServiceAccounts },
+  { id: 'apps', group: 'tokens', title: 'Connected apps', icon: 'applications', Panel: ConnectedApps },
+  { id: 'settings', group: 'server', title: 'Settings', icon: 'cog', Panel: Settings },
+  { id: 'security', group: 'server', title: 'Security', icon: 'shield', Panel: Security },
+  { id: 'storage', group: 'server', title: 'Storage', icon: 'database', Panel: Storage },
+  { id: 'usage', group: 'activity', title: 'Usage', icon: 'timeline-line-chart', Panel: Usage },
+  { id: 'audit', group: 'activity', title: 'Audit', icon: 'history', Panel: Audit },
+];
+
+// Below this width, the navigation is a button above the section, that lists the sections under it
+export const narrow_admin_query = '(max-width: 760px)';
+const narrowQuery = () => typeof window !== 'undefined' && window.matchMedia ? window.matchMedia(narrow_admin_query) : null;
+const subscribeNarrow = callback => {
+  const query = narrowQuery();
+  query?.addEventListener?.('change', callback);
+  return () => query?.removeEventListener?.('change', callback);
+};
+const isNarrow = () => !!narrowQuery()?.matches;
+const useIsNarrow = () => useSyncExternalStore(subscribeNarrow, isNarrow, () => false);
+
+// The navigation and the section side by side; on narrow screens, one above the other
+const Layout = styled.div`
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  column-gap: clamp(16px, 3vw, 32px);
+  align-items: start;
+  margin-top: 12px;
+  @media ${narrow_admin_query} {
+    grid-template-columns: minmax(0, 1fr);
+  }
+`;
+
+// Like the app's sidebar (AppSider.jsx's SiderMenu), in the page's colors: the current section is highlighted, with a
+// bar on its left
+const Nav = styled.nav`
+  position: sticky;
+  top: 16px;
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  @media ${narrow_admin_query} {
+    position: static;
+    max-height: none;
+    margin-bottom: 16px;
+    padding: 2px 4px;
+    border: 1px solid var(--qa-border-subtle);
+    border-radius: 4px;
+    background: var(--qa-surface);
+  }
+
+  && .qa-sider-item {
+    display: flex;
+    align-items: center;
+    min-height: 30px;
+    margin: 1px 0;
+    padding: 5px 8px;
+    border-radius: 4px;
+    position: relative;
+    color: var(--qa-text-secondary);
+    background: transparent;
+  }
+  && .qa-sider-item:hover {
+    background: var(--qa-hover);
+    color: var(--qa-text);
+  }
+  && .qa-sider-item:focus-visible {
+    outline: 2px solid var(--qa-intent-primary);
+    outline-offset: -2px;
+  }
+  && .qa-sider-item > .${Classes.ICON} {
+    color: inherit;
+    opacity: 0.75;
+    margin-right: 10px;
+  }
+  && .qa-sider-item[aria-current="page"] {
+    background: var(--qa-hover);
+    color: var(--qa-text);
+    font-weight: 500;
+  }
+  && .qa-sider-item[aria-current="page"]::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 4px;
+    bottom: 4px;
+    width: 3px;
+    border-radius: 0 2px 2px 0;
+    background: var(--qa-intent-primary);
+  }
+  && .qa-sider-item[aria-current="page"] > .${Classes.ICON} {
+    opacity: 1;
+    color: var(--qa-intent-primary);
+  }
+  && .qa-nav-inline > .qa-nav-list {
+    padding-left: 0;
+  }
+  .qa-admin-nav-heading {
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--qa-text-muted);
+    margin: 16px 8px 4px;
+  }
+`;
+
+// Users waiting for an admin are counted next to their section
+const Pending = ({ count }) => count > 0
+  ? <Tag intent={Intent.WARNING} round><span aria-hidden>{count}</span><span className="qa-sr-only">{count} pending</span></Tag>
+  : null;
+
+// A link that navigates within the app, without reloading it; ctrl/cmd+click still opens a new tab
+const SectionLink = ({ section, active, nb_pending }) => {
+  const to = `/admin/${section.id}`;
+  const onClick = useLinkClickHandler(to);
+  return <li>
+    <NavLink
+      href={to}
+      onClick={onClick}
+      icon={section.icon}
+      text={section.title}
+      active={active}
+      labelElement={section.id === 'requests' ? <Pending count={nb_pending}/> : undefined}
+    />
+  </li>;
+};
+
+// The sections under their group's heading. It's navigation, not a menu: links, the current one aria-current="page"
+const SectionLists = ({ selected, nb_pending }) => {
+  const id = useId();
+  return section_groups.map(group => {
+    const heading = group.title ? `${id}-${group.id}` : undefined;
+    return <Fragment key={group.id}>
+      {group.title && <div id={heading} className="qa-admin-nav-heading">{group.title}</div>}
+      <NavList aria-labelledby={heading}>
+        {sections.filter(section => section.group === group.id).map(section => <SectionLink
+          key={section.id}
+          section={section}
+          active={section.id === selected.id}
+          nb_pending={nb_pending}
+        />)}
+      </NavList>
+    </Fragment>;
+  });
+};
+
+// Wide screens: the sections on the left. Narrow ones: like the app's sidebar on phones, it takes little room: a button
+// with the current section shows them all under it, and closes once another section is open (`key`).
+const AdminNav = ({ selected, nb_pending }) => {
+  const narrow = useIsNarrow();
+  const lists = <SectionLists selected={selected} nb_pending={nb_pending}/>;
+  if (!narrow)
+    return <Nav aria-label="Admin">{lists}</Nav>;
+  return <Nav aria-label="Admin">
+    <NavList>
+      <NavDisclosure
+        key={selected.id}
+        inline
+        icon={selected.icon}
+        text={selected.title}
+        aria-label={`Admin sections: ${selected.title}`}
+        // the pending users stay counted while another section shows
+        labelElement={selected.id === 'requests' ? undefined : <Pending count={nb_pending}/>}
+        content={lists}
+      />
+    </NavList>
+  </Nav>;
+};
+
+const AdminSections = ({ me, selected, user_id, group_id, job_id, scan_id }) => {
   const { data: requests } = useQuery(accessRequestsQuery('pending', { background: true }));
   const nb_pending = requests?.length ?? 0;
   const { Panel } = selected;
-  return <>
-    <ScrollingTabs>
-      <Tabs
-        id="admin-tabs"
-        selectedTabId={selected.id}
-        onChange={id => history.push(`/admin/${id}`)}
-        size="large"
-      >
-        {sections.map(section => <Tab
-          key={section.id}
-          id={section.id}
-          title={section.title}
-          icon={section.icon}
-          {...(section.id === 'requests' && nb_pending > 0 ? { tagContent: nb_pending, tagProps: { intent: Intent.WARNING, round: true, 'aria-label': `${nb_pending} pending` } } : {})}
-        />)}
-      </Tabs>
-    </ScrollingTabs>
-    <div style={{ marginTop: 20, minWidth: 0 }}>
+  return <Layout>
+    <AdminNav selected={selected} nb_pending={nb_pending}/>
+    <div style={{ minWidth: 0 }}>
       {user_id ? <UserDetail id={user_id} me={me}/> : group_id ? <GroupDetail id={group_id}/> : job_id ? <JobDetail id={job_id}/> : scan_id ? <ScanExplorer id={scan_id}/> : <Panel me={me}/>}
     </div>
-  </>;
+  </Layout>;
 };
 
 export const AdminPage = () => {
-  const { match, history } = useRouter();
+  const { match } = useRouter();
   const user_id = match.params?.user_id;
   const group_id = match.params?.group_id;
   const job_id = match.params?.job_id;
@@ -81,7 +240,7 @@ export const AdminPage = () => {
   const selected = sections.find(section => section.id === section_id) ?? sections[0];
   return <PageShell title="Admin" tab_title={selected.title} wide>
     <RequireLogin what="administer QA-Board">
-      {me => !me.is_admin ? <NotAdmin/> : <AdminSections me={me} selected={selected} user_id={user_id} group_id={group_id} job_id={job_id} scan_id={scan_id} history={history}/>}
+      {me => !me.is_admin ? <NotAdmin/> : <AdminSections me={me} selected={selected} user_id={user_id} group_id={group_id} job_id={job_id} scan_id={scan_id}/>}
     </RequireLogin>
   </PageShell>;
 };

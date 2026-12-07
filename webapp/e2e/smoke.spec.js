@@ -422,8 +422,9 @@ test.describe('user management pages', () => {
   test('admin: users', async ({ page }) => {
     await page.goto('/admin');
     await expect(page.getByText('Anyone can save runs')).toBeVisible();
-    await page.getByRole('tab', { name: 'Users' }).click();
+    await page.getByRole('navigation', { name: 'Admin' }).getByRole('link', { name: 'Users' }).click();
     await expect(page).toHaveURL(/\/admin\/users$/);
+    await expect(page.getByRole('navigation', { name: 'Admin' }).getByRole('link', { name: 'Users' })).toHaveAttribute('aria-current', 'page');
     await expect(page.getByRole('link', { name: 'Alice' })).toBeVisible();
     await page.waitForLoadState('networkidle');
   });
@@ -462,7 +463,7 @@ test.describe('user management pages', () => {
   test('admin: groups and roles on all projects', async ({ page }) => {
     await page.goto('/admin/groups');
     await expect(page.getByRole('link', { name: 'camera-team' })).toBeVisible();
-    await page.getByRole('tab', { name: 'Overview' }).click();
+    await page.getByRole('navigation', { name: 'Admin' }).getByRole('link', { name: 'Overview' }).click();
     await expect(page.getByRole('table', { name: 'Roles on all projects' }).getByText('qa')).toBeVisible();
     await page.waitForLoadState('networkidle');
   });
