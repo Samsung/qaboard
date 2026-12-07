@@ -59,6 +59,12 @@ a host answers another address to the connection than to the check:
 
 Requests that go through a proxy (`HTTPS_PROXY`) are checked before they're sent: the proxy resolves the host itself.
 
+**Who can make the server send them**: the web app sends a project's webhooks, and checks its links, through the
+server. Checking a link (a `GET` or `HEAD` without a body) is for anyone who sees the project; sending anything else
+is for its developers and owners, like starting its CI jobs. Each person can send 30 webhooks and check 300 links a
+minute; beyond, the server answers `429` until the next minute. On servers open to sign-up, anyone can create a
+project and write its *qaboard.yaml*: turn **Private networks** off, or turn webhooks off.
+
 ## A server that only stores and shows results
 Leave `QABOARD_TUNING_RUNNER` unset and turn the four settings off. The server then starts no process and no job
 for a project: results come from CI and terminals, with `qa` and [tokens](/docs/backend-admin/user-management#api-tokens).

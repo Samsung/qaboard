@@ -118,10 +118,10 @@ def test_setup_validates(setup_on, client, body, field):
 
 def test_signup_waits_for_the_setup(setup_on, make_client):
   """Else whoever reaches a new server first would get its first account"""
-  response = make_client().post('/api/v1/user/signup/', data={"user_name": "eve", "password": "pw"})
+  response = make_client().post('/api/v1/user/signup/', data={"user_name": "eve", "password": "pw-secret"})
   assert response.status_code == 403 and response.get_json()["reason"] == "setup_required"
   setup(make_client())
-  assert make_client().post('/api/v1/user/signup/', data={"user_name": "eve", "password": "pw"}).status_code == 200
+  assert make_client().post('/api/v1/user/signup/', data={"user_name": "eve", "password": "pw-secret"}).status_code == 200
 
 
 def test_setup_works_when_sign_in_is_required(setup_on, monkeypatch, client):

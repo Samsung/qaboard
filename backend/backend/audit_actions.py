@@ -48,6 +48,10 @@ ACTIONS = {
   'auth.login_failed': Action("Failed to sign in", 'sign_in'),
   'auth.logout': Action("Signed out", 'sign_in'),
   'auth.signup': Action("Signed up", 'sign_in'),
+  # auth.signups_per_day: the new account waits for an admin (backend/sign_in/signup_limits.py)
+  'auth.signup_held': Action("Signed up over the day's limit of new accounts: waits for an admin", 'sign_in'),
+  # auth.signups_per_address_per_day (the first refusal per address and day), auth.blocked_email_domains
+  'auth.signup_refused': Action("Was refused signing up", 'sign_in'),
   'auth.email_verify': Action("Confirmed their email", 'sign_in'),
   'auth.email_verify_resend': Action("Asked for the link to confirm their email again", 'sign_in'),
   'session.revoke': Action("Signed out a session", 'sign_in'),

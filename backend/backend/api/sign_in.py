@@ -17,7 +17,7 @@ from ..sign_in.access import request_access, serialize as serialize_request
 from ..access.groups import groups_overage
 from .auth import login_required, session_required, safe_redirect_url, is_login_restricted, is_authorized_user, ldap_lookup, update_user, login_type
 from .tokens import public_url
-from ..first_admin import setup_open
+from ..first_admin import setup_open, MIN_PASSWORD_LENGTH
 from ..public_ids import resolves
 from ..models import UserIdentity, UserSession
 
@@ -34,8 +34,8 @@ def sign_in_providers():
     "providers": [p.public(next_url) for p in options],
     "password_form": any(p.kind == 'password' for p in options),
     "local_signup": setting('auth.local_signup'),
-    # the sign-up form: whether it asks for an email to confirm, and its captcha {provider, site_key, script}
-    "signup": {"verify_email": email_verification.required(), "captcha": captcha.public()} if setting('auth.local_signup') else None,
+    # the sign-up form: whether it asks for an email to confirm, its captcha {provider, site_key, script}, the passwords' length
+    "signup": {"verify_email": email_verification.required(), "captcha": captcha.public(), "min_password_length": MIN_PASSWORD_LENGTH} if setting('auth.local_signup') else None,
     # a new server: the first account is the admin's, on the setup page
     "setup_required": setup_open(),
     # go straight to the only single sign-on

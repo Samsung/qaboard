@@ -23,7 +23,7 @@ from ..git_utils import check_project_path
 from ..models import Project, CiCommit
 from ..settings import setting
 from ..audit import audit, capped, update_meta
-from .. import server_actions, outbound
+from .. import server_actions, outbound, limits
 from .auth import login_required, require_project_access
 from ..access import can
 from ..logs import url_for_logs
@@ -294,6 +294,14 @@ def proxy_gitlab():
 # requests.request's arguments the web app can give, from qaboard.yaml's `webhook`
 WEBHOOK_FIELDS = {'method', 'url', 'params', 'data', 'json', 'headers', 'auth'}
 WEBHOOK_METHODS = {'GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'}
+# Who may ask: the hosts come from qaboard.yaml, which a project's developers write. Checking a link (GET or HEAD
+# without a body) is reading: whoever sees the project, the web app does it for each link of its integrations.
+# Anything else sends a request on the project's behalf: its developers (runs.act), like starting its CI jobs.
+LINK_CHECK_METHODS = {'GET', 'HEAD'}
+# Per person and minute (backend/limits.py), whatever the project: the web app checks each link every 10 s while a
+# page shows it, people send webhooks with a click
+LINK_CHECKS_PER_MINUTE = 300
+WEBHOOKS_SENT_PER_MINUTE = 30
 HOP_BY_HOP_HEADERS = {'connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'proxy-connection', 'te', 'trailer', 'transfer-encoding', 'upgrade'}
 # Users' cookies stay ours, and the target is not our server
 webhook_request_dropped_headers = {*HOP_BY_HOP_HEADERS, 'host', 'cookie', 'content-length'}
@@ -402,9 +410,14 @@ def proxy_webook():
   """
   Sends qaboard.yaml's webhooks, and checks its links, for the web app. Query string: ?project=&commit=
   Body: the arguments of requests.request: method, url, params, data, json, headers, auth: {username, password}
+  Checking a link (GET or HEAD, no body) needs to see the project (login_required), sending anything else runs.act.
   """
   if refused := server_actions.refusal('webhooks'):
     return refused
+  project_id = request.args.get('project')
+  if not project_id:
+    # the project's integrations decide what the server calls
+    return jsonify({"error": "Which project's integrations? Add ?project= (and &commit=).", "reason": "project_required"}), 400
   data = request.get_json(silent=True)
   if not isinstance(data, dict) or not isinstance(data.get('url'), str) or not data['url']:
     return jsonify({"error": "Expected a JSON object with a url"}), 400
@@ -426,11 +439,21 @@ def proxy_webook():
       return jsonify({"error": "auth must be {username, password}"}), 400
     auth = HTTPBasicAuth(str(auth.get('username', '')), str(auth.get('password', '')))
 
-  allowed = webhook_allowed_hosts(request.args.get('project'), request.args.get('commit'))
+  link_check = method in LINK_CHECK_METHODS and data.get('data') is None and data.get('json') is None
+  if not link_check and (forbidden := require_project_access(None, project_id, 'runs.act')):
+    return forbidden
+  actor = g.get('actor')
+  user_id = getattr(getattr(actor, 'user', None), 'id', None) or (g.get('user') or {}).get('user_id')
+  subject = f"user:{user_id}" if user_id is not None else f"address:{request.remote_addr or 'unknown'}"
+  counter, cap, what = ('webhook_checks', LINK_CHECKS_PER_MINUTE, "link checks") if link_check else ('webhooks_sent', WEBHOOKS_SENT_PER_MINUTE, "webhooks")
+  if refused := limits.per_minute_refusal(counter, subject, cap, what):
+    return refused
+
+  allowed = webhook_allowed_hosts(project_id, request.args.get('commit'))
   # the integrations' hosts must also resolve to addresses projects' requests reach, where they connect too
   checks = outbound.policy(admin_webhook_hosts())
   url = data['url']
-  logger.info("Webhook: %s %s", method, url_for_logs(url), extra={"project": request.args.get('project')})
+  logger.info("Webhook: %s %s", method, url_for_logs(url), extra={"project": project_id})
   session = outbound.session(checks)
   for _ in range(5):
     if not is_webhook_allowed(url, allowed):

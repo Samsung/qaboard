@@ -29,7 +29,7 @@ from ..admins import is_admin
 from ..actor import unauthenticated
 from ..sign_in import sessions, identities
 from ..sign_in.accounts import finish as finish_sign_in, new_user_status
-from ..sign_in import email_verification, captcha
+from ..sign_in import email_verification, captcha, signup_limits
 from ..sign_in.email_verification import UNVERIFIED, discard_unconfirmed
 from ..sign_in.profiles import avatar_url, public as public_profile
 from .. import tokens as tokens_lib
@@ -112,9 +112,11 @@ def signup():
   """
   Local accounts (auth.local_signup). With auth.captcha, the form sends the widget's answer as `captcha`. With
   auth.signup_verify_email, the email is required, the account is `unverified` and we email a link to confirm it
-  (backend/sign_in/email_verification.py): it signs in once confirmed.
+  (backend/sign_in/email_verification.py): it signs in once confirmed. Passwords follow first_admin.password_problem.
+  Limits for servers open to sign-up (backend/sign_in/signup_limits.py): sign-ups per address and day, blocked email
+  domains, and new accounts per day, beyond which they wait for an admin.
   """
-  from ..first_admin import setup_open
+  from ..first_admin import setup_open, password_problem
   from ..audit import client_ip
   from ..notifications.mail import is_email
   if setup_open():
@@ -129,6 +131,8 @@ def signup():
   email = (request.form.get('email') or '').strip() or None
   if not user_name or not request.form.get('password'):
     return jsonify({"error": "Both user_name and password are required"}), 400
+  if problem := password_problem(request.form.get('password')):
+    return jsonify({"error": problem, "reason": "password_invalid", "field": "password"}), 400
   # service accounts are named like ci[bot] or group/repo/ci[bot] (backend/service_accounts.py)
   if any(c in user_name for c in '[]/'):
     return jsonify({"error": "User names can't have [, ] or /."}), 400
@@ -136,11 +140,22 @@ def signup():
     return jsonify({"error": "Enter your email: we send you a link to confirm it.", "reason": "email_required"}), 400
   if email and not is_email(email):
     return jsonify({"error": "This email doesn't look valid.", "reason": "email_invalid"}), 400
+  address = client_ip()
+  if refused := signup_limits.address_refusal(address):
+    # once per address and day, not each retry
+    if signup_limits.first_refusal_today('rate_limited', address):
+      audit('auth.signup_refused', 'user', None, user_name, meta={"reason": "rate_limited", "limit": setting('auth.signups_per_address_per_day')})
+      db_session.commit()
+    return refused
   # before looking at the name: bots don't learn which are taken
   try:
-    captcha.verify(request.form.get('captcha'), client_ip())
+    captcha.verify(request.form.get('captcha'), address)
   except captcha.CaptchaError as e:
     return jsonify({"error": e.message, "reason": e.reason}), 503 if e.reason == 'captcha_unavailable' else 400
+  if signup_limits.is_blocked(email):
+    audit('auth.signup_refused', 'user', None, user_name, meta={"reason": "email_blocked", "email": email})
+    db_session.commit()
+    return jsonify({"error": signup_limits.BLOCKED_MESSAGE, "reason": "email_blocked", "field": "email"}), 400
   # the names and emails of sign-ups that never confirmed them, once their link expired
   email_verification.release_stale(user_name, email)
   # "ALICE" next to "alice" would be confusing, and look like an admin from $QABOARD_ADMINS
@@ -168,6 +183,7 @@ def signup():
     if type(e).__name__ == "IntegrityError": # sqlalchemy.exc, e.g. the email is already used
       return jsonify({"error": "This user name or email is already used"}), 409
     return jsonify({"error": "Could not create the user"}), 500
+  signup_limits.count_address(address)
   audit('auth.signup', 'user', user.id, user.user_name, user=user, meta={"verify_email": True} if verify_email else None)
   if verify_email:
     email_verification.send(user)
@@ -614,7 +630,11 @@ def load_user(user_id):
   return db_session.get(User, user_id)
 
 
-def create_user(info):
+def create_user(info, sign_up: bool = True):
+  """
+  A new account, committed. `sign_up`: someone signs up or signs in for the first time, rather than an admin creating
+  it: counted by auth.signups_per_day, beyond which it waits for an admin (backend/sign_in/signup_limits.py).
+  """
   if not info["user_name"]:
     raise Exception("ERROR: cannot create a new user, missing user_name\n")
 
@@ -633,6 +653,8 @@ def create_user(info):
   )
   db_session.add(user)
   db_session.flush()
+  if sign_up:
+    signup_limits.hold(user, (info["login_type"] or 'local').lower())
   apply_profile(user, info)
   # the `qa` commands they ran before signing in, as this name, are theirs (backend/usage.py). Once they confirmed
   # their email for sign-ups that must: anyone can sign up with any free name
@@ -944,6 +966,11 @@ def auth_ldap(user_name, password):
       user = discard_unconfirmed(User.query.filter_by(user_name=user_name).one_or_none())
       if user:
         user = update_user(user, user_info)
+      elif signup_limits.is_blocked(user_info.get("email")):
+        # auth.blocked_email_domains: no new account. auth_post audits the failure.
+        user_info["login_success"] = False
+        user_info["error"] = signup_limits.DIRECTORY_BLOCKED_MESSAGE
+        return user_info
       else:
         user = create_user(user_info)
       user_info["id"] = user.id
@@ -1028,6 +1055,12 @@ def saml_auth():
               audit('auth.login_failed', 'user', user.id, user.user_name, meta={"reason": "account_exists", "login_type": "SAML"})
               db_session.commit()
               return redirect("/login?error=account_exists")
+            if user is None and signup_limits.is_blocked(user_info.get("email")):
+              # auth.blocked_email_domains: no new account
+              session.clear()
+              audit('auth.login_failed', 'user', None, user_info.get("user_name"), meta={"reason": "email_blocked", "login_type": "SAML", "email": user_info.get("email")})
+              db_session.commit()
+              return redirect("/login?error=not_allowed")
             if user:
               user = update_user(user, user_info)
             else:

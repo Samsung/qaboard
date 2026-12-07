@@ -153,6 +153,9 @@ write to. Runs that send their files to the server can't get around it.
 | `auth.captcha` | `QABOARD_CAPTCHA` | `off` | A captcha on the sign-up form: "off", "turnstile" (Cloudflare), "hcaptcha" or "recaptcha" (Google's v2 checkbox). Needs the site's keys below. |
 | `auth.captcha_site_key` | `QABOARD_CAPTCHA_SITE_KEY` | none | The captcha's site key (public: the sign-up page shows it). |
 | `auth.captcha_secret_key` | `QABOARD_CAPTCHA_SECRET_KEY` | none | The captcha's secret key, that QA-Board checks the answers with. Secret. |
+| `auth.signups_per_day` | `QABOARD_SIGNUPS_PER_DAY` | `0` accounts | The most new accounts per day (UTC) that get in without an admin, from local sign-up and first sign-ins with any sign-in method. Beyond, new accounts wait for an admin's approval. 0: no limit (see [limit sign-ups](/docs/backend-admin/sign-in#limit-sign-ups)). |
+| `auth.signups_per_address_per_day` | `QABOARD_SIGNUPS_PER_ADDRESS_PER_DAY` | `0` accounts | The most local sign-ups per client address and day (UTC). More are refused until the next day. 0: no limit. |
+| `auth.blocked_email_domains` | `QABOARD_BLOCKED_EMAIL_DOMAINS` | none | Emails at these domains, or their subdomains, can't sign up nor get an account from a sign-in method. Existing accounts aren't affected. |
 | `auth.provider_order` | `QABOARD_SIGN_IN_ORDER` | none | The order of the sign-in methods on the sign-in page, by id (e.g. sso, keycloak, ldap, local). Admin → Sign-in sets it with its arrows. Methods not listed come after, in their default order. |
 | `auth.sso_auto_redirect` | `QABOARD_SSO_AUTO_REDIRECT` | `false` | When signing in is required and there is a single single sign-on method, the sign-in page goes straight to it. `/login?local=1` still shows the password form. |
 | `auth.login_hint` | `QABOARD_LOGIN_HINT` | none | Shown in the sign-in dialog to users whose user name or password is wrong, e.g. "Use your Windows credentials." |

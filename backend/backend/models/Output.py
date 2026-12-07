@@ -387,6 +387,11 @@ class Output(Base):
       data['deleted_at'] = clock.utcnow().isoformat() + 'Z'
     self.data = data
     flag_modified(self, "data")
+    # what the run stores now, for its quotas: not what it was allowed to send before (backend/quotas.py)
+    from backend import quotas
+    from backend.database import db_session
+    in_bucket = data.get('storage_bucket') if self.storage_url else None
+    quotas.measured(db_session, self.id, left + (in_bucket if isinstance(in_bucket, int) and in_bucket > 0 else 0))
 
   def delete(self, soft=True, ignore=None, filter=None, dryrun=False):
     """

@@ -85,21 +85,21 @@ def test_admins_from_env(logged_in, monkeypatch, admins, directory):
 ])
 def test_local_accounts_cant_pass_for_env_admins(client, make_user, monkeypatch, user_name, email, admins):
   monkeypatch.setenv('QABOARD_ADMINS', admins)
-  response = client.post('/api/v1/user/signup/', data={"user_name": user_name, "password": "pw", "email": email})
+  response = client.post('/api/v1/user/signup/', data={"user_name": user_name, "password": "pw-secret", "email": email})
   if user_name.casefold() in admins:
     # sign-up refuses the names in QABOARD_ADMINS, whatever their case
     assert response.status_code == 409
-    make_user(user_name, password='pw', email=email)
+    make_user(user_name, password='pw-secret', email=email)
   else:
     assert response.status_code == 200
-  login(client, user_name, 'pw')
+  login(client, user_name, 'pw-secret')
   assert client.get('/api/v1/user/me/').get_json()["is_admin"] is False
   assert client.get('/api/v1/admin/overview').status_code == 403
 
 
 def test_user_names_are_unique_whatever_their_case(client, make_user):
   make_user('alice')
-  response = client.post('/api/v1/user/signup/', data={"user_name": "Alice", "password": "pw"})
+  response = client.post('/api/v1/user/signup/', data={"user_name": "Alice", "password": "pw-secret"})
   assert response.status_code == 409
 
 
@@ -554,6 +554,7 @@ def test_settings_list(admin):
     'tokens.default_lifetime_days', 'tokens.max_lifetime_days', 'tokens.cli_idle_expiry_days', 'tokens.ci_lifetime_minutes', 'oauth.refresh_idle_expiry_days', 'audit.retention_days',
     'auth.access_policy', 'auth.allowed_email_domains', 'auth.provider_order', 'auth.sso_auto_redirect',
     'auth.signup_verify_email', 'auth.captcha', 'auth.captcha_site_key', 'auth.captcha_secret_key',
+    'auth.signups_per_day', 'auth.signups_per_address_per_day', 'auth.blocked_email_domains',
     'sessions.idle_days', 'sessions.max_days', 'projects.default_visibility', 'projects.signed_in_role', 'projects.hide_from_outsiders', 'api.hide_integer_ids', 'users.directory',
     'storage.exports_root', 'storage.others_visible_to', 'jobs.failure_emails', 'jobs.failure_email_to',
     'jenkins.anonymous_jobs', 'analytics.enabled', 'notifications.rules',
@@ -706,7 +707,7 @@ def test_default_token_lifetime_takes_effect(admin, logged_in):
 
 def test_local_signup_setting_takes_effect(admin, make_client):
   admin.post('/api/v1/admin/settings', json={"auth.local_signup": False})
-  response = make_client().post('/api/v1/user/signup/', data={"user_name": "eve", "password": "pw"})
+  response = make_client().post('/api/v1/user/signup/', data={"user_name": "eve", "password": "pw-secret"})
   assert response.status_code == 403 and response.get_json()["reason"] == "signup_disabled"
   assert make_client().get('/api/v1/config').get_json()["local_signup"] is False
 

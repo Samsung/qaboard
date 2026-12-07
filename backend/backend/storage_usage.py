@@ -2,7 +2,9 @@
 How much storage runs use: per batch and per user who ran them, in the `storage_usage` table, so that users see
 their usage across projects, batches, commits, branches and folders without adding up millions of runs.
 
-- The size of a run is what `qa` measured when it ended: Output.data.storage (bytes). Deleted runs don't count.
+- The size of a run is what `qa` measured when it ended: Output.data.storage (bytes), but at least what the server let
+  it store, for runs that sent their files to the server (storage_received: RUN_SIZE). Deleted runs count what the
+  server measured they left (data.storage_left).
 - The table is kept up to date by the jobs worker (backend/jobs/worker.py): every few minutes, the batches of commits
   with new runs. Changes made through QA-Board (deletions, moves...) refresh their batches right away. A full rebuild
   (the "storage_usage" job) catches the rest, e.g. nightly.
@@ -63,21 +65,27 @@ SIZE = "CASE WHEN o.data->>'{key}' ~ '^[0-9]+(\\.[0-9]+)?$' THEN (o.data->>'{key
 RUN_USER = "coalesce(o.data->'submitted_by'->>'user_name', o.data->>'user', '')"
 # In a bucket the project connected itself: runs not moved there yet count with the size they said
 IN_OWN_BUCKET = "EXISTS (SELECT 1 FROM unnest(CAST(:own_buckets AS text[])) own WHERE starts_with(o.storage_url, own))"
+# What the server let the run store (storage_received, quotas.settle): the run counts for at least that much, whatever
+# size it says. Runs in their project's own bucket keep the size they said: the server measures that bucket
+# (data.storage_bucket), and overwritten files, counted again when received, would count in the server's storage.
+RECEIVED = "(r.server_bytes + r.bucket_bytes)"
+RUN_SIZE = ("CASE WHEN " + IN_OWN_BUCKET + " THEN coalesce(" + SIZE.format(key='storage') + ", " + RECEIVED + ")"
+            " ELSE greatest(" + SIZE.format(key='storage') + ", " + RECEIVED + ") END")
 AGGREGATE = """
   SELECT o.batch_id,
          """ + RUN_USER + """ AS user_name,
          count(*) FILTER (WHERE o.deleted IS NOT TRUE) AS nb_runs,
-         coalesce(sum(""" + SIZE.format(key='storage') + """) FILTER (WHERE o.deleted IS NOT TRUE), 0)::bigint AS bytes,
+         coalesce(sum(""" + RUN_SIZE + """) FILTER (WHERE o.deleted IS NOT TRUE), 0)::bigint AS bytes,
          count(*) FILTER (WHERE o.deleted IS TRUE) AS deleted_runs,
          coalesce(sum(""" + SIZE.format(key='storage_left') + """) FILTER (WHERE o.deleted IS TRUE), 0)::bigint AS deleted_bytes,
          count(*) FILTER (WHERE o.deleted IS TRUE AND (o.data->>'storage_left') IS NULL) AS deleted_unmeasured,
-         coalesce(sum(CASE WHEN """ + IN_OWN_BUCKET + """ THEN coalesce(""" + SIZE.format(key='storage_bucket') + """, """ + SIZE.format(key='storage') + """) END) FILTER (WHERE o.deleted IS NOT TRUE), 0)::bigint AS bucket_bytes,
+         coalesce(sum(CASE WHEN """ + IN_OWN_BUCKET + """ THEN coalesce(""" + SIZE.format(key='storage_bucket') + """, """ + SIZE.format(key='storage') + """, r.bucket_bytes) END) FILTER (WHERE o.deleted IS NOT TRUE), 0)::bigint AS bucket_bytes,
          coalesce(sum(CASE WHEN """ + IN_OWN_BUCKET + """ THEN """ + SIZE.format(key='storage_bucket') + """ END) FILTER (WHERE o.deleted IS TRUE), 0)::bigint AS deleted_bucket_bytes,
          max(o.created_date) AS last_run_at,
          min(o.output_dir_override) AS min_override,
          max(o.output_dir_override) AS max_override,
          bool_or(o.output_dir_override IS NULL) AS has_default_dirs
-  FROM outputs o
+  FROM outputs o LEFT JOIN storage_received r ON r.output_id = o.id
   WHERE {where}
   GROUP BY o.batch_id, """ + RUN_USER + """
 """
@@ -88,6 +96,8 @@ def _refresh(where: str, params: dict, delete_where: str):
   from .models import Batch
   from . import buckets, quotas
   own_buckets = [b.url for b in buckets.buckets() if quotas.is_own_bucket(b)]
+  # first: what ended runs were allowed to send is then counted with them, in this transaction
+  quotas.settle(where, params)
   rows = db_session.execute(text(AGGREGATE.format(where=where)), {**params, "own_buckets": own_buckets}).mappings().all()
   batch_ids = sorted({r['batch_id'] for r in rows})
   meta = {}
@@ -127,7 +137,6 @@ def _refresh(where: str, params: dict, delete_where: str):
         batch_label = EXCLUDED.batch_label, nb_runs = EXCLUDED.nb_runs, bytes = EXCLUDED.bytes, folder = EXCLUDED.folder,
         last_run_at = EXCLUDED.last_run_at, updated_at = EXCLUDED.updated_at
     """), values)
-  quotas.settle(where, params)
   db_session.commit()
   return len(values)
 

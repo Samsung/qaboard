@@ -7,7 +7,7 @@
 Also declared in the models, for databases created by the app.
 
 Revision ID: f3c5e7a9b1d4
-Revises: e8a0c2d4f6b8
+Revises: f1b3d5e7a9c2
 Create Date: 2026-12-07 10:00:00.000000
 """
 from alembic import op
@@ -17,7 +17,7 @@ from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
 revision = 'f3c5e7a9b1d4'
-down_revision = 'e8a0c2d4f6b8'
+down_revision = 'f1b3d5e7a9c2'
 branch_labels = None
 depends_on = None
 

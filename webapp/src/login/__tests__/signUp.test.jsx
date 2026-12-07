@@ -85,6 +85,48 @@ describe('sign-up', () => {
     expect(JSON.parse(init.body)).toEqual({ username: 'alice', password: 'pw' });
   });
 
+  it('says how long passwords must be, and checks it before sending', async () => {
+    const fetch = mockApi({
+      'GET /api/v1/auth/providers': options({ verify_email: false, captcha: null, min_password_length: 8 }),
+      'GET /api/v1/user/me/': anonymous_me,
+    });
+    render(LoginPage, '/login');
+    const form = await openSignUp();
+    expect(form.getByText('At least 8 characters.')).toBeInTheDocument();
+    fill(form, { 'User name': 'alice', Password: 'short' });
+    fireEvent.click(form.getByRole('button', { name: 'Create the account' }));
+    expect(await form.findByText('Passwords need at least 8 characters.')).toBeInTheDocument();
+    expect(fetch.mock.calls.some(([url]) => url === '/api/v1/user/signup/')).toBe(false);
+  });
+
+  it("shows the server's refusals next to their field", async () => {
+    mockApi({
+      'GET /api/v1/auth/providers': options({ verify_email: false, captcha: null }),
+      'GET /api/v1/user/me/': anonymous_me,
+      'POST /api/v1/user/signup/': () => [{ error: "This server doesn't accept new accounts with this email. Use another email, or ask an admin.", reason: 'email_blocked', field: 'email' }, 400],
+    });
+    render(LoginPage, '/login');
+    const form = await openSignUp();
+    fill(form, { 'User name': 'alice', Email: 'alice@blocked.example', Password: 'a long password' });
+    fireEvent.click(form.getByRole('button', { name: 'Create the account' }));
+    const message = await form.findByText(/doesn't accept new accounts with this email/);
+    // under the email field, not above the form
+    expect(message.closest('.bp6-form-group')).toContainElement(form.getByLabelText(/^Email/));
+  });
+
+  it('says when too many accounts were created from the same network', async () => {
+    mockApi({
+      'GET /api/v1/auth/providers': options({ verify_email: false, captcha: null }),
+      'GET /api/v1/user/me/': anonymous_me,
+      'POST /api/v1/user/signup/': () => [{ error: 'Too many accounts were created from your network today. Try again tomorrow, or ask an admin.', reason: 'rate_limited', retry_after: 3600 }, 429],
+    });
+    render(LoginPage, '/login');
+    const form = await openSignUp();
+    fill(form, { 'User name': 'alice', Password: 'a long password' });
+    fireEvent.click(form.getByRole('button', { name: 'Create the account' }));
+    expect(await form.findByRole('alert')).toHaveTextContent(/Too many accounts were created from your network today/);
+  });
+
   it('shows the captcha, sends its answer, and a new one after an error', async () => {
     let widgets = 0;
     window.turnstile = { render: vi.fn((element, { callback }) => { widgets += 1; callback(`answer-${widgets}`); }) };

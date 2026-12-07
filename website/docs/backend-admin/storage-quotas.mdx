@@ -60,6 +60,10 @@ The **Every limit** tab lists them all, and **Add…** adds any of these:
 ## What is counted
 - The size runs say when they end, what running runs have sent so far, and what deleted runs left on disk.
   [Hard-delete](/docs/backend-admin/storage#delete-the-runs-users-deleted-for-good) deleted runs to free that.
+- Runs that send their files to the server count for at least what the server accepted from them, whatever size they
+  say: a client can't lower its usage by reporting less. A file sent twice counts twice, until the run starts again
+  or some of its files are deleted. Runs in a bucket their project connected keep the size they say, until the
+  server measures the bucket.
 - Runs count for the account that sent them (their token's), not for the name they claim. Storage usage now shows
   runs the same way.
 - **Places**: your limits are about the storage the server provides: its disk, and the buckets you connected for a

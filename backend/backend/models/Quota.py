@@ -39,9 +39,8 @@ class StorageQuota(Base):
 
 class StorageAdmission(Base):
   """
-  What a run was allowed to send and storage_usage doesn't count yet: runs count there once they ended and said their
-  size. Kept by quotas.admit, removed when the run is counted (quotas.settle). Runs that never say their size
-  (crashed) keep theirs: an estimate of what they left.
+  What a running run was allowed to send and storage_usage doesn't count yet. Kept by quotas.admit; once the run
+  ended, it moves to storage_received (quotas.settle), in the transaction where storage_usage counts the run.
   """
   __tablename__ = 'storage_admissions'
 
@@ -53,6 +52,21 @@ class StorageAdmission(Base):
   updated_at = Column(DateTime, nullable=False, default=clock.utcnow)
 
   __table_args__ = (Index('ix_storage_admissions_project', 'project_id'), Index('ix_storage_admissions_user', 'user_name'))
+
+
+class StorageReceived(Base):
+  """
+  What the server let an ended run store, in bytes: what it was allowed to send (moved from storage_admissions by
+  quotas.settle), or what the server measured after it deleted some of the run's files (quotas.measured). A run counts
+  for at least this much, whatever size it says (Output.data.storage is the client's): storage_usage.AGGREGATE.
+  Not on the run's row: requests save Output.data whole, they would overwrite it with what they read before.
+  """
+  __tablename__ = 'storage_received'
+
+  output_id = Column(Integer, ForeignKey('outputs.id', ondelete='CASCADE'), primary_key=True)
+  server_bytes = Column(BigInteger, nullable=False, default=0, server_default='0')
+  bucket_bytes = Column(BigInteger, nullable=False, default=0, server_default='0')
+  updated_at = Column(DateTime, nullable=False, default=clock.utcnow)
 
 
 class QuotaRequest(Base):

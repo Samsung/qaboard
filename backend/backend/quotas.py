@@ -12,7 +12,9 @@ its own, a subject gets the most specific default: a row whose scope is a group 
 A file is admitted when every subject above it has room: the member, the user, the project, each group.
 
 Usage is storage_usage (ended runs, what deleted runs left) plus what running runs were allowed to send
-(storage_admissions): exact sizes, known before the first byte.
+(storage_admissions): exact sizes, known before the first byte. Once a run ended, what it was allowed to send moves to
+storage_received (settle), and storage_usage counts the run for at least that much, whatever size it says: its
+data.storage is the client's to write.
 - PUT /api/v1/output/<id>/files/<path>: the server's own storage (Content-Length, checked by save_file)
 - POST /api/v1/output/<id>/upload-plan: the project's bucket (the size is signed in the URL: the storage refuses another)
 - a commit's artifacts, the same two ways (api/commit_artifacts.py): refused over quota, but not counted (no size is
@@ -252,10 +254,10 @@ def flush(force: bool = False):
       # runs deleted meanwhile have nothing to count
       connection.execute(text("""
         INSERT INTO storage_admissions (output_id, project_id, user_name, server_bytes, bucket_bytes, updated_at)
-        SELECT :output_id, :project_id, :user_name, :server, :bucket, now() WHERE EXISTS (SELECT 1 FROM outputs WHERE id = :output_id)
+        SELECT :output_id, :project_id, :user_name, greatest(:server, 0), greatest(:bucket, 0), now() WHERE EXISTS (SELECT 1 FROM outputs WHERE id = :output_id)
         ON CONFLICT (output_id) DO UPDATE SET
-          server_bytes = storage_admissions.server_bytes + EXCLUDED.server_bytes,
-          bucket_bytes = storage_admissions.bucket_bytes + EXCLUDED.bucket_bytes, updated_at = now()"""), batch)
+          server_bytes = greatest(storage_admissions.server_bytes + :server, 0),
+          bucket_bytes = greatest(storage_admissions.bucket_bytes + :bucket, 0), updated_at = now()"""), batch)
   except Exception as e:
     logger.warning("Could not save what runs were allowed to send: %s", e)
     # this process still counts them; the others will at a later flush
@@ -268,13 +270,46 @@ def flush(force: bool = False):
 
 def settle(where: str, params: dict):
   """
-  With storage_usage counting the runs `where` selects (on outputs `o`), in its transaction: those that said their
-  size, or were deleted, don't count twice. Runs that never say their size keep what they sent as their estimate.
+  Before storage_usage counts the runs `where` selects (on outputs `o`), in its transaction: what the runs that ended
+  were allowed to send moves to storage_received, where storage_usage counts it with the run, as the least it stores
+  (also for runs that never say their size: killed). Deleted runs count what the server measured they left
+  (data.storage_left): what they were allowed to send doesn't count anymore.
   """
   from .database import db_session
   db_session.execute(text(f"""
     DELETE FROM storage_admissions a USING outputs o
-    WHERE a.output_id = o.id AND ({where}) AND (o.deleted IS TRUE OR (o.is_pending IS NOT TRUE AND (o.data->>'storage') IS NOT NULL))"""), params)
+    WHERE a.output_id = o.id AND ({where}) AND o.deleted IS TRUE"""), params)
+  # In one statement: what a process adds meanwhile to a row is moved with it (the DELETE returns the row it deleted)
+  db_session.execute(text(f"""
+    WITH ended AS (
+      DELETE FROM storage_admissions a USING outputs o
+      WHERE a.output_id = o.id AND ({where}) AND o.is_pending IS NOT TRUE
+      RETURNING a.output_id, a.server_bytes, a.bucket_bytes)
+    INSERT INTO storage_received (output_id, server_bytes, bucket_bytes, updated_at)
+    SELECT output_id, server_bytes, bucket_bytes, now() FROM ended
+    ON CONFLICT (output_id) DO UPDATE SET
+      server_bytes = storage_received.server_bytes + EXCLUDED.server_bytes,
+      bucket_bytes = storage_received.bucket_bytes + EXCLUDED.bucket_bytes, updated_at = now()"""), params)
+
+
+def measured(session, output_id: Optional[int], size: Optional[int]):
+  """
+  The server measured what a run stores now: after it deleted some or all of the run's files (Output.measure_left),
+  or emptied its folder for a new attempt (0). That replaces what the run was allowed to send before. In the caller's
+  transaction.
+  """
+  if output_id is None:
+    return
+  with _lock:
+    _pending.pop(output_id, None)
+  session.execute(text("DELETE FROM storage_admissions WHERE output_id = :id"), {"id": output_id})
+  if size and size > 0:
+    session.execute(text("""
+      INSERT INTO storage_received (output_id, server_bytes, bucket_bytes, updated_at) VALUES (:id, :size, 0, now())
+      ON CONFLICT (output_id) DO UPDATE SET server_bytes = EXCLUDED.server_bytes, bucket_bytes = 0, updated_at = now()"""),
+      {"id": output_id, "size": int(size)})
+  else:
+    session.execute(text("DELETE FROM storage_received WHERE output_id = :id"), {"id": output_id})
 
 
 # ==========================================
@@ -351,6 +386,11 @@ def refusal_message(scope: str, project_id: str, user_name: Optional[str], row: 
   return f"{what}: no room for {human(size)} more. To continue, {free}, or {ask}."
 
 
+def place_of(where: str, bucket=None) -> str:
+  """Where bytes count: only a bucket the project connected itself is its own place"""
+  return 'bucket' if where == 'bucket' and (bucket is None or is_own_bucket(bucket)) else 'server'
+
+
 def admit(project_id: str, user_name: Optional[str], size: int, where: str, bucket=None, output_id: Optional[int] = None) -> Optional[Refusal]:
   """
   None if `size` more bytes can be stored for a run of the project sent by `user_name`, else why not.
@@ -361,7 +401,7 @@ def admit(project_id: str, user_name: Optional[str], size: int, where: str, buck
   rows = quotas()
   if not rows:
     return None
-  place = 'bucket' if where == 'bucket' and (bucket is None or is_own_bucket(bucket)) else 'server'
+  place = place_of(where, bucket)
   size = max(0, int(size or 0))
   try:
     for scope, subject_id, row in checks(project_id, user_name, place, rows):
@@ -381,6 +421,17 @@ def admit(project_id: str, user_name: Optional[str], size: int, where: str, buck
     # quotas never break ingestion: a database hiccup admits
     logger.warning("Could not check the storage quotas of %s: %s: %s", project_id, type(e).__name__, e)
   return None
+
+
+def release(project_id: str, user_name: Optional[str], size: int, where: str, bucket=None, output_id: Optional[int] = None):
+  """A file admit() let in wasn't stored after all (its upload failed): it doesn't count. Never raises."""
+  if not quotas():
+    return
+  try:
+    _count(project_id, user_name or '', -max(0, int(size or 0)), place_of(where, bucket), output_id)
+    flush()
+  except Exception as e:
+    logger.warning("Could not release what a run of %s was allowed to send: %s: %s", project_id, type(e).__name__, e)
 
 
 # ==========================================

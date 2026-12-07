@@ -119,6 +119,12 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
 - **Personal namespaces are named after user names**, which public sign-in providers (GitHub, Google...) let people
   choose: the first to sign in as `acme` owns the namespace `acme` if no admin created it first. Servers with
   `namespaces.create: admins` should create their organizations' namespaces before opening sign-in. [S, behaviour]
+- **Sign-ups over `auth.signups_per_day` still create accounts** (`backend/sign_in/signup_limits.py`): they wait for
+  an admin, each with an access request that notifies the admins. A flood from many addresses (which
+  `auth.signups_per_address_per_day` and the captcha don't stop) fills Admin → Users and the admins' inboxes. Next: a
+  hard cap past the limit (e.g. twice it), one digest of held sign-ups instead of a notification each, and a way to
+  delete pending accounts in bulk. The limit by address applies to local sign-up only, not to first sign-ins with
+  GitHub or Google. [S, behaviour]
 
 ## Backend
 - Limits (`backend/limits.py`): new runs per project and day are counted when a run is created, before its commit:
@@ -708,8 +714,17 @@ Design and what isn't there: `docs/design/storage-quotas.md` §6. Known when it 
   the views and the requests, not the enforcement.
 - **Commits' artifacts aren't counted** (`quotas.admit` gets no run to attach their size to), only refused when the
   project is already full. Keeping a size per commit would fix it. [S]
-- **A crashed run's admission stays as its usage forever**, even if the files it sent were less (a refused PUT that
-  failed later is still counted): only deleting the run clears it. [S]
+- **Runs on the server's storage count at least what they were allowed to send** (`storage_received`, design §3):
+  a file sent twice (overwritten, or sent again after the connection dropped mid-file) counts twice until the run
+  starts again or some of its files are deleted. Measuring the run's folder when it ends would be exact, at the cost
+  of a walk of its files. [S]
+- **Runs in their project's own bucket count the size they say until the server measured the bucket**
+  (`data.storage_bucket`, after their files moved): a client can under-report for that time. The files the server
+  keeps for them count as what they say minus the bucket's. [S]
+- **What a process admitted is written at its next admission or usage read** (at most every 2 s): a process that
+  admits one file then gets no more requests keeps it to itself, and the usage refresh counts it later. [S]
+- **A run whose folder changed when it started again** (its project's new runs go to another storage location)
+  leaves its previous attempt's files in the old folder, uncounted: the server only empties the new one. [S]
 - **Storage usage now groups runs by the sender's account** (`storage_usage.RUN_USER`): runs sent with a shared CI
   token all belong to that account, where they used to show under the name `qa` claimed. Rows change at the next
   rebuild of `storage_usage`, not at the upgrade.

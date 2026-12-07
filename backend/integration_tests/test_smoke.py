@@ -3,10 +3,10 @@ from .conftest import login, bearer
 
 
 def test_signup_login_me(client):
-  response = client.post('/api/v1/user/signup/', data={"user_name": "alice", "password": "pw", "email": "a@example.com", "full_name": "Alice"})
+  response = client.post('/api/v1/user/signup/', data={"user_name": "alice", "password": "pw-secret", "email": "a@example.com", "full_name": "Alice"})
   assert response.status_code == 200, response.get_json()
   assert "password" not in response.get_json()
-  response = client.post('/api/v1/user/auth/', data={"username": "alice", "password": "pw"})
+  response = client.post('/api/v1/user/auth/', data={"username": "alice", "password": "pw-secret"})
   assert response.status_code == 200
   assert "data" not in response.get_json()
   me = client.get('/api/v1/user/me/').get_json()

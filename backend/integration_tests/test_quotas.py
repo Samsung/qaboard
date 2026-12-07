@@ -49,8 +49,10 @@ def project_quotas(client, project=PROJECT):
 
 def end_run(client, token, size):
   """The run ends and says its size; the jobs worker counts it"""
-  from backend import storage_usage
+  from backend import quotas, storage_usage
   assert ingest(client, headers=bearer(token), storage="upload", is_pending=False, data={"storage": size}).status_code == 200
+  # what this process admitted is written at most every 2 s: the jobs worker runs later
+  quotas.flush(force=True)
   storage_usage.refresh_range(0, storage_usage.max_batch_id() + 1)
 
 
@@ -112,6 +114,64 @@ def test_usage_counts_running_runs_then_what_they_say_when_they_end(team, s3):
   theirs = project_quotas(team['carol'])
   assert theirs["limits"]["server"]["limit"] == 100 * KB and theirs["members"] == [] and theirs["can_manage"] is False
   assert team['dave'].get('/api/v1/storage/quotas/project', query_string={"project": PROJECT}).status_code in (403, 404)
+
+
+def received(ref):
+  """What storage_received has for a run: what the server let it store"""
+  from backend.database import db_session
+  from sqlalchemy import text
+  db_session.remove()
+  output_id = ref if isinstance(ref, int) else db_session.execute(text("SELECT id FROM outputs WHERE public_id = :ref"), {"ref": ref}).scalar()
+  return db_session.execute(text("SELECT server_bytes + bucket_bytes FROM storage_received WHERE output_id = :id"), {"id": output_id}).scalar()
+
+
+def test_runs_count_at_least_what_the_server_received_whatever_size_they_say(team, s3):
+  from backend import storage_usage
+  from backend.database import db_session
+  from sqlalchemy import text
+  assert set_quota(team['root'], 'project', 100 * KB).status_code == 200
+  token = new_token(team['bob'])["token"]
+  run = start_run(team['bob'], token)
+  assert send(team['bob'], token, run["id"]).status_code == 200
+  assert send(team['bob'], token, run["id"], 'more.bin').status_code == 200
+  # an upload that fails stores nothing: it doesn't count
+  response = team['bob'].put(f'/api/v1/output/{run["id"]}/files/broken.bin', data=BIG, headers={**bearer(token), "X-Content-SHA256": "0" * 64})
+  assert response.status_code == 422, response.get_json()
+  assert project_quotas(team['alice'])["limits"]["server"]["used"] == 2 * len(BIG)
+
+  # the run says it stores nothing: it counts what it sent
+  end_run(team['bob'], token, 0)
+  assert db_session.execute(text("SELECT count(*) FROM storage_admissions")).scalar() == 0
+  assert received(run["id"]) == 2 * len(BIG)
+  report = project_quotas(team['alice'])
+  assert report["limits"]["server"]["used"] == 2 * len(BIG)
+  assert [(m["user_name"], m["server"]["used"]) for m in report["members"]] == [('bob', 2 * len(BIG))]
+  # saying it again, or a size that isn't one, doesn't lower it; the full rebuild and the refresh of a batch agree
+  assert ingest(team['bob'], headers=bearer(token), storage="upload", is_pending=False, data={"storage": "none", "storage_left": 0}).status_code == 200
+  storage_usage.refresh_batches([batch_id for (batch_id,) in db_session.execute(text("SELECT id FROM batches"))])
+  assert project_quotas(team['alice'])["limits"]["server"]["used"] == 2 * len(BIG)
+  storage_usage.refresh_range(0, storage_usage.max_batch_id() + 1)
+  assert project_quotas(team['alice'])["limits"]["server"]["used"] == 2 * len(BIG)
+  # nor can it say what the server measured a deleted run left
+  db_session.remove()
+  assert all('storage_left' not in data for (data,) in db_session.execute(text("SELECT data FROM outputs")))
+  # a run that says more than it sent counts what it says
+  end_run(team['bob'], token, 90 * KB)
+  assert project_quotas(team['alice'])["limits"]["server"]["used"] == 90 * KB
+
+  # the run starts again: its folder is emptied, what the previous attempt sent doesn't count anymore
+  start_run(team['bob'], token)
+  assert received(run["id"]) is None
+  assert send(team['bob'], token, run["id"]).status_code == 200
+  end_run(team['bob'], token, 0)
+  assert received(run["id"]) == len(BIG)
+  assert project_quotas(team['alice'])["limits"]["server"]["used"] == len(BIG)
+
+  # deleted, it counts what the server measured it left
+  assert team['alice'].delete(f'/api/v1/output/{run["id"]}', query_string={"soft": "true"}).status_code == 200
+  storage_usage.refresh_range(0, storage_usage.max_batch_id() + 1)
+  assert received(run["id"]) is None
+  assert project_quotas(team['alice'])["limits"]["server"]["used"] == 0
 
 
 def test_people_ask_for_more_and_owners_decide(team, s3):
