@@ -85,10 +85,11 @@ def test_who_manages_service_accounts(team, make_client):
   assert response.status_code == 403 and response.get_json()["reason"] == "not_admin"
   assert alice.get('/api/v1/service-accounts').status_code == 403
   account = create(alice, project=PROJECT, role='developer').get_json()
-  for client in (bob, dave):
-    assert client.get(f'/api/v1/service-accounts/{account["id"]}').status_code == 403
-    assert client.post(f'/api/v1/service-accounts/{account["id"]}/tokens', json={"name": "x", "scopes": ["read"]}).status_code == 403
-    assert client.delete(f'/api/v1/service-accounts/{account["id"]}').status_code == 403
+  # found by their sequential id, those who can't see the project are told what they're told for ids that don't exist
+  for client, status in ((bob, 403), (dave, 404)):
+    assert client.get(f'/api/v1/service-accounts/{account["id"]}').status_code == status
+    assert client.post(f'/api/v1/service-accounts/{account["id"]}/tokens', json={"name": "x", "scopes": ["read"]}).status_code == status
+    assert client.delete(f'/api/v1/service-accounts/{account["id"]}').status_code == status
   # admins manage every service account
   assert root.get(f'/api/v1/service-accounts/{account["id"]}').status_code == 200
   # tokens can't create service accounts, nor tokens

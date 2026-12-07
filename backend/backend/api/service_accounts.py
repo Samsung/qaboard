@@ -12,7 +12,7 @@ from ..access.grants import changed
 from ..access.grants import AccessError, clean_path
 from .. import service_accounts as accounts
 from .. import tokens as tokens_lib
-from .auth import authenticated, session_required
+from .auth import authenticated, session_required, hidden_refusal
 from .tokens import token_request
 from ..public_ids import resolves
 
@@ -50,6 +50,9 @@ def managed_account(account_id):
   # deleted accounts are disabled
   if user is None or user.status == 'disabled':
     return None, error("This service account doesn't exist.", 404)
+  # accounts are found by their sequential id: who can't see their project is answered like for ids that don't exist
+  if user.owner_type == 'project' and (hidden := hidden_refusal(user.owner_id, error("This service account doesn't exist.", 404))):
+    return None, hidden
   forbidden = may_manage(user.owner_type, user.owner_id)
   if forbidden:
     return None, forbidden

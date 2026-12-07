@@ -22,6 +22,19 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   still show on their own; reports that redirect to the app (exports' `0.qa.html`) show a link in the frame. Next,
   serve the storage from another registrable domain, with a sign-in handoff: [docs/design/user-content-host.md](design/user-content-host.md).
   [L, behaviour]
+- **What outsiders can still tell with `projects.hide_from_outsiders`** (`integration_tests/test_access_matrix.py` lists them):
+  paths under a private project's storage (`/s/...`, `/api/v1/files/authorize`, `/api/v1/files/run`) are refused
+  while other paths are open, so a path that names a project tells that it exists (and is private); and where
+  `projects.create` lets outsiders create the name, results sent to it can't be refused like a missing project. [S]
+- **Viewers write caches and records**: `POST /output/<id>/manifest` (lists the run's files again, saved as its
+  manifest, also with a token that only reads) and `POST /inputs/check-files` (marks inputs whose file is missing,
+  like thumbnails do) need `project.read` only. They save what is on the disk, not users' data, but a viewer can make
+  the server list folders and hide inputs of the project and the namespaces that share them. [S]
+- **Any signed-in user starts SSH session tasks**: `POST /api/v1/task/celery/<id>` (`api/tasks.py`, for WebCDE) needs a
+  login, not a project role, and `actions.ssh_sessions` is on by default. Admins who don't use WebCDE turn the action
+  off (Admin → Settings → Server actions); next, require a role or an admin. [S, behaviour]
+- **Existence of exports and storage jobs by id**: `POST /storage/exports/delete` answers differently for exports that
+  exist (not yours) and those that don't, and ids are sequential. [S]
 - **Anonymous results**: where `ingest.auth` is `off` or `warn` (the default is `token` since November 2026), anyone can send results to any project, and through
   the `qaboard_config` they send, add hosts to the integrations' allow-list or Jenkins jobs that anonymous `qa` may start.
   They can also replace existing runs, sent with a token or not: runs are found by what anyone can read about them

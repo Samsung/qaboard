@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import List, Optional
 from urllib.parse import quote
 
-from flask import request, jsonify, send_file, make_response
+from flask import request, jsonify, send_file, make_response, g
 
 from qaboard.api import dir_to_url
 
@@ -33,7 +33,7 @@ from ..input_collections import (
 )
 from ..access import can
 from ..access.policy import prefixes
-from .. import locations
+from .. import locations, projects
 from ..audit import audit
 from .. import input_files, input_previews
 from .auth import get_current_user, require_project_access, login_required, ingest_access
@@ -583,6 +583,14 @@ def put_input_preview(input_id):
   except CollectionError as e:
     return error_response(e)
   if not catalog.project_exists(project_id):
+    # refused like a project the caller can't see (projects.hide_from_outsiders), and not created like ingest_access would
+    actor = g.get('actor')
+    if actor is None or actor.user is None:
+      _, refused = ingest_access(project_id, require_token=True)
+      if refused:
+        return refused
+    elif projects.hides_projects() and not (check := projects.check_create(actor, project_id)).allowed:
+      return projects.refusal(check)
     return input_not_found(project_id)
   # a token that can send results to the project, always: no client from before tokens sends previews
   _, refused = ingest_access(project_id, require_token=True)

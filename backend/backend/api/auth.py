@@ -1050,6 +1050,8 @@ def auth_ldap(user_name, password):
 @app.route('/api/auth/saml20/login/', methods=['GET', 'POST'])
 def saml_auth():
     """ SAML Authentication """
+    if 'SAML_PATH' not in app.config:
+        return jsonify({"error": "This server doesn't sign people in with SAML.", "reason": "not_configured"}), 404
     req = prepare_flask_request(request)
     auth = init_saml_auth(req)
     errors = []

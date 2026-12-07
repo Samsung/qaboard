@@ -180,6 +180,9 @@ def request_project_access():
   project_id, error = project_param(body.get('project'))
   if error:
     return error
+  # a token restricted to other projects doesn't reach this one: it isn't told whether its user has a role there
+  if g.actor.token is not None and not g.actor.allows_project(project_id):
+    return jsonify({"error": f"This token can't access {project_id}.", "reason": "token_project"}), 403
   exists = project_exists(project_id)
   # projects.hide_from_outsiders: answered like a project that exists (nobody is told: it has no owners)
   if not exists and not hides_projects():
