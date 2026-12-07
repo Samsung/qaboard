@@ -63,6 +63,7 @@ const item_links = {
   encryption_generated: '/admin/settings?group=security',
   encryption_weak: '/admin/settings?group=security',
   encryption_rotate: '/admin/settings?group=security',
+  security_review: '/admin/security',
   // the "Get more from QA-Board" list (value_checklist, backend/api/admin.py). The others are server settings.
   email_notifications: '/admin/settings?group=email',
   git_hosts: '/admin/settings?group=git',

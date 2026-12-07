@@ -1,0 +1,142 @@
+---
+id: security
+title: Secure a server open to sign-up or the internet
+sidebar_label: Security review
+description: Review the settings that matter when people you don't know can reach your QA-Board server, and what to do at the proxy, the database and the backups.
+---
+
+QA-Board's defaults suit a team whose members trust each other: everyone signed in sees the projects, sends results
+and acts on runs, and the server helps projects by running work for them. Upgrades never change that. When people you
+don't know can reach your server, because anyone can sign up or because it's on the internet, **Admin → Security**
+shows which settings differ from what we recommend for such a server, and why each matters.
+
+These are recommendations, not requirements: a server for one team can keep its defaults. New servers already save
+safer values for a few of them when their first admin is created ([new servers](/docs/backend-admin/settings#new-servers)).
+
+## Review the settings
+1. Open **Admin → Security**. Each row is a setting: its value now, where that value comes from (the environment,
+   **Admin → Settings**, or the default), what we recommend for an exposed server, and why.
+2. Start with the rows marked **To review**, highest severity first. **High**: outsiders read or change what isn't
+   theirs, or run code on the server. **Medium**: they learn or abuse more than they should. **Low**: hardening.
+3. Click a setting's name to open it in **Admin → Settings**, with its description and every possible value.
+4. Or click **Apply** on the row, and confirm: the recommended value is saved as from **Admin → Settings**, and the
+   [audit log](/docs/backend-admin/audit-log) records it. Rows set by the server's environment say so
+   (**Set by QABOARD_...**): change them there, the environment wins. Rows without a single recommended value, such
+   as limits, and secrets have no **Apply**: set them in **Admin → Settings**.
+
+**Admin → Overview** counts the settings that differ, in its security checklist, and links here.
+
+Want a hand? QA-Board's maintainers would love to help you set up your server: see
+[getting help](/docs/backend-admin/support).
+
+## What is checked
+Each check names the setting, the value recommended for an exposed server, and why. The settings are described in
+[every setting](/docs/backend-admin/settings#every-setting).
+
+### Sign-in
+| Setting | Recommended | Why |
+|---|---|---|
+| `auth.require_sign_in` | on | Off, anyone who reaches the server reads the public projects, their runs and their files ([blocking anonymous users](/docs/backend-admin/user-management#blocking-anonymous-users)). |
+| `auth.access_policy` | `approval` or `domains`; `open` only with a captcha and confirmed emails | `open` gives an account to everyone a sign-in method accepts: with local sign-up, to anyone, scripts included. Providers anyone can join (GitHub, Google...) also give everyone an account ([who gets an account](/docs/backend-admin/sign-in#decide-who-gets-an-account)). |
+| `auth.captcha` | `turnstile`, `hcaptcha` or `recaptcha`, with its keys | Without one, scripts create accounts with the sign-up form. Not needed without local sign-up. |
+| `auth.signup_verify_email` | on, with an SMTP server and `QABOARD_URL` | Unconfirmed, sign-ups give any email, or none: one person creates as many accounts as they like ([local sign-up](/docs/backend-admin/sign-in#local-sign-up)). |
+
+### Projects and access
+| Setting | Recommended | Why |
+|---|---|---|
+| `projects.default_visibility` | `private` | `public` shows the projects whose owners didn't choose to anyone who opens the server, `internal` to every account: anyone, on a server open to sign-up. Owners can still open their own projects. |
+| `projects.signed_in_role` | `viewer` | `developer` lets every signed-in user send results to public and internal projects, and redo, stop, rename or delete their runs ([give projects owners, then tighten](/docs/backend-admin/project-access#give-projects-owners-then-tighten)). |
+| `projects.create` | `namespace-members` or `admins` | `anywhere` lets anyone who can send results create projects in any namespace, also in other teams'. |
+| `namespaces.create` | `admins` | `anyone` lets the first to ask claim a top-level name, e.g. your organization's. Create your organizations' namespaces before you open sign-up: personal namespaces still go to whoever signs in with that user name ([who creates projects](/docs/backend-admin/project-access#who-creates-projects)). |
+| `projects.hide_from_outsiders` | on | Off, refusals tell outsiders which projects exist, and name their owners. |
+| `users.directory` | `shared` | `everyone` lets any signed-in user list the server's users, and find an organization's people by their email domain ([servers shared by several organizations](/docs/backend-admin/project-access#servers-shared-by-several-organizations)). |
+| `api.hide_integer_ids` | on | Integer ids tell how many runs, users and projects the server has, and how fast they grow. Older `qa` are refused once it's on: upgrade them first. |
+| `inputs.shared_by` | `namespace` | `server` shares an input's metadata and runs with every project that names the same path. It can't change once the server has inputs: choose it when you set up the server ([who shares inputs](/docs/backend-admin/project-access#who-shares-inputs)). |
+| `storage.others_visible_to` | `members` (the default) | `signed_in` shows who stores what in a project to everyone who can see it. |
+
+### Results and limits
+| Setting | Recommended | Why |
+|---|---|---|
+| `ingest.auth` | `token` (the default) | Otherwise anyone who reaches the server sends results, without an account ([results sent by qa](/docs/backend-admin/user-management#results-sent-by-qa)). |
+| `jenkins.anonymous_jobs` | empty | Callers without a token start these Jenkins jobs with the server's credentials. |
+| `git.webhook_secret` | set, here or for each git host | Without it, anyone sends fake push events: they change projects' git data and make the server fetch repositories ([git hosts](/docs/backend-admin/git-hosts)). |
+| `limits.requests_per_minute`, `limits.runs_per_day`, `limits.runs_per_person_month`, `limits.runs_per_day_total`, `limits.projects_per_namespace` | a limit that suits your teams | Unlimited, one person, script or project slows the server down or fills the database and the storage ([limits](/docs/backend-admin/project-access#limits)). |
+
+### Server actions
+What the server does for projects runs something or reaches another system ([server actions](/docs/backend-admin/server-actions)).
+
+| Setting | Recommended | Why |
+|---|---|---|
+| `actions.restore_artifacts` | off | When a commit's artifacts are missing, the server checks out the project's repository at that commit and runs `qa save-artifacts` in it, with the server's account. Projects send their artifacts with `qa save-artifacts` from their CI, or set `recreate_artifacts` in *qaboard.yaml*. |
+| `actions.webhooks_private_networks` | off | Projects' *qaboard.yaml* choose where their webhooks go: on, whoever sends results makes the server call hosts on its own network ([private networks](/docs/backend-admin/server-actions#private-networks)). |
+| `actions.webhooks` | off, unless projects need webhooks | The server sends the HTTP requests of projects' integrations, to the hosts their qaboard.yaml list: whoever can create a project makes the server call the hosts they choose. |
+| `actions.ssh_sessions` | off | Any signed-in user starts tasks on the Celery workers that wait for an SSH connection. |
+| `actions.ci_jobs` | off | The server starts GitLab jobs, GitHub workflows and Jenkins builds with its own credentials. Off, projects still start the workflow that runs their batches with their own token. |
+
+To run batches and other work on the projects' own machines, rather than on the server, use
+[agents](/docs/backend-admin/agents).
+
+### Storage
+| Setting | Recommended | Why |
+|---|---|---|
+| `storage.shared_folders` | off | On, runs say which folder of the storage is theirs, and *qaboard.yaml* which folders a project owns: whoever sends results reads those folders, and deleting the run deletes them. Files no project claims are read without a project check. Off, runs send their files ([servers without a shared storage](/docs/backend-admin/uploads#no-shared-storage)). |
+| `storage.quota_mode` | `enforce` | `report` shows who is over their quota, but still takes their files. Set quotas first ([storage quotas](/docs/backend-admin/storage-quotas)). |
+| `storage.data_roots_required` | on, with `QABOARD_DATA_ROOTS` | Off, someone who takes over an admin's session adds a data folder wherever the server's account reads ([data folders](/docs/backend-admin/storage#data-folders)). Only the environment changes it. |
+| `web.proxy_verify_tls` | on | Off, the server doesn't check the certificates of the hosts it calls for images and webhooks. |
+
+### The server's environment {/* #the-servers-environment */}
+These only come from the backend's environment: change them where you deploy it.
+
+| Variable | Recommended | Why |
+|---|---|---|
+| `QABOARD_TUNING_RUNNER` | unset, `kubernetes` or `lsf` | With `local` or `celery`, batches started from the web app run the projects' code in the server's container: anyone who can send a project's artifacts or start its batches runs code with what the server reads ([runners](/docs/backend-admin/runners#security)). |
+| `QABOARD_SANDBOX_HTML` | on (unset) | Off, a run's HTML or SVG report runs its scripts as whoever opens it, admins included ([HTML reports](/docs/viewers#html-reports)). |
+| `QABOARD_URL` | `https://...` | Over plain HTTP, passwords, sessions and tokens cross the network readable, and session cookies aren't marked Secure. |
+| `QABOARD_METRICS` | off, or with `QABOARD_METRICS_TOKEN` | `/metrics`, on the backend's own port, tells request rates, projects' names and jobs to whoever reaches it ([who can read them](/docs/backend-admin/monitoring#who-can-read-them)). |
+| `QABOARD_YAML_VARIABLES` | unset, or variables without secrets | Projects' *qaboard.yaml* read these variables of the server's environment in their paths: whoever writes a project's *qaboard.yaml* can read their values back. |
+| `SENTRY_DSN` | a traces rate you chose (`SENTRY_TRACES_SAMPLE_RATE`, `0` for errors only), certificates checked | Errors and a share of the requests' traces go to Sentry, with URLs, database queries and user names. Tokens and cookies are filtered out ([Sentry](/docs/backend-admin/monitoring#sentry)). |
+
+## Internet-facing servers {/* #internet-facing-servers */}
+Beyond the settings, what to do around the server:
+
+- **Serve it over HTTPS only**, at your reverse proxy or ingress: TLS, a redirect from HTTP, and HSTS
+  (`Strict-Transport-Security`). Set `QABOARD_URL=https://...`. Behind your own proxy or a load balancer, set
+  `QABOARD_TRUSTED_PROXY_HOPS` so that the audit log and the limits see your users' addresses
+  ([HTTPS and reverse proxies](/docs/deploy#using-ssl--hosting-behind-a-reverse-proxy)).
+- **Change the default passwords** before the first deploy: the database (`QABOARD_DB_PASSWORD`, `password` by
+  default), RabbitMQ (`QABOARD_RABBITMQ_USER` and `QABOARD_RABBITMQ_PASSWORD`, `guest:guest`), pgAdmin
+  (`PGADMIN_DEFAULT_PASSWORD`). With Helm: `database.embedded.password` and `celery.rabbitmq.password`, or the
+  secret ([passwords and admin services](/docs/deploy#passwords-and-admin-services),
+  [database password](/docs/backend-admin/deployment#database-password)).
+- **Turn off the image server's admin endpoint**: *services/cantaloupe/cantaloupe.properties* sets
+  `endpoint.admin.enabled = true`, with a default user and secret. nginx only passes `/iiif/` to the image server,
+  but anything on its network reaches the endpoint: set `endpoint.admin.enabled = false` in your copy of the file.
+- **Keep the admin services off the internet**: pgAdmin, Flower, RabbitMQ and its management UI are only published
+  on the host itself (`127.0.0.1`) by the compose files; nginx serves Flower at `/flower/` to QA-Board's admins only.
+  Keep the backend's own port, which serves `/metrics`, inside your host or cluster. On Kubernetes, don't add
+  ingresses or load balancers for them.
+- **Back up offsite**, and test a restore: the database ([backups](/docs/backend-admin/deployment#backups)), the
+  folder of uploaded runs (`QABOARD_UPLOAD_ROOT`, [uploads](/docs/backend-admin/uploads)), and the key that encrypts
+  the secrets stored in the database, which backups don't include
+  ([back up the key](/docs/backend-admin/settings#back-up-the-key)).
+- **Schedule the cleanups** in **Admin → Storage**: **Delete old results** and **Hard-delete runs** (the runs users
+  deleted), so that the storage stays in check ([cleaning the storage](/docs/backend-admin/storage)). Delete old
+  audit events with `qaboard-admin purge-audit` from a scheduled job
+  ([audit log](/docs/backend-admin/audit-log#keep-it-for-as-long-as-you-need)).
+- **Read the known issues** and their mitigations in
+  [*SECURITY.md*](https://github.com/Samsung/qaboard/blob/master/SECURITY.md#known-issues).
+
+<Cards>
+  <Card title="Sign-in" to="/docs/backend-admin/sign-in">
+    Single sign-on, who gets an account, local sign-up with a captcha and confirmed emails.
+  </Card>
+  <Card title="Project access and roles" to="/docs/backend-admin/project-access">
+    Owners, private projects, servers shared by several organizations, limits.
+  </Card>
+  <Card title="Server actions" to="/docs/backend-admin/server-actions">
+    What the server does for projects, and how to turn it off.
+  </Card>
+  <Card title="Getting help" to="/docs/backend-admin/support">
+    Write to QA-Board's maintainers for help setting up your server.
+  </Card>
+</Cards>
