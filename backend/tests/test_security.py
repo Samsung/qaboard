@@ -1377,7 +1377,12 @@ def webhook_proxy(monkeypatch, tmp_path):
     return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (a, port or 0)) for a in integrations.addresses.get(host, ["93.184.215.14"])]
   monkeypatch.setattr(integrations.outbound, "resolve", resolve)
   integrations.sent = session.send
-  return integrations
+  # requests per person and minute, counted in this process (backend/limits.py)
+  from backend import hybrid_cache
+  monkeypatch.setattr(hybrid_cache, "redis_available", lambda: False)
+  integrations.limits.reset()
+  yield integrations
+  integrations.limits.reset()
 
 
 def proxy(integrations, dummy_app, body, project="group/repo", commit=None):
@@ -1446,7 +1451,6 @@ def test_webhook_proxy_calls_the_hosts_of_the_integrations(webhook_proxy, dummy_
   ("https://dash-camera.example.com.attacker.com/", "group/repo"),
   ("https://docs.example.com@attacker.com/", "group/repo"),
   ("file:///etc/passwd", "group/repo"),
-  ("https://docs.example.com/camera", None), # without the project, only the server's hosts
   ("https://docs.example.com/camera", "unknown"),
   ("https://branch.example.com", "group/repo"), # without the commit
 ])
@@ -1454,6 +1458,54 @@ def test_webhook_proxy_refuses_other_hosts(webhook_proxy, dummy_app, url, projec
   response, status = proxy(webhook_proxy, dummy_app, {"method": "POST", "url": url, "json": {}}, project=project)
   assert status == 403
   webhook_proxy.sent.assert_not_called()
+
+
+def test_webhook_proxy_needs_the_project_whose_integrations_it_calls(webhook_proxy, dummy_app):
+  for body in [{"method": "POST", "url": "http://jenkins.example.com/job/x/build"}, {"method": "HEAD", "url": "https://avatars.example.com/a.png"}]:
+    response, status = proxy(webhook_proxy, dummy_app, body, project=None)
+    assert status == 400 and response.get_json()["reason"] == "project_required"
+  webhook_proxy.sent.assert_not_called()
+
+
+def test_webhook_proxy_sends_for_the_projects_developers_and_checks_links_for_its_viewers(webhook_proxy, dummy_app, monkeypatch):
+  asked = []
+  def require_project_access(user_info, project_id, permission='runs.act'):
+    asked.append((project_id, permission))
+    from flask import jsonify
+    return jsonify({"error": "You need the developer role", "reason": "missing_role"}), 403
+  monkeypatch.setattr(webhook_proxy, "require_project_access", require_project_access)
+  url = "https://docs.example.com/camera"
+  # checking a link reads: login_required already checked the caller sees ?project=
+  for body in [{"url": url}, {"method": "HEAD", "url": url}, {"method": "get", "url": url, "params": {"a": 1}}]:
+    assert proxy(webhook_proxy, dummy_app, body)[1] == 200, body
+  assert asked == []
+  # anything else sends a request for the project
+  for body in [{"method": "POST", "url": url}, {"method": "DELETE", "url": url}, {"method": "GET", "url": url, "json": {"a": 1}}, {"method": "HEAD", "url": url, "data": "x"}]:
+    assert proxy(webhook_proxy, dummy_app, body)[1] == 403, body
+  assert asked == [("group/repo", "runs.act")] * 4
+  assert webhook_proxy.sent.call_count == 3
+
+
+def test_webhook_proxy_is_limited_per_person_and_minute(webhook_proxy, dummy_app, monkeypatch):
+  from flask import g
+  monkeypatch.setattr(webhook_proxy.limits, "_minute", lambda now=None: "2027-02-01T12:00")
+  url = "https://docs.example.com/camera"
+  def as_user(user_id, body):
+    with dummy_app.test_request_context("/api/v1/webhook/proxy/", method="POST", json=body, query_string={"project": "group/repo"}):
+      g.user = {"user_id": user_id}
+      result = webhook_proxy.proxy_webook()
+    return result if isinstance(result, tuple) else (result, result.status_code)
+  for _ in range(webhook_proxy.WEBHOOKS_SENT_PER_MINUTE):
+    assert as_user(1, {"method": "POST", "url": url})[1] == 200
+  response, status = as_user(1, {"method": "POST", "url": url})
+  assert status == 429 and response.get_json()["reason"] == "rate_limited" and response.headers["Retry-After"]
+  # links are counted apart, and so is everyone else
+  assert as_user(1, {"method": "HEAD", "url": url})[1] == 200
+  assert as_user(2, {"method": "POST", "url": url})[1] == 200
+  assert webhook_proxy.sent.call_count == webhook_proxy.WEBHOOKS_SENT_PER_MINUTE + 2
+  for _ in range(webhook_proxy.LINK_CHECKS_PER_MINUTE - 1):
+    as_user(1, {"method": "HEAD", "url": url})
+  assert as_user(1, {"method": "HEAD", "url": url})[1] == 429
 
 
 @pytest.mark.parametrize("private_networks", [True, False])

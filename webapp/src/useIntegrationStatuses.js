@@ -217,6 +217,11 @@ export function useIntegrationStatuses(context) {
         (url === null ? send(params.method, params.url, { background: true }) : http.post(url, params, { ...options, background: true }))
           .then(response => setStatus(key, { is_loaded: true, loading: false, error: null, statusText: null, data: response.data }, { merge: true }))
           .catch(error => {
+            // the server checks a person's links that often per minute: the link didn't fail, it waits for the next check
+            if (error.response?.status === 429 && error.response.data?.reason === 'rate_limited') {
+              setStatus(key, { loading: false }, { merge: true });
+              return;
+            }
             const statusText = error.response ? error.response.statusText : "Network Error";
             setStatus(key, {
               is_loaded: true,

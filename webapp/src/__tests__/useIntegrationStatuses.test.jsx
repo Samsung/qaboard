@@ -73,6 +73,21 @@ describe('Webhooks, links and GitLab CI jobs', () => {
     expect(checked.body).toEqual({ method: 'HEAD', url: 'https://docs.example.com/camera' });
   });
 
+  test('a link the server is too busy to check keeps its status', async () => {
+    const link = { text: 'Docs', href: 'https://docs.example.com/camera' };
+    const limited = () => new Response(JSON.stringify({ error: 'Too many requests', reason: 'rate_limited', retry_after: 30 }), { status: 429, statusText: 'TOO MANY REQUESTS', headers: { 'Content-Type': 'application/json' } });
+    const fetchMock = vi.fn().mockResolvedValueOnce(json({ ok: true })).mockImplementation(async () => limited());
+    vi.stubGlobal('fetch', fetchMock);
+    const { result } = renderHook(() => useIntegrationStatuses({ ...context, integrations: [link] }));
+    act(() => result.current.startUpdateIntegrationStatuses());
+    await waitFor(() => expect(result.current.integrationStatuses.Docs?.is_loaded).toBe(true));
+    act(() => result.current.startUpdateIntegrationStatuses());
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(result.current.integrationStatuses.Docs?.loading).toBe(false));
+    result.current.stopUpdateIntegrationStatuses();
+    expect(result.current.integrationStatuses.Docs).toMatchObject({ error: null, data: { ok: true } });
+  });
+
   test("links aren't checked through the server when its admins turned webhooks off", async () => {
     const link = { text: 'Docs', href: 'https://docs.example.com/camera' };
     const fetchMock = vi.fn().mockImplementation(async () => json({}));

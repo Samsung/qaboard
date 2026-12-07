@@ -197,7 +197,8 @@ the token in its `JENKINS_BUILD_TOKEN` environment variable, if it's set, and no
 one. *qaboard.yaml* is in your repository: when the token is a secret, keep it in `JENKINS_BUILD_TOKEN`.
 
 ## Call a webhook {/* #using-webhooks */}
-A `webhook` sends a request when people click, from QA-Board's server (users need to be logged in). Its options are
+A `webhook` sends a request when people click, from QA-Board's server: users need to be developers of the project,
+unless it is a `GET` without a body, like following a link. Each person sends at most 30 a minute. Its options are
 those of Python's [`requests`](https://requests.readthedocs.io/en/latest/api/#requests.request): `url`, `method`,
 `json` (or `data` for a form), `params`, `headers`, and `auth` with a `username` and a `password`. The server only
 calls [the hosts of the integrations](#adding-badges-and-external-links), and doesn't send users' cookies or pass

@@ -10,6 +10,8 @@ Limits admins set on what people and projects do (Admin → Settings → Project
 - limits.projects_per_namespace: projects of a namespace, sub-projects included. Checked when a project is created
   (projects.check_create), admins aside.
 
+Fixed limits, not settings: requests the server sends for people through the webhook proxy (api/integrations.py
+proxy_webook, per_minute_refusal).
 Storage has its own limits (backend/quotas.py). Requests per client are nginx's (services/nginx/conf.d/qaboard.conf).
 """
 import datetime
@@ -91,6 +93,21 @@ def request_refusal(actor, path: str, address):
   retry_after = max(1, 60 - now.second)
   response = jsonify({
     "error": f"Too many requests: this server answers {limit} per minute and per person. Try again in {retry_after} seconds.",
+    "reason": REASON, "limit": limit, "per": "minute", "retry_after": retry_after,
+  })
+  response.headers['Retry-After'] = str(retry_after)
+  return response, 429
+
+
+def per_minute_refusal(name: str, subject: str, limit: int, what: str):
+  """Counts one `name` for `subject`. None, or the 429 response when it is over `limit` this minute. `what`: "<n> <what> per minute"."""
+  now = datetime.datetime.now(datetime.timezone.utc)
+  if count(name, subject, now=now, per='minute') <= limit:
+    return None
+  from flask import jsonify
+  retry_after = max(1, 60 - now.second)
+  response = jsonify({
+    "error": f"Too many requests: this server sends at most {limit} {what} per minute and per person. Try again in {retry_after} seconds.",
     "reason": REASON, "limit": limit, "per": "minute", "retry_after": retry_after,
   })
   response.headers['Retry-After'] = str(retry_after)
