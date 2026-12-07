@@ -40,7 +40,7 @@ from ..submissions import submission_request, history_entry
 from ..artifacts import ArtifactsUnavailable, EXIT_TRAP, cd_lines, runner_unsupported
 from ..server_runner import server_runner, runs_in_server, refusal as runner_refusal, DOCS
 from ..runner_jobs import driver_without_storage
-from .. import tokens, agents, agent_dispatch, uploads
+from .. import tokens, agents, agent_dispatch, uploads, limits
 from ..audit import audit, capped, fingerprint, update_meta
 from ..notifications.batches import request_batch_notification, cancel_batch_notification
 from .auth import login_required, reads_only, require_project_access, is_authorized_user, forbidden_project
@@ -1293,6 +1293,9 @@ def start_tuning(hexsha):
 
     if forbidden := require_project_access(None, project_id):
         return forbidden
+    # its runs would be refused: the server's runs of the day, or the person's of the month (backend/limits.py)
+    if refused := limits.batch_refusal(getattr(g.get('actor'), 'user', None)):
+        return refused
     # We run as the logged-in user, ignoring data['user']
     try:
         user = safe_user_name(g.user['user_name'])

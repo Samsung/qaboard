@@ -511,6 +511,16 @@ DEFINITIONS = {
     0, int, env='QABOARD_LIMIT_RUNS_PER_DAY', minimum=0, label="New runs per project and day", group='access', unit='runs',
     docs="/docs/backend-admin/project-access#limits",
   ),
+  'limits.runs_per_person_month': Definition(
+    "The most new runs a person creates per month (UTC), all projects together, counted by the account that sends them. A project's service account counts for who created it. More are refused until the 1st of the next month; runs that exist are still updated. Admins aren't limited, and set another number for one person in Admin → Users. 0: no limit.",
+    0, int, env='QABOARD_LIMIT_RUNS_PER_PERSON_MONTH', minimum=0, label="New runs per person and month", group='access', unit='runs',
+    docs="/docs/backend-admin/project-access#limits",
+  ),
+  'limits.runs_per_day_total': Definition(
+    "The most new runs the whole server takes per day (UTC), all projects together: a circuit breaker. More are refused until the next day; runs that exist are still updated. Admins' runs aren't refused. 0: no limit.",
+    0, int, env='QABOARD_LIMIT_RUNS_PER_DAY_TOTAL', minimum=0, label="New runs per day, all projects", group='access', unit='runs',
+    docs="/docs/backend-admin/project-access#limits",
+  ),
   'limits.projects_per_namespace': Definition(
     "The most projects a namespace has, sub-projects included: beyond, only admins create projects in it. 0: no limit.",
     0, int, env='QABOARD_LIMIT_PROJECTS_PER_NAMESPACE', minimum=0, label="Projects per namespace", group='access', unit='projects',

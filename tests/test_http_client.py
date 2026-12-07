@@ -103,6 +103,16 @@ class TestRetries(RequestTestCase):
     request('http://qa', 'commit', token='t', retries=(1,))
     self.sleep.assert_called_once_with(7.0)
 
+  def test_limits_of_a_day_or_a_month_are_refusals(self):
+    # backend/limits.py: no more new runs this month. Not transient: callers say it rather than ask again later
+    body = {'error': 'alice created 500 new runs this month', 'reason': 'rate_limited', 'limit': 500, 'per': 'month', 'retry_after': 1728000}
+    sent = self.requests(answer(429, body, headers={'Retry-After': '1728000'}), answer(200, {}))
+    with self.assertRaises(ResultsError) as e:
+      request('http://qa', 'output/', method='POST', json={}, token='t', retries=http_client.FINAL_RETRY_DELAYS)
+    self.assertEqual((e.exception.reason, e.exception.retry_after, sent.call_count), ('rate_limited', 1728000.0, 1))
+    self.assertFalse(e.exception.is_transient)
+    self.sleep.assert_not_called()
+
   def test_doesnt_wait_too_long(self):
     sent = self.requests(answer(503, {'error': 'Maintenance'}, headers={'Retry-After': '3600'}), answer(200, {}))
     with self.assertRaises(ResultsError) as e:

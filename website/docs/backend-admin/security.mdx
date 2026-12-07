@@ -60,7 +60,7 @@ Each check names the setting, the value recommended for an exposed server, and w
 | `ingest.auth` | `token` (the default) | Otherwise anyone who reaches the server sends results, without an account ([results sent by qa](/docs/backend-admin/user-management#results-sent-by-qa)). |
 | `jenkins.anonymous_jobs` | empty | Callers without a token start these Jenkins jobs with the server's credentials. |
 | `git.webhook_secret` | set, here or for each git host | Without it, anyone sends fake push events: they change projects' git data and make the server fetch repositories ([git hosts](/docs/backend-admin/git-hosts)). |
-| `limits.requests_per_minute`, `limits.runs_per_day`, `limits.projects_per_namespace` | a limit that suits your teams | Unlimited, one person, script or project slows the server down or fills the database and the storage ([limits](/docs/backend-admin/project-access#limits)). |
+| `limits.requests_per_minute`, `limits.runs_per_day`, `limits.runs_per_person_month`, `limits.runs_per_day_total`, `limits.projects_per_namespace` | a limit that suits your teams | Unlimited, one person, script or project slows the server down or fills the database and the storage ([limits](/docs/backend-admin/project-access#limits)). |
 
 ### Server actions
 What the server does for projects runs something or reaches another system ([server actions](/docs/backend-admin/server-actions)).

@@ -1025,8 +1025,10 @@ def save_output(data):
     return jsonify({"error": "This run's files were sent to the server with a token: send it with a token too.", "reason": "ingest_token_required"}), 403
   # not saved yet: a new run of the input (input_projects counts them)
   is_new_output = getattr(output, "id", None) is None
-  # the most runs a project creates per day, when admins set one (backend/limits.py)
-  if is_new_output and (refused := limits.new_run_refusal(ci_commit.project_id)):
+  # the most runs the server, the person who sends it (verified: never data['user']) and the project create, when
+  # admins set them (backend/limits.py). Batch tokens are the person's who started the batch.
+  sender = getattr(g.get('actor'), 'user', None) if submitted_by else None
+  if is_new_output and (refused := limits.new_run_refusal(ci_commit.project_id, sender)):
     db_session.rollback()
     return refused
   if requested_public_id is not None and output.public_id != requested_public_id:
@@ -1144,6 +1146,10 @@ def save_output(data):
   # Only new runs: the updates of a run (pending, running, done) don't count again.
   if is_new_output:
     record_run_in_savepoint(db_session, test_input.id, ci_commit.project_id, new_output=True)
+    # counted for its person in this transaction, last: their counter's row stays locked until the commit
+    if refused := limits.count_new_run(sender):
+      db_session.rollback()
+      return refused
   db_session.commit()
   if input_metadata_changed or input_file_back:
     # the Inputs page's cached facets (input_catalog.facets_version). Other projects with the input: FACETS_TTL late.

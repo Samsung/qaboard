@@ -50,12 +50,15 @@ class FakeServer:
   - refuse_public_id: it refuses the public id the client sent (400 invalid_public_id), as for another run's
   - hide_integer_ids: a server with api.hide_integer_ids (backend/integer_ids.py): `id`s are public ids (input_preview
     too), and it refuses clients that don't say they read them (409 client_outdated), like older `qa`
+  - rate_limits: [body, ...]: the next requests that would create the run are refused like backend/limits.py does,
+    429 rate_limited with the body ({error, limit, per, retry_after}) and its Retry-After
   """
   def __init__(self, progress_status=200, output_status=200, output_error=None, port=0, uploads=True, file_errors=None, end_errors=None,
                local_changes_level=None, bucket_min_size=None, bucket_errors=None, plan_errors=None, bucket_max_size=None,
                part_min_size=None, part_size=4, part_page=2, parts_errors=None, input_preview=None, public_id='runpublicidqqqqq',
-               client_ids=True, known=False, refuse_public_id=False, hide_integer_ids=False):
+               client_ids=True, known=False, refuse_public_id=False, hide_integer_ids=False, rate_limits=None):
     self.public_id = public_id
+    self.rate_limits = list(rate_limits or [])
     # the run's, once it created it
     self.run_public_id = public_id if known else None
     self.previews = {}
@@ -82,9 +85,11 @@ class FakeServer:
       def log_message(self, *args):
         pass
 
-      def answer(self, status, body):
+      def answer(self, status, body, headers=None):
         payload = json.dumps(body).encode()
         self.send_response(status)
+        for name, value in (headers or {}).items():
+          self.send_header(name, value)
         self.send_header('Content-Type', 'application/json')
         self.send_header('Content-Length', str(len(payload)))
         self.end_headers()
@@ -111,6 +116,9 @@ class FakeServer:
             return self.answer(output_status, output_error or {'error': 'no'})
           if not body.get('is_pending') and server.end_errors:
             return self.answer(*server.end_errors.pop(0))
+          if server.run_public_id is None and server.rate_limits:
+            limited = {'reason': 'rate_limited', **server.rate_limits.pop(0)}
+            return self.answer(429, limited, {'Retry-After': str(limited['retry_after'])})
           if body.get('storage') == 'upload' and not uploads:
             return self.answer(400, {'error': "This server doesn't accept uploaded files.", 'reason': 'uploads_disabled'})
           sent_public_id = body.get('public_id') if client_ids and server.public_id else None
@@ -593,6 +601,45 @@ with qb.start_run(input="train/coco-mini") as run:
     self.assertEqual(result.returncode, 0, result.stderr)
     self.assertIn("doesn't exist yet", result.stderr)
     self.assertIn("Ask an owner of kitefin (bob)", result.stderr)
+
+  def test_a_limit_of_the_month_is_said_not_waited_for(self):
+    # backend/limits.py: the person created their runs of the month. Waiting days for Retry-After would hang the
+    # training's end: the run says why, keeps its files, and asks once more when it ends (FINAL_RETRY_DELAYS not used)
+    month = {'error': "alice created 500 new runs this month, the most this server allows per person: new runs are accepted again on January 1 (UTC). To get more, ask QA-Board's administrators.",
+             'limit': 500, 'per': 'month', 'retry_after': 20 * 24 * 3600, 'scope': 'person'}
+    server = self.server(rate_limits=[month] * 5)
+    started = time.monotonic()
+    result = self.python(server=server, QA_SYNC_INTERVAL='0.1', code="""
+import time
+import qaboard as qb
+with qb.start_run(input="train/coco-mini") as run:
+  for step in range(3):
+    run.log({"loss": 1.0})
+    time.sleep(0.3)
+""")
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertLess(time.monotonic() - started, 60)
+    self.assertEqual(result.stderr.count("500 new runs this month"), 1, result.stderr)
+    self.assertIn("ask QA-Board's administrators", result.stderr)
+    self.assertEqual(len(server.requests), 2)  # when it starts, when it ends
+    self.assertTrue((self.storage / 'kitefin/detector').is_dir())
+
+  def test_a_limit_of_the_minute_is_waited_for(self):
+    # limits.requests_per_minute: the run asks again a moment later, it isn't refused
+    minute = {'error': "Too many requests: this server answers 100 per minute and per person. Try again in 1 seconds.", 'limit': 100, 'per': 'minute', 'retry_after': 1}
+    server = self.server(rate_limits=[minute])
+    result = self.python(server=server, QA_SYNC_INTERVAL='0.1', code="""
+import time
+import qaboard as qb
+with qb.start_run(input="train/coco-mini") as run:
+  for step in range(5):
+    run.log({"loss": 1.0})
+    time.sleep(0.3)
+""")
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertNotIn("refused", result.stderr)
+    self.assertTrue(server.finished)
+    self.assertGreaterEqual(len(server.outputs()), 3)
 
   def test_a_server_that_comes_back_gets_everything(self):
     # nothing answers when the run starts; then the server is there

@@ -11,6 +11,7 @@ import { formatBytes } from "../storage/format";
 import { decideRequest, myQuotasQuery } from "./api";
 import { AskDialog, showError, showSuccess } from "./dialogs";
 import { QuotaMeter, percent, place_names } from "./Meter";
+import { RunsThisMonth } from "./RunsThisMonth";
 
 
 const limited = meter => meter && meter.limit !== null && meter.limit !== undefined;
@@ -94,11 +95,13 @@ export const MyQuotas = ({ project, storageUrl }) => {
     ? <Tag minimal intent={Intent.WARNING}>Asked</Tag>
     : <Button size="small" icon="envelope" text="Ask for more" aria-label={`Ask for more: ${about}`} onClick={() => setAsking({ target, about, meter, decides })}/>;
   if (meters.length === 0) return <>
+    <RunsThisMonth/>
     <NonIdealState icon="dashboard" title="No storage quota limits you"
       description={data.limited ? "The limits set on this server are about other projects or people." : "This server sets no limit on what projects and people store."}/>
     <MyRequests requests={data.requests}/>
   </>;
   return <>
+    <RunsThisMonth/>
     {data.mode === 'report' && <Callout compact icon="eye-open" style={{ marginBottom: 12 }}>
       This server only reports quotas for now: nothing is refused when one is full.
     </Callout>}

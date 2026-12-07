@@ -12,8 +12,9 @@ How qa talks to the QA-Board server: one request, tried again when it may work l
 - `retries`: how long to wait before each new try, e.g. (1, 4) for 3 tries. Only for what may work later
   (`ResultsError.is_transient`): network errors and timeouts, 408, 429, 500, 502, 503, 504, and the 520-524 of
   cloud load balancers. FINAL_RETRY_DELAYS (about 2 minutes) is for requests whose failure loses results. The server's
-  Retry-After is waited for, up to MAX_RETRY_AFTER. None by default: requests that aren't idempotent (appending to
-  a log at an offset, creating a run) decide themselves what to do when an answer is lost.
+  Retry-After is waited for, up to MAX_RETRY_AFTER: a 429 that asks for longer (the server's limits of a day or a
+  month, Reason.RATE_LIMITED) isn't transient, its message is for the sender now. None by default: requests that
+  aren't idempotent (appending to a log at an offset, creating a run) decide themselves what to do when an answer is lost.
 - Errors are `ResultsError`: `status` (None when the server didn't answer), `reason` (the server's reason code, for
   programs: qaboard/conventions.py `Reason`), `body` (its JSON answer), and a message for people.
 """
@@ -82,6 +83,9 @@ class ResultsError(Exception):
     """A network error, or a busy or restarting server: the same request may work later"""
     if self._transient is not None:
       return self._transient
+    if self.status == 429 and self.retry_after is not None and self.retry_after > MAX_RETRY_AFTER:
+      # a limit of the day or the month (Reason.RATE_LIMITED): we'd wait for hours, the sender should know now
+      return False
     return self.status is None or self.status in TRANSIENT_STATUSES
 
   @property
