@@ -175,13 +175,65 @@ The database is created with `QABOARD_DB_PASSWORD` from `.env` (default: `passwo
 2. Set `QABOARD_DB_PASSWORD=<new password>` in `.env`, and deploy: `deployments/deploy.py <env file> up`. The backend replicas connect with the new password; the backups too.
 3. Update the other clients: dashboards (e.g. Metabase) and `QABOARD_SEED_SOURCE` of a staging environment. The bundled pgAdmin gets the new password when its container is recreated: `deployments/deploy.py <env file> compose up -d --force-recreate pgadmin`.
 
+## Maintenance page {/* #maintenance-page */}
+While you work on the server (the database, the host...), turn on the maintenance page: every request gets it, users
+see why QA-Board is unavailable, and `qa` and other programs get an answer they understand instead of errors.
+
+```bash
+deployments/deploy.py ../qaboard-site/mysite/production.env maintenance on --message "Upgrading the database, back at 14:00 UTC"
+# ...stop the backend, work on the database...
+deployments/deploy.py ../qaboard-site/mysite/production.env maintenance off
+```
+
+- **Only the proxy (nginx) needs to run**: stop the other services meanwhile. `status` says whether the page is on.
+- **Browsers** get a page that says QA-Board is under maintenance, with your message. It checks every 10 seconds
+  whether QA-Board is back, and reloads by itself.
+- **Programs** get a `503` with `Retry-After: 30`, and
+  `{"error": "...", "reason": "maintenance", "retry_after": 30, "message": "<your message, or null>"}`.
+- **The health check too** (`/api/v1/health` through the proxy): load balancers and monitoring see the server is
+  unavailable. The containers' own health checks ask the backend directly, so deploys still work.
+- `--message` is optional; `maintenance on` again replaces it. The page and the message stay on when the proxy is
+  restarted or recreated, until `maintenance off`.
+
+<details>
+<summary>How it works, without deploy.py</summary>
+
+While a file named `on` exists in `/etc/qaboard/maintenance/` in the proxy's container (the `maintenance` volume of
+*docker-compose.yml*), nginx answers every request with the maintenance page. The message is `message.json` next to
+it: a JSON string, with its quotes.
+
+```bash
+docker compose --env-file ../qaboard-site/mysite/production.env exec proxy \
+  sh -c 'echo "\"Back at 14:00 UTC\"" > /etc/qaboard/maintenance/message.json && touch /etc/qaboard/maintenance/on'
+docker compose --env-file ../qaboard-site/mysite/production.env exec proxy rm -f /etc/qaboard/maintenance/on
+```
+
+Your site's nginx configuration replaces the default *qaboard.conf*? Add `include snippets/qaboard-errors.conf;` to
+its `server`, for the maintenance page and the error pages below.
+</details>
+
+With [the Helm chart](kubernetes.mdx#maintenance-page), set `maintenance.enabled` and `maintenance.message` instead.
+
+### When the backend doesn't answer
+When the proxy can't reach the backend (stopped, restarting, too slow to answer), clients get an answer from the
+proxy instead of nginx's *502 Bad Gateway* page, with the same status (`502`, or `504` for a timeout) and
+`Retry-After: 30`:
+- **Browsers** opening a page get one that says the server isn't answering, which reloads by itself when it's back.
+  The web app itself keeps loading (nginx serves its files): its requests get the answer below.
+- **Programs** (`qa`, the web app's requests) get `{"error": "...", "reason": "unavailable", "retry_after": 30}`.
+
+The backend's own errors are passed on as they are: e.g. its `503` when the database is down says so. Why the proxy
+couldn't reach the backend is in their logs: `deployments/deploy.py <env file> compose logs backend proxy`
+(Kubernetes: `kubectl logs` of their pods).
+
 ## Host maintenance
 Before upgrading the host (CPU, memory, storage, OS...):
 1. Pause your automatic deploys, if you have some.
 2. Check that the latest daily backup worked: list your backups directory.
 3. Stop the server and make a fresh backup:
    ```bash
-   # disconnect clients so that no one writes
+   # disconnect clients so that no one writes. While the host stays up, users see the maintenance page meanwhile:
+   # `maintenance on`, then stop every service but the proxy
    docker compose --env-file ../qaboard-site/mysite/production.env stop
    # the backup needs the database
    docker compose --env-file ../qaboard-site/mysite/production.env up -d db
@@ -193,7 +245,7 @@ Before upgrading the host (CPU, memory, storage, OS...):
    deployments/deploy.py ../qaboard-site/mysite/production.env up
    deployments/deploy.py ../qaboard-site/mysite/production.env status
    ```
-   Check that you can open the web application, that `status` shows all the containers running and the backends healthy, and that the logs look all right (see [Troubleshooting](troubleshooting.mdx)). Then resume the automatic deploys.
+   If you turned on the [maintenance page](#maintenance-page), turn it off: `maintenance off`. Check that you can open the web application, that `status` shows all the containers running and the backends healthy, and that the logs look all right (see [Troubleshooting](troubleshooting.mdx)). Then resume the automatic deploys.
 5. If something went wrong with the data, restore the backup: `restore-db before-upgrade.dump`.
 
 ## High availability: what you get, what you don't

@@ -220,6 +220,16 @@ proxy:
   podDisruptionBudget:
     minAvailable: 1
 
+# The maintenance page: nginx answers every request with it (503, JSON with reason "maintenance" for programs), e.g.
+# while you work on the database. A change applies within a minute or two, without restarting the proxy (its ConfigMap
+# is a mounted folder). While the database is down, skip the migrations Job, which needs it:
+#   helm upgrade <release> <chart> --reuse-values --no-hooks --set maintenance.enabled=true
+# See website/docs/backend-admin/deployment.mdx#maintenance-page
+maintenance:
+  enabled: false
+  # Shown on the page, and sent as "message" to programs, e.g. "Back at 14:00 UTC"
+  message: ""
+
 ingress:
   enabled: true
   className: ""

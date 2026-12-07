@@ -12,6 +12,7 @@ Usage (from anywhere: compose runs in the root of this repository):
     deployments/deploy.py ENV_FILE status
     deployments/deploy.py ENV_FILE restore-db [DUMP|latest]
     deployments/deploy.py ENV_FILE seed-db [--source URL] [--days N]   # recent data only, e.g. for staging
+    deployments/deploy.py ENV_FILE maintenance on [--message TEXT]|off   # the maintenance page, for every request
     deployments/deploy.py ENV_FILE compose ARGS...     # e.g. compose logs -f backend
 
 ENV_FILE describes an environment, e.g. ../qaboard-site/mysite/production.env. It's a docker compose env file
@@ -62,6 +63,9 @@ KEEP_IMAGES = 3  # versions kept locally for fast rollbacks
 DRAIN_SECONDS = 5  # after switching nginx to the new replicas, before stopping the old ones
 DRAIN_TIMEOUT = 60  # then at most this long, until the old replicas answered all the requests they received
 UWSGI_PORT = 3000  # the backend's uwsgi socket, where nginx sends the requests (backend/uwsgi.ini)
+# While it has a file named "on", nginx answers every request with the maintenance page, with message.json (a JSON
+# string) on it (services/nginx/snippets/qaboard-errors.conf). The "maintenance" volume of docker-compose.yml
+MAINTENANCE_DIR = "/etc/qaboard/maintenance"
 # Secrets that the compose files read with ${...}, kept in .env. `docker compose` reads .env by itself, but not when it's
 # given --env-file: we pass them on, unless the shell or ENV_FILE sets them.
 DOTENV_SECRETS = ["QABOARD_DB_PASSWORD", "QABOARD_RABBITMQ_USER", "QABOARD_RABBITMQ_PASSWORD", "FLOWER_BASIC_AUTH",
@@ -493,9 +497,29 @@ class Deployment:
         print(f"Project:  {self.project}")
         print(f"Current:  {self.state.get('current')}")
         print(f"Previous: {self.state.get('previous')}")
+        if self.containers("proxy", all_states=False):
+            on = self.compose("exec", "-T", "proxy", "test", "-e", f"{MAINTENANCE_DIR}/on", check=False, capture=True).returncode == 0
+            print(f"Maintenance page: {'ON, every request gets it (`maintenance off` turns it off)' if on else 'off'}")
         for h in self.state.get("history", [])[-5:]:
             print(f"  {h['date']}  {h['version']}  {h.get('by') or ''}  {h.get('pipeline') or ''}")
         self.compose("ps", "-a")
+
+    def maintenance(self, on: bool, message: Optional[str] = None) -> None:
+        """
+        Turns the maintenance page on or off: nginx answers every request with it (503), users and `qa` see why and
+        come back later. Only the proxy needs to run: stop the others meanwhile, e.g. to work on the database.
+        """
+        if not self.containers("proxy", all_states=False):
+            die("The proxy isn't running: start it first, e.g. `compose up -d --no-deps proxy`")
+        if on:
+            # the message first, so that the page shows it from the start
+            script = (f'mkdir -p {MAINTENANCE_DIR} && cd {MAINTENANCE_DIR} && rm -f message.json && '
+                      'if [ -n "$1" ]; then printf "%s\\n" "$1" > message.json; fi && touch on')
+            self.compose("exec", "-T", "proxy", "sh", "-c", script, "_", json.dumps(message) if message else "")
+            log("The maintenance page is on: every request gets it, until `maintenance off`")
+        else:
+            self.compose("exec", "-T", "proxy", "rm", "-f", f"{MAINTENANCE_DIR}/on", f"{MAINTENANCE_DIR}/message.json")
+            log("The maintenance page is off")
 
     def seed_db(self, source: Optional[str], days: Optional[int]) -> None:
         """Replaces the database with the recent data of another one (e.g. staging from production), see services/db/seed"""
@@ -546,6 +570,9 @@ def main() -> None:
     seed = sub.add_parser("seed-db", help="replace the database with recent data from another one (e.g. staging from production)")
     seed.add_argument("--source", help="postgresql://user:password@host:port/database (default: $QABOARD_SEED_SOURCE)")
     seed.add_argument("--days", type=int, help="keep the commits of the last N days (default: $QABOARD_SEED_DAYS or 30)")
+    maintenance = sub.add_parser("maintenance", help="turn the maintenance page on or off: nginx answers every request with it (503)")
+    maintenance.add_argument("state", choices=["on", "off"])
+    maintenance.add_argument("--message", help='shown on the page, and to `qa` and other programs, e.g. "Back at 14:00 UTC"')
     compose = sub.add_parser("compose", help="run docker compose for this environment and version")
     compose.add_argument("args", nargs=argparse.REMAINDER)
     args = parser.parse_args()
@@ -561,6 +588,10 @@ def main() -> None:
         deployment.seed_db(args.source, args.days)
     elif args.command == "restore-db":
         deployment.restore_db(args.dump)
+    elif args.command == "maintenance":
+        if args.message and args.state == "off":
+            parser.error("--message goes with `maintenance on`")
+        deployment.maintenance(args.state == "on", args.message)
     elif args.command == "compose":
         sys.exit(deployment.compose(*args.args, check=False).returncode)
 

@@ -53,6 +53,8 @@ volumes:
   # all builds still available for smooth upgrades
   frontend_builds: {}
   website_builds: {}
+  # The maintenance page's switch, kept when the proxy is recreated: `deployments/deploy.py <env file> maintenance on`
+  maintenance: {}
 
 configs:
   # pgAdmin's password for the database (services/pgadmin/servers.json): the database's, from .env.
@@ -284,6 +286,8 @@ services:
     - website_builds:/docs:ro
     # nginx serves /s/<path> from /var/qaboard/<path>
     - results:/var/qaboard/mnt/qaboard:ro
+    # While it has a file named "on", every request gets the maintenance page (services/nginx/snippets/qaboard-errors.conf)
+    - maintenance:/etc/qaboard/maintenance
     depends_on:
     - backend
     - cantaloupe

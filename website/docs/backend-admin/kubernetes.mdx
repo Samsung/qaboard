@@ -185,6 +185,25 @@ helm -n qaboard rollback qaboard   # to the previous revision
 - Read the [release notes](/release-notes) before upgrading, "Before you upgrade" first: settings to check and data to
   move before the migrations run.
 
+### Maintenance page {/* #maintenance-page */}
+While you work on the database, turn on the [maintenance page](deployment.mdx#maintenance-page): the proxy answers
+every request with it (a `503`, JSON with `"reason": "maintenance"` for `qa` and other programs), with your message.
+
+```bash
+# --no-hooks: the migrations Job needs the database
+helm upgrade qaboard oci://ghcr.io/samsung/charts/qaboard -n qaboard --reuse-values --no-hooks \
+     --set maintenance.enabled=true --set maintenance.message="Back at 14:00 UTC"
+# ...work on the database...
+helm upgrade qaboard oci://ghcr.io/samsung/charts/qaboard -n qaboard --reuse-values --no-hooks --set maintenance.enabled=false
+```
+
+- Use the chart's version you run (`--version`), or the change upgrades QA-Board too.
+- The proxy pods aren't restarted: the setting is a ConfigMap mounted as a folder, which kubelet updates within a
+  minute or two. The page is on once `kubectl -n qaboard exec deploy/qaboard-proxy -- ls /etc/qaboard/maintenance`
+  lists `on`.
+- The backend's probes ask it directly, not through the proxy: they keep working. A load balancer that checks
+  `/api/v1/health` through the proxy sees the server as unavailable.
+
 ### Start batches from the web app
 To let users start, redo and stop batches on the cluster, as themselves, list the namespaces where their runs
 execute:

@@ -7,7 +7,7 @@ site-specific: `docs/known-issues.md`; limits: `docs/warts.md` (Deployments, ser
 ```bash
 # Zero-downtime deploys, one env file per environment (compose files, project, replicas, QABOARD_IMAGE...)
 deployments/deploy.py deployments/production.env up [--version X] [--build] [--init]
-deployments/deploy.py <env file> status|rollback|restore-db|seed-db|compose ...
+deployments/deploy.py <env file> status|rollback|restore-db|seed-db|maintenance on/off|compose ...
 docker compose --env-file deployments/sirc/production.env ps
 ```
 - `production.env` is the generic single-host deployment (CI deploys it in its `docker` job); `example.yml` a site

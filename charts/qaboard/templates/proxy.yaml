@@ -19,6 +19,22 @@ metadata:
 data: {{- toYaml .Values.proxy.siteConfig | nindent 2 }}
 {{- end }}
 ---
+# The maintenance page (maintenance in values.yaml, services/nginx/snippets/qaboard-errors.conf). Not in the checksum
+# annotation below: kubelet updates the mounted folder, nginx checks it at each request, the pods keep running
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "qaboard.fullname" . }}-maintenance
+  labels: {{- include "qaboard.labels" . | nindent 4 }}
+data:
+  {{- if .Values.maintenance.enabled }}
+  "on": ""
+  {{- end }}
+  {{- with .Values.maintenance.message }}
+  # a JSON string: nginx writes it as it is in its answers
+  message.json: {{ toJson . | quote }}
+  {{- end }}
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -80,6 +96,8 @@ spec:
             {{- if .Values.proxy.siteConfig }}
             - {name: nginx-site, mountPath: /tmp/deployment/nginx/conf.d}
             {{- end }}
+            # a folder, not a subPath: kubelet updates it when the ConfigMap changes
+            - {name: maintenance, mountPath: /etc/qaboard/maintenance, readOnly: true}
             {{- if .Values.results.enabled }}
             # nginx serves /s/<path> from /var/qaboard/<path>
             - {name: qaboard-results, mountPath: {{ printf "/var/qaboard%s" (include "qaboard.resultsPath" .) | quote }}, readOnly: true}
@@ -99,6 +117,8 @@ spec:
         - name: nginx-site
           configMap: {name: {{ include "qaboard.fullname" . }}-nginx-site}
         {{- end }}
+        - name: maintenance
+          configMap: {name: {{ include "qaboard.fullname" . }}-maintenance}
         {{- if .Values.results.enabled }}
         {{- include "qaboard.resultsVolume" . | nindent 8 }}
         {{- end }}

@@ -2,6 +2,7 @@
 The nginx snippets that check tokens fail closed (services/nginx/snippets). Here rather than in backend/tests: CI runs
 those in the backend's image, which doesn't have the nginx configuration.
 """
+import json
 import re
 import unittest
 from pathlib import Path
@@ -171,6 +172,100 @@ class TestNginxSnippets(unittest.TestCase):
     self.assertIn("OBJECT_REDIRECT = '/__qaboard/object'", api)
     self.assertIn("'X-QABoard-Object-URL': url", api)
     self.assertIn("resolver $resolvers", (SNIPPETS.parent / "configure.sh").read_text())
+
+
+class TestNginxErrors(unittest.TestCase):
+  """nginx's own errors (the backend doesn't answer) and the maintenance page: snippets/qaboard-errors.conf"""
+  root = SNIPPETS.parent.parent.parent
+  confs = (SNIPPETS.parent / "conf.d" / "qaboard.conf", root / "charts" / "qaboard" / "files" / "qaboard.conf")
+
+  def test_servers_include_the_error_pages(self):
+    for conf in self.confs:
+      server = next(server_blocks(conf.read_text()))
+      self.assertIn("include snippets/qaboard-errors.conf;", server, conf)
+      # without the web app's files, the error page rather than an internal redirection cycle (500)
+      self.assertIn("try_files $uri $uri/index.html $uri.html /index.html =503;", server, conf)
+
+  def test_the_backends_own_errors_are_passed_on(self):
+    """Its 503s say why (read-only mode, the database down): nginx only replaces the errors it makes itself"""
+    for conf in self.confs:
+      text = conf.read_text()
+      api = text[text.index("location ^~ /api {"):text.index("\n  }", text.index("location ^~ /api {"))]
+      self.assertNotIn("intercept_errors", api, conf)
+    for snippet in ("qaboard-uploads-auth.conf", "qaboard-uploads-authorize.conf", "qaboard-errors.conf"):
+      self.assertNotIn("intercept_errors", re.sub(r"#[^\n]*", "", (SNIPPETS / snippet).read_text()), snippet)
+
+  def test_locations_with_their_own_error_pages_get_these_too(self):
+    """error_page in a location replaces the server's: the API's locations that set some add it again"""
+    page = "error_page 502 503 504 /__qaboard/errors/unavailable.$qaboard_error_type;"
+    self.assertIn(page, (SNIPPETS / "qaboard-errors.conf").read_text())
+    for snippet in ("qaboard-uploads-auth.conf", "qaboard-admins-only.conf"):
+      self.assertIn(page, (SNIPPETS / snippet).read_text(), snippet)
+    server = (SNIPPETS / "qaboard-files-server.conf").read_text()
+    refused = server[server.index("location @qaboard_upload_refused {"):]
+    refused = refused[:refused.index("\n}")]
+    self.assertIn(page, refused)
+    # A 500 of the upload itself, after the check said yes (e.g. nginx couldn't write the body), stays a 500: asking
+    # the check again would answer its 204, and the client would think the file was sent
+    uploads = (SNIPPETS / "qaboard-uploads-auth.conf").read_text()
+    self.assertIn("error_page 401 403 500 = @qaboard_upload_refused;", uploads)
+    self.assertIn("auth_request_set $qaboard_upload_check_status $upstream_status;", uploads)
+    self.assertIn("recursive_error_pages on;", uploads)
+    self.assertRegex(refused, r'if \(\$qaboard_upload_check_status ~ "\^2"\) \{\s*return 500;')
+
+  def test_programs_get_json_browsers_get_a_page(self):
+    text = (SNIPPETS.parent / "conf.d" / "qaboard-errors.conf").read_text()
+    rules = re.findall(r'^\s*"~(\*?)([^"]*)"\s+(\w+);', text, re.M)
+    self.assertTrue(rules)
+
+    def error_type(accept, uri):
+      for flags, regex, value in rules:
+        if re.search(regex, f"{accept}|{uri}", re.I if flags else 0):
+          return value
+      return "html"
+    self.assertEqual(error_type("*/*", "/api/v1/output/7/files/log.txt"), "json")
+    self.assertEqual(error_type("application/json, text/plain, */*", "/api/v1/commits?project=a"), "json")
+    self.assertEqual(error_type("", "/api"), "json")
+    self.assertEqual(error_type("*/*", "/webhook"), "json")
+    self.assertEqual(error_type("application/json, text/event-stream", "/mcp"), "json")
+    self.assertEqual(error_type("*/*", "/.well-known/oauth-authorization-server"), "json")
+    self.assertEqual(error_type("text/html,application/xhtml+xml,*/*;q=0.8", "/api/v1/user/auth/oidc/callback?code=1"), "html")
+    self.assertEqual(error_type("text/html", "/committish/a"), "html")
+    self.assertEqual(error_type("*/*", "/apis"), "html")
+
+  def test_the_json_answers(self):
+    """The shape `qa` and the web app read (reason unavailable or maintenance), whichever the server-side include writes"""
+    text = (SNIPPETS.parent / "errors" / "unavailable.json").read_text()
+    maintenance = re.search(r'<!--# if expr="\$qaboard_maintenance" -->(.*?)<!--# else -->', text, re.S).group(1)
+    unavailable = re.search(r'<!--# else -->(.*?)<!--# endif -->', text, re.S).group(1)
+    include = '<!--# include virtual="/__qaboard/errors/message.json" stub="null" -->'
+    self.assertIn(include, maintenance)
+    self.assertIn('<!--# block name="null" -->null<!--# endblock -->', text)
+    for message in ('null', '"Back at 14:00"\n'):
+      answer = json.loads(maintenance.replace(include, message))
+      self.assertEqual((answer["reason"], answer["retry_after"]), ("maintenance", 30))
+      self.assertEqual(answer["message"], None if message == 'null' else "Back at 14:00")
+    answer = json.loads(unavailable)
+    self.assertEqual((answer["reason"], answer["retry_after"]), ("unavailable", 30))
+    self.assertTrue(answer["error"])
+    snippet = (SNIPPETS / "qaboard-errors.conf").read_text()
+    self.assertIn("add_header Retry-After 30 always;", snippet)
+    self.assertIn("alias /etc/qaboard/maintenance/message.json;", snippet)
+
+  def test_the_maintenance_switch_is_where_the_tools_write_it(self):
+    snippet = (SNIPPETS / "qaboard-errors.conf").read_text()
+    self.assertIn("if (-f /etc/qaboard/maintenance/on) {", snippet)
+    # the error pages are internal redirects, which come through the check again
+    self.assertIn('if ($qaboard_maintenance_uri ~ "^on(?!/__qaboard/errors/)") {', snippet)
+    self.assertIn('MAINTENANCE_DIR = "/etc/qaboard/maintenance"', (self.root / "deployments" / "deploy.py").read_text())
+    self.assertIn("- maintenance:/etc/qaboard/maintenance\n", (self.root / "docker-compose.yml").read_text())
+    proxy = (self.root / "charts" / "qaboard" / "templates" / "proxy.yaml").read_text()
+    self.assertIn("{name: maintenance, mountPath: /etc/qaboard/maintenance, readOnly: true}", proxy)
+    self.assertIn('"on": ""', proxy)
+    self.assertIn("message.json: {{ toJson . | quote }}", proxy)
+    # a change doesn't restart the proxy: kubelet updates the mounted folder
+    checksum = re.search(r'checksum/nginx: ([^\n]*)', proxy).group(1)
+    self.assertNotIn("maintenance", checksum)
 
 
 if __name__ == '__main__':

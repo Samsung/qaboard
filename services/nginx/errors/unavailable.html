@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title><!--# if expr="$qaboard_maintenance" -->QA-Board is under maintenance<!--# else -->QA-Board is unavailable<!--# endif --></title>
+<link rel="icon" href="data:,">
+<!-- Without JavaScript: try again every 30 s -->
+<noscript><meta http-equiv="refresh" content="30"></noscript>
+<style>
+  :root {
+    color-scheme: light dark;
+    --background: #f6f7f9; --card: #ffffff; --text: #1c2127; --muted: #5f6b7c; --border: #dce0e5;
+    --accent: #2d72d2; --warning: #c87619; --code: #edeff2;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --background: #1c2127; --card: #252a31; --text: #f6f7f9; --muted: #abb3bf; --border: #404854;
+      --accent: #4c90f0; --warning: #ec9a3c; --code: #2f343c;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px;
+    background: var(--background); color: var(--text);
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  main {
+    max-width: 560px; width: 100%; padding: 32px; border-radius: 8px;
+    background: var(--card); border: 1px solid var(--border);
+  }
+  .brand { margin: 0 0 24px; font-weight: 600; letter-spacing: .02em; color: var(--accent); }
+  h1 { margin: 0 0 12px; font-size: 22px; line-height: 1.3; }
+  p { margin: 0 0 12px; }
+  .muted { color: var(--muted); }
+  #message { padding: 12px 16px; border-left: 3px solid var(--warning); background: var(--code); white-space: pre-wrap; }
+  .status { display: flex; align-items: center; gap: 8px; margin-top: 20px; font-size: 14px; color: var(--muted); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--warning); animation: pulse 2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .3; } }
+  @media (prefers-reduced-motion: reduce) { .dot { animation: none; } }
+  details { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border); font-size: 14px; color: var(--muted); }
+  summary { cursor: pointer; }
+  details p { margin: 8px 0 0; }
+  code { padding: 1px 4px; border-radius: 3px; background: var(--code); font-size: 13px; }
+  body:not(.maintenance) .maintenance, body.maintenance .unavailable { display: none; }
+</style>
+</head>
+<body class="<!--# if expr="$qaboard_maintenance" -->maintenance<!--# endif -->">
+<main>
+  <p class="brand">QA-Board</p>
+  <h1 class="unavailable">The server isn't answering</h1>
+  <h1 class="maintenance">QA-Board is under maintenance</h1>
+  <p class="unavailable">QA-Board's server can't answer right now. It usually comes back within a minute, e.g. after a restart or an upgrade.</p>
+  <p class="maintenance">An admin is working on the server: QA-Board is unavailable until they are done.</p>
+  <p id="message" hidden></p>
+  <p class="status"><span class="dot"></span><span>This page reloads by itself when QA-Board is back.</span></p>
+  <details>
+    <summary>For admins</summary>
+    <p class="unavailable">The proxy (nginx) couldn't reach the backend, or it didn't answer in time. The logs of the backend and of the proxy say why: <code>docker compose logs backend proxy</code>, or <code>kubectl logs</code> of their pods.</p>
+    <p class="maintenance">The maintenance page is on: every request gets it. To turn it off: <code>deployments/deploy.py &lt;env file&gt; maintenance off</code>, or <code>maintenance.enabled: false</code> in the Helm chart's values.</p>
+    <p>Request id: <code><!--# echo var="qaboard_request_id" default="" --></code></p>
+  </details>
+</main>
+<script>
+  // Asks the server's health check every 10 s: the maintenance's message, and a reload once it answers
+  (function () {
+    var message = document.getElementById('message');
+    var first = true;
+    function show(answer) {
+      var maintenance = !!answer && answer.reason === 'maintenance';
+      document.body.classList.toggle('maintenance', maintenance);
+      message.textContent = maintenance && typeof answer.message === 'string' ? answer.message : '';
+      message.hidden = !message.textContent;
+    }
+    function check() {
+      fetch('/api/v1/health', { cache: 'no-store', headers: { Accept: 'application/json' } })
+        .then(function (response) {
+          // Not at once: the error can be another service's (e.g. the web app's files not copied yet): no reload loop
+          if (response.ok && !first) {
+            window.location.reload();
+            return;
+          }
+          return response.json().then(show, function () {});
+        })
+        .catch(function () {})
+        .then(function () {
+          first = false;
+          window.setTimeout(check, 10000);
+        });
+    }
+    check();
+  })();
+</script>
+</body>
+</html>
