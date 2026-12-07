@@ -705,8 +705,17 @@ Design and what isn't there: `docs/design/storage-quotas.md` §6. Known when it 
   the views and the requests, not the enforcement.
 - **Commits' artifacts aren't counted** (`quotas.admit` gets no run to attach their size to), only refused when the
   project is already full. Keeping a size per commit would fix it. [S]
-- **A crashed run's admission stays as its usage forever**, even if the files it sent were less (a refused PUT that
-  failed later is still counted): only deleting the run clears it. [S]
+- **Runs on the server's storage count at least what they were allowed to send** (`storage_received`, design §3):
+  a file sent twice (overwritten, or sent again after the connection dropped mid-file) counts twice until the run
+  starts again or some of its files are deleted. Measuring the run's folder when it ends would be exact, at the cost
+  of a walk of its files. [S]
+- **Runs in their project's own bucket count the size they say until the server measured the bucket**
+  (`data.storage_bucket`, after their files moved): a client can under-report for that time. The files the server
+  keeps for them count as what they say minus the bucket's. [S]
+- **What a process admitted is written at its next admission or usage read** (at most every 2 s): a process that
+  admits one file then gets no more requests keeps it to itself, and the usage refresh counts it later. [S]
+- **A run whose folder changed when it started again** (its project's new runs go to another storage location)
+  leaves its previous attempt's files in the old folder, uncounted: the server only empties the new one. [S]
 - **Storage usage now groups runs by the sender's account** (`storage_usage.RUN_USER`): runs sent with a shared CI
   token all belong to that account, where they used to show under the name `qa` claimed. Rows change at the next
   rebuild of `storage_usage`, not at the upgrade.

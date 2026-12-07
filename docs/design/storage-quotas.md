@@ -52,9 +52,26 @@ size the run said).
 - `bucket` usage = `bucket_bytes + deleted_bucket_bytes`.
 - Runs in a bucket admins provide count as `server`: the operator pays for it.
 - **Running runs**: a run only says its size when it ends. Until then, what it was allowed to send is in
-  `storage_admissions` (one row per run, written by the processes that admit, at most every 2 s each). The usage
-  refresh deletes the row once the run is counted (`quotas.settle`, in the same transaction). Runs that never say
-  their size (killed) keep their row: it is our only estimate of what they left.
+  `storage_admissions` (one row per run, written by the processes that admit, at most every 2 s each).
+- **What a run says is a floor, not the count**: `data.storage` is the client's to write (and to lower later, by
+  updating the run). For runs whose files the server stores, the server knows better: once a run ended, the usage
+  refresh moves its admission row to `storage_received` (`quotas.settle`, one `DELETE ... RETURNING` into an upsert,
+  before the aggregate and in its transaction), and `storage_usage` counts the run as
+  `greatest(data.storage, storage_received)` (`storage_usage.RUN_SIZE`). Runs that never say their size (killed)
+  count what they sent. The full rebuild and the incremental refresh both go through `_refresh`: moving a row doesn't
+  change the total, so they agree.
+  - `storage_received` is a table, not a key of `outputs.data`: requests save `data` whole, from what they read
+    before, and would overwrite a key the jobs worker wrote meanwhile.
+  - **It is reset when the server measures**: a run that starts again (its folder is emptied: `clean_run_dir`) starts
+    from 0; deleting some or all of a run's files replaces it with what is left (`Output.measure_left` →
+    `quotas.measured`). Deleted runs count `data.storage_left` (a server-only key), as before.
+  - **It overcounts on purpose**: a file sent twice (overwritten, or sent again after a dropped connection) is
+    admitted twice and counted twice, until one of those resets. Uploads that fail on the server (`save_file`, a
+    bucket that refuses a relayed file) are released (`quotas.release`).
+  - **Runs in their project's own bucket** keep the size they say, or what they sent when they say none: the server
+    measures that bucket (`data.storage_bucket`) once their files moved, and counting overwritten files there would
+    charge the server's storage for the bucket's bytes. Shared-storage runs send nothing: what they say is all we know.
+  - Servers without any quota row admit without counting: their runs count what they say.
 - **Whose a run is**: the account that sent it when the server knows it (`data.submitted_by`), else the name it
   claims (`data.user`): `storage_usage.RUN_USER`. Admission knows the sender's account: counting by the claimed name
   would let people spend a colleague's quota. The Storage usage page and "delete my runs" use the same rule.
@@ -83,7 +100,8 @@ batch, it isn't a reservation system.
   `docs/warts.md`), and one upsert of what it admitted every 2 s while runs send files;
 - the first file after the caches expire: ~10 ms (9 queries);
 - the usage refresh the jobs worker already ran: one more `EXISTS` per run on the buckets' URLs, one `DELETE` on
-  `storage_admissions` (a row per running run), two more columns.
+  `storage_admissions` (a row per running run), two more columns, and a join on `storage_received` by its primary
+  key (a row per ended run that sent its files to the server, written once when it ended).
 
 ### Emails when a quota fills
 `backend/quota_alerts.py`, after each storage usage job: projects' quotas to their owners, people's to themselves,

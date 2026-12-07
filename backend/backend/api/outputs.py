@@ -48,7 +48,9 @@ logger = logging.getLogger(__name__)
 # - storage_bucket (bytes) and bucket_left are what we measured of the run's files in its project's bucket (backend/buckets.py)
 # - files_moved says the files the server kept while the run went on moved to its bucket (backend/bucket_moves.py)
 # - failed_reason says why the server ended a run that didn't say it ended (stuck, silent, its batch stopped)
-SERVER_KEYS = {'optimization_best', 'submitted_by', 'added_metrics', 'attempt', 'previous_attempts', 'uploads_files', 'heartbeat', 'silent_since', 'storage_bucket', 'storage_bucket_files', 'bucket_left', 'files_moved', 'failed_reason'}
+# - storage_left is what we measured a deleted run left (Output.measure_left): its usage
+# The run's own size, `storage`, is the client's: quotas count at least what the server let it store (backend/quotas.py)
+SERVER_KEYS = {'optimization_best', 'submitted_by', 'added_metrics', 'attempt', 'previous_attempts', 'uploads_files', 'heartbeat', 'silent_since', 'storage_bucket', 'storage_bucket_files', 'bucket_left', 'files_moved', 'failed_reason', 'storage_left'}
 # Metrics that only the run itself sets
 RUN_ONLY_METRICS = {'is_failed', 'compute_time'}
 # What scripts can say about themselves when they add metrics
@@ -574,12 +576,16 @@ def upload_output_file(output_id, path):
     return jsonify({"error": buckets.too_large_message(path, request.content_length, bucket.max_file_size), "reason": Reason.TOO_LARGE, "max_file_size": bucket.max_file_size}), 413
   # older `qa` send big files here, and we pass them on to the bucket: they count where they end up
   relayed = bucket is not None and buckets.goes_to_bucket(bucket, path, request.content_length)
-  if refusal := quotas.admit(project_id, (submitted_by or {}).get('user_name'), request.content_length, 'bucket' if relayed else 'server', bucket=bucket if relayed else None, output_id=output.id):
+  admitted = dict(project_id=project_id, user_name=(submitted_by or {}).get('user_name'), size=request.content_length,
+                  where='bucket' if relayed else 'server', bucket=bucket if relayed else None, output_id=output.id)
+  if refusal := quotas.admit(**admitted):
     return jsonify({"error": refusal.message, "reason": Reason.QUOTA_EXCEEDED, **refusal.details}), 507
   started = time.monotonic()
   try:
     size = uploads.save_file(Path(directory), path, request.stream, request.content_length, sha256=request.headers.get('X-Content-SHA256'), offset=offset)
   except uploads.UploadError as e:
+    # nothing was saved: the run counts for what it stores (storage_received)
+    quotas.release(**admitted)
     return jsonify({"error": str(e), "reason": e.reason, **e.details}), e.status
   # A client that doesn't know about buckets (older `qa`) sent us a file that belongs in the project's: we pass it on,
   # so that where files are never depends on who sent them. Recent clients send those straight there (plan_upload)
@@ -588,6 +594,7 @@ def upload_output_file(output_id, path):
     try:
       buckets.upload_file(bucket, buckets.key_of(output.storage_url, path), saved)
     except buckets.BucketError as e:
+      quotas.release(**admitted)
       return jsonify({"error": str(e), "reason": Reason.BUCKET_REFUSED}), e.status
     finally:
       try:
@@ -1054,6 +1061,8 @@ def save_output(data):
       # Not when `qa batch` only says the run is pending, nor for runs that continue (--keep-previous, resume=True)
       if starts:
         uploads.clean_run_dir(upload_dir, ci_commit.project_id)
+        # what it sent before is gone: its quotas count what this attempt sends
+        quotas.measured(db_session, getattr(output, 'id', None), 0)
       storage_url = bucket_url_for(ci_commit.project_id, upload_dir)
       if starts:
         clean_bucket_files(ci_commit.project_id, {output.storage_url, storage_url})
