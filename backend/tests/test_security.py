@@ -486,6 +486,9 @@ UNAUTHENTICATED_ENDPOINTS = {
   ("auth.py", "signup"), ("auth.py", "auth_post"), ("auth.py", "logout"), ("auth.py", "saml_auth"),
   # sign-ups confirm their email: the signed link is the credential; asking for it again needs the password
   ("auth.py", "verify_email"), ("auth.py", "resend_verification_email"),
+  # "Forgot your password?": asking answers the same for every account and emails only the account's owner; the
+  # signed link is the credential to check it and set the password (backend/sign_in/password_reset.py)
+  ("auth.py", "request_password_reset"), ("auth.py", "check_password_reset"), ("auth.py", "reset_password"),
   # the device flow of `qa auth login`: the CLI isn't logged-in yet, approving it needs a session (session_required)
   ("tokens.py", "device_code"), ("tokens.py", "device_token"),
   # CI jobs exchange their OIDC ID token for a token: the ID token is the credential, checked by backend/ci_trust.py

@@ -119,7 +119,9 @@ missing is the model around them:
   `identities.claims`, not top-level `users.data`). It's a password provider, like `local`.
 - **Local passwords**: kept for small installs and break-glass admins. Self-signup is **off by default as soon as
   another provider is enabled** (fixes squatting). Hashes move to scrypt (werkzeug's default) and are upgraded on login.
-  Email verification, password reset and MFA (TOTP, passkeys) are for the cloud milestone (M6): they need outbound email.
+  Email verification (`auth.signup_verify_email`) and password reset by email (`auth.password_reset`,
+  `backend/sign_in/password_reset.py`: signed links that work once, for an hour, no table) are done; MFA (TOTP,
+  passkeys) is for M6.
 
 ### 4.2 Identities and account linking
 - `user_identities(user_id, provider_id, subject, …)`, unique on (provider_id, subject). For OIDC the subject is

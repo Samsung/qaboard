@@ -2,7 +2,7 @@
 // password form (LDAP or local accounts). Everything that needs users to sign in comes here (see
 // components/authentication/login.jsx), and the server sends failed single sign-ons back with ?error=<code>&ref=<id>.
 // With auth.sso_auto_redirect the page goes straight to the only single sign-on, unless there is an error (no loops);
-// /login?local=1 shows the password form, for break-glass admins.
+// /login?local=1 shows the password form, for break-glass admins. Below it, "Forgot your password?" (ForgotPassword.jsx).
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnchorButton, Button, Callout, Card, Classes, FormGroup, Icon, InputGroup, Intent, Spinner } from "@blueprintjs/core";
@@ -20,6 +20,7 @@ import { SignInError } from "./SignInError";
 import { PendingAccount } from "./PendingAccount";
 import { ProviderLogo } from "./ProviderLogo";
 import { Captcha } from "./Captcha";
+import { ForgotPasswordForm, ForgotPasswordLink } from "./ForgotPassword";
 import { providersQuery, redirectProviders, safeNext, loginUrl, goTo, signIn, signUp, resendVerificationEmail } from "./api";
 
 
@@ -241,6 +242,14 @@ const Options = ({ next, local, error, user }) => {
   if (data.auto_redirect && buttons.length === 1 && !error && !user.reason)
     return <Redirecting provider={buttons[0]} next={next}/>;
 
+  if (mode === 'forgot-password')
+    return <Card>
+      <ForgotPasswordForm/>
+      <p style={{ margin: '16px 0 0', textAlign: 'center' }}>
+        <Button variant="minimal" intent={Intent.PRIMARY} size="small" icon="arrow-left" text="Back to sign in" onClick={() => setMode('sign-in')}/>
+      </p>
+    </Card>;
+
   if (mode === 'sign-up')
     return <Card>
       <SignUpForm signup={data.signup} onSignedIn={onSignedIn}/>
@@ -274,6 +283,7 @@ const Options = ({ next, local, error, user }) => {
     </div>}
     {buttons.length > 0 && data.password_form && <Or>or</Or>}
     {data.password_form && <PasswordForm primary={buttons.length === 0} onSignedIn={onSignedIn}/>}
+    {data.password_form && <ForgotPasswordLink offer={data.password_reset} onClick={() => setMode('forgot-password')}/>}
     {data.local_signup && !data.setup_required && <p style={{ margin: '16px 0 0', textAlign: 'center' }}>
       No account yet? <Button variant="minimal" intent={Intent.PRIMARY} size="small" text="Create one" onClick={() => setMode('sign-up')}/>
     </p>}

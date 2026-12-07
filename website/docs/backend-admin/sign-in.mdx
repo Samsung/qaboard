@@ -239,6 +239,29 @@ they should.
 
 Passwords chosen at sign-up need at least 8 characters, as everywhere else.
 
+## Forgotten passwords
+With **Forgot your password?** on the sign-in page, people with a local account choose a new password themselves:
+they type their user name or email, and get a link by email. `auth.password_reset` (`QABOARD_PASSWORD_RESET`, in
+**Admin → Sign-in**) is on by default when `QABOARD_LOGIN_TYPE` is `LOCAL`, QA-Board [sends emails](/docs/deploy#emails)
+and `QABOARD_URL` is set: links use it, never the address of the request. Turn it on yourself for the local accounts
+of a server with LDAP or single sign-on. Without emails, the sign-in page tells people to ask an admin, who
+[resets the password](/docs/backend-admin/user-management) in **Admin → Users**.
+
+- The page answers the same whether or not an account matches: nobody learns which accounts exist.
+- Local accounts with an email get the link, also those waiting for an admin. Accounts from LDAP, SAML or single
+  sign-on (or that removed their password from their sign-in methods) get an email saying they have no password in
+  QA-Board and how they sign in. Disabled accounts, accounts without an email, and sign-ups that didn't
+  [confirm their email](#local-sign-up) get nothing.
+- The link works once, for 1 hour. It also stops working when the password changes another way, or the account's
+  email changes. The new password follows the same rules as everywhere (8 characters at least).
+- Resetting signs the account out of every browser, and doesn't sign in: people sign in with the new password.
+  **Tokens keep working**, as when an admin resets a password: if the account leaked, revoke them in **Admin → Users**.
+- Limits: 30 requests per client address and day (beyond, *Too many requests*), 3 emails per account and day (beyond,
+  the same answer, without an email), and nginx's limit on [sign-in attempts](#rate-limits-and-proxies).
+
+The [audit log](/docs/backend-admin/audit-log) records *Asked for an email to reset a password* (on the account, by
+whoever asked, with their address) and *Reset their password with the link we emailed*.
+
 ## Limit sign-ups
 Servers open to sign-up, e.g. internet-facing ones with local sign-up or GitHub and Google sign-in, can cap how many
 accounts people create. These settings are in **Admin → Settings → Sign-in**, all off by default:
@@ -289,7 +312,7 @@ servers often accept them as anonymous binds.
 
 ## Rate limits and proxies
 QA-Board's nginx allows 30 sign-in attempts per minute per client, with bursts: sign-in, sign-up, `qa auth login`
-codes, the links that confirm emails and SSO redirects. Beyond, it answers 429. It counts by the address it sees: behind a load balancer or an
+codes, the links that confirm emails or reset passwords, and SSO redirects. Beyond, it answers 429. It counts by the address it sees: behind a load balancer or an
 ingress, that's the proxy's, so all users share the limit.
 
 The audit log records users' IPs. If there are proxies in front of QA-Board's nginx (a Kubernetes ingress, a load

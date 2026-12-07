@@ -396,6 +396,13 @@ DEFINITIONS = {
     label="Confirm the emails of sign-ups", group='sign_in', docs="/docs/backend-admin/sign-in#local-sign-up",
     default_text="On when an SMTP server is set (Email) and QABOARD_URL too: links in emails need it.",
   ),
+  'auth.password_reset': Definition(
+    "\"Forgot your password?\" on the sign-in page: local accounts get a link by email to choose a new password, that works once, for 1 hour. Needs an SMTP server and QABOARD_URL; without them, the sign-in page tells people to ask an admin.",
+    lambda: bool(setting('email.smtp_host') and os.environ.get('QABOARD_URL')) and login_type() == 'LOCAL', bool,
+    env='QABOARD_PASSWORD_RESET', parse_env=env_flag,
+    label="Forgotten passwords reset by email", group='sign_in', docs="/docs/backend-admin/sign-in#forgotten-passwords",
+    default_text="On when QABOARD_LOGIN_TYPE is LOCAL, an SMTP server is set (Email) and QABOARD_URL too: links in emails need it.",
+  ),
   'auth.captcha': Definition(
     "A captcha on the sign-up form: \"off\", \"turnstile\" (Cloudflare), \"hcaptcha\" or \"recaptcha\" (Google's v2 checkbox). Needs the site's keys below, from the provider.",
     'off', str, env='QABOARD_CAPTCHA', choices=('off', 'turnstile', 'hcaptcha', 'recaptcha'),

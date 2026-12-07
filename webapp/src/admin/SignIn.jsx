@@ -23,7 +23,7 @@ const match_labels = Object.fromEntries(match_users_options.map(option => [optio
 // The settings shown with the providers, in this order
 const sign_in_settings = [
   'auth.require_sign_in', 'auth.sso_auto_redirect', 'auth.local_signup',
-  'auth.signup_verify_email', 'auth.captcha', 'auth.captcha_site_key', 'auth.captcha_secret_key',
+  'auth.signup_verify_email', 'auth.password_reset', 'auth.captcha', 'auth.captcha_site_key', 'auth.captcha_secret_key',
   'auth.access_policy', 'auth.allowed_email_domains', 'notifications.rules',
   'sessions.idle_days', 'sessions.max_days',
 ];

@@ -10,7 +10,7 @@ from flask import request, jsonify, redirect, g, session
 from backend import app, db_session
 from ..settings import setting
 from ..audit import audit
-from ..sign_in import email_verification, captcha, providers as providers_lib, sessions, identities, oidc, profiles
+from ..sign_in import email_verification, captcha, providers as providers_lib, sessions, identities, oidc, profiles, password_reset
 from ..sign_in.oidc import SignInError
 from ..sign_in.accounts import finish as finish_sign_in, oidc_account, refresh_name
 from ..sign_in.access import request_access, serialize as serialize_request
@@ -38,9 +38,22 @@ def sign_in_providers():
     "signup": {"verify_email": email_verification.required(), "captcha": captcha.public(), "min_password_length": MIN_PASSWORD_LENGTH} if setting('auth.local_signup') else None,
     # a new server: the first account is the admin's, on the setup page
     "setup_required": setup_open(),
+    # "Forgot your password?": "email" (backend/sign_in/password_reset.py), "admin" (local accounts, no reset by email), null
+    "password_reset": password_reset_offer(options),
+    "min_password_length": MIN_PASSWORD_LENGTH,
     # go straight to the only single sign-on
     "auto_redirect": bool(setting('auth.sso_auto_redirect') and setting('auth.require_sign_in') and len(redirects) == 1 and request.args.get('local') not in ('1', 'true')),
   })
+
+
+def password_reset_offer(options):
+  """What the password form says to people who forgot their password"""
+  if not any(p.kind == 'password' for p in options):
+    return None
+  if password_reset.offered():
+    return "email"
+  # with LDAP, people's passwords are the directory's
+  return "admin" if any(p.type == 'local' for p in options) else None
 
 
 def callback_url(provider):

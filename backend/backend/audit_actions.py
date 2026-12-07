@@ -54,6 +54,9 @@ ACTIONS = {
   'auth.signup_refused': Action("Was refused signing up", 'sign_in'),
   'auth.email_verify': Action("Confirmed their email", 'sign_in'),
   'auth.email_verify_resend': Action("Asked for the link to confirm their email again", 'sign_in'),
+  # "Forgot your password?" (backend/sign_in/password_reset.py): anyone can ask for an account, its owner gets the email
+  'auth.password_reset_request': Action("Asked for an email to reset a password", 'sign_in'),
+  'auth.password_reset_complete': Action("Reset their password with the link we emailed", 'sign_in'),
   'session.revoke': Action("Signed out a session", 'sign_in'),
   'session.revoke_all': Action("Signed out all sessions", 'sign_in'),
   'identity.link': Action("Linked a sign-in identity", 'sign_in'),
@@ -231,6 +234,7 @@ NOT_AUDITED = {
   'webhooks.py:gitea_webhook': "git hosts' pushes: deleted branches' batches are audited as batch.delete",
   'webhooks.py:bitbucket_webhook': "git hosts' pushes: deleted branches' batches are audited as batch.delete",
   # POST, but they only read or compute
+  'auth.py:check_password_reset': "read-only: whether a link to reset a password still works, before people choose one",
   'tuning.py:check_tuning': "read-only: validates a batch before it starts",
   'tuning.py:groups': "read-only: lists the batches a project defines",
   'tuning.py:get_group': "read-only: one batch definition",

@@ -237,6 +237,77 @@ def resend_verification_email():
   return jsonify({"email": user.email})
 
 
+def password_reset_refusal():
+  """None, or why "Forgot your password?" isn't available (auth.password_reset, emails)"""
+  from ..sign_in import password_reset
+  if not password_reset.enabled():
+    return jsonify({"error": "This server doesn't reset passwords by email: ask a QA-Board admin for a new one.", "reason": "password_reset_disabled"}), 403
+  if password_reset.unavailable_reason():
+    logger.warning("Passwords can be reset by email, but %s", password_reset.unavailable_reason())
+    return jsonify({"error": "This server can't send emails right now: ask a QA-Board admin for a new password.", "reason": "password_reset_unavailable"}), 503
+  return None
+
+
+@app.route('/api/v1/user/auth/password-reset', methods=['POST'])
+def request_password_reset():
+  """
+  {login: user name or email}: "Forgot your password?" (backend/sign_in/password_reset.py). Local accounts that match
+  get a link by email. Always the same answer, whether or not an account matches: nobody learns which exist.
+  """
+  from ..sign_in import password_reset
+  from ..audit import client_ip
+  if refused := password_reset_refusal():
+    return refused
+  body = request.get_json(silent=True) or {}
+  login = body.get('login')
+  if not isinstance(login, str) or not login.strip():
+    return jsonify({"error": "Enter your user name or your email.", "reason": "login_required", "field": "login"}), 400
+  if refused := password_reset.address_refusal(client_ip()):
+    return refused
+  for user, sent in password_reset.request_reset(login):
+    # over the account's limit: audited once a day, not each request
+    if sent != 'rate_limited' or password_reset.first_refusal_today(user):
+      audit('auth.password_reset_request', 'user', user.id, user.user_name, meta={"sent": sent, "email": user.email})
+  db_session.commit()
+  return jsonify({"message": password_reset.SENT_MESSAGE})
+
+
+@app.route('/api/v1/user/auth/password-reset/check', methods=['POST'])
+def check_password_reset():
+  """{token}: whether the link we emailed still works, before people type a new password => {user_name}. Changes nothing."""
+  from ..sign_in import password_reset
+  if refused := password_reset_refusal():
+    return refused
+  body = request.get_json(silent=True) or {}
+  try:
+    user = password_reset.account_for(body.get('token'))
+  except password_reset.ResetError as e:
+    return jsonify({"error": e.message, "reason": e.reason}), 400
+  return jsonify({"user_name": user.user_name})
+
+
+@app.route('/api/v1/user/auth/password-reset/confirm', methods=['POST'])
+def reset_password():
+  """
+  {token, password}: the link we emailed sets a new password, and signs the account out of every browser.
+  Doesn't sign in, nor revoke tokens. => {user_name, signed_out}
+  """
+  from ..sign_in import password_reset
+  if refused := password_reset_refusal():
+    return refused
+  body = request.get_json(silent=True) or {}
+  try:
+    user, signed_out = password_reset.reset(body.get('token'), body.get('password'))
+  except password_reset.ResetError as e:
+    return jsonify({"error": e.message, "reason": e.reason}), 400
+  except ValueError as e:
+    return jsonify({"error": str(e), "reason": "password_invalid", "field": "password"}), 400
+  audit('auth.password_reset_complete', 'user', user.id, user.user_name, user=user, meta={"sessions_revoked": signed_out})
+  db_session.commit()
+  logger.info("Password reset by email: %s", user.user_name)
+  return jsonify({"user_name": user.user_name, "signed_out": signed_out})
+
+
 # What users see when they can't sign in. We don't say whether the user name exists.
 LOGIN_ERRORS = {
   "invalid-username": "Wrong user name or password.",

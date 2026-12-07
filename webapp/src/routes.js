@@ -26,6 +26,7 @@ const ConsentPage = page(() => import("./oauth/ConsentPage"));
 const LoginPage = page(() => import("./login/LoginPage"));
 const SetupPage = page(() => import("./login/SetupPage"));
 const VerifyEmailPage = page(() => import("./login/VerifyEmailPage"));
+const ResetPasswordPage = page(() => import("./login/ResetPasswordPage"));
 
 // The pages most clicks lead to are fetched ahead of time (App.jsx): the first click shows them at once
 export const preloadMainPages = () => Promise.all([CiCommitList.preload(), CiCommitResults.preload()]);
@@ -68,6 +69,7 @@ const app_pages = {
   login: LoginPage,
   setup: SetupPage,
   verify_email: VerifyEmailPage,
+  reset_password: ResetPasswordPage,
   explore: ExplorePage,
 };
 export const app_routes = Object.entries(app_paths).map(([name, path]) => ({ name, path, exact: true, main: app_pages[name] }));

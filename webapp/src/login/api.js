@@ -28,7 +28,7 @@ export const loginUrl = (next = `${window.location.pathname}${window.location.se
 
 
 // {providers: [{id, type, kind: "password"|"redirect", name, recommended, start_url}], password_form, local_signup, auto_redirect, setup_required,
-//  signup: {verify_email, captcha: {provider, site_key, script} | null}}
+//  signup: {verify_email, captcha: {provider, site_key, script} | null}, password_reset: "email"|"admin"|null, min_password_length}
 // `start_url` comes back to `next` once signed in. `local`: also the password form, for break-glass admins.
 export const providersQuery = ({ next = null, local = false } = {}) => queryOptions({
   queryKey: ['auth', 'providers', { next, local }],
@@ -38,7 +38,7 @@ export const providersQuery = ({ next = null, local = false } = {}) => queryOpti
       data = (await http.get('/api/v1/auth/providers', { params: { next: next ?? undefined, local: local ? 1 : undefined }, signal })).data;
     } catch (error) {
       // servers that predate single sign-on only have the password form
-      if (error?.response?.status === 404) return { providers: [], password_form: true, local_signup: false, signup: { verify_email: false, captcha: null }, auto_redirect: false };
+      if (error?.response?.status === 404) return { providers: [], password_form: true, local_signup: false, signup: { verify_email: false, captcha: null }, auto_redirect: false, password_reset: null, min_password_length: null };
       throw error;
     }
     return {
@@ -54,6 +54,9 @@ export const providersQuery = ({ next = null, local = false } = {}) => queryOpti
       auto_redirect: !!data?.auto_redirect,
       // a new server: its first account is the admin's, on /setup
       setup_required: !!data?.setup_required,
+      // "Forgot your password?": a link by email, ask an admin, or nothing (older servers, LDAP)
+      password_reset: ['email', 'admin'].includes(data?.password_reset) ? data.password_reset : null,
+      min_password_length: Number.isInteger(data?.min_password_length) ? data.min_password_length : null,
     };
   },
   staleTime: 60 * 1000,
@@ -102,6 +105,20 @@ export const resendVerificationEmail = async ({ username, password }) =>
 
 // The link we emailed: /verify-email?token=... => {user_name, status}
 export const verifyEmail = async token => (await http.post('/api/v1/user/verify-email', { token })).data;
+
+// "Forgot your password?" for local accounts (backend/sign_in/password_reset.py).
+// {login: user name or email} => {message}: the same whether or not an account matches
+export const requestPasswordReset = async login => (await http.post('/api/v1/user/auth/password-reset', { login })).data;
+
+// The link we emailed: /reset-password?token=... => {user_name} while it works
+export const checkPasswordReset = async token => (await http.post('/api/v1/user/auth/password-reset/check', { token })).data;
+
+// => {user_name, signed_out}: every browser of the account is signed out, this one too. Doesn't sign in.
+export const resetPassword = async (queryClient, { token, password }) => {
+  const { data } = await http.post('/api/v1/user/auth/password-reset/confirm', { token, password });
+  await queryClient.invalidateQueries({ queryKey: userQuery.queryKey });
+  return data;
+};
 
 export const signOut = async queryClient => {
   await http.post('/api/v1/user/logout/');

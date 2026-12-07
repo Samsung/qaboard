@@ -120,7 +120,9 @@ user name and password form for `LOCAL` and `LDAP`.
   curl -d "user_name=<user_name>&password=<password>&email=<user_email>&full_name=<user_full_name>" -X POST '<qaboard_url>/api/v1/user/signup/'
   ```
 
-**Forgotten passwords**: open the user in **Admin → Users** and **Reset password**. QA-Board generates a new one for
+**Forgotten passwords**: when QA-Board sends emails, people reset their own with **Forgot your password?** on the
+sign-in page (see [forgotten passwords](/docs/backend-admin/sign-in#forgotten-passwords)). Otherwise, or for accounts
+without an email, open the user in **Admin → Users** and **Reset password**. QA-Board generates a new one for
 you to give them, and signs them out of every browser; their tokens keep working (revoke them apart if the account
 leaked). Accounts from LDAP, SAML or single sign-on have no password in QA-Board: they change it where your company
 manages it.

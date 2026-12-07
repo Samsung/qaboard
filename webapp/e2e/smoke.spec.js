@@ -492,7 +492,7 @@ test.describe('user management pages', () => {
         { id: 'sso', type: 'oidc', kind: 'redirect', name: 'Company SSO', recommended: true, start_url: '/api/v1/auth/oidc/sso/start?next=%2Fsettings' },
         { id: 'local', type: 'local', kind: 'password', name: 'QA-Board account', recommended: false, start_url: null },
       ],
-      password_form: true, local_signup: false, auto_redirect: false,
+      password_form: true, local_signup: false, auto_redirect: false, password_reset: 'email', min_password_length: 8,
     } }));
     await page.goto('/settings');
     await expect(page).toHaveURL(/\/login\?next=%2Fsettings$/);
@@ -501,5 +501,8 @@ test.describe('user management pages', () => {
     await expect(form.getByRole('textbox', { name: 'User name' })).toBeVisible();
     await expect(form.getByLabel('Password', { exact: true })).toBeVisible();
     await expect(form.getByRole('button', { name: 'Sign in' })).toBeVisible();
+    // local accounts that forgot their password get a link by email
+    await page.getByRole('button', { name: 'Forgot your password?' }).click();
+    await expect(page.getByRole('form', { name: 'Reset your password' }).getByLabel('User name or email')).toBeVisible();
   });
 });
