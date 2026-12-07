@@ -297,10 +297,11 @@ def value_checklist() -> list:
        "Add your git hosts in Admin → Settings → Git hosts, and their webhooks: commits, branches and messages then show up as they're pushed, before runs arrive.")
 
   # servers many teams share: what each may do and store
-  capped = [key for key in ('limits.requests_per_minute', 'limits.runs_per_day', 'limits.projects_per_namespace') if settings_lib.setting(key)]
+  capped = [key for key in ('limits.requests_per_minute', 'limits.runs_per_day', 'limits.runs_per_person_month', 'limits.runs_per_day_total', 'limits.projects_per_namespace')
+            if settings_lib.setting(key)]
   item('limits', bool(capped),
        "Limits are set on what people and projects do" if capped else "Nothing limits requests, runs or projects",
-       "If teams that don't know each other share this server, set limits in Admin → Settings → Projects and access: requests per person and minute, new runs per project and day, projects per namespace.",
+       "If teams that don't know each other share this server, set limits in Admin → Settings → Projects and access: requests per person and minute, new runs per project and day, per person and month, projects per namespace.",
        f"Set: {', '.join(capped)}.")
   from .. import quotas as quotas_lib
   try:

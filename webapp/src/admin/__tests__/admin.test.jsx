@@ -672,4 +672,45 @@ describe('Local accounts', () => {
     expect(await screen.findByRole('heading', { name: 'Alice' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reset password' })).not.toBeInTheDocument();
   });
+
+  it('shows their runs this month, and sets them other limits', async () => {
+    const limits = {
+      limits: {
+        runs_per_person_month: { override: false, value: null, default: 1000, limit: 1000 },
+        requests_per_minute: { override: true, value: null, default: 600, limit: null },
+      },
+      runs: { period: '2026-12', limit: 1000, used: 850, resets_at: '2027-01-01T00:00:00Z', exempt: null, counted_for: null },
+    };
+    const fetch = mockApi({
+      'GET /api/v1/admin/users/2': { user: user(), tokens: [], audit: [] },
+      'GET /api/v1/admin/users/2/limits': limits,
+      'PUT /api/v1/admin/users/2/limits': limits,
+    });
+    renderAt('/admin/users/2', <UserDetail id="2" me={admin}/>);
+    const section = within(await screen.findByRole('region', { name: 'Limits' }));
+    expect(section.getByRole('meter', { name: 'Their new runs this month' })).toHaveAttribute('aria-valuetext', `850 of ${(1000).toLocaleString()}`);
+    expect(section.getByText('Nearly reached')).toBeInTheDocument();
+    // what is set: the server's for runs, no limit for requests
+    expect(section.getByRole('combobox', { name: 'New runs per month' })).toHaveValue('default');
+    expect(section.getByRole('combobox', { name: 'API requests per minute' })).toHaveValue('none');
+    const save = section.getByRole('button', { name: 'Save the limits' });
+    expect(save).toBeDisabled();
+    fireEvent.change(section.getByRole('combobox', { name: 'New runs per month' }), { target: { value: 'number' } });
+    const number = section.getByRole('textbox', { name: 'New runs per month: number' });
+    fireEvent.change(number, { target: { value: '0' } });
+    expect(save).toBeDisabled();
+    fireEvent.change(number, { target: { value: '5000' } });
+    fireEvent.click(save);
+    await waitFor(() => expect(calls(fetch, 'PUT', '/api/v1/admin/users/2/limits')).toHaveLength(1));
+    expect(JSON.parse(calls(fetch, 'PUT', '/api/v1/admin/users/2/limits')[0][1].body)).toEqual({ limits: { runs_per_person_month: 5000, requests_per_minute: null } });
+  });
+
+  it('says who isn\'t limited, and whose runs a service account counts for', async () => {
+    const limits = runs => ({ limits: { runs_per_person_month: { override: false, value: null, default: 1000, limit: 1000 }, requests_per_minute: { override: false, value: null, default: null, limit: null } }, runs });
+    mockApi({ 'GET /api/v1/admin/users/2': { user: user({ kind: 'service' }), tokens: [], audit: [] }, 'GET /api/v1/admin/users/2/limits': limits({ period: '2026-12', limit: 1000, used: 3, exempt: null, counted_for: 'bob' }) });
+    renderAt('/admin/users/2', <UserDetail id="2" me={admin}/>);
+    const section = within(await screen.findByRole('region', { name: 'Limits' }));
+    expect(section.getByText('bob')).toBeInTheDocument();
+    expect(section.queryByRole('meter')).not.toBeInTheDocument();
+  });
 });

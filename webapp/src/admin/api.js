@@ -54,6 +54,22 @@ export const updateUser = async (queryClient, id, changes) => {
   return data;
 };
 
+// What admins set for one person instead of the server's limits (backend/api/limits.py):
+// {limits: {runs_per_person_month: {override, value, default, limit}, requests_per_minute: {...}}, runs: {period, limit, used, resets_at, exempt, counted_for}}
+export const userLimitsQuery = id => queryOptions({
+  queryKey: ['admin', 'user', String(id), 'limits'],
+  queryFn: async ({ signal }) => (await http.get(`/api/v1/admin/users/${id}/limits`, { signal })).data ?? {},
+  enabled: !!id,
+  staleTime: 30 * 1000,
+});
+
+// `limits`: {name: a number, or null for no limit}; a name left out takes the server's setting
+export const setUserLimits = async (queryClient, id, limits) => {
+  const { data } = await http.put(`/api/v1/admin/users/${id}/limits`, { limits });
+  invalidateUsers(queryClient);
+  return data;
+};
+
 // Local accounts. {user_name, full_name, email, password?, is_admin} => {user, password: when the server generated it}
 export const createUser = async (queryClient, body) => {
   const { data } = await http.post('/api/v1/admin/users', body);

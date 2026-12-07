@@ -1345,7 +1345,9 @@ class ActiveRun:
       except ResultsError as e:
         with self._lock:
           self._changed = True
-        if e.reason or (e.status is not None and 400 <= e.status < 500 and e.status not in (408, 429)):
+        # a limit of a minute (429, Retry-After we wait for) passes: asked again later. The day's or the month's is a refusal
+        waits = e.status == 429 and e.is_transient
+        if (e.reason and not waits) or (e.status is not None and 400 <= e.status < 500 and e.status not in (408, 429)):
           # said once: when the run ends we ask again (access can be given meanwhile), quietly if nothing changed
           if self._refused != str(e):
             _say(f"WARNING: the server refused the run: {e}")

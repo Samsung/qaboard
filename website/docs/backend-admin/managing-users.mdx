@@ -231,6 +231,21 @@ The API: `GET/POST /api/v1/service-accounts` (`?project=group/repo` for a projec
 (`{provider: github|gitlab|other, issuer?, repository, ref?, environment?, conditions?}`), `DELETE
 /api/v1/service-accounts/<id>/ci-trust/<policy id>`.
 
+## Limits per person {/* #limits-per-person */}
+The server's [limits](/docs/backend-admin/project-access#limits) on new runs per person and month and on requests
+per person and minute apply to everyone. For one person, open **Admin → Users → the user → Limits** and choose, for
+each, the server's setting, **No limit**, or **Another number**: e.g. more runs for a team's heavy user, or a
+limit for one person while the server has none. The page shows their new runs this month against their limit.
+
+- A project's service account counts for the person who created it; set it a limit of its own here and it counts
+  apart. The instance's service accounts aren't limited unless you set them one.
+- Admins aren't limited, whatever is set.
+- Changes apply at once and are audited (*Changed a person's limits*, `user.limits`).
+
+The API: `GET` and `PUT /api/v1/admin/users/<id>/limits` with
+`{"limits": {"runs_per_person_month": 5000, "requests_per_minute": null}}` (`null`: no limit; a limit left out: the
+server's). People read theirs with `GET /api/v1/limits/me`.
+
 ## Results sent by qa
 `ingest.auth` (or `QABOARD_INGEST_AUTH`) decides who can send results:
 - `token` (the default): results must be sent with a token with the `ingest` scope, for the project: people run

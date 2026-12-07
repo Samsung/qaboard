@@ -57,6 +57,9 @@ class User(Base, UserMixin):
   # or ask (backend/access/refresh.py). `attempted_at` throttles those reads, even when they fail.
   groups_refreshed_at = Column(DateTime(), nullable=True)
   groups_refresh_attempted_at = Column(DateTime(), nullable=True)
+  # what admins set for this person instead of the server's limits (backend/limits.py PERSON_LIMITS), e.g.
+  # {"runs_per_person_month": 5000, "requests_per_minute": null}: a number, or null for no limit. Absent: the server's
+  limits = Column(JSONB(), nullable=False, default=dict, server_default='{}')
 
 
   def __repr__(self):

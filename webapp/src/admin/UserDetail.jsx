@@ -17,6 +17,7 @@ import { RequestMessage } from "./AccessRequests";
 import { adminUserQuery, usageUserQuery, updateUser, revokeUserTokens, revokeUserSessions, adminRevokeToken, resetPassword } from "./api";
 import { PasswordToGive } from "./CreateUserDialog";
 import { UsageCard } from "./UsageCard";
+import { UserLimits } from "./UserLimits";
 
 
 // The actions that need a confirmation
@@ -197,6 +198,8 @@ export const UserDetail = ({ id, me }) => {
     </HTMLTable>
 
     <UsageCard query={usageUserQuery(user.id)} note={<>What they did in the web app and with the CLI. Everyone's numbers are in <Link to="/admin/usage">Usage</Link>.</>}/>
+
+    <UserLimits id={user.id} user_name={user.user_name}/>
 
     <h4 className={Classes.HEADING}>Tokens</h4>
     {tokens.length === 0

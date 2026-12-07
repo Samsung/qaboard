@@ -150,8 +150,9 @@ def print_upload_refusal(r) -> bool:
 
 def print_limit_refusal(r) -> bool:
   """
-  The server takes no more new runs of the project today (its administrators' limit, backend/limits.py): says it
-  once, a batch would say it for each run. Returns whether it did. Nothing to fix here: not a failure of the CI.
+  The server takes no more new runs (its administrators' limits, backend/limits.py: of the project today, of the
+  person this month, of the server today): says it once, with whom to ask, a batch would say it for each run.
+  Returns whether it did. Nothing to fix here: not a failure of the CI.
   """
   if r.status_code != 429:
     return False
@@ -282,7 +283,7 @@ def _post_results(url: str, payload: str, ends: bool):
   """
   import time
   import requests
-  from .http_client import FINAL_RETRY_DELAYS, RETRY_DELAYS, TRANSIENT_STATUSES
+  from .http_client import FINAL_RETRY_DELAYS, RETRY_DELAYS, TRANSIENT_STATUSES, MAX_RETRY_AFTER, _retry_after
   delays = list(FINAL_RETRY_DELAYS if ends else ())
   for tried, delay in enumerate((*delays, None)):
     try:
@@ -302,6 +303,11 @@ def _post_results(url: str, payload: str, ends: bool):
     else:
       if delay is None or r.status_code not in TRANSIENT_STATUSES:
         return r
+      # the server's limits (Reason.RATE_LIMITED): we wait for a minute's, the day's or the month's are said now
+      retry_after = _retry_after(r) if r.status_code == 429 else None
+      if retry_after is not None and retry_after > MAX_RETRY_AFTER:
+        return r
+      delay = max(delay, retry_after or 0.0)
       r.close()
       problem = f"QA-Board didn't take the results ({r.status_code})"
     if qaboard_url in _said_unreachable:

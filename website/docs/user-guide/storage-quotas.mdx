@@ -70,6 +70,17 @@ add up to more than it, and then the project fills first.
 
 Every change is in the project's [audit log](/docs/user-guide/project-audit-log).
 
+## New runs per month {/* #new-runs-per-month */}
+Some servers also limit how many new runs each person creates per month, all projects together. Then **Storage usage
+→ Quotas** shows **New runs this month**: how many you created, of how many, and when the count starts again (the 1st
+of the month, UTC). Runs count for the account that sends them: yours, and the service accounts you created for your
+projects. Runs done again aren't new, and deleting runs gives none back.
+
+When you pass 80% and 90% of it, `qa` says so. Once it is reached, QA-Board refuses your new runs until the next month:
+`qa` and `start_run()` say so once and go on (the run's files stay in its folder), and starting a batch from the web
+app is refused. Runs that exist are still updated. To get more, ask QA-Board's administrators: they can set
+[another limit for you](/docs/backend-admin/managing-users#limits-per-person).
+
 <details>
 <summary>If the project connected its own bucket</summary>
 

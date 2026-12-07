@@ -102,6 +102,10 @@ starts a process, a Celery task or an HTTP request is listed there: in `GATES` w
 (checked last in `actor.resolve_actor`; an endpoint nginx calls for each file goes in `UNCOUNTED_PATHS`), new runs
 per project and day (where runs are created), projects per namespace (`projects.check_create`). Counted in Redis,
 refused with 429 `rate_limited` and Retry-After. Admin → Overview lists what isn't set. Storage: `quotas.py`.
+New runs per person and month are counted in the database (`run_counters`, in the run's transaction:
+`count_new_run` in `api/outputs.py`), the server's per day from `outputs.created_date`; a new way to create runs
+calls `new_run_refusal` and `count_new_run`, a new way to start batches `batch_refusal`. Admins set limits per
+person (`users.limits`, `api/limits.py`).
 
 ## Other
 - Sign-in (`backend/sign_in/`): local, LDAP, SAML and OpenID Connect providers.

@@ -222,8 +222,30 @@ default (`0`), and **Admin → Overview** says so:
 - **New runs per project and day** (`limits.runs_per_day`, `QABOARD_LIMIT_RUNS_PER_DAY`): beyond, new runs are
   refused until the next day (UTC), and `qa` says so once. Runs that exist are still updated: a batch that started
   finishes. The server's processes count together through Redis; without it each counts on its own.
+- **New runs per person and month** (`limits.runs_per_person_month`, `QABOARD_LIMIT_RUNS_PER_PERSON_MONTH`): all
+  projects together, so that creating projects doesn't multiply the limit above. Beyond, new runs are refused until
+  the 1st of the next month (UTC); runs that exist are still updated, and runs done again (redo, `qa batch` on the
+  same runs) aren't new. Batches started from the web app or `qa batch --commit` are refused before they start.
+  - Runs count for the account that sends them, the token's or the session's user, never the user name `qa`
+    reports. Batches the server or an agent runs count for who started them. A **project's service account** counts
+    for the person who created it; the **instance's service accounts**, like admins, aren't limited. Results sent
+    without a token aren't anyone's: keep `ingest.auth` on `token` (the default) when you limit people.
+  - The count is kept in the database, not in Redis: restarts and the server's processes don't change it. Deleting
+    runs gives none back. People are counted from when a limit applies to them.
+  - People see their count in **Storage usage → Quotas**, and `qa` tells them when they pass 80% and 90% of it.
+    Refusals tell them to ask the administrators, with the **Support link** (`web.support_url`) when you set one.
+- **New runs per day, all projects** (`limits.runs_per_day_total`, `QABOARD_LIMIT_RUNS_PER_DAY_TOTAL`): a circuit
+  breaker on the server's new runs. Beyond, new runs are refused until the next day (UTC); admins' aren't. Counted
+  from the runs' creation dates (each process reads it at most every 10 seconds), right from when you set it.
 - **Projects per namespace** (`limits.projects_per_namespace`, `QABOARD_LIMIT_PROJECTS_PER_NAMESPACE`), sub-projects
   included: beyond, only admins create projects in the namespace, and the refusal says whom to ask.
+
+Refusals are answered `429` (`rate_limited`) with the limit, its period (`minute`, `day` or `month`) and when to try
+again. `qa` and the SDK wait for a minute's; the day's and the month's they say at once and stop asking (a run goes
+on logging in its folder).
+
+For one person, admins set another number or no limit instead of **New runs per person and month** and **Requests
+per person and minute**: [Managing users](/docs/backend-admin/managing-users#limits-per-person).
 
 What projects store has its own limits ([storage quotas](/docs/backend-admin/storage-quotas)).
 

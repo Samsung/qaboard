@@ -82,6 +82,8 @@ ACTIONS = {
   'user.password_change': Action("Changed their password", 'users'),
   'user.password_change_failed': Action("Failed to change their password", 'users'),
   'user.password_reset': Action("Reset a password", 'users'),
+  # what admins set for one person instead of the server's limits on runs and requests (backend/limits.py)
+  'user.limits': Action("Changed a person's limits", 'users'),
   'group.create': Action("Created a group", 'users'),
   'group.update': Action("Changed a group", 'users'),
   'group.delete': Action("Deleted a group", 'users'),

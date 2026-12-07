@@ -139,6 +139,7 @@ import backend.api.admin_access
 import backend.api.openapi
 import backend.api.setup
 import backend.api.feedback
+import backend.api.limits
 from backend import server_actions
 
 

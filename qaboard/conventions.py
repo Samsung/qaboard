@@ -103,7 +103,11 @@ class Reason:
   # --- projects (backend/backend/projects.py): 403s with a `hint` that says what to do ---
   PROJECT_CREATE_DENIED = 'project_create_denied'              # the project doesn't exist, and projects.create doesn't let the sender create it
   PROJECT_ARCHIVED = 'project_archived'                        # the project is archived: it takes no new results
-  RATE_LIMITED = 'rate_limited'                                # 429: the project created its runs of the day (limits.runs_per_day), with `limit`, `retry_after`
+  # 429, with `limit`, `per` ("minute", "day", "month") and `retry_after` (seconds, also in Retry-After): too many requests
+  # this minute (limits.requests_per_minute: wait), or no more new runs of the project today (limits.runs_per_day), of
+  # the person this month (limits.runs_per_person_month, `scope` "person") or of the server today
+  # (limits.runs_per_day_total, `scope` "server"). Longer than http_client.MAX_RETRY_AFTER: not worth waiting for, say it
+  RATE_LIMITED = 'rate_limited'
   # --- the run or the project can't send files ---
   UPLOADS_DISABLED = 'uploads_disabled'                        # the server takes no files (QABOARD_UPLOAD_ROOT), or not this project's
   UPLOADS_UNSUPPORTED_PROJECT = 'uploads_unsupported_project'  # the project has a folder named like the server's runs folder
