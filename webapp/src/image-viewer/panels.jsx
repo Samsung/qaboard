@@ -5,7 +5,7 @@ import { ADJUSTMENT_SLIDERS, CHANNELS, DEFAULT_ADJUSTMENTS, FALSE_COLORS, change
 import { cssGradient } from './colormaps';
 import { DIFF_METHODS, diffAt, diffLegend, formatDiffValue, normalizeDiff } from './metrics';
 import { CHANNELS as HISTOGRAM_CHANNELS, LABELLED_TICKS, TICKS, dragRange, formatShare, histogram, histogramMax, rangeDrag, toggleChannel, valueAt } from './histogram';
-import { formatNumber, formatSigned } from './pixels';
+import { formatNumber, formatSigned, subtractValues } from './pixels';
 import { clipRegion } from './regions';
 import { imageKey, thumbnailUrl } from './sources';
 import { Button, Icon, MenuDivider, MenuItem, Popover, Segmented, Select, Spinner } from './ui';
@@ -116,8 +116,9 @@ export const Readout = ({ controller, tiles, images, comparing, names, order, ne
   const same_size = sizes.a?.width === sizes.b?.width && sizes.a?.height === sizes.b?.height;
   const value_first = value[first]?.value;
   const value_second = value[second]?.value;
-  const image_delta = same_size && value_first && value_second && value_first.length === value_second.length
-    ? value_first.map((v, i) => v === null || value_second[i] === null ? null : v - value_second[i]) : null;
+  const image_delta = same_size ? subtractValues(value_first, value_second) : null;
+  // e.g. a gray (raw) image and an RGB one: gray is compared with each color
+  const channels = value_first && value_second && value_first.length !== value_second.length ? [value_first.length, value_second.length] : null;
   const coordinates = pixel[first] ?? pixel[second];
   const moved = pixel[first] && pixel[second] && (pixel[second].x !== pixel[first].x || pixel[second].y !== pixel[first].y);
   const pinned = !!pointer?.pinned;
@@ -133,8 +134,15 @@ export const Readout = ({ controller, tiles, images, comparing, names, order, ne
     {delta && <span className="qiv-readout-image" title={`${names[first]} − ${names[second]}`}>
       <span className="qiv-readout-label">Δ</span>{' '}
       {image_delta
-        ? <span title={IMAGE_VALUES}><Chip>image</Chip> <Values values={image_delta} signed /></span>
-        : <span title={DISPLAY_VALUES}><Chip>display</Chip> <Values values={delta.delta} signed /></span>}
+        ? <span title={channels ? `${IMAGE_VALUES}. The images have ${channels[0]} and ${channels[1]} channels: gray is compared with each color channel` : IMAGE_VALUES}>
+          <Chip>image</Chip> <Values values={image_delta} signed />{channels && <span className="qiv-muted"> ({channels[0]} vs {channels[1]} channels)</span>}
+        </span>
+        : <>
+          {same_size && channels && <span className="qiv-warning-text" title={`The images' own values can't be compared: they have ${channels[0]} and ${channels[1]} channels`}>
+            <Chip>image</Chip> {channels[0]} vs {channels[1]} channels{' '}
+          </span>}
+          <span title={DISPLAY_VALUES}><Chip>display</Chip> <Values values={delta.delta} signed /></span>
+        </>}
       {formatDiffValue(method, delta.value) && <span className="qiv-diff-value" title={`${DIFF_METHODS[method].title}, on the displayed colors`}>
         {' '}{method === 'perceptual' ? 'perceptual ' : ''}{formatDiffValue(method, delta.value)}
       </span>}
@@ -602,11 +610,37 @@ export const DiffSettings = ({ diff, onChange }) => {
   </span>;
 };
 
+// The difference compares the displayed values, 8-bit: images with more (16-bit, float, raw) change by less than a
+// displayed step, and the difference doesn't show it. Which of `compared` ([{ image, size, name }]) are such images,
+// once we know: we read a tile of each (it stays for the values under the pointer). [] without getPixels.
+export const useEightBitDisplay = (tiles, compared) => {
+  // The tiles change outside React: the compiler would keep the first value it read
+  'use no memo';
+  useSyncExternalStore(tiles?.subscribe ?? noSubscription, tiles?.getVersion ?? noVersion);
+  const usable = tiles?.getPixels ? compared.filter(entry => entry.image && entry.size?.width) : [];
+  const keys = usable.map(entry => `${imageKey(entry.image)}@${entry.size.width}x${entry.size.height}`).join('|');
+  useEffect(() => {
+    for (const { image, size } of usable)
+      if (!tiles.info(image)) tiles.request(image, size, { x0: 0, y0: 0, x1: 1, y1: 1 });
+    // oxlint-disable-next-line react/exhaustive-deps
+  }, [tiles, keys]);
+  return usable.map(entry => ({ ...entry, info: tiles.info(entry.image) })).filter(entry => entry.info?.keepsChanges === false);
+};
+const noSubscription = () => () => {};
+const noVersion = () => 0;
+
 // names: of the images, first then second as they show, e.g. ['new', 'reference']
-export const DiffLegend = ({ diff, names = ['new', 'reference'] }) => {
+// compared: the images compared, to say when their small changes don't show ([{ image, size, name }], see useEightBitDisplay)
+export const DiffLegend = ({ diff, names = ['new', 'reference'], tiles = null, compared = [] }) => {
   const legend = diffLegend(diff);
   const { method } = normalizeDiff(diff);
+  const deeper = useEightBitDisplay(tiles, compared);
+  const what = deeper.map(entry => `${entry.name}${entry.info.mode ? ` (${entry.info.mode})` : ''}`).join(' and ');
   return <div className="qiv-legend" title={DIFF_METHODS[method].description}>
+    {deeper.length > 0 && <span
+      className="qiv-warning-text qiv-legend-warning"
+      title={`The difference compares the displayed values, in 8 bits. ${what} ${deeper.length > 1 ? 'have' : 'has'} more: changes smaller than a displayed step (1/256 of the range) don't show, not even in "Any change". Hover a pixel for the difference of the image values.`}
+    ><Icon icon="warning-sign" size={12} /> 8-bit display</span>}
     <span>{DIFF_METHODS[method].label}</span>
     {legend.colormap && <>
       <span>{legend.from}</span>

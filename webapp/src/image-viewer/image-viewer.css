@@ -633,6 +633,14 @@
 .qiv-legend .qiv-muted {
   color: #c5cbd3;
 }
+/* on the legend's dark background, whatever the theme */
+.qiv-legend .qiv-legend-warning {
+  gap: 3px;
+  max-width: none;
+  color: #ffb45e;
+  font-size: inherit;
+  cursor: help;
+}
 .qiv-legend-bar {
   display: inline-block;
   width: 90px;

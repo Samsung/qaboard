@@ -4,7 +4,7 @@ import { iiifTileFormat, iiifTileSource, iiifUrl, imageKey, normalizeImage, open
 import { joinSyncGroup, syncGroupKey, viewportAfterImageChange } from '../sync';
 import { clipRegion, regionAsYaml, regionToViewport, scaleRegion, uniqueRegions, viewportToRegion } from '../regions';
 import { changedAdjustments, describeAdjustments, filterPrimitives } from '../adjustments';
-import { cellFont, formatNumber, formatSigned, textColorOn, visiblePixels } from '../pixels';
+import { cellFont, displayKeepsChanges, formatNumber, formatSigned, subtractValues, textColorOn, visiblePixels } from '../pixels';
 import { normalizePixels, PixelTiles, TILE } from '../pixelTiles';
 
 
@@ -252,6 +252,46 @@ describe('pixels', () => {
 });
 
 
+describe('the difference of image values', () => {
+  it('subtracts pixels with as many channels as they are', () => {
+    expect(subtractValues([10, 20, 30], [1, 2, 3])).toEqual([9, 18, 27]);
+    expect(subtractValues([5], [7])).toEqual([-2]);
+    expect(subtractValues([5, null], [7, 1])).toEqual([-2, null]);
+    expect(subtractValues([1, 2, 3, 4, 5], [5, 4, 3, 2, 1])).toEqual([-4, -2, 0, 2, 4]);
+  });
+
+  it('compares gray with each color: a raw image and an RGB one', () => {
+    // the report: a gray image of 0, an RGB one of 0 0 3
+    expect(subtractValues([0], [0, 0, 3])).toEqual([0, 0, -3]);
+    expect(subtractValues([0, 0, 3], [0])).toEqual([0, 0, 3]);
+    // alpha only when both have it
+    expect(subtractValues([9], [1, 2, 3, 255])).toEqual([8, 7, 6]);
+    expect(subtractValues([9, 200], [1, 2, 3, 255])).toEqual([8, 7, 6, -55]);
+    expect(subtractValues([1, 2, 3], [1, 2, 3, 255])).toEqual([0, 0, 0]);
+  });
+
+  it("can't compare other numbers of channels, nor missing values", () => {
+    expect(subtractValues([1, 2, 3, 4, 5], [1, 2, 3])).toBe(null);
+    expect(subtractValues([1], null)).toBe(null);
+    expect(subtractValues(undefined, [1])).toBe(null);
+    expect(subtractValues([], [1])).toBe(null);
+  });
+
+  it('knows which images the 8-bit display shows every change of', () => {
+    expect(displayKeepsChanges({ data: new Uint8Array(3) })).toBe(true);
+    expect(displayKeepsChanges({ data: new Uint16Array(3), mode: 'I;16' })).toBe(false);
+    expect(displayKeepsChanges({ data: new Float32Array(3) })).toBe(false);
+    // the type of the values wins: readers of raw images have modes of their own
+    expect(displayKeepsChanges({ data: new Uint8Array(3), mode: 'BAYER_RGGB' })).toBe(true);
+    // values as nested rows (numpy's tolist()): the mode says
+    expect(displayKeepsChanges({ data: [1, 2], mode: 'RGB' })).toBe(true);
+    expect(displayKeepsChanges({ data: [1, 2], mode: 'F' })).toBe(false);
+    expect(displayKeepsChanges({ data: [1, 2] })).toBe(null);
+    expect(displayKeepsChanges()).toBe(null);
+  });
+});
+
+
 describe('pixel tiles', () => {
   const image = { iiif: '/iiif/2/a', file: 'a.tiff' };
   const size = { width: 100, height: 70 };
@@ -290,6 +330,9 @@ describe('pixel tiles', () => {
     ]);
     expect(tiles.get(image, 70, 65)).toEqual([70, 65, 7]);
     expect(tiles.mode(image)).toBe('RGB;16');
+    // 16 bits: the display doesn't show their small changes
+    expect(tiles.info(image)).toEqual({ mode: 'RGB;16', channels: 3, keepsChanges: false });
+    expect(tiles.info({ iiif: '/iiif/2/b' })).toBe(null);
     // another image doesn't share them
     expect(tiles.get({ iiif: '/iiif/2/b' }, 70, 65)).toBe(undefined);
   });

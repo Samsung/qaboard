@@ -7,7 +7,7 @@ import { renderDiff } from './diffRenderer';
 import { drawHighlight } from './highlightRenderer';
 import { HIGHLIGHT } from './histogram';
 import { MASK } from './imageAnalysis';
-import { cellFont, formatNumber, formatSigned, MIN_CELL, textColorOn, visiblePixels } from './pixels';
+import { cellFont, formatNumber, formatSigned, MIN_CELL, subtractValues, textColorOn, visiblePixels } from './pixels';
 import { clipRegion } from './regions';
 import { imageKey, thumbnailUrl } from './sources';
 
@@ -237,8 +237,8 @@ const drawPixelValues = (element, { controller, pane, order = ['a', 'b'], source
       const value_a = tiles.get(images[order[0]], x, y);
       const value_b = tiles.get(images[order[1]], x, y);
       if (value_a === undefined || value_b === undefined) loading = true;
-      if (!value_a || !value_b || value_a.length !== value_b.length) return undefined;
-      return value_a.map((v, c) => v - value_b[c]);
+      // e.g. a gray (raw) image and an RGB one: gray is compared with each color
+      return subtractValues(value_a, value_b) ?? undefined;
     }
     if (!image_values) return [displayed[k], displayed[k + 1], displayed[k + 2]];
     const value = tiles.get(images[pane], x, y);

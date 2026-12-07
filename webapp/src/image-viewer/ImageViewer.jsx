@@ -440,6 +440,9 @@ export const ImageViewer = ({
 
   const first = swapped ? 'b' : 'a';
   const second = swapped ? 'a' : 'b';
+  // The images the difference compares, to say when their small changes don't show (16-bit, float, raw: see DiffLegend)
+  const sizes = { a: size_a, b: size_b };
+  const diff_compared = [first, second].map(name => ({ image: images[name], size: sizes[name], name: names[name] }));
   const swap = () => setSwapped(!swapped);
   // The toggle (t, the swap button, a click on the image shown alone) never changes the mode: in single mode it shows
   // the other image, else the images swap sides, or the difference its order. With swapped shared by the viewers of a
@@ -1108,12 +1111,12 @@ export const ImageViewer = ({
         {show_analysis && <GuideLine controller={controller} guide={guide} />}
         {diff_between && <>
           <span className="qiv-label qiv-label-left qiv-label-diff" title={`${names[first]} − ${names[second]}`}>difference</span>
-          <div className="qiv-stage-notes"><DiffLegend diff={diff} names={[names[first], names[second]]} /></div>
+          <div className="qiv-stage-notes"><DiffLegend diff={diff} names={[names[first], names[second]]} tiles={tiles} compared={diff_compared} /></div>
         </>}
         {diff_error && <div className="qiv-message qiv-pane-message">{diff_error}</div>}
       </div>}
       <div className="qiv-stage-notes" style={n_way ? { left: slot(anchor_index).left + 6, bottom: stage_height - slot(anchor_index).top - pane_height + 6, maxWidth: pane_width - 12 } : undefined}>
-        {mode === 'difference' && !diff_between && <DiffLegend diff={diff} names={n_way ? ['the earlier image', 'the later one'] : [names[first], names[second]]} />}
+        {mode === 'difference' && !diff_between && <DiffLegend diff={diff} names={n_way ? ['the earlier image', 'the later one'] : [names[first], names[second]]} tiles={tiles} compared={diff_compared} />}
         <ValuesBadge drawn={pixel_source !== 'off' ? values_drawn : null} />
       </div>
       {mode === 'wipe' && !n_way && <>

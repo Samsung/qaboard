@@ -264,10 +264,12 @@ Pick how to measure it next to the modes, and its maximum or amplification:
 | **Any change** | In red, every pixel whose displayed value changed at all. | Changes that should be none, like a refactor. Zoom to 100% or more. |
 
 :::caution[The difference is of what you see]
-It's computed on what the viewer displays: 8-bit colors, at your screen's resolution. 16-bit images are converted to 8
-bits first, and zoomed out, a screen pixel averages many image pixels: small differences can average out. Zoom to 100%
-or more to compare every pixel, let the server compare the full images ([where they differ](#find-where-images-differ)),
-and for bit-exact outputs, use the [bit accuracy checks](/docs/bit-accuracy).
+It's computed on what the viewer displays: 8-bit colors, at your screen's resolution. 16-bit, float and raw images are
+converted to 8 bits first: a change smaller than a displayed step (1/256 of the range) doesn't show, not even in **Any
+change**. The legend then says **8-bit display**. Zoomed out, a screen pixel averages many image pixels: small
+differences can average out. Zoom to 100% or more to compare every pixel, hover it for the difference of the
+[image values](#pixel-values-the-images-or-the-displayed-ones), let the server compare the full images
+([where they differ](#find-where-images-differ)), and for bit-exact outputs, use the [bit accuracy checks](/docs/bit-accuracy).
 :::
 
 <Shot
@@ -387,7 +389,8 @@ There are two kinds of values, and the line says which is which:
 
 8-bit images (`L`, `RGB`, `RGBA`) show one set of values, the image's: the screen shows them as they are, and a swatch
 shows the color. **Δ** is the difference of the image values when both images have the same size, else of the
-displayed ones. The measure (perceptual, ΔE...) is always on the displayed colors. **dec** at the end of the line
+displayed ones. A gray image (e.g. raw) compared with an RGB one is subtracted from each color channel, and the line says
+so: *1 vs 3 channels*. The measure (perceptual, ΔE...) is always on the displayed colors. **dec** at the end of the line
 switches the values to hexadecimal.
 
 **Click a pixel to pin it**: its values stay in the line while you move the mouse, e.g. to select and copy them, or to
