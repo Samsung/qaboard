@@ -187,6 +187,16 @@ describe('SubmissionCallout', () => {
     expect(screen.getByText("qa batch didn't start any run")).toBeInTheDocument()
   })
 
+  it("says that a batch waits for the project's agents", () => {
+    const waiting = { id: 'a', created_at: new Date().toISOString(), runner: 'agent', status: 'submitting', agent_status: 'waiting' }
+    const { unmount } = render(<SubmissionCallout batch={{ data: { submissions: { a: waiting } } }} has_runs={false} />)
+    expect(screen.getByText('Your batch is waiting for an agent')).toBeInTheDocument()
+    expect(screen.getByTestId('submission-waits-for-agent')).toHaveTextContent('If no agent asks for work for 15 minutes, it expires.')
+    unmount()
+    render(<SubmissionCallout batch={{ data: { submissions: { a: { ...waiting, dispatched: 'qaboard-agent.yml of acme/app' } } } }} has_runs={false} />)
+    expect(screen.getByTestId('submission-waits-for-agent')).toHaveTextContent('QA-Board started qaboard-agent.yml of acme/app')
+  })
+
   it('renders nothing for batches not started from QA-Board', () => {
     const { container } = render(<SubmissionCallout batch={{ data: {} }} has_runs={false} />)
     expect(container).toBeEmptyDOMElement()

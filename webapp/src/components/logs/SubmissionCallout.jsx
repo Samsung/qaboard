@@ -86,6 +86,16 @@ const LatestSubmissionCallout = ({ submission, has_runs, onFinished }) => {
       <p><code className={Classes.CODE}>qa batch</code> was stopped before it started any run.</p>
       {show_logs}
     </Callout>
+  // an agent of the project runs it (backend/agents.py): none took it yet
+  if (submission.runner === 'agent' && submission.status === 'submitting' && submission.agent_status === 'waiting')
+    return <Callout intent={Intent.PRIMARY} icon="time" title="Your batch is waiting for an agent" data-testid="submission-waits-for-agent">
+      <p>
+        {submission.dispatched
+          ? <>QA-Board started {submission.dispatched} {when}: its job runs the batch once your CI starts it.</>
+          : <>Asked {when}: the project's agents (<code className={Classes.CODE}>qa agent run</code>) run it when one is free. Its runs will show up here.</>}
+        {' '}If no agent asks for work for 15 minutes, it expires.
+      </p>
+    </Callout>
   if (status.state === 'queued') {
     const cluster = submission.runner === 'kubernetes' ? 'Kubernetes' : 'LSF'
     return <Callout intent={Intent.WARNING} icon="time" title={`Your batch is waiting for ${cluster}`}>

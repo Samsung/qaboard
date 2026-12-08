@@ -2794,6 +2794,7 @@ components:
         errors: {type: array, items: {type: string}, description: Why the batch can't start. Empty when it can.}
         warnings: {type: array, items: {type: string}, description: What may go wrong, e.g. missing inputs.}
         error: {type: string, description: The errors, in one sentence.}
+        runner_problems: {type: array, items: {type: string}, description: "Those of the `errors` that say nothing runs batches from here: the server starts none itself (`QABOARD_TUNING_RUNNER`), or no agent of the project can run it."}
         batches: {type: array, items: {type: string}, description: The batches that would run, aliases resolved.}
         definitions:
           type: array

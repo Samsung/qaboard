@@ -39,6 +39,8 @@ import { commitQuery } from "../api/queries";
 import { useRefreshCommit, useUrlText, updateSelected, useSiteConfig, useUser } from "../hooks";
 import { is_default_name, switch_new_and_reference } from "../selection";
 import { LoginMenuItem } from "./authentication/login";
+import { useBatchSituation } from "../batchSituation";
+import { BatchesUnavailableMenuItem } from "./BatchesUnavailable";
 import { redo_local_note } from "./LocalChanges/localChanges";
 import { toaster } from "../toaster"
 import { history } from "../router"
@@ -128,6 +130,11 @@ const CommitNavbar = ({ update, loading, commit, batch, filter, project, project
   const menu_picker = usePickerFromMenu(picker_row?.key);
   const [soft_delete, setSoftDelete] = useState(false);
   const { docs_root } = useSiteConfig();
+  // whether anything can redo the batch's runs from here: if not, the menu says why instead
+  const side_project_key = `${type}_project`;
+  const side_project = selected[side_project_key] ?? project;
+  const redo_situation = useBatchSituation(side_project, { redo: true, commit });
+  const cannot_redo = redo_situation.blocked;
   const milestones = useMilestones(project);
   // what users called the results, if they did: milestones are called by their name, also instead of "ref 2"
   // a variable, not a template literal as the key below: the React Compiler doesn't compile those
@@ -688,12 +695,13 @@ const CommitNavbar = ({ update, loading, commit, batch, filter, project, project
             shouldDismissPopover={false}
             onClick={() => setShowRenameDialog(true)}
           />
+          {is_logged && <BatchesUnavailableMenuItem situation={redo_situation} project={side_project}/>}
           {redo_counts.deleted_outputs > 0 && <MenuItem
             icon="redo"
             text={batch_filter ? "Redo filtered deleted runs" : "Redo deleted runs"}
             intent={Intent.WARNING}
             minimal
-            disabled={waiting || !is_logged}
+            disabled={waiting || !is_logged || cannot_redo}
             onClick={() => redo({only_deleted: true})}
           />}
           {redo_counts.failed_outputs > 0 && <MenuItem
@@ -701,7 +709,7 @@ const CommitNavbar = ({ update, loading, commit, batch, filter, project, project
             text={batch_filter ? "Redo filtered failed runs" : "Redo failed runs"}
             intent={Intent.WARNING}
             minimal
-            disabled={waiting || !is_logged}
+            disabled={waiting || !is_logged || cannot_redo}
             onClick={() => redo({only_failed: true})}
           />}
           <MenuItem
@@ -709,7 +717,7 @@ const CommitNavbar = ({ update, loading, commit, batch, filter, project, project
             text={batch_filter ? `Redo the ${runs(batch.filtered?.outputs?.length ?? 0)} that match the filter…` : "Redo all runs…"}
             intent={Intent.WARNING}
             minimal
-            disabled={waiting || !is_logged || (!!batch_filter && !batch.filtered?.outputs?.length)}
+            disabled={waiting || !is_logged || cannot_redo || (!!batch_filter && !batch.filtered?.outputs?.length)}
             onClick={() => setConfirming('redo-all')}
           />
           <MenuDivider/>

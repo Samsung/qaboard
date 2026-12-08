@@ -15,7 +15,7 @@ From a commit's page, you can run its code again without a terminal:
   **Sign in** button. You also need the developer role on the project: see
   [Project access](/docs/user-guide/project-access).
 - The commit's **artifacts**: the build and configuration files your CI saved. If they were deleted, QA-Board can bring them back first (see [If runs don't start](#if-runs-dont-start)).
-- A **task runner** for your project, like a compute cluster, that your QA-Board server can start runs on. If there is none, the form says so: ask whoever integrated QA-Board in your project to [choose one](/docs/runners), and your QA-Board admins to [let the server use it](/docs/backend-admin/runners).
+- Something that starts the runs: your QA-Board server, on the runner its admins [chose](/docs/backend-admin/runners) (a compute cluster, Celery workers...), or an [agent](/docs/backend-admin/agents) your team runs on its own machines or in its CI. When neither can, the form and the **Redo** items say so before you click, with what you can do: see [If runs don't start](#if-runs-dont-start).
 :::
 
 ## Run tests or a tuning experiment {/* #running-tests-and-tuning */}
@@ -297,11 +297,32 @@ To configure them for a project, see [Integrations menu](/docs/triggering-third-
 The commit page tells you why, in a message above the views or in the form.
 
 <details>
-<summary>This QA-Board server doesn't start batches itself</summary>
+<summary>Batches can't start from here, Runs can't be redone from here</summary>
 
-Your QA-Board admins haven't chosen where batches started from the web app run: the form and
-`qa batch --commit` say so, and **Redo** too unless the server redoes runs on LSF. Ask them to [set it up](/docs/backend-admin/runners). Meanwhile, run `qa batch` from
-your CI or a terminal: it works as usual.
+Nothing would run the batch, so **Start** and the **Redo** items are grayed out, and a message says why and what you
+can do. You can still fill the form, to prepare the batch. A QA-Board server runs the batches you start in one of two
+ways: its admins choose a [runner](/docs/backend-admin/runners) for it, or your team runs [agents](/docs/backend-admin/agents)
+(`qa agent run`) on its own machines, or in its CI.
+
+- **This QA-Board server doesn't start batches itself, and no agent runs this project's**: your admins didn't choose
+  a runner. Your team can run an agent: the message gives the command, and the project's owners create its token on
+  the project's **Access** page. Or ask your admins to choose a runner. Admins also get a link to the setting.
+- **The project's agents run its batches, and none is running now**: start the agent where it runs. Within a minute
+  of it asking for work, **Start** works again. The project's owners can also have QA-Board start a
+  [CI job](/docs/backend-admin/agents#ci) when no agent runs.
+- **The token of the project's agent expired**: the project's owners create a new one, and restart the agent with it.
+- **This QA-Board server redoes runs on LSF through its LSF bridge, which isn't set up**: ask your admins to set it up.
+
+Meanwhile, run `qa batch` from your CI or a terminal: it works as usual.
+
+</details>
+
+<details>
+<summary>The project's agents run commits of main only</summary>
+
+An agent runs the commits of some branches only: by default, the repository's default branch. The form says so
+when this commit's branch isn't one of them: unless the commit is also on one of those branches, the agent refuses
+it. Merge it first, or ask who runs the agent to add the branch (`--refs`).
 
 </details>
 
@@ -326,7 +347,8 @@ Runs start from the commit's artifacts. When some are missing, a message above t
 </details>
 
 Until the runs of a batch you started show up, a message at the top of the page says how it's going, e.g. **Your batch
-is waiting for LSF**: see [Batches started from QA-Board](/docs/user-guide/logs#started-from-qa-board). On Kubernetes,
+is waiting for LSF**, or **Your batch is waiting for an agent** until one of the project's agents takes it (when none
+asks for work for 15 minutes, it expires): see [Batches started from QA-Board](/docs/user-guide/logs#started-from-qa-board). On Kubernetes,
 the batch's logs say why its pod waits, e.g. no node with a free GPU, and the runs' logs why theirs wait.
 
 <details>
@@ -335,6 +357,8 @@ the batch's logs say why its pod waits, e.g. no node with a free GPU, and the ru
 | Message | What it means |
 |---|---|
 | **Sign in to start runs** | Runs started from QA-Board run as you. Once you're signed in, the form also lists the batch's tests and checks your settings. |
+| **Batches can't start from here** | Neither the QA-Board server nor an agent of the project would run it: why, and what you can do. **Start** stays grayed out; you can still fill the form. See [If runs don't start](#if-runs-dont-start). |
+| **The project's agents run commits of …** | This commit's branch isn't one the agents run: they may refuse it. |
 | **Fix this to start** | What would make the batch fail, e.g. an unknown batch, an invalid automated tuning configuration, a platform the project doesn't have. |
 | **Before you start** | What to know first, e.g. missing artifacts QA-Board will restore. |
 | **Tuning may not work** | The project's CI only saves artifacts on some branches, and not on this commit's: the message gives the commands to save them yourself, with `qa save-artifacts`. |

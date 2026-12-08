@@ -641,4 +641,67 @@ describe('TuningForm checks', () => {
     expect(screen.getByText('The artifacts are missing.')).toBeInTheDocument();
     expect(screen.getByTestId('tuning-start')).toBeDisabled();
   });
+
+  describe('where nothing runs batches from here', () => {
+    const refusal = "This QA-Board server doesn't start batches itself. A machine of your team can...";
+    const server = (agents, checked = { errors: [refusal], warnings: [], runner_problems: [refusal] }) => vi.spyOn(globalThis, 'fetch').mockImplementation(url => {
+      if (url.startsWith('/api/v1/agents?')) return json({ enabled: true, exclusive: true, agents, requests: [] });
+      if (url.startsWith('/api/v1/project?')) return json({ git: { web_url: 'https://github.com/acme/app', default_branch: 'master' } });
+      if (url.startsWith('/api/v1/tests/group?')) return json({ tests: [], unlisted: true });
+      if (url.startsWith('/api/v1/commit/abcdef12/batch/check')) return json(checked);
+      return json({});
+    });
+    const show = (user = { is_logged: true, user_name: 'alice' }) => renderWithProviders(
+      <TuningForm project="proj" config={config} metrics={metrics} commit={commit} available_tests_files={{}}/>,
+      { user, siteConfig: { batches: { start: 'no_runner', redo: 'no_runner' }, server_actions: { batches: false } } },
+    );
+    beforeEach(() => usePrefsStore.getState().updateTuning('proj', { experiment_name: 'exp', selected_group: 'nightly' }));
+
+    it('says why, what to do and how servers run batches, and keeps the form to prepare one', async () => {
+      server([]);
+      show();
+      const callout = await screen.findByTestId('batches-unavailable');
+      expect(callout).toHaveTextContent("This QA-Board server doesn't start batches itself, and no agent runs this project's.");
+      expect(within(callout).getByTestId('agent-command')).toHaveTextContent("qa agent run --repos 'github.com/acme/app'");
+      expect(within(callout).getByText('Access page')).toHaveAttribute('href', '/proj/access');
+      expect(within(callout).getByText('How to set up an agent')).toHaveAttribute('href', '/docs/backend-admin/agents');
+      expect(within(callout).getByText('Runners')).toHaveAttribute('href', '/docs/backend-admin/runners');
+      expect(callout).toHaveTextContent("Ask the server's administrators to choose where it runs batches.");
+      // only admins get their setting
+      expect(within(callout).queryByText(/Admin → Settings/)).toBeNull();
+      expect(screen.getByTestId('tuning-start')).toBeDisabled();
+      expect(screen.getByTestId('tuning-bar')).toHaveTextContent("doesn't start batches itself");
+      // the server's refusal isn't said twice
+      await waitFor(() => expect(fetch.mock.calls.some(([url]) => url.startsWith('/api/v1/commit/abcdef12/batch/check'))).toBe(true));
+      expect(screen.queryByTestId('tuning-check-errors')).toBeNull();
+      // the form still works, to prepare the batch
+      fireEvent.change(screen.getByPlaceholderText('my-tuning-experiment'), { target: { value: 'other' } });
+      expect(usePrefsStore.getState().tuning.proj.experiment_name).toBe('other');
+    });
+
+    it("links admins to the server's setting", async () => {
+      server([]);
+      show({ is_logged: true, user_name: 'root', is_admin: true });
+      const callout = await screen.findByTestId('batches-unavailable');
+      expect(within(callout).getByText(/QABOARD_TUNING_RUNNER in Admin/)).toHaveAttribute('href', '/admin/settings?q=QABOARD_TUNING_RUNNER');
+    });
+
+    it("waits for the project's agent to run", async () => {
+      server([{ name: 'runner', online: false, seen_at: null }]);
+      show();
+      const callout = await screen.findByTestId('batches-unavailable');
+      expect(callout).toHaveTextContent("The project's agents run its batches, and none is running now (runner).");
+      expect(callout).toHaveTextContent('Start the agent where it runs');
+      expect(screen.getByTestId('tuning-start')).toBeDisabled();
+    });
+
+    it('lets people start what an agent runs, and says when it may refuse the branch', async () => {
+      server([{ name: 'runner', online: true, refs: ['release/*'] }], { errors: [], warnings: ['An agent of the project runs it (runner).'], runner_problems: [] });
+      show();
+      expect(await screen.findByTestId('batches-branch-note')).toHaveTextContent('This commit is on master');
+      expect(screen.queryByTestId('batches-unavailable')).toBeNull();
+      expect(await screen.findByText('An agent of the project runs it (runner).')).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByTestId('tuning-start')).toBeEnabled());
+    });
+  });
 });

@@ -29,7 +29,7 @@ from .auth import is_authorized_user, get_current_user, forbidden_project
 from ..mine import identity_of, identity_named, commit_is_mine, batch_is_mine, batch_is_not_mine, batch_origin_in, parse_origins, SCOPES, BATCH_SCOPES
 from ..notifications.mail import email_enabled
 from ..settings import app_name, setting, sandbox_html, source as settings_source
-from .. import uploads, server_actions, maintenance
+from .. import uploads, server_actions, server_runner, maintenance
 from ..maintenance import UNAVAILABLE_RETRY_AFTER
 from ..config import upload_max_file_size
 from ..annotations import describe_sources
@@ -111,6 +111,8 @@ def _site_config() -> dict:
         "image_servers": _image_servers,
         # what the server does for projects, e.g. {"batches": false, "ci_jobs": true}: the admins' choices (server_actions.py)
         "server_actions": server_actions.summary(),
+        # why the server can't start batches or redo runs itself: {"start": null, "redo": "no_lsf_bridge"} (server_runner.py)
+        "batches": server_runner.summary(),
         "login_type": os.environ.get('QABOARD_LOGIN_TYPE', 'LOCAL'),
         # login_required: the name before settings were also stored in the database
         "login_required": setting('auth.require_sign_in'),

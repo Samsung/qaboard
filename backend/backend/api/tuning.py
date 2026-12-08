@@ -1188,7 +1188,10 @@ def check_tuning_request(ci_commit, data, user_name=None):
         config = {}
 
     # where the server runs `qa batch`, if anywhere
-    if problem := runner_refusal() or runner_unsupported(ci_commit, server_runner()):
+    # (the web app says why nothing runs it in its own words, before people fill the form: runner_problems)
+    refused = runner_refusal()
+    runner_problems = [refused] if refused else []
+    if problem := refused or runner_unsupported(ci_commit, server_runner()):
         errors.append(problem)
 
     label = str(data.get('batch_label') or '').strip()
@@ -1263,6 +1266,8 @@ def check_tuning_request(ci_commit, data, user_name=None):
         "batches": batches,
         "definitions": definitions,
         "batches_files": batches_files,
+        # those of the errors that say that nothing runs batches from here (webapp/src/batchSituation.js says it first)
+        "runner_problems": runner_problems,
     }
 
 
@@ -1280,7 +1285,7 @@ def check_tuning(hexsha):
     if agents.wanted(project_id, data.get('run_on')):
         return jsonify(check_agent_request(project_id, with_defaults(data, g.user.get('user_name'))))
     check = check_tuning_request(ci_commit, data, user_name=g.user.get('user_name'))
-    return jsonify({k: v for k, v in check.items() if k in ("errors", "warnings", "artifacts", "batches", "definitions")})
+    return jsonify({k: v for k, v in check.items() if k in ("errors", "warnings", "artifacts", "batches", "definitions", "runner_problems")})
 
 
 @app.route("/api/v1/commit/<hexsha>/batch", methods=["POST"], strict_slashes=False)
@@ -1507,8 +1512,8 @@ def check_agent_request(project_id, data):
     files nor its inputs, the agent reads the batches in its checkout. {errors, warnings, artifacts, batches, definitions}
     """
     errors = agents.check_request(data)
-    if problem := agents.refusal(project_id, data.get('run_on')):
-        errors.append(problem)
+    runner_problems = [problem] if (problem := agents.refusal(project_id, data.get('run_on'))) else []
+    errors += runner_problems
     if data.get('batches_files') and not agents.takes_server_batches(project_id):
         errors.append("The project's agents only run the batches of the commit's own batch files: commit the ones you send, "
                       "or who runs an agent starts it with --server-batches.")
@@ -1524,7 +1529,8 @@ def check_agent_request(project_id, data):
     ci = None if idle or errors or agents.named(data.get('run_on')) else agent_dispatch.available(project_id)
     if ci:
         warnings = [f"A CI job runs it: QA-Board starts {ci['label']}, which takes the time a job takes to start there. The batches are the commit's."]
-    return {"errors": errors, "warnings": warnings, "artifacts": {"ok": True}, "batches": names, "definitions": [], "agents": online, "dispatch": bool(ci)}
+    return {"errors": errors, "warnings": warnings, "artifacts": {"ok": True}, "batches": names, "definitions": [], "agents": online, "dispatch": bool(ci),
+            "runner_problems": runner_problems}
 
 
 def start_with_agent(ci_commit, data, user):

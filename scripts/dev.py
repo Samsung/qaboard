@@ -564,7 +564,8 @@ def backend_env(state: dict) -> Dict[str, str]:
   # buckets projects bring (backend/buckets.py): which S3-compatible endpoints they may use, e.g. a local one to try
   # the feature: `QABOARD_BUCKET_ENDPOINTS=http://127.0.0.1:5999 uv run scripts/dev.py up` (.claude/skills/dev-server)
   # and the image server's secret, to try Cantaloupe on them (services/cantaloupe/delegates.rb)
-  for name in ('QABOARD_BUCKET_ENDPOINTS', 'QABOARD_PROJECT_BUCKETS', 'QABOARD_INLINE_MAX', 'QABOARD_IMAGE_SERVER_SECRET'):
+  # where the server starts batches (backend/server_runner.py): unset, it starts none: `QABOARD_TUNING_RUNNER=local`
+  for name in ('QABOARD_BUCKET_ENDPOINTS', 'QABOARD_PROJECT_BUCKETS', 'QABOARD_INLINE_MAX', 'QABOARD_IMAGE_SERVER_SECRET', 'QABOARD_TUNING_RUNNER'):
     if os.environ.get(name):
       env[name] = os.environ[name]
   if state.get('redis_port'):

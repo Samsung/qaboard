@@ -8,6 +8,8 @@ import { usePrefsStore } from "../../stores/prefs";
 import { updateSelected } from "../../selection";
 import { copyWithToast } from "../../utils/clipboard";
 import { againLabel, formPrefill, runSpec, snapshotFileName, terminalCommands } from "./reproduce";
+import { useBatchSituation } from "../../batchSituation";
+import { BatchesUnavailable } from "../BatchesUnavailable";
 
 
 const Section = styled.section`
@@ -129,6 +131,8 @@ export const SnapshotSummary = ({ snapshot }) => {
  */
 export const RunAgainDialog = ({ isOpen, onClose, entry, batch, project, commit }) => {
   const updateTuning = usePrefsStore(state => state.updateTuning)
+  // whether QA-Board can start it here: if not, the form can still be filled, and the dialog says why
+  const situation = useBatchSituation(project, { commit })
   const spec = runSpec(entry, batch)
   const { yaml, loading, error } = useSnapshotYaml(spec.snapshot, isOpen)
   const file = snapshotFileName(spec.label)
@@ -172,13 +176,14 @@ export const RunAgainDialog = ({ isOpen, onClose, entry, batch, project, commit 
           {spec.tuning_search?.parameter_search && Object.keys(spec.tuning_search.parameter_search).length ? ' and the same tuning' : ''}.
           You can change them, and the name, before starting.
         </p>
+        <BatchesUnavailable situation={situation} project={project} compact style={{ marginBottom: 8 }}/>
         <Button intent={Intent.PRIMARY} icon="play" onClick={openForm} disabled={has_snapshot && !yaml} loading={has_snapshot && loading}>
           Open in Run Tests / Tuning
         </Button>
         {!!error && <span className={Classes.TEXT_MUTED} style={{ marginLeft: 8 }}>Could not read the batches: {error}</span>}
       </Section>
 
-      {(local || server) && <Section>
+      {(local || (server && !situation.blocked)) && <Section>
         <h4><Icon icon="console" />From a terminal</h4>
         {has_snapshot && <>
           <Step>1. Save the batches as {file}</Step>
@@ -192,7 +197,7 @@ export const RunAgainDialog = ({ isOpen, onClose, entry, batch, project, commit 
           <div className={Classes.TEXT_MUTED}>{spec.argv ? 'Like it was started, from the same folder:' : 'In a checkout of this commit:'}</div>
           <CopyableCommand text={has_snapshot || spec.argv ? local : local.replace(/ --batches-file \S+/, '')} />
         </>}
-        {!!server && <>
+        {!!server && !situation.blocked && <>
           <div className={Classes.TEXT_MUTED}>Or have QA-Board run it on this commit, from its artifacts:</div>
           <CopyableCommand text={has_snapshot ? server : server.replace(/ --batches-file \S+/, '')} />
         </>}

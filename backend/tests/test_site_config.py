@@ -227,3 +227,32 @@ def test_what_anonymous_callers_get(dummy_app, reload_config, monkeypatch):
   # the answer depends on who asks: browsers and proxies don't give one user's to another
   assert headers['Cache-Control'] == 'private, no-cache'
   assert {'Cookie', 'Authorization'} <= {v.strip() for v in headers['Vary'].split(',')}
+
+
+@pytest.mark.parametrize("runner, bridge, expected", [
+  (None, None, {"start": "no_runner", "redo": "no_runner"}),
+  (None, "ssh lsf {command}", {"start": "no_runner", "redo": None}),
+  ("kubernetes", None, {"start": None, "redo": None}),
+  ("local", None, {"start": None, "redo": None}),
+  ("lsf", None, {"start": None, "redo": "no_lsf_bridge"}),
+  ("lsf", "ssh lsf {command}", {"start": None, "redo": None}),
+  ("dask", None, {"start": "unknown_runner", "redo": "unknown_runner"}),
+])
+def test_why_the_server_starts_no_batches(dummy_app, reload_config, monkeypatch, runner, bridge, expected):
+  """The web app says why before people click (webapp/src/batchSituation.js): codes only, not the runner or where it runs"""
+  for name, value in (("QABOARD_TUNING_RUNNER", runner), ("QA_RUNNERS_LSF_BRIDGE", bridge)):
+    if value is None:
+      monkeypatch.delenv(name, raising=False)
+    else:
+      monkeypatch.setenv(name, value)
+  api = reload_config({})
+  for user in (object(), None):
+    config, _ = config_as(dummy_app, api, user=user)
+    assert config["batches"] == expected
+    assert "ssh lsf" not in json.dumps(config) and "dask" not in json.dumps(config)
+  # the same reasons as the refusals
+  from backend import server_runner
+  monkeypatch.setattr(server_runner, '_docs', lambda: '/docs/backend-admin/runners')
+  monkeypatch.setattr(server_runner, '_agents_docs', lambda: '/docs/backend-admin/agents')
+  assert (server_runner.refusal() is None) == (expected["start"] is None)
+  assert (server_runner.refusal(redo=True) is None) == (expected["redo"] is None)

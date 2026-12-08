@@ -9,8 +9,10 @@ When users click **Start** in **Run Tests / Tuning**, **Redo** on a run, or **St
 `qa` for them. This page sets up where it does, so your users can run batches without a terminal, on your cluster,
 as themselves.
 
-**By default, the server starts no batches**: `QABOARD_TUNING_RUNNER` isn't set, so the web app and
-`qa batch --commit` tell users to ask you, and that `qa batch` from CI or a terminal still works. Redo still goes
+**By default, the server starts no batches**: `QABOARD_TUNING_RUNNER` isn't set. Unless a project has
+[agents](/docs/backend-admin/agents), the web app grays out **Start** and **Redo** before users click, and says why,
+what they can do (start an agent, run `qa batch` from CI or a terminal, ask you) and how a server runs batches, with
+links to these pages; admins also get a link to the setting. `qa batch --commit` says the same. Redo still goes
 through the [LSF bridge](#lsf) if you set one. Setting `QABOARD_TUNING_RUNNER` is the opt-in.
 
 <Shot id="tuning/manual-form" caption="What users see: they choose tests and parameters, and Start sends the batch to the runner this page sets up." />

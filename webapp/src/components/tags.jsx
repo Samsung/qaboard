@@ -19,6 +19,8 @@ import { run_status } from "../runStatus";
 import { http, errorMessage, isAbort, isArtifactsError } from "../api/http";
 import { useRefreshCommit, useSiteConfig, useUser } from "../hooks";
 import { LoginMenuItem } from "./authentication/login";
+import { useBatchSituation } from "../batchSituation";
+import { BatchesUnavailableMenuItem } from "./BatchesUnavailable";
 import { linux_to_windows, run_ref } from '../utils'
 import { folder_url, hasPathMappings } from '../utils/paths'
 import { toaster } from "../toaster"
@@ -135,6 +137,8 @@ const RunActionsMenu = ({ output, project, commit, children }) => {
   // deletes need confirming: 'delete' or 'delete-files', and redoing a run that ran local changes: 'redo'
   const [confirming, setConfirming] = useState(null)
   const refreshCommit = useRefreshCommit()
+  // whether anything can redo the run from here: if not, the menu says why
+  const redo_situation = useBatchSituation(project, { redo: true, commit })
   const { id, deleted, is_pending } = output
   // the server takes both ids, links and calls name runs by their public id
   const ref = run_ref(output)
@@ -183,12 +187,13 @@ const RunActionsMenu = ({ output, project, commit, children }) => {
           `Marked ${name} as failed`,
         )}
       />}
+      {id && !is_pending && is_logged && <BatchesUnavailableMenuItem situation={redo_situation} project={project}/>}
       {id && !is_pending && <MenuItem
         icon="redo"
         text="Redo"
         intent={Intent.WARNING}
         minimal
-        disabled={waiting || !is_logged}
+        disabled={waiting || !is_logged || redo_situation.blocked}
         // a run that ran local changes would run its commit without them: say it first
         shouldDismissPopover={!local}
         onClick={() => local ? setConfirming('redo') : redo()}

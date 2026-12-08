@@ -93,6 +93,11 @@ qa agent run --repos 'github.com/acme/*'
 The project's **Access** page lists its agents under **Agents**: whether each is running, which repositories and
 branches it runs, and the latest batches asked of them.
 
+Until an agent runs, people see why before they click: on a server that starts no batches itself, **Start** in
+**Run Tests / Tuning** and the **Redo** items are grayed out, with the command that starts an agent for the project
+and links to this page. Once an agent asks for work, they work within a minute. When the commit's branch isn't one
+the agents run, the form says so too.
+
 Anyone who may start batches in the project can now run one on a pushed commit: from the commit's
 **Run Tests / Tuning** page, which says that an agent runs it, or from their own terminal:
 

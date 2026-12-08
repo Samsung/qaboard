@@ -78,11 +78,13 @@ def test_a_batch_waits_for_an_agent_that_runs_it(team, client, make_client):
   # the agent never asked: people are told before they start anything
   checked = check(team['bob'])
   assert "No agent of group/secret is running (runner)" in checked["errors"][0] and "qa agent run" in checked["errors"][0]
+  # (the web app says it in its own words, before people fill the form)
+  assert checked["runner_problems"] == checked["errors"][:1]
   assert start(team['bob']).status_code == 400
   assert claim(client, headers) is None
 
   checked = check(team['bob'])
-  assert checked["errors"] == [] and checked["agents"] == ["runner"] and checked["batches"] == ["images"]
+  assert checked["errors"] == [] and checked["runner_problems"] == [] and checked["agents"] == ["runner"] and checked["batches"] == ["images"]
   started = start(team['bob'], tuning_search={"search_type": "grid", "parameter_search": {"threshold": [1, 2]}}, platform="linux")
   assert started.status_code == 200, started.get_json()
   submission = started.get_json()["submission"]

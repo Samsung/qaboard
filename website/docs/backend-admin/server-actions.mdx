@@ -40,8 +40,13 @@ For scripts, a request for an action that is off answers `403` with what to do i
 `GET /api/v1/config` lists what the server does, under `server_actions`, for scripts and for the web app:
 
 ```json
-{"server_actions": {"batches": false, "restore_artifacts": true, "ci_jobs": true, "webhooks": true, "ssh_sessions": true}}
+{"server_actions": {"batches": false, "restore_artifacts": true, "ci_jobs": true, "webhooks": true, "ssh_sessions": true},
+ "batches": {"start": "no_runner", "redo": "no_runner"}}
 ```
+
+`batches` says why the server can't start batches, or redo runs, itself: `no_runner` (`QABOARD_TUNING_RUNNER`
+isn't set: the projects' agents may run them), `unknown_runner` (it isn't a runner), `no_lsf_bridge` (with `lsf`,
+redo needs the LSF bridge), or `null` when it can. The web app explains them before users click.
 
 ## Private networks
 A project's *qaboard.yaml* chooses where its webhooks go: anyone who sends results to a project can make your server

@@ -8,6 +8,8 @@ import { http, errorMessage, isArtifactsError } from "../../api/http";
 import { requestLogin } from "../authentication/login";
 import { useUser, useRefreshCommit, updateSelected, useSiteConfig } from "../../hooks";
 import { usePrefsStore, useTuningForm } from "../../stores/prefs";
+import { useBatchSituation } from "../../batchSituation";
+import { BatchesUnavailable } from "../BatchesUnavailable";
 
 import MonacoEditor from "../MonacoEditor";
 
@@ -229,6 +231,8 @@ const LegacyTuningForm = ({ project, git, config, metrics, commit, available_tes
   const logged_user = useUser();
   const { docs_root, support_url, email_notifications } = useSiteConfig();
   const form = useTuningForm(project);
+  // whether anything can run it from here (the same as the new form's)
+  const situation = useBatchSituation(project, { commit });
   const updateTuning = usePrefsStore(state => state.updateTuning);
   const refresh = useRefreshCommit();
   const [submitted, setSubmitted] = useState(false);
@@ -493,7 +497,8 @@ const LegacyTuningForm = ({ project, git, config, metrics, commit, available_tes
   const cannot_tune_on_branch = !!commit?.branch && Array.isArray(tuning_branches) && !branch_matches(commit.branch, tuning_branches, subproject)
     
   return <>
-    {!any_runner_configured && <Callout intent={Intent.WARNING} title="Runs will start on the QA-Board server" icon="warning-sign" style={{marginBottom: '15px'}}>
+    <BatchesUnavailable situation={situation} project={project} style={{ marginBottom: 15 }}/>
+    {!any_runner_configured && !situation.blocked && <Callout intent={Intent.WARNING} title="Runs will start on the QA-Board server" icon="warning-sign" style={{marginBottom: '15px'}}>
       <p>This project has no runner for a cluster or task queue: runs share the server's CPUs, and stop if it restarts. <a href={`${docs_root}docs/runners`}>Choose where runs execute</a>, and see <a href={`${docs_root}docs/backend-admin/runners`}>what the server needs</a>.</p>
     </Callout>}
     {check_warnings.length > 0 && <Callout intent={Intent.WARNING} title="Before you start" icon="warning-sign" style={{marginBottom: '15px'}} data-testid="tuning-check-warnings">
@@ -641,6 +646,7 @@ const LegacyTuningForm = ({ project, git, config, metrics, commit, available_tes
       data-testid="tuning-start"
       disabled={
         submitted ||
+        situation.blocked ||
         !is_logged ||
         check_errors.length > 0 ||
         !user ||
