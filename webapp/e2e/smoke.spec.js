@@ -28,6 +28,8 @@ test.beforeEach(async ({ page }, testInfo) => {
   testInfo.errors_seen = [];
   page.on('console', msg => msg.type() === 'error' && testInfo.errors_seen.push(msg.text()));
   page.on('pageerror', error => testInfo.errors_seen.push(error.message));
+  // The icons the code names come with it (webapp/blueprintIcons.js): an icon that needs the loader shows late
+  page.on('request', request => /blueprint-icons-loader/.test(request.url()) && testInfo.errors_seen.push(`an icon loaded after the page showed: ${request.url()}`));
   await page.route('**/api/**', route => {
     const { pathname } = new URL(route.request().url());
     const key = Object.keys(api).sort((a, b) => b.length - a.length).find(k => pathname.startsWith(k));

@@ -5,7 +5,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import styled from "styled-components";
 import { DateTime } from "luxon";
-import { Icons } from "@blueprintjs/icons";
 import {
   Button,
   Callout,
@@ -193,11 +192,6 @@ const ShowAll = ({ hidden, onClick }) => <MenuItem
   text={<span className={Classes.TEXT_MUTED}>Show {hidden} older milestone{hidden > 1 ? 's' : ''}</span>}
   onClick={onClick}
 />;
-
-// The icons of the menu, loaded once the page is idle: else the first time it opens, each row loads its own
-const menu_icons = ['star', 'crown', 'heart', 'link', 'edit', 'info-sign', 'layers', 'comment', 'filter', 'folder-open', 'folder-close', 'chevron-down', 'chevron-right', 'search', 'properties', 'manual', 'more', 'git-branch', 'database', 'layout-skew-grid', 'help'];
-const preload_icons = () => Icons.load(menu_icons, 16).catch(() => {});
-if (typeof window !== 'undefined') (window.requestIdleCallback ?? (f => setTimeout(f, 2000)))(preload_icons);
 
 // Hovering a milestone for a moment starts loading its results: picking it then shows them right away
 const useHoverPrefetch = () => {

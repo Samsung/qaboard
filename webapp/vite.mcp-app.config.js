@@ -3,43 +3,20 @@
 // (fetch_app in qaboard/mcp_server.py): the Python package has no build of its own.
 // MCP hosts render it in a sandboxed iframe without network access, and QA-Board runs in networks without internet:
 // the scripts and styles are in the file.
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { blueprintIcons } from './blueprintIcons.js';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const source = 'src/mcp-app';
 // The standalone viewers the app shows (src/mcp-app/Rich.jsx)
 const viewers = ['benchmarks', 'flamegraph', 'junit', 'transcript'].map(folder => `src/viewers/${folder}`);
 
-// Blueprint loads icons' paths when they are first shown, all of them in one chunk (1 MB): here, only those whose
-// names the app's sources mention, in place of its loaders
-const icons_id = '\0qaboard-mcp-app-icons';
-const icon_paths = size => resolve(root, `node_modules/@blueprintjs/icons/lib/esm/generated/${size}px/paths`);
-const icons = () => ({
-  name: 'qaboard-mcp-app-icons',
-  enforce: 'pre',
-  resolveId(id, importer) {
-    if (/paths-loaders\/(splitPathsBySize|allPaths)Loader$/.test(id) && importer?.includes('@blueprintjs/icons')) return icons_id;
-  },
-  load(id) {
-    if (id !== icons_id) return;
-    const names = new Set();
-    for (const folder of [source, ...viewers])
-      for (const file of readdirSync(resolve(root, folder)).filter(f => /\.jsx?$/.test(f)))
-        for (const [, name] of readFileSync(resolve(root, folder, file), 'utf-8').matchAll(/['"]([a-z0-9]+(?:-[a-z0-9]+)*)['"]/g))
-          if (name !== 'index' && existsSync(resolve(icon_paths(16), `${name}.js`))) names.add(name);
-    const sorted = [...names].sort();
-    const imports = sorted.flatMap((name, i) => [16, 20].map(size => `import p${size}_${i} from ${JSON.stringify(resolve(icon_paths(size), `${name}.js`))};`));
-    const record = size => `{ ${sorted.map((name, i) => `${JSON.stringify(name)}: p${size}_${i}`).join(', ')} }`;
-    return `${imports.join('\n')}
-const paths = { 16: ${record(16)}, 20: ${record(20)} };
-export const splitPathsBySizeLoader = async (name, size) => paths[size < 20 ? 16 : 20][name];
-export const allPathsLoader = splitPathsBySizeLoader;`;
-  },
-});
+// The icons its files name come with them, nothing loads the others (blueprintIcons.js)
+const icons = () => blueprintIcons({ include: id => id.startsWith(resolve(root, 'src')) && /\.jsx?$/.test(id), fallback: false });
 
 // What the app is made of: its own files, the image viewer and the standalone viewers. A file of the web app (its API, its pages)
 // doesn't belong in a page that runs in a chat, and would bring megabytes

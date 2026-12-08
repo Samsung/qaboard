@@ -9,7 +9,6 @@ import { Card, Classes, FocusStyleManager } from '@blueprintjs/core';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import "normalize.css";
 import "@blueprintjs/core/lib/css/blueprint.css";
-import "@blueprintjs/icons/lib/css/blueprint-icons.css";
 import "../../App.css";
 
 import LoggedMedia from './LoggedMedia';

@@ -7,7 +7,6 @@ import { createRoot } from 'react-dom/client';
 import { Classes, Switch } from '@blueprintjs/core';
 import "normalize.css";
 import "@blueprintjs/core/lib/css/blueprint.css";
-import "@blueprintjs/icons/lib/css/blueprint-icons.css";
 import "../../App.css";
 
 import { ParallelCoordinates } from './ParallelCoordinates';
