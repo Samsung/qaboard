@@ -108,6 +108,17 @@ export const applyTemplate = (layout, dark) => {
 export const hover = (gd, where) => Plotly.Fx.hover(gd, where);
 export const unhover = gd => Plotly.Fx.unhover(gd);
 export const restyle = (gd, update) => gd.isConnected ? Plotly.restyle(gd, update) : undefined;
+// Plotly keeps the edits users make (zoom, pan...) across redraws with the same uirevision: this one is kept like theirs.
+// Plotly's own mouse handlers do the same (plot_api.js' guiEdit), with a private function it doesn't export.
+export const relayoutLikeUsers = (gd, update) => {
+  if (!gd.isConnected || !gd._fullLayout) return undefined;
+  gd._fullLayout._guiEditing = true;
+  try {
+    return Plotly.relayout(gd, update);
+  } finally {
+    gd._fullLayout._guiEditing = false;
+  }
+};
 
 // Since plotly.js@4 the mode bar has an "Upload to Cloud" button by default: it would send the data to Plotly's servers
 export const plotConfig = config => ({ showSendToCloud: false, ...config });

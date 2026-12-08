@@ -50,6 +50,9 @@ export const usePrefsStore = create()(persist(
     comparisonDetails: 'line',
     // the run cards' metrics matrix: a row per result ('results'), per metric ('metrics'), or the longer list down the rows ('auto')
     metricsMatrixLayout: 'auto',
+    // the run cards' Plotly figures of a file zoom and pan with the same file's figures in the other cards (else only
+    // with their reference's, in the same card)
+    plotsZoomTogether: true,
     // contact sheet: the image viewers show their images in one row, without their toolbar until users ask for it
     imageContactSheet: false,
     // project => what users said of the sensor of its raw images: CFA, black level... (see the image viewer's `sensor`)
@@ -111,6 +114,7 @@ export const usePrefsStore = create()(persist(
     setImageAnalysisValues: values => set({ imageAnalysisValues: values }),
     setImageDetails: shown => set({ imageDetails: !!shown }),
     setImageContactSheet: on => set({ imageContactSheet: !!on }),
+    setPlotsZoomTogether: on => set({ plotsZoomTogether: !!on }),
     setReferencesTogether: on => set({ referencesTogether: !!on }),
     setComparisonDetails: details => set({ comparisonDetails: details === 'matrices' ? 'matrices' : 'line' }),
     setMetricsMatrixLayout: layout => set({ metricsMatrixLayout: ['results', 'metrics'].includes(layout) ? layout : 'auto' }),

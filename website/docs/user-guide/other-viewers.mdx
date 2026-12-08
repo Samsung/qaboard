@@ -54,14 +54,19 @@ gateway is a hundred times the reference's or more:
 - **Hover** a curve for its values. **Drag** to zoom on a region, **double-click** to zoom back out. **Click a legend
   entry** to hide or show its curve, double-click it to show only that one. The toolbar that shows at the top right
   when you hover the plot saves it as a PNG.
+- **The same plot in the other cards zooms and pans with it**, e.g. a batch's latency curve for each of its tests,
+  on the axes they share. To zoom a plot on its own, click the link button of its toolbar: it's for all the plots,
+  until you click it again. The zoom stays while the plot is drawn again, as a running run's results come in or when
+  you switch the theme.
 
 <Shot
   id="commit/plotly-overlay"
   caption="One curve per class, the reference's dashed in the same color: quantized to int8, the detector's person curve on the indoor slice falls from an AP50 of 0.19 to 0.06."
 />
 
-Side by side, the new run's plot comes first, then the reference's. Nothing on them says which is which, and each
-zooms on its own. Projects use it for plots that would hide each other, like heatmaps:
+Side by side, the new run's plot comes first, then the reference's. Nothing on them says which is which. They zoom
+and pan together, and a double-click on either zooms both back out. Projects use it for plots that would hide each
+other, like heatmaps:
 
 <Shot
   id="commit/core-heatmap"

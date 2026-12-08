@@ -1,6 +1,11 @@
+import { useEffect, useId, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import link_icon from "@blueprintjs/icons/lib/esm/generated/16px/paths/link";
+import unlink_icon from "@blueprintjs/icons/lib/esm/generated/16px/paths/unlink";
 
-import Plot from "../components/Plot";
+import Plot, { relayoutPlotLikeUsers } from "../components/Plot";
+import { createPlotMember } from "./plotlySync";
+import { usePrefsStore } from "../stores/prefs";
 import { fileQuery } from "../api/queries";
 import { overlay } from "./plotlyOverlay";
 import { ViewerError } from "./ViewerStates";
@@ -10,14 +15,39 @@ import { useIsDark } from "../theme";
 import { useLabels, useSiteConfig } from "../hooks";
 
 
-// TODO: keep the zoom in the state, like explained here
-//        https://github.com/plotly/react-plotly.js/#state-management
-//       and like we did in the history-over-time plot...
-// TODO: sync zoom across new and ref
-// TODO: sync zoom across all plots sharing the same path, like we do for images
-// TODO: add magic to e.g. compare tables with a diff  
+// TODO: add magic to e.g. compare tables with a diff
 
 // Files are cached: switching between views doesn't fetch them again
+//
+// Zoom and pan survive redraws (a running run's refresh, the theme...) until the figure changes: its uirevision is
+// the file it shows. The new run's figure and the reference's zoom together, and, unless users unlink them with the
+// mode bar's button, so do the figures of the same file in the other cards (plotlySync.js).
+
+
+// A figure that zooms and pans with the others of its group
+const SyncedPlot = ({ group, ...props }) => {
+  const [member] = useState(() => createPlotMember({ relayout: relayoutPlotLikeUsers }));
+  const graph_div = useRef(null);
+  const drawn = (figure, gd) => {
+    graph_div.current = gd;
+    member.drawn(gd, group);
+  };
+  useEffect(() => {
+    if (graph_div.current) member.drawn(graph_div.current, group);
+    return () => member.detach();
+  }, [member, group]);
+  return <Plot {...props} onInitialized={drawn} onUpdate={drawn} onRelayout={event => member.relayouted(event)}/>;
+};
+
+// The mode bar's button that links or unlinks the figures of a file across cards
+const link_button = together => ({
+  name: 'qaboard-zoom-together',
+  title: together
+    ? "Zooms with this file's plots in the other cards: click to zoom it on its own"
+    : "Zooms on its own: click to zoom it with this file's plots in the other cards",
+  icon: { width: 16, height: 16, path: (together ? link_icon : unlink_icon).join(' ') },
+  click: () => usePrefsStore.getState().setPlotsZoomTogether(!together),
+});
 
 
 const px = (value, fallback) => parseFloat(String(value ?? fallback).replace(/px$/, ''));
@@ -26,6 +56,8 @@ const px = (value, fallback) => parseFloat(String(value ?? fallback).replace(/px
 const PlotlyViewer = ({ output_new, output_ref, path, path_ref = path, path_groundtruth, style, side_by_side = true, layout, labels: labels_ }) => {
   const labels = useLabels(labels_);
   const is_dark = useIsDark();
+  const together = usePrefsStore(state => state.plotsZoomTogether !== false);
+  const card_id = useId();
   const width = style?.width || '840px';
   const height = style?.height || '525';
 
@@ -67,6 +99,14 @@ const PlotlyViewer = ({ output_new, output_ref, path, path_ref = path, path_grou
   }
   const layout_new = query_new.data?.layout ?? {};
   const width_full = px(width, '840px');
+  // Plotly changes the layouts it's given (e.g. to the ranges users zoom to): each figure gets its own copy, else
+  // they would share the zoom of the last one drawn, and the cached file would change
+  const own = layout => structuredClone(layout);
+  const url_new = url(output_new, path);
+  const url_ref = url(output_ref, path_ref);
+  const group = together ? `plotly:${path}` : `plotly-card:${card_id}:${url_new}:${url_ref}`;
+  const config = { modeBarButtonsToAdd: [link_button(together)] };
+  const synced = { group, config, revision: together ? 'together' : 'own' };
 
   if (!side_by_side) {
     // the plot's and the configuration's widths win, like before
@@ -75,12 +115,13 @@ const PlotlyViewer = ({ output_new, output_ref, path, path_ref = path, path_grou
       ...layout_new,
       ...layout,
     };
-    const merged_layout = {
+    const merged_layout = own({
       ...layout_,
       xaxis: { ...layout_.xaxis, automargin: true },
       yaxis: { ...layout_.yaxis, automargin: true },
       legend: { ...layout_.legend, traceorder: 'reversed' },
-    };
+      uirevision: `${url_new} ${url_ref ?? ''}`,
+    });
     // named and colored like the labels compared, e.g. "ISP v2 | p99"; without names, "new | p99" and "ref | p99"
     const traces = overlay(data, has_ref, {
       names: { new: labels.new, ref: labels.reference },
@@ -88,7 +129,7 @@ const PlotlyViewer = ({ output_new, output_ref, path, path_ref = path, path_grou
     });
     if (traces.length === 0)
       return <span></span>
-    return <Plot data={traces} layout={merged_layout}/>;
+    return <SyncedPlot data={traces} layout={merged_layout} {...synced}/>;
   }
 
   const layout_ = {
@@ -102,8 +143,8 @@ const PlotlyViewer = ({ output_new, output_ref, path, path_ref = path, path_grou
     width: data.ref ? (width_full / 2 - 40) : width_full,
   };
   return <>
-    <Plot key="new" data={data.new} layout={merged_layout}/>
-    {!!data.ref && <Plot key="ref" data={data.ref} layout={merged_layout}/>}
+    <SyncedPlot key="new" data={data.new} layout={own({ ...merged_layout, uirevision: url_new })} {...synced}/>
+    {!!data.ref && <SyncedPlot key="ref" data={data.ref} layout={own({ ...merged_layout, uirevision: url_ref })} {...synced}/>}
   </>
 }
 

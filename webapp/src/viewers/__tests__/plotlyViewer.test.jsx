@@ -9,13 +9,19 @@ import { side_color } from '../../sideColors';
 import { renderWithProviders } from '../../test-utils';
 
 // Plotly doesn't run in jsdom: we only check what would be plotted
+const layouts = vi.hoisted(() => []);
 vi.mock('../../components/Plot', () => ({
-  default: ({ data }) => <div data-testid="plot" data-traces={data.map(t => `${t.name} ${t.line.color}`).join(',')}/>,
+  default: ({ data, layout }) => {
+    layouts.push(layout);
+    return <div data-testid="plot" data-traces={data.map(t => `${t.name} ${t.line?.color}`).join(',')}/>;
+  },
+  relayoutPlotLikeUsers: vi.fn(),
 }));
 
 const figure = { data: [{ type: 'scatter', name: 'p99', x: [1], y: [2] }], layout: {} };
 
 beforeEach(() => {
+  layouts.length = 0;
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(figure), { headers: { 'Content-Type': 'application/json' } })));
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -32,6 +38,15 @@ describe('PlotlyViewer', () => {
   it('uses the names and colors of what the commit page compares', async () => {
     render({ labels: { new: 'ISP v2', reference: 'v1.4', colors: { new: side_color(0), reference: side_color(2) } } });
     expect(await screen.findByTestId('plot')).toHaveAttribute('data-traces', 'v1.4 | p99 #cf0494dd,ISP v2 | p99 #2d72d2dd');
+  });
+
+  it("keeps users' zoom while it shows the same file: each figure has its own layout, Plotly writes the zoom in it", async () => {
+    render({ side_by_side: true });
+    expect(await screen.findAllByTestId('plot')).toHaveLength(2);
+    const [new_, ref] = layouts.slice(-2);
+    expect(new_.uirevision).toBe('/s/new/plot.plotly.json');
+    expect(ref.uirevision).toBe('/s/ref/plot.plotly.json');
+    expect(new_.xaxis).not.toBe(ref.xaxis);
   });
 
   it("by default, shows figures saved as HTML like before QABOARD_SANDBOX_HTML: in our origin, scripts on", () => {
