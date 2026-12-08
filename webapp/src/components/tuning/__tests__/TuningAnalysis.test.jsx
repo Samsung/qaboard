@@ -131,6 +131,20 @@ describe('TuningAnalysis', () => {
     expect(screen.getByTestId('tuning-inputs')).toHaveTextContent('crop is part of the test, not a parameter to compare');
   });
 
+  it('shows long values by what tells them apart, the same in the table, the plots and the parallel coordinates', () => {
+    const lut = k => `/mnt/luts/camera-A/2026-11/night/lut_v${k}/table.cube`;
+    show(as_batch([1, 2, 3].flatMap(k => ['chart.png', 'night.png'].map(input => run(input, { lut: lut(k) }, { noise: k + (input === 'chart.png' ? 0 : 1), sharpness: 0.5 }))), 'tune-lut'));
+    const table = within(screen.getByTestId('best-parameters'));
+    expect(table.getByRole('cell', { name: '…/lut_v1/…' })).toHaveAttribute('title', lut(1));
+    expect(table.getByText('…/lut_v3/…')).toBeInTheDocument();
+    const { layout, data } = plots.find(p => p.layout.xaxis?.type === 'category');
+    expect(layout.xaxis).toMatchObject({ tickvals: [lut(1), lut(2), lut(3)], ticktext: ['…/lut_v1/…', '…/lut_v2/…', '…/lut_v3/…'] });
+    // the whole value in the hover
+    expect(data[0].x).toContain(lut(2));
+    const column = parallel.at(-1).columns.find(c => c.key === 'param:lut');
+    expect(column.categoryLabels).toEqual({ [lut(1)]: '…/lut_v1/…', [lut(2)]: '…/lut_v2/…', [lut(3)]: '…/lut_v3/…' });
+  });
+
   it('says when the filter hides what was tried', () => {
     const batch = as_batch(grid());
     show({ ...batch, filtered: { outputs: batch.filtered.outputs.slice(0, 3) } });

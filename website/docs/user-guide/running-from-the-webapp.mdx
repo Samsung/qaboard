@@ -176,7 +176,8 @@ for a choice between words.
   are each used by a single test, like a command line written for each image with its crop. They're part of the test:
   each crop gets its own card. If nothing else changes, there are no sliders, no blue message, and Tuning Analysis says
   the runs differ only by what they run on.
-- Long values, like command lines, show what tells them apart (`…--crop 0,0,640,480 …`), in full in their tooltip.
+- Long values, like command lines or paths, show what tells them apart (`…--crop 0,0,640,480 …`, `…/scene_0001/…`),
+  in full in their tooltip. Tuning Analysis shows them the same way, in its tables, plots and parallel coordinates.
 - In Tuning Analysis, click a cell of **Test by test** to open that test's card with that parameter set.
 - The values and the pinned ones are in the link: share it, and others see the same runs.
 
@@ -197,6 +198,7 @@ On a batch whose runs all use the same parameters, the view says how to start in
 | **Impact** | How much of the metric's variation between the sets a parameter explains on its own. It needs 2 parameters or more, and is a hint: with few sets it is noisy. |
 | **Every parameter set at a glance** | Parallel coordinates: an axis per metric and per parameter, a line per set, colored by the metric compared. Lines that share a value are spread around it, so you can follow them. Drag along an axis to filter, click a category to keep it; the table follows. From an axis's menu: color by it, flip it, use a log scale, hide it. Drag a title to reorder. |
 | **How each parameter affects** | A dot per set, and the average at each value. The star is the best set. |
+| Long values | Command lines, paths or JSON show what tells them apart (`…/scene_0001/…`), the same everywhere on the page and in **By parameters**. Hover one to read it in full. |
 | **Trade-offs with another metric** | The metric compared against another one. The highlighted sets are the best trade-offs, the Pareto front: nothing else is better on both. |
 | **Test by test** | The 8 best sets on each test. A cell is darker the further it is from that test's best, and the tests where the best set loses the most come first. Click a cell to see its outputs [by parameters](#by-parameters). |
 | **All parameter sets** | Every set with its metrics and parameters. **Outputs** filters the page to its runs; **Run…** opens the form with its parameters. |

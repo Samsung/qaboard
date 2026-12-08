@@ -15,12 +15,12 @@ import { updateSelected, useSelected } from "../../hooks";
 import { format } from "../../utils";
 import { differences, initial_values, neighbours, profile, resolve, valid_values, with_value } from "./explore";
 import { short_value } from "./analysis";
-import { distinct_texts, plural, value_text } from "./report";
+import { distinct_label, distinct_labels, plural, value_text } from "./report";
 
 const choice_text = (value, parameter) => value === undefined ? 'default' : value_text(value, parameter);
 const values_text = (values, parameters) => parameters.map(p => `${p.name}: ${choice_text(values[p.name], p)}`).join(', ');
-// in a control, long values (a command line...) are cut in the middle: the full value is in its tooltip
-const choice_label = (value, parameter, max = 48) => short_value(choice_text(value, parameter), max);
+// in a control, long values (a command line...) by what tells them apart, as in Tuning Analysis: the full value is in its tooltip
+const choice_label = (value, parameter) => value === undefined ? 'default' : distinct_label(value, parameter);
 // a segmented control is for a few short values: longer ones would push it out of its card
 const fits_segments = labels => labels.every(l => l.length <= 16) && labels.join('').length <= 48;
 
@@ -116,19 +116,21 @@ const ParameterControl = ({ parameter, value, shown, onChange, points, metric_la
       options={choices.map((c, i) => ({ value: String(i), label: choice_text(c, parameter) }))}
       aria-label={parameter.name}
     />;
-  else
+  else {
+    const labels = distinct_labels(parameter);
     control = <HTMLSelect
       fill
       value={String(index)}
       onChange={e => onChange(choices[Number(e.target.value)])}
-      options={distinct_texts(choices.map(c => choice_text(c, parameter))).map((label, i) => ({ value: String(i), label }))}
+      options={choices.map((c, i) => ({ value: String(i), label: c === undefined ? 'default' : labels.get(value_text(c, parameter)) }))}
       title={choice_text(value, parameter)}
       aria-label={parameter.name}
     />;
+  }
   return <div className="qa-param" data-testid={`parameter-${parameter.name}`}>
     <div className="qa-param-head">
       <code title={parameter.name}>{parameter.name}</code>
-      {mismatch && <Tooltip content={`No run of this test has these values: showing ${parameter.name} = ${choice_label(shown, parameter, 200)}, the closest`} targetProps={{ style: { minWidth: 0 } }}>
+      {mismatch && <Tooltip content={`No run of this test has these values: showing ${parameter.name} = ${short_value(choice_text(shown, parameter), 200)}, the closest`} targetProps={{ style: { minWidth: 0 } }}>
         <Tag minimal intent={Intent.WARNING} icon="warning-sign">{choice_label(shown, parameter)}</Tag>
       </Tooltip>}
     </div>

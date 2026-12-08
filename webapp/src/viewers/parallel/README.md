@@ -5,7 +5,8 @@ metrics and parameters) relate across columns. A standalone React component: it 
 `@blueprintjs/core` and its own files (`viewers/__tests__/isolation.test.js` checks it). The app loads it lazily
 through `components/tuning/ParallelCoordinatesPlot.jsx`.
 
-`npm start`, then `/parallel-coordinates.html` shows it alone with generated data: `?kind=grid|optuna|mixed`,
+`npm start`, then `/parallel-coordinates.html` shows it alone with generated data (long values get the labels Tuning
+Analysis gives them): `?kind=grid|optuna|mixed`,
 `?rows=5000&columns=45`, `?dark`, `?height=600`, `?empty` (see `generate.js`).
 
 ```jsx
@@ -30,7 +31,7 @@ Memoize `columns` and `rows`: the plot analyzes them again when they change.
 
 | Prop | |
 |---|---|
-| `columns` | `[{ key, label, type, log, better, group, suffix, format, choices }]`, see below |
+| `columns` | `[{ key, label, type, log, better, group, suffix, format, choices, categoryLabels }]`, see below |
 | `rows` | `[{ id, values: { [key]: any }, label }]`. `label` is the first line of the tooltip ("Iteration 12") |
 | `colorBy` | The key of the column that colors the lines, or `null` for one color. Numbers get a sequential scale (viridis, whose end that stands out on the theme's background is the highest value, or the good one with `better`), categories a palette |
 | `onColorByChange(key \| null)` | Called by "Color by this" in an axis' menu, and by the "Color" button. With it `colorBy` is controlled; without it, `colorBy` is where the plot starts from |
@@ -57,6 +58,9 @@ Memoize `columns` and `rows`: the plot analyzes them again when they change.
 - `group`: e.g. `'Metrics'`, `'Parameters'`: consecutive columns of a group are named, apart from the next group.
 - `suffix`, `format(value) => string`: for the values in the tooltip.
 - `choices`: the order of the categories.
+- `categoryLabels`: `{ [category]: label }`, how categories read on the axis, in the legend and menus, e.g. short
+  labels for long values (Tuning Analysis gives those of `components/tuning/labels.js`, the same as in its tables).
+  A category is named as a string as it is, else as JSON. Tooltips show the whole value.
 
 `undefined`, `null` and `NaN` are missing values: their lines go through a "missing" strip under the axes.
 Columns where every row has the same value are hidden by default: "+ N hidden" lists them, with that value.

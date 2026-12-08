@@ -17,7 +17,7 @@ import { analyze, compare, insights as get_insights, varying_metrics, pareto_fro
 import { from_space } from "./optimize_config";
 import { explorable } from "./explore";
 import {
-  plot_config, num, value_text, distinct_label, plural, Code, Report, Header, Tiles, Columns, Small, Scroll, ParamTable, RangeBar,
+  plot_config, num, value_text, category_labels, distinct_label, distinct_labels, hover_lines, ParamValue, plural, Code, Report, Header, Tiles, Columns, Small, Scroll, ParamTable, RangeBar,
   ImportanceBar, useTryParameters, CopyMenu, InsightList, intents,
 } from "./report";
 import Learn from "./learn";
@@ -56,9 +56,11 @@ const Controls = styled.div`
 
 const set_name = set => set.is_default ? 'the defaults' : `#${set.id}`;
 const params_text = (set, parameters) => parameters.map(p => `${p.name}: ${value_text(set.params[p.name], p)}`).join(', ');
+// in a plot's hover: a line per parameter, long values on several
+const params_hover = (set, parameters) => parameters.map(p => `${p.name}: ${hover_lines(value_text(set.params[p.name], p))}`).join('<br>');
 const ParamTags = ({ set, parameters }) => set.is_default
   ? <Tag minimal round>defaults</Tag>
-  : parameters.map(p => <Tag key={p.name} minimal round style={{ margin: 2 }}>{p.name}: {set.params[p.name] === undefined ? 'default' : value_text(set.params[p.name], p)}</Tag>);
+  : parameters.map(p => <Tag key={p.name} minimal round style={{ margin: 2 }}>{p.name}: {set.params[p.name] === undefined ? 'default' : <ParamValue value={set.params[p.name]} dimension={p}/>}</Tag>);
 
 
 const insight_content = (insight, { metric_name, value, onOpenLogs, onRunBest, onAutomate, names }) => {
@@ -144,6 +146,8 @@ const ParameterEffect = ({ parameter, comparison, y_title, scale, suffix, import
     if (v === undefined) return categorical ? '(default)' : null;
     return categorical ? value_text(v, parameter) : v;
   };
+  // in the hover: long values on several lines, numbers rounded
+  const x_hover = v => categorical ? hover_lines(v) : num(v);
   const points = sets.map(set => ({ x: x_of(set), y: set.metrics[comparison.metric] * scale, set })).filter(p => p.x !== null);
   const by_value = new Map();
   for (const p of points) by_value.set(p.x, [...(by_value.get(p.x) ?? []), p.y]);
@@ -153,29 +157,33 @@ const ParameterEffect = ({ parameter, comparison, y_title, scale, suffix, import
   const traces = [{
     type: 'scatter', mode: 'markers',
     x: points.map(p => p.x), y: points.map(p => p.y),
-    text: points.map(p => `#${p.set.id}<br>${params_text(p.set, comparison.parameters).replace(/, /g, '<br>')}`),
+    text: points.map(p => `#${p.set.id}<br>${params_hover(p.set, comparison.parameters)}`),
     marker: { size: 7, opacity: repeated ? 0.55 : 0.9, color: repeated ? (dark ? Colors.GRAY4 : Colors.GRAY3) : primary },
     hovertemplate: `${y_title} %{y:.4g}<br>%{text}<extra></extra>`,
   }];
   if (repeated || !categorical)
     traces.push({
       type: 'scatter', mode: categorical ? 'markers' : 'lines+markers', name: 'Average',
-      x: means.map(m => m[0]), y: means.map(m => m[1]),
+      x: means.map(m => m[0]), y: means.map(m => m[1]), text: means.map(m => x_hover(m[0])),
       line: { color: primary, width: 2 }, marker: { color: primary, size: categorical ? 11 : 6, symbol: categorical ? 'line-ew-open' : 'circle', line: { color: primary, width: 3 } },
-      hovertemplate: `${parameter.name}: %{x}<br>Average ${y_title} %{y:.4g}<extra></extra>`,
+      hovertemplate: `${parameter.name}: %{text}<br>Average ${y_title} %{y:.4g}<extra></extra>`,
     });
   const best = comparison.best;
   if (best && x_of(best) !== null)
     traces.push({
       type: 'scatter', mode: 'markers',
-      x: [x_of(best)], y: [best.metrics[comparison.metric] * scale],
+      x: [x_of(best)], y: [best.metrics[comparison.metric] * scale], text: [x_hover(x_of(best))],
       marker: { symbol: 'star', size: 15, color: primary, line: { color: dark ? Colors.DARK_GRAY3 : Colors.WHITE, width: 1.5 } },
-      hovertemplate: `Best: ${parameter.name} %{x}<br>${y_title} %{y:.4g}<extra></extra>`,
+      hovertemplate: `Best: ${parameter.name} %{text}<br>${y_title} %{y:.4g}<extra></extra>`,
     });
+  // long values by what tells them apart, as everywhere in Tuning Analysis; in full in the hover
+  const ticks = categorical ? [...new Set(points.map(p => p.x))] : [];
+  const labels = categorical ? distinct_labels(parameter) : null;
+  const ticktext = ticks.map(x => labels.get(x) ?? x);
   const layout = {
     height: 220, margin: { t: 8, r: 10, b: 40, l: 56 }, showlegend: false, hovermode: 'closest',
     xaxis: categorical
-      ? { type: 'category', zeroline: false, automargin: true, tickangle: parameter.values.some(c => String(c).length > 8) ? -25 : 0 }
+      ? { type: 'category', zeroline: false, automargin: true, tickmode: 'array', tickvals: ticks, ticktext, tickangle: ticktext.some(t => t.length > 8) ? -25 : 0 }
       : { type: parameter.log ? 'log' : 'linear', zeroline: false },
     yaxis: { title: { text: y_title }, zeroline: false, ticksuffix: suffix },
   };
@@ -195,7 +203,7 @@ const TradeOffs = ({ comparison, parameters, metrics, info_of, goal_of, second, 
   const front_ids = useMemo(() => gx && gy ? new Set(pareto_front(sets, [mx, my], [gx, gy])) : new Set(), [sets, mx, my, gx, gy]);
   const front = sets.filter(s => front_ids.has(s.id)).sort((a, b) => a.metrics[mx] - b.metrics[mx]);
   const primary = dark ? Colors.BLUE4 : Colors.BLUE3;
-  const hover = s => `#${s.id}<br>${params_text(s, parameters).replace(/, /g, '<br>')}`;
+  const hover = s => `#${s.id}<br>${params_hover(s, parameters)}`;
   const direction = g => g === 'max' ? 'higher is better' : g === 'min' ? 'lower is better' : 'which way is better?';
   const traces = [
     { type: 'scatter', mode: 'markers', name: 'Parameter set', x: sets.map(s => s.metrics[mx] * scale(mx)), y: sets.map(s => s.metrics[my] * scale(my)), text: sets.map(hover), marker: { color: Colors.GRAY3, size: 8, opacity: 0.6 }, hovertemplate: '%{text}<extra></extra>' },
@@ -343,7 +351,7 @@ const SetsTable = ({ analysis, comparison, metrics, info_of, value_of, selection
               </ButtonGroup>
             </td>
             {metrics.map(m => <td key={m} className="qa-optim-num" style={{ whiteSpace: 'nowrap' }}>{value_of(m, s.metrics[m])}</td>)}
-            {analysis.parameters.map(p => <td key={p.name} className="qa-optim-num">{s.params[p.name] === undefined ? <span className={Classes.TEXT_MUTED}>default</span> : value_text(s.params[p.name], p)}</td>)}
+            {analysis.parameters.map(p => <td key={p.name} className="qa-optim-num">{s.params[p.name] === undefined ? <span className={Classes.TEXT_MUTED}>default</span> : <ParamValue value={s.params[p.name]} dimension={p}/>}</td>)}
             <td className="qa-optim-num" style={{ whiteSpace: 'nowrap' }}>
               {s.tests.size}
               {partial.has(s) && <Tooltip content={`Fewer than the ${comparison.coverage} of the others: not ranked`} hoverOpenDelay={200}><Icon icon="warning-sign" size={12} intent={Intent.WARNING} style={{ marginLeft: 6 }}/></Tooltip>}
@@ -414,7 +422,7 @@ const TuningReport = ({ batch, outputs, project, commit_id, available_metrics, s
         const m_goal = declared_goal(m_info) ?? (m === metric ? goal : null);
         return { key: `metric:${m}`, label: m_info.short_label ?? m_info.label ?? m, group: 'Metrics', suffix: m_info.suffix ?? '', better: m_goal === 'max' ? 'higher' : m_goal === 'min' ? 'lower' : undefined };
       }),
-      ...analysis.parameters.map(p => ({ key: `param:${p.name}`, label: p.name, group: 'Parameters', type: p.type === 'categorical' ? 'category' : 'number', log: p.log || undefined })),
+      ...analysis.parameters.map(p => ({ key: `param:${p.name}`, label: p.name, group: 'Parameters', type: p.type === 'categorical' ? 'category' : 'number', log: p.log || undefined, categoryLabels: category_labels(p) })),
     ];
     const rows = [...comparison.ranked, ...comparison.partial].map(s => ({
       id: s.id,

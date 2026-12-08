@@ -19,7 +19,7 @@ import {
 } from "./optimization";
 import { from_batch } from "./optimize_config";
 import {
-  plot_config, num, value_text, hover_params, plural, Code, metric_label, metric_value, Report, Header, Tiles, Columns, Small, Scroll, ParamTable, RangeBar, ImportanceBar, useTryParameters, CopyMenu, InsightList, intents,
+  plot_config, num, value_text, category_labels, distinct_labels, hover_lines, hover_params, ParamValue, plural, Code, metric_label, metric_value, Report, Header, Tiles, Columns, Small, Scroll, ParamTable, RangeBar, ImportanceBar, useTryParameters, CopyMenu, InsightList, intents,
 } from "./report";
 import Learn from "./learn";
 import ParallelCoordinatesPlot from "./ParallelCoordinatesPlot";
@@ -200,26 +200,31 @@ const ParameterEffect = ({ dimension, evaluations, summary, importance, dark, ta
   const x = completed.map(e => categorical ? value_text(e.params[dimension.name], dimension) : e.params[dimension.name]);
   const traces = [{
     type: 'scatter', mode: 'markers',
-    x, y: completed.map(y_of),
+    x, y: completed.map(y_of), text: x.map(v => categorical ? hover_lines(v) : num(v)),
     marker: {
       size: 7, opacity: 0.85,
       color: completed.map(e => e.iteration),
       colorscale: dark ? [[0, '#404854'], [1, Colors.BLUE5]] : [[0, '#d3d8de'], [1, Colors.BLUE1]],
       cmin: 1, cmax: Math.max(2, summary.last),
     },
-    hovertemplate: `${dimension.name}: %{x}<br>${y_title} %{y:.4g}<br>Iteration %{marker.color}<extra></extra>`,
+    hovertemplate: `${dimension.name}: %{text}<br>${y_title} %{y:.4g}<br>Iteration %{marker.color}<extra></extra>`,
   }];
   if (!target && summary.best && summary.best.params[dimension.name] !== undefined)
     traces.push({
       type: 'scatter', mode: 'markers',
       x: [categorical ? value_text(summary.best.params[dimension.name], dimension) : summary.best.params[dimension.name]], y: [summary.best.objective],
+      text: [hover_lines(value_text(summary.best.params[dimension.name], dimension))],
       marker: { symbol: 'star', size: 15, color: primary, line: { color: dark ? Colors.DARK_GRAY3 : Colors.WHITE, width: 1.5 } },
-      hovertemplate: `Best: ${dimension.name} %{x}<br>Objective %{y:.4g}<extra></extra>`,
+      hovertemplate: `Best: ${dimension.name} %{text}<br>Objective %{y:.4g}<extra></extra>`,
     });
+  // long values by what tells them apart, as everywhere in Tuning Analysis; in full in the hover
+  const categories = categorical ? dimension.choices.map(c => value_text(c, dimension)) : [];
+  const labels = categorical ? distinct_labels(dimension) : null;
+  const ticktext = categories.map(c => labels.get(c) ?? c);
   const layout = {
     height: 220, margin: { t: 8, r: 10, b: 40, l: 52 }, showlegend: false, hovermode: 'closest',
     xaxis: categorical
-      ? { type: 'category', categoryorder: 'array', categoryarray: dimension.choices.map(c => value_text(c, dimension)), zeroline: false, automargin: true, tickangle: dimension.choices.some(c => String(c).length > 8) ? -25 : 0 }
+      ? { type: 'category', categoryorder: 'array', categoryarray: categories, tickmode: 'array', tickvals: categories, ticktext, zeroline: false, automargin: true, tickangle: ticktext.some(t => t.length > 8) ? -25 : 0 }
       : { type: dimension.log ? 'log' : 'linear', zeroline: false, ...(dimension.inferred ? {} : { range: dimension.log ? [Math.log10(dimension.low), Math.log10(dimension.high)] : [dimension.low - 0.02 * (dimension.high - dimension.low), dimension.high + 0.02 * (dimension.high - dimension.low)] }) },
     yaxis: { title: { text: y_title }, zeroline: false, ticksuffix: target ? (available_metrics?.[target]?.suffix ?? '') : '' },
   };
@@ -287,7 +292,7 @@ const IterationsTable = ({ evaluations, space, metrics, available_metrics, best_
             </td>
             {!pareto && <td className="qa-optim-num">{e.failed ? <Tag minimal intent={Intent.DANGER} icon="error">failed</Tag> : num(e.objective)}</td>}
             {metrics.map(m => <td key={m} className="qa-optim-num">{metric_value(available_metrics, m, e.metrics[m])}</td>)}
-            {space.map(d => <td key={d.name} className="qa-optim-num">{value_text(e.params[d.name], d)}</td>)}
+            {space.map(d => <td key={d.name} className="qa-optim-num"><ParamValue value={e.params[d.name]} dimension={d}/></td>)}
           </tr>)}
         </tbody>
       </HTMLTable>
@@ -366,7 +371,7 @@ const OptimizationReport = ({ batch, project, commit_id, available_metrics: decl
         const info = available_metrics?.[m] ?? {};
         return { key: `metric:${m}`, label: info.short_label ?? info.label ?? m, group: 'Metrics', suffix: info.suffix ?? '', better: info.smaller_is_better === false ? 'higher' : info.smaller_is_better ? 'lower' : undefined };
       }),
-      ...space.map(d => ({ key: `param:${d.name}`, label: d.name, group: 'Parameters', type: d.type === 'categorical' ? 'category' : 'number', log: d.log || undefined, choices: d.type === 'categorical' ? d.choices : undefined })),
+      ...space.map(d => ({ key: `param:${d.name}`, label: d.name, group: 'Parameters', type: d.type === 'categorical' ? 'category' : 'number', log: d.log || undefined, choices: d.type === 'categorical' ? d.choices : undefined, categoryLabels: category_labels(d) })),
       { key: 'iteration', label: 'Iteration', group: 'Search' },
     ];
     const rows = evaluations.filter(e => !e.failed).map(e => ({
@@ -473,7 +478,7 @@ const OptimizationReport = ({ batch, project, commit_id, available_metrics: decl
               <tbody>
                 {by_importance.map(d => <tr key={d.name}>
                   <td className="qa-optim-name"><Code>{d.name}</Code></td>
-                  {!pareto && <td className="qa-optim-best">{best ? value_text(best.params[d.name], d) : '—'}</td>}
+                  {!pareto && <td className="qa-optim-best">{best ? <ParamValue value={best.params[d.name]} dimension={d}/> : '—'}</td>}
                   <td><RangeBar dimension={d} values={evaluations.filter(e => !e.failed).map(e => e.params[d.name])} best={pareto ? undefined : best?.params[d.name]}/></td>
                   <td><ImportanceBar value={importances[d.name]}/></td>
                 </tr>)}
@@ -524,7 +529,7 @@ const OptimizationReport = ({ batch, project, commit_id, available_metrics: decl
               {evaluations.filter(e => front_ids.has(e.iteration)).map(e => <tr key={e.iteration}>
                 <td className="qa-optim-num">{e.iteration}</td>
                 {objective_metrics.map(m => <td key={m} className="qa-optim-num">{metric_value(available_metrics, m, e.metrics[m])}</td>)}
-                <td>{space.map(d => <Tag key={d.name} minimal round style={{ margin: 2 }}>{d.name}: {value_text(e.params[d.name], d)}</Tag>)}</td>
+                <td>{space.map(d => <Tag key={d.name} minimal round style={{ margin: 2 }}>{d.name}: <ParamValue value={e.params[d.name]} dimension={d}/></Tag>)}</td>
                 <td style={{ whiteSpace: 'nowrap' }}><Button size="small" icon="play" text="Run…" onClick={() => tryParameters(e.params)}/></td>
               </tr>)}
             </tbody>

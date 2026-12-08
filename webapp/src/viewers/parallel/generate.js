@@ -1,7 +1,8 @@
 // Generated tuning experiments for the playground (/parallel-coordinates.html) and the tests: what an image-quality
 // tuning looks like, with everything the plot has to cope with.
 // - kind 'grid': a grid search, 3 parameters x 3 values and 2 metrics. Every value is shared by a third of the rows.
-// - kind 'optuna': an optimization that converges, with log-scale, integer, categorical and boolean parameters.
+// - kind 'optuna': an optimization that converges, with log-scale, integer, categorical and boolean parameters, and
+//   long categorical values that differ by little (paths, command lines, JSON).
 // - kind 'mixed': the same, plus what real data has: long dotted names, nested values, numbers as strings, a column
 //   that's mostly numbers with a few 'auto', missing values (NaN, null, undefined), and a constant column.
 // `rows` and `columns` make it bigger (extra parameters of every type are added to get to `columns`).
@@ -45,6 +46,7 @@ function grid(rows) {
 }
 
 const TONE_CURVES = ['linear', 'reinhard', 'filmic', 'aces'];
+const CROPS = ['0,0,1920,1080', '1920,0,1920,1080', '0,1080,1920,1080'];
 function optuna(rows = 300, mixed = false) {
   const rand = random(11);
   const data = [];
@@ -70,6 +72,10 @@ function optuna(rows = 300, mixed = false) {
       iterations,
       tone_curve: tone,
       use_lut,
+      // long values that differ by little: paths, command lines, JSON
+      input: `/mnt/datasets/isp-tuning/captures/2026-11/indoor_lowlight/scene_${String(1 + i % 6).padStart(4, '0')}/raw_frame.dng`,
+      args: `--input frame.dng --crop ${CROPS[i % CROPS.length]} --demosaic malvar --denoise nlm --sharpen unsharp --output out.png`,
+      preset: `{"profile": "night", "nr": {"luma": ${(0.2 + 0.1 * (iterations % 4)).toFixed(1)}, "chroma": 0.6}, "lut": "v3"}`,
     };
     if (mixed) {
       Object.assign(row, {
@@ -97,6 +103,7 @@ function optuna(rows = 300, mixed = false) {
     { key: 'iterations', label: 'iterations', group: 'Parameters' },
     { key: 'tone_curve', label: 'tone_curve', choices: TONE_CURVES, group: 'Parameters' },
     { key: 'use_lut', label: 'use_lut', group: 'Parameters' },
+    ...['input', 'args', 'preset'].map(key => ({ key, label: key, group: 'Parameters' })),
     ...(mixed ? ['pipeline.blocks.demosaic.interpolation_mode', 'pipeline.blocks.awb.gain', 'pipeline.blocks.awb.roi',
       'pipeline.blocks.ccm.saturation', 'pipeline.blocks.hdr.exposures', 'sensor.bit_depth', 'sensor.name'].map(key => ({ key, label: key, group: 'Parameters' })) : []),
   ];

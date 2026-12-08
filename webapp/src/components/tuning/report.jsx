@@ -10,6 +10,7 @@ import { copyWithToast } from "../../utils/clipboard";
 import { position, as_json, as_yaml } from "./optimization";
 import { prefill_form } from './prefill';
 import { model_from_values } from './model';
+import { distinct_texts, hover_lines } from './labels';
 
 export const plot_config = { displayModeBar: 'hover', displaylogo: false, showSendToCloud: false, responsive: true };
 
@@ -25,36 +26,35 @@ export const value_text = (value, dimension) => {
 // the parameters of an evaluation, in a plot's tooltip
 export const hover_params = (params, space) => {
   const dimensions = Object.fromEntries(space.map(d => [d.name, d]));
-  return Object.entries(params).map(([k, v]) => `${k}: ${dimensions[k] ? value_text(v, dimensions[k]) : JSON.stringify(v)}`).join('<br>');
+  return Object.entries(params).map(([k, v]) => `${k}: ${hover_lines(dimensions[k] ? value_text(v, dimensions[k]) : JSON.stringify(v))}`).join('<br>');
 };
-// Labels for long values that tell them apart: what they all start and end with is left out ("…--crop 0,0,64,48 …"),
-// cut at a space, and what remains is cut in the middle if still longer than `max`. Short values stay as they are.
-export const distinct_texts = (texts, max = 48) => {
-  const cut = text => text.length <= max ? text : `${text.slice(0, Math.ceil(max / 2) - 1)}…${text.slice(-(Math.floor(max / 2)))}`;
-  if (texts.every(t => t.length <= max)) return texts;
-  if (texts.length < 2) return texts.map(cut);
-  let start = 0;
-  while (texts.every(t => start < t.length && t[start] === texts[0][start])) start += 1;
-  let end = 0;
-  while (texts.every(t => end < t.length - start && t[t.length - 1 - end] === texts[0][texts[0].length - 1 - end])) end += 1;
-  // at word boundaries: "--variant 1" rather than "1"
-  const before = texts[0].lastIndexOf(' ', start - 1);
-  start = start > 0 && before >= 0 ? before + 1 : 0;
-  // and with their flag: "--crop 0,0,64,48" rather than "0,0,64,48"
-  const flag = texts[0].lastIndexOf(' ', start - 2);
-  if (start > 0 && texts[0][flag + 1] === '-') start = flag + 1;
-  const after = end > 0 ? texts[0].indexOf(' ', texts[0].length - end) : -1;
-  end = after >= 0 ? texts[0].length - after : 0;
-  return texts.map(t => {
-    const middle = t.slice(start, t.length - end);
-    return `${start > 0 ? '…' : ''}${cut(middle)}${end > 0 ? ' …' : ''}`;
-  });
-};
-// One value of a dimension by what tells it apart from its other values (distinct_texts)
-export const distinct_label = (value, dimension) => {
+// Long values (command lines, paths) by what tells them apart, the same in every view: distinct_texts in labels.js
+export { distinct_texts, hover_lines };
+// value_text → its label, for every value of a parameter. Computed once per parameter: tables ask for each cell
+const labels_of = new WeakMap();
+export const distinct_labels = dimension => {
   const choices = dimension.choices ?? dimension.values ?? [];
-  const i = choices.findIndex(c => JSON.stringify(c) === JSON.stringify(value));
-  return i < 0 ? value_text(value, dimension) : distinct_texts(choices.map(c => value_text(c, dimension)))[i];
+  const known = labels_of.get(dimension);
+  if (known?.choices === choices) return known.labels;
+  const texts = [...new Set(choices.filter(c => c !== undefined).map(c => value_text(c, dimension)))];
+  const shown = distinct_texts(texts);
+  const labels = new Map(texts.map((text, i) => [text, shown[i]]));
+  labels_of.set(dimension, { choices, labels });
+  return labels;
+};
+// One value of a parameter by what tells it apart from its other values
+export const distinct_label = (value, dimension) => distinct_labels(dimension).get(value_text(value, dimension)) ?? value_text(value, dimension);
+// For the parallel coordinates' columns (`categoryLabels`): the labels of a categorical parameter's long values
+export const category_labels = dimension => {
+  if (dimension.type !== 'categorical') return undefined;
+  const changed = [...distinct_labels(dimension)].filter(([text, label]) => label !== text);
+  return changed.length ? Object.fromEntries(changed) : undefined;
+};
+// A parameter's value in a table: long ones by what tells them apart, in full in their tooltip
+export const ParamValue = ({ value, dimension }) => {
+  const text = value_text(value, dimension);
+  const label = distinct_label(value, dimension);
+  return label === text ? text : <span title={text}>{label}</span>;
 };
 export const plural = (n, word, words = `${word}s`) => `${n} ${n === 1 ? word : words}`;
 export const Code = ({ children }) => <code className={Classes.MONOSPACE_TEXT}>{children}</code>;
@@ -137,14 +137,15 @@ export const RangeBar = ({ dimension, values, best }) => {
     const counts = new Map(dimension.choices.map(c => [JSON.stringify(c), 0]));
     values.forEach(v => counts.set(JSON.stringify(v), (counts.get(JSON.stringify(v)) ?? 0) + 1));
     // long values (command lines) by what tells them apart, in full in the tooltip
-    const labels = distinct_texts(dimension.choices.map(c => value_text(c, dimension)));
+    const labels = distinct_labels(dimension);
     return <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-      {dimension.choices.map((choice, i) => {
+      {dimension.choices.map(choice => {
         const is_best = JSON.stringify(choice) === JSON.stringify(best);
+        const label = labels.get(value_text(choice, dimension));
         const tried = `Tried in ${plural(counts.get(JSON.stringify(choice)) ?? 0, 'evaluation')}`;
-        return <Tooltip key={JSON.stringify(choice)} content={labels[i] === value_text(choice, dimension) ? tried : <>{value_text(choice, dimension)}<br/>{tried}</>} hoverOpenDelay={200}>
+        return <Tooltip key={JSON.stringify(choice)} content={label === value_text(choice, dimension) ? tried : <>{value_text(choice, dimension)}<br/>{tried}</>} hoverOpenDelay={200}>
           <Tag minimal={!is_best} intent={is_best ? Intent.PRIMARY : Intent.NONE} round>
-            {labels[i]} <span className={is_best ? undefined : Classes.TEXT_MUTED}>×{counts.get(JSON.stringify(choice)) ?? 0}</span>
+            {label} <span className={is_best ? undefined : Classes.TEXT_MUTED}>×{counts.get(JSON.stringify(choice)) ?? 0}</span>
           </Tag>
         </Tooltip>;
       })}
