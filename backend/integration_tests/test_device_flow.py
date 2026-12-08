@@ -1,5 +1,6 @@
 """`qa auth login`: the OAuth device flow (RFC 8628)"""
 import datetime
+from backend import clock
 
 from .conftest import bearer
 
@@ -78,7 +79,7 @@ def test_expired_codes(logged_in, make_client):
   from backend.models import DeviceAuthorization
   cli = make_client()
   code = start(cli)
-  DeviceAuthorization.query.update({"expires_at": datetime.datetime.utcnow() - datetime.timedelta(seconds=1)})
+  DeviceAuthorization.query.update({"expires_at": clock.utcnow() - datetime.timedelta(seconds=1)})
   db_session.commit()
   browser = logged_in('alice')
   assert browser.get(f'/api/v1/auth/device?code={code["user_code"]}').get_json()["status"] == "expired"
@@ -117,6 +118,29 @@ def test_used_codes_show_as_approved(logged_in, make_client):
   allow_polling_now(code["device_code"])
   assert poll(cli, code["device_code"]).status_code == 200
   assert browser.get(f'/api/v1/auth/device?code={code["user_code"]}').get_json()["status"] == "approved"
+
+
+def test_approvals_wait_for_each_other(logged_in, make_client):
+  """Approving locks the code: an approval racing another can't turn a code the CLI already used back to approved"""
+  import threading
+  from sqlalchemy import text
+  from backend.database import engine
+  from backend.tokens import hash_token
+  cli = make_client()
+  code = start(cli)
+  browser = logged_in('alice')
+  answers = []
+  with engine.connect() as other:
+    # another approval, then the CLI's poll, hold the row
+    other.execute(text("SELECT id FROM device_authorizations WHERE device_code_hash = :hash FOR UPDATE"), {"hash": hash_token(code["device_code"])})
+    approval = threading.Thread(target=lambda: answers.append(browser.post('/api/v1/auth/device', json={"code": code["user_code"], "approve": True})))
+    approval.start()
+    approval.join(1)
+    assert approval.is_alive()
+    other.execute(text("UPDATE device_authorizations SET status = 'consumed' WHERE device_code_hash = :hash"), {"hash": hash_token(code["device_code"])})
+    other.commit()
+  approval.join(10)
+  assert answers[0].status_code == 409 and answers[0].get_json()["status"] == "consumed"
 
 
 def test_no_token_if_the_approver_was_disabled_before_the_poll(logged_in, make_client):

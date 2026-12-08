@@ -5,21 +5,29 @@ They belong to a project and to the user who saved them. Personal milestones are
 shared milestones for everyone on the project. Anyone who can see the project can open a milestone from its link.
 Users can add any milestone they see to their favorites.
 """
-import datetime
+from backend import clock
 
 from sqlalchemy import Column, Integer, String, Text, Boolean, DateTime, ForeignKey, Index
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship
 
 from backend.models import Base
+from backend.public_ids import public_id_column
 
 
 class Milestone(Base):
   __tablename__ = 'milestones'
 
   id = Column(Integer, primary_key=True)
+  # what URLs and answers use instead of `id` (backend/public_ids.py); null for rows from before, until the public_ids job
+  public_id = public_id_column()
   # where the milestone is listed
   project_id = Column(String(), ForeignKey('projects.id', ondelete='CASCADE'), nullable=False, index=True)
+  # what links and `#12` references use, unique in the project: 1, 2, 3... (backend/milestone_numbers.py next_number),
+  # never given twice, even after a deletion (projects.last_milestone_number). Shared and personal milestones share
+  # the numbering. Milestones from before kept their integer id as number, so that
+  # their links keep working. Null for milestones an older server saved, until the next one saved in the project.
+  number = Column(Integer, nullable=True)
   # who saved it. Milestones imported from older versions may have no owner: any logged-in user can edit them.
   user_id = Column(Integer, ForeignKey('users.id', ondelete='SET NULL'), nullable=True, index=True)
   shared = Column(Boolean, nullable=False, default=False, server_default='false')
@@ -40,8 +48,8 @@ class Milestone(Base):
   # branch, committer_name, message. Also legacy_key/legacy_owners for imported milestones.
   data = Column(JSONB(), nullable=False, default=dict, server_default='{}')
 
-  created_at = Column(DateTime, nullable=False, default=datetime.datetime.utcnow)
-  updated_at = Column(DateTime, nullable=False, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
+  created_at = Column(DateTime, nullable=False, default=clock.utcnow)
+  updated_at = Column(DateTime, nullable=False, default=clock.utcnow, onupdate=clock.utcnow)
 
   user = relationship("User", lazy='joined')
   favorites = relationship("MilestoneFavorite", back_populates="milestone", cascade="all, delete-orphan", passive_deletes=True)
@@ -49,6 +57,7 @@ class Milestone(Base):
   __table_args__ = (
     # the cleanup of old results looks for the batches of milestones
     Index('ix_milestones_commit_hexsha', 'commit_hexsha'),
+    Index('ix_milestones_project_number', 'project_id', 'number', unique=True),
   )
 
   @property
@@ -64,7 +73,7 @@ class MilestoneFavorite(Base):
 
   user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), primary_key=True)
   milestone_id = Column(Integer, ForeignKey('milestones.id', ondelete='CASCADE'), primary_key=True, index=True)
-  created_at = Column(DateTime, nullable=False, default=datetime.datetime.utcnow)
+  created_at = Column(DateTime, nullable=False, default=clock.utcnow)
 
   milestone = relationship("Milestone", back_populates="favorites")
 
@@ -78,4 +87,4 @@ class MilestoneGroupFavorite(Base):
   # the groups of "My milestones" and of the milestones shared with the project are different groups
   section = Column(String(), primary_key=True)  # mine | shared
   group = Column(String(), primary_key=True)
-  created_at = Column(DateTime, nullable=False, default=datetime.datetime.utcnow)
+  created_at = Column(DateTime, nullable=False, default=clock.utcnow)

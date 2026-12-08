@@ -3,11 +3,13 @@
 //
 // Query keys start with the resource, then the project, so that we can invalidate e.g. all the
 // commit lists of a project with queryClient.invalidateQueries({ queryKey: ['commits', project] })
-import { queryOptions, infiniteQueryOptions } from "@tanstack/react-query";
+import { queryOptions, infiniteQueryOptions, replaceEqualDeep } from "@tanstack/react-query";
+import { is_running } from "../runStatus";
 
-import { http, errorMessage, errorReason } from "./http";
+import { http, errorMessage, errorReason, errorStatus } from "./http";
 import { normalize_projects, normalize_project, normalize_commit } from "./normalize";
-import { setPathMappings, setDefaultGitHostname } from "../utils";
+import { setPathMappings, setDefaultGitHostname, run_ref } from "../utils";
+import { isStarting } from "../components/logs/submissions";
 
 
 export const default_site_config = {
@@ -31,6 +33,17 @@ export const default_site_config = {
   git_web_url: 'https://gitlab.com',
   git_hosts: [],
   support_url: 'https://github.com/Samsung/qaboard/issues',
+  // what users see this server called (web.app_name), e.g. a managed service's: the docs still say QA-Board
+  app_name: 'QA-Board',
+  // the line at the bottom of the pages, with [label](url) links (web.footer). null: none. Until the server answers:
+  // none, so that servers with another name never show the open-source project's credits
+  footer: null,
+  // what signed-out visitors see first, above the projects (web.welcome_title, web.welcome_text)
+  welcome: { title: null, text: null },
+  // the projects Explore shows first (web.featured_projects): visitors see those they can read
+  featured_projects: [],
+  // a square image shown before the name, and as the tabs' icon (web.logo_url)
+  logo_url: null,
   login_hint: null,
   webcde_installer: null,
   // whether users can ask for an email when the batches they start end
@@ -39,6 +52,10 @@ export const default_site_config = {
   ingest_auth: 'off',
   // the lifetime of the tokens users create (null: no maximum, tokens without an expiry date are allowed)
   tokens: { default_lifetime_days: 90, max_lifetime_days: null },
+  // what admins announce on every page: {text, level: info | warning | danger, starts_at, ends_at}, or null (banner.*)
+  banner: null,
+  // read-only mode: {message}, or null (maintenance.read_only)
+  read_only: null,
 };
 
 // Some helpers read the site's configuration outside of React
@@ -207,6 +224,9 @@ const pendingRefetchInterval = (query, interval = 15 * 1000) => {
   return Math.min(Math.max(interval, unchanged_for), 5 * 60 * 1000);
 };
 
+// Runs wait or run, or `qa batch` started from QA-Board will start some
+const is_pending = batch => batch.pending_outputs > 0 || isStarting(batch);
+
 // Batches, the latest first, with their commit: what users ran. Without `project`, the user's in every project (scope "mine").
 // Pages are {batches, has_more}. Refreshed while some of their runs wait or run.
 export const batches_page_size = 50;
@@ -223,27 +243,53 @@ export const batchesPagesQuery = ({ project, branch, scope, origin, metrics, vie
   getNextPageParam: (last_page, pages, last_offset) => last_page.has_more ? last_offset + last_page.batches.length : undefined,
   placeholderData: (previous, previous_query) => previous_query?.queryKey[1] === (project ?? null) ? previous : undefined,
   staleTime: 15 * 1000,
-  refetchInterval: query => (query.state.data?.pages?.length ?? 0) === 1 && query.state.data.pages[0].batches.some(b => b.pending_outputs > 0) ? pendingRefetchInterval(query) : false,
+  refetchInterval: query => (query.state.data?.pages?.length ?? 0) === 1 && query.state.data.pages[0].batches.some(is_pending) ? pendingRefetchInterval(query) : false,
 });
 
 // Lists of commits, whether they are paginated or not. Other queries share their key, like the counts: no commits.
 export const commits_of = data => data?.pages ? data.pages.flatMap(page => page.commits ?? []) : Array.isArray(data) ? data : [];
 
 
+// The ETag the server sent with what we cached (the commit endpoint): it identifies the response's content.
+// Refreshes send it back, and when nothing changed the server answers 304 without a body: we keep what we have,
+// without downloading, parsing and normalizing thousands of outputs again.
+const etags = new WeakMap();
+export const etag_of = data => (data !== null && typeof data === 'object') ? etags.get(data) : undefined;
+const set_etag = (data, etag) => {
+  if (etag && data !== null && typeof data === 'object') etags.set(data, etag);
+};
+// Structural sharing (TanStack Query's default) may keep the previous objects: they get the new ETag.
+// Data set by other means (setQueryData) without one has none: the next refresh downloads everything.
+export const sharing_etags = (previous, data) => {
+  const shared = replaceEqualDeep(previous, data);
+  set_etag(shared, etag_of(data));
+  return shared;
+};
+export const get_unless_unchanged = async ({ client, queryKey, signal }, url, params, transform) => {
+  const cached = client?.getQueryData(queryKey);
+  const etag = etag_of(cached);
+  try {
+    const { data, headers } = await http.get(url, { params, signal, headers: etag ? { 'If-None-Match': etag } : undefined });
+    const result = transform(data);
+    set_etag(result, headers?.get('ETag'));
+    return result;
+  } catch (error) {
+    if (etag && error?.response?.status === 304) return cached;
+    throw error;
+  }
+};
+
 // Without an id, the server answers with the latest commit on the branch (by default the project's reference branch)
 export const commitQuery = ({ project, id, branch, batch }) => queryOptions({
   queryKey: ['commit', project, id ?? null, { branch, batch }],
-  queryFn: async ({ signal }) => {
-    const { data } = await http.get(`/api/v1/commit/${id ?? ''}`, { params: { project, branch, batch }, signal });
-    return normalize_commit(data);
-  },
+  queryFn: context => get_unless_unchanged(context, `/api/v1/commit/${id ?? ''}`, { project, branch, batch }, normalize_commit),
+  structuralSharing: sharing_etags,
   enabled: !!project && id !== '',
   staleTime: 10 * 1000,
-  // keep up to date while outputs are running. Each refresh downloads all the outputs: 15s per thousand of them at least
+  // keep up to date while outputs are running. Refreshes that bring something new download all the outputs: 15s per thousand of them at least
   refetchInterval: query => {
     const commit = query.state.data;
-    const is_pending = Object.values(commit?.batches ?? {}).some(b => b.pending_outputs > 0);
-    return is_pending ? pendingRefetchInterval(query, Math.max(15 * 1000, 15 * nb_outputs(commit))) : false;
+    return Object.values(commit?.batches ?? {}).some(is_pending) ? pendingRefetchInterval(query, Math.max(15 * 1000, 15 * nb_outputs(commit))) : false;
   },
 });
 
@@ -256,6 +302,17 @@ export const commitSummaryQuery = ({ project, id }) => queryOptions({
     return normalize_commit(data);
   },
   enabled: !!project && !!id,
+  staleTime: 60 * 1000,
+});
+
+// The latest commit of a branch, without its outputs: the comparison header says when a reference is it
+export const branchHeadQuery = ({ project, branch }) => queryOptions({
+  queryKey: ['branch-head', project, branch],
+  queryFn: async ({ signal }) => {
+    const { data } = await http.get(`/api/v1/commit/`, { params: { project, branch, with_outputs: false }, signal });
+    return normalize_commit(data);
+  },
+  enabled: !!project && !!branch,
   staleTime: 60 * 1000,
 });
 
@@ -273,40 +330,15 @@ export const findCachedCommit = (queryClient, project, id) => {
   return undefined;
 };
 
-// Who users are changes what they can see: we refetch everything
+// Who users are changes what they can see: we refetch everything, the site's configuration too (signed out, the
+// server leaves out how it's set up: path mappings, git hosts... and the featured projects depend on who asks)
 export const setUser = (queryClient, user) => {
   queryClient.setQueryData(userQuery.queryKey, user);
-  return queryClient.invalidateQueries({ predicate: query => !['config', 'me'].includes(query.queryKey[0]) });
+  return queryClient.invalidateQueries({ predicate: query => query.queryKey[0] !== 'me' });
 };
 
 // Files of finished outputs rarely change: only when runs are redone
 export const output_files_stale_time = 5 * 60 * 1000;
-
-export const manifest_url = (output, { refresh = false } = {}) => (output?.is_running || refresh)
-  ? `/api/v1/output/${output?.id}/manifest/${refresh ? '?refresh=true' : ''}`
-  : `${output?.output_dir_url}/manifest.outputs.json`;
-
-// The manifest lists all the files created by a run, with their size and hash.
-// Many components need it: the cache lets them share it, and new outputs often share the same reference.
-export const manifestQuery = output => {
-  const url = manifest_url(output);
-  return queryOptions({
-    queryKey: ['manifest', url],
-    queryFn: async ({ signal }) => {
-      const { data } = await http.get(url, { signal });
-      if (typeof data !== 'string') return data;
-      // The manifest is sometimes corrupt, e.g. when a running output updates it while it ends.
-      // We ask the server to regenerate it.
-      const { data: refreshed } = await http.get(manifest_url(output, { refresh: true }), { signal });
-      if (typeof refreshed === 'string') throw new Error('Corrupt output manifest.');
-      return refreshed;
-    },
-    enabled: !!output?.output_dir_url,
-    // the files of finished outputs don't change
-    staleTime: output?.is_running ? 0 : output_files_stale_time,
-    refetchInterval: output?.is_running ? 30 * 1000 : false,
-  });
-};
 
 // A file from outputs or artifacts, cached and shared by all the viewers that show it.
 // The raw text with responseType 'text', else JSON when it parses.
@@ -316,6 +348,38 @@ export const fileQuery = (url, { is_running = false, responseType } = {}) => que
   enabled: !!url,
   staleTime: is_running ? 0 : output_files_stale_time,
 });
+
+export const manifest_url = output => is_running(output)
+  ? `/api/v1/output/${run_ref(output)}/manifest/`
+  : `${output?.output_dir_url}/manifest.outputs.json`;
+
+// The manifest lists all the files created by a run, with their size and hash.
+// Many components need it: the cache lets them share it, and new outputs often share the same reference.
+export const manifestQuery = output => {
+  const url = manifest_url(output);
+  return queryOptions({
+    queryKey: ['manifest', url],
+    queryFn: async ({ signal }) => {
+      const saved = await http.get(url, { signal }).then(r => r.data, error => {
+        if (errorStatus(error) !== 404) throw error;
+      });
+      if (saved !== undefined && typeof saved !== 'string') return saved;
+      // Missing (runs that crashed before saving it) or corrupt (e.g. a running output updated it while it ended):
+      // the server lists the run's files again and saves them. For people who aren't signed in, it lists them only.
+      const api_url = `/api/v1/output/${run_ref(output)}/manifest/`;
+      const { data } = await http.post(api_url, undefined, { signal, background: true }).catch(error => {
+        if (![401, 403].includes(errorStatus(error))) throw error;
+        return http.get(api_url, { signal });
+      });
+      if (typeof data === 'string') throw new Error('Corrupt output manifest.');
+      return data;
+    },
+    enabled: !!output?.output_dir_url,
+    // the files of finished outputs don't change
+    staleTime: is_running(output) ? 0 : output_files_stale_time,
+    refetchInterval: is_running(output) ? 30 * 1000 : false,
+  });
+};
 
 export const invalidateOutputFiles = (queryClient, output_dir_url) => queryClient.invalidateQueries({
   predicate: ({ queryKey: [kind, url] }) => ['manifest', 'file'].includes(kind) && typeof url === 'string' && url.startsWith(`${output_dir_url}/`),

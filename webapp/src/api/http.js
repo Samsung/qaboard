@@ -7,6 +7,9 @@
 // - non-2xx responses throw an HttpError, with error.response = { status, statusText, data, headers }
 // - cancel with an AbortController's signal, then check isAbort(error)
 
+import { rememberError } from "../feedback/recentErrors";
+import { noteAnswer, noteNetworkError, isOutageMessage } from "../serverStatus";
+
 export class HttpError extends Error {
   constructor(response) {
     super(`Request failed with status code ${response.status}`);
@@ -68,7 +71,8 @@ export const onUnauthorized = handler => { unauthorized_handler = handler; };
 // When the handler said what 401 answers mean, the toasts of each action don't repeat the server's sentence
 // (see toaster.js). We remember the last few.
 const handled_messages = new Set();
-export const isHandledMessage = message => typeof message === 'string' && [...handled_messages].some(handled => message.includes(handled));
+// So do the requests that failed while QA-Board is down: one banner says it (serverStatus.js)
+export const isHandledMessage = message => typeof message === 'string' && ([...handled_messages].some(handled => message.includes(handled)) || isOutageMessage(message));
 const rememberHandled = data => {
   // what errorMessage() will say
   const message = typeof data?.error === 'string' && data.error ? data.error : reason_messages[data?.reason];
@@ -90,7 +94,16 @@ export async function request(method, url, { params, data, signal, headers, resp
       init.headers['Content-Type'] ??= 'application/json';
     }
   }
-  const response = await fetch(buildUrl(url, params), init);
+  let response;
+  try {
+    response = await fetch(buildUrl(url, params), init);
+  } catch (error) {
+    // the feedback people send says what failed (feedback/recentErrors.js)
+    if (!isAbort(error) && !background) rememberError(`${method} ${url} failed: ${error?.message ?? error}`);
+    // the server, a proxy or the network is down: one banner says it, and retries (serverStatus.js)
+    if (!isAbort(error)) noteNetworkError(error);
+    throw error;
+  }
   const result = {
     data: await parseBody(response, responseType).catch(error => {
       if (isAbort(error)) throw error;
@@ -101,10 +114,14 @@ export async function request(method, url, { params, data, signal, headers, resp
     headers: response.headers,
   };
   if (!response.ok) {
+    if (response.status >= 500) rememberError(`${method} ${url}: ${response.status} ${response.statusText}`.trim());
     // the handler answers whether it told users about it
     if (response.status === 401 && unauthorized_handler?.({ url, background, data: result.data }))
       rememberHandled(result.data);
-    throw new HttpError(result);
+    const error = new HttpError(result);
+    // QA-Board is down, in maintenance or read-only: one banner says it (serverStatus.js)
+    noteAnswer(response.status, result.data, [errorMessage(error)]);
+    throw error;
   }
   return result;
 }
@@ -115,6 +132,7 @@ export const http = {
   delete: (url, options) => request('DELETE', url, options),
   post: (url, data, options) => request('POST', url, { ...options, data }),
   put: (url, data, options) => request('PUT', url, { ...options, data }),
+  patch: (url, data, options) => request('PATCH', url, { ...options, data }),
 };
 
 // Why the server refused, from 401 and 403 answers: {error: "<a sentence>", reason: "<code>"}.
@@ -135,6 +153,10 @@ export const reason_messages = {
   session_required: "Do this from the web app, signed in: access tokens can't.",
   not_admin: "Only admins can do this.",
   cross_site_write: "QA-Board refused a request sent from another site. Reload the page and try again.",
+  // backend/backend/maintenance.py, and nginx in front of it
+  read_only: "QA-Board is read-only for maintenance: changes aren't saved. Try again later.",
+  unavailable: "Can't reach QA-Board right now: try again in a few moments.",
+  maintenance: "QA-Board is in maintenance: try again later.",
   ingest_token_required: "This server only saves runs sent with an access token: run qa auth login.",
 };
 export const errorReason = error => error?.response?.data?.reason ?? null;
@@ -166,6 +188,32 @@ export const errorMessage = error => {
     return typeof data === 'string' && data && !is_html(data) ? shorten(`${status}: ${data}`) : status;
   }
   return error.message ?? String(error);
+};
+
+// The HTTP status of a failed request, or of the messages error states keep ("404 Sorry, we could not find..."). null
+// when there is none, e.g. the network failed
+export const errorStatus = error => {
+  if (!error) return null;
+  if (typeof error === 'string') {
+    const match = error.match(/^([1-5]\d\d)\b/);
+    return match ? Number(match[1]) : null;
+  }
+  return error.response?.status ?? null;
+};
+
+// Whether trying again may help: not for 4xx answers (a 403 or 404 stays one), except timeouts and rate limits
+export const isRetryable = error => {
+  const status = errorStatus(error);
+  return status === null || status >= 500 || status === 408 || status === 429;
+};
+
+// The title of an error state about loading `what` ("the tokens", "your sessions")
+export const errorTitle = (error, what) => {
+  const status = errorStatus(error);
+  if (status === 404) return `Could not find ${what}`;
+  if (status === 403) return `You don't have access to ${what}`;
+  if (status === 401) return `Sign in to see ${what}`;
+  return `Could not load ${what}`;
 };
 
 // 409: the commit's artifacts are missing. QA-Board may have asked the CI to recreate them.

@@ -30,6 +30,39 @@ describe('RunActionsMenu', () => {
     await waitFor(() => expect(toaster.show).toHaveBeenCalledWith(expect.objectContaining({ message: 'Deleted scenes/indoor.mp4' }), 'run-action-7'));
   });
 
+  it("says why runs can't be redone here, instead of redoing them", async () => {
+    renderWithProviders(<RunActionsMenu output={output} project="p" commit={{ id: 'abc' }} />, {
+      siteConfig: { batches: { start: 'no_runner', redo: 'no_runner' } }, user: { is_logged: true, user_name: 'alice' },
+    });
+    const note = await screen.findByTestId('batches-unavailable-menu');
+    expect(note).toHaveTextContent("This QA-Board server doesn't redo runs itself, and no agent runs this project's.");
+    expect(screen.getByText('Redo').closest('a')).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(note);
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText("Runs can't be redone from here")).toBeInTheDocument();
+    expect(dialog.getByTestId('agent-command')).toHaveTextContent('qa agent run');
+    expect(fetch.mock.calls.map(([url]) => url)).not.toContain('/api/v1/output/redo/7/');
+  });
+
+  it('redoes a run right away', async () => {
+    renderMenu();
+    fireEvent.click(screen.getByText('Redo'));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/v1/output/redo/7/', expect.objectContaining({ method: 'POST' })));
+  });
+
+  it('says that a run that ran local changes is redone without them', async () => {
+    const local = { ...output, data: { local_changes: { dirty: true, files_total: 2 } } };
+    renderWithProviders(<RunActionsMenu output={local} project="p" commit={{ id: 'abc' }} />, { siteConfig: {}, user: { is_logged: true, user_name: 'alice' } });
+    fireEvent.click(screen.getByText('Redo'));
+    const alert = within(screen.getByRole('alertdialog'));
+    expect(alert.getByText('Redo scenes/indoor.mp4 without its local changes?')).toBeInTheDocument();
+    expect(alert.getByText('qa restore 7')).toBeInTheDocument();
+    expect(fetch).not.toHaveBeenCalled();
+    fireEvent.click(alert.getByText('Redo without them'));
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/v1/output/redo/7/', expect.objectContaining({ method: 'POST' })));
+  });
+
   it("can delete only the run's files", async () => {
     renderMenu();
     fireEvent.click(screen.getByText('Delete output files…'));

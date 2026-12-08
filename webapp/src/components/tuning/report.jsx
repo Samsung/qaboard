@@ -8,8 +8,11 @@ import { updateSelected } from "../../hooks";
 import { usePrefsStore } from "../../stores/prefs";
 import { copyWithToast } from "../../utils/clipboard";
 import { position, as_json, as_yaml } from "./optimization";
+import { prefill_form } from './prefill';
+import { model_from_values } from './model';
+import { distinct_texts, hover_lines } from './labels';
 
-export const plot_config = { displayModeBar: 'hover', displaylogo: false, showSendToCloud: false, showLink: false, responsive: true };
+export const plot_config = { displayModeBar: 'hover', displaylogo: false, showSendToCloud: false, responsive: true };
 
 // 4 significant digits: enough to tell values apart, few enough to read
 export const num = value => typeof value === 'number' ? format(value, { precision: 4 }) : JSON.stringify(value);
@@ -23,7 +26,35 @@ export const value_text = (value, dimension) => {
 // the parameters of an evaluation, in a plot's tooltip
 export const hover_params = (params, space) => {
   const dimensions = Object.fromEntries(space.map(d => [d.name, d]));
-  return Object.entries(params).map(([k, v]) => `${k}: ${dimensions[k] ? value_text(v, dimensions[k]) : JSON.stringify(v)}`).join('<br>');
+  return Object.entries(params).map(([k, v]) => `${k}: ${hover_lines(dimensions[k] ? value_text(v, dimensions[k]) : JSON.stringify(v))}`).join('<br>');
+};
+// Long values (command lines, paths) by what tells them apart, the same in every view: distinct_texts in labels.js
+export { distinct_texts, hover_lines };
+// value_text → its label, for every value of a parameter. Computed once per parameter: tables ask for each cell
+const labels_of = new WeakMap();
+export const distinct_labels = dimension => {
+  const choices = dimension.choices ?? dimension.values ?? [];
+  const known = labels_of.get(dimension);
+  if (known?.choices === choices) return known.labels;
+  const texts = [...new Set(choices.filter(c => c !== undefined).map(c => value_text(c, dimension)))];
+  const shown = distinct_texts(texts);
+  const labels = new Map(texts.map((text, i) => [text, shown[i]]));
+  labels_of.set(dimension, { choices, labels });
+  return labels;
+};
+// One value of a parameter by what tells it apart from its other values
+export const distinct_label = (value, dimension) => distinct_labels(dimension).get(value_text(value, dimension)) ?? value_text(value, dimension);
+// For the parallel coordinates' columns (`categoryLabels`): the labels of a categorical parameter's long values
+export const category_labels = dimension => {
+  if (dimension.type !== 'categorical') return undefined;
+  const changed = [...distinct_labels(dimension)].filter(([text, label]) => label !== text);
+  return changed.length ? Object.fromEntries(changed) : undefined;
+};
+// A parameter's value in a table: long ones by what tells them apart, in full in their tooltip
+export const ParamValue = ({ value, dimension }) => {
+  const text = value_text(value, dimension);
+  const label = distinct_label(value, dimension);
+  return label === text ? text : <span title={text}>{label}</span>;
 };
 export const plural = (n, word, words = `${word}s`) => `${n} ${n === 1 ? word : words}`;
 export const Code = ({ children }) => <code className={Classes.MONOSPACE_TEXT}>{children}</code>;
@@ -43,7 +74,7 @@ export const Report = styled.div`
   /* wide tables scroll inside their section, instead of widening the page */
   > * { min-width: 0; }
   .qa-optim-section > header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; margin-bottom: 2px; }
-  .qa-optim-section h3 { margin: 0; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+  .qa-optim-section h4 { margin: 0; font-size: 15px; display: flex; align-items: center; gap: 8px; }
   .qa-optim-section > p.qa-optim-how { margin: 0 0 10px; font-size: 13px; }
   .qa-optim-num { font-variant-numeric: tabular-nums; }
 `;
@@ -54,7 +85,7 @@ export const Header = styled.div`
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px 16px;
-  h2 { margin: 0 0 4px; font-size: 18px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  h3 { margin: 0 0 4px; font-size: 18px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .qa-optim-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; }
   /* an icon and its text; the sampler's span is inside its tooltip's target */
   .qa-optim-meta > span, .qa-optim-meta > a, .qa-optim-meta > .${Classes.POPOVER_TARGET} > span { display: inline-flex; align-items: center; gap: 5px; }
@@ -80,7 +111,7 @@ export const Small = styled.div`
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
   gap: 12px;
-  .qa-optim-small h4 { margin: 0; font-size: 13px; display: flex; justify-content: space-between; gap: 8px; }
+  .qa-optim-small h5 { margin: 0; font-size: 13px; display: flex; justify-content: space-between; gap: 8px; }
 `;
 
 // Wide tables scroll sideways inside it. width: 0 + min-width: 100% takes the container's width without widening the page:
@@ -105,12 +136,16 @@ export const RangeBar = ({ dimension, values, best }) => {
   if (dimension.type === 'categorical') {
     const counts = new Map(dimension.choices.map(c => [JSON.stringify(c), 0]));
     values.forEach(v => counts.set(JSON.stringify(v), (counts.get(JSON.stringify(v)) ?? 0) + 1));
+    // long values (command lines) by what tells them apart, in full in the tooltip
+    const labels = distinct_labels(dimension);
     return <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
       {dimension.choices.map(choice => {
         const is_best = JSON.stringify(choice) === JSON.stringify(best);
-        return <Tooltip key={JSON.stringify(choice)} content={`Tried in ${plural(counts.get(JSON.stringify(choice)) ?? 0, 'evaluation')}`} hoverOpenDelay={200}>
+        const label = labels.get(value_text(choice, dimension));
+        const tried = `Tried in ${plural(counts.get(JSON.stringify(choice)) ?? 0, 'evaluation')}`;
+        return <Tooltip key={JSON.stringify(choice)} content={label === value_text(choice, dimension) ? tried : <>{value_text(choice, dimension)}<br/>{tried}</>} hoverOpenDelay={200}>
           <Tag minimal={!is_best} intent={is_best ? Intent.PRIMARY : Intent.NONE} round>
-            {value_text(choice, dimension)} <span className={is_best ? undefined : Classes.TEXT_MUTED}>×{counts.get(JSON.stringify(choice)) ?? 0}</span>
+            {label} <span className={is_best ? undefined : Classes.TEXT_MUTED}>×{counts.get(JSON.stringify(choice)) ?? 0}</span>
           </Tag>
         </Tooltip>;
       })}
@@ -142,11 +177,7 @@ export const ImportanceBar = ({ value, missing = "Shown after 8 evaluations, wit
 export const useTryParameters = (project, label) => {
   const updateTuning = usePrefsStore(state => state.updateTuning);
   return params => {
-    updateTuning(project, {
-      search_type: 'grid',
-      parameter_search: JSON.stringify(params, null, 2),
-      experiment_name: `${label}-best`,
-    });
+    updateTuning(project, prefill_form({ model: model_from_values(params), search_type: 'grid', label: `${label}-best` }));
     updateSelected({ selected_views: 'tuning' });
   };
 };

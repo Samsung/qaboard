@@ -108,6 +108,12 @@ def test_cron_in_words():
   assert describe('*/10 2 * * *') == 'on the schedule "*/10 2 * * *" (UTC)'
 
 
+def test_scan_finds_commits_folders_like_uploads_makes_them():
+  # one pattern for both layouts, tested in tests/test_uploads.py
+  from backend import uploads
+  from backend.jobs.scan import commit_dirs_re
+  assert commit_dirs_re is uploads.COMMIT_FOLDERS_IN_PATH
+
 # ---------------------------------------------------------------------------
 # Exports
 # ---------------------------------------------------------------------------
@@ -141,6 +147,33 @@ def test_exports(alice, logged_in, admin, world, storage):
   assert alice.get('/api/v1/storage/exports').get_json()["exports"] == []
   deletions = alice.get('/api/v1/storage/jobs').get_json()["jobs"]
   assert deletions[0]["kind"] == 'delete_exports' and deletions[0]["status"] == 'done'
+
+
+def test_exports_others_exported_into(alice, logged_in, admin, world, storage):
+  """Deleting an export deletes what others exported into its folder: the web app names them, and the job checks again"""
+  from backend.exports import record
+  from backend.database import db_session
+  folder = storage / 'exports' / 'alice' / 'two'
+  folder.mkdir(parents=True)
+  (folder / '0.qa.url').write_text('[InternetShortcut]')
+  export_id = record(folder, project_id='proj', user_name='alice').id
+  db_session.commit()
+  record(folder, project_id='proj', user_name='bob')
+  db_session.commit()
+  listed = {e["id"]: e for e in alice.get('/api/v1/storage/exports').get_json()["exports"]}
+  assert listed[export_id]["exported_by"] == ['alice', 'bob'] and listed[export_id]["can_delete"] is True
+  assert logged_in('bob').post('/api/v1/storage/exports/delete', json={"ids": [export_id]}).status_code == 403, "alice's export"
+  assert alice.post('/api/v1/storage/exports/delete', json={"ids": [export_id]}).status_code == 201
+  # bob exports into it again before the job runs: the job checks again
+  record(folder, project_id='proj', user_name='bob')
+  db_session.commit()
+  run_jobs()
+  assert folder.exists(), "bob exported there since alice asked"
+  assert alice.get('/api/v1/storage/jobs').get_json()["jobs"][0]["progress"]["exports_failed"] == 1
+  # asked again, it's deleted
+  assert alice.post('/api/v1/storage/exports/delete', json={"ids": [export_id]}).status_code == 201
+  run_jobs()
+  assert not folder.exists()
 
 
 def test_exports_root(admin, monkeypatch, storage):
@@ -185,7 +218,7 @@ def tree(world, storage):
   world.db.add(Export(path=str(tracked_export), owner='root', bytes=100))
   commit = CiCommit('de' + 'f' * 38, project=world.project('proj'), branch='feature')
   commit.commit_dir_override = str(storage / 'artifacts' / 'de' / 'ffffffffffffff')
-  commit.deleted = True
+  commit.artifacts_deleted = True
   world.db.add(commit)
   write(Path(commit.commit_dir_override) / 'manifests', size=5, name='build.json')
   write(Path(commit.commit_dir_override) / 'build', size=6000, name='app')
@@ -342,6 +375,20 @@ def test_scans_stop_inside_big_folders(admin, storage, monkeypatch):
   assert scans[0]["status"] == 'cancelled'
   assert admin.delete(f'/api/v1/admin/scans/{scans[0]["id"]}').status_code == 200
   assert admin.get('/api/v1/admin/scans').get_json()["scans"] == []
+
+
+def test_scans_whose_job_died_before_saving_them_are_over(admin, storage):
+  """The worker died before the job saved which scan was its own: its resumed job starts another one and ends that one"""
+  from backend.database import db_session
+  from backend.models import StorageScan
+  write(storage / 'data')
+  answer = start(admin, kind='scan_storage', roots=[str(storage)], min_size_mb=0, threads=1)
+  db_session.add(StorageScan(job_id=answer["id"], roots=[str(storage)], status='running'))
+  db_session.commit()
+  run_jobs()
+  assert job(admin, answer["id"])["status"] == 'done'
+  db_session.expire_all()
+  assert [s.status for s in StorageScan.query.filter(StorageScan.job_id == answer["id"]).order_by(StorageScan.id)] == ['failed', 'done']
 
 
 def test_running_scans_cant_be_deleted(admin, storage):

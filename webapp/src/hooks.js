@@ -8,16 +8,22 @@ import {
   siteConfigQuery, default_site_config, userQuery, logged_out_user,
   projectsQuery, projectQuery, branchesQuery, commitsQuery, commitsPagesQuery, commits_of, commits_page_size, commitQuery,
   commitSummaryQuery, findCachedCommit, invalidateCommit, batchesPagesQuery,
+  branchHeadQuery,
 } from "./api/queries";
+import { provenance, distinct_names } from "./comparison/provenance";
+import { shown_sides, spread_sorter } from "./comparison/sides";
+import { changed_metric } from "./selectors/sorting";
 import { errorMessage } from "./api/http";
 import { usePrefsStore } from "./stores/prefs";
 import { useSelected, updateSelected, reference_names, side_colors, is_default_name } from "./selection";
 import { available_batch, compute_batches, compute_config, reference_matcher } from "./selectors/batches";
 import { shared_rules } from "./matching/rules";
-import { default_project } from "./defaults";
+import { default_project, reference_branch_of } from "./defaults";
 import { milestonesQuery, milestones_of, milestone_name, no_milestones } from "./milestones/api";
 import { side_color } from "./sideColors";
 import { with_undeclared_metrics } from "./utils";
+import { listMetricKeys } from "./metricGroups";
+import { automatic_default_view, batch_facts, default_views_of } from "./defaultViews";
 
 // The keys of a Set of metrics, as a string that only changes when they do
 export const used_metrics_signature = used_metrics => [...(used_metrics ?? [])].sort().join('\n');
@@ -37,6 +43,9 @@ export const useSiteConfig = () => {
   const { data } = useQuery(siteConfigQuery);
   return useMemo(() => ({ ...default_site_config, ...data }), [data]);
 };
+
+// What users see this server called: QA-Board, or e.g. a managed service's name (web.app_name)
+export const useAppName = () => useSiteConfig().app_name || 'QA-Board';
 
 export const useUser = () => useQuery(userQuery).data ?? logged_out_user;
 
@@ -100,22 +109,35 @@ export function useCommit({ project, id, branch, enabled = true, placeholder }) 
 }
 
 // To refresh a commit after acting on it: refresh(project, id)
-// Hovering a commit, or focusing one of its links, for a moment starts loading its page: the commit with its outputs,
-// and the reference it's compared to by default. Returns the props to put on the commit's element.
-export function usePrefetchCommitPage(project, commit_id) {
-  const queryClient = useQueryClient();
+// Hovering an element, or focusing one of its links, for a moment starts loading what the page it leads to needs.
+// Returns the props to put on the element.
+function useHoverPrefetch(prefetch) {
   const timer = useRef(null);
   const cancel = () => clearTimeout(timer.current);
   useEffect(() => cancel, []);
-  const prefetch = () => {
-    if (!project || !commit_id) return;
+  const start = () => {
     cancel();
-    timer.current = setTimeout(() => {
-      queryClient.prefetchQuery(commitQuery({ project, id: commit_id }));
-      queryClient.prefetchQuery(commitQuery({ project }));
-    }, 150);
+    timer.current = setTimeout(prefetch, 150);
   };
-  return { onMouseEnter: prefetch, onFocus: prefetch, onMouseLeave: cancel };
+  return { onMouseEnter: start, onFocus: start, onMouseLeave: cancel };
+}
+
+// A commit's page: the commit with its outputs, and the reference it's compared to by default
+export function usePrefetchCommitPage(project, commit_id) {
+  const queryClient = useQueryClient();
+  return useHoverPrefetch(() => {
+    if (!project || !commit_id) return;
+    queryClient.prefetchQuery(commitQuery({ project, id: commit_id }));
+    queryClient.prefetchQuery(commitQuery({ project }));
+  });
+}
+
+// A project's page: its lists of commits wait for the project's metrics (see useCommitsListState)
+export function usePrefetchProject(project) {
+  const queryClient = useQueryClient();
+  return useHoverPrefetch(() => {
+    if (project) queryClient.prefetchQuery(projectQuery(project));
+  });
 }
 
 export function useRefreshCommit() {
@@ -125,14 +147,16 @@ export function useRefreshCommit() {
 
 
 // The metrics the commits endpoint aggregates per batch (median, average), with their targets:
-// History's (dashboard_metrics), else the default and main metrics, which the commit list and the branch's chart show.
+// The Trends page's (dashboard_metrics), else the default and main metrics, which the commit list and the branch's chart show.
 // Metrics without a target need one: JSON leaves out undefined values, and the server would not aggregate them.
 // They don't need to be declared.
 export const aggregation_metrics = (qatools_metrics, { dashboard = false } = {}) => {
   const { available_metrics = {}, default_metric, main_metrics = [], dashboard_metrics } = qatools_metrics ?? {};
   // lists, see normalize_metrics: but the cache may have metrics files from before it
   const main = Array.isArray(main_metrics) ? main_metrics : [];
-  const keys = dashboard ? (Array.isArray(dashboard_metrics) ? dashboard_metrics : main) : [default_metric, ...main];
+  // lists also get totals and their parts (the tests of `qa upload`), for the numbers above a branch's commits.
+  // After the project's own: the server aggregates a limited number of metrics (max_aggregated_metrics).
+  const keys = dashboard ? (Array.isArray(dashboard_metrics) ? dashboard_metrics : main) : [default_metric, ...main, ...listMetricKeys(available_metrics)];
   return Object.fromEntries(keys
     .filter(m => !!m)
     .map(m => [m, available_metrics[m]?.target ?? 0]));
@@ -147,10 +171,10 @@ const unique_commits = commits => {
 };
 
 // The commits shown on the current page: the project's latest, a branch's or a committer's,
-// in the date range from the URL. On the History page they come with all their outputs.
+// in the date range from the URL. On the Trends page they come with all their outputs.
 // On lists of commits they come in pages (fetchNextPage, hasNextPage...), and the `search` from the URL
 // Whose commits the project's pages list: the URL says, else what users last picked in this project, else theirs
-// ("mine") if they're signed in. Branch and committer pages, and History, are about everyone's.
+// ("mine") if they're signed in. Branch and committer pages, and Trends, are about everyone's.
 // {scope, is_default}: the default falls back to everyone's when users have nothing in the project.
 // `ready`: we know who the user is, lists wait for it rather than show everyone's, then theirs.
 export function useListScope(selected) {
@@ -186,7 +210,7 @@ function useCommitsListState(selected, project_data, { enabled, refetchInterval,
   const list_key = `${project}|${branch}`;
   const known_branch_metrics = branch && branch_metrics.key === list_key ? branch_metrics.qatools_metrics : undefined;
   const project_metrics = project_data.data?.qatools_metrics;
-  // History picks its metrics and loads every run: asking again with the latest commit's would load them twice
+  // Trends picks its metrics and loads every run: asking again with the latest commit's would load them twice
   const requested_metrics = (!dashboard && known_branch_metrics) || project_metrics;
   const metrics = useMemo(
     () => aggregation_metrics(requested_metrics, { dashboard }),
@@ -222,7 +246,7 @@ function useCommitsListState(selected, project_data, { enabled, refetchInterval,
   const pages_query = useInfiniteQuery({ ...commitsPagesQuery({ ...params, q: search || undefined, page_size }), enabled: can_fetch && paginated, refetchInterval: pages_refetch_interval });
   const query = paginated ? pages_query : all_query;
 
-  const default_branch = project_data.data?.git?.default_branch ?? project_data.data?.qatools_config?.project?.reference_branch;
+  const default_branch = reference_branch_of(project_data, null) ?? undefined;
   const { data: query_data, isPlaceholderData } = query;
   const data = useMemo(() => paginated ? unique_commits(commits_of(query_data)) : query_data, [paginated, query_data]);
   const latest_metrics = branch && !search && !isPlaceholderData ? data?.[0]?.data?.qatools_metrics : undefined;
@@ -290,15 +314,16 @@ function useCommitIdsInUrl(selected, new_commit, ref_commit) {
 
 // Milestones are called by their name, unless users called them something else on this page (names we give, like
 // "ref 2", don't count)
-const side_label = (milestone, label, fallback) => label && !is_default_name(label) ? label
-  : milestone ? milestone_name(milestone) : label || fallback;
+// `given`: the name we give them, see src/comparison/provenance.js
+const side_label = (milestone, label, fallback, given) => label && !is_default_name(label) ? label
+  : milestone ? milestone_name(milestone) : given || label || fallback;
 
 // The references users selected (see `references` in src/selection.js), with what we know about them:
 // their commit (without its outputs, unless we have them already), their name, color...
 // The one shown is the reference commit we compare with, fetched as before with its outputs.
-// With several references, the image viewer shows them together (`together_mode` 'all'), unless users untick them
-// (`ticked`, the `together` of src/selection.js) or see one at a time ('one'). `together`: they are shown together with
-// the one shown. Those are fetched with their outputs too: `loading` until we have them.
+// With several references, the page shows them together (`together_mode` 'all': in the image viewers, the metrics and
+// the settings, see src/comparison/sides.js), unless users untick them (`ticked`, the `together` of src/selection.js)
+// or see one at a time ('one'). `together`: they are shown together with the one shown. Those are fetched with their outputs too: `loading` until we have them.
 // `id` identifies a reference whatever its place or its name: its project, commit, batch and filter (a copy of a
 // reference that changed none yet is "#2").
 // TanStack Query keeps the same array while the commits are the same: the comparison changes only when they do
@@ -318,7 +343,8 @@ const reference_ids = sides => {
   });
 };
 
-function useReferences(selected, ref_commit, milestones, enabled, together_mode) {
+// naming: what names the references users didn't name, see src/comparison/provenance.js
+function useReferences(selected, ref_commit, milestones, enabled, together_mode, naming) {
   const queryClient = useQueryClient();
   const { references, ref_index, color_new } = selected;
   const together = references.length > 1 && together_mode === 'all';
@@ -342,18 +368,30 @@ function useReferences(selected, ref_commit, milestones, enabled, together_mode)
   });
   return useMemo(() => {
     const names = reference_names(references);
+    // What we know of each reference, found once: its commit, its id and its milestone
+    const known = references.map((side, index) => {
+      const is_shown = index === ref_index;
+      const shown_together = together && !is_shown && side.together;
+      const other = is_shown ? undefined : cached_others[index < ref_index ? index : index - 1];
+      const commit = (is_shown ? ref_commit : other?.commit) ?? undefined;
+      // e.g. the default reference: the latest commit on the reference branch
+      const commit_id = side.commit_id ?? (is_shown || shown_together ? commit?.id ?? null : null);
+      const [milestone] = milestones_of(milestones, { project: side.project, commit: commit_id ?? undefined, batch: side.batch, filter: side.filter });
+      return { is_shown, shown_together, other, commit, commit_id, milestone, error: is_shown ? ref_commit?.error : other?.error };
+    });
+    // what we call those users didn't name: why they are there, e.g. "develop", "a3f9c21"
+    const origins = references.map((side, index) => {
+      const { milestone, error, commit } = known[index];
+      return provenance({ ...side, milestone, error }, { ...naming, commit: commit?.id ? commit : undefined });
+    });
+    // those users named aren't called by it: they don't need telling apart from the others
+    const given = distinct_names(origins.map((origin, index) => is_default_name(references[index].label ?? '') ? origin.name : undefined), references, [naming?.new_label]);
     // what a reference is called if users clear its name
     const default_name = index => reference_names(references.map((r, i) => i === index ? { ...r, label: '' } : r))[index];
     const colors = side_colors(color_new, references).slice(1);
     const ids = reference_ids(references.map((side, index) => index === ref_index ? { ...side, commit_id: side.commit_id ?? ref_commit?.id } : side));
     return references.map((side, index) => {
-      const is_shown = index === ref_index;
-      const shown_together = together && !is_shown && side.together;
-      const other = is_shown ? undefined : cached_others[index < ref_index ? index : index - 1];
-      const commit = is_shown ? ref_commit : other?.commit;
-      // e.g. the default reference: the latest commit on the reference branch
-      const commit_id = side.commit_id ?? (is_shown || shown_together ? commit?.id ?? null : null);
-      const [milestone] = milestones_of(milestones, { project: side.project, commit: commit_id ?? undefined, batch: side.batch, filter: side.filter });
+      const { is_shown, shown_together, other, commit, commit_id, milestone } = known[index];
       const number = index + 1;
       return {
         ...side,
@@ -364,32 +402,33 @@ function useReferences(selected, ref_commit, milestones, enabled, together_mode)
         index,
         number,
         is_shown,
-        commit: commit ?? undefined,
+        commit,
         // of those shown together with the one shown: their runs aren't there yet, they could not be loaded
         loading: shown_together && !!other?.loading,
         error: other?.error,
         milestone,
-        // what the tabs, the reference's bar and the viewers call it: its milestone's name, else what users called it,
+        // what the header's rows and the viewers call it: its milestone's name, else what users called it,
         // else "ref", "ref 2"... (see reference_names). Numbers, not letters: blind tests call images A and B.
-        display_label: side_label(milestone, names[index]),
-        default_label: milestone ? milestone_name(milestone) : default_name(index),
+        display_label: side_label(milestone, names[index], undefined, given[index]),
+        default_label: milestone ? milestone_name(milestone) : given[index] || default_name(index),
+        origin: origins[index],
         color: side_color(colors[index]),
       };
     });
-  }, [references, ref_index, color_new, ref_commit, cached_others, milestones, together]);
+  }, [references, ref_index, color_new, ref_commit, cached_others, milestones, together, naming]);
 }
 
 
-// The references shown together with the one compared (the primary), in the tabs' order, without it: the image
-// viewer shows them next to it, the other viewers compare with the primary only.
-// [{ id, key, index, number, label, color, project, commit, loading, error, batch, match }]: `batch` is their selected
+// The references shown together with the one compared (the primary), in the order of their rows, without it: the image
+// viewer and the metrics show them next to it, the viewers of two results compare with the primary only.
+// [{ id, key, index, number, label, color, project, commit, loading, error, batch, match, find }]: `batch` is their selected
 // batch, with their filter, `match(output_new)` their run a new run is compared with (see reference_matcher).
 // `id` is theirs wherever they go (see useReferences), `number` their tab's place.
 // They are there at once: `loading` until their runs are, viewers keep their place.
 // `rules`: how runs find their reference run on this page, those that apply to any reference (shared_rules).
 // The same array while nothing changes, e.g. when the primary refreshes: output cards don't render again.
 const no_together = [];
-const together_fields = ['id', 'key', 'index', 'number', 'label', 'project', 'commit', 'loading', 'error', 'batch', 'match'];
+const together_fields = ['id', 'key', 'index', 'number', 'label', 'project', 'commit', 'loading', 'error', 'batch', 'match', 'find'];
 const same_together = (a, b) => a.length === b.length
   && a.every((entry, i) => together_fields.every(field => entry[field] === b[i][field]) && entry.color.slot === b[i].color.slot);
 
@@ -456,10 +495,48 @@ function useComparisonState() {
   const { data: milestones = no_milestones } = useQuery({ ...milestonesQuery(project), enabled: !!project && on_commit_page });
   // several references together in the image viewer, or one at a time: what the link says, else what users last chose
   const prefers_together = usePrefsStore(state => state.referencesTogether);
-  // (then what the images are compared with is `anchor`: 'new' or 'reference', the one shown, see src/selection.js)
+  // (then one of them is the base: `base` in src/selection.js)
   const together_mode = selected.together_mode ?? (prefers_together ? 'all' : 'one');
-  const references = useReferences(selected, ref_commit, milestones, on_commit_page, together_mode);
+  // to say why the references are there: the latest commit of the reference branch...
+  const reference_branch = reference_branch_of(project_data, null) ?? undefined;
+  // The default reference is it: we have it already. Else we ask for it (without its runs), when a reference may be it.
+  const { data: cached_default } = useQuery({ ...commitQuery({ project }), enabled: false });
+  // without a reference branch in qaboard.yaml, the server's default reference may be on another branch
+  const default_head = cached_default?.id && (!cached_default.branch || cached_default.branch === reference_branch) ? cached_default : undefined;
+  const may_be_head = selected.references.length > 1 || (!!ref_commit?.branch && ref_commit.branch === reference_branch);
+  const head_query = useQuery({ ...branchHeadQuery({ project, branch: reference_branch }), enabled: on_commit_page && !!reference_branch && !default_head && may_be_head });
+  const head = default_head ?? head_query.data;
+  const head_pending = !head && head_query.isFetching;
+  const new_id_loaded = new_commit?.id, new_branch = new_commit?.branch, new_date = new_commit?.authored_datetime, head_id = head?.id;
+  const { selected_batch_new: naming_batch, filter_batch_new: naming_filter, label_new: naming_label } = selected;
+  const naming = useMemo(() => ({
+    new_commit: new_id_loaded ? { id: new_id_loaded, branch: new_branch, authored_datetime: new_date } : undefined,
+    new_project, new_batch: naming_batch, new_filter: naming_filter, reference_branch,
+    head: head_id ? { id: head_id } : undefined, head_pending,
+    // the references can't be called like the new results
+    new_label: naming_label || 'new',
+  }), [new_id_loaded, new_branch, new_date, new_project, naming_batch, naming_filter, reference_branch, head_id, head_pending, naming_label]);
+  const references = useReferences(selected, ref_commit, milestones, on_commit_page, together_mode, naming);
   const together = useTogether(references, selected.reference_rules);
+  // What the page compares, in order: the new results, then the reference. Viewers can use it instead of
+  // new_* and ref_*. Their labels: their milestone's name, else new/reference...
+  const new_milestone = milestones_of(milestones, {
+    project: new_project, commit: new_commit?.id ?? selected.new_commit_id ?? undefined, batch: selected.selected_batch_new, filter: selected.filter_batch_new,
+  })[0];
+  const shown_reference = references[selected.ref_index];
+  const new_label = side_label(new_milestone, selected.label_new, 'new');
+  const new_color = side_color(side_colors(selected.color_new, selected.references)[0]);
+  // The results shown everywhere, the new ones then the references checked, and which is the base (src/comparison/sides.js)
+  const reference_label = shown_reference.display_label, reference_color = shown_reference.color, reference_id = shown_reference.id;
+  const sides = useMemo(() => shown_sides({
+    new_side: { label: new_label, color: new_color },
+    reference: { id: reference_id, index: selected.ref_index, label: reference_label, color: reference_color },
+    together, base: selected.base,
+  }), [new_label, new_color, reference_id, reference_label, reference_color, selected.ref_index, together, selected.base]);
+  // Sorting runs by a metric's change, when the new results are the anchor of several references: by how far apart
+  // the results are. Only then: the runs aren't matched and sorted again each time a reference's runs load.
+  const by_change = changed_metric(selected.sort_by) !== null;
+  const spread = useMemo(() => by_change ? spread_sorter(sides) : undefined, [by_change, sides]);
 
   // The configuration comes from the batch shown (not filtered), else its commit, else the project:
   // it changes only with the data, not when users filter or sort outputs
@@ -475,28 +552,31 @@ function useComparisonState() {
   const batches = useMemo(() => compute_batches({
     new_commit: new_commit || undefined,
     ref_commit: ref_commit || undefined,
-    selected: { selected_batch_new, selected_batch_ref, filter_batch_new, filter_batch_ref, sort_by, sort_order, rules: reference_rules },
+    selected: { selected_batch_new, selected_batch_ref, filter_batch_new, filter_batch_ref, sort_by, sort_order, rules: reference_rules, spread },
     metrics: { default_metric },
-  }), [new_commit, ref_commit, selected_batch_new, selected_batch_ref, filter_batch_new, filter_batch_ref, sort_by, sort_order, default_metric, reference_rules]);
+  }), [new_commit, ref_commit, selected_batch_new, selected_batch_ref, filter_batch_new, filter_batch_ref, sort_by, sort_order, default_metric, reference_rules, spread]);
 
-  const default_tab = config.config.outputs?.default_tab_details ?? project_data.data?.qatools_config?.outputs?.default_tab_details ?? 'summary';
-  const default_views = useMemo(() => [].concat(default_tab).map(v => v.replace('_', '-')), [default_tab]);
+  // The view the page opens on: qaboard.yaml's choice, else the most useful with what the project set up (defaultViews.js).
+  // Once the batch's runs say enough, it stays the same for the batch: runs finishing don't change the page under users.
+  const configured_tab = config.config.outputs?.default_tab_details ?? project_data.data?.qatools_config?.outputs?.default_tab_details;
+  const facts = useMemo(
+    () => batch_facts({ config_outputs: config.config.outputs, outputs: batches.new_batch.outputs }),
+    [config.config.outputs, batches.new_batch.outputs],
+  );
+  const facts_key = `${new_project}|${new_commit?.id}|${raw_new_batch?.id ?? selected_batch_new}`;
+  const [settled_facts, setSettledFacts] = useState(null);
+  if (facts.ready && settled_facts?.key !== facts_key) setSettledFacts({ key: facts_key, facts });
+  const shown_facts = settled_facts?.key === facts_key ? settled_facts.facts : facts;
+  const automatic_view = automatic_default_view(shown_facts);
+  const default_views = useMemo(() => default_views_of(configured_tab, automatic_view), [configured_tab, automatic_view]);
   const selected_views = useMemo(
     () => selected.selected_views ?? default_views,
     [selected.selected_views, default_views],
   );
 
-  // What the page compares, in order: the new results, then the reference. Viewers can use it instead of
-  // new_* and ref_*, it's how we'll compare more than two. Their labels: their milestone's name, else new/reference...
-  const new_milestone = milestones_of(milestones, {
-    project: new_project, commit: new_commit?.id ?? selected.new_commit_id ?? undefined, batch: selected_batch_new, filter: filter_batch_new,
-  })[0];
-  const shown_reference = references[selected.ref_index];
-  const new_label = side_label(new_milestone, selected.label_new, 'new');
-  const [new_color] = side_colors(selected.color_new, selected.references);
   const compared = useMemo(() => [
     {
-      key: 'new', label: new_label, default_label: new_milestone ? milestone_name(new_milestone) : 'new', color: side_color(new_color), project: new_project, commit: new_commit,
+      key: 'new', label: new_label, default_label: new_milestone ? milestone_name(new_milestone) : 'new', color: new_color, project: new_project, commit: new_commit,
       batch: batches.new_batch, filter: filter_batch_new, milestone: new_milestone,
     },
     {
@@ -520,8 +600,8 @@ function useComparisonState() {
   );
 
   return useMemo(
-    () => ({ selected, project, project_data, list: searched_list, unsearched_list: default_list, new_commit, ref_commit, ...batches, ...config, metrics, selected_views, default_views, references, compared, labels, together, together_mode, anchor: selected.anchor }),
-    [selected, project, project_data, searched_list, default_list, new_commit, ref_commit, batches, config, metrics, selected_views, default_views, references, compared, labels, together, together_mode],
+    () => ({ selected, project, project_data, list: searched_list, unsearched_list: default_list, new_commit, ref_commit, ...batches, ...config, metrics, selected_views, default_views, references, compared, labels, together, together_mode, sides }),
+    [selected, project, project_data, searched_list, default_list, new_commit, ref_commit, batches, config, metrics, selected_views, default_views, references, compared, labels, together, together_mode, sides],
   );
 }
 
@@ -530,15 +610,20 @@ export const ComparisonContext = createContext(null);
 // The references shown together, on their own: run cards read them, and don't render again when anything else about
 // the comparison changes
 export const TogetherContext = createContext(no_together);
+// ...and the results shown, with the base (useComparison().sides). None without a comparison.
+export const SidesContext = createContext(null);
 
 export const ComparisonProvider = ({ children }) => {
   const comparison = useComparisonState();
   return createElement(ComparisonContext.Provider, { value: comparison },
-    createElement(TogetherContext.Provider, { value: comparison.together }, children));
+    createElement(TogetherContext.Provider, { value: comparison.together },
+      createElement(SidesContext.Provider, { value: comparison.sides }, children)));
 };
 
-// useComparison().together, or none without a comparison (e.g. History's previews)
+// useComparison().together, or none without a comparison (e.g. the Trends page's previews)
 export const useReferencesTogether = () => useContext(TogetherContext);
+// useComparison().sides, or null without a comparison
+export const useSides = () => useContext(SidesContext);
 
 // Everything about the comparison of the new and reference commits: commits, batches, configuration and metrics
 export const useComparison = () => useContext(ComparisonContext);

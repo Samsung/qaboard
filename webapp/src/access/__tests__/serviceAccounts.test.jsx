@@ -101,6 +101,36 @@ describe('Service accounts', () => {
     expect(sent).toMatchObject({ name: 'gitlab', scopes: ['read', 'ingest'], projects: [project] });
   });
 
+  it("creates an agent's token: the agent scope alone, with the command that starts the agent", async () => {
+    const secret = 'qab_svc_agentagentagentagentagentagentagentagentagent';
+    const fetch = mockApi({
+      'GET /api/v1/service-accounts': { service_accounts: [account()] },
+      'GET /api/v1/service-accounts/12': { ...account(), tokens: [] },
+      'POST /api/v1/service-accounts/12/tokens': () => [{ ...token(), scopes: ['agent'], token: secret }, 201],
+    });
+    renderWithProviders(<ServiceAccounts project={project}/>, { user: alice });
+    fireEvent.click(await screen.findByRole('button', { name: /token/i }));
+    const tokens = within((await screen.findByText(`Tokens of ${project}/ci[bot]`)).closest('[role="dialog"]'));
+    fireEvent.click(await tokens.findByRole('button', { name: 'New token' }));
+    const form = within((await screen.findByText(`New token for ${project}/ci[bot]`)).closest('[role="dialog"]'));
+    fireEvent.change(form.getByLabelText('Name'), { target: { value: 'runner' } });
+    // chosen alone: the others are unchecked, and choosing another one drops it
+    fireEvent.click(form.getByRole('checkbox', { name: /Agent/ }));
+    expect(form.getByRole('checkbox', { name: /Read/ })).not.toBeChecked();
+    expect(form.getByRole('checkbox', { name: /Ingest/ })).not.toBeChecked();
+    fireEvent.click(form.getByRole('checkbox', { name: /Read/ }));
+    expect(form.getByRole('checkbox', { name: /Agent/ })).not.toBeChecked();
+    fireEvent.click(form.getByRole('checkbox', { name: /Agent/ }));
+    fireEvent.click(form.getByRole('button', { name: 'Create token' }));
+    expect(await screen.findByDisplayValue(secret)).toBeInTheDocument();
+    expect(body(calls(fetch, 'POST', '/api/v1/service-accounts/12/tokens')[0])).toMatchObject({ name: 'runner', scopes: ['agent'] });
+    // (the command is highlighted code: several elements)
+    const shown = document.body.textContent;
+    expect(shown).toContain('qa agent run --repos');
+    expect(shown).toContain(`QABOARD_AGENT_TOKEN=${secret}`);
+    expect(shown).not.toContain('qa auth login');
+  });
+
   it("lists the instance's, whose role on all projects is optional, and deletes them", async () => {
     const fetch = mockApi({
       'GET /api/v1/service-accounts': { service_accounts: [account({ id: 13, user_name: 'nightly[bot]', name: 'nightly', owner_type: 'instance', project: null, role: null })] },
@@ -117,7 +147,7 @@ describe('Service accounts', () => {
 
   it('shows service accounts as such among members', () => {
     renderWithProviders(<SubjectName subject={{ type: 'user', id: 12, name: 'ci[bot]', full_name: 'ci', kind: 'service' }}/>);
-    expect(screen.getByLabelText('Service account')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Service account' })).toBeInTheDocument();
     expect(screen.getByText('ci[bot]')).toBeInTheDocument();
   });
 });

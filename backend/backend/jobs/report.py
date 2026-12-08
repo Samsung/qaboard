@@ -7,14 +7,18 @@ owns the files, so that admins can fix the permissions and run the job again.
 """
 import os
 import re
-import datetime
-import traceback
+import logging
+from backend import clock
 from typing import Optional
 
 import click
 from sqlalchemy import text
 
 from ..storage import UnsafePathError
+
+logger = logging.getLogger(__name__)
+# a job's log levels, in the server's logs
+LOG_LEVELS = {'debug': logging.DEBUG, 'warning': logging.WARNING, 'error': logging.ERROR}
 
 
 LOG_LINES = 300  # kept in jobs.log
@@ -23,7 +27,7 @@ FLUSH_EVERY = 2  # seconds
 
 
 def utcnow():
-  return datetime.datetime.utcnow()
+  return clock.utcnow()
 
 
 # rmtree (backend/fs_utils.py) raises "ERROR <reason>: Could not remove: <path>",
@@ -92,7 +96,8 @@ class Reporter:
   def exception(self, error: BaseException, path=None, **context):
     """Records an error from an exception, e.g. when deleting a folder failed"""
     path = failed_path(error, path)
-    self.error(error_kind(error), str(error), path=path, owner=owner(path), **context)
+    # rmtree's DeleteError knows who can fix it: the owner of the folder, rather than of the file
+    self.error(error_kind(error), str(error), path=path, owner=getattr(error, 'owner', None) or owner(path), **context)
 
   def error_message(self, message: str, **context):
     """Records an error that we only have as text, e.g. from CiCommit.delete"""
@@ -134,9 +139,14 @@ class DatabaseReporter(Reporter):
     self.errors = []
     self.saved_errors = 0
     self.cancelled = False
+    # the job gave up because the worker is stopping: it is queued again to resume (queue.run)
+    self.interrupted = False
+    # another worker has the job now, or an admin cancelled it without waiting: what we report is dropped
+    self.taken_over = False
     self.flushed_at = None
     with engine.begin() as connection:
       row = connection.execute(Job.__table__.select().where(Job.__table__.c.id == job_id)).mappings().one()
+    self.worker = row['worker']
     # a job that runs again (its worker stopped) keeps counting
     self.progress = dict(row['progress'] or {})
     self.nb_errors = sum((self.progress.get('errors') or {}).values())
@@ -149,7 +159,7 @@ class DatabaseReporter(Reporter):
 
   def log(self, message: str, level: str = 'info'):
     if self.echo:
-      print(f"[job {self.job_id}] {message}", flush=True)
+      logger.log(LOG_LEVELS.get(level, logging.INFO), "job %d: %s", self.job_id, message, extra={"job_id": self.job_id})
     self.lines.append({"at": utcnow().isoformat() + 'Z', "level": level, "message": message[:2000]})
     self.flush()
 
@@ -172,7 +182,9 @@ class DatabaseReporter(Reporter):
 
   def should_stop(self) -> bool:
     self.flush()
-    return self.cancelled or self.stopping()
+    if self.stopping():
+      self.interrupted = True
+    return self.cancelled or self.interrupted
 
   def flush(self, force=False):
     now = utcnow()
@@ -186,14 +198,20 @@ class DatabaseReporter(Reporter):
       with self.engine.begin() as connection:
         if self.errors:
           connection.execute(JobError.__table__.insert(), self.errors)
+        # only while the job is ours: a stale worker (frozen, cut from the database) must not overwrite the progress
+        # of the worker that resumed it, nor keep it alive with heartbeats
         cancelled = connection.execute(
-          jobs.update().where(jobs.c.id == self.job_id)
+          jobs.update().where(jobs.c.id == self.job_id, jobs.c.status == 'running', jobs.c.worker.is_not_distinct_from(self.worker))
           .values(progress=self.progress, log=log_lines, heartbeat_at=now)
           .returning(jobs.c.cancel_requested)
-        ).scalar()
+        ).first()
       self.saved_errors += len(self.errors)
       self.log_lines, self.errors, self.lines = log_lines, [], []
-      self.cancelled = bool(cancelled)
+      if cancelled is None:
+        if not self.taken_over:
+          logger.warning("job %d: it's no longer this worker's (cancelled, or resumed by another worker): stopping", self.job_id, extra={"job_id": self.job_id})
+        self.taken_over = True
+      self.cancelled = self.taken_over or bool(cancelled[0])
     except Exception:
       # e.g. the database restarts: we'll try again with the next flush
-      print(f"[job {self.job_id}] WARNING: could not save the progress: {traceback.format_exc()}", flush=True)
+      logger.warning("job %d: could not save the progress", self.job_id, exc_info=True, extra={"job_id": self.job_id})

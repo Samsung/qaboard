@@ -2,13 +2,12 @@
 import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
-  Alignment, Button, Callout, Classes, Icon, Intent, Navbar, NavbarDivider, NavbarGroup, NavbarHeading, NonIdealState,
-} from "@blueprintjs/core";
+  Alignment, Button, Classes, Icon, Intent, Navbar, NavbarDivider, NavbarGroup, NavbarHeading, } from "@blueprintjs/core";
 import styled from "styled-components";
 
 import { history, Link } from "../router";
 import { userQuery, logged_out_user } from "../api/queries";
-import { errorMessage } from "../api/http";
+import { ViewError, NonIdealState } from "./states";
 import AuthButton from "./authentication/Auth";
 import { AccountCallout } from "./authentication/PrivateContent";
 import { requestLogin } from "./authentication/login";
@@ -16,11 +15,13 @@ import { loginUrl } from "../login/api";
 import { ThemeButton } from "./ThemeButton";
 import Footer from "./Footer";
 import EmptyLoading from "./EmptyLoading";
-import { usePageTitle, app_title } from "../pageTitle";
+import { useAppPageTitle } from "../pageTitle";
+import { Brand } from "./Brand";
 
 
-// On narrow screens the bar's groups wrap on several rows instead of overflowing the page
-export const WrappingNavbar = styled(Navbar)`
+// On narrow screens the bar's groups wrap on several rows instead of overflowing the page.
+// The page's banner landmark: it's always outside of <main>
+export const WrappingNavbar = styled(Navbar).attrs({ role: 'banner' })`
   && {
     height: auto;
     min-height: 50px;
@@ -73,11 +74,11 @@ const nav_link_style = { color: '#fff' };
 // `account`: the account menu, or the "Sign in" button (not on the sign-in page itself)
 // `tab_title`: what the browser's tab says before the title, e.g. the tab selected: "Profile · Settings · QA-Board"
 export const PageShell = ({ title, tab_title, description, wide = false, account = true, children }) => {
-  usePageTitle(app_title(tab_title, title));
+  useAppPageTitle(tab_title, title);
   return <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--qa-background)', minWidth: 0 }}>
   <WrappingNavbar className={Classes.DARK}>
     <NavbarGroup align={Alignment.LEFT}>
-      <NavbarHeading><Link to="/" style={{ ...nav_link_style, fontWeight: 'bold' }}>QA-Board</Link></NavbarHeading>
+      <NavbarHeading><Link to="/" style={{ ...nav_link_style, fontWeight: 'bold' }}><Brand/></Link></NavbarHeading>
       <NavbarDivider/>
       <Link to="/" className={`${Classes.BUTTON} ${Classes.MINIMAL}`} style={nav_link_style}>
         <Icon icon="projects" color="#fff"/><span className={Classes.BUTTON_TEXT}>Projects</span>
@@ -89,7 +90,8 @@ export const PageShell = ({ title, tab_title, description, wide = false, account
     </NavbarGroup>
   </WrappingNavbar>
   <Content $wide={wide}>
-    {title && <h2 className={`${Classes.HEADING} qa-page-title`}>{title}</h2>}
+    {/* the page's one h1 (components/headings.jsx), as big as an h2 */}
+    {title && <h1 className={`${Classes.HEADING} qa-h2 qa-page-title`}>{title}</h1>}
     {description && <p className={`${Classes.TEXT_MUTED} qa-page-description`}>{description}</p>}
     {children}
   </Content>
@@ -110,10 +112,7 @@ export const RequireLogin = ({ what = "see this page", children }) => {
   if (isPending)
     return <EmptyLoading/>;
   if (error && !user.is_logged)
-    return <Callout intent={Intent.DANGER} title="Could not check who you are">
-      <p>{errorMessage(error)}</p>
-      <Button icon="refresh" text="Retry" onClick={() => refetch()}/>
-    </Callout>;
+    return <ViewError error={error} refetch={refetch} title="Could not check who you are"/>;
   if (user.reason)
     return <AccountCallout user={user}/>;
   if (!user.is_logged)

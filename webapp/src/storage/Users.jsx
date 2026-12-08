@@ -2,12 +2,12 @@
 // Admins then delete them: users only see them.
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Button, Classes, HTMLTable, InputGroup, NonIdealState, Tag, Tooltip } from "@blueprintjs/core";
+import { Button, Classes, HTMLTable, InputGroup, Tag, Tooltip } from "@blueprintjs/core";
 
 import { Link } from "../router";
 import { Avatar } from "../components/avatars";
 import { Time } from "../settings/format";
-import { Loading, QueryError } from "../settings/states";
+import { Loading, QueryError, NonIdealState } from "../components/states";
 import { usersQuery } from "./api";
 import { formatBytes, formatNumber, plural, SizeBar, Ellipsis } from "./format";
 
@@ -48,7 +48,7 @@ export const UsersView = ({ me, filters, storageUrl, openUser }) => {
               <td style={{ minWidth: 180 }}>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                   {user.user_name
-                    ? <><Avatar name={name} size="24px"/><Link to={runsOf(user)}><strong>{name}</strong></Link></>
+                    ? <><Avatar name={name} size="24px" alt=""/><Link to={runsOf(user)}><strong>{name}</strong></Link></>
                     : <Tooltip content="Runs from older qa versions don't say who ran them" hoverOpenDelay={200}>
                       <Link to={runsOf(user)} className={Classes.TEXT_MUTED} style={{ fontStyle: 'italic' }}>(unknown user)</Link>
                     </Tooltip>}

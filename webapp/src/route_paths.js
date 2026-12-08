@@ -1,5 +1,7 @@
 // URL patterns of project pages, first match wins. Project ids and branches can contain slashes.
 // src/routes.js says which components render them.
+import { matchRoutes } from "./router";
+
 export const route_paths = {
   committer: "/:project_id+/committer/:committer+",
   branch: "/:project_id+/commits/:name+",
@@ -8,14 +10,24 @@ export const route_paths = {
   latest_commit: "/:project_id+/commit",
   dashboard_branch: "/:project_id+/dashboard/:name+",
   dashboard: "/:project_id+/dashboard",
+  // Trends: tests, benchmarks and metrics over a branch's commits. /history is its old name: links keep working
+  trends_branch: "/:project_id+/trends/:name+",
+  trends: "/:project_id+/trends",
   history_branch: "/:project_id+/history/:name+",
   history: "/:project_id+/history",
-  // links to milestones: /<project>/milestone/<id>-<label>
+  // links to milestones: /<project>/milestone/<number>-<label>
   milestone: "/:project_id+/milestone/:name+",
-  // the project's Admin pages, next to Access: /<project>/admin/gate (docs/rfcs/project-admin.md)
-  project_admin: "/:project_id+/admin/:section(gate)",
+  // the project's Admin pages, next to Access: /<project>/admin/gate (docs/rfcs/project-admin.md),
+  // /<project>/admin/storage (the bucket its uploaded runs' big files go to),
+  // /<project>/admin/audit (who ran, deleted or changed what in the project)
+  project_admin: "/:project_id+/admin/:section(gate|storage|audit)",
   // who can see and change the project
   access: "/:project_id+/access",
+  // the inputs runs used, and the collections saved from them (docs/design/inputs-and-collections.md)
+  inputs: "/:project_id+/inputs",
+  // collections and the pages below: their public id, or integer id (links from before public ids)
+  collection: "/:project_id+/collections/:collection_id(\\d+|[a-z2-7]{16})",
+  collections: "/:project_id+/collections",
   // a project's runs across commits, by experiment: /<project>/runs/<experiment with slashes> (src/runs/). After the
   // other pages: experiments can't have levels named like them (commit, commits, history, milestone...)
   runs: "/:project_id+/runs/:name*",
@@ -24,31 +36,47 @@ export const route_paths = {
 
 // Pages with nothing after their name in the URL, matched exactly: /team/access/tools is the project
 // "team/access/tools", not the Access page of "team" (the other pages' URLs go on, with branches and commits)
-export const exact_route_names = ['project_admin', 'access'];
+export const exact_route_names = ['project_admin', 'access', 'inputs', 'collection', 'collections'];
 // The projects' pages, as matchRoutes reads them, in matching order
 export const project_routes = Object.entries(route_paths).map(([name, path]) => ({ name, path, exact: exact_route_names.includes(name) }));
 
 // Pages of the app itself, matched before the projects' pages, exactly: they don't take over projects that would
 // have the same name, e.g. /admin/commits stays the commits of a project named "admin".
 export const app_paths = {
-  settings: "/settings/:tab(profile|preferences|sign-in|sessions|tokens|cli|activity)?",
-  admin_user: "/admin/users/:user_id(\\d+)",
+  settings: "/settings/:tab(profile|preferences|sign-in|sessions|tokens|cli|apps|activity)?",
+  admin_user: "/admin/users/:user_id(\\d+|[a-z2-7]{16})",
   // group ids: whatever the server uses
   admin_group: "/admin/groups/:group_id",
-  admin_job: "/admin/storage/jobs/:job_id(\\d+)",
+  admin_job: "/admin/storage/jobs/:job_id(\\d+|[a-z2-7]{16})",
   admin_scan: "/admin/storage/scans/:scan_id(\\d+)",
   // how much storage runs use, and deleting their files
-  storage: "/storage/:view(projects|users|batches|commits|branches|folders|exports|untracked)?",
+  storage: "/storage/:view(projects|users|batches|commits|branches|folders|exports|untracked|quotas)?",
   // what waits and runs now, and what ran recently
   activity: "/activity",
-  // the tabs of admin/AdminPage.jsx, its tests check they all have their URL
-  admin: "/admin/:section(overview|usage|users|groups|requests|sign-in|tokens|service-accounts|storage|audit|settings)?",
+  // the sections of admin/AdminPage.jsx, its tests check they all have their URL
+  admin: "/admin/:section(overview|usage|users|groups|requests|sign-in|tokens|service-accounts|apps|storage|audit|security|settings)?",
   // the ways to sign in, ?next=<page> to go back to it (see login/LoginPage.jsx)
   login: "/login",
   // a new server's first admin (see login/SetupPage.jsx)
   setup: "/setup",
+  // the link we email local sign-ups to confirm their email (see login/VerifyEmailPage.jsx)
+  verify_email: "/verify-email",
+  // the link we email local accounts that forgot their password (see login/ResetPasswordPage.jsx)
+  reset_password: "/reset-password",
   // where `qa auth login` sends users to approve the login
   device: "/device",
+  // where apps (MCP clients) send users to allow them to use QA-Board (QA-Board's OAuth authorization endpoint)
+  oauth_consent: "/oauth/consent",
   // every project, as a tree (also at / for signed-out visitors, signed-in users get their home page there)
   explore: "/projects",
+};
+
+
+// The project whose page we're on, if any (the app's own pages are matched first, like in App.jsx)
+const app_routes = Object.values(app_paths).map(path => ({ path, exact: true }));
+export const current_project = pathname => {
+  if (pathname === '/' || matchRoutes(app_routes, pathname)) return null;
+  const id = matchRoutes(project_routes, pathname)?.match.params.project_id;
+  if (!id) return null;
+  try { return decodeURIComponent(id) } catch { return id }
 };

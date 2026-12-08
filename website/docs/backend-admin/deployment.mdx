@@ -17,21 +17,23 @@ It has no dependencies: it runs with `python3` (or `uv run`), from the root of y
 ## Environments
 An environment is a docker compose env file that sets the compose files, the compose project and a few [settings](#settings). Start from `deployments/production.env`, and add your site overlay (see [Starting a server](../start-server.mdx)) to `COMPOSE_FILE`:
 
-```bash title="deployments/mysite/production.env"
+```bash title="../qaboard-site/mysite/production.env"
 COMPOSE_PROJECT_NAME=qaboard
-COMPOSE_FILE=docker-compose.yml:production.yml:deployments/mysite/mysite.yml
+# deploy.py sets QABOARD_SITE_DIR: this default is for plain `docker compose --env-file`, from the qaboard checkout
+QABOARD_SITE_DIR=${QABOARD_SITE_DIR:-../qaboard-site}
+COMPOSE_FILE=docker-compose.yml:production.yml:${QABOARD_SITE_DIR}/mysite/mysite.yml
 QABOARD_BACKEND_REPLICAS=2
 ```
 
 The env file replaces the long `-f docker-compose.yml -f production.yml -f ...` lists:
 
 ```bash
-docker compose --env-file deployments/mysite/production.env ps
+docker compose --env-file ../qaboard-site/mysite/production.env ps
 # or, with the deployed version's images:
-deployments/deploy.py deployments/mysite/production.env compose logs -f backend
+deployments/deploy.py ../qaboard-site/mysite/production.env compose logs -f backend
 ```
 
-Keep secrets out of the env files: put them in `.env` on the host, which the backend reads. `deploy.py` gives docker
+Keep secrets out of the env files: put them in `.env` on the host, next to the env file, which the backend reads. `deploy.py` gives docker
 compose your env file instead of `.env`, so the settings docker compose reads itself, and those that
 *docker-compose.yml* sets from them (`QABOARD_LOGIN_*`, `QABOARD_ADMINS`, `QABOARD_INGEST_AUTH`), go in the env file
 or the overlay: see [where each setting goes](/docs/deploy#4-write-the-env-file-and-the-secrets). The passwords the
@@ -42,11 +44,11 @@ and pgAdmin's, see [Passwords and admin services](/docs/deploy#passwords-and-adm
 ```bash
 # A release's images (ghcr.io/samsung/qaboard:<service>-1.2.0), from a checkout of v1.2.0.
 # The first time, --init allows deploying into a new compose project (with an empty database)
-deployments/deploy.py deployments/mysite/production.env up --version 1.2.0 --init
+deployments/deploy.py ../qaboard-site/mysite/production.env up --version 1.2.0 --init
 # Images built by your CI and pushed to a registry, tagged with a version, e.g. the commit
-deployments/deploy.py deployments/mysite/production.env up --version 1a2b3c4d
+deployments/deploy.py ../qaboard-site/mysite/production.env up --version 1a2b3c4d
 # Or build the images from your checkout
-deployments/deploy.py deployments/mysite/production.env up --build
+deployments/deploy.py ../qaboard-site/mysite/production.env up --build
 ```
 
 `up`:
@@ -64,7 +66,7 @@ by default: to use another registry (a mirror, a fork's `ghcr.io/<owner>/qaboard
 `QABOARD_IMAGE` in the env file. The compose files and nginx's configuration come from your checkout, the code from
 the images: check out the version you deploy.
 
-:::tip Deploying from CI
+:::tip[Deploying from CI]
 Build and push the images in CI, tagged with the commit, then run `deploy.py <env file> up --version <commit>` on the host (e.g. over ssh). Deploy to a staging environment first, test it, then deploy the same images to production.
 :::
 
@@ -75,26 +77,37 @@ Build and push the images in CI, tagged with the commit, then run `deploy.py <en
 3. **Check out the new release, and deploy it:**
    ```bash
    git fetch --tags && git checkout v1.2.1
-   deployments/deploy.py deployments/mysite/production.env up --version 1.2.1
+   deployments/deploy.py ../qaboard-site/mysite/production.env up --version 1.2.1
    ```
 4. **Check it worked:** `status` shows the new version, all the containers running and the backends healthy, and the
    web app opens. If not, [roll back](#rollbacks).
 
+:::note[Migrations of big tables]
+Migrations that change the runs' table run while the server keeps working. The one of November 2026 converts the
+runs' metrics to JSONB, which makes commit lists with metrics faster: it fills a new column in batches, about a
+minute per million runs, then swaps the columns in a few milliseconds. Runs and pages keep working: writes wait at
+most half a second at a time. Plan free disk for the runs' table to double (autovacuum then reuses the space), and
+about 3.5 GB of WAL per million runs: with replicas that lag behind, pause between batches with
+`QABOARD_MIGRATION_BACKFILL_PAUSE=0.2` (seconds). If it's interrupted, deploy again: it resumes. With the Helm chart,
+the migrations Job stops after 30 minutes (`activeDeadlineSeconds`): raise it past 25 million runs. Converted the
+column by hand already? The migration sees it and does nothing.
+:::
+
 ## Rollbacks
 ```bash
-deployments/deploy.py deployments/mysite/production.env status     # deployed version, history
-deployments/deploy.py deployments/mysite/production.env rollback   # back to the previous version
+deployments/deploy.py ../qaboard-site/mysite/production.env status     # deployed version, history
+deployments/deploy.py ../qaboard-site/mysite/production.env rollback   # back to the previous version
 # rollback --no-pull if the registry is down
 ```
 
-:::caution Database migrations
+:::caution[Database migrations]
 Rolling back the code does not roll back database migrations. Write migrations that the previous version can live with (add columns, don't drop/rename them in the same release), since the old and the new backends also run side by side during a deploy.
 
 Since mid-October 2026, a version that finds migrations it doesn't know (made by a newer version) keeps them and starts. Older versions refuse to start instead: a rollback to them stops before changing anything, with *Can't locate revision*. To go back to such a version, first undo the newer migrations with the running version, down to the latest migration the older version knows (`alembic heads` in its image; `3b7e9c1d4a52` for the versions just before git hosts became configurable):
 ```bash
-deployments/deploy.py deployments/mysite/production.env compose run --rm --no-deps backend \
+deployments/deploy.py ../qaboard-site/mysite/production.env compose run --rm --no-deps backend \
   bash -c 'cd /qaboard/backend/backend && alembic downgrade 3b7e9c1d4a52'
-deployments/deploy.py deployments/mysite/production.env rollback
+deployments/deploy.py ../qaboard-site/mysite/production.env rollback
 ```
 :::
 
@@ -102,8 +115,8 @@ deployments/deploy.py deployments/mysite/production.env rollback
 A staging environment runs the production images and configuration, with **its own database**. To fill it with production's recent data:
 
 ```bash
-deployments/deploy.py deployments/mysite/staging.env seed-db             # last 30 days
-deployments/deploy.py deployments/mysite/staging.env seed-db --days 90
+deployments/deploy.py ../qaboard-site/mysite/staging.env seed-db             # last 30 days
+deployments/deploy.py ../qaboard-site/mysite/staging.env seed-db --days 90
 ```
 
 A production database can be big, so `seed-db` doesn't restore a full backup. It copies the schema and the small tables (projects, users...) in full, but only the **recent commits** (authored, or with outputs, in the last `QABOARD_SEED_DAYS` days) with their batches and outputs, and the test inputs those outputs use. Deleted commits and outputs are skipped. It reads production in a single read-only snapshot, with indexed queries, so only the recent rows are transferred. It replaces staging's database: if production can't be read, staging is left as it was. Older commits referenced by milestones are not copied.
@@ -117,7 +130,7 @@ If staging uses the same storage and task runners as production, runs started fr
 ## Backups
 The `cron-backup-db` service in *production.yml* makes daily backups of the database to `/backups`. Mount a host directory there in your site overlay, in the `db` service too (`restore-db` reads the backups from the database container), and copy the backups off the host:
 
-```yaml title="deployments/mysite/mysite.yml"
+```yaml title="../qaboard-site/mysite/mysite.yml"
 services:
   cron-backup-db:
     volumes:
@@ -136,13 +149,13 @@ secrets ([the encryption key](/docs/backend-admin/settings#secrets-and-the-encry
 
 To restore a backup (the backend is stopped meanwhile):
 ```bash
-deployments/deploy.py deployments/mysite/production.env restore-db 2026-10-01.dump   # or "latest"
+deployments/deploy.py ../qaboard-site/mysite/production.env restore-db 2026-10-01.dump   # or "latest"
 ```
 
 ## Database settings
 PostgreSQL starts with its defaults, sized for a small machine. To tune it, use `services/db/init.sh` as the `db` service's entrypoint, with a file of settings next to it, or set `QABOARD_DB_CONFIG` to your own file. `services/db/qaboard.conf` is an example, sized for an 8-core, 32 GB host shared with other services, with the reason for each value:
 
-```yaml title="deployments/mysite/mysite.yml"
+```yaml title="../qaboard-site/mysite/mysite.yml"
 services:
   db:
     # docker-compose.yml mounts services/db/ at /opt
@@ -154,13 +167,64 @@ services:
 At every start, `init.sh` copies the file into the database's folder and includes it at the end of `postgresql.conf`. For a new database, it does it right after creating it, and creates the `pg_stat_statements` extension (for an existing database, run `CREATE EXTENSION IF NOT EXISTS pg_stat_statements;` once). `QABOARD_DB_CONFIG=none` removes the include, to go back to the previous settings.
 - Settings like `shared_buffers` or `max_connections` need a restart of PostgreSQL: `docker compose restart db`, about a minute of errors. A deploy doesn't restart the database when only the file changed. Run `CHECKPOINT;` first, so that PostgreSQL stops faster.
 - Values set with `ALTER SYSTEM` (in `postgresql.auto.conf`) win over the file. Check where each value comes from with `SELECT name, setting, sourcefile FROM pg_settings WHERE source NOT IN ('default', 'override');`, and remove them with `ALTER SYSTEM RESET ALL;` (applied at the next restart).
-- `max_connections` must cover the backends' connection pools: each uwsgi process opens up to `QABOARD_DB_POOL_SIZE` + `QABOARD_DB_MAX_OVERFLOW` connections (default 4 + 2), times `QABOARD_UWSGI_PROCESSES`, times `QABOARD_BACKEND_REPLICAS`, and twice that during a deploy, when the old and new backends run side by side. Add your other clients (backups, dashboards, admins).
+- `max_connections` must cover the backends' connection pools: each uwsgi process opens up to `QABOARD_DB_POOL_SIZE` + `QABOARD_DB_MAX_OVERFLOW` + 1 connections (default 4 + 1 + 1, the last one reads the settings), times `QABOARD_UWSGI_PROCESSES`, times `QABOARD_BACKEND_REPLICAS`, and twice that during a deploy, when the old and new backends run side by side. Add your other clients (backups, dashboards, admins).
 
 ## Database password
 The database is created with `QABOARD_DB_PASSWORD` from `.env` (default: `password`), and the backend and the backups connect with it. It's only used when the database is created: to change the password of an existing database,
 1. Change it in PostgreSQL: `deployments/deploy.py <env file> compose exec db psql -U qaboard -c "ALTER USER qaboard PASSWORD '<new password>'"` (connections from inside the container don't need the password).
 2. Set `QABOARD_DB_PASSWORD=<new password>` in `.env`, and deploy: `deployments/deploy.py <env file> up`. The backend replicas connect with the new password; the backups too.
-3. Update the other clients: dashboards (e.g. Metabase), `QABOARD_SEED_SOURCE` of a staging environment, `services/pgadmin/passfile`.
+3. Update the other clients: dashboards (e.g. Metabase) and `QABOARD_SEED_SOURCE` of a staging environment. The bundled pgAdmin gets the new password when its container is recreated: `deployments/deploy.py <env file> compose up -d --force-recreate pgadmin`.
+
+## Maintenance page {/* #maintenance-page */}
+While you work on the server (the database, the host...), turn on the maintenance page: every request gets it, users
+see why QA-Board is unavailable, and `qa` and other programs get an answer they understand instead of errors.
+
+```bash
+deployments/deploy.py ../qaboard-site/mysite/production.env maintenance on --message "Upgrading the database, back at 14:00 UTC"
+# ...stop the backend, work on the database...
+deployments/deploy.py ../qaboard-site/mysite/production.env maintenance off
+```
+
+- **Only the proxy (nginx) needs to run**: stop the other services meanwhile. `status` says whether the page is on.
+- **Browsers** get a page that says QA-Board is under maintenance, with your message. It checks every 10 seconds
+  whether QA-Board is back, and reloads by itself.
+- **Programs** get a `503` with `Retry-After: 30`, and
+  `{"error": "...", "reason": "maintenance", "retry_after": 30, "message": "<your message, or null>"}`.
+- **The health check too** (`/api/v1/health` through the proxy): load balancers and monitoring see the server is
+  unavailable. The containers' own health checks ask the backend directly, so deploys still work.
+- `--message` is optional; `maintenance on` again replaces it. The page and the message stay on when the proxy is
+  restarted or recreated, until `maintenance off`.
+
+<details>
+<summary>How it works, without deploy.py</summary>
+
+While a file named `on` exists in `/etc/qaboard/maintenance/` in the proxy's container (the `maintenance` volume of
+*docker-compose.yml*), nginx answers every request with the maintenance page. The message is `message.json` next to
+it: a JSON string, with its quotes.
+
+```bash
+docker compose --env-file ../qaboard-site/mysite/production.env exec proxy \
+  sh -c 'echo "\"Back at 14:00 UTC\"" > /etc/qaboard/maintenance/message.json && touch /etc/qaboard/maintenance/on'
+docker compose --env-file ../qaboard-site/mysite/production.env exec proxy rm -f /etc/qaboard/maintenance/on
+```
+
+Your site's nginx configuration replaces the default *qaboard.conf*? Add `include snippets/qaboard-errors.conf;` to
+its `server`, for the maintenance page and the error pages below.
+</details>
+
+With [the Helm chart](kubernetes.mdx#maintenance-page), set `maintenance.enabled` and `maintenance.message` instead.
+
+### When the backend doesn't answer
+When the proxy can't reach the backend (stopped, restarting, too slow to answer), clients get an answer from the
+proxy instead of nginx's *502 Bad Gateway* page, with the same status (`502`, or `504` for a timeout) and
+`Retry-After: 30`:
+- **Browsers** opening a page get one that says the server isn't answering, which reloads by itself when it's back.
+  The web app itself keeps loading (nginx serves its files): its requests get the answer below.
+- **Programs** (`qa`, the web app's requests) get `{"error": "...", "reason": "unavailable", "retry_after": 30}`.
+
+The backend's own errors are passed on as they are: e.g. its `503` when the database is down says so. Why the proxy
+couldn't reach the backend is in their logs: `deployments/deploy.py <env file> compose logs backend proxy`
+(Kubernetes: `kubectl logs` of their pods).
 
 ## Host maintenance
 Before upgrading the host (CPU, memory, storage, OS...):
@@ -168,19 +232,20 @@ Before upgrading the host (CPU, memory, storage, OS...):
 2. Check that the latest daily backup worked: list your backups directory.
 3. Stop the server and make a fresh backup:
    ```bash
-   # disconnect clients so that no one writes
-   docker compose --env-file deployments/mysite/production.env stop
+   # disconnect clients so that no one writes. While the host stays up, users see the maintenance page meanwhile:
+   # `maintenance on`, then stop every service but the proxy
+   docker compose --env-file ../qaboard-site/mysite/production.env stop
    # the backup needs the database
-   docker compose --env-file deployments/mysite/production.env up -d db
+   docker compose --env-file ../qaboard-site/mysite/production.env up -d db
    # with deploy.py: it passes the database password from .env
-   deployments/deploy.py deployments/mysite/production.env compose run --rm cron-backup-db /etc/periodic/daily/backup before-upgrade.dump
+   deployments/deploy.py ../qaboard-site/mysite/production.env compose run --rm cron-backup-db /etc/periodic/daily/backup before-upgrade.dump
    ```
 4. After the maintenance, start everything:
    ```bash
-   deployments/deploy.py deployments/mysite/production.env up
-   deployments/deploy.py deployments/mysite/production.env status
+   deployments/deploy.py ../qaboard-site/mysite/production.env up
+   deployments/deploy.py ../qaboard-site/mysite/production.env status
    ```
-   Check that you can open the web application, that `status` shows all the containers running and the backends healthy, and that the logs look all right (see [Troubleshooting](troubleshooting.mdx)). Then resume the automatic deploys.
+   If you turned on the [maintenance page](#maintenance-page), turn it off: `maintenance off`. Check that you can open the web application, that `status` shows all the containers running and the backends healthy, and that the logs look all right (see [Troubleshooting](troubleshooting.mdx)). Then resume the automatic deploys.
 5. If something went wrong with the data, restore the backup: `restore-db before-upgrade.dump`.
 
 ## High availability: what you get, what you don't
@@ -203,6 +268,55 @@ Going further on a single host doesn't buy much: the host is the single point of
 3. Fill the secrets in `.env`, and the SSL certificates if you use HTTPS (see [Starting a server](../start-server.mdx#using-ssl--hosting-behind-a-reverse-proxy)).
 4. If you pull images from a private registry, `docker login` to it once, as the user who deploys.
 5. When you move an existing deployment to `deploy.py`, check that the compose project name matches the existing one: `docker compose ls`. It must be `COMPOSE_PROJECT_NAME` in the env file, or compose would start with new, empty volumes. `deploy.py` refuses to deploy into a project that doesn't exist, unless you pass `--init`.
+
+## Limits per client {/* #limits-per-client */}
+On a server open to people outside a trusted team, one client in a loop downloads runs' files and images as fast and
+as often as the server sends them: it runs up the bandwidth bill, and the server slows down for everyone. The proxy
+(nginx) can limit each client. **Every limit is off unless you set it**: without them, nothing changes.
+
+| Variable | For an internet-facing server | What it limits |
+|---|---|---|
+| `QABOARD_FILES_REQUESTS_PER_SECOND` | `20` | Requests per second and client for runs' files (`/s/`) and images (`/iiif/`). The image viewer asks for many tiles at once: |
+| `QABOARD_FILES_REQUESTS_BURST` | `200` (default: 10 seconds' worth) | ...that many more go through at once, then the rate applies. |
+| `QABOARD_FILES_CONNECTIONS` | `8` | Downloads at once per client, under `/s/`. Not images: a viewer's tiles are counted by the requests per second. |
+| `QABOARD_FILES_BYTES_PER_SECOND` | `2m` | The speed of each download (`/s/`, `/iiif/`), in nginx's sizes: `500k`, `2m`, `1g`. |
+| `QABOARD_FILES_THROTTLE_AFTER` | `20m` | ...after its first bytes, sent at full speed: small files and the start of big ones aren't slowed down. |
+| `QABOARD_TRUSTED_PROXY_HOPS` | `1` behind a load balancer, an ingress or a CDN | Who a client is: the address nginx sees, or with proxies that add `X-Forwarded-For`, the address they saw ([rate limits and proxies](/docs/backend-admin/sign-in#rate-limits-and-proxies)). |
+
+With these values, a client downloads at most 8 × 2 MB/s, 16 MB/s, and an image viewer still loads a screen of
+tiles at once. People behind one address (an office, a VPN) share its limits: raise them if they get refused.
+
+- **Set them for the proxy and the backend**: in your env file (or `.env`, which `deploy.py` passes on), then
+  `deploy.py <env file> up`. The backend only reads them to show them in **Admin → Security** and **Admin →
+  Settings**. With Helm, set them in `config` ([Kubernetes](/docs/backend-admin/kubernetes#ingress-and-tls)). A value
+  the proxy can't read stops it, with a message that names the variable, rather than leave the limit off.
+- **What they cover**: files on the server's storage, and those nginx reads for browsers from
+  [projects' buckets](/docs/backend-admin/uploads#buckets); the image server, which also computes the tiles. Behind
+  a load balancer, an ingress or a CDN, set `QABOARD_TRUSTED_PROXY_HOPS`, else all your users are one client. The
+  sign-in's own limit, 30 attempts per minute, counts by the same client.
+- **What they don't**: the API, which has its own limit per person ([limits](/docs/backend-admin/project-access#limits));
+  the web app's and the docs' files, small and cached by browsers; and
+  [downloads straight from a bucket](/docs/backend-admin/uploads#downloads-straight-from-the-bucket), whose bytes don't
+  go through the server: the request that gets the address is counted, the download isn't slowed down. Each address
+  is signed for one file, for 15 minutes. If the bucket's storage bills its traffic out, leave that off, or set
+  `storage.bucket_redirect_min_mb` to `0`, so that every byte goes through the proxy's limits.
+- **They are per address, not per account**, and per proxy: with several proxy replicas (the Helm chart's
+  `proxy.replicas`), each counts on its own. nginx can't keep a budget of bytes per person or per day. Many
+  addresses can still download a lot: watch your bandwidth, and put a CDN or your provider's limits in front of a
+  public server.
+
+**What a refused client sees**: a `429` with `Retry-After: 2`. Programs (`qa`, the web app's requests, scripts) get
+`{"error": "...", "reason": "rate_limited", "limit": "requests", "retry_after": 2}` (`"limit": "connections"` for too
+many downloads at once), browsers opening a file a page that says so. `qa` waits and tries again. The same answer
+replaces nginx's own page when the sign-in's limit refuses.
+
+**Where it's logged**: each refusal is a line on the proxy's output, with the limit, the client, the path without its
+query and the request id, also in the proxy's `/tmp/access.log`:
+```bash
+deployments/deploy.py <env file> compose logs proxy | grep qaboard-limit
+# qaboard-limit refused=connections client=203.0.113.7 [07/Dec/2026:13:33:16 +0000] "GET /s/mnt/qaboard/a/b.bin" status=429 request_id=1eaa8df7...
+```
+When the proxy starts, its log says which limits apply.
 
 ## Settings
 In the env file, or the shell's environment (which takes precedence):

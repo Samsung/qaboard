@@ -8,7 +8,7 @@ the median of each metric and its change, each run next to its reference run, an
 Query parameters:
 - `project` (required)
 - `batch`: the batch label, default `default` (the CI batch, shown as "CI": `ci` also names it)
-- `reference`: a shared milestone (its label, or `#<id>` for any milestone), a commit sha or a branch (its latest commit with runs in the batch).
+- `reference`: a shared milestone (its label, or `#<number>` for any milestone of the project, from its link; its public id too), a commit sha or a branch (its latest commit with runs in the batch).
    Default: the commit's `gate.reference` in qaboard.yaml, else `project.reference_branch`.
 - `reference_batch`: the reference's batch label, default `batch` (for a milestone: its batch)
 - `metrics`: a comma-separated list of metrics, default all those with numbers in the commit's runs
@@ -23,9 +23,11 @@ from flask import request, jsonify
 from backend import app, db_session
 from .auth import is_authorized_user, forbidden_project
 from ..models import CiCommit, Batch, Milestone
+from ..reference_branch import reference_branch_of
 from ..compare import compare_outputs, run_counts, manifests_mismatch
 from ..metrics_definitions import available_metrics
 from ..storage import is_storage_path
+from ..milestone_numbers import find as find_by_ref
 from ..attempts import reruns_of, rerun_counts
 from ..project_settings import gate_settings
 
@@ -85,23 +87,21 @@ def find_branch_commit(project_id: str, branch: str, label: str, commit):
   return None
 
 
-def milestones_of(project_id: str, milestone_id=None):
-  """The project's shared milestones, the most recently saved first. With an id, that milestone, shared or not."""
-  query = Milestone.query.filter(Milestone.project_id == project_id)
-  if milestone_id is not None:
-    return query.filter(Milestone.id == milestone_id).all()
+def milestones_of(project_id: str):
+  """The project's shared milestones, the most recently saved first"""
   # not updated_at: editing an older milestone's notes must not change which one a label means
-  return query.filter(Milestone.shared == True).order_by(Milestone.created_at.desc()).all()
+  return Milestone.query.filter(Milestone.project_id == project_id, Milestone.shared == True).order_by(Milestone.created_at.desc()).all()
 
 
 def find_milestone(project_id: str, reference: str):
   """
-  The shared milestone with this label (the latest if there are several), or with this id: `#12`, from its link.
+  The shared milestone with this label (the latest if there are several), or the milestone `#12` (its number in the
+  project, from its link), `#<public id>`, or `#<integer id>` of a milestone of the project.
   Keys of milestones from before October 2026 ("project/commit/batch") still work.
   """
-  by_id = re.fullmatch(r'#(\d+)', reference)
+  by_id = re.fullmatch(r'#([0-9]{1,18}|[a-z2-7]{16})', reference)
   if by_id:
-    return next(iter(milestones_of(project_id, int(by_id.group(1)))), None)
+    return find_by_ref(by_id.group(1), project_id, query=Milestone.query.filter(Milestone.project_id == project_id))
   milestones = milestones_of(project_id)
   return (next((m for m in milestones if m.label == reference), None)
           or next((m for m in milestones if (m.data or {}).get('legacy_key') == reference), None))
@@ -123,7 +123,7 @@ def own_gate_config(commit) -> Optional[dict]:
 def default_reference(commit) -> str:
   config = commit_config(commit)
   reference = (config.get('gate') or {}).get('reference') or (config.get('project') or {}).get('reference_branch')
-  return str(reference) if reference else 'master'
+  return str(reference) if reference else reference_branch_of(commit.project.data)
 
 
 def resolve_reference(commit, reference: str, label: str):
@@ -231,7 +231,7 @@ def compare_commit(commit_id):
     if ref_info['type'] == 'milestone':
       messages.append(f'The commit of the milestone "{reference}" has no results.')
     else:
-      messages.append(f'No reference: no milestone or commit "{reference}", and no commit on the branch "{reference}" has runs in the batch "{ref_label}".')
+      messages.append(f'No reference: "{reference}" is no milestone or commit, and no commit on the branch "{reference}" has runs in the batch "{ref_label}".')
   elif not ref_outputs:
     messages.append(f'No runs in the batch "{ref_label}" of the reference.')
   elif not has_results(ref_batch):

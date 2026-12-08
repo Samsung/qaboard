@@ -87,8 +87,8 @@ describe('Sign-in', () => {
     const results = within(await sso.findByRole('region', { name: 'Test results' }));
     expect(results.getByText('1 of 2 checks failed')).toBeInTheDocument();
     const checks = results.getAllByTestId('check');
-    expect(within(checks[0]).getByLabelText('Passed')).toBeInTheDocument();
-    expect(within(checks[1]).getByLabelText('Failed')).toBeInTheDocument();
+    expect(within(checks[0]).getByRole('img', { name: 'Passed' })).toBeInTheDocument();
+    expect(within(checks[1]).getByRole('img', { name: 'Failed' })).toBeInTheDocument();
     expect(checks[1]).toHaveTextContent('register it');
 
     const directory = within(screen.getByTestId('provider-ldap'));
@@ -104,7 +104,7 @@ describe('Sign-in', () => {
       'POST /api/v1/admin/sign-in/providers': () => [{ error: 'There is already a provider okta.' }, 409],
     });
     renderAt('/admin/sign-in', <SignIn/>);
-    fireEvent.click(await screen.findByRole('button', { name: 'Add OIDC provider' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a provider' }));
     const dialog = within(await screen.findByRole('dialog'));
     fireEvent.change(dialog.getByLabelText('ID'), { target: { value: 'Okta!' } });
     fireEvent.change(dialog.getByLabelText('Issuer'), { target: { value: 'okta.example.com' } });
@@ -133,6 +133,36 @@ describe('Sign-in', () => {
     // the order is chosen on the cards
     expect(JSON.parse(init.body)).not.toHaveProperty('position');
     expect(dialog.queryByLabelText('Position')).not.toBeInTheDocument();
+  });
+
+  it('adds GitHub from its preset: no issuer, where to register the app, no matching by user name', async () => {
+    const fetch = mockApi({
+      'GET /api/v1/admin/sign-in': sign_in(),
+      'POST /api/v1/admin/sign-in/providers': () => [{ id: 'github', name: 'GitHub', preset: 'github', config: {} }, 201],
+    });
+    renderAt('/admin/sign-in', <SignIn/>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a provider' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    fireEvent.click(dialog.getByRole('radio', { name: /GitHub/ }));
+    expect(dialog.queryByLabelText('Issuer')).not.toBeInTheDocument();
+    expect(dialog.getByLabelText('ID')).toHaveValue('github');
+    expect(dialog.getByLabelText('Name')).toHaveValue('GitHub');
+    expect(dialog.getByLabelText('Scopes')).toHaveValue('read:user user:email');
+    expect(dialog.getAllByText('https://qaboard.example.com/api/v1/auth/oidc/github/callback')[0]).toBeInTheDocument();
+    // anyone can pick a login on github.com
+    expect(dialog.queryByRole('radio', { name: /By user name/ })).not.toBeInTheDocument();
+    expect(dialog.queryByText(/Refresh groups daily/)).not.toBeInTheDocument();
+    fireEvent.change(dialog.getByLabelText('Client ID'), { target: { value: 'Iv1.abc' } });
+    fireEvent.change(dialog.getByLabelText('Client secret'), { target: { value: 's3cret' } });
+    fireEvent.change(dialog.getByLabelText('Allowed organizations'), { target: { value: 'acme, other' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Add the provider' }));
+    await waitFor(() => expect(calls(fetch, 'POST', '/api/v1/admin/sign-in/providers')).toHaveLength(1));
+    const body = JSON.parse(calls(fetch, 'POST', '/api/v1/admin/sign-in/providers')[0][1].body);
+    expect(body).toMatchObject({
+      id: 'github', preset: 'github', name: 'GitHub', client_id: 'Iv1.abc', client_secret: 's3cret',
+      scopes: ['read:user', 'user:email'], allowed_organizations: ['acme', 'other'], refresh_groups: false,
+    });
+    expect(body).not.toHaveProperty('issuer');
   });
 
   it("reads users' picture and job: claims, or a picture URL fetched with their access token", async () => {
@@ -207,7 +237,7 @@ describe('Sign-in', () => {
   it('without an encryption key, secrets come from the environment', async () => {
     mockApi({ 'GET /api/v1/admin/sign-in': sign_in({ can_encrypt: false }) });
     renderAt('/admin/sign-in', <SignIn/>);
-    fireEvent.click(await screen.findByRole('button', { name: 'Add OIDC provider' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a provider' }));
     const dialog = within(await screen.findByRole('dialog'));
     expect(dialog.getByRole('radio', { name: 'Stored encrypted' })).toBeDisabled();
     expect(dialog.getByRole('radio', { name: 'From an environment variable' })).toBeChecked();
@@ -283,19 +313,38 @@ describe('Access requests', () => {
     expect(JSON.parse(calls(fetch, 'POST', '/api/v1/admin/users/7')[0][1].body)).toEqual({ status: 'disabled' });
   });
 
+  it("decides requests for a role on a project with the project's endpoint", async () => {
+    const fetch = mockApi({
+      'GET /api/v1/admin/access-requests': { requests: [request({ kind: 'project', project: 'kitefin/camera-isp', role: 'developer' })] },
+      'POST /api/v1/project/access/requests/5': { id: 5, status: 'approved' },
+    });
+    renderAt('/admin/requests', <AccessRequests/>);
+    const card = within(await screen.findByTestId('request-5'));
+    expect(card.getByText('developer')).toBeInTheDocument();
+    expect(card.getByRole('link', { name: 'kitefin/camera-isp' })).toHaveAttribute('href', '/kitefin/camera-isp/access');
+    fireEvent.click(card.getByRole('button', { name: 'Approve carol' }));
+    await waitFor(() => expect(calls(fetch, 'POST', '/api/v1/project/access/requests/5')).toHaveLength(1));
+    expect(JSON.parse(calls(fetch, 'POST', '/api/v1/project/access/requests/5')[0][1].body)).toEqual({ decision: 'approve' });
+    expect(calls(fetch, 'POST', '/api/v1/admin/users/7')).toHaveLength(0);
+    await waitFor(() => expect(toaster.show).toHaveBeenCalledWith(expect.objectContaining({ message: 'carol is now a developer of kitefin/camera-isp' })));
+    // the list asks again: the request isn't pending anymore
+    await waitFor(() => expect(calls(fetch, 'GET', '/api/v1/admin/access-requests').length).toBeGreaterThan(1));
+  });
+
   it('says when no one is waiting', async () => {
     mockApi({ 'GET /api/v1/admin/access-requests': { requests: [] } });
     renderAt('/admin/requests', <AccessRequests/>);
     expect(await screen.findByText('No one is waiting')).toBeInTheDocument();
   });
 
-  it('counts the pending users on the tab, and in the menu', async () => {
+  it('counts the pending users next to their section, and in the menu', async () => {
     mockApi({ 'GET /api/v1/admin/access-requests': { requests: [request(), request({ id: 6, user: { id: 8, user_name: 'dan' } })] } });
     const { route, match } = matchRoutes(app_routes, '/admin');
     expect(route.main).toBeDefined();
     renderAt('/admin', <RouteMatch match={match}><AdminPage/></RouteMatch>);
-    const tab = await screen.findByRole('tab', { name: /Access requests/ });
-    expect(await within(tab).findByText('2')).toBeInTheDocument();
+    const link = await screen.findByRole('link', { name: 'Access requests 2 pending' });
+    expect(link).toHaveAttribute('href', '/admin/requests');
+    expect(within(link).getByText('2')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Root: your account' }));
     expect(await screen.findByRole('menuitem', { name: /Admin/ })).toHaveAttribute('href', '/admin/requests');

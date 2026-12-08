@@ -19,7 +19,7 @@ import {
 } from "@blueprintjs/core";
 import {
   AlignLeftIcon, ArrowUpIcon, ChevronRightIcon, ClipboardIcon, CodeIcon, CompressedIcon, ConsoleIcon, CrossIcon, CubeIcon, DesktopIcon,
-  DisableIcon, DocumentIcon, DownloadIcon, DuplicateIcon, ErrorIcon, EyeOffIcon, EyeOpenIcon, FolderCloseIcon,
+  DocumentIcon, DownloadIcon, DuplicateIcon, ErrorIcon, EyeOffIcon, EyeOpenIcon, FolderCloseIcon,
   FlashIcon, FolderSharedIcon, HelpIcon, HomeIcon, LockIcon, LogInIcon, LogOutIcon, MediaIcon, MoonIcon, NumericalIcon,
   RedoIcon, RefreshIcon, SearchIcon, ShareIcon, StopIcon, ThIcon, TimelineLineChartIcon, TrashIcon, VideoIcon,
   WarningSignIcon,
@@ -29,12 +29,13 @@ import { ThemeButton } from "../components/ThemeButton";
 import { toaster } from "../toaster";
 import { copyText } from "../utils/clipboard";
 import { setPathMappings } from "../utils/paths";
-import { fetchAccess, fetchJson, fetchListing, fetchRun, runAction, signOut, signInUrl, navigateTo } from "./api";
+import { fetchAccess, fetchAppName, fetchJson, fetchListing, fetchRun, runAction, signOut, signInUrl, navigateTo } from "./api";
 import {
   baseName, breadcrumbs, filterEntries, formatAbsoluteTime, formatRelativeTime, formatSize, formatSummary, iconName,
   joinPath, linuxPath, parentPath, parseLocation, pathFromUrl, sortEntries, summarize, urlFromPath, windowsPath,
 } from "./logic";
 import { usePageTitle, app_title } from "../pageTitle"
+import { UserFile } from "./UserFile"
 
 
 const theme_icons = { system: <DesktopIcon/>, light: <FlashIcon/>, dark: <MoonIcon/> };
@@ -126,14 +127,16 @@ export default function FileBrowser() {
   })
 
   // The site's configuration (Windows paths, how users sign in) and who the user is
+  // (signed out, the server leaves out its path mappings: we fetch it again when users sign out; signing in comes back to a new page)
   const loadUser = useCallback(() => fetchJson('/api/v1/user/me/').then(setUser).catch(() => setUser(null)), [])
+  const loadConfig = useCallback(() => fetchJson('/api/v1/config').then(config => {
+    setPathMappings(config.path_mappings)
+    setConfig(config)
+  }).catch(() => {}), [])
   useEffect(() => {
-    fetchJson('/api/v1/config').then(config => {
-      setPathMappings(config.path_mappings)
-      setConfig(config)
-    }).catch(() => {})
+    loadConfig()
     loadUser()
-  }, [loadUser])
+  }, [loadConfig, loadUser])
 
   // Folders' content: cached, requests deduplicated
   const getListing = useCallback(folder => {
@@ -169,7 +172,10 @@ export default function FileBrowser() {
     return () => { cancelled = true }
   }, [path, reloads, getListing])
 
-  usePageTitle(app_title(baseName(path) || '/'))
+  // a page of its own, without the app's queries: it asks the server's name once
+  const [app_name, setAppName] = useState('QA-Board')
+  useEffect(() => { fetchAppName().then(setAppName) }, [])
+  usePageTitle(app_title(app_name, baseName(path) || '/'))
 
   // Navigation without reloading the page
   const navigate = useCallback((to, { focus = null } = {}) => {
@@ -255,16 +261,16 @@ export default function FileBrowser() {
   useLayoutEffect(() => {
     state.current = { entries, selected, path, open, goUp, copyPath }
   })
-  const move = delta => setSelected(index => {
+  const move = useCallback(delta => setSelected(index => {
     const count = state.current.entries.length
     if (!count) return -1
     return Math.max(0, Math.min(count - 1, index < 0 ? (delta > 0 ? 0 : count - 1) : index + delta))
-  })
-  const selectedPath = () => {
+  }), [])
+  const selectedPath = useCallback(() => {
     const { entries, selected, path } = state.current
     const entry = entries[selected]
     return entry ? joinPath(path, entry.name) : path
-  }
+  }, [])
   const hotkeys = useMemo(() => [
     { combo: '/', global: true, group: 'Files', label: 'Filter', preventDefault: true, onKeyDown: () => filterRef.current?.focus() },
     { combo: 'g', global: true, group: 'Files', label: 'Go to a path (Linux, Windows or URL)', preventDefault: true, onKeyDown: () => setEditingPath(true) },
@@ -295,7 +301,7 @@ export default function FileBrowser() {
       cache.current.delete(state.current.path)
       setReloads(n => n + 1)
     } },
-  ], [])
+  ], [move, selectedPath])
   useHotkeys(hotkeys)
 
   const refresh = () => {
@@ -314,10 +320,11 @@ export default function FileBrowser() {
     cache.current.clear()
     setUser(null)
     loadUser()
+    loadConfig()
     setReloads(n => n + 1)
   }
 
-  return <div className="fb-page">
+  return <div className={isFolder ? 'fb-page' : 'fb-page fb-page-file'}>
     <header className={`fb-header ${Classes.DARK}`}>
       <div className="fb-header-row">
         <a className="fb-brand" href="/" title="QA-Board's home">QA-Board</a>
@@ -409,16 +416,19 @@ export default function FileBrowser() {
             />
           </>}
         </main>
-      : <main className="fb-main">
-          <FileAccess path={path} user={user} navigate={navigate} onSignIn={requestSignIn} support_url={config.support_url}/>
+      : <main className="fb-main fb-main-file">
+          {/* nginx shows this page for a file it refused to send, or for users' HTML opened in a tab (UserFile.jsx) */}
+          <UserFile path={path} config={config} appName={app_name} fallback={error => error?.status === 404
+            ? <ErrorState error={error} path={path} user={user} navigate={navigate} onSignIn={requestSignIn} retry={() => window.location.reload()}/>
+            : <FileAccess path={path} user={user} navigate={navigate} onSignIn={requestSignIn} support_url={config.support_url}/>}/>
         </main>
     }
 
-    <footer className={`fb-footer ${Classes.TEXT_MUTED}`}>
+    {isFolder && <footer className={`fb-footer ${Classes.TEXT_MUTED}`}>
       <span><kbd className="fb-kbd">?</kbd> keyboard shortcuts</span>
-      {isFolder && <a href={`${urlFromPath(path)}?view=nginx`}>Plain index</a>}
+      <a href={`${urlFromPath(path)}?view=nginx`}>Plain index</a>
       {config.docs_root && <a href={`${config.docs_root}docs/user-guide/files`} target="_blank" rel="noopener noreferrer">Help</a>}
-    </footer>
+    </footer>}
 
   </div>
 }
@@ -538,7 +548,7 @@ function PathBar({ path, editing, setEditing, navigate }) {
   const crumbs = breadcrumbs(path)
   return <nav ref={navRef} className="fb-pathbar" aria-label="Path">
     {crumbs.map((crumb, index) => {
-      const isLast = index === crumbs.length - 1 && path.endsWith('/')
+      const isLast = index === crumbs.length - 1
       return <span key={crumb.path} className="fb-crumb">
         {index > 1 && <ChevronRightIcon size={12} className="fb-crumb-separator"/>}
         {isLast
@@ -737,7 +747,7 @@ const FileRow = memo(function FileRow({ index, entry, folder, now, isSelected, s
       <span className="fb-actions">
         <button className="fb-action" title="Copy the path" aria-label={`Copy the path of ${entry.name}`} onClick={() => copyPath(target)}><DuplicateIcon size={14}/></button>
         {showWindows && <button className="fb-action fb-action-text" title="Copy the Windows path" aria-label={`Copy the Windows path of ${entry.name}`} onClick={() => copyPath(target, true)}>Win</button>}
-        {!isDirectory && <a className="fb-action" href={href} download title="Download" aria-label={`Download ${entry.name}`}><DownloadIcon size={14}/></a>}
+        {!isDirectory && <a className="fb-action" href={`${href}?download`} download={entry.name} title="Download" aria-label={`Download ${entry.name}`}><DownloadIcon size={14}/></a>}
       </span>
     </td>
   </tr>
@@ -783,14 +793,17 @@ function useWindowedRange(count, ref, enabled) {
 }
 
 
+// The same wording as the app's (CannotShow in components/states.jsx), without its dependencies: this page is light.
+// The parent folder is where to find the others.
 function ErrorState({ error, path, user, navigate, onSignIn, retry, support_url }) {
   const parent = parentPath(path)
+  const what = path.endsWith('/') ? 'this folder' : baseName(path)
   const up = parent && <Button icon={<ArrowUpIcon/>} text="Parent folder" onClick={() => navigate(parent)}/>
   if (error.status === 401)
     return <NonIdealState className="fb-error" icon={<LockIcon size={48}/>} title="Sign in to see these files"
       description={error.message?.replace(/ (Log|Sign) in[^.]*\.$/, '')} action={<Button intent={Intent.PRIMARY} icon={<LogInIcon/>} text="Sign in" onClick={onSignIn}/>}/>
   if (error.reason === 'forbidden')
-    return <NonIdealState className="fb-error" icon={<LockIcon size={48}/>} title="You don't have access"
+    return <NonIdealState className="fb-error" icon={<LockIcon size={48}/>} title={`You don't have access to ${what}`}
       description={<>
         <p>{error.message}</p>
         {user?.is_authenticated && <p className={Classes.TEXT_MUTED}>You are signed in as {user.user_name}.</p>}
@@ -798,12 +811,16 @@ function ErrorState({ error, path, user, navigate, onSignIn, retry, support_url 
       </>}
       action={up}/>
   if (error.status === 404)
-    return <NonIdealState className="fb-error" icon={<FolderCloseIcon size={48}/>} title="Not found" description={error.message} action={up}/>
+    return <NonIdealState className="fb-error" icon={<SearchIcon size={48}/>} title={`Could not find ${what}`}
+      description={error.message ?? "It may have been deleted, or the link is wrong."} action={up}/>
   if (error.status === 403)
-    return <NonIdealState className="fb-error" icon={<DisableIcon size={48}/>} title="Can't show this folder"
+    return <NonIdealState className="fb-error" icon={<LockIcon size={48}/>} title={`You don't have access to ${what}`}
       description={error.message ?? "The server doesn't allow you to see this folder."} action={up}/>
-  return <NonIdealState className="fb-error" icon={<WarningSignIcon size={48}/>} title="Could not load this folder"
-    description={error.message ?? `${error}`} action={<Button icon={<RefreshIcon/>} text="Retry" onClick={retry}/>}/>
+  return <NonIdealState className="fb-error" icon={<ErrorIcon size={48}/>} title={`Could not load ${what}`}
+    description={error.message ?? `${error}`} action={<ButtonGroup>
+      <Button intent={Intent.PRIMARY} icon={<RefreshIcon/>} text="Retry" onClick={retry}/>
+      {up}
+    </ButtonGroup>}/>
 }
 
 
@@ -820,11 +837,11 @@ function FileAccess({ path, user, navigate, onSignIn, support_url }) {
     return <div className="fb-loading"><Spinner size={SpinnerSize.SMALL}/></div>
   if (access.error)
     return <ErrorState error={access.error} path={path} user={user} navigate={navigate} onSignIn={onSignIn} retry={() => window.location.reload()} support_url={support_url}/>
-  return <NonIdealState className="fb-error" icon={<DisableIcon size={48}/>} title={`Can't open ${baseName(path)}`}
+  return <NonIdealState className="fb-error" icon={<ErrorIcon size={48}/>} title={`Could not load ${baseName(path)}`}
     description="QA-Board allows you to see this file, but the server could not read it. Check its permissions."
     action={<ButtonGroup>
-      <Button icon={<RefreshIcon/>} text="Retry" onClick={() => window.location.reload()}/>
-      {parent && <Button icon={<ArrowUpIcon/>} text="Open the folder" onClick={() => navigate(parent, { focus: baseName(path) })}/>}
+      <Button intent={Intent.PRIMARY} icon={<RefreshIcon/>} text="Retry" onClick={() => window.location.reload()}/>
+      {parent && <Button icon={<ArrowUpIcon/>} text="Parent folder" onClick={() => navigate(parent, { focus: baseName(path) })}/>}
     </ButtonGroup>}
   />
 }

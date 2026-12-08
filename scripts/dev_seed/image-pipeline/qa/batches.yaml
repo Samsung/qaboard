@@ -1,0 +1,22 @@
+ci:
+  inputs:
+    - indoor.txt
+    - outdoor.txt
+    - night.txt
+    - chart.txt
+  matrix:
+    configs:
+      - [base]
+      - [low-light]
+
+tune-strength:
+  inputs:
+    - night.txt
+    - chart.txt
+  matrix:
+    strength: [0.5, 1.0, 2.0]
+    sharpen: [0.2, 0.5, 0.9]
+  configs:
+    - low-light
+    - strength: ${matrix.strength}
+      sharpen: ${matrix.sharpen}

@@ -3,7 +3,7 @@
  * Run with: cd webapp && npm test -- parallel
  */
 import {
-  MISSING, OTHER, analyzeColumn, brushPixels, brushValues, brushedSlots, computeLayout, curveAt, formatNumber, formatTick,
+  MISSING, OTHER, analyzeColumn, categoryLabel, brushPixels, brushValues, brushedSlots, computeLayout, curveAt, formatNumber, formatTick,
   formatValue, GEOMETRY, layoutAxis, lineStyle, lineY, logTicks, moveKey, nearestRow, niceTicks, numericScale, orderColumns,
   rangeBrush, selectRows, shortLabel, slotRows, toggleSlot,
 } from '../model';
@@ -135,6 +135,25 @@ describe('axes', () => {
     expect(b).toBe(2 * GEOMETRY.line_step);
     expect(c).toBe(0);
     expect(axis.ticks.map(t => [t.label, t.count])).toEqual([['a', 30], ['b', 3], ['c', 1]]);
+  });
+
+  it('labels categories with `categoryLabels`, and titles them with their whole value', () => {
+    const long = k => `/mnt/datasets/night/scene_000${k}/raw.dng`;
+    const categoryLabels = { [long(1)]: '…/scene_0001/…', [long(2)]: '…/scene_0002/…' };
+    const axis = axisOf([long(1), long(2), long(2), 'constructor'], { categoryLabels });
+    expect(axis.ticks.map(t => [t.label, t.title])).toEqual([
+      ['…/scene_0001/…', long(1)], ['…/scene_0002/…', long(2)], ['constructor', 'constructor'],
+    ]);
+    // far apart, they can wrap on up to 3 lines; close, on one
+    expect(axis.ticks.map(t => t.lines)).toEqual([3, 3, 3]);
+    expect(axisOf(range(400).map(i => `c${i % 20}`)).ticks[0].lines).toBe(1);
+    // the slots, that filters toggle, keep the values
+    expect(axis.slots.map(s => s.name)).toEqual([long(1), long(2), 'constructor']);
+    expect(categoryLabel({ categoryLabels }, long(1))).toBe('…/scene_0001/…');
+    expect(categoryLabel({}, 'a')).toBe('a');
+    // and the values that aren't numbers in a number column
+    const other = axisOf([...range(19), long(1)], { categoryLabels });
+    expect(other.ticks.at(-1)).toMatchObject({ label: '…/scene_0001/…' });
   });
 
   it('never lets the bands of two categories touch', () => {

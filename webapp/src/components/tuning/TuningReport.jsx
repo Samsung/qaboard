@@ -5,7 +5,7 @@
 import { useMemo, useState } from "react";
 import styled from "styled-components";
 import {
-  Button, ButtonGroup, Callout, Card, Classes, Colors, HTMLSelect, HTMLTable, Icon, Intent, SegmentedControl, Tag, Tooltip,
+  Button, ButtonGroup, Card, Classes, Colors, HTMLSelect, HTMLTable, Icon, Intent, SegmentedControl, Tag, Tooltip,
 } from "@blueprintjs/core";
 
 import Plot from "../Plot";
@@ -15,13 +15,15 @@ import { updateSelected, useSelected, useSiteConfig } from "../../hooks";
 import { usePrefsStore } from "../../stores/prefs";
 import { analyze, compare, insights as get_insights, varying_metrics, pareto_front, as_search_space, set_filter } from "./analysis";
 import { from_space } from "./optimize_config";
+import { explorable } from "./explore";
 import {
-  plot_config, num, value_text, plural, Code, Report, Header, Tiles, Columns, Small, Scroll, ParamTable, RangeBar,
+  plot_config, num, value_text, category_labels, distinct_label, distinct_labels, hover_lines, ParamValue, plural, Code, Report, Header, Tiles, Columns, Small, Scroll, ParamTable, RangeBar,
   ImportanceBar, useTryParameters, CopyMenu, InsightList, intents,
 } from "./report";
 import Learn from "./learn";
 import ParallelCoordinatesPlot from "./ParallelCoordinatesPlot";
 import { MetricsScript } from "../../plugins/ScriptPlugin";
+import { Callout } from "../headings";
 
 const goal_options = [
   { value: 'max', label: 'Higher is better' },
@@ -36,6 +38,8 @@ const declared_goal = info => info?.smaller_is_better === true ? 'min' : info?.s
 const TestTable = styled(HTMLTable)`
   && td, && th { white-space: nowrap; font-variant-numeric: tabular-nums; }
   && td.qa-tuning-heat { background: color-mix(in srgb, var(--qa-tuning-bad, #c87619) calc(var(--heat) * 45%), transparent); }
+  && td.qa-tuning-see { cursor: pointer; }
+  && td.qa-tuning-see:hover { outline: 1px solid var(--qa-intent-primary); outline-offset: -1px; }
   && td.qa-tuning-test { max-width: 320px; overflow: hidden; text-overflow: ellipsis; }
   && th.qa-tuning-best, && td.qa-tuning-best { border-left: 2px solid var(--qa-intent-primary); border-right: 2px solid var(--qa-intent-primary); }
 `;
@@ -53,9 +57,11 @@ const Controls = styled.div`
 
 const set_name = set => set.is_default ? 'the defaults' : `#${set.id}`;
 const params_text = (set, parameters) => parameters.map(p => `${p.name}: ${value_text(set.params[p.name], p)}`).join(', ');
+// in a plot's hover: a line per parameter, long values on several
+const params_hover = (set, parameters) => parameters.map(p => `${p.name}: ${hover_lines(value_text(set.params[p.name], p))}`).join('<br>');
 const ParamTags = ({ set, parameters }) => set.is_default
   ? <Tag minimal round>defaults</Tag>
-  : parameters.map(p => <Tag key={p.name} minimal round style={{ margin: 2 }}>{p.name}: {set.params[p.name] === undefined ? 'default' : value_text(set.params[p.name], p)}</Tag>);
+  : parameters.map(p => <Tag key={p.name} minimal round style={{ margin: 2 }}>{p.name}: {set.params[p.name] === undefined ? 'default' : <ParamValue value={set.params[p.name]} dimension={p}/>}</Tag>);
 
 
 const insight_content = (insight, { metric_name, value, onOpenLogs, onRunBest, onAutomate, names }) => {
@@ -141,6 +147,8 @@ const ParameterEffect = ({ parameter, comparison, y_title, scale, suffix, import
     if (v === undefined) return categorical ? '(default)' : null;
     return categorical ? value_text(v, parameter) : v;
   };
+  // in the hover: long values on several lines, numbers rounded
+  const x_hover = v => categorical ? hover_lines(v) : num(v);
   const points = sets.map(set => ({ x: x_of(set), y: set.metrics[comparison.metric] * scale, set })).filter(p => p.x !== null);
   const by_value = new Map();
   for (const p of points) by_value.set(p.x, [...(by_value.get(p.x) ?? []), p.y]);
@@ -150,34 +158,38 @@ const ParameterEffect = ({ parameter, comparison, y_title, scale, suffix, import
   const traces = [{
     type: 'scatter', mode: 'markers',
     x: points.map(p => p.x), y: points.map(p => p.y),
-    text: points.map(p => `#${p.set.id}<br>${params_text(p.set, comparison.parameters).replace(/, /g, '<br>')}`),
+    text: points.map(p => `#${p.set.id}<br>${params_hover(p.set, comparison.parameters)}`),
     marker: { size: 7, opacity: repeated ? 0.55 : 0.9, color: repeated ? (dark ? Colors.GRAY4 : Colors.GRAY3) : primary },
     hovertemplate: `${y_title} %{y:.4g}<br>%{text}<extra></extra>`,
   }];
   if (repeated || !categorical)
     traces.push({
       type: 'scatter', mode: categorical ? 'markers' : 'lines+markers', name: 'Average',
-      x: means.map(m => m[0]), y: means.map(m => m[1]),
+      x: means.map(m => m[0]), y: means.map(m => m[1]), text: means.map(m => x_hover(m[0])),
       line: { color: primary, width: 2 }, marker: { color: primary, size: categorical ? 11 : 6, symbol: categorical ? 'line-ew-open' : 'circle', line: { color: primary, width: 3 } },
-      hovertemplate: `${parameter.name}: %{x}<br>Average ${y_title} %{y:.4g}<extra></extra>`,
+      hovertemplate: `${parameter.name}: %{text}<br>Average ${y_title} %{y:.4g}<extra></extra>`,
     });
   const best = comparison.best;
   if (best && x_of(best) !== null)
     traces.push({
       type: 'scatter', mode: 'markers',
-      x: [x_of(best)], y: [best.metrics[comparison.metric] * scale],
+      x: [x_of(best)], y: [best.metrics[comparison.metric] * scale], text: [x_hover(x_of(best))],
       marker: { symbol: 'star', size: 15, color: primary, line: { color: dark ? Colors.DARK_GRAY3 : Colors.WHITE, width: 1.5 } },
-      hovertemplate: `Best: ${parameter.name} %{x}<br>${y_title} %{y:.4g}<extra></extra>`,
+      hovertemplate: `Best: ${parameter.name} %{text}<br>${y_title} %{y:.4g}<extra></extra>`,
     });
+  // long values by what tells them apart, as everywhere in Tuning Analysis; in full in the hover
+  const ticks = categorical ? [...new Set(points.map(p => p.x))] : [];
+  const labels = categorical ? distinct_labels(parameter) : null;
+  const ticktext = ticks.map(x => labels.get(x) ?? x);
   const layout = {
     height: 220, margin: { t: 8, r: 10, b: 40, l: 56 }, showlegend: false, hovermode: 'closest',
     xaxis: categorical
-      ? { type: 'category', zeroline: false, automargin: true, tickangle: parameter.values.some(c => String(c).length > 8) ? -25 : 0 }
+      ? { type: 'category', zeroline: false, automargin: true, tickmode: 'array', tickvals: ticks, ticktext, tickangle: ticktext.some(t => t.length > 8) ? -25 : 0 }
       : { type: parameter.log ? 'log' : 'linear', zeroline: false },
     yaxis: { title: { text: y_title }, zeroline: false, ticksuffix: suffix },
   };
   return <Card compact className="qa-optim-small" data-testid={`effect-${parameter.name}`}>
-    <h4><Code>{parameter.name}</Code>{typeof importance === 'number' && <span className={Classes.TEXT_MUTED} style={{ fontWeight: 400 }}>{Math.round(importance * 100)}% impact</span>}</h4>
+    <h5><Code>{parameter.name}</Code>{typeof importance === 'number' && <span className={Classes.TEXT_MUTED} style={{ fontWeight: 400 }}>{Math.round(importance * 100)}% impact</span>}</h5>
     <Plot data={traces} layout={layout} config={plot_config} style={{ width: '100%' }} useResizeHandler/>
   </Card>;
 };
@@ -192,7 +204,7 @@ const TradeOffs = ({ comparison, parameters, metrics, info_of, goal_of, second, 
   const front_ids = useMemo(() => gx && gy ? new Set(pareto_front(sets, [mx, my], [gx, gy])) : new Set(), [sets, mx, my, gx, gy]);
   const front = sets.filter(s => front_ids.has(s.id)).sort((a, b) => a.metrics[mx] - b.metrics[mx]);
   const primary = dark ? Colors.BLUE4 : Colors.BLUE3;
-  const hover = s => `#${s.id}<br>${params_text(s, parameters).replace(/, /g, '<br>')}`;
+  const hover = s => `#${s.id}<br>${params_hover(s, parameters)}`;
   const direction = g => g === 'max' ? 'higher is better' : g === 'min' ? 'lower is better' : 'which way is better?';
   const traces = [
     { type: 'scatter', mode: 'markers', name: 'Parameter set', x: sets.map(s => s.metrics[mx] * scale(mx)), y: sets.map(s => s.metrics[my] * scale(my)), text: sets.map(hover), marker: { color: Colors.GRAY3, size: 8, opacity: 0.6 }, hovertemplate: '%{text}<extra></extra>' },
@@ -208,7 +220,7 @@ const TradeOffs = ({ comparison, parameters, metrics, info_of, goal_of, second, 
   const value = (m, v) => typeof v === 'number' ? `${format(v * scale(m), { precision: 3 })}${info_of(m).suffix ?? ''}` : '—';
   return <section className="qa-optim-section" aria-labelledby="tuning-tradeoffs" data-testid="tradeoffs">
     <header>
-      <h3 id="tuning-tradeoffs"><Icon icon="scatter-plot" className={Classes.TEXT_MUTED}/>Trade-offs with another metric <Learn topic="pareto"/></h3>
+      <h4 id="tuning-tradeoffs"><Icon icon="scatter-plot" className={Classes.TEXT_MUTED}/>Trade-offs with another metric <Learn topic="pareto"/></h4>
       <HTMLSelect aria-label="The other metric" value={my} onChange={e => select({ selected_metric2: e.target.value, goal2: undefined })} options={metrics.filter(m => m !== mx).map(m => ({ value: m, label: info_of(m).label }))}/>
     </header>
     <p className={`qa-optim-how ${Classes.TEXT_MUTED}`}>
@@ -237,8 +249,13 @@ const TradeOffs = ({ comparison, parameters, metrics, info_of, goal_of, second, 
 };
 
 
+// The Visualizations, one card per test with sliders for the parameters (ParameterCards.jsx), at these values, on this test
+const see_outputs = (test_name, params) => updateSelected({
+  selected_views: 'output-list', by_parameters: '1', parameters: JSON.stringify(params), test: test_name,
+});
+
 // Each test's metric for the best parameter sets: where the best on average loses
-const TestByTest = ({ analysis, comparison, value, better }) => {
+const TestByTest = ({ analysis, comparison, value, better, onSee }) => {
   const [all, setAll] = useState(false);
   const { best, metric } = comparison;
   const columns = comparison.ranked.slice(0, 8);
@@ -252,14 +269,15 @@ const TestByTest = ({ analysis, comparison, value, better }) => {
   }, [analysis, comparison, metric]);
   const shown = all ? rows : rows.slice(0, 12);
   return <section className="qa-optim-section" aria-labelledby="tuning-tests" data-testid="test-by-test">
-    <header><h3 id="tuning-tests"><Icon icon="th" className={Classes.TEXT_MUTED}/>Test by test</h3></header>
+    <header><h4 id="tuning-tests"><Icon icon="th" className={Classes.TEXT_MUTED}/>Test by test</h4></header>
     <p className={`qa-optim-how ${Classes.TEXT_MUTED}`}>
       The {columns.length === comparison.ranked.length ? '' : `${columns.length} best `}parameter sets on each test, the best on average first. A cell is darker the further it is from
-      that test's best. The tests where the best set loses the most come first: if it is dark there, look at those runs before adopting it.
+      that test's best. The tests where the best set loses the most come first: if it is dark there, look at those runs before adopting it{onSee ? ': click a cell to see its outputs, with sliders to change the parameters' : ''}.
     </p>
     <Scroll><TestTable compact striped>
       <thead><tr>
         <th>Test</th>
+        {/* oxlint-disable-next-line jsx-a11y/control-has-associated-label -- headers: their text is in the tooltip's target */}
         {columns.map(s => <th key={s.id} className={s === best ? 'qa-tuning-best' : undefined}>
           <Tooltip content={params_text(s, analysis.parameters) || 'The defaults'} hoverOpenDelay={200}><span>{s.is_default ? 'defaults' : `#${s.id}`}{s === best && <Icon icon="crown" size={12} intent={Intent.PRIMARY} style={{ marginLeft: 4 }}/>}</span></Tooltip>
         </th>)}
@@ -276,7 +294,13 @@ const TestByTest = ({ analysis, comparison, value, better }) => {
             {columns.map((s, i) => {
               const v = values[i];
               const heat = typeof v === 'number' && range > 0 ? Math.abs(v - row_best) / range : 0;
-              return <td key={s.id} className={`qa-tuning-heat${s === best ? ' qa-tuning-best' : ''}`} style={{ '--heat': heat.toFixed(3), fontWeight: v === row_best ? 600 : undefined }}>{value(v)}</td>;
+              return <td
+                key={s.id}
+                className={`qa-tuning-heat${onSee ? ' qa-tuning-see' : ''}${s === best ? ' qa-tuning-best' : ''}`}
+                style={{ '--heat': heat.toFixed(3), fontWeight: v === row_best ? 600 : undefined }}
+                title={onSee ? "See this run's outputs, with sliders for the parameters" : undefined}
+                onClick={onSee ? () => onSee(analysis.names[test], s.params) : undefined}
+              >{value(v)}</td>;
             })}
           </tr>;
         })}
@@ -298,7 +322,7 @@ const SetsTable = ({ analysis, comparison, metrics, info_of, value_of, selection
   const partial = new Set(comparison.partial);
   return <section className="qa-optim-section" aria-labelledby="tuning-sets">
     <header>
-      <h3 id="tuning-sets"><Icon icon="th-list" className={Classes.TEXT_MUTED}/>All parameter sets <Learn topic="parameter_sets"/></h3>
+      <h4 id="tuning-sets"><Icon icon="th-list" className={Classes.TEXT_MUTED}/>All parameter sets <Learn topic="parameter_sets"/></h4>
       {selection && <Tag minimal intent={Intent.PRIMARY} data-testid="sets-selection">{selection.size} kept by the plot's filters</Tag>}
     </header>
     <Scroll>
@@ -328,7 +352,7 @@ const SetsTable = ({ analysis, comparison, metrics, info_of, value_of, selection
               </ButtonGroup>
             </td>
             {metrics.map(m => <td key={m} className="qa-optim-num" style={{ whiteSpace: 'nowrap' }}>{value_of(m, s.metrics[m])}</td>)}
-            {analysis.parameters.map(p => <td key={p.name} className="qa-optim-num">{s.params[p.name] === undefined ? <span className={Classes.TEXT_MUTED}>default</span> : value_text(s.params[p.name], p)}</td>)}
+            {analysis.parameters.map(p => <td key={p.name} className="qa-optim-num">{s.params[p.name] === undefined ? <span className={Classes.TEXT_MUTED}>default</span> : <ParamValue value={s.params[p.name]} dimension={p}/>}</td>)}
             <td className="qa-optim-num" style={{ whiteSpace: 'nowrap' }}>
               {s.tests.size}
               {partial.has(s) && <Tooltip content={`Fewer than the ${comparison.coverage} of the others: not ranked`} hoverOpenDelay={200}><Icon icon="warning-sign" size={12} intent={Intent.WARNING} style={{ marginLeft: 6 }}/></Tooltip>}
@@ -399,7 +423,7 @@ const TuningReport = ({ batch, outputs, project, commit_id, available_metrics, s
         const m_goal = declared_goal(m_info) ?? (m === metric ? goal : null);
         return { key: `metric:${m}`, label: m_info.short_label ?? m_info.label ?? m, group: 'Metrics', suffix: m_info.suffix ?? '', better: m_goal === 'max' ? 'higher' : m_goal === 'min' ? 'lower' : undefined };
       }),
-      ...analysis.parameters.map(p => ({ key: `param:${p.name}`, label: p.name, group: 'Parameters', type: p.type === 'categorical' ? 'category' : 'number', log: p.log || undefined })),
+      ...analysis.parameters.map(p => ({ key: `param:${p.name}`, label: p.name, group: 'Parameters', type: p.type === 'categorical' ? 'category' : 'number', log: p.log || undefined, categoryLabels: category_labels(p) })),
     ];
     const rows = [...comparison.ranked, ...comparison.partial].map(s => ({
       id: s.id,
@@ -415,7 +439,7 @@ const TuningReport = ({ batch, outputs, project, commit_id, available_metrics, s
 
   const header = <Header>
     <div>
-      <h2><Icon icon="predictive-analysis" className={Classes.TEXT_MUTED}/> {plural(analysis.sets.length, 'parameter set')}{metric ? ' compared' : ''} <Learn topic="parameter_sets"/></h2>
+      <h3><Icon icon="predictive-analysis" className={Classes.TEXT_MUTED}/> {plural(analysis.sets.length, 'parameter set')}{metric ? ' compared' : ''} <Learn topic="parameter_sets"/></h3>
       <div className={`qa-optim-meta ${Classes.TEXT_MUTED}`}>
         <span><Icon icon="settings" size={12}/>{plural(analysis.parameters.length, 'parameter')}</span>
         <span><Icon icon="media" size={12}/>{plural(analysis.tests.length, 'test')}</span>
@@ -513,7 +537,7 @@ const TuningReport = ({ batch, outputs, project, commit_id, available_metrics, s
     </Tiles>}
 
     {insights.length > 0 && <Card compact className="qa-optim-section" aria-labelledby="tuning-insights" data-testid="tuning-insights">
-      <header><h3 id="tuning-insights"><Icon icon="lightbulb" className={Classes.TEXT_MUTED}/>What this tells you</h3></header>
+      <header><h4 id="tuning-insights"><Icon icon="lightbulb" className={Classes.TEXT_MUTED}/>What this tells you</h4></header>
       <InsightList>
         {insights.map((insight, i) => {
           const content = insight_content(insight, {
@@ -537,7 +561,7 @@ const TuningReport = ({ batch, outputs, project, commit_id, available_metrics, s
 
     <Columns>
       <section className="qa-optim-section" aria-labelledby="tuning-best">
-        <header><h3 id="tuning-best"><Icon icon={best ? 'crown' : 'properties'} className={Classes.TEXT_MUTED}/>{best ? 'Best parameters' : 'Parameters'}</h3></header>
+        <header><h4 id="tuning-best"><Icon icon={best ? 'crown' : 'properties'} className={Classes.TEXT_MUTED}/>{best ? 'Best parameters' : 'Parameters'}</h4></header>
         <p className={`qa-optim-how ${Classes.TEXT_MUTED}`}>
           The bar spans the values tried: {best ? 'the dot is the best one, ' : ''}the ticks are the others. <strong>Impact</strong> says how much
           each parameter changes {info.label}. <Learn topic="impact"/>
@@ -547,7 +571,7 @@ const TuningReport = ({ batch, outputs, project, commit_id, available_metrics, s
           <tbody>
             {by_importance.map(p => <tr key={p.name}>
               <td className="qa-optim-name"><Code>{p.name}</Code></td>
-              {best && <td className="qa-optim-best">{best.params[p.name] === undefined ? <span className={Classes.TEXT_MUTED}>default</span> : value_text(best.params[p.name], p)}</td>}
+              {best && <td className="qa-optim-best" title={best.params[p.name] === undefined ? undefined : value_text(best.params[p.name], p)}>{best.params[p.name] === undefined ? <span className={Classes.TEXT_MUTED}>default</span> : distinct_label(best.params[p.name], p)}</td>}
               <td><RangeBar dimension={p} values={comparison.ranked.map(s => s.params[p.name]).filter(v => v !== undefined)} best={best?.params[p.name]}/></td>
               <td><ImportanceBar value={importances[p.name]} missing="Needs 2 parameters or more, and enough parameter sets"/></td>
             </tr>)}
@@ -556,7 +580,7 @@ const TuningReport = ({ batch, outputs, project, commit_id, available_metrics, s
       </section>
 
       <section className="qa-optim-section" aria-labelledby="tuning-metrics">
-        <header><h3 id="tuning-metrics"><Icon icon="timeline-line-chart" className={Classes.TEXT_MUTED}/>What it costs on the other metrics</h3></header>
+        <header><h4 id="tuning-metrics"><Icon icon="timeline-line-chart" className={Classes.TEXT_MUTED}/>What it costs on the other metrics</h4></header>
         <p className={`qa-optim-how ${Classes.TEXT_MUTED}`}>
           {best ? <>The best parameter set's metrics, and how far they go between all the sets. A best {info.label} can cost another metric.</> : <>How far each metric goes between the parameter sets.</>}
         </p>
@@ -566,6 +590,7 @@ const TuningReport = ({ batch, outputs, project, commit_id, available_metrics, s
             {metrics.slice(0, 10).map(m => {
               const values = comparison.ranked.map(s => s.metrics[m]).filter(v => typeof v === 'number');
               return <tr key={m} style={m === metric ? { fontWeight: 600 } : undefined}>
+                {/* oxlint-disable-next-line jsx-a11y/control-has-associated-label -- a cell: its button has the metric's name */}
                 <td>
                   <Tooltip content="Compare the parameter sets by this metric" hoverOpenDelay={400} disabled={m === metric}>
                     <button type="button" onClick={() => select({ selected_metric: m, goal: undefined })} style={{ background: 'none', border: 0, padding: 0, font: 'inherit', color: m === metric ? 'inherit' : 'var(--qa-link)', cursor: m === metric ? 'default' : 'pointer', textAlign: 'left' }}>{info_of(m).label}</button>
@@ -582,7 +607,7 @@ const TuningReport = ({ batch, outputs, project, commit_id, available_metrics, s
     </Columns>
 
     <section className="qa-optim-section" aria-labelledby="tuning-parallel" data-testid="tuning-parallel">
-      <header><h3 id="tuning-parallel"><Icon icon="flows" className={Classes.TEXT_MUTED}/>Every parameter set at a glance <Learn topic="parallel"/></h3></header>
+      <header><h4 id="tuning-parallel"><Icon icon="flows" className={Classes.TEXT_MUTED}/>Every parameter set at a glance <Learn topic="parallel"/></h4></header>
       <p className={`qa-optim-how ${Classes.TEXT_MUTED}`}>
         Each line is a parameter set, across its metrics then its parameters. Follow the best-colored lines to see which values they share.
         Drag along an axis to keep a range: the table below follows.
@@ -600,7 +625,7 @@ const TuningReport = ({ batch, outputs, project, commit_id, available_metrics, s
     </section>
 
     {comparison.ranked.length > 1 && <section className="qa-optim-section" aria-labelledby="tuning-effects">
-      <header><h3 id="tuning-effects"><Icon icon="layout-grid" className={Classes.TEXT_MUTED}/>How each parameter affects {info.label}</h3></header>
+      <header><h4 id="tuning-effects"><Icon icon="layout-grid" className={Classes.TEXT_MUTED}/>How each parameter affects {info.label}</h4></header>
       <p className={`qa-optim-how ${Classes.TEXT_MUTED}`}>
         Each dot is a parameter set, the line the average at each value. A clear slope or valley shows where the good values are; a flat
         line, a parameter that doesn't matter much here.
@@ -613,7 +638,7 @@ const TuningReport = ({ batch, outputs, project, commit_id, available_metrics, s
 
     {second && comparison.ranked.length > 2 && <TradeOffs comparison={comparison} parameters={analysis.parameters} metrics={metrics} info_of={info_of} goal_of={goal_of} second={second} dark={dark} onRun={runSet}/>}
 
-    {best && comparison.coverage > 1 && <TestByTest analysis={analysis} comparison={comparison} value={value} better={better}/>}
+    {best && comparison.coverage > 1 && <TestByTest analysis={analysis} comparison={comparison} value={value} better={better} onSee={explorable(batch) ? see_outputs : null}/>}
 
     <SetsTable
       analysis={analysis} comparison={comparison} metrics={[metric, ...metrics.filter(m => m !== metric)].slice(0, 5)} info_of={info_of} value_of={value_of}

@@ -24,7 +24,7 @@ import { LoginMenuItem } from "./authentication/login";
 import { CommitAvatar } from "./avatars";
 import { DoneAtTag } from "./DoneAtTag";
 import { LazyPopover, LazyTooltip } from "./LazyPopover";
-import { format, shortId, pretty_label, metric_info } from "../utils";
+import { format, shortId, pretty_label, metric_info, is_placeholder_commit } from "../utils";
 import { commit_url as git_commit_url } from "../git"
 import { milestones_of, milestone_name } from '../milestones/api'
 import { useMilestones } from '../milestones/hooks'
@@ -32,6 +32,7 @@ import { copyDirectory } from './logs/DirectoryActions'
 import { copyWithToast } from '../utils/clipboard'
 import { hasPathMappings } from '../utils/paths'
 import { toaster } from "../toaster";
+import { headlineAggregate } from "../metricGroups";
 
 const CommitDetails = styled.div`
   display: flex;
@@ -132,14 +133,14 @@ const OtherBatches = ({ project, commit, labels }) => <div>
 </div>
 
 // We compare the batch with the same batch in the reference commit
-const commit_page = (project, commit, label) => {
-  const search = label !== 'default' ? `?${new URLSearchParams({ batch: label, batch_ref: label })}` : ''
+export const commit_page = (project, commit, label) => {
+  const search = label && label !== 'default' ? `?${new URLSearchParams({ batch: label, batch_ref: label })}` : ''
   return `/${project}/commit/${commit.id}${search}`
 }
 
 
 const CommitResults = ({ project, project_data = {}, commit, className, default_batch = "default" }) => {
-    let incomplete_data = commit.message === undefined || commit.message === null;
+    let incomplete_data = (commit.message === undefined || commit.message === null) && !is_placeholder_commit(commit.id);
     if (incomplete_data)
       return <span></span>
 
@@ -176,6 +177,9 @@ const CommitResults = ({ project, project_data = {}, commit, className, default_
 
     const { available_metrics={}, default_metric } = project_data.data?.qatools_metrics || {};
     const default_metric_info = default_metric ? metric_info(available_metrics, default_metric) : {};
+    // metrics that add up (e.g. test counts) show the batch's total, not a median and an average per run
+    const headline = headlineAggregate(default_metric_info, ci_batch.aggregated_metrics);
+    const sum_headline = headline?.sum ? headline : null;
     const aggregate_tooltip = aggregate => `${default_metric_info.label ?? default_metric_info.key}: ${aggregate} over the ${ci_batch.valid_outputs} runs of ${pretty_label(ci_batch)}`
     // const default_metric_info = available_metrics['WB_Err_HSV'] || {};
     
@@ -228,7 +232,10 @@ const CommitResults = ({ project, project_data = {}, commit, className, default_
           variant="minimal"
           text="No results"
         />}
-        {ci_batch.valid_outputs > 0 &&
+        {ci_batch.valid_outputs > 0 && sum_headline && <LazyTooltip content={aggregate_tooltip('total')}><Tag style={{ marginRight: "4px" }} minimal>
+          <strong>{formatter(default_metric_info.scale * sum_headline.value)}{default_metric_info.suffix}</strong> {default_metric_info.short_label}
+        </Tag></LazyTooltip>}
+        {ci_batch.valid_outputs > 0 && !sum_headline &&
             <Fragment>
               {ci_batch.aggregated_metrics[`${default_metric_info.key}_median`] !== ci_batch.aggregated_metrics[`${default_metric_info.key}_average`] && <LazyTooltip content={aggregate_tooltip('median')}><Tag minimal style={{ marginRight: "4px" }}>
                 <strong>
@@ -407,7 +414,7 @@ const CopyHashButton = ({ commit, className, style }) => <LazyTooltip content="C
 </LazyTooltip>
 
 const MilestoneStar = ({ milestones }) => <LazyTooltip content={<span>Milestone{milestones.length > 1 ? 's' : ''}: {milestones.map(milestone_name).join(', ')}</span>}>
-  <Icon icon="star" style={{color: Colors.GOLD5}} aria-label={`Milestone${milestones.length > 1 ? 's' : ''}: ${milestones.map(milestone_name).join(', ')}`} />
+  <Icon icon="star" style={{color: Colors.GOLD5}} role="img" aria-hidden={false} aria-label={`Milestone${milestones.length > 1 ? 's' : ''}: ${milestones.map(milestone_name).join(', ')}`} />
 </LazyTooltip>
 
 
@@ -579,11 +586,14 @@ const CompactCell = styled.span`
   min-width: 0;
 `;
 
+// With many tags (pending, running, failed, other batches...), they wrap in their column instead of covering the date
 const CompactResultsCell = styled.span`
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 4px;
+  gap: 2px 4px;
+  min-width: 0;
   white-space: nowrap;
 `;
 
@@ -654,6 +664,7 @@ const CompactCommitResults = ({ project, project_data = {}, commit, default_batc
   const aggregated_metrics = ci_batch.aggregated_metrics ?? {};
   const median = aggregated_metrics[`${metric.key}_median`];
   const average = aggregated_metrics[`${metric.key}_average`];
+  const headline = headlineAggregate(metric, aggregated_metrics);
   const value = v => <>{formatter(metric.scale * v)}{metric.suffix}</>;
   const nb_aggregated_metrics = Object.keys(aggregated_metrics).length;
   const metrics_tooltip = <>
@@ -685,7 +696,10 @@ const CompactCommitResults = ({ project, project_data = {}, commit, default_batc
     {other_batches.length > 0 && <LazyTooltip inheritDarkTheme={false} hoverCloseDelay={2000} content={<OtherBatches project={project} commit={commit} labels={other_batches}/>}>
       <Tag minimal intent={Intent.SUCCESS}>+{other_batches.length} batch{other_batches.length > 1 ? "es" : ""}</Tag>
     </LazyTooltip>}
-    {ci_batch.valid_outputs > 0 && median !== undefined && <LazyTooltip content={metrics_tooltip} className="compact-metric">
+    {ci_batch.valid_outputs > 0 && headline?.sum && <LazyTooltip content={`${metric.label ?? metric.key}: total over the ${runs(ci_batch.valid_outputs)} of ${pretty_label(ci_batch)}`} className="compact-metric">
+      <Tag minimal><strong>{value(headline.value)}</strong><span className="compact-metric-name"> {metric.short_label}</span></Tag>
+    </LazyTooltip>}
+    {ci_batch.valid_outputs > 0 && !headline?.sum && median !== undefined && <LazyTooltip content={metrics_tooltip} className="compact-metric">
       <Tag minimal><strong>{value(average)}</strong><span className="compact-metric-name"> avg {metric.short_label}</span></Tag>
     </LazyTooltip>}
     {ci_batch.valid_outputs > 0 && median === undefined && nb_aggregated_metrics > 2 && <LazyTooltip content={metrics_tooltip} className="compact-metric">

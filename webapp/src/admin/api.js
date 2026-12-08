@@ -17,6 +17,14 @@ export const overviewUsageQuery = queryOptions({
   staleTime: 5 * 60 * 1000,
 });
 
+// Admin → Security: {checks, summary, maintainers}, the security-relevant settings and what is recommended for servers
+// open to sign-up or on the internet (backend/security_review.py)
+export const securityReviewQuery = queryOptions({
+  queryKey: ['admin', 'security'],
+  queryFn: async ({ signal }) => (await http.get('/api/v1/admin/security', { signal })).data,
+  staleTime: 30 * 1000,
+});
+
 export const users_page_size = 50;
 // {search, status, admin, offset} => {users, total}
 export const usersQuery = ({ search = '', status = '', admin = false, offset = 0 }) => queryOptions({
@@ -50,6 +58,22 @@ const invalidateUsers = queryClient => Promise.all([
 // {status?: "active"|"disabled", is_admin?: bool} => the user
 export const updateUser = async (queryClient, id, changes) => {
   const { data } = await http.post(`/api/v1/admin/users/${id}`, changes);
+  invalidateUsers(queryClient);
+  return data;
+};
+
+// What admins set for one person instead of the server's limits (backend/api/limits.py):
+// {limits: {runs_per_person_month: {override, value, default, limit}, requests_per_minute: {...}}, runs: {period, limit, used, resets_at, exempt, counted_for}}
+export const userLimitsQuery = id => queryOptions({
+  queryKey: ['admin', 'user', String(id), 'limits'],
+  queryFn: async ({ signal }) => (await http.get(`/api/v1/admin/users/${id}/limits`, { signal })).data ?? {},
+  enabled: !!id,
+  staleTime: 30 * 1000,
+});
+
+// `limits`: {name: a number, or null for no limit}; a name left out takes the server's setting
+export const setUserLimits = async (queryClient, id, limits) => {
+  const { data } = await http.put(`/api/v1/admin/users/${id}/limits`, { limits });
   invalidateUsers(queryClient);
   return data;
 };
@@ -94,20 +118,41 @@ export const adminRevokeToken = async (queryClient, id) => {
 };
 
 
+// The apps users can allow to get tokens for them (OAuth, e.g. MCP clients): [{id, client_id, name, redirect_uris, status, users}]
+export const oauthClientsQuery = queryOptions({
+  queryKey: ['admin', 'oauth-clients'],
+  queryFn: async ({ signal }) => (await http.get('/api/v1/admin/oauth/clients', { signal })).data?.clients ?? [],
+  staleTime: 30 * 1000,
+});
+
+// {name, redirect_uris} => the app, with its `client_secret`: only returned now
+export const registerOAuthClient = async (queryClient, body) => {
+  const { data } = await http.post('/api/v1/admin/oauth/clients', body);
+  queryClient.invalidateQueries({ queryKey: ['admin', 'oauth-clients'] });
+  return data;
+};
+
+// {name?, redirect_uris?}
+export const updateOAuthClient = async (queryClient, id, changes) => {
+  const { data } = await http.patch(`/api/v1/admin/oauth/clients/${id}`, changes);
+  queryClient.invalidateQueries({ queryKey: ['admin', 'oauth-clients'] });
+  return data;
+};
+
+// the tokens it got stop working
+export const revokeOAuthClient = async (queryClient, id) => {
+  const { data } = await http.delete(`/api/v1/admin/oauth/clients/${id}`);
+  invalidateUsers(queryClient);
+  return data;
+};
+
 // Keyset pagination: each page gives the id to continue before
 export const audit_page_size = 100;
-export const auditQuery = ({ action = '', actor = '', target_type = '', target_id = '' }) => infiniteQueryOptions({
-  queryKey: ['admin', 'audit', { action, actor, target_type, target_id }],
+// `params`: the filters, see audit/filters.js filterParams
+export const auditQuery = (params = {}) => infiniteQueryOptions({
+  queryKey: ['admin', 'audit', params],
   queryFn: async ({ signal, pageParam }) => {
-    const params = {
-      action: action || undefined,
-      actor: actor || undefined,
-      target_type: target_type || undefined,
-      target_id: target_id || undefined,
-      before_id: pageParam,
-      limit: audit_page_size,
-    };
-    const { data } = await http.get('/api/v1/admin/audit', { params, signal });
+    const { data } = await http.get('/api/v1/admin/audit', { params: { ...params, before_id: pageParam, limit: audit_page_size }, signal });
     return { events: data?.events ?? [], next_before_id: data?.next_before_id ?? null };
   },
   initialPageParam: undefined,
@@ -115,6 +160,8 @@ export const auditQuery = ({ action = '', actor = '', target_type = '', target_i
   placeholderData: keepPreviousData,
   staleTime: 30 * 1000,
 });
+// Every matching event, as a download: `format` is csv or jsonl
+export const auditExportUrl = (params, format) => buildUrl('/api/v1/admin/audit', { ...params, format });
 
 export const auditActionsQuery = queryOptions({
   queryKey: ['admin', 'audit-actions'],
@@ -167,6 +214,8 @@ export const importSettingFromEnv = async (queryClient, key) => {
 };
 
 // => {sent, to, server, sender}, or throws with what the SMTP server answered
+// a rule as the settings send it: secrets `true` are the saved ones
+export const sendTestNotification = async rule => (await http.post('/api/v1/admin/notifications/test', { rule })).data;
 export const sendTestEmail = async to => (await http.post('/api/v1/admin/settings/test-email', { to: to || undefined })).data;
 
 // => {key_id, rotated: [labels], unreadable: [labels], status}
@@ -520,3 +569,60 @@ export const usageUserQuery = id => queryOptions({
 });
 // The same tables as CSV, for spreadsheets: users, groups, projects, or the raw events
 export const usageCsvUrl = (table, params) => buildUrl(`/api/v1/admin/usage/${table}`, { ...usageParams(params), format: 'csv' });
+
+
+// Admin → Storage → Storage locations (backend/locations.py): {locations: [{id, url, path, projects, runs,
+// outside_storage_roots, reachable}], default: {path, reachable} | null, default_off_reason, storage_roots}
+export const storageLocationsQuery = queryOptions({
+  queryKey: ['admin', 'storage-locations'],
+  queryFn: async ({ signal }) => {
+    const { data } = await http.get('/api/v1/admin/storage-locations', { signal });
+    return { locations: data?.locations ?? [], default: data?.default ?? null, default_off_reason: data?.default_off_reason ?? null, storage_roots: data?.storage_roots ?? [] };
+  },
+  staleTime: 30 * 1000,
+});
+
+const invalidateStorageLocations = queryClient => queryClient.invalidateQueries({ queryKey: ['admin', 'storage-locations'] });
+
+// {url, path, projects} to add one, {path, projects} to change one => the location
+export const saveStorageLocation = async (queryClient, { id, ...fields }) => {
+  const { data } = id == null
+    ? await http.post('/api/v1/admin/storage-locations', fields)
+    : await http.post(`/api/v1/admin/storage-locations/${id}`, fields);
+  invalidateStorageLocations(queryClient);
+  return data;
+};
+
+// force: even with runs in it => {runs}
+export const deleteStorageLocation = async (queryClient, id, { force = false } = {}) => {
+  const { data } = await http.delete(`/api/v1/admin/storage-locations/${id}`, { params: force ? { force: 1 } : undefined });
+  invalidateStorageLocations(queryClient);
+  return data;
+};
+
+
+// Admin → Storage → Data folders (backend/data_folders.py), read but never changed: {data_folders: [{path, reachable,
+// in_storage}], storage_roots}
+export const dataFoldersQuery = queryOptions({
+  queryKey: ['admin', 'data-folders'],
+  queryFn: async ({ signal }) => {
+    const { data } = await http.get('/api/v1/admin/data-folders', { signal });
+    return { data_folders: data?.data_folders ?? [], storage_roots: data?.storage_roots ?? [] };
+  },
+  staleTime: 30 * 1000,
+});
+
+const invalidateDataFolders = queryClient => queryClient.invalidateQueries({ queryKey: ['admin', 'data-folders'] });
+
+// {path, check} => {path, reachable, in_storage}
+export const addDataFolder = async (queryClient, { path, check = true }) => {
+  const { data } = await http.post('/api/v1/admin/data-folders', { path, check });
+  invalidateDataFolders(queryClient);
+  return data;
+};
+
+export const removeDataFolder = async (queryClient, path) => {
+  const { data } = await http.delete('/api/v1/admin/data-folders', { params: { path } });
+  invalidateDataFolders(queryClient);
+  return data;
+};

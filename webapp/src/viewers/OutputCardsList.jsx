@@ -1,11 +1,17 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, useEffect, useMemo, useState } from "react";
 import { useInView } from "react-intersection-observer";
-import { Button, Callout, Intent, NonIdealState } from "@blueprintjs/core";
+import { Button, Intent } from "@blueprintjs/core";
 
 import { useSelected, useUrlText, updateSelected } from "../hooks";
 import { BitAccuracyForm, bit_accuracy_url_defaults } from "./bit_accuracy/utils";
 import { OutputCard } from "./OutputCard";
 import { useOutputCardDensity } from "../stores/prefs";
+import { explore } from "../components/tuning/explore";
+import { Callout } from "../components/headings";
+import { NonIdealState } from "../components/states";
+
+// ?by_parameters=1 only: loaded when it's shown
+const ParameterCards = lazy(() => import("../components/tuning/ParameterCards").then(module => ({ default: module.ParameterCards })));
 
 
 // Cards are light until they scroll into view: they only then fetch their files and render viewers.
@@ -19,7 +25,7 @@ function OutputCardsList({ type, project, config, metrics, new_commit, new_batch
   // onShowFileOptions: opens where users change them (the View options), else they're in a popover
   const { query, filter_batch_new } = useSelected();
   const flag = name => query[name] === 'true';
-  const [show_all_files, hide_runs_without_files, expand_all, color_blind_friendly] = ['show_all_files', 'hide_runs_without_files', 'expand_all', 'color_blind_friendly'].map(flag);
+  const [show_all_files, hide_runs_without_files, expand_all, collapse_runs, color_blind_friendly] = ['show_all_files', 'hide_runs_without_files', 'expand_all', 'collapse_runs', 'color_blind_friendly'].map(flag);
   const save = (name, value) => updateSelected({ [name]: value }, { replace: true, defaults: bit_accuracy_url_defaults });
   const [files_filter, onFilesFilterChange] = useUrlText(query.files_filter || '', value => save('files_filter', value));
   const update = name => name === 'files_filter' ? onFilesFilterChange : e => save(name, e?.target?.value ?? e);
@@ -39,6 +45,18 @@ function OutputCardsList({ type, project, config, metrics, new_commit, new_batch
   }, [want_more, nb_shown, outputs.length]);
 
   const incomplete = nb_shown < outputs.length;
+  // a tuning batch, one card per test with sliders for its parameters (?by_parameters=1). When the runs shown have no
+  // parameters to choose (another batch, a filter), the usual cards: the setting waits for a batch where it helps
+  const by_parameters = type !== 'bit_accuracy' && query.by_parameters === '1' && outputs.length > 0;
+  const explored = useMemo(() => by_parameters ? explore(outputs.map(([, output]) => output)) : null, [by_parameters, outputs]);
+  if (explored)
+    // loaded on demand: the commit page's boundary (CiCommitResults.jsx) keeps the cards shown until its code is there
+    return <ParameterCards
+      explored={explored}
+      ref_batch={ref_batch}
+      metrics={metrics}
+      card_props={{ project, config, metrics, commit: new_commit, controls, onControlsChange, type, onRegisterOutputOptions, onToggleDynamicOptionSync, labels }}
+    />;
   if (outputs.length === 0) {
     const is_filtered = !!filter_batch_new && Object.keys(new_batch?.outputs ?? {}).length > 0;
     return is_filtered
@@ -62,6 +80,7 @@ function OutputCardsList({ type, project, config, metrics, new_commit, new_batch
                                    show_all_files={show_all_files}
                                    hide_runs_without_files={hide_runs_without_files}
                                    expand_all={expand_all}
+                                   collapse_runs={collapse_runs}
                                    files_filter={files_filter}
                                    color_blind_friendly={color_blind_friendly}
                                    toggle={toggle}
@@ -93,6 +112,7 @@ function OutputCardsList({ type, project, config, metrics, new_commit, new_batch
           hide_runs_without_files={hide_runs_without_files}
           files_filter={files_filter}
           expand_all={expand_all}
+          collapse_runs={collapse_runs}
           color_blind_friendly={color_blind_friendly}
           onRegisterOutputOptions={onRegisterOutputOptions}
           onToggleDynamicOptionSync={onToggleDynamicOptionSync}

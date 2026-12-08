@@ -3,7 +3,12 @@
 //   - { url }: the same
 //   - { iiif }: the URL of an IIIF Image API service, i.e. without "/info.json": the image is streamed tile by tile,
 //     for large images (https://iiif.io/api/image/)
+//   - { iiif, url }: the IIIF service, else the image at `url` when the service can't serve it (no image server, a
+//     server that doesn't know the file...)
 // with optional fields:
+//   - headers: for { iiif } services that need them, e.g. { Authorization: 'Bearer …' } where cookies don't go (a
+//     sandboxed frame, another site): sent with info.json and every tile. Or a function that returns them, called
+//     for each request, for tokens that are renewed. The service must allow them from other origins (CORS).
 //   - label: shown on the image, e.g. "new" or "reference"
 //   - href: a link to the original file, to open it
 // and any other field the app needs back in its callbacks, e.g. getPixels(image, region).
@@ -52,20 +57,39 @@ export const iiifTileFormat = info => {
   return 'jpg';
 };
 
+const requestHeaders = headers => (typeof headers === 'function' ? headers() : headers) ?? {};
+
+// Tiles asked with `headers`: <img> can't send any, so we fetch them. As bitmaps, not blob: URLs, which pages with a
+// strict Content-Security-Policy refuse.
+const tilesWithHeaders = headers => ({
+  downloadTileStart(context) {
+    const abort = new AbortController();
+    context.userData.abort = abort;
+    fetch(context.src, { signal: abort.signal, headers: requestHeaders(headers) })
+      .then(response => response.ok ? response.blob() : Promise.reject(new Error(`the image server answered ${response.status}`)))
+      .then(blob => createImageBitmap(blob))
+      .then(bitmap => context.finish(bitmap, null, 'imageBitmap'), error => context.fail(`Could not load the tile: ${error.message}`, null));
+  },
+  downloadTileAbort(context) {
+    context.userData.abort?.abort();
+  },
+});
+
 // The OpenSeadragon tile source of an IIIF image, from its info.json.
 // The URL we know wins over the server's id: servers behind proxies often don't know their public URL.
-export const iiifTileSource = (info, url) => ({
+export const iiifTileSource = (info, url, headers) => ({
   ...info,
   '@id': url,
   id: url,
   preferredFormats: [iiifTileFormat(info)],
+  ...(headers ? tilesWithHeaders(headers) : {}),
 });
 
-const loadIiifInfo = async (url, signal) => {
+const loadIiifInfo = async (url, signal, headers) => {
   const info_url = `${url}/info.json`;
   let response;
   try {
-    response = await fetch(info_url, { signal, headers: { Accept: 'application/json' } });
+    response = await fetch(info_url, { signal, headers: { ...requestHeaders(headers), Accept: 'application/json' } });
   } catch (error) {
     if (error?.name === 'AbortError') throw error;
     throw Object.assign(new Error(`Could not reach the image server (${error.message})`), { url: info_url });
@@ -85,14 +109,14 @@ const loadImageSize = (url, signal) => new Promise((resolve, reject) => {
     reject(new DOMException('Aborted', 'AbortError'));
   };
   signal?.addEventListener('abort', abort, { once: true });
-  img.onload = () => {
+  img.addEventListener('load', () => {
     signal?.removeEventListener('abort', abort);
     resolve({ width: img.naturalWidth, height: img.naturalHeight });
-  };
-  img.onerror = () => {
+  });
+  img.addEventListener('error', () => {
     signal?.removeEventListener('abort', abort);
     reject(Object.assign(new Error('Could not load the image'), { url }));
-  };
+  });
   img.src = url;
 });
 
@@ -100,10 +124,17 @@ const loadImageSize = (url, signal) => new Promise((resolve, reject) => {
 export const openImage = async (image, { signal } = {}) => {
   const normalized = normalizeImage(image);
   if (normalized?.iiif) {
-    const info = await loadIiifInfo(normalized.iiif, signal);
+    let info;
+    try {
+      info = await loadIiifInfo(normalized.iiif, signal, normalized.headers);
+    } catch (error) {
+      if (error?.name === 'AbortError' || !normalized.url) throw error;
+      // the browser decodes the file itself: what it can't, the IIIF server's error says
+      return openImage({ url: normalized.url }, { signal }).catch(() => { throw error; });
+    }
     if (!info?.width || !info?.height)
       throw Object.assign(new Error("The image server's info.json has no size"), { url: `${normalized.iiif}/info.json` });
-    return { width: info.width, height: info.height, tileSource: iiifTileSource(info, normalized.iiif) };
+    return { width: info.width, height: info.height, tileSource: iiifTileSource(info, normalized.iiif, normalized.headers) };
   }
   if (normalized?.url) {
     const { width, height } = await loadImageSize(normalized.url, signal);
@@ -117,10 +148,10 @@ export const openImage = async (image, { signal } = {}) => {
 };
 
 // A small version of the image, or of a region of it, e.g. for the thumbnails of the regions of interest.
-// Only for IIIF images: null otherwise.
+// Only for IIIF images: null otherwise, and for services that need `headers` (thumbnails are <img>: they send none).
 export const thumbnailUrl = (image, region = null, height = 48) => {
   const normalized = normalizeImage(image);
-  if (!normalized?.iiif) return null;
+  if (!normalized?.iiif || normalized.headers) return null;
   const area = region
     ? [region.x, region.y, region.w, region.h].map(v => Math.max(0, Math.round(v))).join(',')
     : 'full';

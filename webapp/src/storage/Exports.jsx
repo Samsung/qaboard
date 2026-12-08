@@ -1,16 +1,18 @@
 // Storage usage > Exports: the folders "Export" wrote, who they belong to, how much they take, and deleting them.
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Callout, Checkbox, Classes, HTMLSelect, HTMLTable, Icon, Intent, NonIdealState, Tag, Tooltip } from "@blueprintjs/core";
+import { Alert, Button, Checkbox, Classes, HTMLSelect, HTMLTable, Icon, Intent, Tag, Tooltip } from "@blueprintjs/core";
 
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { Link } from "../router";
 import { Time } from "../settings/format";
-import { Loading, QueryError } from "../settings/states";
+import { Loading, QueryError, NonIdealState } from "../components/states";
 import { copyWithToast } from "../utils/clipboard";
 import { exportsQuery, deleteExports, measureExport } from "./api";
 import { formatBytes, formatNumber, plural, SizeBar, Path } from "./format";
+import { ref } from '../publicIds';
+import { Callout } from "../components/headings";
 
 
 // Exports are hard links by default: the files are the runs' files, under another name
@@ -62,6 +64,8 @@ export const ExportsView = ({ filters, me }) => {
   const picked_bytes = picked.reduce((sum, e) => sum + (e.bytes ?? 0), 0);
   const picked_linked = picked.reduce((sum, e) => sum + (e.linked_bytes ?? 0), 0);
   const picked_chosen = picked.filter(e => e.in_chosen_folder);
+  // others exported into these folders too: deleting them deletes their exports
+  const picked_others = [...new Set(picked.flatMap(e => e.exported_by ?? []))].filter(user => user !== me.user_name).sort();
   const remove = () => {
     setBusy(true);
     deleteExports(queryClient, picked.map(e => e.id))
@@ -73,7 +77,7 @@ export const ExportsView = ({ filters, me }) => {
       .catch(error => toaster.show({ message: errorMessage(error), intent: Intent.DANGER, timeout: 8000 }))
       .finally(() => setBusy(false));
   };
-  const measure = item => measureExport(queryClient, item.id)
+  const measure = item => measureExport(queryClient, ref(item))
     .then(measured => toaster.show({ message: `${formatBytes(measured.bytes)} in ${plural(measured.files, 'file')}`, timeout: 3000 }))
     .catch(error => toaster.show({ message: errorMessage(error), intent: Intent.DANGER }));
 
@@ -98,7 +102,7 @@ export const ExportsView = ({ filters, me }) => {
               <td>
                 {item.can_delete
                   ? <Checkbox checked={selected.has(item.id)} onChange={() => toggle(item)} aria-label={`Select ${item.path}`} style={{ margin: 0 }}/>
-                  : mine(item) && <Tooltip content="Other people have files in its folder: ask them, or an admin" hoverOpenDelay={200}><Icon icon="lock" className={Classes.TEXT_MUTED}/></Tooltip>}
+                  : mine(item) && <Tooltip content="Other people have files in its folder: ask them, or an admin" hoverOpenDelay={200}><Icon icon="lock" className={Classes.TEXT_MUTED} role="img" aria-hidden={false} aria-label="Kept: other people have files in its folder"/></Tooltip>}
               </td>
               <td>
                 <SizeBar bytes={item.bytes ?? 0} max={max}/>
@@ -151,6 +155,7 @@ export const ExportsView = ({ filters, me }) => {
     >
       <p>Delete {plural(picked.length, 'export')} ({formatBytes(picked_bytes)})? People you shared them with lose them. The runs are not deleted.</p>
       {picked_linked > 0 && <p className={Classes.TEXT_MUTED}>{formatBytes(picked_linked)} are links to runs' files: that space is freed only once the runs are deleted too.</p>}
+      {picked_others.length > 0 && <p data-testid="others-exported"><strong>Others exported into {picked.length > 1 ? 'these folders' : 'this folder'} too: {picked_others.join(', ')}.</strong> Their exports are deleted as well: check with them first.</p>}
       {picked_chosen.length > 0 && <p><strong>{plural(picked_chosen.length, 'export')} {picked_chosen.length > 1 ? 'are' : 'is'} in a folder someone chose:</strong> everything in {picked_chosen.length > 1 ? 'these folders' : 'it'} is deleted, not only what was exported.</p>}
     </Alert>
   </>;

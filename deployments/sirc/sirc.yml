@@ -1,5 +1,6 @@
 # SIRC (Samsung Israel R&D Center) compose overlay
-# Usage: docker compose -f docker-compose.yml -f production.yml -f deployments/sirc/sirc.yml up
+# Usage: deployments/deploy.py "$QABOARD_SITE_DIR"/sirc/production.env up (see production.env)
+# Paths use ${QABOARD_SITE_DIR}, the folder with this site's folder (default: deployments/ in the qaboard repository)
 
 x-sirc-build-args: &sirc-build-args
   PROXY_URL: "http://webproxy.transchip.com:8080"
@@ -35,13 +36,18 @@ services:
         GIT_SSL_VERIFY: "false"
         QABOARD_EXTRA: "sirc"
         # sirc-sso.sirc.co.il doesn't send its intermediate certificate
-        CA_CERTS: "deployments/sirc/certs/godaddy-g2-intermediate.crt"
+        CA_CERTS: "certs/godaddy-g2-intermediate.crt"
+      # This folder: the site package (cli/), the certificates (certs/)
+      additional_contexts:
+        site-config: ${QABOARD_SITE_DIR:-./deployments}/sirc
     env_file:
       - .env
-      - deployments/sirc/.env
+      - ${QABOARD_SITE_DIR:-./deployments}/sirc/.env
     environment:
     - GITLAB_HOST=http://gitlab-srv
     - QABOARD_PROXY_HOSTS=gitlab-srv,gitlab-srv.transchip.com,dag.sirc.co.il
+    # the maintainers run this server: Admin → Overview doesn't offer to write to them
+    - QABOARD_MAINTAINERS_CONTACT=dismissed
     - UWSGI_UID=ispq
     - UWSGI_GID=uucp
     - QABOARD_DATA_SHARED_DIR=/home/ispq/qaboard/shared
@@ -79,6 +85,12 @@ services:
     # What scripts install besides qaboard (the web app's Script snippets, the docs): SIRC's site package
     - QABOARD_CLI_REQUIREMENTS=qaboard-site-sirc @ git+ssh://git@gitlab-srv/common-infrastructure/qaboard#subdirectory=deployments/sirc/cli
     - QABOARD_LOGIN_HINT=Try your Windows credentials.
+    # Files that come with inputs (the Inputs viewer, item.sidecars): raws' imgprops, partial configurations. Same as the site package's
+    - 'QABOARD_INPUT_SIDECARS={".raw": ["{stem}.imgprops", "{stem}/{stem}.cde"]}'
+    # Thumbnails of inputs: the site package reads .raw and .hex with cde (qaboard_site_sirc/thumbnails.py), kept in
+    # /var/qaboard/thumbnails (the data volume, both replicas). A raw's decode takes ~1 GB for seconds: at most 2 at a
+    # time per uwsgi process (default 4), the others get 503 and the grid tries again
+    - QABOARD_THUMBNAIL_DECODES=2
     # Links in emails and exports
     - QABOARD_URL=https://qa
     # TODO(sirc): the SMTP relay IT gives us, then users can get emails when their batches end (start-server.mdx#emails)
@@ -91,7 +103,7 @@ services:
     # The server only writes, deletes or runs code in these folders (the shared storage mounted below)
     - QABOARD_STORAGE_ROOTS=/algo:/stage:/home:/raid:/sim:/data:/net
     # Users only read the files under /s/ that their Unix account can read, in these folders. The backend must know
-    # the users' accounts: mount the output of `getent passwd` and `getent group` (services/backend/passwd is partial)
+    # the users' accounts: mount the output of `getent passwd` and `getent group` (backend/passwd is partial)
     # - QABOARD_FILES_UNIX_PERMISSIONS=/home:/raid/users
     # Users' accounts and groups, refreshed daily, since /etc/passwd is partial and /etc/group isn't mounted: export
     # copies are made as the user, with their groups, and file owners are named. Same ssh as the LSF bridge.
@@ -101,8 +113,8 @@ services:
     - QABOARD_GROUPS_COMMAND=ssh ispq@ispq-vdi getent group
 
     volumes:
-    - ./services/backend/passwd:/etc/passwd
-    - ./services/backend/ldap:/etc/ldap
+    - ${QABOARD_SITE_DIR:-./deployments}/sirc/backend/passwd:/etc/passwd
+    - ${QABOARD_SITE_DIR:-./deployments}/sirc/backend/ldap:/etc/ldap
     - /raid:/raid
     - /stage:/stage
     - /home:/home
@@ -132,13 +144,13 @@ services:
     volumes:
     # The folder, not each file: a file's bind mount keeps showing the old version after `git checkout` replaces it,
     # so deploys would reload nginx with the old configuration (see services/nginx/configure.sh)
-    - ./deployments/sirc/nginx:/tmp/deployment/nginx/conf.d:ro
+    - ${QABOARD_SITE_DIR:-./deployments}/sirc/nginx:/tmp/deployment/nginx/conf.d:ro
     - /home/ispq/qaboard_prod/services/nginx/ssl/qa/qa.key:/ssl/cert.key
     - /home/ispq/qaboard_prod/services/nginx/ssl/qa/cert.cer:/ssl/cert.cer
     - /home/ispq/qaboard_prod/services/nginx/ssl/publish/publish.cer:/ssl/publish.cer
     - /home/ispq/qaboard_prod/services/nginx/ssl/publish/publish.pem:/ssl/publish.pem
     - /home/ispq/qaboard_prod/services/nginx/ssl/publish/publish.key:/ssl/publish.key
-    - ./services/nginx/passwd:/etc/passwd
+    - ${QABOARD_SITE_DIR:-./deployments}/sirc/proxy/passwd:/etc/passwd
     - /home:/home
     - /raid:/raid
     - /stage:/stage
@@ -173,7 +185,7 @@ services:
       - /algo/CIS_artifacts:/repository/algo/CIS_artifacts
       - /algo/ws/sircdevops/qaboard_data/cantaloupe:/var/cache/cantaloupe
       - /sim:/repository/sim:shared
-      - /data:/data:shared
+      - /data:/repository/data:shared
     environment:
       CANTALOUPE_MEM_START: 4g
       CANTALOUPE_MEM_MAX: 8g
@@ -199,10 +211,22 @@ services:
       args:
         <<: *sirc-build-args
         NODE_TLS_REJECT_UNAUTHORIZED: "0"
+      # The docs for SIRC's users: site-docs/ in this folder (QABOARD_SITE=sirc, in the env files)
+      additional_contexts:
+        site-config: ${QABOARD_SITE_DIR:-./deployments}/sirc
 
   # Shares the backend image (which installs flower>=2.1.0), so only backend needs building
   flower:
     image: "gitlab-srv:4567/common-infrastructure/qaboard:backend${QABOARD_VERSION:+-$QABOARD_VERSION}"
+
+  # The MCP server for remote clients (COMPOSE_PROFILES=mcp in production.env), from the backend image. That image has
+  # HTTP(S)_PROXY=webproxy baked in (x-sirc-build-args): without "proxy" in NO_PROXY, its calls to QA-Board
+  # (--server http://proxy) would go to the corporate proxy, which can't reach the container.
+  mcp:
+    image: "gitlab-srv:4567/common-infrastructure/qaboard:backend${QABOARD_VERSION:+-$QABOARD_VERSION}"
+    environment:
+    - NO_PROXY=proxy,gitlab-srv,gitlab-srv.transchip.com,localhost,aospt-dt,sentry,sentry.transchip.com
+    - no_proxy=proxy,gitlab-srv,gitlab-srv.transchip.com,localhost,aospt-dt,sentry,sentry.transchip.com
 
   # QA-Board's admins are signed in by nginx (services/nginx/snippets/pgadmin.conf): pgAdmin trusts the header it sets.
   # So pgAdmin is only reachable through nginx, at https://qa/pgadmin4/: no published port.
@@ -216,6 +240,6 @@ services:
       # Everyone signs in as the default account, which owns the QA-Board server (services/pgadmin/servers.json)
       PGADMIN_CONFIG_WEBSERVER_AUTO_CREATE_USER: "False"
       PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
-      # pgAdmin's next versions only trust the header with these (ignored by 9.x)
+      # pgAdmin 9.18+ only trusts the header with these, from these peers (9.17 and older trust it from anyone)
       PGADMIN_CONFIG_WEBSERVER_REMOTE_USER_FROM_HEADER: "True"
       PGADMIN_CONFIG_WEBSERVER_TRUSTED_PROXIES: "['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16']"

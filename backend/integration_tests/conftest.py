@@ -54,9 +54,15 @@ else:
     # tests of the jobs worker don't want its default jobs (test_storage_usage.py does)
     'QABOARD_STORAGE_USAGE_AUTO': '0',
     'QABOARD_GROUPS_SYNC_AUTO': '0',
+    # audit() refuses actions missing from backend/audit_actions.py
+    'QABOARD_AUDIT_STRICT': '1',
+    # every test also runs the hooks that count requests for Prometheus (test_monitoring.py)
+    'QABOARD_METRICS': '1',
+    'QABOARD_METRICS_DIR': str(data_dir / 'metrics'),
   })
   for name in ['QABOARD_LOGIN_TYPE', 'QABOARD_LOGIN_REQUIRED', 'QABOARD_DISABLE_SIGNUP', 'QABOARD_INGEST_AUTH',
-               'QABOARD_ADMINS', 'QABOARD_ADMIN_USER', 'QABOARD_ADMIN_PASSWORD', 'QABOARD_ADMIN_PASSWORD_FILE', 'QABOARD_SETUP_TOKEN', 'QABOARD_LOGIN_RESTRICTED', 'QABOARD_URL', 'QABOARD_ALLOWED_ORIGINS', 'SENTRY_DSN']:
+               'QABOARD_ADMINS', 'QABOARD_ADMIN_USER', 'QABOARD_ADMIN_PASSWORD', 'QABOARD_ADMIN_PASSWORD_FILE', 'QABOARD_SETUP_TOKEN', 'QABOARD_LOGIN_RESTRICTED', 'QABOARD_URL', 'QABOARD_ALLOWED_ORIGINS', 'SENTRY_DSN',
+               'QABOARD_METRICS_TOKEN', 'QABOARD_METRICS_ALLOWED_NETWORKS']:
     os.environ.pop(name, None)
 
 
@@ -77,10 +83,15 @@ def app():
 
 
 @pytest.fixture(autouse=True)
-def empty_database(app, monkeypatch):
+def empty_database(app, monkeypatch, request):
   """Every test starts with empty tables and the default settings"""
   for name in ['QABOARD_LOGIN_REQUIRED', 'QABOARD_DISABLE_SIGNUP', 'QABOARD_INGEST_AUTH', 'QABOARD_ADMINS', 'QABOARD_ALLOWED_ORIGINS']:
     monkeypatch.delenv(name, raising=False)
+  # Most tests send results without a token: they were written when ingest.auth's default was "off". The server's
+  # default is "token" (test_ingest.py checks it); tests of the other modes set them
+  from backend import settings
+  if not request.node.get_closest_marker('real_ingest_default'):
+    monkeypatch.setitem(settings.DEFINITIONS, 'ingest.auth', settings.DEFINITIONS['ingest.auth']._replace(default='off'))
   yield
   from sqlalchemy import text
   from backend.database import db_session, Base
@@ -97,6 +108,16 @@ def empty_database(app, monkeypatch):
   # the admin overview keeps its usage-based items for a few minutes, Admin > Usage its tables
   admin.usage_items.cache_clear()
   usage.cached_usage.cache_clear()
+  # the Inputs page's facets: the next test's inputs have the same ids (RESTART IDENTITY)
+  from backend import input_catalog
+  input_catalog.cached_facets.cache_clear()
+  from backend import metadata_store
+  metadata_store.clear()
+  # the live filter: which projects this process refreshed (input_projects.hidden_runs)
+  input_catalog._refreshed.clear()
+  # the unreachable folders each process keeps a few seconds
+  from backend import input_files
+  input_files.reset_caches()
 
 
 @pytest.fixture
@@ -118,7 +139,7 @@ def make_user():
     user = create_user({
       "user_name": user_name, "full_name": user_name.title(), "email": email or f"{user_name}@example.com",
       "password": password, "login_type": "LOCAL", "data": {},
-    })
+    }, sign_up=False)
     for key, value in fields.items():
       setattr(user, key, value)
     db_session.commit()

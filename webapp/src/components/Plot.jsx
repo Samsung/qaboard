@@ -8,6 +8,8 @@ export const hoverPlot = (gd, where) => import("./PlotlyPlot").then(m => m.hover
 export const unhoverPlot = gd => import("./PlotlyPlot").then(m => m.unhover(gd));
 // Changes attributes of a drawn plot's traces without drawing it again from scratch, e.g. { opacity: [1, 0.1] }
 export const restylePlot = (gd, update) => import("./PlotlyPlot").then(m => m.restyle(gd, update));
+// Changes a drawn plot's layout as if users had, e.g. zoomed: like their own zoom, it survives redraws (uirevision)
+export const relayoutPlotLikeUsers = (gd, update) => import("./PlotlyPlot").then(m => m.relayoutLikeUsers(gd, update));
 
 // Same size as the plot, so that the page doesn't jump when it shows
 const Placeholder = ({ style, layout }) => <div style={{ width: layout?.width, height: layout?.height, ...style, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>

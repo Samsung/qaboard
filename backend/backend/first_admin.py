@@ -12,11 +12,14 @@ The environment can do it instead, for automated installs:
 - QABOARD_SETUP_TOKEN chooses the setup token, else it's derived from the server's SECRET_KEY: every replica agrees.
 - QABOARD_SETUP=off turns the setup page off: admins then come from QABOARD_ADMINS or `qaboard-admin create-admin`.
 """
+import logging
 import os
 import hmac
 import hashlib
 import secrets
 from typing import Optional
+
+logger = logging.getLogger(__name__)
 
 
 MIN_PASSWORD_LENGTH = 8
@@ -114,9 +117,58 @@ def setup_url() -> str:
 
 
 def log_setup_token():
+  # printed, not logged: it's a message to the admin installing QA-Board, with a secret, never a log record to collect
   print("[setup] QA-Board has no accounts yet. To create the first admin, open", setup_url(), "and enter this setup token:", flush=True)
   print(f"[setup]     {setup_token()}", flush=True)
   print("[setup] `qaboard-admin setup-token` shows it again. Automated installs can set QABOARD_ADMIN_PASSWORD instead.", flush=True)
+
+
+# What the setup page saves for a new server, unless the admin keeps the open defaults (docs/design/user-management.md,
+# Appendix G). The settings' defaults stay what servers did before: upgrades change nothing.
+RECOMMENDED_SETTINGS = {
+  # projects are created by the members of their namespace; anyone signed in claims a new namespace, or has their own
+  'projects.create': 'namespace-members',
+  'namespaces.create': 'anyone',
+  # only signed-in users see projects, and they need a role to send results or act on runs
+  'projects.default_visibility': 'internal',
+  'projects.signed_in_role': 'viewer',
+}
+
+
+# What every new server saves when its first admin is created, by the setup page or QABOARD_ADMIN_PASSWORD, whatever
+# defaults they chose: safer behaviours that existing servers can't get by default without breaking. The environment
+# still wins over them (QABOARD_PROXY_VERIFY_TLS=false, QABOARD_DATA_ROOTS_REQUIRED=false).
+NEW_SERVER_SETTINGS = {
+  # the image and webhook proxies check certificates
+  'web.proxy_verify_tls': True,
+  # data folders only inside QABOARD_DATA_ROOTS (backend/data_folders.py)
+  'storage.data_roots_required': True,
+  # projects' webhooks only reach the internet, and the hosts admins configured (backend/outbound.py)
+  'actions.webhooks_private_networks': False,
+}
+
+
+def save_settings(values: dict, user=None):
+  """In the current session, audited, as the first admin (or the environment's): the caller commits"""
+  from . import settings
+  from .audit import audit, system_audit
+  for key, value in values.items():
+    before = settings.setting(key)
+    settings.save(key, value, by=user)
+    changes = {key: {"from": before, "to": value}}
+    if user is not None:
+      audit('setting.update', 'setting', key, key, user=user, changes=changes, meta={"from": "setup"})
+    else:
+      system_audit('setting.update', label='QABOARD_ADMIN_PASSWORD', target_type='setting', target_id=key, target_label=key,
+                   changes=changes, meta={"from": "setup"})
+
+
+def save_recommended_settings(user):
+  save_settings(RECOMMENDED_SETTINGS, user)
+
+
+def save_new_server_settings(user=None):
+  save_settings(NEW_SERVER_SETTINGS, user)
 
 
 # ——— QABOARD_ADMIN_PASSWORD ———
@@ -128,20 +180,18 @@ def env_admin_password() -> Optional[str]:
       with open(path) as f:
         return f.read().rstrip('\r\n') or None
     except OSError as e:
-      print(f"[setup] WARNING: could not read QABOARD_ADMIN_PASSWORD_FILE: {type(e).__name__}", flush=True)
+      logger.warning("Could not read QABOARD_ADMIN_PASSWORD_FILE: %s", type(e).__name__)
       return None
   return os.environ.get('QABOARD_ADMIN_PASSWORD') or None
 
 
 def any_admin() -> bool:
   """Whether an active account is an admin, from the database or $QABOARD_ADMINS"""
-  from sqlalchemy import or_, func
+  from sqlalchemy import or_
   from .models import User
-  from .admins import is_admin, env_admins
-  candidates = env_admins()
-  emails = [a.lower() for a in candidates if '@' in a]
+  from .admins import is_admin, env_admin_candidates
   query = (User.query.filter(User.status == 'active', User.kind == 'human')
-           .filter(or_(User.is_admin.is_(True), User.user_name.in_(candidates), func.lower(User.email).in_(emails))))
+           .filter(or_(User.is_admin.is_(True), env_admin_candidates())))
   return any(is_admin(u) for u in query.limit(100))
 
 
@@ -174,9 +224,13 @@ def create_env_admin() -> Optional[str]:
   if User.query.filter(User.user_name == user_name).one_or_none() is not None:
     db_session.rollback()
     return None
+  # not a server whose users have no admin yet, e.g. with LDAP accounts
+  new_server = User.query.filter(User.kind == 'human').first() is None
   user = new_local_user(user_name, password, is_admin=True)
   system_audit('user.create', label='QABOARD_ADMIN_PASSWORD', target_type='user', target_id=user.id, target_label=user.user_name,
                meta={"login_type": "LOCAL", "is_admin": True, "from": "QABOARD_ADMIN_PASSWORD"})
+  if new_server:
+    save_new_server_settings()
   db_session.commit()
   return f"Created the admin {user_name}, with the password of QABOARD_ADMIN_PASSWORD"
 
@@ -216,10 +270,15 @@ def first_start():
   try:
     done = create_env_admin()
     if done:
-      print(f"[setup] {done}", flush=True)
-    if setup_open():
+      logger.info(done)
+    new_server = setup_open()
+    if new_server:
       log_setup_token()
+    # only new servers: not a message at every restart
+    if done or new_server:
+      from .maintainers import log_offer
+      log_offer()
   except Exception as e:
     # e.g. the database isn't migrated yet: requests must still work
     db_session.rollback()
-    print(f"[setup] WARNING: could not check whether QA-Board needs a first admin: {type(e).__name__}: {e}", flush=True)
+    logger.warning("Could not check whether QA-Board needs a first admin: %s: %s", type(e).__name__, e)

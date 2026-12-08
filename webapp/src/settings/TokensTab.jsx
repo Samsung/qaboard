@@ -1,12 +1,14 @@
 // Settings → Access tokens: for scripts and CI, as the user
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Callout, Classes, Intent, NonIdealState, Switch } from "@blueprintjs/core";
+import { Button, Classes, Intent, Switch } from "@blueprintjs/core";
 
-import { QueryError, Loading } from "./states";
+import { QueryError, Loading, NonIdealState } from "../components/states";
 import { tokensQuery, revokeToken } from "./api";
 import { TokensTable, legacy_tooltip } from "./tokens";
 import { CreateTokenDialog } from "./CreateTokenDialog";
+import { ref } from '../publicIds';
+import { Callout } from "../components/headings";
 
 
 export const TokensTab = ({ user }) => {
@@ -15,8 +17,8 @@ export const TokensTab = ({ user }) => {
   const [creating, setCreating] = useState(false);
   const [show_inactive, setShowInactive] = useState(false);
 
-  // CLI sign-ins have their own tab
-  const tokens = (all_tokens ?? []).filter(token => token.kind !== 'cli');
+  // CLI sign-ins and the apps' tokens have their own tabs
+  const tokens = (all_tokens ?? []).filter(token => token.kind !== 'cli' && token.kind !== 'oauth');
   const active = tokens.filter(token => (token.status ?? 'active') === 'active');
   const shown = show_inactive ? tokens : active;
   const nb_inactive = tokens.length - active.length;
@@ -47,7 +49,7 @@ export const TokensTab = ({ user }) => {
       />
       : <>
         {shown.length > 0
-          ? <TokensTable tokens={shown} onRevoke={token => revokeToken(queryClient, token.id)}/>
+          ? <TokensTable tokens={shown} onRevoke={token => revokeToken(queryClient, ref(token))}/>
           : <p className={Classes.TEXT_MUTED}>None of your tokens can be used anymore.</p>}
         {nb_inactive > 0 && <Switch
           style={{ marginTop: 12 }}

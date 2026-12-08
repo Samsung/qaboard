@@ -16,6 +16,19 @@ redis_client = redis.Redis(
     socket_timeout=2,
 )
 
+# Once Redis failed (down, or unreachable: the client retries for seconds), it's not asked again for a while
+REDIS_RETRY_AFTER = 30
+redis_down_until = [0.0]
+
+
+def redis_available() -> bool:
+    return time.monotonic() >= redis_down_until[0]
+
+
+def redis_failed():
+    redis_down_until[0] = time.monotonic() + REDIS_RETRY_AFTER
+
+
 # Thread-local cache
 thread_local = threading.local()
 
@@ -73,10 +86,12 @@ def hybrid_cache(ttl=60, maxsize=128):
 
             # 2️⃣ Check Redis cache
             # Redis is only a cache: if it's down we compute the result instead of failing the request
-            try:
-                result = redis_client.get(cache_key)
-            except redis.RedisError:
-                result = None
+            result = None
+            if redis_available():
+                try:
+                    result = redis_client.get(cache_key)
+                except redis.RedisError:
+                    redis_failed()
             if result is not None:
                 try:
                     result = pickle.loads(result)
@@ -90,10 +105,11 @@ def hybrid_cache(ttl=60, maxsize=128):
             result = func(*args, **kwargs)
 
             cache.set(cache_key, result)
-            try:
-                redis_client.setex(cache_key, ttl, pickle.dumps(result))  # Store in Redis
-            except redis.RedisError:
-                pass
+            if redis_available():
+                try:
+                    redis_client.set(cache_key, pickle.dumps(result), ex=ttl)  # Store in Redis
+                except redis.RedisError:
+                    redis_failed()
 
             return result
 

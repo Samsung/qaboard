@@ -2,7 +2,7 @@
 // and everything under it. Each level says how many runs it has, how many run or failed, and when it last ran.
 import { useState } from "react";
 import styled from "styled-components";
-import { Button, Classes, Icon, InputGroup, Menu, MenuItem, Popover, Spinner, Tooltip } from "@blueprintjs/core";
+import { Button, Classes, Icon, InputGroup, Menu, MenuItem, PopoverNext, Spinner, Tooltip } from "@blueprintjs/core";
 
 import { ExperimentsHelp } from "./help";
 
@@ -11,6 +11,7 @@ import { copyLink, copyWithToast } from "../utils/clipboard";
 import { ancestors, path_parts } from "./tree";
 import { runs_path } from "./state";
 import { relative } from "./format";
+import { Heading } from "../components/headings";
 
 
 const Nav = styled.nav`
@@ -68,7 +69,7 @@ export const Counts = ({ totals }) => <span className="qa-tree-counts">
 </span>;
 
 // What people do to a whole experiment
-const NodeMenu = ({ project, node, onPython }) => <Popover
+const NodeMenu = ({ project, node, onPython }) => <PopoverNext
   placement="bottom-end"
   content={<Menu>
     <MenuItem icon="link" text="Copy the link" onClick={() => copyLink({ url: `${window.location.origin}${runs_path(project, node.path)}`, text: node.path }, { what: 'the link to the experiment' })}/>
@@ -77,7 +78,7 @@ const NodeMenu = ({ project, node, onPython }) => <Popover
   </Menu>}
 >
   <Button size="small" variant="minimal" icon="more" className="qa-tree-menu" aria-label={`Actions on ${node.path}`}/>
-</Popover>;
+</PopoverNext>;
 
 const Node = ({ project, node, depth, selected, open, toggle, search, search_params, onPython }) => {
   const has_children = node.children.length > 0;
@@ -134,7 +135,7 @@ export const ExperimentTree = ({ project, tree, selected, loading, has_more, onP
   const count = tree.children.length;
   return <Nav aria-label="Experiments">
     <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 6 }}>
-      <h4 className={Classes.HEADING} style={{ margin: 0, fontSize: 14, display: 'flex', alignItems: 'center', gap: 2 }}>Experiments <ExperimentsHelp/></h4>
+      <Heading look={4} style={{ margin: 0, fontSize: 14, display: 'flex', alignItems: 'center', gap: 2 }}>Experiments <ExperimentsHelp/></Heading>
       {loading && <Spinner size={12} aria-label="Loading the experiments"/>}
     </div>
     {path_parts(selected).length > 0 || count > 6

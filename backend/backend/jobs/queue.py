@@ -4,8 +4,12 @@ Nothing here depends on the web framework or on a task queue: the API (api/admin
 (`qaboard-admin jobs`) and the worker (backend/jobs/worker.py) call these functions.
 """
 import datetime
+import time
+import logging
 import traceback
 from typing import Optional
+
+from sqlalchemy import text
 
 from ..database import db_session
 from ..models import Job, JobError, JobSchedule, JobWorker
@@ -13,6 +17,8 @@ from . import kinds, alerts
 from .cron import next_run, Cron, CronError, timezone
 from .params import ParamsError
 from .report import DatabaseReporter, utcnow
+
+logger = logging.getLogger(__name__)
 
 
 ACTIVE = ('queued', 'running')
@@ -28,7 +34,7 @@ class Busy(Exception):
   """A job of the same kind is already queued or running"""
   def __init__(self, job):
     self.job = job
-    super().__init__(f"Job #{job.id} ({kinds.LABELS.get(job.kind, job.kind)}) is already {job.status}: wait for it to finish, or cancel it.")
+    super().__init__(f"Job #{job.public_id or job.id} ({kinds.LABELS.get(job.kind, job.kind)}) is already {job.status}: wait for it to finish, or cancel it.")
 
 
 def active_job(kind: str) -> Optional[Job]:
@@ -39,9 +45,12 @@ def create(kind: str, params: dict, user=None, label: Optional[str] = None, sche
   """Queues a job. Raises ParamsError if the parameters are invalid, Busy if a job of the kind is active. The caller commits."""
   params = kinds.validate(kind, params)
   # Jobs of the same kind would do the same work twice, and fight over the same files
-  busy = None if getattr(kinds.get(kind), 'CONCURRENT', False) else active_job(kind)
-  if busy:
-    raise Busy(busy)
+  if not getattr(kinds.get(kind), 'CONCURRENT', False):
+    # one transaction at a time checks and adds a job of the kind (e.g. an admin and a schedule), until it commits
+    db_session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": f"qaboard-job-kind:{kind}"})
+    busy = active_job(kind)
+    if busy:
+      raise Busy(busy)
   job = Job(
     kind=kind,
     params=params,
@@ -62,6 +71,8 @@ def cancel(job: Job, force=False) -> Job:
   `force`: a running job is cancelled now, without waiting for its worker, e.g. stuck on a storage that doesn't answer,
   or whose worker is gone. Another job of its kind can start, its worker still finishes what it was doing.
   """
+  # what the job is now, locked: a worker may have claimed it since the caller read it, or finished it
+  db_session.refresh(job, with_for_update=True)
   if job.status == 'queued':
     job.status = 'cancelled'
     job.finished_at = utcnow()
@@ -124,30 +135,41 @@ def run(job_id: int, stopping=lambda: False, echo=True) -> str:
   db_session.commit()
   report = DatabaseReporter(job_id, stopping=stopping, echo=echo)
   error, exception = None, None
+  started = time.monotonic()
   try:
     module = kinds.get(kind)
     params = module.validate(params)
     report.log(f"{'Resuming' if report.progress else 'Starting'}: {module.describe(params)}{' (dry run)' if params.get('dry_run') else ''}")
+    logger.info("job %d (%s): started", job_id, kind, extra={"job_id": job_id, "kind": kind})
     module.run(params, report)
   except Exception as e:
     db_session.rollback()
     error, exception = traceback.format_exc(), e
+    logger.error("job %d (%s) crashed", job_id, kind, exc_info=True, extra={"job_id": job_id, "kind": kind})
     report.log(f"The job crashed: {error.strip().splitlines()[-1]}", level='error')
   report.flush(force=True)
 
-  job = db_session.get(Job, job_id)
-  db_session.refresh(job)
+  # locked: the stale-job reaper and cancel() change it too
+  job = db_session.query(Job).filter(Job.id == job_id).populate_existing().with_for_update().one()
   if job.status == 'cancelled':
     # an admin didn't wait for it (cancel(force=True)): it's over already
     job.log = [*(job.log or []), {"at": utcnow().isoformat() + 'Z', "level": 'info', "message": "Its worker stopped too"}][-300:]
     db_session.commit()
     return 'cancelled'
+  if job.status != 'running' or job.worker != report.worker:
+    # this worker went silent and the job was queued again, given up, or another worker runs it: theirs is what counts
+    logger.warning("job %d (%s): ended on %s, but it's %s%s now: left as it is", job_id, kind, report.worker, job.status,
+                   f" on {job.worker}" if job.worker else '', extra={"job_id": job_id, "kind": kind})
+    status = job.status
+    db_session.commit()
+    return status
   if error:
     status = 'failed'
   elif report.cancelled or job.cancel_requested:
     status = 'cancelled'
-  elif stopping():
-    # the worker is shutting down (e.g. a deploy): another worker resumes it
+  elif report.interrupted:
+    # it stopped early because the worker is shutting down (e.g. a deploy): another worker resumes it.
+    # A job that finished while the worker was stopping is done: it doesn't run again.
     status = 'queued'
   else:
     status = 'done_with_errors' if report.nb_errors else 'done'
@@ -160,6 +182,9 @@ def run(job_id: int, stopping=lambda: False, echo=True) -> str:
     job.log = [*(job.log or []), {"at": utcnow().isoformat() + 'Z', "level": 'error' if status == 'failed' else 'success' if status == 'done' else 'warning',
                "message": {"failed": "Failed", "cancelled": "Cancelled", "done": "Done", "done_with_errors": f"Done, with {report.nb_errors} errors"}[status]}][-300:]
   db_session.commit()
+  # for Prometheus (backend/monitoring.py)
+  from ..monitoring import job_finished
+  job_finished(kind, status, time.monotonic() - started)
   if status in ('failed', 'done_with_errors'):
     alerts.job_went_wrong(job, status, error=exception)
   return status
@@ -268,6 +293,8 @@ def serialize_job(job: Job, with_log=False) -> dict:
     description = job.kind
   answer = {
     "id": job.id,
+    # what links use (backend/public_ids.py): null for jobs from before public ids
+    "public_id": job.public_id,
     "kind": job.kind,
     "kind_label": kinds.LABELS.get(job.kind, job.kind),
     "description": description,

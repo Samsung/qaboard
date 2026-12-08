@@ -11,5 +11,6 @@ navigator.serviceWorker?.getRegistrations().then(registrations => {
 // Favorites, private milestones... used to be stored elsewhere
 migrateFromReduxPersist();
 
-const root = createRoot(document.getElementById('root'));
-root.render(<App/>);
+// none in a user's file's sandboxed frame: index.html links to the page instead
+const container = document.getElementById('root');
+if (container) createRoot(container).render(<App/>);

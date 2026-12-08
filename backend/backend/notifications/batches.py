@@ -9,7 +9,9 @@ How we know a batch is over, cheaply even for batches with thousands of runs:
   there is none). If there is one, we check whether the command has pending runs left, with an index of
   the pending runs only. When none are left, we claim the notification and send it, exactly once.
 """
+import logging
 import datetime
+from backend import clock
 from urllib.parse import urljoin
 
 from sqlalchemy import text
@@ -18,7 +20,10 @@ from sqlalchemy.exc import IntegrityError
 from backend.config import qaboard_url
 from backend.models import BatchNotification, Output, Batch
 from .mail import email_settings, recipient_for, send_email
+from ..settings import app_name
 from .batch_email import render_batch_email, summarize, tuning_params
+
+logger = logging.getLogger(__name__)
 
 
 def shorten(value, max_length) -> str:
@@ -95,15 +100,34 @@ def on_run_ended(session, root_command_id):
     claimed = (session
       .query(BatchNotification)
       .filter(BatchNotification.id == notification_id, BatchNotification.status == 'waiting')
-      .update({'status': 'sending', 'finished_at': datetime.datetime.utcnow()}, synchronize_session=False)
+      .update({'status': 'sending', 'finished_at': clock.utcnow()}, synchronize_session=False)
     )
     session.commit()
     if claimed:
       send_batch_notification(session, session.get(BatchNotification, notification_id))
   except Exception as e:
     # Notifications never get in the way of saving results
-    print(f"WARNING: could not notify about the end of command {root_command_id}: {type(e).__name__}: {e}")
+    logger.warning("Could not notify about the end of command %s: %s: %s", root_command_id, type(e).__name__, e)
     session.rollback()
+
+
+# Sending an email takes seconds: a notification `sending` for longer lost the process that claimed it
+SENDING_TIMEOUT = datetime.timedelta(hours=1)
+
+
+def fail_stale_sending(session, now=None) -> int:
+  """
+  Called by the jobs worker: the notifications whose process died while sending them (e.g. a deploy) are failed
+  rather than `sending` forever. Not sent again: the email may have left. Returns how many.
+  """
+  now = now or clock.utcnow()
+  failed = (session
+    .query(BatchNotification)
+    .filter(BatchNotification.status == 'sending', BatchNotification.finished_at < now - SENDING_TIMEOUT)
+    .update({'status': 'failed', 'error': "The server stopped while sending it."}, synchronize_session=False)
+  )
+  session.commit()
+  return failed
 
 
 def command_runs(session, notification):
@@ -118,7 +142,8 @@ def command_runs(session, notification):
     .all()
   )
   return [{
-    'id': output.id,
+    # what links to the run (filter=id:...): its public id, else its integer id (backend/public_ids.py)
+    'id': output.public_id or output.id,
     'input': shorten(output.test_input.path if output.test_input else None, 72),
     'platform': output.platform,
     'batch': label,
@@ -160,7 +185,7 @@ def send_batch_notification(session, notification):
                      or (project.data or {}).get('qatools_metrics')
     runs = command_runs(session, notification)
     summary = summarize(runs, metrics_config)
-    finished_at = notification.finished_at or datetime.datetime.utcnow()
+    finished_at = notification.finished_at or clock.utcnow()
     message = (ci_commit.message or '').strip().splitlines() if ci_commit.message != '<NA>' else []
     subject, html, text_content = render_batch_email(summary, {
       'qaboard_url': qaboard_url,
@@ -177,6 +202,7 @@ def send_batch_notification(session, notification):
       'duration_s': (finished_at - notification.created_date).total_seconds(),
       'started_at': format_time(notification.created_date),
       'docs_url': docs_url('docs/user-guide/running-from-the-webapp#emails-when-batches-end'),
+      'app_name': app_name(),
     })
     send_email(notification.recipient, subject, html, text_content, headers={
       'X-QABoard-Project': ci_commit.project_id,
@@ -184,11 +210,11 @@ def send_batch_notification(session, notification):
       'X-QABoard-Status': 'failed' if summary['failed'] else 'succeeded',
     })
     notification.status = 'sent'
-    notification.sent_at = datetime.datetime.utcnow()
+    notification.sent_at = clock.utcnow()
     notification.data = {**data, 'runs': summary['total'], 'failed': summary['failed']}
-    print(f"Emailed {notification.recipient}: {subject}")
+    logger.info("Emailed %s: %s", notification.recipient, subject)
   except Exception as e:
-    print(f"WARNING: could not send {notification}: {type(e).__name__}: {e}")
+    logger.warning("Could not send %s: %s: %s", notification, type(e).__name__, e)
     session.rollback()
     notification.status = 'failed'
     notification.error = f"{type(e).__name__}: {e}"

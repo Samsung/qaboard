@@ -6,9 +6,20 @@ from flask import Flask
 # For more explanation about the unit tests suite, see tests/TESTING.md.
 
 def pytest_configure():
+    # CI runs the tests in the deployed backend, whose default storage takes uploads (backend/config.py):
+    # tests turn them on themselves
+    os.environ.setdefault("QABOARD_UPLOAD_ROOT", "off")
+    # audit() refuses actions missing from backend/audit_actions.py
+    os.environ.setdefault("QABOARD_AUDIT_STRICT", "1")
+    # thumbnails aren't kept in /var/qaboard by tests: those of the disk cache give it a folder
+    os.environ.setdefault("QABOARD_THUMBNAILS_DIR", "off")
     # Escape mocking by setting this env var
     if os.getenv("BACKEND_TEST_MODE") == "no-mock":
         return
+    # Most unit tests send results without a token: the server's default is "token" (ingest.auth). The tests of the
+    # other modes set it themselves. docker-compose.yml passes it empty in CI's backend
+    if not os.environ.get("QABOARD_INGEST_AUTH"):
+        os.environ["QABOARD_INGEST_AUTH"] = "off"
     
     # Imports for the mocks
     import sys
@@ -52,6 +63,7 @@ def pytest_configure():
     auth_mod.matches_rules = MagicMock()
     # Pass-through: the decorator itself is tested in tests/test_security.py
     auth_mod.login_required = lambda f: f
+    auth_mod.reads_only = lambda f: f
     auth_mod.session_required = lambda f: f
     auth_mod.authenticated = lambda f: f
     auth_mod.admin_required = lambda f: f
@@ -67,6 +79,10 @@ def pytest_configure():
         from flask import jsonify
         return jsonify({"error": "Forbidden: You don't have permission to access this project"}), 403
     auth_mod.require_project_access = require_project_access
+    # Like the real one: objects of projects users can't see answer like those that don't exist
+    def hidden_refusal(project_id, not_found):
+        return None if auth_mod.is_authorized_user(None, project_id) else not_found
+    auth_mod.hidden_refusal = hidden_refusal
     auth_mod.forbidden_project = lambda project_id=None, permission='project.read': (jsonify_forbidden())
     sys.modules['backend.api.auth'] = auth_mod
     api_mod.auth = auth_mod
@@ -92,8 +108,11 @@ def pytest_configure():
     for name in ('AuthProvider', 'UserIdentity', 'UserSession', 'AccessRequest', 'Group', 'GroupMember', 'GroupRule', 'RoleGrant', 'ProjectVisibility'):
         setattr(models_mod, name, MagicMock())
     models_mod.batches_stats = MagicMock()
+    models_mod.outputs_of_batches = MagicMock()
     models_mod.BatchNotification = MagicMock()
     models_mod.UsageEvent = MagicMock()
+    for name in ('InputProject', 'Collection', 'CollectionVersion', 'CollectionMember', 'CollectionFavorite', 'CollectionPin'):
+        setattr(models_mod, name, MagicMock())
     sys.modules['backend.models'] = models_mod
     sys.modules['backend.backend'] = types.ModuleType('backend.backend')
 
@@ -146,6 +165,21 @@ def dummy_app():
     Assumes only usage with it is: `dummy_app.test_request_context()` and therefore shared per session.
     """
     return Flask(__name__)
+
+
+@pytest.fixture(autouse=True)
+def shared_auth_mock_is_restored():
+    """
+    The unit tests share one mock of `is_authorized_user`, which allows by default. Tests that make it refuse
+    (`.return_value = False`) would decide for whichever tests run after them in the same process.
+    """
+    yield
+    import sys
+    from unittest.mock import DEFAULT, NonCallableMock
+    mock = getattr(sys.modules.get('backend.api.auth'), 'is_authorized_user', None)
+    if isinstance(mock, NonCallableMock):
+        mock.return_value = DEFAULT
+        mock.side_effect = None
 
 
 @pytest.fixture

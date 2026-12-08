@@ -10,25 +10,35 @@ Who can read files:
 - the outputs and artifacts folders of projects (from their storage settings in qaboard.yaml): whoever can see the
   projects stored there (backend/access/: visibility, roles, QABOARD_LOGIN_RESTRICTED_YAML's projects), with tokens'
   project restrictions
+- the files runs sent over HTTP (backend/uploads.py): whoever can see their project
 - QABOARD_LOGIN_RESTRICTED_YAML's "paths" (optional): any folder, e.g. "/algo/secret: {user_name: [john.doe]}",
   with the same rules as the YAML's projects; with empty rules anyone can read it.
 The most specific folder decides.
 And in the folders listed in QABOARD_FILES_UNIX_PERMISSIONS (e.g. /home), users only read what their Unix account can read.
 """
+import logging
 import os
 import time
 from pathlib import Path
-from urllib.parse import quote, urlencode
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 from flask import request, jsonify
 
 from backend import app
 from ..models import Project, Output
 from ..config import files_unix_permissions_roots
-from ..files import normalize, path_from_url, is_listable, longest_prefix, folder_for, folder_and_parents, list_directory, unix_account, unix_can_read, USER_PLACEHOLDER
+from ..files import normalize, path_from_url, is_image_server_url, image_server_path, is_readable, not_readable, longest_prefix, folder_for, folder_and_parents, list_directory, unix_account, unix_can_read, USER_PLACEHOLDER
 from .auth import get_current_user, restrictions, matches_rules, is_authorized_user
-from ..access import authorize, current_actor, effective_visibility
+from ..access import authorize, current_actor, effective_visibility, regained, groups_hint
 from ..settings import setting
+from .. import bucket_files, buckets, data_folders, image_server, locations, uploads
+from ..storage import shared_folders
+from .. import tokens as tokens_lib
+from ..files import MAX_ENTRIES
+
+logger = logging.getLogger(__name__)
+
+NOT_READABLE = "QA-Board only reads the files in its storage and in the data folders admins add (Admin → Storage → Data folders)."
 
 
 # The projects (and their storage settings) change rarely, we don't want a database query for each file
@@ -46,6 +56,9 @@ def project_dirs() -> dict:
   Storage settings often have a folder per user (e.g. /algo/outputs/{user}): those folders keep {user}, see folder_for.
   Sub-projects share the storage of their git repository: a folder lists all the projects stored there.
   """
+  if not shared_folders():
+    # no storage shared with runs (storage.shared_folders): qaboard.yaml's folders, written by clients, name nothing
+    return {}
   now = time.monotonic()
   if now < _project_dirs["expires"]:
     return _project_dirs["dirs"]
@@ -54,7 +67,7 @@ def project_dirs() -> dict:
     try:
       roots = project.storage_roots(user_name=USER_PLACEHOLDER)
     except Exception as e:
-      print(f"[files] Could not get the storage of {project.id}: {e}")
+      logger.warning("Could not get the storage of %s: %s", project.id, e)
       continue
     for kind in ('outputs', 'artifacts'):
       if roots[kind].is_absolute():
@@ -72,10 +85,17 @@ def file_restriction(path: str):
   rules = {}
   for prefix, perms_data in restrictions('paths').items():
     rules[normalize(prefix)] = ("paths", f"the folder {prefix}", perms_data)
-  for pattern, project_ids in project_dirs().items():
-    folder = folder_for(pattern, path)
-    if folder:
-      rules.setdefault(folder, ("projects", f"the project {sorted(project_ids)[0]}", project_ids))
+  # the files runs uploaded: their path says their project (backend/uploads.py). The server chose those folders: no
+  # project's qaboard.yaml decides who reads them by naming them, or a folder inside them, as its storage.
+  uploaded = uploads.project_of(path)
+  if uploaded:
+    folder, project_id = uploaded
+    rules.setdefault(folder, ("projects", f"the project {project_id}", {project_id}))
+  else:
+    for pattern, project_ids in project_dirs().items():
+      folder = folder_for(pattern, path)
+      if folder:
+        rules.setdefault(folder, ("projects", f"the project {sorted(project_ids)[0]}", project_ids))
   restriction = longest_prefix(path, rules)
   if restriction is None or not restriction[2]:
     return None
@@ -91,6 +111,10 @@ def check_read_access(path: str):
   applicable = [r for r in (file_restriction(path), file_restriction(real_path)) if r]
   unix_root = longest_prefix(real_path, {root: root for root in files_unix_permissions_roots})
   if not applicable and not unix_root:
+    # Without a storage shared with runs (storage.shared_folders), every file the server stored has its project:
+    # the rest is the data folders admins added, read like before.
+    if not shared_folders() and not data_folders.contains(Path(real_path)):
+      return jsonify({"error": "These files don't belong to a project of this server.", "reason": "forbidden"}), 403
     return None
 
   user_info = get_current_user(to_jsonify=False)
@@ -110,11 +134,13 @@ def check_read_access(path: str):
         if (actor is None or actor.token is None) and effective_visibility(project_id)['effective'] == 'public':
           continue
         decision = authorize(actor, 'project.read', project_id)
-        if decision.allowed:
+        # they may have joined a group since we last read theirs: read them again, at most every few minutes
+        if decision.allowed or regained(actor, decision):
           continue
         if decision.reason == 'sign_in_required':
           return jsonify({"error": f"Only some users can see the project {project_id}. Log in to see these files.", "reason": "login"}), 401
-        return jsonify({"error": f"Only some users can see the project {project_id}.", "reason": "forbidden", "project": project_id}), 403
+        return jsonify({"error": f"Only some users can see the project {project_id}.{groups_hint(decision.groups)}", "reason": "forbidden", "project": project_id,
+                        **({"groups": decision.groups.as_json()} if decision.groups is not None else {})}), 403
       continue
     if not is_authenticated:
       return jsonify({"error": f"Only some users can see {description}. Log in to see these files.", "reason": "login"}), 401
@@ -127,7 +153,8 @@ def readable_file(url, *parts):
   """
   For the API endpoints that read files the client names, like the image and video viewers': (path, None) if the
   current user can read the file `url` (/s/some/folder, then the `parts` under it), else (None, an error response).
-  Like the file browser: only files in the storage ($QABOARD_STORAGE_ROOTS), not the server's own, and with the
+  Like the file browser: only files in the storage ($QABOARD_STORAGE_ROOTS, the storage locations) or in the data
+  folders admins added (files.is_readable), not the server's own, and with the
   access rules of QABOARD_LOGIN_RESTRICTED_YAML. Paths are normalized first: ".." can't leave the storage.
   """
   if not url or not isinstance(url, str) or not all(isinstance(part, str) and part for part in parts):
@@ -135,11 +162,19 @@ def readable_file(url, *parts):
   path = path_from_url("/".join([url.rstrip("/"), *parts]))
   if path is None:
     return None, (jsonify({"error": "File URLs start with /s/"}), 400)
-  if not is_listable(path):
-    return None, (jsonify({"error": "QA-Board only reads the files in its storage ($QABOARD_STORAGE_ROOTS).", "reason": "not-listable"}), 403)
+  if not is_readable(path):
+    return None, (jsonify(not_readable(path)), 403)
   denied = check_read_access(path)
   if denied:
     return None, denied
+  if not os.path.exists(path):
+    # a file its run sent to its project's bucket: the server reads a copy (backend/bucket_files.py)
+    try:
+      copy = bucket_files.local_copy(path)
+    except buckets.BucketError as e:
+      return None, (jsonify({"error": str(e), "reason": e.reason}), e.status)
+    if copy is not None:
+      return copy, None
   return Path(path), None
 
 
@@ -151,7 +186,21 @@ def authorize_files():
   Others can ask with ?path=/algo/some/file
   """
   original_uri = request.environ.get('QABOARD_ORIGINAL_URI')
-  if original_uri:
+  actor = current_actor()
+  images_token = actor.token if actor is not None and tokens_lib.is_images_token(actor.token) else None
+  if images_token is not None and not (original_uri and is_image_server_url(original_uri)):
+    # a token for images (tokens.mint_for_images): not for the files under /s/, nor for whoever asks with ?path=
+    return jsonify({"error": "This token only reads the images it was made for, from the image server.", "reason": "images_token"}), 403
+  if original_uri and is_image_server_url(original_uri):
+    # the image server's tiles: snippets/qaboard-iiif-auth.conf. nginx keeps our answer for a minute per image and user
+    path = image_server_path(original_uri)
+    if path is None:
+      return jsonify({"error": "This image's identifier can't be read.", "reason": "forbidden"}), 403
+    if images_token is not None and not tokens_lib.images_allow(images_token, path):
+      return jsonify({"error": "This token only reads the images it was made for.", "reason": "images_token"}), 403
+    if not path:
+      return '', 204
+  elif original_uri:
     path = path_from_url(original_uri)
     if path is None:
       return '', 204
@@ -164,6 +213,105 @@ def authorize_files():
   return denied if denied else ('', 204)
 
 
+OBJECT_REDIRECT = '/__qaboard/object'
+# The web app's file page (snippets/qaboard-files-server.conf), which frames users' HTML opened in a tab
+FILE_PAGE = '/__qaboard/files.html'
+
+
+def frames_file(content_type: str, download: bool) -> bool:
+  """
+  Whether nginx answers with the file page rather than the file: users' HTML, SVG and XML opened in a tab, when nginx
+  says QABOARD_FRAME_HTML is on (conf.d/qaboard-files.conf). nginx decides for the extensions it knows; we do for the
+  types only Python's mimetypes gives (e.g. .xht, .xsl in a project's bucket). Not for ?download, nor for what pages
+  fetch, frames or images: their Sec-Fetch-Dest isn't "document". Clients that don't send it get the file.
+  """
+  if download or request.environ.get('QABOARD_FRAME_HTML') != 'on':
+    return False
+  return request.headers.get('Sec-Fetch-Dest', '').lower() == 'document' and buckets.is_active_type(content_type)
+
+
+@app.route('/api/v1/files/object', methods=['GET', 'HEAD'])
+def object_location():
+  """
+  Where a file under /s/ is when the server's storage doesn't have it: in its project's bucket, for runs that sent
+  their big files there (backend/buckets.py).
+  - nginx asks when it finds no file (snippets/qaboard-files.conf, with the URL in QABOARD_ORIGINAL_URI and the
+    method in QABOARD_ORIGINAL_METHOD): we answer with X-Accel-Redirect to its internal location that proxies
+    X-QABoard-Object-URL, a URL signed for this one file, for a few minutes. The browser never sees it: same
+    origin, same headers as the server's files.
+    Large downloads of buckets whose owners turned it on (bucket_files.browser_redirect: links opened in a tab or
+    downloaded, ?download): a 302 to a URL signed for the file instead, with its Content-Disposition. The bytes go
+    from the bucket to the browser, not through the server.
+    HTML, SVG and XML opened in a tab, with QABOARD_FRAME_HTML: X-Accel-Redirect to the file page (frames_file).
+  - others ask with ?path=/the/run/folder/file: a redirect to the signed URL. With X-QABoard-Redirect: browser when
+    nginx would send the browser there (the dev server's relay, docs-media/demo/local-stack/fileserver.py, reads it).
+  404 when the file isn't in a bucket. Same access checks as the server's files, made here again: nginx's check was
+  for the path, this gives out the file.
+  """
+  original_uri = request.environ.get('QABOARD_ORIGINAL_URI')
+  if original_uri:
+    path = path_from_url(original_uri)
+    download = 'download' in parse_qs(urlsplit(original_uri).query, keep_blank_values=True)
+  else:
+    path = normalize(request.args['path']) if request.args.get('path') else None
+    download = 'download' in request.args
+  if path is None:
+    return jsonify({"error": "Which file? ?path= is missing"}), 400
+  missing = jsonify({"error": f"{path} doesn't exist (yet, or anymore).", "reason": "not-found"}), 404
+  if not buckets.buckets():
+    # most servers: nginx asks for every missing file. Said to anyone, it says nothing: no file is in a bucket
+    return missing
+  denied = check_read_access(path)
+  if denied:
+    return denied
+  found = bucket_files.find(path)
+  if found is None or not found.relative or found.relative.split('/')[-1].startswith(uploads.TEMPORARY_PREFIX):
+    return missing
+  method = request.environ.get('QABOARD_ORIGINAL_METHOD') or request.method
+  if original_uri and frames_file(buckets.content_type_of(found.key), download=download):
+    # nginx keeps the type for the page; its location sets the rest (Cache-Control, Vary)
+    return '', 200, {'X-Accel-Redirect': FILE_PAGE, 'Content-Type': 'text/html; charset=utf-8'}
+  disposition = bucket_files.browser_redirect(found, method=method, download=download, fetch_mode=request.headers.get('Sec-Fetch-Mode', ''),
+                                              fetch_dest=request.headers.get('Sec-Fetch-Dest', ''))
+  try:
+    url = buckets.sign_download(found.bucket, found.key, method='HEAD' if method == 'HEAD' else 'GET', disposition=disposition)
+  except Exception as e:
+    logger.warning("Could not sign a URL for %s in %s: %s", found.key, found.bucket.url, buckets.describe(e))
+    return jsonify({"error": f"The project's bucket ({found.bucket.url}) can't be reached: {e if isinstance(e, buckets.BucketError) else buckets.describe(e)}", "reason": "bucket_refused"}), 502
+  # the bucket needn't know which page linked to the file
+  redirect = {'Location': url, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}
+  if original_uri and disposition is None:
+    # nginx keeps some of this answer's headers for the file (Content-Type, Cache-Control...): nothing to keep
+    return '', 200, {'X-Accel-Redirect': OBJECT_REDIRECT, 'X-QABoard-Object-URL': url, 'Content-Type': buckets.content_type_of(found.key)}
+  return '', 302, {**redirect, **({'X-QABoard-Redirect': 'browser'} if disposition and not original_uri else {})}
+
+
+@app.route('/api/v1/files/image-server', methods=['GET', 'HEAD'])
+def image_server_object():
+  """
+  For the image server only (backend/image_server.py): where ?path=/the/run/folder/image.tiff is, when its run keeps
+  it in its project's bucket. A redirect to a URL signed for this file and this method (Cantaloupe sends HEAD, then
+  ranged GETs, and follows redirects), 404 when it isn't in a bucket.
+  No user check: the request has no user. nginx checked who asks for the image on /iiif/ before the image server
+  asked us, and only the image server can sign the request (&expires=&signature=, with its secret).
+  """
+  path = request.args.get('path')
+  if not image_server.verify(path or '', request.args.get('expires'), request.args.get('signature')):
+    return jsonify({"error": "Only the image server can ask this, signed with $QABOARD_IMAGE_SERVER_SECRET.", "reason": "forbidden"}), 403
+  if not path.startswith('/'):
+    return jsonify({"error": "Which file? ?path=/its/absolute/path is missing"}), 400
+  path = normalize(path)
+  found = bucket_files.find(path)
+  if found is None or not found.relative or found.relative.split('/')[-1].startswith(uploads.TEMPORARY_PREFIX):
+    return jsonify({"error": f"{path} isn't in a project's bucket.", "reason": "not-found"}), 404
+  try:
+    url = buckets.sign_download(found.bucket, found.key, method='HEAD' if request.method == 'HEAD' else 'GET')
+  except Exception as e:
+    logger.warning("Could not sign a URL for %s in %s: %s", found.key, found.bucket.url, buckets.describe(e))
+    return jsonify({"error": "The project's bucket can't be reached.", "reason": "bucket_refused"}), 502
+  return '', 302, {'Location': url, 'Cache-Control': 'no-store'}
+
+
 def describe_run(output) -> dict:
   """What the file browser shows about a run, and the link to its results in QA-Board"""
   batch = output.batch
@@ -174,7 +322,8 @@ def describe_run(output) -> dict:
   params.update({"filter": input_path, "selected_views": "logs"})
   return {
     "id": output.id,
-    "folder": normalize(output.output_dir_override),
+    "public_id": output.public_id,
+    "folder": normalize(str(locations.local_path(output.output_dir_override))),
     "is_failed": bool(output.is_failed),
     "is_pending": bool(output.is_pending),
     "is_running": bool(output.is_running),
@@ -183,6 +332,8 @@ def describe_run(output) -> dict:
     "platform": output.platform,
     "configurations": output.configurations,
     "user": (output.data or {}).get('user'),
+    # who really sent it (their token's account), when it was sent with one: `user` is who it says it is
+    "sent_by": ((output.data or {}).get('submitted_by') or {}).get('user_name'),
     "project": project_id,
     "commit": ci_commit.hexsha,
     "batch": batch.label,
@@ -205,11 +356,13 @@ def run_of_folder():
     return denied
   # Results store the folder their client used, maybe through a symlink
   folders = {*folder_and_parents(path), *folder_and_parents(os.path.realpath(path))}
+  # runs in a storage location store its URL (backend/locations.py)
+  folders |= {locations.location_of(folder) for folder in folders}
   outputs = Output.query.filter(Output.output_dir_override.in_(folders)).all()
   if not outputs:
     return jsonify({"run": None})
   # The most specific folder, else the latest run in it
-  output = max(outputs, key=lambda o: (len(normalize(o.output_dir_override)), o.id))
+  output = max(outputs, key=lambda o: (len(str(locations.local_path(o.output_dir_override))), o.id))
   if not is_authorized_user(None, output.batch.ci_commit.project_id):
     return jsonify({"run": None})
   return jsonify({"run": describe_run(output)})
@@ -225,14 +378,21 @@ def list_files(url_path=''):
   denied = check_read_access(path)
   if denied:
     return denied
-  if not is_listable(path):
-    return jsonify({"error": "QA-Board only lists the folders in its storage ($QABOARD_STORAGE_ROOTS).", "reason": "not-listable"}), 403
+  if not is_readable(path):
+    return jsonify({"error": NOT_READABLE, "reason": "not-listable"}), 403
   try:
     listing = list_directory(path)
-  except (FileNotFoundError, NotADirectoryError):
-    return jsonify({"error": f"{path} is not a folder, or it doesn't exist (yet, or anymore).", "reason": "not-found"}), 404
+  except NotADirectoryError:
+    listing = False
+  except FileNotFoundError:
+    listing = None
   except PermissionError:
     return jsonify({"error": f"The QA-Board server doesn't have the permissions to read {path}.", "reason": "permissions"}), 403
+  # with what the run keeps in its project's bucket (backend/bucket_files.py)
+  if listing is not False:
+    listing = bucket_files.merge_listing(path, listing, MAX_ENTRIES)
+  if not listing:
+    return jsonify({"error": f"{path} is not a folder, or it doesn't exist (yet, or anymore).", "reason": "not-found"}), 404
   response = jsonify(listing)
   # Browsers get the file browser's page at this same URL. With Back, they show what they cached for the URL
   # (even with no-cache): if it's this JSON, users see it instead of the file browser.

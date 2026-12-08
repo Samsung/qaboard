@@ -4,22 +4,24 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Alert, Button, Callout, Classes, Dialog, DialogBody, DialogFooter, FormGroup, HTMLSelect, HTMLTable, InputGroup,
-  Intent, NonIdealState, Tag, TagInput, TextArea, Tooltip,
+  Alert, Button, Classes, Dialog, DialogBody, DialogFooter, FormGroup, HTMLSelect, HTMLTable, InputGroup,
+  Intent, Tag, TagInput, TextArea, Tooltip,
 } from "@blueprintjs/core";
 
 import { history, Link } from "../router";
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { Time } from "../settings/format";
-import { Loading } from "../settings/states";
+import { Loading, NonIdealState } from "../components/states";
 import { SubjectPicker } from "../access/SubjectPicker";
 import { SubjectName } from "../access/roles";
-import { AdminError } from "./states";
+import { AdminCannotShow, AdminError } from "./states";
 import {
   groupsQuery, groupQuery, signInAdminQuery, createGroup, deleteGroup, addGroupMember, removeGroupMember, addGroupRule, deleteGroupRule,
   startJob, isActiveJob,
 } from "./api";
+import { ref } from '../publicIds';
+import { Callout, Heading } from "../components/headings";
 
 
 const showError = error => toaster.show({ message: errorMessage(error), intent: Intent.DANGER, timeout: 8000 });
@@ -50,7 +52,7 @@ const NewGroupDialog = ({ isOpen, onClose }) => {
       .then(group => {
         showSuccess(`Created the group ${name.trim()}`);
         close();
-        if (group?.id !== undefined) history.push(`/admin/groups/${group.id}`);
+        if (group?.id !== undefined) history.push(`/admin/groups/${ref(group)}`);
       })
       // e.g. the name is taken
       .catch(error => setError(errorMessage(error)))
@@ -92,7 +94,7 @@ const GroupsSync = ({ sync }) => {
   return <div aria-label="Updates of users' groups" role="group" className={Classes.TEXT_MUTED} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, fontSize: 13, marginBottom: 12 }}>
     <span>
       Rules apply when users sign in, and {sync?.schedule?.enabled === false ? 'when you update them' : 'every day'}, from LDAP and single sign-on.
-      {job && <> Last update: <Link to={`/admin/storage/jobs/${job.id}`}>{active ? 'running…' : job.status === 'done' ? 'done' : job.status.replace(/_/g, ' ')}</Link>{job.finished_at && <>, <Time iso={job.finished_at}/></>}.</>}
+      {job && <> Last update: <Link to={`/admin/storage/jobs/${ref(job)}`}>{active ? 'running…' : job.status === 'done' ? 'done' : job.status.replace(/_/g, ' ')}</Link>{job.finished_at && <>, <Time iso={job.finished_at}/></>}.</>}
     </span>
     <Button size="small" variant="minimal" icon="refresh" text="Update now" loading={starting || active} onClick={start}/>
   </div>;
@@ -122,8 +124,8 @@ export const Groups = () => {
             <tr><th>Group</th><th>Description</th><th>Members</th><th>Rules</th></tr>
           </thead>
           <tbody>
-            {groups.map(group => <tr key={group.id} onClick={event => { if (!event.target.closest('a')) history.push(`/admin/groups/${group.id}`); }} style={{ cursor: 'pointer' }}>
-              <td><Link to={`/admin/groups/${group.id}`} style={{ fontWeight: 600 }}>{group.name}</Link></td>
+            {groups.map(group => <tr key={group.id} onClick={event => { if (!event.target.closest('a')) history.push(`/admin/groups/${ref(group)}`); }} style={{ cursor: 'pointer' }}>
+              <td><Link to={`/admin/groups/${ref(group)}`} style={{ fontWeight: 600 }}>{group.name}</Link></td>
               <td className={Classes.TEXT_MUTED}>{group.description || '—'}</td>
               <td>{count(group, 'member')}</td>
               <td>{count(group, 'rule')}</td>
@@ -165,7 +167,7 @@ const Members = ({ group, members }) => {
       .finally(() => setBusy(null));
   };
   return <section aria-label="Members" style={{ marginBottom: 28 }}>
-    <h4 className={Classes.HEADING}>Members</h4>
+    <Heading look={4} level={3}>Members</Heading>
     <form onSubmit={add} aria-label="Add a member" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 8, marginBottom: 12 }}>
       <FormGroup label="Add a user" labelFor="group-new-member" style={{ margin: 0, flex: '1 1 240px', maxWidth: 400 }}>
         <SubjectPicker id="group-new-member" types={['user']} value={user} onChange={setUser} exclude={members.map(member => ({ type: 'user', id: memberUser(member).id }))}/>
@@ -183,7 +185,7 @@ const Members = ({ group, members }) => {
               const member_user = memberUser(member);
               const name = member_user.full_name || member_user.user_name;
               return <tr key={member_user.id}>
-                <td><Link to={`/admin/users/${member_user.id}`}><SubjectName subject={{ type: 'user', ...member_user }}/></Link></td>
+                <td><Link to={`/admin/users/${ref(member_user)}`}><SubjectName subject={{ type: 'user', ...member_user }}/></Link></td>
                 <td>
                   {member.source === 'rule' && <Tooltip content="Added by a rule: they leave when their sign-in's groups don't match it anymore (checked daily)." hoverOpenDelay={300}><Tag minimal icon="automatic-updates" style={{ marginRight: 6 }}>Rule</Tag></Tooltip>}
                   <Time iso={member.added_at} never="—"/>
@@ -239,7 +241,7 @@ const Rules = ({ group, rules }) => {
   };
 
   return <section aria-label="Rules">
-    <h4 className={Classes.HEADING}>Rules</h4>
+    <Heading look={4} level={3}>Rules</Heading>
     <p className={Classes.TEXT_MUTED} style={{ marginTop: 0, maxWidth: 720 }}>
       Users join when they sign in with a matching claim, e.g. <code>groups</code> contains <code>camera-team</code>.
       They leave at their next sign-in without it.
@@ -294,9 +296,7 @@ export const GroupDetail = ({ id }) => {
   const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState(false);
   if (isPending) return <Loading label="Loading the group"/>;
-  if (error?.response?.status === 404)
-    return <NonIdealState icon="people" title="No such group" description="It may have been deleted." action={<Link to="/admin/groups">All groups</Link>}/>;
-  if (error) return <AdminError error={error} refetch={refetch} what="the group"/>;
+  if (error) return <AdminCannotShow error={error} refetch={refetch} kind="group" name={`#${id}`} list={{ to: '/admin/groups', text: 'All groups' }}/>;
   const { group, members, rules } = data;
   const remove = () => {
     setBusy(true);
@@ -315,7 +315,7 @@ export const GroupDetail = ({ id }) => {
     <p style={{ marginTop: 0 }}><Link to="/admin/groups">← All groups</Link></p>
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, marginBottom: 16 }}>
       <div style={{ minWidth: 0 }}>
-        <h3 className={Classes.HEADING} style={{ marginBottom: 4, overflowWrap: 'anywhere' }}>{group.name}</h3>
+        <Heading look={3} style={{ marginBottom: 4, overflowWrap: 'anywhere' }}>{group.name}</Heading>
         {group.description && <p className={Classes.TEXT_MUTED} style={{ margin: 0 }}>{group.description}</p>}
       </div>
       <Button icon="trash" intent={Intent.DANGER} variant="outlined" text="Delete group" onClick={() => setDeleting(true)}/>

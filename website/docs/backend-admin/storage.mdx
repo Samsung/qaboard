@@ -7,9 +7,62 @@ description: "Free disk space and keep the database small from the admin panel: 
 Free disk space and keep the database small from **Admin → Storage**: delete for good the runs users deleted, purge the
 runs whose files are gone, delete commits' artifacts, delete old results as each project's *qaboard.yaml* says, find
 and delete what QA-Board doesn't track, and schedule these jobs instead of keeping cron jobs on the server. Jobs run in
-the background: their page shows their progress, their log, and every error.
+the background: their page shows their progress, their log, and every error. The same page lists the
+[storage locations](/docs/backend-admin/uploads#storage-locations), where projects' uploaded runs go, and the
+[data folders](#data-folders), where your datasets are.
 
 <Shot id="admin/storage" />
+
+## Data folders {/* #data-folders */}
+QA-Board reads files only in its storage: `QABOARD_STORAGE_ROOTS` and the storage locations, where runs write and
+cleanups delete. Your datasets, the inputs projects run on, are often elsewhere, e.g. on a NAS at `/mnt/nas/datasets`:
+their thumbnails then say *Folder not readable*. Add their folder in **Admin → Storage → Data folders** (or
+`qaboard-admin data-folders add /mnt/nas/datasets`). Changes apply within seconds, without a restart.
+
+QA-Board reads data folders but never changes them: thumbnails, the input file viewer, the image and video viewers and
+the file browser under `/s/` show their files. Runs can't be saved there, and no delete, cleanup, scan or **Storage
+usage** ever looks at them.
+
+1. Mount the folder at the same path in the backend, the proxy and the image server (Cantaloupe), and serve it under
+   `/s/` in your proxy's configuration, like the storage.
+2. Add it. The server refuses `/`, the system's folders (`/etc`, `/proc`, `/usr`, `/var/lib`...) and folders around
+   them, and its own folders (its data folder, its home, its code) and what's inside them. A data folder can contain
+   the server's own folders (e.g. `/home`): they stay unreadable. Symlinks are resolved for each file: a link out of a
+   data folder reads nothing.
+
+**Set `QABOARD_DATA_ROOTS`** in the backend's environment to the folders where your data is, separated by `:` (e.g.
+`/mnt/nas:/data`): the server then only adds data folders inside them (symlinks resolved), so someone who takes over an
+admin's session can't add one where the server keeps other secrets (another service's data, a mounted secrets folder).
+[New servers](/docs/backend-admin/settings#new-servers) require it: until it's set, no data folder can be added
+(`QABOARD_DATA_ROOTS_REQUIRED=false` turns that off). On older servers, data folders can be anywhere but the folders
+above, as before, and **Admin → Settings** warns about it once you have data folders (`QABOARD_DATA_ROOTS_REQUIRED=true`
+requires it there too). Data folders added before you set it read nothing outside it: Admin → Storage marks them.
+
+<details>
+<summary>Folders you can't mount: users' home folders</summary>
+
+Inputs in folders the backend doesn't see (outside the storage and the data folders, or not mounted in its container,
+like home folders an automounter mounts on demand) are hidden from the Inputs page as *not on the server*: users
+don't scroll past thousands of tiles without previews. Each user still sees those in their own home folder:
+`QABOARD_HOME_FOLDERS` says where homes are, `{user}` standing for the QA-Board user name, several separated by `:`
+(default `/home/{user}`). The server remembers the folders it found missing and looks at them again every minute:
+once mounted, their inputs show again ([user guide](/docs/user-guide/inputs-and-collections#not-on-the-server)).
+</details>
+
+Adding and removing data folders is recorded in the [audit log](/docs/backend-admin/audit-log). A data folder isn't
+a project's storage, so projects' visibility doesn't apply: whoever can open QA-Board (signed in, with
+`auth.require_sign_in`) can read what the backend's account reads there, unless you restrict the folder with
+`QABOARD_LOGIN_RESTRICTED_YAML`'s `paths` or `QABOARD_FILES_UNIX_PERMISSIONS`
+([restricting who can read files](/docs/backend-admin/user-management#restricting-who-can-read-files)).
+
+<details>
+<summary>Before data folders: datasets in QABOARD_STORAGE_ROOTS</summary>
+
+Folders in `QABOARD_STORAGE_ROOTS` are readable too, and keep working. But QA-Board also manages them: it accepts runs
+saved there, and cleanups and deletes act there. Move your datasets' folders from `QABOARD_STORAGE_ROOTS` to the data
+folders so that QA-Board never changes them, then restart the server.
+
+</details>
 
 ## Delete the runs users deleted, for good
 When users delete runs, QA-Board deletes their files but keeps their metadata, so they stay listed and can be redone.
@@ -31,7 +84,7 @@ What's left of the runs' files is deleted, then their rows. Batches left without
 `project.milestones` need their git repository to know which commits those are: when the server can't read it, the
 project is skipped, with an error.
 
-:::tip Fast
+:::tip[Fast]
 Most deleted runs have no files left. The job checks each batch's folder once and remembers the folders that are
 missing, instead of checking every run's.
 :::
@@ -42,7 +95,7 @@ files. Click **Start…** in *Purge runs whose files are gone*: it's the same jo
 gone**. It deletes their metadata, never files: runs that still have their folder are kept. Choose **Both** to also
 hard-delete the runs users deleted.
 
-:::caution Storage that isn't mounted looks empty
+:::caution[Storage that isn't mounted looks empty]
 If the backend's container doesn't see a storage (autofs, NFS outage), all its runs would look like they lost their
 files. So runs are never purged from a folder missing right under a storage root (`QABOARD_STORAGE_ROOTS`, e.g.
 `/algo/CIS` for `/algo`), from a storage root that is missing or empty, or outside the storage roots: they're kept, with
@@ -109,6 +162,8 @@ everyone's usage to everyone who can see the project, set `storage.others_visibl
 to `signed_in` in **Admin → Settings**. Only signed-in users have Storage usage.
 
 <Shot id="storage/users" />
+
+To limit what projects and people store, see [Storage quotas](/docs/backend-admin/storage-quotas).
 
 ## Scanning the storage
 QA-Board only knows the files of its runs and artifacts. **Scan the storage** walks the projects' storage roots (and
@@ -200,10 +255,18 @@ and says which schedule does it. Each run says why it failed (`data.failed_reaso
 Runs from before QA-Board recorded when runs start count from when they were created: a run redone just before the
 upgrade may look old. The dry run lists how many runs it would change, per project.
 
+### Runs that stop reporting {/* #silent-runs */}
+Runs from recent `qa run` and `qaboard.start_run()` tell the server every two minutes that they still run. Those
+silent for `QABOARD_SILENT_RUN_TIMEOUT_MINUTES` (default `15`, `0`: never) are failed by the jobs worker, without
+waiting for **Fail stuck runs**, with the same kind of reason in **Runs activity**. A run that reports again runs
+again. Runs from older clients, and runs waiting in a queue, are left to **Fail stuck runs**.
+
 ## Schedule jobs
 Click **New schedule**, choose the job and its settings, and when it runs with a cron expression
 (`minute hour day-of-month month day-of-week`, e.g. `0 2 * * *` every night at 2:00) in a time zone. The form shows the
 next runs. A schedule's run is skipped, with a message, while a job of the same kind is still running.
+
+<Shot id="admin/scheduled-job" />
 
 When a scheduled job fails, ends with errors, or is given up because its workers kept dying, QA-Board emails the admins
 what went wrong, its first errors and a link to the job (it needs [emails](/docs/deploy#emails)). Send them to others with

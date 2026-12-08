@@ -1,21 +1,25 @@
 // Admin → Users: search, filters and pages. Filters are in the URL (?search=&status=&admin=true&offset=)
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Button, Classes, HTMLSelect, HTMLTable, InputGroup, Intent, NonIdealState, Switch, Tag, Tooltip } from "@blueprintjs/core";
+import { Button, Classes, HTMLSelect, HTMLTable, InputGroup, Intent, Switch, Tag, Tooltip } from "@blueprintjs/core";
 import { useLocation } from "react-router";
 
 import { history, Link } from "../router";
 import { UserAvatar } from "../components/avatars";
 import { Time, AdminTag, loginTypeLabel } from "../settings/format";
-import { Loading } from "../settings/states";
+import { Loading, NonIdealState } from "../components/states";
 import { AdminError } from "./states";
 import { usersQuery, users_page_size } from "./api";
 import { CreateUserDialog } from "./CreateUserDialog";
+import { ref } from '../publicIds';
 
 
 export const UserTags = ({ user }) => <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 4 }}>
   {user.status === 'disabled' && <Tag minimal intent={Intent.DANGER}>Disabled</Tag>}
   {user.status === 'pending' && <Tag minimal intent={Intent.WARNING}>Pending</Tag>}
+  {user.status === 'unverified' && <Tooltip content="Signed up, but didn't confirm their email yet: they can't sign in." hoverOpenDelay={300}>
+    <Tag minimal>Email not confirmed</Tag>
+  </Tooltip>}
   {user.is_admin && <Tooltip content={user.is_admin_from_env ? "Admin from the server's environment (QABOARD_ADMINS)" : "Admin"} hoverOpenDelay={300}>
     <AdminTag from_env={user.is_admin_from_env}/>
   </Tooltip>}
@@ -27,6 +31,7 @@ const status_options = [
   { value: 'active', label: 'Active' },
   { value: 'pending', label: 'Pending' },
   { value: 'disabled', label: 'Disabled' },
+  { value: 'unverified', label: 'Email not confirmed' },
 ];
 
 const readFilters = search => {
@@ -116,12 +121,12 @@ export const Users = () => {
               </tr>
             </thead>
             <tbody>
-              {users.map(user => <tr key={user.id} onClick={event => { if (!event.target.closest('a')) history.push(`/admin/users/${user.id}`); }} style={{ cursor: 'pointer' }}>
+              {users.map(user => <tr key={user.id} onClick={event => { if (!event.target.closest('a')) history.push(`/admin/users/${ref(user)}`); }} style={{ cursor: 'pointer' }}>
                 <td>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <UserAvatar user={user} size="24px" alt=""/>
                     <div style={{ minWidth: 0 }}>
-                      <Link to={`/admin/users/${user.id}`}><strong>{user.full_name || user.user_name}</strong></Link>
+                      <Link to={`/admin/users/${ref(user)}`}><strong>{user.full_name || user.user_name}</strong></Link>
                       {user.full_name && <div className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>{user.user_name}</div>}
                     </div>
                   </div>

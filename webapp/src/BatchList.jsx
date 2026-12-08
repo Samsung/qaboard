@@ -5,16 +5,18 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import styled from "styled-components";
 import { DateTime } from "luxon";
 import {
-  Button, Callout, Card, Checkbox, Classes, Icon, Intent, NonIdealState, ProgressBar, Spinner, Tag, Tooltip,
+  Button, Card, Checkbox, Classes, Icon, Intent, ProgressBar, Tag, Tooltip,
 } from "@blueprintjs/core";
 
 import { Link, history } from "./router";
 import { path_segment } from "./selection";
 import { batchesPagesQuery } from "./api/queries";
-import { errorMessage } from "./api/http";
 import { aggregation_metrics, useUser } from "./hooks";
 import { LoadMore } from "./components/LoadMore";
 import { format, metric_info, shortId } from "./utils";
+import { ViewError, ViewLoading, NonIdealState } from "./components/states";
+import { headlineAggregate } from "./metricGroups";
+import { Callout } from "./components/headings";
 
 
 export const origins = {
@@ -94,10 +96,10 @@ export const DefaultMetric = ({ batch, qatools_metrics }) => {
   const { available_metrics = {}, default_metric } = qatools_metrics ?? {};
   if (!default_metric || !batch.valid_outputs) return null;
   const info = metric_info(available_metrics, default_metric);
-  const value = batch.aggregated_metrics?.[`${info.key}_average`];
-  if (value === undefined || value === null) return null;
-  return <Tooltip content={`${info.label ?? info.key}: average over the ${batch.valid_outputs} finished runs`}>
-    <Tag minimal><strong>{format(info.scale * value, { precision: 3 })}{info.suffix}</strong> avg {info.short_label}</Tag>
+  const headline = headlineAggregate(info, batch.aggregated_metrics);
+  if (!headline) return null;
+  return <Tooltip content={`${info.label ?? info.key}: ${headline.sum ? 'total' : 'average'} over the ${batch.valid_outputs} finished runs`}>
+    <Tag minimal><strong>{format(info.scale * headline.value, { precision: 3 })}{info.suffix}</strong> {headline.sum ? '' : 'avg '}{info.short_label}</Tag>
   </Tooltip>;
 };
 
@@ -160,10 +162,9 @@ export const BatchList = ({ project, project_data, branch, scope, hide_ci, onSho
   const picked_batches = picked.map(id => batches.find(b => b.id === id)).filter(Boolean);
 
   if (query.isPending)
-    return <NonIdealState title="Loading batches…" icon={<Spinner/>}/>;
+    return <ViewLoading label="Loading the batches"/>;
   if (query.error)
-    return <NonIdealState icon="error" title="Could not load the batches" description={<code>{errorMessage(query.error)}</code>}
-      action={<Button icon="refresh" text="Retry" onClick={() => query.refetch()}/>}/>;
+    return <ViewError error={query.error} refetch={query.refetch} what="the batches"/>;
   if (batches.length === 0)
     return <NonIdealState
       icon="search"

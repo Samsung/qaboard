@@ -9,7 +9,7 @@ class FakeRedis:
     self.values = {}
   def get(self, key):
     return self.values.get(key)
-  def setex(self, key, ttl, value):
+  def set(self, key, value, ex=None):
     self.values[key] = value
   def scan_iter(self, match):
     import fnmatch
@@ -24,6 +24,7 @@ def redis(monkeypatch):
   fake = FakeRedis()
   monkeypatch.setattr(module, 'redis_client', fake)
   monkeypatch.setattr(module, 'thread_local', type(module.thread_local)())
+  monkeypatch.setattr(module, 'redis_down_until', [0.0])
   return fake
 
 
@@ -84,3 +85,29 @@ def test_cache_clear_forgets_the_results_of_one_function(redis, clock):
   compute(1)
   other(1)
   assert calls == [1, 1] and other_calls == [1]
+
+
+class DownRedis(FakeRedis):
+  def __init__(self):
+    super().__init__()
+    self.calls = 0
+  def get(self, key):
+    import redis as redis_module
+    self.calls += 1
+    raise redis_module.ConnectionError("refused")
+  set = get
+
+
+def test_redis_down_is_not_asked_again_for_a_while(monkeypatch, clock):
+  down = DownRedis()
+  monkeypatch.setattr(module, 'redis_client', down)
+  monkeypatch.setattr(module, 'thread_local', type(module.thread_local)())
+  monkeypatch.setattr(module, 'redis_down_until', [0.0])
+  compute, calls = counted()
+  assert (compute(1), compute(2)) == (2, 4)
+  assert calls == [1, 2]
+  # asked once: the client retries for seconds each time
+  assert down.calls == 1
+  clock[0] += module.REDIS_RETRY_AFTER
+  compute(3)
+  assert down.calls == 2

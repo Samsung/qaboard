@@ -146,8 +146,8 @@ def test_ldap_sign_in_response_is_json(ldap_auth, dummy_app, monkeypatch):
   with dummy_app.test_request_context("/api/v1/user/auth/", method="POST"):
     info = ldap_auth.auth_ldap("alice", "secret")
   assert isinstance(info["picture"], bytes)
-  response = ldap_auth.sign_in_response(info, MagicMock(id=1, status="active"))
+  response = ldap_auth.sign_in_response(info, MagicMock(id=1, public_id=None, status="active"))
   assert json.loads(json.dumps(response)) == {
     "login_success": True, "user_name": "alice", "full_name": "Alice", "email": "alice@example.com", "login_type": "LDAP",
-    "status": "active", "is_admin": False, "user_id": 1,
+    "status": "active", "is_admin": False, "user_id": 1, "user_public_id": None,
   }

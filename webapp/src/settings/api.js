@@ -27,6 +27,21 @@ export const revokeToken = async (queryClient, id) => {
 };
 
 
+// The apps the user allowed to get tokens for them (OAuth, e.g. an MCP client): [{id, client: {name}, scopes, resource, created_at, last_used_at}]
+export const myAppsQuery = queryOptions({
+  queryKey: ['tokens', 'apps'],
+  queryFn: async ({ signal }) => (await http.get('/api/v1/user/apps', { signal })).data?.apps ?? [],
+  staleTime: 30 * 1000,
+});
+
+// its tokens stop working: also refreshes the tokens' lists
+export const revokeApp = async (queryClient, id) => {
+  const { data } = await http.delete(`/api/v1/user/apps/${id}`);
+  queryClient.invalidateQueries({ queryKey: ['tokens'] });
+  queryClient.invalidateQueries({ queryKey: ['audit'] });
+  return data;
+};
+
 // Pages of audit events, newest first. Pages are {events, next_before_id}.
 export const audit_page_size = 50;
 export const userAuditQuery = infiniteQueryOptions({
@@ -38,6 +53,19 @@ export const userAuditQuery = infiniteQueryOptions({
   initialPageParam: undefined,
   getNextPageParam: last_page => last_page.next_before_id ?? undefined,
   staleTime: 30 * 1000,
+});
+
+
+// What the audit log's actions mean (backend/audit_actions.py): {categories: {key: {label, icon}}, actions: {name: {label,
+// category, project}}}. It only changes with the server's version. Older servers don't have it: labels are guessed.
+export const auditRegistryQuery = queryOptions({
+  queryKey: ['audit-registry'],
+  queryFn: async ({ signal }) => {
+    const { data } = await http.get('/api/v1/audit/actions', { signal });
+    return { categories: data?.categories ?? {}, actions: data?.actions ?? {} };
+  },
+  staleTime: 60 * 60 * 1000,
+  retry: 1,
 });
 
 

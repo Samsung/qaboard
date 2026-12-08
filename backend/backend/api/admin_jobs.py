@@ -17,6 +17,7 @@ from ..jobs import params as params_lib
 from ..jobs.cron import next_run, CronError
 from ..jobs.params import ParamsError
 from .auth import admin_required
+from ..public_ids import resolves
 
 
 def body():
@@ -112,9 +113,10 @@ def admin_jobs_projects():
   return jsonify({"total": len(ids), "projects": ids[:200]})
 
 
-@app.route('/api/v1/admin/jobs/<int:job_id>', methods=['GET'])
-@app.route('/api/v1/admin/jobs/<int:job_id>/', methods=['GET'])
+@app.route('/api/v1/admin/jobs/<ref:job_id>', methods=['GET'])
+@app.route('/api/v1/admin/jobs/<ref:job_id>/', methods=['GET'])
 @admin_required
+@resolves(Job, 'job_id')
 def admin_job(job_id):
   job, error = get_job_or_404(job_id)
   if error:
@@ -122,9 +124,10 @@ def admin_job(job_id):
   return jsonify({**queue.serialize_job(job, with_log=True), "workers": queue.workers()})
 
 
-@app.route('/api/v1/admin/jobs/<int:job_id>/cancel', methods=['POST'])
-@app.route('/api/v1/admin/jobs/<int:job_id>/cancel/', methods=['POST'])
+@app.route('/api/v1/admin/jobs/<ref:job_id>/cancel', methods=['POST'])
+@app.route('/api/v1/admin/jobs/<ref:job_id>/cancel/', methods=['POST'])
 @admin_required
+@resolves(Job, 'job_id')
 def admin_cancel_job(job_id):
   """`force: true`: don't wait for the worker of a running job, e.g. it's stuck reading a storage that doesn't answer"""
   job, error = get_job_or_404(job_id)
@@ -139,9 +142,10 @@ def admin_cancel_job(job_id):
   return jsonify(queue.serialize_job(job, with_log=True))
 
 
-@app.route('/api/v1/admin/jobs/<int:job_id>/retry', methods=['POST'])
-@app.route('/api/v1/admin/jobs/<int:job_id>/retry/', methods=['POST'])
+@app.route('/api/v1/admin/jobs/<ref:job_id>/retry', methods=['POST'])
+@app.route('/api/v1/admin/jobs/<ref:job_id>/retry/', methods=['POST'])
 @admin_required
+@resolves(Job, 'job_id')
 def admin_retry_job(job_id):
   """The same job again, e.g. after fixing permissions. `dry_run: false` runs a dry run for real."""
   job, error = get_job_or_404(job_id)
@@ -170,9 +174,10 @@ def errors_query(job_id):
   return query
 
 
-@app.route('/api/v1/admin/jobs/<int:job_id>/errors', methods=['GET'])
-@app.route('/api/v1/admin/jobs/<int:job_id>/errors/', methods=['GET'])
+@app.route('/api/v1/admin/jobs/<ref:job_id>/errors', methods=['GET'])
+@app.route('/api/v1/admin/jobs/<ref:job_id>/errors/', methods=['GET'])
 @admin_required
+@resolves(Job, 'job_id')
 def admin_job_errors(job_id):
   """The errors, with their counts by kind, by owner and by project, to see what to fix first"""
   job, error = get_job_or_404(job_id)
@@ -195,8 +200,9 @@ def admin_job_errors(job_id):
   })
 
 
-@app.route('/api/v1/admin/jobs/<int:job_id>/errors.csv', methods=['GET'])
+@app.route('/api/v1/admin/jobs/<ref:job_id>/errors.csv', methods=['GET'])
 @admin_required
+@resolves(Job, 'job_id')
 def admin_job_errors_csv(job_id):
   job, error = get_job_or_404(job_id)
   if error:
@@ -218,7 +224,7 @@ def admin_job_errors_csv(job_id):
       buffer.seek(0)
       buffer.truncate()
     yield buffer.getvalue()
-  return Response(stream_with_context(rows()), mimetype='text/csv', headers={"Content-Disposition": f'attachment; filename="job-{job_id}-errors.csv"'})
+  return Response(stream_with_context(rows()), mimetype='text/csv', headers={"Content-Disposition": f'attachment; filename="job-{job.public_id or job_id}-errors.csv"'})
 
 
 # --- schedules ---

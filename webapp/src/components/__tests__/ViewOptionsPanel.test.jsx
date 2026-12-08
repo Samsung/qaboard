@@ -1,8 +1,9 @@
 // The view options of the commit page: the dynamic options shared by the output cards, and the panel docked on the right
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
+import { renderWithProviders as render } from '../../test-utils';
 
 import ViewOptionsPanel from '../ViewOptionsPanel';
-import { useSidePanelExpanded } from '../SidePanel';
+import { rail_width, useSidePanelExpanded } from '../SidePanel';
 import { configureOption } from '../../utils/dynamicOptions';
 
 // The panel starts collapsed on narrow screens like jsdom's: most tests look at its content
@@ -131,6 +132,20 @@ test('the sorting shows the default, e.g. the main metric, before users choose',
 });
 
 
+test('runs can be sorted by how much a metric changed vs their reference run, largest change first', () => {
+  panel({}, {
+    sort_by: 'change:psnr',
+    sort_order: undefined,
+    new_batch: { used_metrics: new Set(['psnr', 'time']), metrics_with_refs: new Set(['psnr']) },
+    available_metrics: { psnr: { key: 'psnr', label: 'PSNR' }, time: { key: 'time', label: 'Time' } },
+  });
+  expect(screen.getByRole('combobox', { name: 'Sort runs by' })).toHaveValue('change:psnr');
+  // only the metrics the reference runs have
+  expect(screen.getByRole('option', { name: 'Change of PSNR' })).toBeInTheDocument();
+  expect(screen.queryByRole('option', { name: 'Change of Time' })).toBeNull();
+  expect(screen.getByRole('combobox', { name: 'Sort order' })).toHaveDisplayValue('Largest change first');
+});
+
 test('runs can be sorted by batch when they come from several, names A to Z by default', () => {
   const outputs = { 1: { data: { batch: 'night' } }, 2: { data: { batch: 'day' } } };
   const { unmount } = panel({}, { sort_by: undefined, sort_order: undefined, default_sort_by: 'data.batch', new_batch: { used_metrics: [], outputs } });
@@ -165,7 +180,7 @@ describe('the docked panel', () => {
     resize(1440);
     panel({});
     expect(screen.getByRole('button', { name: 'Show the view options' })).toBeInTheDocument();
-    expect(space()).toBe('40px');
+    expect(space()).toBe(`${rail_width}px`);
   });
 
   test('o shows or hides it, unless typing', () => {
@@ -193,7 +208,7 @@ describe('the docked panel', () => {
     // a dot on the sections that differ from the defaults
     expect(screen.getByTestId('changed-dynamic_options')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sort runs: Run id, newest first (changed)' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Visualizations: 1 of 1 shown' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Visuals (Visualizations): 1 of 1 shown' })).toBeInTheDocument();
     expect(screen.queryByTestId('changed-visualizations')).not.toBeInTheDocument();
     fireEvent.click(files);
     const section = screen.getByRole('button', { name: 'Files to show' });
@@ -247,7 +262,7 @@ describe('the docked panel', () => {
   test('covers narrow content areas instead of narrowing them, and Esc closes it then', () => {
     resize(1100);
     panel({});
-    expect(space()).toBe('40px');
+    expect(space()).toBe(`${rail_width}px`);
     fireEvent.keyDown(document.body, { key: 'Escape' });
     expect(screen.getByRole('button', { name: 'Show the view options' })).toBeInTheDocument();
   });
@@ -310,7 +325,64 @@ test("when runs ask for their own view, a switch turns it off, and visualization
   expect(screen.queryByText('1 run')).not.toBeInTheDocument();
 });
 
+test("what the app shows by itself for runs started from code is listed first, so that people can hide it", () => {
+  const onToggleShow = vi.fn(() => () => {});
+  const outputs = { 1: { id: 1, data: { sdk: {} } } };
+  const props = { new_batch: { used_metrics: [], outputs }, dynamic_options: {}, onToggleShow, automatic_views: ['Logged series', 'Logged media'] };
+  const { unmount } = panel({}, props);
+  const switches = screen.getAllByRole('checkbox').map(element => element.closest('label').textContent);
+  expect(switches.slice(0, 3)).toEqual(['Logged serieslogged', 'Logged medialogged', 'Out']);
+  expect(screen.getByRole('checkbox', { name: /Logged series/ })).toBeChecked();
+  expect(screen.getByText('3 of 3 shown')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('checkbox', { name: /Logged series/ }));
+  expect(onToggleShow).toHaveBeenCalledWith('Logged series');
+  unmount();
+
+  panel({ show: { 'Logged series': false } }, props);
+  expect(screen.getByRole('checkbox', { name: /Logged series/ })).not.toBeChecked();
+  expect(screen.getByText('2 of 3 shown')).toBeInTheDocument();
+});
+
 test("without runs that ask for their own view, there is no switch for it", () => {
   panel({}, { new_batch: { used_metrics: [], outputs: { 1: { id: 1, configurations: ['base', { roi: [{ x: 0, y: 0, w: 1, h: 1 }] }] } } } });
   expect(screen.queryByText(/Each test's own view/)).not.toBeInTheDocument();
+});
+
+describe('adding a visualization', () => {
+  const runs = { 1: { id: 1, output_dir_url: '/s/out/1' }, 2: { id: 2, output_dir_url: '/s/out/2' } };
+  const new_batch = { used_metrics: [], outputs: runs, filtered: { outputs: ['1', '2'] } };
+  const with_files = (props = {}) => {
+    const onUpdateControls = vi.fn();
+    const result = panel({}, { new_batch, onUpdateControls, ...props });
+    act(() => {
+      result.queryClient.setQueryData(['manifest', '/s/out/1/manifest.outputs.json'], { '000/depth.png': {}, '001/depth.png': {}, 'log.txt': {} });
+      result.queryClient.setQueryData(['manifest', '/s/out/2/manifest.outputs.json'], { '000/depth.png': {} });
+    });
+    return onUpdateControls;
+  };
+
+  test('typed: previews what the path shows in the runs, then adds it', async () => {
+    const onUpdateControls = with_files();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Path of the files to show' }), { target: { value: ':frame/depth.png' } });
+    expect(await screen.findByText(/Shows 2 files in 2 of the 2 runs checked/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(onUpdateControls).toHaveBeenCalledWith({ added: [{ name: 'Depth', path: ':frame/depth.png', added: true }] });
+  });
+
+  test('suggested from the runs files', async () => {
+    const onUpdateControls = with_files();
+    fireEvent.click(await screen.findByRole('button', { name: 'Add :frame/depth.png' }));
+    expect(onUpdateControls).toHaveBeenCalledWith({ added: [{ name: 'Depth', path: ':frame/depth.png', added: true }] });
+  });
+
+  test('added ones can be removed, and copied for qaboard.yaml', () => {
+    const added = [{ name: 'Depth', path: ':frame/depth.png', added: true }];
+    const onUpdateControls = with_files({
+      controls: { show: {}, dynamic_options: {}, dynamic_options_sync: {}, added },
+      visualizations: [{ name: 'Out', path: ':frame/out.png' }, ...added],
+    });
+    expect(screen.getByRole('button', { name: 'Copy for qaboard.yaml' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Depth' }));
+    expect(onUpdateControls).toHaveBeenCalledWith({ added: undefined });
+  });
 });

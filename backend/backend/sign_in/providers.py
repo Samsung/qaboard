@@ -3,13 +3,17 @@ The ways to sign in. The environment defines some (read-only in the admin panel)
 - `local`: QA-Board accounts with a password, always there (break-glass admins)
 - `ldap` or `saml`: from QABOARD_LOGIN_TYPE and their QABOARD_LDAP_*/QABOARD_SAML_* variables
 - `sso`: OpenID Connect from QABOARD_OIDC_ISSUER (empty: no SSO)
+- `google`, `microsoft`, `github`, `gitlab`: from QABOARD_<NAME>_CLIENT_ID (backend/sign_in/presets.py)
 Admins add more OIDC providers in the admin panel (models AuthProvider).
 """
+import logging
 import os
 from dataclasses import dataclass, field
 from typing import Optional, List
 
 from ..settings import login_type, env_list
+
+logger = logging.getLogger(__name__)
 
 
 ENV_OIDC_ID = 'sso'
@@ -24,7 +28,7 @@ DEFAULT_CLAIMS = {
 @dataclass
 class Provider:
   id: str
-  type: str  # local, ldap, saml, oidc
+  type: str  # local, ldap, saml, oidc (GitHub's OAuth too: config.preset, backend/sign_in/presets.py)
   name: str
   source: str = 'env'  # env, database
   enabled: bool = True
@@ -58,10 +62,15 @@ class Provider:
       return f'/api/v1/auth/oidc/{self.id}/start{query}'
     return ''
 
+  @property
+  def preset(self) -> Optional[str]:
+    """google, microsoft, github, gitlab: the sign-in page shows their logo"""
+    return self.config.get('preset') if self.type == 'oidc' else None
+
   def public(self, next_url: Optional[str] = None) -> dict:
     """What the sign-in page needs"""
     return {"id": self.id, "type": self.type, "kind": self.kind, "name": self.name, "recommended": self.recommended,
-            "start_url": self.start_url(next_url) or None}
+            "start_url": self.start_url(next_url) or None, "preset": self.preset}
 
   def describe(self) -> dict:
     """What the admin panel shows: never the secret"""
@@ -99,6 +108,8 @@ def env_providers() -> List[Provider]:
   oidc = env_oidc()
   if oidc:
     providers.append(oidc)
+  from .presets import env_providers as env_presets
+  providers.extend(env_presets())
   if login_type() == 'LDAP':
     providers.append(Provider(id='ldap', type='ldap', name="Directory account (LDAP)", position=0))
   if login_type() == 'SAML':
@@ -114,11 +125,14 @@ def database_providers() -> List[Provider]:
   except Exception as e:
     from backend import db_session
     db_session.rollback()
-    print(f"[sign-in] WARNING: could not read the providers: {type(e).__name__}")
+    logger.warning("Could not read the sign-in providers: %s", type(e).__name__)
     return []
   return [Provider(id=r.id, type=r.type, name=r.name or r.id, source='database', enabled=r.enabled, position=r.position,
                    recommended=bool((r.config or {}).get('recommended')), config=r.config or {}, secret_encrypted=r.secret_encrypted)
           for r in rows]
+
+
+_warned_shadowed: set = set()
 
 
 def all_providers() -> List[Provider]:
@@ -126,8 +140,14 @@ def all_providers() -> List[Provider]:
   from ..settings import setting
   env = env_providers()
   taken = {p.id for p in env}
+  database = database_providers()
+  shadowed = sorted(p.id for p in database if p.id in taken and p.id not in _warned_shadowed)
+  if shadowed:
+    _warned_shadowed.update(shadowed)
+    # the environment's wins: its users' identities are now the environment's provider's
+    logger.warning("The environment sets the sign-in methods %s, also added in Admin → Sign-in: the environment's are used", ', '.join(shadowed))
   # by default, recommended ones first (the sign-in page put them first before the order could be set)
-  found = sorted(env + [p for p in database_providers() if p.id not in taken], key=lambda p: (not p.recommended, p.position, p.id))
+  found = sorted(env + [p for p in database if p.id not in taken], key=lambda p: (not p.recommended, p.position, p.id))
   try:
     order = setting('auth.provider_order') or []
   except Exception:

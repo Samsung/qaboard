@@ -10,14 +10,14 @@ import styled from "styled-components";
 import { DateTime } from "luxon";
 
 import { http } from "../api/http";
-import { matchRoutes } from "../router";
-import { app_paths, project_routes } from "../route_paths";
+import { current_project } from "../route_paths";
 import { useProjectData, useProjects, useSiteConfig, useUser } from "../hooks";
 import { has_runs_page } from "../runs/state";
 import { usePrefsStore } from "../stores/prefs";
 import { useIsDark } from "../theme";
 import { is_typing, useHelpSheet } from "../components/HelpSheet";
 import { useReleaseNotes } from "../releaseNotes/ReleaseNotes";
+import { useFeedback } from "../feedback/Feedback";
 import { useSignOut } from "../components/authentication/Auth";
 import { requestLogin } from "../components/authentication/login";
 import { ProjectAvatar } from "../components/avatars";
@@ -137,14 +137,8 @@ const useDebounced = (value, delay) => {
   return debounced;
 };
 
-// The project whose page we're on, if any (the app's own pages are matched first, like in App.jsx)
-const app_routes = Object.values(app_paths).map(path => ({ path, exact: true }));
-export const current_project = pathname => {
-  if (pathname === '/' || matchRoutes(app_routes, pathname)) return null;
-  const id = matchRoutes(project_routes, pathname)?.match.params.project_id;
-  if (!id) return null;
-  try { return decodeURIComponent(id) } catch { return id }
-};
+// The project whose page we're on, if any (route_paths.js)
+export { current_project };
 
 
 // ---------------------------------------------------------------- the palette
@@ -176,6 +170,7 @@ const PaletteContent = ({ onClose, typing }) => {
   const favorites = usePrefsStore(state => state.favorites);
   const { open: openReleaseNotes } = useReleaseNotes();
   const { open: openHelp } = useHelpSheet();
+  const { open: openFeedback } = useFeedback();
   const signOut = useSignOut();
 
   const [query, setQuery] = useState(typing.take);
@@ -238,6 +233,7 @@ const PaletteContent = ({ onClose, typing }) => {
     if (item.action === 'whats-new') openReleaseNotes('command-palette');
     if (item.action === 'theme') setTheme(is_dark ? 'light' : 'dark');
     if (item.action === 'cheat-sheet') openHelp();
+    if (item.action === 'feedback') openFeedback('command-palette');
     if (item.action === 'sign-out') signOut();
     if (item.action === 'sign-in') requestLogin();
   };
@@ -450,7 +446,8 @@ export const PaletteButton = ({ dark = false, compact = false, fill = false, cla
       size="small"
       icon="search"
       onClick={() => open('button')}
-      aria-label="Search"
+      // contains the visible text, for people who name what they see (WCAG 2.5.3); only the icon when compact
+      aria-label={compact ? 'Search' : `Search ${shortcut_label}`}
       fill={fill && !compact}
       alignText={fill ? 'left' : undefined}
       aria-keyshortcuts={is_mac ? 'Meta+K /' : 'Control+K /'}

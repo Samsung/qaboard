@@ -8,7 +8,7 @@ What admins (and users, for what they own) do with what scans found, and with ex
 They run in the worker's interactive lane: people wait for them.
 """
 import json
-import datetime
+from backend import clock
 from pathlib import Path
 
 from ..database import db_session
@@ -16,7 +16,8 @@ from ..models import Export, Output, TestInput, StorageScanEntry, Batch
 from ..storage import check_storage_path
 from ..fs_utils import rmtree, rm_empty_parents
 from qaboard.attempts import split as split_attempt, latest_attempt
-from .. import storage_usage, accounts
+from .. import input_scopes, locations, storage_usage, accounts
+from ..input_catalog import record_run_in_savepoint
 from . import params as p
 from .common import quiet
 from .report import Reporter, utcnow
@@ -105,12 +106,16 @@ class DeletePaths:
 class DeleteExports:
   INTERACTIVE = True
   CONCURRENT = True
-  PARAMS = ('export_ids', 'requested_by', 'description')
+  # updated_at: {id: ISO date}, the latest export into each when asked. Someone may have exported into it since.
+  PARAMS = ('export_ids', 'requested_by', 'description', 'updated_at')
 
   @staticmethod
   def validate(params):
     p.known_keys(params, DeleteExports.PARAMS)
-    return {"export_ids": ids_or_paths(params, 'export_ids', int), "requested_by": params.get('requested_by'), "description": params.get('description')}
+    if not isinstance(params.get('updated_at') or {}, dict):
+      raise p.ParamsError("`updated_at` must map exports' ids to dates")
+    return {"export_ids": ids_or_paths(params, 'export_ids', int), "requested_by": params.get('requested_by'), "description": params.get('description'),
+            "updated_at": params.get('updated_at') or {}}
 
   @staticmethod
   def describe(params):
@@ -126,6 +131,11 @@ class DeleteExports:
       if export is None or export.deleted_at:
         continue
       path = Path(export.path)
+      asked = params['updated_at'].get(str(export_id))
+      if asked and export.updated_at.isoformat() != asked:
+        report.error('other', f"Someone exported into {path} since you asked to delete it: it's kept. Delete it again if you still want to.", path=path)
+        report.add(exports_failed=1)
+        continue
       try:
         check_storage_path(path)
         with quiet():
@@ -174,10 +184,12 @@ class ImportRuns:
       if entry is None or entry.kind != 'untracked_run' or entry.action:
         continue
       batch_id = (entry.ref or {}).get('batch_id')
-      if not batch_id or db_session.get(Batch, batch_id) is None:
+      batch = db_session.get(Batch, batch_id) if batch_id else None
+      if batch is None:
         report.error('other', f"{path} isn't in a batch's folder: QA-Board can't know its commit", path=path)
         continue
-      if Output.query.filter(Output.output_dir_override == path).first():
+      # runs in a storage location store its URL (backend/locations.py)
+      if Output.query.filter(Output.output_dir_override.in_([path, locations.location_of(path)])).first():
         entry.action = 'imported'
         continue
       # What `qa` couldn't remove of a run that was done again (qaboard/attempts.py): its row has the latest attempt
@@ -193,9 +205,13 @@ class ImportRuns:
       metrics = read_json(Path(path) / 'metrics.json') or {}
       size = sum(f.get('st_size', 0) for f in manifest.values() if isinstance(f, dict)) if isinstance(manifest, dict) else entry.bytes
       database = str(run_info.get('database') or '/')
-      test_input = TestInput.query.filter(TestInput.database == database, TestInput.path == str(run_info['input_path'])).one_or_none()
+      project_id = getattr(getattr(batch, 'ci_commit', None), 'project_id', None)
+      scope = input_scopes.scope_of(project_id, database) if project_id else input_scopes.SERVER
+      if scope:
+        input_scopes.ensure_scoped_uniqueness(db_session)
+      test_input = TestInput.query.filter(TestInput.scope == scope, TestInput.database == database, TestInput.path == str(run_info['input_path'])).one_or_none()
       if test_input is None:
-        test_input = TestInput(database, run_info['input_path'])
+        test_input = TestInput(database, run_info['input_path'], scope=scope)
         db_session.add(test_input)
       output = Output(
         batch_id=batch_id, test_input=test_input, platform=run_info.get('platform') or 'linux',
@@ -204,9 +220,13 @@ class ImportRuns:
         is_failed=bool(metrics.get('is_failed')) if isinstance(metrics, dict) else False,
         metrics={k: v for k, v in metrics.items() if v == v} if isinstance(metrics, dict) else {},
         data={"storage": size or entry.bytes, "user": accounts.resolve(entry.owner), "imported": {"at": utcnow().isoformat() + 'Z', "by": params.get('requested_by'), "scan_id": params['scan_id']}},
-        created_date=entry.newest_mtime or datetime.datetime.utcnow(),
+        created_date=entry.newest_mtime or clock.utcnow(),
       )
       db_session.add(output)
+      # the project's Inputs tab lists the input, like for runs `qa` sends (api/outputs.py): never fails the import
+      if project_id:
+        db_session.flush() # a new input gets its id
+        record_run_in_savepoint(db_session, test_input.id, project_id, new_output=True, now=output.created_date)
       entry.action = 'imported'
       db_session.commit()
       batch_ids.add(batch_id)

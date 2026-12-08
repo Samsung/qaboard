@@ -12,8 +12,9 @@ from ..access.grants import changed
 from ..access.grants import AccessError, clean_path
 from .. import service_accounts as accounts
 from .. import tokens as tokens_lib
-from .auth import authenticated, session_required
+from .auth import authenticated, session_required, hidden_refusal
 from .tokens import token_request
+from ..public_ids import resolves
 
 
 def error(message: str, status: int = 400, **extra):
@@ -49,6 +50,9 @@ def managed_account(account_id):
   # deleted accounts are disabled
   if user is None or user.status == 'disabled':
     return None, error("This service account doesn't exist.", 404)
+  # accounts are found by their sequential id: who can't see their project is answered like for ids that don't exist
+  if user.owner_type == 'project' and (hidden := hidden_refusal(user.owner_id, error("This service account doesn't exist.", 404))):
+    return None, hidden
   forbidden = may_manage(user.owner_type, user.owner_id)
   if forbidden:
     return None, forbidden
@@ -94,9 +98,10 @@ def create_service_account():
   return jsonify(accounts.serialize(user, with_tokens=True)), 201
 
 
-@app.route('/api/v1/service-accounts/<int:account_id>', methods=['GET'])
-@app.route('/api/v1/service-accounts/<int:account_id>/', methods=['GET'])
+@app.route('/api/v1/service-accounts/<ref:account_id>', methods=['GET'])
+@app.route('/api/v1/service-accounts/<ref:account_id>/', methods=['GET'])
 @authenticated
+@resolves(User, 'account_id')
 def get_service_account(account_id):
   user, response = managed_account(account_id)
   if response:
@@ -104,9 +109,10 @@ def get_service_account(account_id):
   return jsonify(accounts.serialize(user, with_tokens=True))
 
 
-@app.route('/api/v1/service-accounts/<int:account_id>', methods=['POST'])
-@app.route('/api/v1/service-accounts/<int:account_id>/', methods=['POST'])
+@app.route('/api/v1/service-accounts/<ref:account_id>', methods=['POST'])
+@app.route('/api/v1/service-accounts/<ref:account_id>/', methods=['POST'])
 @session_required
+@resolves(User, 'account_id')
 def update_service_account(account_id):
   """{role}: null removes the role of an instance's service account"""
   user, response = managed_account(account_id)
@@ -125,9 +131,10 @@ def update_service_account(account_id):
   return jsonify(accounts.serialize(user, with_tokens=True))
 
 
-@app.route('/api/v1/service-accounts/<int:account_id>', methods=['DELETE'])
-@app.route('/api/v1/service-accounts/<int:account_id>/', methods=['DELETE'])
+@app.route('/api/v1/service-accounts/<ref:account_id>', methods=['DELETE'])
+@app.route('/api/v1/service-accounts/<ref:account_id>/', methods=['DELETE'])
 @session_required
+@resolves(User, 'account_id')
 def delete_service_account(account_id):
   user, response = managed_account(account_id)
   if response:
@@ -138,9 +145,10 @@ def delete_service_account(account_id):
   return jsonify({"status": "OK"})
 
 
-@app.route('/api/v1/service-accounts/<int:account_id>/tokens', methods=['POST'])
-@app.route('/api/v1/service-accounts/<int:account_id>/tokens/', methods=['POST'])
+@app.route('/api/v1/service-accounts/<ref:account_id>/tokens', methods=['POST'])
+@app.route('/api/v1/service-accounts/<ref:account_id>/tokens/', methods=['POST'])
 @session_required
+@resolves(User, 'account_id')
 def create_service_account_token(account_id):
   """Like POST /api/v1/user/tokens. A project's service account's tokens are restricted to the project."""
   user, response = managed_account(account_id)
@@ -150,17 +158,21 @@ def create_service_account_token(account_id):
   project_id = accounts.project_of(user)
   if project_id:
     body = {**body, "projects": [project_id]}
-  fields, response = token_request(body, list(accounts.SCOPES))
+  fields, response = token_request(body, list(accounts.TOKEN_SCOPES))
   if response:
     return response
+  if 'agent' in fields['scopes'] and len(fields['scopes']) > 1:
+    return error("An agent's token has the \"agent\" scope alone: it runs the batches people start, and reads nothing.", 400)
   token, secret = tokens_lib.mint(user, **fields, kind='service', created_by=g.actor.user)
   db_session.commit()
   return jsonify({**tokens_lib.serialize(token), "token": secret}), 201
 
 
-@app.route('/api/v1/service-accounts/<int:account_id>/tokens/<int:token_id>', methods=['DELETE'])
-@app.route('/api/v1/service-accounts/<int:account_id>/tokens/<int:token_id>/', methods=['DELETE'])
+@app.route('/api/v1/service-accounts/<ref:account_id>/tokens/<ref:token_id>', methods=['DELETE'])
+@app.route('/api/v1/service-accounts/<ref:account_id>/tokens/<ref:token_id>/', methods=['DELETE'])
 @session_required
+@resolves(User, 'account_id')
+@resolves(Token, 'token_id')
 def revoke_service_account_token(account_id, token_id):
   user, response = managed_account(account_id)
   if response:

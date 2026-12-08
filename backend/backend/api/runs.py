@@ -135,6 +135,8 @@ def serialize_run(output):
     **output.to_dict(),
     'batch': {
       'id': batch.id,
+      # api.hide_integer_ids puts it in `id` (backend/integer_ids.py)
+      'public_id': batch.public_id,
       'label': batch.label,
       'experiment': experiment_of(batch.label),
       'origin': batch.origin,

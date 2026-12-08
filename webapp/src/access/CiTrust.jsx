@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  Button, Callout, Classes, Dialog, DialogBody, DialogFooter, FormGroup, HTMLSelect, HTMLTable, InputGroup, Intent, Tag,
+  Button, Classes, Dialog, DialogBody, DialogFooter, FormGroup, HTMLSelect, HTMLTable, InputGroup, Intent, Tag,
 } from "@blueprintjs/core";
 
 import { errorMessage } from "../api/http";
@@ -12,7 +12,8 @@ import { toaster } from "../toaster";
 import { useSiteConfig } from "../hooks";
 import { Time } from "../settings/format";
 import { Snippet } from "../settings/CreateTokenDialog";
-import { addCiTrust, removeCiTrust } from "./serviceAccounts";
+import { addCiTrust, removeCiTrust } from "./serviceAccountsApi";
+import { Callout, Heading } from "../components/headings";
 
 
 const GITLAB_COM = 'https://gitlab.com';
@@ -44,11 +45,13 @@ export const ciName = policy => {
 export const ciSnippet = (policy, account) => {
   if (policy.provider === 'github') return {
     title: 'In the workflow, or the job, that runs qa',
+    language: 'yaml',
     code: `permissions:\n  id-token: write  # qa exchanges the job's ID token for a QA-Board token\n  contents: read`,
     hint: <>If several service accounts trust this job, choose this one in the job's <code>env</code>: <code>QABOARD_SERVICE_ACCOUNT: {account.user_name}</code>.</>,
   };
   if (policy.provider === 'gitlab') return {
     title: 'In the .gitlab-ci.yml job that runs qa',
+    language: 'yaml',
     code: `qaboard:\n  id_tokens:\n    QABOARD_ID_TOKEN:\n      aud: ${policy.audience}`,
     hint: <>If several service accounts trust this job, choose this one with a <code>QABOARD_SERVICE_ACCOUNT: {account.user_name}</code> variable.</>,
   };
@@ -157,7 +160,7 @@ export const CiTrust = ({ account }) => {
   return <section aria-label="Trusted CI jobs" style={{ marginTop: 24 }}>
     <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, marginBottom: 8 }}>
       <div>
-        <h5 className={Classes.HEADING} style={{ margin: '0 0 4px' }}>Trusted CI jobs</h5>
+        <Heading look={5} level={3} style={{ margin: '0 0 4px' }}>Trusted CI jobs</Heading>
         <p className={Classes.TEXT_MUTED} style={{ margin: 0 }}>
           GitHub Actions or GitLab CI jobs that act as {account.user_name} without a stored secret: <code>qa</code> exchanges
           their ID token for a token that works {hours} hours.
@@ -198,7 +201,7 @@ export const CiTrust = ({ account }) => {
     {snippets.map(policy => {
       const snippet = ciSnippet(policy, account);
       return <div key={`${policy.provider} ${policy.audience}`} style={{ marginTop: 12 }}>
-        <Snippet what="the CI configuration" title={snippet.title} code={snippet.code}/>
+        <Snippet what="the CI configuration" title={snippet.title} code={snippet.code} language={snippet.language ?? 'shell'}/>
         {snippet.hint && <p className={Classes.TEXT_MUTED} style={{ fontSize: 12, marginTop: -6 }}>{snippet.hint}</p>}
       </div>;
     })}

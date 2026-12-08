@@ -53,7 +53,7 @@ const training = ({ lr, seed = 0, steps = 2000, logged = steps, quality = 0, div
   return series;
 };
 
-const last = values => values.filter(Number.isFinite).at(-1);
+const last = values => values.findLast(value => Number.isFinite(value));
 const metrics_of = series => {
   const finite = series['val/loss'].value.filter(Number.isFinite);
   return {

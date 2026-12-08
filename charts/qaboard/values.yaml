@@ -1,4 +1,4 @@
-# Default values for QA-Board. To try it on your laptop: quickstart.yaml. A site's values: deployments/sirc/values.yaml
+# Default values for QA-Board. To try it on your laptop: quickstart.yaml. A site's values: in its site directory, like deployments/example/values.yaml
 # Docs: website/docs/backend-admin/kubernetes.mdx (https://samsung.github.io/qaboard/docs/backend-admin/kubernetes)
 
 image:
@@ -27,16 +27,34 @@ config:
   # Where the backend may write, delete or run code. The chart sets it to results.mountPath: set it when you mount
   # other storage (extraVolumeMounts), separated by ":"
   # QABOARD_STORAGE_ROOTS: /mnt/qaboard:/algo
+  # Where admins can add data folders, the datasets QA-Board only reads (Admin > Storage > Data folders). Separated by ":"
+  # QABOARD_DATA_ROOTS: /mnt/nas
   # The runs' HTML and SVG files can't act as whoever opens them (website/docs/viewers.mdx). The proxy reads it too
   # QABOARD_SANDBOX_HTML: "true"
+  # Opened in a tab, they show in QA-Board's file page, in a frame that says who uploaded them (proxy only)
+  # QABOARD_FRAME_HTML: "true"
+  # Behind the ingress: the proxy and the backend see users' addresses, for the audit log and the limits per client
+  # QABOARD_TRUSTED_PROXY_HOPS: "1"
+  # Limits per client on runs' files and images, off unless set (website/docs/backend-admin/deployment.mdx#limits-per-client).
+  # For servers open to people outside a trusted team, e.g.:
+  # QABOARD_FILES_REQUESTS_PER_SECOND: "20"  # with bursts of QABOARD_FILES_REQUESTS_BURST (default: 10 s worth)
+  # QABOARD_FILES_CONNECTIONS: "8"           # downloads at once
+  # QABOARD_FILES_BYTES_PER_SECOND: 2m       # per download...
+  # QABOARD_FILES_THROTTLE_AFTER: 20m        # ...after its first bytes
   # Emails when the batches users start end (website/docs/start-server.mdx#emails). A QABOARD_SMTP_PASSWORD goes in the secret
   # QABOARD_SMTP_HOST: smtp.example.com
   # QABOARD_EMAIL_FROM: QA-Board <qaboard-noreply@example.com>
   # QABOARD_EMAIL_DOMAIN: example.com
   # QABOARD_URL: https://qaboard.example.com
+  # The backend's logs (website/docs/backend-admin/logs.mdx): one JSON object per line for log collectors, more details
+  # QABOARD_LOG_FORMAT: json
+  # QABOARD_LOG_LEVEL: DEBUG
   # Single sign-on with OpenID Connect (website/docs/backend-admin/sign-in.mdx). QABOARD_OIDC_CLIENT_SECRET goes in the secret
   # QABOARD_OIDC_ISSUER: https://keycloak.example.com/realms/company
   # QABOARD_OIDC_CLIENT_ID: qaboard
+  # Google, Microsoft, GitHub, GitLab: QABOARD_<NAME>_CLIENT_ID here, QABOARD_<NAME>_CLIENT_SECRET in the secret
+  # QABOARD_GITHUB_CLIENT_ID: Ov23li...
+  # QABOARD_GITHUB_ALLOWED_ORGANIZATIONS: my-company
 
 # The storage where runs save their results (outputs and artifacts), shared by the `qa` CLI and the server.
 # Runs tell the server the path of their results: everything must see the storage at the same absolute path,
@@ -49,6 +67,10 @@ config:
 results:
   enabled: false
   mountPath: /mnt/qaboard
+  # Also save there, under <mountPath>/<project>/-/, the files of runs that don't mount the storage: they send them
+  # over HTTP (projects without `storage` in qaboard.yaml, or `storage: upload`), always with a token. false: the
+  # server refuses them. See https://samsung.github.io/qaboard/docs/backend-admin/uploads
+  uploads: true
   # Set one of existingClaim, nfs or hostPath. Else the chart creates a PersistentVolumeClaim.
   # An existing PersistentVolumeClaim, e.g. on a storage class for NFS, EFS, Filestore or Azure Files
   existingClaim: ""
@@ -91,7 +113,9 @@ demoData:
 secret:
   # Recommended: create the secret yourself (e.g. with sealed-secrets/external-secrets) and reference it
   existingSecret: ""
-  # Or let the chart create it (a random SECRET_KEY and QABOARD_ENCRYPTION_KEY are generated once and kept across upgrades)
+  # Or let the chart create it (a random SECRET_KEY, QABOARD_ENCRYPTION_KEY and QABOARD_IMAGE_SERVER_SECRET are
+  # generated once and kept across upgrades). QABOARD_IMAGE_SERVER_SECRET lets cantaloupe show the images runs keep in
+  # their project's bucket: add it to an existingSecret too (e.g. `openssl rand -hex 32`), else only the storage's show
   values: {}
 
 database:
@@ -147,6 +171,7 @@ backend:
   env: []
   # Other storage where users save outputs, besides `results`: e.g. NFS volumes, or hostPath (when nodes mount NFS
   # with autofs). Add them to config.QABOARD_STORAGE_ROOTS, and mount them in the proxy and cantaloupe too.
+  # The migrations Job mounts them too (e.g. for a QABOARD_GIT_HOSTS file).
   extraVolumes: []
   #  - name: algo
   #    nfs: {server: nas.example.com, path: /algo}
@@ -158,6 +183,11 @@ backend:
   nodeSelector: {}
   tolerations: []
   affinity: {}
+  # Only the proxy reaches the backend's uwsgi port (3000): nginx tells the backend there that it checked an upload's
+  # token, and the client's address, so pods that run projects' code (runners.kubernetes) must not reach it. Its
+  # HTTP port (3001: health checks) stays open. Takes effect when the cluster's network plugin enforces NetworkPolicies.
+  networkPolicy:
+    enabled: true
   podDisruptionBudget:
     minAvailable: 1
   autoscaling:
@@ -189,9 +219,10 @@ proxy:
   #    server { ... }
   # e.g. to serve other storage under /s/: nginx serves /s/<path> from /var/qaboard/<path>
   extraVolumes: []
-  # Only the users allowed by QABOARD_LOGIN_RESTRICTED_YAML can read the files of restricted projects and folders under /s/.
-  # nginx asks the backend before serving each file.
-  restrictFiles: false
+  # Only who can see a project reads its files under /s/ and its images under /iiif/ (private projects,
+  # QABOARD_LOGIN_RESTRICTED_YAML). nginx asks the backend before serving each file, and once a minute per image.
+  # false: every file and image is public to whoever reaches the server.
+  restrictFiles: true
   extraVolumeMounts: []
   nodeSelector: {}
   tolerations: []
@@ -199,14 +230,27 @@ proxy:
   podDisruptionBudget:
     minAvailable: 1
 
+# The maintenance page: nginx answers every request with it (503, JSON with reason "maintenance" for programs), e.g.
+# while you work on the database. A change applies within a minute or two, without restarting the proxy (its ConfigMap
+# is a mounted folder). While the database is down, skip the migrations Job, which needs it:
+#   helm upgrade <release> <chart> --reuse-values --no-hooks --set maintenance.enabled=true
+# See website/docs/backend-admin/deployment.mdx#maintenance-page
+maintenance:
+  enabled: false
+  # Shown on the page, and sent as "message" to programs, e.g. "Back at 14:00 UTC"
+  message: ""
+
 ingress:
   enabled: true
   className: ""
   host: qaboard.example.com
   annotations:
-    # Uploads and slow API calls
-    nginx.ingress.kubernetes.io/proxy-body-size: "0"
+    # Uploaded files (QABOARD_UPLOAD_MAX_FILE_MB, 1024 by default) and slow API calls. The chart's nginx limits each path
+    nginx.ingress.kubernetes.io/proxy-body-size: "1100m"
     nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
+    # Passes files on as they come: the chart's nginx checks the token before taking the body, and buffers it once
+    nginx.ingress.kubernetes.io/proxy-request-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "300"
   # - secretName: qaboard-tls
   tls: []
 
@@ -222,6 +266,23 @@ cantaloupe:
   # It reads /iiif/2/<path> from /repository/<path>
   extraVolumes: []
   extraVolumeMounts: []
+
+# The MCP server for remote clients (e.g. Open WebUI): `qa mcp --http`, from the backend's image, at <publicUrl>/mcp
+# through the proxy. Clients get a token for each person from QA-Board with OAuth, and its answers are what that token
+# can read. Stateless: add replicas as needed. See website/docs/mcp.mdx
+mcp:
+  enabled: false
+  replicas: 1
+  port: 8000
+  # QA-Board's URL as clients see it: the OAuth metadata and the links in answers name it.
+  # Default: config.QABOARD_URL, else the ingress's host. Unless set, the backend's config.QABOARD_URL defaults to it:
+  # the backend's OAuth issuer must be this URL
+  publicUrl: ""
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
 
 # Start the batches users ask for in the web app on Kubernetes, and stop Kubernetes batches (the kubernetes runner).
 # `qa batch` runs in a pod (a Job) as the signed-in user's UID/GID (from the backend's accounts: /etc/passwd or
@@ -284,6 +345,43 @@ runners:
 # Celery workers run the commands of the tasks they get: anyone who can connect to RabbitMQ can run commands on them.
 # Flower, at /flower/ through the ingress, can revoke tasks and shut the workers down: set FLOWER_BASIC_AUTH
 # (user:password) in the secret to ask for a login.
+# Metrics for Prometheus: request rates and latency per endpoint, runs, jobs, storage, the database's connections.
+# The backend serves them at /metrics on its own HTTP port (3001), which the proxy and the ingress don't route:
+# to pods of the cluster (private addresses), or, with a QABOARD_METRICS_TOKEN in the secret, to who sends it.
+# See https://samsung.github.io/qaboard/docs/backend-admin/monitoring
+metrics:
+  enabled: false
+  # true: `secret.values` (or your existingSecret) has a QABOARD_METRICS_TOKEN, and the ServiceMonitor sends it.
+  # Without it, any pod that reaches the backend's Service reads the metrics: use a NetworkPolicy, or the token.
+  token: false
+  # For the Prometheus Operator (monitoring.coreos.com/v1). Without it, scrape the Service <release>-qaboard-backend,
+  # port 3001, path /metrics.
+  serviceMonitor:
+    enabled: false
+    # Default: the release's namespace
+    namespace: ""
+    interval: 30s
+    scrapeTimeout: 10s
+    # The labels your Prometheus selects ServiceMonitors with, e.g. {release: kube-prometheus-stack}
+    labels: {}
+    # Also Flower's metrics of the Celery workers and tasks, with celery.enabled
+    celery: true
+    relabelings: []
+    metricRelabelings: []
+  # Alerts (files/prometheus-rules.yaml): the backend or its database down, 5xx answers, slow requests, busy workers,
+  # jobs that fail or don't succeed anymore, no jobs worker, a storage almost full. To change thresholds, turn it off
+  # and load your copy of the file.
+  prometheusRule:
+    enabled: false
+    namespace: ""
+    labels: {}
+  # A ConfigMap with the Grafana dashboard (files/grafana-dashboard.json), for Grafana's dashboards sidecar
+  dashboard:
+    enabled: false
+    namespace: ""
+    labels: {grafana_dashboard: "1"}
+    annotations: {}
+
 celery:
   enabled: false
   rabbitmq:

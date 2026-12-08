@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { DateTime } from 'luxon';
 
+import classNames from "classnames";
 import {
+    Classes,
     Icon,
     Intent,
-    MenuItem,
-    MenuDivider,
     Spinner,
     Tag,
     Tooltip,
@@ -18,6 +18,8 @@ import { make_eval_templates_recursively } from '../utils';
 import { image_url } from '../git';
 import { useSiteConfig } from '../hooks';
 import { integration_key } from '../useIntegrationStatuses';
+import { NavDisclosure, NavDivider, NavItem, NavLink, NavList, NavPanelList } from './SiderNav';
+import { action_off, integration_action, off_hints } from "../serverActions";
 
   
 // TODO:
@@ -39,7 +41,7 @@ import { integration_key } from '../useIntegrationStatuses';
 //           Makes an API call to trigger an action
 //   .update()
 //           Makes an API call to update the status 
-//   .render()      // maybe just return MenuItem props (eg icon...), 
+//   .render()      // maybe just return NavLink props (eg icon...), 
 //   .renderLabel() // idem
 
 
@@ -66,7 +68,7 @@ import { integration_key } from '../useIntegrationStatuses';
 // sibling elsewhere in the tree (e.g. two "Executable" entries under
 // different parents).
 
-// Fields of integrations in qaboard.yaml that are not <MenuItem> props
+// Fields of integrations in qaboard.yaml that are not <NavLink> (formerly Blueprint <MenuItem>) props
 const integration_fields = [
   'sub', 'webhook', 'gitlabCI', 'githubActions', 'jenkins', 'src', 'alt', 'only', 'in_menu',
   'allow_failed', 'allow_failure', 'ignore_failure', 'id', 'name',
@@ -143,8 +145,11 @@ const filterIntegrations = (integrations, searchQuery) => {
 }
 
 
+// The integrations of the sidebar: items of its list. Those `in_menu` are in the Integrations entry's panel, which
+// a click opens (the statuses refresh while it's open). Their `sub` integrations expand under them.
+// `wrap`: wraps the Integrations entry (the sidebar's hint)
 const IntegrationsMenus = props => {
-  const { integrations, level=0, key_prefix='', integrationStatuses={}, triggerIntegration, startUpdateIntegrationStatuses, stopUpdateIntegrationStatuses } = props;
+  const { integrations, level=0, key_prefix='', integrationStatuses={}, triggerIntegration, startUpdateIntegrationStatuses, stopUpdateIntegrationStatuses, wrap } = props;
   const site_config = useSiteConfig()
   const docs_root = props.docs_root ?? site_config.docs_root
   const [searchQuery, setSearchQuery] = useState('')
@@ -155,22 +160,25 @@ const IntegrationsMenus = props => {
       integration = eval_templates_recusively(integration)
     } catch {
       // console.log('error with integration', integration, e)
-      return <span key={idx}/>;
+      return null;
     }
     if (!integration) {
       // console.log('undef integration', integration)
-      return <span key={idx}/>;
+      return null;
     }
     // console.log('good', integration)
     if (integration.divider) {
-      return <MenuDivider key={idx} {...integration}/>
+      return <NavDivider key={idx} title={integration.title}/>
     }
     const entry_key = integration_key(integration, key_prefix);
     let status = integrationStatuses[entry_key];
     let first_loading = !!status && (status.loading && !status.is_loaded);
     let trigger_loading = !!status && (status.loading && status.triggered);
     let has_error = !!status && !!status.error
-    let disabled = !integration.src && (integration.disabled || first_loading || (has_error && !integration.allow_failed) || trigger_loading);
+    // what the admins turned off isn't offered (serverActions.js)
+    const off_action = integration_action(integration);
+    const off = !!off_action && action_off(site_config, off_action);
+    let disabled = off || (!integration.src && (integration.disabled || first_loading || (has_error && !integration.allow_failed) || trigger_loading));
 
     // TODO: always show the JobTag if "status.data" has some info
     if (integration.gitlabCI || integration.githubActions || integration.jenkins) {
@@ -180,17 +188,19 @@ const IntegrationsMenus = props => {
                               </Tooltip>
                             : <StatusTag integration={integration} status={status}/>
       const has_run = (!!status?.data?.web_url || !!status?.data?.url) && status.data.status !== 'manual'
-      return <MenuItem
-        key={idx}
-        tagName='div'
-        shouldDismissPopover={false}
-        icon={has_run ? 'repeat' : 'play'}
-        htmlTitle={has_run ? "Run the job again" : "Start the job"}
-        {...menu_item_props(integration)}
-        label={label}
-        onClick={triggerIntegration(integration, entry_key)}
-        disabled={disabled}
-      />
+      // the status links to the job: next to the button, not in it
+      return <li key={idx} className="qa-nav-row">
+        <NavLink
+          shouldDismissPopover={false}
+          icon={has_run ? 'repeat' : 'play'}
+          htmlTitle={off ? off_hints[off_action] : has_run ? "Run the job again" : "Start the job"}
+          {...menu_item_props(integration)}
+          label={undefined}
+          onClick={triggerIntegration(integration, entry_key)}
+          disabled={disabled}
+        />
+        <span className={classNames(Classes.MENU_ITEM_LABEL, 'qa-nav-status')}>{label}</span>
+      </li>
     }
 
     const badge = integration.src && <img
@@ -200,114 +210,112 @@ const IntegrationsMenus = props => {
       onError={e => { e.currentTarget.style.display = 'none' }}
     />
     let right_label
+    let status_label
     if (badge) {
       right_label = integration.icon && <Icon icon={integration.icon}/>
     } else {
       if (integration.webhook) {
-        right_label = <StatusTag integration={integration} status={status}/>
+        status_label = <StatusTag integration={integration} status={status}/>
       } else {
         right_label = !!integration.label ? integration.label : ''
         if (has_error) {
-          right_label = <span>{right_label}<StatusTag integration={integration} status={status}/></span>
+          status_label = <StatusTag integration={integration} status={status}/>
         }
       }
     }
     const { sub, webhook } = integration;
     const has_trigger = !!webhook;
-    return <MenuItem
-        key={idx}
-        shouldDismissPopover={!!integration.href}
-        {...menu_item_props(integration)}
-        disabled={disabled}
-        icon={badge || integration.icon}
-        label={right_label}
-        target={!!integration.href ? "_blank" : undefined}
-        onClick={!integration.href && has_trigger ? triggerIntegration(integration, entry_key) : undefined}
-      >
-        {sub && <IntegrationsMenus {...props} integrations={sub} level={level+1} key_prefix={`${entry_key}/`} />}
-    </MenuItem>
+    const link = <NavLink
+      shouldDismissPopover={!!integration.href}
+      {...menu_item_props(integration)}
+      disabled={disabled}
+      htmlTitle={off ? off_hints[off_action] : undefined}
+      icon={badge || integration.icon}
+      // the badge is its icon: hidden from screen readers
+      aria-label={badge && !integration.text ? (integration.alt || entry_key) : undefined}
+      label={right_label}
+      target={!!integration.href ? "_blank" : undefined}
+      rel={!!integration.href ? "noopener noreferrer" : undefined}
+      onClick={!integration.href && has_trigger ? triggerIntegration(integration, entry_key) : undefined}
+    />
+    // statuses can link to their job: next to the entry, not in it
+    const status_tag = status_label && <span className={classNames(Classes.MENU_ITEM_LABEL, 'qa-nav-status')}>{status_label}</span>
+    if (sub) {
+      const content = <NavList><IntegrationsMenus {...props} integrations={sub} level={level+1} key_prefix={`${entry_key}/`} /></NavList>
+      // the entry is a link or an action: the caret shows the integrations under it, else the entry does
+      return (integration.href || has_trigger)
+        ? <NavDisclosure key={idx} inline link={<>{link}{status_tag}</>} toggleLabel={`${integration.text ?? integration.name ?? 'Integration'}: more`} content={content}/>
+        : <NavDisclosure key={idx} inline icon={badge || integration.icon} text={integration.text} label={right_label} disabled={disabled} content={content}/>
+    }
+    return status_tag
+      ? <li key={idx} className="qa-nav-row">{link}{status_tag}</li>
+      : <li key={idx}>{link}</li>
   }
 
   const integrations_in_menu = integrations.filter(i => i?.in_menu !== false);
   const integrations_outside_menu = integrations.filter(i => i?.in_menu === false || level > 0);
-  
+
   // Apply search filtering only to top-level menu items
   const filtered_integrations_in_menu = level === 0 ? filterIntegrations(integrations_in_menu, searchQuery) : integrations_in_menu;
 
   return <>
     {integrations_outside_menu.map(render_integration)}
-    {level === 0 && <MenuItem
+    {level === 0 && <NavDisclosure
       icon="send-to"
       text="Integrations"
-      popoverProps={{
-        usePortal: true,
-        // closes soon once the mouse leaves, like the sidebar's other submenus (the search stays)
-        hoverCloseDelay: 300,
-        onOpening: () => {startUpdateIntegrationStatuses?.(5000)},
-        onClosed: stopUpdateIntegrationStatuses,
-        // Prevent closing when interacting with search input
-        interactionKind: "hover",
-        hasBackdrop: false,
-        canEscapeKeyClose: true,
-        enforceFocus: false,
-        autoFocus: false,
-      }}
-    >
-      {integrations_in_menu.length > 5 && (
-        // only keeps the clicks in the search box from closing the menu
-        <div
-          role="presentation"
-          style={{ 
-            padding: '8px', 
-            // a neutral gray: the menu is dark in the sider, light elsewhere
-            borderBottom: '1px solid rgba(128, 128, 128, 0.3)',
-            marginBottom: '4px',
-            position: 'sticky',
-            top: 0,
-            // the menu's background
-            backgroundColor: 'inherit',
-            zIndex: 1000
-          }}
-          onClick={(e) => e.stopPropagation()}
-          onMouseDown={(e) => e.stopPropagation()}
-        >
-          <InputGroup
-            leftIcon="search"
-            placeholder="Search integrations..."
-            aria-label="Search integrations"
-            value={searchQuery}
-            onChange={e => setSearchQuery(e.target.value)}
-            size="small"
-            fill
-            onFocus={(e) => e.stopPropagation()}
-            onBlur={(e) => e.stopPropagation()}
-          />
-        </div>
-      )}
-      <div style={{ minHeight: searchQuery ? '200px' : 'auto' }}>
+      wrap={wrap}
+      onOpening={() => {startUpdateIntegrationStatuses?.(5000)}}
+      onClosed={stopUpdateIntegrationStatuses}
+      content={<NavPanelList>
+        {integrations_in_menu.length > 5 && (
+          <li
+            style={{
+              padding: '8px',
+              // a neutral gray: the panel is dark in the sider, light elsewhere
+              borderBottom: '1px solid rgba(128, 128, 128, 0.3)',
+              marginBottom: '4px',
+              position: 'sticky',
+              top: 0,
+              // the panel's background
+              backgroundColor: 'inherit',
+              zIndex: 1000
+            }}
+          >
+            <InputGroup
+              leftIcon="search"
+              placeholder="Search integrations..."
+              aria-label="Search integrations"
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              size="small"
+              fill
+            />
+          </li>
+        )}
         {filtered_integrations_in_menu.map(render_integration)}
         {filtered_integrations_in_menu.length === 0 && searchQuery && (
-          <MenuItem 
-            icon="search" 
+          <NavItem
+            icon="search"
             text={`No integrations found for "${searchQuery}"`}
             disabled
           />
         )}
-      </div>
-      {integrations_in_menu.length === 0 && <>
-          <MenuDivider />
-          <MenuItem
-              icon="info-sign"
-              target="_blank"
-              href={`${docs_root}docs/triggering-third-party-tools`}
-              // on a few lines: on one, the submenu is wider than small windows
-              multiline
-              text={<span style={{display: 'inline-block', maxWidth: 280}}>
-                Click to learn how to link to docs/artifacts, or trigger webhooks, GitLab CI jobs, GitHub Actions workflows and Jenkins builds...
-              </span>}
-          />
-      </>}
-    </MenuItem>}
+        {integrations_in_menu.length === 0 && <>
+            <NavDivider />
+            <NavItem
+                icon="info-sign"
+                target="_blank"
+                rel="noopener noreferrer"
+                href={`${docs_root}docs/triggering-third-party-tools`}
+                // on a few lines: on one, the panel is wider than small windows
+                multiline
+                text={<span style={{display: 'inline-block', maxWidth: 280}}>
+                  Click to learn how to link to docs/artifacts, or trigger webhooks, GitLab CI jobs, GitHub Actions workflows and Jenkins builds...
+                </span>}
+            />
+        </>}
+      </NavPanelList>}
+    />}
   </>;
 }
 

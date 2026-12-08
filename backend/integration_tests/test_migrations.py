@@ -197,3 +197,259 @@ def test_redundant_commits_index_is_dropped(alembic):
   alembic('stamp', 'a3c5e7f9b1d4')
   alembic('upgrade', 'head')
   assert 'ix_ci_commits_project_id' not in commits_indexes()
+
+
+def test_audit_events_are_indexed_by_project(alembic):
+  def audit_indexes():
+    return {r[0] for r in sql("SELECT indexname FROM pg_indexes WHERE tablename = 'audit_events'")}
+  assert 'ix_audit_events_project' in audit_indexes()
+  alembic('downgrade', 'f4b6d8a0c2e4')
+  assert 'ix_audit_events_project' not in audit_indexes()
+  alembic('upgrade', 'head')
+  assert 'ix_audit_events_project' in audit_indexes()
+
+
+def test_outputs_metrics_become_jsonb(alembic):
+  """d3f5b7c9e1a4: online, through a new column. It does nothing when metrics is already jsonb, and resumes"""
+  def metrics_column():
+    return tuple(sql("SELECT data_type, is_nullable, column_default FROM information_schema.columns WHERE table_name = 'outputs' AND column_name = 'metrics'")[0])
+  def leftovers():
+    return (sql("SELECT column_name FROM information_schema.columns WHERE table_name = 'outputs' AND column_name LIKE 'metrics_%'"),
+            sql("SELECT proname FROM pg_proc WHERE proname LIKE 'qaboard_%metrics_jsonb'"),
+            sql("SELECT tgname FROM pg_trigger WHERE tgname LIKE 'qaboard_%'"))
+  # created by the app: already jsonb, and older versions' queries work on it (models/Output.py)
+  assert metrics_column() == ('jsonb', 'NO', "'{}'::jsonb")
+  assert sql("SELECT json_typeof('1'::jsonb)") == [('number',)]
+  alembic('downgrade', 'a7c9e1b3d5f6')
+  assert metrics_column() == ('json', 'NO', "'{}'::json")
+  sql("INSERT INTO projects (id, data) VALUES ('p', '{}')")
+  sql("INSERT INTO ci_commits (hexsha, project_id, authored_datetime, committer_name, data) VALUES ('a', 'p', now(), 'Bob', '{}')")
+  sql("INSERT INTO batches (ci_commit_id, label, created_date, data) VALUES ((SELECT id FROM ci_commits), 'default', now(), '{}')")
+  values = ['{"loss": 1.5, "a": 2, "loss": 3}', '{}', '{"text": "x\\u0000y", "escaped": "\\\\u0000"}', '{"compute_time": 1e2}']
+  for metrics in values:
+    sql("INSERT INTO outputs (batch_id, created_date, data, metrics, configurations, extra_parameters) "
+        "VALUES ((SELECT id FROM batches), now(), '{}', CAST(:metrics AS json), '[]', '{}')", metrics=metrics)
+  # an index admins may have added: it's built again on the new column.
+  # (json's operators fail on NUL characters too: id 3 can't be indexed)
+  sql("CREATE INDEX ix_outputs_loss ON outputs ((metrics->>'loss')) WHERE id <> 3")
+
+  alembic('upgrade', 'head')
+  assert metrics_column() == ('jsonb', 'NO', "'{}'::jsonb")
+  assert leftovers() == ([], [], [])
+  # duplicate keys: the last one wins, like in Python. jsonb can't store NUL characters
+  assert [r[0] for r in sql("SELECT metrics FROM outputs ORDER BY id")] == [
+    {"loss": 3, "a": 2}, {}, {"text": "x�y", "escaped": "\\u0000"}, {"compute_time": 100}]
+  assert "((metrics ->> 'loss'::text))" in sql("SELECT indexdef FROM pg_indexes WHERE indexname = 'ix_outputs_loss'")[0][0]
+  # older versions' queries keep working
+  assert sql("SELECT json_typeof(metrics->'loss') FROM outputs ORDER BY id LIMIT 1") == [('number',)]
+  sql("INSERT INTO outputs (batch_id, created_date, data, configurations, extra_parameters) VALUES ((SELECT id FROM batches), now(), '{}', '[]', '{}')")
+  assert sql("SELECT metrics FROM outputs ORDER BY id DESC LIMIT 1") == [({},)]
+
+  # converted by hand: nothing to convert
+  alembic('stamp', 'a7c9e1b3d5f6')
+  sql("ALTER TABLE outputs ALTER COLUMN metrics DROP DEFAULT")
+  alembic('upgrade', 'head')
+  assert metrics_column() == ('jsonb', 'NO', "'{}'::jsonb")
+  assert len(sql("SELECT 1 FROM outputs")) == len(values) + 1
+
+  # interrupted during the backfill: it resumes
+  alembic('downgrade', 'a7c9e1b3d5f6')
+  sql("ALTER TABLE outputs ADD COLUMN metrics_jsonb jsonb")
+  sql("UPDATE outputs SET metrics_jsonb = '{\"kept\": 1}' WHERE id = 1")  # e.g. by the trigger
+  alembic('upgrade', 'head')
+  assert metrics_column() == ('jsonb', 'NO', "'{}'::jsonb")
+  assert leftovers() == ([], [], [])
+  assert [r[0] for r in sql("SELECT metrics FROM outputs ORDER BY id LIMIT 2")] == [{"kept": 1}, {}]
+  sql("DROP INDEX ix_outputs_loss")
+
+
+def test_namespaces_and_repository_links_are_backfilled(alembic):
+  """e2f4a6c8b0d1: a legacy namespace per first segment, without members; repository links from data.git or the id"""
+  alembic('downgrade', 'd6f8a0c2e4b7')
+  assert not sql("SELECT 1 FROM information_schema.columns WHERE table_name = 'projects' AND column_name = 'namespace_id'")
+  sql("""INSERT INTO projects (id, data) VALUES
+         ('dvs/psp_swip', '{"git": {"path_with_namespace": "dvs/psp_swip", "host": "GitLab.example.com"}}'),
+         ('dvs/psp_swip/libs/isp', '{"git": {"path_with_namespace": "dvs/psp_swip"}}'),
+         ('solo', '{}'),
+         ('cde/x_y/sub', '{"git": {"path_with_namespace": "cde/x"}}')""")
+  alembic('upgrade', 'head')
+  assert sql("SELECT path, kind, legacy FROM namespaces ORDER BY path") == [('cde', 'org', True), ('dvs', 'org', True), ('solo', 'org', True)]
+  assert sql("SELECT count(*) FROM projects p JOIN namespaces n ON n.id = p.namespace_id AND n.path = split_part(p.id, '/', 1)") == [(4,)]
+  assert sql("SELECT project_id, git_host, repo_path, subdir FROM project_repos ORDER BY project_id") == [
+    ('cde/x_y/sub', '', 'cde/x_y', 'sub'),
+    ('dvs/psp_swip', 'gitlab.example.com', 'dvs/psp_swip', ''),
+    ('dvs/psp_swip/libs/isp', '', 'dvs/psp_swip', 'libs/isp'),
+  ]
+  # nobody got a role
+  assert sql("SELECT count(*) FROM role_grants") == [(0,)]
+
+
+def test_unlinked_sign_in_methods_leave_users_data(make_user, alembic):
+  """a7c9e1b3d5f8: users.data.unlinked_sign_in moves to its own column; LDAP's lists are left alone"""
+  for name in ('alice', 'bob', 'carol'):
+    make_user(name)
+  alembic('downgrade', 'f1a3c5e7b9d2')
+  sql("""UPDATE users SET data = CASE user_name
+           WHEN 'alice' THEN '{"unlinked_sign_in": ["local"], "kept": 1}'::jsonb
+           WHEN 'bob' THEN '[["CN=bob,DC=example,DC=com", {"mail": ["bob@example.com"]}]]'::jsonb
+           ELSE '{}'::jsonb END""")
+  alembic('upgrade', 'head')
+  assert sql("SELECT user_name, data, unlinked_sign_in FROM users ORDER BY user_name") == [
+    ('alice', {"kept": 1}, ["local"]),
+    ('bob', [["CN=bob,DC=example,DC=com", {"mail": ["bob@example.com"]}]], []),
+    ('carol', {}, []),
+  ]
+  alembic('downgrade', 'f1a3c5e7b9d2')
+  assert sql("SELECT data FROM users WHERE user_name = 'alice'") == [({"kept": 1, "unlinked_sign_in": ["local"]},)]
+
+
+def test_running_runs_are_pending(alembic):
+  """c1e3a5b7d9f0: runs that older Batch.stop() ended but left running stop running, and a constraint keeps it so"""
+  from sqlalchemy.exc import IntegrityError
+  sql("INSERT INTO projects (id, data) VALUES ('p', '{}')")
+  sql("INSERT INTO ci_commits (hexsha, project_id, authored_datetime, committer_name, data) VALUES ('a', 'p', now(), 'Bob', '{}')")
+  sql("INSERT INTO batches (ci_commit_id, label, created_date, data) VALUES ((SELECT id FROM ci_commits), 'default', now(), '{}')")
+  def insert(is_pending, is_running):
+    sql("INSERT INTO outputs (batch_id, created_date, data, configurations, extra_parameters, is_pending, is_running, is_failed) "
+        "VALUES ((SELECT id FROM batches), now(), '{}', '[]', '{}', :is_pending, :is_running, false)", is_pending=is_pending, is_running=is_running)
+  with pytest.raises(IntegrityError):
+    insert(False, True)
+  alembic('downgrade', 'a7c9e1b3d5f8')
+  for status in [(False, True), (None, True), (True, True), (True, False), (False, False), (None, None)]:
+    insert(*status)
+  alembic('upgrade', 'head')
+  assert sql("SELECT is_pending, is_running FROM outputs ORDER BY id") == [
+    (False, False), (None, False), (True, True), (True, False), (False, False), (None, None)]
+  with pytest.raises(IntegrityError):
+    sql("UPDATE outputs SET is_pending = false WHERE is_running")
+  # it runs again on a database already fixed
+  alembic('stamp', 'a7c9e1b3d5f8')
+  alembic('upgrade', 'head')
+
+
+def test_input_metadata_is_backfilled_and_kept(alembic):
+  """c4e6a8b0d2f4: the inputs' metadata as rows (backend/metadata_sync.py), filled, then kept by triggers"""
+  def rows():
+    return sql("""
+      SELECT t.path, k.key, v.value, im.type FROM input_metadata im JOIN test_inputs t ON t.id = im.test_input_id
+      JOIN metadata_keys k ON k.id = im.key_id JOIN metadata_values v ON v.id = im.value_id ORDER BY 1, 2
+    """)
+  alembic('downgrade', 'b9d1f3a5c7e2')
+  assert not sql("SELECT 1 FROM information_schema.tables WHERE table_name = 'input_metadata'")
+  sql("""INSERT INTO test_inputs (database, path, data) VALUES ('/d', 'a.png', '{"metadata": {"iso": 800, "mode": "800"}}'),
+         ('/d', 'b.png', '{"metadata": {"iso": "n/a", "x": null}}'), ('/d', 'c.png', '{}')""")
+  alembic('upgrade', 'head')
+  assert rows() == [('a.png', 'iso', '800', 1), ('a.png', 'mode', '800', 2), ('b.png', 'iso', 'n/a', 2)]
+  sql("""UPDATE test_inputs SET data = '{"metadata": {"iso": 100}}' WHERE path = 'c.png'""")
+  assert rows()[-1] == ('c.png', 'iso', '100', 1)
+  # the app created the tables (and the triggers) before the migration ran: inputs written since are kept, the others filled
+  alembic('downgrade', 'b9d1f3a5c7e2')
+  from backend.database import engine
+  from backend.models import Base
+  Base.metadata.create_all(engine)
+  sql("""INSERT INTO test_inputs (database, path, data) VALUES ('/d', 'd.png', '{"metadata": {"camera": "A"}}')""")
+  assert rows() == [('d.png', 'camera', 'A', 2)]
+  alembic('upgrade', 'head')
+  assert [r[:2] for r in rows()] == [('a.png', 'iso'), ('a.png', 'mode'), ('b.png', 'iso'), ('c.png', 'iso'), ('d.png', 'camera')]
+
+
+def test_inputs_get_a_scope(alembic):
+  """d6f8b0c2e4a7: inputs are unique per (scope, database, path); those that exist are shared by the server"""
+  from sqlalchemy.exc import IntegrityError
+  from backend import input_scopes
+  # as before the migration: tests of inputs with scopes dropped the constraint (input_scopes.ensure_scoped_uniqueness),
+  # which is checked again by the next one
+  sql('ALTER TABLE test_inputs DROP CONSTRAINT IF EXISTS "_database_path"')
+  sql('ALTER TABLE test_inputs ADD CONSTRAINT "_database_path" UNIQUE (database, path)')
+  input_scopes._checked.clear()
+  alembic('downgrade', 'c4e6a8b0d2f4')
+  assert 'scope' not in {r[0] for r in sql("SELECT column_name FROM information_schema.columns WHERE table_name = 'test_inputs'")}
+  sql("INSERT INTO test_inputs (database, path, data) VALUES ('/d', 'a.png', '{}')")
+  alembic('upgrade', 'head')
+  assert sql("SELECT scope, database, path FROM test_inputs") == [('', '/d', 'a.png')]
+  with pytest.raises(IntegrityError):
+    sql("INSERT INTO test_inputs (scope, database, path, data) VALUES ('', '/d', 'a.png', '{}')")
+  # the code of the previous version still finds its constraint
+  sql("INSERT INTO test_inputs (database, path, data) VALUES ('/d', 'a.png', '{}') ON CONFLICT (database, path) DO NOTHING")
+  # it runs again
+  alembic('stamp', 'c4e6a8b0d2f4')
+  alembic('upgrade', 'head')
+  assert sql("SELECT count(*) FROM test_inputs") == [(1,)]
+  # a first input with a scope drops the constraint
+  from backend.database import db_session
+  input_scopes.ensure_scoped_uniqueness(db_session)
+  db_session.commit()
+  sql("INSERT INTO test_inputs (scope, database, path, data) VALUES ('ns/acme', '/d', 'a.png', '{}'), ('ns/other', '/d', 'a.png', '{}')")
+  sql("TRUNCATE test_inputs CASCADE")
+
+
+def test_public_ids_of_batches_users_and_the_rest(alembic, make_user):
+  """c8e2a4f6b1d3: nullable public_id columns with a unique index, filled by the app for new rows only"""
+  from backend.public_ids import TABLES
+  tables = [t for t in TABLES if t != 'outputs']
+  def columns():
+    return {r[0] for r in sql("SELECT table_name FROM information_schema.columns WHERE column_name = 'public_id' AND table_name = ANY(:tables)", tables=tables)}
+  def indexes():
+    return {r[0] for r in sql("SELECT indexname FROM pg_indexes WHERE indexname = ANY(:names)", names=[f'ix_{t}_public_id' for t in tables])}
+  make_user('older')
+  assert columns() == set(tables) and len(indexes()) == len(tables)
+  alembic('downgrade', 'a7c3e5f1b9d2')
+  assert columns() == set() and indexes() == set()
+  alembic('upgrade', 'head')
+  assert columns() == set(tables) and len(indexes()) == len(tables)
+  # rows from before keep working without one, until the `public_ids` job
+  assert sql("SELECT public_id FROM users WHERE user_name = 'older'") == [(None,)]
+  # down and up again (a rollback, then the deploy again): the indexes are built again, valid and unique
+  alembic('downgrade', 'a7c3e5f1b9d2')
+  alembic('upgrade', 'head')
+  assert sql("SELECT count(*) FROM pg_index JOIN pg_class ON pg_class.oid = pg_index.indexrelid WHERE pg_class.relname = ANY(:names) AND pg_index.indisvalid",
+             names=[f'ix_{t}_public_id' for t in tables]) == [(len(tables),)]
+  make_user('newer')
+  sql("UPDATE users SET public_id = 'abcdefghijklmnop' WHERE user_name = 'older'")
+  from sqlalchemy.exc import IntegrityError
+  with pytest.raises(IntegrityError):
+    sql("UPDATE users SET public_id = 'abcdefghijklmnop' WHERE user_name = 'newer'")
+
+
+def test_milestones_get_numbers(alembic, make_user):
+  """d5a7c9e1f3b4: milestones' numbers in their project, their id for older ones (their links keep working)"""
+  def index_is_valid():
+    return sql("SELECT pg_index.indisvalid, pg_index.indisunique FROM pg_index JOIN pg_class ON pg_class.oid = pg_index.indexrelid "
+               "WHERE pg_class.relname = 'ix_milestones_project_number'")
+  alembic('downgrade', 'c8e2a4f6b1d3')
+  assert index_is_valid() == []
+  assert not sql("SELECT 1 FROM information_schema.columns WHERE table_name = 'milestones' AND column_name = 'number'")
+  for project in ('a/one', 'a/two'):
+    sql("INSERT INTO projects (id, data) VALUES (:id, '{}')", id=project)
+  for project in ('a/one', 'a/two', 'a/one'):
+    sql("INSERT INTO milestones (project_id, label, commit_hexsha, data, created_at, updated_at) VALUES (:p, 'm', 'abc', '{}', now(), now())", p=project)
+  sql("INSERT INTO projects (id, data) VALUES ('a/none', '{}')")
+  def counters():
+    return sql("SELECT id, last_milestone_number FROM projects WHERE id LIKE 'a/%' ORDER BY id")
+  alembic('upgrade', 'head')
+  rows = sql("SELECT id, number FROM milestones ORDER BY id")
+  assert len(rows) == 3 and all(number == id for id, number in rows)
+  assert index_is_valid() == [(True, True)]
+  # each project's counter starts at its highest number
+  expected = [('a/none', None), ('a/one', rows[2][0]), ('a/two', rows[1][0])]
+  assert counters() == expected
+  # down and up again (a rollback, then the deploy again)
+  alembic('downgrade', 'c8e2a4f6b1d3')
+  assert not sql("SELECT 1 FROM information_schema.columns WHERE table_name = 'projects' AND column_name = 'last_milestone_number'")
+  alembic('upgrade', 'head')
+  assert sql("SELECT id, number FROM milestones ORDER BY id") == rows and index_is_valid() == [(True, True)]
+  assert counters() == expected
+  # up again on the new columns (the app created them on a new database, or a deploy ran it already): keeps the
+  # numbers, never lowers a counter
+  sql("UPDATE projects SET last_milestone_number = 1000 WHERE id = 'a/two'")
+  alembic('stamp', 'c8e2a4f6b1d3')
+  alembic('upgrade', 'head')
+  assert sql("SELECT id, number FROM milestones ORDER BY id") == rows and index_is_valid() == [(True, True)]
+  assert counters() == [('a/none', None), ('a/one', rows[2][0]), ('a/two', 1000)]
+  # unique in a project
+  from sqlalchemy.exc import IntegrityError
+  first, _, third = rows
+  with pytest.raises(IntegrityError):
+    sql("UPDATE milestones SET number = :number WHERE id = :id", number=first[1], id=third[0])
+  sql("DELETE FROM milestones")
+  sql("DELETE FROM projects WHERE id LIKE 'a/%'")

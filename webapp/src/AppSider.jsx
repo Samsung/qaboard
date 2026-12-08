@@ -1,7 +1,9 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { reference_branch_of } from './defaults';
 import { Link, useLinkClickHandler, useRouter } from "./router";
 import { path_segment, project_url, url_for_selection } from "./selection";
 import styled from "styled-components";
+import classNames from "classnames";
 
 import { colors, spacing, typography, borders, transitions, sidebar } from './design/tokens';
 
@@ -9,17 +11,21 @@ import {
   Button,
   Classes,
   Colors,
-  MenuItem,
   Icon,
   Tooltip,
-  PopoverNext,
 } from "@blueprintjs/core";
 
 import { ProjectAvatar } from "./components/avatars";
 import { IntegrationsMenus } from "./components/integrations";
+import { NavDisclosure, NavItem, NavLink, NavList, NavPanelList } from "./components/SiderNav";
+import { useQueryClient } from "@tanstack/react-query";
 import { MilestonesPanel } from "./milestones/MilestonesPanel"
 import { useMilestones } from "./milestones/hooks"
-import { milestone_name, milestone_path, milestone_location, milestones_of } from "./milestones/api"
+import { milestone_name, milestone_path, milestone_location, milestones_of, prefetch_milestone } from "./milestones/api"
+import { useCollections } from "./inputs/hooks"
+import { Brand } from "./components/Brand"
+import { collection_path, collections_index_path, inputs_path, pretty_name, is_pinned, organize_collections } from "./inputs/api"
+import { collections_icon, data_icon } from "./inputs/icons"
 import AuthButton from "./components/authentication/Auth"
 import { WhatsNewButton } from "./releaseNotes/ReleaseNotes"
 import { ThemeButton } from "./components/ThemeButton"
@@ -32,23 +38,54 @@ import { has_runs_page, project_home, runs_path } from "./runs/state"
 import { useCommitsList, useComparison, useProjects, useSiteConfig, useUser } from "./hooks"
 import { path_segments } from "./explore/tree"
 import { usePrefsStore } from "./stores/prefs"
+import { closeNarrowSider, expanded_width, subscribeNarrow, toggleSider, useSiderCollapsed, useSiderOverlay, useSiderSpace } from "./siderState"
 import { tuning_kind } from "./components/tuning/analysis"
+import { has_result_metrics } from "./defaultViews"
+import { has_local_changes_data, local_changes_view, unpushed_commit } from "./components/LocalChanges/localChanges"
 import { useIntegrationStatuses } from "./useIntegrationStatuses"
+import { parse_ref, is_named } from "./publicIds"
 import { repo_url, tree_url, commit_url, commits_url as git_commits_url, default_integrations } from "./git"
 
 // The sidebar's width, also what the page leaves free for it: a CSS variable (App.css), smaller when collapsed.
-// index.html sets it before the first paint, SiderWidthSync after.
+// index.html sets it before the first paint, SiderWidthSync after. Whether it's collapsed, on narrow windows too:
+// siderState.js
 export const sider_width = 'var(--qa-sider-width)';
-const expanded_width = sidebar.width.default;
-const collapsed_width = '48px';
-export const useSiderCollapsed = () => usePrefsStore(state => !!state.siderCollapsed);
 const SiderCollapsedContext = createContext(false);
 
-const SiderWidthSync = ({ collapsed }) => {
+const SiderWidthSync = () => {
+  const space = useSiderSpace();
   useEffect(() => {
-    document.documentElement.style.setProperty('--qa-sider-width', collapsed ? collapsed_width : expanded_width);
-  }, [collapsed]);
+    document.documentElement.style.setProperty('--qa-sider-width', `${space}px`);
+  }, [space]);
   return null;
+};
+
+// On narrow windows the sidebar expanded covers the page: a click outside it, a link in it or Esc collapses it again.
+// So does the window crossing the width, either way.
+const useNarrowSiderClosing = (overlay, nav) => {
+  useEffect(() => subscribeNarrow(closeNarrowSider), []);
+  useEffect(() => {
+    if (!overlay) return;
+    // portals were opened from the sidebar, e.g. the account menu or the command palette
+    const in_portal = target => !!target?.closest?.(`.${Classes.PORTAL}`);
+    const onPointerDown = event => {
+      if (!nav.current?.contains(event.target) && !in_portal(event.target)) closeNarrowSider();
+    };
+    const onClick = event => {
+      if (nav.current?.contains(event.target) && event.target.closest?.('a[href]')) closeNarrowSider();
+    };
+    const onKeyDown = event => {
+      if (event.key === 'Escape' && !event.defaultPrevented && !in_portal(event.target)) closeNarrowSider();
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('click', onClick);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('click', onClick);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [overlay, nav]);
 };
 
 // Ctrl+\ (⌘\ on macOS) collapses or expands the sidebar, like in many apps
@@ -162,7 +199,7 @@ const SiderProjectAvatar = styled.div`
 `;
 
 const SiderMenu = styled.div`
-    && .bp6-menu-item {
+    && .qa-sider-item {
         display: flex;
         align-items: center;
         min-height: 30px;
@@ -175,47 +212,47 @@ const SiderMenu = styled.div`
         cursor: pointer;
         transition: background-color ${transitions.hover}, color ${transitions.hover};
     }
-    && .bp6-menu-item:hover,
-    && .bp6-menu-item.bp6-popover-open {
+    && .qa-sider-item:hover,
+    && .qa-sider-item.bp6-popover-open {
         background: rgba(255, 255, 255, 0.07);
         color: ${colors.textPrimary};
     }
-    && .bp6-menu-item:focus-visible {
+    && .qa-sider-item:focus-visible {
         outline: 2px solid ${colors.primary};
         outline-offset: -2px;
     }
-    && .bp6-menu-item > .bp6-icon {
+    && .qa-sider-item > .bp6-icon {
         color: inherit;
         opacity: 0.75;
         margin-right: 10px;
     }
-    && .bp6-menu-item:hover > .bp6-icon {
+    && .qa-sider-item:hover > .bp6-icon {
         opacity: 1;
     }
-    && .bp6-menu-item-label {
+    && .qa-sider-item > .bp6-menu-item-label {
         color: inherit;
         opacity: 0.6;
     }
     /* Hints (e.g. failures on Logs) must stand out */
-    && .bp6-menu-item-label.${logs_hint_class} {
+    && .qa-sider-item > .bp6-menu-item-label.${logs_hint_class} {
         opacity: 1;
     }
     /* Actions stand out a little */
-    && .bp6-menu-item.bp6-intent-primary {
+    && .qa-sider-item.bp6-intent-primary {
         color: #8abbff;
     }
-    && .bp6-menu-item.bp6-intent-danger {
+    && .qa-sider-item.bp6-intent-danger {
         color: #fa999c;
     }
     /* The selected view: highlighted, with a bar on the left */
-    && .bp6-menu-item.bp6-active,
-    && .bp6-menu-item[aria-current="page"] {
+    && .qa-sider-item.bp6-active,
+    && .qa-sider-item[aria-current="page"] {
         background: rgba(45, 114, 210, 0.28);
         color: ${colors.textPrimary};
         font-weight: ${typography.medium};
     }
-    && .bp6-menu-item.bp6-active::before,
-    && .bp6-menu-item[aria-current="page"]::before {
+    && .qa-sider-item.bp6-active::before,
+    && .qa-sider-item[aria-current="page"]::before {
         content: '';
         position: absolute;
         left: 0;
@@ -225,7 +262,23 @@ const SiderMenu = styled.div`
         border-radius: 0 2px 2px 0;
         background: #4c90f0;
     }
-    && .bp6-menu-item.bp6-active > .bp6-icon {
+    /* an entry with its link and caret: the row has the entry's margins (they collapse between entries) */
+    && .qa-nav-row {
+        margin: 1px 0;
+    }
+    && .qa-nav-row > .qa-sider-item {
+        margin: 0;
+    }
+    /* the caret next to an entry that shows its pages */
+    && .qa-nav-toggle {
+        color: ${colors.textSecondary};
+    }
+    && .qa-nav-toggle:hover,
+    && .qa-nav-toggle[aria-expanded="true"] {
+        color: ${colors.textPrimary};
+        background: rgba(255, 255, 255, 0.07);
+    }
+    && .qa-sider-item.bp6-active > .bp6-icon {
         opacity: 1;
         color: #8abbff;
     }
@@ -268,6 +321,10 @@ const Sider = styled.div`
 
     background: var(--qa-sider-background);
     border-right: ${borders.width.thin} solid rgba(0, 0, 0, 0.3);
+    /* the dark page is almost as dark as the sidebar: a light line tells them apart */
+    .bp6-dark & {
+        border-right-color: var(--qa-border-subtle);
+    }
     color: ${colors.textPrimary};
     font-size: ${typography.base};
 
@@ -276,17 +333,18 @@ const Sider = styled.div`
         text-decoration: none;
     }
 
-    /* MenuItems are <li>s */
-    ul, li {
-        list-style: none;
-        margin: 0;
-        padding: 0;
-    }
 
     scrollbar-width: thin;
     scrollbar-color: ${colors.border} transparent;
 
-    /* Collapsed: a rail of icons. Names show on hover (SiderHint), submenus still open on hover */
+    /* expanded on a narrow window: over the page, which keeps the room of the icons */
+    &&.overlay {
+        width: ${expanded_width};
+        z-index: ${sidebar.overlayZIndex};
+        box-shadow: 4px 0 16px rgba(17, 20, 24, 0.3);
+    }
+
+    /* Collapsed: a rail of icons. Names show on hover (SiderHint), a click on an entry with pages shows them */
     &&.collapsed {
         ${SiderHeader} {
             flex-direction: column;
@@ -320,28 +378,42 @@ const Sider = styled.div`
         ${SectionHeader}:first-child {
             display: none;
         }
-        .bp6-menu-item {
+        .qa-sider-item {
             position: relative;
             justify-content: center;
             /* the user menu sets its padding inline */
             padding-left: 0 !important;
             padding-right: 0 !important;
         }
-        .bp6-menu-item > .bp6-fill:has(.user-display) {
+        .qa-sider-item > .bp6-fill:has(.user-display) {
             flex: 0 0 auto;
+            /* Blueprint's ellipsis would cut the badge on the avatar */
+            overflow: visible;
         }
-        .bp6-menu-item > .bp6-icon {
+        .qa-sider-item > .bp6-icon {
             margin-right: 0;
         }
-        .bp6-menu-item > .bp6-menu-item-label,
-        .bp6-menu-item > .bp6-submenu-icon,
+        /* the user menu's count of access requests: a badge on the avatar's corner, over it */
+        .user-pending-count {
+            position: absolute;
+            top: -4px;
+            right: -6px;
+            min-width: 16px;
+            height: 16px;
+            min-height: 16px;
+            padding: 0 4px;
+            font-size: 10px;
+            box-shadow: 0 0 0 2px var(--qa-sider-background);
+        }
+        .qa-sider-item > .bp6-menu-item-label,
+        .qa-sider-item > .bp6-submenu-icon,
         .user-display,
         .chevron-icon {
             display: none;
         }
         /* the names of the items: hidden, but still their names for screen readers */
-        ${SiderMenu} .bp6-menu-item > .bp6-fill,
-        .bp6-menu-item > .bp6-fill:not(:has(.user-display)) {
+        ${SiderMenu} .qa-sider-item > .bp6-fill,
+        .qa-sider-item > .bp6-fill:not(:has(.user-display)) {
             position: absolute;
             width: 1px;
             height: 1px;
@@ -350,14 +422,14 @@ const Sider = styled.div`
             white-space: nowrap;
         }
         /* a failure count on Logs becomes a dot */
-        .bp6-menu-item > .bp6-menu-item-label.${logs_hint_class} {
+        .qa-sider-item > .bp6-menu-item-label.${logs_hint_class} {
             display: block;
             position: absolute;
             top: 3px;
             right: 4px;
             margin: 0;
         }
-        .bp6-menu-item > .bp6-menu-item-label.${logs_hint_class} .bp6-tag {
+        .qa-sider-item > .bp6-menu-item-label.${logs_hint_class} .bp6-tag {
             font-size: 0;
             min-width: 8px;
             min-height: 8px;
@@ -367,11 +439,18 @@ const Sider = styled.div`
     }
 `
 
+// The target of the sidebar's tooltips: a wrapper that only listens. The entry keeps its own focus and states
+// (Blueprint would give it a tabIndex, and remove its aria-expanded)
+// oxlint-disable-next-line no-unused-vars
+const hint_target = children => ({ isOpen, tabIndex, 'aria-expanded': expanded, 'aria-haspopup': haspopup, ...target }) =>
+  <div {...target} className={classNames(target.className, Classes.FILL)}>{children}</div>;
+
 // Hovering a view says what it's for: QA-Board has many, and their names are short
 const hint_delay = 600;
 // Collapsed, the hint also names the view, and opens sooner: it's the only label
 // `placement`: items with a submenu open it on their right, their hint goes elsewhere
-const SiderHint = ({ name, content, placement = "right", children }) => {
+// `hidden`: while the entry's pages show, its hint would cover them
+const SiderHint = ({ name, content, placement = "right", hidden = false, children }) => {
   const collapsed = useContext(SiderCollapsedContext);
   return <Tooltip
     content={<span style={{display: 'inline-block', maxWidth: 260}}>
@@ -380,12 +459,9 @@ const SiderHint = ({ name, content, placement = "right", children }) => {
     </span>}
     placement={placement}
     hoverOpenDelay={collapsed ? 150 : hint_delay}
-    targetTagName="div"
-    fill
-    disabled={!content && !collapsed}
-  >
-    {children}
-  </Tooltip>;
+    disabled={hidden || (!content && !collapsed)}
+    renderTarget={hint_target(children)}
+  />;
 }
 
 
@@ -426,51 +502,76 @@ const ProjectSideAvatar = ({ project, project_data = {} }) => {
   )
 }
 
+// An entry with its own page, and pages under it: a link, and a caret that shows them on click (Enter, Space).
+// Collapsed, the icon is the button: its pages include the entry's own.
+const SiderPages = ({ link, icon, text, active, toggleLabel, name, hint, placement = "top-start", children, ...props }) => {
+  const collapsed = useContext(SiderCollapsedContext);
+  // the hint above the entry: on the right, it would cover its pages
+  const wrap = (row, open) => <SiderHint name={name ?? text} content={hint} placement={placement} hidden={open}>{row}</SiderHint>;
+  const content = <NavPanelList>{children}</NavPanelList>;
+  return collapsed
+    ? <NavDisclosure icon={icon} text={text} active={active} wrap={wrap} content={content} {...props}/>
+    : <NavDisclosure link={link} toggleLabel={toggleLabel ?? `${text}: more pages`} wrap={wrap} content={content} {...props}/>;
+}
+
 // Links to the code on the git host. Clicking opens the most useful page (the commit, or the branch's files),
-// hovering lists the others: the commit's changes and files, the subproject's folder, the branch, the repository.
+// its caret lists the others: the commit's changes and files, the subproject's folder, the branch, the repository.
 const external = { target: "_blank", rel: "noopener noreferrer" };
 const short_sha = sha => sha?.slice(0, 8);
-export const CodeMenu = ({ project, project_data, commit, branch }) => {
+// unpushed: { sha, base } when runs say their commit isn't pushed: the git host doesn't have it, links to it would 404.
+// base: the last pushed commit they started from, when known
+export const CodeMenu = ({ project, project_data, commit, branch, unpushed }) => {
   const project_repo = project_data.data?.git?.path_with_namespace || '';
   // monorepos: projects can be a folder of their repository
   const subproject = project_repo && project.startsWith(`${project_repo}/`) ? project.slice(project_repo.length + 1) : '';
   const repo = repo_url(project_data);
   const sha = commit?.id;
-  const ref = sha ?? branch;
+  const base = unpushed?.base;
   const items = [
-    sha && { icon: "git-commit", text: <>Changes in <code>{short_sha(sha)}</code></>, href: commit_url(project_data, sha) },
-    sha && { icon: "folder-close", text: <>Files at <code>{short_sha(sha)}</code></>, href: tree_url(project_data, sha) },
-    sha && subproject && { icon: "folder-open", text: <>{subproject} at <code>{short_sha(sha)}</code></>, href: tree_url(project_data, sha, subproject) },
+    sha && { icon: "git-commit", text: <>Changes in <code>{short_sha(sha)}</code></>, href: commit_url(project_data, sha), disabled: !!unpushed },
+    sha && { icon: "folder-close", text: <>Files at <code>{short_sha(sha)}</code></>, href: tree_url(project_data, sha), disabled: !!unpushed },
+    sha && subproject && { icon: "folder-open", text: <>{subproject} at <code>{short_sha(sha)}</code></>, href: tree_url(project_data, sha, subproject), disabled: !!unpushed },
+    base && { icon: "git-commit", text: <>Last pushed commit, <code>{short_sha(base)}</code></>, href: commit_url(project_data, base) },
     branch && { icon: "folder-close", text: <>Files on {branch}</>, href: tree_url(project_data, branch) },
     branch && subproject && { icon: "folder-open", text: <>{subproject} on {branch}</>, href: tree_url(project_data, branch, subproject) },
     branch && { icon: "git-branch", text: <>Commits on {branch}</>, href: git_commits_url(project_data, branch) },
     { icon: "git-repo", text: "Repository", href: repo },
   ].filter(Boolean);
   // the commit, else the project's folder on the branch
-  const main = sha
-    ? (subproject ? tree_url(project_data, sha, subproject) : commit_url(project_data, sha))
-    : (ref && subproject ? tree_url(project_data, ref, subproject) : repo);
-  return <MenuItem
-    icon={sha ? "git-commit" : "git-repo"}
+  const pushed_sha = unpushed ? null : sha;
+  const pushed_ref = pushed_sha ?? branch;
+  const main = pushed_sha
+    ? (subproject ? tree_url(project_data, pushed_sha, subproject) : commit_url(project_data, pushed_sha))
+    : (pushed_ref && subproject ? tree_url(project_data, pushed_ref, subproject) : repo);
+  const icon = sha ? "git-commit" : "git-repo";
+  return <SiderPages
+    icon={icon}
     text="Code"
-    href={main}
-    {...external}
-    title={sha ? "The commit on your git host. Hover for its files, branch and repository" : "The code on your git host. Hover for more links"}
-    // In a portal, like the sidebar's other submenus: the sidebar scrolls, so it would cut the submenu off, or flip it off-screen on the left
-    popoverProps={{ usePortal: true, hoverCloseDelay: 300 }}
+    toggleLabel="More links to the code"
+    link={<NavLink
+      icon={icon}
+      text="Code"
+      href={main}
+      {...external}
+      title={pushed_sha ? "The commit on your git host. The caret lists its files, branch and repository" : "The code on your git host. The caret lists more links"}
+    />}
   >
-    {items.map(({ icon, text, href }) => <MenuItem key={href} icon={icon} text={text} href={href} {...external} labelElement={<Icon icon="share" size={12}/>}/>)}
-  </MenuItem>
+    {unpushed && <NavItem disabled icon="warning-sign" text={<>Not pushed: the git host doesn't have <code>{short_sha(unpushed.sha ?? sha) || 'this commit'}</code> yet</>}/>}
+    {items.map(({ icon, text, href, disabled }) => disabled
+      ? <NavItem key={href} icon={icon} text={text} disabled title="Not on the git host yet"/>
+      : <NavItem key={href} icon={icon} text={text} href={href} {...external} labelElement={<Icon icon="share" size={12}/>}/>)}
+  </SiderPages>
 }
 
-// A menu entry that navigates like <Link>: within the app, without reloading it, but ctrl/cmd+click still opens a new tab.
-const MenuItemLink = ({ to, ...props }) => {
+// An entry that navigates like <Link>: within the app, without reloading it, but ctrl/cmd+click still opens a new tab.
+const NavRouterLink = ({ to, ...props }) => {
   const handleClick = useLinkClickHandler(to)
-  return <MenuItem {...props} href={to} onClick={handleClick}/>
+  return <NavLink {...props} href={to} onClick={handleClick}/>
 }
+const NavRouterItem = props => <li><NavRouterLink {...props}/></li>
 
 // A results view (Summary, Logs...): a link to the same page with that view, so ctrl/cmd+click opens it in a new tab
-const ViewMenuItem = ({ view, default_views, as: Item = MenuItem, ...props }) => {
+const ViewLink = ({ view, default_views, as: Item = NavLink, ...props }) => {
   const { location } = useRouter()
   const { pathname, search } = url_for_selection({ selected_views: view }, location, { selected_views: default_views })
   const to = search ? `${pathname}?${search}` : pathname
@@ -483,19 +584,22 @@ const StorageMenuItem = ({ user, project }) => {
   if (!user?.is_logged)
     return null
   const storage = `/storage/batches?project=${encodeURIComponent(project ?? '')}`
-  return <MenuItemLink
-    to={storage}
+  return <SiderPages
     icon="database"
     text="Storage usage"
-    title="How much storage your runs use in this project, and deleting what you don't need"
-    // In a portal, like the sidebar's other submenus: else the sidebar's scrolling cuts it off, or flips it off-screen on the left
-    popoverProps={{ usePortal: true, hoverCloseDelay: 300 }}
+    toggleLabel="Storage usage: more pages"
+    link={<NavRouterLink
+      to={storage}
+      icon="database"
+      text="Storage usage"
+      title="How much storage your runs use in this project, and deleting what you don't need"
+    />}
   >
-    <MenuItemLink to={storage} icon="database" text="Your runs in this project"/>
-    <MenuItemLink to="/storage" icon="projects" text="Your runs in every project"/>
-    <MenuItemLink to={`/storage/batches?scope=all&project=${encodeURIComponent(project ?? '')}`} icon="people" text="Everyone's runs in this project"/>
-    <MenuItemLink to={`/storage/users?project=${encodeURIComponent(project ?? '')}`} icon="crown" text="Who uses the most in this project"/>
-  </MenuItemLink>
+    <NavRouterItem to={storage} icon="database" text="Your runs in this project"/>
+    <NavRouterItem to="/storage" icon="projects" text="Your runs in every project"/>
+    <NavRouterItem to={`/storage/batches?scope=all&project=${encodeURIComponent(project ?? '')}`} icon="people" text="Everyone's runs in this project"/>
+    <NavRouterItem to={`/storage/users?project=${encodeURIComponent(project ?? '')}`} icon="crown" text="Who uses the most in this project"/>
+  </SiderPages>
 }
 
 // What waits and runs now in the project, and what ran recently
@@ -503,45 +607,46 @@ const ActivityMenuItem = ({ user, project }) => {
   if (!user?.is_logged)
     return null
   const mine = `/activity?project=${encodeURIComponent(project ?? '')}`
-  return <MenuItemLink
-    to={mine}
+  return <SiderPages
     icon="pulse"
     text="Runs activity"
-    title="What waits and runs now, and what ran recently"
-    // In a portal, like the sidebar's other submenus: else the sidebar's scrolling cuts it off, or flips it off-screen on the left
-    popoverProps={{ usePortal: true, hoverCloseDelay: 300 }}
+    toggleLabel="Runs activity: more pages"
+    link={<NavRouterLink
+      to={mine}
+      icon="pulse"
+      text="Runs activity"
+      title="What waits and runs now, and what ran recently"
+    />}
   >
-    <MenuItemLink to={mine} icon="person" text="Your runs in this project"/>
-    <MenuItemLink to={`/activity?scope=all&project=${encodeURIComponent(project ?? '')}`} icon="people" text="Everyone's runs in this project"/>
-    <MenuItemLink to="/activity?scope=all" icon="globe-network" text="Everyone's runs, in every project"/>
-  </MenuItemLink>
+    <NavRouterItem to={mine} icon="person" text="Your runs in this project"/>
+    <NavRouterItem to={`/activity?scope=all&project=${encodeURIComponent(project ?? '')}`} icon="people" text="Everyone's runs in this project"/>
+    <NavRouterItem to="/activity?scope=all" icon="globe-network" text="Everyone's runs, in every project"/>
+  </SiderPages>
 }
 
-// The project's Admin pages (docs/rfcs/project-admin.md): a click opens Access, hovering lists them all
+// The project's Admin pages (docs/rfcs/project-admin.md): a click opens Access, the caret lists them all
 const AdminMenuItem = ({ project, route }) => {
   const pages = project_admin_pages(project)
   const current = route.is_access ? 'access' : route.is_project_admin ? route.section : null
-  // the hint above the item: on the right, it would cover the submenu
-  return <SiderHint name="Admin" content="Who can access the project, and the rules its quality gate holds every commit to." placement="top-start">
-    <MenuItemLink
-      to={pages[0].to}
-      active={current !== null}
-      icon="cog"
-      text="Admin"
-      // In a portal, like the sidebar's other submenus: else the sidebar's scrolling cuts it off, or flips it off-screen on the left
-      popoverProps={{ usePortal: true, hoverCloseDelay: 300 }}
-    >
-      {pages.map(({ id, text, icon, to }) => <MenuItemLink key={id} to={to} active={id === current} icon={icon} text={text}/>)}
-    </MenuItemLink>
-  </SiderHint>
+  return <SiderPages
+    icon="cog"
+    text="Admin"
+    active={current !== null}
+    toggleLabel="Admin pages"
+    hint="Who can access the project, the rules its quality gate holds every commit to, and who changed what."
+    link={<NavRouterLink to={pages[0].to} active={current !== null} icon="cog" text="Admin"/>}
+  >
+    {pages.map(({ id, text, icon, to }) => <NavRouterItem key={id} to={to} active={id === current} icon={icon} text={text}/>)}
+  </SiderPages>
 }
 
-// Milestones: a menu to pick any of them, and the user's favorites one click away
+// Milestones: a panel to pick any of them, and the user's favorites one click away
 const max_sider_favorites = 6;
 const SiderMilestones = ({ project, project_data, docs_root }) => {
   const collapsed = useContext(SiderCollapsedContext);
   const { history } = useRouter();
   const { selected } = useComparison();
+  const queryClient = useQueryClient();
   const index = useMilestones(project);
   const { list, favorite_groups } = index;
   const [is_open, setOpen] = useState(false);
@@ -556,6 +661,7 @@ const SiderMilestones = ({ project, project_data, docs_root }) => {
     // from qaboard.yaml: a branch, tag or commit
     if (!milestone.commit)
       return history.push(`/${path_segment(project)}/commits/${path_segment(milestone.branch)}`);
+    prefetch_milestone(queryClient, milestone);
     history.push(milestone_location(milestone));
   };
   const openPanel = (search = '') => {
@@ -565,24 +671,17 @@ const SiderMilestones = ({ project, project_data, docs_root }) => {
   const extra = { paddingLeft: 24, minHeight: 26, fontSize: 13 };
   const hidden = favorites.length + groups.length - max_sider_favorites;
   return <>
-    <PopoverNext
+    <NavDisclosure
       isOpen={is_open}
-      onInteraction={open => open ? openPanel() : setOpen(false)}
-      placement="right-start"
+      onOpenChange={open => open ? openPanel() : setOpen(false)}
+      icon="star"
+      text="Milestones"
+      label={list.length > 0 ? String(list.length) : undefined}
+      title={collapsed ? undefined : "Search all the milestones"}
+      wrap={(row, open) => <SiderHint name="Milestones" content="Results saved to compare with later: yours, the project's, your favorites." hidden={open}>{row}</SiderHint>}
       content={<MilestonesPanel key={initial_search} initialSearch={initial_search} project={project} project_data={project_data} docs_root={docs_root} selected={shown} onSelect={select}/>}
-    >
-      <SiderHint name="Milestones" content="Results saved to compare with later: yours, the project's, your favorites.">
-        <MenuItem
-          icon="star"
-          text="Milestones"
-          label={list.length > 0 ? String(list.length) : undefined}
-          title={collapsed ? undefined : "Search all the milestones"}
-          aria-haspopup="menu"
-          aria-expanded={is_open}
-        />
-      </SiderHint>
-    </PopoverNext>
-    {!collapsed && groups.slice(0, max_sider_favorites).map(({ section, group }) => <MenuItem
+    />
+    {!collapsed && groups.slice(0, max_sider_favorites).map(({ section, group }) => <NavItem
       key={`${section}/${group}`}
       icon={<Icon icon="folder-close" size={12} color={Colors.RED5}/>}
       text={group.split('/').join(' / ')}
@@ -590,7 +689,7 @@ const SiderMilestones = ({ project, project_data, docs_root }) => {
       style={extra}
       onClick={() => openPanel(group)}
     />)}
-    {!collapsed && favorites.slice(0, Math.max(0, max_sider_favorites - groups.length)).map(m => <MenuItemLink
+    {!collapsed && favorites.slice(0, Math.max(0, max_sider_favorites - groups.length)).map(m => <NavRouterItem
       key={m.id}
       to={milestone_path(m)}
       icon={<Icon icon="heart" size={12} color={Colors.RED5}/>}
@@ -599,7 +698,7 @@ const SiderMilestones = ({ project, project_data, docs_root }) => {
       active={current.some(c => c.id === m.id)}
       style={extra}
     />)}
-    {!collapsed && hidden > 0 && <MenuItem
+    {!collapsed && hidden > 0 && <NavItem
       text={`${hidden} more favorite${hidden > 1 ? 's' : ''}…`}
       style={{ ...extra, fontSize: 12 }}
       onClick={() => openPanel()}
@@ -607,58 +706,135 @@ const SiderMilestones = ({ project, project_data, docs_root }) => {
   </>;
 };
 
+// Data: the project's inputs and the collections saved from them, one entry with its pages under it
+// (docs/data-plan.md: annotations and imports will be pages of it too). The pinned and favorite collections are
+// one click away. Collapsed, its icon shows its pages.
+const max_sider_collections = 6;
+const SiderData = ({ project }) => {
+  const collapsed = useContext(SiderCollapsedContext);
+  const { match } = useRouter();
+  const { selected } = useComparison();
+  const { list } = useCollections(project);
+  const { pinned, favorites } = organize_collections(list, project);
+  const shown = [...pinned, ...favorites];
+  const current = selected.route.is_collection && match.params.collection_id ? parse_ref(match.params.collection_id) : null;
+  const page = { paddingLeft: 24, minHeight: 26, fontSize: 13 };
+  const extra = { ...page, paddingLeft: 40 };
+  const hidden = shown.length - max_sider_collections;
+  const index = collections_index_path(project);
+  const inputs = <NavRouterItem
+    to={inputs_path(project)}
+    active={selected.route.is_inputs && !selected.route.is_collection}
+    icon="media"
+    text="Inputs"
+    title="Every input the project's runs used, and those added before any run: find some, look at them, save them as a collection"
+    style={collapsed ? undefined : page}
+  />;
+  const collections = <NavRouterItem
+    to={index}
+    icon={collections_icon}
+    text="Collections"
+    title="Named, versioned sets of inputs, to run batches on: pinned for your team, your favorites, all of them"
+    label={list.length > 0 ? String(list.length) : undefined}
+    // on the list and on each collection's page
+    active={selected.route.is_collection}
+    style={collapsed ? undefined : page}
+  />;
+  if (collapsed)
+    return <NavDisclosure
+      icon={data_icon}
+      text="Data"
+      active={selected.route.is_inputs}
+      wrap={(row, open) => <SiderHint name="Data" hidden={open}>{row}</SiderHint>}
+      content={<NavPanelList>{inputs}{collections}</NavPanelList>}
+    />;
+  return <>
+    <li>
+      <SiderHint name="Data" content="The project's inputs, and the collections saved from them.">
+        <NavRouterLink to={inputs_path(project)} icon={data_icon} text="Data"/>
+      </SiderHint>
+    </li>
+    {inputs}
+    {collections}
+    {shown.slice(0, max_sider_collections).map(c => <NavRouterItem
+      key={c.id}
+      to={collection_path(project, c)}
+      icon={<Icon icon={is_pinned(c) ? 'pin' : 'heart'} size={12} color={is_pinned(c) ? Colors.BLUE5 : Colors.RED5}/>}
+      text={pretty_name(c.name)}
+      title={`${pretty_name(c.ref ?? c.name)}@${c.latest_version}: ${is_pinned(c) ? 'pinned' : 'your favorite'}. ${c.description ?? ''}`}
+      active={is_named(c, current)}
+      style={extra}
+    />)}
+    {hidden > 0 && <NavRouterItem
+      to={index}
+      text={`${hidden} more…`}
+      style={{ ...extra, fontSize: 12 }}
+    />}
+  </>;
+};
+
+// An entry of the sidebar, with its hint
+const SiderItem = ({ name, hint, children }) => <li>
+  <SiderHint name={name} content={hint}>{children}</SiderHint>
+</li>;
+
 const ProjectSideCommitList = ({ project, project_data = {}, commit = {}, ref_commit = {}, user, docs_root, ...integrationProps }) => {
   const { selected } = useComparison();
-  let qatools_config = project_data.data?.qatools_config || {};
   let integrations = branch_integrations({ project_data, commit });
-  let reference_branch = qatools_config.project?.reference_branch;
+  let reference_branch = reference_branch_of(project_data, null) ?? undefined;
 
   const is_history = selected.route.is_history;
   // the project's Admin pages: Access, Quality gate
-  const is_admin = selected.route.is_access || selected.route.is_project_admin;
+  const is_admin = selected.route.is_access || selected.route.is_project_admin || selected.route.is_inputs;
   const is_branch = !!selected.branch;
   const is_project_home = selected.route.is_commits && !is_branch;
   const tag = selected.branch ?? selected.committer ?? reference_branch;
   const branch = selected.branch ?? reference_branch;
   const commits_url = branch ? `/${path_segment(project)}/commits/${path_segment(branch)}` : `/${path_segment(project)}/commits`;
-  const history_url = branch ? `/${path_segment(project)}/history/${path_segment(branch)}` : `/${path_segment(project)}/history`;
+  const history_url = branch ? `/${path_segment(project)}/trends/${path_segment(branch)}` : `/${path_segment(project)}/trends`;
   // Runs across commits: for projects with runs started from code, first for those that train (project.home: runs)
   const is_runs = selected.route.is_runs;
   const runs_first = project_home(project_data) === 'runs';
-  const runs_item = (is_runs || has_runs_page(project_data)) && <SiderHint name="Runs" content="Your experiments: every run of the project whatever its commit, their curves on the same plots, the best, each run opened in place. (Runs activity is what waits and runs on the servers now.)">
-    <MenuItemLink to={runs_path(project)} active={is_runs} icon="lab-test" text="Runs"/>
-  </SiderHint>;
+  const runs_item = (is_runs || has_runs_page(project_data)) && <SiderItem name="Runs" hint="Your experiments: every run of the project whatever its commit, their curves on the same plots, the best, each run opened in place. (Runs across commits)">
+    <NavRouterLink to={runs_path(project)} active={is_runs} icon="lab-test" text="Runs"/>
+  </SiderItem>;
   return <>
-    {runs_first && runs_item}
-    {/* The branch's commits: highlighted on their page, a link elsewhere */}
-    <SiderHint name={branch ? `Commits on ${branch}` : tag && !is_branch && !(is_project_home || is_history) ? `Commits by ${tag}` : 'All commits'}>
-      {(is_project_home || is_history || is_admin || is_runs)
-        ? <MenuItemLink to={commits_url} text={(is_branch || project_data.is_loaded) ? branch ?? 'All commits' : <span className={Classes.SKELETON}>branch</span>} title={branch ? `Commits on ${branch}` : 'Commits on all branches'} icon='git-branch'/>
-        : <MenuItem icon={is_branch ? "git-branch" : 'user'} active text={tag ?? 'All commits'} title={is_branch ? `Commits on ${tag}` : tag && `Commits by ${tag}`}/>
-      }
-    </SiderHint>
-    <CodeMenu project={project} project_data={project_data} branch={branch}/>
-    <SiderHint name="History" content="The metrics of the branch over time.">
-      <MenuItemLink to={history_url} active={is_history} icon="history" text="History"/>
-    </SiderHint>
-    {!runs_first && runs_item}
+    <NavList>
+      {runs_first && runs_item}
+      {/* The branch's commits: highlighted on their page, a link elsewhere */}
+      <SiderItem name={branch ? `Commits on ${branch}` : tag && !is_branch && !(is_project_home || is_history) ? `Commits by ${tag}` : 'All commits'}>
+        {(is_project_home || is_history || is_admin || is_runs)
+          ? <NavRouterLink to={commits_url} text={(is_branch || project_data.is_loaded) ? branch ?? 'All commits' : <span className={Classes.SKELETON}>branch</span>} title={branch ? `Commits on ${branch}` : 'Commits on all branches'} icon='git-branch'/>
+          : <NavLink icon={is_branch ? "git-branch" : 'user'} active text={tag ?? 'All commits'} title={is_branch ? `Commits on ${tag}` : tag && `Commits by ${tag}`}/>
+        }
+      </SiderItem>
+      <CodeMenu project={project} project_data={project_data} branch={branch}/>
+      <SiderItem name="Trends" hint="Tests, benchmarks and metrics of the branch, commit after commit.">
+        <NavRouterLink to={history_url} active={is_history} icon="timeline-line-chart" text="Trends"/>
+      </SiderItem>
+      {!runs_first && runs_item}
+      <SiderData project={project}/>
+    </NavList>
     <SectionDivider />
-    <IntegrationsMenus
-      single_menu
-      integrations={integrations}
-      project={project}
-      project_data={project_data}
-      branch={branch}
-      commit={commit}
-      ref_commit={ref_commit}
-      user={user}
-      docs_root={docs_root}
-      {...integrationProps}
-    />
-    <SiderMilestones project={project} project_data={project_data} docs_root={docs_root}/>
-    <ActivityMenuItem user={user} project={project} />
-    <StorageMenuItem user={user} project={project} />
-    <AdminMenuItem project={project} route={selected.route}/>
+    <NavList>
+      <IntegrationsMenus
+        single_menu
+        integrations={integrations}
+        project={project}
+        project_data={project_data}
+        branch={branch}
+        commit={commit}
+        ref_commit={ref_commit}
+        user={user}
+        docs_root={docs_root}
+        wrap={(row, open) => <SiderHint name="Integrations" hidden={open}>{row}</SiderHint>}
+        {...integrationProps}
+      />
+      <SiderMilestones project={project} project_data={project_data} docs_root={docs_root}/>
+      <ActivityMenuItem user={user} project={project} />
+      <StorageMenuItem user={user} project={project} />
+      <AdminMenuItem project={project} route={selected.route}/>
+    </NavList>
   </>
 }
 
@@ -666,94 +842,146 @@ const ProjectSideCommitList = ({ project, project_data = {}, commit = {}, ref_co
 const results_integrations = ({ new_batch, commit, project_data }) =>
   new_batch?.data?.qatools_config?.integrations ?? commit?.data?.qatools_config?.integrations ?? project_data.data?.qatools_config?.integrations ?? [];
 
+// Summary, the values of each run, and their changes vs the reference: one entry that opens the last one used.
+// Its caret lists them, and the page switches between them.
+const metrics_menu = [
+  { view: 'summary', icon: 'dashboard', text: 'Summary', hint: "The batch's metrics, aggregated over all its runs, compared with the reference." },
+  { view: 'table-kpi', icon: 'locate', text: 'Metrics Table', hint: "Each run's metrics, colored by how they compare to their targets." },
+  { view: 'table-compare', icon: 'heat-grid', text: 'Metrics Diff', hint: 'For each run, how its metrics changed versus its reference run: find regressions.' },
+];
+const MetricsMenuItem = ({ batch, default_views, active }) => {
+  const last_view = usePrefsStore(state => state.metricsView);
+  const setMetricsView = usePrefsStore(state => state.setMetricsView);
+  const shown = metrics_menu.find(item => active(item.view));
+  const opens = shown?.view ?? last_view ?? 'summary';
+  // runs that finished without metrics about their results: the view says how to add some
+  const knows_runs = Object.keys(batch?.outputs ?? {}).length > 0;
+  const no_metrics = knows_runs && !has_result_metrics(batch?.used_metrics);
+  // no hint besides the name when collapsed: it would cover the panel, whose entries say what they show
+  return <SiderPages
+    name="Metrics"
+    icon="timeline-bar-chart"
+    text="Metrics"
+    active={!!shown}
+    toggleLabel="Metrics views"
+    placement="right"
+    link={<ViewLink
+      view={opens}
+      default_views={default_views}
+      icon="timeline-bar-chart"
+      text="Metrics"
+      active={!!shown}
+      labelElement={no_metrics ? <span className={Classes.TEXT_MUTED} title="The runs have no metrics yet, besides how long they took: the view says how to add some">none</span> : undefined}
+    />}
+  >
+    {metrics_menu.map(item => <li key={item.view}>
+      <ViewLink
+        view={item.view}
+        default_views={default_views}
+        icon={item.icon}
+        text={item.text}
+        title={item.hint}
+        active={active(item.view)}
+        onClickCapture={() => setMetricsView(item.view)}
+      />
+    </li>)}
+  </SiderPages>;
+};
+
 const ProjectSideResults = ({ project, project_data = {}, commit, ref_commit, new_batch, ref_batch, selected_views, default_views, filter, ref_filter, ref_project, user, docs_root, ...integrationProps }) => {
   const has_optim = new_batch?.data?.optimization === true;
   // a batch that tried several parameters has something to analyze
   const has_tuning = has_optim || tuning_kind(new_batch) !== null;
   const active = view => selected_views.includes(view);
+  // runs started from a computer recorded their local changes
+  // the runs shown, like the batch's callout
+  const batch_outputs = (new_batch?.filtered?.outputs ?? Object.keys(new_batch?.outputs ?? {})).map(id => new_batch.outputs[id]);
+  const has_local_changes = has_local_changes_data(batch_outputs);
+  const unpushed = has_local_changes ? unpushed_commit(batch_outputs) : null;
   return <>
-    {/* Metrics Section */}
-    <SectionHeader>Metrics</SectionHeader>
-    <SiderHint name="Summary" content="The batch's metrics, aggregated over all its runs, compared with the reference.">
-      <ViewMenuItem view='summary' default_views={default_views} icon="dashboard" text="Summary" active={active('summary')}/>
-    </SiderHint>
-    <SiderHint name="Metrics Table" content="The metrics of each run, colored by how they compare to their targets.">
-      <ViewMenuItem view='table-kpi' default_views={default_views} icon="locate" text="Metrics Table" active={active('table-kpi')}/>
-    </SiderHint>
-    <SiderHint name="Metrics Diff" content="For each run, how the metrics changed versus the reference: find regressions.">
-      <ViewMenuItem view='table-compare' default_views={default_views} icon="heat-grid" text="Metrics Diff" active={active('table-compare')}/>
-    </SiderHint>
-
-    {/* Runs Section */}
-    <SectionHeader>Runs</SectionHeader>
-    <SiderHint name="Visualizations" content="Images, videos, plots, point clouds... of each run, side by side with the reference, as configured in qaboard.yaml.">
-      <ViewMenuItem view='output-list' default_views={default_views} icon="media" text="Visualizations" active={active('output-list')}/>
-    </SiderHint>
-    <SiderHint name="Output Files" content="All the files each run created, and which differ from the reference (bit-accuracy).">
-      <ViewMenuItem view='bit-accuracy' default_views={default_views} icon="folder-open" text="Output Files" active={active('bit-accuracy')}/>
-    </SiderHint>
-    <SiderHint name="Logs" content="The logs of each run, and of the batch's submission: why runs failed.">
-      <ViewMenuItem as={LogsMenuItem} view='logs' default_views={default_views} batch={new_batch} active={active('logs')}/>
-    </SiderHint>
+    {/* What the runs gave */}
+    <SectionHeader id="qa-sider-results">Results</SectionHeader>
+    <NavList aria-labelledby="qa-sider-results">
+      <MetricsMenuItem batch={new_batch} default_views={default_views} active={active}/>
+      <SiderItem name="Visualizations" hint="Images, videos, plots, point clouds... of each run, side by side with the reference, as configured in qaboard.yaml.">
+        <ViewLink view='output-list' default_views={default_views} icon="media" text="Visualizations" active={active('output-list')}/>
+      </SiderItem>
+      <SiderItem name="Output Files" hint="All the files each run created, and which differ from the reference (bit-accuracy).">
+        <ViewLink view='bit-accuracy' default_views={default_views} icon="folder-open" text="Output Files" active={active('bit-accuracy')}/>
+      </SiderItem>
+      <SiderItem name="Logs" hint="The logs of each run, and of the batch's submission: why runs failed.">
+        <ViewLink as={LogsMenuItem} view='logs' default_views={default_views} batch={new_batch} active={active('logs')}/>
+      </SiderItem>
+    </NavList>
 
     {/* Source Section */}
-    <SectionHeader>Source</SectionHeader>
-    <SiderHint name="Artifacts & Configs" content="The commit's build artifacts and qaboard.yaml configuration, diffed with the reference.">
-      <ViewMenuItem view='parameters' default_views={default_views} icon="settings" text="Artifacts & Configs" active={active('parameters')}/>
-    </SiderHint>
-    <CodeMenu project={project} project_data={project_data} commit={commit?.id ? commit : undefined} branch={commit?.branch}/>
-    <IntegrationsMenus
-      integrations={results_integrations({ new_batch, commit, project_data })}
-      project={project}
-      project_data={project_data}
-      commit={commit}
-      ref_commit={ref_commit}
-      docs_root={docs_root}
-      batch={new_batch}
-      ref_batch={ref_batch?.label}
-      filter={filter}
-      ref_filter={ref_filter}
-      ref_project={ref_project}
-      user={user}
-      {...integrationProps}
-    />
+    <SectionHeader id="qa-sider-source">Source</SectionHeader>
+    <NavList aria-labelledby="qa-sider-source">
+      <SiderItem name="Artifacts & Configs" hint="The commit's build artifacts and qaboard.yaml configuration, diffed with the reference.">
+        <ViewLink view='parameters' default_views={default_views} icon="settings" text="Artifacts & Configs" active={active('parameters')}/>
+      </SiderItem>
+      {has_local_changes && <SiderItem name="Local changes" hint="The code changes the local runs had, which weren't committed or pushed: see them, and how to get that code back.">
+        <ViewLink view={local_changes_view} default_views={default_views} icon="git-new-branch" text="Local changes" active={active(local_changes_view)}/>
+      </SiderItem>}
+      <CodeMenu project={project} project_data={project_data} commit={commit?.id ? commit : undefined} branch={commit?.branch} unpushed={unpushed}/>
+      <IntegrationsMenus
+        integrations={results_integrations({ new_batch, commit, project_data })}
+        project={project}
+        project_data={project_data}
+        commit={commit}
+        ref_commit={ref_commit}
+        docs_root={docs_root}
+        batch={new_batch}
+        ref_batch={ref_batch?.label}
+        filter={filter}
+        ref_filter={ref_filter}
+        ref_project={ref_project}
+        user={user}
+        wrap={(row, open) => <SiderHint name="Integrations" hidden={open}>{row}</SiderHint>}
+        {...integrationProps}
+      />
+    </NavList>
 
     {/* Tuning Section */}
-    <SectionHeader>Tuning</SectionHeader>
-    <SiderHint name="Available Tests" content="The batches of tests you can run: see and edit their definitions.">
-      <ViewMenuItem view='groups' default_views={default_views} icon="layout-group-by" active={active('groups')} text="Available Tests"/>
-    </SiderHint>
-    <SiderHint name="Run Tests / Tuning" content="Run this commit on more tests, or with other parameters, from the web app.">
-      <ViewMenuItem view='tuning' default_views={default_views} icon="play" text="Run Tests / Tuning" active={active('tuning')}/>
-    </SiderHint>
-    <SiderHint name="Tuning Analysis" content={has_optim ? "This batch is an automated tuning: see what it found, and what to do next." : has_tuning ? "This batch tried several parameters: see which are best, which matter, and what to try next." : "Compares runs that tried different parameters: the best values, the parameters that matter. Says how to start when there are none."}>
-      <ViewMenuItem view='optimization' default_views={default_views} icon="predictive-analysis" intent={has_tuning ? "primary" : undefined} active={active('optimization')} text="Tuning Analysis" labelElement={has_tuning && !active('optimization') ? <Icon icon="dot" intent="primary" aria-label="This batch has results to analyze"/> : undefined}/>
-    </SiderHint>
+    <SectionHeader id="qa-sider-tuning">Tuning</SectionHeader>
+    <NavList aria-labelledby="qa-sider-tuning">
+      <SiderItem name="Available Tests" hint="The batches of tests you can run: see and edit their definitions.">
+        <ViewLink view='groups' default_views={default_views} icon="layout-group-by" active={active('groups')} text="Available Tests"/>
+      </SiderItem>
+      <SiderItem name="Run Tests / Tuning" hint="Run this commit on more tests, or with other parameters, from the web app.">
+        <ViewLink view='tuning' default_views={default_views} icon="play" text="Run Tests / Tuning" active={active('tuning')}/>
+      </SiderItem>
+      <SiderItem name="Tuning Analysis" hint={has_optim ? "This batch is an automated tuning: see what it found, and what to do next." : has_tuning ? "This batch tried several parameters: see which are best, which matter, and what to try next." : "Compares runs that tried different parameters: the best values, the parameters that matter. Says how to start when there are none."}>
+        <ViewLink view='optimization' default_views={default_views} icon="predictive-analysis" intent={has_tuning ? "primary" : undefined} active={active('optimization')} text="Tuning Analysis" labelElement={has_tuning && !active('optimization') ? <Icon icon="dot" intent="primary" title="This batch has results to analyze"/> : undefined}/>
+      </SiderItem>
+    </NavList>
 
-    <SectionHeader>Milestones</SectionHeader>
-    <SiderMilestones project={project} project_data={project_data} docs_root={docs_root}/>
+    <SectionHeader id="qa-sider-milestones">Milestones</SectionHeader>
+    <NavList aria-labelledby="qa-sider-milestones">
+      <SiderMilestones project={project} project_data={project_data} docs_root={docs_root}/>
+    </NavList>
+    {/* no Collections: they're the project's, not a commit's (on the project's pages) */}
   </>
 }
 
 
 const is_mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform ?? '');
 export const toggle_sider_keys = is_mac ? '⌘ \\' : 'Ctrl \\';
-const CollapseItem = ({ collapsed, onClick }) => <Tooltip
-  content={<span>{collapsed ? 'Expand the sidebar' : 'Collapse the sidebar to icons'} <kbd className={Classes.KEY}>{toggle_sider_keys}</kbd></span>}
-  placement="right"
-  hoverOpenDelay={collapsed ? 150 : hint_delay}
-  targetTagName="div"
-  fill
->
-  <MenuItem
-    icon={collapsed ? "double-chevron-right" : "double-chevron-left"}
-    text="Collapse"
-    onClick={onClick}
-    aria-label={collapsed ? 'Expand the sidebar' : 'Collapse the sidebar'}
-    aria-expanded={!collapsed}
-    aria-keyshortcuts="Control+\\ Meta+\\"
+const CollapseItem = ({ collapsed, onClick }) => <li>
+  <Tooltip
+    content={<span>{collapsed ? 'Expand the sidebar' : 'Collapse the sidebar to icons'} <kbd className={Classes.KEY}>{toggle_sider_keys}</kbd></span>}
+    placement="right"
+    hoverOpenDelay={collapsed ? 150 : hint_delay}
+    renderTarget={hint_target(<NavLink
+      icon={collapsed ? "double-chevron-right" : "double-chevron-left"}
+      text="Collapse"
+      onClick={onClick}
+      aria-label={collapsed ? 'Expand the sidebar' : 'Collapse the sidebar'}
+      aria-expanded={!collapsed}
+      aria-keyshortcuts="Control+\\ Meta+\\"
+    />)}
   />
-</Tooltip>;
+</li>;
 
 const AppSider = () => {
   const { docs_root } = useSiteConfig();
@@ -772,23 +1000,25 @@ const AppSider = () => {
   ];
   const template_context = {
     project, project_data, commit, ref_commit, integrations, user, docs_root,
-    branch: selected.branch ?? project_data.data?.qatools_config?.project?.reference_branch,
+    branch: selected.branch ?? reference_branch_of(project_data, null) ?? undefined,
     new_batch, ref_batch: ref_batch?.label,
     filter: selected.filter_batch_new, ref_filter: selected.filter_batch_ref, ref_project: selected.ref_project,
   };
   const integrationProps = useIntegrationStatuses(template_context);
   const collapsed = useSiderCollapsed();
-  const setCollapsed = usePrefsStore(state => state.setSiderCollapsed);
-  const toggle = () => setCollapsed(!usePrefsStore.getState().siderCollapsed);
+  const overlay = useSiderOverlay();
+  const toggle = toggleSider;
   useToggleShortcut(toggle);
+  const nav = useRef(null);
+  useNarrowSiderClosing(overlay, nav);
 
   return (
     <SiderCollapsedContext.Provider value={collapsed}>
-    <SiderWidthSync collapsed={collapsed}/>
-    <Sider className={`${Classes.DARK}${collapsed ? ' collapsed' : ''}`} aria-label="Navigation" as="nav">
+    <SiderWidthSync/>
+    <Sider ref={nav} className={classNames(Classes.DARK, { collapsed, overlay })} aria-label="Navigation" as="nav">
       {/* Header Section */}
       <SiderHeader>
-        <Link to="/" className="qa-brand" title="All the projects">QA-Board</Link>
+        <Link to="/" className="qa-brand" title="All the projects"><Brand/></Link>
         <span className="qa-header-actions">
           <WhatsNewButton via="sidebar"/>
           <ThemeButton/>
@@ -817,20 +1047,18 @@ const AppSider = () => {
 
       {/* Navigation Section: views of the results on commit pages, else (commit lists, history, admin) the project's pages */}
       <SiderSection>
-        {(route.is_list || route.is_history || route.is_access || route.is_project_admin || route.is_runs) && (
-          <>
-            <SiderMenu>
-              <ProjectSideCommitList
-                commit={latest_commit}
-                ref_commit={ref_commit}
-                project={project}
-                project_data={project_data}
-                user={user}
-                docs_root={docs_root}
-                {...integrationProps}
-              />
-            </SiderMenu>
-          </>
+        {(route.is_list || route.is_history || route.is_access || route.is_project_admin || route.is_inputs || route.is_runs) && (
+          <SiderMenu>
+            <ProjectSideCommitList
+              commit={latest_commit}
+              ref_commit={ref_commit}
+              project={project}
+              project_data={project_data}
+              user={user}
+              docs_root={docs_root}
+              {...integrationProps}
+            />
+          </SiderMenu>
         )}
         {route.is_commit && (
           <SiderMenu>
@@ -856,9 +1084,11 @@ const AppSider = () => {
 
       {/* At the bottom, like in most apps */}
       <SiderFooter>
-        <AuthButton appSider={true}/>
         <SiderMenu>
-          <CollapseItem collapsed={collapsed} onClick={toggle}/>
+          <NavList>
+            <AuthButton appSider={true}/>
+            <CollapseItem collapsed={collapsed} onClick={toggle}/>
+          </NavList>
         </SiderMenu>
       </SiderFooter>
     </Sider>

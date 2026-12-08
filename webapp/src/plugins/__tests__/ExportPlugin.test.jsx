@@ -2,7 +2,7 @@
  * The export dialog: the web app names the runs, the server previews what the export does, then exports.
  * Run with: cd webapp && npm test -- ExportPlugin
  */
-import { screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import { unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
 import { ExportPlugin } from '../ExportPlugin';
@@ -57,9 +57,12 @@ const open = (props, options) => {
   </HistoryRouter>, options);
   fireEvent.click(screen.getByRole('button', { name: 'Export files' }));
 };
-const moreOptions = () => fireEvent.click(screen.getByRole('button', { name: /More options/ }));
+const moreOptions = async () => fireEvent.click(await screen.findByRole('button', { name: /More options/ }));
 
 describe('ExportPlugin', () => {
+  // the dialog loads lazily: its first import (transforming its module tree) can take longer than a findBy waits on a
+  // busy runner, so it's loaded once here, with its own timeout
+  beforeAll(() => import('../ExportDialog'), 60_000);
   beforeEach(() => usePrefsStore.setState({ exportLast: {}, exportPresets: [] }));
   afterEach(() => vi.restoreAllMocks());
 
@@ -134,7 +137,7 @@ describe('ExportPlugin', () => {
           unreadable: [{ side: 'reference', error: "Permission denied: '/runs/ref/out.png'" }] } })
       : plan() });
     open();
-    moreOptions();
+    await moreOptions();
     fireEvent.click(await screen.findByRole('radio', { name: 'Copies' }));
     expect(await screen.findByText("You can't write in this folder")).toBeInTheDocument();
     expect(screen.getByText("Your account can't read some runs' files")).toBeInTheDocument();
@@ -223,6 +226,23 @@ describe('ExportPlugin', () => {
     expect(result).toHaveTextContent('4 files are symbolic links');
   });
 
+  it("says which files come from the project's bucket, and that they're downloaded", async () => {
+    const in_bucket = { files: [{ ...plan().files[0], storage: 'bucket', size: 3 * 1024 ** 2 }, plan().files[1]], nb_downloads: 1, download_bytes: 3 * 1024 ** 2 };
+    server({ preview: plan(in_bucket), exported: { ...plan(in_bucket), nb_files_exported: 4, nb_downloaded: 1, downloaded_bytes: 3 * 1024 ** 2, mapping: '0.export.csv', skipped: [], nb_skipped: 0 } });
+    open();
+    expect(await screen.findByText("1 file (3 MB) comes from the project's bucket and will be downloaded: they will be copies, not links, and take space.")).toBeInTheDocument();
+    expect(within(await screen.findByRole('list', { name: 'Exported files' })).getByTitle("In the project's bucket: downloaded")).toHaveTextContent('3 MB');
+    fireEvent.click(await screen.findByRole('button', { name: 'Export 4 files' }));
+    expect(await screen.findByRole('region', { name: 'Last export' })).toHaveTextContent("1 file was downloaded from the project's bucket (3 MB): they are copies, not links.");
+  });
+
+  it('refuses exports that would download more than the server allows', async () => {
+    server({ preview: plan({ nb_downloads: 2, download_bytes: 5 * 1024 ** 3, download_error: 'This export would download 5 GB (2 files) from the project\'s bucket' }) });
+    open();
+    expect(await screen.findByText(/This export would download 5 GB/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Export 4 files' })).toBeDisabled();
+  });
+
   it("doesn't export names used by several files, and says how to fix them", async () => {
     server({ preview: plan({ nb_collisions: 1, collisions: [{ to: 'out.png', count: 4, sources: [{ run: 1, side: 'new', file: 'out.png' }, { run: 2, side: 'new', file: 'out.png' }] }] }) });
     open();
@@ -241,12 +261,12 @@ describe('ExportPlugin', () => {
     expect(await screen.findByText('4 paths are too long for Windows')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Export 4 files' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: /Turn off Windows-compatible names/ }));
-    moreOptions();
+    await moreOptions();
     expect(screen.getByRole('checkbox', { name: 'Windows-compatible names' })).not.toBeChecked();
     expect(screen.getByRole('button', { name: /More options/ })).toHaveTextContent('1 changed');
     // the preview comes back without the problem
-    await waitFor(() => expect(screen.queryByText('4 paths are too long for Windows')).not.toBeInTheDocument(), { timeout: 3000 });
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Export 4 files' })).toBeEnabled(), { timeout: 3000 });
+    await waitFor(() => expect(screen.queryByText('4 paths are too long for Windows')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Export 4 files' })).toBeEnabled());
   });
 
   it('lists the settings that differ, and lets users pick them', async () => {
@@ -286,7 +306,8 @@ describe('ExportPlugin', () => {
     const runs = () => previews(fetch).at(-1)?.runs.map(r => [r.id, r.side, r.fields.side]);
     await waitFor(() => expect(runs()).toHaveLength(4));
     // several references on the page: the one shown is exported
-    expect(screen.getByText(/The page compares with 2 references/)).toHaveTextContent('the export takes the one shown, v1.0');
+    // (it shows once the page's references are known: not always in the render that lists the runs)
+    expect(await screen.findByText(/The page compares with 2 references/)).toHaveTextContent('the export takes the one shown, v1.0');
     // names only for this export, and what's before them
     fireEvent.click(within(screen.getByLabelText('What names say')).getByRole('button', { name: 'Rename' }));
     fireEvent.change(screen.getByLabelText('Reference'), { target: { value: 'baseline' } });
@@ -326,7 +347,8 @@ describe('ExportPlugin', () => {
     await waitFor(() => expect(previews(fetch).at(-1)?.runs.map(r => r.fields.settings)).toEqual(['night', 'day']));
   });
 
-  it("starts with the last export's settings, saves presets, and disables those that don't fit", async () => {
+  // Two tests, not one: together they ran over the 5 s limit on CI's slower machines
+  it("starts with the last export's settings and saves presets", async () => {
     server();
     usePrefsStore.setState({ exportLast: { p: { template: '{side}/{input}__{file}', separator: '_', files: '*.tif', windows: false } } });
     open();
@@ -338,11 +360,17 @@ describe('ExportPlugin', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Only for this project' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(usePrefsStore.getState().exportPresets).toMatchObject([{ name: 'For my script', project: 'p', settings: { files: '*.tif', windows: false } }]);
+  });
+
+  it("applies presets, and disables those that don't fit", async () => {
+    server();
+    usePrefsStore.getState().saveExportPreset({ name: 'For my script', project: 'p', settings: { template: '{side}/{input}__{file}', separator: '_', files: '*.tif', windows: false } });
+    open();
     // another layout, then the preset again
-    fireEvent.click(screen.getByRole('radio', { name: 'One folder' }));
+    fireEvent.click(await screen.findByRole('radio', { name: 'One folder' }));
     expect(screen.getByLabelText('Template')).toHaveValue('{input}__{settings}__{file}__{region}__{side}');
     // a preset whose names don't tell new and reference apart doesn't fit, and says why
-    usePrefsStore.getState().saveExportPreset({ name: 'No side', project: null, settings: { template: '{input}__{file}', separator: '_' } });
+    act(() => usePrefsStore.getState().saveExportPreset({ name: 'No side', project: null, settings: { template: '{input}__{file}', separator: '_' } }));
     fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
     const no_side = await screen.findByRole('menuitem', { name: /No side/ });
     expect(no_side).toHaveAttribute('aria-disabled', 'true');
@@ -383,12 +411,12 @@ describe('ExportPlugin', () => {
     fireEvent.click(await screen.findByRole('checkbox', { name: /crops of the images' regions of interest/ }));
     fireEvent.click(screen.getByRole('checkbox', { name: /Where they differ: perceptual/ }));
     const diffs = run => previews(fetch).at(-1)?.runs.find(r => r.id === run)?.regions?.map(r => r.name);
-    await waitFor(() => expect(diffs(1)).toEqual(['diff-01', 'diff-02', 'diff-03', 'diff-04', 'diff-05']), { timeout: 3000 });
+    await waitFor(() => expect(diffs(1)).toEqual(['diff-01', 'diff-02', 'diff-03', 'diff-04', 'diff-05']));
     // the reference is cropped at the same places
     expect(diffs(11)).toEqual(diffs(1));
     expect(screen.getByRole('checkbox', { name: /Where they differ: perceptual/ }).closest('label')).toHaveTextContent('10 regions in 2 runs (of 16 found)');
     fireEvent.change(screen.getByLabelText('Differences per image'), { target: { value: '2' } });
-    await waitFor(() => expect(diffs(2)).toEqual(['diff-01', 'diff-02']), { timeout: 3000 });
+    await waitFor(() => expect(diffs(2)).toEqual(['diff-01', 'diff-02']));
     // what they don't mean yet isn't applied
     fireEvent.change(screen.getByLabelText('Differences per image'), { target: { value: '' } });
     expect(screen.getByLabelText('Differences per image')).toHaveValue(null);
@@ -412,7 +440,7 @@ describe('ExportPlugin', () => {
     expect(await screen.findByText(/Unknown field \{nope\}/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('radio', { name: 'A folder for new, one for reference' }));
     // the button says how many files once the preview is back, after its debounce: like above, slow CI runners need time
-    fireEvent.click(await screen.findByRole('button', { name: 'Export 4 files' }, { timeout: 3000 }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Export 4 files' }));
     await waitFor(() => expect(usePrefsStore.getState().exportLast.p).toMatchObject({ layout: 'by-side', template: '{side}/{input}__{settings}__{file}__{region}', files: 'debug/*/out.png', settings_keys: null, file_in_names: 'auto' }));
   });
 });

@@ -2,37 +2,44 @@ import { lazy, Suspense, useMemo, useState } from "react";
 import styled from "styled-components";
 
 import {
+  AnchorButton,
   Button,
+  ButtonGroup,
   Classes,
   Card,
-  NonIdealState,
-  Spinner,
+  Intent,
+  SegmentedControl,
+  Tooltip,
 } from "@blueprintjs/core";
 
-import { Container, Section, commit_header_height, shows_reference_bar } from "./components/layout";
+import { Container, Section, commit_header_height, shows_reference_bar, useLedgerStore } from "./components/layout";
 import { SectionErrorBoundary } from "./components/ErrorFallback";
 import { MetricsSummary, MetricSelect } from "./components/metrics";
 import { CommitWarningMessages, BatchStatusMessages } from "./components/messages";
 
 import { TableCompare, TableKpi } from "./components/tables";
-import { BatchLogs } from "./components/BatchLogs";
 import { CommitParameters } from "./components/Parameters";
 import { OutputCardsList } from "./viewers/OutputCardsList";
 import { useComparison, useRefreshCommit, useSelected, useSiteConfig, useUser, updateSelected } from "./hooks";
 import { useDynamicOptions } from "./useDynamicOptions";
 
 
-import { TuningForm } from "./components/tuning/forms";
-import { BatchesEditor } from "./components/tuning/BatchesEditor";
-import TuningAnalysis from "./components/tuning/TuningAnalysis";
 import TuningBanner from "./components/tuning/TuningBanner";
+import { explorable } from "./components/tuning/explore";
+import { usePrefillLink } from "./components/tuning/LinkPrefill";
 import { useViewerControls, controls_changes, controls_defaults, config_visualizations } from "./viewers/controls";
+import { with_added_views } from "./viewers/addedViews";
 import { started_from_code } from "./viewers/runView";
 import { ExportPlugin } from "./plugins/ExportPlugin";
+import EmptyLoading from "./components/EmptyLoading";
 import { LegacyExportPlugin } from "./plugins/LegacyExportPlugin";
 import { ScriptPlugin } from "./plugins/ScriptPlugin";
 import { humanFileSize, file_options as file_options_list, bit_accuracy_url_defaults } from "./viewers/bit_accuracy/utils";
 import { project_web_url } from "./utils";
+import { useAgents } from "./agents";
+import { useBatchSituation } from "./batchSituation";
+import { BatchesUnavailable } from "./components/BatchesUnavailable";
+import { reference_branch_of, without_qaboard_yaml } from "./defaults";
 import { blob_url } from "./git";
 import { SHARED_BATCHES_FILE } from "./components/tuning/availableTests";
 
@@ -44,10 +51,26 @@ import { ConfigurationOverview } from "./configurations/ConfigurationOverview";
 import { shared_configuration, reference_pairs, changes_in_all_runs } from "./configurations/tokens";
 import { useCommitTab } from "./pageTitle";
 import { RunOriginsContext, useRunOriginsValue } from "./components/runNames";
+import { LocalChangesSharedContext, group_local_changes, local_changes_view } from "./components/LocalChanges/localChanges";
 import { OutputCardDensityControl } from "./components/DensityControl";
+import { NoMetricsGuide, SetupGuideCallout } from "./components/SetupGuide";
+import { batch_facts, has_result_metrics, is_metrics_view } from "./defaultViews";
+import { default_sort_order } from "./selectors/sorting";
+import { several_shown } from "./comparison/sides";
+import { usePrefsStore } from "./stores/prefs";
+import { CannotShow, ViewLoading, NonIdealState } from "./components/states";
+import { HeadingLevel } from "./components/headings";
+import { project_url } from "./selection";
 
 // what the runs logged while they ran, all on the same plots: Plotly is only loaded for batches that have some
 const SeriesComparison = lazy(() => import("./viewers/SeriesComparison"));
+const LocalChangesView = lazy(() => import("./components/LocalChanges/LocalChangesView"));
+// The views only some people open (editing batches, Run Tests / Tuning, Logs, Tuning Analysis) load when they're shown:
+// the default views don't download them (with yaml, the log viewer...)
+const BatchesEditor = lazy(() => import("./components/tuning/BatchesEditor").then(module => ({ default: module.BatchesEditor })));
+const TuningForm = lazy(() => import("./components/tuning/forms").then(module => ({ default: module.TuningForm })));
+const BatchLogs = lazy(() => import("./components/BatchLogs").then(module => ({ default: module.BatchLogs })));
+const TuningAnalysis = lazy(() => import("./components/tuning/TuningAnalysis"));
 
 
 // Every view of the commit: its title (and maybe a few muted details) on one row above its content
@@ -55,9 +78,10 @@ const ViewSectionBox = styled(Section)`
   margin-top: 0;
   margin-bottom: 32px;
 `;
-// a view that crashes doesn't take the others with it
-const ViewSection = ({ children, ...props }) => <ViewSectionBox {...props}>
-  <SectionErrorBoundary>{children}</SectionErrorBoundary>
+// a view that crashes doesn't take the others with it. Its headings are under its title (an h2, under the commit's h1);
+// `level` for those of a view without a title
+const ViewSection = ({ children, level = 3, ...props }) => <ViewSectionBox {...props}>
+  <HeadingLevel level={level}><SectionErrorBoundary>{children}</SectionErrorBoundary></HeadingLevel>
 </ViewSectionBox>;
 const ViewHeader = styled.div`
   display: flex;
@@ -79,7 +103,10 @@ const ViewActions = styled.div`
   margin-left: auto;
   align-self: center;
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 8px;
+  min-width: 0;
 `;
 const ViewTitle = ({ title, actions, children }) => <ViewHeader>
   <h2 className={Classes.HEADING}>{title}</h2>
@@ -104,6 +131,13 @@ const Messages = styled.div`
 // Below the commit's header
 const header_gap = 16;
 
+// The metrics views, switched from the title of the Metrics view
+const metrics_view_options = [
+  { value: 'summary', label: 'Summary', title: "The batch's metrics, aggregated over its runs, vs the reference" },
+  { value: 'table-kpi', label: 'Table', title: "Each run's metrics, against their targets" },
+  { value: 'table-compare', label: 'Diff', title: 'How each run changed vs its reference run' },
+];
+
 
 const CiCommitResults = () => {
   const comparison = useComparison();
@@ -114,18 +148,26 @@ const CiCommitResults = () => {
   const { new_project, ref_project, new_commit_id, ref_commit_id, filter_batch_new, filter_batch_ref } = selected;
   const { available_metrics } = metrics;
   const { docs_root } = useSiteConfig();
+  const { has_agents } = useAgents(project);
+  // whether batches can start from here at all: said first, where the form isn't shown
+  const batch_situation = useBatchSituation(project, { commit: new_commit });
   const user = useUser();
   const refreshCommit = useRefreshCommit();
+  const setMetricsView = usePrefsStore(state => state.setMetricsView);
 
   // the tab's title and icon: what the page shows, and the status of its runs
-  useCommitTab();
+  const page_title = useCommitTab();
+  // ?prefill=: a link that fills Run Tests / Tuning (components/tuning/prefill_link.js)
+  usePrefillLink(project);
 
   const [controls, setControls] = useViewerControls(config);
+  // the project's visualizations and those people added from the View options (viewers/addedViews.js)
+  const views_config = with_added_views(config, controls.added);
   // Registrations are reset when the commit or batch changes, or when the visualizations change.
   // Which visualizations have files is reset when the filter changes (but we keep registrations for performance).
-  const visualizations_key = JSON.stringify(config_visualizations(config.outputs));
+  const visualizations_key = JSON.stringify(config_visualizations(views_config.outputs));
   const dynamic = useDynamicOptions({
-    config,
+    config: views_config,
     reset_key: `${new_commit?.id}|${selected_batch_new}|${visualizations_key}`,
     files_key: filter_batch_new,
   });
@@ -194,7 +236,7 @@ const CiCommitResults = () => {
   />;
 
   const warning_messages = <CommitWarningMessages project={new_project} commit={new_commit} />;
-  const config_outputs = config.outputs || {};
+  const config_outputs = views_config.outputs || {};
   const controls_extra = config_outputs.controls || []
   const visualizations = config_visualizations(config_outputs);
   // Runs started from code (qaboard.start_run()) show the series they logged without any visualization in qaboard.yaml
@@ -240,7 +282,7 @@ const CiCommitResults = () => {
   />;
   const output_cards_props = {
     project: new_project,
-    config,
+    config: views_config,
     metrics,
     new_commit,
     new_batch,
@@ -255,6 +297,12 @@ const CiCommitResults = () => {
   // the tables' columns: [new, reference]
   const { new: label_new, reference: label_ref } = comparison.labels;
   const table_labels = useMemo(() => [label_new, label_ref], [label_new, label_ref]);
+  // With several references shown, the Table has them all: the Summary and the Diff say they compare two
+  const shown_metrics_views = useMemo(() => several_shown(comparison.sides)
+    ? metrics_view_options.map(option => option.value === 'summary' ? { ...option, label: `Summary (${label_new} vs ${label_ref})` }
+      : option.value === 'table-compare' ? { ...option, label: `Diff (${label_new} − ${label_ref})` }
+      : { ...option, title: "Each run's metrics, for every result shown" })
+    : metrics_view_options, [comparison.sides, label_new, label_ref]);
   // What the runs shown share is hidden in each run: it updates as users filter runs.
   // shared_configuration and changes_in_all_runs return the same objects when they don't change, so cards don't re-render
   const shared_settings = shared_configuration(new_batch.filtered.outputs.map(id => new_batch.outputs[id]));
@@ -264,7 +312,12 @@ const CiCommitResults = () => {
     [shared_settings, all_runs_changes],
   );
   // Runs' names start with their batch and database when the runs shown come from several
-  const run_origins = useRunOriginsValue(new_batch.filtered.outputs.map(id => new_batch.outputs[id]));
+  const shown_outputs = new_batch.filtered.outputs.map(id => new_batch.outputs[id]);
+  const run_origins = useRunOriginsValue(shown_outputs);
+  // the local changes all the runs shown share, if any: the batch's callout says it, the runs' tags don't repeat it
+  const local_changes = group_local_changes(shown_outputs);
+  // ...only when the callout shows (BatchStatusMessages below): otherwise nothing would say it
+  const shows_batch_messages = !!new_commit && !selected_views.includes('groups') && new_batch?.batch_dir_url !== undefined;
   const docs_link = <a target="_blank" rel="noopener noreferrer" href={`${docs_root}docs/visualizations`}>Read the docs</a>;
 
   // Until the commit loads, if it doesn't exist, or if it has no results yet, views of its results would look empty
@@ -276,28 +329,32 @@ const CiCommitResults = () => {
   if (!!new_commit && !has_batches) {
     // Without a commit id, we show the latest commit with results on the reference branch: there may be none yet
     const no_commit_with_results = !new_commit_id && !!new_commit.error?.startsWith('404');
-    const reference_branch = project_data?.data?.qatools_config?.project?.reference_branch;
+    const reference_branch = reference_branch_of(project_data, null);
     if (no_commit_with_results) {
       hidden_views = [...results_views, 'parameters'];
       commit_state = <NonIdealState
         icon="inbox"
         title={reference_branch ? <>No commit with results on <code>{reference_branch}</code> yet</> : "No commit with results yet"}
-        description={<p>Results appear once <code>qa batch</code> runs in your CI. {ci_docs_link}</p>}
+        description={without_qaboard_yaml(project_data)
+          ? <p>Runs started from code (<code>qaboard.start_run()</code>) or sent with <code>qa upload</code> appear here. Open the
+             project's commits to see those on other branches. <a target="_blank" rel="noopener noreferrer" href={`${docs_root}docs/log-from-code`}>Log from your code</a></p>
+          : <p>Results appear once <code>qa batch</code> runs in your CI. {ci_docs_link}</p>}
       />;
     } else if (new_commit.error) {
       hidden_views = [...results_views, 'parameters'];
-      commit_state = <NonIdealState
-        icon="error"
-        title="Could not load this commit"
-        description={<p>
-          <code>{new_commit.error}</code>
-          {new_commit.error.startsWith('4') && <><br/>Check the commit id, or whether its runs belong to another project.</>}
-        </p>}
-        action={<Button icon="refresh" text="Retry" onClick={() => refreshCommit(new_project, new_commit.id ?? null)}/>}
+      // e.g. "404 Sorry, we could not find...": a 4xx won't change if we retry
+      commit_state = <CannotShow
+        error={new_commit.error}
+        refetch={() => refreshCommit(new_project, new_commit.id ?? null)}
+        kind="commit"
+        name={(new_commit.id ?? new_commit_id) ? String(new_commit.id ?? new_commit_id).slice(0, 8) : undefined}
+        hint="Check the commit id, or whether its runs belong to another project."
+        ask="the project's owners"
+        list={{ to: project_url(new_project), text: 'All commits' }}
       />;
     } else if (!new_commit.is_loaded) {
       hidden_views = [...results_views, 'parameters'];
-      commit_state = <NonIdealState icon={<Spinner/>} title="Loading the commit's results…"/>;
+      commit_state = <ViewLoading label="Loading the commit's results"/>;
     } else {
       hidden_views = results_views;
       commit_state = <NonIdealState
@@ -331,15 +388,52 @@ const CiCommitResults = () => {
     filter_ref={filter_batch_ref}
   />;
   const runs_actions = <>{export_plugin}{legacy_export_plugin}{script_plugin}</>;
+  // The metrics view shown, if any: Summary, each run's values or their changes (one entry of the sidebar)
+  const metrics_view = views.find(is_metrics_view);
+  const showMetricsView = view => {
+    setMetricsView(view);
+    updateSelected({ selected_views: selected_views.map(v => is_metrics_view(v) ? view : v) }, { defaults: { selected_views: comparison.default_views } });
+  };
+  // What the runs say: whether they have metrics about their results, not only how long they took
+  const facts = batch_facts({ config_outputs: views_config.outputs, outputs: new_batch.outputs });
+  const has_result_metrics_ = has_result_metrics(new_batch.used_metrics);
+  // the runs shown, for the script that adds metrics to them
+  const runs_selection = {
+    project: new_project, commit_id: new_commit?.id ?? new_commit_id, batch: selected_batch_new, filter: filter_batch_new,
+    ref_project, ref_commit_id: ref_commit?.id ?? ref_commit_id, batch_ref: selected_batch_ref, filter_ref: filter_batch_ref,
+  };
+  const metrics_docs = <Tooltip content="How to return, declare and choose the metrics shown" placement="top" openOnTargetFocus={false}>
+    <AnchorButton variant="minimal" icon="manual" text="Docs" href={`${docs_root}docs/user-guide/metrics`} target="_blank" rel="noopener noreferrer"/>
+  </Tooltip>;
+  const metrics_actions = <>{metrics_docs}{runs_actions}</>;
+  // The tables sort runs like the other views, and keep their header under the page's fixed headers
+  const sort_runs = ({ by, order }) => updateSelected({
+    sort_by: by === comparison.sorting?.default_by ? undefined : by,
+    sort_order: order === default_sort_order(by) ? undefined : order,
+  }, { replace: true });
   // the cards can be compact, like the logs
   const cards_actions = <><OutputCardDensityControl/>{runs_actions}</>;
+  // a tuning batch's runs: one card per run, or one per test with sliders for the parameters
+  const by_parameters_switch = explorable(new_batch) && <SegmentedControl
+    size="small"
+    value={query.by_parameters === '1' ? 'parameters' : 'runs'}
+    onValueChange={value => updateSelected({ by_parameters: value === 'parameters' ? '1' : undefined }, { replace: true })}
+    options={[{ value: 'runs', label: 'Each run' }, { value: 'parameters', label: 'By parameters' }]}
+    data-testid="by-parameters-switch"
+  />;
   // the commits' fixed headers
-  const header_height = commit_header_height({ selected_views, references: comparison.references });
+  const expanded_references = useLedgerStore(state => state.expanded);
+  const header_height = commit_header_height({ selected_views, references: comparison.references, expanded: expanded_references });
+  const table_props = { sorting: comparison.sorting, onSort: sort_runs, stickyTop: header_height };
 
   return (
     <SharedConfigurationContext value={shared}>
     <RunOriginsContext value={run_origins}>
-    <Container style={{ marginTop: 0, paddingTop: header_height + header_gap }}>
+    <LocalChangesSharedContext value={shows_batch_messages ? local_changes.shared : null}>
+    {/* --qa-sticky-top: what stays at the top of run cards (e.g. the logged media's timeline) stays under the header */}
+    <Container style={{ marginTop: 0, paddingTop: header_height + header_gap, '--qa-sticky-top': `${header_height}px` }}>
+      {/* the page's h1, for screen readers: the header above shows the commit in rows of pickers */}
+      <h1 className="qa-sr-only">{page_title}</h1>
 
       {(!new_commit || !ref_commit) && show_ref_navbar && <Messages>
         {warning_messages}
@@ -350,17 +444,33 @@ const CiCommitResults = () => {
             <Messages key="filters">
               {warning_messages}
               {/* the selected batch's runs are unrelated to editing batch definitions, and would push the editor down */}
-              {!selected_views.includes('groups') && <BatchStatusMessages project={new_project} commit={new_commit} batch={new_batch} filter={filter_batch_new} />}
+              {!selected_views.includes('groups') && <BatchStatusMessages project={new_project} commit={new_commit} batch={new_batch} ref_batch={ref_batch} filter={filter_batch_new} local_changes={local_changes} />}
               {shows_runs && <ConfigurationOverview new_batch={new_batch} />}
               {/* a batch that tried several parameters: the analysis compares them */}
-              {(shows_runs || views.includes('summary')) && !views.includes('optimization') && <TuningBanner batch={new_batch}/>}
+              {(shows_runs || views.includes('summary')) && !views.includes('optimization') && <TuningBanner batch={new_batch} on_cards={views.includes('output-list')}/>}
             </Messages>
 
-            {shows_state && <ViewSection>{commit_state}</ViewSection>}
+            {shows_state && <ViewSection level={2}>{commit_state}</ViewSection>}
 
-            {views.includes('summary') && <ViewSection>
-              <ViewTitle title="Summary"/>
-              <Card>
+            {/* One boundary for the views loaded on demand, that stays while users go from one to the other: the view
+                they leave shows until the next one's code is there. A boundary per view would show its placeholder
+                at each change, and React keeps a placeholder for 300 ms at least, even when the code takes 30. */}
+            <Suspense fallback={<EmptyLoading/>}>
+            {/* Summary, each run's values, their changes: one view, switched from its title */}
+            {metrics_view && <ViewSection>
+              <ViewTitle title="Metrics" actions={metrics_actions}>
+                <SegmentedControl
+                  size="small"
+                  value={metrics_view}
+                  onValueChange={showMetricsView}
+                  options={shown_metrics_views}
+                  aria-label="Metrics view"
+                />
+              </ViewTitle>
+              {!has_result_metrics_ && facts.ready && <Card style={{ marginBottom: 16 }}>
+                <NoMetricsGuide runs={runs_selection} has_visualizations={has_cards} has_compute_time={new_batch.used_metrics?.has('compute_time')}/>
+              </Card>}
+              {metrics_view === 'summary' && (has_result_metrics_ || !facts.ready) && <Card>
                 <MetricsSummary
                   project={new_project}
                   project_data={project_data}
@@ -370,12 +480,34 @@ const CiCommitResults = () => {
                   ref_batch={ref_batch}
                   labels={comparison.labels}
                 />
-              </Card>
+              </Card>}
               {/* what the runs logged while they ran (qaboard.start_run()): all the runs on the same plots */}
-              {has_logged_runs && <Suspense fallback={null}>
+              {metrics_view === 'summary' && has_logged_runs && <Suspense fallback={null}>
                 <SeriesComparison project={new_project} new_batch={new_batch} ref_batch={ref_batch} controls={controls} onControlsChange={updateControls} labels={comparison.labels}/>
               </Suspense>}
-             </ViewSection>}
+              {metrics_view === 'table-kpi' && <Card>
+                <TableKpi
+                  new_batch={new_batch}
+                  ref_batch={ref_batch}
+                  metrics={selected_metrics_keys}
+                  available_metrics={available_metrics}
+                  input={metricTableSelect}
+                  labels={table_labels}
+                  {...table_props}
+                />
+              </Card>}
+              {metrics_view === 'table-compare' && <Card>
+                <TableCompare
+                  new_batch={new_batch}
+                  ref_batch={ref_batch}
+                  metrics={selected_metrics_keys}
+                  available_metrics={available_metrics}
+                  input={metricTableSelect}
+                  labels={table_labels}
+                  {...table_props}
+                />
+              </Card>}
+            </ViewSection>}
 
             {views.includes('parameters') && <ViewSection>
               <ViewTitle title="Artifacts & Configs"/>
@@ -389,25 +521,35 @@ const CiCommitResults = () => {
               </Card>
              </ViewSection>}
 
+            {views.includes(local_changes_view) && <ViewSection>
+              <ViewTitle title="Local changes"/>
+              <Card>
+                  <LocalChangesView groups={local_changes} ref_batch={ref_batch}/>
+              </Card>
+            </ViewSection>}
+
             {views.includes('groups') && <ViewSection style={{ width: 'auto', minWidth: 0 }}>
               <ViewTitle title="Available Tests"/>
               <PrivateContent enabled={true}>
-                <BatchesEditor
-                  project={project}
-                  git={git}
-                  web_url={(git?.web_url || git?.path_with_namespace) ? project_web_url(project_data) : undefined}
-                  commit={new_commit}
-                  config={config}
-                  available_tests_files={available_tests_files}
-                  docs_root={docs_root}
-                />
+                  <BatchesEditor
+                    project={project}
+                    git={git}
+                    web_url={(git?.web_url || git?.path_with_namespace) ? project_web_url(project_data) : undefined}
+                    commit={new_commit}
+                    config={config}
+                    available_tests_files={available_tests_files}
+                    docs_root={docs_root}
+                  />
               </PrivateContent>
             </ViewSection>}
 
             {views.includes('tuning') && <ViewSection>
               <ViewTitle title="Run Tests / Tuning"/>
-              {Object.keys(config.artifacts || {}).length === 0
-                ? <NonIdealState
+              {/* an agent of the project runs batches from its own copy of the repository: no artifacts needed */}
+              {Object.keys(config.artifacts || {}).length === 0 && !has_agents
+                ? <>
+                  <BatchesUnavailable situation={batch_situation} project={project} style={{ marginBottom: 16, maxWidth: 900 }}/>
+                  <NonIdealState
                     icon="heatmap"
                     title="Running tests from the web app needs build artifacts"
                     description={<p>
@@ -415,70 +557,54 @@ const CiCommitResults = () => {
                       <a target="_blank" rel="noopener noreferrer" href={`${docs_root}docs/storage/artifacts`}>Learn how to declare artifacts</a> and <a target="_blank" rel="noopener noreferrer" href={`${docs_root}docs/tuning-from-the-webapp`}>run tests from the web app</a>.
                     </p>}
                   />
+                </>
                 : <Card>
                   <PrivateContent enabled={true}>
-                    <TuningForm
-                    project={project}
-                    git={git}
-                    config={config}
-                    metrics={metrics}
-                    commit={new_commit}
-                    available_tests_files={available_tests_files}
-                    repo_file_url={repo_file_url}
-                    />
+                      <TuningForm
+                      project={project}
+                      git={git}
+                      config={config}
+                      metrics={metrics}
+                      commit={new_commit}
+                      available_tests_files={available_tests_files}
+                      repo_file_url={repo_file_url}
+                      web_url={(git?.web_url || git?.path_with_namespace) ? project_web_url(project_data) : undefined}
+                      />
                   </PrivateContent>
                 </Card>}
             </ViewSection>}
 
-            {views.includes('table-compare') && <ViewSection>
-              <ViewTitle title="Metrics Diff"/>
-              <Card>
-                  <TableCompare
-                    new_batch={new_batch}
-                    ref_batch={ref_batch}
-                    metrics={selected_metrics_keys}
-                    available_metrics={available_metrics}
-                    input={metricTableSelect}
-                    labels={table_labels}
-                  />
-              </Card>
-             </ViewSection>}
-
-            {views.includes('table-kpi') && <ViewSection>
-              <ViewTitle title="Metrics Table"/>
-              <Card>
-                  <TableKpi
-                    new_batch={new_batch}
-                    ref_batch={ref_batch}
-                    metrics={selected_metrics_keys}
-                    available_metrics={available_metrics}
-                    input={metricTableSelect}
-                    labels={table_labels}
-                  />
-              </Card>
-             </ViewSection>}
-
             {/* as wide as the page, not as its widest log line or run configuration */}
             {views.includes('logs') && <ViewSection style={{ width: 'auto', minWidth: 0 }}>
                 <ViewTitle title="Logs"/>
-                <BatchLogs
-                  project={new_project}
-                  commit={new_commit}
-                  batch={new_batch}
-                  available_tests_files={available_tests_files}
-                  repo_file_url={repo_file_url}
-                  batch_label={new_batch.label}
-                />
+                  <BatchLogs
+                    project={new_project}
+                    commit={new_commit}
+                    batch={new_batch}
+                    ref_batch={ref_batch}
+                    available_tests_files={available_tests_files}
+                    repo_file_url={repo_file_url}
+                    batch_label={new_batch.label}
+                  />
              </ViewSection>}
 
             {views.includes('output-list') && <ViewSection>
-              <ViewTitle title="Visualizations" actions={has_cards ? cards_actions : script_plugin}/>
+              <ViewTitle title="Visualizations" actions={has_cards ? <>{by_parameters_switch}{cards_actions}</> : script_plugin}/>
               {!has_cards
                 ? <NonIdealState
                     icon="heatmap"
-                    title="Visualizations are not configured yet."
-                    description={<p>{docs_link} to learn how to declare visualizations. Meanwhile, you can browse the files each run created.</p>}
-                    action={<Button icon="folder-open" text="Show output files" onClick={() => updateSelected({ selected_views: 'bit-accuracy' })}/>}
+                    title="No visualizations for these runs"
+                    description={<p>
+                      Cards show the files that <em>qaboard.yaml</em> declares in <code>outputs.visualizations</code>, and the series that runs
+                      started from code logged. These runs have neither. {docs_link} to declare visualizations.
+                      Or add one here: the View options suggest some from the runs' files.
+                    </p>}
+                    action={<ButtonGroup>
+                      <Button icon="add" intent={Intent.PRIMARY} text="Add a visualization" onClick={() => { setViewOptionsExpanded(true); setRevealSection({ id: 'visualizations' }); }}/>
+                      <Button icon="folder-open" text="Output files" onClick={() => updateSelected({ selected_views: 'bit-accuracy' })}/>
+                      <Button icon="console" text="Logs" onClick={() => updateSelected({ selected_views: 'logs' })}/>
+                      <Button icon="th" text="Metrics" onClick={() => updateSelected({ selected_views: 'table-kpi' })}/>
+                    </ButtonGroup>}
                   />
                 : <OutputCardsList {...output_cards_props}/>}
             </ViewSection>}
@@ -487,22 +613,24 @@ const CiCommitResults = () => {
                 <ViewTitle title="Output Files" actions={cards_actions}>
                   <p className={Classes.TEXT_MUTED}>Storage used by the {nb_runs} run{nb_runs === 1 ? '' : 's'} shown: {humanFileSize(storage, true)}</p>
                 </ViewTitle>
+                {!facts.has_visualizations && !has_result_metrics_ && facts.ready && <div style={{ marginBottom: 16 }}><SetupGuideCallout project={new_project}/></div>}
                 <OutputCardsList type='bit_accuracy' {...output_cards_props} onShowFileOptions={showFileOptions}/>
              </ViewSection>}
 
             {views.includes('optimization') && <ViewSection>
               <ViewTitle title="Tuning Analysis"/>
               <Card>
-                <TuningAnalysis
-                  project={new_project}
-                  commit={new_commit}
-                  commit_id={new_commit?.id}
-                  available_metrics={available_metrics}
-                  selected_metrics={selected_metrics_keys}
-                  batch={new_batch}
-                />
+                  <TuningAnalysis
+                    project={new_project}
+                    commit={new_commit}
+                    commit_id={new_commit?.id}
+                    available_metrics={available_metrics}
+                    selected_metrics={selected_metrics_keys}
+                    batch={new_batch}
+                  />
               </Card>
              </ViewSection>}
+            </Suspense>
 
           </>
         )}
@@ -511,6 +639,7 @@ const CiCommitResults = () => {
           only take room. Without results, there is nothing to change either. */}
       {(!!new_commit) && has_batches && views.some(view => results_views.includes(view)) && (
         <ViewOptionsPanel
+          project={new_project}
           top={header_height}
           controls={controls}
           visualizations={visualizations}
@@ -535,6 +664,7 @@ const CiCommitResults = () => {
           docs_root={docs_root}
           onToggleDynamicOptionSync={toggleDynamicOptionSync}
           visualizations_with_files={dynamic.visualizations_with_files}
+          automatic_views={dynamic.automatic_views}
           expanded={view_options_expanded}
           setExpanded={setViewOptionsExpanded}
           revealFiles={reveal_files}
@@ -544,6 +674,7 @@ const CiCommitResults = () => {
         />
       )}
     </Container>
+    </LocalChangesSharedContext>
     </RunOriginsContext>
     </SharedConfigurationContext>
   );

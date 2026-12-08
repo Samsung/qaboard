@@ -48,13 +48,15 @@ describe('other pages', () => {
     expect(list_title({ project, branch: 'main' })).toBe('main · isp');
     expect(list_title({ project, committer: 'alice' })).toBe("alice's commits · isp");
     expect(list_title({ project })).toBe('Commits · isp');
-    expect(history_title({ project, branch: 'main' })).toBe('History of main · isp');
-    expect(history_title({ project })).toBe('History · isp');
+    expect(history_title({ project, branch: 'main' })).toBe('Trends of main · isp');
+    expect(history_title({ project })).toBe('Trends · isp');
   });
   it("names the app's pages with their tab", () => {
-    expect(app_title('Profile', 'Settings')).toBe('Profile · Settings · QA-Board');
-    expect(app_title(undefined, 'Admin')).toBe('Admin · QA-Board');
-    expect(app_title()).toBe('QA-Board');
+    expect(app_title('QA-Board', 'Profile', 'Settings')).toBe('Profile · Settings · QA-Board');
+    expect(app_title('QA-Board', undefined, 'Admin')).toBe('Admin · QA-Board');
+    expect(app_title('QA-Board')).toBe('QA-Board');
+    // servers with another name (web.app_name)
+    expect(app_title('QA Marks', 'Home')).toBe('Home · QA Marks');
   });
 });
 
@@ -84,8 +86,10 @@ describe('the status of the runs', () => {
     expect(runs_summary(passed)).toBe('1 run: 1 passed');
   });
   it('knows when qa batch is still starting, or failed to', () => {
-    const submissions = status => ({ data: { submissions: { 1: { status, created_at: '2026-11-01' } } } });
+    const submissions = status => ({ data: { submissions: { 1: { status, created_at: new Date().toISOString() } } } });
     expect(status_badge(runs_status(batch(submissions('submitting'))))).toEqual({ prefix: '', state: 'running' });
+    // LSF and Kubernetes submissions stay "submitted", until `qa batch` records its command
+    expect(status_badge(runs_status(batch(submissions('submitted'))))).toEqual({ prefix: '', state: 'running' });
     expect(status_badge(runs_status(batch(submissions('failed'))))).toEqual({ prefix: '✕ ', state: 'failed' });
     expect(runs_summary(runs_status(batch(submissions('failed'))))).toBe('failed to start');
   });

@@ -27,11 +27,15 @@ def reload_config(monkeypatch, tmp_path):
   sa_sql.label = MagicMock()
   monkeypatch.setitem(sys.modules, 'sqlalchemy.sql', sa_sql)
 
-  def reload(site_defaults):
+  def reload(site_defaults, signed_in=True):
     monkeypatch.setattr(qaboard.site_config, '_site_defaults', site_defaults)
     sys.modules.pop('qaboard.compat', None)
     sys.modules.pop('backend.api.api', None)
-    return importlib.import_module('backend.api.api')
+    api = importlib.import_module('backend.api.api')
+    # most tests read what signed-in users get (test_what_anonymous_callers_get: the others)
+    if signed_in:
+      monkeypatch.setattr(api, '_signed_in', lambda: True)
+    return api
 
   yield reload
   # Don't leak the patched configuration to other tests
@@ -104,20 +108,26 @@ def test_sentry(dummy_app, reload_config, monkeypatch):
 def test_site_texts(dummy_app, reload_config, monkeypatch):
   monkeypatch.setenv('QABOARD_LOGIN_HINT', 'Use your Windows credentials')
   monkeypatch.setenv('QABOARD_WEBCDE_INSTALLER', '\\\\server\\share\\WebCDE_Setup.exe')
+  monkeypatch.setenv('QABOARD_SUPPORT_URL', 'mailto:qaboard-admins@example.com')
   api = reload_config({})
   with dummy_app.test_request_context('/api/v1/config'):
     config = api.get_site_config().get_json()
   assert config['login_hint'] == 'Use your Windows credentials'
+  # people report abusive files to this server's admins
+  assert config['report_url'] == 'mailto:qaboard-admins@example.com'
   assert config['webcde_installer'] == '\\\\server\\share\\WebCDE_Setup.exe'
 
 
 def test_site_texts_default(dummy_app, reload_config, monkeypatch):
   monkeypatch.delenv('QABOARD_LOGIN_HINT', raising=False)
   monkeypatch.delenv('QABOARD_WEBCDE_INSTALLER', raising=False)
+  monkeypatch.delenv('QABOARD_SUPPORT_URL', raising=False)
   api = reload_config({})
   with dummy_app.test_request_context('/api/v1/config'):
     config = api.get_site_config().get_json()
   assert config['login_hint'] is None
+  # the default support link is QA-Board's issue tracker: not where to report a file of this server
+  assert config['support_url'] and config['report_url'] is None
   assert config['webcde_installer'] is None
 
 
@@ -130,3 +140,119 @@ def test_cli_requirements(dummy_app, reload_config, monkeypatch):
   monkeypatch.setenv('QABOARD_CLI_REQUIREMENTS', ' qaboard-site-acme @ git+ssh://git@git.example.com/infra/qaboard#subdirectory=deployments/acme/cli , qaboard,extra ')
   with dummy_app.test_request_context('/api/v1/config'):
     assert api.get_site_config().get_json()['cli_requirements'] == ['qaboard', 'qaboard-site-acme @ git+ssh://git@git.example.com/infra/qaboard#subdirectory=deployments/acme/cli', 'extra']
+
+
+def test_app_name_and_footer(dummy_app, reload_config, monkeypatch):
+  api = reload_config({})
+  monkeypatch.setattr(api, 'app_name', lambda: 'QA Marks')
+  monkeypatch.setattr(api, 'setting', lambda key: '© Acme' if key == 'web.footer' else None)
+  with dummy_app.test_request_context('/api/v1/config'):
+    config = api.get_site_config().get_json()
+  assert config['app_name'] == 'QA Marks' and config['footer'] == '© Acme' and config['logo_url'] is None
+
+
+def test_welcome_and_featured_projects(dummy_app, reload_config, monkeypatch):
+  """What signed-out visitors see first (web.welcome_title, web.welcome_text), and the projects Explore shows first"""
+  api = reload_config({})
+  values = {'web.welcome_title': 'QA-Board at Acme', 'web.welcome_text': 'Open a project.\n\n[About us](https://example.com)',
+            'web.featured_projects': ['acme/examples']}
+  monkeypatch.setattr(api, 'setting', lambda key: values.get(key))
+  import backend.access
+  monkeypatch.setattr(backend.access, 'can', lambda permission, project_id: permission == 'project.read' and project_id != 'acme/private')
+  values['web.featured_projects'] = ['acme/examples', 'acme/private']
+  with dummy_app.test_request_context('/api/v1/config'):
+    config = api.get_site_config().get_json()
+  assert config['welcome'] == {'title': 'QA-Board at Acme', 'text': 'Open a project.\n\n[About us](https://example.com)'}
+  # the others' ids aren't told
+  assert config['featured_projects'] == ['acme/examples']
+  values.clear()
+  with dummy_app.test_request_context('/api/v1/config'):
+    config = api.get_site_config().get_json()
+  assert config['welcome'] == {'title': None, 'text': None} and config['featured_projects'] == []
+
+
+def test_welcome_and_featured_projects_checks():
+  from backend.settings import DEFINITIONS
+  title, text, featured = (DEFINITIONS[key].check for key in ('web.welcome_title', 'web.welcome_text', 'web.featured_projects'))
+  title('QA-Board at Acme')
+  text('Line\n\nAnother, with [a link](https://example.com) and [mail](mailto:qa@example.com)')
+  featured(['acme/examples', 'demo', 'a/b/c'])
+  for check, value in [(title, 'two\nlines'), (title, '<b>'), (title, 'x' * 81), (text, '[x](javascript:alert(1))'), (text, 'x' * 2001),
+                       (featured, ['/root']), (featured, ['a b']), (featured, ['group/']), (featured, [1]), (featured, [f'p{i}' for i in range(25)])]:
+    with pytest.raises(ValueError):
+      check(value)
+
+
+def config_as(dummy_app, api, user):
+  from types import SimpleNamespace
+  from flask import g
+  with dummy_app.test_request_context('/api/v1/config'):
+    g.actor = SimpleNamespace(user=user)
+    response = api.get_site_config()
+    return response.get_json(), response.headers
+
+
+def test_what_anonymous_callers_get(dummy_app, reload_config, monkeypatch):
+  """Not how the server's organization is set up: paths, git hosts, a company directory, packages, annotation sources"""
+  import backend.git_hosts as git_hosts
+  env = {"GITLAB_HOST": "https://gitlab.example.com", "GITLAB_ACCESS_TOKEN": "secret"}
+  monkeypatch.setattr(git_hosts, 'git_hosts', git_hosts.load_git_hosts(lambda key, default=None: env.get(key, default)))
+  monkeypatch.setenv('QABOARD_PATH_MAPPINGS', json.dumps(SITE_MAPPINGS))
+  monkeypatch.setenv('QABOARD_CLI_REQUIREMENTS', 'qaboard-site-acme @ git+ssh://git@git.example.com/infra/qaboard')
+  monkeypatch.setenv('QABOARD_WEBCDE_INSTALLER', '\\\\server\\share\\WebCDE_Setup.exe')
+  monkeypatch.setenv('QABOARD_AVATAR_URL', 'https://directory.example.com/photos/{user_name}.jpg')
+  monkeypatch.setenv('QABOARD_LOGIN_HINT', 'Use your Acme credentials')
+  monkeypatch.setenv('QABOARD_IMAGE_SERVERS', '{"default": "/iiif/2/"}')
+  api = reload_config({}, signed_in=False)
+  sources = [{"id": "labels", "label": "Labels", "description": "On \\\\labels\\share", "group_noun": None}]
+  monkeypatch.setattr(api, 'describe_sources', lambda: sources)
+  signed_in, _ = config_as(dummy_app, api, user=object())
+  anonymous, headers = config_as(dummy_app, api, user=None)
+  assert signed_in['path_mappings'] == SITE_MAPPINGS and signed_in['annotation_sources'] == sources
+  assert signed_in['git_web_url'] == "https://gitlab.example.com" and signed_in['git_hosts']
+  assert signed_in['avatar_url_template'] and signed_in['webcde_installer'] and len(signed_in['cli_requirements']) == 2
+  assert {key: anonymous[key] for key in api.SIGNED_IN_ONLY} == {
+    "path_mappings": [], "git_web_url": None, "git_hosts": [], "annotation_sources": [], "cli_requirements": ['qaboard'],
+    "avatar_url_template": None, "webcde_installer": None,
+  }
+  text = json.dumps(anonymous)
+  for internal in ('netapp', 'gitlab.example.com', 'git.example.com', 'directory.example.com', 'WebCDE', 'labels'):
+    assert internal not in text, internal
+  # what the web app needs to show the sign-in page, public projects and their images, and what `qa doctor` reads
+  for key in ('image_servers', 'login_type', 'require_sign_in', 'local_signup', 'setup_required', 'login_hint', 'app_name',
+              'logo_url', 'footer', 'support_url', 'welcome', 'featured_projects', 'docs_root', 'sandbox_html', 'ingest_auth',
+              'uploads', 'sentry_dsn', 'analytics_enabled', 'server_actions'):
+    assert anonymous[key] == signed_in[key], key
+  assert anonymous['image_servers'] == {"default": "/iiif/2/"} and anonymous['login_hint'] == 'Use your Acme credentials'
+  # the answer depends on who asks: browsers and proxies don't give one user's to another
+  assert headers['Cache-Control'] == 'private, no-cache'
+  assert {'Cookie', 'Authorization'} <= {v.strip() for v in headers['Vary'].split(',')}
+
+
+@pytest.mark.parametrize("runner, bridge, expected", [
+  (None, None, {"start": "no_runner", "redo": "no_runner"}),
+  (None, "ssh lsf {command}", {"start": "no_runner", "redo": None}),
+  ("kubernetes", None, {"start": None, "redo": None}),
+  ("local", None, {"start": None, "redo": None}),
+  ("lsf", None, {"start": None, "redo": "no_lsf_bridge"}),
+  ("lsf", "ssh lsf {command}", {"start": None, "redo": None}),
+  ("dask", None, {"start": "unknown_runner", "redo": "unknown_runner"}),
+])
+def test_why_the_server_starts_no_batches(dummy_app, reload_config, monkeypatch, runner, bridge, expected):
+  """The web app says why before people click (webapp/src/batchSituation.js): codes only, not the runner or where it runs"""
+  for name, value in (("QABOARD_TUNING_RUNNER", runner), ("QA_RUNNERS_LSF_BRIDGE", bridge)):
+    if value is None:
+      monkeypatch.delenv(name, raising=False)
+    else:
+      monkeypatch.setenv(name, value)
+  api = reload_config({})
+  for user in (object(), None):
+    config, _ = config_as(dummy_app, api, user=user)
+    assert config["batches"] == expected
+    assert "ssh lsf" not in json.dumps(config) and "dask" not in json.dumps(config)
+  # the same reasons as the refusals
+  from backend import server_runner
+  monkeypatch.setattr(server_runner, '_docs', lambda: '/docs/backend-admin/runners')
+  monkeypatch.setattr(server_runner, '_agents_docs', lambda: '/docs/backend-admin/agents')
+  assert (server_runner.refusal() is None) == (expected["start"] is None)
+  assert (server_runner.refusal(redo=True) is None) == (expected["redo"] is None)

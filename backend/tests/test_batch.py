@@ -29,6 +29,7 @@ def batch_api(monkeypatch):
   ci_commit = module.CiCommit.get_or_create.return_value
   ci_commit.data = {}
   ci_commit.get_or_create_batch.return_value.id = 1
+  ci_commit.get_or_create_batch.return_value.public_id = 'abcdefghijklmnop'
   ci_commit.get_or_create_batch.return_value.data = {}
   return module
 
@@ -38,7 +39,7 @@ def test_update_batch_commit(batch_api, dummy_app, commit):
   # The CLI also sends git_commit_sha for backward-compatibility, other clients don't have to
   body = {"project": "group/project", "batch_label": "default", **commit}
   with dummy_app.test_request_context("/api/v1/batch/", method="POST", json=body):
-    assert batch_api.update_batch().get_json() == {"status": "OK", "id": 1}
+    assert batch_api.update_batch().get_json() == {"status": "OK", "id": 1, "public_id": 'abcdefghijklmnop'}
   assert batch_api.CiCommit.get_or_create.call_args.kwargs["hexsha"] == HEXSHA
 
 
@@ -82,7 +83,7 @@ class FakeOutput:
 
 class FakeBatch:
   def __init__(self, label, outputs=()):
-    self.label, self.id, self.data = label, 1, {}
+    self.label, self.id, self.public_id, self.data = label, 1, None, {}
     self.outputs = list(outputs)
     self.deleted = False
     for o in self.outputs:
@@ -185,7 +186,8 @@ def web_batch(batch_api, monkeypatch):
   batch.ci_commit.batches = [batch, MagicMock(label='taken')]
   query = MagicMock()
   query.filter.return_value.one.return_value = batch
-  monkeypatch.setattr(batch_api.Batch, 'query', query)
+  # a fresh mock: patching the shared one's attributes breaks later tests with pytest>=9.2 (TESTING.md)
+  monkeypatch.setattr(batch_api, 'Batch', MagicMock(query=query))
   return batch
 
 
@@ -227,7 +229,7 @@ def test_unknown_batches(batch_api, dummy_app, web_batch, call):
     response, status = call(batch_api)
   finally:
     context.pop()
-  assert status == 404 and response.get_json() == {"error": "Batch 7 not found"}
+  assert status == 404 and response.get_json() == {"error": "There is no batch 7, or you can't see it.", "reason": "not_found"}
 
 
 def test_unknown_commits_are_json_errors(batch_api, dummy_app):

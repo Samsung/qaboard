@@ -5,22 +5,24 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Alert, Button, Callout, Classes, Dialog, DialogBody, DialogFooter, FormGroup, HTMLSelect, HTMLTable, InputGroup, Intent,
-  NonIdealState, Radio, RadioGroup, Switch,
+  Alert, Button, Classes, Dialog, DialogBody, DialogFooter, FormGroup, HTMLSelect, HTMLTable, InputGroup, Intent,
+  Radio, RadioGroup, Switch,
 } from "@blueprintjs/core";
 
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
-import { Time, scopes } from "../settings/format";
-import { Loading, QueryError } from "../settings/states";
+import { Time, scopes, agent_scope } from "../settings/format";
+import { Loading, QueryError, NonIdealState } from "../components/states";
 import { TokensTable } from "../settings/tokens";
 import { CreateTokenDialog } from "../settings/CreateTokenDialog";
 import { roles, roleLabel, role_options } from "./roles";
 import {
   serviceAccountsQuery, serviceAccountQuery, createServiceAccount, setServiceAccountRole, deleteServiceAccount,
   createServiceAccountToken, revokeServiceAccountToken,
-} from "./serviceAccounts";
+} from "./serviceAccountsApi";
 import { CiTrust } from "./CiTrust";
+import { ref } from '../publicIds';
+import { Callout, Heading } from "../components/headings";
 
 
 const showError = error => toaster.show({ message: errorMessage(error), intent: Intent.DANGER, timeout: 8000 });
@@ -29,7 +31,7 @@ const showSuccess = message => toaster.show({ message, intent: Intent.SUCCESS, i
 // what the server accepts (backend/service_accounts.py)
 export const valid_name = name => /^[a-z0-9][a-z0-9._-]{0,39}$/.test(name);
 // their tokens never use the admin API
-const service_scopes = scopes.filter(scope => !scope.admin_only);
+const service_scopes = [...scopes.filter(scope => !scope.admin_only), agent_scope];
 // instance accounts may have no role on all projects: owners add them to their projects
 const NO_ROLE = '';
 
@@ -106,7 +108,7 @@ const CreateServiceAccountDialog = ({ project, isOpen, onClose, onCreated }) => 
 // The account's tokens: create and revoke them
 const TokensDialog = ({ account, onClose }) => {
   const queryClient = useQueryClient();
-  const { data, isPending, error, refetch } = useQuery({ ...serviceAccountQuery(account?.id), enabled: !!account });
+  const { data, isPending, error, refetch } = useQuery({ ...serviceAccountQuery(ref(account)), enabled: !!account });
   const [creating, setCreating] = useState(false);
   const [show_inactive, setShowInactive] = useState(false);
   const tokens = data?.tokens ?? [];
@@ -132,7 +134,7 @@ const TokensDialog = ({ account, onClose }) => {
         ? <NonIdealState icon="key" title="No tokens yet" description="Create one, then save it in your CI's secrets."/>
         : <>
           {shown.length > 0
-            ? <TokensTable tokens={shown} onRevoke={token => revokeServiceAccountToken(queryClient, account, token.id)}/>
+            ? <TokensTable tokens={shown} onRevoke={token => revokeServiceAccountToken(queryClient, account, ref(token))}/>
             : <p className={Classes.TEXT_MUTED}>None of its tokens can be used anymore.</p>}
           {tokens.length > active.length && <Switch
             style={{ marginTop: 12 }}
@@ -200,7 +202,7 @@ export const ServiceAccounts = ({ project = null }) => {
 
   return <section aria-label="Service accounts">
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px 12px', marginBottom: 8 }}>
-      <h4 className={Classes.HEADING} style={{ margin: 0 }}>Service accounts</h4>
+      <Heading look={4} style={{ margin: 0 }}>Service accounts</Heading>
       <Button icon="plus" text="New service account" onClick={() => setCreating(true)}/>
     </div>
     <p className={Classes.TEXT_MUTED} style={{ margin: '0 0 12px', maxWidth: 720 }}>

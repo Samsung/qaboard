@@ -1,0 +1,236 @@
+"""
+Tests for what scripts do with the project's data (docs/data-plan.md): qaboard.inputs.find(), and
+qaboard.collections.create(), .save() and .list(), with the server faked: it answers like GET /api/v1/inputs,
+POST /api/v1/collections, POST /api/v1/collections/<id>/versions and GET /api/v1/collections/resolve.
+"""
+import json
+import json as json_module
+import os
+import unittest
+from pathlib import PureWindowsPath
+from unittest import mock
+
+import requests
+
+SERVER = 'http://qaboard.example.com'
+PROJECT = 'group/repo'
+
+INPUTS = [
+  {"id": 1, "database": "/mnt/data", "path": "day/a.raw", "data": {"metadata": {"iso": 100, "sensor": "imx-a", "location": "outdoor"}}},
+  {"id": 2, "database": "/mnt/data", "path": "night/b.raw", "data": {"metadata": {"iso": 800, "sensor": "imx-a", "location": "Indoor"}}},
+  {"id": 3, "database": "/mnt/data", "path": "night/c.raw", "data": {"metadata": {"iso": 3200, "sensor": "imx-b", "location": "outdoor"}}},
+  {"id": 4, "database": "/mnt/data", "path": "night/d.raw", "data": {}},
+]
+
+
+def response(status, body):
+  r = requests.Response()
+  r.status_code = status
+  r._content = json.dumps(body).encode()
+  r.headers['Content-Type'] = 'application/json'
+  return r
+
+
+class FakeServer:
+  """The inputs of a project, and its collections: {name: [[ids of version 1], ...]}"""
+  def __init__(self, inputs=INPUTS):
+    self.inputs = list(inputs)
+    self.collections = {}
+    self.requests = []
+    self.stale = False
+    # a server from before only/exclude: it ignores them
+    self.old = False
+    # a server from before public ids (docs/design/public-ids.md): collections only have their integer id
+    self.public_ids = True
+
+  def described(self, name):
+    index = list(self.collections).index(name)
+    return {"id": 1 + index, **({"public_id": f"collectionpubid{'abcdefgh'[index]}"} if self.public_ids else {}), "project": PROJECT, "name": name, "ref": name, "latest_version": len(self.collections[name]),
+            "size": len(self.collections[name][-1]), "description": "", "shared": False, "archived": False}
+
+  def __call__(self, method, url, params=None, headers=None, json=None, **kwargs):
+    params = dict(params or {})
+    self.requests.append({"method": method, "url": url, "params": params, "json": json, "headers": dict(headers or {})})
+    path = url.split('/api/v1/')[1]
+    if (method, path) == ('GET', 'inputs'):
+      offset, limit = int(params.get('offset', 0)), int(params['limit'])
+      # like the server (backend/input_collections.py match_sql, checked against `match` on PostgreSQL)
+      from qaboard.iterators import match
+      only, exclude = (json_module.loads(params[k]) if params.get(k) else None for k in ('only', 'exclude'))
+      searched = lambda i: {**(i['data'].get('metadata') or {}), "input_path": f"{i['database']}/{i['path']}", "rel_input_path": i['path']}
+      matches = [i for i in self.inputs if (params.get('folder') or '') in f"{i['database']}/{i['path']}"
+                 and (not only or match(searched(i), only)) and not (exclude and match(searched(i), exclude))]
+      matched = [k for k in ('only', 'exclude') if params.get(k) and not self.old]
+      return response(200, {"inputs": matches[offset:offset + limit], "total": len(matches), **({} if self.old else {"matched": matched})})
+    if (method, path) == ('GET', 'collections'):
+      return response(200, {"collections": [self.described(name) for name in self.collections]})
+    if (method, path) == ('POST', 'collections'):
+      if json['name'] in self.collections:
+        return response(409, {"error": f"{PROJECT} already has a collection named {json['name']}.", "reason": "name_taken"})
+      self.collections[json['name']] = [json['inputs']]
+      return response(201, self.described(json['name']))
+    if method == 'POST' and path.endswith('/versions'):
+      ref = path.split('/')[1]
+      if not self.public_ids and not ref.isdigit():
+        return response(404, {"error": "not found"})
+      name = list(self.collections)[int(ref) - 1 if ref.isdigit() else 'abcdefgh'.index(ref[-1])]
+      if self.stale or json['base_version'] != len(self.collections[name]):
+        return response(409, {"error": "Someone saved a version meanwhile", "reason": "stale_version", "latest_version": len(self.collections[name]) + self.stale})
+      self.collections[name].append(json['inputs'])
+      return response(201, {**self.described(name), "version": {"version": len(self.collections[name])}})
+    if (method, path) == ('GET', 'collections/resolve'):
+      ref = params['ref'].split(':')[-1]
+      name, _, version = ref.partition('@')
+      if name not in self.collections:
+        return response(404, {"error": f"No collection named {name}"})
+      number = int(version) if version else len(self.collections[name])
+      by_id = {i['id']: i for i in self.inputs}
+      return response(200, {"collection": self.described(name), "version": number, "project": PROJECT, "inputs": [
+        {"id": id, "database": by_id[id]['database'], "path": by_id[id]['path'], **({"metadata": by_id[id]['data'].get('metadata') or {}} if params.get('metadata') else {})}
+        for id in self.collections[name][number - 1]]})
+    return response(404, {"error": "not found"})
+
+
+class DataTestCase(unittest.TestCase):
+  def setUp(self):
+    self.server = FakeServer()
+    environ = {k: v for k, v in os.environ.items() if not k.startswith(('QA_', 'QABOARD_'))}
+    environ.update({'QABOARD_URL': SERVER, 'QABOARD_TOKEN': 'qab_secret'})
+    for p in (mock.patch('requests.Session.request', side_effect=self.server), mock.patch.dict(os.environ, environ, clear=True)):
+      p.start()
+      self.addCleanup(p.stop)
+
+
+class TestFind(DataTestCase):
+  def find(self, *args, **kwargs):
+    from qaboard.inputs import find
+    return [i.id for i in find(*args, project=PROJECT, **kwargs)]
+
+  def test_inputs_with_their_metadata(self):
+    from qaboard.inputs import find
+    items = list(find(project=PROJECT))
+    self.assertEqual([i.id for i in items], [1, 2, 3, 4])
+    self.assertEqual((items[0].database, items[0].path, items[0].metadata), ('/mnt/data', 'day/a.raw', INPUTS[0]['data']['metadata']))
+    self.assertEqual(items[3].metadata, {})
+    request, = self.server.requests
+    self.assertEqual(request['headers'].get('Authorization'), 'Bearer qab_secret')
+    # only the inputs with runs that weren't deleted, no facets to count
+    self.assertEqual({k: request['params'][k] for k in ('project', 'sort', 'facets', 'live', 'offset')},
+                     {"project": PROJECT, "sort": "path", "facets": "0", "live": "1", "offset": 0})
+
+  def test_only_and_exclude_are_the_servers(self):
+    self.assertEqual(self.find(only={"iso": ">=800"}), [2, 3])
+    # sent as they are: the server filters, nothing is matched here
+    self.assertEqual(json.loads(self.server.requests[-1]['params']['only']), {"iso": ">=800"})
+    self.assertNotIn('exclude', self.server.requests[-1]['params'])
+    self.assertEqual(self.find(only={"iso": "<800"}), [1])
+    self.assertEqual(self.find(only={"iso": ">=800", "sensor": ["imx-a", "imx-x"]}), [2])
+    # wildcards, any case; the input's paths are there to filter on
+    self.assertEqual(self.find(only={"location": "in*"}), [2])
+    self.assertEqual(self.find(only={"rel_input_path": "night/*"}), [2, 3, 4])
+    self.assertEqual(self.find(only={"rel_input_path": "night/*"}, exclude={"location": "outdoor"}), [2, 4])
+    self.assertEqual(self.find(exclude={"sensor": "imx-a"}), [3, 4])
+    self.assertEqual(json.loads(self.server.requests[-1]['params']['exclude']), {"sensor": "imx-a"})
+    from qaboard.input_collections import CollectionError
+    with self.assertRaises(CollectionError):
+      self.find(only="iso>=800")
+
+  def test_an_older_server_is_refused_rather_than_ignoring_the_filters(self):
+    from qaboard.input_collections import CollectionError
+    self.server.old = True
+    with self.assertRaises(CollectionError) as e:
+      self.find(only={"iso": ">=800"})
+    self.assertIn('older than this qaboard', str(e.exception))
+    # without filters, it works as before
+    self.assertEqual(self.find(), [1, 2, 3, 4])
+
+  def test_the_server_filters_paths(self):
+    self.assertEqual(self.find(folder='/mnt/data/night', search='raw', database='/mnt/data', deleted_runs=True), [2, 3, 4])
+    params = self.server.requests[-1]['params']
+    self.assertEqual((params['folder'], params['q'], params['database'], params['live']), ('/mnt/data/night', 'raw', '/mnt/data', '0'))
+    # inputs whose file the server found missing: left out, unless asked
+    self.assertEqual(params['missing'], 'hide')
+    self.find(missing_files=True)
+    self.assertEqual(self.server.requests[-1]['params']['missing'], 'show')
+
+  def test_pages_and_limit(self):
+    with mock.patch('qaboard.inputs.PAGE', 3):
+      self.assertEqual(self.find(), [1, 2, 3, 4])
+      self.assertEqual([r['params']['offset'] for r in self.server.requests], [0, 3])
+      self.server.requests.clear()
+      # a generator: no more pages than needed
+      self.assertEqual(self.find(limit=2), [1, 2])
+      self.assertEqual(len(self.server.requests), 1)
+
+
+class TestCollections(DataTestCase):
+  def test_create_save_list(self):
+    from qaboard import inputs
+    from qaboard.input_collections import create, get, list_collections, CollectionError
+    import qaboard
+    night = inputs.find(only={"rel_input_path": "night/*"}, project=PROJECT)
+    collection = create("night/all", night, notes="From a script", project=PROJECT)
+    self.assertEqual((collection.name, collection.version, [i.id for i in collection]), ('night/all', 1, [2, 3, 4]))
+    posted = next(r for r in self.server.requests if r['method'] == 'POST')['json']
+    # personal by default, like the web app's
+    self.assertEqual(posted, {"project": PROJECT, "name": "night/all", "inputs": [2, 3, 4], "shared": False, "notes": "From a script"})
+    # what was created comes back with the inputs' metadata
+    self.assertEqual(collection.inputs[0].metadata['iso'], 800)
+
+    second = collection.save([i for i in collection if i.metadata.get('iso')], notes="Only those with an ISO")
+    self.assertEqual((second.version, [i.id for i in second], second.pinned_ref), (2, [2, 3], 'night/all@2'))
+    # URLs name collections by their public id (docs/design/public-ids.md)
+    self.assertEqual(collection.public_id, 'collectionpubida')
+    self.assertIn('/api/v1/collections/collectionpubida/versions', [r['url'].split(SERVER)[-1] for r in self.server.requests if r['method'] == 'POST'])
+    self.assertEqual([i.id for i in get('night/all@1', project=PROJECT)], [2, 3, 4])
+
+    # from a version that isn't the latest anymore: nobody's changes are lost
+    with self.assertRaises(CollectionError) as stale:
+      collection.save([1])
+    self.assertEqual(stale.exception.status, 409)
+    self.assertIn('get the collection again', str(stale.exception))
+    # by name: the latest version, whatever it is; ids and {"id": ...} work
+    third = qaboard.collections.save("night/all", [1, {"id": 2}], project=PROJECT)
+    self.assertEqual((third.version, [i.id for i in third]), (3, [1, 2]))
+
+    with self.assertRaises(CollectionError) as taken:
+      create("night/all", [1], project=PROJECT)
+    self.assertEqual(taken.exception.status, 409)
+
+    listed = qaboard.collections.list(project=PROJECT)
+    self.assertEqual(listed, list_collections(project=PROJECT))
+    self.assertEqual([(c.ref, c.latest_version, c.size, c.shared) for c in listed], [('night/all', 3, 2, False)])
+    self.assertEqual([c.public_id for c in listed], ['collectionpubida'])
+    # the module still has Python's list
+    self.assertEqual(qaboard.collections.sidecar_rules()['*'], ['{stem}.metadata.yaml', '{stem}.yaml'])
+
+  def test_servers_from_before_public_ids(self):
+    from qaboard.input_collections import create
+    self.server.public_ids = False
+    collection = create("night/all", [2, 3], project=PROJECT)
+    self.assertEqual((collection.id, collection.public_id), (1, None))
+    second = collection.save([2])
+    self.assertEqual(second.version, 2)
+    self.assertIn('/api/v1/collections/1/versions', [r['url'].split(SERVER)[-1] for r in self.server.requests if r['method'] == 'POST'])
+
+  def test_inputs_need_ids(self):
+    from qaboard.input_collections import create, CollectionError
+    with self.assertRaises(CollectionError) as e:
+      create("night/all", ["night/b.raw"], project=PROJECT)
+    self.assertIn('qaboard.inputs.add', str(e.exception))
+    self.assertEqual(self.server.requests, [])
+
+
+class TestPlatformPath(unittest.TestCase):
+  def test_windows_paths_go_through_the_sites_mappings(self):
+    from qaboard import compat
+    from qaboard.input_collections import platform_path, CollectionInput
+    item = CollectionInput(id=1, database='/mnt/data', path='night/b.raw')
+    if os.name != 'nt':
+      self.assertEqual(item.absolute_path.as_posix(), '/mnt/data/night/b.raw')
+    with mock.patch.object(compat, 'mappings', (('\\\\server\\share', '/mnt/data'),)), mock.patch.object(compat, 'rewrites', ()):
+      self.assertEqual(platform_path('/mnt/data', 'night/b.raw', windows=True), PureWindowsPath('//server/share/night/b.raw'))
+      # the identity doesn't change
+      self.assertEqual((item.database, item.path), ('/mnt/data', 'night/b.raw'))
+      # relative databases (inputs inside the project) stay relative
+      self.assertEqual(platform_path('inputs', 'a.png', windows=True).as_posix(), 'inputs/a.png')

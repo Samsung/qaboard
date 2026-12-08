@@ -10,6 +10,7 @@ see website/docs/start-server.mdx:
   email.reply_to        QABOARD_EMAIL_REPLY_TO  e.g. the team supporting QA-Board
   email.domain          QABOARD_EMAIL_DOMAIN    users without an email address get emails at <user_name>@<domain>
 """
+import logging
 import re
 import socket
 import smtplib
@@ -17,6 +18,8 @@ from email.message import EmailMessage
 from email.utils import formatdate, make_msgid, parseaddr
 from dataclasses import dataclass
 from typing import Optional
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -41,6 +44,7 @@ def email_settings(environ=None, overrides=None) -> EmailSettings:
   From the settings (Admin → Settings → Email, the environment winning).
   environ: {variable: value} instead, e.g. in tests. overrides: {setting: value} over them, e.g. to test new values.
   """
+  from ..settings import DEFAULT_APP_NAME
   if environ is None:
     from ..settings import setting
     get = setting
@@ -51,7 +55,7 @@ def email_settings(environ=None, overrides=None) -> EmailSettings:
     base, get = get, lambda key: overrides[key] if key in overrides else base(key)
   security = (get('email.smtp_security') or 'none').strip().lower()
   if security not in ('none', 'starttls', 'ssl'):
-    print(f"WARNING: QABOARD_SMTP_SECURITY must be none, starttls or ssl, not {security!r}: using none")
+    logger.warning("QABOARD_SMTP_SECURITY must be none, starttls or ssl, not %r: using none", security)
     security = 'none'
   default_port = {'ssl': 465, 'starttls': 587}.get(security, 25)
   try:
@@ -63,6 +67,7 @@ def email_settings(environ=None, overrides=None) -> EmailSettings:
   except ValueError:
     timeout = 15
   domain = (get('email.domain') or '').strip().lstrip('@') or None
+  name = (get('web.app_name') or '').strip() or DEFAULT_APP_NAME
   return EmailSettings(
     host=(get('email.smtp_host') or '').strip() or None,
     port=port,
@@ -70,7 +75,7 @@ def email_settings(environ=None, overrides=None) -> EmailSettings:
     user=get('email.smtp_user') or None,
     password=get('email.smtp_password') or None,
     timeout=timeout,
-    sender=get('email.from') or f"QA-Board <qaboard@{domain or socket.getfqdn()}>",
+    sender=get('email.from') or f"{name} <qaboard@{domain or socket.getfqdn()}>",
     reply_to=get('email.reply_to') or None,
     domain=domain,
   )
@@ -117,6 +122,8 @@ def build_message(to, subject, html, text, settings: EmailSettings, headers=None
   # e.g. X-QABoard-Project, for users' mail rules
   for name, value in (headers or {}).items():
     if value:
+      # e.g. a Reply-To of their own, instead of the server's
+      del message[name]
       message[name] = str(value).replace('\n', ' ')
   message.set_content(text)
   message.add_alternative(html, subtype='html')

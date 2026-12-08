@@ -1,34 +1,57 @@
+import logging
 import datetime
+from backend import clock
+import hmac
 import json
 import math
+import re
+import time
+from pathlib import Path
+from urllib.parse import unquote
 
 from typing import Optional
 
 from flask import request, jsonify, make_response, g
 from sqlalchemy.orm.attributes import flag_modified
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import NoResultFound
 
-from qaboard.conventions import deserialize_config
+from qaboard.conventions import deserialize_config, Reason
+from qaboard.utils import outputs_manifest
 
 from backend import app, db_session
 from ..models import TestInput, CiCommit, Output
 from ..origins import run_origin, run_user, claim_batch
-from ..storage import check_storage_path, UnsafePathError
+from ..storage import check_storage_path, UnsafePathError, shared_folders, NO_SHARED_FOLDERS
+from .. import buckets, bucket_files, heartbeats, input_previews, input_scopes, limits, local_changes, locations, quotas, uploads, tokens
 from ..metrics_definitions import MAX_KEY_LENGTH, FORBIDDEN_KEYS
 from ..redo import redo_response
 from ..metrics_definitions import save_metrics_definitions
 from ..notifications.batches import on_run_ended
+from ..tokens import end_batch_token
 from ..attempts import record_attempt
+from ..input_catalog import record_run_in_savepoint, metadata_changed as input_metadata_changed_in
 from ..access import invalid_project
 from ..runs_list import mark_runs_from_code
-from .auth import login_required, is_authorized_user, ingest_access, forbidden_project, require_project_access
+from ..audit import audit, capped, diff
+from .auth import login_required, ingest_access, require_project_access, hidden_refusal
+from ..public_ids import ref_filter, ref_of, is_public_id
+from ..actor import batch_token_limits, output_batch_token_limits, batch_token_refused, is_batch_request, unauthenticated
+
+logger = logging.getLogger(__name__)
 
 # Keys of a run's data that only the server sets
 # - optimization_best allows `qa optimize` to replace this run (see api/batch.py)
 # - submitted_by is who really sent it (api/auth.py:ingest_access)
 # - added_metrics records the metrics scripts added after the run (add_output_metrics)
 # - attempt and previous_attempts say how many times the run was done (backend/attempts.py)
-SERVER_KEYS = {'optimization_best', 'submitted_by', 'added_metrics', 'attempt', 'previous_attempts'}
+# - uploads_files says that the run sends us its files, in a folder we chose (backend/uploads.py)
+# - storage_bucket (bytes) and bucket_left are what we measured of the run's files in its project's bucket (backend/buckets.py)
+# - files_moved says the files the server kept while the run went on moved to its bucket (backend/bucket_moves.py)
+# - failed_reason says why the server ended a run that didn't say it ended (stuck, silent, its batch stopped)
+# - storage_left is what we measured a deleted run left (Output.measure_left): its usage
+# The run's own size, `storage`, is the client's: quotas count at least what the server let it store (backend/quotas.py)
+SERVER_KEYS = {'optimization_best', 'submitted_by', 'added_metrics', 'attempt', 'previous_attempts', 'uploads_files', 'heartbeat', 'silent_since', 'storage_bucket', 'storage_bucket_files', 'bucket_left', 'files_moved', 'failed_reason', 'storage_left'}
 # Metrics that only the run itself sets
 RUN_ONLY_METRICS = {'is_failed', 'compute_time'}
 # What scripts can say about themselves when they add metrics
@@ -36,9 +59,54 @@ SOURCE_KEYS = ('script', 'script_sha256', 'qaboard_version', 'note')
 # At most that many metrics added per request, and their text values' length: they're parsed by every view of the batch
 MAX_ADDED_METRICS = 500
 MAX_ADDED_TEXT = 500
-# What a running run reports (report_output_progress): its metrics so far, and its parameters as JSON
+# What a running run reports (report_output_progress): its metrics so far, its parameters and what it uses of its
+# machine (qaboard/system_metrics.py: a summary of a few hundred bytes, more with many GPUs), as JSON
 MAX_PROGRESS_METRICS = 2000
 MAX_PROGRESS_PARAMS_SIZE = 100_000
+MAX_RESOURCES_SIZE = 20_000
+
+
+def checked_resources(resources) -> Optional[dict]:
+  """
+  What a run says it uses of its machine (qaboard/system_metrics.py), if it looks like it: an object, small enough
+  to send with every run of a batch. Else None: we ignore it rather than refuse the report, heartbeats included.
+  """
+  if not isinstance(resources, dict):
+    return None
+  try:
+    return resources if len(json.dumps(resources)) <= MAX_RESOURCES_SIZE else None
+  except (TypeError, ValueError):
+    return None
+
+
+# qaboard/git.py INPUT_GIT_STATES: why a run's commit doesn't have its input, when the input is in the repository
+INPUT_GIT_STATES = ('outside', 'ignored', 'untracked', 'modified')
+
+
+def update_run_data(output, data: dict) -> None:
+  """Saves what a run says in `data`, but what only the server sets. Ignores a `resources` that doesn't look like one"""
+  kept = {k: v for k, v in data.items() if k not in SERVER_KEYS}
+  if 'resources' in kept and checked_resources(kept['resources']) is None:
+    del kept['resources']
+  # as much as the server allows of how the run's code differs from its commit (backend/local_changes.py)
+  local_changes.allowed_data(kept)
+  # whether the run's commit has its input (in the repository) as it is: one of qaboard/git.py INPUT_GIT_STATES, null when it does
+  if kept.get('input_git') is not None and kept['input_git'] not in INPUT_GIT_STATES:
+    del kept['input_git']
+  # a run started without a collection says so with nulls (qaboard/payloads.py RUN_DATA_FIELDS): it forgets the one of before
+  for key in ('collection', 'collection_version', 'collection_id', 'input_git'):
+    if key in kept and kept[key] is None:
+      del kept[key]
+      output.data.pop(key, None)
+  output.data.update(kept)
+  # an older `qa` lists the earlier attempts' logs without their runners': what a newer one listed is stale
+  if 'attempt_logs' in kept and 'attempt_log_files' not in kept:
+    output.data.pop('attempt_log_files', None)
+
+
+def all_project_ids() -> list:
+  from ..models import Project
+  return [row[0] for row in Project.query.with_entities(Project.id)]
 
 
 def added_metrics_of(data) -> dict:
@@ -101,35 +169,120 @@ def invalid_added_metrics(metrics, max_metrics=MAX_ADDED_METRICS, allow_empty=Fa
   return None
 
 
-@app.route("/api/v1/output/<output_id>", methods=['GET'])
-@app.route("/api/v1/output/<output_id>/", methods=['GET'])
-def get_output(output_id):
+def run_not_found(ref):
+  """The answer for runs that don't exist, and for those the caller can't see (hidden_refusal)"""
+  return jsonify({"error": f"There is no run {ref}, or you can't see it.", "reason": "not_found"}), 404
+
+
+def find_output(ref, lock: bool = False):
+  """
+  The run whose integer or public id is `ref` (backend/public_ids.py), or None. `lock`: only the run's row
+  (Output.test_input is loaded with an outer join, which PostgreSQL can't lock).
+  """
+  condition = ref_filter(Output, ref)
+  if condition is None:
+    return None
+  query = Output.query.filter(condition)
+  if lock:
+    query = query.with_for_update(of=Output)
   try:
-    output = Output.query.filter(Output.id==output_id).one()
+    return query.one()
   except NoResultFound:
-    return jsonify({"error": f"Cannot find output {output_id}"}), 404
-  if not is_authorized_user(None, output.batch.ci_commit.project_id):
-    return forbidden_project(output.batch.ci_commit.project_id)
-  return jsonify(output.to_dict())
+    return None
+
+
+def readable_output(ref, lock: bool = False):
+  """(the run, None) if it exists and the caller can see its project, else (None, the same 404 either way)"""
+  output = find_output(ref, lock)
+  if output is None:
+    return None, run_not_found(ref)
+  if refused := hidden_refusal(output.batch.ci_commit.project_id, run_not_found(ref)):
+    return None, refused
+  return output, None
+
+
+@app.route("/api/v1/output/<ref:output_id>", methods=['GET'])
+@app.route("/api/v1/output/<ref:output_id>/", methods=['GET'])
+def get_output(output_id):
+  output, error = readable_output(output_id)
+  if error:
+    return error
+  # Where the run is: from a run's id alone, scripts and agents find its batch, commit and the reference's run
+  batch = output.batch
+  return jsonify({
+    **output.to_dict(),
+    'project': batch.ci_commit.project_id,
+    'commit_id': batch.ci_commit.hexsha,
+    'batch_id': batch.id,
+    'batch_public_id': batch.public_id,
+    'batch_label': batch.label,
+  })
+
+
+def run_label(output) -> str:
+  """How people recognize a run: its input, and its configuration"""
+  input_path = str(output.test_input.path) if output.test_input is not None else f"run {ref_of(output)}"
+  configurations = output.configurations if isinstance(output.configurations, list) else []
+  # configurations can be objects: only their names
+  names = [c for c in configurations if isinstance(c, str)]
+  return capped(f"{input_path} ({', '.join(names)})" if names else input_path)
+
+
+def run_meta(output) -> dict:
+  batch, ci_commit = output.batch, output.batch.ci_commit
+  return capped({
+    "commit": ci_commit.hexsha,
+    "batch": batch.label,
+    "batch_id": batch.id,
+    "input": str(output.test_input.path) if output.test_input is not None else None,
+    "database": str(output.test_input.database) if output.test_input is not None else None,
+    "platform": output.platform,
+    "configurations": output.configurations,
+    "extra_parameters": output.extra_parameters,
+  }, items=20)
+
+
+# What run.update events say changed
+AUDITED_STATUS = ('is_failed', 'is_pending', 'is_running')
+
+def run_state(output) -> dict:
+  # copies: updates change output.data in place
+  return {
+    **{k: getattr(output, k) for k in AUDITED_STATUS},
+    "metrics": dict(output.metrics or {}),
+    "data": dict(output.data or {}),
+  }
+
+
+def run_changes(before: dict, after: dict) -> dict:
+  """{field: {from, to}} for the statuses that changed, and {metrics|data: {key: {from, to}}} for the keys that did"""
+  changes = diff({k: before[k] for k in AUDITED_STATUS}, {k: after[k] for k in AUDITED_STATUS})
+  for field in ('metrics', 'data'):
+    changed = diff(before[field], after[field])
+    if changed:
+      changes[field] = capped(changed)
+  return changes
 
 
 # Only the web app changes or deletes outputs, the CLI uses POST /api/v1/output/
 # Deleting removes the output's folder, which comes from unauthenticated API calls
-@app.route("/api/v1/output/<output_id>", methods=['PUT', 'DELETE'])
-@app.route("/api/v1/output/<output_id>/", methods=['PUT', 'DELETE'])
+@app.route("/api/v1/output/<ref:output_id>", methods=['PUT', 'DELETE'])
+@app.route("/api/v1/output/<ref:output_id>/", methods=['PUT', 'DELETE'])
 @login_required
 def update_output(output_id):
-  try:
-    output = Output.query.filter(Output.id==output_id).one()
-  except NoResultFound:
-    if request.method == 'DELETE':
+  output, error = readable_output(output_id)
+  if error:
+    # deleting a run that isn't there (anymore) is done; the same for runs the caller can't see
+    if request.method == 'DELETE' and error[1] == 404:
       return {"status": "OK"}
-    return jsonify({"error": f"Cannot find output {output_id}"}), 404
+    return error
   if forbidden := require_project_access(g.user, output.batch.ci_commit.project_id):
     return forbidden
 
   if request.method == 'PUT':
     data = request.get_json()
+    # editing results is tampering with them: the audit log says who changed what
+    before = run_state(output)
     if 'is_pending' in data or 'is_running' in data:
       is_pending = data.get('is_pending', output.is_pending)
       output.set_status(is_pending, data.get('is_running', output.is_running if is_pending else False))
@@ -140,7 +293,7 @@ def update_output(output_id):
         return jsonify({"error": "`data` must be an object"}), 400
       if not output.data:
         output.data = {}
-      output.data.update({k: v for k, v in data['data'].items() if k not in SERVER_KEYS})
+      update_run_data(output, data['data'])
       flag_modified(output, "data")
     if data.get('batch'):
       output.data["batch"] = data["batch"]
@@ -148,19 +301,31 @@ def update_output(output_id):
     if 'metrics' in data:
       output.metrics = {**output.metrics,  **data['metrics']}
       flag_modified(output, "metrics")
+    if changes := run_changes(before, run_state(output)):
+      audit('run.update', 'run', output.id, run_label(output), project_id=output.batch.ci_commit.project_id, changes=changes, meta=run_meta(output))
     db_session.add(output)
     db_session.commit()
+    if before['is_pending'] and not output.is_pending and (output.data or {}).get('root_command_id'):
+      # marked as failed, like in Activity: maybe the batch's last run, then no "batch ended" email but no wait forever
+      from ..run_activity import cancel_notifications
+      cancel_notifications([output.data['root_command_id']], f"A run was marked as failed by {g.user.get('user_name') or 'a user'}.")
     return jsonify(output.to_dict())
 
   if request.method == 'DELETE':
     if output.is_pending:
       return {"error": "Please wait for the Output to finish running before deleting it"}, 409
     soft = request.args.get('soft') == 'true'
+    # Milestones keep their runs, like when deleting their batch: only their files, or their failed runs, can be deleted
+    if not soft and not output.is_failed:
+      from .batch import milestone_names
+      if names := milestone_names(output.batch, g.user.get('user_id')):
+        return jsonify({"error": f"This run is in a milestone ({', '.join(names)}): it is kept. Delete the milestone first, or delete only its files."}), 403
     batch_id = output.batch_id
     try:
       output.delete(soft=soft)
     except UnsafePathError as e:
       return jsonify({"error": f"{e}"}), 400
+    audit('run.delete', 'run', output.id, run_label(output), project_id=output.batch.ci_commit.project_id, meta={**run_meta(output), "soft": soft})
     if not soft:
       db_session.delete(output)
     # soft deletes mark the run as deleted
@@ -170,8 +335,8 @@ def update_output(output_id):
     return {"status": "OK"}
 
 
-@app.route("/api/v1/output/<output_id>/metrics", methods=['PATCH'])
-@app.route("/api/v1/output/<output_id>/metrics/", methods=['PATCH'])
+@app.route("/api/v1/output/<ref:output_id>/metrics", methods=['PATCH'])
+@app.route("/api/v1/output/<ref:output_id>/metrics/", methods=['PATCH'])
 def add_output_metrics(output_id):
   """
   Adds metrics to a finished run, from a script (`run.log()` in the Python SDK): they are merged into the run's metrics,
@@ -179,20 +344,17 @@ def add_output_metrics(output_id):
   metrics.json is not changed, and nothing is written to the storage. Needs a token with the ingest scope and the
   developer role, whatever ingest.auth says: unlike `qa`'s results, this has no legacy anonymous clients.
   """
-  project_id = None
-  try:
-    output = Output.query.filter(Output.id==output_id).with_for_update().one()
-    project_id = output.batch.ci_commit.project_id
-  except NoResultFound:
-    pass
-  # who can't see the project doesn't learn whether the run exists
-  if project_id is None or not is_authorized_user(None, project_id):
-    if project_id is not None:
-      return forbidden_project(project_id)
-    return jsonify({"error": f"Cannot find output {output_id}"}), 404
+  output, error = readable_output(output_id, lock=True)
+  if error:
+    return error
+  # the session may hold the run from the access check above: read it again, now that it's locked
+  db_session.refresh(output)
+  project_id = output.batch.ci_commit.project_id
   submitted_by, error = ingest_access(project_id, require_token=True)
   if error:
     return error
+  if refused := output_batch_token_limits(output, what="add metrics to this run"):
+    return refused
   assert submitted_by
   data = request.get_json(silent=True) or {}
   metrics = data.get('metrics')
@@ -207,7 +369,7 @@ def add_output_metrics(output_id):
   # the run's own values are not replaced silently
   owned = sorted(k for k in metrics if k in previous_metrics and k not in previously_added)
   if owned and not data.get('overwrite'):
-    return jsonify({"error": f"The run itself returned {', '.join(owned)}: pass overwrite=True to replace its values", "reason": "metrics_exist", "metrics": owned}), 409
+    return jsonify({"error": f"The run itself returned {', '.join(owned)}: pass overwrite=True to replace its values", "reason": Reason.METRICS_EXIST, "metrics": owned}), 409
 
   source = data.get('source') if isinstance(data.get('source'), dict) else {}
   source = {k: str(source[k])[:500] for k in SOURCE_KEYS if source.get(k) is not None}
@@ -244,34 +406,32 @@ def add_output_metrics(output_id):
       save_metrics_definitions(db_session, ci_commit, {'metrics_definitions': definitions, 'commit_branch': ci_commit.branch, 'qaboard_config': project_config})
     except Exception as e:
       db_session.rollback()
-      print(f"WARNING: could not save the metrics definitions added to output {output_id}: {e}")
+      logger.warning("Could not save the metrics definitions added to output %s: %s", output_id, e)
   return jsonify({**output.to_dict(), "added": added})
 
 
-@app.route("/api/v1/output/<output_id>/progress", methods=['PATCH'])
-@app.route("/api/v1/output/<output_id>/progress/", methods=['PATCH'])
+@app.route("/api/v1/output/<ref:output_id>/progress", methods=['PATCH'])
+@app.route("/api/v1/output/<ref:output_id>/progress/", methods=['PATCH'])
 def report_output_progress(output_id):
   """
-  What a running run looks like so far: its metrics, and the parameters it reported. Runs started from code
+  What a running run looks like so far: its metrics, the parameters it reported, and what it uses of its machine
+  (`resources`, also sent with heartbeats). Runs started from code
   (`qaboard.start_run()`) send it every few seconds while they log, so that the web app shows them before they end.
   It replaces what the run said before: the run sends everything each time, nothing has to arrive in order.
   Only for runs that are running: when a run ends, POST /api/v1/output/ says its final metrics, as always.
   Same access as the results `qa` sends (ingest.auth). Much lighter than POST /api/v1/output/: no commit, batch or
   configuration to find or update.
   """
-  project_id = None
-  try:
-    project_id = Output.query.filter(Output.id==output_id).one().batch.ci_commit.project_id
-  except NoResultFound:
-    pass
   # who can't see the project doesn't learn whether the run exists
-  if project_id is None or not is_authorized_user(None, project_id):
-    if project_id is not None:
-      return forbidden_project(project_id)
-    return jsonify({"error": f"Cannot find output {output_id}"}), 404
+  found, error = readable_output(output_id)
+  if error:
+    return error
+  project_id = found.batch.ci_commit.project_id
   submitted_by, error = ingest_access(project_id)
   if error:
     return error
+  if refused := output_batch_token_limits(found, what="report the progress of this run"):
+    return refused
   data = request.get_json(silent=True) or {}
   metrics = data.get('metrics', {})
   if problem := invalid_added_metrics(metrics, max_metrics=MAX_PROGRESS_METRICS, allow_empty=True):
@@ -279,21 +439,36 @@ def report_output_progress(output_id):
   params = data.get('params')
   if params is not None and (not isinstance(params, dict) or len(json.dumps(params)) > MAX_PROGRESS_PARAMS_SIZE):
     return jsonify({"error": f"`params` must be an object, of at most {MAX_PROGRESS_PARAMS_SIZE} characters as JSON"}), 400
+  # heartbeats carry it: an odd one is ignored, a refused heartbeat would fail the run once it's silent
+  resources = checked_resources(data.get('resources'))
   # only now the lock: callers we refuse don't hold up the run's own updates
   try:
-    output = Output.query.filter(Output.id==output_id).with_for_update().one()
+    # only the run's row: Output.test_input is loaded with an outer join, which PostgreSQL can't lock
+    output = Output.query.filter(Output.id==found.id).with_for_update(of=Output).one()
+    # the session may hold the run from the access check above: read it again, now that it's locked
+    db_session.refresh(output)
   except NoResultFound:
-    return jsonify({"error": f"Cannot find output {output_id}"}), 404
-  if not (output.is_pending and output.is_running):
-    return jsonify({"error": "The run isn't running: only running runs report their progress", "reason": "not_running"}), 409
+    return run_not_found(output_id)
+  # a run we failed because it was silent is running again (backend/heartbeats.py)
+  if not output.is_running and 'silent_since' not in (output.data or {}):
+    return jsonify({"error": "The run isn't running: only running runs report their progress", "reason": Reason.NOT_RUNNING}), 409
+  heartbeats.reported(output)
 
-  # the metrics scripts added to a previous attempt stay, unless the run now logs them
-  output.metrics = with_added_metrics(output, metrics, current_data(output))
-  flag_modified(output, "metrics")
+  # the metrics scripts added to a previous attempt stay, unless the run now logs them.
+  # Heartbeats (backend/heartbeats.py) say no metrics: they change nothing
+  if 'metrics' in data:
+    output.metrics = with_added_metrics(output, metrics, current_data(output))
+    flag_modified(output, "metrics")
   if params is not None:
     if not output.data:
       output.data = {}
     output.data['params'] = params
+    flag_modified(output, "data")
+  # heartbeats say it too: a run that is killed said what it used until then
+  if resources is not None:
+    if not output.data:
+      output.data = {}
+    output.data['resources'] = resources
     flag_modified(output, "data")
   db_session.add(output)
   db_session.commit()
@@ -308,45 +483,404 @@ def report_output_progress(output_id):
       save_metrics_definitions(db_session, ci_commit, {'metrics_definitions': definitions, 'commit_branch': ci_commit.branch, 'qaboard_config': project_config})
     except Exception as e:
       db_session.rollback()
-      print(f"WARNING: could not save the metrics definitions of the running output {output_id}: {e}")
+      logger.warning("Could not save the metrics definitions of the running output %s: %s", output_id, e)
   return jsonify(output.to_dict())
 
 
-@app.route('/api/v1/output/redo/<output_id>', methods=['POST'])
-@app.route('/api/v1/output/redo/<output_id>/', methods=['POST'])
+@app.route("/api/v1/uploads/authorize", methods=['PUT'])
+def authorize_upload():
+  """
+  Whether the request may send files: 204 with a token that can send results (or a session), else 401 or 403 with why.
+  nginx asks before it receives the body of a file (services/nginx/snippets/qaboard-uploads-auth.conf): who has no
+  token can't fill its disk. For runs' files, commits' artifacts and batch logs: their endpoints check the project
+  and the role with the file.
+  """
+  actor = g.get('actor')
+  if actor is None or actor.user is None:
+    return jsonify({"error": "No token that can send results: run `qa auth login`, or in CI set QABOARD_TOKEN to a token with the ingest scope.", "reason": "login_required"}), 401
+  if actor.token is not None and not actor.has_scope('ingest'):
+    return jsonify({"error": "This token can't send results: it needs the \"ingest\" scope.", "reason": "missing_scope", "required": "ingest"}), 403
+  if tokens.is_batch_token(actor.token) and (refused := batch_token_upload_limits(request.environ.get('QABOARD_ORIGINAL_URI'))):
+    return refused
+  # nginx passes it on with the file: the endpoints know it asked (uploads.unchecked_by_proxy)
+  return '', 204, {uploads.PROXY_CHECKED_HEADER: '1'}
+
+
+def batch_token_upload_limits(uri: Optional[str]):
+  """
+  For authorize_upload: None if a batch token may send this file, else the 403. The endpoints check it again with
+  the file, this only keeps other batches' files from nginx's disk. nginx says the URL (QABOARD_ORIGINAL_URI).
+  """
+  # the path as nginx routes it: decoded, with `..` resolved, without the query. A `?` or `#` may be in file names
+  path = uri or ''
+  if match := re.fullmatch(r'/api/v1/output/(\d+)/files/.+', path, re.DOTALL):
+    output = Output.query.filter(Output.id == int(match.group(1))).one_or_none()
+    # the endpoint says it doesn't exist
+    return output_batch_token_limits(output, what="send files of this run") if output is not None else None
+  # (configurations from before nginx sent $uri send the query)
+  if match := re.fullmatch(r'/api/v1/batch/submissions/([^/?]+)/log(?:\?.*)?', path, re.DOTALL):
+    if tokens.batch_token_for(g.actor, unquote(match.group(1))) is None:
+      return batch_token_refused("send the log of another batch")
+    return None
+  # the commits' artifacts (only `qa save-artifacts` sends them), or a URL nginx didn't say
+  return batch_token_refused("send these files")
+
+
+@app.route("/api/v1/output/<ref:output_id>/files/<path:path>", methods=['PUT'])
+def upload_output_file(output_id, path):
+  """
+  Saves a file of a run that doesn't share a storage with the server, in the folder the server chose for it when the
+  run started (POST /api/v1/output/ with "storage": "upload"). The request's body is the file.
+  - `path` is the file's path in the run's folder. Sending it again replaces it.
+  - `?offset=<size>` adds the body at the end of the file instead, for the files runs append to (log.txt): the file
+    must have that size, else 409 with its `size`.
+  - `X-Content-SHA256`: the body's SHA-256 (hexadecimal). When sent, the server checks what it received.
+  Only while the run is pending or running: finished runs don't change.
+  Always with a token that can send results to the project, whatever ingest.auth says: the files are served to
+  everyone who opens the run.
+  """
+  if refused := uploads.unchecked_by_proxy(request.environ):
+    return jsonify({"error": str(refused), "reason": refused.reason}), refused.status
+  # who can't see the project doesn't learn whether the run exists
+  output, error = readable_output(output_id)
+  if error:
+    return error
+  project_id = output.batch.ci_commit.project_id
+  submitted_by, error = ingest_access(project_id, require_token=True)
+  if error:
+    return error
+  if refused := output_batch_token_limits(output, what="send files of this run"):
+    return refused
+  if not uploads.enabled(project_id):
+    return jsonify({"error": uploads.disabled_message(), "reason": Reason.UPLOADS_DISABLED}), 400
+  try:
+    offset = int(request.args['offset']) if 'offset' in request.args else None
+  except ValueError:
+    return jsonify({"error": "?offset= is the file's current size, in bytes"}), 400
+  if request.content_length is None:
+    return jsonify({"error": "Send the file's size (Content-Length): chunked uploads aren't supported."}), 411
+
+  directory = locations.local_path(output.output_dir_override) if output.output_dir_override else None
+  # not any folder the database has: one we chose for a run of this project, that said it uploads
+  if not directory or not (output.data or {}).get('uploads_files') or not uploads.is_run_dir(directory, project_id):
+    return jsonify({"error": "This run saves its files in a storage shared with the server: it doesn't upload them.", "reason": Reason.NOT_UPLOADED}), 409
+  if not output.is_pending:
+    return jsonify({"error": "The run has ended: its files don't change anymore.", "reason": Reason.NOT_RUNNING}), 409
+  if local_changes.refuses_file(path):
+    return jsonify({"error": "This server doesn't keep the code of the runs' local changes (runs.local_changes): only their summary.", "reason": Reason.LOCAL_CHANGES_NOT_ALLOWED}), 422
+  # the run's big files belong in its project's bucket: when it isn't connected anymore, they don't land here instead
+  bucket = buckets.of_url(output.storage_url, project_id) if output.storage_url and offset is None else None
+  if output.storage_url and offset is None and bucket is None and not buckets.is_index_file(path) and request.content_length >= buckets.inline_max():
+    return jsonify({"error": f"The bucket this run's files go to isn't connected anymore ({output.storage_url}): ask the project's owners (Admin → Storage).", "reason": Reason.BUCKET_REFUSED}), 409
+  # a client that doesn't ask where files go (older `qa`) gets the bucket's limit here, before we receive the file
+  if bucket is not None and offset is None and request.content_length > bucket.max_file_size and buckets.goes_to_bucket(bucket, path, request.content_length):
+    return jsonify({"error": buckets.too_large_message(path, request.content_length, bucket.max_file_size), "reason": Reason.TOO_LARGE, "max_file_size": bucket.max_file_size}), 413
+  # older `qa` send big files here, and we pass them on to the bucket: they count where they end up
+  relayed = bucket is not None and buckets.goes_to_bucket(bucket, path, request.content_length)
+  admitted = dict(project_id=project_id, user_name=(submitted_by or {}).get('user_name'), size=request.content_length,
+                  where='bucket' if relayed else 'server', bucket=bucket if relayed else None, output_id=output.id)
+  if refusal := quotas.admit(**admitted):
+    return jsonify({"error": refusal.message, "reason": Reason.QUOTA_EXCEEDED, **refusal.details}), 507
+  started = time.monotonic()
+  try:
+    size = uploads.save_file(Path(directory), path, request.stream, request.content_length, sha256=request.headers.get('X-Content-SHA256'), offset=offset)
+  except uploads.UploadError as e:
+    # nothing was saved: the run counts for what it stores (storage_received)
+    quotas.release(**admitted)
+    return jsonify({"error": str(e), "reason": e.reason, **e.details}), e.status
+  # A client that doesn't know about buckets (older `qa`) sent us a file that belongs in the project's: we pass it on,
+  # so that where files are never depends on who sent them. Recent clients send those straight there (plan_upload)
+  if bucket is not None and buckets.goes_to_bucket(bucket, path, size):
+    saved = Path(directory) / path
+    try:
+      buckets.upload_file(bucket, buckets.key_of(output.storage_url, path), saved)
+    except buckets.BucketError as e:
+      quotas.release(**admitted)
+      return jsonify({"error": str(e), "reason": Reason.BUCKET_REFUSED}), e.status
+    finally:
+      try:
+        saved.unlink()
+      except OSError:
+        pass
+  # the request's line says the rest
+  logger.debug("Uploaded to output %s: %s, %s bytes in %.1fs", output_id, path, request.content_length, time.monotonic() - started)
+  return jsonify({"path": path, "size": size})
+
+
+def bucket_url_for(project_id: str, upload_dir: Path) -> Optional[str]:
+  """Where a new run's big files go when its project connected a bucket: the run's folder, in the bucket"""
+  bucket = buckets.for_project(project_id)
+  if bucket is None:
+    return None
+  runs_dir = uploads.project_runs_dir(project_id)
+  relative = Path(project_id.strip('/')) / uploads.RUNS_FOLDER / upload_dir.relative_to(runs_dir)
+  return buckets.run_storage_url(bucket, relative.as_posix())
+
+
+def clean_bucket_files(project_id: str, storage_urls) -> None:
+  """Removes what a run that starts again left in its project's bucket, like clean_run_dir in the server's storage. Never raises"""
+  for storage_url in filter(None, storage_urls):
+    try:
+      buckets.delete_run_files(storage_url, project_id)
+    except Exception as e:
+      logger.warning("Could not remove the previous files in %s: %s", storage_url, e)
+
+
+@app.route("/api/v1/output/<ref:output_id>/upload-plan", methods=['POST'])
+@app.route("/api/v1/output/<ref:output_id>/upload-plan/", methods=['POST'])
+def plan_upload(output_id):
+  """
+  Where a run that sends its files sends them: {"files": [{"path", "size", "sha256"}]} gets, for the files that go
+  to the project's bucket, a URL to PUT each one to, signed for that file, its size and its SHA-256:
+    {"direct": true, "min_size": 1048576, "expires_in": 3600,
+     "files": {"<path>": {"url": "https://...", "headers": {...}}}}
+  The files it doesn't list are sent to the server (PUT .../files/<path>), like the files that grow.
+  {"direct": false} when the project has no bucket: nothing to ask again for this run.
+  With "parts": true (clients that send files in parts), files from buckets.MULTIPART_MIN get an upload in parts
+  instead of a URL: {"upload_id", "size", "part_size", "parts_count", "token", "parts": [{"number", "url", "headers"}]},
+  the first parts' URLs; the next ones, completing and aborting: plan_upload_parts, complete_upload_parts,
+  abort_upload_parts, with the same `upload_id`, `size`, `part_size` and `token`.
+  Same rules as sending the server a file: a token that can send the project's results, a run that hasn't ended.
+  """
+  output, error = readable_output(output_id)
+  if error:
+    return error
+  project_id = output.batch.ci_commit.project_id
+  submitted_by, error = ingest_access(project_id, require_token=True)
+  if error:
+    return error
+  if refused := output_batch_token_limits(output, what="send files of this run"):
+    return refused
+  directory = locations.local_path(output.output_dir_override) if output.output_dir_override else None
+  if not directory or not (output.data or {}).get('uploads_files') or not uploads.is_run_dir(directory, project_id):
+    return jsonify({"error": "This run saves its files in a storage shared with the server: it doesn't upload them.", "reason": Reason.NOT_UPLOADED}), 409
+  if not output.is_pending:
+    return jsonify({"error": "The run has ended: its files don't change anymore.", "reason": Reason.NOT_RUNNING}), 409
+  bucket = buckets.of_url(output.storage_url, project_id) if output.storage_url else None
+  if bucket is None:
+    if output.storage_url:
+      return jsonify({"error": f"The bucket this run's files go to isn't connected anymore ({output.storage_url}): ask the project's owners (Admin → Storage).", "reason": Reason.BUCKET_REFUSED}), 409
+    return jsonify({"direct": False})
+  body = request.get_json(silent=True) or {}
+  files = body.get('files')
+  if not isinstance(files, list) or len(files) > buckets.MAX_PLANNED_FILES:
+    return jsonify({"error": f"`files` is a list of at most {buckets.MAX_PLANNED_FILES} {{path, size, sha256}}."}), 400
+  planned, refused_files, total = {}, {}, 0
+  try:
+    for file in files:
+      if not isinstance(file, dict) or isinstance(file.get('size'), bool) or not isinstance(file.get('size'), int) or file['size'] < 0:
+        return jsonify({"error": "Each file is {path, size, sha256}, with its size in bytes.", "reason": Reason.INVALID_SIZE}), 400
+      path, size, sha256 = file.get('path'), file['size'], file.get('sha256')
+      relative = uploads.clean_path(path).as_posix()
+      if sha256 is not None and (not isinstance(sha256, str) or not re.fullmatch(r'[0-9a-fA-F]{64}', sha256)):
+        return jsonify({"error": "`sha256` is the file's SHA-256, in hexadecimal.", "reason": Reason.DIGEST_MISMATCH}), 400
+      if not buckets.goes_to_bucket(bucket, relative, size) or local_changes.refuses_file(relative):
+        continue
+      if size > bucket.max_file_size:
+        refused_files[path] = {"error": buckets.too_large_message(path, size, bucket.max_file_size), "reason": Reason.TOO_LARGE, "max_file_size": bucket.max_file_size}
+        continue
+      if size > buckets.SINGLE_PUT_MAX and body.get('parts') is not True:
+        refused_files[path] = {"error": f"{path} is {buckets.human_size(size)}: this version of qa sends files up to {buckets.human_size(buckets.SINGLE_PUT_MAX)} to buckets. Update qaboard (pip install -U qaboard).",
+                               "reason": Reason.TOO_LARGE, "max_file_size": buckets.SINGLE_PUT_MAX}
+        continue
+      total += size
+      planned[path] = (relative, size, sha256)
+    if refusal := quotas.admit(project_id, (submitted_by or {}).get('user_name'), total, 'bucket', bucket=bucket, output_id=output.id):
+      return jsonify({"error": refusal.message, "reason": Reason.QUOTA_EXCEEDED, **refusal.details}), 507
+    signed, budget = {}, buckets.PLAN_MAX_PARTS
+    for path, (relative, size, sha256) in planned.items():
+      key = buckets.key_of(output.storage_url, relative)
+      if body.get('parts') is True and buckets.uses_parts(size):
+        signed[path] = start_upload_parts(output, bucket, key, size, first_parts=min(budget, buckets.PARTS_PER_PAGE))
+        budget -= len(signed[path]["parts"])
+      else:
+        signed[path] = buckets.sign_upload(bucket, key, size, sha256.lower() if sha256 else None)
+  except uploads.UploadError as e:
+    return jsonify({"error": str(e), "reason": e.reason, **e.details}), e.status
+  except buckets.BucketError as e:
+    return jsonify({"error": str(e), "reason": Reason.BUCKET_REFUSED}), e.status if e.status >= 500 else 502
+  return jsonify({"direct": True, "min_size": bucket.inline_max, "max_file_size": bucket.max_file_size, "expires_in": buckets.UPLOAD_URL_LIFETIME, "files": signed, "refused": refused_files})
+
+
+def start_upload_parts(output, bucket, key: str, size: int, first_parts: int) -> dict:
+  """A file's upload in parts, for plan_upload: started in the bucket, with the URLs of its first parts"""
+  part_size = buckets.part_size_for(size)
+  upload_id = buckets.start_parts(bucket, key)
+  return {
+    "upload_id": upload_id, "size": size, "part_size": part_size, "parts_count": buckets.parts_count(size, part_size),
+    "token": buckets.parts_token(output.id, key, upload_id, size, part_size),
+    "parts": buckets.sign_parts(bucket, key, upload_id, size, part_size, 1, first_parts) if first_parts > 0 else [],
+  }
+
+
+def upload_in_parts(output_id, pending: bool = True):
+  """
+  For the requests about a file sent in parts: (output, bucket, its key, the request's body) or (None, ..., the
+  error). The same checks as plan_upload, and the upload must be the one the plan made for this run, key and size
+  (its `token`): an upload id alone never completes or drops another key's upload. With `pending=False`, also for
+  runs that ended (dropping parts changes no file).
+  """
+  def refused(response):
+    return None, None, None, response
+
+  output, error = readable_output(output_id)
+  if error:
+    return refused(error)
+  project_id = output.batch.ci_commit.project_id
+  _, error = ingest_access(project_id, require_token=True)
+  if error:
+    return refused(error)
+  if denied := output_batch_token_limits(output, what="send files of this run"):
+    return refused(denied)
+  if pending and not output.is_pending:
+    return refused((jsonify({"error": "The run has ended: its files don't change anymore.", "reason": Reason.NOT_RUNNING}), 409))
+  bucket = buckets.of_url(output.storage_url, project_id) if output.storage_url else None
+  if bucket is None:
+    return refused((jsonify({"error": "This run's files don't go to a bucket that is connected.", "reason": Reason.BUCKET_REFUSED}), 409))
+  body = request.get_json(silent=True) or {}
+  upload_id, size, part_size, token = body.get('upload_id'), body.get('size'), body.get('part_size'), body.get('token')
+  if not isinstance(upload_id, str) or not upload_id or not isinstance(token, str) or any(isinstance(n, bool) or not isinstance(n, int) or n < 1 for n in (size, part_size)):
+    return refused((jsonify({"error": "Give the `path`, `upload_id`, `size`, `part_size` and `token` the plan gave."}), 400))
+  try:
+    key = buckets.key_of(output.storage_url, uploads.clean_path(body.get('path')).as_posix())
+  except uploads.UploadError as e:
+    return refused((jsonify({"error": str(e), "reason": e.reason, **e.details}), e.status))
+  if not hmac.compare_digest(token, buckets.parts_token(output.id, key, upload_id, size, part_size)):
+    return refused((jsonify({"error": "This upload in parts isn't one planned for this file of this run, of this size."}), 400))
+  return output, bucket, key, body
+
+
+@app.route("/api/v1/output/<ref:output_id>/upload-plan/parts", methods=['POST'])
+def plan_upload_parts(output_id):
+  """
+  The URLs of more parts of a file sent in parts, or of the same again when they expired: {"path", "upload_id",
+  "size", "part_size", "token", "first": <part number>} gives {"parts": [...], "expires_in"}, PARTS_PER_PAGE at most.
+  """
+  output, bucket, key, body = upload_in_parts(output_id)
+  if output is None:
+    return body
+  first = body.get('first', 1)
+  if isinstance(first, bool) or not isinstance(first, int) or not 1 <= first <= buckets.parts_count(body['size'], body['part_size']):
+    return jsonify({"error": "`first` is the number of a part of the file, from 1."}), 400
+  try:
+    parts = buckets.sign_parts(bucket, key, body['upload_id'], body['size'], body['part_size'], first, buckets.PARTS_PER_PAGE)
+  except buckets.BucketError as e:
+    return jsonify({"error": str(e), "reason": Reason.BUCKET_REFUSED}), e.status if e.status >= 500 else 502
+  return jsonify({"parts": parts, "expires_in": buckets.UPLOAD_URL_LIFETIME})
+
+
+@app.route("/api/v1/output/<ref:output_id>/upload-plan/complete", methods=['POST'])
+def complete_upload_parts(output_id):
+  """
+  Completes a file sent in parts: {"path", "upload_id", "size", "part_size", "token", "parts": [{"number", "etag"}]},
+  with the ETag the storage answered for each part. The server checks the file in the bucket has the planned size.
+  """
+  output, bucket, key, body = upload_in_parts(output_id)
+  if output is None:
+    return body
+  parts, count = body.get('parts'), buckets.parts_count(body['size'], body['part_size'])
+  if (not isinstance(parts, list) or len(parts) != count
+      or any(not isinstance(part, dict) or part.get('number') != number or not isinstance(part.get('etag'), str) or not part['etag'] for number, part in enumerate(parts, 1))):
+    return jsonify({"error": f"`parts` is the {count} parts of the file, in order: {{number, etag}}."}), 400
+  try:
+    buckets.complete_parts(bucket, key, body['upload_id'], parts, body['size'])
+  except buckets.BucketError as e:
+    return jsonify({"error": str(e), "reason": Reason.BUCKET_REFUSED}), e.status
+  return jsonify({"path": body.get('path'), "size": body['size']})
+
+
+@app.route("/api/v1/output/<ref:output_id>/upload-plan/abort", methods=['POST'])
+def abort_upload_parts(output_id):
+  """Drops what was sent of a file in parts, when the client gives up: {"path", "upload_id", "size", "part_size", "token"}"""
+  output, bucket, key, body = upload_in_parts(output_id, pending=False)
+  if output is None:
+    return body
+  try:
+    buckets.abort_parts(bucket, key, body['upload_id'])
+  except buckets.BucketError as e:
+    return jsonify({"error": str(e), "reason": Reason.BUCKET_REFUSED}), e.status
+  return jsonify({"aborted": True})
+
+
+@app.route('/api/v1/output/redo/<ref:output_id>', methods=['POST'])
+@app.route('/api/v1/output/redo/<ref:output_id>/', methods=['POST'])
 @login_required
 def output_redo(output_id):
-  try:
-    output = Output.query.filter(Output.id==output_id).one()
-  except NoResultFound:
-    return jsonify({"error": f"Cannot find output {output_id}"}), 404
+  output, error = readable_output(output_id)
+  if error:
+    return error
   if forbidden := require_project_access(g.user, output.batch.ci_commit.project_id):
     return forbidden
   return redo_response(output.batch, [output], g.user)
 
 
-@app.route("/api/v1/output/<output_id>/manifest", methods=['GET'])
-@app.route("/api/v1/output/<output_id>/manifest/", methods=['GET'])
+def manifest_output(output_id):
+  """The run whose manifest is asked for, else the error to answer"""
+  return readable_output(output_id)
+
+
+@app.route("/api/v1/output/<ref:output_id>/manifest", methods=['GET'])
+@app.route("/api/v1/output/<ref:output_id>/manifest/", methods=['GET'])
 def get_output_manifest(output_id):
-  try:
-    output = Output.query.filter(Output.id==output_id).one()
-  except NoResultFound:
-    return jsonify({"error": f"Cannot find output {output_id}"}), 404
-  if not is_authorized_user(None, output.batch.ci_commit.project_id):
-    return forbidden_project(output.batch.ci_commit.project_id)
+  """The run's files: its saved manifest, else (while it runs, or none was saved) its folder listed now, not saved"""
+  output, error = manifest_output(output_id)
+  if error:
+    return error
+  # older `qa` asked for ?refresh=1: ignored, POST refreshes
   manifest_path = output.output_dir / "manifest.outputs.json"
-  if output.is_running or request.args.get('refresh') or not manifest_path.exists():
+  if output.is_running or not manifest_path.exists():
     try:
-      manifest = output.update_manifest(compute_hashes=False)
+      check_storage_path(output.output_dir)
     except UnsafePathError as e:
       return jsonify({"error": f"{e}"}), 400
-    return jsonify(manifest)
-  else:
-    # We return the manifest's content instead of redirecting to dir_to_url(manifest_path):
-    # in dev, redirects pointed to http://backend/, which the frontend cannot reach.
-    response = make_response(manifest_path.read_text())
-    response.headers['Content-Type'] = 'application/json'
-    return response
+    config = output.batch.ci_commit.project.data.get('qatools_config', {})
+    # runs that keep files in their project's bucket: what they have now in both places, never rebuilt from the folder
+    # alone (e.g. a run failed for being silent: its files moved to its bucket when it ended)
+    if output.storage_url:
+      return jsonify(bucket_files.run_manifest(output, config))
+    return jsonify(outputs_manifest(output.output_dir, config, compute_hashes=False))
+  # We return the manifest's content instead of redirecting to dir_to_url(manifest_path):
+  # in dev, redirects pointed to http://backend/, which the frontend cannot reach.
+  response = make_response(manifest_path.read_text())
+  response.headers['Content-Type'] = 'application/json'
+  return response
+
+
+@app.route("/api/v1/output/<ref:output_id>/manifest", methods=['POST'])
+@app.route("/api/v1/output/<ref:output_id>/manifest/", methods=['POST'])
+def refresh_output_manifest(output_id):
+  """Lists the run's folder again and saves it as its manifest, without hashes: after run.log_artifact(), or when corrupt"""
+  output, error = manifest_output(output_id)
+  if error:
+    return error
+  # it changes the run's files: signed-in users only
+  if g.get('actor') is None or g.actor.user is None:
+    return unauthenticated()
+  # run.log_artifact() in batches the server started: their own runs only
+  if refused := output_batch_token_limits(output, what="list the files of this run again"):
+    return refused
+  # uploaded runs that ended sent their manifest, with hashes: it stays as they sent it
+  if (output.data or {}).get('uploads_files') and not output.is_running:
+    return get_output_manifest(output_id)
+  try:
+    return jsonify(output.update_manifest(compute_hashes=False))
+  except UnsafePathError as e:
+    return jsonify({"error": f"{e}"}), 400
+
+
+INVALID_PUBLIC_ID = ("public_id must be 16 characters of a-z and 2-7, not only digits, and not another run's. "
+                     "Send the run without it: the server chooses one.")
+
+
+def invalid_public_id():
+  """The one answer to a public id we don't take, whatever the reason: it says nothing about other runs"""
+  return jsonify({"error": INVALID_PUBLIC_ID, "reason": Reason.INVALID_PUBLIC_ID}), 400
+
+
+def is_public_id_conflict(error: IntegrityError) -> bool:
+  """Whether the database refused a row because another has its public id (ix_outputs_public_id)"""
+  constraint = getattr(getattr(error.orig, 'diag', None), 'constraint_name', None)
+  return 'public_id' in str(constraint or error.orig)
 
 
 @app.route('/api/v1/output', methods=['POST'])
@@ -354,15 +888,45 @@ def get_output_manifest(output_id):
 def new_output_webhook():
   """Updates the database when we get new results."""
   data = request.get_json()
+  try:
+    return save_output(data)
+  except IntegrityError as e:
+    # a request for the same run, with the same public id, created it meanwhile (e.g. a retry after a timeout):
+    # we find it now, by what it ran on, and update it. Another run with this id: refused, like any id we don't take
+    if not (isinstance(data, dict) and data.get('public_id') is not None and is_public_id_conflict(e)):
+      raise
+    db_session.rollback()
+    return save_output(data)
+
+
+def save_output(data):
+  """new_output_webhook. Raises IntegrityError when another request just gave the run's public id to a run"""
   # git_commit_sha for backward-compatibility
   hexsha = data.get('commit_sha') or data.get('git_commit_sha')
   if not hexsha:
     return jsonify({"error": "the commit (commit_sha) was not provided"}), 400
+  # The run's public id, chosen by the client (qaboard/public_ids.py), so that it knows the run's link before we
+  # answer. New runs take it; a run we know keeps its own (docs/design/public-ids.md). Older clients send none: we choose
+  requested_public_id = data.get('public_id')
+  if requested_public_id is not None and not is_public_id(requested_public_id):
+    return invalid_public_id()
+
+  # Runs without a storage shared with us send their files after this request: we choose their folder (backend/uploads.py)
+  uploads_files = data.get('storage') == 'upload'
+  if uploads_files and not uploads.enabled(str(data.get('project') or '')):
+    return jsonify({"error": uploads.disabled_message(), "reason": Reason.UPLOADS_DISABLED}), 400
+  if uploads_files and not uploads.supports_project(str(data.get('project'))):
+    return jsonify({"error": f"Projects with a folder named \"{uploads.RUNS_FOLDER}\" can't upload their files.", "reason": Reason.UPLOADS_UNSUPPORTED_PROJECT}), 400
+
+  # Servers without a storage shared with runs (storage.shared_folders): a run that says where it saved its files
+  # would show none. `qa` says where they are even when it uploads them: then we choose, as always.
+  if not uploads_files and data.get('output_directory') and not shared_folders():
+    return jsonify({"error": NO_SHARED_FOLDERS, "reason": Reason.NO_SHARED_STORAGE}), 400
 
   # The server will write, delete and run code in those folders
-  output_directory = data.get('output_directory')
+  output_directory = data.get('output_directory') if not uploads_files else None
   # prefix_output_dir for backward-compatibility
-  artifacts_commit = data.get('artifacts_commit', data.get('commit_ci_dir'))
+  artifacts_commit = data.get('artifacts_commit', data.get('commit_ci_dir')) if not uploads_files else None
   if not artifacts_commit or not artifacts_commit.startswith('/'): # or "some-protocol://"
     artifacts_commit = None # just ignore...
   try:
@@ -372,12 +936,22 @@ def new_output_webhook():
       check_storage_path(artifacts_commit)
   except UnsafePathError as e:
     return jsonify({"error": f"{e}"}), 400
+  # the folders of uploaded runs are the server's to choose: no client says its results (or artifacts) are there, or
+  # above them, else deleting its run would delete them
+  for folder in (output_directory, artifacts_commit):
+    if folder and uploads.overlaps_uploads(folder, project_ids=all_project_ids):
+      return jsonify({"error": f"{folder} is where the server saves the files runs send it: results can't be saved there directly.", "reason": Reason.UPLOADS_FOLDER}), 400
 
   if error := invalid_project(data.get('project')):
     return error
-  submitted_by, error = ingest_access(data.get('project'))
+  # files are always sent with a token, whatever ingest.auth says: say it when the run starts, not at its first file
+  submitted_by, error = ingest_access(data.get('project'), require_token=uploads_files)
   if error:
     return error
+  if refused := batch_token_limits(data.get('project'), hexsha, data.get('batch_label')):
+    return refused
+  # its commit exists, and stays as it is: where its artifacts are, its config, the project's...
+  from_batch = is_batch_request()
 
   # We get a handle on the Commit object related to our new output
   try:
@@ -386,13 +960,14 @@ def new_output_webhook():
       hexsha=hexsha,
       project_id=data['project'],
       data=data,
+      existing_only=from_batch,
     )
   except Exception as e:
     return jsonify({"error": f"Could not find your commit ({hexsha}). {e}"}), 404
 
   # update the last_output times, with a crude debouncing to avoid
   # keeping locks on the tables too long
-  now = datetime.datetime.utcnow()
+  now = clock.utcnow()
   threshold = datetime.timedelta(seconds=5)
   # the column may be read back as timezone-aware (e.g. on fresh databases
   # created from the model's DateTime(timezone=True), unlike legacy
@@ -414,8 +989,15 @@ def new_output_webhook():
     path=test_input_path,
     database=data['database'],
     autocommit=True,
+    scope=input_scopes.scope_of(ci_commit.project_id, data['database']),
   )
-  if data.get('input_metadata'):
+  # A run on it: its file is back (the Inputs page hid it, backend/input_files.py). A write only when it was marked
+  input_file_back = test_input.file_missing_since is not None
+  if input_file_back:
+    test_input.file_missing_since = None
+  # Runs send their input's metadata every time: written only when it changes (else a write, and a dead row, per run)
+  input_metadata_changed = bool(data.get('input_metadata')) and (test_input.data or {}).get('metadata') != data['input_metadata']
+  if input_metadata_changed:
     test_input.data['metadata'] = data['input_metadata']
     flag_modified(test_input, "data")
 
@@ -438,14 +1020,62 @@ def new_output_webhook():
                                          extra_parameters=data['extra_parameters'],
                                          test_input=test_input,
                                         )
+  # the run is found by what anyone can say about it: without a token, no one replaces a run that sent its files
+  if not submitted_by and (output.data or {}).get('uploads_files'):
+    db_session.rollback()
+    return jsonify({"error": "This run's files were sent to the server with a token: send it with a token too.", "reason": "ingest_token_required"}), 403
+  # not saved yet: a new run of the input (input_projects counts them)
+  is_new_output = getattr(output, "id", None) is None
+  # the most runs the server, the person who sends it (verified: never data['user']) and the project create, when
+  # admins set them (backend/limits.py). Batch tokens are the person's who started the batch.
+  sender = getattr(g.get('actor'), 'user', None) if submitted_by else None
+  if is_new_output and (refused := limits.new_run_refusal(ci_commit.project_id, sender)):
+    db_session.rollback()
+    return refused
+  if requested_public_id is not None and output.public_id != requested_public_id:
+    # it's free, or this run's: the unique index checks again when we save (new_output_webhook)
+    with db_session.no_autoflush:
+      taken = Output.query.with_entities(Output.id).filter(Output.public_id == requested_public_id).first()
+    if taken is not None:
+      db_session.rollback()
+      return invalid_public_id()
+    # runs created before public ids have none until the public_ids job: they take the client's
+    if is_new_output or output.public_id is None:
+      output.public_id = requested_public_id
   output.output_type = data.get('input_type', '')
+  # where the files the server doesn't keep go: the project's bucket, if it connected one (backend/buckets.py)
+  storage_url = None
+  if uploads_files:
+    starts = bool(data.get('is_running') and not data.get('keep_previous'))
+    current = output.output_dir_override if (output.data or {}).get('uploads_files') else None
+    if current and not starts and uploads.is_run_dir(locations.local_path(current), ci_commit.project_id):
+      # a run that goes on or ends stays where it sent its files, even if the project's new runs now go elsewhere
+      output_directory = current
+      storage_url = output.storage_url
+    else:
+      try:
+        upload_dir = uploads.run_dir(ci_commit.project_id, ci_commit.hexsha, batch.label, platform, configurations, data['extra_parameters'], test_input_path, database=data['database'])
+      except uploads.UploadError as e:
+        db_session.rollback()
+        return jsonify({"error": str(e), "reason": e.reason}), e.status
+      # the run stores its location in full: a URL when it's in a storage location, e.g. s3://... (backend/locations.py)
+      output_directory = locations.location_of(upload_dir)
+      # The run starts: what its previous attempt uploaded goes, like `qa run` cleans the folder it starts in.
+      # Not when `qa batch` only says the run is pending, nor for runs that continue (--keep-previous, resume=True)
+      if starts:
+        uploads.clean_run_dir(upload_dir, ci_commit.project_id)
+        # what it sent before is gone: its quotas count what this attempt sends
+        quotas.measured(db_session, getattr(output, 'id', None), 0)
+      storage_url = bucket_url_for(ci_commit.project_id, upload_dir)
+      if starts:
+        clean_bucket_files(ci_commit.project_id, {output.storage_url, storage_url})
   # A run that is done again, in a new directory or in place: we remember the attempt it replaces
   record_attempt(output, output_directory, is_pending=bool(data.get('is_pending') or data.get('is_running')))
 
   if not output.data:
     output.data = {}
   if "data" in data: # e.g. storage, job_options, batch name
-    output.data.update({k: v for k, v in data['data'].items() if k not in SERVER_KEYS})
+    update_run_data(output, data['data'])
     # The `qa batch` command that started the run: the first one when they are nested, e.g. in pipelines.
     # Older clients only send the command of their own `qa batch`. Used to know when batches end (backend/notifications/)
     job_options = data['data'].get('job_options') if isinstance(data['data'].get('job_options'), dict) else {}
@@ -461,6 +1091,11 @@ def new_output_webhook():
     output.data["submitted_by"] = submitted_by
   else:
     output.data.pop("submitted_by", None)
+  # only runs that asked for it, with a token, send us files (upload_output_file)
+  if uploads_files:
+    output.data["uploads_files"] = True
+  else:
+    output.data.pop("uploads_files", None)
   # we can only trust CI outputs to run on the exact code from the commit
   output.data["ci"] = data['job_type'] == 'ci'
   # where it comes from, and the batch's if it's new (backend/origins.py)
@@ -476,11 +1111,21 @@ def new_output_webhook():
   if output.deleted:
     output.deleted = False
 
-  ci_commit.commit_dir_override = artifacts_commit
+  if not from_batch:
+    ci_commit.commit_dir_override = artifacts_commit
   output.output_dir_override = output_directory
+  output.storage_url = storage_url
 
   # We update the output's status
+  # A run the server ended (stuck, silent, its batch stopped) that reports anyway: what it says replaces the server's guess
+  ended_by_server = not output.is_pending and 'failed_reason' in output.data
   output.set_status(data.get('is_pending', False), data.get('is_running', False))
+  output.data.pop('failed_reason', None)
+  if ended_by_server and not output.is_pending:
+    # it ends now, not when the server gave up on it: Activity's durations
+    output.finished_at = now
+  # runs that report at least every few minutes while they run: failed if they stay silent
+  heartbeats.started(output, data)
 
   # A run that starts again (redo, qa batch...) is not failed anymore, until it says so when it ends.
   # Else re-runs of failed runs show as failed (and count as failed) while they are pending or running.
@@ -494,27 +1139,47 @@ def new_output_webhook():
     # False when the metrics don't say: batches count NULL as neither valid nor failed
     output.is_failed = bool(data.get('is_failed', False) or metrics.get('is_failed'))
 
+  # what the run has in its bucket (data.storage_bucket) is measured by the jobs worker once the files the server
+  # kept moved there (backend/bucket_moves.py), not here: a listing of the bucket would hold up the request
   db_session.add(ci_commit)
   db_session.add(output)
+  # Which projects used the input, for their Inputs tab, saved with the run: in a savepoint, it never fails the run.
+  # Only new runs: the updates of a run (pending, running, done) don't count again.
+  if is_new_output:
+    record_run_in_savepoint(db_session, test_input.id, ci_commit.project_id, new_output=True)
+    # counted for its person in this transaction, last: their counter's row stays locked until the commit
+    if refused := limits.count_new_run(sender):
+      db_session.rollback()
+      return refused
   db_session.commit()
+  if input_metadata_changed or input_file_back:
+    # the Inputs page's cached facets (input_catalog.facets_version). Other projects with the input: FACETS_TTL late.
+    input_metadata_changed_in(ci_commit.project_id)
   # Runs started from code (qaboard.start_run()): their batch says so, and their project gets the Runs page
   if isinstance(data.get('data'), dict) and data['data'].get('sdk'):
     try:
       mark_runs_from_code(db_session, batch.id, ci_commit.project_id)
     except Exception as e:
       db_session.rollback()
-      print(f"WARNING: could not mark the batch {batch.id} as having runs from code: {e}")
+      logger.warning("Could not mark the batch %s as having runs from code: %s", batch.id, e)
   if not output.is_pending:
     # maybe the batch's last run: users may want to know
     on_run_ended(db_session, output.data.get('root_command_id'))
+    # and its token soon no longer needed (tokens.mint_for_batch)
+    end_batch_token(db_session, output.data.get('root_command_id'))
   # The metrics the run's code declared, e.g. qaboard.Metric(12.3, suffix="ms")
   if data.get('metrics_definitions'):
     try:
-      save_metrics_definitions(db_session, ci_commit, data)
+      save_metrics_definitions(db_session, ci_commit, data, trust_branch=not from_batch)
     except Exception as e:
       db_session.rollback()
-      print(f"WARNING: could not save the metrics definitions of a run of {hexsha}: {e}")
-  return jsonify(output.to_dict())
+      logger.warning("Could not save the metrics definitions of a run of %s: %s", hexsha, e)
+  # the most the run may record of its local changes: runs in a storage shared with us don't write more
+  answer = {**output.to_dict(), "local_changes_level": local_changes.level()}
+  # a run that starts on an input whose file we don't read: its side sends a preview (backend/input_previews.py)
+  if data.get('is_running') and input_previews.wanted(ci_commit.project_id, test_input):
+    answer["input_preview"] = {"input_id": test_input.id}
+  return jsonify(answer)
 
 
 

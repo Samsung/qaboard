@@ -15,10 +15,13 @@ import {
   Button,
 } from "@blueprintjs/core";
 
+import { run_status } from "../runStatus";
 import { http, errorMessage, isAbort, isArtifactsError } from "../api/http";
 import { useRefreshCommit, useSiteConfig, useUser } from "../hooks";
 import { LoginMenuItem } from "./authentication/login";
-import { linux_to_windows } from '../utils'
+import { useBatchSituation } from "../batchSituation";
+import { BatchesUnavailableMenuItem } from "./BatchesUnavailable";
+import { linux_to_windows, run_ref } from '../utils'
 import { folder_url, hasPathMappings } from '../utils/paths'
 import { toaster } from "../toaster"
 import { track } from "../analytics"
@@ -27,6 +30,8 @@ import { hidden_keys } from "../configurations/tokens"
 import { ConfigurationsTags, ConfigurationDiff } from "../configurations/ConfigurationsTags"
 import { RunInfoMenuItems } from "./RunInfoMenu"
 import { AttemptTag } from "./AttemptTag"
+import { LocalChangesTag } from "./LocalChanges/LocalChangesTag"
+import { ran_local_changes, redo_local_note } from "./LocalChanges/localChanges"
 import { LazyPopover } from "./LazyPopover"
 import { runName } from "../utils/runName"
 import { PickReferenceMenuItem } from "../matching/PickReferenceMenuItem"
@@ -44,18 +49,16 @@ const style_skeleton = {
 
 // A run's status, quiet when it went fine. The same width for all statuses: the names next to it line up.
 const status_style = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none', width: 26 };
+const status_icons = {
+  failed: <Tag minimal intent={Intent.DANGER} icon="cross" aria-label="Failed"/>,
+  running: <Spinner size={12} aria-label="Running"/>,
+  pending: <Icon icon="time" size={12} className={Classes.TEXT_MUTED} title="Pending"/>,
+  succeeded: <Icon icon="tick-circle" size={12} intent={Intent.SUCCESS} title="Succeeded"/>,
+};
+const status_titles = { failed: "Failed", running: "Running", pending: "Pending", succeeded: "Succeeded" };
 const StatusTag = ({output, style}) => {
-  let status;
-  if (output.is_failed)
-    status = <Tag minimal intent={Intent.DANGER} icon="cross" aria-label="Failed"/>;
-  else if (output.is_running)
-    status = <Spinner size={12} aria-label="Running"/>;
-  else if (output.is_pending)
-    status = <Icon icon="time" size={12} className={Classes.TEXT_MUTED} aria-label="Pending"/>;
-  else
-    status = <Icon icon="tick-circle" size={12} intent={Intent.SUCCESS} aria-label="Succeeded"/>;
-  const title = output.is_failed ? "Failed" : output.is_running ? "Running" : output.is_pending ? "Pending" : "Succeeded";
-  return <span title={title} style={{ ...status_style, ...style }}>{status}</span>;
+  const status = run_status(output);
+  return <span title={status_titles[status]} style={{ ...status_style, ...style }}>{status_icons[status]}</span>;
 }
 
 const PlatformTag = ({ platform, inverted }) => {
@@ -75,12 +78,12 @@ const MismatchTag = ({text, what, explanation}) => {
   </div>
 }
 
-// Configurations are long: we show how they differ, like `git diff`. With the tuning parameters, settings like the others.
+// Configurations are long: a click shows how they differ, like `git diff`. With the tuning parameters, settings like the others.
 const ConfigMismatchTag = ({ configurations, tuning, mismatch }) => <div>
-  <PopoverNext placement="bottom" interactionKind="hover" hoverCloseDelay={200} content={
+  <PopoverNext placement="bottom" popupKind="dialog" content={
     <ConfigurationDiff configurations={configurations} tuning={tuning} mismatch={mismatch} />
   }>
-    <Tag intent={Intent.WARNING} icon="not-equal-to" interactive style={{ verticalAlign: 'baseline', marginLeft: "4px" }}>Config</Tag>
+    <Tag intent={Intent.WARNING} icon="not-equal-to" rightIcon="caret-down" interactive title="How the reference run's settings differ" style={{ verticalAlign: 'baseline', marginLeft: "4px" }}>Config</Tag>
   </PopoverNext>
 </div>
 
@@ -131,10 +134,14 @@ const RunBadge = ({badge}) => {
 const RunActionsMenu = ({ output, project, commit, children }) => {
   const is_logged = useUser().is_logged
   const [waiting, setWaiting] = useState(false)
-  // deletes need confirming: 'delete' or 'delete-files'
+  // deletes need confirming: 'delete' or 'delete-files', and redoing a run that ran local changes: 'redo'
   const [confirming, setConfirming] = useState(null)
   const refreshCommit = useRefreshCommit()
+  // whether anything can redo the run from here: if not, the menu says why
+  const redo_situation = useBatchSituation(project, { redo: true, commit })
   const { id, deleted, is_pending } = output
+  // the server takes both ids, links and calls name runs by their public id
+  const ref = run_ref(output)
   const name = runName(output)
   const refresh = () => refreshCommit(project, commit.id)
   const act = (request, requested, done) => {
@@ -154,6 +161,15 @@ const RunActionsMenu = ({ output, project, commit, children }) => {
         refresh()
       });
   }
+  const local = ran_local_changes(output)
+  const redo = () => act(
+    () => http.post(`/api/v1/output/redo/${ref}/`, {is_pending: false, is_running: false}).then(response => {
+      track('batch_start', { kind: 'redo', commit_id: commit?.id, n_runs: 1 }, { project_id: project })
+      return response
+    }),
+    `Starting ${name} again…`,
+    `Redoing ${name}`,
+  )
   return (
     <Menu>
       {children && <>{children}<MenuDivider title="Actions"/></>}
@@ -166,27 +182,21 @@ const RunActionsMenu = ({ output, project, commit, children }) => {
         minimal
         disabled={waiting || !is_logged}
         onClick={() => act(
-          () => http.put(`/api/v1/output/${id}/`, {is_pending: false, is_running: false, is_failed: true}),
+          () => http.put(`/api/v1/output/${ref}/`, {is_pending: false, is_running: false, is_failed: true}),
           `Marking ${name} as failed…`,
           `Marked ${name} as failed`,
         )}
       />}
+      {id && !is_pending && is_logged && <BatchesUnavailableMenuItem situation={redo_situation} project={project}/>}
       {id && !is_pending && <MenuItem
         icon="redo"
         text="Redo"
         intent={Intent.WARNING}
         minimal
-        disabled={waiting || !is_logged}
-        onClick={() => {
-          act(
-            () => http.post(`/api/v1/output/redo/${id}/`, {is_pending: false, is_running: false}).then(response => {
-              track('batch_start', { kind: 'redo', commit_id: commit?.id, n_runs: 1 }, { project_id: project })
-              return response
-            }),
-            `Starting ${name} again…`,
-            `Redoing ${name}`,
-          )
-        }}
+        disabled={waiting || !is_logged || redo_situation.blocked}
+        // a run that ran local changes would run its commit without them: say it first
+        shouldDismissPopover={!local}
+        onClick={() => local ? setConfirming('redo') : redo()}
       />}
       {id && !deleted && <MenuItem
         icon="trash"
@@ -212,23 +222,29 @@ const RunActionsMenu = ({ output, project, commit, children }) => {
       <Alert
         className={Classes.POPOVER_DISMISS}
         isOpen={confirming !== null}
-        icon="trash"
-        intent={Intent.DANGER}
+        icon={confirming === 'redo' ? "redo" : "trash"}
+        intent={confirming === 'redo' ? Intent.WARNING : Intent.DANGER}
         cancelButtonText="Cancel"
-        confirmButtonText={confirming === 'delete-files' ? "Delete files" : "Delete run"}
+        confirmButtonText={confirming === 'redo' ? "Redo without them" : confirming === 'delete-files' ? "Delete files" : "Delete run"}
         canEscapeKeyCancel
         onCancel={() => setConfirming(null)}
         onConfirm={() => {
+          if (confirming === 'redo') {
+            setConfirming(null)
+            return redo()
+          }
           const files_only = confirming === 'delete-files'
           setConfirming(null)
           act(
-            () => http.delete(`/api/v1/output/${id}/`, files_only ? {params: {soft: true}} : undefined),
+            () => http.delete(`/api/v1/output/${ref}/`, files_only ? {params: {soft: true}} : undefined),
             `Deleting ${files_only ? 'the files of ' : ''}${name}…`,
             `Deleted ${files_only ? 'the files of ' : ''}${name}`,
           )
         }}
       >
-        {confirming === 'delete-files'
+        {confirming === 'redo'
+          ? <><p><strong>Redo {name} without its local changes?</strong></p><p>{redo_local_note([output])}</p><p>To run it with them, get its code with <code>qa restore {run_ref(output) ?? '<run id>'}</code> and run it from there.</p></>
+          : confirming === 'delete-files'
           ? <><p><strong>Delete the files of {name}?</strong></p><p>Its metrics are kept.</p></>
           : <><p><strong>Delete {name}?</strong></p><p>Its output files and metrics will be deleted. This can't be undone.</p></>}
       </Alert>
@@ -289,6 +305,7 @@ const OutputTags = ({ output, output_ref, mismatch, manifests, project, commit, 
       <ConfigurationsTags configurations={configurations} tuning={output.extra_parameters} mismatch={mismatch} />
     </>}
     <AttemptTag data={output.data} style={{ marginLeft: "5px" }}/>
+    <LocalChangesTag output={output} output_ref={output_ref}/>
 
     {output_type !== "batch" && <RunMenuButton output={output} project={project} commit={commit} type={type} style={{ marginLeft: "5px" }} pick_reference/>}
 

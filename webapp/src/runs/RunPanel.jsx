@@ -3,7 +3,7 @@
 // as new and reference, whatever their commits. From there, the run's commit page has the rest.
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { AnchorButton, Button, Callout, Classes, Drawer, Icon, MenuItem, NonIdealState, Spinner, Tab, Tabs, Tag, Tooltip } from "@blueprintjs/core";
+import { AnchorButton, Button, Classes, Drawer, Icon, MenuItem, Spinner, Tab, Tabs, Tag, Tooltip } from "@blueprintjs/core";
 import { Select } from "@blueprintjs/select";
 
 import { Link, history } from "../router";
@@ -22,6 +22,8 @@ import { RunConfiguration, RunFiles, RunLinks, useRunFiles, useRunLinks } from "
 import { RunNamesHelp } from "./help";
 import { useUser } from "../hooks";
 import { formatBytes } from "../storage/format";
+import { Callout } from "../components/headings";
+import { NonIdealState } from "../components/states";
 
 
 const renderRun = labels => (run, { handleClick, handleFocus, modifiers, ref }) => {

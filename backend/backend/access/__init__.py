@@ -11,6 +11,7 @@ A user's role on a project is the highest of:
 Tokens never have more than their user, their scopes and their projects allow.
 """
 import datetime
+from backend import clock
 from dataclasses import dataclass, field
 from typing import Optional, List
 
@@ -30,6 +31,9 @@ class Decision:
   # why not: sign_in_required, missing_role, missing_scope, token_project, invalid_project
   reason: Optional[str] = None
   required: Optional[str] = None
+  # refusals: what reading the user's groups again found (access/refresh.py), once `groups_checked`
+  groups: Optional[object] = None
+  groups_checked: bool = False
 
 
 @dataclass
@@ -51,7 +55,7 @@ def _request_cache() -> dict:
 
 
 def now():
-  return datetime.datetime.utcnow()
+  return clock.utcnow()
 
 
 def context_of(user) -> Context:
@@ -134,6 +138,9 @@ def role_of(user, project_id: str):
     if resource_type == 'instance' or (resource_type == 'project' and applies_to(resource_id, project_id)):
       consider(grant_role, how)
   visibility = effective_visibility(project_id)['effective']
+  # projects.hide_from_outsiders: projects that don't exist are private, like those outsiders can't tell them from
+  if visibility in ('public', 'internal') and project_id and hides_projects() and not project_exists(project_id):
+    visibility = 'private'
   if visibility == 'public':
     consider('viewer', 'visibility')
   if visibility in ('public', 'internal') and user is not None:
@@ -199,16 +206,57 @@ def subject_of(subject_type: str, subject_id: int) -> dict:
   if subject_type == 'user':
     user = User.query.filter(User.id == subject_id).one_or_none()
     from ..sign_in.profiles import avatar_url
-    return {"type": "user", "id": subject_id, "name": user.user_name if user else f"#{subject_id}", "full_name": (user.full_name if user else None),
+    return {"type": "user", "id": subject_id, "public_id": user.public_id if user else None,
+            "name": user.user_name if user else "a deleted user", "full_name": (user.full_name if user else None),
             "kind": user.kind if user else None, "avatar_url": avatar_url(user)}
   group = Group.query.filter(Group.id == subject_id).one_or_none()
-  return {"type": "group", "id": subject_id, "name": group.name if group else f"#{subject_id}"}
+  return {"type": "group", "id": subject_id, "public_id": group.public_id if group else None,
+          "name": group.name if group else "a deleted group"}
 
 
 VERBS = {
   'project.read': "see", 'runs.ingest': "send results to", 'runs.act': "change the runs of",
-  'milestones.write': "save milestones in", 'project.access': "manage who can access",
+  'milestones.write': "save milestones in", 'collections.write': "save collections in", 'project.access': "manage who can access",
 }
+
+
+def project_exists(project_id: str) -> bool:
+  """The project, or projects under it (e.g. a/b for a): from all the projects' ids, read once per request"""
+  from ..models import Project
+  path = (project_id or '').strip('/')
+  cache = _request_cache()
+  if 'project_paths' not in cache:
+    paths = set()
+    for (id,) in Project.query.with_entities(Project.id).all():
+      paths.update(prefixes(id))
+    cache['project_paths'] = paths
+  if path in cache['project_paths']:
+    return True
+  # created since we read them (the first results of a project): asked again, misses aren't kept
+  from ..search import escape_like
+  found = Project.query.filter((Project.id == path) | Project.id.like(f"{escape_like(path)}/%", escape='\\')).first() is not None
+  if found:
+    cache['project_paths'].add(path)
+  return found
+
+
+def hides_projects() -> bool:
+  from ..settings import setting
+  return bool(setting('projects.hide_from_outsiders'))
+
+
+def no_such_project(project_id: str):
+  """
+  The answer for a project that doesn't exist. With projects.hide_from_outsiders, the refusal its caller would get if
+  it existed and were private: who can't see a project can't tell it from one that doesn't exist.
+  """
+  from ..actor import error
+  if not hides_projects():
+    return error(404, 'not_found', f"There is no project {project_id}.")
+  actor = current_actor()
+  user = actor.user if actor is not None else None
+  return denied(Decision(allowed=False, permission='project.read', project_id=project_id, required=required_role('project.read'),
+                         reason='missing_role' if user is not None else 'sign_in_required'))
 
 
 def invalid_project(project_id):
@@ -218,10 +266,59 @@ def invalid_project(project_id):
   return denied(Decision(allowed=False, permission='runs.ingest', project_id=None, reason='invalid_project'))
 
 
+def regained(actor, decision: Decision) -> Optional[Decision]:
+  """
+  A refused user may have joined a group since we last read theirs: we read them again (access/refresh.py, at most
+  every few minutes) and decide again. Returns the new decision if it allows, else None; `decision.groups` says
+  what we read, for the refusal's message.
+  """
+  if decision.allowed or decision.reason != 'missing_role':
+    return None
+  from .refresh import after_refusal
+  refreshed = after_refusal(actor)
+  decision.groups, decision.groups_checked = refreshed, True
+  if refreshed is None or not refreshed.refreshed or not refreshed.changed:
+    return None
+  again = authorize(actor, decision.permission, decision.project_id)
+  return again if again.allowed else None
+
+
+def retry_request():
+  """The same request again, now that it's allowed: 307 keeps the method and the body, browsers and `qa` follow it"""
+  from flask import request, redirect
+  from werkzeug.urls import iri_to_uri
+  query = request.query_string.decode()
+  return redirect(iri_to_uri(request.script_root + request.path + (f"?{query}" if query else '')), code=307)
+
+
+def groups_hint(refreshed) -> str:
+  """What we know of the refused user's groups, for refusals"""
+  if refreshed is None:
+    return ""
+  sources = " and ".join(refreshed.sources) or "your sign-in"
+  groups = f"you're in {', '.join(refreshed.groups)}" if refreshed.groups else "you're in no QA-Board group"
+  if refreshed.refreshed:
+    said = f" We read your groups from {sources} again just now: {groups}."
+  elif refreshed.refreshed_at is not None:
+    minutes = max(1, round((now() - refreshed.refreshed_at).total_seconds() / 60))
+    said = f" We read your groups from {sources} {minutes} minute{'s' if minutes > 1 else ''} ago: {groups}."
+  else:
+    said = f" We couldn't read your groups from {sources}."
+  if refreshed.errors:
+    said += f" ({'; '.join(refreshed.errors)}.)"
+  return said
+
+
 def denied(decision: Decision):
-  """The response of a refused decision: 401 to sign in, 403 with whom to ask"""
+  """
+  The response of a refused decision: 401 to sign in, 403 with whom to ask. Refused users have their groups read
+  again first: if they now have access, the same request again (307).
+  """
   from ..actor import error
   project = decision.project_id or 'this project'
+  if decision.reason == 'missing_role' and not decision.groups_checked and has_request_context():
+    if regained(current_actor(), decision) is not None:
+      return retry_request()
   if decision.reason == 'invalid_project':
     return error(400, 'invalid_project', "This isn't a valid project: send it like group/repo, without . or .. or empty parts.")
   if decision.reason == 'missing_scope':
@@ -235,9 +332,13 @@ def denied(decision: Decision):
     message = f"You don't have access to {project}."
   else:
     message = f"You need the {decision.required} role to {verb} {project}: you're a {decision.role}."
+  refreshed = decision.groups
+  # projects.hide_from_outsiders: who can't see the project doesn't learn who owns it (access requests still reach them)
+  named = decision.project_id and (decision.role is not None or not hides_projects())
   body = {
-    "error": message, "reason": "missing_role", "required": decision.required, "role": decision.role,
-    "project": decision.project_id, "owners": owners(decision.project_id) if decision.project_id else [],
+    "error": message + groups_hint(refreshed), "reason": "missing_role", "required": decision.required, "role": decision.role,
+    "project": decision.project_id, "owners": owners(decision.project_id) if named else [],
     "can_request": bool(decision.project_id),
+    **({"groups": refreshed.as_json()} if refreshed is not None else {}),
   }
   return jsonify(body), 403

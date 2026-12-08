@@ -1,5 +1,6 @@
 // Admin → Settings without React: search, filters, records sent to the server
-import { organize, matchesSearch, needsAttention, recordForServer, recordErrors, readSettingsUrl, settingsUrl, withUnit } from '../model';
+import { organize, matchesSearch, needsAttention, recordForServer, recordErrors, readSettingsUrl, settingsUrl, withUnit, fieldApplies } from '../model';
+import { matchesOption } from '../OptionsInput';
 
 const groups = [{ id: 'jenkins', title: 'Jenkins' }, { id: 'email', title: 'Email' }];
 const settings = [
@@ -34,6 +35,14 @@ describe('organize', () => {
     expect(matchesSearch(settings[2], 'email ldap', groups[1])).toBe(false);
   });
 
+  it('shows the variables with a warning under "needs attention"', () => {
+    const risky = [...server, { key: 'QABOARD_TUNING_RUNNER', kind: 'environment', label: 'Runner', group: 'email', source: 'env', is_set: true, value: 'local', warning: 'Runs the projects\' code in the backend\'s container' }];
+    const { sections, counts } = organize({ settings, server: risky, groups }, { filter: 'attention' });
+    expect(counts.attention).toBe(2);
+    expect(sections.flatMap(s => s.variables.map(v => v.key))).toEqual(['QABOARD_TUNING_RUNNER']);
+    expect(matchesSearch(risky[1], 'container')).toBe(true);
+  });
+
   it('says what needs attention', () => {
     expect(needsAttention(settings[3])).toBe(true);
     expect(needsAttention({ shadowed: true, env_matches_database: true })).toBe(false);
@@ -61,6 +70,34 @@ describe('records', () => {
     expect(recordErrors(setting, { hostname: '', token: '' }, { is_new: true })).toEqual({ hostname: 'Hostname is required.', token: 'Token is required.' });
     expect(recordErrors(setting, { hostname: 'j', token: true }, { is_new: false })).toEqual({});
   });
+});
+
+describe('records with fields that depend on others', () => {
+  const setting = { fields: [
+    { name: 'channel', label: 'Send by', type: 'choice', required: true },
+    { name: 'emails', label: 'To', type: 'list', required: true, when: { channel: ['email'] } },
+    { name: 'bot_token', label: 'Bot token', secret: true, required: true, when: { channel: ['telegram'] } },
+  ] };
+
+  it('apply only with the values they depend on', () => {
+    expect(fieldApplies(setting.fields[1], { channel: 'email' })).toBe(true);
+    expect(fieldApplies(setting.fields[1], { channel: 'telegram' })).toBe(false);
+    expect(fieldApplies(setting.fields[0], {})).toBe(true);
+  });
+
+  it('are required and sent only when they apply', () => {
+    expect(recordErrors(setting, { channel: 'telegram', emails: [] }, { is_new: true })).toEqual({ bot_token: 'Bot token is required.' });
+    // what was typed for another channel isn't sent, a stored secret of another channel is cleared
+    expect(recordForServer(setting, { channel: 'email', emails: ['admins'], bot_token: true })).toEqual({ channel: 'email', emails: ['admins'], bot_token: null });
+    expect(recordForServer(setting, { channel: 'telegram', emails: ['admins'], bot_token: true })).toEqual({ channel: 'telegram', emails: [], bot_token: true });
+  });
+});
+
+it('finds options by label, value or group', () => {
+  const option = { value: 'auth.first_login', label: 'Signed in for the first time', group: 'Sign-in' };
+  expect(matchesOption('first sign', option)).toBe(true);
+  expect(matchesOption('auth.first', option)).toBe(true);
+  expect(matchesOption('project', option)).toBe(false);
 });
 
 it('keeps the search and the filter in the URL', () => {

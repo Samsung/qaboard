@@ -3,8 +3,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Alert, Breadcrumbs, Button, Callout, Card, Checkbox, Classes, Colors, HTMLSelect, HTMLTable, Icon, Intent, NonIdealState,
-  SegmentedControl, Tag, Tooltip,
+  Alert, Breadcrumbs, Button, Card, Checkbox, Classes, Colors, HTMLSelect, HTMLTable, Icon, Intent, SegmentedControl, Tag, Tooltip,
 } from "@blueprintjs/core";
 import styled from "styled-components";
 
@@ -12,10 +11,13 @@ import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { history, Link } from "../router";
 import { Time } from "../settings/format";
-import { Loading } from "../settings/states";
-import { AdminError } from "./states";
+import { Loading, NonIdealState } from "../components/states";
+import { AdminCannotShow } from "./states";
 import { scanQuery, scanEntriesQuery, deleteScanPaths, importScanRuns, deleteScan } from "./api";
 import { formatBytes, number, JobStatus } from "./jobs";
+import { pressable } from "../utils/pressable";
+import { ref } from '../publicIds';
+import { Callout, Heading } from "../components/headings";
 
 
 // What scans find, in words and colors: tracked things are calm, untracked ones stand out
@@ -74,7 +76,7 @@ const Totals = styled.div`
 const leaf_kinds = ['run', 'deleted_run', 'untracked_run', 'artifacts', 'deleted_artifacts', 'export', 'untracked_export'];
 
 const Owners = ({ owners, owner, setOwner }) => owners.length > 0 && <Card compact style={{ marginBottom: 16 }}>
-  <h5 className={Classes.HEADING}>Who owns what QA-Board doesn't track</h5>
+  <Heading look={5} level={3}>Who owns what QA-Board doesn't track</Heading>
   <HTMLTable compact style={{ width: '100%' }} aria-label="Owners">
     <thead><tr><th>Owner</th><th>Not tracked</th><th>Total</th></tr></thead>
     <tbody>
@@ -112,9 +114,7 @@ export const ScanExplorer = ({ id }) => {
     enabled: !!scan,
   });
   if (isPending) return <Loading label="Loading the scan"/>;
-  if (error) return error?.response?.status === 404
-    ? <NonIdealState icon="search" title="This scan doesn't exist" action={<Link to="/admin/storage">Back to the storage</Link>}/>
-    : <AdminError error={error} refetch={refetch} what="the scan"/>;
+  if (error) return <AdminCannotShow error={error} refetch={refetch} kind="scan" name={`#${id}`} list={{ to: '/admin/storage', text: 'All scans' }}/>;
 
   const rows = entries?.entries ?? [];
   const max = Math.max(0, ...rows.map(e => e.bytes));
@@ -142,7 +142,7 @@ export const ScanExplorer = ({ id }) => {
         toaster.show({ message: message(answer), intent: Intent.SUCCESS, icon: 'tick', timeout: 4000 });
         setSelected(new Map());
         setConfirm(null);
-        if (answer?.job) history.push(`/admin/storage/jobs/${answer.job.id}`);
+        if (answer?.job) history.push(`/admin/storage/jobs/${ref(answer.job)}`);
       })
       .catch(error => toaster.show({ message: errorMessage(error), intent: Intent.DANGER, timeout: 8000 }))
       .finally(() => setBusy(false));
@@ -157,10 +157,10 @@ export const ScanExplorer = ({ id }) => {
   return <>
     <div style={{ marginBottom: 12 }}><Link to="/admin/storage">← Storage</Link></div>
     <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-      <h3 className={Classes.HEADING} style={{ margin: 0 }}>Scan #{scan.id}</h3>
+      <Heading look={3} style={{ margin: 0 }}>Scan #{scan.id}</Heading>
       {scan.job ? <JobStatus job={scan.job}/> : <Tag minimal>{scan.status}</Tag>}
       <span className={Classes.TEXT_MUTED}>{scan.finished_at ? <>finished <Time iso={scan.finished_at}/></> : <>started <Time iso={scan.created_at}/></>}</span>
-      {scan.job && <Link to={`/admin/storage/jobs/${scan.job.id}`}>Its job and log</Link>}
+      {scan.job && <Link to={`/admin/storage/jobs/${ref(scan.job)}`}>Its job and log</Link>}
       {scan.status !== 'running' && <Button style={{ marginLeft: 'auto' }} variant="minimal" icon="trash" text="Delete this scan" onClick={() => setDeleting(true)}/>}
     </div>
     <Alert
@@ -190,7 +190,7 @@ export const ScanExplorer = ({ id }) => {
     <Totals>
       <Card compact><div className="value">{formatBytes(scan.bytes)}</div><div className={Classes.TEXT_MUTED}>on disk, {number(scan.files)} files</div></Card>
       <Card compact><div className="value" style={{ color: Colors.RED3 }}>{formatBytes(scan.untracked_bytes)}</div><div className={Classes.TEXT_MUTED}>QA-Board doesn't track</div></Card>
-      {Object.entries(scan.by_kind ?? {}).sort(([, a], [, b]) => b - a).map(([k, size]) => <Card key={k} compact interactive onClick={() => { setMode('untracked'); setKind(k); }}>
+      {Object.entries(scan.by_kind ?? {}).sort(([, a], [, b]) => b - a).map(([k, size]) => <Card key={k} compact interactive {...pressable(() => { setMode('untracked'); setKind(k); })}>
         <div className="value" style={{ fontSize: 18 }}>{formatBytes(size)}</div>
         <div><KindTag kind={k}/></div>
       </Card>)}
@@ -225,7 +225,7 @@ export const ScanExplorer = ({ id }) => {
                   ? <Tag minimal intent={entry.action === 'deleted' ? Intent.DANGER : Intent.SUCCESS}>{entry.action}</Tag>
                   : entry.deletable || entry.kind === 'untracked_export' || entry.kind === 'untracked_run'
                     ? <Checkbox checked={selected.has(entry.path)} onChange={() => toggle(entry)} aria-label={`Select ${entry.path}`} style={{ margin: 0 }}/>
-                    : <Tooltip content="QA-Board uses files in it: delete them from QA-Board" hoverOpenDelay={200}><Icon icon="lock" className={Classes.TEXT_MUTED}/></Tooltip>}
+                    : <Tooltip content="QA-Board uses files in it: delete them from QA-Board" hoverOpenDelay={200}><Icon icon="lock" className={Classes.TEXT_MUTED} role="img" aria-hidden={false} aria-label="Kept: QA-Board uses files in it"/></Tooltip>}
               </td>
               <td style={{ minWidth: 240, overflowWrap: 'anywhere' }}>
                 <Icon icon={entry.is_dir ? 'folder-close' : 'document'} className={Classes.TEXT_MUTED} style={{ marginRight: 6 }}/>

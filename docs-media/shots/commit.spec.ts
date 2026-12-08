@@ -152,7 +152,7 @@ shot('commit/roi-histograms', {
     await preset(ui, scope, 'Full Image');
     // a band of the sky, where the gradient's banding shows
     await zoom(ui, scope, { x: 40, y: 30 }, 3);
-    await ui.click(scope.getByRole('button', { name: 'Histogram of the view' }));
+    await openAnalysis(ui, scope, 'Histogram');
     await mouseAway(ui);
     await ui.settle();
   },
@@ -507,12 +507,13 @@ shot('commit/video-properties', {
 });
 
 
-// The commit bars, fixed at the top of the page: the new commit's, then the reference's. On the right of each, the
-// filter box with the counters under it, then the batch selector.
+// The comparison header, fixed at the top of the page (webapp/src/components/ComparisonHeader.jsx): a row for the new
+// results, then one per reference. Each has its batch selector, then its filter box, which counts the runs that match.
 const filterBox = (page: Page, type: 'new' | 'ref') =>
-  page.locator('.bp6-form-group', { has: page.locator(`input#filter-${type}-input`) });
+  page.locator('.qa-row-filter', { has: page.locator(`input#filter-${type}-input`) });
 const barRight = (page: Page, type: 'new' | 'ref') =>
-  page.locator('.bp6-navbar-group', { has: page.locator(`input#filter-${type}-input`) });
+  page.locator('.qa-row', { has: page.locator(`input#filter-${type}-input`) });
+const comparisonHeader = (page: Page) => page.getByRole('region', { name: 'What we compare' });
 // The View options' Files to show: one entry per option, here the ISP stage
 const dynamicOptions = (page: Page) => controlsPanel(page).locator('section', { has: page.getByRole('button', { name: 'Files to show', exact: true }) });
 
@@ -535,16 +536,16 @@ shot('commit/batch-picker', {
 shot('commit/output-filter', {
   project: IQ,
   url: d => d.commitUrl(IQ, 'merge-bilateral', { reference: 'isp-4-1', view: 'table-kpi' }),
-  alt: 'The new commit\'s filter box with "low-light -gradient", 8 outputs under it, and the Metrics Table below listing '
-    + 'only the low-light runs, the sky gradient left out.',
-  caption: 'Words narrow down the runs, a minus sign leaves some out; the counters under the box count what\'s left.',
+  alt: 'The new commit\'s filter box with "low-light -gradient", saying how many runs match, and the Metrics Table below '
+    + 'listing only the low-light runs, the sky gradient left out.',
+  caption: 'Words narrow down the runs, a minus sign leaves some out; the box counts the runs that match.',
   actions: async ui => {
     await ui.type(ui.page.locator('input#filter-new-input'), 'low-light -gradient');
     await ui.settle();
     await ui.cursor.moveTo({ x: 1300, y: 860 });
   },
   // the filter box and its counters, and the table of the runs left
-  target: page => [filterBox(page, 'new'), viewCard(page, 'Metrics Table')],
+  target: page => [filterBox(page, 'new'), metricsView(page)],
   padding: 8,
 });
 
@@ -566,38 +567,25 @@ shot('commit/export', {
   padding: 8,
 });
 
-// Several references (webapp/src/components/ReferenceTabs.jsx): tabs below the commit bars, one compared at a time.
-// The URL stacks them (webapp/src/selection.js): `reference` is the one shown, `compare` the others
-const referenceTabs = (page: Page) => page.getByRole('tablist', { name: 'References' });
-const tabTooltip = (page: Page) => page.locator('.bp6-tooltip', { hasText: 'reference 2' });
-
-shot('commit/reference-tabs', {
+// Several references (webapp/src/components/ComparisonHeader.jsx): a row per reference in the header, which says why it's
+// there, one compared at a time. The URL stacks them (webapp/src/selection.js): `reference` is the one compared, `compare`
+// the others
+shot('commit/reference-rows', {
   project: IQ,
   // the merge against the release before it, and against the head of main at T0 (story.yaml: chroma-low-light)
   url: d => d.commitUrl(IQ, 'merge-bilateral', {
     reference: 'isp-4-1', view: 'table-kpi', query: { compare: d.sha(IQ, 'chroma-low-light') },
   }),
-  alt: 'The bilateral denoiser\'s merge with two references stacked: under the bars, the tabs show the top results, '
-    + 'then, after vs, the isp-4.1 milestone, shown, and ref 2, hovered: its tooltip gives its commit on main, its '
-    + 'author, message and batch, still running.',
-  caption: 'Stack several references: their tabs hang below the bars, click one, or press r, to compare with it.',
+  alt: 'The bilateral denoiser\'s merge with two references: the header has a row for the new results, then the isp-4.1 '
+    + 'milestone, compared with (its radio button checked), with its notes, and the latest commit of main, with its '
+    + 'message, author and runs.',
+  caption: 'Each reference has its row, which says why it\'s there. Click its radio button, or press r, to compare with it.',
   actions: async ui => {
-    await referenceTabs(ui.page).waitFor();
-    // what a tab is, on hover
-    await ui.hover(referenceTabs(ui.page).getByRole('tab', { name: /^Reference 2:/ }));
-    await tabTooltip(ui.page).waitFor();
+    await comparisonHeader(ui.page).getByRole('radio').first().waitFor();
+    await mouseOff(ui);
     await ui.settle();
   },
-  // a box: the bars and the tabs are fixed at the top, from the sidebar's edge (the top results' tab, before "vs" and
-  // the references, starts 14 px after it), down to the tooltip under the tabs
-  target: async page => {
-    const top = await stableBox(page.locator('.qa-tabs-top'));
-    const strip = await stableBox(referenceTabs(page).locator('xpath=..'));
-    const tooltip = await stableBox(tabTooltip(page));
-    const x = Math.max(0, Math.floor(top.x - 14));
-    const bottom = Math.max(strip.y + strip.height, tooltip.y + tooltip.height) + 8;
-    return { x, y: 0, width: strip.x + strip.width - x, height: bottom };
-  },
+  target: page => [comparisonHeader(page)],
 });
 
 // Dynamic outputs: `stages/:stage.jpg` in qaboard.yaml gives a slider over the ISP's stages, synced across runs
@@ -718,7 +706,7 @@ async function blur(ui: Ui) {
   await ui.page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await ui.settle();
 }
-// The mouse on an empty part of the sidebar: over the commit bars, it would show the reference's Stack a reference tab
+// The mouse on an empty part of the sidebar: over the header's rows, it would show their buttons
 async function mouseOff(ui: Ui) {
   await ui.cursor.moveTo({ x: 100, y: 790 });
   await ui.hold(300);
@@ -1135,6 +1123,11 @@ const int8 = (d: Demo, opts: { view?: 'summary' | 'table-kpi' | 'table-compare' 
 // A view of the commit page, its title and its card: Summary, Metrics Table, Metrics Diff...
 const viewCard = (page: Page, title: string) =>
   page.locator('h2', { hasText: new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }).first().locator('xpath=../..');
+// The Metrics view: its title, the switch between Summary, Table and Diff next to it, and the card of the one shown
+const metricsView = (page: Page) => viewCard(page, 'Metrics');
+// The switch's button of one of its views
+const metricsViewSwitch = (page: Page, view: 'Summary' | 'Table' | 'Diff') =>
+  page.getByRole('radiogroup', { name: 'Metrics view' }).getByRole('radio', { name: view, exact: true });
 
 // The metrics a view shows: a tag input above it. Replaces one metric with another
 async function swapMetric(ui: Ui, scope: Locator, remove: string, add: string) {
@@ -1160,11 +1153,11 @@ shot('commit/summary', {
     + 'target, box plots on the right.',
   caption: 'The Summary compares the medians over the runs: the int8 model is much smaller, and finds fewer small objects.',
   actions: async ui => {
-    await swapMetric(ui, viewCard(ui.page, 'Summary'), 'Latency per image', 'Model size');
+    await swapMetric(ui, metricsView(ui.page), 'Latency per image', 'Model size');
     await ui.plots();
     await ui.cursor.moveTo({ x: 1400, y: 880 });
   },
-  target: page => viewCard(page, 'Summary'),
+  target: page => metricsView(page),
   padding: 0,
 });
 
@@ -1179,7 +1172,7 @@ shot('commit/metrics-table', {
     await ui.cursor.moveTo({ x: 1420, y: 880 });
     await ui.settle();
   },
-  target: page => viewCard(page, 'Metrics Table'),
+  target: page => metricsView(page),
   padding: 0,
 });
 
@@ -1191,18 +1184,18 @@ shot('commit/metrics-diff', {
     + 'every slice.',
   caption: 'The Metrics Diff shows each test\'s change: the int8 model is smaller everywhere, and much worse indoors.',
   actions: async ui => {
-    await swapMetric(ui, viewCard(ui.page, 'Metrics Diff'), 'Latency per image', 'Model size');
+    await swapMetric(ui, metricsView(ui.page), 'Latency per image', 'Model size');
     await ui.cursor.moveTo({ x: 1420, y: 880 });
   },
-  target: page => viewCard(page, 'Metrics Diff'),
+  target: page => metricsView(page),
   padding: 0,
 });
 
 clip('commit/compare-tour', {
   project: DE,
   url: d => int8(d, { view: 'summary', filter: 'int8' }),
-  alt: 'The Summary of the int8 runs against the fp32 release; a click on Metrics Diff in the sidebar shows each slice\'s '
-    + 'change; in the View options, sorting by mAP from the lowest brings the indoor slice, -35%, to the top.',
+  alt: 'The Summary of the int8 runs against the fp32 release; a click on Diff, next to the Metrics title, shows each '
+    + 'slice\'s change; in the View options, sorting by mAP from the lowest brings the indoor slice, -35%, to the top.',
   caption: 'From the Summary to each test\'s change, sorted to bring the worst slice to the top.',
   actions: async ui => {
     await ui.plots();
@@ -1213,7 +1206,8 @@ clip('commit/compare-tour', {
     await ui.caption('The Summary: int8 against the fp32 release');
     await ui.hold(2500);
     await ui.caption('The Metrics Diff: the change on each test');
-    await ui.click(page.getByRole('link', { name: 'Metrics Diff' }).or(page.getByText('Metrics Diff', { exact: true })).first());
+    await ui.click(metricsViewSwitch(page, 'Diff'));
+    await page.getByRole('radiogroup', { name: 'Metrics view' }).getByRole('radio', { name: 'Diff', checked: true }).waitFor();
     await ui.settle();
     await ui.hold(2500);
     await ui.caption('Sort by mAP, the worst slice first');
@@ -1231,7 +1225,7 @@ clip('commit/compare-tour', {
     await ui.hold(600);
     await ui.click(page.locator(PANEL_TOGGLE));
     await ui.settle();
-    await ui.cursor.moveTo(viewCard(page, 'Metrics Diff').getByText('slices/indoor').first());
+    await ui.cursor.moveTo(metricsView(page).getByText('slices/indoor').first());
     await ui.hold(2500);
   },
 });
@@ -1262,24 +1256,22 @@ shot('commit/milestone', {
 shot('commit/change-menu', {
   project: DE,
   url: d => d.commitUrl(DE, 'kd-1-3', { reference: 'kd-1-2', view: 'table-kpi' }),
-  alt: 'The reference commit\'s Change menu: a project box, Swap the bars, Also show in the top bar, Stack another '
-    + 'reference, Remove from comparison, the reference branch main, then the milestones kd-1.3 and kd-1.2 with their '
-    + 'batch, branch and commit.',
+  alt: 'The reference\'s Change menu: a project box, Swap new and the reference, Show it as the new results too, Stack '
+    + 'another reference, Remove from comparison, the reference branch main, then the milestones kd-1.3 and kd-1.2 with '
+    + 'their batch, branch and commit.',
   caption: 'Change the reference from its commit bar: swap new and reference, or pick the reference branch or a milestone.',
   actions: async ui => {
     await milestonesAsSaved(ui);
-    await ui.click(ui.page.getByRole('button', { name: 'Change the reference commit' }));
-    const menu = ui.page.locator('.bp6-popover .bp6-menu', { hasText: 'Swap the bars' });
+    await ui.click(ui.page.getByRole('button', { name: 'Change what the reference row shows' }));
+    const menu = ui.page.locator('.bp6-popover .bp6-menu', { hasText: 'Swap new and the reference' });
     await menu.waitFor();
-    // off the reference's bar: hovering it shows "Stack a reference" under it
     await ui.hover(menu.getByText('Quick actions', { exact: true }));
     await ui.settle();
   },
-  // the reference's hash and Change, and the menu under them
+  // the reference's row, and the menu under its Change button
   target: page => [
-    page.getByRole('textbox', { name: 'The reference commit' }),
-    page.getByRole('button', { name: 'Change the reference commit' }),
-    page.locator('.bp6-popover .bp6-menu', { hasText: 'Swap the bars' }),
+    barRight(page, 'ref'),
+    page.locator('.bp6-popover .bp6-menu', { hasText: 'Swap new and the reference' }),
   ],
   padding: 8,
 });
@@ -1479,10 +1471,9 @@ shot('commit/flame-diff', {
 shot('commit/flame-top-functions', {
   project: SL,
   url: d => sharedCache(d, 'steady-high', only('flame')),
-  alt: 'A differential CPU flame graph of the steady-high run, rooted at "all": the shared cache\'s lookup and respond, '
-    + 'with the response rendering under them, are new, in orange, the model\'s forward pass is blue. Under it, the Top '
-    + 'functions table lists each function\'s self and total time, in the profile\'s unit and in %, and its change in '
-    + 'percentage points against main, the biggest increase first.',
+  alt: 'A differential CPU flame graph of the steady-high run: the shared cache\'s lookup and respond are new, in '
+    + 'orange, the model\'s forward pass is blue. Under it, Top functions lists each function\'s self and total time '
+    + 'and its change in percentage points against main, the biggest increase first.',
   caption: 'The flame graph diff of the shared cache, and under it Top functions: what takes a bigger share of the '
     + 'profile, the biggest increase first.',
   viewport: { width: 1760, height: 1400 },
@@ -1704,9 +1695,10 @@ shot('commit/agent-report', {
 
 // The fleet SDK's tests (examples/software-quality): each run is one test suite in one mode (default, strict).
 // Visualizations, in qaboard.yaml's order: 0 Tests (junit.xml, the test viewer), 1 Lines without tests, then hidden
-// by default: 2 Test list, 3 Slowest tests, 4 HTML report
+// by default: 2 Test list, 3 Slowest tests, 4 HTML report; then 5 Benchmarks (pytest.benchmarks.json, the benchmark
+// viewer), in the codec's and the client's runs in default mode only
 const SQ = 'software-quality';
-const SQ_VIZ = ['Tests', 'Lines without tests', 'Test list', 'Slowest tests', 'HTML report'] as const;
+const SQ_VIZ = ['Tests', 'Lines without tests', 'Test list', 'Slowest tests', 'HTML report', 'Benchmarks'] as const;
 const showOnlySq = (name: (typeof SQ_VIZ)[number]) => ({ show: Object.fromEntries(SQ_VIZ.map(v => [v, v === name])) });
 
 shot('commit/junit-viewer', {
@@ -1756,6 +1748,28 @@ shot('commit/tests-diff', {
   padding: 2,
 });
 
+shot('commit/benchmarks', {
+  project: SQ,
+  // the CRC's lookup table, against the commit before; the codec suite's benchmarks. Benchmarks run next to the other
+  // suites while seeding: only big changes like this one hold on every seed (story check: decode_frame 4 KB)
+  url: d => d.commitUrl(SQ, 'crc-table', { reference: 'isolate-registry', view: 'output-list', filter: 'codec default', controls: showOnlySq('Benchmarks') }),
+  alt: 'The benchmark viewer on the codec suite\'s pytest-benchmark file, against the commit before: each benchmark '
+    + 'with its time, the reference\'s, the change and the spread. The CRC and frame benchmarks are several times '
+    + 'faster, in green.',
+  caption: 'A lookup table makes the CRC, and every frame, several times faster. Changes within the noise the harness '
+    + 'measured stay gray.',
+  actions: async ui => {
+    await showCard(ui);
+    // a row of benchmarks, not only the header: once the file is read. By its label, whatever its ARIA role (a grid,
+    // then a treegrid) and the viewer's index in the card
+    await cards(ui.page).first().locator('[aria-label="Benchmarks"] [role="row"][data-key]').first().waitFor();
+    await ui.settle();
+    await mouseAway(ui);
+  },
+  target: page => cards(page).first(),
+  padding: 2,
+});
+
 shot('commit/deleted-tests', {
   project: SQ,
   // the coding agent's change against main at the time, which had the missions bug
@@ -1767,7 +1781,7 @@ shot('commit/deleted-tests', {
     await ui.cursor.moveTo({ x: 1420, y: 880 });
     await ui.settle();
   },
-  target: page => viewCard(page, 'Metrics Diff'),
+  target: page => metricsView(page),
   padding: 0,
 });
 
@@ -1800,7 +1814,7 @@ const releaseVariants = (d: Demo) => d.commitUrl(DE, 'kd-1-3', {
 });
 const configurations = (page: Page) => page.getByLabel('Configurations', { exact: true });
 // The Metrics Table's row of a run: its name cell, by the settings it shows
-const configTag = (page: Page, index: number) => viewCard(page, 'Metrics Table').locator('.bp6-tag', { hasText: /^Config$/ }).nth(index);
+const configTag = (page: Page, index: number) => metricsView(page).locator('.bp6-tag', { hasText: /^Config$/ }).nth(index);
 
 shot('commit/config-diff', {
   project: DE,
@@ -1817,7 +1831,7 @@ shot('commit/config-diff', {
     await ui.settle();
   },
   // the changes of all the runs, and the table of the 4 runs
-  target: page => [configurations(page), viewCard(page, 'Metrics Table')],
+  target: page => [configurations(page), metricsView(page)],
   padding: 8,
 });
 
@@ -1847,49 +1861,41 @@ shot('commit/config-tag-diff', {
 shot('commit/stack-reference', {
   project: IQ,
   url: d => d.commitUrl(IQ, 'merge-bilateral', { reference: 'isp-4-1', view: 'table-kpi' }),
-  alt: 'Under the reference bar, Stack a reference opened: a box for a commit or a branch, the reference branch main, '
-    + '"This reference again" to change its batch or filter, Manage milestones, then the milestones isp-4.2 and isp-4.1, '
-    + 'which is selected.',
-  caption: 'Hover the reference\'s bar, then Stack a reference to compare with another commit, branch or milestone: '
-    + 'the reference you look at stays in the list.',
+  alt: 'The header\'s + opened, at the end of the reference\'s row: a box for a commit or a branch, the reference branch '
+    + 'main, a copy of the reference to change its batch or filter, Manage milestones, then the milestones isp-4.2 and '
+    + 'isp-4.1, which is selected.',
+  caption: 'Click + to compare with another commit, branch or milestone too: the reference you look at stays in the list.',
   actions: async ui => {
     const { page } = ui;
     await milestonesAsSaved(ui);
-    await ui.hover(page.getByRole('textbox', { name: 'The reference commit' }));
-    await ui.click(page.getByRole('button', { name: 'Stack a reference' }));
+    await ui.click(comparisonHeader(page).getByRole('button', { name: 'Compare with another reference' }));
     await page.getByRole('textbox', { name: 'Add a commit or a branch as reference' }).waitFor();
     await ui.cursor.moveTo({ x: 1430, y: 890 });
     await ui.settle();
   },
-  // a box: the reference's bar, fixed at the top, from its start to its author, the handle under it, and the panel
-  target: async page => {
-    const refBar = page.locator('.bp6-navbar', { has: page.locator('input#filter-ref-input') }).first();
-    const bar = await stableBox(refBar);
-    // the bars start under the sidebar
-    const sidebar = await stableBox(page.getByRole('navigation', { name: 'Navigation' }));
-    const left = sidebar.x + sidebar.width;
-    const author = await stableBox(refBar.getByText('by Ines Marchetti').first());
-    const panel = await stableBox(page.locator('.bp6-popover', { has: page.getByRole('textbox', { name: 'Add a commit or a branch as reference' }) }));
-    const right = Math.max(panel.x + panel.width, author.x + author.width) + 12;
-    return { x: left, y: bar.y, width: right - left, height: panel.y + panel.height + 12 - bar.y };
-  },
+  // the header, and the panel under it
+  target: page => [
+    comparisonHeader(page),
+    page.locator('.bp6-popover', { has: page.getByRole('textbox', { name: 'Add a commit or a branch as reference' }) }),
+  ],
+  padding: 8,
 });
 
 // Names (webapp/src/selection.js: label, label_ref): the merge, named "bilateral", against the release before it,
-// a milestone: named after it. The page uses the names, in the sides' colors: the bars, the images' labels
+// a milestone: named after it. The page uses the names, in the sides' colors: the header's rows, the images' labels
 shot('commit/named-comparison', {
   project: IQ,
   url: d => d.commitUrl(IQ, 'merge-bilateral', {
     reference: 'isp-4-1', view: 'output-list', filter: 'photos/facade base linux', query: { label: 'bilateral' },
   }),
-  alt: 'The new results named "bilateral", in blue, against the isp-4.1 milestone, in purple: the names in the two bars, '
+  alt: 'The new results named "bilateral", in blue, against the isp-4.1 milestone, in purple: the names in the header\'s rows, '
     + 'then in the facade\'s run card, the viewer\'s "vs isp-4.1" and the labels "bilateral" and "isp-4.1" on the two '
     + 'images.',
   caption: 'Click new or ref to name them: the bars, the images, the plots and the tables use the names, each in its '
     + 'color. Milestones are called by their name.',
   actions: async ui => {
     await preset(ui, viewer(ui.page), 'Window frame (halos)');
-    // not over the reference's bar: hovering it shows "Stack a reference" under it
+    // not over the header's rows: hovering them shows their buttons
     await ui.cursor.moveTo({ x: 1430, y: 890 });
     await ui.hold(500);
     await ui.settle();
@@ -1930,5 +1936,36 @@ shot('commit/run-name-menu', {
     cards(page).nth(1).getByText('photos/facade.png', { exact: true }).first(),
     page.locator('.bp6-popover', { hasText: 'this input over time' }),
   ],
+  padding: 16,
+});
+
+
+// Reference runs (webapp/src/matching/): the camera ISP runs every input on linux and on the hardware model
+// (hw-model), and some at low light too. The facade's linux run compares with the reference's linux run, but two others
+// could do: the picker, opened from the run's menu, lists them with what differs. With "All runs like this", hovering
+// the hardware model's run says the rule a click adds for every run
+const pickerDialog = (page: Page) => page.getByRole('dialog', { name: /^Compare .* with another reference run$/ });
+shot('commit/reference-picker', {
+  project: IQ,
+  url: d => d.commitUrl(IQ, 'merge-bilateral', { reference: 'isp-4-1', view: 'output-list', filter: 'photos/facade base linux' }),
+  alt: 'The reference picker of the facade photo\'s run, set to All runs like this: under Same input, the linux run in '
+    + 'use, the hardware model\'s run, hovered, and the low-light run, with their PSNR. The hint: prefer reference runs '
+    + 'with platform = hw-model.',
+  caption: 'Pick another reference run from the run\'s menu: the list says how each one differs. For all runs, the pick '
+    + 'becomes a rule, here comparing every run with the hardware model\'s.',
+  actions: async ui => {
+    const card = cards(ui.page).first();
+    await showCard(ui, 0, 200);
+    await ui.click(card.getByRole('button', { name: 'Run actions' }).first());
+    await ui.click(ui.page.getByRole('menuitem', { name: 'Change reference run…' }));
+    const picker = pickerDialog(ui.page);
+    await picker.waitFor();
+    await ui.click(picker.getByText('All runs like this'));
+    await ui.hover(picker.getByRole('option').filter({ hasText: 'platform = hw-model' }));
+    await picker.getByText('Prefer reference runs with').waitFor();
+    await ui.settle();
+  },
+  // the run's name, where the picker opens, and the picker
+  target: page => [cards(page).first().getByText('photos/facade.png', { exact: true }).first(), pickerDialog(page)],
   padding: 16,
 });

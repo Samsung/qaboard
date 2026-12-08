@@ -6,8 +6,9 @@ import {
 } from "@blueprintjs/core";
 import styled from "styled-components";
 
-import { emptyRecord, recordErrors, recordForServer, recordTitle } from "./model";
+import { emptyRecord, fieldApplies, recordErrors, recordForServer, recordTitle } from "./model";
 import { ErrorText, SecretInput } from "./controls";
+import { OptionsInput, optionLabel } from "./OptionsInput";
 
 
 const List = styled.ul`
@@ -40,24 +41,30 @@ const Empty = styled.div`
 
 // The other fields, in a line: "user qa · gitea"
 const details = (setting, record) => (setting.fields ?? [])
-  .filter(field => !field.secret && field.name !== setting.record_key)
+  .filter(field => !field.secret && field.name !== setting.record_key && fieldApplies(field, record))
   .map(field => {
     const value = record[field.name];
     if (field.type === 'bool') return value ? field.label.toLowerCase() : null;
-    if (Array.isArray(value)) return value.length ? value.join(', ') : null;
+    if (Array.isArray(value)) return value.length ? value.map(v => optionLabel(field, v)).join(', ') : null;
     return value ? String(value) : null;
   })
   .filter(Boolean)
   .join(' · ');
 
 const SecretsTags = ({ setting, record }) => <span className="record-secrets">
-  {(setting.fields ?? []).filter(field => field.secret).map(field => record[field.name]
+  {(setting.fields ?? []).filter(field => field.secret && fieldApplies(field, record)).map(field => record[field.name]
     ? <Tag key={field.name} minimal round icon="lock" title={`${field.label}: set, encrypted`}>{field.label}</Tag>
     : field.required ? <Tag key={field.name} minimal round intent={Intent.WARNING} icon="warning-sign">{field.label} missing</Tag> : null)}
 </span>;
 
 
-export const RecordsControl = ({ setting, saving, save, readOnly, error, onRemoveAll }) => {
+// Icons of the records' lines, by setting group (and notifications by channel)
+const channel_icons = { email: 'envelope', telegram: 'send-message', webhook: 'globe-network' };
+const recordIcon = (setting, record) => setting.group === 'jenkins' ? 'build' : setting.group === 'git' ? 'git-repo'
+  : setting.group === 'notifications' ? channel_icons[record.channel] ?? 'notifications' : 'document';
+
+// rowActions(record): more buttons on each line, formActions(record): in the dialog, e.g. to test a notification
+export const RecordsControl = ({ setting, saving, save, readOnly, error, onRemoveAll, rowActions, formActions }) => {
   const records = Array.isArray(setting.value) ? setting.value : [];
   const [editing, setEditing] = useState(null); // {index, record} (index null: new)
   const [removing, setRemoving] = useState(null);
@@ -69,12 +76,13 @@ export const RecordsControl = ({ setting, saving, save, readOnly, error, onRemov
     {records.length
       ? <List aria-label={setting.label}>
         {records.map((record, index) => <li key={record.id ?? index} data-testid={`record-${recordTitle(setting, record)}`}>
-          <Icon icon={setting.group === 'jenkins' ? 'build' : setting.group === 'git' ? 'git-repo' : 'document'} className={Classes.TEXT_MUTED} size={14}/>
+          <Icon icon={recordIcon(setting, record)} className={Classes.TEXT_MUTED} size={14}/>
           <div className="record-text">
             <span className="record-title">{recordTitle(setting, record)}</span>
             <SecretsTags setting={setting} record={record}/>
             {details(setting, record) && <div className={`record-details ${Classes.TEXT_MUTED}`}>{details(setting, record)}</div>}
           </div>
+          {!readOnly && rowActions?.(record)}
           {!readOnly && <>
             <Tooltip content="Edit" hoverOpenDelay={300}><Button size="small" variant="minimal" icon="edit" aria-label={`Edit ${recordTitle(setting, record)}`} onClick={() => setEditing({ index, record })}/></Tooltip>
             <Tooltip content="Remove" hoverOpenDelay={300}><Button size="small" variant="minimal" icon="trash" aria-label={`Remove ${recordTitle(setting, record)}`} onClick={() => setRemoving(index)}/></Tooltip>
@@ -95,6 +103,7 @@ export const RecordsControl = ({ setting, saving, save, readOnly, error, onRemov
 
     <RecordDialog
       setting={setting}
+      formActions={formActions}
       editing={editing}
       saving={saving}
       error={error}
@@ -122,18 +131,18 @@ export const RecordsControl = ({ setting, saving, save, readOnly, error, onRemov
 };
 
 
-const RecordDialog = ({ setting, editing, saving, error, onClose, onSave }) => <Dialog
+const RecordDialog = ({ setting, formActions, editing, saving, error, onClose, onSave }) => <Dialog
   isOpen={!!editing}
   onClose={onClose}
   title={editing?.index === null ? `Add to ${setting.label}` : `Edit ${editing ? recordTitle(setting, editing.record) : ''}`}
   icon={editing?.index === null ? 'plus' : 'edit'}
   style={{ width: 560, maxWidth: 'calc(100vw - 32px)' }}
 >
-  {editing && <RecordForm key={editing.index ?? 'new'} setting={setting} initial={editing.record} is_new={editing.index === null} saving={saving} error={error} onClose={onClose} onSave={onSave}/>}
+  {editing && <RecordForm key={editing.index ?? 'new'} setting={setting} formActions={formActions} initial={editing.record} is_new={editing.index === null} saving={saving} error={error} onClose={onClose} onSave={onSave}/>}
 </Dialog>;
 
 
-const RecordForm = ({ setting, initial, is_new, saving, error, onClose, onSave }) => {
+const RecordForm = ({ setting, formActions, initial, is_new, saving, error, onClose, onSave }) => {
   // secret fields: true (kept), or the new text
   const [record, setRecord] = useState(initial);
   const [errors, setErrors] = useState({});
@@ -148,7 +157,7 @@ const RecordForm = ({ setting, initial, is_new, saving, error, onClose, onSave }
   };
   return <form onSubmit={submit}>
     <DialogBody>
-      {(setting.fields ?? []).map(field => {
+      {(setting.fields ?? []).filter(field => fieldApplies(field, record)).map(field => {
         const id = `record-${setting.key}-${field.name}`;
         const value = record[field.name];
         const stored = field.secret && initial[field.name] === true && !is_new;
@@ -171,6 +180,8 @@ const RecordForm = ({ setting, initial, is_new, saving, error, onClose, onSave }
           </>;
         else if (field.type === 'choice')
           input = <HTMLSelect id={id} value={value ?? ''} onChange={e => set(field.name, e.target.value)} options={field.choices.map(choice => ({ value: choice, label: choice }))} fill/>;
+        else if (field.options)
+          input = <OptionsInput id={id} field={field} value={Array.isArray(value) ? value : []} onChange={next => set(field.name, next)} intent={errors[field.name] ? Intent.DANGER : undefined}/>;
         else if (field.type === 'bool')
           input = <Checkbox id={id} checked={!!value} label={field.label} onChange={e => set(field.name, e.target.checked)} style={{ marginBottom: 0 }}/>;
         else
@@ -199,6 +210,7 @@ const RecordForm = ({ setting, initial, is_new, saving, error, onClose, onSave }
       {error && <ErrorText>{error}</ErrorText>}
     </DialogBody>
     <DialogFooter actions={<>
+      {formActions?.(record)}
       <Button text="Cancel" onClick={onClose} disabled={saving}/>
       <Button type="submit" intent={Intent.PRIMARY} text={is_new ? 'Add' : 'Save'} loading={saving}/>
     </>}>

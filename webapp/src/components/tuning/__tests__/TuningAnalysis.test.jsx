@@ -73,7 +73,7 @@ describe('TuningAnalysis', () => {
     show(as_batch(grid()));
     fireEvent.click(screen.getByTestId('run-best'));
     let form = usePrefsStore.getState().tuning['isp/denoise'];
-    expect(JSON.parse(form.parameter_search)).toEqual({ denoise: { strength: 2 } });
+    expect(JSON.parse(form.parameter_search)).toEqual({ denoise: [{ strength: 2 }] });
     expect(form.experiment_name).toBe('tune-denoise-best');
 
     fireEvent.click(screen.getByTestId('search-automatically'));
@@ -123,6 +123,26 @@ describe('TuningAnalysis', () => {
     await act(async () => fireEvent.click(screen.getByTestId('start-automated')));
     expect(usePrefsStore.getState().tuning['isp/denoise'].search_type).toBe('optimize');
     expect(new URLSearchParams(history.location.search).get('selected_views')).toBe('tuning');
+  });
+
+  it("says when the runs differ only by what they run on", () => {
+    show(as_batch([run('a.png', { crop: [0, 0, 8, 8] }, { noise: 1 }), run('a.png', { crop: [8, 0, 8, 8] }, { noise: 2 })]));
+    expect(screen.getByTestId('tuning-get-started')).toHaveTextContent('differ only by what they run on');
+    expect(screen.getByTestId('tuning-inputs')).toHaveTextContent('crop is part of the test, not a parameter to compare');
+  });
+
+  it('shows long values by what tells them apart, the same in the table, the plots and the parallel coordinates', () => {
+    const lut = k => `/mnt/luts/camera-A/2026-11/night/lut_v${k}/table.cube`;
+    show(as_batch([1, 2, 3].flatMap(k => ['chart.png', 'night.png'].map(input => run(input, { lut: lut(k) }, { noise: k + (input === 'chart.png' ? 0 : 1), sharpness: 0.5 }))), 'tune-lut'));
+    const table = within(screen.getByTestId('best-parameters'));
+    expect(table.getByRole('cell', { name: '…/lut_v1/…' })).toHaveAttribute('title', lut(1));
+    expect(table.getByText('…/lut_v3/…')).toBeInTheDocument();
+    const { layout, data } = plots.find(p => p.layout.xaxis?.type === 'category');
+    expect(layout.xaxis).toMatchObject({ tickvals: [lut(1), lut(2), lut(3)], ticktext: ['…/lut_v1/…', '…/lut_v2/…', '…/lut_v3/…'] });
+    // the whole value in the hover
+    expect(data[0].x).toContain(lut(2));
+    const column = parallel.at(-1).columns.find(c => c.key === 'param:lut');
+    expect(column.categoryLabels).toEqual({ [lut(1)]: '…/lut_v1/…', [lut(2)]: '…/lut_v2/…', [lut(3)]: '…/lut_v3/…' });
   });
 
   it('says when the filter hides what was tried', () => {

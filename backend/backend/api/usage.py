@@ -19,6 +19,9 @@ from ..audit import client_ip
 from ..hybrid_cache import hybrid_cache
 from ..settings import setting
 from .auth import admin_required, login_required
+from ..public_ids import resolves
+from .. import integer_ids
+from ..models import User
 
 
 # Over this many events per minute, an actor is told to slow down (429): a loop in a client, not people
@@ -144,8 +147,18 @@ def csv_lines(rows, columns):
     yield out.getvalue()
 
 
+def without_integer_ids(rows, chunk=1000):
+  """api.hide_integer_ids: the rows with public ids instead of integer ids, a chunk at a time (backend/integer_ids.py)"""
+  from itertools import islice
+  rows = iter(rows)
+  while batch := [dict(row) for row in islice(rows, chunk)]:
+    yield from integer_ids.scrub(batch)
+
+
 def csv_response(rows, columns, filename: str):
   """A CSV to download, streamed from dicts"""
+  if integer_ids.hidden():
+    rows = without_integer_ids(rows)
   return Response(stream_with_context(csv_lines(rows, columns)), mimetype='text/csv',
                   headers={"Content-Disposition": f'attachment; filename="{filename}"'})
 
@@ -279,9 +292,10 @@ def admin_usage_events():
   return csv_response((usage_lib.event_as_text(row) for row in rows), usage_lib.EVENT_COLUMNS, f"qaboard-usage-events-{period_label(filters)}.csv")
 
 
-@app.route('/api/v1/admin/usage/users/<int:user_id>', methods=['GET'])
-@app.route('/api/v1/admin/usage/users/<int:user_id>/', methods=['GET'])
+@app.route('/api/v1/admin/usage/users/<ref:user_id>', methods=['GET'])
+@app.route('/api/v1/admin/usage/users/<ref:user_id>/', methods=['GET'])
 @admin_required
+@resolves(User, 'user_id')
 def admin_usage_user(user_id):
   period, error = period_from_args()
   if error:

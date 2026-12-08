@@ -3,7 +3,8 @@ Describes the inputs that runs use: a path relative to a database (a folder).
 """
 from pathlib import Path
 
-from sqlalchemy import Column, Integer, String, JSON
+from sqlalchemy import Column, Index, Integer, String, JSON, Text, Computed, DateTime
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy import UniqueConstraint
 from sqlalchemy.orm import relationship
 from sqlalchemy.orm.exc import NoResultFound
@@ -11,17 +12,36 @@ from sqlalchemy.exc import IntegrityError
 
 from qaboard.conventions import slugify_hash
 from backend.models import Base
+from backend.public_ids import public_id_column
 
+
+
+def input_output_folder(path):
+  """The folder of a run's outputs, relative to its configuration's folder: the input's path without extension"""
+  input_dir = Path(path).with_suffix('')
+  if len(input_dir.as_posix()) > 70:
+      input_dir = Path(slugify_hash(input_dir.as_posix(), maxlength=70))
+  return input_dir
 
 
 class TestInput(Base):
   __tablename__ = 'test_inputs'
   id = Column(Integer(), primary_key=True)
+  # what URLs and answers use instead of `id` (backend/public_ids.py); null for rows from before, until the public_ids job
+  public_id = public_id_column()
 
   # Relative to the root of the database folder
   path = Column(String(), index=True, nullable=False)
   database = Column(String(), index=True, nullable=False)
-  __table_args__ = (UniqueConstraint('database', 'path', name='_database_path'),)
+  # Who shares the input: '' every project, 'ns/<namespace>', 'repo/<root project>'. Decided by the server
+  # (backend/input_scopes.py), never sent by clients.
+  scope = Column(Text(), nullable=False, default='', server_default='')
+  __table_args__ = (
+    Index('uq_test_inputs_scope_database_path', 'scope', 'database', 'path', unique=True),
+    # For the code of earlier versions (ON CONFLICT (database, path)) while servers share inputs: dropped the first
+    # time a scope is used (input_scopes.ensure_scoped_uniqueness)
+    UniqueConstraint('database', 'path', name='_database_path'),
+  )
 
   outputs = relationship("Output", back_populates="test_input",
                               # If we delete a recording, the corresponding outputs are kept,
@@ -33,10 +53,7 @@ class TestInput(Base):
   @property
   def output_folder(self):
     """returns test path without any extension"""
-    input_dir = Path(self.path).with_suffix('')
-    if len(input_dir.as_posix()) > 70:
-        input_dir = Path(slugify_hash(input_dir.as_posix(), maxlength=70))
-    return input_dir
+    return input_output_folder(self.path)
 
 
   @property
@@ -45,29 +62,43 @@ class TestInput(Base):
     return self.path.split('/')[-1]
 
   data = Column(JSON(), nullable=False, default=dict, server_default='{}')
+  # Stored, for the Inputs page's filters and facets (backend/input_catalog.py): data.metadata as jsonb (NULL unless
+  # it's an object), and the full path users see (database/path). PostgreSQL computes them: never write them.
+  # Same expressions as the migration d2f4a6c8e0b1.
+  meta = Column(JSONB(), Computed("CASE WHEN json_typeof(data -> 'metadata') = 'object' THEN (data -> 'metadata')::jsonb END", persisted=True))
+  full_path = Column(Text(), Computed("CASE WHEN database IN ('', '.') THEN path ELSE rtrim(database, '/') || '/' || ltrim(path, '/') END", persisted=True))
+
+  # When the server found the input's file missing, while its folder was reachable (backend/input_files.py): the Inputs
+  # page hides these inputs. NULL: found, or never checked. Cleared when the file is found again or a run records it.
+  file_missing_since = Column(DateTime(), nullable=True)
 
   @property
   def abs_path(self):
     return (self.database + "/" + self.path).replace("//", "/")
 
-  def __init__(self, database, path):
+  def __init__(self, database, path, scope=''):
     self.path = str(path)
     self.database = str(database)
+    self.scope = scope
 
   def __repr__(self):
     return f"<Input id='{self.id}' path='{self.path}'/>"
 
 
   @staticmethod
-  def get_or_create(session, database, path, autocommit=False):
+  def get_or_create(session, database, path, autocommit=False, scope=''):
+    """`scope`: input_scopes.scope_of(project, database)"""
+    if scope:
+      from backend.input_scopes import ensure_scoped_uniqueness
+      ensure_scoped_uniqueness(session)
     try:
       test_input = (session
                     .query(TestInput)
-                    .filter_by(database=str(database), path=str(path))
+                    .filter_by(scope=scope, database=str(database), path=str(path))
                     .one()
       )
     except NoResultFound:
-      test_input = TestInput(database=str(database), path=str(path))
+      test_input = TestInput(database=str(database), path=str(path), scope=scope)
       if autocommit:
         try:
           session.add(test_input)
@@ -76,10 +107,21 @@ class TestInput(Base):
           session.rollback()
           test_input = (session
             .query(TestInput)
-            .filter_by(database=str(database), path=str(path))
+            .filter_by(scope=scope, database=str(database), path=str(path))
             .one()
           )
 
     if not test_input.data:
       test_input.data = {}
     return test_input
+
+
+class UnreachableFolder(Base):
+  """
+  A folder of inputs the server doesn't see: not mounted in its container, or an empty mount point
+  (backend/input_files.py). The Inputs page hides the inputs under it. Removed once the folder is back.
+  """
+  __tablename__ = 'unreachable_folders'
+  folder = Column(Text(), primary_key=True)
+  since = Column(DateTime(), nullable=False)
+  checked_at = Column(DateTime(), nullable=False)

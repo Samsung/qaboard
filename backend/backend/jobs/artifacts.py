@@ -53,13 +53,19 @@ def describe(params: dict) -> str:
   return what
 
 
+def artifacts_left():
+  """A filter of CiCommit: the commits whose artifacts are there, or whose deletion had errors"""
+  had_errors = and_(
+    CiCommit.artifacts_deleted.is_(True),
+    # ::jsonb: data is jsonb since the "moving to jsonb" migration (a no-op cast there), but older databases still have json
+    text("coalesce(jsonb_array_length(CASE WHEN jsonb_typeof(ci_commits.data::jsonb->'artifacts_deleted'->'errors') = 'array' THEN ci_commits.data::jsonb->'artifacts_deleted'->'errors' END), 0) > 0"),
+  )
+  return or_(CiCommit.artifacts_deleted.isnot(True), had_errors)
+
+
 def artifacts_to_delete(query):
   """Commits whose artifacts are there, or whose deletion had errors"""
-  had_errors = and_(
-    CiCommit.deleted.is_(True),
-    text("coalesce(jsonb_array_length(CASE WHEN jsonb_typeof(ci_commits.data->'artifacts_deleted'->'errors') = 'array' THEN ci_commits.data->'artifacts_deleted'->'errors' END), 0) > 0"),
-  )
-  return query.filter(or_(CiCommit.deleted.isnot(True), had_errors))
+  return query.filter(artifacts_left())
 
 
 def project_keep(project: Project) -> list:
@@ -71,6 +77,14 @@ def project_keep(project: Project) -> list:
   return [keep] if isinstance(keep, str) else [str(k) for k in keep if k]
 
 
+def job_ref(job_id):
+  """How messages name the job: its public id (backend/public_ids.py)"""
+  from ..models import Job
+  from ..public_ids import ref_of
+  job = db_session.get(Job, job_id)
+  return ref_of(job) if job is not None else job_id
+
+
 class DeleteArtifacts:
   def __init__(self, params: dict, report: Reporter):
     self.params = params
@@ -78,7 +92,7 @@ class DeleteArtifacts:
     self.dry_run = params['dry_run']
     self.threshold = utcnow() - parse_time(params['older_than'])
     job_id = getattr(report, 'job_id', None)
-    self.by = f"admin job #{job_id}" if job_id else "qaboard-admin"
+    self.by = f"admin job #{job_ref(job_id)}" if job_id else "qaboard-admin"
 
   def run(self):
     report = self.report
@@ -126,14 +140,13 @@ class DeleteArtifacts:
                # commits without runs are judged by their date
                .filter(func.coalesce(CiCommit.latest_output_datetime, CiCommit.authored_datetime) < self.threshold))
       if not self.params['can_delete_reference_branch']:
-        refs = protection.protected_refs
-        query = query.filter(or_(CiCommit.branch.is_(None), CiCommit.branch.notin_([*refs, *[f'origin/{r}' for r in refs]])))
+        query = query.filter(protection.outside_protected_branches())
       commits = artifacts_to_delete(query).order_by(CiCommit.id).limit(COMMITS_PER_PAGE).all()
       if not commits:
         break
       last_id = commits[-1].id
       busy = {commit_id for (commit_id,) in db_session.query(Batch.ci_commit_id).join(Output, Output.batch_id == Batch.id)
-              .filter(Batch.ci_commit_id.in_([c.id for c in commits]), Output.is_pending.is_(True)).distinct()}
+              .filter(Batch.ci_commit_id.in_([c.id for c in commits]), Output.is_pending).distinct()}
       for commit in commits:
         if report.should_stop():
           return False
@@ -166,7 +179,7 @@ class DeleteArtifacts:
     if missing:
       report.add(commits_deleted=1, commits_without_files=1)
       if not self.dry_run:
-        commit.deleted = True
+        commit.artifacts_deleted = True
         commit.data = {**(commit.data or {}), 'artifacts_deleted': {
           "at": datetime.datetime.now(datetime.timezone.utc).isoformat(), "by": self.by, "nb_deleted": 0, "errors": [], "already_gone": True,
         }}

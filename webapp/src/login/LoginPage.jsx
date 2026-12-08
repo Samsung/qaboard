@@ -2,23 +2,27 @@
 // password form (LDAP or local accounts). Everything that needs users to sign in comes here (see
 // components/authentication/login.jsx), and the server sends failed single sign-ons back with ?error=<code>&ref=<id>.
 // With auth.sso_auto_redirect the page goes straight to the only single sign-on, unless there is an error (no loops);
-// /login?local=1 shows the password form, for break-glass admins.
+// /login?local=1 shows the password form, for break-glass admins. Below it, "Forgot your password?" (ForgotPassword.jsx).
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AnchorButton, Button, Callout, Card, Classes, FormGroup, Icon, InputGroup, Intent, Spinner } from "@blueprintjs/core";
+import { AnchorButton, Button, Card, Classes, FormGroup, Icon, InputGroup, Intent, Spinner } from "@blueprintjs/core";
 import { useLocation } from "react-router";
 import styled from "styled-components";
 
 import { history, Link } from "../router";
 import { errorMessage, reason_messages } from "../api/http";
 import { userQuery, logged_out_user } from "../api/queries";
-import { useSiteConfig } from "../hooks";
+import { useAppName, useSiteConfig } from "../hooks";
 import { toaster } from "../toaster";
 import { PageShell } from "../components/PageShell";
-import { QueryError } from "../settings/states";
+import { QueryError } from "../components/states";
 import { SignInError } from "./SignInError";
 import { PendingAccount } from "./PendingAccount";
-import { providersQuery, redirectProviders, safeNext, loginUrl, goTo, signIn, signUp } from "./api";
+import { ProviderLogo } from "./ProviderLogo";
+import { Captcha } from "./Captcha";
+import { ForgotPasswordForm, ForgotPasswordLink } from "./ForgotPassword";
+import { providersQuery, redirectProviders, safeNext, loginUrl, goTo, signIn, signUp, resendVerificationEmail } from "./api";
+import { Callout, Heading, HeadingLevel } from "../components/headings";
 
 
 const Column = styled.div`
@@ -85,6 +89,8 @@ const PasswordForm = ({ primary, onSignedIn }) => {
         const data = error.response?.data;
         // Older servers answer with codes, shown next to their field
         if (field_errors.includes(data?.error)) return setError({ code: data.error });
+        // the right password, but the email isn't confirmed yet: they can ask for the link again
+        if (data?.reason === 'email_unverified') return setError({ code: data.reason, message: data.error, email: data.email, username: form.get('username'), password: form.get('password') });
         // Newer ones with a sentence for people, and its code: {error: "Wrong user name or password.", reason: "invalid_credentials"}
         if (typeof data?.error === 'string' && data.error) return setError({ code: data.reason ?? null, message: data.error });
         setError({ message: `Could not sign in: ${errorMessage(error)}` });
@@ -97,7 +103,9 @@ const PasswordForm = ({ primary, onSignedIn }) => {
   const account = account_reasons.includes(code);
   const other_error = !!error?.message && !password_error;
   return <form onSubmit={submit} aria-label="Sign in with a user name and password">
-    {other_error && <Callout intent={account && code === 'user_pending' ? Intent.WARNING : Intent.DANGER} icon={null} style={{ marginBottom: 12 }} role="alert">
+    {code === 'email_unverified'
+      ? <ConfirmYourEmail email={error.email} credentials={{ username: error.username, password: error.password }}/>
+      : other_error && <Callout intent={account && code === 'user_pending' ? Intent.WARNING : Intent.DANGER} icon={null} style={{ marginBottom: 12 }} role="alert">
       {error.message}
     </Callout>}
     <FormGroup
@@ -121,37 +129,85 @@ const PasswordForm = ({ primary, onSignedIn }) => {
 };
 
 
-// Local accounts, when auth.local_signup allows them. Signed in right away (the account may wait for an admin).
-const SignUpForm = ({ onSignedIn }) => {
+// Accounts that must confirm their email (auth.signup_verify_email): where we sent the link, and a button to send it again.
+// `credentials`: {username, password}, the server sends it again only to who knows them.
+const ConfirmYourEmail = ({ email, credentials }) => {
+  const [state, setState] = useState(null);
+  const resend = () => {
+    setState({ busy: true });
+    resendVerificationEmail(credentials)
+      .then(data => setState({ sent: data?.email ?? email }))
+      .catch(error => setState({ error: errorMessage(error) }));
+  };
+  return <Callout intent={Intent.PRIMARY} icon="envelope" title="Confirm your email" style={{ marginBottom: 12 }} role="status">
+    <p>We sent a link to {email ? <strong>{email}</strong> : "your email"}. Open it, then sign in.</p>
+    {state?.sent && <p>We sent it again to <strong>{state.sent}</strong>. Check your spam folder too.</p>}
+    {state?.error && <p role="alert" style={{ color: 'var(--qa-danger, inherit)' }}>{state.error}</p>}
+    <Button size="small" icon="refresh" text="Send the link again" loading={!!state?.busy} disabled={!!state?.sent} onClick={resend}/>
+  </Callout>;
+};
+
+
+// Local accounts, when auth.local_signup allows them. Signed in right away (the account may wait for an admin), or,
+// when the server confirms emails, once they opened the link we emailed. With a captcha when the server asks for one.
+const SignUpForm = ({ signup, onSignedIn }) => {
   const queryClient = useQueryClient();
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [answer, setAnswer] = useState(null);
+  // answers are good once: a new widget after each try
+  const [attempt, setAttempt] = useState(0);
+  const [created, setCreated] = useState(null);
+  const captcha = signup?.captcha;
+  const verify_email = !!signup?.verify_email;
+  // older servers don't say
+  const min_length = signup?.min_password_length;
+
   const submit = event => {
     event.preventDefault();
     const form = Object.fromEntries(new FormData(event.target));
-    if (!form.user_name?.trim() || !form.password) return setError("Choose a user name and a password.");
+    if (!form.user_name?.trim() || !form.password) return setError({ message: "Choose a user name and a password." });
+    if (min_length && form.password.length < min_length) return setError({ field: 'password', message: `Passwords need at least ${min_length} characters.` });
+    if (verify_email && !form.email?.trim()) return setError({ field: 'email', message: "Enter your email: we send you a link to confirm it." });
+    if (captcha && !answer) return setError({ message: "Answer the captcha first." });
     setBusy(true);
     setError(null);
-    signUp({ ...form, user_name: form.user_name.trim() })
-      .then(() => signIn(queryClient, { username: form.user_name.trim(), password: form.password }))
-      .then(onSignedIn)
-      .catch(error => setError(errorMessage(error)))
+    const credentials = { username: form.user_name.trim(), password: form.password };
+    signUp({ ...form, user_name: credentials.username, captcha: answer })
+      .then(data => {
+        if (data?.status === 'unverified') return setCreated({ email: data.email, credentials });
+        return signIn(queryClient, credentials).then(onSignedIn);
+      })
+      .catch(error => {
+        // {error, field} when the server says which field is wrong: the password's too short, the email's domain is blocked
+        const field = error.response?.data?.field;
+        setError({ field: ['email', 'password'].includes(field) ? field : null, message: errorMessage(error) });
+        setAnswer(null);
+        setAttempt(attempt => attempt + 1);
+      })
       .finally(() => setBusy(false));
   };
+  const fieldError = field => error?.field === field ? { intent: Intent.DANGER, helperText: <span role="alert">{error.message}</span> } : {};
+
+  if (created)
+    return <ConfirmYourEmail email={created.email} credentials={created.credentials}/>;
   return <form onSubmit={submit} aria-label="Create an account">
-    {error && <Callout intent={Intent.DANGER} icon={null} style={{ marginBottom: 12 }} role="alert">{error}</Callout>}
+    {error && !error.field && <Callout intent={Intent.DANGER} icon={null} style={{ marginBottom: 12 }} role="alert">{error.message}</Callout>}
     <FormGroup label="User name" labelFor="signup-user-name">
       <InputGroup id="signup-user-name" name="user_name" autoComplete="username" autoFocus required/>
     </FormGroup>
     <FormGroup label="Full name" labelFor="signup-full-name" labelInfo="(optional)">
       <InputGroup id="signup-full-name" name="full_name" autoComplete="name"/>
     </FormGroup>
-    <FormGroup label="Email" labelFor="signup-email" labelInfo="(optional)">
-      <InputGroup id="signup-email" name="email" type="email" autoComplete="email"/>
+    <FormGroup label="Email" labelFor="signup-email" labelInfo={verify_email ? undefined : "(optional)"}
+               helperText={verify_email ? "We send you a link to confirm it." : undefined} {...fieldError('email')}>
+      <InputGroup id="signup-email" name="email" type="email" autoComplete="email" required={verify_email} intent={fieldError('email').intent}/>
     </FormGroup>
-    <FormGroup label="Password" labelFor="signup-password">
-      <InputGroup id="signup-password" name="password" type="password" autoComplete="new-password" required/>
+    <FormGroup label="Password" labelFor="signup-password"
+               helperText={min_length ? `At least ${min_length} characters.` : undefined} {...fieldError('password')}>
+      <InputGroup id="signup-password" name="password" type="password" autoComplete="new-password" required intent={fieldError('password').intent}/>
     </FormGroup>
+    {captcha && <Captcha key={attempt} captcha={captcha} onAnswer={setAnswer}/>}
     <Button type="submit" size="large" intent={Intent.PRIMARY} fill loading={busy} text="Create the account"/>
   </form>;
 };
@@ -168,6 +224,7 @@ const Redirecting = ({ provider, next }) => {
 
 
 const Options = ({ next, local, error, user }) => {
+  const app_name = useAppName();
   const { data, isPending, error: load_error, refetch } = useQuery(providersQuery({ next, local }));
   const [mode, setMode] = useState('sign-in');
 
@@ -186,9 +243,17 @@ const Options = ({ next, local, error, user }) => {
   if (data.auto_redirect && buttons.length === 1 && !error && !user.reason)
     return <Redirecting provider={buttons[0]} next={next}/>;
 
+  if (mode === 'forgot-password')
+    return <Card>
+      <ForgotPasswordForm/>
+      <p style={{ margin: '16px 0 0', textAlign: 'center' }}>
+        <Button variant="minimal" intent={Intent.PRIMARY} size="small" icon="arrow-left" text="Back to sign in" onClick={() => setMode('sign-in')}/>
+      </p>
+    </Card>;
+
   if (mode === 'sign-up')
     return <Card>
-      <SignUpForm onSignedIn={onSignedIn}/>
+      <SignUpForm signup={data.signup} onSignedIn={onSignedIn}/>
       <p style={{ margin: '16px 0 0', textAlign: 'center' }}>
         Already have an account? <Button variant="minimal" intent={Intent.PRIMARY} size="small" text="Sign in" onClick={() => setMode('sign-in')}/>
       </p>
@@ -197,9 +262,9 @@ const Options = ({ next, local, error, user }) => {
   const nothing = buttons.length === 0 && !data.password_form;
   return <>
   {/* a new server: nobody can sign in yet */}
-  {data.setup_required && <Callout intent={Intent.PRIMARY} icon="wrench" title="QA-Board isn't set up yet">
+  {data.setup_required && <Callout intent={Intent.PRIMARY} icon="wrench" title={`${app_name} isn't set up yet`}>
     <p>This server has no accounts yet. If you run it, create its first admin.</p>
-    <Link to="/setup" className={`${Classes.BUTTON} ${Classes.INTENT_PRIMARY}`}>Set up QA-Board</Link>
+    <Link to="/setup" className={`${Classes.BUTTON} ${Classes.INTENT_PRIMARY}`}>Set up {app_name}</Link>
   </Callout>}
   <Card>
     {nothing && <p className={Classes.TEXT_MUTED} style={{ margin: 0 }}>There is no way to sign in to this server yet. Tell your admins.</p>}
@@ -209,7 +274,7 @@ const Options = ({ next, local, error, user }) => {
         href={provider.start_url}
         size="large"
         fill
-        icon="log-in"
+        icon={<ProviderLogo preset={provider.preset}/>}
         // one main action: the first single sign-on, when it's recommended or there is no password form
         intent={index === 0 && (provider.recommended || !data.password_form) ? Intent.PRIMARY : undefined}
         variant={index === 0 && (provider.recommended || !data.password_form) ? undefined : 'outlined'}
@@ -219,6 +284,7 @@ const Options = ({ next, local, error, user }) => {
     </div>}
     {buttons.length > 0 && data.password_form && <Or>or</Or>}
     {data.password_form && <PasswordForm primary={buttons.length === 0} onSignedIn={onSignedIn}/>}
+    {data.password_form && <ForgotPasswordLink offer={data.password_reset} onClick={() => setMode('forgot-password')}/>}
     {data.local_signup && !data.setup_required && <p style={{ margin: '16px 0 0', textAlign: 'center' }}>
       No account yet? <Button variant="minimal" intent={Intent.PRIMARY} size="small" text="Create one" onClick={() => setMode('sign-up')}/>
     </p>}
@@ -239,6 +305,7 @@ export const LoginPage = () => {
   const error = params.get('error');
   const reference = params.get('ref');
   const { data: user = logged_out_user, isPending } = useQuery({ ...userQuery, refetchOnMount });
+  const app_name = useAppName();
   const { data: providers } = useQuery(providersQuery({ next, local }));
   // the error is about a single sign-on: the server says which, else we name it when there is only one
   const buttons = redirectProviders(providers?.providers ?? []);
@@ -252,7 +319,8 @@ export const LoginPage = () => {
   if (isPending || signed_in)
     content = <Card><Spinner size={24} aria-label="Checking who you are"/></Card>;
   else if (user.reason === 'user_pending')
-    content = <PendingAccount user={user}/>;
+    // the page's title
+    content = <HeadingLevel level={1}><PendingAccount user={user}/></HeadingLevel>;
   else
     content = <>
       {user.is_logged && <Callout intent={Intent.PRIMARY} icon="person">
@@ -266,8 +334,8 @@ export const LoginPage = () => {
 
   return <PageShell account={false} tab_title="Sign in">
     <Column>
-      {user.reason !== 'user_pending' && <h2 className={Classes.HEADING} style={{ margin: 0 }}>Sign in to QA-Board</h2>}
-      {error && !(error === 'user_pending' && user.reason === 'user_pending') && <SignInError code={error} reference={reference} provider={provider_name}/>}
+      {user.reason !== 'user_pending' && <Heading look={2} level={1} style={{ margin: 0 }}>Sign in to {app_name}</Heading>}
+      {error && !(error === 'user_pending' && user.reason === 'user_pending') && <SignInError code={error} reference={reference} provider={provider_name} app_name={app_name}/>}
       {content}
     </Column>
   </PageShell>;

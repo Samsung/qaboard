@@ -4,6 +4,7 @@ project endpoint as an outsider, a viewer and a developer of a private project.
 """
 import os
 import datetime
+from backend import clock
 from pathlib import Path
 
 import pytest
@@ -78,21 +79,22 @@ def test_signed_in_users_as_viewers(client, logged_in, monkeypatch):
   assert body["error"] == f"You need the developer role to change the runs of {PROJECT}: you're a viewer."
 
 
-# endpoint: (method, url, json), expected for (outsider, viewer, developer): "ok" (not 401/403), or the status
+# endpoint: (method, url, json), expected for (outsider, viewer, developer): "ok" (not 401/403), or the status.
+# 404: objects found by their id (runs, batches) answer outsiders like ids that don't exist
 def endpoints(batch_id, output_id):
   return {
     "commits": (("GET", f'/api/v1/commits?project={PROJECT}', None), (403, "ok", "ok")),
     "project": (("GET", f'/api/v1/project?project={PROJECT}', None), (403, "ok", "ok")),
     "commit": (("GET", f'/api/v1/commit/{SHA}?project={PROJECT}', None), (403, "ok", "ok")),
     "branches": (("GET", f'/api/v1/project/branches?project={PROJECT}', None), (403, "ok", "ok")),
-    "output": (("GET", f'/api/v1/output/{output_id}', None), (403, "ok", "ok")),
-    "manifest": (("GET", f'/api/v1/output/{output_id}/manifest', None), (403, "ok", "ok")),
+    "output": (("GET", f'/api/v1/output/{output_id}', None), (404, "ok", "ok")),
+    "manifest": (("GET", f'/api/v1/output/{output_id}/manifest', None), (404, "ok", "ok")),
     "milestones": (("GET", f'/api/v1/milestones?project={PROJECT}', None), (403, "ok", "ok")),
     "compare": (("GET", f'/api/v1/commit/{SHA}/compare?project={PROJECT}', None), (403, "ok", "ok")),
     "groups": (("GET", f'/api/v1/tests/groups?project={PROJECT}&name=extra-batches', None), (403, "ok", "ok")),
     "access": (("GET", f'/api/v1/project/access?project={PROJECT}', None), (403, "ok", "ok")),
-    "rename": (("POST", '/api/v1/batch/rename/', {"id": batch_id, "label": "renamed"}), (403, 403, "ok")),
-    "update run": (("PUT", f'/api/v1/output/{output_id}', {"is_failed": True}), (403, 403, "ok")),
+    "rename": (("POST", '/api/v1/batch/rename/', {"id": batch_id, "label": "renamed"}), (404, 403, "ok")),
+    "update run": (("PUT", f'/api/v1/output/{output_id}', {"is_failed": True}), (404, 403, "ok")),
     "save groups": (("POST", f'/api/v1/tests/groups?project={PROJECT}&name=extra-batches', {"groups": {}}), (403, 403, "ok")),
     "export": (("POST", f'/api/v1/export?project={PROJECT}&new_commit_id={SHA}', None), (403, 403, "ok")),
     "milestone": (("POST", '/api/v1/milestones', {"project": PROJECT, "label": "m", "commit_hexsha": SHA, "commit_project_id": PROJECT, "batch": "default"}), (403, 403, "ok")),
@@ -110,6 +112,8 @@ ACCESS_REASONS = {"sign_in_required", "missing_role", "token_project", "missing_
 
 def refused(response) -> bool:
   """Refused because of who's calling (not, e.g., a missing storage folder)"""
+  if response.status_code == 404:
+    return (response.get_json(silent=True) or {}).get("reason") == "not_found"
   if response.status_code not in (401, 403):
     return False
   return (response.get_json(silent=True) or {}).get("reason") in ACCESS_REASONS
@@ -234,7 +238,7 @@ def test_imported_milestones_need_access_to_their_results(team, client):
 def test_expired_grants_are_ignored(team):
   from backend.database import db_session
   from backend.models import RoleGrant
-  RoleGrant.query.filter(RoleGrant.subject_id == team['ids']['carol']).update({"expires_at": datetime.datetime.utcnow() - datetime.timedelta(minutes=1)})
+  RoleGrant.query.filter(RoleGrant.subject_id == team['ids']['carol']).update({"expires_at": clock.utcnow() - datetime.timedelta(minutes=1)})
   db_session.commit()
   assert team['carol'].get(f'/api/v1/commits?project={PROJECT}').status_code == 403
   response = team['alice'].post('/api/v1/project/access/grants', json={"project": PROJECT, "subject": {"type": "user", "id": team['ids']['carol']}, "role": "viewer", "expires_at": "2020-01-01"})
@@ -253,6 +257,20 @@ def test_projects_keep_an_owner(team):
   assert team['alice'].delete(f'/api/v1/project/access/grants/{owner_grant["id"]}').status_code == 200
   # the project is private: without a grant, she can't see it anymore
   assert team['alice'].get(f'/api/v1/project/access?project={PROJECT}').status_code == 403
+
+
+def test_expired_owners_dont_count_as_owners(team):
+  from backend.database import db_session
+  from backend.models import RoleGrant
+  alice, bob = team['alice'], team['ids']['bob']
+  in_a_month = (clock.utcnow() + datetime.timedelta(days=30)).isoformat()
+  response = alice.post('/api/v1/project/access/grants', json={"project": PROJECT, "subject": {"type": "user", "id": bob}, "role": "owner", "expires_at": in_a_month})
+  assert response.status_code == 200, response.get_json()
+  RoleGrant.query.filter(RoleGrant.subject_id == bob).update({"expires_at": clock.utcnow() - datetime.timedelta(minutes=1)})
+  db_session.commit()
+  owner_grant = next(g for g in alice.get(f'/api/v1/project/access?project={PROJECT}').get_json()["grants"] if g["subject"]["id"] == team['ids']['alice'])
+  response = alice.delete(f'/api/v1/project/access/grants/{owner_grant["id"]}')
+  assert response.status_code == 400 and "last owner" in response.get_json()["error"]
 
 
 def test_access_requests(team):
@@ -279,6 +297,37 @@ def test_access_requests(team):
   request_id = alice.get(f'/api/v1/project/access?project={PROJECT}').get_json()["requests"][0]["id"]
   assert alice.post(f'/api/v1/project/access/requests/{request_id}', json={"decision": "deny"}).get_json()["status"] == "denied"
   assert team['carol'].get(f'/api/v1/project/access?project={PROJECT}').get_json()["my_role"] == "viewer"
+
+
+def test_stale_requests_dont_overwrite_the_current_role(team):
+  """A request older than the user's role: approving it would demote them, or make a temporary grant permanent"""
+  from backend.models import RoleGrant
+  dave, alice, dave_id = team['dave'], team['alice'], team['ids']['dave']
+  dave.post('/api/v1/project/access/requests', json={"project": PROJECT, "role": "developer"})
+  request_id = alice.get(f'/api/v1/project/access?project={PROJECT}').get_json()["requests"][0]["id"]
+  # meanwhile, dave is made an owner for a month
+  in_a_month = (clock.utcnow() + datetime.timedelta(days=30)).isoformat()
+  response = alice.post('/api/v1/project/access/grants', json={"project": PROJECT, "subject": {"type": "user", "id": dave_id}, "role": "owner", "expires_at": in_a_month})
+  assert response.status_code == 201, response.get_json()
+  for role in ("developer", "owner"):
+    response = alice.post(f'/api/v1/project/access/requests/{request_id}', json={"decision": "approve", "role": role})
+    assert response.status_code == 409 and "already has the owner role" in response.get_json()["error"]
+  grant = RoleGrant.query.filter(RoleGrant.subject_type == 'user', RoleGrant.subject_id == dave_id).one()
+  assert grant.role == 'owner' and grant.expires_at is not None
+  assert alice.post(f'/api/v1/project/access/requests/{request_id}', json={"decision": "deny"}).get_json()["status"] == "denied"
+
+
+def test_admins_decide_project_requests(team):
+  """Admin → Access requests lists project requests too: admins decide them with the project's endpoint, and they leave the list"""
+  dave, root = team['dave'], team['root']
+  dave.post('/api/v1/project/access/requests', json={"project": PROJECT, "role": "viewer"})
+  pending = root.get('/api/v1/admin/access-requests').get_json()["requests"]
+  assert [(r["kind"], r["project"], r["role"], r["user"]["user_name"]) for r in pending] == [("project", PROJECT, "viewer", "dave")]
+  # changing dave's account status, already active, doesn't decide it
+  assert root.post(f'/api/v1/admin/users/{team["ids"]["dave"]}', json={"status": "active"}).status_code == 200
+  assert len(root.get('/api/v1/admin/access-requests').get_json()["requests"]) == 1
+  assert root.post(f'/api/v1/project/access/requests/{pending[0]["id"]}', json={"decision": "approve"}).get_json()["status"] == "approved"
+  assert root.get('/api/v1/admin/access-requests').get_json()["requests"] == []
 
 
 def test_ingest_follows_roles(team, monkeypatch, make_client):

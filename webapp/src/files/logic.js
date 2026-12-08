@@ -156,16 +156,40 @@ export const formatAbsoluteTime = mtime => mtime === undefined || mtime === null
 const ICONS = [
   [/\.(png|jpe?g|bmp|gif|tiff?|webp|svg|hex|raw|imgprops|exr|dng)$/i, 'media'],
   [/\.(mp4|avi|mkv|mov|webm)$/i, 'video'],
+  [/\.(wav|mp3|flac|ogg|oga|opus|m4a|aac)$/i, 'music'],
   [/\.plotly\.json$/i, 'timeline-line-chart'],
   [/\.(json|ya?ml|toml|ini|cfg|conf|cde|set)$/i, 'numerical'],
   [/\.(csv|tsv|xlsx?)$/i, 'th'],
   [/\.(log|txt|out|err)$/i, 'align-left'],
+  [/\.(patch|diff)$/i, 'code'],
   [/\.(md|rst|pdf|docx?|pptx?)$/i, 'document'],
   [/\.(xml|html?|css|jsx?|tsx?|py|c|cc|cpp|h|hpp|m|java|go|rs)$/i, 'code'],
   [/\.(sh|bash|bat|ps1|exe|bin)$/i, 'console'],
   [/\.(zip|tar|gz|tgz|bz2|xz|7z|zst)$/i, 'compressed'],
   [/\.(pcd|ply|obj|stl)$/i, 'cube'],
 ]
+
+// Users' files that nginx shows in the file page rather than as a page of their own, when opened in a tab
+// (QABOARD_FRAME_HTML, services/nginx/conf.d/qaboard-files.conf): the types that can run scripts. By the type the
+// server sends, like the CSP there: 'html', 'svg', 'xml', or null for other files
+export const userFileKind = contentType => {
+  const type = (contentType ?? '').split(';')[0].trim().toLowerCase()
+  if (type === 'text/html' || type === 'application/xhtml+xml') return 'html'
+  if (type === 'image/svg+xml') return 'svg'
+  if (type === 'text/xml' || type === 'text/xsl' || type === 'application/xml' || /^application\/[^;]*\+xml$/.test(type)) return 'xml'
+  return null
+}
+
+// The file, saved rather than shown (nginx sends it with Content-Disposition: attachment)
+export const downloadUrl = path => `${urlFromPath(path)}?download`
+
+// Where people report a file: the admins' page as it is, or an email that says which file
+export const reportUrl = (url, fileUrl) => {
+  if (!url) return null
+  if (!/^mailto:/i.test(url) || url.includes('?')) return url
+  const query = new URLSearchParams({ subject: 'A file to take down', body: `This file abuses the server: ${fileUrl}\n\nWhy:\n` })
+  return `${url}?${query.toString().replace(/\+/g, '%20')}`
+}
 
 export const iconName = entry => {
   if (entry.broken) return 'error'

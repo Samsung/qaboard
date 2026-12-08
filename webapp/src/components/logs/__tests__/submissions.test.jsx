@@ -4,8 +4,9 @@
  */
 import { render, screen, renderHook, waitFor, fireEvent } from '@testing-library/react';
 
-import { batchSubmissions, is_final, lastErrorLine, parseExitMarker, submissionState, useSubmissionStatus, whereItRuns } from '../submissions';
-import { SubmissionCallout, failureSummary, waitingHint } from '../BatchSubmissions';
+import { batchSubmissions, isStarting, is_final, lastErrorLine, parseExitMarker, submissionState, useSubmissionStatus, whereItRuns } from '../submissions';
+import { waitingHint } from '../BatchSubmissions';
+import { SubmissionCallout, failureSummary } from '../SubmissionCallout';
 import { parseLsfReport } from '../lsf';
 
 
@@ -53,6 +54,25 @@ describe('submissionState', () => {
     const batch = { data: { submissions: { a: { id: 'a', created_at: '2026-10-01T00:00:00Z' }, b: { id: 'b', created_at: '2026-10-05T00:00:00Z' } } } }
     expect(batchSubmissions(batch).map(s => s.id)).toEqual(['b', 'a'])
     expect(batchSubmissions({ data: {} })).toEqual([])
+  })
+
+  it('knows when qa batch, started from QA-Board, has not started runs yet', () => {
+    const now = Date.parse('2026-10-05T01:00:00Z')
+    const isStarting_ = batch => isStarting(batch, now)
+    const batch = (status, more = {}) => ({ pending_outputs: 0, data: { submissions: { a: { id: 'a', status, created_at: '2026-10-05T00:00:00.123456Z' } } }, ...more })
+    expect(isStarting_(batch('submitting'))).toBe(true)
+    // LSF and Kubernetes submissions stay "submitted": `qa batch` records its command when it starts
+    expect(isStarting_(batch('submitted'))).toBe(true)
+    expect(isStarting_(batch('submitted', { data: { ...batch('submitted').data, commands: { a: {} } } }))).toBe(false)
+    expect(isStarting_(batch('submitted', { pending_outputs: 3 }))).toBe(false)
+    expect(isStarting_(batch('done'))).toBe(false)
+    expect(isStarting_(batch('failed'))).toBe(false)
+    expect(isStarting_({ pending_outputs: 0, data: {} })).toBe(false)
+    expect(isStarting_(undefined)).toBe(false)
+    // a `qa batch` that didn't start after 3 days (it died, or doesn't record its command) never will
+    expect(isStarting(batch('submitted'), Date.parse('2026-10-07T23:00:00Z'))).toBe(true)
+    expect(isStarting(batch('submitted'), Date.parse('2026-10-08T01:00:00Z'))).toBe(false)
+    expect(isStarting_({ pending_outputs: 0, data: { submissions: { a: { id: 'a', status: 'submitted' } } } })).toBe(false)
   })
 
   it('says where qa batch runs', () => {
@@ -165,6 +185,16 @@ describe('SubmissionCallout', () => {
     const batch = { data: { submissions: { a: { ...lsf_submission, status: 'done' } } } }
     render(<SubmissionCallout batch={batch} has_runs={false} />)
     expect(screen.getByText("qa batch didn't start any run")).toBeInTheDocument()
+  })
+
+  it("says that a batch waits for the project's agents", () => {
+    const waiting = { id: 'a', created_at: new Date().toISOString(), runner: 'agent', status: 'submitting', agent_status: 'waiting' }
+    const { unmount } = render(<SubmissionCallout batch={{ data: { submissions: { a: waiting } } }} has_runs={false} />)
+    expect(screen.getByText('Your batch is waiting for an agent')).toBeInTheDocument()
+    expect(screen.getByTestId('submission-waits-for-agent')).toHaveTextContent('If no agent asks for work for 15 minutes, it expires.')
+    unmount()
+    render(<SubmissionCallout batch={{ data: { submissions: { a: { ...waiting, dispatched: 'qaboard-agent.yml of acme/app' } } } }} has_runs={false} />)
+    expect(screen.getByTestId('submission-waits-for-agent')).toHaveTextContent('QA-Board started qaboard-agent.yml of acme/app')
   })
 
   it('renders nothing for batches not started from QA-Board', () => {

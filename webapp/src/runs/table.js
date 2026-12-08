@@ -170,11 +170,11 @@ export const group_runs = (runs, param) => {
 export const commit_page_url = (project, run, compare) => {
   const query = {
     batch: run.batch?.label && run.batch.label !== 'default' ? run.batch.label : undefined,
-    filter: `id:${run.id}$`,
+    filter: `id:${run.id}`,
     ...(compare ? {
       reference: compare.commit?.id,
       batch_ref: compare.batch?.label && compare.batch.label !== 'default' ? compare.batch.label : undefined,
-      filter_ref: `id:${compare.id}$`,
+      filter_ref: `id:${compare.id}`,
       ref_project: undefined,
     } : {}),
     selected_views: 'output-list',

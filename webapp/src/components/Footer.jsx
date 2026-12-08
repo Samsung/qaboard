@@ -4,6 +4,7 @@ import styled from "styled-components";
 
 import { WhatsNewLink } from "../releaseNotes/ReleaseNotes";
 import { useHelpSheet } from "./HelpSheet";
+import { useSiteConfig } from "../hooks";
 
 export const repository_url = "https://github.com/Samsung/qaboard";
 
@@ -17,6 +18,11 @@ const Bar = styled.footer`
   border-top: 1px solid var(--qa-border);
   font-size: 12px;
 
+  /* a link in a sentence: not told apart by its color only */
+  > span a {
+    text-decoration: underline;
+  }
+
   nav {
     display: flex;
     flex-wrap: wrap;
@@ -24,13 +30,32 @@ const Bar = styled.footer`
   }
 `;
 
+// The footer's text (web.footer) in pieces: texts, and links written [label](url). Only web pages and mailto: links,
+// the others stay text (the server refuses them too, backend/settings.py).
+const link = /\[([^\]\n]+)\]\(([^)\s]+)\)/g;
+const safe_url = url => /^(https?:\/\/|mailto:)/i.test(url);
+export const footer_parts = text => {
+  const parts = [];
+  let last = 0;
+  for (const match of (text ?? '').matchAll(link)) {
+    if (match.index > last) parts.push({ text: text.slice(last, match.index) });
+    parts.push(safe_url(match[2]) ? { text: match[1], href: match[2] } : { text: match[0] });
+    last = match.index + match[0].length;
+  }
+  if (last < (text ?? '').length) parts.push({ text: text.slice(last) });
+  return parts;
+};
+
 const Footer = () => {
   const { open: openHelp } = useHelpSheet();
+  const { app_name, footer } = useSiteConfig();
   return <Bar className={Classes.TEXT_MUTED}>
     <span>
-      Made with ❤️ at Samsung · <a href={`${repository_url}/blob/master/LICENSE`} rel="noopener noreferrer" target="_blank">Apache License 2.0</a>
+      {footer_parts(footer).map((part, index) => part.href
+        ? <a key={index} href={part.href} rel="noopener noreferrer" target="_blank">{part.text}</a>
+        : <span key={index}>{part.text}</span>)}
     </span>
-    <nav aria-label="About QA-Board">
+    <nav aria-label={`About ${app_name || 'QA-Board'}`}>
       <WhatsNewLink via="footer"/>
       <a href="#cheat-sheet" onClick={e => { e.preventDefault(); openHelp(); }} aria-keyshortcuts="?">Cheat sheet</a>
       <a href={repository_url} rel="noopener noreferrer" target="_blank">QA-Board on GitHub</a>

@@ -167,8 +167,15 @@ describe('the table', () => {
   });
 
   it('links to the run on its commit page, compared with another', () => {
-    expect(commit_page_url('kitefin/detector', runs[0])).toBe('/kitefin/detector/commit/11111111?batch=%40alice%7C%20sweep&filter=id%3A1%24&selected_views=output-list');
-    expect(commit_page_url('p', runs[0], runs[1])).toContain('reference=22222222&batch_ref=%40alice%7C%20sweep&filter_ref=id%3A2%24');
+    expect(commit_page_url('kitefin/detector', runs[0])).toBe('/kitefin/detector/commit/11111111?batch=%40alice%7C%20sweep&filter=id%3A1&selected_views=output-list');
+    expect(commit_page_url('p', runs[0], runs[1])).toContain('reference=22222222&batch_ref=%40alice%7C%20sweep&filter_ref=id%3A2');
+  });
+
+  it('names runs by their public id in the address, or by their integer id', () => {
+    const state = runs_state('?run=abcdefghijklmnop&vs=7&selected=abcdefghijklmnop,12,nope,0123456789abcdef');
+    expect(state.run).toBe('abcdefghijklmnop');
+    expect(state.compare).toBe(7);
+    expect(state.selected).toEqual(['abcdefghijklmnop', 12]);
   });
 
   it('writes the Python that reads the runs shown', () => {

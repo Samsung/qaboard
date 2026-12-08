@@ -61,6 +61,291 @@ def test_plan_reports_what_it_cant_do(export_api, tmp_path):
     export_api.check_pattern('**.png/x')
 
 
+@pytest.fixture
+def bucket(export_api, monkeypatch):
+  """
+  A project's bucket as export_files sees it through backend/buckets.py: `objects` {key: bytes}, listed like S3 and
+  served over HTTP at the URLs it "signs", answering S3's errors. `connected`, `error`: a bucket gone, or unreachable.
+  """
+  import threading
+  from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+  from urllib.parse import unquote
+  real = export_api.buckets
+  state = SimpleNamespace(objects={}, listed=[], connected=True, error=None, served=[], status={})
+
+  class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+      key = unquote(self.path.lstrip('/'))
+      state.served.append(key)
+      if key in state.status:
+        self.send_response(state.status[key])
+        body = b'<Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>'
+      elif key not in state.objects:
+        self.send_response(404)
+        body = b'<Error><Code>NoSuchKey</Code><Message>The specified key does not exist.</Message></Error>'
+      else:
+        self.send_response(200)
+        body = state.objects[key]
+      self.send_header('Content-Length', str(len(body)))
+      self.end_headers()
+      self.wfile.write(body)
+
+    def log_message(self, *args):
+      pass
+
+  server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+  threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+  # Not through a proxy: corporate ones answer for loopback themselves (400). requests reads `no_proxy` before
+  # `NO_PROXY`, so setting one isn't enough when CI sets the other
+  for name in ('http_proxy', 'https_proxy', 'all_proxy', 'no_proxy'):
+    monkeypatch.delenv(name, raising=False)
+    monkeypatch.delenv(name.upper(), raising=False)
+  the_bucket = SimpleNamespace(url='s3://team-results/qaboard/', name='team-results')
+
+  def list_objects(bucket, prefix, delimiter=None, limit=100_000):
+    state.listed.append(prefix)
+    if state.error:
+      raise state.error
+    for count, key in enumerate(sorted(k for k in state.objects if k.startswith(prefix)), start=1):
+      yield {"key": key, "size": len(state.objects[key]), "modified": None}
+      if count >= limit:
+        return
+
+  def head_object(Bucket, Key):
+    if Key not in state.objects:
+      error = Exception("Not Found")
+      error.response = {"Error": {"Code": "404", "Message": "Not Found"}}
+      raise error
+    return {"ContentLength": len(state.objects[Key])}
+
+  monkeypatch.setattr(export_api, 'buckets', SimpleNamespace(
+    of_url=lambda url, project: the_bucket if state.connected else None, key_of=real.key_of, describe=real.describe,
+    human_size=real.human_size, BucketError=real.BucketError, list_objects=list_objects, error_code=real.error_code,
+    client=lambda bucket: SimpleNamespace(head_object=head_object),
+    sign_download=lambda bucket, key: f"http://127.0.0.1:{server.server_port}/{key}",
+  ))
+  yield state
+  server.shutdown()
+
+
+def in_bucket(run, bucket, files):
+  """The run keeps these files in its project's bucket"""
+  run.storage_url = f's3://team-results/qaboard/proj/-/aa/{run.id}/'
+  for path, content in files.items():
+    bucket.objects[f'qaboard/proj/-/aa/{run.id}/{path}'] = content if isinstance(content, bytes) else content.encode()
+  return run
+
+
+def test_files_in_buckets_are_listed_with_the_servers(export_api, tmp_path, bucket):
+  """Runs with a bucket: their files there match the pattern like the server's, and the server's copy comes first"""
+  run = in_bucket(stored_run(tmp_path, 1, 'a.raw', files=('log.txt', 'out.png')), bucket, {
+    'out.png': 'the bucket\'s', 'big.png': 'big', 'plots/a.png': 'a', 'plots/deep/b.png': 'b', 'plots/deep/c.bin': 'c', 'x.bin': 'x'})
+  items = [export_api.Item(run, 'new', {})]
+  plan = export_api.make_plan(items, '*.png', '{file}', '_')
+  assert [(f['to'], f['bucket'] and f['bucket'].size) for f in plan['files']] == [('big.png', 3), ('out.png', None)]
+  # one listing per run, under what the pattern names
+  assert bucket.listed == ['qaboard/proj/-/aa/1/']
+  plan = export_api.make_plan(items, '**/*.png', '{file}', '_')
+  assert [f['file'] for f in plan['files']] == ['big.png', 'out.png', 'plots/a.png', 'plots/deep/b.png'] and plan['nb_folders'] == 0
+  bucket.listed.clear()
+  plan = export_api.make_plan(items, 'plots/deep/*', '{file}', '_')
+  assert [f['file'] for f in plan['files']] == ['plots/deep/b.png', 'plots/deep/c.bin'] and bucket.listed == ['qaboard/proj/-/aa/1/plots/deep/']
+  # folders only the bucket has are exported whole, like the server's
+  plan = export_api.make_plan(items, 'plots', '{file}', '_')
+  assert [(f['to'], f['folder']['file']) for f in plan['files']] == [('plots/a.png', 'plots'), ('plots/deep/b.png', 'plots'), ('plots/deep/c.bin', 'plots')]
+  # what the preview says
+  preview = export_api.describe(plan, items, tmp_path / 'export', True, True)
+  assert preview['nb_downloads'] == 3 and preview['download_bytes'] == 3 and preview['files'][0]['storage'] == 'bucket' and preview['files'][0]['size'] == 1
+  assert 'size' not in export_api.describe(export_api.make_plan(items, 'log.txt', '{file}', '_'), items, tmp_path, True, True)['files'][0]
+
+
+def test_folders_in_both_places_have_all_their_files(export_api, tmp_path, bucket):
+  run = in_bucket(stored_run(tmp_path, 1, 'a.raw', files=('dma_out/frame_0.bin', 'dma_out/same.bin')), bucket, {
+    'dma_out/frame_1.bin': 'one', 'dma_out/same.bin': 'the bucket\'s'})
+  plan = export_api.make_plan([export_api.Item(run, 'new', {})], 'dma_out', '{file}', '_')
+  assert [(f['to'], bool(f['bucket'])) for f in plan['files']] == [('dma_out/frame_0.bin', False), ('dma_out/frame_1.bin', True), ('dma_out/same.bin', False)]
+
+
+@pytest.mark.parametrize("pattern", ['*', '*.png', '**/*.png', '**', '**/', 'a', 'a/', 'a/*', 'a/**', 'a/**/*.png', '**/b', '**/b/*', '*/*.png', '[ab]/*', 'a/b/z.png', '.h/*', '?.png'])
+def test_buckets_match_patterns_like_the_server(export_api, tmp_path, bucket, pattern):
+  """The same files in the server's folder and in a bucket: the same matches, folders included"""
+  files = ('x.png', '.dot.png', 'a/y.png', 'a/b/z.png', 'a/b/w.bin', '.h/w.png', 'c.png/inside.txt')
+  server = stored_run(tmp_path, 1, 'a.raw', files=files)
+  remote = in_bucket(stored_run(tmp_path, 2, 'a.raw', files=()), bucket, {f: f for f in files})
+  remote.output_dir.mkdir()
+  def found(run):
+    files, folders, _, note = export_api.list_files(run, pattern)
+    assert note is None
+    return ([f.relative_to(run.output_dir).as_posix() for f in files],
+            [(d.relative_to(run.output_dir).as_posix(), [f.relative_to(run.output_dir).as_posix() for f in inner]) for d, inner in folders])
+  assert found(remote) == found(server)
+
+
+def test_runs_whose_bucket_cant_be_read_say_so(export_api, tmp_path, bucket, monkeypatch):
+  """A bucket that isn't connected anymore, or can't be listed: the export has what the server holds, and says so"""
+  run = in_bucket(stored_run(tmp_path, 1, 'a.raw', files=('log.txt',)), bucket, {'out.png': 'png'})
+  other = stored_run(tmp_path, 2, 'b.raw', files=('log.txt', 'out.png'))
+  items = [export_api.Item(run, 'new', {'run': '1'}), export_api.Item(other, 'new', {'run': '2'})]
+  bucket.connected = False
+  plan = export_api.make_plan(items, '*', '{run}_{file}', '_')
+  assert sorted(f['to'] for f in plan['files']) == ['1_log.txt', '2_log.txt', '2_out.png']
+  [error] = list(plan['errors'])
+  assert "(s3://team-results/...), which isn't connected to their project anymore" in error and "those files aren't exported" in error
+  # not the key, which says the project and the commit to whoever reads the export's report: the bucket only
+  assert 'proj/-/' not in error
+  bucket.connected = True
+  bucket.error = OSError("Connection refused")
+  [error] = list(export_api.make_plan(items, '*', '{run}_{file}', '_')['errors'])
+  assert "which couldn't be listed (OSError: Connection refused)" in error
+  # runs with more files than we list: the first ones, and a note
+  bucket.error = None
+  in_bucket(run, bucket, {'a.png': 'a', 'b.png': 'b', 'c.png': 'c'})
+  monkeypatch.setattr(export_api, 'MAX_BUCKET_OBJECTS', 2)
+  plan = export_api.make_plan(items[:1], '*.png', '{file}', '_')
+  assert [f['to'] for f in plan['files']] == ['a.png', 'b.png'] and 'more than 2 files' in list(plan['errors'])[0]
+
+
+def test_files_in_buckets_are_downloaded_even_for_links(export_api, tmp_path, bucket):
+  """They can't be linked: they're copies, said in the result and 0.export.csv"""
+  import csv
+  run = in_bucket(stored_run(tmp_path, 1, 'a.raw', files=('out.png',)), bucket, {'big.bin': b'\x00' * 1000, 'sub/more.bin': b'more'})
+  items = [export_api.Item(run, 'new', {})]
+  plan = export_api.make_plan(items, '**/*', '{file}', '_')
+  folder = tmp_path / 'export'
+  folder.mkdir()
+  exported, skipped, problems = export_api.execute(plan, folder, 'link', None, replace=True, items=items)
+  assert problems.count == 0 and skipped == [] and len(exported) == 3
+  assert (folder / 'big.bin').read_bytes() == b'\x00' * 1000 and (folder / 'sub_more.bin').read_bytes() == b'more'
+  assert (folder / 'out.png').samefile(run.output_dir / 'out.png') and [f['to'] for f in exported if f.get('downloaded')] == ['big.bin', 'sub_more.bin']
+  # no temporary file left
+  assert sorted(p.name for p in folder.iterdir()) == ['big.bin', 'out.png', 'sub_more.bin']
+  mapping = export_api.write_mapping(folder, '0123abcd', exported, items, {"type": "link"}, replace=True)
+  with open(folder / mapping) as f:
+    rows = {r['name']: (r['exported_as'], r['storage']) for r in csv.DictReader(f)}
+  assert rows == {'big.bin': ('copy', 'bucket'), 'out.png': ('link', 'server'), 'sub_more.bin': ('copy', 'bucket')}
+  # in our folders, again: downloaded again; elsewhere, kept
+  exported, skipped, _ = export_api.execute(plan, folder, 'link', None, replace=True, items=items)
+  assert len(exported) == 3 and skipped == []
+  exported, skipped, _ = export_api.execute(plan, folder, 'link', None, replace=False, items=items)
+  assert len(exported) == 1 and len(skipped) == 2
+
+
+def test_copies_of_bucket_files_are_downloaded_as_the_user(export_api, tmp_path, bucket, monkeypatch):
+  """The user's process gets a URL signed for the file, never the bucket's credentials"""
+  calls = []
+  def as_user(user, f, *args, **kwargs):
+    calls.append((user, f.__name__, *map(str, args)))
+    return f(*args, **kwargs)
+  monkeypatch.setattr(export_api, 'as_user', as_user)
+  run = in_bucket(stored_run(tmp_path, 1, 'a.raw', files=()), bucket, {'big.bin': 'big'})
+  items = [export_api.Item(run, 'new', {})]
+  plan = export_api.make_plan(items, '*', '{file}', '_')
+  folder = tmp_path / 'export'
+  folder.mkdir()
+  exported, _, problems = export_api.execute(plan, folder, 'copy', SimpleNamespace(user_name='alice'), replace=True, items=items)
+  assert problems.count == 0 and exported[0]['downloaded'] and (folder / 'big.bin').read_text() == 'big'
+  [(user, function, url, dest, size)] = calls
+  assert (user, function, dest, size) == ('alice', 'download', str(folder / 'big.bin'), '3') and url.endswith('/qaboard/proj/-/aa/1/big.bin')
+  # copies' checks read samples of the server's files only
+  assert export_api.copy_samples(plan, items) == {}
+  # what fails in the user's process comes back pickled, with the storage's code
+  import pickle
+  error = pickle.loads(pickle.dumps(export_api.DownloadError('gone', 'NoSuchKey')))
+  assert (str(error), error.code) == ('gone', 'NoSuchKey')
+
+
+def test_downloads_that_fail_are_grouped_and_explained(export_api, tmp_path, bucket, monkeypatch):
+  run = in_bucket(stored_run(tmp_path, 1, 'a.raw', files=('out.png',)), bucket, {f'{n}.bin': 'x' for n in range(4)})
+  items = [export_api.Item(run, 'new', {})]
+  plan = export_api.make_plan(items, '*', '{file}', '_')
+  # removed by the bucket's lifecycle rules after the preview, refused, changed
+  del bucket.objects['qaboard/proj/-/aa/1/0.bin']
+  del bucket.objects['qaboard/proj/-/aa/1/1.bin']
+  bucket.status['qaboard/proj/-/aa/1/2.bin'] = 403
+  bucket.objects['qaboard/proj/-/aa/1/3.bin'] = b'longer now'
+  folder = tmp_path / 'export'
+  folder.mkdir()
+  exported, _, problems = export_api.execute(plan, folder, 'link', None, replace=True, items=items)
+  assert [f['to'] for f in exported] == ['out.png']
+  described = {p['code']: p for p in problems.describe(folder)}
+  assert {code: (p['step'], p['actor'], p['count']) for code, p in described.items()} == {
+    'NoSuchKey': ('download', 'server', 2), 'AccessDenied': ('download', 'server', 1), 'SizeMismatch': ('download', 'server', 1)}
+  assert 'lifecycle rules' in described['NoSuchKey']['message'] and 'Admin → Storage' in described['AccessDenied']['hint']
+  # signed URLs are never in what users see
+  assert '127.0.0.1' not in json_text(problems.describe(folder))
+  # nothing partial is left
+  assert sorted(p.name for p in folder.iterdir()) == ['out.png']
+  # past the deadline, files of buckets are left, and said so
+  monkeypatch.setattr(export_api, 'DOWNLOAD_DEADLINE', -1)
+  _, _, problems = export_api.execute(plan, folder, 'link', None, replace=True, items=items)
+  assert [(p['code'], p['count']) for p in problems.describe(folder)] == [('TooSlow', 4)]
+
+
+def test_unreachable_buckets(export_api, tmp_path, bucket, monkeypatch):
+  run = in_bucket(stored_run(tmp_path, 1, 'a.raw', files=()), bucket, {'a.bin': 'a'})
+  items = [export_api.Item(run, 'new', {})]
+  plan = export_api.make_plan(items, '*', '{file}', '_')
+  monkeypatch.setattr(export_api.buckets, 'sign_download', lambda bucket, key: 'http://127.0.0.1:1/a.bin?X-Amz-Signature=secret')
+  folder = tmp_path / 'export'
+  folder.mkdir()
+  _, _, problems = export_api.execute(plan, folder, 'link', None, replace=True, items=items)
+  [problem] = problems.describe(folder)
+  assert problem['code'] == 'Unreachable' and "couldn't reach the project's bucket" in problem['message'] and 'secret' not in json_text(problem)
+
+
+def test_crops_of_bucket_images(export_api, tmp_path, bucket, monkeypatch):
+  """Crops need pixels: from a copy on the server (bucket_files.local_copy), never from the whole file downloaded in
+  the export's folder, which the user may have replaced"""
+  source = gradient(tmp_path / 'source.png')
+  run = in_bucket(stored_run(tmp_path, 1, 'a.raw', files=()), bucket, {'out.png': source.read_bytes()})
+  copies = []
+  monkeypatch.setattr(export_api, 'bucket_copy', lambda path: copies.append(str(path)) or source)
+  items = [export_api.Item(run, 'new', {}, [region('roi')])]
+  folder = tmp_path / 'export'
+  folder.mkdir()
+  for whole_files in (True, False):
+    copies.clear()
+    plan = export_api.make_plan(items, '*.png', '{file}', '_', whole_files=whole_files)
+    preview = export_api.describe(plan, items, folder, True, False)
+    assert (preview['nb_downloads'], preview['download_bytes']) == (1, len(source.read_bytes()))
+    exported, _, problems = export_api.execute(plan, folder, 'link', None, replace=True, items=items)
+    assert problems.count == 0 and copies == [str(run.output_dir / 'out.png')]
+    from PIL import Image
+    with Image.open(folder / 'out__roi.png') as image:
+      assert image.size == (20, 10) and image.getpixel((0, 0)) == (10, 5, 7)
+  # the bucket doesn't have it anymore
+  def gone(path):
+    raise export_api.DownloadError("gone", 'NoSuchKey')
+  monkeypatch.setattr(export_api, 'bucket_copy', gone)
+  _, _, problems = export_api.execute(plan, folder, 'link', None, replace=True, items=items)
+  assert [(p['step'], p['actor'], p['code']) for p in problems.describe(folder)] == [('download', 'server', 'NoSuchKey')]
+
+
+def test_exports_download_at_most_what_admins_allow(export_api, tmp_path, bucket, dummy_app, monkeypatch):
+  """Exports run in the request: the preview says what would be downloaded, the export refuses more than the limit"""
+  from flask import g
+  run = in_bucket(stored_run(tmp_path, 1, 'a.raw', files=()), bucket, {'big.bin': b'x' * 3 * 1024 * 1024})
+  items = [export_api.Item(run, 'new', {})]
+  monkeypatch.setattr(export_api, 'check_folder', lambda export_dir: (not export_dir.exists(), True))
+  monkeypatch.setenv('QABOARD_EXPORT_DOWNLOAD_MAX_MB', '2')
+  folder = tmp_path / 'export'
+  def run_export(dry_run):
+    with dummy_app.test_request_context('/api/v1/exports', method='POST'):
+      g.user = {"user_name": "alice"}
+      g.actor = SimpleNamespace(user=None)
+      return export_api.run_export(items, project_id='proj', pattern='*', template='{file}', separator='_', windows=True,
+                                   export_type='link', export_dir=folder, key='0123abcd', dry_run=dry_run, details={"type": "link"}, sides={})
+  preview = run_export(dry_run=True)
+  assert (preview['nb_downloads'], preview['download_bytes'], preview['download_max']) == (1, 3 * 1024 * 1024, 2 * 1024 * 1024)
+  assert preview['download_error'].startswith("This export would download 3 MB (1 files) from the project's bucket: QA-Board downloads at most 2 MB per export")
+  with pytest.raises(export_api.ExportError, match='QABOARD_EXPORT_DOWNLOAD_MAX_MB') as e:
+    run_export(dry_run=False)
+  assert e.value.status == 413 and not folder.exists()
+  monkeypatch.setenv('QABOARD_EXPORT_DOWNLOAD_MAX_MB', '4')
+  result = run_export(dry_run=False)
+  assert result['nb_downloaded'] == 1 and result['downloaded_bytes'] == 3 * 1024 * 1024 and 'download_error' not in result
+
+
 def test_folders_are_exported_with_their_files(export_api, tmp_path):
   """A pattern that matches a folder, e.g. "dma_out": the folder is named like a file, its files keep their names"""
   new = stored_run(tmp_path, 1, 'scenes/night.dng', files=('dma_out/frame_0.bin', 'dma_out/sub/frame:1.bin', 'out.png'))
@@ -479,7 +764,7 @@ def test_failures_are_grouped_and_explained(export_api, tmp_path, monkeypatch):
   assert len(exported) == 1 and problems.count == 59 and problems.not_attempted == 0
 
 
-def test_failed_exports_are_reported_once(export_api, tmp_path, dummy_app, monkeypatch, capsys):
+def test_failed_exports_are_reported_once(export_api, tmp_path, dummy_app, monkeypatch, caplog):
   """Admins get the tracebacks in the logs and one Sentry event per export, users a reference to give them"""
   import types
   from contextlib import contextmanager
@@ -513,7 +798,7 @@ def test_failed_exports_are_reported_once(export_api, tmp_path, dummy_app, monke
   assert re.fullmatch(r'[0-9a-f]{12}', result['reference']) and [p['count'] for p in result['problems']] == [3]
   # no traceback for users
   assert 'Traceback' not in json_text(result)
-  logs = capsys.readouterr().out
+  logs = caplog.text
   assert f"export {result['reference']}: 3 files failed" in logs and 'Traceback' in logs and 'PermissionError' in logs
   assert len(events) == 1 and isinstance(events[0], PermissionError)
   assert scope.tags == {'export.reference': result['reference'], 'export.step': 'copy', 'export.by': 'user', 'export.error': 'EACCES'}
@@ -573,3 +858,23 @@ def test_copies_check_what_the_user_can_do(export_api, dummy_app, monkeypatch):
     assert check['folder_error'] is None and len(check['unreadable']) == 1
   finally:
     shutil.rmtree(base)
+
+
+def test_exports_dont_go_in_the_folders_of_uploaded_runs(export_api, tmp_path, monkeypatch):
+  """Those folders are the server's: another project's run would list what an export adds there"""
+  from backend import uploads
+  monkeypatch.setattr(sys.modules['backend.models'], 'Export', MagicMock(), raising=False)
+  monkeypatch.setitem(sys.modules, 'backend.exports', MagicMock())
+  monkeypatch.setattr(export_api, 'check_storage_path', lambda path: None)
+  runs = tmp_path / 'their' / 'project' / '-'
+  monkeypatch.setattr(uploads, 'project_of', lambda path: (str(tmp_path / 'their/project'), 'their/project') if path.startswith(str(runs)) else None)
+  with pytest.raises(export_api.ExportError) as refused:
+    export_api.check_folder(runs / 'ab' / 'cdef' / 'output' / 'mine')
+  assert refused.value.status == 403
+  # through a symbolic link too
+  runs.mkdir(parents=True)
+  (tmp_path / 'share').mkdir()
+  (tmp_path / 'share' / 'link').symlink_to(runs)
+  with pytest.raises(export_api.ExportError):
+    export_api.check_folder(tmp_path / 'share' / 'link')
+  assert export_api.check_folder(tmp_path / 'share' / 'new') == (True, True)

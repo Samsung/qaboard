@@ -24,12 +24,19 @@ class TestLikeTheWebApp(unittest.TestCase):
   def test_searched_text_is_the_web_apps(self):
     # what filter_batch builds in webapp/src/utils.js, for the first run of the fixture
     text = searched_text_of(FIXTURE['outputs']['1'])
-    self.assertEqual(text, 'slices/indoor/kitchen.jpg ["base",{"gain":2,"isp":{"awb":"auto"}}] {"scene":"indoor","lux":120} {"gain":2,"isp":{"awb":"auto"}} ci   status:success linux id:1')
+    self.assertEqual(text, 'slices/indoor/kitchen.jpg ["base",{"gain":2,"isp":{"awb":"auto"}}] {"scene":"indoor","lux":120} {"gain":2,"isp":{"awb":"auto"}} ci   status:success linux id:1 changes:local')
 
   def test_missing_fields_like_javascript(self):
     # the web app prints a missing batch as "undefined", and nothing for empty metadata
     text = searched_text(id=3, test_input_path='a.jpg', platform='linux', configurations=['base'], extra_parameters={}, is_pending=True, is_running=True)
     self.assertEqual(text, 'a.jpg ["base"]  {} undefined  pending running  linux id:3')
+
+  def test_public_id_before_the_integer_id(self):
+    # new links filter on id:<public id>, old ones on id:<id>$: both match
+    text = searched_text(id=3, public_id='abcdefghijklmnop', test_input_path='a.jpg', platform='linux', configurations=['base'], extra_parameters={})
+    self.assertTrue(text.endswith(' linux id:abcdefghijklmnop id:3'), text)
+    self.assertTrue(match_query('id:abcdefghijklmnop')(text))
+    self.assertTrue(match_query('id:3$')(text))
 
 
 class TestMatchQuery(unittest.TestCase):

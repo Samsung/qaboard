@@ -3,12 +3,13 @@
 // the pointer comes forward (the page's useHighlight). Grouped by a parameter, each group can be its mean and range.
 import { useCallback, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
-import { Button, Callout, Card, Classes, HTMLSelect, InputGroup, SegmentedControl, Spinner } from "@blueprintjs/core";
+import { Button, Card, Classes, HTMLSelect, InputGroup, SegmentedControl, Spinner } from "@blueprintjs/core";
 
 import { SeriesOptions } from "../viewers/series/SeriesOptions";
 import { comparison_traces, group_traces, series_counts } from "../viewers/series/comparison";
 import { ComparisonPlot, series_query } from "../viewers/series/plots";
 import { by_interest } from "./table";
+import { Callout, Heading } from "../components/headings";
 
 const SHOWN_AT_FIRST = 6;
 // plots fill the card's width: as many as fit, at least this wide
@@ -58,7 +59,7 @@ export const RunsPlots = ({ runs, plotted, total, groups, group_by, params, line
   // every run is hidden: the card stays, with how to get them back
   if (runs.length === 0)
     return <Card compact style={{ marginBottom: 12, display: 'flex', alignItems: 'center', gap: 10 }} data-testid="runs-plots">
-      <h4 className={Classes.HEADING} style={{ margin: 0 }}>Logged series</h4>
+      <Heading look={4} style={{ margin: 0 }}>Logged series</Heading>
       <span className={Classes.TEXT_MUTED}>Every run is hidden from the plots.</span>
       <Button size="small" icon="eye-open" text="Show them" onClick={onShowAll}/>
     </Card>;
@@ -69,7 +70,7 @@ export const RunsPlots = ({ runs, plotted, total, groups, group_by, params, line
 
   return <Card compact style={{ marginBottom: 12 }} data-testid="runs-plots">
     <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap', marginBottom: 6 }}>
-      <h4 className={Classes.HEADING} style={{ margin: 0 }}>Logged series</h4>
+      <Heading look={4} style={{ margin: 0 }}>Logged series</Heading>
       <span className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>
         {logged.length} run{logged.length === 1 ? '' : 's'}{selected_count > 0 ? ' selected' : ''}, {keys.length} series
         {loading && <Spinner size={12} style={{ display: 'inline-block', marginLeft: 6, verticalAlign: 'middle' }} aria-label="Loading more runs"/>}

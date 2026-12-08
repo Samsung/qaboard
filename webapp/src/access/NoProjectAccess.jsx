@@ -1,14 +1,17 @@
 // Project pages of projects users can't see: the server answers 403 {reason: "missing_role", required, project,
 // owners: [{type, id, name}], can_request} (design/user-management.md, Appendix D.4). We say whom to ask, and link
 // to the project's Access page to request a role. Older servers answer {reason: "forbidden_project"} only.
+// Before refusing, the server reads the user's groups again (`groups`): we say what it found (MyGroups.jsx).
 import { useQuery } from "@tanstack/react-query";
-import { AnchorButton, Classes, Intent, NonIdealState } from "@blueprintjs/core";
+import { Classes, Intent } from "@blueprintjs/core";
 
-import { Link, useLinkClickHandler } from "../router";
+import { Link } from "../router";
+import { LinkButton, NonIdealState } from "../components/states";
 import { path_segment, useSelected } from "../selection";
 import { projectQuery, userQuery, logged_out_user } from "../api/queries";
 import { loginUrl } from "../login/api";
 import { roleLabel, SubjectName } from "./roles";
+import { RefusalGroups } from "./MyGroups";
 
 
 const no_access_reasons = ['missing_role', 'forbidden_project'];
@@ -16,11 +19,6 @@ const no_access_reasons = ['missing_role', 'forbidden_project'];
 export const isNoAccessError = error =>
   (error?.response?.status === 403 && no_access_reasons.includes(error.response.data?.reason))
   || (error?.response?.status === 401 && error.response.data?.reason === 'sign_in_required');
-
-export const LinkButton = ({ to, ...props }) => {
-  const onClick = useLinkClickHandler(to);
-  return <AnchorButton href={to} onClick={onClick} {...props}/>;
-};
 
 export const NoProjectAccess = ({ project, error }) => {
   const { data: user = logged_out_user } = useQuery(userQuery);
@@ -41,6 +39,7 @@ export const NoProjectAccess = ({ project, error }) => {
         </ul>
       </>}
       {!user.is_logged && <p className={Classes.TEXT_MUTED}>Sign in to see who owns it.</p>}
+      {user.is_logged && <RefusalGroups groups={data.groups}/>}
     </div>}
     action={<div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8 }}>
       {user.is_logged

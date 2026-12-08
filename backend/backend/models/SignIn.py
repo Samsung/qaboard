@@ -2,13 +2,14 @@
 How users sign in (docs/design/user-management.md, Appendix C): the providers admins add in the web app, the identities
 users sign in with, their sessions, and the access requests of users waiting for an admin.
 """
-import datetime
+from backend import clock
 
 from sqlalchemy import Column, Integer, String, Text, Boolean, DateTime, ForeignKey, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship
 
 from backend.models import Base
+from backend.public_ids import public_id_column
 
 
 class AuthProvider(Base):
@@ -25,8 +26,8 @@ class AuthProvider(Base):
   config = Column(JSONB(), nullable=False, default=dict, server_default='{}')
   # the client secret, encrypted with $QABOARD_ENCRYPTION_KEY
   secret_encrypted = Column(Text(), nullable=True)
-  created_at = Column(DateTime, nullable=False, default=datetime.datetime.utcnow)
-  updated_at = Column(DateTime, nullable=False, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
+  created_at = Column(DateTime, nullable=False, default=clock.utcnow)
+  updated_at = Column(DateTime, nullable=False, default=clock.utcnow, onupdate=clock.utcnow)
 
 
 class UserIdentity(Base):
@@ -34,6 +35,8 @@ class UserIdentity(Base):
   __tablename__ = 'user_identities'
 
   id = Column(Integer, primary_key=True)
+  # what URLs and answers use instead of `id` (backend/public_ids.py); null for rows from before, until the public_ids job
+  public_id = public_id_column()
   user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
   user = relationship("User")
   # local, ldap, saml, sso (OIDC from the environment), or an AuthProvider's id. No foreign key: env providers aren't rows
@@ -43,7 +46,7 @@ class UserIdentity(Base):
   email = Column(String(), nullable=True)
   # what the provider said at the last sign-in, filtered (no tokens)
   claims = Column(JSONB(), nullable=False, default=dict, server_default='{}')
-  created_at = Column(DateTime, nullable=False, default=datetime.datetime.utcnow)
+  created_at = Column(DateTime, nullable=False, default=clock.utcnow)
   last_login_at = Column(DateTime, nullable=True)
   # OIDC providers with `refresh_groups`: the refresh token, encrypted ($QABOARD_ENCRYPTION_KEY), and when the
   # claims were last refreshed with it, daily (backend/jobs/groups.py)
@@ -58,12 +61,14 @@ class UserSession(Base):
   __tablename__ = 'user_sessions'
 
   id = Column(Integer, primary_key=True)
+  # what URLs and answers use instead of `id` (backend/public_ids.py); null for rows from before, until the public_ids job
+  public_id = public_id_column()
   id_hash = Column(String(64), nullable=False, unique=True)
   user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
   user = relationship("User")
   provider_id = Column(String(), nullable=True)
-  created_at = Column(DateTime, nullable=False, default=datetime.datetime.utcnow)
-  last_seen_at = Column(DateTime, nullable=False, default=datetime.datetime.utcnow)
+  created_at = Column(DateTime, nullable=False, default=clock.utcnow)
+  last_seen_at = Column(DateTime, nullable=False, default=clock.utcnow)
   expires_at = Column(DateTime, nullable=False)
   ip = Column(String(), nullable=True)
   user_agent = Column(String(), nullable=True)
@@ -75,6 +80,8 @@ class AccessRequest(Base):
   __tablename__ = 'access_requests'
 
   id = Column(Integer, primary_key=True)
+  # what URLs and answers use instead of `id` (backend/public_ids.py); null for rows from before, until the public_ids job
+  public_id = public_id_column()
   user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
   user = relationship("User", foreign_keys=[user_id])
   # instance: a pending user waits for an admin (M2). project: a role on resource_id, decided by its owners (M3)
@@ -87,4 +94,4 @@ class AccessRequest(Base):
   status = Column(String(), nullable=False, default='pending', server_default='pending')
   decided_by_id = Column(Integer, ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
   decided_at = Column(DateTime, nullable=True)
-  created_at = Column(DateTime, nullable=False, default=datetime.datetime.utcnow)
+  created_at = Column(DateTime, nullable=False, default=clock.utcnow)

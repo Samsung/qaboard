@@ -11,13 +11,34 @@ cp -rL /tmp/etc/nginx /etc/nginx.new
 if [ -d /tmp/deployment/nginx/conf.d/ ]; then
   cp -rL /tmp/deployment/nginx/conf.d/* /etc/nginx.new/conf.d/
 fi
-envsubst < /etc/nginx.new/nginx.conf.template > /etc/nginx.new/nginx.conf
-# QABOARD_SANDBOX_HTML: users' HTML files can't act as whoever opens them (conf.d/qaboard-files.conf)
-case "$(printf %s "${QABOARD_SANDBOX_HTML:-}" | tr '[:upper:]' '[:lower:]')" in
-  ""|0|false|no|off) sandbox_html=off ;;
+# only our variables: nginx's own ($remote_addr...) stay
+envsubst '${NGINX_USER}' < /etc/nginx.new/nginx.conf.template > /etc/nginx.new/nginx.conf
+# QABOARD_SANDBOX_HTML: users' HTML files can't act as whoever opens them (conf.d/qaboard-files.conf). On by default
+case "$(printf %s "${QABOARD_SANDBOX_HTML:-true}" | tr '[:upper:]' '[:lower:]')" in
+  0|false|no|off) sandbox_html=off ;;
   *) sandbox_html=on ;;
 esac
 echo "map \$host \$qaboard_sandbox_html { default $sandbox_html; }" > /etc/nginx.new/conf.d/qaboard-sandbox-html.conf
+# QABOARD_FRAME_HTML: users' HTML, SVG and XML files opened in a tab show in QA-Board's file page, in a frame that
+# says who uploaded them (conf.d/qaboard-files.conf). On by default, only with QABOARD_SANDBOX_HTML: it runs their
+# scripts sandboxed
+case "$(printf %s "${QABOARD_FRAME_HTML:-true}" | tr '[:upper:]' '[:lower:]')" in
+  0|false|no|off) frame_html=off ;;
+  *) frame_html=$sandbox_html ;;
+esac
+echo "map \$host \$qaboard_frame_html { default $frame_html; }" > /etc/nginx.new/conf.d/qaboard-frame-html.conf
+# The limits per client on files (QABOARD_FILES_*), and who the client is (QABOARD_TRUSTED_PROXY_HOPS). Off unless set
+sh /etc/nginx.new/limits.sh /etc/nginx.new
+# The DNS servers nginx asks for the hosts it only learns with a request: projects' buckets (/__qaboard/object in
+# snippets/qaboard-files-server.conf). The container's own (Docker's, the cluster's), or $NGINX_RESOLVER. In a
+# snippet only that location includes, not in http: a site's conf.d may set its own `resolver` there ("duplicate").
+# Not scoped IPv6 addresses (fe80::1%eth0): nginx can't parse them. Always written, so that the include never fails
+resolvers="${NGINX_RESOLVER:-$(awk '$1 == "nameserver" && $2 !~ /%/ { print ($2 ~ /:/ ? "[" $2 "]" : $2) }' /etc/resolv.conf | tr '\n' ' ')}"
+if [ -n "$resolvers" ]; then
+  echo "resolver $resolvers valid=30s;" > /etc/nginx.new/snippets/qaboard-resolver.conf
+else
+  echo "# no DNS server found in /etc/resolv.conf: set NGINX_RESOLVER to read files from projects' buckets" > /etc/nginx.new/snippets/qaboard-resolver.conf
+fi
 # Without IPv6 (disabled in the kernel), nginx can't start with "listen [::]:80"
 if [ ! -e /proc/net/if_inet6 ]; then
   sed -i '/^\s*listen\s*\[::\]/d' /etc/nginx.new/conf.d/*.conf

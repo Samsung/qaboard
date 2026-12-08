@@ -9,9 +9,22 @@ os.environ['PYTHONPATH'] = os.pathsep.join([root, *filter(None, [os.environ.get(
 
 # The tests expect qa's open-source defaults, not those of the site, CI runner or user that runs them:
 # a site package (its runner, server, Sentry, path mappings, shared secrets with git hosts' tokens...),
-# QA_*/QABOARD_* variables (e.g. QA_BATCH_CONCURRENCY), the user's secrets. Tests that need them set them.
+# QA_*/QABOARD_* variables (e.g. QA_BATCH_CONCURRENCY), the user's secrets, the runner's color settings (tests compare
+# plain text). Tests that need them set them; the CI's own variables stay: tests/environment.py removes them.
+# A site directory to check besides the example site's (tests/test_site_dir.py, test_schemas.py), e.g. in its own CI
+site_dir_under_test = os.environ.get('QABOARD_SITE_DIR')
 for name in list(os.environ):
-  if name.startswith(('QA_', 'QABOARD_')) or name in ('GITLAB_ACCESS_TOKEN', 'GITHUB_ACCESS_TOKEN', 'GITHUB_TOKEN'):
+  if name.startswith(('QA_', 'QABOARD_')) or name in ('GITLAB_ACCESS_TOKEN', 'GITHUB_ACCESS_TOKEN', 'GITHUB_TOKEN',
+                                                      'NO_COLOR', 'FORCE_COLOR', 'CLICOLOR_FORCE'):
     del os.environ[name]
 os.environ['QABOARD_IGNORE_SITE'] = '1'
 os.environ['QA_USER_SECRETS'] = str(Path(root) / 'tests' / 'no-such-user-secrets.yaml')
+# Nor the sign-ins and caches in the user's config dir (hosts.yaml from `qa auth login`, update checks): with one
+# saved sign-in, qa uses it for any server. Each test process gets an empty one; tests that sign in use their own.
+import atexit  # noqa: E402
+import shutil  # noqa: E402
+import tempfile  # noqa: E402
+_config_home = tempfile.mkdtemp(prefix='qaboard-tests-config-')
+atexit.register(shutil.rmtree, _config_home, ignore_errors=True)
+os.environ['XDG_CONFIG_HOME'] = _config_home
+os.environ['APPDATA'] = _config_home  # user_config_dir() on Windows

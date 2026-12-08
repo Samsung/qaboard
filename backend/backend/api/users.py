@@ -1,6 +1,7 @@
 """
 What users manage about themselves: their preferences (they follow them from browser to browser),
-and their own security events (sign-ins, tokens, devices).
+their own security events (sign-ins, tokens, devices), and their groups, which they can have read again from the
+directory or the IdP when they were just added to one (backend/access/refresh.py).
 """
 import json
 
@@ -10,9 +11,11 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from backend import app, db_session
 from ..models import AuditEvent
-from ..audit import serialize as serialize_event
 from .. import tokens as tokens_lib
 from .auth import login_required
+from .audit_log import page_of_events
+from ..public_ids import resolves
+from ..models import User
 
 
 MAX_PREFERENCES_BYTES = 64 * 1024
@@ -54,20 +57,6 @@ def update_preferences():
   return preferences_answer(user)
 
 
-def page_of_events(query, default_limit=50):
-  try:
-    limit = max(1, min(int(request.args.get('limit', default_limit)), 500))
-    before_id = int(request.args['before_id']) if request.args.get('before_id') else None
-  except ValueError:
-    return None, (jsonify({"error": "limit and before_id must be numbers"}), 400)
-  if before_id is not None:
-    query = query.filter(AuditEvent.id < before_id)
-  events = query.order_by(AuditEvent.id.desc()).limit(limit + 1).all()
-  more = len(events) > limit
-  events = events[:limit]
-  return {"events": [serialize_event(e) for e in events], "next_before_id": events[-1].id if more else None}, None
-
-
 @app.route('/api/v1/user/audit', methods=['GET'])
 @app.route('/api/v1/user/audit/', methods=['GET'])
 @login_required
@@ -81,9 +70,49 @@ def my_audit_events():
   return error or jsonify(answer)
 
 
-@app.route('/api/v1/users/<int:user_id>/picture', methods=['GET'])
-@app.route('/api/v1/users/<int:user_id>/picture/', methods=['GET'])
+def groups_answer(user, refreshed=None):
+  from ..models import Group, GroupMember
+  from ..access import refresh
+  rows = (db_session.query(Group, GroupMember).join(GroupMember, GroupMember.group_id == Group.id)
+          .filter(GroupMember.user_id == user.id).order_by(Group.name).all())
+  return {
+    "groups": [{"id": group.id, "public_id": group.public_id, "name": group.name, "source": member.source} for group, member in rows],
+    # where we read them from, when: nothing for local and SAML accounts (admins add them, or they sign in again)
+    "sources": refresh.source_names(user) if refresh.refreshable_user(g.actor) else [],
+    "refreshed_at": tokens_lib.iso(user.groups_refreshed_at),
+    **({"refresh": refreshed.as_json()} if refreshed is not None else {}),
+  }
+
+
+@app.route('/api/v1/user/groups', methods=['GET'])
+@app.route('/api/v1/user/groups/', methods=['GET'])
 @login_required
+def my_groups():
+  return jsonify(groups_answer(g.actor.user))
+
+
+@app.route('/api/v1/user/groups/refresh', methods=['POST'])
+@app.route('/api/v1/user/groups/refresh/', methods=['POST'])
+@login_required
+def refresh_my_groups():
+  """Reads the user's groups again from LDAP and the IdPs that refresh groups, without signing out and in"""
+  from ..access import refresh
+  user = refresh.refreshable_user(g.actor)
+  if user is None:
+    return jsonify({"error": "Only people's accounts have groups to refresh.", "reason": "not_refreshable"}), 400
+  refreshed = refresh.refresh(user, refresh.ASKED_EVERY, 'asked')
+  if refreshed is None:
+    return jsonify({"error": "Your groups don't come from a directory QA-Board can read again: admins add you to groups, or sign out and in again.",
+                    "reason": "not_refreshable", **groups_answer(user)}), 400
+  if refreshed.throttled:
+    return jsonify({"error": "Your groups were read again a moment ago: try again in a minute.", "reason": "throttled", **groups_answer(user, refreshed)}), 429
+  return jsonify(groups_answer(user, refreshed))
+
+
+@app.route('/api/v1/users/<ref:user_id>/picture', methods=['GET'])
+@app.route('/api/v1/users/<ref:user_id>/picture/', methods=['GET'])
+@login_required
+@resolves(User, 'user_id')
 def user_picture(user_id):
   """
   Users' pictures, from their sign-in method (backend/sign_in/profiles.py), for signed-in users. The web app links them
@@ -92,7 +121,10 @@ def user_picture(user_id):
   from flask import make_response
   from ..models import UserPicture
   row = db_session.get(UserPicture, user_id)
-  if row is None:
+  # only with the ?v= of the URLs answers give (avatar_url): user ids are sequential, and enumerating them must not
+  # list everyone's pictures (users.directory)
+  version = request.args.get('v') or ''
+  if row is None or len(version) < 12 or not row.sha256.startswith(version):
     return jsonify({"error": "This user has no picture."}), 404
   etag = f'"{row.sha256[:32]}"'
   if request.if_none_match and etag.strip('"') in request.if_none_match:

@@ -9,8 +9,8 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import styled from "styled-components";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import {
-  Breadcrumbs, Button, Callout, Card, Checkbox, Classes, Dialog, DialogBody, DialogFooter, HTMLSelect, Icon, InputGroup,
-  Intent, NonIdealState, Popover, SegmentedControl, Spinner, Switch, Tag, Tooltip,
+  Breadcrumbs, Button, Card, Checkbox, Classes, Dialog, DialogBody, DialogFooter, HTMLSelect, Icon, InputGroup,
+  Intent, PopoverNext, SegmentedControl, Spinner, Switch, Tag, Tooltip,
 } from "@blueprintjs/core";
 
 import { history, useRouter } from "../router";
@@ -33,6 +33,8 @@ import { window_label } from "./format";
 import { MAX_PARAM_COLUMNS, best_values, display_labels, first_sort, group_runs, metric_columns, metric_keys, param_columns, python_snippet, sort_runs, start_snippet } from "./table";
 import { ExperimentTree, describe } from "./ExperimentTree";
 import { RunsTable } from "./RunsTable";
+import { Callout } from "../components/headings";
+import { NonIdealState } from "../components/states";
 
 // Plotly and the run's card load when there is something to show
 const RunsPlots = lazy(() => import("./RunsPlots"));
@@ -111,14 +113,14 @@ const ColumnsMenu = ({ keys, shown, onChange }) => {
   const needle = search.trim().toLowerCase();
   const matching = keys.filter(key => key.toLowerCase().includes(needle));
   const toggle = key => onChange(shown.includes(key) ? shown.filter(k => k !== key) : [...shown, key]);
-  return <Popover placement="bottom-end" content={<div style={{ padding: 8, width: 280, maxHeight: 420, overflowY: 'auto' }}>
+  return <PopoverNext placement="bottom-end" content={<div style={{ padding: 8, width: 280, maxHeight: 420, overflowY: 'auto' }}>
     <InputGroup size="small" leftIcon="search" placeholder="Find a metric" value={search} onChange={e => setSearch(e.target.value)} autoFocus style={{ marginBottom: 6 }}/>
     {matching.map(key => <Checkbox key={key} checked={shown.includes(key)} label={key} onChange={() => toggle(key)} style={{ marginBottom: 4 }}/>)}
     {matching.length === 0 && <span className={Classes.TEXT_MUTED}>No metric matches.</span>}
     <Button size="small" variant="minimal" icon="reset" text="Back to the defaults" onClick={() => onChange(undefined)} style={{ marginTop: 6 }}/>
   </div>}>
     <Button icon="th-list" text={`Metrics (${shown.length})`} endIcon="caret-down" disabled={keys.length === 0} title="The metrics shown as columns"/>
-  </Popover>;
+  </PopoverNext>;
 };
 
 // When the page has nothing to show: say why, and how to get runs here
@@ -264,7 +266,7 @@ const RunsPage = () => {
 
   return <Page>
     <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 6 }}>
-      <h2 className={Classes.HEADING} style={{ margin: 0, fontSize: 22 }}>Runs</h2>
+      <h1 className={`${Classes.HEADING} qa-h2`} style={{ margin: 0, fontSize: 22 }}>Runs</h1>
       {crumbs && <Breadcrumbs items={crumbs} minVisibleItems={2}/>}
       {live && <Tooltip content="Some runs run now: the page follows them">
         <Tag minimal intent={Intent.PRIMARY} icon={<Spinner size={10}/>}>Live</Tag>

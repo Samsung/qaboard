@@ -1,18 +1,24 @@
 # https://pythonspeed.com/articles/base-image-python-docker-images/
-# TODO: 3.14 when pillow ships in binary https://pillow.readthedocs.io/en/latest/installation/platform-support.html
-#       -slim-trixie when python-ldap binary links with the updated libldap..
+# The Python version is also in backend/.python-version, the site-packages path of the production stage below, and
+# CI's matrix (.github/workflows/ci.yaml): change them together
 # Stages:
 # - base: Python, git, the shared libraries the dependencies link to, uv
 # - build-deps: + compilers and headers, the Python dependencies (some are compiled: uwsgi, lxml, xmlsec, python-ldap, psycopg2)
-# - site: site-specific packages (QABOARD_EXTRA, CDE_PACKAGE)
+# - site: site-specific packages (QABOARD_EXTRA, CDE_PACKAGE) and their dependencies the backend doesn't have
 # - dev: used by development.yml, which mounts the code: the compilers stay, for `uv run`
 # - production (default): base + the dependencies + the code, without the compilers and headers
-FROM python:3.13-slim-bookworm AS base
+# Named build context:
+# - site-config: your site's folder in your site directory (its CLI package in cli/, CA certificates...), given by
+#   your overlay: `additional_contexts: {site-config: "${QABOARD_SITE_DIR}/mysite"}` (deployments/example/example.yml).
+#   Without it, the empty stage below: no site package.
+FROM scratch AS site-config
+
+FROM python:3.14-slim-trixie AS base
 
 LABEL maintainer="arthurf.flam@samsung.com"
 
 # Proxy/cert configuration — no-ops when args are empty (open-source builds)
-# SIRC/DSK pass values via compose overlay build args
+# Sites behind a proxy pass values via their compose overlay's build args
 ARG PROXY_URL=""
 ARG CA_CERT_URL=""
 ARG NO_PROXY=""
@@ -36,8 +42,8 @@ RUN apt-get update -qq && \
       git openssh-client less \
       sudo procps \
       libpq5 \
-      libldap-2.5-0 libldap-common libsasl2-2 libsasl2-modules \
-      libxml2 libxslt1.1 libxmlsec1 libxmlsec1-openssl && \
+      libldap2 libldap-common libsasl2-2 libsasl2-modules \
+      libxml2 libxslt1.1 libxmlsec1t64 libxmlsec1t64-openssl && \
     rm -rf /var/lib/apt/lists/* && \
     if [ -n "$CA_CERT_URL" ]; then \
       wget "$CA_CERT_URL" -P /usr/local/share/ca-certificates/ && \
@@ -114,7 +120,7 @@ RUN apt-get update -qq && \
       # https://www.psycopg.org/docs/install.html#install-from-source
       libpq-dev \
       # for Ldap Authentication
-      libsasl2-dev libldap2-dev \
+      libsasl2-dev libldap-dev \
       # required for python3-saml for python-xmlsec https://xmlsec.readthedocs.io/en/stable/install.html
       libxml2-dev libxmlsec1-dev libxslt1-dev zlib1g-dev && \
     rm -rf /var/lib/apt/lists/*
@@ -150,24 +156,32 @@ RUN --mount=type=ssh \
     --no-install-package qaboard
 
 
-# Install site-specific extras (e.g. QABOARD_EXTRA=sirc) in their own stage: they are installed again only when
-# deployments/ or the args change, not with each change of the code
-FROM base AS site
+# Install the site package (QABOARD_EXTRA=mysite: qaboard-site-mysite, in the site-config context's cli/) in its own
+# stage: it's installed again only when the site's folder, the args or the backend's dependencies change, not with
+# each change of the code. With their dependencies (e.g. cde's pandas), pinned to the versions the backend has
+# (constraints), and without those the backend already has: /opt/site-packages comes first on PYTHONPATH, it must not
+# shadow the backend's packages.
+FROM build-deps AS site
 WORKDIR /qaboard/backend
 ARG QABOARD_EXTRA=""
 ARG CDE_PACKAGE=""
-# deployments/ is only mounted during the build: images don't contain other sites' configuration
+# The site's folder is only mounted during the build: images don't contain its configuration
 RUN --mount=type=ssh \
     --mount=type=cache,target=/root/.cache/uv \
-    --mount=type=bind,source=deployments,target=/qaboard/deployments,rw \
+    --mount=type=bind,from=site-config,target=/qaboard/site-config,rw \
     mkdir -p /opt/site-packages && \
     if [ -n "$QABOARD_EXTRA" ]; then \
+      if [ ! -f /qaboard/site-config/cli/pyproject.toml ]; then \
+        echo "QABOARD_EXTRA=$QABOARD_EXTRA but there is no cli/pyproject.toml in the site-config build context:" \
+             "give your site's folder with additional_contexts in your overlay (deployments/example/example.yml)" >&2; \
+        exit 1; \
+      fi; \
       ## Cannot work as uv requires to resolve even extras...
       # uv sync --extra "$QABOARD_EXTRA" --refresh-package qaboard; \
-      ## Annoying for dev and when managing lock-files
-      # uv pip install "qaboard-site-$QABOARD_EXTRA @ file:../deployments/$QABOARD_EXTRA/cli" "$CDE_PACKAGE"; \
-      uv pip install --no-deps --target /opt/site-packages \
-        "qaboard-site-$QABOARD_EXTRA @ file:../deployments/$QABOARD_EXTRA/cli" "$CDE_PACKAGE"; \
+      uv pip freeze --python /usr/local/bin/python | grep -E '^[A-Za-z0-9_.-]+==' > /tmp/backend-packages.txt && \
+      uv pip install --python /usr/local/bin/python --target /opt/site-packages --constraint /tmp/backend-packages.txt \
+        "qaboard-site-$QABOARD_EXTRA @ file:///qaboard/site-config/cli" ${CDE_PACKAGE:+"$CDE_PACKAGE"} && \
+      uv pip uninstall --python /usr/local/bin/python --target /opt/site-packages $(cut -d= -f1 /tmp/backend-packages.txt); \
     fi
 
 
@@ -184,7 +198,7 @@ CMD ["/qaboard/backend/init.sh"]
 
 FROM base AS production
 # The dependencies, without the compilers and headers they were built with
-COPY --from=build-deps /usr/local/lib/python3.13/site-packages /usr/local/lib/python3.13/site-packages
+COPY --from=build-deps /usr/local/lib/python3.14/site-packages /usr/local/lib/python3.14/site-packages
 COPY --from=build-deps /usr/local/bin /usr/local/bin
 
 # Backend
@@ -215,6 +229,12 @@ COPY --from=site /opt/site-packages /opt/site-packages
 ENV PYTHONPATH="/opt/site-packages:${PYTHONPATH}"
 ARG QABOARD_EXTRA=""
 ARG CDE_PACKAGE=""
+# The site's plugins and cde import: else the image builds, and the server silently goes without them (e.g. raw
+# images read with Pillow, no thumbnails), when a dependency is missing
+RUN if [ -n "$QABOARD_EXTRA" ]; then \
+      python -c "from importlib.metadata import entry_points; [ep.load() for group in ('qaboard.site', 'qaboard.hooks', 'qaboard.annotations', 'qaboard.thumbnails') for ep in entry_points(group=group)]"; \
+    fi && \
+    if [ -n "$CDE_PACKAGE" ]; then python -c "import cde.image"; fi
 # Useful if we need to dev...
 ENV CDE_PACKAGE=${CDE_PACKAGE}
 ENV QABOARD_EXTRA=${QABOARD_EXTRA}
@@ -228,10 +248,11 @@ ENV QABOARD_EXTRA=${QABOARD_EXTRA}
 # Where we keep a cache of application data (e.g. git clones)
 VOLUME /var/qaboard
 
-# More CAs to trust: space-separated *.crt paths in the build context, e.g. an intermediate certificate that the IdP
-# doesn't send (browsers find it, requests doesn't: "unable to get local issuer certificate"). Late: it reads the context
+# More CAs to trust: space-separated *.crt paths in your site's folder (the site-config build context), e.g. an
+# intermediate certificate that the IdP doesn't send (browsers find it, requests doesn't: "unable to get local issuer
+# certificate"). Late: it reads the context
 ARG CA_CERTS=""
-RUN --mount=type=bind,target=/context \
+RUN --mount=type=bind,from=site-config,target=/context \
     set -e; if [ -n "$CA_CERTS" ]; then \
       for cert in $CA_CERTS; do cp "/context/$cert" /usr/local/share/ca-certificates/; done && \
       update-ca-certificates; \

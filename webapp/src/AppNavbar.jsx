@@ -16,16 +16,14 @@ import {
 
 import { Suspense, lazy, useRef, useState } from "react";
 import { useRouter } from "./router";
-import { path_segment } from "./selection";
-import { CommitNavbar, commit_header_styles } from "./components/CommitNavbar";
+import { parse_local_date, path_segment } from "./selection";
+import { ComparisonHeader } from "./components/ComparisonHeader";
 import { SelectBatchesNav } from "./components/tuning/SelectBatches";
-import { ReferenceTabs } from "./components/ReferenceTabs";
-import { commit_bar_height, shows_reference_bar } from "./components/layout";
 import { useBranches, useCommitsList, useComparison, useUrlText, updateSelected } from "./hooks";
 
 import { sider_width } from './AppSider'
 import { CopyLinkButton } from "./components/CopyLinkButton";
-import { useCommitTitleParts, commit_title, runs_status, runs_summary, list_title, history_title } from "./pageTitle";
+import { list_title, history_title } from "./pageTitle";
 
 const DateRangeInput = lazy(() => import("./components/DateRangeInput"));
 
@@ -93,98 +91,8 @@ const StyledNavbar = styled(Navbar)`
    }
 `
 
-const navbar_height = commit_bar_height;
-// The commits' headers: one row that never wraps (the page below expects their fixed height). What doesn't fit
-// in the content area gets smaller or hides (see CommitNavbar), using container queries on the header's width.
-const commit_header = `
-   position: fixed !important;
-   padding-left: ${sider_width} !important;
-   height: ${navbar_height}px !important;
-   display: flex;
-   align-items: center;
-   gap: 12px;
-   container: commit-header / inline-size;
-   > .${Classes.NAVBAR_GROUP} {
-     float: none;
-   }
-   /* the color of what the bar shows, as in the viewers' labels */
-   &::before {
-     content: "";
-     position: absolute;
-     top: 10px;
-     bottom: 10px;
-     left: ${sider_width};
-     width: 3px;
-     border-radius: 0 2px 2px 0;
-     background: var(--side-color);
-     transition: background-color 150ms ease;
-   }
-   ${commit_header_styles}
-`
-const StyledNavbarNew = styled(Navbar)`
-   ${commit_header}
-   top: 0 !important;
-`
-const StyledNavbarRef = styled(Navbar)`
-   ${commit_header}
-   top: ${navbar_height}px !important;
-`
-
-
-
-// When comparing commits: one navbar for each
-const CommitsNavbars = () => {
-  const { project, project_data, selected, selected_views, new_commit, ref_commit, new_batch, ref_batch, references, compared } = useComparison();
-  const update = attribute => e => {
-    const value = (e?.target && e.target.value !== undefined) ? e.target.value : e;
-    // typing filters shouldn't add browser history entries
-    updateSelected({ [attribute]: value }, { replace: attribute.startsWith('filter') })
-  }
-  const show_ref_navbar = shows_reference_bar(selected_views)
-  const [new_side, ref_side] = compared
-  // the link to the page, as it pastes in chats: its name, the commit, the runs
-  const title_parts = useCommitTitleParts()
-  const link = { text: commit_title(title_parts), details: [title_parts.message, runs_summary(runs_status(title_parts.batch))].filter(Boolean).join(' · ') }
-  // e.g. the latest commit of the reference branch, compared to itself
-  const same_as_new = !!new_commit?.id && new_commit.id === ref_commit?.id
-    && (selected.new_project ?? project) === (selected.ref_project ?? project)
-    && new_batch?.label === ref_batch?.label
-    && (selected.filter_batch_new ?? '') === (selected.filter_batch_ref ?? '')
-  return <>
-    <StyledNavbarNew style={{ '--side-color': new_side.color.css }}>
-      <CommitNavbar
-        update={update}
-        loading={!new_commit?.is_loaded}
-        commit={new_commit}
-        batch={new_batch}
-        filter={selected.filter_batch_new}
-        project={project}
-        project_data={project_data}
-        selected={selected}
-        type="new"
-        side={new_side}
-        link={link}
-      />
-    </StyledNavbarNew>
-    {show_ref_navbar && <StyledNavbarRef className="qa-ref-bar" style={{ '--side-color': ref_side.color.css }}>
-      <CommitNavbar
-        update={update}
-        loading={!ref_commit?.is_loaded}
-        commit={ref_commit}
-        batch={ref_batch}
-        filter={selected.filter_batch_ref}
-        project={project}
-        project_data={project_data}
-        selected={selected}
-        type="ref"
-        same_as_new={same_as_new}
-        references={references}
-        side={ref_side}
-      />
-    </StyledNavbarRef>}
-    {show_ref_navbar && <ReferenceTabs/>}
-  </>
-}
+// When comparing commits: a row for each side (components/ComparisonHeader.jsx)
+const CommitsNavbars = () => <ComparisonHeader/>;
 
 
 // Lists of commits: pick the dates, filter, go to a branch or a commit
@@ -242,7 +150,7 @@ const CommitsListNavbar = () => {
           maxDate={today}
           allowSingleDayRange
           formatDate={date => date == null ? "" : date.toLocaleDateString()}
-          parseDate={str => new Date(str)}
+          parseDate={str => parse_local_date(str)}
           onChange={changeDates}
           shortcuts
         />
@@ -309,8 +217,9 @@ const CommitsListNavbar = () => {
 
 const AppNavbar = () => {
   const { selected } = useComparison();
-  // the Access page and the project's other Admin pages have nothing to search or filter. The Runs page has its own filters.
-  if (selected.route.is_access || selected.route.is_project_admin || selected.route.is_runs) return <StyledNavbar aria-hidden="true"/>;
+  // the Access page, the project's other Admin pages and the Inputs pages have nothing to search or filter here. The
+  // Runs page has its own filters.
+  if (selected.route.is_access || selected.route.is_project_admin || selected.route.is_inputs || selected.route.is_runs) return <StyledNavbar aria-hidden="true"/>;
   return selected.route.is_commit ? <CommitsNavbars/> : <CommitsListNavbar/>;
 }
 

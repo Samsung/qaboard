@@ -8,15 +8,22 @@ the site provides.
 | Key | Meaning |
 |---|---|
 | `name` | `group/repo`, the git host's path, lowercase. Subprojects in a monorepo: a `qaboard.yaml` per folder with `project.name: group/repo/sub` (https://samsung.github.io/qaboard/docs/monorepo-subprojects). |
+| `namespace` | For a `name` without namespace (`isp`): where to create it, e.g. your user name: the project is `alice/isp`. Default: `$QABOARD_NAMESPACE`, else none (https://samsung.github.io/qaboard/docs/project-init#the-project-on-the-server). |
 | `url` | The repository's URL. The server reads commit messages and avatars from it when it can (https://samsung.github.io/qaboard/docs/backend-admin/git-hosts). |
 | `entrypoint` | The Python file with `run()`, relative to the project's root. |
 | `reference_branch` | New commits are compared with this branch's latest results. Usually `main`/`master`/`develop`. |
 | `description`, `avatar_url` | Shown in the web app's project list. |
 
+## agent
+| Key | Meaning |
+|---|---|
+| `setup` | A command an agent (`qa agent run`, on the team's machine) runs in the project's folder before a commit's batches, e.g. `make`. Docs: https://samsung.github.io/qaboard/docs/backend-admin/agents |
+
 ## inputs
 | Key | Meaning |
 |---|---|
 | `database` | Where inputs are: `{linux: ..., windows: ...}` or one path. Relative to the project's root, or absolute. `{project}`, `{subproject}`, `$VARS` expand. Default `/`. |
+| `previews` | `false`: runs don't send a small preview of their input to servers that don't read its file (default `true`; image files, and the formats the site's thumbnail decoders read). |
 | `globs` | How to find inputs under a folder a batch lists: `'*.jpg'`, `labels.json`. A list is fine. |
 | `use_parent_folder` | `true`: the input is the folder that contains the matched file (a dataset slice, a recording). |
 | `batches` | The batch files, a path or a list (`qa/batches.yaml`). |
@@ -69,9 +76,10 @@ Where `qa batch` runs: `local: {concurrency: -1}` (all cores; use `1` when measu
 `celery`, `dask`. `default` names the one used without `--runner`. https://samsung.github.io/qaboard/docs/using-the-qa-cli#batch-runners
 
 ## storage
-`{linux: /mnt/qaboard, windows: '//server/share/qaboard'}`: the shared folder where `--share` and CI runs write, which
-the server reads at the same path. Templates like `{project}`, `{user}` are allowed. Local runs (no `--share`) write
-to `output/` in the project. https://samsung.github.io/qaboard/docs/storage/where-is-the-data
+`{linux: /mnt/qaboard, windows: '//server/share/qaboard'}`: the shared folder where runs write, which the server reads
+at the same path. Templates like `{project}`, `{user}` are allowed. Without `storage` (or with `storage: upload`, or
+`QA_STORAGE=upload`), runs write to `output/` in the project and send their files to the server. Local-only runs
+(`qa --offline`, no server, or a shared storage not mounted here) stay in `output/`. https://samsung.github.io/qaboard/docs/storage/where-is-the-data
 
 ## integrations
 Buttons in the web app that link somewhere or trigger a CI job: `[{text: Model registry, icon: cube, href: https://...}]`.

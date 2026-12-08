@@ -28,6 +28,8 @@ test.beforeEach(async ({ page }, testInfo) => {
   testInfo.errors_seen = [];
   page.on('console', msg => msg.type() === 'error' && testInfo.errors_seen.push(msg.text()));
   page.on('pageerror', error => testInfo.errors_seen.push(error.message));
+  // The icons the code names come with it (webapp/blueprintIcons.js): an icon that needs the loader shows late
+  page.on('request', request => /blueprint-icons-loader/.test(request.url()) && testInfo.errors_seen.push(`an icon loaded after the page showed: ${request.url()}`));
   await page.route('**/api/**', route => {
     const { pathname } = new URL(route.request().url());
     const key = Object.keys(api).sort((a, b) => b.length - a.length).find(k => pathname.startsWith(k));
@@ -44,8 +46,9 @@ test.afterEach(async ({}, testInfo) => {
 const pages = [
   { name: 'projects list', path: '/', text: 'projects' },
   { name: 'commits list', path: `/${project}/commits`, text: 'Hello world' },
-  { name: 'commit results', path: `/${project}/commit/abc123`, text: 'Summary' },
-  { name: 'history dashboard', path: `/${project}/history/master`, text: 'Performance over time' },
+  { name: 'commit results', path: `/${project}/commit/abc123`, text: 'No results for this commit yet' },
+  { name: 'trends', path: `/${project}/trends/master`, text: 'Performance over time' },
+  { name: 'trends, by its old name', path: `/${project}/history/master`, text: 'Performance over time' },
 ];
 
 for (const { name, path, text } of pages) {
@@ -210,40 +213,47 @@ test('switch to a branch seen in a previous session', async ({ page }) => {
   await expect(page.getByRole('heading', { name: /crashed/ })).toHaveCount(0);
 });
 
-// The History page has the project's navigation too, and the sidebar navigates without reloading the app
-test('history page navigation', async ({ page }) => {
+// The Trends page has the project's navigation too, and the sidebar navigates without reloading the app
+test('trends page navigation', async ({ page }) => {
   // the "What's new" dialog would cover the sidebar
   await page.addInitScript(() => localStorage.setItem('qaboard.release-notes.last-seen', '9999-12-31'));
   await page.goto(`/${project}/commits/master`);
   await expect(page.getByText('Hello world').first()).toBeVisible();
   await page.evaluate(() => { window.not_reloaded = true; });
-  await page.getByRole('menuitem', { name: 'History', exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/${project}/history/master`));
+  const nav = page.getByRole('navigation', { name: 'Navigation' });
+  await nav.getByRole('link', { name: 'Trends', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/${project}/trends/master`));
   await expect(page.getByText('Performance over time')).toBeVisible();
-  // a link to the git host, with a submenu of other links
-  await expect(page.getByRole('menuitem', { name: 'Code' }).locator('a').first()).toHaveAttribute('target', '_blank');
-  await expect(page.getByRole('menuitem', { name: 'Milestones' })).toBeVisible();
+  // a link to the git host, and a caret that shows other links
+  await expect(nav.getByRole('link', { name: 'Code' })).toHaveAttribute('target', '_blank');
+  await expect(nav.getByRole('button', { name: 'More links to the code' })).toHaveAttribute('aria-expanded', 'false');
+  await expect(nav.getByRole('button', { name: 'Milestones' })).toBeVisible();
   // back to the branch's commits
-  await page.getByRole('menuitem', { name: 'master', exact: true }).click();
+  await nav.getByRole('link', { name: 'master', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/${project}/commits/master`));
   await expect(page.getByText('Hello world').first()).toBeVisible();
   expect(await page.evaluate(() => window.not_reloaded)).toBe(true);
   await page.waitForLoadState('networkidle');
 });
 
-// The sidebar's submenus open next to it, in view: not off-screen on its left, nor cut off by it
-test('sidebar submenus open in view', async ({ page }) => {
+// The sidebar's entries with pages show them next to it on click, in view: not off-screen on its left, nor cut off by
+// it. They're disclosure buttons: plain links in a list, that the keyboard reaches next
+test('sidebar panels open in view', async ({ page }) => {
   // the "What's new" dialog would cover the page
   await page.addInitScript(() => localStorage.setItem('qaboard.release-notes.last-seen', '9999-12-31'));
-  // a small laptop's window: the sidebar scrolls
-  await page.setViewportSize({ width: 1024, height: 640 });
+  // a small laptop's window: the sidebar scrolls (narrower, it starts collapsed: see below)
+  await page.setViewportSize({ width: 1280, height: 640 });
   await page.goto(`/${project}/commit/abc123`);
   const nav = page.getByRole('navigation', { name: 'Navigation' });
   const viewport = page.viewportSize();
-  const expect_submenu_in_view = async (item, link_name) => {
-    await item.hover();
-    const submenu = page.getByRole('menu').filter({ has: page.getByRole('menuitem', { name: link_name }) });
+  const expect_submenu_in_view = async (button, link_name) => {
+    await expect(button).toHaveAttribute('aria-expanded', 'false');
+    await button.click();
+    await expect(button).toHaveAttribute('aria-expanded', 'true');
+    const submenu = nav.locator('.qa-nav-panel').filter({ has: page.getByRole('link', { name: link_name }) });
     await expect(submenu).toBeVisible();
+    // the entry, with its link and caret
+    const item = button.locator('xpath=ancestor::li[1]');
     const item_box = await item.boundingBox();
     const box = await submenu.boundingBox();
     expect(box.x).toBeGreaterThanOrEqual(item_box.x + item_box.width - 1);
@@ -251,7 +261,7 @@ test('sidebar submenus open in view', async ({ page }) => {
     expect(box.y).toBeGreaterThanOrEqual(0);
     expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
     // toBeVisible ignores what the sidebar clips: each link must be what's under the mouse
-    for (const link of await submenu.getByRole('menuitem').all()) {
+    for (const link of await submenu.getByRole('link').all()) {
       await expect(link).toBeVisible();
       const hit = await link.evaluate(el => {
         const { x, y, width, height } = el.getBoundingClientRect();
@@ -259,21 +269,51 @@ test('sidebar submenus open in view', async ({ page }) => {
       });
       expect(hit, `"${await link.textContent()}" can be seen and clicked`).toBe(true);
     }
-    // and closes soon once the mouse leaves
-    await page.mouse.move(viewport.width - 10, viewport.height / 2);
-    await expect(submenu).toBeHidden({ timeout: 1000 });
+    // the keyboard goes from the button into the panel, Escape goes back and closes it
+    await button.focus();
+    await page.keyboard.press('Tab');
+    await expect(submenu.locator(':focus')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(submenu).toBeHidden();
+    await expect(button).toBeFocused();
+    await expect(button).toHaveAttribute('aria-expanded', 'false');
+    // Enter and Space open it too, a click outside closes it
+    await page.keyboard.press('Enter');
+    await expect(submenu).toBeVisible();
+    await page.mouse.click(viewport.width - 10, viewport.height / 2);
+    await expect(submenu).toBeHidden();
+    await button.focus();
+    await page.keyboard.press(' ');
+    await expect(submenu).toBeVisible();
+    await page.keyboard.press(' ');
+    await expect(submenu).toBeHidden();
   };
   // links to the commit on the git host
-  await expect_submenu_in_view(nav.getByRole('menuitem', { name: 'Code' }), 'Repository');
-  await expect_submenu_in_view(nav.getByRole('menuitem', { name: 'Integrations' }), /learn how to link/);
+  await expect_submenu_in_view(nav.getByRole('button', { name: 'More links to the code' }), 'Repository');
+  await expect_submenu_in_view(nav.getByRole('button', { name: 'Integrations' }), /learn how to link/);
   // collapsed to icons, the items keep their names
-  await nav.getByRole('menuitem', { name: 'Collapse the sidebar' }).click();
-  await expect(nav.getByRole('menuitem', { name: 'Expand the sidebar' })).toBeVisible();
-  for (const name of ['Summary', 'Visualizations', 'Artifacts & Configs', 'Integrations', 'Tuning Analysis'])
-    await expect(nav.getByRole('menuitem', { name, exact: true })).toBeVisible();
-  expect(await nav.ariaSnapshot()).not.toMatch(/- menuitem:?\s*$/m);
-  await expect_submenu_in_view(nav.getByRole('menuitem', { name: 'Code', exact: true }), 'Repository');
+  await nav.getByRole('button', { name: 'Collapse the sidebar' }).click();
+  await expect(nav.getByRole('button', { name: 'Expand the sidebar' })).toBeVisible();
+  for (const name of ['Visualizations', 'Artifacts & Configs', 'Tuning Analysis'])
+    await expect(nav.getByRole('link', { name, exact: true })).toBeVisible();
+  // the entries with pages: their icon shows them
+  for (const name of ['Metrics', 'Integrations', 'Code'])
+    await expect(nav.getByRole('button', { name, exact: true })).toBeVisible();
+  expect(await nav.ariaSnapshot()).not.toMatch(/- (link|button):?\s*$/m);
+  await expect_submenu_in_view(nav.getByRole('button', { name: 'Code', exact: true }), 'Repository');
   await page.waitForLoadState('networkidle');
+});
+
+// On narrow windows the sidebar is collapsed from the first paint, before the app runs (index.html): pages don't jump
+test('the sidebar starts collapsed on narrow windows, before the app runs', async ({ page }) => {
+  // the app's code doesn't run: only index.html's
+  await page.route(/\.js(\?|$)/, route => route.fulfill({ contentType: 'text/javascript', body: '' }));
+  for (const [width, page_leaves] of [[1000, '48px'], [1280, '']]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`/${project}/commits`);
+    const sider_width = await page.evaluate(() => document.documentElement.style.getPropertyValue('--qa-sider-width'));
+    expect(sider_width, `${width}px`).toBe(page_leaves);
+  }
 });
 
 // Committers' avatars often can't be found or loaded
@@ -305,6 +345,33 @@ test('compact commit list', async ({ page }) => {
   await row.getByRole('link', { name: 'master' }).click();
   await expect(page).toHaveURL(new RegExp(`/${project}/commits/master`));
   await expect(page.getByText('Hello world').first()).toBeVisible();
+  await page.waitForLoadState('networkidle');
+});
+
+// A commit with all the results' tags at once: they wrap in their column, and never cover the date
+test('compact commit rows with many results tags', async ({ page }) => {
+  const batch = (label, counts) => ({ label, valid_outputs: 0, pending_outputs: 0, running_outputs: 0, failed_outputs: 0, aggregated_metrics: {}, ...counts });
+  const busy = { ...commit, branch: 'feature/a-rather-long-branch-name', committer_name: 'Alice Longname-Smith', batches: {
+    default: batch('default', { valid_outputs: 120, pending_outputs: 30, running_outputs: 12, failed_outputs: 7 }),
+    nightly: batch('nightly', { valid_outputs: 4 }),
+    tuning: batch('tuning', { valid_outputs: 2 }),
+  } };
+  // the "What's new" dialog would cover the page
+  await page.addInitScript(() => localStorage.setItem('qaboard.release-notes.last-seen', '9999-12-31'));
+  await page.route('**/api/v1/commits**', route => route.fulfill({ json: [busy] }));
+  for (const width of [1400, 1250, 1150, 1100, 1050, 950, 800, 700]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`/${project}/commits`);
+    await page.getByRole('radio', { name: 'Compact' }).click();
+    const row = page.getByRole('listitem').filter({ hasText: 'Hello world' });
+    await expect(row.getByText('7 failed', { exact: true })).toBeVisible();
+    const date = row.locator('.compact-date');
+    const right_of_date = (await date.isVisible()) ? (await date.boundingBox()).x + (await date.boundingBox()).width : 0;
+    for (const text of ['18 pending', '12 running', '7 failed', '+2 batches', '120 runs']) {
+      const box = await row.getByText(text, { exact: true }).boundingBox();
+      expect(box.x, `"${text}" at ${width}px`).toBeGreaterThanOrEqual(right_of_date);
+    }
+  }
   await page.waitForLoadState('networkidle');
 });
 
@@ -371,8 +438,9 @@ test.describe('user management pages', () => {
   test('admin: users', async ({ page }) => {
     await page.goto('/admin');
     await expect(page.getByText('Anyone can save runs')).toBeVisible();
-    await page.getByRole('tab', { name: 'Users' }).click();
+    await page.getByRole('navigation', { name: 'Admin' }).getByRole('link', { name: 'Users' }).click();
     await expect(page).toHaveURL(/\/admin\/users$/);
+    await expect(page.getByRole('navigation', { name: 'Admin' }).getByRole('link', { name: 'Users' })).toHaveAttribute('aria-current', 'page');
     await expect(page.getByRole('link', { name: 'Alice' })).toBeVisible();
     await page.waitForLoadState('networkidle');
   });
@@ -381,7 +449,7 @@ test.describe('user management pages', () => {
     await page.goto(`/${project}/access`);
     await expect(page.getByRole('table', { name: 'Members' }).getByText('camera-team')).toBeVisible();
     // Access is one of the project's Admin pages: the sidebar highlights Admin, the page's tabs say which one
-    await expect(page.getByRole('navigation', { name: 'Navigation' }).getByRole('menuitem', { name: /^Admin/ }).locator('a')).toHaveClass(/active/);
+    await expect(page.getByRole('navigation', { name: 'Navigation' }).getByRole('link', { name: /^Admin/ })).toHaveClass(/active/);
     await expect(page.getByRole('navigation', { name: 'Project admin' }).getByRole('link', { name: 'Access' })).toHaveAttribute('aria-current', 'page');
     await expect(page.getByText('I run the benchmarks.')).toBeVisible();
     await page.getByRole('button', { name: 'Add member' }).click();
@@ -392,9 +460,10 @@ test.describe('user management pages', () => {
 
   test('project quality gate', async ({ page }) => {
     await page.goto(`/${project}/access`);
-    // from the sidebar's Admin menu
-    await page.getByRole('navigation', { name: 'Navigation' }).getByRole('menuitem', { name: /^Admin/ }).hover();
-    await page.getByRole('menuitem', { name: 'Quality gate' }).click();
+    // from the sidebar's Admin pages
+    const nav = page.getByRole('navigation', { name: 'Navigation' });
+    await nav.getByRole('button', { name: 'Admin pages' }).click();
+    await nav.getByRole('link', { name: 'Quality gate' }).click();
     await expect(page).toHaveURL(new RegExp(`/${project}/admin/gate$`));
     await expect(page.getByRole('navigation', { name: 'Project admin' }).getByRole('link', { name: 'Quality gate' })).toHaveAttribute('aria-current', 'page');
     await expect(page.getByRole('table', { name: 'Rules in qaboard.yaml' }).getByText('median may get worse by at most')).toBeVisible();
@@ -410,7 +479,7 @@ test.describe('user management pages', () => {
   test('admin: groups and roles on all projects', async ({ page }) => {
     await page.goto('/admin/groups');
     await expect(page.getByRole('link', { name: 'camera-team' })).toBeVisible();
-    await page.getByRole('tab', { name: 'Overview' }).click();
+    await page.getByRole('navigation', { name: 'Admin' }).getByRole('link', { name: 'Overview' }).click();
     await expect(page.getByRole('table', { name: 'Roles on all projects' }).getByText('qa')).toBeVisible();
     await page.waitForLoadState('networkidle');
   });
@@ -439,7 +508,7 @@ test.describe('user management pages', () => {
         { id: 'sso', type: 'oidc', kind: 'redirect', name: 'Company SSO', recommended: true, start_url: '/api/v1/auth/oidc/sso/start?next=%2Fsettings' },
         { id: 'local', type: 'local', kind: 'password', name: 'QA-Board account', recommended: false, start_url: null },
       ],
-      password_form: true, local_signup: false, auto_redirect: false,
+      password_form: true, local_signup: false, auto_redirect: false, password_reset: 'email', min_password_length: 8,
     } }));
     await page.goto('/settings');
     await expect(page).toHaveURL(/\/login\?next=%2Fsettings$/);
@@ -448,5 +517,8 @@ test.describe('user management pages', () => {
     await expect(form.getByRole('textbox', { name: 'User name' })).toBeVisible();
     await expect(form.getByLabel('Password', { exact: true })).toBeVisible();
     await expect(form.getByRole('button', { name: 'Sign in' })).toBeVisible();
+    // local accounts that forgot their password get a link by email
+    await page.getByRole('button', { name: 'Forgot your password?' }).click();
+    await expect(page.getByRole('form', { name: 'Reset your password' }).getByLabel('User name or email')).toBeVisible();
   });
 });

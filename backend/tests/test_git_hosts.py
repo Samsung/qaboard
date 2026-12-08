@@ -3,7 +3,7 @@ Tests for backend/git_hosts: configuration, webhooks normalization, avatars, CI 
 Security properties (tokens and webhook secrets) are tested in test_security.py
 """
 import json
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -567,6 +567,8 @@ def test_gitlab_jobs(integrations, dummy_app, monkeypatch):
 def test_jenkins_build_urls_use_the_configured_host(integrations, dummy_app, monkeypatch):
   # Jenkins answers with its configured root URL, here a FQDN, while JENKINS_AUTH and build_url use a short name
   monkeypatch.setattr(integrations, "jenkins_credentials", lambda: {"jenkins": {"user": "u", "token": "t", "crumb": "c"}})
+  # a project's job: credentials go to this port too
+  monkeypatch.setattr(integrations, "_declared_jenkins_jobs", {"at": float("inf"), "build_urls": {"http://jenkins:8080/job/${project.name}"}})
   queue = response(json_data={"url": "queue/item/7/", "executable": {"url": "http://jenkins.example.com:8080/job/x/12/"}})
   trigger = response(status_code=201)
   trigger.headers = {"location": "http://jenkins.example.com:8080/queue/item/7/"}
@@ -725,3 +727,126 @@ def test_jenkins_build_trigger_access(integrations, dummy_app, monkeypatch):
   assert status == 403 and response.get_json()["reason"] == "missing_scope"
   response, status = trigger({"build_url": "http://jenkins/job/x", "project": "group/repo"}, actor(projects=["group/jenkins"]))
   assert status == 403 and response.get_json()["reason"] == "token_project"
+
+
+def test_jenkins_build_trigger_only_sends_credentials_to_jenkins(integrations, dummy_app, monkeypatch):
+  """Signed-in users can start any job of the Jenkins servers, but not send the credentials to other services of their hosts"""
+  from types import SimpleNamespace
+  monkeypatch.setattr(integrations, "jenkins_credentials", lambda: {"jenkins": {"user": "u", "token": "t", "crumb": "c"}})
+  monkeypatch.setattr(integrations, "_declared_jenkins_jobs", {"at": float("inf"), "build_urls": {"https://jenkins:8443/job/${project.name}"}})
+  monkeypatch.setattr(integrations.time, "sleep", lambda seconds: None)
+  trigger = response(status_code=201)
+  trigger.headers = {"location": "http://jenkins/queue/item/7/"}
+  requests = MagicMock()
+  requests.post.return_value = trigger
+  requests.get.return_value = response(json_data={"url": "queue/item/7/", "executable": {"url": "http://jenkins/job/x/12/"}})
+  monkeypatch.setattr(integrations, "requests", requests)
+  def start(build_url, **data):
+    requests.post.reset_mock()
+    with dummy_app.test_request_context("/api/v1/jenkins/build/trigger/", method="POST"):
+      result = integrations.trigger_jenkins_build({"build_url": build_url, **data})
+    status = result[1] if isinstance(result, tuple) else 200
+    assert requests.post.called == (status == 200)
+    return status
+
+  # the default ports of http(s), and the scheme and port of the projects' jobs (templated job names keep working)
+  assert start("http://jenkins/job/anything") == 200
+  assert start("https://jenkins/job/anything") == 200
+  assert start("https://jenkins:8443/job/camera") == 200
+  # not other ports or schemes, nor URLs with credentials
+  for build_url in ["http://jenkins:8443/job/x", "https://jenkins:6379/job/x", "http://jenkins:22/job/x",
+                    "ftp://jenkins/job/x", "http://user:pass@jenkins/job/x", "file://jenkins/etc/passwd"]:
+    assert start(build_url) == 403, build_url
+  assert start(["http://jenkins/job/x"]) == 400
+  # the jobs of the project's qaboard.yaml, e.g. with a templated port
+  integrations.Project.projects["group/ports"] = SimpleNamespace(id="group/ports", data={"qatools_config": {"runners": {"jenkins": {"build_url": "http://jenkins:${port}/job/x"}}}})
+  assert start("http://jenkins:8080/job/x", project="group/ports") == 200
+  assert start("http://jenkins:8080/job/x") == 403
+  # recreate_artifacts' jobs come from the project's qaboard.yaml
+  with dummy_app.test_request_context("/"):
+    result = integrations.trigger_jenkins_build({"build_url": "http://jenkins:8080/job/x"}, declared=True)
+  assert not isinstance(result, tuple)
+  with dummy_app.test_request_context("/"):
+    assert integrations.trigger_jenkins_build({"build_url": "ftp://jenkins/job/x"}, declared=True)[1] == 403
+
+
+def test_jenkins_build_trigger_only_starts_jobs(integrations, dummy_app, monkeypatch):
+  """The credentials go to the job's /buildWithParameters: not to other Jenkins endpoints, e.g. its script console"""
+  from types import SimpleNamespace
+  monkeypatch.setattr(integrations, "jenkins_credentials", lambda: {"jenkins": {"user": "u", "token": "t", "crumb": "c"}})
+  monkeypatch.setattr(integrations, "_declared_jenkins_jobs", {"at": float("inf"), "build_urls": {"https://jenkins/ci/job/${project.name}", "https://jenkins/${x}/job/y"}})
+  monkeypatch.setattr(integrations.time, "sleep", lambda seconds: None)
+  trigger = response(status_code=201)
+  trigger.headers = {"location": "http://jenkins/queue/item/7/"}
+  requests = MagicMock()
+  requests.post.return_value = trigger
+  requests.get.return_value = response(json_data={"url": "queue/item/7/", "executable": {"url": "http://jenkins/job/x/12/"}})
+  monkeypatch.setattr(integrations, "requests", requests)
+  def start(build_url, **data):
+    requests.post.reset_mock()
+    with dummy_app.test_request_context("/api/v1/jenkins/build/trigger/", method="POST"):
+      result = integrations.trigger_jenkins_build({"build_url": build_url, **data})
+    status = result[1] if isinstance(result, tuple) else 200
+    assert requests.post.called == (status == 200)
+    return status
+
+  for build_url in ["http://jenkins/job/x", "http://jenkins/job/x/", "http://jenkins/job/team/job/WindowsExecutor",
+                    "http://jenkins/view/All/job/x", "http://jenkins/job/my%20job",
+                    # under a context path that the projects' jobs use
+                    "https://jenkins/ci/job/camera"]:
+    assert start(build_url) == 200, build_url
+  assert requests.post.call_args.args[0] == "https://jenkins/ci/job/camera/buildWithParameters"
+  for build_url in ["http://jenkins/scriptText?script=println(1)//", "http://jenkins/job/x?delay=0", "http://jenkins/job/x#y",
+                    "http://jenkins/job/x;y", "http://jenkins/job/x/../../scriptText", "http://jenkins/job/x/%2e%2e/%2E%2E/script",
+                    "http://jenkins/job/a%2f..%2f..%2fscript", "http://jenkins/scriptText", "http://jenkins/", "http://jenkins",
+                    "http://jenkins/job/", "http://jenkins/job/x/doDelete/y",
+                    # a context path no project's job uses (templated ones don't count)
+                    "http://jenkins/scriptText/job/x", "http://jenkins/manage/job/x", "http://jenkins/${x}/job/y"]:
+    assert start(build_url) == 403, build_url
+  # the project's own jobs give their context path
+  integrations.Project.projects["group/context"] = SimpleNamespace(id="group/context", data={"qatools_config": {"runners": {"jenkins": {"build_url": "http://jenkins/jenkins/job/x"}}}})
+  assert start("http://jenkins/jenkins/job/x", project="group/context") == 200
+  assert start("http://jenkins/jenkins/job/x") == 403
+
+
+def test_jenkins_build_trigger_errors_dont_show_the_token(integrations, dummy_app, monkeypatch, capsys):
+  """requests' errors have the URL with its query string: the job's token, maybe the server's JENKINS_BUILD_TOKEN"""
+  import requests as real_requests
+  monkeypatch.setattr(integrations, "jenkins_credentials", lambda: {"jenkins": {"user": "u", "token": "t", "crumb": "c"}})
+  monkeypatch.setattr(integrations, "jenkins_build_token", lambda: "SERVER-SECRET")
+  requests = MagicMock()
+  requests.post.side_effect = real_requests.exceptions.ConnectionError(
+    "HTTPConnectionPool(host='jenkins', port=80): Max retries exceeded with url: /job/x/buildWithParameters?cause=Triggered&token=SERVER-SECRET")
+  monkeypatch.setattr(integrations, "requests", requests)
+  with dummy_app.test_request_context("/api/v1/jenkins/build/trigger/", method="POST"):
+    result, status = integrations.trigger_jenkins_build({"build_url": "http://jenkins/job/x"}, declared=True)
+    body = result.get_json()
+  assert requests.post.call_args.kwargs["params"]["token"] == "SERVER-SECRET"
+  assert status == 500 and body["error"] == "ERROR: When triggering job: could not reach jenkins (ConnectionError)"
+  assert "SERVER-SECRET" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("handler, action, params", [
+  ("gitlab_play_manual_job", "ci_jobs", {"project": "group/gitlab-repo", "commit_id": "abc", "job_name": "build"}),
+  ("github_workflow_dispatch", "ci_jobs", {"project": "org/repo", "workflow": "ci.yml", "ref": "main"}),
+  ("jenkins_build_trigger", "ci_jobs", {"build_url": "http://jenkins/job/x/"}),
+  ("proxy_webook", "webhooks", {"url": "https://api.github.com/x"}),
+])
+def test_actions_the_admins_turned_off_are_refused(integrations, dummy_app, handler, action, params):
+  """Before anything is read or sent (backend/server_actions.py)"""
+  integrations.requests = MagicMock()
+  off = lambda key: False if key == f"actions.{action}" else True  # noqa: E731
+  with patch("backend.settings.setting", side_effect=off):
+    result, status = call(integrations, dummy_app, handler, params)
+  assert status == 403
+  assert result.get_json()["reason"] == "server_action_disabled" and result.get_json()["action"] == action
+  assert "administrators turned it off" in result.get_json()["error"]
+  assert not integrations.requests.mock_calls and not integrations.audit.called
+
+
+def test_jenkins_builds_for_recreate_artifacts_follow_the_setting(integrations, dummy_app):
+  """trigger_jenkins_build is also called without the endpoint (recreate_artifacts.py)"""
+  from backend.server_actions import ServerActionDisabled
+  with dummy_app.test_request_context("/"), patch("backend.settings.setting", side_effect=lambda key: key != "actions.ci_jobs"):
+    with pytest.raises(ServerActionDisabled):
+      integrations.trigger_jenkins_build({"build_url": "http://jenkins/job/x/"}, declared=True)

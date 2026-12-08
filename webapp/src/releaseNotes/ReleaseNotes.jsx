@@ -13,10 +13,10 @@ import {
   DrawerSize,
   Icon,
   InputGroup,
-  NonIdealState,
   Tag,
   Tooltip,
 } from "@blueprintjs/core";
+import { Icons, IconSize } from "@blueprintjs/icons";
 
 import {
   AUDIENCES,
@@ -33,6 +33,7 @@ import {
 } from "./logic";
 import { track } from "../analytics";
 import { useSiteConfig } from "../hooks";
+import { NonIdealState } from "../components/states";
 
 
 const ReleaseNotesContext = createContext({
@@ -75,6 +76,11 @@ export const ReleaseNotesProvider = ({ children, load = loadNotes, popupDelay = 
       setNotes(notes);
       setNewSlugs(new Set(unseenNotes(notes, lastSeen).map(n => n.slug)));
       setPopup(to_popup);
+      // The newest notes' icons come with them (webapp/releaseNotes.js); others in the popup, if a build is old, load
+      // during its delay
+      const icons = to_popup.flatMap(note => note.highlights.map(highlight => highlight.icon || "star"))
+        .filter(icon => !Icons.getPaths(icon, IconSize.STANDARD));
+      if (autoPopup && icons.length) Icons.load(icons, IconSize.STANDARD).catch(() => {});
       if (autoPopup && to_popup.length > 0 && window.location.hash !== HASH)
         timer = setTimeout(() => {
           // another tab may have shown the notes in the meantime

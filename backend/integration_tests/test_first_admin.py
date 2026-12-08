@@ -62,6 +62,27 @@ def test_setup_creates_the_first_admin_and_signs_in(setup_on, client):
   assert event.target_label == 'admin' and PASSWORD not in str((event.meta, event.changes))
 
 
+@pytest.mark.parametrize('defaults', [None, 'recommended', 'open'])
+def test_setup_saves_the_recommended_access_defaults(setup_on, client, defaults):
+  """By default, or when asked: projects created by namespace members, internal, signed-in users viewers"""
+  from backend import settings
+  from backend.first_admin import RECOMMENDED_SETTINGS, NEW_SERVER_SETTINGS
+  response = setup(client, **({"defaults": defaults} if defaults else {}))
+  assert response.status_code == 201, response.get_json()
+  settings.invalidate_cache()
+  saved = {key: settings.source(key) for key in RECOMMENDED_SETTINGS}
+  # whatever the defaults: certificates are checked, data folders need QABOARD_DATA_ROOTS
+  assert {key: settings.setting(key) for key in NEW_SERVER_SETTINGS} == NEW_SERVER_SETTINGS
+  if defaults == 'open':
+    assert set(saved.values()) == {'default'}
+    assert settings.setting('projects.create') == 'anywhere'
+    assert len(events('setting.update')) == len(NEW_SERVER_SETTINGS)
+  else:
+    assert set(saved.values()) == {'database'}
+    assert {key: settings.setting(key) for key in RECOMMENDED_SETTINGS} == RECOMMENDED_SETTINGS
+    assert len(events('setting.update')) == len(RECOMMENDED_SETTINGS) + len(NEW_SERVER_SETTINGS)
+
+
 def test_setup_needs_the_token(setup_on, client):
   response = client.post('/api/v1/setup', json={"token": "nope", "user_name": "eve", "password": PASSWORD})
   assert response.status_code == 403 and response.get_json()["reason"] == "invalid_setup_token"
@@ -97,10 +118,10 @@ def test_setup_validates(setup_on, client, body, field):
 
 def test_signup_waits_for_the_setup(setup_on, make_client):
   """Else whoever reaches a new server first would get its first account"""
-  response = make_client().post('/api/v1/user/signup/', data={"user_name": "eve", "password": "pw"})
+  response = make_client().post('/api/v1/user/signup/', data={"user_name": "eve", "password": "pw-secret"})
   assert response.status_code == 403 and response.get_json()["reason"] == "setup_required"
   setup(make_client())
-  assert make_client().post('/api/v1/user/signup/', data={"user_name": "eve", "password": "pw"}).status_code == 200
+  assert make_client().post('/api/v1/user/signup/', data={"user_name": "eve", "password": "pw-secret"}).status_code == 200
 
 
 def test_setup_works_when_sign_in_is_required(setup_on, monkeypatch, client):
@@ -139,7 +160,11 @@ def test_first_start_logs_the_token(setup_on, capsys, monkeypatch):
   import backend.first_admin as first_admin
   monkeypatch.setattr(first_admin, '_started', False)
   first_admin.first_start()
-  assert token() in capsys.readouterr().out
+  out = capsys.readouterr().out
+  assert token() in out
+  # new servers hear that the maintainers can help
+  from backend.maintainers import MAINTAINERS_EMAIL
+  assert MAINTAINERS_EMAIL in out
 
 
 # ---------------------------------------------------------------------------
@@ -158,6 +183,24 @@ def test_env_admin_is_created_once(monkeypatch, make_client):
   login(make_client(), 'admin', PASSWORD)
   [event] = events('user.create')
   assert event.actor_kind == 'system' and event.actor_label == 'QABOARD_ADMIN_PASSWORD'
+  # a new server: it gets the new servers' settings
+  from backend import settings
+  from backend.first_admin import NEW_SERVER_SETTINGS
+  settings.invalidate_cache()
+  assert {key: settings.setting(key) for key in NEW_SERVER_SETTINGS} == NEW_SERVER_SETTINGS
+  assert all(e.actor_label == 'QABOARD_ADMIN_PASSWORD' for e in events('setting.update'))
+
+
+def test_env_admin_of_an_existing_server_changes_no_setting(monkeypatch, make_user):
+  """A server with users but no admin yet (e.g. LDAP accounts) isn't new: its behaviour doesn't change"""
+  make_user('alice')
+  monkeypatch.setenv('QABOARD_ADMIN_PASSWORD', PASSWORD)
+  from backend.first_admin import create_env_admin, NEW_SERVER_SETTINGS
+  assert "Created the admin admin" in create_env_admin()
+  from backend import settings
+  settings.invalidate_cache()
+  assert {settings.source(key) for key in NEW_SERVER_SETTINGS} == {'default'}
+  assert not events('setting.update')
 
 
 def test_env_admin_user_name_and_file(monkeypatch, tmp_path, make_client):

@@ -5,13 +5,15 @@
 import { history } from "../router";
 import { parse_query, path_segment, stringify_query } from "../selection";
 import { default_options } from "../viewers/series/series";
+import { parse_ref } from "../publicIds";
 
 // The time windows offered, in days. Any number in the URL works.
 export const WINDOWS = [1, 7, 30, 90, 365];
 export const DEFAULT_DAYS = 30;
 export const STATUSES = ['running', 'pending', 'failed', 'finished'];
 
-const ids = value => String(value ?? '').split(',').map(Number).filter(id => Number.isInteger(id) && id > 0);
+// runs, by their public id (or integer id, on servers and rows from before them): what src/runs/api.js calls `id`
+const ids = value => String(value ?? '').split(',').map(s => parse_ref(s.trim())).filter(id => id !== null);
 const list = value => String(value ?? '').split(',').map(s => s.trim()).filter(Boolean);
 const text = value => typeof value === 'string' ? value : '';
 

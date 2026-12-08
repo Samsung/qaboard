@@ -1,0 +1,103 @@
+---
+id: storage-quotas
+title: Storage quotas
+sidebar_label: Storage quotas
+description: "See how much you and your project can store in QA-Board, what to do when a quota is full, ask for more, and, as a project's owner, share the project's storage among its people."
+---
+
+A storage quota is a limit on what your runs keep in QA-Board. This page shows where to see yours, what happens when one
+is full, how to ask for more, and how a project's owners set their people's limits. Servers without quotas show none:
+administrators [set them up](/docs/backend-admin/storage-quotas).
+
+## See your quotas
+Open [**Storage usage**](/docs/user-guide/storage-usage) → **Quotas**. Each limit that applies to you has a bar: what
+is used, of how much.
+
+| Limit | Counts | Who sets it |
+|---|---|---|
+| **You**, in a project | your runs in that project | the project's owners |
+| **You, all projects together** | all your runs | QA-Board's administrators |
+| **Everyone in the project** | the runs of everyone in the project | administrators |
+| **The projects of a group, together** | all the projects under a prefix like `team-a/` | administrators |
+
+A limit turns orange when it is nearly full (80% unless your administrators chose otherwise), red when it is full.
+Storage usage also shows a notice at the top when one of your limits is nearly full.
+
+What counts is the size of your runs' files, and what runs you deleted left behind. Runs count for the account that
+sent them: the one whose token `qa` used.
+
+## When a quota is full
+On servers that only report quotas (the page says so), nothing happens yet: it is the time to make room. On the
+others, QA-Board refuses the files of new runs until there is room. Your run keeps going and its metrics are saved, but its
+files aren't: `qa` says so, with what is full and by how much, for example:
+
+```
+QA-Board doesn't have all the files of the run:
+- the server doesn't take the run's files: ... alice can store 50 GB in team-a/camera (QA-Board's storage) and uses 49.2 GB: no room for 1.3 GB more.
+```
+
+Nothing is deleted for you. Two ways out:
+
+1. **Free space**: in **Storage usage**, open the project, check the batches you don't need and
+   [delete their files](/docs/user-guide/storage-usage#delete-runs-files). The room is yours within a minute.
+2. **Ask for more**, below.
+
+## Ask for more
+In **Storage usage → Quotas**, click **Ask for more** next to the limit, say how much you need and why.
+
+- For **your limit in a project**, its owners decide.
+- For **your limit over all projects**, administrators decide.
+- For **the project's limit**, only its owners can ask, and administrators decide.
+
+They get an email, and you get one with their answer, if your server sends emails. They can give you what you asked
+or another size. Your requests and their answers stay listed under **Your requests**; you can cancel one that is
+still pending.
+
+## For a project's owners
+Open the project's **Admin → Storage**. The **Quotas** section shows how full the project is, what each person uses,
+and the requests waiting for you.
+
+- **Answer a request**: under **Your people ask for more**, change the size if you want, add a word, and
+  **Approve** or **Deny**.
+- **Change someone's limit**: click **Change** on their row. To go back to the default, open it again and click
+  **Back to the default**. For someone who hasn't stored anything yet, type their user name under the table.
+- **Change the default** of everyone in the project who has no limit of their own: **Change the default**.
+- **Need more for the project itself?** What the project can store in QA-Board's storage is set by administrators:
+  click **Ask for more** on the project's card.
+
+You can give a person more than the server's default. The project's own limit still holds: your people's limits can
+add up to more than it, and then the project fills first.
+
+Every change is in the project's [audit log](/docs/user-guide/project-audit-log).
+
+## New runs per month {/* #new-runs-per-month */}
+Some servers also limit how many new runs each person creates per month, all projects together. Then **Storage usage
+→ Quotas** shows **New runs this month**: how many you created, of how many, and when the count starts again (the 1st
+of the month, UTC). Runs count for the account that sends them: yours, and the service accounts you created for your
+projects. Runs done again aren't new, and deleting runs gives none back.
+
+When you pass 80% and 90% of it, `qa` says so. Once it is reached, QA-Board refuses your new runs until the next month:
+`qa` and `start_run()` say so once and go on (the run's files stay in its folder), and starting a batch from the web
+app is refused. Runs that exist are still updated. To get more, ask QA-Board's administrators: they can set
+[another limit for you](/docs/backend-admin/user-management#limits-per-person).
+
+<details>
+<summary>If the project connected its own bucket</summary>
+
+Files in [a bucket the project connected](/docs/storage/buckets) are yours to limit: they don't count in what
+administrators give the project. The **Quotas** section then shows two places, **QA-Board's storage** and **The
+project's bucket**, each with its own limits for the project and for its people. Set the bucket's price per TB in its
+settings (**Advanced**) to see an estimate of what its files cost per month. It is an estimate of storage alone:
+QA-Board doesn't see your bill.
+
+</details>
+
+<details>
+<summary>What quotas don't count</summary>
+
+- Runs that save their files in a storage shared with the server, without sending them through QA-Board, are counted
+  and shown, but nothing refuses them: the storage's own quota does.
+- Exports, inputs and commits' artifacts aren't counted.
+- Limits can be passed by a little: QA-Board counts what running runs send every few seconds.
+
+</details>

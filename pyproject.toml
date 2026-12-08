@@ -12,25 +12,32 @@ classifiers = [
     "Environment :: Console",
     "License :: OSI Approved :: Apache Software License",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.7",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Topic :: Scientific/Engineering",
     "Topic :: Software Development :: Libraries",
     "Topic :: Software Development :: Quality Assurance",
 ]
-requires-python = ">=3.7"
+requires-python = ">=3.11"
 dependencies = [
-    "click>=7.0",
+    # 8.2: what the tests need (CliRunner keeps stderr apart); shell completion (qa completion), parameter sources
+    "click>=8.2",
+    # qa batch's local runner, qaboard.ci_helpers
     "joblib",
     "pyyaml",
     "requests",
-    "rich",
-    "scikit-learn",
-    # qa optimize. Its import error tells users of older Pythons to upgrade
-    "optuna>=4.5; python_version >= '3.9'",
+    "rich>=13",
+    # qa optimize
+    "optuna>=4.5",
+    # qa optimize: Optuna's GP sampler, chosen by `sampler: auto` when PyTorch is installed
+    "scipy",
+    # errors in CI, when the site sets QABOARD_SENTRY_DSN
     "sentry-sdk",
-    "simplejson",
+    # qa run's system metrics (system_metrics.py), the dask and celery runners
     "psutil",
-    "importlib_metadata; python_version < '3.8'",
+    # previews of inputs for servers that don't read their files (input_previews.py), thumbnails (thumbnails.py)
+    "pillow",
 ]
 license = {text = "Apache-2.0"}
 
@@ -39,47 +46,72 @@ Homepage = "https://github.com/Samsung/qaboard"
 
 [project.optional-dependencies]
 dev = [
-    "flake8",
     "green",
     # tests/test_schemas.py
     "jsonschema",
-    "mypy",
+    # lint (`ruff check backend qaboard`) and types (`ty check`): configured below, pinned because new versions add
+    # rules and checks. .gitlab-ci.yml installs the same versions
+    "ruff==0.17.6",
+    "ty==1.0.0",
+    # stubs for ty: requests and PyYAML ship no types
     "types-PyYAML",
     "types-requests",
-    "types-setuptools",
-    "types-simplejson",
 ]
 # Runner that sends runs to a pool of dask workers, started on LSF, Slurm, PBS... with dask-jobqueue
 # Runner that sends runs to Celery workers. Stopping batches needs celery>=5.3 (revoke by stamped headers)
 celery = [
-    "celery>=5.3; python_version >= '3.9'",
+    "celery>=5.3",
 ]
 dask = [
-    "distributed; python_version >= '3.9'",
-    "dask-jobqueue; python_version >= '3.9'",
+    "distributed",
+    "dask-jobqueue",
 ]
 # Runner that starts runs as Kubernetes Jobs. 29: Indexed Jobs' backoffLimitPerIndex
 kubernetes = [
-    "kubernetes>=29; python_version >= '3.9'",
+    "kubernetes>=29",
 ]
 # Dask workers on Kubernetes (runners.dask.cluster.type: kubernetes), with the Dask operator
 dask-kubernetes = [
-    "distributed; python_version >= '3.10'",
-    "dask-kubernetes; python_version >= '3.10'",
+    "distributed",
+    "dask-kubernetes",
 ]
-# Unfortunately pip does not understand tool.uv.sources
-# and uv does not understand syntax with "qaboard-site-sirc @ file:deployements/sirc/cli"
-# and if we use an ssh syntax in uv it will try to resolve even if it is part of an unused extra
-# so we are forced to really split into 2 packages
-# sirc = [
-#     "qaboard-site-sirc",
-# ]
-# dsk = [
-#     "qaboard-site-dsk",
-# ]
+# Code that logs with MLflow's tracking API logs to QA-Board: MLFLOW_TRACKING_URI=qaboard: (qaboard/integrations/mlflow)
+mlflow = [
+    "mlflow-skinny>=2.10",
+]
+# `qa mcp`: an MCP server for coding agents and chat clients (qaboard/mcp_server.py)
+mcp = [
+    "mcp>=2.3",
+]
+# Site packages (qaboard-site-<site>, in your site directory's <site>/cli) are installed next to qaboard, not as extras:
+# uv resolves every extra, even unused ones, and the site packages' dependencies are often on private git hosts.
 
 [project.scripts]
 qa = "qaboard.qa:main"
+
+# MLflow finds its stores and artifact repositories by URI scheme (qaboard/integrations/mlflow/plugin.py)
+[project.entry-points."mlflow.tracking_store"]
+qaboard = "qaboard.integrations.mlflow.plugin:tracking_store"
+"qaboard+file" = "qaboard.integrations.mlflow.plugin:mirror_tracking_store"
+"qaboard+http" = "qaboard.integrations.mlflow.plugin:mirror_tracking_store"
+"qaboard+https" = "qaboard.integrations.mlflow.plugin:mirror_tracking_store"
+"qaboard+sqlite" = "qaboard.integrations.mlflow.plugin:mirror_tracking_store"
+"qaboard+postgresql" = "qaboard.integrations.mlflow.plugin:mirror_tracking_store"
+"qaboard+mysql" = "qaboard.integrations.mlflow.plugin:mirror_tracking_store"
+"qaboard+mssql" = "qaboard.integrations.mlflow.plugin:mirror_tracking_store"
+
+[project.entry-points."mlflow.model_registry_store"]
+qaboard = "qaboard.integrations.mlflow.plugin:registry_store"
+"qaboard+file" = "qaboard.integrations.mlflow.plugin:mirror_registry_store"
+"qaboard+http" = "qaboard.integrations.mlflow.plugin:mirror_registry_store"
+"qaboard+https" = "qaboard.integrations.mlflow.plugin:mirror_registry_store"
+"qaboard+sqlite" = "qaboard.integrations.mlflow.plugin:mirror_registry_store"
+"qaboard+postgresql" = "qaboard.integrations.mlflow.plugin:mirror_registry_store"
+"qaboard+mysql" = "qaboard.integrations.mlflow.plugin:mirror_registry_store"
+"qaboard+mssql" = "qaboard.integrations.mlflow.plugin:mirror_registry_store"
+
+[project.entry-points."mlflow.artifact_repository"]
+qaboard-artifacts = "qaboard.integrations.mlflow.plugin:artifact_repository"
 
 [build-system]
 requires = ["hatchling"]
@@ -102,10 +134,60 @@ packages = [
     "qatools",
 ]
 
-# See above
-# [tool.uv.sources]
-# qaboard-site-sirc = { path = "deployments/sirc/cli" }
-# qaboard-site-dsk = { path = "deployments/dsk/cli" }
 
 [tool.hatch.metadata]
 allow-direct-references = true
+
+# Lint: `uv run ruff check backend qaboard` (CI, and .claude/hooks/lint_edited_file.py on each file an agent edits).
+# Few rules: syntax errors, undefined names, invalid escapes, unused imports and variables. Not a formatter.
+[tool.ruff]
+extend-exclude = ["*.egg-info"]
+
+[tool.ruff.lint]
+select = [
+    "E9",    # syntax and IO errors
+    "F63",   # invalid comparisons (`is` with a literal, assert on a tuple...)
+    "F7",    # misplaced statements (break/continue outside a loop, return outside a function...)
+    "F82",   # undefined names
+    "W605",  # invalid escape sequences
+    "F401",  # unused imports
+    "F811",  # redefinitions of unused names
+    "F841",  # unused local variables
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Unused imports and variables only in the application's code: __init__ files re-export, pytest fixtures are
+# imported then used as arguments (F811), and the sample project is a template for users
+"**/__init__.py" = ["F401"]
+"backend/backend/alembic/**" = ["F401", "F811", "F841"]
+"qaboard/sample_project/**" = ["F401", "F811", "F841"]
+"tests/**" = ["F401", "F811", "F841"]
+"backend/tests/**" = ["F401", "F811", "F841"]
+"backend/integration_tests/**" = ["F401", "F811", "F841"]
+"backend/smoke_tests/**" = ["F401", "F811", "F841"]
+"backend/benchmarks/**" = ["F401", "F811", "F841"]
+"backend/conftest.py" = ["F401", "F811", "F841"]
+
+# Types: `uv run ty check`, over the qaboard package
+[tool.ty.environment]
+# the oldest Python qaboard supports
+python-version = "3.11"
+# qa runs on Linux, macOS and Windows: the same answer on each machine
+python-platform = "all"
+
+[tool.ty.src]
+include = ["qaboard"]
+
+[tool.ty.analysis]
+# Optional dependencies (extras, site packages, a user's project), imported where they're used, often not installed:
+# like mypy's --ignore-missing-imports, but other unresolved imports (a typo in a qaboard module) are still errors
+allowed-unresolved-imports = [
+    "anyio.**", "billiard.**", "cde.**", "celery.**", "celeryconfig", "dask.**", "dask_jobqueue.**",
+    "dask_kubernetes.**", "distributed.**", "git.**", "idb_client.**", "jsonschema.**", "kombu.**", "kubernetes.**",
+    "mcp.**", "mcp_types", "mlflow.**", "pandas.**", "PIL.**", "pydantic.**", "pynvml", "referencing.**",
+    "starlette.**", "torch.**", "uvicorn.**", "wandb.**",
+]
+
+[tool.ty.terminal]
+# warnings too (deprecated calls, unused `ty: ignore` comments...): CI keeps them at zero
+error-on-warning = true

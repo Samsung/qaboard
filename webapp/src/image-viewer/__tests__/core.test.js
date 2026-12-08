@@ -4,7 +4,7 @@ import { iiifTileFormat, iiifTileSource, iiifUrl, imageKey, normalizeImage, open
 import { joinSyncGroup, syncGroupKey, viewportAfterImageChange } from '../sync';
 import { clipRegion, regionAsYaml, regionToViewport, scaleRegion, uniqueRegions, viewportToRegion } from '../regions';
 import { changedAdjustments, describeAdjustments, filterPrimitives } from '../adjustments';
-import { cellFont, formatNumber, formatSigned, textColorOn, visiblePixels } from '../pixels';
+import { cellFont, displayKeepsChanges, formatNumber, formatSigned, subtractValues, textColorOn, visiblePixels } from '../pixels';
 import { normalizePixels, PixelTiles, TILE } from '../pixelTiles';
 
 
@@ -34,7 +34,30 @@ describe('images', () => {
     expect(source).toMatchObject({ '@id': 'https://public/iiif/2/x', width: 10, height: 5, preferredFormats: ['png'] });
   });
 
+  it('fetches the tiles of services that need headers, as bitmaps', async () => {
+    const source = iiifTileSource({ width: 10, height: 5, profile: ['level2'] }, 'https://public/iiif/2/x', () => ({ Authorization: 'Bearer t' }));
+    expect(iiifTileSource({ width: 10, height: 5 }, '/iiif/2/x').downloadTileStart).toBeUndefined();
+    const bitmap = {};
+    const fetch = vi.fn(async () => new Response('png'));
+    vi.stubGlobal('fetch', fetch);
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => bitmap));
+    const finished = new Promise((finish, fail) => source.downloadTileStart({ src: 'https://public/iiif/2/x/full/max/0/default.png', userData: {}, finish: (...args) => finish(args), fail }));
+    expect(await finished).toEqual([bitmap, null, 'imageBitmap']);
+    expect(fetch.mock.calls[0][0]).toBe('https://public/iiif/2/x/full/max/0/default.png');
+    expect(fetch.mock.calls[0][1].headers).toEqual({ Authorization: 'Bearer t' });
+    // a refusal fails the tile, and a tile that's not needed anymore is dropped
+    fetch.mockResolvedValueOnce(new Response('', { status: 401 }));
+    const failed = new Promise(fail => source.downloadTileStart({ src: 'x', userData: {}, finish: () => {}, fail }));
+    expect(await failed).toMatch(/answered 401/);
+    const context = { src: 'x', userData: {}, finish: () => {}, fail: () => {} };
+    source.downloadTileStart(context);
+    source.downloadTileAbort(context);
+    expect(fetch.mock.calls.at(-1)[1].signal.aborted).toBe(true);
+    vi.unstubAllGlobals();
+  });
+
   it('builds thumbnails of IIIF regions', () => {
+    expect(thumbnailUrl({ iiif: '/iiif/2/a', headers: { Authorization: 'Bearer t' } })).toBe(null);
     expect(thumbnailUrl({ iiif: '/iiif/2/a' }, { x: 1.4, y: 2.6, w: 10, h: 20 })).toBe('/iiif/2/a/1,3,10,20/,48/0/default.jpg');
     expect(thumbnailUrl({ iiif: '/iiif/2/a' })).toBe('/iiif/2/a/full/,48/0/default.jpg');
     expect(thumbnailUrl('/a.png')).toBe(null);
@@ -52,9 +75,28 @@ describe('images', () => {
       expect(tileSource['@id']).toBe('/iiif/2/a');
     });
 
+    it('sends the headers the service needs', async () => {
+      const fetch = vi.fn(async () => new Response(JSON.stringify({ width: 40, height: 30, profile: ['level2'] })));
+      vi.stubGlobal('fetch', fetch);
+      const { tileSource } = await openImage({ iiif: 'https://other/iiif/2/a', headers: { Authorization: 'Bearer t' } });
+      expect(fetch.mock.calls[0][1].headers).toEqual({ Authorization: 'Bearer t', Accept: 'application/json' });
+      expect(tileSource.downloadTileStart).toBeInstanceOf(Function);
+    });
+
     it('says which URL failed', async () => {
       vi.stubGlobal('fetch', vi.fn(async () => new Response('Not found', { status: 404, statusText: 'Not Found' })));
       await expect(openImage({ iiif: '/iiif/2/a' })).rejects.toMatchObject({ url: '/iiif/2/a/info.json', message: expect.stringContaining('404') });
+    });
+
+    it("shows the plain image when the IIIF service can't serve it", async () => {
+      vi.stubGlobal('fetch', vi.fn(async () => new Response('Not found', { status: 404, statusText: 'Not Found' })));
+      vi.stubGlobal('Image', class extends EventTarget {
+        set src(value) { this.value = value; if (value) queueMicrotask(() => value === '/a.png' ? (this.naturalWidth = 8, this.naturalHeight = 6, this.dispatchEvent(new Event('load'))) : this.dispatchEvent(new Event('error'))); }
+      });
+      const { width, height, tileSource } = await openImage({ iiif: '/iiif/2/a', url: '/a.png' });
+      expect({ width, height, url: tileSource.url }).toEqual({ width: 8, height: 6, url: '/a.png' });
+      // neither: the server's error
+      await expect(openImage({ iiif: '/iiif/2/a', url: '/missing.png' })).rejects.toMatchObject({ message: expect.stringContaining('404') });
     });
   });
 });
@@ -79,6 +121,22 @@ describe('sync groups', () => {
     expect(gb.viewport()).toBe(viewport);
     ga.pointer({ x: 1, y: 2 });
     expect(b.setPointer).toHaveBeenCalledWith({ x: 1, y: 2 });
+    [ga, gb, gc].forEach(g => g.leave());
+  });
+
+  it('lets a viewer lead until users move another', () => {
+    const [a, b, c] = [member(), member(), member()];
+    const [ga, gb, gc] = [joinSyncGroup('k3', a), joinSyncGroup('k3', b), joinSyncGroup('k3', c)];
+    ga.claim();
+    expect(ga.leads()).toBe(true);
+    ga.publish({ zoom: 1, center: { x: 0.5, y: 0.5 } });
+    expect(b.setViewport).toHaveBeenCalledTimes(1);
+    // users move b: it leads, claiming again doesn't take it back
+    gb.lead();
+    ga.claim();
+    expect(gb.leads()).toBe(true);
+    ga.publish({ zoom: 2, center: { x: 0.5, y: 0.5 } });
+    expect(c.setViewport).toHaveBeenCalledTimes(1);
     [ga, gb, gc].forEach(g => g.leave());
   });
 
@@ -194,6 +252,46 @@ describe('pixels', () => {
 });
 
 
+describe('the difference of image values', () => {
+  it('subtracts pixels with as many channels as they are', () => {
+    expect(subtractValues([10, 20, 30], [1, 2, 3])).toEqual([9, 18, 27]);
+    expect(subtractValues([5], [7])).toEqual([-2]);
+    expect(subtractValues([5, null], [7, 1])).toEqual([-2, null]);
+    expect(subtractValues([1, 2, 3, 4, 5], [5, 4, 3, 2, 1])).toEqual([-4, -2, 0, 2, 4]);
+  });
+
+  it('compares gray with each color: a raw image and an RGB one', () => {
+    // the report: a gray image of 0, an RGB one of 0 0 3
+    expect(subtractValues([0], [0, 0, 3])).toEqual([0, 0, -3]);
+    expect(subtractValues([0, 0, 3], [0])).toEqual([0, 0, 3]);
+    // alpha only when both have it
+    expect(subtractValues([9], [1, 2, 3, 255])).toEqual([8, 7, 6]);
+    expect(subtractValues([9, 200], [1, 2, 3, 255])).toEqual([8, 7, 6, -55]);
+    expect(subtractValues([1, 2, 3], [1, 2, 3, 255])).toEqual([0, 0, 0]);
+  });
+
+  it("can't compare other numbers of channels, nor missing values", () => {
+    expect(subtractValues([1, 2, 3, 4, 5], [1, 2, 3])).toBe(null);
+    expect(subtractValues([1], null)).toBe(null);
+    expect(subtractValues(undefined, [1])).toBe(null);
+    expect(subtractValues([], [1])).toBe(null);
+  });
+
+  it('knows which images the 8-bit display shows every change of', () => {
+    expect(displayKeepsChanges({ data: new Uint8Array(3) })).toBe(true);
+    expect(displayKeepsChanges({ data: new Uint16Array(3), mode: 'I;16' })).toBe(false);
+    expect(displayKeepsChanges({ data: new Float32Array(3) })).toBe(false);
+    // the type of the values wins: readers of raw images have modes of their own
+    expect(displayKeepsChanges({ data: new Uint8Array(3), mode: 'BAYER_RGGB' })).toBe(true);
+    // values as nested rows (numpy's tolist()): the mode says
+    expect(displayKeepsChanges({ data: [1, 2], mode: 'RGB' })).toBe(true);
+    expect(displayKeepsChanges({ data: [1, 2], mode: 'F' })).toBe(false);
+    expect(displayKeepsChanges({ data: [1, 2] })).toBe(null);
+    expect(displayKeepsChanges()).toBe(null);
+  });
+});
+
+
 describe('pixel tiles', () => {
   const image = { iiif: '/iiif/2/a', file: 'a.tiff' };
   const size = { width: 100, height: 70 };
@@ -232,6 +330,9 @@ describe('pixel tiles', () => {
     ]);
     expect(tiles.get(image, 70, 65)).toEqual([70, 65, 7]);
     expect(tiles.mode(image)).toBe('RGB;16');
+    // 16 bits: the display doesn't show their small changes
+    expect(tiles.info(image)).toEqual({ mode: 'RGB;16', channels: 3, keepsChanges: false });
+    expect(tiles.info({ iiif: '/iiif/2/b' })).toBe(null);
     // another image doesn't share them
     expect(tiles.get({ iiif: '/iiif/2/b' }, 70, 65)).toBe(undefined);
   });

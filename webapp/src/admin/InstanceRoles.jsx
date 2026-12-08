@@ -3,18 +3,19 @@
 // Grants on all projects are for users and groups that need every project, private ones included.
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Callout, Classes, FormGroup, HTMLSelect, HTMLTable, Intent } from "@blueprintjs/core";
+import { Alert, Button, Classes, FormGroup, HTMLSelect, HTMLTable, Intent } from "@blueprintjs/core";
 import styled from "styled-components";
 
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { Time } from "../settings/format";
-import { Loading } from "../settings/states";
+import { Loading } from "../components/states";
 import { SubjectPicker } from "../access/SubjectPicker";
 import { RoleTag, SubjectName, subjectText, role_options, roleLabel, visibilities } from "../access/roles";
 import { SettingValue, SourceTag } from "./Settings";
 import { AdminError } from "./states";
 import { instanceGrantsQuery, addInstanceGrant, deleteInstanceGrant, settingsQuery, saveSetting } from "./api";
+import { Callout, Heading } from "../components/headings";
 
 
 const showSuccess = message => toaster.show({ message, intent: Intent.SUCCESS, icon: 'tick', timeout: 3000 });
@@ -110,9 +111,9 @@ export const InstanceRoles = () => {
     .filter(item => item.setting);
 
   return <section aria-label="Roles on all projects" style={{ marginBottom: 28 }}>
-    <h4 className={Classes.HEADING}>Roles on all projects</h4>
+    <Heading look={4}>Roles on all projects</Heading>
     {shown_settings.length > 0 && <SettingsGrid>
-      {shown_settings.map(item => <AccessSetting key={item.key} {...item}/>)}
+      {shown_settings.map(({ key, ...item }) => <AccessSetting key={key} {...item}/>)}
     </SettingsGrid>}
     <p className={Classes.TEXT_MUTED} style={{ marginTop: 0, maxWidth: 720 }}>
       Users and groups with a role on every project, private ones included, e.g. a QA team as viewers.

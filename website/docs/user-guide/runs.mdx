@@ -8,11 +8,11 @@ The **Runs** page lists a project's runs whatever their commit, by experiment: w
 are, which run of a sweep is the best and what it used, how today's run compares with Tuesday's. Projects whose code
 [creates runs](/docs/log-from-code) (a training loop, a notebook) have it in the sidebar, under **History**.
 
-:::caution Experimental
+:::caution[Experimental]
 The Runs page is new, like `qaboard.start_run()`: its layout, its columns and the options in its address may change.
 :::
 
-## Find your experiment {#experiments}
+## Find your experiment {/* #experiments */}
 On the left, the project's **experiments** form a tree: the names your code gives them, folded by their slashes.
 `detector/lr-sweep` is under `detector`, `detector/lr-sweep/warmup` under `detector/lr-sweep`. Each level says how many
 runs it has, how many run now (blue) and failed (red). Click a level to see its runs **and those of every
@@ -30,7 +30,7 @@ experiment under it**; **All runs** shows everything.
 Name experiments `<area>/<question>`, like `backbone/lr-sweep` or `quantization/int8-calibration`, with seeds and
 trials in the configurations, not in the name: see [name your experiments](/docs/log-from-code#experiments).
 
-## See how the trainings went {#plots}
+## See how the trainings went {/* #plots */}
 Above the table, **Logged series** plots what each run logged as it ran (`run.log()`), one line per run in the color
 of its row, one plot per series: the validation metrics first, then the training ones, the system's last. As in a
 batch's Summary, smooth the curves, switch to a log scale, plot by step or by time, and filter the series by name.
@@ -54,7 +54,7 @@ the ticked ones. Runs without a curve have a disabled eye. A run that diverged s
 
 </details>
 
-## Pick the best run {#table}
+## Pick the best run {/* #table */}
 One row per run, the running first, then the latest:
 
 | Column | What it shows |
@@ -77,7 +77,7 @@ One row per run, the running first, then the latest:
   its commit: `lr=0.001`, `resnet -failed`, `id:1043`. **Only running**, **Only failed** and **Hide failed** are one
   click away.
 
-## Open a run, compare two {#open-a-run}
+## Open a run, compare two {/* #open-a-run */}
 **Click a row** to open the run on the right: its metrics, its curves, its visualizations and files with every
 viewer, as on its commit's page. <kbd>Esc</kbd> or the browser's Back closes it.
 
@@ -87,7 +87,7 @@ viewer, as on its commit's page. <kbd>Esc</kbd> or the browser's Back closes it.
 - **Open on the commit page** goes to the run's commit, filtered to the run (and compared with the other run): its
   logs, its attempts, the batch's other views.
 
-### Get its checkpoints, its configuration and its links {#files}
+### Get its checkpoints, its configuration and its links {/* #files */}
 The run's tabs have what you need to use it, past its curves:
 
 - **Files**: its checkpoints and models first (`.pt`, `.ckpt`, `.safetensors`, `.onnx`, `.h5`... and what is in a
@@ -101,7 +101,7 @@ The run's tabs have what you need to use it, past its curves:
 Training code that saves its checkpoints in the run's folder and logs its links gets all of this without setting
 anything up: see [files](/docs/log-from-code#artifacts) and [links](/docs/log-from-code#links).
 
-## Read the same runs from Python {#python}
+## Read the same runs from Python {/* #python */}
 **Python** at the top right gives the code that reads the runs you see, in a notebook or a script:
 
 ```python
@@ -120,7 +120,7 @@ run = qb.runs("<the page's address, with the run open>")[0]
 state = torch.load(run.output_dir / "checkpoints/best.pt", map_location="cpu")
 ``` See [results from Python](/docs/apis).
 
-## Make it the project's home {#home}
+## Make it the project's home {/* #home */}
 For projects that train, open the project on its runs rather than its commits: in *qaboard.yaml*,
 
 ```yaml title="qaboard.yaml"
@@ -131,7 +131,7 @@ project:
 **Runs** then comes first in the sidebar, and the project's page opens on it. The commits list is still one click
 away, under it.
 
-## What it doesn't do yet {#limits}
+## What it doesn't do yet {/* #limits */}
 - **Delete an experiment's files** from its level: delete batches from their commit's page, or with the
   [storage rules](/docs/storage/deleting-old-data).
 - **Pin a set of runs as a milestone**, to make it a reference with a name and notes.

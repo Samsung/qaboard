@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
-  Breadcrumbs, Button, Callout, Card, Checkbox, Classes, HTMLSelect, HTMLTable, Icon, InputGroup, Intent,
-  ButtonGroup, NonIdealState, Tab, Tabs, Tag, Tooltip,
+  Breadcrumbs, Button, Card, Checkbox, Classes, HTMLSelect, HTMLTable, Icon, InputGroup, Intent,
+  ButtonGroup, Tab, Tabs, Tag, Tooltip,
 } from "@blueprintjs/core";
 import { useLocation } from "react-router";
 import styled from "styled-components";
@@ -13,10 +13,11 @@ import { history, Link, useRouter } from "../router";
 import { PageShell, RequireLogin, ScrollingTabs } from "../components/PageShell";
 import { WhoseRuns } from "../components/WhoseRuns";
 import { Time } from "../settings/format";
-import { Loading, QueryError } from "../settings/states";
+import { Loading, QueryError, NonIdealState } from "../components/states";
 import { overviewQuery, itemsQuery, foldersQuery, items_page_size } from "./api";
 import { path_segment } from "../selection";
 import { formatBytes, formatNumber, plural, SizeBar, Path, Ellipsis } from "./format";
+import { pressable } from "../utils/pressable";
 import { DeleteDialog } from "./DeleteDialog";
 import { Deletions } from "./Deletions";
 import { QuotaHelp } from "./QuotaHelp";
@@ -24,6 +25,8 @@ import { Rules } from "./Rules";
 import { ExportsView } from "./Exports";
 import { UntrackedView } from "./Untracked";
 import { UsersView } from "./Users";
+import { MyQuotas, QuotaBanner } from "../quotas/MyQuotas";
+import { Callout } from "../components/headings";
 
 
 export const views = [
@@ -35,6 +38,8 @@ export const views = [
   { id: 'folders', title: 'Folders', icon: 'folder-close' },
   { id: 'exports', title: 'Exports', icon: 'export' },
   { id: 'untracked', title: 'Not tracked', icon: 'search' },
+  // what the user can store, and asking for more (src/quotas/)
+  { id: 'quotas', title: 'Quotas', icon: 'dashboard' },
 ];
 
 const filter_keys = ['scope', 'user', 'project', 'folder', 'branch', 'older', 'search', 'sort', 'page', 'path'];
@@ -270,7 +275,7 @@ const ItemsView = ({ group, filters, setFilters, selection, setSelection }) => {
             <td>
               {selectable(item)
                 ? <Checkbox checked={selected(item)} onChange={() => toggle(item)} disabled={selection.all} aria-label={`Select ${item.batch_label ?? item.hexsha?.slice(0, 8) ?? item.branch}`} style={{ margin: 0 }}/>
-                : <Tooltip content="This batch is a milestone: its runs are kept. Delete the milestone first if you don't need it." hoverOpenDelay={200}><Icon icon="lock" className={Classes.TEXT_MUTED} aria-label="Milestone: kept"/></Tooltip>}
+                : <Tooltip content="This batch is a milestone: its runs are kept. Delete the milestone first if you don't need it." hoverOpenDelay={200}><Icon icon="lock" className={Classes.TEXT_MUTED} role="img" aria-hidden={false} aria-label="Milestone: kept"/></Tooltip>}
             </td>
             <td><SizeBar bytes={item.bytes} max={max}/></td>
             <ItemCell>
@@ -524,7 +529,7 @@ export const StorageUsage = ({ me, view, filters }) => {
           <div className={Classes.TEXT_MUTED}>left by {plural(overview.totals.deleted.runs, 'deleted run')}{overview.totals.deleted.unmeasured > 0 ? ' (some not measured yet)' : ''}</div>
         </Card>
       </Tooltip>}
-      {overview.exports?.count > 0 && <Card compact interactive onClick={() => go('exports')} data-testid="exports-total">
+      {overview.exports?.count > 0 && <Card compact interactive {...pressable(() => go('exports'))} data-testid="exports-total">
         <div className="value">{formatBytes(overview.exports.bytes)}</div>
         <div className={Classes.TEXT_MUTED}>in {plural(overview.exports.count, 'export')}{overview.exports.linked_bytes > 0 ? `, ${formatBytes(overview.exports.linked_bytes)} linked to runs` : ''}</div>
       </Card>}
@@ -540,6 +545,7 @@ export const StorageUsage = ({ me, view, filters }) => {
       </Card>}
     </Summary>}
 
+    {view !== 'quotas' && <QuotaBanner project={filters.project} quotasUrl={storageUrl('quotas', { project: filters.project })}/>}
     <Deletions/>
     <Rules project={filters.project}/>
 
@@ -564,6 +570,7 @@ export const StorageUsage = ({ me, view, filters }) => {
       {selected_view.id === 'folders' && <FoldersView filters={filters} setFilters={setFilters} go={go} overview={overview} onDelete={setDeleting}/>}
       {selected_view.id === 'exports' && <ExportsView filters={filters} me={me}/>}
       {selected_view.id === 'untracked' && <UntrackedView me={me} filters={filters}/>}
+      {selected_view.id === 'quotas' && <MyQuotas project={filters.project} storageUrl={storageUrl}/>}
     </div>
 
     {group && (selection.all || selection.keys.size > 0) && <SelectionBar as="section" className={`${Classes.CARD} ${Classes.ELEVATION_3}`} aria-label="Selection">

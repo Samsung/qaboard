@@ -8,9 +8,10 @@ from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
+import requests # before the auth fixture stubs simplejson, that requests would use
 
 from backend import files
-from backend.files import normalize, path_from_url, longest_prefix, folder_for, list_directory, is_listable
+from backend.files import normalize, path_from_url, longest_prefix, folder_for, list_directory, is_readable
 
 
 @pytest.mark.parametrize("path, expected", [
@@ -102,18 +103,18 @@ def test_list_directory_errors(tmp_path):
     list_directory(str(tmp_path / "file.txt"))
 
 
-def test_is_listable(tmp_path, monkeypatch):
+def test_is_readable(tmp_path, monkeypatch):
   for d in ["storage/project", "server/data", "elsewhere"]:
     (tmp_path / d).mkdir(parents=True)
   (tmp_path / "storage/escape").symlink_to(tmp_path / "elsewhere")
   monkeypatch.setattr(files, "storage_roots", [tmp_path / "storage"])
   monkeypatch.setattr(files, "private_dirs", lambda: [tmp_path / "server/data", tmp_path / "storage/project/.qaboard"])
-  assert is_listable(str(tmp_path / "storage"))
-  assert is_listable(str(tmp_path / "storage/project"))
-  assert not is_listable(str(tmp_path / "storage/project/.qaboard"))
-  assert not is_listable(str(tmp_path / "storage/escape"))
-  assert not is_listable(str(tmp_path / "elsewhere"))
-  assert not is_listable("/etc")
+  assert is_readable(str(tmp_path / "storage"))
+  assert is_readable(str(tmp_path / "storage/project"))
+  assert not is_readable(str(tmp_path / "storage/project/.qaboard"))
+  assert not is_readable(str(tmp_path / "storage/escape"))
+  assert not is_readable(str(tmp_path / "elsewhere"))
+  assert not is_readable("/etc")
 
 
 # ==========================================
@@ -228,6 +229,63 @@ def test_file_restriction(api_files):
   assert api_files.file_restriction("/algo/outputs/alice/other/repo/commit/output") is None
 
 
+def test_uploaded_files_are_their_projects(api_files, dummy_app, monkeypatch):
+  """The files runs sent over HTTP (backend/uploads.py): their path says their project"""
+  from backend import config
+  monkeypatch.setattr(config, "upload_root", Path("/uploads"))
+  assert api_files.file_restriction("/uploads/group/repo/-/01/23/output/x/junit.xml")[:3] == ("projects", "the project group/repo", {"group/repo"})
+  assert api_files.file_restriction("/uploads/public/repo/-/01/23/output/x/junit.xml")[2] == {"public/repo"}
+  # a sub-project's files are its own, not its repository's
+  assert api_files.file_restriction("/uploads/group/repo/sub/-/01/x")[2] == {"group/repo/sub"}
+  assert api_files.file_restriction("/uploads/group/repo") is None
+  with dummy_app.test_request_context("/"):
+    assert status(api_files.check_read_access("/uploads/group/repo/-/01/23/output/x/junit.xml")) == 401
+    assert status(api_files.check_read_access("/uploads/public/repo/-/01/23/output/x/junit.xml")) == 200
+    login(monkeypatch, api_files, "alice")
+    assert status(api_files.check_read_access("/uploads/group/repo/-/01/23/output/x/junit.xml")) == 403
+    login(monkeypatch, api_files, "bob")
+    assert status(api_files.check_read_access("/uploads/group/repo/-/01/23/output/x/junit.xml")) == 200
+  # the upload folder can be a storage that runs also write to directly: the YAML's folders still win
+  monkeypatch.setattr(config, "upload_root", Path("/algo"))
+  assert api_files.file_restriction("/algo/secret/-/x")[1] == "the folder /algo/secret"
+
+
+def test_projects_cant_claim_uploaded_files(api_files, dummy_app, monkeypatch):
+  """A project's qaboard.yaml (written by whoever sends results) names its storage: not other projects' uploaded files"""
+  from backend import config
+  monkeypatch.setattr(config, "upload_root", Path("/uploads"))
+  monkeypatch.setattr(api_files, "project_dirs", lambda: {
+    "/uploads/group/repo": {"public/attacker"}, "/uploads/group/repo/-/01": {"public/attacker"}, "/uploads": {"public/attacker"},
+  })
+  assert api_files.file_restriction("/uploads/group/repo/-/01/23/output/x/junit.xml")[2] == {"group/repo"}
+  with dummy_app.test_request_context("/"):
+    assert status(api_files.check_read_access("/uploads/group/repo/-/01/23/output/x/junit.xml")) == 401
+
+
+def test_without_a_shared_storage(api_files, dummy_app, monkeypatch):
+  """storage.shared_folders off: only the files the server stored (and its data folders), whatever qaboard.yaml says"""
+  from backend import config
+  monkeypatch.setattr(config, "upload_root", Path("/uploads"))
+  monkeypatch.setattr(api_files, "shared_folders", lambda: False)
+  monkeypatch.setattr(api_files.data_folders, "contains", lambda real: str(real).startswith("/datasets"))
+  with dummy_app.test_request_context("/"):
+    # uploaded files: their project's rules, as before
+    assert status(api_files.check_read_access("/uploads/public/repo/-/01/23/output/x/junit.xml")) == 200
+    assert status(api_files.check_read_access("/uploads/group/repo/-/01/23/output/x/junit.xml")) == 401
+    # no project's file: nobody's, even in the storage
+    assert status(api_files.check_read_access("/algo/public/x")) == 403
+    assert status(api_files.check_read_access("/uploads/group/repo")) == 403
+    # the admins' own rules and data folders still apply
+    assert status(api_files.check_read_access("/algo/secret/x")) == 401
+    assert status(api_files.check_read_access("/datasets/night/a.png")) == 200
+
+
+def test_qaboard_yaml_folders_are_ignored_without_a_shared_storage(monkeypatch):
+  import backend.api.files as api_files
+  monkeypatch.setattr(api_files, "shared_folders", lambda: False)
+  assert api_files.project_dirs() == {}
+
+
 def test_check_read_access(api_files, dummy_app, monkeypatch):
   with dummy_app.test_request_context("/"):
     assert status(api_files.check_read_access("/algo/public/x")) == 200
@@ -274,6 +332,13 @@ def test_authorize_files_from_nginx(api_files, dummy_app):
   # nginx normalizes URLs, but let's not rely on it
   assert authorize("/s/algo/public/../secret/log.txt") == 401
   assert authorize("/s/algo/sec%72et/log.txt") == 401
+  # the image server's URLs (snippets/qaboard-iiif-auth.conf): the identifier is the path, its slashes encoded
+  assert authorize("/iiif/2/algo%2Fpublic%2Fimage.png/full/max/0/default.jpg") == 204
+  assert authorize("/iiif/2/algo%2Fsecret%2Fimage.png/info.json") == 401
+  assert authorize("/iiif/3/algo%2Fsec%2572et%2Fimage.png/info.json") == 204  # decoded once, like the image server: another folder
+  assert authorize("/iiif/cde/algo%2Fsecret%2Fimage.raw/full/max/0/default.jpg") == 401
+  assert authorize("/iiif/2/algo%2Fpublic%2F..%2Fsecret%2Fimage.png/info.json") == 403
+  assert authorize("/iiif/2/") == 204
 
 
 def test_authorize_files_from_users(api_files, dummy_app):
@@ -290,7 +355,7 @@ def test_list_files(api_files, dummy_app, monkeypatch, tmp_path):
   (tmp_path / "run/log.txt").write_text("hello")
   (tmp_path / "secret").mkdir()
   api_files.config["paths"] = {str(tmp_path / "secret"): {"user_name": ["alice"]}}
-  monkeypatch.setattr(api_files, "is_listable", lambda path: path.startswith(str(tmp_path)))
+  monkeypatch.setattr(api_files, "is_readable", lambda path: path.startswith(str(tmp_path)))
   with dummy_app.test_request_context("/"):
     response = api_files.list_files(f"{tmp_path}/run/")
     assert response.status_code == 200
@@ -307,7 +372,7 @@ def test_list_files(api_files, dummy_app, monkeypatch, tmp_path):
 @pytest.mark.skipif(os.geteuid() == 0, reason="root can read anything")
 def test_list_files_without_permissions(api_files, dummy_app, monkeypatch, tmp_path):
   (tmp_path / "locked").mkdir(mode=0o000)
-  monkeypatch.setattr(api_files, "is_listable", lambda path: True)
+  monkeypatch.setattr(api_files, "is_readable", lambda path: True)
   try:
     with dummy_app.test_request_context("/"):
       response, status_code = api_files.list_files(f"{tmp_path}/locked/")
@@ -321,7 +386,7 @@ def fake_output(id, folder, project="group/repo", label="default"):
   from types import SimpleNamespace
   ci_commit = SimpleNamespace(project_id=project, hexsha="a" * 40)
   return SimpleNamespace(
-    id=id, output_dir_override=folder, is_failed=True, is_pending=False, is_running=False, deleted=False,
+    id=id, public_id=None, output_dir_override=folder, is_failed=True, is_pending=False, is_running=False, deleted=False,
     platform="linux", configurations=["base"], data={"user": "alice"},
     test_input=SimpleNamespace(path=Path("inputs/a b.raw")), batch=SimpleNamespace(label=label, ci_commit=ci_commit),
   )
@@ -351,6 +416,10 @@ def test_run_of_folder(api_files, dummy_app, monkeypatch):
   assert described["id"] == 2
   assert described["url"] == f"/group/repo/commit/{'a' * 40}?batch=tuning&filter=inputs%2Fa+b.raw&selected_views=logs"
   assert described["is_failed"] and described["input"] == "inputs/a b.raw" and described["user"] == "alice"
+  # who sent it with a token, not who the run says it is
+  assert described["sent_by"] is None
+  outputs[1].data = {"user": "alice", "submitted_by": {"user_name": "bob", "user_id": 2}}
+  assert run("/algo/public/batch/run/nested/x")["run"]["sent_by"] == "bob"
   assert run("/algo/public/batch/")["run"] is None
   # projects users can't see
   outputs.append(fake_output(3, "/algo/public/secret-run", project="secret/repo"))
@@ -374,7 +443,7 @@ def test_project_dirs(api_files, monkeypatch):
     project("other/repo", "/algo/outputs/other/repo", "/algo/artifacts/other/repo"),
     project("group/misconfigured", "group/misconfigured", "group/misconfigured"),
   ]
-  monkeypatch.setattr(module.Project, "query", MagicMock())
+  monkeypatch.setattr(module, "Project", MagicMock())
   module.Project.query.all.return_value = projects
   # sub-projects share their repository's folders
   group = {"group/repo", "group/repo/subproject"}
@@ -474,3 +543,20 @@ def test_check_read_access_unix_permissions(api_files, dummy_app, monkeypatch, h
   login(monkeypatch, api_files, "bob")
   with dummy_app.test_request_context("/"):
     assert status(api_files.check_read_access(str(home.parent / "link/secret.txt"))) == 403
+
+
+def test_users_html_opened_in_a_tab_gets_the_file_page(api_files, dummy_app):
+  """QABOARD_FRAME_HTML, for the files of projects' buckets (nginx decides for the storage's)"""
+  def frames(content_type, dest='document', frame='on', download=False):
+    headers = {"Sec-Fetch-Dest": dest} if dest else {}
+    with dummy_app.test_request_context("/api/v1/files/object", headers=headers, environ_base={"QABOARD_FRAME_HTML": frame}):
+      return api_files.frames_file(content_type, download=download)
+  for content_type in ("text/html", "application/xhtml+xml", "image/svg+xml", "application/xml", "text/xml; charset=utf-8"):
+    assert frames(content_type), content_type
+  assert not frames("image/png") and not frames("application/pdf") and not frames("text/plain")
+  # what pages fetch, frames, images, and clients that don't say
+  for dest in ("iframe", "empty", "image", None):
+    assert not frames("text/html", dest=dest), dest
+  assert not frames("text/html", download=True)
+  # nginx says whether it's on
+  assert not frames("text/html", frame="off") and not frames("text/html", frame="")

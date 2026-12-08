@@ -298,6 +298,10 @@
   outline: none;
 }
 .qa-parallel-tick-text { overflow: hidden; text-overflow: ellipsis; }
+/* long categories wrap, on the lines `-webkit-line-clamp` gives them */
+.qa-parallel-tick-wrap { display: -webkit-box; -webkit-box-orient: vertical; white-space: normal; overflow-wrap: anywhere; text-align: right; }
+/* as wide as the text, up to the room between axes (an absolute label in a tick of no width would shrink to a letter) */
+.qa-parallel-tick-slot .qa-parallel-tick-label:has(.qa-parallel-tick-wrap) { align-items: center; width: max-content; }
 .qa-parallel-tick-count { flex: none; color: var(--parallel-muted); font-size: 9.5px; }
 .qa-parallel-tick-missing .qa-parallel-tick-label { color: var(--parallel-muted); font-style: italic; }
 .qa-parallel-on .qa-parallel-tick-label { color: var(--parallel-primary); font-weight: 600; }

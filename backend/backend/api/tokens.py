@@ -14,6 +14,7 @@ from ..settings import setting
 from ..audit import audit
 from .. import tokens as tokens_lib
 from .auth import login_required, session_required, authenticated
+from ..public_ids import resolves
 
 
 MAX_NAME_LENGTH = 100
@@ -49,6 +50,8 @@ def token_expiry(body: dict):
 def list_tokens():
   user = g.actor.user
   tokens = Token.query.filter(Token.user_id == user.id).order_by(Token.created_at.desc().nullslast(), Token.id.desc()).all()
+  # the short-lived tokens the server issued (e.g. for the batches the user started) only while they are active
+  tokens = [t for t in tokens if t.kind not in tokens_lib.TEMPORARY_KINDS or tokens_lib.status(t) == 'active']
   return jsonify({"tokens": [tokens_lib.serialize(t) for t in tokens]})
 
 
@@ -89,7 +92,8 @@ def new_token():
   body = request.get_json(silent=True) or {}
   if isinstance(body.get('scopes'), list) and 'admin' in body['scopes'] and not g.actor.is_admin:
     return jsonify({"error": "Only admins can create tokens with the \"admin\" scope.", "reason": "not_admin"}), 403
-  fields, error = token_request(body, list(tokens_lib.SCOPES))
+  # agents are service accounts' tokens (backend/agents.py)
+  fields, error = token_request(body, [s for s in tokens_lib.SCOPES if s != 'agent'])
   if error:
     return error
   token, secret = tokens_lib.mint(user, **fields, created_by=user, kind='personal')
@@ -110,9 +114,10 @@ def create_token():
   return jsonify({"token": secret, "created_at": tokens_lib.iso(token.created_at), "expires_at": tokens_lib.iso(token.expires_at)})
 
 
-@app.route('/api/v1/user/tokens/<int:token_id>', methods=['DELETE'])
-@app.route('/api/v1/user/tokens/<int:token_id>/', methods=['DELETE'])
+@app.route('/api/v1/user/tokens/<ref:token_id>', methods=['DELETE'])
+@app.route('/api/v1/user/tokens/<ref:token_id>/', methods=['DELETE'])
 @authenticated
+@resolves(Token, 'token_id')
 def revoke_token(token_id):
   """Users revoke their tokens, whatever the token's scopes. With a token, only itself (`qa auth logout`)."""
   actor = g.actor
@@ -254,6 +259,7 @@ def device_token():
     "access_token": token_secret,
     "token_type": "Bearer",
     "token_id": token.id,
+    "token_public_id": token.public_id,
     "user_name": user.user_name,
     "scopes": token.scopes,
     "expires_at": tokens_lib.iso(token.expires_at),
@@ -261,14 +267,14 @@ def device_token():
   })
 
 
-def find_pending_device(code):
+def find_pending_device(code, lock=False):
   user_code = normalize_user_code(code)
   if len(user_code) != 8:
     return None
-  return (DeviceAuthorization.query
-          .filter(DeviceAuthorization.user_code == user_code)
-          .order_by(DeviceAuthorization.created_at.desc())
-          .first())
+  query = (DeviceAuthorization.query
+           .filter(DeviceAuthorization.user_code == user_code)
+           .order_by(DeviceAuthorization.created_at.desc()))
+  return (query.with_for_update() if lock else query).first()
 
 
 def serialize_device(device) -> dict:
@@ -300,11 +306,13 @@ def get_device():
 @session_required
 def approve_device():
   body = request.get_json(silent=True) or {}
-  device = find_pending_device(body.get('code'))
+  # locked until the commit: two approvals at once would both see it pending
+  device = find_pending_device(body.get('code'), lock=True)
   if device is None:
     return jsonify({"error": "This code is unknown: check it, or run `qa auth login` again to get a new one."}), 404
   status = device_status(device)
   if status != 'pending':
+    db_session.rollback()
     messages = {
       'expired': "This code expired: run `qa auth login` again to get a new one.",
       'approved': "This request was already approved.",

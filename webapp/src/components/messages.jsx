@@ -3,21 +3,26 @@ import { Fragment, useState } from "react";
 import {
   Classes,
   Intent,
-  Callout,
   Button,
   Tooltip,
-  NonIdealState,
-} from "@blueprintjs/core";
+  } from "@blueprintjs/core";
 import { ConfigurationsTags } from './tags'
 import { RunName } from './runNames'
 import { http, errorMessage, isArtifactsError } from "../api/http";
 import { useRefreshCommit, updateSelected, useUser } from "../hooks";
-import { pretty_label, shows_only_failed, only_failed_filter, without_failed_filter, only_run_filter } from "../utils";
+import { pretty_label, shows_only_failed, only_failed_filter, without_failed_filter, only_run_filter, run_ref } from "../utils";
 import { toaster } from "../toaster"
 import { track } from "../analytics"
-import { SubmissionCallout } from "./logs/BatchSubmissions"
+import { SubmissionCallout } from "./logs/SubmissionCallout"
 import { ArtifactsCallout } from "./ArtifactsCallout"
 import { LoginHint } from "./authentication/login"
+import { BatchesUnavailableHint } from "./BatchesUnavailable"
+import { useBatchSituation } from "../batchSituation"
+import { LocalChangesCallout } from "./LocalChanges/LocalChangesCallout"
+import { group_local_changes } from "./LocalChanges/localChanges"
+import { ref } from '../publicIds';
+import { Callout } from "./headings";
+import { NonIdealState } from "./states";
 
 
 const CommitWarningMessages = ({ project, commit }) => {
@@ -56,7 +61,7 @@ const CommitWarningMessages = ({ project, commit }) => {
   }
   if (!commit) return <span></span>
   return <ArtifactsCallout
-    deleted={commit.deleted}
+    deleted={commit.artifacts_deleted ?? commit.deleted}
     artifacts={commit.artifacts}
     waiting={waiting}
     onRestore={restore_artifacts}
@@ -108,7 +113,7 @@ const FailedRunsCallout = ({ runs, filter, onShowLogs }) => {
       intent={Intent.DANGER}
       link_logs
       actions={o => <Tooltip content="Show only this run" placement="right">
-        <Button size="small" variant="minimal" icon="locate" aria-label="Show only this run" onClick={() => goToRun(o.id, filter)}/>
+        <Button size="small" variant="minimal" icon="locate" aria-label="Show only this run" onClick={() => goToRun(run_ref(o), filter)}/>
       </Tooltip>}
     />}
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
@@ -126,11 +131,14 @@ const FailedRunsCallout = ({ runs, filter, onShowLogs }) => {
 }
 
 
-const BatchStatusMessages = ({ project, commit, batch, filter }) => {
+// local_changes: group_local_changes(the runs shown), when the page computed it already
+const BatchStatusMessages = ({ project, commit, batch, ref_batch, filter, local_changes: local_changes_ }) => {
   const [waiting_stop, setWaitingStop] = useState(false);
   const [waiting_redo, setWaitingRedo] = useState(false);
   const refreshCommit = useRefreshCommit();
   const is_logged = useUser().is_logged;
+  // whether anything can redo runs from here: if not, the button says why
+  const redo_situation = useBatchSituation(project, { redo: true, commit });
 
   const refresh = (refresh_again = true) => {
     if (!commit?.id) return
@@ -147,7 +155,7 @@ const BatchStatusMessages = ({ project, commit, batch, filter }) => {
     setWaitingStop(true)
     const key = `stop-${batch.id}`
     toaster.show({message: `Stopping the runs of ${pretty_label(batch)}…`, icon: 'time'}, key);
-    http.post(`/api/v1/batch/stop/`, {id: batch.id})
+    http.post(`/api/v1/batch/stop/`, {id: ref(batch)})
       .then(() => {
         toaster.show({message: `Stopping the runs of ${pretty_label(batch)}`, intent: Intent.SUCCESS}, key);
         track('batch_stop', { commit_id: commit?.id }, { project_id: project })
@@ -165,7 +173,7 @@ const BatchStatusMessages = ({ project, commit, batch, filter }) => {
     const key = `redo-deleted-${batch.id}`
     const show_logs = { text: "Show the logs", onClick: () => updateSelected({ selected_views: 'logs' }) }
     toaster.show({message: `Starting the deleted runs of ${pretty_label(batch)} again…`, icon: 'time'}, key);
-    http.post(`/api/v1/batch/redo/`, {id: batch.id, only_deleted: true})
+    http.post(`/api/v1/batch/redo/`, {id: ref(batch), only_deleted: true})
       .then(({ data }) => {
         toaster.show({message: `Redoing the deleted runs of ${pretty_label(batch)}`, intent: Intent.SUCCESS, action: show_logs}, key);
         track('batch_start', { kind: 'redo', commit_id: commit?.id, n_runs: typeof data?.submission?.runs === 'number' ? data.submission.runs : undefined }, { project_id: project })
@@ -185,7 +193,13 @@ const BatchStatusMessages = ({ project, commit, batch, filter }) => {
   if (batch === null || batch === undefined  || batch.batch_dir_url === undefined)
     return <span></span>
 
-  let local_batch_message = (batch.data && batch.data.type === 'local') && (
+  const outputs = batch.filtered.outputs.map(id => batch.outputs[id])
+  // Runs that recorded their local changes say which code they ran. Older local runs: we can only warn.
+  const local_changes = local_changes_ ?? group_local_changes(outputs)
+  const find_reference = output => ref_batch?.outputs?.[output.reference_id]
+  let local_batch_message = local_changes.has_data
+    ? <LocalChangesCallout groups={local_changes} find_reference={find_reference}/>
+    : (batch.data && batch.data.type === 'local') && (
     <Callout
       icon="eye-off"
       intent={Intent.WARNING}
@@ -196,7 +210,6 @@ const BatchStatusMessages = ({ project, commit, batch, filter }) => {
     </Callout>
   )
 
-  const outputs = batch.filtered.outputs.map(id => batch.outputs[id])
   let some_pending = outputs.some(o => o.is_pending);
   const nb_running = batch.filtered.running_outputs;
   const nb_pending = batch.filtered.pending_outputs - batch.filtered.running_outputs;
@@ -232,12 +245,13 @@ const BatchStatusMessages = ({ project, commit, batch, filter }) => {
     >
       <Button
         icon="redo"
-        text={`Redo deleted runs${commit?.deleted ? ' (restores the artifacts first)' : ''}`}
+        text={`Redo deleted runs${(commit?.artifacts_deleted ?? commit?.deleted) ? ' (restores the artifacts first)' : ''}`}
         minimal
-        disabled={waiting_redo || !is_logged}
+        disabled={waiting_redo || !is_logged || redo_situation.blocked}
         onClick={redo_batch}
       />
       {!is_logged && <LoginHint text="Sign in to redo runs"/>}
+      {is_logged && <BatchesUnavailableHint situation={redo_situation} project={project} style={{ marginLeft: 8 }}/>}
     </Callout>
   )
 

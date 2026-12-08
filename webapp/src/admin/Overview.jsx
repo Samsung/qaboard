@@ -1,4 +1,4 @@
-// Admin → Overview: how many users and tokens, and what to fix to make the server safer
+// Admin → Overview: how many users and tokens, what to fix to make the server safer, and who can help
 import { useQuery } from "@tanstack/react-query";
 import { Card, Classes, Colors, Icon, Intent, Spinner, Tag } from "@blueprintjs/core";
 import styled from "styled-components";
@@ -6,7 +6,9 @@ import styled from "styled-components";
 import { Link } from "../router";
 import { AdminError } from "./states";
 import { InstanceRoles } from "./InstanceRoles";
+import { Maintainers } from "./Maintainers";
 import { overviewQuery, overviewUsageQuery } from "./api";
+import { Heading } from "../components/headings";
 
 
 const Counts = styled.div`
@@ -50,15 +52,19 @@ const item_links = {
   require_sign_in: '/admin/settings?setting=auth.require_sign_in',
   ingest_auth: '/admin/settings?setting=ingest.auth',
   local_signup: '/admin/settings?setting=auth.local_signup',
+  signup_verify_email: '/admin/settings?setting=auth.signup_verify_email',
+  signup_captcha: '/admin/settings?setting=auth.captcha',
   jenkins_anonymous_jobs: '/admin/settings?setting=jenkins.anonymous_jobs',
   signed_in_role: '/admin/settings?setting=projects.signed_in_role',
   webhook_secret: '/admin/settings?setting=git.webhook_secret',
+  server_runner: '/admin/settings?q=QABOARD_TUNING_RUNNER',
   legacy_tokens: '/admin/tokens',
   encryption_unreadable: '/admin/settings?group=security',
   encryption_problem: '/admin/settings?group=security',
   encryption_generated: '/admin/settings?group=security',
   encryption_weak: '/admin/settings?group=security',
   encryption_rotate: '/admin/settings?group=security',
+  security_review: '/admin/security',
   // the "Get more from QA-Board" list (value_checklist, backend/api/admin.py). The others are server settings.
   email_notifications: '/admin/settings?group=email',
   git_hosts: '/admin/settings?group=git',
@@ -71,7 +77,7 @@ const item_links = {
 // invalid_env:<key>, undecryptable:<key>: the setting
 const item_link = item => item.link ?? item_links[item.id] ?? (/^(invalid_env|undecryptable):/.test(item.id) ? `/admin/settings?setting=${encodeURIComponent(item.id.split(':')[1])}` : undefined);
 // The settings named in the details, e.g. "Set auth.require_sign_in to...", link to the settings
-const setting_name = /\b((?:auth|ingest|tokens|audit|projects|sessions|jenkins|git|email|web|analytics|storage|metrics|jobs)\.[a-z_]+[a-z])\b/;
+const setting_name = /\b((?:auth|ingest|tokens|audit|projects|sessions|jenkins|git|email|web|analytics|storage|metrics|jobs|notifications)\.[a-z_]+[a-z])\b/;
 export const Detail = ({ text }) => text.split(setting_name).map((part, i) => i % 2
   ? <Link key={i} to={`/admin/settings?setting=${part}`}><code>{part}</code></Link>
   : part);
@@ -83,9 +89,9 @@ export const Checklist = ({ checklist, title = 'Security checklist', todo_label 
   const sorted = [...checklist].sort((a, b) => (a.ok - b.ok) || (severity_order[a.severity] ?? 3) - (severity_order[b.severity] ?? 3));
   const todo = checklist.filter(item => !item.ok).length;
   return <section aria-label={title}>
-    <h4 className={Classes.HEADING}>
+    <Heading look={4}>
       {title} {todo > 0 ? <Tag minimal intent={Intent.WARNING} round>{todo} {todo_label}</Tag> : !pending && <Tag minimal intent={Intent.SUCCESS} round>All good</Tag>}
-    </h4>
+    </Heading>
     <ul style={{ listStyle: 'none', margin: 0, padding: 0, maxWidth: 820 }}>
       {sorted.map(item => <Check key={item.id} data-testid={`check-${item.id}`}>
         <Icon
@@ -133,6 +139,7 @@ export const Overview = () => {
         pending={usage.isPending ? 'Looking at the last 90 days of usage…' : undefined}
       />
       {usage.error && <AdminError error={usage.error} refetch={usage.refetch} what="what the usage says"/>}
+      <Maintainers maintainers={data.maintainers}/>
     </div>}
     <div style={{ marginTop: 28 }}><InstanceRoles/></div>
   </>;

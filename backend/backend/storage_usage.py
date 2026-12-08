@@ -2,7 +2,9 @@
 How much storage runs use: per batch and per user who ran them, in the `storage_usage` table, so that users see
 their usage across projects, batches, commits, branches and folders without adding up millions of runs.
 
-- The size of a run is what `qa` measured when it ended: Output.data.storage (bytes). Deleted runs don't count.
+- The size of a run is what `qa` measured when it ended: Output.data.storage (bytes), but at least what the server let
+  it store, for runs that sent their files to the server (storage_received: RUN_SIZE). Deleted runs count what the
+  server measured they left (data.storage_left).
 - The table is kept up to date by the jobs worker (backend/jobs/worker.py): every few minutes, the batches of commits
   with new runs. Changes made through QA-Board (deletions, moves...) refresh their batches right away. A full rebuild
   (the "storage_usage" job) catches the rest, e.g. nightly.
@@ -10,21 +12,26 @@ their usage across projects, batches, commits, branches and folders without addi
 
 Nothing here depends on the web framework: api/storage.py is a thin layer over these functions.
 """
+import logging
 import os
 import re
 import datetime
+from backend import clock
 from typing import Iterable, List, Optional
 
 from sqlalchemy import text
 
 from .database import db_session
+from .public_ids import parse_ref, id_of, commit_id_of, commit_key
+
+logger = logging.getLogger(__name__)
 
 
 CHUNK = 2_000
 
 
 def utcnow():
-  return datetime.datetime.utcnow()
+  return clock.utcnow()
 
 
 def common_folder(batch_dir: Optional[str], has_default_dirs: bool, min_override: Optional[str], max_override: Optional[str]) -> Optional[str]:
@@ -53,28 +60,45 @@ def common_folder(batch_dir: Optional[str], has_default_dirs: bool, min_override
 
 
 SIZE = "CASE WHEN o.data->>'{key}' ~ '^[0-9]+(\\.[0-9]+)?$' THEN (o.data->>'{key}')::numeric END"
+# Whose a run is: the account that sent it when the server knows it, else the name it claims. Quotas refuse files by
+# the sender's account: usage must count the same person, or claiming a colleague's name would spend their quota.
+RUN_USER = "coalesce(o.data->'submitted_by'->>'user_name', o.data->>'user', '')"
+# In a bucket the project connected itself: runs not moved there yet count with the size they said
+IN_OWN_BUCKET = "EXISTS (SELECT 1 FROM unnest(CAST(:own_buckets AS text[])) own WHERE starts_with(o.storage_url, own))"
+# What the server let the run store (storage_received, quotas.settle): the run counts for at least that much, whatever
+# size it says. Runs in their project's own bucket keep the size they said: the server measures that bucket
+# (data.storage_bucket), and overwritten files, counted again when received, would count in the server's storage.
+RECEIVED = "(r.server_bytes + r.bucket_bytes)"
+RUN_SIZE = ("CASE WHEN " + IN_OWN_BUCKET + " THEN coalesce(" + SIZE.format(key='storage') + ", " + RECEIVED + ")"
+            " ELSE greatest(" + SIZE.format(key='storage') + ", " + RECEIVED + ") END")
 AGGREGATE = """
   SELECT o.batch_id,
-         coalesce(o.data->>'user', '') AS user_name,
+         """ + RUN_USER + """ AS user_name,
          count(*) FILTER (WHERE o.deleted IS NOT TRUE) AS nb_runs,
-         coalesce(sum(""" + SIZE.format(key='storage') + """) FILTER (WHERE o.deleted IS NOT TRUE), 0)::bigint AS bytes,
+         coalesce(sum(""" + RUN_SIZE + """) FILTER (WHERE o.deleted IS NOT TRUE), 0)::bigint AS bytes,
          count(*) FILTER (WHERE o.deleted IS TRUE) AS deleted_runs,
          coalesce(sum(""" + SIZE.format(key='storage_left') + """) FILTER (WHERE o.deleted IS TRUE), 0)::bigint AS deleted_bytes,
          count(*) FILTER (WHERE o.deleted IS TRUE AND (o.data->>'storage_left') IS NULL) AS deleted_unmeasured,
+         coalesce(sum(CASE WHEN """ + IN_OWN_BUCKET + """ THEN coalesce(""" + SIZE.format(key='storage_bucket') + """, """ + SIZE.format(key='storage') + """, r.bucket_bytes) END) FILTER (WHERE o.deleted IS NOT TRUE), 0)::bigint AS bucket_bytes,
+         coalesce(sum(CASE WHEN """ + IN_OWN_BUCKET + """ THEN """ + SIZE.format(key='storage_bucket') + """ END) FILTER (WHERE o.deleted IS TRUE), 0)::bigint AS deleted_bucket_bytes,
          max(o.created_date) AS last_run_at,
          min(o.output_dir_override) AS min_override,
          max(o.output_dir_override) AS max_override,
          bool_or(o.output_dir_override IS NULL) AS has_default_dirs
-  FROM outputs o
+  FROM outputs o LEFT JOIN storage_received r ON r.output_id = o.id
   WHERE {where}
-  GROUP BY o.batch_id, coalesce(o.data->>'user', '')
+  GROUP BY o.batch_id, """ + RUN_USER + """
 """
 
 
 def _refresh(where: str, params: dict, delete_where: str):
   """Recomputes the rows of the batches that `where` selects (on outputs `o`), and deletes those of `delete_where`"""
   from .models import Batch
-  rows = db_session.execute(text(AGGREGATE.format(where=where)), params).mappings().all()
+  from . import buckets, quotas
+  own_buckets = [b.url for b in buckets.buckets() if quotas.is_own_bucket(b)]
+  # first: what ended runs were allowed to send is then counted with them, in this transaction
+  quotas.settle(where, params)
+  rows = db_session.execute(text(AGGREGATE.format(where=where)), {**params, "own_buckets": own_buckets}).mappings().all()
   batch_ids = sorted({r['batch_id'] for r in rows})
   meta = {}
   if batch_ids:
@@ -99,13 +123,15 @@ def _refresh(where: str, params: dict, delete_where: str):
     "folder": common_folder(m['batch_dir'], r['has_default_dirs'], r['min_override'], r['max_override']),
     "last_run_at": r['last_run_at'], "updated_at": now,
     "deleted_runs": r['deleted_runs'], "deleted_bytes": r['deleted_bytes'], "deleted_unmeasured": r['deleted_unmeasured'],
+    "bucket_bytes": r['bucket_bytes'], "deleted_bucket_bytes": r['deleted_bucket_bytes'],
   } for r in rows if (m := meta.get(r['batch_id']))]
   db_session.execute(text(f"DELETE FROM storage_usage WHERE {delete_where}"), params)
   if values:
     db_session.execute(text("""
-      INSERT INTO storage_usage (batch_id, user_name, project_id, ci_commit_id, hexsha, branch, batch_label, nb_runs, bytes, folder, last_run_at, updated_at, deleted_runs, deleted_bytes, deleted_unmeasured)
-      VALUES (:batch_id, :user_name, :project_id, :ci_commit_id, :hexsha, :branch, :batch_label, :nb_runs, :bytes, :folder, :last_run_at, :updated_at, :deleted_runs, :deleted_bytes, :deleted_unmeasured)
+      INSERT INTO storage_usage (batch_id, user_name, project_id, ci_commit_id, hexsha, branch, batch_label, nb_runs, bytes, folder, last_run_at, updated_at, deleted_runs, deleted_bytes, deleted_unmeasured, bucket_bytes, deleted_bucket_bytes)
+      VALUES (:batch_id, :user_name, :project_id, :ci_commit_id, :hexsha, :branch, :batch_label, :nb_runs, :bytes, :folder, :last_run_at, :updated_at, :deleted_runs, :deleted_bytes, :deleted_unmeasured, :bucket_bytes, :deleted_bucket_bytes)
       ON CONFLICT (batch_id, user_name) DO UPDATE SET
+        bucket_bytes = EXCLUDED.bucket_bytes, deleted_bucket_bytes = EXCLUDED.deleted_bucket_bytes,
         deleted_runs = EXCLUDED.deleted_runs, deleted_bytes = EXCLUDED.deleted_bytes, deleted_unmeasured = EXCLUDED.deleted_unmeasured,
         project_id = EXCLUDED.project_id, ci_commit_id = EXCLUDED.ci_commit_id, hexsha = EXCLUDED.hexsha, branch = EXCLUDED.branch,
         batch_label = EXCLUDED.batch_label, nb_runs = EXCLUDED.nb_runs, bytes = EXCLUDED.bytes, folder = EXCLUDED.folder,
@@ -132,7 +158,7 @@ def refresh_soon(batch_ids: Iterable[int] = (), commit_ids: Iterable[int] = ()):
     refresh_commits(commit_ids)
   except Exception as e:
     db_session.rollback()
-    print(f"WARNING: could not update the storage usage: {e}")
+    logger.warning("Could not update the storage usage: %s", e)
 
 
 def refresh_commits(commit_ids: Iterable[int]) -> int:
@@ -314,8 +340,16 @@ def items(filters: Filters, group='batch', sort='size', limit=50, offset=0) -> d
   answer = []
   for r in rows:
     item = {k: (iso(v) if isinstance(v, datetime.datetime) else int(v) if k in ('bytes', 'runs') else v) for k, v in r.items()}
-    item['key'] = r['batch_id'] if group == 'batch' else r['ci_commit_id'] if group == 'commit' else [r['project_id'], r['branch']]
+    item['key'] = r['batch_id'] if group == 'batch' else commit_key(r['project_id'], r['hexsha']) if group == 'commit' else [r['project_id'], r['branch']]
     answer.append(item)
+  if group == 'batch':
+    # what pages and filters name batches with (backend/public_ids.py)
+    from .models import Batch
+    from .audit import public_ids_of
+    public_ids = public_ids_of(Batch, [item['batch_id'] for item in answer])
+    for item in answer:
+      item['batch_public_id'] = public_ids.get(item['batch_id'])
+      item['key'] = item['batch_public_id'] or item['key']
   add_commits(answer)
   return {"items": answer, "total": total}
 
@@ -422,12 +456,14 @@ def selected_rows(filters: Filters, group: str, keys: Optional[list] = None, max
   """The rows (batch, user) of a selection: some batches, commits or branches, or all that match the filters"""
   where, params = filters.where()
   if keys is not None:
+    # batches by their public or integer id, commits by `project@sha` or their integer id: what items() keys them by
     if group == 'batch':
+      from .models import Batch
       where += " AND u.batch_id = ANY(:keys)"
-      params['keys'] = [int(k) for k in keys]
+      params['keys'] = [found for found in (id_of(Batch, k) if parse_ref(k) is not None else None for k in keys) if found is not None]
     elif group == 'commit':
       where += " AND u.ci_commit_id = ANY(:keys)"
-      params['keys'] = [int(k) for k in keys]
+      params['keys'] = [found for found in (commit_id_of(k) for k in keys) if found is not None]
     elif group == 'branch':
       pairs = [(str(k[0]), str(k[1] or '')) for k in keys]
       where += " AND (u.project_id, coalesce(u.branch, '')) IN (SELECT * FROM unnest(CAST(:key_projects AS text[]), CAST(:key_branches AS text[])))"

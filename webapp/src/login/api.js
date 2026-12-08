@@ -4,11 +4,13 @@ import { queryOptions } from "@tanstack/react-query";
 
 import { http } from "../api/http";
 import { userQuery, logged_out_user, setUser } from "../api/queries";
+import { ref } from '../publicIds';
 
 
 // Where to go after signing in: only our own pages, like the server's safe_redirect_url. Never back to /login.
+// Browsers drop tabs and newlines from URLs: "/<tab>/host" would go to another website
 export const safeNext = next => {
-  if (typeof next !== 'string' || !next.startsWith('/') || next.startsWith('//') || next.includes('\\')) return null;
+  if (typeof next !== 'string' || !next.startsWith('/') || next.startsWith('//') || next.includes('\\') || [...next].some(c => c < ' ' || c === '\x7f')) return null;
   if (/^\/login(?:[/?#]|$)/.test(next)) return null;
   return next;
 };
@@ -25,7 +27,8 @@ export const loginUrl = (next = `${window.location.pathname}${window.location.se
 };
 
 
-// {providers: [{id, type, kind: "password"|"redirect", name, recommended, start_url}], password_form, local_signup, auto_redirect, setup_required}
+// {providers: [{id, type, kind: "password"|"redirect", name, recommended, start_url}], password_form, local_signup, auto_redirect, setup_required,
+//  signup: {verify_email, captcha: {provider, site_key, script} | null}, password_reset: "email"|"admin"|null, min_password_length}
 // `start_url` comes back to `next` once signed in. `local`: also the password form, for break-glass admins.
 export const providersQuery = ({ next = null, local = false } = {}) => queryOptions({
   queryKey: ['auth', 'providers', { next, local }],
@@ -35,16 +38,25 @@ export const providersQuery = ({ next = null, local = false } = {}) => queryOpti
       data = (await http.get('/api/v1/auth/providers', { params: { next: next ?? undefined, local: local ? 1 : undefined }, signal })).data;
     } catch (error) {
       // servers that predate single sign-on only have the password form
-      if (error?.response?.status === 404) return { providers: [], password_form: true, local_signup: false, auto_redirect: false };
+      if (error?.response?.status === 404) return { providers: [], password_form: true, local_signup: false, signup: { verify_email: false, captcha: null }, auto_redirect: false, password_reset: null, min_password_length: null };
       throw error;
     }
     return {
       providers: Array.isArray(data?.providers) ? data.providers : [],
       password_form: data?.password_form ?? true,
       local_signup: !!data?.local_signup,
+      // older servers: no email to confirm, no captcha, no length said for passwords
+      signup: {
+        verify_email: !!data?.signup?.verify_email,
+        captcha: data?.signup?.captcha?.site_key ? data.signup.captcha : null,
+        min_password_length: Number.isInteger(data?.signup?.min_password_length) ? data.signup.min_password_length : null,
+      },
       auto_redirect: !!data?.auto_redirect,
       // a new server: its first account is the admin's, on /setup
       setup_required: !!data?.setup_required,
+      // "Forgot your password?": a link by email, ask an admin, or nothing (older servers, LDAP)
+      password_reset: ['email', 'admin'].includes(data?.password_reset) ? data.password_reset : null,
+      min_password_length: Number.isInteger(data?.min_password_length) ? data.min_password_length : null,
     };
   },
   staleTime: 60 * 1000,
@@ -76,13 +88,36 @@ export const signIn = async (queryClient, { username, password }) => {
   return data;
 };
 
-export const signUp = async ({ user_name, full_name, email, password }) => {
+// => {id, user_name, email, status}: "unverified" when the account must confirm its email first (auth.signup_verify_email)
+export const signUp = async ({ user_name, full_name, email, password, captcha }) => {
   const form = new FormData();
   form.set('user_name', user_name ?? '');
   form.set('full_name', full_name ?? '');
   form.set('email', email ?? '');
   form.set('password', password ?? '');
+  if (captcha) form.set('captcha', captcha);
   return (await http.post('/api/v1/user/signup/', form)).data;
+};
+
+// Accounts that didn't confirm their email ask for the link again, with their password => {email}
+export const resendVerificationEmail = async ({ username, password }) =>
+  (await http.post('/api/v1/user/verify-email/resend', { username, password })).data;
+
+// The link we emailed: /verify-email?token=... => {user_name, status}
+export const verifyEmail = async token => (await http.post('/api/v1/user/verify-email', { token })).data;
+
+// "Forgot your password?" for local accounts (backend/sign_in/password_reset.py).
+// {login: user name or email} => {message}: the same whether or not an account matches
+export const requestPasswordReset = async login => (await http.post('/api/v1/user/auth/password-reset', { login })).data;
+
+// The link we emailed: /reset-password?token=... => {user_name} while it works
+export const checkPasswordReset = async token => (await http.post('/api/v1/user/auth/password-reset/check', { token })).data;
+
+// => {user_name, signed_out}: every browser of the account is signed out, this one too. Doesn't sign in.
+export const resetPassword = async (queryClient, { token, password }) => {
+  const { data } = await http.post('/api/v1/user/auth/password-reset/confirm', { token, password });
+  await queryClient.invalidateQueries({ queryKey: userQuery.queryKey });
+  return data;
 };
 
 export const signOut = async queryClient => {
@@ -108,7 +143,7 @@ export const sessionsQuery = queryOptions({
 });
 
 export const revokeSession = async (queryClient, session) => {
-  const { data } = await http.delete(`/api/v1/user/sessions/${session.id}`);
+  const { data } = await http.delete(`/api/v1/user/sessions/${ref(session)}`);
   if (session.current) setUser(queryClient, logged_out_user);
   else queryClient.invalidateQueries({ queryKey: ['sessions'] });
   queryClient.invalidateQueries({ queryKey: ['audit'] });

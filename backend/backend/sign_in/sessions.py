@@ -3,6 +3,7 @@ Browser sessions, stored in the database so they can be listed and revoked. The 
 holds an opaque id, `session['sid']`, whose hash is the row's. backend/actor.py checks it at each request.
 Sessions slide: they end after `sessions.idle_days` without activity, and anyway after `sessions.max_days`.
 """
+import logging
 import secrets
 import datetime
 from typing import Optional
@@ -11,6 +12,8 @@ from flask import session, g, request, has_request_context
 
 from ..settings import setting
 from ..tokens import hash_token, utcnow, iso
+
+logger = logging.getLogger(__name__)
 
 
 # How often we save when a session was last seen
@@ -81,7 +84,7 @@ def current():
     try:
       db_session.commit()
     except Exception as e:
-      print(f"[sessions] WARNING: could not update when a session was last seen: {type(e).__name__}")
+      logger.warning("Could not update when a session was last seen: %s", type(e).__name__)
       db_session.rollback()
   return row
 
@@ -105,12 +108,14 @@ def revoke_all(user_id: int, except_id: Optional[int] = None) -> int:
   return query.update({"revoked_at": now}, synchronize_session=False)
 
 
-def revoke_provider(user_id: int, provider_id: str) -> int:
+def revoke_provider(user_id: int, provider_id: str, except_id: Optional[int] = None) -> int:
   """Revokes the sessions a user started with a provider, e.g. when the IdP refuses their refresh token. The caller commits."""
   from ..models import UserSession
   now = utcnow()
   query = UserSession.query.filter(UserSession.user_id == user_id, UserSession.provider_id == provider_id,
                                    UserSession.revoked_at.is_(None), UserSession.expires_at > now)
+  if except_id is not None:
+    query = query.filter(UserSession.id != except_id)
   return query.update({"revoked_at": now}, synchronize_session=False)
 
 
@@ -140,7 +145,7 @@ def upgrades_old_cookie(user) -> bool:
 
 def serialize(row, current_id=None) -> dict:
   return {
-    "id": row.id,
+    "id": row.id, "public_id": row.public_id,
     "current": row.id == current_id,
     "provider_id": row.provider_id,
     "created_at": iso(row.created_at),

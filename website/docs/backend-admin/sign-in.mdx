@@ -90,6 +90,8 @@ redirect URI, `$QABOARD_URL/api/v1/auth/oidc/<id>/callback`, shown in the panel.
 - stored encrypted in the database, with the server's encryption key: `QABOARD_ENCRYPTION_KEY`, or a key the server
   generates. Back it up: without it, the stored secrets can't be read (see [the encryption key](/docs/backend-admin/settings#secrets-and-the-encryption-key)).
 
+<Shot id="admin/oidc-provider" />
+
 Providers from the environment are read-only in the panel. Users link more sign-in methods to their account in
 **Settings → Sign-in methods**.
 
@@ -97,6 +99,8 @@ Providers from the environment are read-only in the panel. Users link more sign-
 environment too: the sign-in page lists them in that order (`auth.provider_order`, or `QABOARD_SIGN_IN_ORDER=sso,ldap,local`
 in the environment). Until you do, *Recommended* providers come first. The first single sign-on is the main button
 when it's *Recommended*.
+
+<Shot id="admin/sign-in-methods" />
 
 ### Existing accounts
 At their first SSO sign-in, users are recognized by the provider's id for them (`sub`). For users who already have an
@@ -106,10 +110,55 @@ account, the provider's `match_users` decides:
 - `username`: the account with the same user name. Use it when the IdP is federated to the same directory as LDAP:
   the user names are the same people. Set the claim with the directory's user names, e.g.
   `QABOARD_OIDC_USERNAME_CLAIM=samaccountname`.
-- `email`: the account with the same email, if the IdP says it's verified (`email_verified`).
+- `email`: the account with the same email, if the IdP says it's verified (`email_verified`) and the account's email
+  is verified too: a directory account, one with a sign-in method that verified it, or a local account whose owner
+  [confirmed it](#local-sign-up). Not other local accounts: anyone can sign up with someone else's email.
 
 With LDAP and its service account (`QABOARD_LDAP_BIND_DN`), SSO sign-ins matched by user name also refresh the user's
 directory attributes, which the rules of `QABOARD_LOGIN_RESTRICTED_YAML` can use.
+
+## Google, Microsoft, GitHub and GitLab
+Let users sign in with the accounts they already have, from a client id and a secret: **Admin → Sign-in → Add a
+provider**, pick it, and follow the form; or set it in the server's environment. The redirect URI (GitHub calls it
+the *Authorization callback URL*) is `$QABOARD_URL/api/v1/auth/oidc/<id>/callback`, e.g.
+`https://qaboard.example.com/api/v1/auth/oidc/github/callback`.
+
+| Provider | Where to get a client | Environment |
+|---|---|---|
+| Google | Google Cloud console: *APIs & Services → Credentials → Create credentials → OAuth client ID*, a *Web application* | `QABOARD_GOOGLE_CLIENT_ID`, `_CLIENT_SECRET`; `QABOARD_GOOGLE_HOSTED_DOMAIN=example.com` for your Google Workspace's accounts only |
+| Microsoft | Microsoft Entra admin center: *App registrations → New registration*, a *Web* platform, then a client secret | `QABOARD_MICROSOFT_CLIENT_ID`, `_CLIENT_SECRET`, `QABOARD_MICROSOFT_TENANT`: your tenant's id or domain for its users only; `organizations` (the default) for any work or school account, `common` with personal accounts |
+| GitHub | *Settings → Developer settings → OAuth Apps → New OAuth App*, in your organization's settings for an app it owns | `QABOARD_GITHUB_CLIENT_ID`, `_CLIENT_SECRET`; `QABOARD_GITHUB_ALLOWED_ORGANIZATIONS=acme` for their members only; `QABOARD_GITHUB_URL` for GitHub Enterprise Server |
+| GitLab | *Edit profile → Applications* (or a group's, or the Admin area's), confidential, scopes `openid profile email` | `QABOARD_GITLAB_CLIENT_ID`, `_CLIENT_SECRET`; `QABOARD_GITLAB_URL` for a self-managed GitLab |
+
+Each also takes `QABOARD_<NAME>_BUTTON_LABEL`, `_SCOPES` and `_MATCH_USERS` (`none` or `email`). Google, Microsoft and
+GitLab are OpenID Connect providers: everything above applies to them. GitHub isn't: QA-Board reads who the user is
+from GitHub's API during the sign-in, and keeps no token.
+
+- **User names**: GitHub's and GitLab's logins, Google's whole email (`alice@example.com`: the part before `@`
+  collides across domains), Microsoft's `preferred_username` before its `@`. When an account already has the name, or
+  LDAP does, the sign-in is refused: the user signs in the usual way and links the provider from their account.
+- **Accounts they create stay theirs**: on github.com, gitlab.com, Google and Microsoft's `organizations` and `common`
+  tenants, anyone picks their user name. So their accounts are never matched by user name, and SAML or a provider
+  matching by user name never signs in to an account they created. Their `qa` usage before signing in isn't counted
+  as theirs.
+- **Matching by email** only finds accounts whose email is verified: directory accounts, accounts with a sign-in
+  method that verified it, or local accounts that [confirmed it](#local-sign-up).
+- **Self-hosted GitHub and GitLab, and Microsoft with your tenant**, can match by user name. With Microsoft, guests
+  of your tenant sign in too, with their own home user names: prefer matching by email.
+- **Who gets in**: anyone with an account there can reach the sign-in. Restrict it with the Google Workspace domain,
+  the Microsoft tenant or the GitHub organizations above, and [decide who gets an account](#decide-who-gets-an-account):
+  with the default policy, new users wait for an admin. A verified email at Google or GitHub can outlive a job: think
+  twice before `$QABOARD_ADMINS` emails or the `domains` policy trust them.
+- **Groups**: GitHub with `read:org` in its scopes (added by its allowed organizations) gives users' organizations and
+  teams as `groups`: `acme` and `acme/camera`; GitLab gives `groups_direct`. Anyone can create an organization or a
+  group with any free name, so [group rules](/docs/backend-admin/project-access#groups) read them only when they are
+  set to this sign-in method; rules for any sign-in method ignore them (but `email_domain`). On Microsoft's
+  multi-tenant endpoints, `roles` and `groups` come from the user's own tenant: don't trust them in rules.
+  GitHub has no refresh tokens: its groups change at each sign-in, not daily.
+- **The server can't change** once users signed in: GitHub's and GitLab's users are numbers, someone else's on
+  another server. Add another provider for another server or tenant.
+- **Organizations that restrict OAuth Apps** on GitHub hide their membership until an owner approves the app: approve
+  it, or GitHub's sign-ins are refused with allowed organizations.
 
 ## Pictures and profiles
 At each sign-in, QA-Board updates users' name, verified email, picture, job title, department and organization from
@@ -148,17 +197,95 @@ downloads a picture URL again at most once a day.
 `auth.access_policy`, in **Admin → Settings**:
 - `open` (the default): anyone a sign-in method accepts gets an account.
 - `domains`: users whose verified email is in `auth.allowed_email_domains` (e.g. `example.com`) get one. The others
-  wait for an admin. Verified emails are those of LDAP and SAML, and those single sign-on says are verified
-  (`email_verified`): not the emails of local sign-up.
+  wait for an admin. Verified emails are those of LDAP and SAML, those single sign-on says are verified
+  (`email_verified`), and those local sign-ups [confirmed](#local-sign-up): not the other local accounts'.
 - `approval`: everyone waits for an admin.
 
 Users who wait can sign in, and see a page saying so, where they write why they need access. Admins get an email
-(when [QA-Board sends emails](/docs/deploy#emails)), and a message on `auth.access_request_webhook` if you set it: a
-Slack, Teams or Mattermost incoming webhook (QA-Board posts `{"text": "..."}`; the panel and the audit log only show
-its host, since its URL is a credential). Admins approve or deny them in
+(when [QA-Board sends emails](/docs/deploy#emails)), with the default [notification](/docs/backend-admin/notifications)
+rule: change it there to tell a Slack, Teams or Mattermost channel, or Telegram. Admins approve or deny them in
 **Admin → Users**; users get an email either way.
 
 The policy applies to new accounts. To stop someone who already has one, disable them in **Admin → Users**.
+
+## Local sign-up
+With `auth.local_signup` on, anyone can create an account with **Create one** on the sign-in page. Two settings, in
+**Admin → Sign-in**, keep it for people:
+
+- **Confirm their email** (`auth.signup_verify_email`, `QABOARD_SIGNUP_VERIFY_EMAIL`): sign-up asks for an email and
+  sends a link to confirm it. The account can't sign in before; once confirmed, it gets what
+  [the access policy](#decide-who-gets-an-account) gives a verified email. It's on by default when QA-Board
+  [sends emails](/docs/deploy#emails) and `QABOARD_URL` is set: the link uses it, never the address of the request.
+  The link works for 2 days, and users who lost it get a new one when they sign in. Accounts never confirmed give
+  their user name and email back to the next sign-up once their link expired, and LDAP, SAML or single sign-on
+  matching by user name takes the name from them. Admins see them in **Admin → Users** (*Email not confirmed*), and
+  can activate them.
+- **A captcha** (`auth.captcha`): `turnstile` (Cloudflare), `hcaptcha` or `recaptcha` (v2 checkbox), with the site key
+  and secret key the provider gives you. With Cloudflare Turnstile, add a widget for your server's hostname in the
+  Cloudflare dashboard, then:
+
+  ```bash
+  QABOARD_CAPTCHA=turnstile
+  QABOARD_CAPTCHA_SITE_KEY=0x4AAAAAAA...
+  QABOARD_CAPTCHA_SECRET_KEY=0x4AAAAAAA...   # a secret: also in Admin → Settings, stored encrypted
+  ```
+
+  The backend checks each answer with the provider: it must reach it (`challenges.cloudflare.com`,
+  `api.hcaptcha.com` or `www.google.com`, through `HTTPS_PROXY` if you have one). When it can't, sign-ups are
+  refused until it can. Without both keys, there's no captcha, and **Admin → Overview** says so.
+
+Admins still create accounts in **Admin → Users → New user**, without either. Turn `auth.local_signup` off if only
+they should.
+
+Passwords chosen at sign-up need at least 8 characters, as everywhere else.
+
+## Forgotten passwords
+With **Forgot your password?** on the sign-in page, people with a local account choose a new password themselves:
+they type their user name or email, and get a link by email. `auth.password_reset` (`QABOARD_PASSWORD_RESET`, in
+**Admin → Sign-in**) is on by default when `QABOARD_LOGIN_TYPE` is `LOCAL`, QA-Board [sends emails](/docs/deploy#emails)
+and `QABOARD_URL` is set: links use it, never the address of the request. Turn it on yourself for the local accounts
+of a server with LDAP or single sign-on. Without emails, the sign-in page tells people to ask an admin, who
+[resets the password](/docs/backend-admin/user-management) in **Admin → Users**.
+
+- The page answers the same whether or not an account matches: nobody learns which accounts exist.
+- Local accounts with an email get the link, also those waiting for an admin. Accounts from LDAP, SAML or single
+  sign-on (or that removed their password from their sign-in methods) get an email saying they have no password in
+  QA-Board and how they sign in. Disabled accounts, accounts without an email, and sign-ups that didn't
+  [confirm their email](#local-sign-up) get nothing.
+- The link works once, for 1 hour. It also stops working when the password changes another way, or the account's
+  email changes. The new password follows the same rules as everywhere (8 characters at least).
+- Resetting signs the account out of every browser, and doesn't sign in: people sign in with the new password.
+  **Tokens keep working**, as when an admin resets a password: if the account leaked, revoke them in **Admin → Users**.
+- Limits: 30 requests per client address and day (beyond, *Too many requests*), 3 emails per account and day (beyond,
+  the same answer, without an email), and nginx's limit on [sign-in attempts](#rate-limits-and-proxies).
+
+The [audit log](/docs/backend-admin/audit-log) records *Asked for an email to reset a password* (on the account, by
+whoever asked, with their address) and *Reset their password with the link we emailed*.
+
+## Limit sign-ups
+Servers open to sign-up, e.g. internet-facing ones with local sign-up or GitHub and Google sign-in, can cap how many
+accounts people create. These settings are in **Admin → Settings → Sign-in**, all off by default:
+
+- **New accounts per day** (`auth.signups_per_day`, `QABOARD_SIGNUPS_PER_DAY`): beyond this many new accounts in a day
+  (UTC), the next ones wait for an admin, as with [the `approval` policy](#decide-who-gets-an-account): people aren't
+  turned away, admins are told, and approve them in **Admin → Users**. It counts local sign-ups and first sign-ins with
+  every method (single sign-on, GitHub, SAML, LDAP). Not counted: accounts that wait for an admin anyway, those admins
+  create, and sign-ups that must [confirm their email](#local-sign-up) until they do.
+- **Sign-ups per address and day** (`auth.signups_per_address_per_day`, `QABOARD_SIGNUPS_PER_ADDRESS_PER_DAY`): local
+  sign-ups from one client address. Beyond, sign-up answers *Too many accounts were created from your network today*
+  until the next day. Only accounts created count, not typos. Sign-ins with a provider aren't limited by address: the
+  people of an office often share one. Behind proxies, set [`QABOARD_TRUSTED_PROXY_HOPS`](#rate-limits-and-proxies),
+  else every sign-up has the proxy's address and they all share one count.
+- **Blocked email domains** (`auth.blocked_email_domains`, `QABOARD_BLOCKED_EMAIL_DOMAINS`, comma-separated): emails
+  at these domains, or their subdomains, can't sign up, nor get a new account from a sign-in method. People see that
+  the server doesn't accept their email, not the list. Accounts that exist keep signing in. QA-Board ships no list of
+  disposable email services, which change all the time: paste the domains of a maintained one, such as the
+  open-source *disposable-email-domains* project. Local sign-ups that don't confirm their email can type any email,
+  or none: turn on `auth.signup_verify_email` too.
+
+Held sign-ups and refusals are in the [audit log](/docs/backend-admin/audit-log): *Signed up over the day's limit*
+and *Was refused signing up* (once per address and day for the limit by address). The counts are kept in Redis,
+shared by the server's processes; without Redis, each process counts its own, and the limits are looser.
 
 ## Sessions
 Browser sessions are stored on the server:
@@ -185,11 +312,13 @@ servers often accept them as anonymous binds.
 
 ## Rate limits and proxies
 QA-Board's nginx allows 30 sign-in attempts per minute per client, with bursts: sign-in, sign-up, `qa auth login`
-codes and SSO redirects. Beyond, it answers 429. It counts by the address it sees: behind a load balancer or an
-ingress, that's the proxy's, so all users share the limit.
+codes, the links that confirm emails or reset passwords, and SSO redirects. Beyond, it answers 429 (`rate_limited`).
+It counts by the address it sees: behind a load balancer or an ingress, that's the proxy's, so all users share the
+limit, unless the proxy gets `QABOARD_TRUSTED_PROXY_HOPS` too (docker-compose.yml and the Helm chart pass it on).
 
 The audit log records users' IPs. If there are proxies in front of QA-Board's nginx (a Kubernetes ingress, a load
-balancer), set `QABOARD_TRUSTED_PROXY_HOPS` to how many: `1` for one ingress. With `0` (the default), the IP is the
+balancer), set `QABOARD_TRUSTED_PROXY_HOPS` to how many: `1` for one ingress. nginx's limits per client (sign-in, and
+[files](/docs/backend-admin/deployment#limits-per-client)) then count the same addresses. With `0` (the default), the IP is the
 address nginx sees. Don't set it without proxies: clients could then choose the IP that gets recorded.
 
 ## Troubleshooting
@@ -205,6 +334,7 @@ When an SSO sign-in fails, users see a short message and a **reference**: the au
 | Your account can't use QA-Board | `QABOARD_LOGIN_RESTRICTED_YAML`'s rules refuse the user | |
 | Your account is disabled | An admin disabled it | |
 | It's another account's | Linking a provider whose account is already linked to another user | Sign in as that user and unlink it, or check the users' identities |
+| You unlinked it | The user removed this sign-in method in **Settings → Sign-in**: it no longer signs in to their account, even when the provider would match it | They link single sign-on again there. For a password, LDAP or SAML: `POST /api/v1/admin/users/<id>` with `{"allow_sign_in": "local"}` (or `ldap`, `saml`); `GET` lists them in `unlinked_sign_in` |
 
 Keycloak's "Invalid parameter: redirect_uri" means the redirect URI isn't registered: `check-sign-in` says which
 near-misses (http/https, a trailing slash) the IdP accepts. In Keycloak, scheme, host, port and path must all match.

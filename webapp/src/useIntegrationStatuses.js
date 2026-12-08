@@ -8,6 +8,18 @@ import { http, errorMessage, request as send } from "./api/http";
 import { toaster } from "./toaster";
 import { make_eval_templates_recursively } from "./utils";
 import { host_url } from "./git";
+import { queryClient } from "./api/queryClient";
+import { action_off } from "./serverActions";
+
+// Webhooks' answers come from other servers: we only open their web pages, not e.g. javascript: URLs
+export const isWebUrl = url => {
+  if (typeof url !== 'string') return false;
+  try {
+    return ['http:', 'https:'].includes(new URL(url, window.location.href).protocol);
+  } catch {
+    return false;
+  }
+};
 
 const LS_PREFIX = 'qaboard:integrationStatuses:';
 const LS_INDEX_KEY = 'qaboard:integrationStatuses:index';
@@ -140,7 +152,7 @@ export function useIntegrationStatuses(context) {
       .then(response => {
         toaster.show({ message: `Webhook sent! [${response.status} ${response.statusText}]`, intent: Intent.SUCCESS });
         setStatus(entry_key, { is_loaded: true, loading: false, triggered: true, error: null, statusText: response.statusText, data: response.data });
-        if (!!response.data?.url && response.data?.open)
+        if (response.data?.open && isWebUrl(response.data.url))
           window.open(response.data.url, '_blank')?.focus();
       })
       .catch(error => {
@@ -196,6 +208,8 @@ export function useIntegrationStatuses(context) {
           };
           if (is_same_origin(params.url) && Object.keys(request).every(k => k === 'method' || k === 'url'))
             url = null;
+          // other links are checked through the server, like webhooks: not when its admins turned them off
+          if (url !== null && action_off(queryClient.getQueryData(['config']), 'webhooks')) return;
         }
         // Only mark as loading once we know we'll actually fire a request
         setStatus(key, { loading: true }, { merge: true });
@@ -203,6 +217,11 @@ export function useIntegrationStatuses(context) {
         (url === null ? send(params.method, params.url, { background: true }) : http.post(url, params, { ...options, background: true }))
           .then(response => setStatus(key, { is_loaded: true, loading: false, error: null, statusText: null, data: response.data }, { merge: true }))
           .catch(error => {
+            // the server checks a person's links that often per minute: the link didn't fail, it waits for the next check
+            if (error.response?.status === 429 && error.response.data?.reason === 'rate_limited') {
+              setStatus(key, { loading: false }, { merge: true });
+              return;
+            }
             const statusText = error.response ? error.response.statusText : "Network Error";
             setStatus(key, {
               is_loaded: true,

@@ -4,6 +4,7 @@ versions, and what we answer. The API is in api/milestones.py, the model in mode
 """
 import re
 import datetime
+from backend import clock
 from typing import Optional, Tuple, Dict, Set, Iterable
 
 from qaboard.filters import match_query, searched_text
@@ -141,7 +142,7 @@ def can_edit(owner_id: Optional[int], user_id: Optional[int], data: Optional[dic
 
 
 def slugify(label: str) -> str:
-  """For links: /<project>/milestone/<id>-<slug>. Only the id matters: renaming a milestone keeps its links."""
+  """For links: /<project>/milestone/<number>-<slug>. Only the number matters: renaming a milestone keeps its links."""
   slug = re.sub(r'[^\w]+', '-', label.lower(), flags=re.UNICODE).strip('-')
   return slug[:60].strip('-')
 
@@ -151,6 +152,11 @@ def serialize(milestone, user_id: Optional[int] = None, favorite_ids: Set[int] =
   owner = milestone.user
   return {
     'id': milestone.id,
+    # what links use (backend/public_ids.py): null for milestones from before public ids
+    'public_id': milestone.public_id,
+    # what links and `#12` references use: its number in the project (backend/milestone_numbers.py), null for
+    # milestones an older server saved, until the next one saved in the project
+    'number': getattr(milestone, 'number', None),
     'project': milestone.project_id,
     'label': milestone.label or '',
     'group': milestone.group or '',
@@ -246,5 +252,5 @@ def summarize_runs(runs: Iterable[dict], filter_: str = '') -> dict:
     'databases': counts('database'),
     'batches': counts('batch'),
     'platforms': counts('platform'),
-    'computed_at': datetime.datetime.utcnow().isoformat() + 'Z',
+    'computed_at': clock.utcnow().isoformat() + 'Z',
   }

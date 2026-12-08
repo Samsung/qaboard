@@ -7,7 +7,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 import { Icon, Menu, MenuDivider, MenuItem, PopoverNext as Popover } from '@blueprintjs/core';
 
 import {
-  GEOMETRY, MISSING, OTHER, analyzeColumn, brushPixels, brushValues, brushedSlots, computeLayout, formatNumber, formatValue,
+  GEOMETRY, MISSING, OTHER, analyzeColumn, categoryLabel, brushPixels, brushValues, brushedSlots, computeLayout, formatNumber, formatValue,
   moveKey, nearestRow, orderColumns, rangeBrush, selectRows, shortLabel, slotRows, toggleSlot,
 } from './model';
 import { rowColors } from './colors';
@@ -117,7 +117,7 @@ function Legend({ legend }) {
   return <span className="qa-parallel-legend">
     {legend.items.map(item => <span className="qa-parallel-legend-item" key={item.name} title={`${item.name}: ${item.count} rows`}>
       <span className="qa-parallel-swatch" style={{ background: item.color }}/>
-      <span className="qa-parallel-legend-name">{item.name}</span>
+      <span className="qa-parallel-legend-name">{categoryLabel(column, item.name)}</span>
     </span>)}
     {legend.more > 0 && <span className="qa-parallel-muted">+ {legend.more} more</span>}
   </span>;
@@ -189,19 +189,20 @@ export function ParallelCoordinates({
   const analyzed = useMemo(() => (columns ?? []).map(c => analyzeColumn(c, rows ?? [])), [columns, rows]);
   const ordered = useMemo(() => orderColumns(analyzed, order), [analyzed, order]);
   const is_hidden = c => hidden[c.key] ?? c.constant;
-  const visible = ordered.filter(c => !is_hidden(c));
+  const visible = useMemo(() => ordered.filter(c => !(hidden[c.key] ?? c.constant)), [ordered, hidden]);
   const hidden_columns = ordered.filter(is_hidden);
   const has_marks = Object.keys(marks).length > 0;
   const layout = useMemo(() => {
     if (!size.width || visible.length < 2 || !n) return null;
+    // timings for onTiming (the playground's): not part of what's rendered
+    // oxlint-disable-next-line react/purity
     const t0 = performance.now();
     const resolved = Object.fromEntries(visible.map(c => [c.key, { log: options[c.key]?.log ?? !!c.log, flipped: !!options[c.key]?.flipped }]));
     const result = computeLayout(visible, { width: size.width, height, options: resolved, marks: has_marks });
+    // oxlint-disable-next-line react/purity
     onTiming?.({ what: 'layout', ms: performance.now() - t0 });
     return result;
-    // `visible` is derived from what's listed
-    // oxlint-disable-next-line react/exhaustive-deps
-  }, [ordered, hidden, options, size.width, height, has_marks, n]);
+  }, [visible, options, size.width, height, has_marks, n, onTiming]);
   const axes = layout?.axes;
   const color_column = analyzed.find(c => c.key === color_key) ?? null;
   const color_log = color_column ? (options[color_column.key]?.log ?? !!color_column.log) : false;
@@ -473,7 +474,7 @@ export function ParallelCoordinates({
       <MenuDivider title="Hidden columns: click to show"/>
       {hidden_columns.map(c => <MenuItem
         key={c.key} icon="eye-open" text={c.label} shouldDismissPopover={false}
-        labelElement={c.constant ? <span className="qa-parallel-constant" title="Every row has this value">= {c.constant_value}</span> : undefined}
+        labelElement={c.constant ? <span className="qa-parallel-constant" title={`Every row has this value: ${c.constant_value}`}>= {categoryLabel(c, c.constant_value)}</span> : undefined}
         onClick={() => setHidden(h => ({ ...h, [c.key]: false }))}
       />)}
       {hidden_columns.length > 3 && <>
@@ -633,7 +634,7 @@ export function ParallelCoordinates({
                     onFocus={e => hoverSlot(axis, tick.slot, e)} onBlur={() => setHover(null)}
                     onClick={() => setBrush(key, toggleSlot(axis, brush, slot.name))}
                   >
-                    <span className="qa-parallel-tick-text">{tick.label}</span>
+                    <span className={`qa-parallel-tick-text${tick.lines > 1 ? ' qa-parallel-tick-wrap' : ''}`} style={tick.lines > 1 ? { WebkitLineClamp: tick.lines } : undefined}>{tick.label}</span>
                     {show_count && <span className="qa-parallel-tick-count">{tick.count}</span>}
                   </button>
                 </div>;

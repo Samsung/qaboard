@@ -2,23 +2,24 @@
 id: roadmap
 title: Where QA-Board is going
 sidebar_label: Roadmap
-description: The principles behind QA-Board and what we're building next, with the status of each item.
+description: The principles behind QA-Board, what 2026 brought, and the directions we're taking in 2027, with the status of each item.
 ---
 <!--
 The statuses on this page are a proposal: the maintainers curate them, here and on the landing page.
 Shipped and Experimental items describe what works on master today (check the code, see website/STYLE.md) and link
-to their docs. No dates, no promised timelines.
+to their docs. The page is framed by year (what landed in 2026, the directions for 2027); items have no dates and
+no promised timelines. When an item ships, move it to the year's summary, with a link to its docs.
 -->
 import {StatusLegend} from '@site/src/components/StatusBadge';
 import RoadmapItem from '@site/src/components/RoadmapItem';
 
 QA-Board started at Samsung in 2018. It's still the central quality platform there, for about 50 projects in
-production and more than 40 million runs. This page says where we're taking it: the principles we hold to, then what
-we're building, theme by theme. Each item has a status:
+production and more than 40 million runs. This page says where we're taking it: the principles we hold to, what
+landed in 2026, then the directions we're working on for 2027, theme by theme, biggest first. Each item has a status:
 
 <StatusLegend />
 
-Nothing here has a date. If an item matters to your team, [tell us](#how-to-weigh-in).
+Items have no dates. If one matters to your team, [tell us](#how-to-weigh-in).
 
 ## Principles
 - **Your data stays yours.** QA-Board is open source (Apache 2.0) and self-hosted. Your results stay on your
@@ -30,267 +31,227 @@ Nothing here has a date. If an item matters to your team, [tell us](#how-to-weig
 - **Humans and agents review quality together.** Coding agents write a growing share of changes. They should run
   the same tests, read the same Metrics Diff and meet the same targets as people, and a person decides what ships.
 
-## Compare more than two
-Today the commit page compares a new commit with one reference at a time: a commit, a branch or a milestone. You
-can stack several references and switch between them with one key (see
-[Several references](/docs/user-guide/comparing-results#several-references)). History follows metrics across commits. Many questions
-need more than two sides: which of five models handles night scenes best, or whether quality drifted over the last
-releases.
+## What 2026 brought {/* #2026 */}
+Most of what the 2026 roadmap listed under comparisons, cloud-native and enterprise has shipped. The highlights, by
+theme; every month's details are in the [release notes](/release-notes).
 
-<RoadmapItem status="next" title="N-way comparisons">
-Pick N commits, batches or tuning runs. See each input's outputs in a grid with synced zoom, metric tables with one
-column per run, and plots overlaid on one graph.
+- **Compare more than two.** Stack references (commits, branches, milestones, or another batch of the same commit)
+  and the commit page shows them all: [a column per result](/docs/user-guide/metrics#metrics-table) in the Metrics
+  Table, one line per run with matrices of metrics and settings, and the image viewer's tiles with synced zoom,
+  compared with an anchor you pick ([several references](/docs/user-guide/comparing-results#several-references)).
+  Compare an image with [another file of the same run](/docs/user-guide/image-viewer#compare-with-another-file-of-the-run),
+  like its input or ground truth, and run a [blind test](/docs/user-guide/image-viewer#blind-test).
+- **See what parameters do.** After a tuning, **By parameters** shows a card per test with a slider per parameter:
+  move one and the output changes in place, at the same zoom
+  ([see what a parameter does](/docs/user-guide/running-from-the-webapp#by-parameters)). **Tuning Analysis** says
+  which parameters matter, and `qa optimize` [searches for the best ones](/docs/user-guide/automated-tuning).
+- **More viewers.** Videos, point clouds and trajectories, benchmarks, differential flame graphs, test reports, LLM
+  conversations, logged series and media ([other viewers](/docs/user-guide/other-viewers)).
+- **Milestones you manage.** Saved in your account, in groups, with favorites, links that survive renames, search
+  by dataset, and a table to compare, share and move them in bulk
+  ([manage milestones](/docs/user-guide/milestones#managing-milestones)).
+- **Results from anywhere.** Runs send their files over HTTP where the storage isn't shared, `qa upload` brings in
+  files other tools wrote, and a project's owners connect their own S3 bucket
+  ([uploads](/docs/storage/uploads), [your own bucket](/docs/storage/buckets)). Batches run as Kubernetes Jobs, from
+  the CLI or the web app ([Kubernetes runner](/docs/kubernetes-runner)), and the images and Helm chart are published
+  and tested in CI ([Kubernetes](/docs/backend-admin/kubernetes)).
+- **Many teams on one server.** LDAP, SAML, OpenID Connect and Google, Microsoft, GitHub or GitLab sign-in
+  ([sign-in](/docs/backend-admin/sign-in)); projects with namespaces, owners and roles
+  ([project access](/docs/backend-admin/project-access)); API tokens and tokens to send results; an audit log for
+  admins and for each project ([audit log](/docs/backend-admin/audit-log)); storage quotas per project, group and
+  person ([storage quotas](/docs/backend-admin/storage-quotas)); limits per team; usage analytics; Prometheus
+  metrics ([monitoring](/docs/backend-admin/monitoring)); high availability, backups and air-gapped installs.
+- **Logging from code.** Training loops and notebooks create runs with `qaboard.start_run()`; scripts read results
+  and [add metrics to existing runs](/docs/http-api#add-metrics), from Python or the HTTP API; memory, CPU and GPU use
+  is [measured](/docs/system-metrics) with nothing to set up.
+- **Agents.** `qa mcp`, a remote MCP server, skills, `--json` on `qa` commands ([JSON output](/docs/using-the-qa-cli#json-output)),
+  an OpenAPI description of the HTTP API, and `qa gate` in CI ([agents](/docs/agents)).
+- **Polish.** Dark mode, the `Ctrl+K` command palette, a commit page header with a row per result, the Summary as a
+  table of metrics, shell completion for `qa`, and commit pages that stay fast with 1000 runs.
+
+## Interactive tuning {/* #interactive-tuning */}
+Tuning from the web app is where most of our users' tuning already happens: pick tests, give values, start, then
+compare. The loop people still leave QA-Board for is the short one: change a parameter of one run, run again, look,
+compare, and keep the good settings. We want that loop in QA-Board, generic for any tool with parameters and steps,
+with every attempt recorded and comparable with any commit or milestone. It's the biggest piece of work on this page,
+and we'll take the time to get it right: each step is useful on its own, and each must prove itself before the next.
+
+Two rules guide it. **A session is a set of ordinary runs**: nothing lives only in a live process, and anything that
+gets saved is checked by a clean run of the tests. **Speed is optional, correctness is not**: reusing earlier steps
+of a run may make it faster, never different.
+
+<RoadmapItem status="next" title="Parameters the form knows">
+Projects describe their parameters (groups, types, ranges, defaults, descriptions) with an optional hook, and
+**Run Tests / Tuning** offers a searchable list instead of names you type, with the project's own checks on the
+values. Today's form already finds batches as you type, computes values with JavaScript and starts from a previous
+batch ([running tests](/docs/user-guide/running-from-the-webapp#running-tests-and-tuning)).
 </RoadmapItem>
 
-<RoadmapItem status="next" title="Compare with several milestones at once">
-"This commit vs the last 5 milestones" in one view, to catch a slow drift that a comparison with the latest
-milestone hides.
+<RoadmapItem status="next" title="Sessions as a record">
+A run can say which run it came from and what it changed: QA-Board shows a session's history, step by step, whether
+a person, a script or an agent made it. The same link between runs serves [lineage](#data).
 </RoadmapItem>
 
-<RoadmapItem status="next" title="Saved comparison views">
-Name a comparison and find it again later, with your team. Today you share a view by its URL (see
-[Sharing](/docs/user-guide/sharing)); saved views give it a name and a place in the project.
+<RoadmapItem status="exploring" title="Tune one run">
+From a run: its steps, each one's inputs, outputs and log, a form per step, **Run**, the history of what you tried,
+and the comparison with any version. A change late in a pipeline starts from the previous run's intermediate
+results, when the project can.
 </RoadmapItem>
 
-## Deep learning
-Training trackers follow loss curves. QA-Board shows what a model does on your inputs, and teams use both (see
-[Deep learning](/docs/deep-learning)). We want training and evaluation results side by side, without giving up the
-tools you train with.
-
-<RoadmapItem status="shipped" title="Tuning analysis">
-After a tuning experiment, the **Tuning Analysis** view says which parameters are best and how much each one matters,
-with every parameter set in parallel coordinates, the results test by test, and the trade-off between two metrics. See
-[Tuning from the web app](/docs/tuning-from-the-webapp).
+<RoadmapItem status="exploring" title="Save settings people trust">
+Save what you tuned as a settings file, sent for review, with the full tests run on it before it reaches the main
+branch.
 </RoadmapItem>
 
-<RoadmapItem status="shipped" title="Automated tuning">
-`qa optimize` searches for the parameters that optimize an objective, with Optuna, and resumes a search that was
-interrupted. **Tuning Analysis** says what it found and what to do next. See
-[Find the best parameters automatically](/docs/user-guide/automated-tuning).
+<RoadmapItem status="exploring" title="Faster, then local">
+Workers that stay ready, then tools that stay open between runs, if measurements say start-up is what slows people
+down. Later, tune a working copy on your own machine with the same screen and the same record.
 </RoadmapItem>
 
-<RoadmapItem status="next" title="Overlay plots from N runs">
-The Plotly figures that runs write (`*.plotly.json`) are already overlaid for the new and reference runs (see
-[Visualizations](/docs/visualizations)). Overlay them from N runs: precision-recall curves, latency distributions. The series runs log from code are
-already plotted together for the runs of a batch, in the **Summary** view; next, runs from several batches and
-commits.
+## Data {/* #data */}
+Runs run on inputs, and teams want to see and organize those inputs where they review results: browse them like in
+FiftyOne, save the hard cases, mark what matters, and know where derived data came from. QA-Board is a catalog: it
+knows where your files are and what's true about them. It never takes a copy of your inputs, and it doesn't make
+derived data, which stays with your pipelines.
+
+<RoadmapItem status="experimental" title="Inputs and collections">
+**Data → Inputs** lists every input your runs used, with thumbnails, by folder, path and metadata, and opens one
+with the runs that used it. Save a selection as a versioned collection that batches run on, from the web app, `qa`
+or Python ([inputs and collections](/docs/user-guide/inputs-and-collections)). We're iterating on this viewer.
 </RoadmapItem>
 
-<RoadmapItem status="experimental" title="Step-indexed metrics">
-Log values per step or epoch with `run.log()`, not only final metrics: each run carries its training curves, plotted
-next to the reference run's ([log from your code](/docs/log-from-code#series)).
+<RoadmapItem status="next" title="Inputs that belong to projects">
+Inputs, their metadata and their runs are shared by the projects they belong to, not by the whole server. Servers
+whose namespaces belong to different organizations can already keep each namespace's inputs to itself
+([who shares inputs](/docs/backend-admin/project-access#who-shares-inputs)).
 </RoadmapItem>
 
-<RoadmapItem status="exploring" title="Parameters across any runs">
-Hyper-parameter tables and parallel coordinates for any set of runs, not only for the runs of one tuning experiment.
+<RoadmapItem status="next" title="Annotations and crops">
+Regions, labels and tags on inputs, made in QA-Board and given to runs: a collection can point to a crop of an
+input, with no new file. Today the image viewer shows the regions people mark in another app, read-only
+([annotations](/docs/backend-admin/annotations)).
 </RoadmapItem>
 
-<RoadmapItem status="exploring" title="Evaluate every checkpoint">
-Run your evaluation batch on each checkpoint of a training run, and follow quality as training goes.
+<RoadmapItem status="exploring" title="Collections of runs">
+Name a set of runs, from any batches and commits, to compare them, find them again and keep their outputs past the
+retention rules.
+</RoadmapItem>
+
+<RoadmapItem status="exploring" title="Lineage">
+Record that an input was made from another, by which code and parameters, and which collection version a run read,
+so you can follow results back to the data, and data forward to the results.
+</RoadmapItem>
+
+<RoadmapItem status="exploring" title="Imports">
+Bring in what teams use today: folders, CSV manifests, COCO and FiftyOne datasets.
+</RoadmapItem>
+
+## Evaluations {/* #evaluations */}
+We want QA-Board to be the best place to evaluate a change: metrics that take a while to compute, outputs that vary
+from run to run, and people's judgment, recorded. The same parts serve image and audio quality reviews and teams
+building on LLMs.
+
+<RoadmapItem status="shipped" title="Metrics computed after the run">
+Add metrics to existing runs from Python (`run.log_metrics()`) or the HTTP API, with who added them and why: heavy
+post-processing runs on its own schedule, and the web app marks the metrics added later
+([metrics added after the run](/docs/user-guide/metrics#added-metrics), [add metrics](/docs/http-api#add-metrics)).
+</RoadmapItem>
+
+<RoadmapItem status="next" title="Pipelines of batches">
+Run batches and scripts in order, with named steps, so that an evaluation or a post-processing step starts when the
+runs it needs are done.
+</RoadmapItem>
+
+<RoadmapItem status="next" title="Blind reviews, recorded">
+The image viewer's [blind test](/docs/user-guide/image-viewer#blind-test) hides which output is which. Next: a
+review page that keeps each verdict, input by input, and a table of the results.
+</RoadmapItem>
+
+<RoadmapItem status="exploring" title="Several reviewers">
+Assign items to several people, measure how much they agree, show disagreements first, and invite reviewers
+without an account, with links that expire. Ratings and rubrics, for images, audio, video and conversations.
+</RoadmapItem>
+
+<RoadmapItem status="exploring" title="Trials">
+Run each input several times when outputs vary, as the batch asks, and see scores with their uncertainty in the
+Summary and the gate.
+</RoadmapItem>
+
+<RoadmapItem status="exploring" title="Graders and LLM judges">
+Grade stored outputs again without running the model, and count an LLM judge as one more reviewer, labeled as such,
+never as a person's sign-off.
 </RoadmapItem>
 
 <RoadmapItem status="exploring" title="Dataset slices">
-Metrics per slice of your inputs (night, rain, small objects), to see where a model got better and where it got
-worse.
+Metrics per slice of your inputs (night, rain, small objects) on the commit page, to see where a change helped and
+where it hurt. The Summary already breaks metrics down by the inputs' tags.
 </RoadmapItem>
 
-<RoadmapItem status="exploring" title="Confusion-matrix viewer">
-Compare the confusion matrices of two or more runs, cell by cell.
+## Reviews and decisions {/* #reviews */}
+QA-Board shows what changed. The decision, "this is better, ship it" or "this is our new reference", still happens
+in chat. We want it next to the outputs, with who decided, on what evidence.
+
+<RoadmapItem status="experimental" title="Quality gate" id="quality-gate">
+`qa gate` fails CI when quality regresses against the reference: rules per metric, a summary in the CI job, a commit
+status that links to the Metrics Diff, and a comment on the pull request, updated on each push. A project's owners
+add rules a commit can't loosen, in **Admin → Quality gate** ([quality gate](/docs/quality-gate),
+[on pull requests](/docs/quality-gate-pull-requests), [project rules](/docs/user-guide/project-gate)).
 </RoadmapItem>
 
-## Log from your code
-Today you wrap your code with `qa`: `qa run` for one input, `qa batch` for many (see
-[Running your code](/docs/running-your-code)). Some code doesn't fit a wrapper: training loops, notebooks, test
-suites.
-
-<RoadmapItem status="shipped" title="Read results and add metrics from Python">
-`qaboard.runs(url)` gives the runs a web app page shows, as `Run` objects; `run.log_metrics({...})` adds metrics
-to them, recording who, when and which script, and `run.log_artifact(name, file)` adds files; `qa runs <url>` lists
-them from the shell ([runs in scripts](/docs/apis#runs-in-scripts)).
+<RoadmapItem status="next" title="The gate's verdict in QA-Board, and alerts">
+`qa gate` reports its verdict to the server, which shows it on the commit and tells the people and the Slack or
+Teams channels a project's owners chose. Today QA-Board emails you when a batch you started ends
+([emails](/docs/user-guide/running-from-the-webapp#emails-when-batches-end)).
 </RoadmapItem>
 
-<RoadmapItem status="shipped" title="Benchmark files">
-Save a pytest-benchmark, Google Benchmark, hyperfine, Criterion, JMH or `go test` file in a run: the web app shows each
-benchmark against the reference's, beyond noise or within it, and `benchmark_metrics` returns them as metrics (see
-[benchmark suites](/docs/benchmarks)).
+<RoadmapItem status="next" title="A noise floor per metric">
+A metric says how much it moves between identical runs (`noise: 2%`, or the spread a benchmark harness reported): the
+Metrics Diff grays changes within it, and the gate doesn't fail on them.
 </RoadmapItem>
 
-<RoadmapItem status="shipped" title="Flame graphs from your profiler's files">
-Save what perf, py-spy, async-profiler, Go's pprof or Node.js record in a run: the web app draws a differential flame
-graph against the reference's profile, with a table of the top functions (see
-[profiles and flame graphs](/docs/flame-graphs)).
+<RoadmapItem status="exploring" title="Approve as a milestone or the new reference">
+Review a commit's results and approve them, as the new reference or as a milestone, with who approved and when, and
+the batches waiting for a decision.
 </RoadmapItem>
-
-<RoadmapItem status="experimental" title="Create runs from Python, and log while they run">
-`qaboard.start_run(...)` from training loops, notebooks and scripts, without `qa run`: `log()` with a `step` for the
-values logged during training, `log_metrics()`, `log_params()`, `log_artifact()`, `finish()`. These runs show in the
-web app like any other, with the curves of what they logged next to the reference run's, while they run
-([log from your code](/docs/log-from-code)). The design is in the repository,
-[`docs/rfcs/python-sdk-runs.md`](https://github.com/Samsung/qaboard/blob/master/docs/rfcs/python-sdk-runs.md).
-</RoadmapItem>
-
-<RoadmapItem status="exploring" title="More to log from code">
-Images per step, system metrics (GPU memory and utilization), sending later the runs logged while the server was
-away, and a pytest plugin that makes a run of a test session.
-</RoadmapItem>
-
-<RoadmapItem status="exploring" title="A wandb.log shim">
-Mirror your existing `wandb.log` calls to QA-Board, without changing your code.
-</RoadmapItem>
-
-<RoadmapItem status="exploring" title="Importers">
-Bring past runs from W&B, MLflow or TensorBoard into QA-Board, to compare them with new ones.
-</RoadmapItem>
-
-<RoadmapItem status="exploring" title="MLflow tracking API">
-We're evaluating whether QA-Board should accept MLflow's tracking API, so that MLflow clients can log to it.
-</RoadmapItem>
-
-## Cloud-native
-Today `qa` writes results to a storage that the server mounts at the same path, like an NFS share. That works well
-on-premises, next to a cluster. It leaves out GitHub-hosted runners and clusters without shared volumes.
-
-<RoadmapItem status="shipped" title="Published images and Helm chart">
-CI tests every image, including a Helm install on Kubernetes that runs a real `qa batch`, then publishes them to
-`ghcr.io/samsung/qaboard`, with the chart at `oci://ghcr.io/samsung/charts/qaboard`. See
-[Kubernetes](/docs/backend-admin/kubernetes).
-</RoadmapItem>
-
-<RoadmapItem status="next" title="HTTP upload of outputs">
-`qa` uploads a run's files to the server, which stores them where shared-storage runs would be. GitHub-hosted
-runners, laptops off the VPN and pods without a shared volume can save results, and the web app shows them like any
-other.
-</RoadmapItem>
-
-<RoadmapItem status="shipped" title="Token-authenticated ingest">
-Results sent with a token say who really sent them, and admins can require tokens to send results, after a period
-where `qa` only warns. See [Results sent by qa](/docs/backend-admin/user-management#results-sent-by-qa).
-</RoadmapItem>
-
-<RoadmapItem status="exploring" title="Object storage for results">
-Keep results in S3, R2, GCS or MinIO instead of a file share. The upload protocol is designed for it, and Cantaloupe,
-the image server, can read from S3.
-</RoadmapItem>
-
-<RoadmapItem status="shipped" title="A Kubernetes Job runner">
-Run each run of a `qa batch` in a pod of a Kubernetes Job, or several short runs per pod, as your own user, within
-your cluster's queues and quotas. Start batches on the cluster from the web app. See
-[Run batches on Kubernetes](/docs/kubernetes-runner).
-</RoadmapItem>
-
-## Enterprise
-QA-Board already serves many teams in one company. These items are about doing that with less admin work.
-
-<RoadmapItem status="shipped" title="LDAP and SAML sign-in">
-Sign in with your directory or your SSO, block anonymous users, and restrict projects or folders by user name, email
-or SSO attribute. See [User management](/docs/backend-admin/user-management).
-</RoadmapItem>
-
-<RoadmapItem status="shipped" title="High availability and backups">
-On Kubernetes, the chart runs several backend and nginx replicas on different nodes, with rolling upgrades, and
-PostgreSQL with automatic failover through CloudNativePG. Back up with CloudNativePG's continuous backups or a daily
-`pg_dump`. See [Kubernetes](/docs/backend-admin/kubernetes#database).
-</RoadmapItem>
-
-<RoadmapItem status="shipped" title="Air-gapped installs">
-Mirror the images to your own registry (`QABOARD_IMAGE` with Docker Compose, `image.repository` in the chart). The
-web app, its docs and the image server all run on your network. See
-[Kubernetes](/docs/backend-admin/kubernetes#on-a-real-cluster).
-</RoadmapItem>
-
-<RoadmapItem status="shipped" title="API tokens, qa auth login and an admin panel">
-Create tokens with scopes, projects and expiry dates in the web app, and sign in from the CLI with `qa auth login`,
-even over SSH. Admins see users, tokens and an audit log, and change settings without restarting the server. See
-[User management](/docs/backend-admin/user-management).
-</RoadmapItem>
-
-<RoadmapItem status="shipped" title="OIDC single sign-on">
-Sign in with any OpenID Connect provider, next to LDAP and SAML, keep users' existing accounts, and approve new users.
-See [Sign-in and single sign-on](/docs/backend-admin/sign-in).
-</RoadmapItem>
-
-<RoadmapItem status="shipped" title="Users, groups and project roles">
-Owners choose who can see their projects and act on their runs, from the web app: visibility, members, access
-requests. Groups follow your directory or your SSO. See [Project access and roles](/docs/backend-admin/project-access).
-</RoadmapItem>
-
-<RoadmapItem status="exploring" title="SCIM provisioning">
-Create and remove users and groups from your identity provider.
-</RoadmapItem>
-
-<RoadmapItem status="exploring" title="Audit log">
-Who ran, deleted or changed what, and when. Sign-ins, tokens, admin changes and batch deletions are already in the
-admin panel's audit log.
-</RoadmapItem>
-
-<RoadmapItem status="exploring" title="Retention and quotas in the web app">
-Set how long results are kept, and how much storage each project can use, from the web app. Today retention is set
-per project in *qaboard.yaml* (see [Deleting old data](/docs/storage/deleting-old-data)), admins schedule the cleanup
-in the admin panel, and [Storage usage](/docs/user-guide/storage-usage) shows what each project, branch and person
-keeps.
-</RoadmapItem>
-
-<RoadmapItem status="shipped" title="Usage analytics">
-Which projects and views teams use, to see where QA-Board helps and where it doesn't: [Admin → Usage](/docs/backend-admin/usage-analytics).
-</RoadmapItem>
-
-## Collaboration
-Today you share any view by its URL, and shared milestones keep the references worth keeping, with a label and notes
-(see [Milestones](/docs/user-guide/milestones)). The review itself still happens in chat, away
-from the outputs.
 
 <RoadmapItem status="exploring" title="Comments on outputs">
 Pin a comment to a region of an image or to a line of a log, and see it on the commit page.
 </RoadmapItem>
 
-<RoadmapItem status="exploring" title="Approve as the new reference">
-Review a commit's results and approve them as the new reference, with who approved and when.
+<RoadmapItem status="exploring" title="Metrics Diff summaries on pull requests">
+Beyond the gate's rules: the metrics that changed most and the outputs behind them, with image crops, in the comment.
 </RoadmapItem>
 
-<RoadmapItem status="exploring" title="Notifications">
-A message in Slack or Teams when a batch finishes or a metric regresses. Today QA-Board emails you when a batch you
-started ends, if your server sends emails (see
-[Get an email when a batch ends](/docs/user-guide/running-from-the-webapp#emails-when-batches-end)).
-</RoadmapItem>
-
-## Agents
+## Agents {/* #agents */}
 A coding agent that can run your tests can also run `qa batch` and read the results. When an agent says a change is
-better, it should be checked like a person's change: same batches, same Metrics Diff, same targets. These items
-make that the default.
+better, it should be checked like a person's change: same batches, same Metrics Diff, same targets.
 
-<RoadmapItem status="shipped" title="Bit-accuracy checks in CI">
-`qa check-bit-accuracy` fails the CI job when outputs differ from the reference's, and prints a link to the
-differences. See [Bit accuracy](/docs/bit-accuracy).
-</RoadmapItem>
-
-<RoadmapItem status="experimental" title="Quality gate" id="quality-gate">
-`qa gate` fails CI when quality regresses against the reference: rules per metric (a maximum regression, an absolute
-floor, a limit for each test), a summary in the CI job, a commit status that links to the Metrics Diff, and a comment
-on the pull request. See [Quality gate](/docs/quality-gate).
-</RoadmapItem>
-
-<RoadmapItem status="shipped" title="An OpenAPI description of the HTTP API">
-Your server describes the endpoints to read results at `/api/v1/openapi.json`, with a page to try them at
-`/api/v1/docs`. See [HTTP API](/docs/http-api).
-</RoadmapItem>
-
-<RoadmapItem status="next" title="A generated API reference" id="generated-api-reference">
-The backend moves to FastAPI, and the OpenAPI document is generated from its code: every endpoint is described, and
-the description can't drift from what the server does.
-</RoadmapItem>
-
-<RoadmapItem status="next" title="JSON output from qa commands">
-JSON output from every `qa` command, so that scripts and agents read results without parsing text.
-</RoadmapItem>
-
-<RoadmapItem status="next" title="An MCP server, read-only first">
-`qa mcp` lets agents read results, Metrics Diffs, failing tests and image crops. Starting batches comes later: until then, agents use [`qa batch --commit`](/docs/tuning-from-the-webapp#from-the-command-line).
+<RoadmapItem status="experimental" title="An MCP server">
+`qa mcp` lets coding agents and chat clients find recent results, compare a commit with its reference, explain
+failures, follow metrics over commits and look at outputs next to the reference's, with the web app's viewers in
+clients that render MCP Apps. Your server also serves the same tools at `/mcp`, for chat clients such as a
+self-hosted Open WebUI, read-only, as the user who allowed them ([MCP server](/docs/mcp),
+[connect MCP clients](/docs/backend-admin/mcp-clients)).
 </RoadmapItem>
 
 <RoadmapItem status="experimental" title="Skills for coding agents">
-Two skills in the repository, `qaboard-integration` and `qaboard-results`, teach agents to wrap a project and to read
-results before they claim a change is better, with an `AGENTS.md` template for your project. See
-[Coding agents](/docs/agents).
+Two skills, `qaboard-integration` and `qaboard-results`, teach agents to wrap a project and to read results before
+they claim a change is better, with an `AGENTS.md` template ([coding agents](/docs/agents)).
+</RoadmapItem>
+
+<RoadmapItem status="exploring" title="Agents that start batches">
+Batches and tuning started from MCP, for a person to see in the web app. Until then, agents use
+[`qa batch --commit`](/docs/tuning-from-the-webapp#from-the-command-line).
+</RoadmapItem>
+
+<RoadmapItem status="next" title="JSON from every qa command">
+`qa batch`, `qa runs`, `qa gate`, `qa doctor` and more already print JSON with `--json`
+([JSON output](/docs/using-the-qa-cli#json-output)). Next: the rest, like `qa run`, `qa upload` and `qa optimize`.
+</RoadmapItem>
+
+<RoadmapItem status="next" title="A generated API reference" id="generated-api-reference">
+The OpenAPI document at `/api/v1/openapi.json` ([HTTP API](/docs/http-api)) is written by hand. Next: generated from
+the server's code, so it describes every endpoint and can't drift from what the server does.
 </RoadmapItem>
 
 <RoadmapItem status="exploring" title="Runs labeled by agents">
@@ -298,68 +259,86 @@ Agents mark the runs they started, with what they changed and why, so reviewers 
 agent.
 </RoadmapItem>
 
-<RoadmapItem status="exploring" title="Agents proposing tuning experiments">
-An agent reads a tuning analysis and proposes the next experiment, for a person to start.
+## Cloud-native and enterprise {/* #cloud-native */}
+QA-Board grew up next to an on-premises cluster and a shared storage. In 2026 it learned to work without them, and to
+serve many teams with little admin work. Some of it is still experimental: we want it proven at more sites.
+
+<RoadmapItem status="experimental" title="Results without a shared storage">
+`qa`, `qaboard.start_run()` and `qa upload` send runs' files to the server, or straight to a project's own S3 bucket,
+big files in parts. The server can run without any storage shared with runs, and starts batches from artifacts sent
+to it ([uploads](/docs/storage/uploads), [your own bucket](/docs/storage/buckets),
+[servers without a shared storage](/docs/backend-admin/uploads)).
 </RoadmapItem>
 
-<RoadmapItem status="experimental" title="The gate's verdict on pull requests">
-`qa gate --post-comment` posts the gate's table on the commit's pull request or merge request, and updates it on each
-push. It says when runs only passed after being done again, and when the commit loosens the gate's rules. See
-[The gate on pull requests](/docs/quality-gate-pull-requests).
+<RoadmapItem status="experimental" title="Storage quotas">
+Limits per project, group and person, requests for more that owners answer, and emails when a quota fills. Servers
+report who is over before they refuse runs ([storage quotas](/docs/user-guide/storage-quotas)).
 </RoadmapItem>
 
-<RoadmapItem status="experimental" title="Rules a commit can't change">
-A project's owners set gate rules from the web app, in **Admin → Quality gate**: `qa gate` checks them on every
-commit, on top of the commit's own, and can fail commits that loosen their rules. See
-[Set a project's gate rules](/docs/user-guide/project-gate).
+<RoadmapItem status="next" title="Memory requests from run history">
+Ask the cluster for the memory each test needs, guessed from what its earlier runs used, with a margin: an LSF
+job's `max_memory` today, other runners' requests later. Fewer jobs killed at their memory limit, and less memory
+reserved for nothing. QA-Board already records each run's peak memory
+([memory, CPU and GPUs](/docs/system-metrics)), and what LSF reports when it kills a job
+([LSF](/docs/lsf-integration)).
 </RoadmapItem>
 
-<RoadmapItem status="next" title="The gate's verdict in QA-Board, and alerts">
-`qa gate` reports its verdict to the server, which shows it on the commit and tells the people and chat channels a
-project's owners chose, in **Admin → Alerts**.
+<RoadmapItem status="next" title="Batches on your own machines">
+`qa agent` runs on the machines a project chooses and runs the batches people start from the web app there, with
+the machine's own checkout and credentials: no runner for the server to reach.
 </RoadmapItem>
 
-<RoadmapItem status="next" title="A noise floor per metric">
-A metric says how much it moves between identical runs (`noise: 2%`, or the spread a benchmark harness reported): the
-Metrics Diff grays changes within it, and the gate doesn't fail on them. QA-Board still doesn't repeat runs for you.
+<RoadmapItem status="exploring" title="More buckets">
+Google Cloud Storage and Azure Blob with their own APIs (today through their S3-compatible access), and moving a
+project's existing runs into its bucket.
 </RoadmapItem>
 
-<RoadmapItem status="exploring" title="A record of who decided, on what evidence">
-For every change: where its runs came from (a verified CI job, an agent, a laptop), the gate's verdict, and who
-approved it as the new reference, with a list of the batches that wait for a decision.
+<RoadmapItem status="exploring" title="Retention in the web app">
+Set how long a project's results are kept from the web app. Today it's set in *qaboard.yaml*, and admins schedule
+the cleanup ([deleting old data](/docs/storage/deleting-old-data)).
 </RoadmapItem>
 
-<RoadmapItem status="shipped" title="A record of every attempt">
-A shared or CI run that is done again no longer erases what came before: QA-Board keeps how each earlier attempt
-ended, its metrics and its log, and shows the latest. See
-[When a run is done again](/docs/storage/where-is-the-data#reruns).
+<RoadmapItem status="exploring" title="SCIM provisioning">
+Create and remove users and groups from your identity provider.
 </RoadmapItem>
 
-<RoadmapItem status="exploring" title="Metrics Diff summaries on pull requests">
-Beyond the gate's rules: the metrics that changed most and the outputs behind them, with image crops, in the comment.
+## Compare anything {/* #compare-more-than-two */}
+Comparing a commit with several references is done (see [2026](#2026)). What's left is comparing anything with
+anything else, beyond what a commit page holds.
+
+<RoadmapItem status="exploring" title="A sandbox to compare anything" id="sandbox">
+Put any files side by side in the viewers: outputs of runs from any project, files on the server's storage, URLs.
+The page lives in its link, like every view of QA-Board; a sandbox you want to find again can be saved with a name.
 </RoadmapItem>
 
-## Polish
-Smaller changes to the web app that you'd notice every day.
-
-<RoadmapItem status="shipped" title="Dark mode">
-A dark theme for the web app, or one that follows your system's. Plots, editors and viewers follow it (see
-[Tips & FAQ](/docs/user-guide/tips-and-faq#how-do-i-switch-to-the-dark-theme)).
+<RoadmapItem status="exploring" title="The other views, with N results" id="n-way-comparisons">
+The image viewer and the Metrics Table show every reference. The Summary, the Metrics Diff, plots, text diffs and
+flame graphs compare new with one reference at a time.
 </RoadmapItem>
 
-<RoadmapItem status="shipped" title="Command palette">
-Press `Ctrl+K` to jump to a project, a branch, a commit, your recent batches or a page (see
-[Search from anywhere](/docs/user-guide/finding-results#command-palette)).
+## Log from your code {/* #log-from-your-code */}
+`qa run` and `qa batch` wrap your code. Training loops, notebooks and test suites log from inside instead.
+
+<RoadmapItem status="experimental" title="Create runs from Python, and log while they run">
+`qaboard.start_run(...)` from training loops, notebooks and scripts, without `qa run`: values and media (images,
+sounds, videos, tables, histograms) at each step, metrics, parameters and files. The web app plots them while the
+run goes on, next to the reference run's, and the runs of a batch on the same plots
+([log from your code](/docs/log-from-code)).
 </RoadmapItem>
 
-<RoadmapItem status="shipped" title="Date ranges in the URL">
-The link to a commit list keeps its date range and search, and History its options: share the link, you share the
-view (see [Sharing](/docs/user-guide/sharing)).
+<RoadmapItem status="experimental" title="Log with your W&B or MLflow code">
+Run your script with `python -m qaboard.integrations.wandb train.py`, or set `MLFLOW_TRACKING_URI=qaboard:`: your
+existing logging also goes to QA-Board ([from W&B](/docs/from-wandb), [from MLflow](/docs/from-mlflow)).
 </RoadmapItem>
 
-<RoadmapItem status="shipped" title="Faster huge batches">
-Commit pages stay fast with 1000 runs: the filter answers in half a second, the Metrics Table opens in a third of a
-second, and run cards load their files as they scroll into view.
+<RoadmapItem status="next" title="Experiments across commits">
+Group runs from several commits and batches in one experiment, with `start_run(experiment=...)`, and compare their
+parameters and curves together, not only the runs of one batch or one tuning.
+</RoadmapItem>
+
+<RoadmapItem status="exploring" title="More to log from code">
+Segmentation masks on logged images, runs logged while the server was away sent later, and a pytest plugin that
+makes a run of a test session.
 </RoadmapItem>
 
 ## How to weigh in
@@ -368,7 +347,7 @@ These statuses change as we learn what teams need.
   trying to do, your stack (CI, runners, storage), and what you use today. A thumbs-up on an existing issue counts
   as a vote.
 - **Discuss the direction.** Start or join a [discussion](https://github.com/Samsung/qaboard/discussions) about a
-  theme or an item. Link an item with its anchor, like `/docs/roadmap#n-way-comparisons`.
+  theme or an item. Link an item with its anchor, like `/docs/roadmap#interactive-tuning`.
 - **Contribute.** See [CONTRIBUTING.md](https://github.com/Samsung/qaboard/blob/master/CONTRIBUTING.md). For an
   Exploring item, start with a discussion about its design.
 

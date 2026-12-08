@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  AnchorButton, Button, Callout, Card, Classes, Colors, HTMLTable, Intent, NonIdealState, ProgressBar, Tag, Tooltip,
+  AnchorButton, Button, Card, Classes, Colors, HTMLTable, Intent, ProgressBar, Tag, Tooltip,
 } from "@blueprintjs/core";
 import styled from "styled-components";
 
@@ -11,14 +11,16 @@ import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { history, Link } from "../router";
 import { Time, parseDate } from "../settings/format";
-import { Loading } from "../settings/states";
-import { AdminError } from "./states";
+import { Loading, NonIdealState } from "../components/states";
+import { AdminCannotShow, AdminError } from "./states";
 import { jobQuery, jobErrorsQuery, job_errors_page_size, cancelJob, retryJob, isActiveJob } from "./api";
 import { Pager } from "./Users";
 import {
   JobStatus, counters, error_kinds, errorKindLabel, nbErrors, number, formatBytes, formatDuration, jobDuration, isStale, kind_labels,
 } from "./jobs";
 import { Workers } from "./Storage";
+import { ref } from '../publicIds';
+import { Callout, Heading } from "../components/headings";
 
 
 const Counters = styled.div`
@@ -46,7 +48,7 @@ const level_classes = { error: Classes.INTENT_DANGER, warning: Classes.INTENT_WA
 
 // Counts of errors by kind, owner or project: clicking one shows only its errors
 const ErrorGroup = ({ title, rows, field, label = value => value ?? 'Unknown', filters, filter }) => rows.length > 0 && <Card compact style={{ minWidth: 0 }}>
-  <h6 className={Classes.HEADING}>{title}</h6>
+  <Heading look={6} level={4}>{title}</Heading>
   <HTMLTable compact style={{ width: '100%' }}>
     <tbody>
       {rows.map(row => <tr key={row.value ?? ''}>
@@ -69,15 +71,15 @@ const ErrorGroup = ({ title, rows, field, label = value => value ?? 'Unknown', f
 
 const Errors = ({ job }) => {
   const [filters, setFilters] = useState({ kind: '', owner: '', project: '', offset: 0 });
-  const { data, isPending, error, refetch, isFetching } = useQuery(jobErrorsQuery(job.id, filters, { active: isActiveJob(job) }));
+  const { data, isPending, error, refetch, isFetching } = useQuery(jobErrorsQuery(ref(job), filters, { active: isActiveJob(job) }));
   const filter = changes => setFilters(current => ({ ...current, offset: 0, ...changes }));
   if (isPending) return <Loading label="Loading the errors"/>;
   if (error) return <AdminError error={error} refetch={refetch} what="the errors"/>;
   const filtered = !!(filters.kind || filters.owner || filters.project);
   return <section aria-label="Errors" style={{ marginBottom: 24 }}>
     <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 10 }}>
-      <h4 className={Classes.HEADING} style={{ margin: 0 }}>Errors <Tag minimal intent={Intent.DANGER} round>{number(nbErrors(job))}</Tag></h4>
-      <AnchorButton icon="download" variant="minimal" text="Download all (CSV)" href={`/api/v1/admin/jobs/${job.id}/errors.csv`}/>
+      <Heading look={4} level={3} style={{ margin: 0 }}>Errors <Tag minimal intent={Intent.DANGER} round>{number(nbErrors(job))}</Tag></Heading>
+      <AnchorButton icon="download" variant="minimal" text="Download all (CSV)" href={`/api/v1/admin/jobs/${ref(job)}/errors.csv`}/>
       {filtered && <Button variant="minimal" icon="cross" text="Clear the filters" onClick={() => filter({ kind: '', owner: '', project: '' })}/>}
     </div>
     {data.not_saved > 0 && <Callout intent={Intent.WARNING} style={{ marginBottom: 12 }}>
@@ -120,9 +122,7 @@ export const JobDetail = ({ id }) => {
   const { data: job, isPending, error, refetch } = useQuery(jobQuery(id));
   const [busy, setBusy] = useState(false);
   if (isPending) return <Loading label="Loading the job"/>;
-  if (error) return error?.response?.status === 404
-    ? <NonIdealState icon="search" title="This job doesn't exist" action={<Link to="/admin/storage">Back to the storage</Link>}/>
-    : <AdminError error={error} refetch={refetch} what="the job"/>;
+  if (error) return <AdminCannotShow error={error} refetch={refetch} kind="job" name={`#${id}`} list={{ to: '/admin/storage', text: 'All jobs' }}/>;
 
   const act = promise => {
     setBusy(true);
@@ -133,9 +133,9 @@ export const JobDetail = ({ id }) => {
       })
       .finally(() => setBusy(false));
   };
-  const again = changes => act(retryJob(queryClient, job.id, changes)).then(new_job => new_job && history.push(`/admin/storage/jobs/${new_job.id}`));
-  const cancel = () => act(cancelJob(queryClient, job.id)).then(job => job && toaster.show({ message: job.status === 'cancelled' ? 'Cancelled' : 'It stops in a few seconds', intent: Intent.SUCCESS, timeout: 3000 }));
-  const forceCancel = () => act(cancelJob(queryClient, job.id, { force: true })).then(job => job && toaster.show({ message: 'Cancelled', intent: Intent.SUCCESS, timeout: 3000 }));
+  const again = changes => act(retryJob(queryClient, ref(job), changes)).then(new_job => new_job && history.push(`/admin/storage/jobs/${ref(new_job)}`));
+  const cancel = () => act(cancelJob(queryClient, ref(job))).then(job => job && toaster.show({ message: job.status === 'cancelled' ? 'Cancelled' : 'It stops in a few seconds', intent: Intent.SUCCESS, timeout: 3000 }));
+  const forceCancel = () => act(cancelJob(queryClient, ref(job), { force: true })).then(job => job && toaster.show({ message: 'Cancelled', intent: Intent.SUCCESS, timeout: 3000 }));
 
   const progress = job.progress ?? {};
   const active = isActiveJob(job);
@@ -146,7 +146,7 @@ export const JobDetail = ({ id }) => {
   return <>
     <div style={{ marginBottom: 12 }}><Link to="/admin/storage">← Storage</Link></div>
     <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-      <h3 className={Classes.HEADING} style={{ margin: 0 }}>#{job.id} {job.kind_label ?? kind_labels[job.kind]}</h3>
+      <Heading look={3} style={{ margin: 0 }}>#{job.id} {job.kind_label ?? kind_labels[job.kind]}</Heading>
       <JobStatus job={job}/>
       <span style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
         {active && !job.cancel_requested && <Button icon="stop" text="Cancel" intent={Intent.DANGER} variant="outlined" onClick={cancel} loading={busy}/>}
@@ -205,7 +205,7 @@ export const JobDetail = ({ id }) => {
     {errors > 0 && <Errors job={job}/>}
 
     <section aria-label="Log">
-      <h4 className={Classes.HEADING}>Log</h4>
+      <Heading look={4} level={3}>Log</Heading>
       <Card compact>
         <Log>
           {(job.log ?? []).length === 0

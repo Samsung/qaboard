@@ -1,5 +1,6 @@
 """Changing grants and visibility, shared by the project Access API and the admin panel. Callers commit."""
 import datetime
+from backend import clock
 from typing import Optional
 
 from .policy import ROLES, VISIBILITIES, prefixes, applies_to, is_valid_project_id
@@ -23,18 +24,18 @@ def clean_path(value) -> str:
 
 
 def subject_exists(subject: dict):
-  """(type, id) of a {type: user|group, id} the client sent"""
+  """(type, integer id) of a {type: user|group, id} the client sent: `id` is their integer or public id (backend/public_ids.py)"""
   from ..models import User, Group
+  from ..public_ids import find, parse_ref
   if not isinstance(subject, dict) or subject.get('type') not in ('user', 'group'):
     raise AccessError("Who? Send `subject`: {type: user or group, id}.")
-  try:
-    subject_id = int(subject.get('id'))
-  except (TypeError, ValueError):
+  ref = subject.get('id')
+  if parse_ref(ref) is None:
     raise AccessError("Who? Send `subject`: {type: user or group, id}.")
-  model = User if subject['type'] == 'user' else Group
-  if model.query.filter(model.id == subject_id).one_or_none() is None:
+  row = find(User if subject['type'] == 'user' else Group, ref)
+  if row is None:
     raise AccessError(f"This {subject['type']} doesn't exist.", 404)
-  return subject['type'], subject_id
+  return subject['type'], row.id
 
 
 def parse_expiry(value) -> Optional[datetime.datetime]:
@@ -46,14 +47,19 @@ def parse_expiry(value) -> Optional[datetime.datetime]:
     raise AccessError("expires_at is a date, e.g. 2027-01-31.")
   if expires_at.tzinfo is not None:
     expires_at = expires_at.astimezone(datetime.timezone.utc).replace(tzinfo=None)
-  if expires_at <= datetime.datetime.utcnow():
+  if expires_at <= clock.utcnow():
     raise AccessError("expires_at must be in the future.")
   return expires_at
 
 
 def owner_grants(resource_id: str) -> list:
+  """The project's owner grants that haven't expired"""
   from ..models import RoleGrant
-  return RoleGrant.query.filter(RoleGrant.resource_type == 'project', RoleGrant.resource_id == resource_id, RoleGrant.role == 'owner').all()
+  from sqlalchemy import or_
+  return (RoleGrant.query
+          .filter(RoleGrant.resource_type == 'project', RoleGrant.resource_id == resource_id, RoleGrant.role == 'owner')
+          .filter(or_(RoleGrant.expires_at.is_(None), RoleGrant.expires_at > clock.utcnow()))
+          .all())
 
 
 def check_keeps_an_owner(grant, actor, new_role: Optional[str] = None):
@@ -79,7 +85,7 @@ def set_grant(actor, subject: dict, role: str, resource_type: str, resource_id: 
   created = grant is None
   if created:
     grant = RoleGrant(subject_type=subject_type, subject_id=subject_id, resource_type=resource_type, resource_id=resource_id,
-                      granted_at=datetime.datetime.utcnow())
+                      granted_at=clock.utcnow())
     db_session.add(grant)
   else:
     check_keeps_an_owner(grant, actor, role)
@@ -103,7 +109,7 @@ def serialize(grant, project_id: Optional[str] = None) -> dict:
   from ..tokens import iso
   granted_by = subject_of('user', grant.granted_by_id) if grant.granted_by_id else None
   return {
-    "id": grant.id,
+    "id": grant.id, "public_id": grant.public_id,
     "subject": subject_of(grant.subject_type, grant.subject_id),
     "role": grant.role,
     "resource_type": grant.resource_type,
@@ -112,7 +118,7 @@ def serialize(grant, project_id: Optional[str] = None) -> dict:
     "inherited": project_id is not None and (grant.resource_type == 'instance' or grant.resource_id != project_id),
     "source": grant.source,
     "expires_at": iso(grant.expires_at),
-    "expired": grant.expires_at is not None and grant.expires_at <= datetime.datetime.utcnow(),
+    "expired": grant.expires_at is not None and grant.expires_at <= clock.utcnow(),
     "granted_by": granted_by,
     "granted_at": iso(grant.granted_at),
   }
@@ -135,7 +141,7 @@ def set_visibility(actor, path: str, visibility: Optional[str]):
       db_session.add(row)
     row.visibility = visibility
     row.updated_by_id = actor.user.id if actor.user is not None else None
-    row.updated_at = datetime.datetime.utcnow()
+    row.updated_at = clock.utcnow()
   return previous
 
 

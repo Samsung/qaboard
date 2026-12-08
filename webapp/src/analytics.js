@@ -1,6 +1,8 @@
 // Sentry and PostHog are optional: they are configured by the server (/api/v1/config),
 // and only downloaded when used, in production. Usage events also go to QA-Board's own server (initUsage).
 
+import { rememberError } from "./feedback/recentErrors";
+
 let posthog = null;
 let sentry = null;
 let sentry_initialized = false;
@@ -24,6 +26,7 @@ const event_id = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b 
 // context: Sentry's scope data, e.g. { contexts: { react: { componentStack } }, tags }
 let pending = [];
 export const captureException = (error, context) => {
+  rememberError(error instanceof Error ? `${error.name}: ${error.message}` : String(error));
   const hint = { event_id: event_id(), captureContext: context };
   if (sentry) sentry.captureException(error, hint);
   else if (pending && pending.length < 10) pending.push([error, hint]);

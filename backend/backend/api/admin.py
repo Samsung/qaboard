@@ -1,29 +1,34 @@
 """
-The admin panel's API: users, tokens, the audit log, settings, a security checklist, and what to configure or look at
-to get more from QA-Board.
+The admin panel's API: users, tokens, the audit log, settings, a security checklist, the security review for exposed
+servers, and what to configure or look at to get more from QA-Board.
 Admins are users with `is_admin` and those in $QABOARD_ADMINS (see backend/admins.py).
 """
 import os
 import datetime
 
 from flask import request, jsonify, g
-from sqlalchemy import or_, func
+from sqlalchemy import or_
+from sqlalchemy.orm import selectinload
 
 from backend import app, db_session
 from ..models import User, Token, AuditEvent
-from ..admins import is_admin, is_env_admin, env_admins
-from ..audit import audit, diff, serialize as serialize_event
+from ..admins import is_admin, is_env_admin, env_admin_candidates
+from ..audit import audit, diff, serialize as serialize_event, with_public_refs
 from .. import settings as settings_lib
 from .. import tokens as tokens_lib
 from .. import usage as usage_lib
 from ..hybrid_cache import hybrid_cache
 from .auth import admin_required, is_login_restricted
-from .users import page_of_events
-from ..search import escape_like
+from . import audit_log
 from ..sign_in.profiles import avatar_url, public as public_profile
+from ..sign_in import identities
+from ..public_ids import resolves
 
 
+# what admins set
 USER_STATUSES = ('active', 'pending', 'disabled')
+# and what they filter on: also local sign-ups that didn't confirm their email (sign_in/email_verification.py)
+LISTED_STATUSES = (*USER_STATUSES, 'unverified')
 
 
 def active_tokens_query():
@@ -35,7 +40,7 @@ def active_tokens_query():
 
 def serialize_user(user, active_tokens=None) -> dict:
   return {
-    "id": user.id,
+    "id": user.id, "public_id": user.public_id,
     "user_name": user.user_name,
     "full_name": user.full_name,
     "email": user.email,
@@ -48,6 +53,8 @@ def serialize_user(user, active_tokens=None) -> dict:
     "last_login_at": tokens_lib.iso(user.last_login_at),
     "active_tokens": active_tokens,
     "avatar_url": avatar_url(user),
+    # the sign-in methods they unlinked: POST {"allow_sign_in": <provider id>} allows one again
+    "unlinked_sign_in": identities.unlinked(user),
   }
 
 
@@ -91,9 +98,12 @@ def admin_overview():
     "admins": sum(1 for u in User.query.filter(User.status == 'active').all() if is_admin(u)),
     "pending": User.query.filter(User.status == 'pending').count(),
     "disabled": User.query.filter(User.status == 'disabled').count(),
+    "unverified": User.query.filter(User.status == 'unverified').count(),
     "active_tokens": sum(active_token_counts([u for (u,) in db_session.query(User.id).all()]).values()),
   }
-  return jsonify({"counts": counts, "checklist": checklist(), "value_checklist": value_checklist()})
+  from ..maintainers import contact
+  return jsonify({"counts": counts, "checklist": checklist(), "value_checklist": value_checklist(),
+                  "maintainers": contact(g.actor.user)})
 
 
 def checklist() -> list:
@@ -118,10 +128,27 @@ def checklist() -> list:
         "token": None}[ingest],
        "CI jobs need a token with the ingest scope, in QABOARD_TOKEN.")
 
+  sandboxed = settings_lib.sandbox_html()
+  item('sandbox_html', sandboxed, 'warning',
+       "The runs' HTML files are sandboxed" if sandboxed else "The runs' HTML and SVG files run their scripts as whoever opens them",
+       "QABOARD_SANDBOX_HTML is off: anyone who can send results can write a report that acts as the admins who open it. Unset it, for the backend and the proxy.")
+
   anonymous_jobs = settings_lib.setting('jenkins.anonymous_jobs')
   item('jenkins_anonymous_jobs', not anonymous_jobs, 'warning',
        "Jenkins jobs start only with a token, or from a project's qaboard.yaml" if not anonymous_jobs else f"Anyone can start the Jenkins jobs matching {', '.join(anonymous_jobs)}",
        "jenkins.anonymous_jobs lets callers without a token start these jobs with the server's Jenkins credentials. Empty it once their scripts send tokens.")
+
+  from ..server_runner import server_runner, runs_in_server, RUNNERS
+  runner = server_runner()
+  if runner is not None and runner not in RUNNERS:
+    item('server_runner', False, 'warning', f"QABOARD_TUNING_RUNNER is {runner!r}, which isn't a runner",
+         f"The server refuses every batch and redo started from the web app: set it to one of {', '.join(RUNNERS)}, or unset it.")
+  else:
+    item('server_runner', not runs_in_server(runner), 'warning',
+         f"Batches started from the web app run in the server's container ({runner})" if runs_in_server(runner)
+         else "Batches started from the web app don't run in the server's container",
+         f"QABOARD_TUNING_RUNNER={runner}: anyone who can send a project's artifacts or start its batches runs code as the backend's account, with what it can read. Use kubernetes or lsf for a shared server.",
+         "Not set, the server starts no batches: set QABOARD_TUNING_RUNNER to kubernetes or lsf to start them from the web app." if runner is None else None)
 
   from backend import app
   secure = bool(app.config.get('SESSION_COOKIE_SECURE'))
@@ -145,6 +172,17 @@ def checklist() -> list:
        "With LDAP or SAML, local accounts could take the names of directory users who never signed in. Turn auth.local_signup off."
        if login_type != 'LOCAL' else "Sign-in is required, but anyone can create an account: turn auth.local_signup off, and create accounts in Admin → Users (New user), or with qaboard-admin create-admin --password.",
        "Turn auth.local_signup off if only admins should create accounts (Admin → Users → New user)." if local_signup else None)
+  if local_signup:
+    from ..sign_in import email_verification, captcha
+    verify_email, unavailable = email_verification.required(), email_verification.unavailable_reason()
+    item('signup_verify_email', verify_email and not unavailable, 'danger' if verify_email else 'warning',
+         ("Sign-ups are refused" if verify_email and unavailable else "Sign-ups confirm their email" if verify_email else "Sign-ups' emails aren't confirmed"),
+         f"Sign-ups must confirm their email, but {unavailable}." if verify_email
+         else "Anyone can sign up with any email, or none. Set an SMTP server (Email) and QABOARD_URL, then turn auth.signup_verify_email on: accounts sign in once they opened the link we email them.")
+    item('signup_captcha', captcha.provider() is not None, 'warning',
+         "Sign-up has a captcha" if captcha.provider() else ("The captcha has no keys" if captcha.misconfigured() else "Sign-up has no captcha"),
+         "auth.captcha is set, but its site key or secret key isn't: sign-ups aren't checked." if captcha.misconfigured()
+         else "Bots can create accounts. Set auth.captcha (Cloudflare Turnstile, hCaptcha or reCAPTCHA) and its keys.")
 
   from ..git_hosts import git_hosts
   webhooks_signed = git_hosts.has_webhook_secrets()
@@ -164,6 +202,10 @@ def checklist() -> list:
 
   items.extend(encryption_items())
 
+  from ..monitoring import security_item
+  if metrics := security_item():
+    item('metrics', metrics['ok'], metrics.get('severity', 'info'), metrics['title'], metrics['detail'], metrics['detail'])
+
   from ..models import RoleGrant
   signed_in_role = settings_lib.setting('projects.signed_in_role')
   owned = RoleGrant.query.filter(RoleGrant.resource_type == 'project', RoleGrant.role == 'owner').count()
@@ -172,9 +214,24 @@ def checklist() -> list:
        f"projects.signed_in_role is developer, as before project roles. {owned} project owner grant{'s' if owned != 1 else ''} so far: once projects have owners, set it to viewer, and owners make their teams developers (Project → Access).",
        "Owners make their teams developers in Project → Access. Private projects only follow their members.")
 
+  from .. import integer_ids
+  if integer_ids.hidden() and (missing := integer_ids.rows_without_public_ids()):
+    item('integer_ids', False, 'warning', "Some rows still have no public id: answers send their integer id",
+         f"api.hide_integer_ids is on, but rows of {', '.join(sorted(missing))} have no public id (created before the migration, or by an older server during an upgrade). Start the public_ids job (Admin → Jobs, or `qaboard-admin jobs start public_ids`).")
+
   if is_login_restricted:
     item('restrictions_yaml', True, 'info', "Project restrictions also come from QABOARD_LOGIN_RESTRICTED_YAML",
          "Its projects are private, and the users its rules match are their developers. Owners can add members in Project → Access.")
+
+  # the defaults suit trusted teams: an info item, that points exposed servers to Admin → Security
+  from .. import security_review
+  reviewed = security_review.review()["summary"]
+  to_review = reviewed["to_review"]
+  item('security_review', to_review == 0, 'info',
+       "Settings follow the recommendations for exposed servers" if to_review == 0
+       else f"{to_review} setting{'s differ' if to_review > 1 else ' differs'} from the recommendations for exposed servers",
+       "QA-Board's defaults suit trusted teams. If this server is open to sign-up or on the internet, review them in Admin → Security.",
+       "Admin → Security shows them, with why each matters.")
   return items
 
 
@@ -249,6 +306,28 @@ def value_checklist() -> list:
        "Git hosts are configured" if hosts else "No git host is configured",
        "Add your git hosts in Admin → Settings → Git hosts, and their webhooks: commits, branches and messages then show up as they're pushed, before runs arrive.")
 
+  # servers many teams share: what each may do and store
+  capped = [key for key in ('limits.requests_per_minute', 'limits.runs_per_day', 'limits.runs_per_person_month', 'limits.runs_per_day_total', 'limits.projects_per_namespace')
+            if settings_lib.setting(key)]
+  item('limits', bool(capped),
+       "Limits are set on what people and projects do" if capped else "Nothing limits requests, runs or projects",
+       "If teams that don't know each other share this server, set limits in Admin → Settings → Projects and access: requests per person and minute, new runs per project and day, per person and month, projects per namespace.",
+       f"Set: {', '.join(capped)}.")
+  from .. import quotas as quotas_lib
+  try:
+    quotas_set, enforced = len(quotas_lib.quotas()), quotas_lib.mode() == 'enforce'
+  except Exception:
+    quotas_set, enforced = 0, False
+  item('storage_quotas', bool(quotas_set) and enforced,
+       "Storage quotas are enforced" if quotas_set and enforced else ("Storage quotas are only reported, not enforced" if quotas_set else "No storage quota is set"),
+       "Set quotas in Admin → Storage → Storage quotas (a default per project and per person is enough), and enforce them: one project can't fill the storage then." if not quotas_set
+       else "Quotas are set but runs over them are still accepted: enforce them in Admin → Storage → Storage quotas once the numbers look right.")
+
+  from ..monitoring import enabled as metrics_enabled
+  item('prometheus', metrics_enabled(),
+       "Metrics are exported for Prometheus" if metrics_enabled() else "No metrics for Prometheus",
+       "Set QABOARD_METRICS=1 and scrape /metrics on the backend's own port: request rates and latency, runs, jobs and storage, with alerts and a Grafana dashboard.")
+
   sentry = bool(os.environ.get('SENTRY_DSN'))
   item('sentry', sentry, "Errors are reported to Sentry" if sentry else "Errors aren't reported anywhere",
        "Set SENTRY_DSN: errors in users' browsers, in `qa` and in the server are then reported, with what led to them.")
@@ -271,6 +350,13 @@ def value_checklist() -> list:
   item('project_owners', owners > 0 or projects == 0,
        "Projects have owners" if owners > 0 else ("No projects yet" if projects == 0 else "No project has an owner"),
        "Make the people in charge of each project its owners (Project > Access): they can then add their team, restrict who sees it, and get the access requests.")
+
+  contacted = settings_lib.setting('web.maintainers_contact')
+  item('maintainers', bool(contacted),
+       {'sent': "You wrote to QA-Board's maintainers", 'dismissed': "You chose not to write to QA-Board's maintainers"}.get(contacted)
+       or "Tell QA-Board's maintainers about your team",
+       "They'd love to help you make QA-Board work for your teams, and can tell you about security fixes and new releases: write to them from the card below.",
+       ok_detail="Write to them anytime from the card below.")
 
   return items
 
@@ -303,6 +389,22 @@ def usage_checklist() -> list:
   return items
 
 
+@app.route('/api/v1/admin/security', methods=['GET'])
+@app.route('/api/v1/admin/security/', methods=['GET'])
+@admin_required
+def admin_security_review():
+  """Admin → Security: the security-relevant settings, what this server has and what is recommended for exposed servers (backend/security_review.py)"""
+  from .. import security_review
+  from ..maintainers import contact, MAINTAINERS_EMAIL
+  try:
+    # the page offers their help setting up, with the overview's message (backend/maintainers.py)
+    maintainers = contact(g.actor.user)
+  except Exception:
+    db_session.rollback()
+    maintainers = {"email": MAINTAINERS_EMAIL}
+  return jsonify({**security_review.review(), "maintainers": maintainers})
+
+
 @app.route('/api/v1/admin/overview/usage', methods=['GET'])
 @app.route('/api/v1/admin/overview/usage/', methods=['GET'])
 @admin_required
@@ -325,14 +427,12 @@ def admin_users():
     query = query.filter(or_(User.user_name.ilike(pattern), User.full_name.ilike(pattern), User.email.ilike(pattern)))
   status = request.args.get('status')
   if status:
-    if status not in USER_STATUSES:
-      return jsonify({"error": f"status must be one of {', '.join(USER_STATUSES)}"}), 400
+    if status not in LISTED_STATUSES:
+      return jsonify({"error": f"status must be one of {', '.join(LISTED_STATUSES)}"}), 400
     query = query.filter(User.status == status)
   if request.args.get('admin') in ('true', '1'):
     # few admins: we check $QABOARD_ADMINS's rules in Python
-    candidates = env_admins()
-    emails = [a.lower() for a in candidates if '@' in a]
-    query = query.filter(or_(User.is_admin.is_(True), User.user_name.in_(candidates), func.lower(User.email).in_(emails)))
+    query = query.filter(or_(User.is_admin.is_(True), env_admin_candidates()))
     users = [u for u in query.order_by(User.last_login_at.desc().nullslast(), User.id.desc()).all() if is_admin(u) or u.is_admin]
     total = len(users)
     users = users[offset:offset + limit]
@@ -379,9 +479,10 @@ def admin_create_user():
   return jsonify({"user": serialize_user(user, 0), **({"password": password} if generated else {})}), 201
 
 
-@app.route('/api/v1/admin/users/<int:user_id>/password', methods=['POST'])
-@app.route('/api/v1/admin/users/<int:user_id>/password/', methods=['POST'])
+@app.route('/api/v1/admin/users/<ref:user_id>/password', methods=['POST'])
+@app.route('/api/v1/admin/users/<ref:user_id>/password/', methods=['POST'])
 @admin_required
+@resolves(User, 'user_id')
 def admin_reset_password(user_id):
   """
   {password?}: a new password for a local account, generated without one (the answer has it, once).
@@ -409,9 +510,10 @@ def admin_reset_password(user_id):
   return jsonify({"signed_out": signed_out, **({"password": password} if generated else {})})
 
 
-@app.route('/api/v1/admin/users/<int:user_id>', methods=['GET'])
-@app.route('/api/v1/admin/users/<int:user_id>/', methods=['GET'])
+@app.route('/api/v1/admin/users/<ref:user_id>', methods=['GET'])
+@app.route('/api/v1/admin/users/<ref:user_id>/', methods=['GET'])
 @admin_required
+@resolves(User, 'user_id')
 def admin_user(user_id):
   user, error = get_user_or_404(user_id)
   if error:
@@ -427,22 +529,24 @@ def admin_user(user_id):
   return jsonify({
     "user": {**serialize_user(user, counts.get(user.id, 0)), "profile": public_profile(user)},
     "tokens": [tokens_lib.serialize(t) for t in tokens],
-    "audit": [serialize_event(e) for e in events],
+    "audit": with_public_refs([serialize_event(e) for e in events]),
     # the latest, pending or decided
     "access_request": serialize_request(access_request) if access_request else None,
   })
 
 
-@app.route('/api/v1/admin/users/<int:user_id>', methods=['POST'])
-@app.route('/api/v1/admin/users/<int:user_id>/', methods=['POST'])
+@app.route('/api/v1/admin/users/<ref:user_id>', methods=['POST'])
+@app.route('/api/v1/admin/users/<ref:user_id>/', methods=['POST'])
 @admin_required
+@resolves(User, 'user_id')
 def admin_update_user(user_id):
   user, error = get_user_or_404(user_id)
   if error:
     return error
   body = request.get_json(silent=True) or {}
   me = g.actor.user
-  before = {"status": user.status, "is_admin": bool(user.is_admin)}
+  state = lambda: {"status": user.status, "is_admin": bool(user.is_admin), "unlinked_sign_in": identities.unlinked(user)}
+  before = state()
   if 'status' in body:
     status = body['status']
     if status not in USER_STATUSES:
@@ -460,24 +564,29 @@ def admin_update_user(user_id):
     if user.id == me.id and not body['is_admin']:
       return jsonify({"error": "You can't remove your own admin role: ask another admin."}), 400
     user.is_admin = body['is_admin']
-  changes = diff(before, {"status": user.status, "is_admin": bool(user.is_admin)})
+  if 'allow_sign_in' in body:
+    # a sign-in method the user unlinked, e.g. their password once they lost access to SSO
+    if not identities.set_unlinked(user, body['allow_sign_in'], False):
+      return jsonify({"error": f"{user.user_name} didn't unlink {body['allow_sign_in']}: they can sign in with it already."}), 400
+  changes = diff(before, state())
   if changes:
     audit('user.update', 'user', user.id, user.user_name, changes=changes)
-  if 'status' in changes:
+  if 'status' in body and user.status != 'pending':
     from ..sign_in.access import decide
+    # also when the status didn't change: an active user's stale request is decided, not left pending
+    decide(user, user.status, by=me)
+  if 'status' in changes and user.status == 'disabled':
     from ..sign_in.sessions import revoke_all
-    if before['status'] == 'pending':
-      decide(user, user.status, by=me)
-    if user.status == 'disabled':
-      revoke_all(user.id)
+    revoke_all(user.id)
   db_session.commit()
   counts = active_token_counts([user.id])
   return jsonify(serialize_user(user, counts.get(user.id, 0)))
 
 
-@app.route('/api/v1/admin/users/<int:user_id>/revoke-tokens', methods=['POST'])
-@app.route('/api/v1/admin/users/<int:user_id>/revoke-tokens/', methods=['POST'])
+@app.route('/api/v1/admin/users/<ref:user_id>/revoke-tokens', methods=['POST'])
+@app.route('/api/v1/admin/users/<ref:user_id>/revoke-tokens/', methods=['POST'])
 @admin_required
+@resolves(User, 'user_id')
 def admin_revoke_user_tokens(user_id):
   user, error = get_user_or_404(user_id)
   if error:
@@ -497,7 +606,8 @@ def admin_tokens():
   limit, offset = pagination()
   if limit is None:
     return jsonify({"error": "limit and offset must be numbers"}), 400
-  query = Token.query
+  # each token says whose it is: their users in one query, not one per token
+  query = Token.query.options(selectinload(Token.user))
   if request.args.get('user'):
     try:
       query = query.filter(Token.user_id == int(request.args['user']))
@@ -515,9 +625,10 @@ def admin_tokens():
   return jsonify({"tokens": [tokens_lib.serialize(t, with_user=True) for t in page], "total": len(tokens)})
 
 
-@app.route('/api/v1/admin/tokens/<int:token_id>', methods=['DELETE'])
-@app.route('/api/v1/admin/tokens/<int:token_id>/', methods=['DELETE'])
+@app.route('/api/v1/admin/tokens/<ref:token_id>', methods=['DELETE'])
+@app.route('/api/v1/admin/tokens/<ref:token_id>/', methods=['DELETE'])
 @admin_required
+@resolves(Token, 'token_id')
 def admin_revoke_token(token_id):
   token = Token.query.filter(Token.id == token_id).one_or_none()
   if token is None:
@@ -531,27 +642,18 @@ def admin_revoke_token(token_id):
 @app.route('/api/v1/admin/audit/', methods=['GET'])
 @admin_required
 def admin_audit():
+  """Every event, newest first. Filters: action, category, actor, target_type, target_id, project, since, until. ?format=csv|jsonl exports"""
   query = AuditEvent.query
-  if request.args.get('action'):
-    action = request.args['action']
-    # "token" matches every token.* action
-    query = query.filter(or_(AuditEvent.action == action, AuditEvent.action.like(f"{escape_like(action)}.%", escape='\\')))
-  if request.args.get('actor'):
-    query = query.filter(AuditEvent.actor_label == request.args['actor'])
-  if request.args.get('target_type'):
-    query = query.filter(AuditEvent.target_type == request.args['target_type'])
-  if request.args.get('target_id'):
-    query = query.filter(AuditEvent.target_id == request.args['target_id'])
   if request.args.get('project'):
     query = query.filter(AuditEvent.project_id == request.args['project'])
-  answer, error = page_of_events(query, default_limit=100)
-  return error or jsonify(answer)
+  return audit_log.answer(query, "qaboard-audit", default_limit=100)
 
 
 @app.route('/api/v1/admin/audit/actions', methods=['GET'])
 @app.route('/api/v1/admin/audit/actions/', methods=['GET'])
 @admin_required
 def admin_audit_actions():
+  """The actions in the log, to filter by"""
   actions = [a for (a,) in db_session.query(AuditEvent.action).distinct().order_by(AuditEvent.action).all()]
   return jsonify({"actions": actions})
 

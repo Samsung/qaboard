@@ -2,10 +2,8 @@ import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   AnchorButton,
-  Classes,
   Intent,
-  Callout,
-} from "@blueprintjs/core";
+  } from "@blueprintjs/core";
 import { userQuery, logged_out_user } from "../../api/queries";
 import { errorMessage, reason_messages } from "../../api/http";
 import { useSiteConfig } from "../../hooks";
@@ -13,6 +11,7 @@ import { history } from "../../router";
 import { toaster } from "./../../toaster"
 import { loginUrl } from "../../login/api";
 import { PendingAccount } from "../../login/PendingAccount";
+import { Callout, Heading } from "../headings";
 
 
 // Signed-out users are checked again each time, signed-in users when the check is stale
@@ -50,7 +49,7 @@ export const AccountCallout = ({ user, style }) => {
   if (user.reason === 'user_pending')
     return <PendingAccount user={user} style={style}/>;
   return <Callout intent={Intent.DANGER} icon="blocked-person" style={style} role="alert">
-    <h4 className={Classes.HEADING}>Your account is disabled</h4>
+    <Heading look={4}>Your account is disabled</Heading>
     <p>{user.error || reason_messages[user.reason]}</p>
     <AnchorButton icon="log-in" text="Sign in with another account" href={loginUrl()} onClick={event => { event.preventDefault(); history.push(loginUrl()); }}/>
   </Callout>;

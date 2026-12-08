@@ -1,0 +1,100 @@
+"""Storage quotas: which limit applies to whom (backend/quotas.py). With a database: integration_tests/test_quotas.py"""
+import pytest
+
+from backend import quotas
+from backend.quotas import Quota, QuotaError
+
+GB = 1000 ** 3
+
+
+def rows(*specs):
+  return tuple(Quota(i, *spec) for i, spec in enumerate(specs, 1))
+
+
+def test_a_project_gets_its_own_limit_else_the_closest_default():
+  limits = rows(('project', '*', '', 'server', 100 * GB), ('project', 'team/', '', 'server', 500 * GB), ('project', 'team/big', '', 'server', None))
+  limit_of = lambda project: quotas.effective('project', project, '', 'server', limits).limit
+  assert limit_of('other/x') == 100 * GB
+  assert limit_of('team/a') == 500 * GB and limit_of('team/sub/a') == 500 * GB
+  # an explicit "no limit" wins over the defaults
+  assert limit_of('team/big') is None
+  # a project's limit isn't its sub-projects', nor a namesake's
+  assert limit_of('team/big/sub') == 500 * GB and limit_of('team-b/x') == 100 * GB
+  # limits on the server's storage say nothing of projects' own buckets
+  assert quotas.effective('project', 'team/a', '', 'bucket', limits) is None
+
+
+def test_a_member_gets_their_limit_else_the_projects_default_else_the_servers():
+  limits = rows(('member', '*', '*', 'server', 10 * GB), ('member', 'team/', '*', 'server', 20 * GB),
+                ('member', 'team/a', '*', 'server', 50 * GB), ('member', 'team/a', 'alice', 'server', 200 * GB))
+  limit_of = lambda project, user: quotas.effective('member', project, user, 'server', limits).limit
+  assert limit_of('team/a', 'alice') == 200 * GB
+  assert limit_of('team/a', 'bob') == 50 * GB
+  assert limit_of('team/b', 'alice') == 20 * GB
+  assert limit_of('other/x', 'alice') == 10 * GB
+
+
+def test_users_have_a_limit_for_all_their_projects():
+  limits = rows(('user', '', '*', 'server', 100 * GB), ('user', '', 'alice', 'server', 1000 * GB))
+  assert quotas.effective('user', '', 'alice', 'server', limits).limit == 1000 * GB
+  assert quotas.effective('user', '', 'bob', 'server', limits).limit == 100 * GB
+  assert quotas.effective('user', '', 'bob', 'server', ()) is None
+
+
+def test_a_file_must_fit_in_every_limit_above_it():
+  limits = rows(('member', 'team/a', '*', 'server', 50 * GB), ('user', '', '*', 'server', 100 * GB), ('project', 'team/a', '', 'server', 500 * GB),
+                ('group', 'team/', '', 'server', 2000 * GB), ('group', '*', '', 'server', 9000 * GB), ('group', 'other/', '', 'server', 1),
+                ('project', 'team/a', '', 'bucket', 700 * GB), ('project', 'team/', '', 'server', None))
+  assert [(scope, id) for scope, id, _ in quotas.checks('team/a', 'alice', 'server', limits)] == [
+    ('member', 'alice in team/a'), ('user', 'alice'), ('project', 'team/a'), ('group', 'team/'), ('group', '*')]
+  # in the project's own bucket, only its owners' limits count; results nobody signed for have no user's limit
+  assert [(scope, row.limit) for scope, _, row in quotas.checks('team/a', None, 'bucket', limits)] == [('project', 700 * GB)]
+  # "no limit" rows aren't checks
+  assert [scope for scope, _, _ in quotas.checks('team/b', None, 'server', limits)] == ['group', 'group']
+
+
+@pytest.mark.parametrize("subject, scope, user, place, message", [
+  ('team', 'a/b', '', 'server', "subject"),
+  ('project', '', '', 'server', "scope"),
+  ('project', '../x', '', 'server', "isn't a project"),
+  ('group', 'team/a', '', 'server', "final slash"),
+  ('member', 'team/a', '', 'server', "Whose limit"),
+  ('member', 'team/', 'alice', 'server', "only the default"),
+  ('user', '', '', 'server', "Whose limit"),
+  ('user', '', 'alice', 'bucket', "own bucket"),
+  ('project', 'team/', '', 'bucket', "own bucket"),
+  ('project', 'team/a', '', 'disk', "place"),
+])
+def test_limits_that_make_no_sense_are_refused(subject, scope, user, place, message):
+  with pytest.raises(QuotaError, match=message):
+    quotas.clean_subject(subject, scope, user, place)
+
+
+def test_subjects_are_normalized_and_described():
+  assert quotas.clean_subject('project', '/team/a/', 'ignored', None) == ('project', 'team/a/', '', 'server')
+  assert quotas.clean_subject('user', 'ignored', ' alice ', 'server') == ('user', '', 'alice', 'server')
+  assert quotas.describe('member', 'team/a', 'alice') == "alice in team/a"
+  assert quotas.describe('member', '*', '*') == "each user in each of all projects"
+  assert quotas.describe('project', 'team/a', '', 'bucket') == "team/a (own bucket)"
+  assert quotas.describe('group', 'team/', '') == "the projects of team/, together"
+  for bad in (-1, True, '10', 10 ** 19):
+    with pytest.raises(QuotaError):
+      quotas.parse_limit(bad)
+  assert quotas.parse_limit(None) is None and quotas.parse_limit(2.0) == 2
+
+
+def test_meters_say_how_full(monkeypatch):
+  monkeypatch.setattr(quotas, 'warn_at', lambda: 0.8)
+  row = Quota(1, 'project', 'team/a', '', 'server', 100 * GB)
+  state = lambda used, row=row: quotas.meter('project', 'team/a', 'server', used, row)["state"]
+  assert [state(10 * GB), state(80 * GB), state(100 * GB), state(5, None)] == ['ok', 'warning', 'over', 'unlimited']
+  # a limit of nothing is full as soon as there is something
+  assert state(0, row._replace(limit=0)) == 'over'
+  assert quotas.human(1500) == '1.5 KB' and quotas.human(50 * GB) == '50 GB' and quotas.human(0) == '0 B'
+  assert quotas.monthly_cost(500 * GB, 23) == 11.5 and quotas.monthly_cost(500 * GB, None) is None
+
+
+def test_nothing_is_read_or_refused_without_quotas(monkeypatch):
+  monkeypatch.setattr(quotas, 'quotas', lambda: ())
+  monkeypatch.setattr(quotas, 'used', lambda *a, **k: pytest.fail("usage is read only when something limits"))
+  assert quotas.admit('team/a', 'alice', 10 ** 15, 'server') is None

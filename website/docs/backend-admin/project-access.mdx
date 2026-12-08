@@ -16,6 +16,13 @@ The defaults keep how QA-Board worked before roles:
   delete runs (`projects.signed_in_role`).
 - Projects in `QABOARD_LOGIN_RESTRICTED_YAML` stay restricted: they're private, and the users its rules match are
   their developers.
+- **Anyone who can send results creates projects**, with their first results (`projects.create: anywhere`,
+  `namespaces.create: anyone`). The upgrade gives every existing first part of project ids a namespace without
+  members: the roles you gave on those prefixes keep working. Nothing changes until you set `projects.create`.
+- New projects get an owner: whoever created them, signed in. Whoever claims a new namespace owns it.
+
+New servers ask on their setup page: **Recommended access defaults** saves `projects.create: namespace-members`,
+`projects.default_visibility: internal` and `projects.signed_in_role: viewer`.
 
 ## Give projects owners, then tighten
 1. **Make owners.** Open a project's **Access** tab, add its owners (you're an owner of every project as an admin).
@@ -51,9 +58,44 @@ Tokens never have more than their user, their scopes (`read`, `ingest`, `act`) a
 
 </details>
 
+## Who creates projects {/* #who-creates-projects */}
+Projects are named `namespace/name`: the namespace is a team's (`camera-algo`) or a person's (their user name).
+Members of a namespace are the people and groups with a role on it, given in the **Access** tab of any of its
+projects as on `camera-algo`, or in **Admin → Groups**.
+
+| `projects.create` | Who creates `camera-algo/isp` |
+|---|---|
+| `anywhere` (the default) | anyone who can send results to the server, as before namespaces |
+| `namespace-members` | developers and owners of `camera-algo`; in their own namespace (`alice/...`), its owner |
+| `admins` | admins only |
+
+`namespaces.create` says who claims a namespace that doesn't exist yet, e.g. a new team's: `anyone` signed in (the
+default: they become its owner), or `admins`. Archived projects are hidden from the lists and refuse new results:
+owners archive and unarchive them in their **Access** tab, or with `qa project archive`.
+
+People create projects with **New project** (home page, Explore), `qa project create`, or their first `qa run`. When
+they can't, the web app and `qa` say why and whom to ask: the namespace's owners, else admins, and the project they
+could create in their own namespace. Push webhooks only create projects with `projects.create: anywhere`.
+
+<details>
+<summary>Move an existing server to namespace-members</summary>
+
+1. Give each namespace your teams use an owner: add them in the **Access** tab of one of its projects, as an owner
+   of `team` (the prefix, not the project), or as a group's role.
+2. Set `projects.create` to `namespace-members` in **Admin → Settings**. Existing projects keep working: only new
+   project ids are checked. CI jobs that create sub-projects need their token's user (or service account) to be a
+   developer of the namespace.
+3. Optionally, set `namespaces.create` to `admins`, so that new teams ask you for theirs: create their first
+   project (**New project**), which creates the namespace with you as its owner, then give them the owner role on it.
+
+</details>
+
 ## Groups
-Create groups in **Admin → Groups**, then grant them roles on projects. Add members by hand, or with **rules** that
-add users from their groups in your directory or identity provider:
+Create groups in **Admin → Groups**, then grant them roles on projects.
+
+<Shot id="admin/groups" />
+
+Add members by hand, or with **rules** that add users from their groups in your directory or identity provider:
 
 | Claim | Signs in with | Example values |
 |---|---|---|
@@ -66,9 +108,17 @@ Values match case-insensitively; an LDAP group matches by its full DN or its nam
 To write rules, look at **Admin → Audit**: `auth.login` events list the groups each sign-in put users in, and for
 single sign-on the groups the identity provider sent.
 
+<Shot id="admin/group-rules" />
+
 **When rules apply**: when users sign in, when you add or delete a rule (for everyone, in a minute), and every day,
 with the *Users' groups* schedule the jobs worker creates (**Admin → Storage → Schedules**, `QABOARD_GROUPS_SYNC_AUTO=0`
 to manage it yourself). **Update now** in **Admin → Groups** runs it at once.
+**Users just added to a directory group don't have to sign out and in again**: when QA-Board refuses them a project,
+or its files, it reads their groups again first (only theirs: one LDAP query, or one refresh of their single sign-on
+claims) and lets them in if a group now allows it. It does that at most every 5 minutes per user, so a page of
+refused images is one query. Users can also ask from **Settings → Profile** (**Read my groups again**), and refusals
+say which groups they're in and when they were read. Local and SAML accounts have nothing to read again: SAML sends
+groups only at sign-in.
 A rule for one sign-in method reads what it last said, a rule for any reads them all: users who sign in with LDAP
 one day and single sign-on the next keep the groups both give.
 
@@ -111,17 +161,110 @@ the user's QA-Board sessions from that provider too: signing in again gives the 
 ## Access requests
 Users without the role they need get a clear refusal: in the web app with the project's owners and a **Request
 access** button, in `qa` with whom to ask. Owners get an email ([when QA-Board sends emails](/docs/deploy#emails)),
-and approve or deny in the project's Access tab; the requester gets an email.
+and approve or deny in the project's Access tab; instance admins also see them in **Admin → Access requests**, next to
+the users waiting for an account, and decide them there. The requester gets an email.
 
 ## What else follows roles
 - **Results sent by `qa`**: a signed-in sender (or a token) needs the developer role. With `ingest.auth` set to
   `token`, others are refused; with `off` or `warn`, their results are saved as unverified, like anonymous ones.
-  **Anonymous results are still accepted with `off` and `warn`, also on private projects**: set `ingest.auth` to
-  `token` to stop them ([results sent by qa](/docs/backend-admin/user-management#results-sent-by-qa)).
+  **Anonymous results are accepted with `off` and `warn`, also on private projects**: keep `ingest.auth` to
+  `token` (the default) to refuse them ([results sent by qa](/docs/backend-admin/user-management#results-sent-by-qa)).
 - **Files under `/s/`**: the outputs and artifacts folders of a project follow its roles, when nginx checks who can
   read files ([restricting who can read files](/docs/backend-admin/user-management#restricting-who-can-read-files)).
   Sub-projects share their repository's folders: reading them needs access to every non-public project stored there.
 - **Milestones**: saving or editing shared ones needs the developer role; favorites only need to see the project.
+
+## Servers shared by several organizations {/* #servers-shared-by-several-organizations */}
+On a server whose users don't all trust each other (several teams or companies, people who sign in with GitHub),
+keep projects private by default and also turn on:
+
+| Setting | What it changes |
+|---|---|
+| `projects.hide_from_outsiders` (`QABOARD_HIDE_FROM_OUTSIDERS=1`) | People who can't see a project get the same answer as for a project that doesn't exist: no "this project is private", no list of its owners. Access requests are accepted the same way for both, and only reach owners when the project exists. Results sent without a token (`ingest.auth: off` or `warn`) to a project the sender can't see are refused like for a new project they may not create. |
+| `api.hide_integer_ids` (`QABOARD_HIDE_INTEGER_IDS=1`) | API answers, exports, emails, links and messages name runs, batches, milestones, users and the other objects by their public id only: their integer `id`, and the integer ids inside them (`batch_id`, audit events' details...), become the public id. Requests still take both. Run the `public_ids` job first: the setting can't be turned on while objects don't have a public id. `qa` versions from before it are refused, with a message to upgrade. |
+| `users.directory: shared` (`QABOARD_USERS_DIRECTORY=shared`) | The member pickers find only the people and groups who share a project, namespace or group with you. Others are found by their exact user name, email or group name. Admins still find everyone. |
+
+Whatever these settings, runs, batches, milestones and collections that someone can't see answer like ones that
+don't exist, and runs, batches, milestones, collections, inputs, users, groups, tokens, jobs and the other objects
+are named by a random public id in links and API answers, rather than by numbers that tell how many there are.
+
+<details>
+<summary>What outsiders can still tell</summary>
+
+- **Names that are taken**: where outsiders may create projects in a namespace (`projects.create: anywhere`), the
+  New project dialog and `qa` must refuse a name that exists. Choose `namespace-members` or `admins`.
+- **Namespaces** that exist, and their owners when they ask to create a project there.
+- **Objects from before public ids** keep their integer id in links until an admin gives them one: run
+  `qaboard-admin jobs start public_ids` in the backend's container. It updates a few thousand rows per transaction,
+  table after table, shows in **Admin → Storage**, and can be stopped and started again.
+- **Integer ids** are still in API answers next to public ids, for older `qa` versions and scripts, unless
+  `api.hide_integer_ids` is on. Old links with them keep working either way. Commits are named by their sha.
+- Response times differ a little between projects that exist and those that don't.
+</details>
+
+### What visitors who aren't signed in see {/* #what-visitors-who-arent-signed-in-see */}
+Whatever the settings, the web app's configuration (`/api/v1/config`) tells people who aren't signed in only what the
+sign-in page and public projects need: the server's name, logo, footer, welcome text and featured projects they can
+read, how to sign in, the image servers. It leaves out how your organization is set up: path mappings
+(`QABOARD_PATH_MAPPINGS`), git hosts, annotation sources, the packages scripts install (`web.cli_requirements`),
+`web.avatar_url` and `web.webcde_installer`. So on public projects, visitors who aren't signed in don't get Windows
+paths, annotations or avatars from your directory. The web app fetches the configuration again when people sign in or out.
+
+## Limits {/* #limits */}
+Servers open to many teams can cap what each does, in **Admin → Settings → Projects and access**. All are off by
+default (`0`), and **Admin → Overview** says so:
+
+- **Requests per person and minute** (`limits.requests_per_minute`, `QABOARD_LIMIT_REQUESTS_PER_MINUTE`): a
+  person's sessions and tokens count together; anonymous clients count per address. Beyond, requests are answered
+  `429` with when to try again: `qa` and the web app wait and go on, nothing is lost. Admins aren't limited, nor
+  the files of runs that nginx serves: the proxy limits those per client
+  ([limits per client](/docs/backend-admin/deployment#limits-per-client)). A page of the web app is tens of requests, and each run of a batch sends
+  several per minute: start from 1000.
+- **New runs per project and day** (`limits.runs_per_day`, `QABOARD_LIMIT_RUNS_PER_DAY`): beyond, new runs are
+  refused until the next day (UTC), and `qa` says so once. Runs that exist are still updated: a batch that started
+  finishes. The server's processes count together through Redis; without it each counts on its own.
+- **New runs per person and month** (`limits.runs_per_person_month`, `QABOARD_LIMIT_RUNS_PER_PERSON_MONTH`): all
+  projects together, so that creating projects doesn't multiply the limit above. Beyond, new runs are refused until
+  the 1st of the next month (UTC); runs that exist are still updated, and runs done again (redo, `qa batch` on the
+  same runs) aren't new. Batches started from the web app or `qa batch --commit` are refused before they start.
+  - Runs count for the account that sends them, the token's or the session's user, never the user name `qa`
+    reports. Batches the server or an agent runs count for who started them. A **project's service account** counts
+    for the person who created it; the **instance's service accounts**, like admins, aren't limited. Results sent
+    without a token aren't anyone's: keep `ingest.auth` on `token` (the default) when you limit people.
+  - The count is kept in the database, not in Redis: restarts and the server's processes don't change it. Deleting
+    runs gives none back. People are counted from when a limit applies to them.
+  - People see their count in **Storage usage → Quotas**, and `qa` tells them when they pass 80% and 90% of it.
+    Refusals tell them to ask the administrators, with the **Support link** (`web.support_url`) when you set one.
+- **New runs per day, all projects** (`limits.runs_per_day_total`, `QABOARD_LIMIT_RUNS_PER_DAY_TOTAL`): a circuit
+  breaker on the server's new runs. Beyond, new runs are refused until the next day (UTC); admins' aren't. Counted
+  from the runs' creation dates (each process reads it at most every 10 seconds), right from when you set it.
+- **Projects per namespace** (`limits.projects_per_namespace`, `QABOARD_LIMIT_PROJECTS_PER_NAMESPACE`), sub-projects
+  included: beyond, only admins create projects in the namespace, and the refusal says whom to ask.
+
+Refusals are answered `429` (`rate_limited`) with the limit, its period (`minute`, `day` or `month`) and when to try
+again. `qa` and the SDK wait for a minute's; the day's and the month's they say at once and stop asking (a run goes
+on logging in its folder).
+
+For one person, admins set another number or no limit instead of **New runs per person and month** and **Requests
+per person and minute**: [Managing users](/docs/backend-admin/user-management#limits-per-person).
+
+What projects store has its own limits ([storage quotas](/docs/backend-admin/storage-quotas)).
+
+## Who shares inputs {/* #who-shares-inputs */}
+An input is a file that runs use, with its metadata and the list of its runs. By default every project that names
+the same path shares the input: right when the server and its projects share one storage, where one path is one file.
+
+On a server whose namespaces belong to different organizations, set **Admin → Settings → Projects and access →
+Inputs are shared by** to `namespace` (`inputs.shared_by`, `QABOARD_INPUTS_SHARED_BY`):
+
+- an input, its metadata and its runs belong to the projects of one namespace (`acme/app` and `acme/lib`, not
+  `other/app`), even when another namespace names the same path;
+- inputs in a repository (a relative `inputs.database`, like `tests/data`) belong to that repository's projects:
+  the project at its root and its sub-projects;
+- results always need a token, whatever `ingest.auth` says: without one, anyone could send results as any project.
+
+Choose it when you set up the server: it can't change once the server has inputs. Nothing changes in the web app
+or in `qa`.
 
 ## The YAML file
 `QABOARD_LOGIN_RESTRICTED_YAML` keeps working. Its `projects:` become private projects whose matching users are

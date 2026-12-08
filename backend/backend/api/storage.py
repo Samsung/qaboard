@@ -3,7 +3,7 @@
 deleting the files of many runs at once. A thin layer over backend/storage_usage.py, and jobs (backend/jobs/) for
 the deletions.
 
-Users delete only their own runs (Output.data.user), admins anyone's. Milestones and running runs are kept.
+Users delete only their own runs (storage_usage.RUN_USER: the account that sent them, else Output.data.user), admins anyone's. Milestones and running runs are kept.
 """
 from collections import defaultdict
 
@@ -20,6 +20,8 @@ from ..access import can, visibility_rules, yaml_key, role_of
 from ..access.policy import allows
 from ..settings import setting
 from .. import accounts
+from ..public_ids import resolves, parse_ref, id_of
+from ..models import Export
 
 
 # What users start from Storage usage
@@ -251,8 +253,10 @@ def can_delete_export(export) -> bool:
 def storage_delete_exports():
   from ..models import Export
   ids = (request.get_json(silent=True) or {}).get('ids')
-  if not isinstance(ids, list) or not ids or not all(isinstance(i, int) for i in ids):
+  if not isinstance(ids, list) or not ids or not all(parse_ref(i) is not None for i in ids):
     raise ParamsError("Select the exports to delete: `ids`")
+  # public ids or integer ids
+  ids = [found for found in (id_of(Export, i) for i in ids) if found is not None]
   exports = Export.query.filter(Export.id.in_(ids), Export.deleted_at.is_(None)).all()
   refused = [e for e in exports if not can_delete_export(e)]
   if refused and is_theirs(refused[0]):
@@ -264,6 +268,8 @@ def storage_delete_exports():
   size = sum(e.bytes or 0 for e in exports)
   job = queue.create('delete_exports', {
     "export_ids": [e.id for e in exports], "requested_by": me(),
+    # the job deletes them as they are now: not if someone exported into them since
+    "updated_at": {str(e.id): e.updated_at.isoformat() for e in exports},
     "description": f"{len(exports)} export{'s' if len(exports) > 1 else ''} ({human(size)})",
   }, user=g.actor.user)
   audit('storage.delete_exports', 'job', job.id, job.params['description'], meta={"paths": [e.path for e in exports][:50], "bytes": size})
@@ -271,9 +277,10 @@ def storage_delete_exports():
   return jsonify({"job": queue.serialize_job(job)}), 201
 
 
-@app.route('/api/v1/storage/exports/<int:export_id>/measure', methods=['POST'])
-@app.route('/api/v1/storage/exports/<int:export_id>/measure/', methods=['POST'])
+@app.route('/api/v1/storage/exports/<ref:export_id>/measure', methods=['POST'])
+@app.route('/api/v1/storage/exports/<ref:export_id>/measure/', methods=['POST'])
 @login_required
+@resolves(Export, 'export_id')
 def storage_measure_export(export_id):
   """Measures an export again, e.g. after deleting some of its files"""
   from ..models import Export
@@ -454,11 +461,14 @@ def preview(body: dict) -> dict:
   kept = {"milestones": {"runs": 0, "bytes": 0, "batches": set()}, "others": {"runs": 0, "bytes": 0, "batches": set(), "users": set()}}
   deleted = {"runs": 0, "bytes": 0, "batches": set(), "commits": set(), "projects": defaultdict(int)}
   partial = 0
+  # deleting runs needs what deleting a batch needs (runs.act): their name says whose runs are, but in a project where
+  # the user is only a viewer, a run that claims their name isn't theirs to delete (runs sent without a token)
+  may_delete = {project_id: is_admin() or can('runs.act', project_id) for project_id in by_project}
   for row in rows:
-    if owner is not None and row['user_name'] != owner:
+    if (owner is not None and row['user_name'] != owner) or not may_delete[row['project_id']]:
       k = kept['others']
       # their names, only where the user may see other people's runs
-      if others is None or row['project_id'] in others:
+      if row['user_name'] != owner and (others is None or row['project_id'] in others):
         k['users'].add(row['user_name'] or 'unknown')
     elif row['batch_id'] in milestones:
       k = kept['milestones']
@@ -542,9 +552,10 @@ def storage_jobs():
   return jsonify({"jobs": [queue.serialize_job(j) for j in jobs]})
 
 
-@app.route('/api/v1/storage/jobs/<int:job_id>', methods=['GET'])
-@app.route('/api/v1/storage/jobs/<int:job_id>/', methods=['GET'])
+@app.route('/api/v1/storage/jobs/<ref:job_id>', methods=['GET'])
+@app.route('/api/v1/storage/jobs/<ref:job_id>/', methods=['GET'])
 @login_required
+@resolves(Job, 'job_id')
 def storage_job(job_id):
   job, error = get_own_job(job_id)
   if error:
@@ -552,9 +563,10 @@ def storage_job(job_id):
   return jsonify(queue.serialize_job(job, with_log=True))
 
 
-@app.route('/api/v1/storage/jobs/<int:job_id>/cancel', methods=['POST'])
-@app.route('/api/v1/storage/jobs/<int:job_id>/cancel/', methods=['POST'])
+@app.route('/api/v1/storage/jobs/<ref:job_id>/cancel', methods=['POST'])
+@app.route('/api/v1/storage/jobs/<ref:job_id>/cancel/', methods=['POST'])
 @login_required
+@resolves(Job, 'job_id')
 def storage_cancel_job(job_id):
   job, error = get_own_job(job_id)
   if error:
@@ -562,13 +574,15 @@ def storage_cancel_job(job_id):
   if job.status not in queue.ACTIVE:
     return jsonify({"error": f"This deletion is {job.status}: it can't be cancelled."}), 400
   queue.cancel(job)
+  audit('job.cancel', 'job', job.id, (job.params or {}).get('description') or job.kind, meta={"kind": job.kind})
   db_session.commit()
   return jsonify(queue.serialize_job(job, with_log=True))
 
 
-@app.route('/api/v1/storage/jobs/<int:job_id>/errors', methods=['GET'])
-@app.route('/api/v1/storage/jobs/<int:job_id>/errors/', methods=['GET'])
+@app.route('/api/v1/storage/jobs/<ref:job_id>/errors', methods=['GET'])
+@app.route('/api/v1/storage/jobs/<ref:job_id>/errors/', methods=['GET'])
 @login_required
+@resolves(Job, 'job_id')
 def storage_job_errors(job_id):
   job, error = get_own_job(job_id)
   if error:

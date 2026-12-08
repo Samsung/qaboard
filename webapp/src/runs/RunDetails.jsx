@@ -2,7 +2,7 @@
 // What people look for after the curves: "where is the model?", "what did it run with?", "where is the rest?"
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { AnchorButton, Button, Callout, Classes, HTMLTable, Icon, InputGroup, NonIdealState, Spinner, Tag, Tooltip } from "@blueprintjs/core";
+import { AnchorButton, Button, Classes, HTMLTable, Icon, InputGroup, Spinner, Tag, Tooltip } from "@blueprintjs/core";
 
 import { manifestQuery } from "../api/queries";
 import { errorMessage } from "../api/http";
@@ -14,6 +14,8 @@ import { useSiteConfig } from "../hooks";
 import {
   configuration_json, configuration_rows, file_url, integration_links, integrations_of, load_snippet, param_text, run_files, run_links,
 } from "./files";
+import { Callout, Heading } from "../components/headings";
+import { NonIdealState } from "../components/states";
 
 const docs = (docs_root, page) => `${docs_root ?? '/'}docs/${page}`;
 const DocsLink = ({ page, children = 'Learn more' }) => {
@@ -68,7 +70,7 @@ export const RunFiles = ({ run, page_url }) => {
       <Button size="small" icon="duplicate" text="Copy its path" onClick={() => copyDirectory(run.output_dir_url)}/>
     </div>
 
-    <h6 className={Classes.HEADING} style={{ margin: '0 0 4px' }}>Checkpoints and models</h6>
+    <Heading look={6} style={{ margin: '0 0 4px' }}>Checkpoints and models</Heading>
     {files.checkpoints.length > 0
       ? <div style={{ marginBottom: 16 }}>{files.checkpoints.map(file => <Checkpoint key={file.path} run={run} file={file} page_url={page_url}/>)}</div>
       : <Callout compact icon="cube" style={{ marginBottom: 16 }} title={run.is_running ? 'No checkpoint yet' : 'No checkpoint'}>
@@ -77,7 +79,7 @@ export const RunFiles = ({ run, page_url }) => {
         </Callout>}
 
     <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '0 0 4px' }}>
-      <h6 className={Classes.HEADING} style={{ margin: 0 }}>Other files</h6>
+      <Heading look={6} style={{ margin: 0 }}>Other files</Heading>
       {files.others.length > 12 && <InputGroup size="small" leftIcon="search" placeholder="Find a file" value={search} onChange={e => setSearch(e.target.value)} aria-label="Find a file" style={{ width: 220 }}/>}
     </div>
     {others.slice(0, MAX_FILES_SHOWN).map(file => <div key={file.path} style={row_style}>
@@ -134,13 +136,13 @@ export const useRunLinks = ({ run, commit, batch, project, project_data, user })
 
 export const RunLinks = ({ run, commit, links }) => {
   return <div>
-    <h6 className={Classes.HEADING} style={{ margin: '0 0 6px' }}>From the run</h6>
+    <Heading look={6} style={{ margin: '0 0 6px' }}>From the run</Heading>
     {links.own.length > 0
       ? <p style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>{links.own.map((link, index) => <LinkButton key={index} link={link}/>)}</p>
       : <Callout compact icon="link" style={{ marginBottom: 16 }}>
           Link the run to its model card, its dataset, its training dashboard: <code>{'run.log_link("Model card", url)'}</code>. <DocsLink page="log-from-code#links"/>
         </Callout>}
-    <h6 className={Classes.HEADING} style={{ margin: '16px 0 6px' }}>From its commit</h6>
+    <Heading look={6} style={{ margin: '16px 0 6px' }}>From its commit</Heading>
     <p style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
       {links.integrations.map((link, index) => <LinkButton key={index} link={link}/>)}
       {commit?.artifacts_url && <>

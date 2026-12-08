@@ -3,15 +3,16 @@
 // Admins see everyone's, or someone's, like the runs.
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Callout, Checkbox, Classes, HTMLTable, Icon, Intent, NonIdealState, Tooltip } from "@blueprintjs/core";
+import { Alert, Button, Checkbox, Classes, HTMLTable, Icon, Intent, Tooltip } from "@blueprintjs/core";
 
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { Time } from "../settings/format";
-import { Loading, QueryError } from "../settings/states";
+import { Loading, QueryError, NonIdealState } from "../components/states";
 import { KindTag, KindsBar, kindLabel } from "../admin/ScanExplorer";
 import { untrackedQuery, deleteUntracked } from "./api";
 import { formatBytes, plural, Path } from "./format";
+import { Callout } from "../components/headings";
 
 
 export const UntrackedView = ({ me, filters }) => {
@@ -72,7 +73,7 @@ export const UntrackedView = ({ me, filters }) => {
                 {can_delete(entry)
                   ? <Checkbox checked={selected.has(entry.path)} onChange={() => toggle(entry)} aria-label={`Select ${entry.path}`} style={{ margin: 0 }}/>
                   : <Tooltip content={!entry.deletable ? "QA-Board uses files in it" : "Other people own files in it: ask them, or an admin"} hoverOpenDelay={200}>
-                    <Icon icon="lock" className={Classes.TEXT_MUTED}/>
+                    <Icon icon="lock" className={Classes.TEXT_MUTED} role="img" aria-hidden={false} aria-label={!entry.deletable ? "Kept: QA-Board uses files in it" : "Kept: other people own files in it"}/>
                   </Tooltip>}
               </td>
               <td><KindsBar kinds={entry.kinds} bytes={entry.bytes} max={max}/></td>

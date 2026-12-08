@@ -1,7 +1,7 @@
 // How often what shows runs waiting or running is refreshed
 import { QueryClient } from '@tanstack/react-query';
 
-import { batchesPagesQuery, commitQuery, commitCountsQuery, commitsQuery, findCachedCommit } from '../queries';
+import { batchesPagesQuery, commitQuery, commitCountsQuery, commitsQuery, findCachedCommit, manifestQuery } from '../queries';
 
 const minutes = 60 * 1000;
 const commit = ({ pending = 1, valid = 9 } = {}) => ({
@@ -52,10 +52,129 @@ test('so are lists of batches with runs waiting', async () => {
   expect(await refreshAt(options, 4 * minutes, [{ id: 1, pending_outputs: 0 }])).toBe(false);
 });
 
+test('so are those with a batch started from the web app whose runs did not show yet', async () => {
+  const starting = { default: { valid_outputs: 0, pending_outputs: 0, outputs: {}, data: { submissions: { s1: { id: 's1', status: 'submitted', created_at: new Date(0).toISOString() } } } } };
+  const options = commitQuery({ project: 'p', id: 'abc' });
+  expect(await refreshAt(options, 0, { ...commit(), batches: starting })).toBe(15 * 1000);
+  // `qa batch` started, and its runs ended
+  const started = { default: { ...starting.default, valid_outputs: 3, data: { ...starting.default.data, commands: { s1: {} } } } };
+  expect(await refreshAt(options, 1 * minutes, { ...commit(), batches: started })).toBe(false);
+  const batches = batchesPagesQuery({ project: 'p' });
+  expect(await refreshAt(batches, 0, [{ id: 1, pending_outputs: 0, data: { submissions: { s1: { id: 's1', status: 'submitting', created_at: new Date(0).toISOString() } } } }])).toBe(15 * 1000);
+});
+
 // Lists of commits share ['commits', project] with the counts, which are no list
 test('commits are found in the lists of the cache, next to the counts', () => {
   queryClient.setQueryData(commitCountsQuery({ project: 'p' }).queryKey, { all: 3, mine: 1, without_ci: 0 });
   expect(findCachedCommit(queryClient, 'p', 'abc')).toBeUndefined();
   queryClient.setQueryData(commitsQuery({ project: 'p' }).queryKey, [commit()]);
   expect(findCachedCommit(queryClient, 'p', 'abc')?.id).toBe('abc');
+});
+
+// The server tags commits with an ETag: refreshes send it back, and keep what they have when it answers 304
+describe('commits refreshed with their ETag', () => {
+  const options = commitQuery({ project: 'p', id: 'abc' });
+  const fetch_answers = (...responses) => {
+    const fetch = vi.fn();
+    for (const response of responses) fetch.mockResolvedValueOnce(response);
+    vi.stubGlobal('fetch', fetch);
+    return fetch;
+  };
+  const sent_etag = (fetch, call) => fetch.mock.calls[call][1].headers['If-None-Match'];
+  const refresh = () => queryClient.fetchQuery({ ...options, staleTime: 0 });
+
+  test('keep what they have when nothing changed', async () => {
+    const fetch = fetch_answers(
+      new Response(JSON.stringify(commit()), { headers: { ETag: 'W/"v1"' } }),
+      new Response(null, { status: 304 }),
+    );
+    const first = await refresh();
+    expect(sent_etag(fetch, 0)).toBeUndefined();
+    const second = await refresh();
+    expect(sent_etag(fetch, 1)).toBe('W/"v1"');
+    expect(second).toBe(first);
+    expect(queryClient.getQueryData(options.queryKey)).toBe(first);
+  });
+
+  test('send the latest ETag, also when structural sharing keeps the cached data', async () => {
+    const fetch = fetch_answers(
+      new Response(JSON.stringify(commit()), { headers: { ETag: 'W/"v1"' } }),
+      // the same content, with another ETag
+      new Response(JSON.stringify(commit()), { headers: { ETag: 'W/"v2"' } }),
+      new Response(JSON.stringify(commit({ valid: 10 })), { headers: { ETag: 'W/"v3"' } }),
+      new Response(null, { status: 304 }),
+    );
+    const cached = () => queryClient.getQueryData(options.queryKey);
+    await refresh();
+    const first = cached();
+    await refresh();
+    expect(sent_etag(fetch, 1)).toBe('W/"v1"');
+    expect(cached()).toBe(first);
+    await refresh();
+    expect(sent_etag(fetch, 2)).toBe('W/"v2"');
+    const changed = cached();
+    expect(changed.batches.default.valid_outputs).toBe(10);
+    await refresh();
+    expect(sent_etag(fetch, 3)).toBe('W/"v3"');
+    expect(cached()).toBe(changed);
+  });
+
+  test('download everything when the cache has other data, or no ETag', async () => {
+    const fetch = fetch_answers(
+      new Response(JSON.stringify(commit())),
+      new Response(JSON.stringify(commit()), { headers: { ETag: 'W/"v1"' } }),
+      new Response(JSON.stringify(commit({ valid: 10 }))),
+    );
+    await refresh();
+    expect(sent_etag(fetch, 0)).toBeUndefined();
+    await refresh();
+    expect(sent_etag(fetch, 1)).toBeUndefined();
+    // e.g. the same commit, fetched for a branch
+    queryClient.setQueryData(options.queryKey, commit({ valid: 10 }));
+    await refresh();
+    expect(sent_etag(fetch, 2)).toBeUndefined();
+  });
+
+  test('a 304 without a cached ETag is an error', async () => {
+    fetch_answers(new Response(null, { status: 304 }));
+    await expect(refresh()).rejects.toThrow('304');
+  });
+});
+
+describe("a finished run's manifest", () => {
+  const files = '{"out.png": {"st_size": 3}}';
+  // the server's answers, in order: what was asked?
+  const fetchManifest = async (...answers) => {
+    const fetch = vi.fn();
+    for (const answer of answers) fetch.mockResolvedValueOnce(answer);
+    vi.stubGlobal('fetch', fetch);
+    const manifest = await queryClient.fetchQuery(manifestQuery({ id: 7, output_dir_url: '/s/run', is_running: false }));
+    return [manifest, fetch.mock.calls.map(([url, { method }]) => `${method} ${url}`)];
+  };
+
+  test('is read from its folder', async () => {
+    expect(await fetchManifest(new Response(files))).toEqual([{ 'out.png': { st_size: 3 } }, ['GET /s/run/manifest.outputs.json']]);
+  });
+
+  test('when corrupt, or missing (runs that crashed), is listed again and saved with a POST', async () => {
+    for (const saved of [new Response('{"out.png": {"st_si'), new Response('Not found', { status: 404 })]) {
+      queryClient.clear();
+      expect(await fetchManifest(saved, new Response(files))).toEqual([
+        { 'out.png': { st_size: 3 } },
+        ['GET /s/run/manifest.outputs.json', 'POST /api/v1/output/7/manifest/'],
+      ]);
+    }
+  });
+
+  test("is listed without saving it for people who aren't signed in", async () => {
+    const refused = new Response('{"error": "Sign in to do this."}', { status: 401 });
+    expect(await fetchManifest(new Response('', { status: 404 }), refused, new Response(files))).toEqual([
+      { 'out.png': { st_size: 3 } },
+      ['GET /s/run/manifest.outputs.json', 'POST /api/v1/output/7/manifest/', 'GET /api/v1/output/7/manifest/'],
+    ]);
+  });
+
+  test('other errors are errors', async () => {
+    await expect(fetchManifest(new Response('', { status: 500 }))).rejects.toThrow('500');
+  });
 });

@@ -5,7 +5,7 @@ import { ADJUSTMENT_SLIDERS, CHANNELS, DEFAULT_ADJUSTMENTS, FALSE_COLORS, change
 import { cssGradient } from './colormaps';
 import { DIFF_METHODS, diffAt, diffLegend, formatDiffValue, normalizeDiff } from './metrics';
 import { CHANNELS as HISTOGRAM_CHANNELS, LABELLED_TICKS, TICKS, dragRange, formatShare, histogram, histogramMax, rangeDrag, toggleChannel, valueAt } from './histogram';
-import { formatNumber, formatSigned } from './pixels';
+import { formatNumber, formatSigned, subtractValues } from './pixels';
 import { clipRegion } from './regions';
 import { imageKey, thumbnailUrl } from './sources';
 import { Button, Icon, MenuDivider, MenuItem, Popover, Segmented, Select, Spinner } from './ui';
@@ -72,7 +72,8 @@ export const ImageValues = ({ label, pixel, display, image, base, intent }) => {
 // The pixel under the pointer, in the order the images show (order: ['a', 'b'] or ['b', 'a']), named by `names`, e.g.
 // A and B during a blind test (neutral: no colors that tell new from reference).
 // unavailable: why the image's own values aren't shown, if the app says so
-export const Readout = ({ controller, tiles, images, comparing, names, order, neutral, diff, base, onToggleBase, sizes, unavailable, pinHint = 'click a pixel to pin it' }) => {
+// labeled: the tiles' labels already say the images' sizes, the line doesn't repeat them
+export const Readout = ({ controller, tiles, images, comparing, names, order, neutral, diff, base, onToggleBase, sizes, labeled = false, unavailable, pinHint = 'click a pixel to pin it' }) => {
   // It reads the viewers (what's under the pointer, the colors drawn) as it renders: nothing to memoize
   'use no memo';
   const pointer = useSyncExternalStore(controller.subscribePointer, controller.getPointer);
@@ -104,7 +105,7 @@ export const Readout = ({ controller, tiles, images, comparing, names, order, ne
   if (!point) {
     const size = s => s?.width ? `${s.width}×${s.height}` : '…';
     return <div className="qiv-readout qiv-muted">
-      <span>{shown.map(name => comparing ? `${names[name]} ${size(sizes[name])}` : size(sizes[name])).join(' · ')}</span>
+      {!labeled && <span>{shown.map(name => comparing ? `${names[name]} ${size(sizes[name])}` : size(sizes[name])).join(' · ')}</span>}
       <span className="qiv-readout-hint">Hover a pixel for its values · {pinHint} · scroll to zoom · drag to pan{unavailable && <> · <span className="qiv-warning-text">{unavailable}</span></>}</span>
     </div>;
   }
@@ -115,8 +116,9 @@ export const Readout = ({ controller, tiles, images, comparing, names, order, ne
   const same_size = sizes.a?.width === sizes.b?.width && sizes.a?.height === sizes.b?.height;
   const value_first = value[first]?.value;
   const value_second = value[second]?.value;
-  const image_delta = same_size && value_first && value_second && value_first.length === value_second.length
-    ? value_first.map((v, i) => v === null || value_second[i] === null ? null : v - value_second[i]) : null;
+  const image_delta = same_size ? subtractValues(value_first, value_second) : null;
+  // e.g. a gray (raw) image and an RGB one: gray is compared with each color
+  const channels = value_first && value_second && value_first.length !== value_second.length ? [value_first.length, value_second.length] : null;
   const coordinates = pixel[first] ?? pixel[second];
   const moved = pixel[first] && pixel[second] && (pixel[second].x !== pixel[first].x || pixel[second].y !== pixel[first].y);
   const pinned = !!pointer?.pinned;
@@ -132,8 +134,15 @@ export const Readout = ({ controller, tiles, images, comparing, names, order, ne
     {delta && <span className="qiv-readout-image" title={`${names[first]} − ${names[second]}`}>
       <span className="qiv-readout-label">Δ</span>{' '}
       {image_delta
-        ? <span title={IMAGE_VALUES}><Chip>image</Chip> <Values values={image_delta} signed /></span>
-        : <span title={DISPLAY_VALUES}><Chip>display</Chip> <Values values={delta.delta} signed /></span>}
+        ? <span title={channels ? `${IMAGE_VALUES}. The images have ${channels[0]} and ${channels[1]} channels: gray is compared with each color channel` : IMAGE_VALUES}>
+          <Chip>image</Chip> <Values values={image_delta} signed />{channels && <span className="qiv-muted"> ({channels[0]} vs {channels[1]} channels)</span>}
+        </span>
+        : <>
+          {same_size && channels && <span className="qiv-warning-text" title={`The images' own values can't be compared: they have ${channels[0]} and ${channels[1]} channels`}>
+            <Chip>image</Chip> {channels[0]} vs {channels[1]} channels{' '}
+          </span>}
+          <span title={DISPLAY_VALUES}><Chip>display</Chip> <Values values={delta.delta} signed /></span>
+        </>}
       {formatDiffValue(method, delta.value) && <span className="qiv-diff-value" title={`${DIFF_METHODS[method].title}, on the displayed colors`}>
         {' '}{method === 'perceptual' ? 'perceptual ' : ''}{formatDiffValue(method, delta.value)}
       </span>}
@@ -212,9 +221,17 @@ export const isLight = color => {
   return 0.299 * r + 0.587 * g + 0.114 * b > 128;
 };
 
+// On a log counts axis, the histograms show this many decades under their highest bin
+const LOG_DECADES = 5;
+const heightOf = (share, max, logY) => {
+  if (!logY) return Math.min(1, share / max);
+  if (!(share > 0)) return 0;
+  return Math.min(1, Math.max(0, (Math.log10(share / max) + LOG_DECADES) / LOG_DECADES));
+};
+
 // A channel's curve, through the middle of the bins, from the left to the right: closed, it's the area under it
-const trace = (context, bins, total, max, width, height, closed) => {
-  const y = i => height - Math.min(1, bins[i] / (total || 1) / max) * (height - PAD_TOP);
+const trace = (context, bins, total, max, width, height, closed, logY = false) => {
+  const y = i => height - heightOf(bins[i] / (total || 1), max, logY) * (height - PAD_TOP);
   context.beginPath();
   context.moveTo(0, y(0));
   for (let i = 0; i < 256; i++) context.lineTo((i + 0.5) / 256 * width, y(i));
@@ -225,7 +242,7 @@ const trace = (context, bins, total, max, width, height, closed) => {
   context.closePath();
 };
 
-const drawHistograms = (element, series, channels) => {
+const drawHistograms = (element, series, channels, logY = false) => {
   const ratio = window.devicePixelRatio || 1;
   const width = element.clientWidth;
   const height = element.clientHeight;
@@ -248,6 +265,13 @@ const drawHistograms = (element, series, channels) => {
     context.moveTo(x, 0);
     context.lineTo(x, height);
   }
+  // the decades of a log counts axis
+  if (logY)
+    for (let k = 1; k < LOG_DECADES; k++) {
+      const y = Math.round((PAD_TOP + k / LOG_DECADES * (height - PAD_TOP)) * ratio) / ratio + 0.5 / ratio;
+      context.moveTo(0, y);
+      context.lineTo(width, y);
+    }
   context.stroke();
 
   const max = histogramMax(series, channels);
@@ -265,7 +289,7 @@ const drawHistograms = (element, series, channels) => {
       fill.globalCompositeOperation = 'lighter';
       for (const c of rgb) {
         fill.fillStyle = `rgb(${LIGHT_FILLS[c].join()})`;
-        trace(fill, first.bins[c], first.total, max, width, height, true);
+        trace(fill, first.bins[c], first.total, max, width, height, true, logY);
         fill.fill();
       }
       fade.addColorStop(0, 'rgba(0, 0, 0, 0.9)');
@@ -277,7 +301,7 @@ const drawHistograms = (element, series, channels) => {
       fill.globalCompositeOperation = 'multiply';
       for (const c of rgb) {
         fill.fillStyle = `rgb(${INK_FILLS[c].join()})`;
-        trace(fill, first.bins[c], first.total, max, width, height, true);
+        trace(fill, first.bins[c], first.total, max, width, height, true, logY);
         fill.fill();
       }
       fade.addColorStop(0, 'rgba(255, 255, 255, 0)');
@@ -294,7 +318,7 @@ const drawHistograms = (element, series, channels) => {
     fade.addColorStop(0, text_color.replace(/rgba?\(([^,]+),([^,]+),([^,)]+).*/, 'rgba($1,$2,$3,0.35)'));
     fade.addColorStop(1, text_color.replace(/rgba?\(([^,]+),([^,]+),([^,)]+).*/, 'rgba($1,$2,$3,0.08)'));
     context.fillStyle = fade;
-    trace(context, first.bins[3], first.total, max, width, height, true);
+    trace(context, first.bins[3], first.total, max, width, height, true, logY);
     context.fill();
   }
 
@@ -303,7 +327,7 @@ const drawHistograms = (element, series, channels) => {
   for (const s of series) {
     s.bins.forEach((bins, c) => {
       if (!channels[c]) return;
-      trace(context, bins, s.total, max, width, height, false);
+      trace(context, bins, s.total, max, width, height, false, logY);
       context.strokeStyle = c === 3 ? text_color : CHANNEL_COLORS[c];
       context.globalAlpha = c === 3 ? 0.85 : 1;
       context.lineWidth = c === 3 ? 1.5 : 1.25;
@@ -333,6 +357,36 @@ export const ChannelButtons = ({ channels, onChange, hint }) => {
   </span>;
 };
 
+// The scales of a histogram's axes: log values (x), log counts (y). On the plot, in its top right corner: they don't
+// start a drag. Without logX (undefined), no button for the values axis.
+export const ScaleToggles = ({ logX, logY, onChange, logXUnavailable = null }) => <span className="qiv-scale-toggles" role="group" aria-label="Scales of the axes">
+  {logX !== undefined && <ScaleToggle
+    on={!!logX}
+    disabled={!!logXUnavailable}
+    title={logXUnavailable ?? (logX ? 'Values on a linear scale' : 'Values on a log scale: the dark values spread out, e.g. in HDR or linear images')}
+    onClick={() => onChange({ logX: !logX })}
+  >log x</ScaleToggle>}
+  <ScaleToggle
+    on={!!logY}
+    title={logY ? 'Counts on a linear scale' : 'Counts on a log scale: rare values show, e.g. hot pixels or a few clipped ones'}
+    onClick={() => onChange({ logY: !logY })}
+  >log y</ScaleToggle>
+</span>;
+
+const stopPropagation = event => event.stopPropagation();
+const ScaleToggle = ({ on, disabled = false, title, onClick, children }) => <button
+  type="button"
+  className={`qiv-scale-toggle ${on ? 'qiv-active' : ''}`}
+  aria-pressed={on}
+  disabled={disabled}
+  title={title}
+  onClick={onClick}
+  onPointerDown={stopPropagation}
+  onPointerMove={stopPropagation}
+  onDoubleClick={stopPropagation}
+  onKeyDown={stopPropagation}
+>{children}</button>;
+
 // Which image is drawn how: solid lines for the first, dashed for the other
 export const LineLegend = ({ names, comparing }) => <>
   <span className="qiv-muted" title={`${names.a}: solid lines`}><svg width="16" height="8" aria-hidden="true"><path d="M0 4H16" stroke="currentColor" strokeWidth="1.5" /></svg> {names.a}</span>
@@ -340,6 +394,10 @@ export const LineLegend = ({ names, comparing }) => <>
 </>;
 
 const ChannelNames = ({ channels }) => HISTOGRAM_CHANNELS.map((name, c) => channels[c] && <span key={name} className="qiv-histogram-channel-name" style={{ color: CHANNEL_COLORS[c] }}>{name}</span>);
+
+// How users like the counts axis of the histogram of the displayed values, for the next viewers of the page. Its values
+// are 8-bit and gamma-encoded already: no log scale for them (the histogram of the image values has one).
+const display_histogram = { logY: false };
 
 // What the viewers display, by value, per channel. Users drag on it to highlight a range of values on the images.
 // channels: those shown, [r, g, b, y]. range: { lo, hi } or null. The highlighted pixels have the channels shown in the range.
@@ -355,6 +413,11 @@ export const Histogram = ({ controller, comparing, names, channels, onChannelsCh
   const timer = useRef(null);
   const range_timer = useRef(null);
   const drag = useRef(null);
+  const [log_y, setLogY] = useState(() => display_histogram.logY);
+  const changeScale = ({ logY }) => {
+    display_histogram.logY = logY;
+    setLogY(logY);
+  };
 
   const draw = useEffectEvent(() => {
     const element = canvas.current;
@@ -363,7 +426,7 @@ export const Histogram = ({ controller, comparing, names, channels, onChannelsCh
     setError(series ? null : "The image server doesn't allow reading the pixels (CORS)");
     if (!series) return;
     setStats(series.map(({ name, bins, total, selected }) => ({ name, bins, total, selected })));
-    drawHistograms(element, series, channels);
+    drawHistograms(element, series, channels, log_y);
   });
   useEffect(() => controller.onDraw(() => {
     if (timer.current) return;
@@ -381,7 +444,7 @@ export const Histogram = ({ controller, comparing, names, channels, onChannelsCh
       range_timer.current = null;
       draw();
     }, 0);
-  }, [comparing, channels_key]);
+  }, [comparing, channels_key, log_y]);
   useEffect(() => {
     if (range_timer.current) return;
     range_timer.current = setTimeout(() => {
@@ -486,6 +549,7 @@ export const Histogram = ({ controller, comparing, names, channels, onChannelsCh
       {range && <div className="qiv-histogram-range" style={{ left: percent(range.lo), width: percent(range.hi - range.lo + 1) }} />}
       {hover !== null && <div className="qiv-histogram-cursor" style={{ left: percent(hover + 0.5) }} />}
       {error && <div className="qiv-message qiv-histogram-message">{error}</div>}
+      <ScaleToggles logY={log_y} onChange={changeScale} />
     </div>
     <div className="qiv-histogram-axis qiv-muted" aria-hidden="true">
       {TICKS.map(value => <span
@@ -546,11 +610,37 @@ export const DiffSettings = ({ diff, onChange }) => {
   </span>;
 };
 
+// The difference compares the displayed values, 8-bit: images with more (16-bit, float, raw) change by less than a
+// displayed step, and the difference doesn't show it. Which of `compared` ([{ image, size, name }]) are such images,
+// once we know: we read a tile of each (it stays for the values under the pointer). [] without getPixels.
+export const useEightBitDisplay = (tiles, compared) => {
+  // The tiles change outside React: the compiler would keep the first value it read
+  'use no memo';
+  useSyncExternalStore(tiles?.subscribe ?? noSubscription, tiles?.getVersion ?? noVersion);
+  const usable = tiles?.getPixels ? compared.filter(entry => entry.image && entry.size?.width) : [];
+  const keys = usable.map(entry => `${imageKey(entry.image)}@${entry.size.width}x${entry.size.height}`).join('|');
+  useEffect(() => {
+    for (const { image, size } of usable)
+      if (!tiles.info(image)) tiles.request(image, size, { x0: 0, y0: 0, x1: 1, y1: 1 });
+    // oxlint-disable-next-line react/exhaustive-deps
+  }, [tiles, keys]);
+  return usable.map(entry => ({ ...entry, info: tiles.info(entry.image) })).filter(entry => entry.info?.keepsChanges === false);
+};
+const noSubscription = () => () => {};
+const noVersion = () => 0;
+
 // names: of the images, first then second as they show, e.g. ['new', 'reference']
-export const DiffLegend = ({ diff, names = ['new', 'reference'] }) => {
+// compared: the images compared, to say when their small changes don't show ([{ image, size, name }], see useEightBitDisplay)
+export const DiffLegend = ({ diff, names = ['new', 'reference'], tiles = null, compared = [] }) => {
   const legend = diffLegend(diff);
   const { method } = normalizeDiff(diff);
+  const deeper = useEightBitDisplay(tiles, compared);
+  const what = deeper.map(entry => `${entry.name}${entry.info.mode ? ` (${entry.info.mode})` : ''}`).join(' and ');
   return <div className="qiv-legend" title={DIFF_METHODS[method].description}>
+    {deeper.length > 0 && <span
+      className="qiv-warning-text qiv-legend-warning"
+      title={`The difference compares the displayed values, in 8 bits. ${what} ${deeper.length > 1 ? 'have' : 'has'} more: changes smaller than a displayed step (1/256 of the range) don't show, not even in "Any change". Hover a pixel for the difference of the image values.`}
+    ><Icon icon="warning-sign" size={12} /> 8-bit display</span>}
     <span>{DIFF_METHODS[method].label}</span>
     {legend.colormap && <>
       <span>{legend.from}</span>
@@ -731,8 +821,8 @@ export const RegionsStrip = ({ set, index, image, size, onSelect, onRetry, outli
 
 export const SHORTCUTS = [
   ['1 2 3 4', 'Side by side / wipe / single / difference (4 again: with the images on its sides, or alone)'],
-  ['t', 'Toggle: the other image in single mode, else swap the sides (or the order of the difference)'],
-  ['Shift+1 … 9', 'With more than two images: that image alone. t shows the next one, Shift+t the previous one'],
+  ['t', 'Toggle: the other image in single mode, else swap the sides (or the order of the difference). With more than two images: flip through them one at a time, in place (Shift+t: the previous one); the anchor stays'],
+  ['Shift+1 … 9', 'With more than two images: that image alone'],
   ['+ − 0', 'Zoom in / out / fit'],
   ['Wheel, pinch', 'Zoom'],
   ['Drag', 'Pan (drag the divider to wipe)'],

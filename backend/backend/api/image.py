@@ -2,6 +2,7 @@
 The pixel values of images, and the regions where two images differ most, for the image viewer.
 They need a logged-in user who can read the images (see files.readable_file).
 """
+import logging
 import time
 from pathlib import Path
 
@@ -12,7 +13,7 @@ from backend import app
 from .image_diff import METHODS, difference_map, find_regions
 from ..images import read_image, ImageType
 from ..sensor import sensor_info
-from .auth import login_required
+from .auth import login_required, reads_only
 from .files import readable_file
 
 import os
@@ -21,6 +22,8 @@ import hashlib
 import threading
 import contextlib
 from collections import OrderedDict
+
+logger = logging.getLogger(__name__)
 
 try:
   import fcntl
@@ -81,7 +84,7 @@ def clear_memmapped_cache_dir(keep=None):
       break
     if data.stem == keep:
       continue
-    print(f"RM {data}")
+    logger.debug("Removing %s from the cache", data)
     data.unlink(missing_ok=True)
     data.with_suffix('.json').unlink(missing_ok=True)
     total -= size
@@ -127,9 +130,13 @@ def _open_cached(hash, data_path, info_path):
   return entry[0], entry[1]
 
 
+# Changes when images are decoded differently, so that what was decoded before isn't served (evicted as least used).
+# 2: 16-bit color PNGs and TIFFs keep their 16 bits
+DECODER_VERSION = 2
+
 def decoded_image(image_path):
   """The image's pixel values as a (memory-mapped) numpy array, and what they are. Raises if it can't be read."""
-  key = f"{image_path}-{image_path.stat().st_mtime}"
+  key = f"{DECODER_VERSION}-{image_path}-{image_path.stat().st_mtime}"
   hash = hashlib.sha1(key.encode()).hexdigest()
   data_path = image_cache_dir / f"{hash}.dat"
   info_path = image_cache_dir / f"{hash}.json"
@@ -146,12 +153,12 @@ def decoded_image(image_path):
       try:
         return _open_cached(hash, data_path, info_path)
       except (FileNotFoundError, ValueError) as e: # e.g. a truncated file, after a full disk: we decode it again
-        print(f"WARNING: the cached values of {image_path} can't be read ({type(e).__name__}): decoding it again")
+        logger.warning("The cached values of %s can't be read (%s): decoding it again", image_path, type(e).__name__)
         with _opened_lock:
           _opened.pop(hash, None)
         data_path.unlink(missing_ok=True)
         info_path.unlink(missing_ok=True)
-    print(f'MISS {image_path}')
+    logger.debug("Not cached: %s", image_path)
     image, meta = read_image(image_path)
     image = np.asarray(image)
     # unique names: on shared storage, processes on other hosts may write it too
@@ -213,13 +220,17 @@ def get_pixel():
   image, meta, error = maybe_memmapped_read_image(image_path)
   if error:
     return jsonify({"error": str(error)}), 400
+  # numpy would answer negative coordinates with pixels from the other edge
+  if not (0 <= x < image.shape[1] and 0 <= y < image.shape[0]):
+    return jsonify({"error": f"The pixel ({x}, {y}) is outside the image ({image.shape[1]}x{image.shape[0]})"}), 400
   return jsonify({
     "value": image[y,x].tolist(),
     "meta": _image_meta(meta),
   })
 
 
-# The image viewer asks for the values of the regions users hover or zoom on, by tiles of 64x64 pixels
+# The image viewer asks for the values of the regions users hover or zoom on, by tiles of 64x64 pixels, and the
+# analysis panel for a patch of 256x256 to guess the sensor's CFA (the rest of its analysis: /analysis)
 MAX_REGION_PIXELS = 256 * 256
 
 # The types of JavaScript's typed arrays
@@ -296,11 +307,134 @@ def get_pixels():
   })
 
 
+def _analysis_request(image_path):
+  """The image (at image_path, readable_file's), region and layout of an analysis request, or (None, an error response)"""
+  from .. import image_analysis
+  args = request.args
+  try:
+    region = tuple(int(args[k]) for k in ('x', 'y', 'w', 'h'))
+  except (KeyError, ValueError):
+    return None, (jsonify({"error": "x, y, w and h must be integers"}), 400)
+  if region[2] <= 0 or region[3] <= 0:
+    return None, (jsonify({"error": "The region must have pixels"}), 400)
+  try:
+    cells = [int(v) for v in args.get('cells', '0').split(',')]
+    count = int(args['count']) if args.get('count') else None
+    layout = image_analysis.Layout(args.get('layout', 'cfa'), int(args.get('period', 1)), cells, args.get('plane', 'first'), count)
+    levels = {k: float(args[k]) if args.get(k) not in (None, '') else None for k in ('black', 'white')}
+  except ValueError as e:
+    return None, (jsonify({"error": f"Invalid layout: {e}"}), 400)
+  if not image_path.is_file():
+    return None, (jsonify({"error": f"Cannot find {image_path.name}"}), 404)
+  image, _, error = maybe_memmapped_read_image(image_path)
+  if error:
+    return None, (jsonify({"error": str(error)}), 400)
+  height, width = image.shape[:2]
+  if region[0] >= width or region[1] >= height or region[0] + region[2] <= 0 or region[1] + region[3] <= 0:
+    return None, (jsonify({"error": f"The region is outside the {width}x{height} image"}), 400)
+  return (image, region, layout, levels), None
+
+
+@app.route("/api/v1/output/image/analysis", methods=['GET'])
+@login_required
+def get_image_analysis():
+  """
+  The analysis of a region of an image's own values, per channel, over all its pixels: statistics, histograms (linear
+  and log bins) and the profiles of its columns and rows (see image_analysis.py). For the image viewer's analysis
+  panel, which used to read every pixel of the region to compute them.
+  Query: image_url, x, y, w, h (cut at the image's edges); the channels: layout=cfa (period, cells: the channel of
+  each pixel of a period x period cell from the image's first pixel, -1 for none; plane=first|max for images with
+  channels) or layout=channels (count: how many of the pixels' channels); black and white: the levels known, for the
+  shares of clipped values.
+  """
+  from .. import image_analysis
+  image_path, denied = readable_file(request.args.get('image_url'))
+  if denied:
+    return denied
+  parsed, error = _analysis_request(image_path)
+  if error:
+    return error
+  image, region, layout, levels = parsed
+  start = time.time()
+  result = image_analysis.analyze(image, region, layout, **levels)
+  body = json.dumps(result, separators=(',', ':'))
+  return Response(body, mimetype='application/json', headers={'Server-Timing': f"analysis;dur={1000 * (time.time() - start):.0f}"})
+
+
+@app.route("/api/v1/output/image/highlight", methods=['GET'])
+@login_required
+def get_image_highlight():
+  """
+  Which pixels of a region of an image have their values in a range [lo, hi], for the viewer to highlight them: the
+  query of /analysis, with lo, hi, shown (1 or 0 per channel: those whose values are compared) and max_pixels (the
+  mask's size: it is downsampled by a power of 2 to fit, default 2M).
+  Answers the mask, binary: its cells' share of pixels in the range (0 to 255), then of those out of it, h x w bytes
+  each. Headers: X-Mask-Shape (h,w), X-Mask-Scale (pixels per cell, along x and y), X-Mask-Region (x,y,w,h, in the
+  image's pixels), X-Mask-Selected and X-Mask-Total (pixels in the range, and with a value).
+  """
+  from .. import image_analysis
+  image_path, denied = readable_file(request.args.get('image_url'))
+  if denied:
+    return denied
+  parsed, error = _analysis_request(image_path)
+  if error:
+    return error
+  image, region, layout, _ = parsed
+  try:
+    lo, hi = float(request.args['lo']), float(request.args['hi'])
+    shown = [v.strip() not in ('0', '', 'false') for v in request.args.get('shown', '1').split(',')]
+    max_pixels = min(image_analysis.MASK_PIXELS * 4, max(1024, int(request.args.get('max_pixels', image_analysis.MASK_PIXELS))))
+  except (KeyError, ValueError):
+    return jsonify({"error": "lo and hi must be numbers, max_pixels an integer"}), 400
+  start = time.time()
+  where, scale, inside, outside, selected, total = image_analysis.highlight(image, region, layout, lo, hi, shown, max_pixels)
+  return Response(inside.tobytes() + outside.tobytes(), mimetype='application/octet-stream', headers={
+    'X-Mask-Shape': f"{inside.shape[0]},{inside.shape[1]}",
+    'X-Mask-Scale': str(scale),
+    'X-Mask-Region': f"{where['x']},{where['y']},{where['w']},{where['h']}",
+    'X-Mask-Selected': str(selected),
+    'X-Mask-Total': str(total),
+    'Server-Timing': f"highlight;dur={1000 * (time.time() - start):.0f}",
+  })
+
+
 # 3: the regions say the size of their difference (spot), and can be filtered by it
 REGIONS_VERSION = 3
 
+@app.route("/api/v1/output/image/access", methods=['POST'])
+@login_required
+@reads_only
+def image_access():
+  """
+  A token to stream images from the image server (/iiif/, in the Authorization header) where the user's session
+  isn't: the app of `qa mcp` shows them in a chat client's frame, which must never hold the user's token.
+  JSON body: images, [{output_dir_url, path}] (at most tokens.MAX_IMAGES). Answers {token, expires_at}.
+  The token reads these files from the image server and nothing else, for an hour (tokens.mint_for_images). A read:
+  it gives what the caller can read already, for less time and to fewer places.
+  """
+  from flask import g
+  from backend import db_session
+  from .. import tokens as tokens_lib
+  from ..files import path_from_url
+  data = request.get_json(silent=True) or {}
+  images = data.get('images')
+  if not isinstance(images, list) or not images or len(images) > tokens_lib.MAX_IMAGES or not all(isinstance(image, dict) for image in images):
+    return jsonify({"error": f"Which images? 'images' is a list of 1 to {tokens_lib.MAX_IMAGES} {{output_dir_url, path}}"}), 400
+  paths = []
+  for image in images:
+    _, denied = readable_file(image.get('output_dir_url'), image.get('path'))
+    if denied:
+      return denied
+    # the file the image server is asked for: readable_file may answer a copy the server keeps
+    paths.append(path_from_url("/".join([image['output_dir_url'].rstrip("/"), image['path']])))
+  secret, expires_at = tokens_lib.mint_for_images(g.actor, paths)
+  db_session.commit()
+  return jsonify({"token": secret, "expires_at": tokens_lib.iso(expires_at)}), 200, {'Cache-Control': 'no-store'}
+
+
 @app.route("/api/v1/output/image/diff", methods=['POST'])
 @login_required
+@reads_only
 def get_rois():
   """
   The regions where two images differ most, the largest difference first: [{x, y, w, h, peak_x, peak_y, value, diff}]

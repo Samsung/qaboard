@@ -68,6 +68,15 @@ An image is a URL, or an object:
 `iiifUrl(server, path)` builds the URL of a file on servers whose identifiers are paths:
 `iiifUrl('https://iiif.example.com/iiif/2/', 'runs/42/out.tiff')`.
 
+Where cookies don't reach the image server (the viewer in a sandboxed frame, or on another site), give the IIIF
+service's `headers`: they're sent with info.json and every tile. A function is called for each request, e.g. for a
+token that you renew. With `url` too, the plain image shows when the service refuses (an expired token, a page whose
+Content-Security-Policy doesn't allow the server). The regions' thumbnails don't show: `<img>` sends no headers.
+
+```jsx
+<ImageViewer image={{ iiif, headers: { Authorization: `Bearer ${token}` }, url: preview }} />
+```
+
 The images don't have to be "new" and "reference": compare an output with the input, two stages of a pipeline, two
 algorithms... The labels say which is which.
 
@@ -219,6 +228,18 @@ With `getPixels`, the analysis panel (<kbd>a</kbd>) measures the image's own val
 its views. Its histograms, row and column profiles and statistics are then per channel of the sensor's color filter
 array (CFA): R, Gr, Gb and B, R G B, or each sub-pixel of the cells (R1 to R4 in Tetra...), on the values at full
 resolution. Views up to 2 million pixels are read whole, larger ones in strips across them, by requests of 256×256.
+Values above the white level are never cut: the histogram's axis goes to the highest value.
+
+That's up to 32 requests and 4 MB for each view, and a sample on large ones. Apps that can aggregate the values where
+they are give `getImageAnalysis` (and `getImageHighlight`, for the pixels in a range): the viewer then reads only the
+patch it guesses the sensor from, and sends the region and which channel each pixel is in. The types are in
+`index.d.ts` (`ImageAnalysisRequest`, `ImageAnalysis`). QA-Board's server does it over every pixel of the view
+(`GET /api/v1/output/image/analysis` and `/highlight`, backend/backend/image_analysis.py): about a second for 100
+million 16-bit pixels, 300 kB.
+
+The histogram's **log x** and **log y** buttons, in its corner, put the values or the counts on a log scale: the dark
+values of HDR or linear images spread out, rare values (hot pixels, a few clipped ones) show. The log scale of the
+values is log10(1 + v): integers keep one bin each for the small values. It isn't offered when values go below 0.
 
 A card says what the sensor is, with a diagram of the CFA, and where each value comes from:
 
@@ -327,13 +348,14 @@ resolution), and show a cross where the pointer is on the others. Viewers off-sc
 ## Props
 | Prop | Type | Default | |
 |---|---|---|---|
-| `image` | URL or `{ url \| iiif, label?, color?, textColor?, href?, ... }` | required | The image. `color`: of its label (blue by default, purple for `reference`), `textColor`: of the label's text (white) |
+| `image` | URL or `{ url \| iiif, label?, color?, textColor?, href?, ... }` | required | The image. `color`: of its label (blue by default, purple for `reference`), `textColor`: of the label's text (white). With both `iiif` and `url`, `url` is shown when the IIIF service can't serve the image |
 | `reference` | same, or `null` | `null` | What it's compared with. `detail`: what it is, in the **vs** menu |
 | `more` | images, or `{ label, loading }` / `{ label, missing }` | `[]` | [More images](#more-than-two-images) to compare, each in its tile |
 | `anchor`, `defaultAnchor`, `onAnchorChange` | index | `0` | With `more`: the image the others are compared with |
 | `shown`, `defaultShown`, `onShownChange` | index | `0` | With `more`: the image shown in single mode |
 | `details`, `defaultDetails`, `onDetailsChange` | boolean | `true` | The values under the pointer; with `more`, of every image, and how far apart they are |
 | `compact` | boolean | `false` | With `more`: one row of images, the toolbar on demand |
+| `quietToolbar` | boolean | `false` | The secondary tools and the hints show only on hover or focus (not in full screen): e.g. for pages with many viewers |
 | `compareWith` | `[{ id, image, label?, group?, detail?, title? }]` | `[]` | [Other images](#comparing-with-other-images) users can compare with instead of the reference |
 | `compared`, `defaultCompared`, `onComparedChange` | `string \| null` | `null` | The id of the image of `compareWith` compared with, `null`: the reference |
 | `compareScopes`, `compareScope`, `onCompareScopeChange` | `[{ value, label, title?, phrase? }]`, `string` | `[]` | Where a pick applies, e.g. `'all'` the runs or this `'run'` |
@@ -343,8 +365,10 @@ resolution), and show a cross where the pointer is on the others. Viewers off-sc
 | `adjustments`, `defaultAdjustments`, `onAdjustmentsChange` | `{ brightness, contrast, gamma, sharpen, channel, falseColor, invert }` | none | How images look. Only the display changes. |
 | `pixelValues`, `defaultPixelValues`, `onPixelValuesChange` | `'image' \| 'display' \| 'off'` | `'image'` | [Values](#pixel-values-the-images-or-the-displayed-ones) written on the pixels when zoomed in. `'image'` needs `getPixels`, else they're the displayed ones. |
 | `getPixels` | `(image, { x, y, w, h }, { signal }) => Promise<{ data, width, height, channels?, mode? } \| { values, mode? }>` | | The image's own values, by tiles of 64×64 |
+| `getImageAnalysis`, `getImageHighlight` | `(image, request, { signal }) => Promise<ImageAnalysis \| null>`, `Promise<ImageHighlight>` | | The [analysis of the image values](#raw-images-analysis-by-channel-of-the-sensor) of the view, and the pixels in a range, computed by the app, e.g. on its server: the viewer doesn't read the view with `getPixels`. `null` when the app can't for that image: the viewer reads it with `getPixels` |
 | `imageValuesUnavailable` | `string` | | Without `getPixels`, why the image's own values aren't available, e.g. "Log in to read the images' own values" |
-| `onUse` | `(feature) => void` | | Told when users pin a pixel (`'pixel_pin'`) or open the analysis panel (`'histogram'`, `'analysis'`), e.g. to count usage |
+| `onViewChange` | `({ x, y, w, h, width, height }) => void` | | Told the region of the image in view, in its pixels (and the image's size), once users stop zooming and panning. Give a stable function |
+| `onUse` | `(feature) => void` | | Told when users pin a pixel (`'pixel_pin'`), flip through more than two images (`'flip'`) or open the analysis panel (`'histogram'`, `'analysis'`), e.g. to count usage |
 | `analysis`, `defaultAnalysis`, `onAnalysisChange` | `'histogram' \| 'profiles' \| 'stats'` | the one picked last on the page | The view of the analysis panel under the images (<kbd>a</kbd> shows it) |
 | `defaultShowAnalysis` | `boolean` | `false` | Whether the analysis panel is open when the viewer first shows |
 | `analysisValues`, `defaultAnalysisValues`, `onAnalysisValuesChange` | `'display' \| 'image'` | `'display'` | What the analysis measures: the displayed values, or the [image's own](#raw-images-analysis-by-channel-of-the-sensor) (needs `getPixels`) |
@@ -431,7 +455,7 @@ The viewer inherits the font of the page.
 | `panels.jsx` | Values under the pointer, histograms, adjustments, regions |
 | `histogram.js`, `highlightRenderer.js` | Histograms, and the range of values highlighted from them, on the GPU (one more WebGL context shared by all the viewers) |
 | `analysis.js`, `analysisPanel.jsx`, `profilePlot.jsx` | The analysis panel: histogram, row and column profiles, statistics of the view (displayed values) |
-| `cfa.js`, `imageAnalysis.js`, `regionValues.js`, `sensorPanel.jsx` | The analysis of the image's own values: CFAs and their guess, reading the view with `getPixels`, the sensor's card |
+| `cfa.js`, `imageAnalysis.js`, `regionValues.js`, `histogramScale.js`, `sensorPanel.jsx` | The analysis of the image's own values: CFAs and their guess, reading the view with `getPixels` (or asking `getImageAnalysis`), the histograms' bins and log scales, the sensor's card |
 | `adjustments.js` | Display adjustments, as an SVG filter: they don't touch the pixels we read |
 | `regions.js`, `pixels.js`, `colormaps.js` | Helpers |
 | `ui.jsx`, `icons.js`, `image-viewer.css` | Buttons, menus, icons (from Blueprint): the viewer doesn't need a UI kit |

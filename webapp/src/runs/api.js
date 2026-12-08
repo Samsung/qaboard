@@ -3,6 +3,7 @@ import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
 import { http } from "../api/http";
 import { normalize_output } from "../api/normalize";
+import { ref } from "../publicIds";
 
 // What both endpoints select, from the page's state (state.js)
 export const selection_params = ({ project, state }) => ({
@@ -43,7 +44,8 @@ export const runsPagesQuery = ({ project, experiment, state }) => {
     queryFn: async ({ signal, pageParam }) => {
       const { data, headers } = await http.get('/api/v1/runs', { params: { ...params, limit: runs_page_size, offset: pageParam }, signal });
       return {
-        runs: data.map(normalize_output),
+        // named by their public id, in the page's address and its links, whether or not the server hides integer ids
+        runs: data.map(run => ({ ...normalize_output(run), id: ref(run) })),
         has_more: headers?.get('X-Has-More') === 'true',
         // the filter only looked at the latest runs
         scanned: headers?.get('X-Scanned') ? Number(headers.get('X-Scanned')) : null,

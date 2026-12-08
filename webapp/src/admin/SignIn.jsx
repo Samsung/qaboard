@@ -3,17 +3,19 @@
 // Then the settings about who gets an account and how long sessions last.
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, ButtonGroup, Callout, Card, Classes, Icon, InputGroup, Intent, NonIdealState, Spinner, Tag, Tooltip } from "@blueprintjs/core";
+import { Alert, Button, ButtonGroup, Card, Classes, Icon, InputGroup, Intent, Spinner, Tag, Tooltip } from "@blueprintjs/core";
 import styled from "styled-components";
 
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { copyWithToast } from "../utils/clipboard";
-import { Loading } from "../settings/states";
+import { Loading, NonIdealState } from "../components/states";
 import { AdminError } from "./states";
 import { SettingsTable } from "./Settings";
 import { ProviderDialog, match_users_options } from "./ProviderDialog";
+import { ProviderLogo, has_logo } from "../login/ProviderLogo";
 import { signInAdminQuery, settingsQuery, deleteProvider, testProvider, reorderProviders } from "./api";
+import { Callout, Heading } from "../components/headings";
 
 
 const type_labels = { oidc: 'OIDC', ldap: 'LDAP', saml: 'SAML', local: 'Local accounts' };
@@ -22,7 +24,8 @@ const match_labels = Object.fromEntries(match_users_options.map(option => [optio
 // The settings shown with the providers, in this order
 const sign_in_settings = [
   'auth.require_sign_in', 'auth.sso_auto_redirect', 'auth.local_signup',
-  'auth.access_policy', 'auth.allowed_email_domains', 'auth.access_request_webhook',
+  'auth.signup_verify_email', 'auth.password_reset', 'auth.captcha', 'auth.captcha_site_key', 'auth.captcha_secret_key',
+  'auth.access_policy', 'auth.allowed_email_domains', 'notifications.rules',
   'sessions.idle_days', 'sessions.max_days',
 ];
 
@@ -65,7 +68,7 @@ export const TestResults = ({ result }) => {
     </strong>
     <Checks>
       {checks.map((check, index) => <li key={index} data-testid="check">
-        <Icon icon={check.ok ? 'tick' : 'cross'} intent={check.ok ? Intent.SUCCESS : Intent.DANGER} aria-label={check.ok ? 'Passed' : 'Failed'}/>
+        <Icon icon={check.ok ? 'tick' : 'cross'} intent={check.ok ? Intent.SUCCESS : Intent.DANGER} title={check.ok ? 'Passed' : 'Failed'}/>
         <span>{check.check}</span>
         {check.detail && <span className={`detail ${Classes.TEXT_MUTED}`}>{check.detail}</span>}
       </li>)}
@@ -109,9 +112,10 @@ const ProviderCard = ({ provider, onEdit, onDelete, onMove, is_first, is_last, f
 
   return <section aria-label={provider.name}><Card compact data-testid={`provider-${provider.id}`}>
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+      {has_logo(provider.preset) && <ProviderLogo preset={provider.preset}/>}
       <strong style={{ fontSize: 15 }}>{provider.name}</strong>
       <code className={Classes.TEXT_MUTED}>{provider.id}</code>
-      <Tag minimal>{type_labels[provider.type] ?? provider.type}</Tag>
+      <Tag minimal>{provider.preset === 'github' ? 'OAuth' : type_labels[provider.type] ?? provider.type}</Tag>
       {provider.enabled === false ? <Tag minimal intent={Intent.DANGER}>Disabled</Tag> : <Tag minimal intent={Intent.SUCCESS}>Enabled</Tag>}
       {provider.recommended && <Tag minimal intent={Intent.PRIMARY} icon="star">Recommended</Tag>}
       {from_env
@@ -139,7 +143,10 @@ const ProviderCard = ({ provider, onEdit, onDelete, onMove, is_first, is_last, f
     </div>
 
     {(is_oidc || from_env) && <Details>
-      {is_oidc && <><dt>Issuer</dt><dd><code>{config.issuer}</code></dd></>}
+      {is_oidc && config.issuer && <><dt>Issuer</dt><dd><code>{config.issuer}</code></dd></>}
+      {is_oidc && config.base_url && <><dt>Server</dt><dd><code>{config.base_url}</code></dd></>}
+      {is_oidc && config.hosted_domain && <><dt>Google Workspace domain</dt><dd><code>{config.hosted_domain}</code></dd></>}
+      {is_oidc && config.allowed_organizations && <><dt>GitHub organizations</dt><dd><code>{config.allowed_organizations.join(', ')}</code></dd></>}
       {is_oidc && <><dt>Client ID</dt><dd><code>{config.client_id}</code></dd></>}
       {is_oidc && <><dt>Client secret</dt><dd>{config.client_secret_env
         ? <>From <code>${config.client_secret_env}</code></>
@@ -148,7 +155,7 @@ const ProviderCard = ({ provider, onEdit, onDelete, onMove, is_first, is_last, f
       {is_oidc && config.picture_url && <><dt>Picture URL</dt><dd><code>{config.picture_url}</code></dd></>}
       {is_oidc && <><dt>Existing accounts</dt><dd>{match_labels[config.match_users ?? 'none'] ?? config.match_users}</dd></>}
       {is_oidc && provider.redirect_uri && <><dt>Redirect URI</dt><dd><CopyValue value={provider.redirect_uri} what="redirect URI"/></dd></>}
-      {from_env && <><dt>Set up</dt><dd>In the server's environment{provider.type === 'oidc' ? <> (<code>QABOARD_OIDC_*</code>)</> : provider.type === 'local' ? ': always there, for local accounts and admins' : <> (<code>QABOARD_LOGIN_TYPE</code>)</>}.</dd></>}
+      {from_env && <><dt>Set up</dt><dd>In the server's environment{provider.preset ? <> (<code>QABOARD_{provider.preset.toUpperCase()}_*</code>)</> : provider.type === 'oidc' ? <> (<code>QABOARD_OIDC_*</code>)</> : provider.type === 'local' ? ': always there, for local accounts and admins' : <> (<code>QABOARD_LOGIN_TYPE</code>)</>}.</dd></>}
     </Details>}
     {is_oidc && <p className={Classes.TEXT_MUTED} style={{ fontSize: 12, margin: '8px 0 0' }}>
       Register the redirect URI with the provider, for this client.
@@ -206,14 +213,14 @@ export const SignIn = () => {
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, marginBottom: 16 }}>
       <p className={Classes.TEXT_MUTED} style={{ margin: 0, maxWidth: 680 }}>
         The ways users sign in, in the order of the sign-in page: move them up or down to change it. Methods from the
-        server's environment can only be changed there. Add OpenID Connect providers here, e.g. Keycloak, Okta or
-        Microsoft Entra ID.
+        server's environment can only be changed there. Add Google, Microsoft, GitHub or GitLab here, or any OpenID
+        Connect provider, e.g. Keycloak or Okta.
       </p>
-      <Button intent={Intent.PRIMARY} icon="plus" text="Add OIDC provider" onClick={() => setEditing('new')}/>
+      <Button intent={Intent.PRIMARY} icon="plus" text="Add a provider" onClick={() => setEditing('new')}/>
     </div>
 
     {providers.length === 0
-      ? <NonIdealState icon="log-in" title="No sign-in methods" description="Add an OIDC provider."/>
+      ? <NonIdealState icon="log-in" title="No sign-in methods" description="Add a provider: Google, Microsoft, GitHub, GitLab or OpenID Connect."/>
       : <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         {providers.map((provider, index) => <ProviderCard
           key={provider.id}
@@ -228,7 +235,7 @@ export const SignIn = () => {
       </div>}
 
     {shown_settings.length > 0 && <>
-      <h4 className={Classes.HEADING} style={{ marginTop: 32 }}>Accounts and sessions</h4>
+      <Heading look={4} style={{ marginTop: 32 }}>Accounts and sessions</Heading>
       <p className={Classes.TEXT_MUTED} style={{ maxWidth: 720 }}>
         Who gets an account the first time they sign in, who hears about users waiting for approval, and how long
         users stay signed in. Also in Settings.

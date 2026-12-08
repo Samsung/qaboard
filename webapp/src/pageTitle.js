@@ -11,14 +11,13 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { useComparison } from './hooks'
+import { useAppName, useComparison } from './hooks'
 import { commitSummaryQuery } from './api/queries'
-import { batchSubmissions } from './components/logs/submissions'
+import { batchSubmissions, isStarting } from './components/logs/submissions'
 import { pretty_label } from './utils'
 import { useFavicon } from './favicon'
 
 
-export const APP_NAME = 'QA-Board'
 
 // "isp" for "group/isp"
 export const project_name = project => (project ?? '').split('/').filter(Boolean).slice(-1)[0] ?? ''
@@ -26,16 +25,21 @@ export const project_name = project => (project ?? '').split('/').filter(Boolean
 // Joins the parts of a title, without the empty ones
 export const join_title = (...parts) => parts.filter(part => part !== undefined && part !== null && part !== '' && part !== false).join(' · ')
 
-// The app's own pages: "Profile · Settings · QA-Board"
-export const app_title = (...parts) => join_title(...parts, APP_NAME)
+// The app's own pages: "Profile · Settings · QA-Board", with the server's name (web.app_name)
+export const app_title = (app_name, ...parts) => join_title(...parts, app_name)
 
 // Commit lists: the branch, else whose commits, else the project's
 export const list_title = ({ project, branch, committer }) => join_title(branch || (committer ? `${committer}'s commits` : 'Commits'), project_name(project))
 
-export const history_title = ({ project, branch }) => join_title(branch ? `History of ${branch}` : 'History', project_name(project))
+export const history_title = ({ project, branch }) => join_title(branch ? `Trends of ${branch}` : 'Trends', project_name(project))
+
+// The h1 of pages without a visible title, for screen readers: what the tab says, as a sentence with the whole project
+export const list_heading = ({ project, branch, committer }) => branch ? `Commits on ${branch} in ${project}`
+  : committer ? `${committer}'s commits in ${project}` : `Commits of ${project}`
+export const history_heading = ({ project, branch }) => branch ? `Trends of ${branch} in ${project}` : `Trends of ${project}`
 
 // The views that are destinations: people open them in their own tab, so the tab says so (after the subject)
-const sections = [['logs', 'Logs'], ['optimization', 'Tuning Analysis'], ['tuning', 'Run Tests / Tuning'], ['groups', 'Available Tests']]
+const sections = [['logs', 'Logs'], ['optimization', 'Tuning Analysis'], ['tuning', 'Run Tests / Tuning'], ['groups', 'Available Tests'], ['local-changes', 'Local changes']]
 
 export const short_id = commit_id => (commit_id ?? '').slice(0, 8)
 
@@ -65,7 +69,7 @@ export const runs_status = batch => {
   const valid = batch.valid_outputs ?? 0
   const total = valid + failed + pending
   const submission = batchSubmissions(batch)[0]
-  const starting = pending === 0 && submission?.status === 'submitting'
+  const starting = isStarting(batch)
   const failed_to_start = total === 0 && submission?.status === 'failed'
   if (total === 0 && !starting && !failed_to_start) return null
   return { pending, running, failed, done: valid + failed, total, starting, failed_to_start }
@@ -101,6 +105,13 @@ export const usePageTitle = title => {
   useEffect(() => {
     if (title) document.title = title
   }, [title])
+}
+
+
+// The tab's title on the app's own pages: usePageTitle(app_title(...)) with the server's name
+export const useAppPageTitle = (...parts) => {
+  const app_name = useAppName()
+  usePageTitle(app_title(app_name, ...parts))
 }
 
 
@@ -187,4 +198,6 @@ export const useCommitTab = () => {
   const { prefix, state } = status_badge(status, { unseen })
   usePageTitle(commit_id ? commit_title({ ...parts, prefix }) : null)
   useFavicon(state)
+  // the page's h1: the tab's title, without the runs' status
+  return commit_title(parts)
 }

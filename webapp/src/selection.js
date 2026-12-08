@@ -42,14 +42,18 @@ export const route_info = (path, params = {}) => {
   const is_committer = name === 'committer';
   const is_commits = ['project', 'commits', 'branch'].includes(name);
   const is_commit = ['commit', 'latest_commit'].includes(name);
-  const is_history = ['history', 'history_branch', 'dashboard', 'dashboard_branch'].includes(name);
+  // the Trends page, by its names old and new
+  const is_history = ['trends', 'trends_branch', 'history', 'history_branch', 'dashboard', 'dashboard_branch'].includes(name);
   const is_access = name === 'access';
   // a project's runs across commits (src/runs/)
   const is_runs = name === 'runs';
-  // the project's Admin pages besides Access: `section` says which (gate)
+  // the project's Admin pages besides Access: `section` says which (gate, storage, audit)
   const is_project_admin = name === 'project_admin';
   const section = is_project_admin ? params.section ?? null : null;
-  return { is_committer, is_commits, is_commit, is_history, is_access, is_runs, is_project_admin, section, is_list: is_commits || is_committer };
+  // the Inputs page, the collections and a collection's page
+  const is_inputs = ['inputs', 'collection', 'collections'].includes(name);
+  const is_collection = name === 'collection' || name === 'collections';
+  return { is_committer, is_commits, is_commit, is_history, is_access, is_runs, is_project_admin, section, is_inputs, is_collection, is_list: is_commits || is_committer };
 };
 
 const decode = value => {
@@ -91,6 +95,30 @@ export const date_range_from_query = query => {
 
 const to_day = date => DateTime.fromJSDate(date).toISODate();
 
+// What users type in the date pickers, as toLocaleDateString() writes it (9/17/2026, 17/09/2026, 17.9.2026...), or
+// YYYY-MM-DD: local midnight. `new Date(str)` only reads the US order, and reads 06/09/2026 as June 9 everywhere.
+// null when it's not a date.
+export const parse_local_date = (str, locale) => {
+  const text = (str ?? '').trim();
+  if (day.test(text)) {
+    const date = DateTime.fromISO(text);
+    return date.isValid ? date.toJSDate() : null;
+  }
+  const numbers = text.match(/\d+/g);
+  if (!numbers || numbers.length !== 3) return null;
+  let order;
+  try {
+    order = new Intl.DateTimeFormat(locale).formatToParts(new Date(2026, 10, 24))
+      .map(part => part.type).filter(type => type === 'day' || type === 'month' || type === 'year');
+  } catch {
+    return null;
+  }
+  if (order.length !== 3) return null;
+  const parts = Object.fromEntries(order.map((type, index) => [type, Number(numbers[index])]));
+  const date = DateTime.fromObject(parts);
+  return date.isValid ? date.toJSDate() : null;
+};
+
 
 // Users can select several references, and compare the new commit with one of them at a time.
 // The one shown is in ?reference=&batch_ref=&filter_ref=&ref_project= as before, so that existing links and code
@@ -105,7 +133,8 @@ const to_day = date => DateTime.fromJSDate(date).toISODate();
 // without it what users last chose, see together_mode in src/hooks.js).
 // Together, users untick those they don't want to see: `together`, true by default, is the reference's own
 // (?compare[0][together]=0), it follows it when references move. The primary is always shown.
-// Together, the images are compared with the anchor: the new results, or ?anchor=reference: the primary, whichever it is.
+// Together, one of them is the base, for the images and the metrics alike: the primary, whichever it is, or the new
+// results with ?base=new (see `base` below).
 const color_from_query = value => {
   if (value === undefined || value === null || value === '') return undefined;
   const color = Number(value);
@@ -140,7 +169,7 @@ const side_to_query = (side, project) => {
 };
 
 // Plain commit ids are repeated: ?compare=a&compare=b, else qs's indices: ?compare[0][commit]=a&compare[0][batch]=b
-const other_refs_to_query = (sides, project) => {
+export const other_refs_to_query = (sides, project) => {
   const items = sides.map(side => side_to_query(side, project));
   if (items.length === 0) return undefined;
   return items.every(item => typeof item === 'string') ? items : Object.fromEntries(items.map((item, index) => [index, item]));
@@ -300,22 +329,47 @@ export const references_changes = (references, index, color_new) => {
 // What to change in the selection to... (pure: they take the selection, and return the changes for updateSelected)
 // ...compare the new commit with another of the references. As many stay shown together: the one it replaces takes its
 // tick (shown if it was), so that cycling through the references (r) doesn't end up showing, and loading, them all.
-export const show_reference = (selected, index) => {
+// `keep_shown`: the one it replaces stays as it was shown, e.g. when users pick a hidden reference as the anchor
+export const show_reference = (selected, index, { keep_shown = false } = {}) => {
   const { references, ref_index, color_new } = selected;
   if (!references[index]) return {};
-  const swapped = references.map((r, i) => i === ref_index ? { ...as_side(r), together: is_ticked(references[index]) } : r);
+  const swapped = references.map((r, i) => i === ref_index ? { ...as_side(r), together: keep_shown || is_ticked(references[index]) } : r);
   return references_changes(swapped, index, color_new);
 };
 
-// ...show a reference together with the primary, or not anymore. The primary is always shown.
+// ...show a reference together with the primary, or not anymore. The primary is always shown while it's the base.
+// When the new results are the base, unticking the primary hides it: the next reference shown (else the one before)
+// becomes the one compared. The last reference shown stays: there's always one.
 export const toggle_together = (selected, index) => {
   const { references, ref_index, color_new } = selected;
-  if (index === ref_index || !references[index]) return {};
+  if (!references[index]) return {};
+  if (index === ref_index) {
+    const next = handover_of(selected);
+    if (next === null) return {};
+    return references_changes(references.map((r, i) => i === ref_index ? { ...as_side(r), together: false } : r), next, color_new);
+  }
   return references_changes(references.map((r, i) => i === index ? { ...as_side(r), together: !is_ticked(r) } : r), ref_index, color_new);
 };
 
-// ...compare the images shown together with the new results ('new'), or with the reference shown ('reference')
-export const set_anchor = (selected, anchor) => ({ anchor: anchor === 'reference' ? 'reference' : 'new' });
+// The reference that becomes the one compared if the primary is hidden, or null when it can't be: it's the base, or
+// no other reference is shown
+export const handover_of = ({ references, ref_index, base }) => {
+  if (base !== 'new') return null;
+  const ticked = references.map((r, i) => i !== ref_index && is_ticked(r) ? i : null).filter(i => i !== null);
+  return ticked.find(i => i > ref_index) ?? ticked.at(-1) ?? null;
+};
+
+// ...make the new results ('new') or a reference (its index) the base: what the image viewers compare the other images
+// with, and what the metrics' changes are relative to. A reference that is the base is the one compared; `r` moves
+// both. The base is always shown (the reference compared is, see toggle_together): picking a hidden reference shows
+// it, and what was the base stays shown. The UI calls it the anchor.
+export const set_base = (selected, index) => index === 'new'
+  ? { base: 'new' }
+  : { ...show_reference(selected, index, { keep_shown: true }), base: 'reference' };
+
+// The selection the functions above need, with what the page knows: the references with the commits' ids found
+// (e.g. the default reference's), and the new commit's (useComparison())
+export const resolved_selection = ({ selected, references, new_commit }) => ({ ...selected, references, new_commit_id: selected.new_commit_id || new_commit?.id || null });
 
 // ...show the references together ('all'), or one at a time ('one'): the link says it, whatever its readers last chose.
 // Together with every other reference unticked would show nothing more: they are ticked again.
@@ -330,12 +384,13 @@ export const set_together_mode = (selected, mode) => {
 
 // ...add a reference, and show it. If we have it already, we show it. It's named "ref 2", "ref 3"... unless given a label,
 // and gets the first free color. It's ticked, like the others by default: shown with them when they are together.
-export const add_reference = (selected, side) => {
+// `copy`: added even if it's a reference already
+export const add_reference = (selected, side, { copy = false } = {}) => {
   const { color_new } = selected;
   const references = with_colors(selected.references, color_new);
   const side_ = { project: selected.project, batch: 'default', filter: '', ...side, color: undefined };
   const existing = references.findIndex(r => same_side(r, side_));
-  if (existing >= 0) return references_changes(references, existing, color_new);
+  if (existing >= 0 && !copy) return references_changes(references, existing, color_new);
   if (!side_.label) side_.label = next_ref_name(references);
   return references_changes([...references, side_], references.length, color_new);
 };
@@ -390,6 +445,13 @@ export const duplicate_reference = (selected, index, name) => {
   const named = with_colors(with_names(references.map(as_side)), color_new);
   const copy = { ...named[index], label: copy_name(references, index, name), color: undefined };
   return references_changes([...named.slice(0, index + 1), copy, ...named.slice(index + 1)], index + 1, color_new);
+};
+
+// ...change a reference's batch or filter (`changes`: {batch, filter}), wherever it is: it stays where it is
+export const update_reference = (selected, index, changes) => {
+  const { references, ref_index, color_new } = selected;
+  const named = with_colors(with_names(references.map(as_side)), color_new);
+  return references_changes(named.map((r, i) => i === index ? { ...r, ...changes } : r), ref_index, color_new);
 };
 
 // ...call a reference something else, '' for its default name
@@ -500,8 +562,10 @@ export const selection_from_url = (match, search) => {
     date_range: date_range_from_query(query),
     // several references together in the image viewer ('all'), or one at a time ('one'). null: what users last chose
     together_mode: query.together === '1' || query.together === 'true' ? 'all' : query.together === '0' || query.together === 'false' ? 'one' : null,
-    // what the images shown together are compared with: the new results ('new'), or the reference shown ('reference')
-    anchor: query.anchor === 'reference' ? 'reference' : 'new',
+    // The base, with several references shown together: what the image viewers compare the other images with, and what
+    // the metrics' changes are relative to. 'reference': the one compared (ref_index), or 'new' (?base=new).
+    // Older links said ?anchor=reference, or nothing for the new results: they all read as the reference now.
+    base: query.base === 'new' ? 'new' : 'reference',
     // how runs find their reference run, beyond the default: ?pair= ?prefer= ?pin= (src/matching/rules.js)
     reference_rules: rules_from_query(query),
   };
@@ -525,7 +589,7 @@ const selection_defaults = {
   label_new: '',
   label_ref: '',
   hide_ci: false,
-  anchor: 'new',
+  base: 'reference',
   ...rules_defaults,
 };
 const same_value = (value, default_value) => Array.isArray(value) || Array.isArray(default_value)
@@ -601,6 +665,7 @@ export const url_for_selection = (selected, { pathname, search }, defaults = {})
     if (key === 'new_commit_id') continue;
     const url_key = url_keys[key] ?? key;
     if (key === 'selected_batch_new') delete query.batch_new; // legacy name
+    if (key === 'base') delete query.anchor; // legacy name
     if (value === undefined || value === null || (key in defaults && same_value(value, defaults[key])))
       delete query[url_key];
     else if (Array.isArray(value))
@@ -630,7 +695,7 @@ export const updateSelected = (selected = {}, { replace = false, defaults } = {}
   (replace ? history.replace : history.push)(url);
 };
 
-// Usage analytics: users chose another reference commit (the reference tabs, milestones, the history's chart,
+// Usage analytics: users chose another reference commit (the comparison header, milestones, the history's chart,
 // switching new and reference). Not the default references, nor the full ids the page writes back (replace).
 const recordComparison = (selected, replace) => {
   const chosen = selected.ref_commit_id;

@@ -5,8 +5,8 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Alert, AnchorButton, Button, Callout, Card, Classes, Dialog, DialogBody, DialogFooter, FormGroup, HTMLSelect, HTMLTable,
-  Icon, InputGroup, Intent, NonIdealState, Radio, RadioGroup, Tag, TextArea, Tooltip,
+  Alert, AnchorButton, Button, Card, Classes, Dialog, DialogBody, DialogFooter, FormGroup, HTMLSelect, HTMLTable,
+  Icon, InputGroup, Intent, Radio, RadioGroup, Tag, TextArea, Tooltip,
 } from "@blueprintjs/core";
 import { DateTime } from "luxon";
 import styled from "styled-components";
@@ -18,10 +18,11 @@ import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { loginUrl } from "../login/api";
 import { Time, formatDate } from "../settings/format";
-import { Loading, QueryError } from "../settings/states";
+import { Loading, QueryError, NonIdealState } from "../components/states";
 import { RequestMessage } from "../admin/AccessRequests";
 import { SubjectPicker } from "./SubjectPicker";
 import { ServiceAccounts } from "./ServiceAccounts";
+import { Agents } from "./Agents";
 import { isNoAccessError } from "./NoProjectAccess";
 import {
   roles, roleLabel, roleRank, role_options, RoleTag, visibilities, visibilityLabel, visibilityIcon, visibilityDescription,
@@ -30,10 +31,13 @@ import {
 import { projectAccessQuery, setVisibility, saveGrant, deleteGrant, requestAccess, decideRequest } from "./api";
 import { usePageTitle, join_title, project_name } from "../pageTitle";
 import { ProjectAdminTabs } from "../projectAdmin/ProjectAdminTabs";
+import { ProjectLifecycle } from "../projects/Lifecycle";
+import { ref } from '../publicIds';
+import { Callout, Heading } from "../components/headings";
 
 
 // Below the fixed navbar, like the other project pages
-const Page = styled.main`
+const Page = styled.div`
   box-sizing: border-box;
   width: 100%;
   max-width: 1100px;
@@ -43,7 +47,7 @@ const Page = styled.main`
   section + section {
     margin-top: 28px;
   }
-  h4.${Classes.HEADING} {
+  h2.${Classes.HEADING} {
     margin-bottom: 8px;
   }
   .qa-muted-line {
@@ -59,7 +63,7 @@ const SectionHeader = styled.div`
   justify-content: space-between;
   gap: 8px 12px;
   margin-bottom: 8px;
-  h4.${Classes.HEADING} {
+  h2.${Classes.HEADING} {
     margin: 0;
   }
 `;
@@ -79,7 +83,7 @@ const showSuccess = message => toaster.show({ message, intent: Intent.SUCCESS, i
 const MyRole = ({ access }) => {
   const how = viaText(access.via, { visibility: access.visibility.effective });
   return <section aria-label="Your role">
-    <h4 className={Classes.HEADING}>Your role</h4>
+    <Heading look={4}>Your role</Heading>
     {access.my_role
       ? <p style={{ margin: 0 }}>
         <RoleTag role={access.my_role} large/>{' '}
@@ -131,7 +135,7 @@ const Visibility = ({ access }) => {
     ? <>from <Link to={`/${path_segment(visibility.inherited_from)}/access`}><code>{visibility.inherited_from}</code></Link></>
     : visibility.own ? null : "the server's default";
   return <section aria-label="Visibility">
-    <h4 className={Classes.HEADING}>Who can see it</h4>
+    <Heading look={4}>Who can see it</Heading>
     <p style={{ margin: '0 0 8px' }} data-testid="effective-visibility">
       <Icon icon={visibilityIcon(effective)} className={Classes.TEXT_MUTED} style={{ marginRight: 6 }}/>
       <strong>{visibilityLabel(effective) ?? 'Unknown'}</strong>
@@ -213,7 +217,7 @@ const Members = ({ access, onAdd }) => {
   const remove = grant => {
     setBusy(grant.id);
     setError(null);
-    deleteGrant(queryClient, project, grant.id)
+    deleteGrant(queryClient, project, ref(grant))
       .then(() => showSuccess(`Removed ${subjectText(grant.subject)}`))
       .catch(error => setError(errorMessage(error)))
       .finally(() => {
@@ -224,7 +228,7 @@ const Members = ({ access, onAdd }) => {
 
   return <section aria-label="Members">
     <SectionHeader>
-      <h4 className={Classes.HEADING}>Members</h4>
+      <Heading look={4}>Members</Heading>
       <Button icon="new-person" intent={Intent.PRIMARY} text="Add member" onClick={onAdd}/>
     </SectionHeader>
     <p className={`${Classes.TEXT_MUTED} qa-muted-line`}>
@@ -363,7 +367,7 @@ const PendingRequest = ({ access, request }) => {
   const name = subjectText(user);
   const decide = decision => {
     setBusy(decision);
-    decideRequest(queryClient, access.project, request.id, { decision, role: decision === 'approve' ? role : undefined })
+    decideRequest(queryClient, access.project, ref(request), { decision, role: decision === 'approve' ? role : undefined })
       .then(() => showSuccess(decision === 'approve' ? `${name} is now ${roleLabel(role).toLowerCase()}` : `Denied ${name}'s request`))
       .catch(showError)
       .finally(() => setBusy(null));
@@ -390,7 +394,7 @@ const Requests = ({ access }) => {
   const pending = access.requests.filter(request => !request.status || request.status === 'pending');
   if (pending.length === 0) return null;
   return <section aria-label="Access requests">
-    <h4 className={Classes.HEADING}>Access requests <Tag minimal round intent={Intent.WARNING}>{pending.length}</Tag></h4>
+    <Heading look={4}>Access requests <Tag minimal round intent={Intent.WARNING}>{pending.length}</Tag></Heading>
     <p className={`${Classes.TEXT_MUTED} qa-muted-line`}>They get an email when you decide, if this server sends emails.</p>
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       {pending.map(request => <PendingRequest key={request.id} access={access} request={request}/>)}
@@ -400,7 +404,7 @@ const Requests = ({ access }) => {
 
 
 export const Owners = ({ owners }) => <section aria-label="Owners">
-  <h4 className={Classes.HEADING}>Owners</h4>
+  <Heading look={4}>Owners</Heading>
   {owners.length === 0
     ? <p className={Classes.TEXT_MUTED} style={{ margin: 0 }}>This project has no owners yet: ask a QA-Board admin.</p>
     : <ul style={{ margin: 0, padding: 0, listStyle: 'none' }}>
@@ -436,7 +440,7 @@ const RequestAccess = ({ access }) => {
       .finally(() => setSaving(false));
   };
   return <section aria-label="Request access">
-    <h4 className={Classes.HEADING}>Request access</h4>
+    <Heading look={4}>Request access</Heading>
     {access.my_request?.status === 'denied' && <p className={Classes.TEXT_MUTED}>Your last request was denied <Time iso={access.my_request.decided_at ?? access.my_request.created_at}/>. You can ask again.</p>}
     <Card compact style={{ maxWidth: 720 }}>
       <form onSubmit={submit} aria-label="Request access">
@@ -489,13 +493,16 @@ const ProjectAccess = ({ project }) => {
   const has_visibility = !!(data.visibility.effective ?? data.visibility.own ?? data.visibility.default);
   return <>
     <MyRole access={data}/>
+    <ProjectLifecycle project={project}/>
     {has_visibility && <Visibility access={data}/>}
     {data.can_manage
       ? <>
+        <Owners owners={data.owners}/>
         <Requests access={data}/>
         <Members access={data} onAdd={() => setAdding(true)}/>
         <AddMemberDialog access={data} isOpen={adding} onClose={() => setAdding(false)}/>
         <ServiceAccounts project={project}/>
+        <Agents project={project}/>
       </>
       : <>
         <Owners owners={data.owners}/>
@@ -511,7 +518,7 @@ export const AccessPage = () => {
   usePageTitle(join_title('Access', project_name(project)));
   return <Page>
     <ProjectAdminTabs project={project} current="access"/>
-    <h2 className={Classes.HEADING} style={{ marginBottom: 4 }}>Access</h2>
+    <Heading look={2} level={1} style={{ marginBottom: 4 }}>Access</Heading>
     <p className={`${Classes.TEXT_MUTED} qa-muted-line`} style={{ overflowWrap: 'anywhere' }}>
       Who can see <strong>{project}</strong>, upload runs and act on them.
     </p>

@@ -6,6 +6,8 @@ import { Avatar, userAvatarUrl } from "../components/avatars";
 import { useSiteConfig } from "../hooks";
 import { AdminTag, Time, loginTypeLabel, profileLine } from "./format";
 import { usePrefsStore } from "../stores/prefs";
+import { MyGroups } from "../access/MyGroups";
+import { Heading } from "../components/headings";
 
 
 // Project pages show users their commits: those whose author's email is theirs, or one of these
@@ -44,7 +46,7 @@ export const ProfileTab = ({ user }) => {
     <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 20 }}>
       <Avatar src={userAvatarUrl(user, avatar_url_template)} name={display_name} size="96px"/>
       <div style={{ minWidth: 0 }}>
-        <h3 className={Classes.HEADING} style={{ margin: 0 }}>{display_name}</h3>
+        <Heading look={3} style={{ margin: 0 }}>{display_name}</Heading>
         {job && <div style={{ marginTop: 4 }}>{job}</div>}
         <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
           {user.is_admin && <AdminTag/>}
@@ -60,7 +62,8 @@ export const ProfileTab = ({ user }) => {
         <tr><th scope="row">Name</th><td>{user.full_name || <span className={Classes.TEXT_MUTED}>Not set</span>}</td></tr>
         <tr><th scope="row">User name</th><td><code>{user.user_name}</code></td></tr>
         <tr><th scope="row">Email</th><td>{user.email || <span className={Classes.TEXT_MUTED}>Not set</span>}</td></tr>
-        <tr><th scope="row">Sign-in</th><td>{loginTypeLabel(user.login_type) ?? '—'} · <Link to="/settings/sign-in">Sign-in methods</Link></td></tr>
+        <tr><th scope="row">Sign-in</th><td>{loginTypeLabel(user.login_type) ?? '—'} · <Link to="/settings/sign-in" style={{ textDecoration: 'underline' }}>Sign-in methods</Link></td></tr>
+        {user.kind !== 'service' && <tr><th scope="row">Groups</th><td><MyGroups/></td></tr>}
         <tr><th scope="row">Role</th><td>{user.is_admin ? 'Admin: you can manage users and the server' : 'User'}</td></tr>
       </tbody>
     </HTMLTable>

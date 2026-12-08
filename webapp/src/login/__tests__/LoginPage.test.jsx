@@ -23,7 +23,7 @@ const provider = props => ({ type: 'oidc', kind: 'redirect', recommended: false,
 const options = ({ next, ...props } = {}) => ({
   providers: [
     provider({ id: 'sso', name: 'Company SSO', recommended: true, next }),
-    provider({ id: 'github', name: 'GitHub', next }),
+    provider({ id: 'github', name: 'GitHub', preset: 'github', next }),
     { id: 'ldap', type: 'ldap', kind: 'password', name: 'Directory account (LDAP)', recommended: false, start_url: null },
   ],
   password_form: true,
@@ -64,6 +64,8 @@ test('next only goes to our own pages', () => {
   expect(safeNext('//evil.example')).toBeNull();
   expect(safeNext('https://evil.example')).toBeNull();
   expect(safeNext('/\\evil.example')).toBeNull();
+  expect(safeNext('/\t/evil.example')).toBeNull();
+  expect(safeNext('/\n/evil.example')).toBeNull();
   expect(safeNext('/login?next=/x')).toBeNull();
   expect(loginUrl('/device?code=WDJB-MJHT')).toBe('/login?next=%2Fdevice%3Fcode%3DWDJB-MJHT');
   expect(loginUrl('/')).toBe('/login');
@@ -88,6 +90,14 @@ describe('LoginPage', () => {
     expect(fetch.mock.calls.map(([url]) => url)).toContain('/api/v1/auth/providers?next=%2Fgroup%2Fproject');
     expect(screen.getByRole('button', { name: 'Create one' })).toBeInTheDocument();
     expect(goTo).not.toHaveBeenCalled();
+  });
+
+  it('shows the logos of Google, Microsoft, GitHub and GitLab', async () => {
+    mockApi({ 'GET /api/v1/auth/providers': options(), 'GET /api/v1/user/me/': anonymous_me });
+    renderAt('/login');
+    const github = await screen.findByRole('button', { name: 'GitHub' });
+    expect(within(github).getByTestId('logo-github')).toBeInTheDocument();
+    expect(within(screen.getByRole('button', { name: 'Company SSO' })).queryByTestId(/^logo-/)).not.toBeInTheDocument();
   });
 
   it("keeps the server's order: admins choose it", async () => {

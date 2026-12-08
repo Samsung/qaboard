@@ -8,10 +8,15 @@ import type { CSSProperties, ReactNode } from 'react';
 export type ImageSource = string | ImageDescriptor;
 
 export interface ImageDescriptor {
-  /** A plain image, loaded at once */
+  /** A plain image, loaded at once. With `iiif`: what's shown when the IIIF service can't serve the image */
   url?: string;
   /** An IIIF Image API service (the URL without /info.json): streamed tile by tile, for large images */
   iiif?: string;
+  /**
+   * With `iiif`, for services that need them where cookies don't go (a sandboxed frame, another site), e.g.
+   * `{ Authorization: 'Bearer …' }`: sent with info.json and every tile. A function is called for each request
+   */
+  headers?: Record<string, string> | (() => Record<string, string>);
   /** Shown on the image, e.g. "new" or "reference" */
   label?: string;
   /** A link to the original file, offered in the copy menu */
@@ -157,6 +162,83 @@ export interface PixelData {
   sensor?: SensorInfo;
 }
 
+/**
+ * Which channel each value is in: the pixels' own channels (the first `count`), or, in a single plane (an image with
+ * channels: the first, or the largest of the first 3), pixel (x, y) in channel cells[(y % period) * period + x % period]
+ * (-1: none)
+ */
+export type ImageAnalysisLayout =
+  | { kind: 'channels'; count: number }
+  | { kind: 'cfa'; period: number; cells: number[]; plane: 'first' | 'max' };
+
+export interface ImageAnalysisRequest {
+  region: PixelRegion;
+  layout: ImageAnalysisLayout;
+  /** The levels known, for the shares of values at or below black (low) and at or above white (high) */
+  black: number | null;
+  white: number | null;
+}
+
+/** A histogram's bins: from edges[k] (included) to edges[k + 1], counts per channel. c: the log scale's constant, log10(1 + v / c) */
+export interface HistogramBins {
+  edges: number[];
+  counts: number[][];
+  c?: number;
+}
+
+/** A profile along x or y: its positions, and per position, channel by channel (stride channels), the values' mean, std, min and max */
+export interface ValuesProfile {
+  length: number;
+  stride: number;
+  x: number[];
+  mean: number[];
+  std: number[];
+  min: number[];
+  max: number[];
+}
+
+/** What QA-Board's server answers (backend/backend/image_analysis.py) */
+export interface ImageAnalysis {
+  /** The region, cut at the image's edges */
+  region?: PixelRegion;
+  /** Whether the values are integers counted exactly (one bin per value when there are few) */
+  integers: boolean;
+  /** The lowest and highest values */
+  range: [number, number];
+  /** Per channel, or null without values */
+  stats: ({ count: number; mean: number; std: number; min: number; p1: number; median: number; p99: number; max: number; low: number | null; high: number | null } | null)[];
+  /** From min(0, the lowest value) to the highest value or white, whichever is higher. log: evenly spaced in log10(1 + v / c), null with negative values */
+  histograms: { linear: HistogramBins; log: HistogramBins | null };
+  /** Positions every `period` pixels for a CFA (every channel has values in each), merged to at most about 1000 */
+  columns: ValuesProfile;
+  rows: ValuesProfile;
+}
+
+export interface ImageHighlightRequest {
+  region: PixelRegion;
+  layout: ImageAnalysisLayout;
+  lo: number;
+  hi: number;
+  /** Per channel: whether its values are compared. A pixel is in the range when its channel is shown and its value in it (the pixels' own channels: all those shown are) */
+  shown: boolean[];
+  /** About how many cells the mask may have */
+  maxPixels: number;
+}
+
+/** A mask of the region at (x, y), w x h cells of scale x scale pixels: each cell's share of pixels in the range and out of it, 0 to 255 */
+export interface ImageHighlight {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  scale: number;
+  inside: Uint8Array;
+  outside: Uint8Array;
+  /** The pixels in the range, and those with a value */
+  selected: number;
+  total: number;
+}
+
 /** A color filter array: the colors of its 2x2 cells row by row, the size of a cell in pixels, where the cells start */
 export interface Cfa {
   pattern: 'RGGB' | 'GRBG' | 'GBRG' | 'BGGR';
@@ -234,6 +316,10 @@ export interface ImageViewerProps {
   onDetailsChange?: (shown: boolean) => void;
   /** With `more`, the images in one row. The toolbar shows when users ask for it: e.g. for the rows of a contact sheet */
   compact?: boolean;
+  /** The secondary tools (zoom, regions, adjustments, copy...) and the hints show only while the pointer is over the
+   * viewer or it has the focus; the comparison modes, full screen and what's on (e.g. adjusted colors) always show.
+   * E.g. for pages with many viewers. Not in full screen */
+  quietToolbar?: boolean;
 
   /** Other images users can compare the image with instead of the reference, e.g. its ground truth: picked in the "vs" menu */
   compareWith?: CompareWithItem[];
@@ -321,10 +407,23 @@ export interface ImageViewerProps {
    * Without it, the viewer shows the displayed 8-bit RGB values.
    */
   getPixels?: (image: ImageDescriptor, region: PixelRegion, options: { signal: AbortSignal }) => Promise<Pixels>;
+  /**
+   * The analysis of the images' own values over a region (the analysis panel's "Image values"), computed by the app, e.g.
+   * on its server over all the pixels. Without it, the viewer reads the region with getPixels: large views in strips.
+   * getPixels is still needed: the viewer reads a patch of 256x256 with it to guess the sensor.
+   */
+  getImageAnalysis?: (image: ImageDescriptor, request: ImageAnalysisRequest, options: { signal: AbortSignal }) => Promise<ImageAnalysis | null>;
+  /** With getImageAnalysis: the pixels of the region in a range of values, to highlight them */
+  getImageHighlight?: (image: ImageDescriptor, request: ImageHighlightRequest, options: { signal: AbortSignal }) => Promise<ImageHighlight>;
   /** Without getPixels: why the images' own values aren't available, e.g. "Sign in to read the images' own values" */
   imageValuesUnavailable?: string;
-  /** Told when users use a feature: 'pixel_pin', 'histogram' or 'analysis' (the panel opens). Apps count usage with it */
-  onUse?: (feature: 'pixel_pin' | 'histogram' | 'analysis') => void;
+  /** Told when users use a feature: 'pixel_pin', 'flip' (through more than two images), 'histogram' or 'analysis' (the panel opens). Apps count usage with it */
+  onUse?: (feature: 'pixel_pin' | 'flip' | 'histogram' | 'analysis') => void;
+  /**
+   * Told the region of the image in view, in its pixels, with the image's size, once users stop zooming and panning.
+   * Give a stable function (e.g. useCallback): a new one starts over
+   */
+  onViewChange?: (view: { x: number; y: number; w: number; h: number; width: number; height: number }) => void;
 
   /** The highest the images can be, in CSS pixels, or a function of the window's height. Default: h => h - 160 */
   maxHeight?: number | ((windowHeight: number) => number);

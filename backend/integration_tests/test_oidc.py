@@ -313,6 +313,61 @@ def test_link_another_sign_in_method(idp, make_user, make_client):
   assert client.delete(f'/api/v1/user/identities/{local_id}').status_code == 400
 
 
+def link_sso(idp, client):
+  params = idp.start(client, '/api/v1/auth/oidc/sso/start?link=1')
+  response = client.get(f'/api/v1/auth/oidc/sso/callback?code=the-code&state={params["state"]}')
+  assert response.headers['Location'] == '/settings/sign-in'
+  return {i["provider_id"]: i["id"] for i in client.get('/api/v1/user/identities').get_json()["identities"]}
+
+
+def test_unlinked_passwords_dont_sign_in(idp, make_user, make_client, logged_in):
+  """Users who moved to SSO unlink their password, e.g. because it leaked: it must stop working"""
+  from backend.models import AuditEvent
+  make_user('alice.local', email='alice@example.com')
+  client = login(make_client(), 'alice.local')
+  other_browser = login(make_client(), 'alice.local')
+  ids = link_sso(idp, client)
+  assert client.delete(f'/api/v1/user/identities/{ids["local"]}').status_code == 200
+  response = make_client().post('/api/v1/user/auth/', data={"username": "alice.local", "password": "password"})
+  assert response.status_code == 403 and response.get_json()["reason"] == "unlinked"
+  # a wrong password doesn't learn it was unlinked
+  response = make_client().post('/api/v1/user/auth/', data={"username": "alice.local", "password": "wrong"})
+  assert response.get_json()["reason"] == "invalid_credentials"
+  # the password's other sessions end, not the one that unlinked it
+  assert other_browser.get('/api/v1/user/me/').get_json().get("user_name") is None
+  assert client.get('/api/v1/user/me/').get_json()["user_name"] == "alice.local"
+  assert AuditEvent.query.filter_by(action='identity.unlink').one().meta["sessions_revoked"] == 1
+  # SSO still works, and doesn't bring the password back
+  idp.sign_in(make_client())
+  response = make_client().post('/api/v1/user/auth/', data={"username": "alice.local", "password": "password"})
+  assert response.status_code == 403
+  # an admin allows it again
+  admin = logged_in('admin', is_admin=True)
+  user_id = client.get('/api/v1/user/me/').get_json()["user_id"]
+  assert admin.get(f'/api/v1/admin/users/{user_id}').get_json()["user"]["unlinked_sign_in"] == ["local"]
+  response = admin.post(f'/api/v1/admin/users/{user_id}', json={"allow_sign_in": "local"})
+  assert response.status_code == 200 and response.get_json()["unlinked_sign_in"] == []
+  assert admin.post(f'/api/v1/admin/users/{user_id}', json={"allow_sign_in": "local"}).status_code == 400
+  login(make_client(), 'alice.local')
+  event = AuditEvent.query.filter_by(action='user.update').one()
+  assert event.changes == {"unlinked_sign_in": {"from": ["local"], "to": []}}
+
+
+def test_unlinked_sso_doesnt_match_the_account_again(idp, make_user, make_client, monkeypatch):
+  monkeypatch.setenv('QABOARD_OIDC_MATCH_USERS', 'username')
+  make_user('alice')
+  client = login(make_client(), 'alice')
+  ids = link_sso(idp, client)
+  assert client.delete(f'/api/v1/user/identities/{ids["sso"]}').status_code == 200
+  # match_users would find the account by its name
+  assert error_of(idp.sign_in(make_client())) == 'unlinked'
+  # linking it again allows it
+  link_sso(idp, client)
+  other = make_client()
+  idp.sign_in(other)
+  assert other.get('/api/v1/user/me/').get_json()["user_name"] == "alice"
+
+
 def test_next_only_goes_to_our_pages(idp, make_client):
   client = make_client()
   params = idp.start(client, '/api/v1/auth/oidc/sso/start?next=https://evil.example.com/')
@@ -372,3 +427,54 @@ def test_the_doctor(idp, logged_in, monkeypatch):
   checks = {c["check"]: c for c in root.post('/api/v1/admin/sign-in/providers/sso/test').get_json()["checks"]}
   assert checks["discovery"]["ok"] and checks["issuer"]["ok"] and checks["signing keys"]["ok"] and checks["client secret"]["ok"]
   assert not checks["redirect URI"]["ok"] and "http://localhost/api/v1/auth/oidc/callback" in checks["redirect URI"]["detail"]
+
+
+def test_listed_admin_names_arent_created_from_the_idp(idp, make_client, monkeypatch):
+  """Many IdPs let users choose their preferred_username: a new account named like an admin of $QABOARD_ADMINS isn't one"""
+  from backend.models import User
+  monkeypatch.setenv('QABOARD_ADMINS', 'alice')
+  assert error_of(idp.sign_in(make_client())) == 'not_allowed'
+  assert User.query.count() == 0
+
+
+@pytest.mark.parametrize("admins, claims", [
+  ('alice,sso:subject-alice', {}),
+  ('alice,alice@example.com', {"email_verified": True}),
+])
+def test_listed_admins_from_the_idp(idp, make_client, monkeypatch, admins, claims):
+  """The IdP says it's them: by their identity, or a verified email"""
+  monkeypatch.setenv('QABOARD_ADMINS', admins)
+  idp.claims = claims
+  client = make_client()
+  idp.sign_in(client)
+  me = client.get('/api/v1/user/me/').get_json()
+  assert me["user_name"] == "alice" and me["is_admin"] is True
+
+
+def test_listed_admin_names_from_a_directory_idp(idp, make_client, monkeypatch):
+  """IdPs federated to the directory (match_users: username) give the directory's names"""
+  monkeypatch.setenv('QABOARD_OIDC_MATCH_USERS', 'username')
+  monkeypatch.setenv('QABOARD_ADMINS', 'alice')
+  client = make_client()
+  idp.sign_in(client)
+  assert client.get('/api/v1/user/me/').get_json()["is_admin"] is True
+
+
+def test_existing_accounts_stay_admins(idp, make_client, monkeypatch):
+  """Accounts created before the admin was listed keep matching by name: admins aren't locked out"""
+  client = make_client()
+  idp.sign_in(client)
+  monkeypatch.setenv('QABOARD_ADMINS', 'alice')
+  assert client.get('/api/v1/user/me/').get_json()["is_admin"] is True
+
+
+def test_admins_by_identity(idp, make_client, monkeypatch):
+  """sso:<subject> in $QABOARD_ADMINS: whatever the user name, and never as a user name"""
+  monkeypatch.setenv('QABOARD_ADMINS', 'sso:subject-alice')
+  client = make_client()
+  idp.sign_in(client)
+  assert client.get('/api/v1/user/me/').get_json()["is_admin"] is True
+  from backend.first_admin import any_admin
+  assert any_admin()
+  idp.claims.update({"sub": "subject-bob", "preferred_username": "sso:subject-alice"})
+  assert error_of(idp.sign_in(make_client())) == 'not_allowed'

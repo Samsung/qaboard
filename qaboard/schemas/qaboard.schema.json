@@ -10,6 +10,14 @@
     "project": {"$ref": "#/$defs/project"},
     "inputs": {"$ref": "#/$defs/inputs"},
     "outputs": {"$ref": "#/$defs/outputs"},
+    "agent": {
+      "type": "object",
+      "description": "For the agents that run this project's batches on your machines (qa agent run).",
+      "properties": {
+        "setup": {"type": "string", "description": "A command the agent runs in the project's folder before the batches of a commit, e.g. to build it: `make`. It runs in the agent's working copy of the commit."}
+      },
+      "additionalProperties": false
+    },
     "artifacts": {"$ref": "#/$defs/artifacts"},
     "storage": {"$ref": "#/$defs/storage"},
     "ci_root": {"$ref": "#/$defs/storage", "deprecated": true, "description": "Old name of `storage`."},
@@ -40,6 +48,7 @@
       "type": "object",
       "properties": {
         "name": {"type": "string", "description": "The project's id, often the git repository's path, e.g. `group/repo`. Subprojects get `<name>/<subfolder>`. `{root_path}` and `{project_path}` are replaced."},
+        "namespace": {"type": "string", "description": "For a `name` without namespace (`isp`): the namespace to create it in, e.g. your user name: the project is `<namespace>/<name>`. Default: $QABOARD_NAMESPACE, else none."},
         "url": {"type": "string", "description": "The git repository's URL, e.g. `git@github.com:group/repo.git`. The same in all subprojects."},
         "type": {"type": "string", "description": "Unused, `git`."},
         "remote_type": {"type": "string", "description": "Unused: the git host's type is found from `url`."},
@@ -62,6 +71,7 @@
         "use_parent_folder": {"$ref": "batches.schema.json#/$defs/use_parent_folder"},
         "batches": {"$ref": "#/$defs/batches_files"},
         "groups": {"$ref": "#/$defs/batches_files", "deprecated": true, "description": "Old name of `batches`."},
+        "previews": {"type": "boolean", "description": "Send a small preview of a run's input when QA-Board asks for one: it does when the server doesn't read the input's file (inputs in the repository, or in a storage it doesn't mount). For image files, and the formats your site's thumbnail decoders read. Default: true. $QA_INPUT_PREVIEWS=0 turns it off."},
         "allow_duplicate_batches": {"type": "boolean", "description": "When several batch files define a batch, run all of them instead of the last one."},
         "configs": {"$ref": "batches.schema.json#/$defs/configurations", "description": "The default configurations."},
         "configurations": {"$ref": "batches.schema.json#/$defs/configurations", "description": "Same as configs."},
@@ -151,6 +161,27 @@
         "reruns": {
           "enum": ["new-directory", "in-place"],
           "description": "Where results saved in the storage (CI, --share) go when a run is done again. new-directory (default): in <run>_attempt2, _attempt3..., and <run>/latest_attempt.txt has the latest attempt's number. in-place: in the same directory. $QA_RERUNS overrides it."
+        },
+        "system_metrics": {
+          "type": "boolean",
+          "description": "Measure what runs use of their machine (memory, CPU, GPUs): a summary sent to QA-Board, and system.series.json in their output directory. Default: true. $QA_SYSTEM_METRICS overrides it."
+        },
+        "local_changes": {
+          "description": "What local runs record of how their code differs from their commit (not in CI). patch (default): the changed files and the patch, saved with the run. summary: the changed files' paths and counts, no code. off: nothing. The server's administrators can allow less. $QA_LOCAL_CHANGES overrides it.",
+          "anyOf": [
+            {"enum": ["off", "summary", "patch"]},
+            {"type": "boolean"},
+            {
+              "type": "object",
+              "properties": {
+                "level": {"enum": ["off", "summary", "patch"], "description": "Default: patch."},
+                "max_patch_kb": {"type": "number", "description": "Larger patches aren't saved, only their summary. Default: 2048."},
+                "timeout": {"type": "number", "description": "Seconds git may take: past it, runs record what's known. Default: 10."},
+                "exclude": {"type": "array", "items": {"type": "string"}, "description": "Globs of files whose changes stay out of the patch, e.g. \"data/**\". Untracked files that look like secrets (.env, *.pem, *secret*...) always do."}
+              },
+              "additionalProperties": false
+            }
+          ]
         }
       },
       "additionalProperties": false

@@ -1,12 +1,14 @@
 """
 A version of the code on which we ran SLAM performance test.
 """
+import logging
 import os
 import re
 import fnmatch
 import datetime
 import subprocess
 from pathlib import Path
+from typing import Optional
 
 from sqlalchemy import Column, Boolean, Integer, String, DateTime, JSON, ForeignKey
 from sqlalchemy.dialects.postgresql import JSONB
@@ -19,13 +21,17 @@ from sqlalchemy.orm.attributes import flag_modified
 from qaboard.conventions import get_commit_dirs
 from qaboard.api import dir_to_url
 
-from backend.models import Base, Batch, Output, batches_stats, no_stats
+from backend.models import Base, Batch, Output, batches_stats, no_stats, outputs_of_batches
 from ..git_hosts import committer_avatar_url, committers
 from ..fs_utils import rm_empty_parents, rmtree
 from ..storage import check_storage_path, check_inside, UnsafePathError
 from ..git_utils import find_branch
-from ..artifacts import MAX_CHECKED_FILES, artifacts_status, protected_by_siblings, is_kept, read_manifest, rmtree_except, ArtifactsUnavailable
-from .. import recreate_artifacts
+from ..reference_branch import reference_branch_of
+from ..artifacts import UPLOADED_ARTIFACTS, MAX_CHECKED_FILES, artifacts_status, protected_by_siblings, is_kept, read_manifest, rmtree_except, ArtifactsUnavailable
+from ..artifacts import normalize as normalize_path
+from .. import recreate_artifacts, locations, uploads
+
+logger = logging.getLogger(__name__)
 
 
 
@@ -79,6 +85,11 @@ class CiCommit(Base):
   parents = Column(JSON())
 
   commit_dir_override = Column(String())
+  # Where the artifacts `qa save-artifacts` sent are in the project's bucket for artifacts (backend/buckets.py), like
+  # outputs.storage_url: "s3://bucket/prefix/<project>/-/<commit>/artifacts/". Set by the server only, the first time
+  # a file goes there; None: all on the server (uploaded_artifacts_dir) or in a shared storage. The manifests and the
+  # files the server reads stay on the server (api/commit_artifacts.py `server_keeps`)
+  storage_url = Column(String(), nullable=True)
   # Right now we don't really use this field, it's always "git".
   # The client uses "local" in case there is no git info, but
   # even then it doesn't send the information!
@@ -91,7 +102,8 @@ class CiCommit(Base):
                         )
 
   latest_output_datetime = Column(DateTime(timezone=True))
-  deleted = Column(Boolean(), default=False)
+  # Whether its artifacts were deleted (what `qa save-artifacts` saved), nothing about its runs: they have their own `deleted`
+  artifacts_deleted = Column(Boolean(), default=False)
 
 
   @orm.reconstructor
@@ -102,7 +114,22 @@ class CiCommit(Base):
   def get_or_create_batch(self, label):
     matching_batches = [b for b in self.batches if b.label == label]
     if matching_batches: return matching_batches[0]
-    return Batch(ci_commit=self, label=label)
+    session = orm.object_session(self)
+    if session is None or self.id is None:
+      return Batch(ci_commit=self, label=label)
+    # Requests often create the same batch at the same time (CI jobs starting `qa batch` together, the first runs of
+    # a batch): checking then inserting would fail one of them on the (ci_commit_id, label) unique constraint.
+    # The INSERT waits for another transaction that inserted the batch, then does nothing.
+    from sqlalchemy.dialects.postgresql import insert as pg_insert
+    session.execute(
+      pg_insert(Batch)
+      .values(ci_commit_id=self.id, label=label)
+      .on_conflict_do_nothing(index_elements=['ci_commit_id', 'label'])
+    )
+    batch = session.query(Batch).filter(Batch.ci_commit_id == self.id, Batch.label == label).one()
+    if batch not in self.batches:
+      self.batches.append(batch)
+    return batch
 
   @property
   def ci_batch(self):
@@ -122,7 +149,23 @@ class CiCommit(Base):
       return self.repo_artifacts_dir
 
   @property
+  def uploaded_artifacts_dir(self) -> Optional[Path]:
+    """
+    The folder of the artifacts `qa save-artifacts` sent over HTTP (projects without a storage shared with the
+    server, backend/uploads.py), if it did: the repository's files. None otherwise.
+    """
+    location = (self.data or {}).get(UPLOADED_ARTIFACTS)
+    if not location or not isinstance(location, str):
+      return None
+    directory = locations.local_path(location)
+    # what the database says isn't enough: only a folder the server chose for this project
+    return directory if uploads.is_commit_artifacts_dir(directory, self.project_id) else None
+
+  @property
   def repo_artifacts_dir(self) -> Path:
+    uploaded = self.uploaded_artifacts_dir
+    if uploaded is not None:
+      return uploaded
     if self.commit_dir_override:
       if self.project.id_relative:
         repo_artifacts_dir = re.sub(f'{self.project.id_relative}$', '', self.commit_dir_override)
@@ -155,6 +198,12 @@ class CiCommit(Base):
   def outputs_dir(self):
     # output dirs are now always saved, so we only call this to get output locations with usual conventions
     # e.g. when starting new tuning runs
+    uploaded = self.uploaded_artifacts_dir
+    if uploaded is not None:
+      # Projects without a shared storage: the commit's folder in the project's uploaded runs, next to its artifacts
+      # (backend/uploads.py). The batches started from QA-Board keep their scripts and logs there, inside the storage
+      # roots, even when the server's default storage root isn't one of them.
+      return uploaded.parent
     if self.project.id_relative:
       return self.repo_outputs_dir / self.project.id_relative
     else:
@@ -187,6 +236,8 @@ class CiCommit(Base):
     """
     import tempfile
     from ..git_utils import git_pull
+    from ..server_actions import require
+    require('restore_artifacts')
     # workaround for SIRC, trying to save artifacts will crash because the storage assumes a product name
     if self.project.id_relative.endswith("tests/products"):
       return
@@ -204,19 +255,31 @@ class CiCommit(Base):
       self.project.repo.git.worktree("add", "--detach", tmp_dir_path, self.hexsha)
       try:
         command = ['qa', 'save-artifacts', '--out', str(self.repo_artifacts_dir)]
-        print(command, tmp_dir_path / self.project.id_relative)
+        logger.info("Saving the artifacts of %s: %s, in %s", self, ' '.join(command), tmp_dir_path / self.project.id_relative)
         subprocess.run(command, cwd=tmp_dir_path / self.project.id_relative, check=True)
       finally:
         try:
           self.project.repo.git.worktree("remove", "--force", tmp_dir_path)
         except Exception as e: # the artifacts were saved, git will prune the worktree later
-          print(f"WARNING: could not remove the git worktree {tmp_dir_path}: {e}")
+          logger.warning("Could not remove the git worktree %s: %s", tmp_dir_path, e)
 
 
   def artifacts_status(self, max_checked_files=MAX_CHECKED_FILES):
     """Can we run from this commit's artifacts? See artifacts.artifacts_status."""
-    status = artifacts_status(self.artifacts_dir, self.repo_artifacts_dir, is_subproject=bool(self.project.id_relative), max_checked_files=max_checked_files)
-    if self.deleted:
+    elsewhere, bucket_warning = None, None
+    if self.storage_url:
+      # most files are in the project's bucket for artifacts (api/commit_artifacts.py): one listing, not a request per file
+      from ..api.commit_artifacts import commit_bucket, bucket_objects
+      try:
+        in_bucket = bucket_objects(self, commit_bucket(self))
+        elsewhere = in_bucket.__contains__
+      except Exception as e:
+        bucket_warning = f"Could not list the artifacts in the project's bucket ({self.storage_url}): {e}"
+        elsewhere = lambda path: True  # noqa: E731 (batches will say what's missing)
+    status = artifacts_status(self.artifacts_dir, self.repo_artifacts_dir, is_subproject=bool(self.project.id_relative), max_checked_files=max_checked_files, elsewhere=elsewhere)
+    if bucket_warning:
+      status["warnings"].append(bucket_warning)
+    if self.artifacts_deleted:
       # When only some artifacts were kept (storage.garbage.artifacts.keep), the files that are left look fine
       status["ok"] = False
       status["problems"].insert(0, "The artifacts were deleted.")
@@ -233,14 +296,32 @@ class CiCommit(Base):
   def restore_artifacts(self, user=None, force=False):
     """
     Brings the artifacts back (`user` is who asked, as in g.user): asks the CI to recreate them if `recreate_artifacts` is configured,
+    otherwise restores the files from the source code. It runs code (git checkout && qa save-artifacts, a CI job): audited.
+    Returns {status: restored|recreating|failed, message, ...}
+    """
+    from ..audit import audit, capped
+    result = self._restore_artifacts(user=user, force=force)
+    recreation = result.get("recreation") or {}
+    # a recreation already in progress: nothing started now
+    if not result.pop("in_progress", False):
+      audit('artifacts.restore', 'commit', self.hexsha, self.hexsha[:8], project_id=self.project_id, meta={
+        "via": recreation.get('via') or 'source code', "status": result["status"], "message": capped(result.get("message")),
+      })
+    return result
+
+  def _restore_artifacts(self, user=None, force=False):
+    """
+    Brings the artifacts back (`user` is who asked, as in g.user): asks the CI to recreate them if `recreate_artifacts` is configured,
     otherwise restores the files from the source code.
     Returns {status: restored|recreating|failed, message, ...}
     """
     settings = self.recreate_artifacts_settings
+    if refused := recreate_artifacts.refused(settings):
+      return refused
     if settings:
       recreation = self.data.get('artifacts_recreation')
       if not force and recreate_artifacts.in_progress(recreation):
-        return {"status": "recreating", "message": f"The artifacts are being recreated by {recreation.get('via')}, since {recreation['at']}.", "recreation": recreation}
+        return {"status": "recreating", "message": f"The artifacts are being recreated by {recreation.get('via')}, since {recreation['at']}.", "recreation": recreation, "in_progress": True}
       recreation = recreate_artifacts.trigger(settings, self, user=user)
       self.data = {**self.data, 'artifacts_recreation': recreation}
       flag_modified(self, "data")
@@ -251,10 +332,10 @@ class CiCommit(Base):
       self.save_artifacts()
     except Exception as e:
       return {"status": "failed", "message": f"Could not restore the artifacts from the source code: {e}"}
-    self.deleted = False
+    self.artifacts_deleted = False
     status = self.artifacts_status()
     if not status["ok"]:
-      self.deleted = True
+      self.artifacts_deleted = True
       return {"status": "failed", "message": "Restored the artifacts from the source code, but some are still missing: " + " ".join(status["problems"]), "artifacts": status}
     return {
       "status": "restored",
@@ -272,7 +353,7 @@ class CiCommit(Base):
       # e.g. some files in the manifests are missing: users may not need them, we tell them
       return {"status": "incomplete", "message": " ".join(status["warnings"])} if status.get("warnings") else None
     # QA-Board may not have been told that the artifacts were deleted
-    self.deleted = True
+    self.artifacts_deleted = True
     restored = self.restore_artifacts(user=user)
     if restored["status"] == "restored":
       warnings = self.artifacts_status().get("warnings", [])
@@ -288,7 +369,7 @@ class CiCommit(Base):
     id_git = self.project.id_git
     siblings = (session.query(CiCommit)
                 .filter(CiCommit.hexsha == self.hexsha)
-                .filter(CiCommit.deleted == False)
+                .filter(CiCommit.artifacts_deleted.isnot(True))
                 .filter(or_(CiCommit.project_id == id_git, CiCommit.project_id.startswith(f"{id_git}/"))))
     return [c for c in siblings if c is not self and c.project_id != self.project_id]
 
@@ -305,21 +386,23 @@ class CiCommit(Base):
       check_storage_path(self.repo_artifacts_dir)
       check_storage_path(self.artifacts_dir)
     except UnsafePathError as e:
-      print(f"WARNING: not deleting the artifacts: {e}")
+      logger.warning("Not deleting the artifacts of %s: %s", self, e)
       summary["errors"].append(str(e))
       return summary
     siblings = self.sibling_commits(session) if session is not None else []
     is_protected = protected_by_siblings(self.repo_artifacts_dir, [(c.repo_artifacts_dir, c.artifacts_dir) for c in siblings], own_dir=self.artifacts_dir)
     if siblings:
-      print(f"  keeping the files used by: {', '.join(c.project_id for c in siblings)}")
+      logger.info("Deleting the artifacts of %s: keeping the files used by %s", self, ', '.join(c.project_id for c in siblings))
 
     manifest_dir = self.artifacts_dir / 'manifests'
     manifests = sorted(manifest_dir.iterdir()) if manifest_dir.is_dir() else []
+    # the files the manifests list that we delete: in the project's bucket too, when the artifacts are there
+    bucket_files = set()
     for manifest in manifests:
       group = manifest.stem
       if keep and group in keep:
         continue
-      print(f'  ...deleting artifacts: {manifest.name}')
+      logger.debug("Deleting the artifacts of %s in %s", self, manifest.name)
       has_error = False
       try:
         files = read_manifest(manifest)
@@ -336,11 +419,12 @@ class CiCommit(Base):
           summary["kept"] += 1
           continue
         file_to_delete = self.repo_artifacts_dir / file
+        bucket_files.add(normalize_path(file))
         try:
           # manifests are written by users
           check_inside(file_to_delete, self.repo_artifacts_dir)
           if os.path.lexists(file_to_delete):
-            print(str(file_to_delete))
+            logger.debug("Deleting %s", file_to_delete)
             if not dryrun:
               rmtree(file_to_delete)
               rm_empty_parents(file_to_delete)
@@ -355,7 +439,7 @@ class CiCommit(Base):
         except Exception as e:
           summary["errors"].append(f"Could not remove {manifest}: {e}")
     if not manifests and self.artifacts_dir.exists():
-      print(f"[{self.authored_datetime}] No artifact manifests found. Deleting everything in {self.artifacts_dir}")
+      logger.info("No artifact manifests for %s (%s): deleting everything in %s", self, self.authored_datetime, self.artifacts_dir)
       try:
         if is_protected:
           summary["nb_deleted"] += rmtree_except(self.artifacts_dir, self.repo_artifacts_dir, is_protected, rmtree, dryrun=dryrun)
@@ -366,11 +450,14 @@ class CiCommit(Base):
       except Exception as e:
         summary["errors"].append(str(e))
 
+    if self.storage_url:
+      self._delete_bucket_files(bucket_files, everything=not keep and not ignore and not summary["kept"], dryrun=dryrun, summary=summary)
+
     if summary["errors"]:
-      print("\n".join(f"  WARNING: {e}" for e in summary["errors"]))
+      logger.warning("Deleting the artifacts of %s: %d errors: %s", self, len(summary["errors"]), "; ".join(summary["errors"]))
     if not dryrun:
       # Even after a partial deletion, we can't run from the artifacts anymore
-      self.deleted = True
+      self.artifacts_deleted = True
       self.data = {**(self.data or {}), 'artifacts_deleted': {
         "at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "by": by,
@@ -381,8 +468,52 @@ class CiCommit(Base):
       flag_modified(self, "data")
     return summary
 
+  def _delete_bucket_files(self, paths, everything: bool, dryrun: bool, summary: dict) -> None:
+    """
+    Deletes `paths` (in the repository) of the commit's artifacts in its bucket, or with `everything` all it has there,
+    like Output.delete_bucket_files. Never raises: a bucket that is gone, or that QA-Board may not delete from, leaves
+    them to its owners (data.artifacts_bucket_left says why).
+    """
+    from .. import buckets
+    left = None
+    try:
+      bucket = buckets.of_url(self.storage_url, self.project_id)
+      if bucket is None:
+        left = 'no bucket is connected for these artifacts anymore'
+      elif not bucket.deletes:
+        left = "QA-Board doesn't delete from this bucket"
+      elif dryrun:
+        prefix = buckets.key_of(self.storage_url)
+        summary["nb_deleted"] += sum(1 for item in buckets.list_objects(bucket, prefix) if everything or item['key'][len(prefix):] in paths)
+      else:
+        deleted = buckets.delete_prefix(bucket, buckets.key_of(self.storage_url), keep=None if everything else (lambda path: path not in paths))
+        summary["nb_deleted"] += deleted
+        logger.debug("Deleted %s artifacts of %s in %s", deleted, self, self.storage_url)
+    except Exception as e:
+      logger.warning("Could not delete the artifacts of %s in %s: %s", self, self.storage_url, e)
+      left = str(e)[:300]
+      summary["errors"].append(f"The project's bucket: {left}")
+    if not dryrun:
+      self.data = {**(self.data or {}), 'artifacts_bucket_left': left} if left else {k: v for k, v in (self.data or {}).items() if k != 'artifacts_bucket_left'}
+      flag_modified(self, "data")
+
   @staticmethod
-  def get_or_create(session, hexsha, project_id, data=None):
+  def get_or_create(session, hexsha, project_id, data=None, existing_only=False):
+    """
+    The commit `hexsha` of the project, created if needed with what clients tell us about it (`data`, see
+    qaboard/payloads.py), which may also update the project's configuration.
+    `existing_only`: for batch tokens (actor.is_batch_request), the commit must exist, with exactly this id, and
+    nothing changes: raises LookupError otherwise.
+    """
+    if existing_only:
+      ci_commit = (session.query(CiCommit)
+                   .filter(CiCommit.project_id == project_id, CiCommit.hexsha == hexsha)
+                   .one_or_none())
+      if ci_commit is None:
+        raise LookupError(f"QA-Board doesn't know the commit {hexsha} in {project_id}, and batch tokens don't create commits.")
+      if ci_commit.data is None:
+        ci_commit.data = {}
+      return ci_commit
     try:
       ci_commit =(session.query(CiCommit)
                          .filter(
@@ -399,8 +530,12 @@ class CiCommit(Base):
           project_config = data["qaboard_config"].get('project') or {}
           # The project's configuration comes from its reference branch, or from the first commit we see
           is_initialization = not project.data or 'qatools_config' not in project.data
-          reference_branch = project_config.get('reference_branch', 'master')
+          reference_branch = reference_branch_of(project.data, data["qaboard_config"])
           is_reference = data.get("commit_branch") == reference_branch
+          if is_reference and not is_initialization:
+            # the branch is what the sender says: only those who speak for the project change its configuration
+            from backend.sender_trust import speaks_for_branch
+            is_reference = speaks_for_branch(project_id, reference_branch)
           if is_initialization or is_reference:
             # FIXME: We put in Project.data.git the content of
             #       https://docs.gitlab.com/ee/user/project/integrations/webhooks.html#push-events
@@ -475,8 +610,8 @@ class CiCommit(Base):
             .one()
           )
       except ValueError:
-        error = f'[ERROR] ValueError: could not create a commit for {hexsha}'
-        print(error)
+        error = f'could not create a commit for {hexsha}'
+        logger.error(error)
         raise ValueError(error)
     if not ci_commit.data:
       ci_commit.data = {}
@@ -489,6 +624,15 @@ class CiCommit(Base):
     if data and "qaboard_metrics" in data and ci_commit.data.get('qatools_metrics') is None:
       ci_commit.data['qatools_metrics'] = data['qaboard_metrics']
       flag_modified(ci_commit, "data")
+    # Runs send their repository's default branch: the reference of projects whose qaboard.yaml doesn't set
+    # project.reference_branch (reference_branch.py). We keep the first: git servers' webhooks know better
+    default_branch = data.get('project_default_branch') if data else None
+    if isinstance(default_branch, str) and 0 < len(default_branch) <= 255 and ci_commit.project is not None:
+      project_data = ci_commit.project.data or {}
+      git = project_data.get('git') if isinstance(project_data.get('git'), dict) else {}
+      if not git.get('default_branch'):
+        ci_commit.project.data = {**project_data, 'git': {**git, 'default_branch': default_branch}}
+        flag_modified(ci_commit.project, "data")
     # Commits from before we saved emails get theirs when `qa` sends results again
     sent_email = data and (data.get("commit_author_email") or data.get("commit_committer_email"))
     if sent_email and not getattr(ci_commit, 'author_email', None) and \
@@ -502,14 +646,17 @@ class CiCommit(Base):
     project_url = (project_data.get('qatools_config') or {}).get('project', {}).get('url')
     return committer_avatar_url(self.committer_name, project_data.get('git'), project_url)
 
-  def to_dict(self, db_session, with_aggregation=None, with_batches=None, with_outputs=False, batch_stats=None, cache=None):
+  def to_dict(self, db_session, with_aggregation=None, with_batches=None, with_outputs=False, batch_stats=None, cache=None, outputs=None):
     """
     `batch_stats`: the batches' counts of outputs and aggregated metrics, from batches_stats(). Queried if not given.
     `cache`: a dict to share when serializing many commits of a project, for what doesn't change between them.
+    `outputs`: with `with_outputs`, the batches' serialized outputs, from outputs_of_batches(). Queried if not given.
     """
     batches = [b for b in self.batches if not with_batches or b.label in with_batches]
     if batch_stats is None:
       batch_stats = batches_stats(db_session, [b.id for b in batches], with_aggregation)
+    if with_outputs and outputs is None:
+      outputs = outputs_of_batches(db_session, batches)
     if cache is None:
       cache = {}
     # e.g. GitHub avatars need an API call
@@ -531,7 +678,9 @@ class CiCommit(Base):
         'authored_datetime': self.authored_datetime.isoformat(),
         'authored_date': self.authored_date.isoformat(),
         'latest_output_datetime': self.latest_output_datetime.isoformat() if self.latest_output_datetime else None,
-        'deleted': self.deleted,
+        'artifacts_deleted': self.artifacts_deleted,
+        # the former name, for older clients
+        'deleted': self.artifacts_deleted,
         "data": self.data,
         'outputs_url': dir_to_url(self.outputs_dir),
         'artifacts_url': artifacts_url,
@@ -539,7 +688,8 @@ class CiCommit(Base):
         'commit_dir_url': artifacts_url,           # backward compat for a while if projects using QA-Board rely on the API...
         'repo_commit_dir_url': repo_artifacts_url, # idem
         'batches': {
-          b.label: b.to_dict(db_session, with_outputs=with_outputs, with_aggregation=with_aggregation, stats=batch_stats.get(b.id, no_stats))
+          b.label: b.to_dict(db_session, with_outputs=with_outputs, with_aggregation=with_aggregation, stats=batch_stats.get(b.id, no_stats),
+                             outputs=outputs.get(b.id, {}) if with_outputs else None)
           for b in batches
         },
     }
@@ -553,7 +703,7 @@ class CiCommit(Base):
 def latest_successful_commit(session, project_id, branch, batch_label=None, within_last=20):
   """
   Returns the latest commit on a given branch where we got valid outputs (in the batch `batch_label` if given),
-  with its batches and outputs loaded. Only the latest within_last commits are checked...
+  with its batches loaded. Only the latest within_last commits are checked...
   """
   latest_commits = (session
                     .query(CiCommit.id)
@@ -577,7 +727,7 @@ def latest_successful_commit(session, project_id, branch, batch_label=None, with
     valid_outputs = valid_outputs.filter(Batch.label==batch_label)
   return (session
           .query(CiCommit)
-          .options(selectinload(CiCommit.batches).selectinload(Batch.outputs))
+          .options(selectinload(CiCommit.batches))
           .filter(
             CiCommit.id.in_(latest_commits.subquery().select()),
             valid_outputs.exists(),

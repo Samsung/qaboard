@@ -26,13 +26,17 @@ tests/fixtures/series/. Change one, change the other.
 
 This module only needs the standard library, and imports nothing from qaboard.
 """
+import contextlib
 import json
 import math
 import os
+import re
+import threading
 import time as time_module
 import uuid
 from pathlib import Path
-from typing import Any, Dict, IO, Iterator, List, Mapping, NamedTuple, Optional, Tuple, Union
+from typing import Any, ContextManager, IO, NamedTuple
+from collections.abc import Iterable, Iterator, Mapping
 
 HISTORY = 'series.jsonl'
 SUMMARY = 'series.json'
@@ -44,6 +48,14 @@ TIME = '_time'
 # Series keep between MAX_POINTS and 2 x MAX_POINTS buckets in series.json
 MAX_POINTS = 500
 NON_FINITE = {'NaN': math.nan, 'Infinity': math.inf, '-Infinity': -math.inf}
+# Like the web app (is_series in webapp/src/viewers/series/series.js, both tested on tests/fixtures/file-types.json):
+# series.json, results/series.jsonl, train.series.json... Other names need `type: series`
+FILE_PATTERN = re.compile(r'(^|/)([^/]*[._-])?series\.(json|jsonl|ndjson)$', re.IGNORECASE)
+
+
+def is_series(path: str | Path) -> bool:
+  """Whether a file is named like series, as the web app's series viewer recognizes them"""
+  return bool(FILE_PATTERN.search(Path(path).as_posix()))
 
 
 class Point(NamedTuple):
@@ -52,9 +64,9 @@ class Point(NamedTuple):
   time: float   # seconds since the epoch
 
 
-def flatten(values: Mapping[str, Any], prefix: str = '') -> Dict[str, Any]:
+def flatten(values: Mapping[str, Any], prefix: str = '') -> dict[str, Any]:
   """{"train": {"loss": 1}} -> {"train/loss": 1}"""
-  flat: Dict[str, Any] = {}
+  flat: dict[str, Any] = {}
   for key, value in values.items():
     name = f"{prefix}{key}"
     if isinstance(value, Mapping):
@@ -85,13 +97,13 @@ def as_number(value: Any) -> float:
   raise TypeError(f"expected a number, got {type(value).__name__}")
 
 
-def _encode(value: float) -> Union[int, float, str]:
+def _encode(value: float) -> int | float | str:
   if isinstance(value, float) and not math.isfinite(value):
     return 'NaN' if math.isnan(value) else ('Infinity' if value > 0 else '-Infinity')
   return value
 
 
-def _decode(value: Any) -> Optional[float]:
+def _decode(value: Any) -> float | None:
   """A value of series.jsonl as a number, None if it isn't one"""
   if isinstance(value, bool):
     return None
@@ -116,7 +128,7 @@ class Downsampled:
     self.stride = 1
     self.points = 0
     # [last step, last time, sum of the finite values, how many are finite, min, max, how many values]
-    self.buckets: List[List[Any]] = []
+    self.buckets: list[list[Any]] = []
 
   def add(self, step: int, value: float, time: float) -> None:
     self.points += 1
@@ -147,8 +159,8 @@ class Downsampled:
     self.buckets = merged
     self.stride *= 2
 
-  def to_dict(self, started_at: float = 0.0) -> Dict[str, Any]:
-    series: Dict[str, Any] = {
+  def to_dict(self, started_at: float = 0.0) -> dict[str, Any]:
+    series: dict[str, Any] = {
       'points': self.points,
       'step': [b[0] for b in self.buckets],
       'time': [round(b[1] - started_at, 3) for b in self.buckets],
@@ -165,53 +177,123 @@ def _not_json(constant: str) -> float:
   raise ValueError(f"{constant} is not JSON")
 
 
-def read_history(path: Union[str, Path]) -> Iterator[Tuple[int, float, Dict[str, float]]]:
-  """
-  The lines of a series.jsonl: (step, time, {key: value}). Lines that aren't objects are skipped, like a last line
-  cut by a run that was killed, and values that aren't numbers. Lines without "_step" count from the previous one.
-  """
-  step = -1
+def read_history(path: str | Path) -> Iterator[tuple[int, float, dict[str, float]]]:
+  """The lines of a series.jsonl file, see parse_history. Nothing if there is no file."""
   try:
     file = open(path, encoding='utf-8')
   except OSError:
     return
   with file:
-    for line in file:
-      line = line.strip()
-      if not line:
-        continue
-      try:
-        # NaN and Infinity as bare words are not JSON: browsers refuse the line, so do we
-        row = json.loads(line, parse_constant=_not_json)
-      except ValueError:
-        continue
-      if not isinstance(row, dict):
-        continue
-      row_step = row.get(STEP)
-      # 5 or 5.0, like JavaScript, where they are the same number
-      if isinstance(row_step, (int, float)) and not isinstance(row_step, bool) and row_step == int(row_step):
-        step = int(row_step)
-      else:
-        step += 1
-      row_time = row.get(TIME)
-      values = {}
-      for key, value in row.items():
-        if key in (STEP, TIME):
-          continue
-        number = _decode(value)
-        if number is not None:
-          values[key] = number
-      yield step, float(row_time) if isinstance(row_time, (int, float)) and not isinstance(row_time, bool) else 0.0, values
+    yield from parse_history(file)
 
 
-def read_series(output_dir: Union[str, Path], key: str) -> List[Point]:
+def parse_history(lines: Iterable[str]) -> Iterator[tuple[int, float, dict[str, float]]]:
+  """
+  The lines of a series.jsonl: (step, time, {key: value}). Lines that aren't objects are skipped, like a last line
+  cut by a run that was killed, and values that aren't numbers. Lines without "_step" count from the previous one.
+  """
+  step = -1
+  for line in lines:
+    line = line.strip()
+    if not line:
+      continue
+    try:
+      # NaN and Infinity as bare words are not JSON: browsers refuse the line, so do we
+      row = json.loads(line, parse_constant=_not_json)
+    except ValueError:
+      continue
+    if not isinstance(row, dict):
+      continue
+    row_step = row.get(STEP)
+    # 5 or 5.0, like JavaScript, where they are the same number
+    if isinstance(row_step, (int, float)) and not isinstance(row_step, bool) and row_step == int(row_step):
+      step = int(row_step)
+    else:
+      step += 1
+    row_time = row.get(TIME)
+    values = {}
+    for key, value in row.items():
+      if key in (STEP, TIME):
+        continue
+      number = _decode(value)
+      if number is not None:
+        values[key] = number
+    yield step, float(row_time) if isinstance(row_time, (int, float)) and not isinstance(row_time, bool) else 0.0, values
+
+
+def parse_series(text: str, max_points: int = MAX_POINTS) -> dict[str, Any]:
+  """
+  The content of a series.json or of a series.jsonl, as one model, like parse_series in the web app (both tested on
+  tests/fixtures/series/): {"started_at": ..., "series": {key: {points, step, time, value, min?, max?}}}, with at
+  most ~2 x max_points points per series. Raises ValueError when it is neither.
+  """
+  if not text.strip():
+    raise ValueError('empty file')
+  try:
+    data = json.loads(text)
+  except ValueError:
+    data = None  # several lines
+  # series.json is one JSON object on one line... like the only line of a short series.jsonl: the format says which
+  if isinstance(data, dict) and 'format' in data:
+    return _parse_summary(data)
+  series: dict[str, Downsampled] = {}
+  started_at: float | None = None
+  rows = 0
+  for step, time, values in parse_history(text.splitlines()):
+    rows += 1
+    if started_at is None:
+      started_at = time
+    for key, value in values.items():
+      series.setdefault(key, Downsampled(max_points)).add(step, value, time)
+  if rows == 0:
+    raise ValueError('no line is a JSON object')
+  # e.g. another program's series.json: an object, but not lines of values
+  if not series:
+    raise ValueError('no line has a number')
+  return {'started_at': round(started_at or 0.0, 3), 'series': {key: s.to_dict(started_at or 0.0) for key, s in series.items()}}
+
+
+def _is_finite(value: Any) -> bool:
+  return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _is_list(value: Any, length: int | None = None) -> bool:
+  return isinstance(value, list) and (length is None or len(value) == length)
+
+
+def _numbers(values: list[Any]) -> list[Any]:
+  """Values of a series.json: finite numbers, else None (a gap), as series.json has them unless written by hand"""
+  return [value if _is_finite(value) else None for value in values]
+
+
+def _parse_summary(data: dict[str, Any]) -> dict[str, Any]:
+  if data.get('format') != FORMAT:
+    raise ValueError(f'not a {FORMAT} file')
+  if not isinstance(data.get('series'), dict):
+    raise ValueError('no series')
+  series = {}
+  for key, s in data['series'].items():
+    if not isinstance(s, dict) or not _is_list(s.get('step')) or not _is_list(s.get('value'), len(s['step'])):
+      continue
+    length = len(s['step'])
+    series[key] = {
+      'points': s['points'] if _is_finite(s.get('points')) else length,
+      'step': s['step'],
+      'time': s['time'] if _is_list(s.get('time'), length) else [0] * length,
+      'value': _numbers(s['value']),
+      **({'min': _numbers(s['min']), 'max': _numbers(s['max'])} if _is_list(s.get('min'), length) and _is_list(s.get('max'), length) else {}),
+    }
+  return {'started_at': data['started_at'] if _is_finite(data.get('started_at')) else 0, 'series': series}
+
+
+def read_series(output_dir: str | Path, key: str) -> list[Point]:
   """Everything a run logged for `key`, in the order it was logged"""
   return [Point(step, values[key], time) for step, time, values in read_history(Path(output_dir) / HISTORY) if key in values]
 
 
-def series_keys(output_dir: Union[str, Path]) -> List[str]:
+def series_keys(output_dir: str | Path) -> list[str]:
   """The names of the series a run logged, in the order they first appear"""
-  keys: Dict[str, None] = {}
+  keys: dict[str, None] = {}
   for _, _, values in read_history(Path(output_dir) / HISTORY):
     for key in values:
       keys.setdefault(key)
@@ -222,26 +304,38 @@ class SeriesWriter:
   """
   Appends to a run's series.jsonl, and keeps its series.json up to date: `append()` buffers, `flush()` writes.
   With `resume`, continues the files that are there: steps go on from the last one.
-  Not thread-safe: callers hold a lock.
+  Not thread-safe: callers hold a lock, which `flush(lock)` holds only while it copies what to write, not while it
+  writes (slow on some network file systems): `append()` doesn't wait for the files.
   """
-  def __init__(self, output_dir: Union[str, Path], resume: bool = False, max_points: int = MAX_POINTS):
+  def __init__(self, output_dir: str | Path, resume: bool = False, max_points: int = MAX_POINTS,
+               name: str = '', history: bool = True):
+    """
+    - name: the files are <name>.series.jsonl and <name>.series.json, e.g. system.series.json (qaboard/system_metrics.py)
+    - history: whether to write the .jsonl with every point, or only the .json, whose size is bounded
+    """
     self.output_dir = Path(output_dir)
     self.max_points = max_points
-    self.series: Dict[str, Downsampled] = {}
-    self.last: Dict[str, float] = {}       # the last finite value of each series
-    self.stats: Dict[str, List[float]] = {}  # of its finite values: [min, max, sum, how many]
+    self.history_name = f"{name}.{HISTORY}" if name else HISTORY
+    self.summary_name = f"{name}.{SUMMARY}" if name else SUMMARY
+    self.history = history
+    self.series: dict[str, Downsampled] = {}
+    self.last: dict[str, float] = {}       # the last finite value of each series
+    self.stats: dict[str, list[float]] = {}  # of its finite values: [min, max, sum, how many]
     self.last_step = -1
-    self.started_at: Optional[float] = None
+    self.started_at: float | None = None
     self.rows = 0
     self._dirty = False
-    self._file: Optional[IO[str]] = None
+    self._file: IO[str] | None = None
+    self._pending: list[str] = []          # lines of the .jsonl appended since the last flush
+    # held while the files are written: flushes don't interleave, and what one writes is never older than the last's
+    self._write_lock = threading.Lock()
     if resume:
-      for step, time, values in read_history(self.output_dir / HISTORY):
+      for step, time, values in read_history(self.output_dir / self.history_name):
         self._add(step, time, values)
     else:
-      for name in (HISTORY, SUMMARY):
+      for file_name in (self.history_name, self.summary_name):
         try:
-          (self.output_dir / name).unlink()
+          (self.output_dir / file_name).unlink()
         except OSError:
           pass
 
@@ -263,7 +357,7 @@ class SeriesWriter:
         else:
           stats[0], stats[1], stats[2], stats[3] = min(stats[0], value), max(stats[1], value), stats[2] + value, stats[3] + 1
 
-  def aggregate(self, key: str, how: str = 'last') -> Optional[float]:
+  def aggregate(self, key: str, how: str = 'last') -> float | None:
     """A series as one number: its last finite value, or their `min`, `max` or `mean`. None before it has one."""
     stats = self.stats.get(key)
     if stats is None:
@@ -276,15 +370,33 @@ class SeriesWriter:
       return stats[2] / stats[3]
     return self.last[key]
 
-  def append(self, values: Mapping[str, float], step: Optional[int] = None, time: Optional[float] = None) -> int:
+  def append(self, values: Mapping[str, float], step: int | None = None, time: float | None = None) -> int:
     """Adds a point to each series. Without `step`, the step after the last one. Returns the step."""
     if step is None:
       step = self.last_step + 1
     if time is None:
       time = time_module.time()
+    if self.history:
+      row = {STEP: step, TIME: round(time, 3), **{key: _encode(value) for key, value in values.items()}}
+      self._pending.append(json.dumps(row, separators=(',', ':')) + '\n')
+    self._add(step, time, values)
+    self._dirty = True
+    return step
+
+  def summary(self) -> dict[str, Any]:
+    started_at = self.started_at or 0.0
+    return {
+      'format': FORMAT,
+      'version': VERSION,
+      'started_at': round(started_at, 3),
+      'updated_at': round(time_module.time(), 3),
+      'series': {key: series.to_dict(started_at) for key, series in self.series.items()},
+    }
+
+  def _open_history(self) -> IO[str]:
     if self._file is None:
       self.output_dir.mkdir(parents=True, exist_ok=True)
-      path = self.output_dir / HISTORY
+      path = self.output_dir / self.history_name
       # a run that was killed can leave a line cut short: we don't write ours at its end
       cut = False
       try:
@@ -296,46 +408,52 @@ class SeriesWriter:
       self._file = open(path, 'a', encoding='utf-8')
       if cut:
         self._file.write('\n')
-    row = {STEP: step, TIME: round(time, 3), **{key: _encode(value) for key, value in values.items()}}
-    self._file.write(json.dumps(row, separators=(',', ':')) + '\n')
-    self._add(step, time, values)
-    self._dirty = True
-    return step
+    return self._file
 
-  def summary(self) -> Dict[str, Any]:
-    started_at = self.started_at or 0.0
-    return {
-      'format': FORMAT,
-      'version': VERSION,
-      'started_at': round(started_at, 3),
-      'updated_at': round(time_module.time(), 3),
-      'series': {key: series.to_dict(started_at) for key, series in self.series.items()},
-    }
-
-  def flush(self) -> bool:
-    """Writes what was appended since the last flush. Returns whether there was anything to write."""
-    if not self._dirty:
-      return False
-    if self._file is not None:
-      self._file.flush()
-    # atomic: the web app reads the file while the run goes on
-    temporary = self.output_dir / f".{SUMMARY}.{uuid.uuid4().hex}.tmp"
-    try:
-      temporary.write_text(json.dumps(self.summary(), separators=(',', ':')), encoding='utf-8')
-      os.replace(temporary, self.output_dir / SUMMARY)
-    except OSError:
+  def flush(self, lock: ContextManager[Any] | None = None) -> bool:
+    """
+    Writes what was appended since the last flush. Returns whether there was anything to write.
+    `lock`: what callers of `append()` hold, held here only while we copy what to write.
+    """
+    with self._write_lock:
+      with lock if lock is not None else contextlib.nullcontext():
+        if not self._dirty:
+          return False
+        lines, self._pending = self._pending, []
+        summary = self.summary()
+        self._dirty = False
+      written = not lines
       try:
-        temporary.unlink()
-      except OSError:
-        pass
-      raise
-    self._dirty = False
+        if lines:
+          file = self._open_history()
+          file.write(''.join(lines))
+          file.flush()
+          written = True
+        # atomic: the web app reads the file while the run goes on
+        temporary = self.output_dir / f".{self.summary_name}.{uuid.uuid4().hex}.tmp"
+        try:
+          temporary.write_text(json.dumps(summary, separators=(',', ':')), encoding='utf-8')
+          os.replace(temporary, self.output_dir / self.summary_name)
+        except OSError:
+          try:
+            temporary.unlink()
+          except OSError:
+            pass
+          raise
+      except BaseException:
+        # written again by the next flush
+        with lock if lock is not None else contextlib.nullcontext():
+          if not written:
+            self._pending[:0] = lines
+          self._dirty = True
+        raise
     return True
 
-  def close(self) -> None:
+  def close(self, lock: ContextManager[Any] | None = None) -> None:
     try:
-      self.flush()
+      self.flush(lock)
     finally:
-      if self._file is not None:
-        self._file.close()
-        self._file = None
+      with self._write_lock:
+        if self._file is not None:
+          self._file.close()
+          self._file = None

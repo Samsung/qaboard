@@ -11,12 +11,15 @@
   --qa-text-muted: #5f6b7c;
   --qa-link: #1b69b6;
   --qa-border: rgba(17, 20, 24, 0.15);
+  --qa-border-subtle: rgba(17, 20, 24, 0.1);
   --qa-hover: rgba(45, 114, 210, 0.08);
   --qa-sider-background: #1c2127;
   /* Blueprint's primary intent, e.g. what differs from the defaults */
   --qa-intent-primary: #2d72d2;
   /* errors in text, e.g. a setting's invalid value */
   --qa-text-danger: #ac2f33;
+  /* better results in text, e.g. how many runs improved (components/metricsTable/) */
+  --qa-text-success: #1c6e42;
   /* a row just linked to, e.g. /admin/settings?setting=key */
   --qa-highlight: rgba(251, 179, 96, 0.22);
   /* What we compare (src/sideColors.js): the new results, then each reference. No red, green or orange: they say
@@ -26,35 +29,59 @@
   --qa-side-2: #cf0494;
   --qa-side-3: #0ea2ac;
   --qa-side-4: #5e17cd;
+  --qa-side-5: #ee5500;
+  --qa-side-6: #883300;
   --qa-side-other: #738091;
   /* The parts of exported files' names (src/export/): the input is the text's color, new and reference the sides' */
   --qa-export-settings: #8a5d00;
   --qa-export-file: #00756a;
   --qa-export-region: #a3365f;
+  /* syntax highlighting of code snippets (components/CodeBlock.jsx) */
+  --qa-code-keyword: #8250df;
+  --qa-code-string: #0a7d3c;
+  --qa-code-comment: #6e7781;
+  --qa-code-number: #a04b00;
+  --qa-code-function: #0550ae;
+  --qa-code-key: #0550ae;
+  --qa-code-variable: #953800;
 }
+/* Dark theme: few surfaces, far enough apart to tell them at a glance. The page and its chrome (headers, the View options
+   panel) are the darkest; the results' cards are lighter and bordered; text comes in 3 levels (primary, secondary,
+   muted), brightness being what ranks things on a dark page. */
 .bp6-dark {
-  --qa-background: #1c2127;
-  --qa-surface: #252a31;
-  --qa-surface-alt: #2f343c;
-  --qa-text: #f6f7f9;
-  --qa-text-secondary: rgba(255, 255, 255, 0.72);
-  --qa-text-muted: #abb3bf;
+  --qa-background: #15181d;
+  --qa-surface: #22272e;
+  --qa-surface-alt: #2b313a;
+  --qa-text: #e6e9ed;
+  --qa-text-secondary: #b6bec9;
+  --qa-text-muted: #8f99a8;
   --qa-link: #8abbff;
   --qa-border: rgba(255, 255, 255, 0.15);
+  --qa-border-subtle: rgba(255, 255, 255, 0.09);
   --qa-hover: rgba(138, 187, 255, 0.1);
   --qa-sider-background: #111418;
   --qa-intent-primary: #4c90f0;
   --qa-text-danger: #fa999c;
+  --qa-text-success: #72ca9b;
   --qa-highlight: rgba(251, 179, 96, 0.16);
   --qa-side-0: #4c90f0;
   --qa-side-1: #9c4bf5;
   --qa-side-2: #f438a6;
   --qa-side-3: #12e0d8;
   --qa-side-4: #dc96fe;
+  --qa-side-5: #dd9900;
+  --qa-side-6: #bb6633;
   --qa-side-other: #8f99a8;
   --qa-export-settings: #f0b726;
   --qa-export-file: #3fd2c0;
   --qa-export-region: #ff7eb0;
+  --qa-code-keyword: #d2a8ff;
+  --qa-code-string: #7ee787;
+  --qa-code-comment: #8b949e;
+  --qa-code-number: #ffa657;
+  --qa-code-function: #79c0ff;
+  --qa-code-key: #79c0ff;
+  --qa-code-variable: #ffa657;
 }
 
 /* The content area (the window minus the sidebar) makes room for a panel docked on its right, e.g. the commit
@@ -96,26 +123,34 @@ span.bp6-popover-target {
   vertical-align: baseline !important;
 }
 
-.limit-overflow .bp6-popover-transition-container {
-  max-height: 500px;
-  overflow-y: scroll;
-}
-
 .bp6-card.output-card {
   padding: 5px;
   margin-bottom: 15px;
+}
+/* Dark theme: the cards stand out from the page (see the colors above) */
+.bp6-dark .bp6-card {
+  background-color: var(--qa-surface);
+  box-shadow: 0 0 0 1px var(--qa-border-subtle), 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+/* and the headers are chrome, like the page */
+.bp6-dark .bp6-navbar {
+  background-color: var(--qa-background);
+  box-shadow: inset 0 -1px 0 var(--qa-border-subtle);
 }
 /* Compact run cards (Settings → Preferences, or above the cards): less room around the visualizations */
 .bp6-card.output-card.compact {
   margin-bottom: 8px;
 }
+/* A card's visualizations (OutputCard.jsx), one under the other: room between a test report, a benchmark, a plot... */
+.output-card-views > * + * {
+  margin-top: 16px;
+}
+.output-card.compact .output-card-views > * + * {
+  margin-top: 8px;
+}
 .output-card.compact .path-header {
   margin-bottom: 4px;
   padding: 2px 6px;
-}
-
-.viewer-cross {
-  mix-blend-mode: exclusion;
 }
 
 /* Heatmaps of the metrics tables (components/tables.jsx): --heat is the cell's color */
@@ -148,3 +183,128 @@ span.bp6-popover-target {
   display: none;
 }
 
+
+/* Text for screen readers only, e.g. the name of a table column that has no visible header */
+.qa-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* Headings: the tag says where a heading is in the page's outline (one h1, the page's name, then h2, h3... without
+   skipping levels), these classes how big it looks: .qa-h4 looks like an h4 whatever its level.
+   With Blueprint's class (Classes.HEADING), the sizes of its h1-h6; without, the browser's. Their specificity is the one
+   of Blueprint's `h4.bp6-heading`: Blueprint's rules for headings in a context (callouts, non-ideal states) still win. */
+:where(.bp6-heading):is(h1, h2, h3, h4, h5, h6, div).qa-h1 { font-size: 36px; line-height: 40px; }
+:where(.bp6-heading):is(h1, h2, h3, h4, h5, h6, div).qa-h2 { font-size: 28px; line-height: 32px; }
+:where(.bp6-heading):is(h1, h2, h3, h4, h5, h6, div).qa-h3 { font-size: 22px; line-height: 25px; }
+:where(.bp6-heading):is(h1, h2, h3, h4, h5, h6, div).qa-h4 { font-size: 18px; line-height: 21px; }
+:where(.bp6-heading):is(h1, h2, h3, h4, h5, h6, div).qa-h5 { font-size: 16px; line-height: 19px; }
+:where(.bp6-heading):is(h1, h2, h3, h4, h5, h6, div).qa-h6 { font-size: 14px; line-height: 16px; }
+:where(:not(.bp6-heading)):is(h1, h2, h3, h4, h5, h6).qa-h1 { font-size: 2em; margin-block: 0.67em; }
+:where(:not(.bp6-heading)):is(h1, h2, h3, h4, h5, h6).qa-h2 { font-size: 1.5em; margin-block: 0.83em; }
+:where(:not(.bp6-heading)):is(h1, h2, h3, h4, h5, h6).qa-h3 { font-size: 1.17em; margin-block: 1em; }
+:where(:not(.bp6-heading)):is(h1, h2, h3, h4, h5, h6).qa-h4 { font-size: 1em; margin-block: 1.33em; }
+:where(:not(.bp6-heading)):is(h1, h2, h3, h4, h5, h6).qa-h5 { font-size: 0.83em; margin-block: 1.67em; }
+:where(:not(.bp6-heading)):is(h1, h2, h3, h4, h5, h6).qa-h6 { font-size: 0.67em; margin-block: 2.33em; }
+
+/* Links in a sentence are underlined: their color alone doesn't tell them from the text around (WCAG 1.4.1).
+   Not buttons, menu items, tags...: Blueprint gives those a class */
+p a:not([class]) {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Contrast (WCAG 1.4.3, 4.5:1) where Blueprint's colors fall just short:
+   muted text on a striped table's grey rows (4.27:1 on the page's background, e.g. Admin → Storage locations), */
+html:not(.bp6-dark) table.bp6-html-table-striped tbody tr:nth-child(odd) .bp6-text-muted {
+  color: #55606f;
+}
+/* and the left part of danger compound tags (MetricTag in components/metrics.jsx): 4.46:1 on the page's
+   background, 4.34:1 in the dark theme */
+html:not(.bp6-dark) .bp6-compound-tag.bp6-minimal.bp6-intent-danger .bp6-compound-tag-left {
+  color: var(--bp-palette-red-1);
+}
+.bp6-dark .bp6-compound-tag.bp6-minimal.bp6-intent-danger .bp6-compound-tag-left {
+  color: var(--bp-palette-red-5);
+}
+
+/* Highlighted code (components/CodeBlock.jsx) */
+.qa-code-keyword { color: var(--qa-code-keyword); }
+.qa-code-string { color: var(--qa-code-string); }
+.qa-code-comment { color: var(--qa-code-comment); font-style: italic; }
+.qa-code-number, .qa-code-constant { color: var(--qa-code-number); }
+.qa-code-function, .qa-code-decorator { color: var(--qa-code-function); }
+.qa-code-key { color: var(--qa-code-key); }
+.qa-code-variable, .qa-code-flag { color: var(--qa-code-variable); }
+.qa-code-punctuation { color: var(--qa-code-comment); }
+
+/* The sidebar's navigation (src/components/SiderNav.jsx): buttons drawn like Blueprint's menu items */
+.qa-nav-button {
+  width: 100%;
+  border: 0;
+  background-color: transparent;
+  /* not `font`: it would reset the menu item's line-height */
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+/* an entry's link, and the caret that shows its pages */
+.qa-nav-row {
+  display: flex;
+  align-items: stretch;
+}
+.qa-nav-row > .bp6-menu-item {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.qa-nav-toggle {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  margin-left: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: inherit;
+  opacity: 0.7;
+  cursor: pointer;
+}
+.qa-nav-toggle:hover,
+.qa-nav-toggle.bp6-active {
+  opacity: 1;
+  background: rgba(128, 128, 128, 0.18);
+}
+.qa-nav-toggle:focus-visible {
+  outline: 2px solid #4c90f0;
+  outline-offset: -2px;
+}
+.qa-nav-toggle .bp6-submenu-icon {
+  margin: 0;
+}
+/* the panels next to the sidebar: they scroll when longer than the window */
+.qa-nav-popover .bp6-popover-content {
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+}
+/* the sidebar's user menu has its own chevron */
+.user-menu-trigger .qa-nav-caret {
+  display: none;
+}
+/* an integration's status, which can link to its job: next to its entry */
+.qa-nav-status {
+  display: flex;
+  align-items: center;
+  margin: 0 4px;
+}
+.qa-nav-inline > .qa-nav-list {
+  padding-left: 16px;
+}

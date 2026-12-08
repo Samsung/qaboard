@@ -1,18 +1,19 @@
 // What people coming from other trackers ask about: where are the runs' ids, and how do I group runs? Two help
 // popovers, next to what they explain: the table's Run column and the experiments' tree.
-import { Button, Classes, Popover } from "@blueprintjs/core";
+import { Button, Classes, PopoverNext } from "@blueprintjs/core";
 
+import { Heading } from "../components/headings";
 import { useSiteConfig } from "../hooks";
 
 const Help = ({ label, title, children, anchor }) => {
   const { docs_root } = useSiteConfig();
-  return <Popover placement="bottom-start" content={<div style={{ padding: 12, maxWidth: 380, fontSize: 13, lineHeight: 1.5 }}>
-    <h5 className={Classes.HEADING} style={{ marginBottom: 6 }}>{title}</h5>
+  return <PopoverNext placement="bottom-start" content={<div style={{ padding: 12, maxWidth: 380, fontSize: 13, lineHeight: 1.5 }}>
+    <Heading look={5} style={{ marginBottom: 6 }}>{title}</Heading>
     {children}
     <a href={`${docs_root ?? '/'}docs/log-from-code#${anchor}`} target="_blank" rel="noopener noreferrer">Learn more</a>
   </div>}>
     <Button size="small" variant="minimal" icon="help" className={Classes.TEXT_MUTED} aria-label={label} style={{ minHeight: 18, minWidth: 18, padding: 1 }}/>
-  </Popover>;
+  </PopoverNext>;
 };
 
 export const RunNamesHelp = () => <Help label="How runs are named" title="Runs are named by what they ran" anchor="identity">

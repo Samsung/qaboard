@@ -2,6 +2,7 @@
 Signing in with the providers of backend/sign_in/: the sign-in page's options, OIDC's redirects, pending users' requests,
 and what users see of their sessions and sign-in methods. The password form posts to /api/v1/user/auth/ (api/auth.py).
 """
+import logging
 from urllib.parse import urlencode
 
 from flask import request, jsonify, redirect, g, session
@@ -9,14 +10,18 @@ from flask import request, jsonify, redirect, g, session
 from backend import app, db_session
 from ..settings import setting
 from ..audit import audit
-from ..sign_in import providers as providers_lib, sessions, identities, oidc, profiles
+from ..sign_in import email_verification, captcha, providers as providers_lib, sessions, identities, oidc, profiles, password_reset
 from ..sign_in.oidc import SignInError
 from ..sign_in.accounts import finish as finish_sign_in, oidc_account, refresh_name
 from ..sign_in.access import request_access, serialize as serialize_request
 from ..access.groups import groups_overage
 from .auth import login_required, session_required, safe_redirect_url, is_login_restricted, is_authorized_user, ldap_lookup, update_user, login_type
 from .tokens import public_url
-from ..first_admin import setup_open
+from ..first_admin import setup_open, MIN_PASSWORD_LENGTH
+from ..public_ids import resolves
+from ..models import UserIdentity, UserSession
+
+logger = logging.getLogger(__name__)
 
 
 @app.route('/api/v1/auth/providers', methods=['GET'])
@@ -29,11 +34,26 @@ def sign_in_providers():
     "providers": [p.public(next_url) for p in options],
     "password_form": any(p.kind == 'password' for p in options),
     "local_signup": setting('auth.local_signup'),
+    # the sign-up form: whether it asks for an email to confirm, its captcha {provider, site_key, script}, the passwords' length
+    "signup": {"verify_email": email_verification.required(), "captcha": captcha.public(), "min_password_length": MIN_PASSWORD_LENGTH} if setting('auth.local_signup') else None,
     # a new server: the first account is the admin's, on the setup page
     "setup_required": setup_open(),
+    # "Forgot your password?": "email" (backend/sign_in/password_reset.py), "admin" (local accounts, no reset by email), null
+    "password_reset": password_reset_offer(options),
+    "min_password_length": MIN_PASSWORD_LENGTH,
     # go straight to the only single sign-on
     "auto_redirect": bool(setting('auth.sso_auto_redirect') and setting('auth.require_sign_in') and len(redirects) == 1 and request.args.get('local') not in ('1', 'true')),
   })
+
+
+def password_reset_offer(options):
+  """What the password form says to people who forgot their password"""
+  if not any(p.kind == 'password' for p in options):
+    return None
+  if password_reset.offered():
+    return "email"
+  # with LDAP, people's passwords are the directory's
+  return "admin" if any(p.type == 'local' for p in options) else None
 
 
 def callback_url(provider):
@@ -64,7 +84,7 @@ def oidc_start(provider_id):
   except SignInError as e:
     event = audit('auth.login_failed', 'provider', provider_id, provider_id, meta={"provider": provider_id, "reason": e.code, "detail": e.detail})
     db_session.commit()
-    print(f"[sign-in] {provider_id}: {e.code}: {e.detail}")
+    logger.info("Sign-in with %s failed: %s: %s", provider_id, e.code, e.detail)
     return to_login_page(e.code, event.id, provider_id)
 
 
@@ -88,11 +108,14 @@ def oidc_callback(provider_id=None):
     user, email = oidc_account(provider, claims, linking_user=linking_user)
     if user.status == 'disabled':
       raise SignInError('user_disabled', f"{user.user_name} is disabled")
+    if linking_user is None and identities.is_unlinked(user, provider.id):
+      raise SignInError('unlinked', f"{user.user_name} unlinked {provider.name} from their account")
     groups = claims.get(provider.claim('groups'))
     # their title, department, organization and picture, at each sign-in
     profiles.from_oidc(user, provider, claims, access_token=access_token, document=oidc.metadata(provider))
     if linking_user is not None:
       identities.record(user, provider.id, claims['sub'], email=email, claims=claims, refresh_token=refresh_token)
+      identities.set_unlinked(user, provider.id, False)
       audit('identity.link', 'user', user.id, user.user_name, meta={"provider": provider.id})
       db_session.commit()
       return redirect(safe_redirect_url(saved.get('next')))
@@ -104,12 +127,12 @@ def oidc_callback(provider_id=None):
         if info:
           update_user(user, {**info, "login_type": user.login_type or "LDAP"})
       except Exception as e:
-        print(f"[sign-in] WARNING: could not look up {user.user_name} in LDAP: {type(e).__name__}")
+        logger.warning("Could not look up %s in LDAP: %s", user.user_name, type(e).__name__)
     if is_login_restricted and not is_authorized_user({"user_name": user.user_name, "email": user.email, "data": user.data}):
       raise SignInError('not_allowed', f"{user.user_name} isn't allowed by the login rules of QABOARD_LOGIN_RESTRICTED_YAML")
     overage = groups_overage(claims)
     if overage:
-      print(f"[sign-in] WARNING: {provider.id} sent no groups for {user.user_name}: they're in too many groups (Entra ID's overage). Send only the application's groups.")
+      logger.warning("%s sent no groups for %s: they're in too many groups (Entra ID's overage). Send only the application's groups.", provider.id, user.user_name)
     finish_sign_in(user, provider.id, subject=claims['sub'], email=email, claims=claims, refresh_token=refresh_token,
                    **({"idp_groups": groups} if isinstance(groups, list) else {}), **({"groups_overage": True} if overage else {}))
     if user.status == 'pending':
@@ -121,7 +144,7 @@ def oidc_callback(provider_id=None):
     db_session.rollback()
     event = audit('auth.login_failed', 'provider', provider_id, provider_id, meta={"provider": provider_id, "reason": e.code, "detail": e.detail})
     db_session.commit()
-    print(f"[sign-in] {provider_id}: {e.code}: {e.detail}")
+    logger.info("Sign-in with %s failed: %s: %s", provider_id, e.code, e.detail)
     if saved and saved.get('link'):
       return redirect(f"/settings/sign-in?{urlencode({'error': e.code, 'ref': event.id, 'provider': provider_id})}")
     return to_login_page(e.code, event.id, provider_id)
@@ -140,8 +163,8 @@ def my_access_request():
   message = body.get('message')
   if not isinstance(message, str) or not message.strip():
     return jsonify({"error": "Say why you need access, e.g. your team and your projects."}), 400
+  # audited there: the admins are told
   request_row = request_access(user, message.strip())
-  audit('access_request.update', 'user', user.id, user.user_name, user=user)
   db_session.commit()
   return jsonify(serialize_request(request_row))
 
@@ -168,9 +191,10 @@ def revoke_my_other_sessions():
   return jsonify({"revoked": count})
 
 
-@app.route('/api/v1/user/sessions/<int:session_id>', methods=['DELETE'])
-@app.route('/api/v1/user/sessions/<int:session_id>/', methods=['DELETE'])
+@app.route('/api/v1/user/sessions/<ref:session_id>', methods=['DELETE'])
+@app.route('/api/v1/user/sessions/<ref:session_id>/', methods=['DELETE'])
 @session_required
+@resolves(UserSession, 'session_id')
 def revoke_my_session(session_id):
   from ..models import UserSession
   from ..tokens import utcnow
@@ -197,9 +221,10 @@ def my_identities():
   return jsonify({"identities": [identities.serialize(r, by_id) for r in rows], "linkable": linkable})
 
 
-@app.route('/api/v1/user/identities/<int:identity_id>', methods=['DELETE'])
-@app.route('/api/v1/user/identities/<int:identity_id>/', methods=['DELETE'])
+@app.route('/api/v1/user/identities/<ref:identity_id>', methods=['DELETE'])
+@app.route('/api/v1/user/identities/<ref:identity_id>/', methods=['DELETE'])
 @session_required
+@resolves(UserIdentity, 'identity_id')
 def unlink_my_identity(identity_id):
   from ..models import UserIdentity
   user = g.actor.user
@@ -210,6 +235,10 @@ def unlink_my_identity(identity_id):
   if len(rows) == 1:
     return jsonify({"error": "It's your only way to sign in: add another one first."}), 400
   db_session.delete(row)
-  audit('identity.unlink', 'user', user.id, user.user_name, meta={"provider": row.provider_id})
+  # else the account is still found without it: a local password, an LDAP bind, SAML's user name, OIDC's match_users
+  identities.set_unlinked(user, row.provider_id, True)
+  current = g.get('session_row')
+  signed_out = sessions.revoke_provider(user.id, row.provider_id, except_id=current.id if current is not None else None)
+  audit('identity.unlink', 'user', user.id, user.user_name, meta={"provider": row.provider_id, "sessions_revoked": signed_out})
   db_session.commit()
   return jsonify({"status": "OK"})

@@ -7,7 +7,6 @@ import {
   Classes,
   Intent,
   Tag,
-  Callout,
   FormGroup,
   ControlGroup,
   InputGroup,
@@ -23,6 +22,7 @@ import { Link } from "../router"
 import { copyWithToast } from "../utils/clipboard"
 import { useSiteConfig } from "../hooks";
 import { reportUrl } from "../errors";
+import { Callout } from "../components/headings";
 
 
 // By default we export the files of the first visualization
@@ -126,7 +126,7 @@ const LegacyExportPlugin = props => {
       labelInfo="(glob pattern)"
       helperText={<div>
         {path_has_invalid_globs && path.startsWith('/') && <><Tag minimal intent="warning">File patterns must be relative.</Tag><br/></>}
-        {path_has_invalid_globs && !path.startsWith('/') && <><Tag minimal intent="warning"><code>**</code> must be entire path components: <code>/**/</code>.</Tag><br/></>}
+        {path_has_invalid_globs && !path.startsWith('/') && <><Tag minimal intent="warning"><code>**</code> must be entire path components: <code>{'/**/'}</code>.</Tag><br/></>}
         Files will be exported as
           {edit_export_dir ? <SegmentedControl
             style={{

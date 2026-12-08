@@ -3,6 +3,7 @@
 // Hovering the same tile again, or zooming on it, doesn't ask again. The first request can be slow, e.g. the server
 // decodes the image: we ask for the tile under the pointer as soon as it enters the image, and while one request for the
 // pixel under the pointer is in flight, only the latest of the next ones is sent.
+import { displayKeepsChanges } from './pixels';
 import { imageKey } from './sources';
 
 export const TILE = 64;
@@ -41,6 +42,8 @@ export class PixelTiles {
     this.latest = new Map();
     // image key => what the values are, e.g. "I;16"
     this.modes = new Map();
+    // image key => { channels, keepsChanges }: see displayKeepsChanges
+    this.infos = new Map();
     this.listeners = new Set();
     this.version = 0;
   }
@@ -64,6 +67,7 @@ export class PixelTiles {
     for (const tile of this.tiles.values()) tile.abort?.abort();
     this.tiles.clear();
     this.latest.clear();
+    this.infos.clear();
   }
 
   key(image, tx, ty) {
@@ -92,6 +96,13 @@ export class PixelTiles {
   // What the values are, e.g. "I;16", once a tile was read
   mode(image) {
     return this.modes.get(imageKey(image)) ?? null;
+  }
+
+  // What we know of the image's values once a tile was read: { mode, channels, keepsChanges } (whether the display
+  // shows every change of them, null if we don't know), or null before
+  info(image) {
+    const info = this.infos.get(imageKey(image));
+    return info ? { mode: this.mode(image), ...info } : null;
   }
 
   // Why the values can't be read, if they can't
@@ -161,6 +172,7 @@ export class PixelTiles {
         if (this.tiles.get(key) !== tile) return;
         Object.assign(tile, normalizePixels(result), { status: 'ready', abort: null, mode: result?.mode ?? null });
         if (result?.mode) this.modes.set(imageKey(image), result.mode);
+        this.infos.set(imageKey(image), { channels: tile.channels, keepsChanges: displayKeepsChanges({ mode: result?.mode, data: tile.data }) });
         this.notify();
       }, error => {
         if (this.tiles.get(key) !== tile) return;

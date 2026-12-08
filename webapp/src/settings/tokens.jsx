@@ -7,6 +7,7 @@ import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { Time, ScopeTags, formatDate } from "./format";
 import { expires_soon, days_until } from "./api";
+import { ref } from '../publicIds';
 
 
 export const legacy_tooltip = "Made before tokens had scopes and expiry dates: it can do everything you can, and never expires. Replace it with a token that can only do what's needed.";
@@ -105,10 +106,12 @@ export const TokensTable = ({ tokens, onRevoke, kind = 'personal', show_user = f
               <strong>{is_cli ? device_name(token) : token.name}</strong>
               <div className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>
                 {is_cli && client_name(token) ? <>{client_name(token)} · </> : null}
+                {/* an app the user allowed: revoking its token revokes the app (Settings → Connected apps) */}
+                {token.kind === 'oauth' && <>Connected app · </>}
                 {token.prefix && <code>{token.prefix}…</code>}
               </div>
             </td>
-            {show_user && <td>{token.user ? <Link to={`/admin/users/${token.user.id}`}>{token.user.user_name}</Link> : '—'}</td>}
+            {show_user && <td>{token.user ? <Link to={`/admin/users/${ref(token.user)}`}>{token.user.user_name}</Link> : '—'}</td>}
             {!is_cli && <td>{token.kind === 'legacy' ? <span className={Classes.TEXT_MUTED}>all</span> : <ScopeTags scopes={token.scopes}/>}</td>}
             {!is_cli && <td style={{ maxWidth: 240 }}><Projects projects={token.projects}/></td>}
             <td><Time iso={token.created_at}/></td>

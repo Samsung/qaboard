@@ -7,8 +7,7 @@ import sys
 import json
 from pathlib import Path
 
-import click
-
+from qaboard import ui
 from qaboard.site_config import site_config, site_entry_points
 
 
@@ -35,12 +34,12 @@ def ensure_cli_backward_compatibility():
     def renamed_deprecated(arg):
         for before, after in renamings:
             if arg == before:
-                click.secho(f'[DEPRECATION WARNING]: "{before}" was replaced by "{after}" and will be removed in a future release.', fg='yellow')
+                ui.warning(f"{before} is deprecated, and will be removed in a future release.", hint=after.removeprefix('REMOVED: ') if after.startswith('REMOVED') else f"Use {after}")
                 return after
         return arg
     sys.argv = [renamed_deprecated(arg) for arg in sys.argv]
     if '--lsf-sequential' in sys.argv:
-        click.secho('[DEPRECATION WARNING]: "--lsf-sequential" was replaced with "--runner local"', fg='yellow', bold=True)
+        ui.warning("--lsf-sequential is deprecated.", hint="Use --runner local")
 
 
 
@@ -93,8 +92,21 @@ def _load_path_mappings():
 
 mappings = _load_path_mappings()
 
-# TODO: ideally parameterizable, but too painful and near-zero chance of name collision
-re_algo_inputs = re.compile(r"\\\\netapp\\vol23_algo\\([^\\]+)[\\_]inputs")
+
+def _load_path_rewrites():
+  """
+  Rewrites of the Windows paths linux_to_windows gives, from site config (QABOARD_PATH_REWRITES, env var or site
+  package): a JSON list of [regex, replacement] pairs (Python's re.sub syntax), the first that matches is applied once.
+  E.g. when a share has a faster or preferred alias for some of its folders.
+  """
+  raw = site_config("QABOARD_PATH_REWRITES", "[]")
+  try:
+    return tuple((re.compile(pattern), replacement) for pattern, replacement in json.loads(raw))
+  except (json.JSONDecodeError, TypeError, ValueError, re.error):
+    ui.warning("QABOARD_PATH_REWRITES is not a JSON list of [regex, replacement] pairs: it's ignored")
+    return ()
+
+rewrites = _load_path_rewrites()
 
 
 def windows_to_linux(path : str) -> str:
@@ -112,11 +124,10 @@ def linux_to_windows(path : str) -> str:
       path = path.replace(path_linux, path_windows)
       break
   path = path.replace('/', '\\')
-  match_algo_inputs = re_algo_inputs.match(path)
-  if match_algo_inputs:
-    # /algo/CIS/inputs is a symlink to /algo/CIS_inputs, we prefer the later
-    # /algo is split into multiple volumes, it is not as transparent on windows as on linux
-    path = rf"\\netapp\vol24_algo\{match_algo_inputs.group(1)}_inputs{path[match_algo_inputs.end():]}"
+  for pattern, replacement in rewrites:
+    if pattern.search(path):
+      path = pattern.sub(replacement, path, count=1)
+      break
   return path
 
 
@@ -146,6 +157,6 @@ def fix_linux_permissions(path: Path):
         hook(path)
         return
   except Exception as e:
-    click.secho(f'WARNING: fix_permissions hook failed: {e}', err=True)
+    ui.warning(f"The site's fix_permissions hook failed: {e}")
     return
-  click.secho("... No fix_permissions hook installed, skipping", err=True, fg='yellow')
+  ui.echo("No fix_permissions hook installed: permissions are left as they are.", fg='yellow')

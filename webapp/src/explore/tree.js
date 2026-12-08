@@ -12,11 +12,12 @@ export const time = date => date ? new Date(/(Z|[+-]\d\d:?\d\d)$/.test(date) ? d
 export const quiet_tooltip = `Only the CI ran them in the last ${quiet_after_days} days: nobody started batches from the web app or their terminal. `
   + "Pin a project to keep it in view.";
 
-// Projects that lists show: those with a qaboard.yaml and commits.
-// Not those imported from older tools (backend/backend/scripts/migrate_legacy_commits.py)
+// Projects that lists show: those with commits, with or without a qaboard.yaml (runs sent by `qa upload` or
+// `qaboard.start_run()` from outside a project create theirs, see qaboard/active_run.py).
+// And those created with New project, before their first results: the server lists them with 0 commits.
+// Not those imported from older tools (`data.legacy`, set by a one-off migration script)
 export const is_listed = details => !details.data?.legacy
-  && details.data?.qatools_config?.project?.name !== undefined
-  && details.latest_commit_datetime !== undefined && details.latest_commit_datetime !== null;
+  && ((details.latest_commit_datetime !== undefined && details.latest_commit_datetime !== null) || details.total_commits === 0);
 
 // What happened last: people's batches first, else any run, else the latest commit
 export const last_activity = details => {
@@ -110,23 +111,23 @@ export function build_tree(projects, { favorites = {}, now = Date.now() } = {}) 
 // How many projects are in those nodes, them included
 export const count_projects = nodes => nodes.reduce((n, node) => n + node.nb_projects + (node.project ? 1 : 0), 0);
 
+// A project alone, without what's below it, named by its full path: in filtered lists and Featured
+export const flat_node = (id, project, { favorites = {}, now = Date.now() } = {}) => {
+  const pinned = !!favorites[id];
+  return {
+    id, name: id, project, pinned, has_pinned: pinned, children: [], quiet_children: [], nb_projects: 0,
+    activity: project.activity ?? null, last_activity: last_activity(project), quiet: is_quiet(project, { pinned, now }),
+  };
+};
+
 // With a filter: the matching projects, flat, quiet ones included
 export function filter_projects(projects, query, { favorites = {}, now = Date.now() } = {}) {
   const matcher = match_query(query);
   return Object.entries(projects)
     .filter(([id]) => matcher(id))
-    .map(([id, project]) => {
-      const pinned = !!favorites[id];
-      return {
-        id, name: id, project, pinned, has_pinned: pinned, children: [], quiet_children: [], nb_projects: 0,
-        activity: project.activity ?? null, last_activity: last_activity(project), quiet: is_quiet(project, { pinned, now }),
-      };
-    })
+    .map(([id, project]) => flat_node(id, project, { favorites, now }))
     .sort(by_relevance);
 }
-
-// The subprojects of a project, everywhere below it
-export const subprojects_of = (projects, project) => Object.keys(projects ?? {}).filter(id => id.startsWith(`${project}/`));
 
 // "group/repo/sub" => [{name: "group", path: "group", is_project}, ...], for breadcrumbs
 export const path_segments = (project, projects = {}) => {

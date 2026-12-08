@@ -2,8 +2,10 @@
 Tests for backend/shell_utils.py and the `login_required` decorator in backend/api/auth.py
 """
 import ast
+import contextlib
 import sys
 import json
+import socket
 import types
 import subprocess
 import importlib.util
@@ -142,6 +144,18 @@ def test_login_required_checks_project_permissions(auth, dummy_app, monkeypatch)
   handler.assert_not_called()
   with dummy_app.test_request_context("/api/v1/commit/abc/batch?project=public", method="POST"):
     assert auth.login_required(handler)() == "OK"
+
+
+def test_login_required_read_tokens_on_posts_that_only_read(auth, dummy_app, monkeypatch):
+  # e.g. "where do these images differ": a POST with a JSON body that changes nothing
+  monkeypatch.setattr(auth, "get_current_user", lambda to_jsonify: {"is_authenticated": True, "user_name": "arthurf"})
+  monkeypatch.setattr(auth, "is_login_restricted", False)
+  token = SimpleNamespace(user=SimpleNamespace(id=1), token=SimpleNamespace(), has_scope=lambda scope: scope == "read", allows_project=lambda project: True)
+  with dummy_app.test_request_context("/api/v1/output/image/diff", method="POST"):
+    g.actor = token
+    response, status = auth.login_required(lambda: "OK")()
+    assert status == 403 and response.get_json()["required"] == "act"
+    assert auth.login_required(auth.reads_only(lambda: "OK"))() == "OK"
 
 
 @pytest.mark.parametrize("value, expected", [
@@ -290,7 +304,7 @@ def test_batch_changes_without_login_restrictions(batch_api, restricted, dummy_a
 @pytest.fixture
 def commit_webhooks(restricted, monkeypatch):
   """Loads the real backend/api/webhooks.py, with the real auth checks"""
-  monkeypatch.setitem(sys.modules, "backend.models.Project", types.SimpleNamespace(update_project=MagicMock()))
+  monkeypatch.setitem(sys.modules, "backend.models.Project", types.SimpleNamespace(update_project=MagicMock(), protected_ref_commits_cache=contextlib.nullcontext))
   path = Path(__file__).parent.parent / "backend" / "api" / "webhooks.py"
   spec = importlib.util.spec_from_file_location("backend.api._webhooks_auth_under_test", path)
   module = importlib.util.module_from_spec(spec)
@@ -364,6 +378,8 @@ def signup(auth, dummy_app, monkeypatch):
   monkeypatch.setattr(auth, "User", MagicMock())
   monkeypatch.setattr(auth, "db_session", MagicMock())
   auth.User.query.filter.return_value.first.return_value = None
+  # unconfirmed accounts are released in SQL (integration_tests/test_signup_verification.py)
+  monkeypatch.setattr(auth.email_verification, "release_stale", lambda *args: False)
   def post(form=SIGNUP_FORM):
     with dummy_app.test_request_context("/api/v1/user/signup/", method="POST", data=form):
       return auth.signup()
@@ -390,12 +406,14 @@ def test_signup_existing_user_name(auth, signup, monkeypatch, capsys):
                   "[SQL: INSERT INTO users ...] [parameters: {'email': 'new@example.com', 'password': 'scrypt:32768:8:1$abc'}]"), 409),
   (Exception("connection to server failed, form: user_name=newuser&password=hunter2-secret"), 500),
 ])
-def test_signup_errors_dont_leak_secrets(auth, signup, monkeypatch, capsys, error, expected_status):
+def test_signup_errors_dont_leak_secrets(auth, signup, monkeypatch, capsys, caplog, error, expected_status):
   monkeypatch.setattr(auth, "create_user", MagicMock(side_effect=error))
   response, status = signup()
   assert status == expected_status
   assert_no_secrets(response.get_data(as_text=True))
   assert_no_secrets(capsys.readouterr().out)
+  assert "Could not create the user" in caplog.text
+  assert_no_secrets(caplog.text)
   auth.db_session.rollback.assert_called_once()
 
 
@@ -408,7 +426,7 @@ def test_signup_requires_user_name_and_password(auth, signup, monkeypatch, form)
 
 
 def test_signup_creates_users(auth, signup, monkeypatch):
-  user = MagicMock(id=1, email="new@example.com", user_name="newuser", full_name=None, login_type="LOCAL")
+  user = MagicMock(id=1, public_id="abcdefghijklmnop", email="new@example.com", user_name="newuser", full_name=None, login_type="LOCAL", status="active")
   monkeypatch.setattr(auth, "create_user", MagicMock(return_value=user))
   response = signup()
   assert response.get_json()["user_name"] == "newuser"
@@ -436,6 +454,28 @@ def test_unauthorized_login_error_has_no_user_info(auth, dummy_app, monkeypatch)
   assert info["error"] == auth.not_authorized_error
 
 
+def test_sign_in_upgrades_old_password_hashes(auth, dummy_app, monkeypatch):
+  """Hashes of older werkzeug defaults keep working, and become werkzeug's current default at the next sign-in"""
+  from werkzeug.security import generate_password_hash, check_password_hash
+  monkeypatch.setattr(auth, "is_login_restricted", False)
+  old_hash = generate_password_hash("correct horse", method="pbkdf2:sha256:150000")
+  user = SimpleNamespace(user_name="arthurf", kind="human", password=old_hash, id=1, full_name=None, email=None, data={})
+  monkeypatch.setattr(auth, "User", MagicMock())
+  auth.User.query.filter_by.return_value.one_or_none.return_value = user
+  with dummy_app.test_request_context("/api/v1/user/auth/", method="POST"):
+    # a wrong password changes nothing
+    assert not auth.auth_local("arthurf", "wrong")["login_success"]
+    assert user.password == old_hash
+    assert auth.auth_local("arthurf", "correct horse")["login_success"]
+    new_hash = user.password
+    assert new_hash != old_hash and new_hash.startswith("scrypt:")
+    assert new_hash.split("$")[0] == generate_password_hash("x").split("$")[0]
+    assert check_password_hash(new_hash, "correct horse")
+    # current hashes stay as they are
+    assert auth.auth_local("arthurf", "correct horse")["login_success"]
+    assert user.password == new_hash
+
+
 # ==========================================
 # Endpoints that change things need a logged-in user
 # ==========================================
@@ -444,10 +484,17 @@ def test_unauthorized_login_error_has_no_user_info(auth, dummy_app, monkeypatch)
 UNAUTHENTICATED_ENDPOINTS = {
   # login, signup... or checks the login itself
   ("auth.py", "signup"), ("auth.py", "auth_post"), ("auth.py", "logout"), ("auth.py", "saml_auth"),
+  # sign-ups confirm their email: the signed link is the credential; asking for it again needs the password
+  ("auth.py", "verify_email"), ("auth.py", "resend_verification_email"),
+  # "Forgot your password?": asking answers the same for every account and emails only the account's owner; the
+  # signed link is the credential to check it and set the password (backend/sign_in/password_reset.py)
+  ("auth.py", "request_password_reset"), ("auth.py", "check_password_reset"), ("auth.py", "reset_password"),
   # the device flow of `qa auth login`: the CLI isn't logged-in yet, approving it needs a session (session_required)
   ("tokens.py", "device_code"), ("tokens.py", "device_token"),
   # CI jobs exchange their OIDC ID token for a token: the ID token is the credential, checked by backend/ci_trust.py
   ("ci_trust.py", "token_exchange"),
+  # apps get or revoke tokens for the users who allowed them (backend/oauth.py): they authenticate with their secret
+  ("oauth.py", "oauth_token"), ("oauth.py", "oauth_revoke"),
   # users waiting for an admin say why they need access: it checks their pending session itself
   ("sign_in.py", "my_access_request"),
   # the CLI sends results, checked by ingest_access: anonymous unless ingest.auth is "token" (see "Known issues" in SECURITY.md)
@@ -457,6 +504,34 @@ UNAUTHENTICATED_ENDPOINTS = {
   ("outputs.py", "report_output_progress"),
   # scripts add metrics to runs (run.log_metrics() in the SDK): a token with the ingest scope is always required (ingest_access(require_token=True))
   ("outputs.py", "add_output_metrics"),
+  # runs without a storage shared with the server send their files (backend/uploads.py): a token that can send results
+  # to the project is always required (ingest_access(require_token=True)), only for runs that are running
+  ("outputs.py", "upload_output_file"),
+  # a preview of a run's input: a token that can send results to the project, always (ingest_access(require_token=True))
+  ("inputs.py", "put_input_preview"),
+  # and ask where to send the big ones when their project connected a bucket (backend/buckets.py): the same token,
+  # always (ingest_access(require_token=True)), only for runs that are running
+  ("outputs.py", "plan_upload"),
+  # agents ask for the batches to run and report on them: only with an agent's token (api/agents.py agent_token),
+  # which does nothing else (actor.AGENT_ENDPOINTS)
+  ("agents.py", "agent_claim"), ("agents.py", "agent_report"),
+  # and their files sent in parts: more URLs, completing, dropping them. The same token and checks, and the upload
+  # must be one the plan made for that run, file and size (buckets.parts_token)
+  ("outputs.py", "plan_upload_parts"), ("outputs.py", "complete_upload_parts"), ("outputs.py", "abort_upload_parts"),
+  # run.log_artifact() lists a run's files again (derived data): any signed-in user who can read the project, checked
+  # in the endpoint, with a token of any scope; batch tokens only for their batch's runs (output_batch_token_limits)
+  ("outputs.py", "refresh_output_manifest"),
+  # `qa save-artifacts` without a shared storage sends a commit's artifacts (api/commit_artifacts.py): the same token,
+  # always, into a folder the server chooses for a commit it already knows
+  ("commit_artifacts.py", "upload_commit_artifact"),
+  # and ask where to send them when the project connected a bucket for artifacts: the same token and checks (check_sender)
+  ("commit_artifacts.py", "plan_commit_artifacts"),
+  # the driver pod of a batch QA-Board started, without a shared storage, sends its log (qa send-batch-log): only with
+  # that batch's own token (ingest_access(require_token=True)), into the folder the server chose when it started it
+  ("batch.py", "append_submission_log"),
+  # nginx asks it before it receives a file (snippets/qaboard-uploads-auth.conf): it only says whether the request has
+  # a token that can send results. The endpoints above check the project
+  ("outputs.py", "authorize_upload"),
   # the web app and the CLI send usage events (backend/usage.py): the CLI's are unverified without a token, dropped
   # when ingest.auth is "token", like results. Anonymous events have no user, they're counted and never resolved.
   ("usage.py", "usage_events"),
@@ -655,6 +730,32 @@ def test_repos_replace_broken_clones(local_repos, tmp_path):
   assert (clones / "org" / "broken" / "nested" / ".git").exists()
 
 
+class LocalHostWithToken(LocalHost):
+  def git_env(self):
+    return {"QABOARD_GIT_PASSWORD": "token"}
+
+
+@pytest.mark.parametrize("url, expected", [
+  ("https://oauth2:old-token@gitlab.example.com:8443/org/repo.git", "https://gitlab.example.com:8443/org/repo.git"),
+  ("http://user:pass@[::1]/org/repo", "http://[::1]/org/repo"),
+  ("https://gitlab.example.com/org/repo", "https://gitlab.example.com/org/repo"),
+  ("git@gitlab.example.com:org/repo.git", "git@gitlab.example.com:org/repo.git"),
+])
+def test_old_clones_lose_the_token_in_their_url(git_utils, local_repos, tmp_path, url, expected):
+  """Clones made before tokens moved to git_env() had them in .git/config"""
+  clone = tmp_path / "git" / "org" / "repo"
+  local_repos.get("org/repo")
+  git("remote", "set-url", "origin", url, cwd=clone)
+  # hosts without a token keep the URL: it may be how they authenticate
+  local_repos.get("org/repo")
+  assert git("remote", "get-url", "origin", cwd=clone).strip() == url
+  repos = git_utils.Repos(LocalHostWithToken(tmp_path / "remote"), tmp_path / "git")
+  repos.get("org/repo")
+  assert git("remote", "get-url", "origin", cwd=clone).strip() == expected
+  if expected != url:
+    assert "token" not in (clone / ".git" / "config").read_text() and "pass" not in (clone / ".git" / "config").read_text()
+
+
 def test_failed_clones_leave_nothing_behind(local_repos, tmp_path):
   with pytest.raises(RuntimeError):
     local_repos.get("org/does-not-exist")
@@ -844,7 +945,7 @@ def test_api_tokens_and_cookies_stay_on_their_host(servers):
 @pytest.fixture
 def webhooks(monkeypatch):
   """Loads the real backend/api/webhooks.py"""
-  monkeypatch.setitem(sys.modules, "backend.models.Project", types.SimpleNamespace(update_project=MagicMock()))
+  monkeypatch.setitem(sys.modules, "backend.models.Project", types.SimpleNamespace(update_project=MagicMock(), protected_ref_commits_cache=contextlib.nullcontext))
   path = Path(__file__).parent.parent / "backend" / "api" / "webhooks.py"
   spec = importlib.util.spec_from_file_location("backend.api._webhooks_under_test", path)
   module = importlib.util.module_from_spec(spec)
@@ -1108,6 +1209,15 @@ def test_gitlab_proxy_checks_redirects(integrations, dummy_app, monkeypatch):
   assert all(c.kwargs["allow_redirects"] is False for c in get.call_args_list)
 
 
+def test_gitlab_proxy_unreachable_host(integrations, dummy_app, monkeypatch):
+  # e.g. gravatar from an air-gapped server: a 502, not an error with a traceback
+  import requests
+  monkeypatch.setattr(integrations.requests, "get", MagicMock(side_effect=requests.ConnectionError("refused")))
+  with dummy_app.test_request_context("/api/v1/gitlab/proxy", query_string={"url": "https://gitlab.example.com/avatar/1.png"}):
+    response, status = integrations.proxy_gitlab()
+  assert status == 502
+
+
 def test_gitlab_proxy_response(integrations, dummy_app, monkeypatch):
   headers = {"Content-Type": "image/svg+xml", "Set-Cookie": "_gitlab_session=secret", "Content-Encoding": "gzip", "ETag": "abc"}
   monkeypatch.setattr(integrations.requests, "get", MagicMock(return_value=fake_response(200, headers)))
@@ -1123,6 +1233,43 @@ def test_gitlab_proxy_response(integrations, dummy_app, monkeypatch):
   assert "Content-Encoding" not in response.headers
   assert "sandbox" in response.headers["Content-Security-Policy"]
   assert response.headers["X-Content-Type-Options"] == "nosniff"
+
+
+@pytest.mark.parametrize("status_code, content_type", [
+  (200, "application/json"), (200, "text/html; charset=utf-8"), (200, "text/plain"), (200, None),
+  (200, "application/octet-stream"), (404, "text/html"), (403, "application/json"),
+])
+def test_git_proxy_only_answers_images(integrations, dummy_app, monkeypatch, status_code, content_type):
+  """With the session of our GitLab account, other answers (its pages, its API) would show what our account can read"""
+  headers = {"Content-Type": content_type} if content_type else {"ETag": "abc"}
+  r = fake_response(status_code, headers, content=b'{"value": "secret"}')
+  monkeypatch.setattr(integrations.requests, "get", MagicMock(return_value=r))
+  monkeypatch.setitem(integrations.gitlab_cookies, "gitlab.example.com", "session-cookie")
+  with dummy_app.test_request_context("/api/v1/git/proxy", query_string={"url": "https://gitlab.example.com/api/v4/projects/1/variables"}):
+    response, status = integrations.proxy_gitlab()
+  assert status == 415
+  assert b"secret" not in response.get_data()
+
+
+@pytest.mark.parametrize("status_code, content_type", [(200, "image/png"), (200, "IMAGE/SVG+XML; charset=utf-8"), (404, "image/png"), (304, None)])
+def test_git_proxy_answers_images(integrations, dummy_app, monkeypatch, status_code, content_type):
+  headers = {"Content-Type": content_type} if content_type else {"ETag": "abc"}
+  monkeypatch.setattr(integrations.requests, "get", MagicMock(return_value=fake_response(status_code, headers)))
+  with dummy_app.test_request_context("/api/v1/git/proxy", query_string={"url": "https://gitlab.example.com/avatar.png"}):
+    response = integrations.proxy_gitlab()
+  assert response.status_code == status_code
+
+
+def test_git_proxy_unreachable_host(integrations, dummy_app, monkeypatch, caplog):
+  # e.g. behind a proxy that blocks gravatar.com: a 502 and one line, no traceback
+  monkeypatch.setattr(integrations.requests, "get", MagicMock(side_effect=integrations.requests.ConnectionError("refused, url: /avatar/abc?s=40&token=secret")))
+  with dummy_app.test_request_context("/api/v1/git/proxy", query_string={"url": "https://secure.gravatar.com/avatar/abc?s=40&token=secret"}):
+    response, status = integrations.proxy_gitlab()
+  assert status == 502
+  assert "secure.gravatar.com" in response.get_json()["error"]
+  [record] = [r for r in caplog.records if r.name == integrations.logger.name]
+  assert record.levelname == "WARNING" and record.exc_info is None
+  assert record.getMessage() == "Could not proxy https://secure.gravatar.com/avatar/abc: ConnectionError"
 
 
 def test_git_proxy_allows_all_git_hosts(monkeypatch, tmp_path):
@@ -1226,9 +1373,19 @@ def webhook_proxy(monkeypatch, tmp_path):
   monkeypatch.setattr(integrations, "CiCommit", CiCommit)
   session = MagicMock()
   session.send.return_value = fake_response(200, {"Content-Type": "application/json"}, b'{"status": "pending"}')
-  monkeypatch.setattr(integrations, "Session", lambda: session)
+  monkeypatch.setattr(integrations.outbound, "session", lambda checks: session)
+  # where hosts resolve (backend/outbound.py): the integrations' hosts are on the internet, unless a test says otherwise
+  integrations.addresses = {}
+  def resolve(host, port=None):
+    return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (a, port or 0)) for a in integrations.addresses.get(host, ["93.184.215.14"])]
+  monkeypatch.setattr(integrations.outbound, "resolve", resolve)
   integrations.sent = session.send
-  return integrations
+  # requests per person and minute, counted in this process (backend/limits.py)
+  from backend import hybrid_cache
+  monkeypatch.setattr(hybrid_cache, "redis_available", lambda: False)
+  integrations.limits.reset()
+  yield integrations
+  integrations.limits.reset()
 
 
 def proxy(integrations, dummy_app, body, project="group/repo", commit=None):
@@ -1236,6 +1393,26 @@ def proxy(integrations, dummy_app, body, project="group/repo", commit=None):
   with dummy_app.test_request_context("/api/v1/webhook/proxy/", method="POST", json=body, query_string=query):
     result = integrations.proxy_webook()
   return result if isinstance(result, tuple) else (result, result.status_code)
+
+
+@pytest.mark.parametrize("env, expected", [
+  ({}, False),  # the default: internal hosts often have certificates the server doesn't trust
+  ({"QABOARD_PROXY_VERIFY_TLS": "false"}, False),
+  ({"QABOARD_PROXY_VERIFY_TLS": "1"}, True),
+  ({"QABOARD_PROXY_VERIFY_TLS": "true", "REQUESTS_CA_BUNDLE": "/etc/ssl/company.pem"}, "/etc/ssl/company.pem"),
+])
+def test_proxies_verify_tls_with_the_setting(webhook_proxy, dummy_app, monkeypatch, env, expected):
+  for name in ("QABOARD_PROXY_VERIFY_TLS", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"):
+    monkeypatch.delenv(name, raising=False)
+  for name, value in env.items():
+    monkeypatch.setenv(name, value)
+  get = MagicMock(return_value=fake_response())
+  monkeypatch.setattr(webhook_proxy.requests, "get", get)
+  with dummy_app.test_request_context("/api/v1/gitlab/proxy", query_string={"url": "https://gitlab.example.com/badge.svg"}):
+    webhook_proxy.proxy_gitlab()
+  assert get.call_args.kwargs["verify"] == expected
+  proxy(webhook_proxy, dummy_app, {"method": "POST", "url": "http://jenkins.example.com/job/x/build"})
+  assert webhook_proxy.sent.call_args.kwargs["verify"] == expected
 
 
 def test_webhook_proxy_hosts(webhook_proxy):
@@ -1277,7 +1454,6 @@ def test_webhook_proxy_calls_the_hosts_of_the_integrations(webhook_proxy, dummy_
   ("https://dash-camera.example.com.attacker.com/", "group/repo"),
   ("https://docs.example.com@attacker.com/", "group/repo"),
   ("file:///etc/passwd", "group/repo"),
-  ("https://docs.example.com/camera", None), # without the project, only the server's hosts
   ("https://docs.example.com/camera", "unknown"),
   ("https://branch.example.com", "group/repo"), # without the commit
 ])
@@ -1285,6 +1461,84 @@ def test_webhook_proxy_refuses_other_hosts(webhook_proxy, dummy_app, url, projec
   response, status = proxy(webhook_proxy, dummy_app, {"method": "POST", "url": url, "json": {}}, project=project)
   assert status == 403
   webhook_proxy.sent.assert_not_called()
+
+
+def test_webhook_proxy_needs_the_project_whose_integrations_it_calls(webhook_proxy, dummy_app):
+  for body in [{"method": "POST", "url": "http://jenkins.example.com/job/x/build"}, {"method": "HEAD", "url": "https://avatars.example.com/a.png"}]:
+    response, status = proxy(webhook_proxy, dummy_app, body, project=None)
+    assert status == 400 and response.get_json()["reason"] == "project_required"
+  webhook_proxy.sent.assert_not_called()
+
+
+def test_webhook_proxy_sends_for_the_projects_developers_and_checks_links_for_its_viewers(webhook_proxy, dummy_app, monkeypatch):
+  asked = []
+  def require_project_access(user_info, project_id, permission='runs.act'):
+    asked.append((project_id, permission))
+    from flask import jsonify
+    return jsonify({"error": "You need the developer role", "reason": "missing_role"}), 403
+  monkeypatch.setattr(webhook_proxy, "require_project_access", require_project_access)
+  url = "https://docs.example.com/camera"
+  # checking a link reads: login_required already checked the caller sees ?project=
+  for body in [{"url": url}, {"method": "HEAD", "url": url}, {"method": "get", "url": url, "params": {"a": 1}}]:
+    assert proxy(webhook_proxy, dummy_app, body)[1] == 200, body
+  assert asked == []
+  # anything else sends a request for the project
+  for body in [{"method": "POST", "url": url}, {"method": "DELETE", "url": url}, {"method": "GET", "url": url, "json": {"a": 1}}, {"method": "HEAD", "url": url, "data": "x"}]:
+    assert proxy(webhook_proxy, dummy_app, body)[1] == 403, body
+  assert asked == [("group/repo", "runs.act")] * 4
+  assert webhook_proxy.sent.call_count == 3
+
+
+def test_webhook_proxy_is_limited_per_person_and_minute(webhook_proxy, dummy_app, monkeypatch):
+  from flask import g
+  monkeypatch.setattr(webhook_proxy.limits, "_minute", lambda now=None: "2027-02-01T12:00")
+  url = "https://docs.example.com/camera"
+  def as_user(user_id, body):
+    with dummy_app.test_request_context("/api/v1/webhook/proxy/", method="POST", json=body, query_string={"project": "group/repo"}):
+      g.user = {"user_id": user_id}
+      result = webhook_proxy.proxy_webook()
+    return result if isinstance(result, tuple) else (result, result.status_code)
+  for _ in range(webhook_proxy.WEBHOOKS_SENT_PER_MINUTE):
+    assert as_user(1, {"method": "POST", "url": url})[1] == 200
+  response, status = as_user(1, {"method": "POST", "url": url})
+  assert status == 429 and response.get_json()["reason"] == "rate_limited" and response.headers["Retry-After"]
+  # links are counted apart, and so is everyone else
+  assert as_user(1, {"method": "HEAD", "url": url})[1] == 200
+  assert as_user(2, {"method": "POST", "url": url})[1] == 200
+  assert webhook_proxy.sent.call_count == webhook_proxy.WEBHOOKS_SENT_PER_MINUTE + 2
+  for _ in range(webhook_proxy.LINK_CHECKS_PER_MINUTE - 1):
+    as_user(1, {"method": "HEAD", "url": url})
+  assert as_user(1, {"method": "HEAD", "url": url})[1] == 429
+
+
+@pytest.mark.parametrize("private_networks", [True, False])
+def test_webhook_proxy_checks_where_hosts_resolve(webhook_proxy, dummy_app, monkeypatch, private_networks):
+  """The integrations' hosts must also resolve to addresses projects' requests reach (backend/outbound.py)"""
+  monkeypatch.setattr(webhook_proxy.outbound, "private_networks_allowed", lambda: private_networks)
+  webhook_proxy.addresses.update({"docs.example.com": ["169.254.169.254"], "bench.internal.example.com": ["10.0.0.5"], "jenkins.example.com": ["10.0.0.6"]})
+  # link-local addresses (cloud metadata services): never
+  assert proxy(webhook_proxy, dummy_app, {"url": "https://docs.example.com/camera"})[1] == 403
+  # private networks: with the setting
+  assert proxy(webhook_proxy, dummy_app, {"url": "http://bench.internal.example.com:8080/api/jobs"})[1] == (200 if private_networks else 403)
+  # the hosts admins configured, wherever they are
+  assert proxy(webhook_proxy, dummy_app, {"url": "http://jenkins.example.com/job/x"})[1] == 200
+  assert webhook_proxy.sent.call_count == (2 if private_networks else 1)
+
+
+def test_webhook_proxy_checks_redirects_targets_addresses(webhook_proxy, dummy_app):
+  webhook_proxy.addresses["branch.example.com"] = ["169.254.169.254"]
+  webhook_proxy.sent.side_effect = [fake_response(302, {"Location": "https://branch.example.com/x"})]
+  response, status = proxy(webhook_proxy, dummy_app, {"url": "https://batch.example.com"}, commit="abc")
+  assert status == 403 and webhook_proxy.sent.call_count == 1
+
+
+def test_webhook_proxy_refusals_at_connection(webhook_proxy, dummy_app):
+  """What the connection refuses (a host that resolved elsewhere when connecting) is a 403 too"""
+  from urllib3.exceptions import MaxRetryError
+  refused = webhook_proxy.outbound.AddressRefused(None, "ci.example.com isn't on the internet")
+  webhook_proxy.sent.side_effect = requests.ConnectionError(MaxRetryError(None, "/", refused))
+  response, status = proxy(webhook_proxy, dummy_app, {"url": "https://docs.example.com/camera"})
+  assert status == 403 and "isn't on the internet" in response.get_json()["error"]
 
 
 def test_webhook_proxy_checks_the_request(webhook_proxy, dummy_app):
@@ -1404,14 +1658,15 @@ def test_readable_file(tmp_path, monkeypatch, dummy_app):
   ("/group/repo/commits", "/group/repo/commits"),
   ("//evil.example/x", "/"),
   ("/\\evil.example", "/"),
+  # browsers drop tabs and newlines: "//evil.example"
+  ("/\t/evil.example", "/"),
+  ("/\n/evil.example", "/"),
   ("https://evil.example/", "/"),
   ("javascript:alert(1)", "/"),
   ("http://qaboard.example/group/repo", "http://qaboard.example/group/repo"),
   ("http://qaboard.example/api/auth/saml20/login/?sso", "/"),
 ])
-def test_safe_redirect_url(auth, dummy_app, monkeypatch, url, expected):
-  import backend.settings
-  monkeypatch.setattr(backend.settings, "_database_values", lambda: {})
+def test_safe_redirect_url(auth, dummy_app, url, expected):
   with dummy_app.test_request_context("/api/auth/saml20/login/?acs", base_url="http://qaboard.example"):
     assert auth.safe_redirect_url(url) == expected
 
@@ -1430,6 +1685,27 @@ def test_user_info_has_the_directory_attributes_only_with_saml(auth, dummy_app, 
     assert "data" not in auth.get_current_user().get_json()
 
 
+def test_responses_say_browsers_must_not_guess_their_type(dummy_app):
+  from flask import make_response
+  from backend.actor import after_request
+  with dummy_app.test_request_context("/api/v1/commits"):
+    assert after_request(make_response("{}")).headers["X-Content-Type-Options"] == "nosniff"
+    # endpoints that set it keep theirs
+    response = make_response("x")
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    assert after_request(response).headers.getlist("X-Content-Type-Options") == ["nosniff"]
+
+
+def test_batch_tokens_only_change_what_batches_send():
+  """The endpoints batch tokens can call to change something (actor.BATCH_TOKEN_ENDPOINTS) exist: a typo would refuse them"""
+  from backend.actor import BATCH_TOKEN_ENDPOINTS
+  api = Path(__file__).parent.parent / "backend" / "api"
+  defined = {node.name for f in api.glob("*.py") for node in ast.parse(f.read_text()).body if isinstance(node, ast.FunctionDef)}
+  assert sorted(BATCH_TOKEN_ENDPOINTS - defined) == []
+  # what `qa save-artifacts` sends isn't for them, nor what users start or delete
+  assert not BATCH_TOKEN_ENDPOINTS & {"upload_commit_artifact", "plan_commit_artifacts", "start_tuning", "redo_batch", "stop_batch", "delete_batch", "request_project_access"}
+
+
 def test_auth_module_defines_each_name_once():
   # a decorator named like a helper silently replaced it once (signed_in): sign-ins weren't audited anymore
   tree = ast.parse((Path(__file__).parent.parent / "backend" / "api" / "auth.py").read_text())
@@ -1440,13 +1716,32 @@ def test_auth_module_defines_each_name_once():
 # Routes that mention projects without calling one of PROJECT_CHECKS, and why
 PROJECT_CHECKS = {
   "is_authorized_user", "require_project_access", "forbidden_project", "ingest_access", "can", "authorize", "may_manage",
-  "get_milestone", "managed_account", "check_read_access", "readable_file", "_video_path", "github_workflow", "gitlab_project", "jenkins_trigger_access",
+  # api/outputs.py: hidden_refusal on the run's project (objects found by their id: 404 for who can't see it)
+  "manifest_output", "readable_output", "hidden_refusal",
+  # who creates projects (backend/projects.py)
+  "check_create",
+  # a project's buckets (api/project_storage.py): project.access for a project's, admins for groups' and everyone's
+  "scope_param",
+  # the CI workflow that runs a project's batches (api/agents.py): project.access on the project or folder
+  "dispatch_owner",
+  # who sends a commit's artifacts (api/commit_artifacts.py): is_authorized_user, then ingest_access with a token
+  "check_sender",
+  "get_milestone", "get_collection", "resolved", "managed_account", "check_read_access", "readable_file", "_video_path", "input_path", "github_workflow", "gitlab_project", "jenkins_trigger_access",
 }
 UNCHECKED_PROJECT_ROUTES = {
+  # the first admin of a new server saves the recommended projects.* settings: no project yet, the setup token checks
+  ("setup.py", "setup_first_admin"),
+  # the image server, for images in projects' buckets: no user, requests signed with its secret
+  # (backend/image_server.py); nginx checked the user on /iiif/ first, and doesn't serve this route
+  ("files.py", "image_server_object"),
   # admins: admin_required
   ("admin.py", "admin_audit"), ("admin_access.py", "admin_grants"), ("admin_access.py", "admin_delete_grant"),
   ("admin_jobs.py", "admin_estimate_job"), ("admin_jobs.py", "admin_jobs_projects"), ("admin_jobs.py", "admin_job_errors"),
   ("admin_jobs.py", "admin_job_errors_csv"), ("usage.py", "admin_usage_projects"),
+  # every storage quota: admins only (is_admin, with the token's admin scope)
+  ("quotas.py", "admin_storage_quotas"),
+  # which projects' uploaded runs a storage location takes: a list admins edit, it reads no project
+  ("admin_storage_locations.py", "admin_add_storage_location"), ("admin_storage_locations.py", "admin_change_storage_location"),
   # storage usage: filters_from limits them to the projects users can read (allowed_projects), and users only
   # delete their own runs. Their deletions' errors are about their own runs.
   ("storage.py", "storage_overview"), ("storage.py", "storage_delete"), ("storage.py", "storage_job_errors"),
@@ -1458,10 +1753,16 @@ UNCHECKED_PROJECT_ROUTES = {
   ("access.py", "request_project_access"),
   # "project" is a word in their answers, not a project they read
   ("auth.py", "get_current_user"), ("sign_in.py", "my_access_request"), ("tokens.py", "new_token"),
+  # whether actions show in projects' history: it reads no project
+  ("audit_log.py", "audit_actions"),
+  # featured_projects() lists only the featured projects the user can read
+  ("api.py", "get_site_config"),
   # users and groups to pick from: it leaves out projects' service accounts, it reads no project
   ("access.py", "directory"),
   # it reads no project: it says which projects the token it mints is restricted to (the service account's)
   ("ci_trust.py", "token_exchange"),
+  # it reads no project: whether a token can send results at all, before nginx receives a file
+  ("outputs.py", "authorize_upload"),
   # login_required checks ?project=, the only project it reads
   ("tuning.py", "check_tuning"), ("integrations.py", "proxy_webook"),
 }

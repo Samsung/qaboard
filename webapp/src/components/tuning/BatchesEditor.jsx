@@ -7,7 +7,6 @@ import {
   Alert,
   Button,
   ButtonGroup,
-  Callout,
   Classes,
   Dialog,
   DialogBody,
@@ -16,7 +15,6 @@ import {
   Icon,
   InputGroup,
   Intent,
-  NonIdealState,
   Section,
   SectionCard,
   Spinner,
@@ -30,6 +28,7 @@ import MonacoEditor, { MonacoDiffEditor } from "../MonacoEditor";
 import { toaster } from "../../toaster";
 import { copyWithToast } from "../../utils/clipboard";
 import { http } from "../../api/http";
+import { ViewError, NonIdealState } from "../states";
 import { updateSelected } from "../../selection";
 import { usePrefsStore } from "../../stores/prefs";
 import { blob_url } from "../../git";
@@ -39,6 +38,7 @@ import { ErrorBoundary } from "../ErrorBoundary";
 import { InlineErrorFallback } from "../ErrorFallback";
 import { BatchDefinitions, BatchFiles, BatchWarnings } from "./BatchReport";
 import { clearAvailableTestsRequest, openInAvailableTests, useAvailableTestsRequest } from "./availableTests";
+import { Callout, SectionTitle } from "../headings";
 
 
 
@@ -69,6 +69,8 @@ const loadDraft = (project, name) => {
     return null;
   }
 };
+// Whether a file has changes that were not saved: writing the file elsewhere would conflict with them
+export const hasUnsavedDraft = (project, name) => loadDraft(project, name) !== null;
 const storeDraft = (project, name, doc) => {
   try {
     if (doc.draft === doc.base) localStorage.removeItem(draft_key(project, name));
@@ -256,7 +258,7 @@ function BatchPreview({ project, commit, file_names, file_labels, files_context,
       .then(({ data }) => {
         if (id !== request.current) return;
         const { warnings = [], files = [], definitions = [] } = data;
-        setState({ loading: false, tests: data.tests ?? [], error: data.error ?? null, report: { name, warnings, files, definitions } });
+        setState({ loading: false, tests: data.tests ?? [], error: data.error ?? null, report: { name, warnings, files, definitions, unlisted: !!data.unlisted } });
       })
       .catch(error => {
         if (id !== request.current) return;
@@ -299,7 +301,7 @@ function BatchPreview({ project, commit, file_names, file_labels, files_context,
 
         {!state.loading && <BatchWarnings
           warnings={report?.warnings}
-          title={state.tests?.length === 0 ? "Why there are no tests" : "Check the batch files"}
+          title={state.tests?.length === 0 && !report?.unlisted ? "Why there are no tests" : "Check the batch files"}
           style={{ marginBottom: 12 }}
         />}
 
@@ -310,13 +312,15 @@ function BatchPreview({ project, commit, file_names, file_labels, files_context,
         {state.loading && <Spinner size={30} />}
 
         {state.tests !== null && !state.loading && (tests.length === 0
-          ? !state.error && <NonIdealState
+          ? !state.error && (report?.unlisted
+            ? <NonIdealState icon="code" title="Tests not listed" description="QA-Board can't list them without running the project's code: see above." />
+            : <NonIdealState
               icon="search"
               title="No tests"
               description={is_defined
                 ? <>The server found none of the inputs of <code>{report.name}</code>.</>
                 : <>No batch matches <code>{report?.name ?? query}</code> on this commit. Check its name, or save the file that defines it.</>}
-            />
+            />)
           : <>
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
               <strong>{tests.length} test{tests.length === 1 ? "" : "s"}</strong>
@@ -456,7 +460,8 @@ function BatchesEditorContent({ project, commit, config, git, web_url, available
           serverChanged: restored && stored.base !== content,
         });
       })
-      .catch(error => updateDoc(name, { status: "error", loadError: errorMessage(error) }));
+      // the server's text answers, read: what the error states show
+      .catch(error => updateDoc(name, { status: "error", loadError: { response: { ...error?.response, data: { error: errorMessage(error) } } } }));
   }, [project, updateDoc]);
 
   useEffect(() => {
@@ -732,12 +737,7 @@ function BatchesEditorContent({ project, commit, config, git, web_url, available
           <pre style={{ whiteSpace: "pre-wrap", margin: 0 }}>{doc.saveError}</pre>
         </Callout>}
         {doc?.status === "error"
-          ? <NonIdealState
-              icon="error"
-              title={`Could not load ${file.name}.yml`}
-              description={doc.loadError}
-              action={<Button icon="refresh" text="Retry" onClick={() => load(file.name)} />}
-            />
+          ? <ViewError error={doc.loadError} refetch={() => load(file.name)} what={`${file.name}.yml`}/>
           : <EditorFrame>
               {/* Each file has its own model (path): switching tabs keeps the undo history and the cursor */}
               <div style={{ display: reviewing ? "none" : undefined }}>
@@ -779,6 +779,7 @@ function BatchesEditorContent({ project, commit, config, git, web_url, available
           compact
           icon="properties"
           title="Batches"
+          titleRenderer={SectionTitle}
           subtitle={ready ? `${nb_batches} in ${file.name}.yml` : undefined}
           rightElement={<Tooltip content="Add a batch from an example" placement="top">
             <Button size="small" variant="minimal" icon="add" text="New" aria-label="New batch" disabled={!ready} onClick={addBatch} />
@@ -824,7 +825,7 @@ function BatchesEditorContent({ project, commit, config, git, web_url, available
           </SectionCard>
         </Section>
 
-        <Section compact icon="layers" title="Where batches come from" collapsible collapseProps={{ defaultIsOpen: true }}>
+        <Section compact icon="layers" title="Where batches come from" titleRenderer={SectionTitle} collapsible collapseProps={{ defaultIsOpen: true }}>
           <SectionCard>
             <ol className={Classes.LIST} style={{ marginTop: 0, paddingLeft: 20 }}>
               {files.map(f => <li key={f.id}>

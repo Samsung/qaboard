@@ -44,13 +44,14 @@ afterEach(() => vi.restoreAllMocks());
 
 
 describe('Groups', () => {
-  it('is a tab of the admin page, and groups have their page', async () => {
+  it('is a section of the admin page, and groups have their page', async () => {
     mockApi({ 'GET /api/v1/admin/groups': { groups: [group] }, 'GET /api/v1/admin/groups/7': { group, members: [], rules: [] } });
     for (const pathname of ['/admin/groups', '/admin/groups/7']) {
       const { route, match } = matchRoutes(app_routes, pathname);
       const { unmount } = renderAt(pathname, <RouteMatch match={match}><AdminPage/></RouteMatch>, { user: admin });
       expect(route.main).toBeDefined();
-      expect(await screen.findByRole('tab', { name: 'Groups', selected: true })).toBeInTheDocument();
+      const nav = await screen.findByRole('navigation', { name: 'Admin' });
+      expect(within(nav).getByRole('link', { name: 'Groups' })).toHaveAttribute('aria-current', 'page');
       unmount();
     }
   });
@@ -154,6 +155,20 @@ describe('Groups', () => {
     fireEvent.click(alert.getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(calls(fetch, 'DELETE', '/api/v1/admin/groups/7')).toHaveLength(1));
     await waitFor(() => expect(history.location.pathname).toBe('/admin/groups'));
+  });
+
+  it("says when a group can't be shown, and links to the others", async () => {
+    mockApi({ 'GET /api/v1/admin/groups/8': () => [{ error: 'No such group' }, 404] });
+    const { unmount } = renderAt('/admin/groups/8', <GroupDetail id="8"/>);
+    expect(await screen.findByText('Could not find the group #8')).toBeInTheDocument();
+    expect(screen.getByText('It may have been deleted, or the link is wrong.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'All groups' })).toHaveAttribute('href', '/admin/groups');
+    unmount();
+    vi.restoreAllMocks();
+    // admins whose role was removed meanwhile
+    mockApi({ 'GET /api/v1/admin/groups/8': () => [{ reason: 'not_admin' }, 403] });
+    renderAt('/admin/groups/8', <GroupDetail id="8"/>);
+    expect(await screen.findByText('Admins only')).toBeInTheDocument();
   });
 });
 

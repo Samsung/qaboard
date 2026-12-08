@@ -1,0 +1,250 @@
+// A project's agents (`qa agent run` on its team's machines) and the CI workflow that runs batches when none of them
+// is running, on the project's Access page, for its owners: which agents exist and whether they run, what they
+// were asked lately, and the workflow QA-Board starts. Agents are service accounts' tokens with the Agent scope:
+// they are created in the section above. Docs: /docs/backend-admin/agents
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  Alert, Button, Classes, Dialog, DialogBody, DialogFooter, FormGroup, HTMLTable, InputGroup, Intent, Radio, RadioGroup, Tag,
+} from "@blueprintjs/core";
+
+import { http, errorMessage } from "../api/http";
+import { toaster } from "../toaster";
+import { useSiteConfig } from "../hooks";
+import { Time } from "../settings/format";
+import { Loading, QueryError } from "../components/states";
+import { Callout, Heading } from "../components/headings";
+
+
+// {enabled, exclusive, agents: [{name, account, online, seen_at, version, refs, repositories, busy}], requests, dispatch}
+const agentsQuery = project => ({
+  queryKey: ['agents', project],
+  queryFn: async ({ signal }) => (await http.get('/api/v1/agents', { params: { project }, signal })).data,
+  staleTime: 15 * 1000,
+  refetchInterval: 30 * 1000,
+});
+
+// The workflow set for exactly this project (a folder's is shown by `agents.dispatch`): {dispatch} or {dispatch: null}
+const dispatchQuery = project => ({
+  queryKey: ['agents', project, 'dispatch'],
+  queryFn: async ({ signal }) => (await http.get('/api/v1/agents/dispatch', { params: { project }, signal })).data?.dispatch ?? null,
+  staleTime: 30 * 1000,
+});
+
+const request_intents = { done: Intent.SUCCESS, failed: Intent.DANGER, expired: Intent.WARNING, stopped: Intent.NONE, running: Intent.PRIMARY, claimed: Intent.PRIMARY, waiting: Intent.NONE };
+
+const list = values => Array.isArray(values) && values.length > 0 ? values.join(', ') : null;
+
+
+const WorkflowDialog = ({ project, current, isOpen, onClose }) => {
+  const queryClient = useQueryClient();
+  const [form, setForm] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const values = form ?? { provider: current?.provider ?? 'github', repo: current?.repo ?? '', workflow: current?.workflow || 'qaboard-agent.yml', ref: current?.ref ?? '', token: '' };
+  const gitlab = values.provider === 'gitlab';
+  const set = name => event => setForm({ ...values, [name]: event.currentTarget.value });
+  const close = () => {
+    setForm(null);
+    setError(null);
+    onClose();
+  };
+  const save = () => {
+    setBusy(true);
+    setError(null);
+    const body = {
+      ...(gitlab ? { provider: 'gitlab' } : { workflow: values.workflow.trim() }),
+      repo: values.repo.trim(), ...(values.ref.trim() ? { ref: values.ref.trim() } : {}), ...(values.token.trim() ? { token: values.token.trim() } : {}),
+    };
+    http.put('/api/v1/agents/dispatch', body, { params: { project } })
+      .then(() => queryClient.invalidateQueries({ queryKey: ['agents', project] }))
+      .then(() => {
+        toaster.show({ message: `QA-Board starts ${gitlab ? 'a pipeline' : body.workflow} of ${body.repo} when a batch waits`, intent: Intent.SUCCESS, icon: 'tick', timeout: 4000 });
+        close();
+      })
+      // GitHub's answer says what to fix: it stays in the dialog
+      .catch(e => setError(errorMessage(e)))
+      .finally(() => setBusy(false));
+  };
+  const keeps_token = !!current && current.token === 'project' && values.repo.trim() === current.repo && values.provider === (current.provider ?? 'github');
+  return <Dialog isOpen={isOpen} onClose={close} title="Run batches in your CI" icon="git-branch" style={{ width: 560 }}>
+    <DialogBody>
+      <p className={Classes.TEXT_MUTED}>
+        When a batch waits and no agent of the project is running, QA-Board starts a job of your CI. It
+        runs <code>qa agent run --once</code> with an agent's token, takes the batch and ends.
+      </p>
+      <RadioGroup inline label="Your CI" selectedValue={values.provider} onChange={set('provider')}>
+        <Radio value="github" label="GitHub Actions"/>
+        <Radio value="gitlab" label="GitLab CI"/>
+      </RadioGroup>
+      <FormGroup label={gitlab ? "Project" : "Repository"} labelFor="agents-workflow-repo" helperText={gitlab ? "Its path on GitLab, like acme/camera/app." : "On GitHub, like acme/app."}>
+        <InputGroup id="agents-workflow-repo" value={values.repo} onChange={set('repo')} placeholder={gitlab ? "acme/camera/app" : "acme/app"} autoFocus/>
+      </FormGroup>
+      {!gitlab && <FormGroup label="Workflow file" labelFor="agents-workflow-file" helperText="In .github/workflows/, with an `on: workflow_dispatch` trigger.">
+        <InputGroup id="agents-workflow-file" value={values.workflow} onChange={set('workflow')} placeholder="qaboard-agent.yml"/>
+      </FormGroup>}
+      <FormGroup
+        label="Branch"
+        labelFor="agents-workflow-ref"
+        labelInfo={gitlab ? undefined : "(optional)"}
+        helperText={gitlab
+          ? "The branch the pipeline runs on. Its .gitlab-ci.yml has a job that runs for pipelines with the variable QABOARD_AGENT."
+          : "The branch whose workflow file is used. Default: the repository's default branch."}
+      >
+        <InputGroup id="agents-workflow-ref" value={values.ref} onChange={set('ref')} placeholder="main"/>
+      </FormGroup>
+      <FormGroup
+        label={gitlab ? "Pipeline trigger token" : "GitHub token"}
+        labelFor="agents-workflow-token"
+        labelInfo={keeps_token ? "(leave empty to keep the saved one)" : undefined}
+        helperText={gitlab
+          ? "From the project's Settings > CI/CD > Pipeline trigger tokens: it starts pipelines and does nothing else. Kept encrypted, never shown again, only sent to GitLab. It is checked when the first batch starts."
+          : "A fine-grained token for this repository alone, with the Actions permission (read and write). Kept encrypted, never shown again, only sent to GitHub."}
+      >
+        <InputGroup id="agents-workflow-token" type="password" autoComplete="off" value={values.token} onChange={set('token')} placeholder={gitlab ? "glptt-..." : "github_pat_..."}/>
+      </FormGroup>
+      {error && <Callout intent={Intent.DANGER} role="alert">{error}</Callout>}
+    </DialogBody>
+    <DialogFooter actions={<>
+      <Button text="Cancel" onClick={close}/>
+      <Button intent={Intent.PRIMARY} text={gitlab ? "Save" : "Check with GitHub and save"} loading={busy} disabled={!values.repo.trim() || (gitlab ? !values.ref.trim() : !values.workflow.trim())} onClick={save}/>
+    </>}/>
+  </Dialog>;
+};
+
+
+const Workflow = ({ project, inherited }) => {
+  const queryClient = useQueryClient();
+  const { data: own, isPending, error, refetch } = useQuery(dispatchQuery(project));
+  const [editing, setEditing] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const remove = () => {
+    setBusy(true);
+    http.delete('/api/v1/agents/dispatch', { params: { project } })
+      .then(() => queryClient.invalidateQueries({ queryKey: ['agents', project] }))
+      .catch(e => toaster.show({ message: errorMessage(e), intent: Intent.DANGER, timeout: 8000 }))
+      .finally(() => {
+        setBusy(false);
+        setRemoving(false);
+      });
+  };
+  // a folder's workflow serves this project too: said, and a workflow of its own replaces it
+  const from_folder = !own && inherited && inherited.project !== project ? inherited : null;
+  return <div style={{ marginTop: 16 }}>
+    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px 12px', marginBottom: 4 }}>
+      <Heading look={5} level={3} style={{ margin: 0 }}>Run batches in your CI</Heading>
+      {!isPending && !error && <span>
+        <Button size="small" icon={own ? 'edit' : 'plus'} text={own ? 'Change' : 'Set a workflow'} onClick={() => setEditing(true)}/>
+        {own && <>{' '}<Button size="small" variant="minimal" icon="trash" intent={Intent.DANGER} aria-label="Remove the workflow" onClick={() => setRemoving(true)}/></>}
+      </span>}
+    </div>
+    {isPending && <Loading label="Loading the workflow"/>}
+    {error && <QueryError error={error} refetch={refetch} what="the workflow"/>}
+    {!isPending && !error && (own
+      ? <>
+        <p style={{ margin: '4px 0' }}>
+          When a batch waits and no agent is running, QA-Board starts <strong>{own.provider === 'gitlab' ? 'a GitLab pipeline' : own.workflow}</strong> of <strong>{own.repo}</strong> on <code>{own.ref}</code>,
+          with {own.provider === 'gitlab' ? "the project's trigger token" : own.token === 'project' ? "the project's GitHub token" : "the server's GitHub token"}.
+        </p>
+        {own.usable === false && <Callout intent={Intent.WARNING} compact>{own.problem || "QA-Board can't start it."}</Callout>}
+        {own.dispatched_at && <p className={Classes.TEXT_MUTED} style={{ margin: '4px 0' }}>
+          Last started <Time iso={own.dispatched_at}/>{own.last_status && own.last_status !== 'started' ? <>: {own.last_status}</> : null}
+        </p>}
+      </>
+      : <p className={Classes.TEXT_MUTED} style={{ margin: '4px 0', maxWidth: 720 }}>
+        {from_folder
+          ? <>The CI job of <strong>{from_folder.project}</strong> runs this project's batches too: {from_folder.label ?? `${from_folder.workflow} of ${from_folder.repo}`}. Set one here to use another.</>
+          : <>No machine to keep running: a job of your repository's CI (GitHub Actions, GitLab CI) can be the agent. QA-Board starts it when a batch waits and no agent is running.</>}
+      </p>)}
+    <WorkflowDialog key={editing ? 'open' : 'closed'} project={project} current={own} isOpen={editing} onClose={() => setEditing(false)}/>
+    <Alert
+      isOpen={removing}
+      icon="trash"
+      intent={Intent.DANGER}
+      cancelButtonText="Cancel"
+      confirmButtonText="Remove"
+      loading={busy}
+      onCancel={() => setRemoving(false)}
+      onConfirm={remove}
+      canEscapeKeyCancel
+    >
+      <p>Stop starting <strong>{own?.provider === 'gitlab' ? 'pipelines' : own?.workflow}</strong> of <strong>{own?.repo}</strong>? Its saved token is deleted. Batches then wait for an agent that runs.</p>
+    </Alert>
+  </div>;
+};
+
+
+export const Agents = ({ project }) => {
+  const { docs_root } = useSiteConfig();
+  const { data, isPending, error, refetch } = useQuery(agentsQuery(project));
+  const agents = data?.agents ?? [];
+  const requests = (data?.requests ?? []).slice(0, 8);
+  const docs = docs_root ? <a href={`${docs_root}docs/backend-admin/agents`} target="_blank" rel="noopener noreferrer">How agents work</a> : null;
+  return <section aria-label="Agents" style={{ marginTop: 24 }}>
+    <Heading look={4} style={{ margin: '0 0 8px' }}>Agents</Heading>
+    <p className={Classes.TEXT_MUTED} style={{ margin: '0 0 12px', maxWidth: 720 }}>
+      An agent runs the batches people start from QA-Board on a machine of yours: <code>qa agent run</code> there asks
+      for them. {data?.exclusive === false
+        ? <>This server runs batches itself: an agent runs those sent to it (<strong>Run on</strong> in Run Tests / Tuning). </>
+        : null}
+      To add one, create a token with the <strong>Agent</strong> scope for a service account above. {docs}
+    </p>
+    {isPending && <Loading label="Loading the agents"/>}
+    {error && <QueryError error={error} refetch={refetch} what="the agents"/>}
+    {!isPending && !error && <>
+      {agents.length === 0
+        ? <p className={Classes.TEXT_MUTED}>No agent yet.</p>
+        : <div style={{ overflowX: 'auto' }}>
+          <HTMLTable compact style={{ width: '100%', minWidth: 640 }} aria-label="Agents">
+            <thead>
+              <tr><th>Agent</th><th>State</th><th>Last asked for work</th><th>Runs</th><th>Version</th></tr>
+            </thead>
+            <tbody>
+              {agents.map(agent => <tr key={agent.id} data-testid={`agent-${agent.name}`}>
+                <td>
+                  <strong style={{ overflowWrap: 'anywhere' }}>{agent.name}</strong>
+                  <div className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>{agent.account}</div>
+                </td>
+                <td>
+                  {agent.expired
+                    ? <Tag minimal intent={Intent.DANGER}>Token expired</Tag>
+                    : agent.online
+                      ? <Tag minimal intent={Intent.SUCCESS}>{agent.busy ? 'Running, busy' : 'Running'}</Tag>
+                      : <Tag minimal>{agent.seen_at ? 'Not running' : 'Never started'}</Tag>}
+                  {agent.expired
+                    ? <div className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>Create a new token for {agent.account}, and restart the agent with it.</div>
+                    : agent.expires_at && <div className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>Its token expires <Time iso={agent.expires_at}/></div>}
+                </td>
+                <td><Time iso={agent.seen_at} never="Never"/></td>
+                <td style={{ fontSize: 12 }}>
+                  {list(agent.repositories) ?? <span className={Classes.TEXT_MUTED}>Not said yet</span>}
+                  {list(agent.refs) && <div className={Classes.TEXT_MUTED}>{agent.refs.includes('*') ? 'any branch' : `branches: ${list(agent.refs)}`}</div>}
+                </td>
+                <td>{agent.version ?? <span className={Classes.TEXT_MUTED}>-</span>}</td>
+              </tr>)}
+            </tbody>
+          </HTMLTable>
+        </div>}
+      {requests.length > 0 && <div style={{ marginTop: 16 }}>
+        <Heading look={5} level={3} style={{ margin: '0 0 4px' }}>Latest batches asked of them</Heading>
+        <div style={{ overflowX: 'auto' }}>
+          <HTMLTable compact style={{ width: '100%', minWidth: 640 }} aria-label="Latest batches asked of agents">
+            <tbody>
+              {requests.map(request => <tr key={request.id}>
+                <td><Tag minimal intent={request_intents[request.status] ?? Intent.NONE}>{request.status}</Tag></td>
+                <td><strong style={{ overflowWrap: 'anywhere' }}>{request.batch_label}</strong> <code className={Classes.TEXT_MUTED}>{String(request.commit ?? '').slice(0, 8)}</code></td>
+                <td>{request.agent ?? <span className={Classes.TEXT_MUTED}>no agent yet</span>}</td>
+                <td><Time iso={request.created_at}/></td>
+                <td style={{ fontSize: 12, overflowWrap: 'anywhere', maxWidth: 360 }}>{request.message}</td>
+              </tr>)}
+            </tbody>
+          </HTMLTable>
+        </div>
+      </div>}
+      <Workflow project={project} inherited={data?.dispatch}/>
+    </>}
+  </section>;
+};
+
+export default Agents;

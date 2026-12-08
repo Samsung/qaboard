@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from '@playwright/test';
 import type { Browser, BrowserContext, BrowserContextOptions, Locator, Page, TestInfo } from '@playwright/test';
-import { DEMO_PASSWORD, demo as loadDemo, PROJECT_PERSONAS, type Demo, type ProjectKey } from './demo';
+import { demo as loadDemo, PROJECT_PERSONAS, signIn, type Demo, type ProjectKey } from './demo';
 import { callerFile, checkId, isSelected, outDir, outRoot, sourceSpec, type ShotId } from './ids';
 import { anchorsInPercent, cursorInitScript, UiImpl, type Box, type Ui } from './overlay';
 import { Recorder } from './record';
@@ -149,12 +149,15 @@ function contextOptions(kind: Kind, base: BrowserContextOptions = {}, viewport?:
 /**
  * Every page starts with this localStorage (docs-media/README.md#determinism), plus the shot's `storage`:
  * - What's new was seen up to T0's date, so it doesn't pop up (webapp/src/releaseNotes/logic.js accepts a date);
- * - the View options (the controls panel) are collapsed.
+ * - the View options (the controls panel) are collapsed;
+ * - the Feedback button (webapp/src/feedback/) is hidden: it would sit on every capture's bottom right. Preferences are
+ *   merged into their defaults (webapp/src/stores/prefs.js), the demo accounts have none saved.
  */
 export function defaultStorage(demo: Demo): Record<string, string> {
   return {
     'qaboard.release-notes.last-seen': demo.t0.toISOString().slice(0, 10),
     'controls-panel-expanded': 'false',
+    'qaboard-prefs': JSON.stringify({ state: { feedbackButton: false }, version: 1 }),
   };
 }
 
@@ -191,11 +194,7 @@ async function openPage(browser: Browser, kind: Kind, id: string, options: ShotO
   await setupContext(context, env.demo, kind, { ...defaultStorage(env.demo), ...options.storage });
   const login = options.login === undefined ? (options.project ? PROJECT_PERSONAS[options.project] : null) : options.login;
   if (login) {
-    // the session cookie the web app's login form would get
-    const response = await context.request.post(`${env.demo.baseUrl}/api/v1/user/auth/`, {
-      form: { username: login, password: DEMO_PASSWORD },
-    });
-    if (!response.ok()) throw new Error(`[shots] could not log in as ${login}: ${response.status()} ${await response.text()}`);
+    await signIn(context.request, env.demo.baseUrl, login);
   }
   const page = await context.newPage();
   page.on('pageerror', error => console.warn(`[shots] ${id}: page error: ${error.message}`));

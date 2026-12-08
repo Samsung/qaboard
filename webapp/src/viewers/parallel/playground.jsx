@@ -7,11 +7,12 @@ import { createRoot } from 'react-dom/client';
 import { Classes, Switch } from '@blueprintjs/core';
 import "normalize.css";
 import "@blueprintjs/core/lib/css/blueprint.css";
-import "@blueprintjs/icons/lib/css/blueprint-icons.css";
 import "../../App.css";
 
 import { ParallelCoordinates } from './ParallelCoordinates';
 import { generate } from './generate';
+// the labels Tuning Analysis gives long values (a dev page: the viewer itself doesn't import the app)
+import { distinct_texts } from '../../components/tuning/labels';
 
 const params = new URLSearchParams(window.location.search);
 const kind = params.get('kind') || 'optuna';
@@ -21,6 +22,14 @@ const t0 = performance.now();
 const data = params.has('empty')
   ? { columns: [], rows: [], marks: {} }
   : generate({ kind, rows: number('rows'), columns: number('columns') });
+// short labels for the long values of category columns, as Tuning Analysis' adapter gives them
+const name = v => typeof v === 'string' ? v : JSON.stringify(v);
+for (const column of data.columns) {
+  const values = [...new Set(data.rows.map(r => r.values[column.key]).filter(v => v != null && typeof v !== 'number' && typeof v !== 'boolean').map(name))];
+  const labels = distinct_texts(values);
+  const changed = values.map((v, i) => [v, labels[i]]).filter(([v, label]) => v !== label);
+  if (changed.length) column.categoryLabels = Object.fromEntries(changed);
+}
 console.log(`generated ${data.rows.length} rows x ${data.columns.length} columns in ${Math.round(performance.now() - t0)} ms`);
 
 // how long the plot takes: window.__parallel_timings.hover is what a move of the mouse costs (hit test, overlay, tooltip)

@@ -2,15 +2,17 @@
 // runs the server: it's in the backend's logs (backend/first_admin.py). The app comes here while the server needs it.
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Callout, Card, Classes, FormGroup, InputGroup, Intent, Spinner } from "@blueprintjs/core";
+import { Button, Card, Checkbox, Classes, FormGroup, InputGroup, Intent, Spinner } from "@blueprintjs/core";
 import styled from "styled-components";
 
 import { history, Link } from "../router";
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { PageShell } from "../components/PageShell";
-import { QueryError } from "../settings/states";
+import { QueryError } from "../components/states";
 import { setupQuery, setUp } from "./api";
+import { useAppName, useSiteConfig } from "../hooks";
+import { Callout, Heading } from "../components/headings";
 
 
 const Column = styled.div`
@@ -40,6 +42,7 @@ export const WhereIsTheToken = () => <details>
 
 
 const SetupForm = ({ status }) => {
+  const app_name = useAppName();
   const queryClient = useQueryClient();
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -57,14 +60,16 @@ const SetupForm = ({ status }) => {
       full_name: form.full_name,
       email: form.email,
       password: form.password,
+      // projects created by their namespace's members, internal, signed-in users viewers (backend/first_admin.py)
+      defaults: form.recommended ? 'recommended' : 'open',
     })
       .then(user => {
-        toaster.show({ message: `Welcome, ${user?.full_name || user?.user_name}: you're QA-Board's admin`, intent: Intent.SUCCESS, icon: 'shield', timeout: 6000 });
+        toaster.show({ message: `Welcome, ${user?.full_name || user?.user_name}: you're ${app_name}'s admin`, intent: Intent.SUCCESS, icon: 'shield', timeout: 6000 });
         history.replace('/admin/overview');
       })
       .catch(error => {
         const data = error.response?.data;
-        setError({ field: data?.field ?? null, message: data?.error || `Could not set up QA-Board: ${errorMessage(error)}` });
+        setError({ field: data?.field ?? null, message: data?.error || `Could not set up ${app_name}: ${errorMessage(error)}` });
         // someone else just did it
         if (data?.reason === 'setup_done') queryClient.invalidateQueries({ queryKey: ['setup'] });
       })
@@ -94,17 +99,24 @@ const SetupForm = ({ status }) => {
     <FormGroup label="Password, again" labelFor="setup-password-again" {...fieldError('password_again')}>
       <InputGroup id="setup-password-again" name="password_again" type="password" autoComplete="new-password" required intent={fieldError('password_again').intent}/>
     </FormGroup>
+    <FormGroup helperText={<>Projects are created by the members of their namespace (anyone signed in has their own, and can claim
+      a new one), only signed-in users see them, and they need a role to send results. Unticked, anyone can create any project
+      and signed-in users are developers everywhere. Change it later in Admin → Settings.</>}>
+      <Checkbox name="recommended" defaultChecked label="Recommended access defaults"/>
+    </FormGroup>
     <Button type="submit" size="large" intent={Intent.PRIMARY} fill loading={busy} text="Create the admin account"/>
   </form>;
 };
 
 
 export const SetupPage = () => {
+  const app_name = useAppName();
+  const { docs_root } = useSiteConfig();
   const { data: status, isPending, error, refetch } = useQuery(setupQuery);
   let content;
-  if (isPending) content = <Card><Spinner size={24} aria-label="Checking whether QA-Board is set up"/></Card>;
-  else if (error) content = <QueryError error={error} refetch={refetch} what="whether QA-Board is set up"/>;
-  else if (!status?.open) content = <Callout intent={Intent.SUCCESS} icon="tick-circle" title="QA-Board is set up">
+  if (isPending) content = <Card><Spinner size={24} aria-label={`Checking whether ${app_name} is set up`}/></Card>;
+  else if (error) content = <QueryError error={error} refetch={refetch} what={`whether ${app_name} is set up`}/>;
+  else if (!status?.open) content = <Callout intent={Intent.SUCCESS} icon="tick-circle" title={`${app_name} is set up`}>
     <p>It has accounts already. <Link to="/login">Sign in</Link>, or ask an admin for an account.</p>
   </Callout>;
   else content = <>
@@ -115,12 +127,12 @@ export const SetupPage = () => {
     <Card><SetupForm status={status}/></Card>
     <p className={Classes.TEXT_MUTED} style={{ margin: 0, fontSize: 12 }}>
       Automated installs can skip this page: set <code>QABOARD_ADMIN_PASSWORD</code> on the backend.
-      {' '}<a href="https://samsung.github.io/qaboard/docs/backend-admin/user-management#the-first-admin" target="_blank" rel="noopener noreferrer">How it works</a>
+      {' '}<a href={`${docs_root}docs/backend-admin/user-management#the-first-admin`} target="_blank" rel="noopener noreferrer">How it works</a>
     </p>
   </>;
-  return <PageShell account={false} tab_title="Set up QA-Board">
+  return <PageShell account={false} tab_title={`Set up ${app_name}`}>
     <Column>
-      <h2 className={Classes.HEADING} style={{ margin: 0 }}>Set up QA-Board</h2>
+      <Heading look={2} level={1} style={{ margin: 0 }}>Set up {app_name}</Heading>
       {content}
     </Column>
   </PageShell>;
