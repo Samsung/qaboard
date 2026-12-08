@@ -19,7 +19,6 @@ import {
   Icon,
   InputGroup,
   Intent,
-  NonIdealState,
   SegmentedControl,
   Tag,
   Tooltip,
@@ -39,6 +38,7 @@ import {
 import { SideTags, side_tag_style } from "./SideTags";
 import { useMilestones, useMilestoneActions } from "./hooks";
 import { openMilestoneDialog } from "./MilestoneDialog";
+import { NonIdealState } from "../components/states";
 
 
 // One dialog for the whole app, like MilestoneDialog: openManageMilestones({ project })

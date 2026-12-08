@@ -4,11 +4,12 @@
 import { useState } from "react";
 import { DateTime } from "luxon";
 import { parseDocument, stringify, isMap } from "yaml";
-import { Button, Callout, Classes, Dialog, DialogBody, DialogFooter, Intent, Spinner } from "@blueprintjs/core";
+import { Button, Classes, Dialog, DialogBody, DialogFooter, Intent, Spinner } from "@blueprintjs/core";
 
 import { http, errorMessage } from "../../api/http";
 import MonacoEditor from "../MonacoEditor";
 import { fnmatchRegExp } from "../../viewers/bit_accuracy/checked";
+import { Callout } from "../headings";
 
 export const FOR_THIS_RUN_FILE = 'changed-for-this-run.yaml';
 // keys of a batch file that are not batches

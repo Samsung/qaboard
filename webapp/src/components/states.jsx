@@ -5,11 +5,23 @@
 // - while a page's code downloads: EmptyLoading.jsx (nothing for 400 ms, then a spinner)
 // - the one thing a page is about can't be shown (a job, a group, a collection...): <CannotShow>, which says why
 // Spinners say what loads ("Loading the tokens"). Retry shows only when retrying can help (not on 4xx answers).
-import { AnchorButton, Button, Callout, Classes, Intent, NonIdealState, Spinner, SpinnerSize } from "@blueprintjs/core";
+import { AnchorButton, Button, Classes, Intent, NonIdealState as BlueprintNonIdealState, Spinner, SpinnerSize, Utils } from "@blueprintjs/core";
 
 import { useLinkClickHandler } from "../router";
 import { errorMessage, errorStatus, errorTitle, isRetryable } from "../api/http";
+import { Callout, Heading } from "./headings";
 
+
+// Blueprint's NonIdealState, its title a heading at the level where it is (Blueprint's is always an h4), the same size.
+// `level` sets it. The same DOM as Blueprint's: its text, then the action, then children.
+export const NonIdealState = ({ title, description, action, children, level, ...props }) => <BlueprintNonIdealState {...props}>
+  {(title || description) && <div className={Classes.NON_IDEAL_STATE_TEXT}>
+    {title && <Heading level={level} look={4}>{title}</Heading>}
+    {description && Utils.ensureElement(description, "div")}
+  </div>}
+  {action}
+  {children}
+</BlueprintNonIdealState>;
 
 const retryButton = (error, refetch) => refetch && isRetryable(error)
   ? <Button icon="refresh" text="Retry" onClick={() => refetch()}/>
@@ -34,13 +46,17 @@ export const QueryError = ({ error, refetch, what, compact }) => <Callout
   {retryButton(error, refetch)}
 </Callout>;
 
-export const ViewLoading = ({ label }) => <NonIdealState
-  icon={<Spinner size={SpinnerSize.STANDARD} aria-label={label}/>}
-  title={<span aria-hidden="true">{label}…</span>}
-/>;
+// The label isn't a heading: screen readers read it from the spinner
+export const ViewLoading = ({ label }) => <BlueprintNonIdealState icon={<Spinner size={SpinnerSize.STANDARD} aria-label={label}/>}>
+  <div className={Classes.NON_IDEAL_STATE_TEXT}>
+    <div className={`${Classes.HEADING} qa-h4`} aria-hidden="true">{label}…</div>
+  </div>
+</BlueprintNonIdealState>;
 
 // `action`: shown when Retry isn't, e.g. a link back to the list. `children`: more after the error's message.
-export const ViewError = ({ error, refetch, what, title, icon = "error", action, children }) => <NonIdealState
+// `level`: of its title, else the level of a heading where it is (components/headings.jsx).
+export const ViewError = ({ error, refetch, what, title, icon = "error", action, level, children }) => <NonIdealState
+  level={level}
   icon={icon}
   title={title ?? errorTitle(error, what)}
   description={<>
@@ -69,7 +85,7 @@ const explanation = error => {
 // - else "Could not load the job #12": the error, and Retry when retrying can help
 // `kind` and `name` say which ("job", "#12"). `list`, where to find the others, is the one action: {to, text} or
 // {onClick, text}. `actions`: buttons before it. `status` replaces the error's, e.g. 404 for links to nothing.
-export const CannotShow = ({ error, status: given_status, kind, name, list, ask, hint, refetch, actions }) => {
+export const CannotShow = ({ error, status: given_status, kind, name, list, ask, hint, refetch, actions, level }) => {
   const status = given_status ?? errorStatus(error);
   const what = name ? `the ${kind} ${name}` : `the ${kind}`;
   let icon, description;
@@ -90,6 +106,7 @@ export const CannotShow = ({ error, status: given_status, kind, name, list, ask,
     ? <LinkButton to={list.to} role="link" icon="arrow-left" text={list.text}/>
     : <Button icon="arrow-left" text={list.text} onClick={list.onClick}/>;
   return <NonIdealState
+    level={level}
     icon={icon}
     title={<span style={{ overflowWrap: 'anywhere' }}>{errorTitle(status ? { response: { status } } : error, what)}</span>}
     description={description && <p style={{ overflowWrap: 'anywhere', maxWidth: 520 }}>{description}</p>}

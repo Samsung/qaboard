@@ -33,6 +33,11 @@ export const list_title = ({ project, branch, committer }) => join_title(branch 
 
 export const history_title = ({ project, branch }) => join_title(branch ? `Trends of ${branch}` : 'Trends', project_name(project))
 
+// The h1 of pages without a visible title, for screen readers: what the tab says, as a sentence with the whole project
+export const list_heading = ({ project, branch, committer }) => branch ? `Commits on ${branch} in ${project}`
+  : committer ? `${committer}'s commits in ${project}` : `Commits of ${project}`
+export const history_heading = ({ project, branch }) => branch ? `Trends of ${branch} in ${project}` : `Trends of ${project}`
+
 // The views that are destinations: people open them in their own tab, so the tab says so (after the subject)
 const sections = [['logs', 'Logs'], ['optimization', 'Tuning Analysis'], ['tuning', 'Run Tests / Tuning'], ['groups', 'Available Tests'], ['local-changes', 'Local changes']]
 
@@ -193,4 +198,6 @@ export const useCommitTab = () => {
   const { prefix, state } = status_badge(status, { unseen })
   usePageTitle(commit_id ? commit_title({ ...parts, prefix }) : null)
   useFavicon(state)
+  // the page's h1: the tab's title, without the runs' status
+  return commit_title(parts)
 }

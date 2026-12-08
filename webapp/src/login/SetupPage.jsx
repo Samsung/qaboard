@@ -2,7 +2,7 @@
 // runs the server: it's in the backend's logs (backend/first_admin.py). The app comes here while the server needs it.
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Callout, Card, Checkbox, Classes, FormGroup, InputGroup, Intent, Spinner } from "@blueprintjs/core";
+import { Button, Card, Checkbox, Classes, FormGroup, InputGroup, Intent, Spinner } from "@blueprintjs/core";
 import styled from "styled-components";
 
 import { history, Link } from "../router";
@@ -12,6 +12,7 @@ import { PageShell } from "../components/PageShell";
 import { QueryError } from "../components/states";
 import { setupQuery, setUp } from "./api";
 import { useAppName, useSiteConfig } from "../hooks";
+import { Callout, Heading } from "../components/headings";
 
 
 const Column = styled.div`
@@ -131,7 +132,7 @@ export const SetupPage = () => {
   </>;
   return <PageShell account={false} tab_title={`Set up ${app_name}`}>
     <Column>
-      <h2 className={Classes.HEADING} style={{ margin: 0 }}>Set up {app_name}</h2>
+      <Heading look={2} level={1} style={{ margin: 0 }}>Set up {app_name}</Heading>
       {content}
     </Column>
   </PageShell>;

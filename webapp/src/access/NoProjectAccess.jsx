@@ -3,10 +3,10 @@
 // to the project's Access page to request a role. Older servers answer {reason: "forbidden_project"} only.
 // Before refusing, the server reads the user's groups again (`groups`): we say what it found (MyGroups.jsx).
 import { useQuery } from "@tanstack/react-query";
-import { Classes, Intent, NonIdealState } from "@blueprintjs/core";
+import { Classes, Intent } from "@blueprintjs/core";
 
 import { Link } from "../router";
-import { LinkButton } from "../components/states";
+import { LinkButton, NonIdealState } from "../components/states";
 import { path_segment, useSelected } from "../selection";
 import { projectQuery, userQuery, logged_out_user } from "../api/queries";
 import { loginUrl } from "../login/api";

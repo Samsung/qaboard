@@ -1,12 +1,14 @@
 import { lazy, useEffect, useMemo, useState } from "react";
 import { useInView } from "react-intersection-observer";
-import { Button, Callout, Intent, NonIdealState } from "@blueprintjs/core";
+import { Button, Intent } from "@blueprintjs/core";
 
 import { useSelected, useUrlText, updateSelected } from "../hooks";
 import { BitAccuracyForm, bit_accuracy_url_defaults } from "./bit_accuracy/utils";
 import { OutputCard } from "./OutputCard";
 import { useOutputCardDensity } from "../stores/prefs";
 import { explore } from "../components/tuning/explore";
+import { Callout } from "../components/headings";
+import { NonIdealState } from "../components/states";
 
 // ?by_parameters=1 only: loaded when it's shown
 const ParameterCards = lazy(() => import("../components/tuning/ParameterCards").then(module => ({ default: module.ParameterCards })));

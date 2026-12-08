@@ -2,7 +2,7 @@
 // S3-compatible) where the files of its uploaded runs go, instead of the server's storage.
 // For those who manage the project's access (its owners, and admins): the server answers 403 to the others.
 import { useQuery } from "@tanstack/react-query";
-import { Callout, Classes, Intent, NonIdealState } from "@blueprintjs/core";
+import { Classes, Intent } from "@blueprintjs/core";
 import styled from "styled-components";
 
 import { Link } from "../router";
@@ -10,13 +10,14 @@ import { errorMessage } from "../api/http";
 import { useSelected } from "../selection";
 import { useSiteConfig, useUser } from "../hooks";
 import { usePageTitle, join_title, project_name } from "../pageTitle";
-import { Loading, QueryError } from "../components/states";
+import { Loading, QueryError, NonIdealState } from "../components/states";
 import { docsUrl } from "../admin/settings/SettingRow";
 import { ProjectAdminTabs, project_admin_pages } from "./ProjectAdminTabs";
 import { project_audit_page } from "./api";
 import { projectStorageQuery, binary_size, scope_text } from "./storage/api";
 import { BucketList } from "./storage/Buckets";
 import { ProjectQuotas } from "../quotas/ProjectQuotas";
+import { Callout, Heading } from "../components/headings";
 
 
 const DOCS = '/docs/storage/buckets';
@@ -32,7 +33,7 @@ const Page = styled.div`
   section + section {
     margin-top: 28px;
   }
-  h4.${Classes.HEADING} {
+  h2.${Classes.HEADING} {
     margin-bottom: 8px;
   }
   .qa-good-to-know {
@@ -67,7 +68,7 @@ export const EffectiveStorage = ({ storage }) => {
     </>
     : <><strong>The QA-Board server's storage</strong>: {storage.buckets.length ? `no bucket receives new ${what}` : 'no bucket is connected'}</>;
   return <section aria-label="Where new files go">
-    <h4 className={Classes.HEADING}>Where new files go</h4>
+    <Heading look={4}>Where new files go</Heading>
     <ul className="qa-good-to-know" style={{ listStyle: 'none', paddingLeft: 0 }}>
       <li>Runs' files: {where(effective, 'runs')}.</li>
       <li>Commits' artifacts (<code>qa save-artifacts</code>): {where(effective_artifacts, 'artifacts')}.</li>
@@ -98,7 +99,7 @@ const Notes = ({ storage }) => {
 };
 
 const GoodToKnow = ({ project }) => <section aria-label="Good to know">
-  <h4 className={Classes.HEADING}>Good to know</h4>
+  <Heading look={4}>Good to know</Heading>
   <ul className="qa-good-to-know">
     <li>Files go straight from the machine that runs <code>qa</code> to the bucket: its network must reach the bucket.</li>
     <li>The bucket needs no public access and no CORS settings.</li>
@@ -119,7 +120,7 @@ const ProjectStorage = ({ project }) => {
     <EffectiveStorage storage={data}/>
     <Notes storage={data}/>
     <section aria-label="The project's buckets">
-      <h4 className={Classes.HEADING}>The project's buckets</h4>
+      <Heading look={4}>The project's buckets</Heading>
       <BucketList
         storage={data}
         admin={!!user?.is_admin}
@@ -150,7 +151,7 @@ export const StoragePage = () => {
   usePageTitle(join_title('Storage', project_name(project)));
   return <Page>
     <ProjectAdminTabs project={project} current="storage"/>
-    <h2 className={Classes.HEADING} style={{ marginBottom: 4 }}>Storage</h2>
+    <Heading look={2} level={1} style={{ marginBottom: 4 }}>Storage</Heading>
     <p className={Classes.TEXT_MUTED} style={{ margin: '0 0 12px', maxWidth: 760, overflowWrap: 'anywhere' }}>
       Where the files of the runs of <strong>{project}</strong> are stored.
     </p>

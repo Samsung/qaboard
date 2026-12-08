@@ -2,10 +2,8 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 
 import Plot from "./components/Plot";
 import {
-  Callout,
   Classes,
   HTMLSelect,
-  NonIdealState,
   Tag,
   Tooltip,
   Colors,
@@ -22,6 +20,8 @@ import { matching_output } from "./matching/match";
 import { yAxisSuffix, hasAllMetrics, sum } from "./evolutionAxis";
 import CommitRow from "./components/CommitRow";
 import { listMetricKeys } from "./metricGroups";
+import { Callout } from "./components/headings";
+import { NonIdealState } from "./components/states";
 
 
 // As wide as its container

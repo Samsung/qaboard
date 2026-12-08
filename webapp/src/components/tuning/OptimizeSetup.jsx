@@ -4,7 +4,7 @@
 import { useId, useMemo, useState } from "react";
 import styled from "styled-components";
 import {
-  Alert, Button, Callout, Card, Checkbox, Classes, Collapse, FormGroup, HTMLSelect, Icon, InputGroup, Intent,
+  Alert, Button, Card, Checkbox, Classes, Collapse, FormGroup, HTMLSelect, Icon, InputGroup, Intent,
   NumericInput, Radio, RadioGroup, SegmentedControl, Switch, TagInput, Tooltip,
 } from "@blueprintjs/core";
 
@@ -15,6 +15,7 @@ import {
   changeKind, objectiveMetrics, objective_options, objective_goal, setObjectiveMetric, renameObjectiveMetric,
   recommended_evaluations, suggest_log, metrics_to_choose, check, from_batch, known_parameters, continuation,
 } from "./optimize_config";
+import { Callout } from "../headings";
 
 const Layout = styled.div`
   display: grid;

@@ -2,12 +2,12 @@
 // Admins then delete them: users only see them.
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Button, Classes, HTMLTable, InputGroup, NonIdealState, Tag, Tooltip } from "@blueprintjs/core";
+import { Button, Classes, HTMLTable, InputGroup, Tag, Tooltip } from "@blueprintjs/core";
 
 import { Link } from "../router";
 import { Avatar } from "../components/avatars";
 import { Time } from "../settings/format";
-import { Loading, QueryError } from "../components/states";
+import { Loading, QueryError, NonIdealState } from "../components/states";
 import { usersQuery } from "./api";
 import { formatBytes, formatNumber, plural, SizeBar, Ellipsis } from "./format";
 

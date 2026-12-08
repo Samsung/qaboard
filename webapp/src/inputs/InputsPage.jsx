@@ -13,8 +13,8 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import styled from "styled-components";
 import {
-  AnchorButton, Button, Callout, Classes, Colors, HTMLSelect, Icon, InputGroup, Intent,
-  NonIdealState, PopoverNext, Switch, Tag, Tooltip,
+  AnchorButton, Button, Classes, Colors, HTMLSelect, Icon, InputGroup, Intent,
+  PopoverNext, Switch, Tag, Tooltip,
 } from "@blueprintjs/core";
 
 import { Link } from "../router";
@@ -42,8 +42,9 @@ import { collections_icon } from "./icons";
 import { useCollections } from "./hooks";
 import { empty_selection, toggle_selection, select_matching, selected_inputs } from "./gridSelection";
 import { toaster } from "../toaster";
-import { ViewError } from "../components/states";
+import { ViewError, NonIdealState } from "../components/states";
 import { ref, parse_ref, is_named } from '../publicIds';
+import { Callout } from "../components/headings";
 
 
 // Saving collections needs the collections.write permission: developers and owners of the project

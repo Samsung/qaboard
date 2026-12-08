@@ -3,10 +3,11 @@
 // is the same whether or not an account matches. With "admin" (the server can't send emails, or doesn't reset
 // passwords), the page tells them to ask an admin.
 import { useState } from "react";
-import { Button, Callout, Classes, FormGroup, InputGroup, Intent } from "@blueprintjs/core";
+import { Button, Classes, FormGroup, InputGroup, Intent } from "@blueprintjs/core";
 
 import { errorMessage } from "../api/http";
 import { requestPasswordReset } from "./api";
+import { Callout } from "../components/headings";
 
 
 // Below the password form

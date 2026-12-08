@@ -1,9 +1,9 @@
 // Settings → CLI sign-ins: the computers where `qa auth login` saved a token
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Classes, NonIdealState } from "@blueprintjs/core";
+import { Button, Classes } from "@blueprintjs/core";
 
 import { copyWithToast } from "../utils/clipboard";
-import { QueryError, Loading } from "../components/states";
+import { QueryError, Loading, NonIdealState } from "../components/states";
 import { tokensQuery, revokeToken } from "./api";
 import { TokensTable } from "./tokens";
 import { CodeBlock } from "../components/CodeBlock";

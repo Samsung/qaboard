@@ -2,12 +2,13 @@
 // (hidden from lists, refuses new results) and unarchive it.
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Callout, Classes, Intent } from "@blueprintjs/core";
+import { Alert, Button, Classes, Intent } from "@blueprintjs/core";
 
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { Time } from "../settings/format";
 import { lifecycleQuery, setArchived } from "./api";
+import { Callout, Heading } from "../components/headings";
 
 
 const via_text = { api: "with New project", ingest: "with its first results", webhook: "by a push to its repository" };
@@ -36,7 +37,7 @@ export const ProjectLifecycle = ({ project }) => {
     : null;
   const repositories = data.repositories ?? [];
   return <section aria-label="Project">
-    <h4 className={Classes.HEADING}>Project</h4>
+    <Heading look={4}>Project</Heading>
     {data.archived && <Callout intent={Intent.WARNING} icon="archive" compact style={{ maxWidth: 720, marginBottom: 8 }}>
       Archived <Time iso={data.archived_at}/>{data.archived_by ? ` by ${data.archived_by}` : ''}: it's hidden from the lists of projects and refuses new results.
     </Callout>}

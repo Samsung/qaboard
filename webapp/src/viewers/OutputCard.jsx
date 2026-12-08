@@ -46,6 +46,7 @@ import {
   optionLabel,
   resolveOptionValue,
 } from "../utils/dynamicOptions"
+import { Heading, HeadingLevel } from "../components/headings";
 
 
 
@@ -217,12 +218,12 @@ const OutputHeader = ({ project, commit, output, output_ref, type, manifests, st
   }
   const has_badges = (output.params?.badges ?? []).length > 0
   return <>
-    <h5 className={Classes.HEADING} style={style} >
+    <Heading look={5} style={style}>
       {prefix}
       {name}
       {viewable && <ReferenceMatchTag output={output}/>}
       {viewable && tags}
-    </h5>
+    </Heading>
     {has_badges && <p style={{maxWidth: '600px'}}>
       <RunBadges output={output}></RunBadges>
     </p>}
@@ -644,7 +645,7 @@ const OutputCard = memo(function OutputCard(props) {
     })
     // what the app adds by itself (runs created from code) says what it is: "Logged series", "Logged media"...
     const heading = view.automatic && view.name && viewers.some(Boolean)
-      ? <h4 className={`${Classes.HEADING} qa-automatic-view-heading`} style={automatic_heading_style}>{view.name}</h4>
+      ? <Heading look={4} className="qa-automatic-view-heading" style={automatic_heading_style}>{view.name}</Heading>
       : null;
     return <Fragment key={idx}>
       {options_inputs}
@@ -778,7 +779,8 @@ const OutputCard = memo(function OutputCard(props) {
       {output_ref?.is_failed && <Tag key="ref-failed" intent={Intent.WARNING}>Reference failed</Tag>}
       {output_new.deleted && <Tag key="new-deleted" intent={Intent.DANGER}>Deleted</Tag>}
       {output_ref?.deleted && <Tag key="ref-deleted" intent={Intent.WARNING}>Reference deleted</Tag>}
-      {content}
+      {/* the viewers' headings are under the run's name */}
+      <HeadingLevel>{content}</HeadingLevel>
     </FullScreenableSlimCard>
   </div>
 })

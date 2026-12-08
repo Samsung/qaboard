@@ -10,6 +10,7 @@ import { http, isAbort } from "../../api/http";
 import { parse_hex } from "./Sys_Tools"
 
 const aspect_ratio = 4 / 3;
+import { Heading } from "../../components/headings";
 const width = 640;                   // full screen would be window.innerWidth;
 const height = width / aspect_ratio; // full screen would be window.innerHeight;
 
@@ -673,7 +674,7 @@ class TofOutputCard extends Component {
         </>}
 
         <div>
-          <h4 className={Classes.HEADING}>
+          <Heading look={4}>
             <a
               href={`${output_new.output_dir_url}/Frame${selected_frame}`}
               target="_blank"
@@ -681,7 +682,7 @@ class TofOutputCard extends Component {
             >
               Frame {selected_frame}
             </a>
-          </h4>
+          </Heading>
           {
             show_heatmap
             ? <>

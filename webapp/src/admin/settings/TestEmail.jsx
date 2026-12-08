@@ -1,9 +1,10 @@
 // Admin → Settings → Email: sends a test email with the saved settings, and shows what the SMTP server answered
 import { useState } from "react";
-import { Button, Callout, Classes, InputGroup, Intent } from "@blueprintjs/core";
+import { Button, Classes, InputGroup, Intent } from "@blueprintjs/core";
 
 import { errorMessage } from "../../api/http";
 import { sendTestEmail } from "../api";
+import { Callout } from "../../components/headings";
 
 
 export const TestEmail = ({ enabled, me }) => {

@@ -3,11 +3,9 @@ import { Fragment, useState } from "react";
 import {
   Classes,
   Intent,
-  Callout,
   Button,
   Tooltip,
-  NonIdealState,
-} from "@blueprintjs/core";
+  } from "@blueprintjs/core";
 import { ConfigurationsTags } from './tags'
 import { RunName } from './runNames'
 import { http, errorMessage, isArtifactsError } from "../api/http";
@@ -23,6 +21,8 @@ import { useBatchSituation } from "../batchSituation"
 import { LocalChangesCallout } from "./LocalChanges/LocalChangesCallout"
 import { group_local_changes } from "./LocalChanges/localChanges"
 import { ref } from '../publicIds';
+import { Callout } from "./headings";
+import { NonIdealState } from "./states";
 
 
 const CommitWarningMessages = ({ project, commit }) => {

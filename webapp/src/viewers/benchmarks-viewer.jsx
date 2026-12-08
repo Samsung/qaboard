@@ -3,12 +3,12 @@
 import { lazy, Suspense } from "react";
 import { is_running } from "../runStatus";
 import { useQuery } from "@tanstack/react-query";
-import { Callout } from "@blueprintjs/core";
 
 import { fileQuery } from "../api/queries";
 import { ViewerError, ViewerLoading } from "./ViewerStates";
 import { useLabels } from "../hooks";
 import { BenchmarksReport } from "./benchmarks/BenchmarksReport";
+import { Callout } from "../components/headings";
 
 const LoadableTextViewer = lazy(() => import('./textViewer'));
 

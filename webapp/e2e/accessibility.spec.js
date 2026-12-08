@@ -1,4 +1,4 @@
-// Accessibility: axe on a few key pages, against a mocked API, light and dark. Checks only the rules fixed in
+// Accessibility: axe on a few key pages, against a mocked API, light and dark. Checks only the rules fixed since
 // November 2026 (webapp/TODO.md, "Accessibility"), so that they don't regress; the ones left open there aren't checked.
 // AXE_ALL=1 npm run e2e -- accessibility logs every rule's violations instead, to see what's left.
 import { test, expect } from '@playwright/test';
@@ -14,6 +14,8 @@ const RULES = [
   'label-content-name-mismatch',
   // structure, colors
   'list', 'listitem', 'link-in-text-block', 'color-contrast',
+  // headings: one h1 per page, levels without skips (components/headings.jsx)
+  'page-has-heading-one', 'heading-order', 'empty-heading',
   // roles: the sidebar's links, lists and disclosure buttons (they were menu items outside menus)
   'aria-required-parent', 'aria-allowed-role', 'presentation-role-conflict',
 ];

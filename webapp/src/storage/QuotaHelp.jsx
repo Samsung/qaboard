@@ -1,9 +1,10 @@
 // Why QA-Board's numbers differ from IT's quota, and how users find what takes space on disk themselves.
 import { useState } from "react";
-import { Button, Callout, Classes, Drawer, DrawerSize, InputGroup, Intent } from "@blueprintjs/core";
+import { Button, Classes, Drawer, DrawerSize, InputGroup, Intent } from "@blueprintjs/core";
 
 import { toaster } from "../toaster";
 import { CodeBlock } from "../components/CodeBlock";
+import { Callout, Heading } from "../components/headings";
 
 
 const copyToClipboard = text => navigator.clipboard?.writeText(text)
@@ -12,7 +13,7 @@ const copyToClipboard = text => navigator.clipboard?.writeText(text)
 
 
 const Command = ({ title, command, children }) => <div style={{ marginBottom: 18 }}>
-  <h6 className={Classes.HEADING} style={{ marginBottom: 4 }}>{title}</h6>
+  <Heading look={6} level={3} style={{ marginBottom: 4 }}>{title}</Heading>
   {children && <p className={Classes.TEXT_MUTED} style={{ margin: '0 0 6px' }}>{children}</p>}
   <div style={{ display: 'flex', gap: 6, alignItems: 'flex-start' }}>
     <CodeBlock language="shell" code={command} style={{ margin: 0, flex: 1, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: 12 }}/>

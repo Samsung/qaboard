@@ -3,7 +3,7 @@
 // once, for an hour; every browser of the account is signed out, and people sign in with the new password.
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Callout, Card, Classes, FormGroup, InputGroup, Intent, Spinner } from "@blueprintjs/core";
+import { Button, Card, Classes, FormGroup, InputGroup, Intent, Spinner } from "@blueprintjs/core";
 import { useLocation } from "react-router";
 import styled from "styled-components";
 
@@ -12,6 +12,7 @@ import { errorMessage } from "../api/http";
 import { useAppName } from "../hooks";
 import { PageShell } from "../components/PageShell";
 import { checkPasswordReset, resetPassword, providersQuery } from "./api";
+import { Callout, Heading } from "../components/headings";
 
 
 const Column = styled.div`
@@ -108,7 +109,7 @@ export const ResetPasswordPage = () => {
 
   return <PageShell account={false} tab_title="Reset your password">
     <Column>
-      <h2 className={Classes.HEADING} style={{ margin: 0 }}>Reset your password for {app_name}</h2>
+      <Heading look={2} level={1} style={{ margin: 0 }}>Reset your password for {app_name}</Heading>
       {content}
     </Column>
   </PageShell>;

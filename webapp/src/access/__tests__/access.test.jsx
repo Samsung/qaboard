@@ -71,7 +71,7 @@ describe('Access page, for owners', () => {
     expect(tabs.getByRole('link', { name: 'Access' })).toHaveAttribute('aria-current', 'page');
     expect(tabs.getByRole('link', { name: 'Quality gate' })).toHaveAttribute('href', `/${project}/admin/gate`);
     // above the page's title
-    const title = screen.getByRole('heading', { name: 'Access', level: 2 });
+    const title = screen.getByRole('heading', { name: 'Access', level: 1 });
     expect(tabs.getByRole('link', { name: 'Access' }).compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await screen.findByRole('table', { name: 'Members' });
   });

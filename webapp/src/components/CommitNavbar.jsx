@@ -4,7 +4,6 @@ import { useQueryClient } from "@tanstack/react-query";
 
 import {
   Alert,
-  Callout,
   Classes,
   Icon,
   Intent,
@@ -52,6 +51,7 @@ import { CopyLinkButton } from "./CopyLinkButton"
 import { changeWithUndo } from "../selectionUndo"
 import { usePickerFromMenu, usePickerRow } from "./HeaderPickers"
 import { ref } from '../publicIds';
+import { Callout } from "./headings";
 
 
 // error: why we could not load the commit, e.g. "404 ..."

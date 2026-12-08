@@ -2,7 +2,6 @@ import { Fragment, memo, useContext, useDeferredValue, useMemo, useState } from 
 import { interpolateRdYlGn, interpolateBlues } from "d3-scale-chromatic";
 import {
   Button,
-  Callout,
   Classes,
   Icon,
   Intent,
@@ -27,6 +26,7 @@ import { kpi_column_stats, diff_column_stats, sides_column_stats, has_changes, f
 import { MetricColumnHeader, SortButton, DistributionSummary, ChangesSummary, sort_state, aria_sort, is_direction_unknown, has_target } from "./metricsTable/columns"
 import { change_key, changed_metric } from "../selectors/sorting";
 import { kpi_tsv, diff_tsv, sides_tsv } from "./metricsTable/tsv"
+import { Callout } from "./headings";
 
 
 // Cells colored by quality (App.css .heat-cell): in the light theme, light colors with dark text; in the dark theme,

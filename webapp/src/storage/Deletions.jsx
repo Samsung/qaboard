@@ -10,6 +10,7 @@ import { JobStatus, nbErrors, errorKindLabel, error_kinds } from "../admin/jobs"
 import { deletionsQuery, deletionErrorsQuery, cancelDeletion, isActiveDeletion, refreshUsage } from "./api";
 import { formatBytes, plural } from "./format";
 import { ref } from '../publicIds';
+import { Heading } from "../components/headings";
 
 
 const Errors = ({ job }) => {
@@ -90,7 +91,7 @@ export const Deletions = () => {
   const recent = jobs.filter(isRecent).slice(0, 5);
   if (recent.length === 0) return null;
   return <section aria-label="Your deletions" style={{ marginBottom: 20 }}>
-    <h4 className={Classes.HEADING}>Your deletions</h4>
+    <Heading look={4}>Your deletions</Heading>
     {recent.map(job => <Deletion key={job.id} job={job}/>)}
   </section>;
 };

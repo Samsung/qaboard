@@ -1,13 +1,14 @@
 // Settings → Access tokens: for scripts and CI, as the user
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Callout, Classes, Intent, NonIdealState, Switch } from "@blueprintjs/core";
+import { Button, Classes, Intent, Switch } from "@blueprintjs/core";
 
-import { QueryError, Loading } from "../components/states";
+import { QueryError, Loading, NonIdealState } from "../components/states";
 import { tokensQuery, revokeToken } from "./api";
 import { TokensTable, legacy_tooltip } from "./tokens";
 import { CreateTokenDialog } from "./CreateTokenDialog";
 import { ref } from '../publicIds';
+import { Callout } from "../components/headings";
 
 
 export const TokensTab = ({ user }) => {

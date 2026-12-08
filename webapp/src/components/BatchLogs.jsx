@@ -3,7 +3,6 @@ import styled from "styled-components";
 import {
   Button,
   Classes,
-  NonIdealState,
   SegmentedControl,
 } from "@blueprintjs/core";
 
@@ -12,6 +11,8 @@ import { BatchCommands, batchEntries } from './logs/BatchCommands'
 import { BatchesComparison } from './logs/BatchesComparison'
 import { DirectoryActions } from './logs/DirectoryActions'
 import { fileExists } from './logs/fetchRange'
+import { NonIdealState } from "./states";
+import { HeadingLevel } from "./headings";
 
 // where it was defined before
 export { commandLogs } from './logs/BatchCommands'
@@ -140,7 +141,8 @@ export const BatchLogs = ({ batch, ref_batch, project, commit, available_tests_f
       No <code className={Classes.CODE}>qa batch</code> command was saved for this batch.
     </p>}
     {has_batch_log && <RunList ref={batch_log_ref} style={{ marginTop: 8, scrollMarginTop: 16 }}>
-      <RunLogs
+      {/* under Commands */}
+      <HeadingLevel><RunLogs
         id="batch"
         output={batch_output}
         project={project}
@@ -148,7 +150,7 @@ export const BatchLogs = ({ batch, ref_batch, project, commit, available_tests_f
         title="Batch logs"
         expanded={expanded.has('batch')}
         onToggle={toggle}
-      />
+      /></HeadingLevel>
     </RunList>}
 
     <SectionHeading>

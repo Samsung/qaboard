@@ -9,6 +9,7 @@ import { Time } from "../settings/format";
 import { Loading, QueryError } from "../components/states";
 import { formatNumber } from "../activity/format";
 import { project_url } from "../selection";
+import { Heading, HeadingLevel } from "../components/headings";
 
 
 const Facts = styled.div`
@@ -39,7 +40,7 @@ export const event_labels = {
 export const eventLabel = event => event_labels[event] ?? event;
 
 const Top = ({ title, rows, label, link }) => rows.length === 0 ? null : <div style={{ minWidth: 200, flex: '1 1 200px' }}>
-  <h5 className={Classes.HEADING} style={{ marginBottom: 4 }}>{title}</h5>
+  <Heading look={5} style={{ marginBottom: 4 }}>{title}</Heading>
   <HTMLTable compact style={{ width: '100%' }} aria-label={title}>
     <tbody>
       {rows.slice(0, 5).map(row => <tr key={row.key}>
@@ -54,7 +55,7 @@ const Top = ({ title, rows, label, link }) => rows.length === 0 ? null : <div st
 export const UsageCard = ({ query, title = 'Usage, last 30 days', note, what = 'their usage' }) => {
   const { data, isPending, error, refetch } = useQuery(query);
   return <Card compact role="region" style={{ marginBottom: 20 }} aria-label={title}>
-    <h4 className={Classes.HEADING} style={{ marginBottom: note ? 4 : 12 }}>{title}</h4>
+    <Heading look={4} style={{ marginBottom: note ? 4 : 12 }}>{title}</Heading>
     {note && <p className={Classes.TEXT_MUTED} style={{ marginBottom: 12 }}>{note}</p>}
     {isPending && <Loading label={`Loading ${what}`}/>}
     {error && <QueryError error={error} refetch={refetch} what={what}/>}
@@ -66,10 +67,10 @@ export const UsageCard = ({ query, title = 'Usage, last 30 days', note, what = '
           <div><div className="fact">{formatNumber(data.total)}</div><div className={Classes.TEXT_MUTED}>events</div></div>
           <div><div className="fact" style={{ fontSize: 16, paddingTop: 4 }}><Time iso={data.last_seen_at}/></div><div className={Classes.TEXT_MUTED}>last seen</div></div>
         </Facts>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 24 }}>
+        <HeadingLevel><div style={{ display: 'flex', flexWrap: 'wrap', gap: 24 }}>
           <Top title="What" rows={(data.by_event ?? []).map(r => ({ key: r.event, count: r.count }))} label={eventLabel}/>
           <Top title="Where" rows={(data.by_project ?? []).filter(r => r.project_id).map(r => ({ key: r.project_id, count: r.count }))} label={id => id} link={project_url}/>
-        </div>
+        </div></HeadingLevel>
       </>)}
   </Card>;
 };

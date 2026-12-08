@@ -2,7 +2,7 @@
 // and the requests admins decide (projects', and users' for all their projects).
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Button, Callout, Card, Classes, FormGroup, HTMLSelect, HTMLTable, InputGroup, Intent, Tab, Tabs, Tag } from "@blueprintjs/core";
+import { Button, Card, Classes, FormGroup, HTMLSelect, HTMLTable, InputGroup, Intent, Tab, Tabs, Tag } from "@blueprintjs/core";
 
 import { Link } from "../router";
 import { path_segment } from "../selection";
@@ -15,6 +15,7 @@ import { adminQuotasQuery } from "./api";
 import { LimitDialog } from "./dialogs";
 import { QuotaMeter, formatCost, limitText } from "./Meter";
 import { QuotaRequests } from "./Requests";
+import { Callout, Heading } from "../components/headings";
 
 
 const DOCS = '/docs/backend-admin/storage-quotas';
@@ -76,7 +77,7 @@ export const AdminQuotas = () => {
   const { docs_root = '/' } = useSiteConfig();
   const [editing, setEditing] = useState(null);
   const [tab, setTab] = useState('projects');
-  const heading = <h4 className={Classes.HEADING}>Storage quotas</h4>;
+  const heading = <Heading look={4}>Storage quotas</Heading>;
   if (isPending) return <section aria-label="Storage quotas" style={{ marginBottom: 32 }}>{heading}<Loading label="Loading the storage quotas"/></section>;
   if (!data) return <section aria-label="Storage quotas" style={{ marginBottom: 32 }}>{heading}<AdminError error={error} refetch={refetch}/></section>;
   const default_text = key => data.defaults[key] ? limitText(data.defaults[key]) : 'No limit';

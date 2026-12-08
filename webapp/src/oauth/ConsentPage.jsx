@@ -3,7 +3,7 @@
 // answer, the browser goes back to the app, with a code or with access_denied.
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Button, Callout, Card, Classes, Icon, Intent } from "@blueprintjs/core";
+import { Button, Card, Classes, Icon, Intent } from "@blueprintjs/core";
 import { useLocation } from "react-router";
 
 import { http, errorMessage } from "../api/http";
@@ -12,6 +12,7 @@ import { goTo } from "../login/api";
 import { PageShell, RequireLogin } from "../components/PageShell";
 import { Loading } from "../components/states";
 import { useAppName } from "../hooks";
+import { Callout, Heading } from "../components/headings";
 
 
 // `request`: the authorization request's query string, as the app sent it
@@ -64,7 +65,7 @@ const Consent = ({ request, user }) => {
 
   const { client, redirect_host, scopes, resource } = consent;
   return <Card style={card_style}>
-    <h4 className={Classes.HEADING}>Allow {client.name} to use {app_name} as you?</h4>
+    <Heading look={4}>Allow {client.name} to use {app_name} as you?</Heading>
     <p>
       {client.name} will get tokens to use {app_name} as <strong>{user.full_name || user.user_name}</strong>
       {user.full_name && user.full_name !== user.user_name && <> ({user.user_name})</>}. It will be able to:

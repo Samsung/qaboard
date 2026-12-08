@@ -5,12 +5,12 @@
 // When one of them doesn't exist anymore (or can't be seen), we say which, and what users can do.
 import { useEffect, useRef } from "react";
 import { useQuery, useQueries } from "@tanstack/react-query";
-import { Classes, Intent, NonIdealState } from "@blueprintjs/core";
+import { Classes, Intent } from "@blueprintjs/core";
 
 import { history, useRouter } from "../router";
 import { useSelected } from "../selection";
 import { errorTitle } from "../api/http";
-import { CannotShow, LinkButton } from "../components/states";
+import { CannotShow, LinkButton, NonIdealState } from "../components/states";
 import { toaster } from "../toaster";
 import { milestoneQuery, milestone_id_from_path, milestone_name_from_path, milestone_location, milestone_name, milestone_path } from "./api";
 import { openManageMilestones } from "./ManageMilestones";
@@ -65,7 +65,9 @@ const MilestonePage = () => {
 
   const reference = references.find(r => r.data) ?? {};
   if (id === null || main.error) {
+    // the page's title: nothing else shows
     return <Below><CannotShow
+      level={1}
       {...problem(id, path, main.error)}
       refetch={main.refetch}
       kind="milestone"
@@ -74,7 +76,7 @@ const MilestonePage = () => {
       actions={reference.data && <LinkButton to={milestone_path(reference.data)} intent={Intent.PRIMARY} icon="star" text={<>Open the other milestone, “{milestone_name(reference.data)}”</>}/>}
     /></Below>;
   }
-  return <Below><NonIdealState icon="star" title={<span className={Classes.SKELETON}>Opening the milestone</span>}/></Below>;
+  return <Below><NonIdealState level={1} icon="star" title={<span className={Classes.SKELETON}>Opening the milestone</span>}/></Below>;
 };
 
 export default MilestonePage;

@@ -4,10 +4,11 @@
 // found. The page then hides the inputs marked (its `missing` filter), and those in folders it found unmounted (`unreachable`).
 import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Button, Callout, Classes, Intent } from "@blueprintjs/core";
+import { Button, Classes, Intent } from "@blueprintjs/core";
 
 import { errorMessage } from "../api/http";
 import { checkFiles, add_checks } from "./api";
+import { Callout } from "../components/headings";
 
 const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
 

@@ -9,7 +9,6 @@ import {
   HTMLSelect,
   InputGroup,
   Intent,
-  NonIdealState,
   SegmentedControl,
   Spinner,
   Tag,
@@ -19,6 +18,7 @@ import {
 import { useLogTail } from "./useLogTail";
 import { createLineParser } from "./lineParser";
 import { copyWithToast } from "../../utils/clipboard";
+import { NonIdealState } from "../states";
 
 
 // Rendering more lines gets slow: we show the last ones, and more when users ask

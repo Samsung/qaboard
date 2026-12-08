@@ -5,7 +5,7 @@
 // /login?local=1 shows the password form, for break-glass admins. Below it, "Forgot your password?" (ForgotPassword.jsx).
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AnchorButton, Button, Callout, Card, Classes, FormGroup, Icon, InputGroup, Intent, Spinner } from "@blueprintjs/core";
+import { AnchorButton, Button, Card, Classes, FormGroup, Icon, InputGroup, Intent, Spinner } from "@blueprintjs/core";
 import { useLocation } from "react-router";
 import styled from "styled-components";
 
@@ -22,6 +22,7 @@ import { ProviderLogo } from "./ProviderLogo";
 import { Captcha } from "./Captcha";
 import { ForgotPasswordForm, ForgotPasswordLink } from "./ForgotPassword";
 import { providersQuery, redirectProviders, safeNext, loginUrl, goTo, signIn, signUp, resendVerificationEmail } from "./api";
+import { Callout, Heading, HeadingLevel } from "../components/headings";
 
 
 const Column = styled.div`
@@ -318,7 +319,8 @@ export const LoginPage = () => {
   if (isPending || signed_in)
     content = <Card><Spinner size={24} aria-label="Checking who you are"/></Card>;
   else if (user.reason === 'user_pending')
-    content = <PendingAccount user={user}/>;
+    // the page's title
+    content = <HeadingLevel level={1}><PendingAccount user={user}/></HeadingLevel>;
   else
     content = <>
       {user.is_logged && <Callout intent={Intent.PRIMARY} icon="person">
@@ -332,7 +334,7 @@ export const LoginPage = () => {
 
   return <PageShell account={false} tab_title="Sign in">
     <Column>
-      {user.reason !== 'user_pending' && <h2 className={Classes.HEADING} style={{ margin: 0 }}>Sign in to {app_name}</h2>}
+      {user.reason !== 'user_pending' && <Heading look={2} level={1} style={{ margin: 0 }}>Sign in to {app_name}</Heading>}
       {error && !(error === 'user_pending' && user.reason === 'user_pending') && <SignInError code={error} reference={reference} provider={provider_name} app_name={app_name}/>}
       {content}
     </Column>

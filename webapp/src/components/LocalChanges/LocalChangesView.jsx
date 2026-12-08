@@ -1,12 +1,13 @@
 // The sidebar's "Local changes": the distinct code states the batch's runs ran, with how many runs each.
 import { useState } from "react";
-import { Button, Classes, HTMLTable, NonIdealState, Tag } from "@blueprintjs/core";
+import { Button, Classes, HTMLTable, Tag } from "@blueprintjs/core";
 
 import { updateSelected } from "../../hooks";
 import { LocalChangesDialogLoader } from "./LocalChangesTag";
 import { changes_sentence, saved_file, short_sha, unpushed_text } from "./localChanges";
 import "./LocalChanges.css";
 import { ref as run_ref, is_ref } from "../../publicIds";
+import { NonIdealState } from "../states";
 
 const max_runs_listed = 50;
 // "Show only these runs" sets the filter to their ids: up to this many

@@ -2,12 +2,13 @@
 // The server computes everything again when deleting: the numbers here are what it says.
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Callout, Classes, Dialog, DialogBody, DialogFooter, FormGroup, HTMLTable, Icon, InputGroup, Intent, Spinner } from "@blueprintjs/core";
+import { Button, Classes, Dialog, DialogBody, DialogFooter, FormGroup, HTMLTable, Icon, InputGroup, Intent, Spinner } from "@blueprintjs/core";
 
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { previewDeletion, deleteSelection } from "./api";
 import { formatBytes, formatNumber, plural } from "./format";
+import { Callout, Heading } from "../components/headings";
 
 
 const Kept = ({ icon, title, kept, children }) => kept.runs > 0 && <li style={{ display: 'flex', gap: 8, marginBottom: 6 }}>
@@ -74,7 +75,7 @@ export const DeleteDialog = ({ selection, onClose, onDeleted }) => {
             {plural(preview.partial_batches, 'batch is', 'batches are')} only partly in <code>{preview.folder}</code>: only their runs in it are deleted.
           </p>}
           {(preview.kept.milestones.runs > 0 || preview.kept.others.runs > 0) && <>
-            <h6 className={Classes.HEADING}>Kept</h6>
+            <Heading look={6} level={3}>Kept</Heading>
             <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 12px' }}>
               <Kept icon="lock" title="Milestones" kept={preview.kept.milestones}>Delete the milestone first if you really don't need it.</Kept>
               <Kept icon="people" title="Other people's runs" kept={preview.kept.others}>

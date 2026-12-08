@@ -7,7 +7,7 @@
 // first, keeps their draft when they close it, and thanks them.
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Button, Callout, Card, Checkbox, Classes, Icon, Intent, SegmentedControl, TextArea } from "@blueprintjs/core";
+import { Button, Card, Checkbox, Classes, Icon, Intent, SegmentedControl, TextArea } from "@blueprintjs/core";
 import styled from "styled-components";
 
 import { userQuery, siteConfigQuery, logged_out_user, default_site_config } from "../api/queries";
@@ -19,6 +19,7 @@ import { usePrefsStore } from "../stores/prefs";
 import { requestLogin } from "../components/authentication/login";
 import { pageContext, feedbackBody } from "./context";
 import { listenToErrors } from "./recentErrors";
+import { Callout } from "../components/headings";
 
 const FeedbackContext = createContext({ open: () => {}, isOpen: false });
 export const useFeedback = () => useContext(FeedbackContext);

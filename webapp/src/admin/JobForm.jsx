@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Button, Callout, Classes, Dialog, DialogBody, DialogFooter, FormGroup, HTMLSelect, InputGroup, Intent, Radio, RadioGroup,
+  Button, Classes, Dialog, DialogBody, DialogFooter, FormGroup, HTMLSelect, InputGroup, Intent, Radio, RadioGroup,
   Switch, Tag,
 } from "@blueprintjs/core";
 
@@ -15,6 +15,7 @@ import { DateTime } from "luxon";
 import { startJob, saveSchedule, estimateJob, matchingProjectsQuery, nextRunsQuery } from "./api";
 import { kind_labels, number } from "./jobs";
 import { ref } from '../publicIds';
+import { Callout } from "../components/headings";
 
 
 // "a*, b" => ["a*", "b"]

@@ -1,7 +1,7 @@
 // "Run again": how to run a `qa batch` again, with the batches as they ran (the snapshot qa and QA-Board save)
 import React, { useEffect, useState } from "react";
 import styled from "styled-components";
-import { AnchorButton, Button, Callout, Classes, Colors, Dialog, DialogBody, DialogFooter, Icon, Intent, Spinner, Tag, Tooltip } from "@blueprintjs/core";
+import { AnchorButton, Button, Classes, Colors, Dialog, DialogBody, DialogFooter, Icon, Intent, Spinner, Tag, Tooltip } from "@blueprintjs/core";
 import { DateTime } from "luxon";
 
 import { usePrefsStore } from "../../stores/prefs";
@@ -10,6 +10,7 @@ import { copyWithToast } from "../../utils/clipboard";
 import { againLabel, formPrefill, runSpec, snapshotFileName, terminalCommands } from "./reproduce";
 import { useBatchSituation } from "../../batchSituation";
 import { BatchesUnavailable } from "../BatchesUnavailable";
+import { Callout } from "../headings";
 
 
 const Section = styled.section`

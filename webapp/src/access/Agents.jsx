@@ -5,7 +5,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Alert, Button, Callout, Classes, Dialog, DialogBody, DialogFooter, FormGroup, HTMLTable, InputGroup, Intent, Radio, RadioGroup, Tag,
+  Alert, Button, Classes, Dialog, DialogBody, DialogFooter, FormGroup, HTMLTable, InputGroup, Intent, Radio, RadioGroup, Tag,
 } from "@blueprintjs/core";
 
 import { http, errorMessage } from "../api/http";
@@ -13,6 +13,7 @@ import { toaster } from "../toaster";
 import { useSiteConfig } from "../hooks";
 import { Time } from "../settings/format";
 import { Loading, QueryError } from "../components/states";
+import { Callout, Heading } from "../components/headings";
 
 
 // {enabled, exclusive, agents: [{name, account, online, seen_at, version, refs, repositories, busy}], requests, dispatch}
@@ -132,7 +133,7 @@ const Workflow = ({ project, inherited }) => {
   const from_folder = !own && inherited && inherited.project !== project ? inherited : null;
   return <div style={{ marginTop: 16 }}>
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px 12px', marginBottom: 4 }}>
-      <h5 className={Classes.HEADING} style={{ margin: 0 }}>Run batches in your CI</h5>
+      <Heading look={5} level={3} style={{ margin: 0 }}>Run batches in your CI</Heading>
       {!isPending && !error && <span>
         <Button size="small" icon={own ? 'edit' : 'plus'} text={own ? 'Change' : 'Set a workflow'} onClick={() => setEditing(true)}/>
         {own && <>{' '}<Button size="small" variant="minimal" icon="trash" intent={Intent.DANGER} aria-label="Remove the workflow" onClick={() => setRemoving(true)}/></>}
@@ -181,7 +182,7 @@ export const Agents = ({ project }) => {
   const requests = (data?.requests ?? []).slice(0, 8);
   const docs = docs_root ? <a href={`${docs_root}docs/backend-admin/agents`} target="_blank" rel="noopener noreferrer">How agents work</a> : null;
   return <section aria-label="Agents" style={{ marginTop: 24 }}>
-    <h4 className={Classes.HEADING} style={{ margin: '0 0 8px' }}>Agents</h4>
+    <Heading look={4} style={{ margin: '0 0 8px' }}>Agents</Heading>
     <p className={Classes.TEXT_MUTED} style={{ margin: '0 0 12px', maxWidth: 720 }}>
       An agent runs the batches people start from QA-Board on a machine of yours: <code>qa agent run</code> there asks
       for them. {data?.exclusive === false
@@ -226,7 +227,7 @@ export const Agents = ({ project }) => {
           </HTMLTable>
         </div>}
       {requests.length > 0 && <div style={{ marginTop: 16 }}>
-        <h5 className={Classes.HEADING} style={{ margin: '0 0 4px' }}>Latest batches asked of them</h5>
+        <Heading look={5} level={3} style={{ margin: '0 0 4px' }}>Latest batches asked of them</Heading>
         <div style={{ overflowX: 'auto' }}>
           <HTMLTable compact style={{ width: '100%', minWidth: 640 }} aria-label="Latest batches asked of agents">
             <tbody>

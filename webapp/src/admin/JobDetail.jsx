@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  AnchorButton, Button, Callout, Card, Classes, Colors, HTMLTable, Intent, NonIdealState, ProgressBar, Tag, Tooltip,
+  AnchorButton, Button, Card, Classes, Colors, HTMLTable, Intent, ProgressBar, Tag, Tooltip,
 } from "@blueprintjs/core";
 import styled from "styled-components";
 
@@ -11,7 +11,7 @@ import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { history, Link } from "../router";
 import { Time, parseDate } from "../settings/format";
-import { Loading } from "../components/states";
+import { Loading, NonIdealState } from "../components/states";
 import { AdminCannotShow, AdminError } from "./states";
 import { jobQuery, jobErrorsQuery, job_errors_page_size, cancelJob, retryJob, isActiveJob } from "./api";
 import { Pager } from "./Users";
@@ -20,6 +20,7 @@ import {
 } from "./jobs";
 import { Workers } from "./Storage";
 import { ref } from '../publicIds';
+import { Callout, Heading } from "../components/headings";
 
 
 const Counters = styled.div`
@@ -47,7 +48,7 @@ const level_classes = { error: Classes.INTENT_DANGER, warning: Classes.INTENT_WA
 
 // Counts of errors by kind, owner or project: clicking one shows only its errors
 const ErrorGroup = ({ title, rows, field, label = value => value ?? 'Unknown', filters, filter }) => rows.length > 0 && <Card compact style={{ minWidth: 0 }}>
-  <h6 className={Classes.HEADING}>{title}</h6>
+  <Heading look={6} level={4}>{title}</Heading>
   <HTMLTable compact style={{ width: '100%' }}>
     <tbody>
       {rows.map(row => <tr key={row.value ?? ''}>
@@ -77,7 +78,7 @@ const Errors = ({ job }) => {
   const filtered = !!(filters.kind || filters.owner || filters.project);
   return <section aria-label="Errors" style={{ marginBottom: 24 }}>
     <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 10 }}>
-      <h4 className={Classes.HEADING} style={{ margin: 0 }}>Errors <Tag minimal intent={Intent.DANGER} round>{number(nbErrors(job))}</Tag></h4>
+      <Heading look={4} level={3} style={{ margin: 0 }}>Errors <Tag minimal intent={Intent.DANGER} round>{number(nbErrors(job))}</Tag></Heading>
       <AnchorButton icon="download" variant="minimal" text="Download all (CSV)" href={`/api/v1/admin/jobs/${ref(job)}/errors.csv`}/>
       {filtered && <Button variant="minimal" icon="cross" text="Clear the filters" onClick={() => filter({ kind: '', owner: '', project: '' })}/>}
     </div>
@@ -145,7 +146,7 @@ export const JobDetail = ({ id }) => {
   return <>
     <div style={{ marginBottom: 12 }}><Link to="/admin/storage">← Storage</Link></div>
     <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-      <h3 className={Classes.HEADING} style={{ margin: 0 }}>#{job.id} {job.kind_label ?? kind_labels[job.kind]}</h3>
+      <Heading look={3} style={{ margin: 0 }}>#{job.id} {job.kind_label ?? kind_labels[job.kind]}</Heading>
       <JobStatus job={job}/>
       <span style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
         {active && !job.cancel_requested && <Button icon="stop" text="Cancel" intent={Intent.DANGER} variant="outlined" onClick={cancel} loading={busy}/>}
@@ -204,7 +205,7 @@ export const JobDetail = ({ id }) => {
     {errors > 0 && <Errors job={job}/>}
 
     <section aria-label="Log">
-      <h4 className={Classes.HEADING}>Log</h4>
+      <Heading look={4} level={3}>Log</Heading>
       <Card compact>
         <Log>
           {(job.log ?? []).length === 0

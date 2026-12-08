@@ -3,14 +3,14 @@
 // Requests for a role on a project are listed too: they're decided like on the project's Access page.
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Card, Classes, HTMLSelect, Intent, NonIdealState, Tag } from "@blueprintjs/core";
+import { Alert, Button, Card, Classes, HTMLSelect, Intent, Tag } from "@blueprintjs/core";
 
 import { Link } from "../router";
 import { UserAvatar } from "../components/avatars";
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { Time } from "../settings/format";
-import { Loading } from "../components/states";
+import { Loading, NonIdealState } from "../components/states";
 import { AdminError } from "./states";
 import { accessRequestsQuery, updateUser } from "./api";
 import { decideRequest } from "../access/api";

@@ -1,7 +1,7 @@
 // Admin → Users → a user: who they are, their tokens, what they did, and what admins can do about it
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Callout, Classes, Dialog, DialogBody, DialogFooter, HTMLTable, Intent, Tooltip } from "@blueprintjs/core";
+import { Alert, Button, Classes, Dialog, DialogBody, DialogFooter, HTMLTable, Intent, Tooltip } from "@blueprintjs/core";
 
 import { Link } from "../router";
 import { errorMessage } from "../api/http";
@@ -18,6 +18,7 @@ import { adminUserQuery, usageUserQuery, updateUser, revokeUserTokens, revokeUse
 import { PasswordToGive } from "./CreateUserDialog";
 import { UsageCard } from "./UsageCard";
 import { UserLimits } from "./UserLimits";
+import { Callout, Heading, HeadingLevel } from "../components/headings";
 
 
 // The actions that need a confirmation
@@ -177,7 +178,7 @@ export const UserDetail = ({ id, me }) => {
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
         <UserAvatar user={user} size="48px" alt=""/>
         <div style={{ minWidth: 0 }}>
-          <h3 className={Classes.HEADING} style={{ marginBottom: 6 }}>{user.full_name || user.user_name}</h3>
+          <Heading look={3} style={{ marginBottom: 6 }}>{user.full_name || user.user_name}</Heading>
           {profileLine(user.profile) && <div style={{ marginBottom: 6 }}>{profileLine(user.profile)}</div>}
           <UserTags user={user}/>
         </div>
@@ -195,22 +196,25 @@ export const UserDetail = ({ id, me }) => {
       </tbody>
     </HTMLTable>
 
+    {/* the user's sections, under their name */}
+    <HeadingLevel>
     <UsageCard query={usageUserQuery(user.id)} note={<>What they did in the web app and with the CLI. Everyone's numbers are in <Link to="/admin/usage">Usage</Link>.</>}/>
 
     <UserLimits id={user.id} user_name={user.user_name}/>
 
-    <h4 className={Classes.HEADING}>Tokens</h4>
+    <Heading look={4}>Tokens</Heading>
     {tokens.length === 0
       ? <p className={Classes.TEXT_MUTED}>No tokens.</p>
       : <TokensTable tokens={tokens} onRevoke={token => adminRevokeToken(queryClient, token.id)}/>}
 
-    <h4 className={Classes.HEADING} style={{ marginTop: 24 }}>Activity</h4>
+    <Heading look={4} style={{ marginTop: 24 }}>Activity</Heading>
     {audit.length === 0
       ? <p className={Classes.TEXT_MUTED}>Nothing yet.</p>
       : <>
         <AuditEvents events={audit}/>
         <p style={{ marginTop: 8 }}><Link to={`/admin/audit?actor=${encodeURIComponent(user.user_name)}`}>See all their actions in the audit log</Link></p>
       </>}
+    </HeadingLevel>
   </section>;
 };
 

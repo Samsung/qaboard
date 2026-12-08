@@ -1,12 +1,13 @@
 // What deletes results automatically, when, and what it keeps: the schedules admins set up, with the project's qaboard.yaml.
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Button, Callout, Card, Classes, Collapse, Icon, Intent, PopoverNext, Tag } from "@blueprintjs/core";
+import { Button, Card, Classes, Collapse, Icon, Intent, PopoverNext, Tag } from "@blueprintjs/core";
 
 import { Link } from "../router";
 import { Time } from "../settings/format";
 import { useUser } from "../hooks";
 import { rulesQuery } from "./api";
+import { Callout, Heading } from "../components/headings";
 
 
 const rule_icons = { garbage_collect: 'time', hard_delete: 'trash', delete_artifacts: 'box' };
@@ -49,7 +50,7 @@ export const Rules = ({ project }) => {
   const shown = !collapsible || expanded;
   const next = rules.map(rule => rule.next_run_at).filter(Boolean).sort()[0];
   return <Card compact style={{ marginBottom: 20 }} aria-label="Deletion rules" data-testid="deletion-rules">
-    <h5 className={Classes.HEADING} style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: shown ? undefined : 0 }}>
+    <Heading look={5} style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: shown ? undefined : 0 }}>
       <Icon icon="automatic-updates"/>
       What QA-Board deletes automatically{project ? <> in {project}</> : ''}
       {collapsible && <Button
@@ -57,7 +58,7 @@ export const Rules = ({ project }) => {
         icon={shown ? 'chevron-up' : 'chevron-down'} text={shown ? 'Hide' : `Show the ${rules.length} rules`}
         aria-expanded={shown} onClick={() => setExpanded(!shown)}
       />}
-    </h5>
+    </Heading>
     {!shown && <div className={`${Classes.TEXT_MUTED} ${Classes.TEXT_OVERFLOW_ELLIPSIS}`} style={{ fontSize: 13, marginTop: 4 }} data-testid="deletion-rules-summary">
       {[...new Set(rules.map(rule => rule.title))].join(' · ')}
       {next && <>, next <Time iso={next}/></>}
@@ -77,7 +78,7 @@ export const RulesButton = ({ project }) => {
   return <PopoverNext
     placement="bottom-end"
     content={<div style={{ padding: 15, maxWidth: 'min(480px, calc(100vw - 40px))' }}>
-      <h5 className={Classes.HEADING}>What QA-Board deletes automatically</h5>
+      <Heading look={5}>What QA-Board deletes automatically</Heading>
       <RulesList project={project} data={data}/>
       {garbage && <Callout intent={Intent.PRIMARY} icon="lock" style={{ marginTop: 8 }}>
         To keep a batch, make it a milestone.

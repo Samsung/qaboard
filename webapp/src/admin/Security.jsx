@@ -4,7 +4,7 @@
 // after a confirmation; not for what the environment sets, secrets, or values without one recommendation.
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Callout, Classes, HTMLTable, Icon, Intent, Tag } from "@blueprintjs/core";
+import { Alert, Button, Classes, HTMLTable, Icon, Intent, Tag } from "@blueprintjs/core";
 import styled from "styled-components";
 
 import { Link } from "../router";
@@ -20,6 +20,7 @@ import { settingsUrl } from "./settings/model";
 import { formatSettingValue } from "./settingValue";
 import { docsUrl } from "./settings/SettingRow";
 import { saveSetting, securityReviewQuery } from "./api";
+import { Callout } from "../components/headings";
 
 
 const DOCS = '/docs/backend-admin/security';

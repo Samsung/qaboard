@@ -5,14 +5,14 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Alert, Button, Callout, Classes, Dialog, DialogBody, DialogFooter, FormGroup, HTMLSelect, HTMLTable, InputGroup, Intent,
-  NonIdealState, Radio, RadioGroup, Switch,
+  Alert, Button, Classes, Dialog, DialogBody, DialogFooter, FormGroup, HTMLSelect, HTMLTable, InputGroup, Intent,
+  Radio, RadioGroup, Switch,
 } from "@blueprintjs/core";
 
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { Time, scopes, agent_scope } from "../settings/format";
-import { Loading, QueryError } from "../components/states";
+import { Loading, QueryError, NonIdealState } from "../components/states";
 import { TokensTable } from "../settings/tokens";
 import { CreateTokenDialog } from "../settings/CreateTokenDialog";
 import { roles, roleLabel, role_options } from "./roles";
@@ -22,6 +22,7 @@ import {
 } from "./serviceAccountsApi";
 import { CiTrust } from "./CiTrust";
 import { ref } from '../publicIds';
+import { Callout, Heading } from "../components/headings";
 
 
 const showError = error => toaster.show({ message: errorMessage(error), intent: Intent.DANGER, timeout: 8000 });
@@ -201,7 +202,7 @@ export const ServiceAccounts = ({ project = null }) => {
 
   return <section aria-label="Service accounts">
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '8px 12px', marginBottom: 8 }}>
-      <h4 className={Classes.HEADING} style={{ margin: 0 }}>Service accounts</h4>
+      <Heading look={4} style={{ margin: 0 }}>Service accounts</Heading>
       <Button icon="plus" text="New service account" onClick={() => setCreating(true)}/>
     </div>
     <p className={Classes.TEXT_MUTED} style={{ margin: '0 0 12px', maxWidth: 720 }}>

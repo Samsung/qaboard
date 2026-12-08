@@ -3,7 +3,8 @@
 // callback, expired-callback, error-callback}) shows the widget. Answers are good once: remount it (a new `key`) after
 // the server checked one.
 import { useEffect, useRef, useState } from "react";
-import { Callout, Intent } from "@blueprintjs/core";
+import { Intent } from "@blueprintjs/core";
+import { Callout } from "../components/headings";
 
 const globals = { turnstile: 'turnstile', hcaptcha: 'hcaptcha', recaptcha: 'grecaptcha' };
 const loading = {};

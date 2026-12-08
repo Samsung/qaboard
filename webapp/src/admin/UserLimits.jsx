@@ -8,6 +8,7 @@ import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { userLimitsQuery, setUserLimits } from "./api";
 import { RunsMeter } from "../quotas/RunsThisMonth";
+import { Heading } from "../components/headings";
 
 
 const names = {
@@ -81,7 +82,7 @@ export const UserLimits = ({ id, user_name }) => {
   if (!data?.limits || !data?.runs) return null;
   const { runs } = data;
   return <section aria-label="Limits" style={{ marginBottom: 24 }}>
-    <h4 className={Classes.HEADING}>Limits</h4>
+    <Heading look={4}>Limits</Heading>
     <p className={Classes.TEXT_MUTED} style={{ maxWidth: 720 }}>
       Instead of the server's limits (Settings → Projects and access), for {user_name} only. Their runs are counted by the account that sends them, all projects together.
     </p>

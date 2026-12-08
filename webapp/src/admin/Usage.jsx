@@ -16,6 +16,7 @@ import { project_url } from "../selection";
 import { useIsDark } from "../theme";
 import { AdminError } from "./states";
 import { usageSummaryQuery, usageTimeseriesQuery, usageUsersQuery, usageGroupsQuery, usageProjectsQuery, usageCsvUrl } from "./api";
+import { Heading } from "../components/headings";
 
 
 export const periods = [
@@ -107,7 +108,7 @@ const Tile = ({ label, value, previous, detail }) => <Card compact>
 </Card>;
 
 const Summary = ({ counts, previous }) => tiles.map(({ section, items }) => <section key={section} aria-label={section}>
-  <h4 className={Classes.HEADING}>{section}</h4>
+  <Heading look={4}>{section}</Heading>
   <Counts>
     {items.map(({ key, label }) => {
       const by_kind = key === 'batches_started' ? counts?.batches_started_by_kind : null;
@@ -285,7 +286,7 @@ const Rank = ({ rank }) => <td style={{ fontVariantNumeric: 'tabular-nums', font
 const Num = ({ value }) => <td style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{formatNumber(value)}</td>;
 
 const TableHeader = ({ title, count, noun, csv }) => <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 8 }}>
-  <h4 className={Classes.HEADING} style={{ margin: 0 }}>{title}</h4>
+  <Heading look={4} style={{ margin: 0 }}>{title}</Heading>
   {typeof count === 'number' && <span className={Classes.TEXT_MUTED}>{formatNumber(count)} {noun}{count === 1 ? '' : 's'}</span>}
   <AnchorButton size="small" variant="minimal" icon="download" text="CSV" href={csv} download/>
 </div>;

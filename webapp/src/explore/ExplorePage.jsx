@@ -18,7 +18,6 @@ import {
   Tooltip,
   Intent,
   InputGroup,
-  NonIdealState,
   NavbarDivider,
   NavbarGroup,
   NavbarHeading,
@@ -43,7 +42,8 @@ import { Welcome, useFeaturedProjects } from "./Welcome"
 import { useAppPageTitle } from "../pageTitle";
 import { userQuery } from "../api/queries";
 import { NewProjectButton } from "../projects/NewProjectDialog";
-import { ViewError } from "../components/states";
+import { ViewError, NonIdealState } from "../components/states";
+import { Heading, HeadingLevel } from "../components/headings";
 
 
 const activity_words = { human: 'last used', run: 'last run', commit: 'last commit' };
@@ -105,9 +105,9 @@ const NodeCard = ({ node, expanded, onToggle, flat = false }) => {
           : <span style={{display: 'inline-flex', width: 40, height: 40, alignItems: 'center', justifyContent: 'center'}}><Icon icon={expanded ? "folder-open" : "folder-close"} size={24} className={Classes.TEXT_MUTED}/></span>}
       </div>
       <div style={{flex: '1 1 200px', minWidth: 0}}>
-        <h5 className={Classes.HEADING} style={{margin: 0, overflowWrap: 'anywhere'}} title={node.id}>
+        <Heading look={5} style={{margin: 0, overflowWrap: 'anywhere'}} title={node.id}>
           {project ? <Link to={href}>{node.name}</Link> : node.name}
-        </h5>
+        </Heading>
         {!flat && node.name !== node.id && <div className={`${Classes.TEXT_MUTED} ${Classes.TEXT_SMALL}`} style={{overflowWrap: 'anywhere'}}>{node.id}</div>}
         {description && <p style={{margin: '4px 0 0'}} className={Classes.TEXT_MUTED}>{description}</p>}
       </div>
@@ -154,12 +154,13 @@ const TreeNode = ({ node }) => {
   const has_below = node.children.length + node.quiet_children.length > 0;
   return <>
     <NodeCard node={node} expanded={expanded} onToggle={() => setExploreGroup(node.id, !expanded, default_expanded)}/>
-    {expanded && has_below && <div style={children_style}>
+    {/* subprojects: headings under their group's */}
+    {expanded && has_below && <HeadingLevel><div style={children_style}>
       {/* users already asked to see the quiet ones */}
       {node.quiet
         ? <NodeList nodes={node.quiet_children} quiet_nodes={[]} word="subproject"/>
         : <NodeList nodes={node.children} quiet_nodes={node.quiet_children} word="subproject"/>}
-    </div>}
+    </div></HeadingLevel>}
   </>;
 };
 
@@ -212,14 +213,15 @@ const NoMatchingProjects = ({ query, onClear }) => <div style={{marginTop: '10vh
 const ProjectCardSkeleton = () => <Card style={card_style}>
   <div className={Classes.SKELETON} style={{width: 40, height: 40, borderRadius: '50%', flex: 'none'}}/>
   <div style={{flex: 1}}>
-    <h5 className={`${Classes.HEADING} ${Classes.SKELETON}`} style={{width: '30%'}}>project</h5>
+    <div className={`${Classes.HEADING} qa-h5 ${Classes.SKELETON}`} style={{width: '30%'}}>project</div>
     <p className={Classes.SKELETON} style={{width: '60%', marginBottom: 0}}>description</p>
   </div>
   <div className={Classes.SKELETON} style={{width: 160, height: 24}}/>
 </Card>;
 
 
-export const ExploreList = () => {
+// `level`: of its title, "Explore": the page's (1), else 2 under the welcome's h1
+export const ExploreList = ({ level = 1 }) => {
   const { data: projects = {}, error, isPending, refetch } = useProjects();
   const { docs_root, support_url } = useSiteConfig();
   const favorites = usePrefsStore(state => state.favorites);
@@ -259,10 +261,10 @@ export const ExploreList = () => {
   const nb_shown = query ? matches.length : nb_projects;
   return <>
     {featured.length > 0 && !query && <section id="featured" aria-labelledby="featured-title" style={{scrollMarginTop: 60}}>
-      <h2 id="featured-title" className={Classes.HEADING} style={{margin: '30px 0 12px'}}><Icon icon="star" color={Colors.GOLD5} style={{marginRight: 8, verticalAlign: 'baseline'}}/>Featured</h2>
-      {featured.map(node => <NodeCard key={node.id} node={node} flat/>)}
+      <Heading level={2} id="featured-title" style={{margin: '30px 0 12px'}}><Icon icon="star" color={Colors.GOLD5} style={{marginRight: 8, verticalAlign: 'baseline'}}/>Featured</Heading>
+      <HeadingLevel level={3}>{featured.map(node => <NodeCard key={node.id} node={node} flat/>)}</HeadingLevel>
     </section>}
-    <h2 className={Classes.HEADING} style={{margin: '30px 0 12px'}}>Explore</h2>
+    <Heading level={level} look={2} style={{margin: '30px 0 12px'}}>Explore</Heading>
     <div style={{display: "flex", flexWrap: 'wrap', gap: '0 10px', justifyContent: "space-between", alignItems: "baseline", marginBottom: '10px'}}>
       <div style={{width: '300px', maxWidth: '100%'}}>
         <InputGroup
@@ -280,8 +282,10 @@ export const ExploreList = () => {
         <NewProjectButton size="small"/>
       </div>
     </div>
-    {warnings}
-    {content}
+    <HeadingLevel level={level + 1}>
+      {warnings}
+      {content}
+    </HeadingLevel>
   </>;
 };
 
@@ -319,13 +323,16 @@ const ExplorePage = () => {
   useAppPageTitle('Explore');
   // signed-out visitors get the welcome admins wrote, once we know who they are (no flash for signed-in users)
   const { data: user, isPending } = useQuery(userQuery);
+  const { welcome } = useSiteConfig();
+  // the page's h1: the welcome's title if it shows, else Explore
+  const shows_welcome = !isPending && !user?.is_logged && !!(welcome?.title || welcome?.text);
   return (
     <div style={{minHeight: '100vh', display: 'flex', flexDirection: 'column'}}>
       <SiteNavbar/>
       <Container as="main">
         {!isPending && !user?.is_logged && <Welcome/>}
         <PrivateContent>
-          <ExploreList/>
+          <ExploreList level={shows_welcome ? 2 : 1}/>
         </PrivateContent>
       </Container>
       <Footer/>

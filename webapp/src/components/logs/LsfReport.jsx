@@ -1,9 +1,10 @@
 import React from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Callout, Classes, Intent, Tag, Tooltip } from "@blueprintjs/core";
+import { Classes, Intent, Tag, Tooltip } from "@blueprintjs/core";
 
 import { siteConfigQuery } from "../../api/queries";
 import { lsfHeadline, lsfHint, lsfHintDocs, lsfKilled, lsfNearMemoryLimit, lsfReason } from "./lsf";
+import { Callout } from "../headings";
 
 
 const DEFAULT_DOCS_ROOT = 'https://samsung.github.io/qaboard/'

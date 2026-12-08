@@ -16,6 +16,7 @@ import { metric_info } from "../utils";
 import { usePrefsStore } from "../stores/prefs";
 import { useReferencePicker } from "../matching/pickerStore";
 import { matrix_rows, metric_cells, settings_matrix, side_runs, side_warning } from "./sides";
+import { useHeadingLevel } from "../components/headings";
 
 
 const Wrap = styled.div`
@@ -62,7 +63,7 @@ const Wrap = styled.div`
   .qa-strip-details {
     margin-left: auto;
   }
-  h6 {
+  .qa-matrix-title {
     margin: 10px 0 4px;
     font-size: 11px;
     letter-spacing: .5px;
@@ -243,6 +244,8 @@ export const SettingsMatrix = ({ runs, onPick }) => {
 // metrics: the page's { main_metrics, available_metrics }
 export const RunComparison = memo(function RunComparison({ sides, output_new, output_ref, metrics }) {
   const details = usePrefsStore(state => state.comparisonDetails);
+  // the matrices' titles, under the run's name (they look the same at any level)
+  const Title = `h${Math.min(useHeadingLevel(), 6)}`;
   const layout = usePrefsStore(state => state.metricsMatrixLayout);
   const setLayout = usePrefsStore(state => state.setMetricsMatrixLayout);
   const openPicker = useReferencePicker(state => state.open);
@@ -270,7 +273,7 @@ export const RunComparison = memo(function RunComparison({ sides, output_new, ou
     </div>
     {expanded && <>
       {shown_metrics.length > 0 && <>
-        <h6>
+        <Title className="qa-matrix-title">
           Metrics
           <Button
             size="small" variant="minimal" icon="swap-horizontal"
@@ -278,10 +281,10 @@ export const RunComparison = memo(function RunComparison({ sides, output_new, ou
             title={`${rows === 'results' ? 'A row per result: show a row per metric' : 'A row per metric: show a row per result'}. Remembered for all runs.`}
             onClick={() => setLayout(rows === 'results' ? 'metrics' : 'results')}
           />
-        </h6>
+        </Title>
         <div className="qa-matrix-scroll"><MetricsMatrix runs={runs} metrics={shown_metrics} layout={layout}/></div>
       </>}
-      <h6>Settings that differ</h6>
+      <Title className="qa-matrix-title">Settings that differ</Title>
       <div className="qa-matrix-scroll"><SettingsMatrix runs={runs} onPick={() => openPicker(output_new.id)}/></div>
     </>}
   </Wrap>;

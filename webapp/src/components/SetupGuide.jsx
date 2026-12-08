@@ -1,11 +1,13 @@
 // What to do when runs have neither visualizations nor metrics: the commit page then can only list their files.
 // Users who wrapped their code with `qa` and stopped there are pointed to what makes QA-Board useful.
 import { useState } from "react";
-import { AnchorButton, Button, Callout, Classes, Collapse, Intent, NonIdealState } from "@blueprintjs/core";
+import { AnchorButton, Button, Classes, Collapse, Intent } from "@blueprintjs/core";
 
 import { useSiteConfig, updateSelected } from "../hooks";
 import { usePrefsStore } from "../stores/prefs";
 import { MetricsScript } from "../plugins/ScriptPlugin";
+import { Callout } from "./headings";
+import { NonIdealState } from "./states";
 
 const docs = (docs_root, page) => `${docs_root}docs/${page}`;
 const external = { target: '_blank', rel: 'noopener noreferrer' };

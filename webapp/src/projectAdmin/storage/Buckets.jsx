@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Alert, Button, Callout, Classes, Collapse, Dialog, DialogBody, DialogFooter, FormGroup, HTMLSelect, Icon, InputGroup,
+  Alert, Button, Classes, Collapse, Dialog, DialogBody, DialogFooter, FormGroup, HTMLSelect, Icon, InputGroup,
   Intent, Radio, RadioGroup, Switch, Tag,
 } from "@blueprintjs/core";
 import styled from "styled-components";
@@ -16,6 +16,7 @@ import { copyWithToast } from "../../utils/clipboard";
 import { Time } from "../../settings/format";
 import { Loading, QueryError } from "../../components/states";
 import { projectStorageQuery, previewBucket, saveBucket, changeBucket, disconnectBucket, binary_size, scope_text, is_project_scope } from "./api";
+import { Callout } from "../../components/headings";
 
 
 export const providers = [

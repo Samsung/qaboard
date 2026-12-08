@@ -31,7 +31,7 @@ const fetchMock = vi.fn(async url => {
 });
 
 // getAllByRole is slow with many elements
-const shown_projects = () => [...document.querySelectorAll('h5')].map(h => h.textContent);
+const shown_projects = () => [...document.querySelectorAll('[data-testid="explore-node"] .bp6-heading')].map(h => h.textContent);
 
 const renderList = () => renderWithProviders(<MemoryRouter><ExplorePage/></MemoryRouter>, { siteConfig: {} });
 
@@ -274,7 +274,7 @@ describe('ExplorePage for signed-out visitors', () => {
     // acme/hidden isn't in the projects the server sent: the visitor can't read it
     renderProjects(projects, { welcome, featured_projects: ['acme/examples', 'acme/hidden', 'acme/isp'] }, signed_out);
     const featured = within(screen.getByRole('region', { name: 'Featured' }));
-    expect(featured.getAllByRole('heading', { level: 5 }).map(h => h.textContent)).toEqual(['acme/examples', 'acme/isp']);
+    expect(featured.getAllByRole('heading', { level: 3 }).map(h => h.textContent)).toEqual(['acme/examples', 'acme/isp']);
     expect(within(screen.getByTestId('welcome')).getByRole('button', { name: /Featured projects/ })).toHaveAttribute('href', '#featured');
     // filtering hides them: the matches are the list
     fireEvent.change(screen.getByLabelText('Filter projects'), { target: { value: 'isp' } });

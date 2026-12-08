@@ -1,11 +1,12 @@
 // Settings → Activity: the user's sign-ins, tokens and CLI sign-ins, from the audit log
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Button, Classes, NonIdealState } from "@blueprintjs/core";
+import { Button, Classes } from "@blueprintjs/core";
 
-import { QueryError, Loading } from "../components/states";
+import { QueryError, Loading, NonIdealState } from "../components/states";
 import { userAuditQuery, userUsageQuery } from "./api";
 import { AuditEvents } from "./AuditEvents";
 import { UsageCard } from "../admin/UsageCard";
+import { Heading } from "../components/headings";
 
 
 export const ActivityTab = ({ user }) => {
@@ -18,7 +19,7 @@ export const ActivityTab = ({ user }) => {
       what="your usage"
       note="The pages you look at and what you start, in the web app and with the qa CLI. Admins see these numbers too, for everyone."
     />
-    <h4 className={Classes.HEADING}>Sign-ins and tokens</h4>
+    <Heading look={4}>Sign-ins and tokens</Heading>
     <p className={Classes.TEXT_MUTED} style={{ marginTop: 0 }}>
       Sign-ins, tokens and CLI sign-ins of your account. If something looks wrong, revoke your tokens and tell an admin.
     </p>

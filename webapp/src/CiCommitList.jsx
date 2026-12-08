@@ -6,10 +6,8 @@ import { DateTime } from 'luxon';
 
 import {
   Button,
-  Callout,
   Classes,
   Intent,
-  NonIdealState,
   Spinner,
   Card,
   Tag,
@@ -32,8 +30,9 @@ import { RulesButton } from './storage/Rules'
 import { ListScopeToolbar } from './components/ListScope'
 import { BatchList, useBatchesList } from './BatchList'
 import { SubprojectsCard } from './explore/SubprojectsCard'
-import { usePageTitle, list_title } from "./pageTitle";
-import { ViewError, ViewLoading } from "./components/states";
+import { usePageTitle, list_title, list_heading } from "./pageTitle";
+import { ViewError, ViewLoading, NonIdealState } from "./components/states";
+import { Callout, Heading } from "./components/headings";
 
 
 
@@ -69,7 +68,7 @@ const ReferenceHead = ({ project, project_data, commit, density }) => {
   if (!commit) return null;
   const List = density === 'compact' ? CompactCommitList : WrapperCommitRows;
   return <DayCard elevation={0} className={density === 'compact' ? 'compact' : undefined} style={{ borderLeft: '3px solid var(--qa-intent-primary)' }}>
-    <h4 className={Classes.HEADING}>Latest on {commit.branch || 'the reference branch'}</h4>
+    <Heading look={4}>Latest on {commit.branch || 'the reference branch'}</Heading>
     <List><CommitRow commit={commit} project={project} project_data={project_data} density={density}/></List>
   </DayCard>;
 };
@@ -83,7 +82,7 @@ const CompactDays = styled.div`
     display: grid;
     grid-template-columns: subgrid;
   }
-  & > .${Classes.CARD} > h4 {
+  & > .${Classes.CARD} > h2 {
     grid-column: 1 / -1;
   }
   & > .${Classes.CARD} > ul {
@@ -100,7 +99,7 @@ const DayCard = styled(Card)`
     padding: 12px 16px;
     margin-bottom: 10px;
   }
-  &.compact h4 {
+  &.compact h2 {
     font-size: 14px;
     line-height: 20px;
     margin-bottom: 4px;
@@ -187,6 +186,8 @@ const CiCommitList = () => {
   const other_branches = unknown_branch ? similar_branches.data.slice(0, 5) : [];
   return (
     <Container style={{paddingTop: '50px'}}>
+      {/* the page's h1, for screen readers: the bar above says which branch or whose commits */}
+      <h1 className="qa-sr-only">{list_heading({ project, branch, committer })}</h1>
       {!branch && !committer && <SubprojectsCard project={project}/>}
       <ListScopeToolbar list={list} branch={branch} committer={committer} view={view}>
         {some_commits_loaded && !error && !show_batches && <><RulesButton project={project}/><CommitListDensityControl/></>}
@@ -248,11 +249,11 @@ const CiCommitList = () => {
       />}
       <CompactListContainer><Days>{Object.keys(commits_by_day).map(day => (
         <DayCard key={day} elevation={0} className={density === 'compact' ? 'compact' : undefined}>
-          <h4 className={Classes.HEADING}>
+          <Heading look={4}>
             {(!!day && day !== "undefined")
               ? `${capitalize(DateTime.fromISO(day, { zone: 'utc' }).toRelativeCalendar({unit: "days"}))} \u2014 ${count_commits(commits_by_day[day].length)}`
               : capitalize(count_commits(commits_by_day[day].length))}
-          </h4>
+          </Heading>
           <CommitRows project={project} project_data={project_data} commits={commits_by_day[day]} density={density} mine_of={scope === 'mine' ? user.user_name : null}/>
         </DayCard>
       ))}</Days></CompactListContainer>

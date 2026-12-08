@@ -8,6 +8,7 @@ import { AdminError } from "./states";
 import { InstanceRoles } from "./InstanceRoles";
 import { Maintainers } from "./Maintainers";
 import { overviewQuery, overviewUsageQuery } from "./api";
+import { Heading } from "../components/headings";
 
 
 const Counts = styled.div`
@@ -88,9 +89,9 @@ export const Checklist = ({ checklist, title = 'Security checklist', todo_label 
   const sorted = [...checklist].sort((a, b) => (a.ok - b.ok) || (severity_order[a.severity] ?? 3) - (severity_order[b.severity] ?? 3));
   const todo = checklist.filter(item => !item.ok).length;
   return <section aria-label={title}>
-    <h4 className={Classes.HEADING}>
+    <Heading look={4}>
       {title} {todo > 0 ? <Tag minimal intent={Intent.WARNING} round>{todo} {todo_label}</Tag> : !pending && <Tag minimal intent={Intent.SUCCESS} round>All good</Tag>}
-    </h4>
+    </Heading>
     <ul style={{ listStyle: 'none', margin: 0, padding: 0, maxWidth: 820 }}>
       {sorted.map(item => <Check key={item.id} data-testid={`check-${item.id}`}>
         <Icon

@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Alert, Button, Callout, Card, Classes, Dialog, DialogBody, DialogFooter, HTMLSelect, HTMLTable, Icon, InputGroup, Intent,
-  Menu, MenuDivider, MenuItem, NonIdealState, PopoverNext, Spinner, Switch, Tag, Tooltip,
+  Alert, Button, Card, Classes, Dialog, DialogBody, DialogFooter, HTMLSelect, HTMLTable, Icon, InputGroup, Intent,
+  Menu, MenuDivider, MenuItem, PopoverNext, Spinner, Switch, Tag, Tooltip,
 } from "@blueprintjs/core";
 import { useLocation } from "react-router";
 import styled from "styled-components";
@@ -14,13 +14,14 @@ import { toaster } from "../toaster";
 import { history, Link } from "../router";
 import { PageShell, RequireLogin } from "../components/PageShell";
 import { Time } from "../settings/format";
-import { Loading, QueryError } from "../components/states";
+import { Loading, QueryError, NonIdealState } from "../components/states";
 import { useSubmissionStatus, whereItRuns } from "../components/logs/submissions";
 import { JobDialog, ScheduleDialog } from "../admin/JobForm";
 import { overviewQuery, itemsQuery, runsQuery, failRuns, stopBatch, items_page_size, runs_page_size, match_keys } from "./api";
 import { WhoseRuns } from "../components/WhoseRuns";
 import { statuses, RunStatus, StatusBar, StatusText, Timeline, formatDuration, formatNumber, plural, secondsSince } from "./format";
 import { pressable } from "../utils/pressable";
+import { Callout, Heading } from "../components/headings";
 
 
 export const groups = [
@@ -598,11 +599,11 @@ const SoonRow = ({ submission, show_users }) => {
 const StartingSoon = ({ submissions, show_users }) => {
   if (!submissions?.length) return null;
   return <section aria-label="Starting soon" style={{ marginBottom: 20 }}>
-    <h4 className={Classes.HEADING}>
+    <Heading look={4}>
       Starting soon <Tooltip content="Batches started from QA-Board whose qa batch didn't start yet, e.g. its LSF job is queued. Their runs show up below once it starts." hoverOpenDelay={200}>
         <Icon icon="help" size={14} className={Classes.TEXT_MUTED}/>
       </Tooltip>
-    </h4>
+    </Heading>
     <div style={{ overflowX: 'auto' }}>
       <HTMLTable compact style={{ width: '100%' }} aria-label="Batches starting soon">
         <thead><tr><th>Status</th><th>Batch</th>{show_users && <th>By</th>}<th>Job</th><th>Submitted</th><th aria-label="Logs"/></tr></thead>

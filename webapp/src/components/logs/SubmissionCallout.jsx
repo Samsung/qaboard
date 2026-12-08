@@ -1,12 +1,13 @@
 import { useEffect, useRef } from "react";
 import styled from "styled-components";
 import { DateTime } from "luxon";
-import { Button, Callout, Classes, Intent, Spinner, Tooltip } from "@blueprintjs/core";
+import { Button, Classes, Intent, Spinner, Tooltip } from "@blueprintjs/core";
 
 import { updateSelected } from "../../selection";
 import { withCode } from "./LsfReport";
 import { lsfHint, lsfKilled, lsfReason } from "./lsf";
 import { batchSubmissions, is_final, useSubmissionStatus, whereItRuns } from "./submissions";
+import { Callout } from "../headings";
 
 // The callout above a batch's runs, on every view of the commit page: kept apart from the logs (BatchSubmissions.jsx),
 // so the commit page doesn't download the log viewer until the Logs are shown.

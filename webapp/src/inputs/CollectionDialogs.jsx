@@ -3,8 +3,8 @@ import { useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import styled from "styled-components";
 import {
-  Button, Callout, Classes, Dialog, DialogBody, DialogFooter, FormGroup, Icon, InputGroup, Intent, Menu, MenuItem,
-  NonIdealState, SegmentedControl, TextArea,
+  Button, Classes, Dialog, DialogBody, DialogFooter, FormGroup, Icon, InputGroup, Intent, Menu, MenuItem,
+  SegmentedControl, TextArea,
 } from "@blueprintjs/core";
 
 import { history } from "../router";
@@ -18,6 +18,8 @@ import {
 import { useCollections, useCollectionActions } from "./hooks";
 import { Thumbnail } from "./InputGrid";
 import { ref } from '../publicIds';
+import { Callout } from "../components/headings";
+import { NonIdealState } from "../components/states";
 
 
 const Strip = styled.div`

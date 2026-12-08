@@ -2,7 +2,7 @@
 // The CLI prints a code, e.g. WDJB-MJHT, and a link to /device?code=WDJB-MJHT.
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Callout, Card, Classes, FormGroup, Icon, InputGroup, Intent } from "@blueprintjs/core";
+import { Button, Card, Classes, FormGroup, Icon, InputGroup, Intent } from "@blueprintjs/core";
 import { useLocation } from "react-router";
 
 import { http, errorMessage } from "../api/http";
@@ -10,6 +10,7 @@ import { history, Link } from "../router";
 import { PageShell, RequireLogin } from "../components/PageShell";
 import { Loading } from "../components/states";
 import { ScopeTags, Time } from "../settings/format";
+import { Callout, Heading } from "../components/headings";
 
 
 // Codes are 8 letters, shown in two groups. Users may type them in lower case, without the dash, with spaces...
@@ -75,9 +76,9 @@ const CodeForm = ({ initial = '', error }) => {
 
 
 const Result = ({ icon, intent, title, children, action }) => <Card style={card_style}>
-  <h4 className={Classes.HEADING} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+  <Heading look={4} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
     <Icon icon={icon} intent={intent} size={20}/>{title}
-  </h4>
+  </Heading>
   {children}
   {action && <div style={{ marginTop: 12 }}>{action}</div>}
 </Card>;
@@ -136,7 +137,7 @@ const Approve = ({ code, user }) => {
 
   const client = device?.client_name || 'qa CLI';
   return <Card style={card_style}>
-    <h4 className={Classes.HEADING}>Authorize {client}{device?.hostname && !client.includes(device.hostname) ? ` on ${device.hostname}` : ''}?</h4>
+    <Heading look={4}>Authorize {client}{device?.hostname && !client.includes(device.hostname) ? ` on ${device.hostname}` : ''}?</Heading>
     <p>
       It will be able to {what_it_can_do(device?.scopes) || 'use QA-Board'} as <strong>{user.user_name}</strong>, until you revoke it
       in <Link to="/settings/cli">Settings → CLI sign-ins</Link>.

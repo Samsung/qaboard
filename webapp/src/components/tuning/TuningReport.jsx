@@ -5,7 +5,7 @@
 import { useMemo, useState } from "react";
 import styled from "styled-components";
 import {
-  Button, ButtonGroup, Callout, Card, Classes, Colors, HTMLSelect, HTMLTable, Icon, Intent, SegmentedControl, Tag, Tooltip,
+  Button, ButtonGroup, Card, Classes, Colors, HTMLSelect, HTMLTable, Icon, Intent, SegmentedControl, Tag, Tooltip,
 } from "@blueprintjs/core";
 
 import Plot from "../Plot";
@@ -23,6 +23,7 @@ import {
 import Learn from "./learn";
 import ParallelCoordinatesPlot from "./ParallelCoordinatesPlot";
 import { MetricsScript } from "../../plugins/ScriptPlugin";
+import { Callout } from "../headings";
 
 const goal_options = [
   { value: 'max', label: 'Higher is better' },
@@ -188,7 +189,7 @@ const ParameterEffect = ({ parameter, comparison, y_title, scale, suffix, import
     yaxis: { title: { text: y_title }, zeroline: false, ticksuffix: suffix },
   };
   return <Card compact className="qa-optim-small" data-testid={`effect-${parameter.name}`}>
-    <h4><Code>{parameter.name}</Code>{typeof importance === 'number' && <span className={Classes.TEXT_MUTED} style={{ fontWeight: 400 }}>{Math.round(importance * 100)}% impact</span>}</h4>
+    <h5><Code>{parameter.name}</Code>{typeof importance === 'number' && <span className={Classes.TEXT_MUTED} style={{ fontWeight: 400 }}>{Math.round(importance * 100)}% impact</span>}</h5>
     <Plot data={traces} layout={layout} config={plot_config} style={{ width: '100%' }} useResizeHandler/>
   </Card>;
 };
@@ -219,7 +220,7 @@ const TradeOffs = ({ comparison, parameters, metrics, info_of, goal_of, second, 
   const value = (m, v) => typeof v === 'number' ? `${format(v * scale(m), { precision: 3 })}${info_of(m).suffix ?? ''}` : '—';
   return <section className="qa-optim-section" aria-labelledby="tuning-tradeoffs" data-testid="tradeoffs">
     <header>
-      <h3 id="tuning-tradeoffs"><Icon icon="scatter-plot" className={Classes.TEXT_MUTED}/>Trade-offs with another metric <Learn topic="pareto"/></h3>
+      <h4 id="tuning-tradeoffs"><Icon icon="scatter-plot" className={Classes.TEXT_MUTED}/>Trade-offs with another metric <Learn topic="pareto"/></h4>
       <HTMLSelect aria-label="The other metric" value={my} onChange={e => select({ selected_metric2: e.target.value, goal2: undefined })} options={metrics.filter(m => m !== mx).map(m => ({ value: m, label: info_of(m).label }))}/>
     </header>
     <p className={`qa-optim-how ${Classes.TEXT_MUTED}`}>
@@ -268,7 +269,7 @@ const TestByTest = ({ analysis, comparison, value, better, onSee }) => {
   }, [analysis, comparison, metric]);
   const shown = all ? rows : rows.slice(0, 12);
   return <section className="qa-optim-section" aria-labelledby="tuning-tests" data-testid="test-by-test">
-    <header><h3 id="tuning-tests"><Icon icon="th" className={Classes.TEXT_MUTED}/>Test by test</h3></header>
+    <header><h4 id="tuning-tests"><Icon icon="th" className={Classes.TEXT_MUTED}/>Test by test</h4></header>
     <p className={`qa-optim-how ${Classes.TEXT_MUTED}`}>
       The {columns.length === comparison.ranked.length ? '' : `${columns.length} best `}parameter sets on each test, the best on average first. A cell is darker the further it is from
       that test's best. The tests where the best set loses the most come first: if it is dark there, look at those runs before adopting it{onSee ? ': click a cell to see its outputs, with sliders to change the parameters' : ''}.
@@ -321,7 +322,7 @@ const SetsTable = ({ analysis, comparison, metrics, info_of, value_of, selection
   const partial = new Set(comparison.partial);
   return <section className="qa-optim-section" aria-labelledby="tuning-sets">
     <header>
-      <h3 id="tuning-sets"><Icon icon="th-list" className={Classes.TEXT_MUTED}/>All parameter sets <Learn topic="parameter_sets"/></h3>
+      <h4 id="tuning-sets"><Icon icon="th-list" className={Classes.TEXT_MUTED}/>All parameter sets <Learn topic="parameter_sets"/></h4>
       {selection && <Tag minimal intent={Intent.PRIMARY} data-testid="sets-selection">{selection.size} kept by the plot's filters</Tag>}
     </header>
     <Scroll>
@@ -438,7 +439,7 @@ const TuningReport = ({ batch, outputs, project, commit_id, available_metrics, s
 
   const header = <Header>
     <div>
-      <h2><Icon icon="predictive-analysis" className={Classes.TEXT_MUTED}/> {plural(analysis.sets.length, 'parameter set')}{metric ? ' compared' : ''} <Learn topic="parameter_sets"/></h2>
+      <h3><Icon icon="predictive-analysis" className={Classes.TEXT_MUTED}/> {plural(analysis.sets.length, 'parameter set')}{metric ? ' compared' : ''} <Learn topic="parameter_sets"/></h3>
       <div className={`qa-optim-meta ${Classes.TEXT_MUTED}`}>
         <span><Icon icon="settings" size={12}/>{plural(analysis.parameters.length, 'parameter')}</span>
         <span><Icon icon="media" size={12}/>{plural(analysis.tests.length, 'test')}</span>
@@ -536,7 +537,7 @@ const TuningReport = ({ batch, outputs, project, commit_id, available_metrics, s
     </Tiles>}
 
     {insights.length > 0 && <Card compact className="qa-optim-section" aria-labelledby="tuning-insights" data-testid="tuning-insights">
-      <header><h3 id="tuning-insights"><Icon icon="lightbulb" className={Classes.TEXT_MUTED}/>What this tells you</h3></header>
+      <header><h4 id="tuning-insights"><Icon icon="lightbulb" className={Classes.TEXT_MUTED}/>What this tells you</h4></header>
       <InsightList>
         {insights.map((insight, i) => {
           const content = insight_content(insight, {
@@ -560,7 +561,7 @@ const TuningReport = ({ batch, outputs, project, commit_id, available_metrics, s
 
     <Columns>
       <section className="qa-optim-section" aria-labelledby="tuning-best">
-        <header><h3 id="tuning-best"><Icon icon={best ? 'crown' : 'properties'} className={Classes.TEXT_MUTED}/>{best ? 'Best parameters' : 'Parameters'}</h3></header>
+        <header><h4 id="tuning-best"><Icon icon={best ? 'crown' : 'properties'} className={Classes.TEXT_MUTED}/>{best ? 'Best parameters' : 'Parameters'}</h4></header>
         <p className={`qa-optim-how ${Classes.TEXT_MUTED}`}>
           The bar spans the values tried: {best ? 'the dot is the best one, ' : ''}the ticks are the others. <strong>Impact</strong> says how much
           each parameter changes {info.label}. <Learn topic="impact"/>
@@ -579,7 +580,7 @@ const TuningReport = ({ batch, outputs, project, commit_id, available_metrics, s
       </section>
 
       <section className="qa-optim-section" aria-labelledby="tuning-metrics">
-        <header><h3 id="tuning-metrics"><Icon icon="timeline-line-chart" className={Classes.TEXT_MUTED}/>What it costs on the other metrics</h3></header>
+        <header><h4 id="tuning-metrics"><Icon icon="timeline-line-chart" className={Classes.TEXT_MUTED}/>What it costs on the other metrics</h4></header>
         <p className={`qa-optim-how ${Classes.TEXT_MUTED}`}>
           {best ? <>The best parameter set's metrics, and how far they go between all the sets. A best {info.label} can cost another metric.</> : <>How far each metric goes between the parameter sets.</>}
         </p>
@@ -606,7 +607,7 @@ const TuningReport = ({ batch, outputs, project, commit_id, available_metrics, s
     </Columns>
 
     <section className="qa-optim-section" aria-labelledby="tuning-parallel" data-testid="tuning-parallel">
-      <header><h3 id="tuning-parallel"><Icon icon="flows" className={Classes.TEXT_MUTED}/>Every parameter set at a glance <Learn topic="parallel"/></h3></header>
+      <header><h4 id="tuning-parallel"><Icon icon="flows" className={Classes.TEXT_MUTED}/>Every parameter set at a glance <Learn topic="parallel"/></h4></header>
       <p className={`qa-optim-how ${Classes.TEXT_MUTED}`}>
         Each line is a parameter set, across its metrics then its parameters. Follow the best-colored lines to see which values they share.
         Drag along an axis to keep a range: the table below follows.
@@ -624,7 +625,7 @@ const TuningReport = ({ batch, outputs, project, commit_id, available_metrics, s
     </section>
 
     {comparison.ranked.length > 1 && <section className="qa-optim-section" aria-labelledby="tuning-effects">
-      <header><h3 id="tuning-effects"><Icon icon="layout-grid" className={Classes.TEXT_MUTED}/>How each parameter affects {info.label}</h3></header>
+      <header><h4 id="tuning-effects"><Icon icon="layout-grid" className={Classes.TEXT_MUTED}/>How each parameter affects {info.label}</h4></header>
       <p className={`qa-optim-how ${Classes.TEXT_MUTED}`}>
         Each dot is a parameter set, the line the average at each value. A clear slope or valley shows where the good values are; a flat
         line, a parameter that doesn't matter much here.

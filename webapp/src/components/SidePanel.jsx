@@ -8,6 +8,7 @@ import { Button, Classes, Collapse, Icon, Tag, Tooltip } from "@blueprintjs/core
 
 import { is_typing } from "./HelpSheet";
 import { siderSpace, useSiderSpace } from "../siderState";
+import { Heading } from "./headings";
 
 // wide enough for a short label under each icon
 export const rail_width = 56;
@@ -106,7 +107,7 @@ const Header = styled.div`
   height: 40px;
   padding: 0 8px 0 16px;
   border-bottom: 1px solid var(--qa-border);
-  h6 {
+  .${Classes.HEADING} {
     margin: 0;
     font-size: 14px;
     font-weight: 600;
@@ -498,7 +499,7 @@ const SidePanel = ({
       onKeyDown={onResizeKey}
     />
     <Header>
-      <h6 className={Classes.HEADING}>{title}</h6>
+      <Heading look={6}>{title}</Heading>
       {changed_count > 0 && <Tooltip content={<ChangesTooltip changes={changes} />} placement="bottom">
         <Tag minimal round intent="primary" tabIndex={0} aria-label={`${changed_count} changed from the defaults`}>{changed_count}</Tag>
       </Tooltip>}

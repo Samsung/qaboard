@@ -7,7 +7,6 @@ import {
   Classes,
   Card,
   Spinner,
-  NonIdealState,
   Tabs,
   TabsExpander,
   Tab,
@@ -25,8 +24,8 @@ import { TableCompare, TableKpi } from "./components/tables";
 import { useCommitsList, useComparison, updateSelected, used_metrics_signature, with_used_metrics } from "./hooks";
 import { order_labels, run_sort_keys } from "./selectors/sorting";
 import { metric_info, with_undeclared_metrics } from "./utils";
-import { usePageTitle, history_title } from "./pageTitle";
-import { ViewError, ViewLoading } from "./components/states";
+import { usePageTitle, history_title, history_heading } from "./pageTitle";
+import { ViewError, ViewLoading, NonIdealState } from "./components/states";
 
 
 // Like the views of the commit pages: the title on a row above the card
@@ -74,6 +73,8 @@ const Dashboard = () => {
   const { commits, error, refetch, isPending, isFetching, date_range, qatools_metrics } = useCommitsList();
 
   usePageTitle(history_title({ project, branch: selected.branch }));
+  // the page's h1, for screen readers: the bar above says which branch
+  const title = <h1 className="qa-sr-only">{history_heading({ project, branch: selected.branch })}</h1>;
 
   // On branches, the metrics configuration comes from the latest commit. All the metrics of the runs are shown, declared or not.
   const used_metrics = new_batch.used_metrics;
@@ -105,16 +106,19 @@ const Dashboard = () => {
   const [selected_tab, setSelectedTab] = useState(undefined);
 
   if (!!error && commits.length === 0) return <Container style={{paddingTop: '50px'}}>
+    {title}
     <ViewError error={error} refetch={refetch} what="the trends"/>
   </Container>
   if (isPending || (isFetching && commits.length === 0))
     return (
       <Container style={{paddingTop: '50px'}}>
+        {title}
         <ViewLoading label={`Loading the trends${selected.branch ? ` of ${selected.branch}` : ''}`}/>
       </Container>
     );
   const show_older = () => updateSelected({ from: DateTime.fromJSDate(date_range[0]).minus({ days: 30 }).toJSDate() }, { replace: true });
   if (commits.length === 0) return <Container style={{paddingTop: '50px'}}>
+    {title}
     <NonIdealState
       title="No commits found"
       description="There are no commits with results in this date range."
@@ -136,6 +140,7 @@ const Dashboard = () => {
   const count = outputs_nb > 0 && <p className={Classes.TEXT_MUTED}>{outputs_nb} run{outputs_nb > 1 ? 's' : ''}</p>
   return (
     <Container style={{ marginTop: 0, paddingTop: 50 + 16 }}>
+      {title}
       {/* tests, benchmarks: what the metrics' definitions group (src/trends/), without configuration */}
       <HistoryTrends project={project} commits={commits} batch_label={selected_batch_new} available_metrics={available_metrics} filter={selected.filter_batch_new}>
         {sections => <ViewSection>

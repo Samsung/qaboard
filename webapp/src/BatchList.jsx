@@ -5,7 +5,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import styled from "styled-components";
 import { DateTime } from "luxon";
 import {
-  Button, Callout, Card, Checkbox, Classes, Icon, Intent, NonIdealState, ProgressBar, Tag, Tooltip,
+  Button, Card, Checkbox, Classes, Icon, Intent, ProgressBar, Tag, Tooltip,
 } from "@blueprintjs/core";
 
 import { Link, history } from "./router";
@@ -14,8 +14,9 @@ import { batchesPagesQuery } from "./api/queries";
 import { aggregation_metrics, useUser } from "./hooks";
 import { LoadMore } from "./components/LoadMore";
 import { format, metric_info, shortId } from "./utils";
-import { ViewError, ViewLoading } from "./components/states";
+import { ViewError, ViewLoading, NonIdealState } from "./components/states";
 import { headlineAggregate } from "./metricGroups";
+import { Callout } from "./components/headings";
 
 
 export const origins = {

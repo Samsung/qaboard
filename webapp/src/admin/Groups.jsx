@@ -4,15 +4,15 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Alert, Button, Callout, Classes, Dialog, DialogBody, DialogFooter, FormGroup, HTMLSelect, HTMLTable, InputGroup,
-  Intent, NonIdealState, Tag, TagInput, TextArea, Tooltip,
+  Alert, Button, Classes, Dialog, DialogBody, DialogFooter, FormGroup, HTMLSelect, HTMLTable, InputGroup,
+  Intent, Tag, TagInput, TextArea, Tooltip,
 } from "@blueprintjs/core";
 
 import { history, Link } from "../router";
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { Time } from "../settings/format";
-import { Loading } from "../components/states";
+import { Loading, NonIdealState } from "../components/states";
 import { SubjectPicker } from "../access/SubjectPicker";
 import { SubjectName } from "../access/roles";
 import { AdminCannotShow, AdminError } from "./states";
@@ -21,6 +21,7 @@ import {
   startJob, isActiveJob,
 } from "./api";
 import { ref } from '../publicIds';
+import { Callout, Heading } from "../components/headings";
 
 
 const showError = error => toaster.show({ message: errorMessage(error), intent: Intent.DANGER, timeout: 8000 });
@@ -166,7 +167,7 @@ const Members = ({ group, members }) => {
       .finally(() => setBusy(null));
   };
   return <section aria-label="Members" style={{ marginBottom: 28 }}>
-    <h4 className={Classes.HEADING}>Members</h4>
+    <Heading look={4} level={3}>Members</Heading>
     <form onSubmit={add} aria-label="Add a member" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 8, marginBottom: 12 }}>
       <FormGroup label="Add a user" labelFor="group-new-member" style={{ margin: 0, flex: '1 1 240px', maxWidth: 400 }}>
         <SubjectPicker id="group-new-member" types={['user']} value={user} onChange={setUser} exclude={members.map(member => ({ type: 'user', id: memberUser(member).id }))}/>
@@ -240,7 +241,7 @@ const Rules = ({ group, rules }) => {
   };
 
   return <section aria-label="Rules">
-    <h4 className={Classes.HEADING}>Rules</h4>
+    <Heading look={4} level={3}>Rules</Heading>
     <p className={Classes.TEXT_MUTED} style={{ marginTop: 0, maxWidth: 720 }}>
       Users join when they sign in with a matching claim, e.g. <code>groups</code> contains <code>camera-team</code>.
       They leave at their next sign-in without it.
@@ -314,7 +315,7 @@ export const GroupDetail = ({ id }) => {
     <p style={{ marginTop: 0 }}><Link to="/admin/groups">← All groups</Link></p>
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, marginBottom: 16 }}>
       <div style={{ minWidth: 0 }}>
-        <h3 className={Classes.HEADING} style={{ marginBottom: 4, overflowWrap: 'anywhere' }}>{group.name}</h3>
+        <Heading look={3} style={{ marginBottom: 4, overflowWrap: 'anywhere' }}>{group.name}</Heading>
         {group.description && <p className={Classes.TEXT_MUTED} style={{ margin: 0 }}>{group.description}</p>}
       </div>
       <Button icon="trash" intent={Intent.DANGER} variant="outlined" text="Delete group" onClick={() => setDeleting(true)}/>

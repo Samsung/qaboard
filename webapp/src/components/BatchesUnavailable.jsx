@@ -2,13 +2,14 @@
 // and how a server is set up to run them, with the docs. The situation comes from batchSituation.js; every button
 // that starts a batch or redoes runs shows this, before people click, instead of a refusal after.
 import { useState } from "react";
-import { Button, Callout, Classes, Dialog, DialogBody, DialogFooter, Intent, MenuItem } from "@blueprintjs/core";
+import { Button, Classes, Dialog, DialogBody, DialogFooter, Intent, MenuItem } from "@blueprintjs/core";
 
 import { useSiteConfig, useUser } from "../hooks";
 import { history } from "../router";
 import { path_segment } from "../selection";
 import { blocked_summary, remedies, useAgentCommand } from "../batchSituation";
 import { CodeBlock } from "./CodeBlock";
+import { Callout } from "./headings";
 
 
 // A link to a page of the web app, without reloading it

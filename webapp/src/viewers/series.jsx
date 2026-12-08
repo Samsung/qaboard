@@ -3,7 +3,7 @@
 import { lazy, Suspense, useMemo, useState } from "react";
 import { is_running } from "../runStatus";
 import { useQuery } from "@tanstack/react-query";
-import { Button, Callout, Classes, InputGroup, Tag } from "@blueprintjs/core";
+import { Button, Classes, InputGroup, Tag } from "@blueprintjs/core";
 
 import Plot from "../components/Plot";
 import { fileQuery } from "../api/queries";
@@ -17,6 +17,7 @@ import { useMediaModel } from "./media/useMediaModel";
 import { useWidth } from "./audio/hooks";
 import { SYSTEM_METRICS_FILE } from "./runView";
 import { REFRESH_INTERVAL, SeriesOptions, parse_file, plot_config, plot_layout, useSeriesOptions } from "./series/SeriesOptions";
+import { Callout } from "../components/headings";
 
 const LoadableTextViewer = lazy(() => import('./textViewer'));
 

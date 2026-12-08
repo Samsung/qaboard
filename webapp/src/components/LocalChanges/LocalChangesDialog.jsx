@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
-  AnchorButton, Button, Callout, Classes, Dialog, DialogBody, DialogFooter, Intent, SegmentedControl, Spinner, Tag,
+  AnchorButton, Button, Classes, Dialog, DialogBody, DialogFooter, Intent, SegmentedControl, Spinner, Tag,
 } from "@blueprintjs/core";
 
 import MonacoEditor, { MonacoDiffEditor } from "../MonacoEditor";
@@ -15,6 +15,7 @@ import {
   omitted_message, patchQuery, patch_url, restore_command, short_sha, status_label, status_names, unpushed_log_of,
 } from "./localChanges";
 import "./LocalChanges.css";
+import { Callout } from "../headings";
 
 
 const editor_options = {

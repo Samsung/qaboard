@@ -3,7 +3,7 @@
 // The logic is in optimization.js.
 import { useEffect, useMemo, useState } from "react";
 import {
-  Button, ButtonGroup, Callout, Card, Classes, Colors, HTMLTable, Icon, Intent,
+  Button, ButtonGroup, Card, Classes, Colors, HTMLTable, Icon, Intent,
   ProgressBar, SegmentedControl, Spinner, Tag, Tooltip,
 } from "@blueprintjs/core";
 
@@ -23,6 +23,7 @@ import {
 } from "./report";
 import Learn from "./learn";
 import ParallelCoordinatesPlot from "./ParallelCoordinatesPlot";
+import { Callout } from "../headings";
 
 const StatusTag = ({ status }) => {
   const tags = {
@@ -229,7 +230,7 @@ const ParameterEffect = ({ dimension, evaluations, summary, importance, dark, ta
     yaxis: { title: { text: y_title }, zeroline: false, ticksuffix: target ? (available_metrics?.[target]?.suffix ?? '') : '' },
   };
   return <Card compact className="qa-optim-small" data-testid={`effect-${dimension.name}`}>
-    <h4><Code>{dimension.name}</Code>{typeof importance === 'number' && <span className={Classes.TEXT_MUTED} style={{ fontWeight: 400 }}>{Math.round(importance * 100)}% of the variation</span>}</h4>
+    <h5><Code>{dimension.name}</Code>{typeof importance === 'number' && <span className={Classes.TEXT_MUTED} style={{ fontWeight: 400 }}>{Math.round(importance * 100)}% of the variation</span>}</h5>
     <Plot data={traces} layout={layout} config={plot_config} style={{ width: '100%' }} useResizeHandler/>
   </Card>;
 };
@@ -393,7 +394,7 @@ const OptimizationReport = ({ batch, project, commit_id, available_metrics: decl
   return <Report data-testid="optimization-report">
     <Header>
       <div>
-        <h2><Icon icon="predictive-analysis" className={Classes.TEXT_MUTED}/> Automated tuning <StatusTag status={summary.status}/></h2>
+        <h3><Icon icon="predictive-analysis" className={Classes.TEXT_MUTED}/> Automated tuning <StatusTag status={summary.status}/></h3>
         <div className={`qa-optim-meta ${Classes.TEXT_MUTED}`}>
           <span><Icon icon="repeat" size={12}/>{budget ? `${summary.evaluated} of ${budget} evaluations` : plural(summary.evaluated, 'evaluation')}</span>
           {summary.failed.length > 0 && <span><Icon icon="error" size={12}/>{summary.failed.length} failed</span>}
@@ -462,13 +463,13 @@ const OptimizationReport = ({ batch, project, commit_id, available_metrics: decl
         </Tiles>}
 
         {insights.length > 0 && <Card compact className="qa-optim-section" aria-labelledby="optim-insights" data-testid="optimization-insights">
-          <header><h3 id="optim-insights"><Icon icon="lightbulb" className={Classes.TEXT_MUTED}/>What this tells you</h3></header>
+          <header><h4 id="optim-insights"><Icon icon="lightbulb" className={Classes.TEXT_MUTED}/>What this tells you</h4></header>
           <Insights insights={insights} onOpenLogs={() => updateSelected({ selected_views: 'logs' })}/>
         </Card>}
 
         <Columns>
           <section className="qa-optim-section" aria-labelledby="optim-best">
-            <header><h3 id="optim-best"><Icon icon={pareto ? 'properties' : 'crown'} className={Classes.TEXT_MUTED}/>{pareto ? 'Parameters' : 'Best parameters'}</h3></header>
+            <header><h4 id="optim-best"><Icon icon={pareto ? 'properties' : 'crown'} className={Classes.TEXT_MUTED}/>{pareto ? 'Parameters' : 'Best parameters'}</h4></header>
             <p className={`qa-optim-how ${Classes.TEXT_MUTED}`}>
               The bar is each parameter's range: {pareto ? '' : 'the dot is the best value, '}the ticks every value tried. <strong>Impact</strong> says
               how much each parameter changes the objective. <Learn topic="importance"/>
@@ -492,7 +493,7 @@ const OptimizationReport = ({ batch, project, commit_id, available_metrics: decl
           </section>
 
           <section className="qa-optim-section" aria-labelledby="optim-objective">
-            <header><h3 id="optim-objective"><Icon icon="locate" className={Classes.TEXT_MUTED}/>What it optimizes <Learn topic="objective"/></h3></header>
+            <header><h4 id="optim-objective"><Icon icon="locate" className={Classes.TEXT_MUTED}/>What it optimizes <Learn topic="objective"/></h4></header>
             <p className={`qa-optim-how ${Classes.TEXT_MUTED}`}>
               {pareto
                 ? <>Each metric is optimized on its own, averaged over the batch's runs: the search looks for the best trade-offs between them.</>
@@ -517,7 +518,7 @@ const OptimizationReport = ({ batch, project, commit_id, available_metrics: decl
         </Columns>
 
         {summary.pareto && <section className="qa-optim-section" aria-labelledby="optim-pareto" data-testid="pareto">
-          <header><h3 id="optim-pareto"><Icon icon="scatter-plot" className={Classes.TEXT_MUTED}/>Best trade-offs (Pareto front) <Learn topic="pareto"/></h3></header>
+          <header><h4 id="optim-pareto"><Icon icon="scatter-plot" className={Classes.TEXT_MUTED}/>Best trade-offs (Pareto front) <Learn topic="pareto"/></h4></header>
           <p className={`qa-optim-how ${Classes.TEXT_MUTED}`}>
             Each metric is optimized on its own. The highlighted evaluations are the best trade-offs: none of them can get better
             on one metric without getting worse on another. Pick the one that suits you.
@@ -537,7 +538,7 @@ const OptimizationReport = ({ batch, project, commit_id, available_metrics: decl
         </section>}
 
         {!pareto && <section className="qa-optim-section" aria-labelledby="optim-convergence">
-          <header><h3 id="optim-convergence"><Icon icon="timeline-line-chart" className={Classes.TEXT_MUTED}/>Convergence <Learn topic="convergence"/></h3></header>
+          <header><h4 id="optim-convergence"><Icon icon="timeline-line-chart" className={Classes.TEXT_MUTED}/>Convergence <Learn topic="convergence"/></h4></header>
           <p className={`qa-optim-how ${Classes.TEXT_MUTED}`}>
             Each dot is an evaluation, the line the best objective so far. A line that keeps dropping near the end means more
             evaluations would help; a flat line, that the search converged.
@@ -546,7 +547,7 @@ const OptimizationReport = ({ batch, project, commit_id, available_metrics: decl
         </section>}
 
         {parallel.rows.length > 1 && <section className="qa-optim-section" aria-labelledby="optim-parallel" data-testid="optim-parallel">
-          <header><h3 id="optim-parallel"><Icon icon="flows" className={Classes.TEXT_MUTED}/>Every evaluation at a glance <Learn topic="parallel"/></h3></header>
+          <header><h4 id="optim-parallel"><Icon icon="flows" className={Classes.TEXT_MUTED}/>Every evaluation at a glance <Learn topic="parallel"/></h4></header>
           <p className={`qa-optim-how ${Classes.TEXT_MUTED}`}>
             Each line is an evaluation, across {pareto ? 'its metrics' : 'the objective, its metrics'} and the parameters. Follow the best-colored lines to see which values
             they share. Drag along an axis to keep a range, like the lowest objectives.
@@ -564,7 +565,7 @@ const OptimizationReport = ({ batch, project, commit_id, available_metrics: decl
 
         {space.length > 0 && <section className="qa-optim-section" aria-labelledby="optim-effects">
           <header>
-            <h3 id="optim-effects"><Icon icon="layout-grid" className={Classes.TEXT_MUTED}/>How each parameter affects {pareto ? metric_label(available_metrics, effect_target) : 'the objective'}</h3>
+            <h4 id="optim-effects"><Icon icon="layout-grid" className={Classes.TEXT_MUTED}/>How each parameter affects {pareto ? metric_label(available_metrics, effect_target) : 'the objective'}</h4>
             {pareto && <SegmentedControl size="small" aria-label="Metric" options={objective_metrics.map(m => ({ label: metric_label(available_metrics, m), value: m }))} value={effect_target} onValueChange={setEffectMetric}/>}
           </header>
           <p className={`qa-optim-how ${Classes.TEXT_MUTED}`}>
@@ -577,7 +578,7 @@ const OptimizationReport = ({ batch, project, commit_id, available_metrics: decl
         </section>}
 
         <section className="qa-optim-section" aria-labelledby="optim-iterations">
-          <header><h3 id="optim-iterations"><Icon icon="th-list" className={Classes.TEXT_MUTED}/>All evaluations</h3></header>
+          <header><h4 id="optim-iterations"><Icon icon="th-list" className={Classes.TEXT_MUTED}/>All evaluations</h4></header>
           <IterationsTable evaluations={evaluations} space={space} metrics={objective_metrics} available_metrics={available_metrics} best_iteration={best?.iteration} front_ids={front_ids} pareto={summary.pareto}/>
         </section>
       </>}

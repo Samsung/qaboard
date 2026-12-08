@@ -2,7 +2,7 @@
 // They see their request, and say why they need access: admins get it by email or in their chat (the webhook).
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Button, Callout, Card, Classes, FormGroup, Icon, Intent, Tag, TextArea } from "@blueprintjs/core";
+import { Button, Card, Classes, FormGroup, Icon, Intent, Tag, TextArea } from "@blueprintjs/core";
 
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
@@ -10,6 +10,7 @@ import { Time } from "../settings/format";
 import { UserAvatar } from "../components/avatars";
 import { sendAccessRequest, signOut } from "./api";
 import { useAppName } from "../hooks";
+import { Callout, Heading, useHeadingLevel } from "../components/headings";
 
 
 const status_tags = {
@@ -55,10 +56,12 @@ export const PendingAccount = ({ user, style }) => {
   const sign_out = () => signOut(queryClient)
     .catch(error => toaster.show({ message: errorMessage(error), intent: Intent.DANGER }));
 
+  // on the sign-in page, it's the page's title
+  const level = useHeadingLevel();
   return <section aria-label="Your account is waiting for approval" style={{ maxWidth: 560, ...style }}><Card>
-    <h3 className={Classes.HEADING} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+    <Heading look={3} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
       <Icon icon="time" intent={Intent.WARNING} size={20}/>Your account is waiting for approval
-    </h3>
+    </Heading>
     <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
       {who && <UserAvatar user={{ user_name: pending.user_name || user.user_name, full_name: pending.full_name, avatar_url: pending.avatar_url }} size="40px" alt="" style={{ alignSelf: 'flex-start' }}/>}
       <p style={{ minWidth: 0 }}>
@@ -104,7 +107,7 @@ export const PendingAccount = ({ user, style }) => {
         </div>
       </form>
       : <>
-        <h4 className={Classes.HEADING} style={{ fontSize: 14 }}>Your message</h4>
+        <Heading level={level + 1} look={4} style={{ fontSize: 14 }}>Your message</Heading>
         <blockquote className={Classes.BLOCKQUOTE} style={{ margin: '0 0 12px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{request?.message}</blockquote>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
           <Button icon="edit" text="Edit the message" onClick={() => { setEditing(true); setSent(false); }}/>

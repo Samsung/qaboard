@@ -1,6 +1,7 @@
 import { useSiteConfig, useUser } from "../hooks";
-import { Button, Callout, Classes, Icon, Intent } from "@blueprintjs/core";
+import { Button, Classes, Icon, Intent } from "@blueprintjs/core";
 import { LoginHint } from "./authentication/login";
+import { Callout } from "./headings";
 
 const formatDate = iso => {
   if (!iso) return null

@@ -1,8 +1,9 @@
 // Why signing in failed, from the server's redirect: /login?error=<code>&ref=<audit event id> (api/sign_in.py).
 // The details are in the audit log and the server's log, never in the URL: users give the reference to their admins.
-import { Button, Callout, Classes, Intent } from "@blueprintjs/core";
+import { Button, Classes, Intent } from "@blueprintjs/core";
 
 import { copyWithToast } from "../utils/clipboard";
+import { Callout } from "../components/headings";
 
 
 // `provider`: the single sign-on's name when we know it, e.g. "Company SSO". `app`: the server's name (web.app_name)

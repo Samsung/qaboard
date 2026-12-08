@@ -5,7 +5,7 @@
 // - <BranchTiles>: the headline numbers above a branch's commits.
 import { lazy, Suspense, useCallback, useEffect, useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, Card, Classes, Collapse, H6, Icon } from '@blueprintjs/core';
+import { Button, Card, Classes, Collapse, Icon } from '@blueprintjs/core';
 import { DateTime } from 'luxon';
 
 import { commitsQuery, fileQuery, manifestQuery } from './api/queries';
@@ -19,6 +19,7 @@ import { is_junit } from './viewers/fileTypes';
 import { parseJunit, mergeJunitReports } from './viewers/junit/parse';
 import { trendsOf, hasTrends } from './trends/model';
 import { SectionErrorBoundary } from './components/ErrorFallback';
+import { Heading } from "./components/headings";
 
 const TrendsReport = lazy(() => import('./trends/Trends').then(m => ({ default: m.TrendsReport })));
 const TrendsTiles = lazy(() => import('./trends/Trends').then(m => ({ default: m.TrendsTiles })));
@@ -166,7 +167,7 @@ export function BranchTrends({ project, branch, commits, date_range, complete, a
     {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- the button inside is the keyboard's way */}
     <div onClick={toggle} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '6px 8px 6px 15px', cursor: 'pointer', flexWrap: 'wrap' }}>
       <Icon icon="timeline-line-chart" className={Classes.TEXT_MUTED}/>
-      <H6 style={{ margin: 0 }}>Trends</H6>
+      <Heading look={6} style={{ margin: 0 }}>Trends</Heading>
       {!open && <span className={Classes.TEXT_MUTED}>{what}</span>}
       <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 4 }}>
         {/* a link: it goes to the Trends page, and doesn't open or close the card */}

@@ -194,6 +194,23 @@ span.bp6-popover-target {
   white-space: nowrap;
 }
 
+/* Headings: the tag says where a heading is in the page's outline (one h1, the page's name, then h2, h3... without
+   skipping levels), these classes how big it looks: .qa-h4 looks like an h4 whatever its level.
+   With Blueprint's class (Classes.HEADING), the sizes of its h1-h6; without, the browser's. Their specificity is the one
+   of Blueprint's `h4.bp6-heading`: Blueprint's rules for headings in a context (callouts, non-ideal states) still win. */
+:where(.bp6-heading):is(h1, h2, h3, h4, h5, h6, div).qa-h1 { font-size: 36px; line-height: 40px; }
+:where(.bp6-heading):is(h1, h2, h3, h4, h5, h6, div).qa-h2 { font-size: 28px; line-height: 32px; }
+:where(.bp6-heading):is(h1, h2, h3, h4, h5, h6, div).qa-h3 { font-size: 22px; line-height: 25px; }
+:where(.bp6-heading):is(h1, h2, h3, h4, h5, h6, div).qa-h4 { font-size: 18px; line-height: 21px; }
+:where(.bp6-heading):is(h1, h2, h3, h4, h5, h6, div).qa-h5 { font-size: 16px; line-height: 19px; }
+:where(.bp6-heading):is(h1, h2, h3, h4, h5, h6, div).qa-h6 { font-size: 14px; line-height: 16px; }
+:where(:not(.bp6-heading)):is(h1, h2, h3, h4, h5, h6).qa-h1 { font-size: 2em; margin-block: 0.67em; }
+:where(:not(.bp6-heading)):is(h1, h2, h3, h4, h5, h6).qa-h2 { font-size: 1.5em; margin-block: 0.83em; }
+:where(:not(.bp6-heading)):is(h1, h2, h3, h4, h5, h6).qa-h3 { font-size: 1.17em; margin-block: 1em; }
+:where(:not(.bp6-heading)):is(h1, h2, h3, h4, h5, h6).qa-h4 { font-size: 1em; margin-block: 1.33em; }
+:where(:not(.bp6-heading)):is(h1, h2, h3, h4, h5, h6).qa-h5 { font-size: 0.83em; margin-block: 1.67em; }
+:where(:not(.bp6-heading)):is(h1, h2, h3, h4, h5, h6).qa-h6 { font-size: 0.67em; margin-block: 2.33em; }
+
 /* Links in a sentence are underlined: their color alone doesn't tell them from the text around (WCAG 1.4.1).
    Not buttons, menu items, tags...: Blueprint gives those a class */
 p a:not([class]) {

@@ -18,6 +18,9 @@ npm run build:image-viewer   # the image viewer as an npm package, see src/image
 React 19 (function components, React Compiler), TanStack Query (server state), Zustand (user preferences), the URL for
 what's selected (`src/selection.js`), Blueprint 6, React Router 8, D3, Plotly.js 3, Monaco; Vite 8.
 - Popovers: always `<PopoverNext>`, never Blueprint's `<Popover>` (it mis-positions content with React 19).
+- Headings: one `h1` per page (its name), then levels by structure without skips; the size is a class (`.qa-h4` looks
+  like an h4). `<Heading look={4}>` takes the level where it is (`<HeadingLevel>`, `components/headings.jsx`), and so
+  do the titles of `Callout` (from `headings.jsx`) and `NonIdealState` (from `states.jsx`): lint refuses Blueprint's.
 - `REACT_COMPILER_LOG=1 npm run build` lists the components the React Compiler skips.
 - Blueprint's icons come with the modules that name them (`blueprintIcons.js`: string literals like `icon="add"`, in
   any expression or map), so they're drawn on the first paint. Name icons in code; a name built at runtime

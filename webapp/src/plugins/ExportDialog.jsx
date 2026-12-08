@@ -6,7 +6,6 @@ import {
   Classes,
   Intent,
   Tag,
-  Callout,
   Checkbox,
   Collapse,
   FormGroup,
@@ -47,6 +46,7 @@ import { FieldDot, NameAnatomy, NameParts } from "../export/NameParts";
 import { ExportProblems } from "../export/ExportProblems";
 import { useCrops, useShownRegionSets, DEFAULT_MAX_FOUND, MAX_FOUND } from "../export/useCrops";
 import { runs_url, python_snippet } from "./ScriptPlugin";
+import { Callout, Heading } from "../components/headings";
 
 
 // By default we export the files of the first visualization
@@ -144,7 +144,7 @@ const Row = styled.div`
 // The steps of the form: what to export, how it's named, crops, where
 const Step = styled.section`
   margin-bottom: 18px;
-  > h4 { margin: 0 0 8px; display: flex; align-items: center; gap: 8px; }
+  > h3 { margin: 0 0 8px; display: flex; align-items: center; gap: 8px; }
 `;
 // What each part of the names says
 const Parts = styled.div`
@@ -366,7 +366,7 @@ const CropsStep = ({ crops, picked, enabled, whole, shown, max_found, onChange }
     </div>;
   };
   return <Step aria-label="Regions of interest">
-    <h4 className={Classes.HEADING}>Regions of interest <span className={Classes.TEXT_MUTED} style={{ fontWeight: 400, fontSize: 13 }}>(optional)</span></h4>
+    <Heading look={4} level={3}>Regions of interest <span className={Classes.TEXT_MUTED} style={{ fontWeight: 400, fontSize: 13 }}>(optional)</span></Heading>
     <Switch checked={enabled} onChange={e => onChange({ crops: e.target.checked })} style={{ marginBottom: enabled ? 8 : 0 }}
       label="Also export crops of the images' regions of interest"/>
     {enabled && <div style={{ paddingLeft: 26 }}>
@@ -751,9 +751,9 @@ const ExportDialog = ({
   </>;
 
   const preview_block = !can_preview ? null : <section aria-label="Preview" style={{ marginTop: 4 }}>
-    <h4 className={Classes.HEADING} style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '0 0 6px' }}>
+    <Heading look={4} level={3} style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '0 0 6px' }}>
       Preview {checking && <Spinner size={14} aria-label="Checking"/>}
-    </h4>
+    </Heading>
     {preview.error && !preview.isFetching && <Callout intent="danger" icon="error">{errorMessage(preview.error)}</Callout>}
     {p && <div style={{ opacity: is_current ? 1 : 0.6 }}>
       <p style={{ marginBottom: 6 }}>
@@ -872,7 +872,7 @@ const ExportDialog = ({
             fit_context={{ new_batch, ref_batch, labels: { new: label_new, reference: label_ref } }}/>
 
           <Step aria-label="Files">
-            <h4 className={Classes.HEADING}><label htmlFor={path_id}>Which files</label></h4>
+            <Heading look={4} level={3}><label htmlFor={path_id}>Which files</label></Heading>
             <InputGroup id={path_id} inputRef={path_input} value={path} placeholder="*.png" intent={problem ? 'warning' : undefined}
               aria-label="Files" style={{ fontFamily: 'monospace' }}
               onChange={e => update({ files: e.target.value })}
@@ -901,7 +901,7 @@ const ExportDialog = ({
           </Step>
 
           <Step aria-label="Names">
-            <h4 className={Classes.HEADING}>Names</h4>
+            <Heading look={4} level={3}>Names</Heading>
             {example && !example.error && <NameAnatomy parts={example} side={example_side} sides={sides}/>}
             {parts_list}
             <div style={{ marginTop: 10 }}>

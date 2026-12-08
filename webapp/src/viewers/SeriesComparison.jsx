@@ -3,7 +3,7 @@
 // them with their reference runs. A run's card has the same series against its reference alone (series.jsx).
 import { useMemo, useRef, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
-import { Button, Callout, Card, Classes, HTMLSelect, InputGroup, Spinner, Switch, Tag } from "@blueprintjs/core";
+import { Button, Card, Classes, HTMLSelect, InputGroup, Spinner, Switch, Tag } from "@blueprintjs/core";
 
 import Plot, { restylePlot } from "../components/Plot";
 import { fileQuery } from "../api/queries";
@@ -11,6 +11,7 @@ import { sorted_keys } from "./series/series";
 import { REFRESH_INTERVAL, SeriesOptions, parse_file, plot_config, plot_layout, useSeriesOptions } from "./series/SeriesOptions";
 import { clean_comparison_choice, comparison_traces, hidden_runs, highlight_update, run_labels, run_styles, series_counts, toggle_run, varying_params } from "./series/comparison";
 import { started_from_code } from "./runView";
+import { Callout, Heading } from "../components/headings";
 
 // More lines than that can't be told apart, and each run is a request: people filter the runs
 export const MAX_RUNS = 40;
@@ -144,13 +145,13 @@ const SeriesComparison = ({ new_batch, ref_batch, controls, onControlsChange, la
 
   return <Card style={{ marginTop: 12 }} data-testid="series-comparison">
     <style>{'.qa-series-run:hover { background: var(--qa-hover); border-radius: 3px; }'}</style>
-    <h4 className={Classes.HEADING} style={{ marginBottom: 10 }}>
+    <Heading look={4} style={{ marginBottom: 10 }}>
       Logged series
       <span className={Classes.TEXT_MUTED} style={{ fontSize: 12, fontWeight: 'normal', marginLeft: 10 }}>
         {visible.length === runs.length ? `${runs.length} run${runs.length === 1 ? '' : 's'}` : `${visible.length} of ${runs.length} runs`}, {keys.length} series
       </span>
       {loading && <Spinner size={14} style={{ display: 'inline-block', marginLeft: 8 }} aria-label="Loading more runs"/>}
-    </h4>
+    </Heading>
     {candidates.length > MAX_RUNS && <Callout compact icon="info-sign" style={{ marginBottom: 8 }}>
       Showing the first {MAX_RUNS} of {candidates.length} runs. Filter the runs at the top of the page to compare others.
     </Callout>}

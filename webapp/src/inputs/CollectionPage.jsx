@@ -7,8 +7,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import styled from "styled-components";
 import { DateTime } from "luxon";
 import {
-  Alert, AnchorButton, Button, Callout, Classes, Colors, Icon, InputGroup, Intent, Menu, MenuDivider, MenuItem,
-  NonIdealState, PopoverNext, SegmentedControl, Tab, Tabs, Tag, TextArea, Tooltip,
+  Alert, AnchorButton, Button, Classes, Colors, Icon, InputGroup, Intent, Menu, MenuDivider, MenuItem,
+  PopoverNext, SegmentedControl, Tab, Tabs, Tag, TextArea, Tooltip,
 } from "@blueprintjs/core";
 
 import { Link, history, useRouter } from "../router";
@@ -30,8 +30,9 @@ import { InputViewer } from "./InputViewer";
 import { Page } from "./InputsPage";
 import { empty_selection } from "./gridSelection";
 import { CodeBlock } from "../components/CodeBlock";
-import { CannotShow, ViewError } from "../components/states";
+import { CannotShow, ViewError, NonIdealState } from "../components/states";
 import { ref, parse_ref } from '../publicIds';
+import { Callout } from "../components/headings";
 
 
 const Columns = styled.div`
@@ -236,7 +237,9 @@ const PinMenu = ({ collection, my_groups, can_pin_everyone, togglePin }) => {
 };
 
 // Why we can't show a collection
+// the page's title: nothing else shows
 const Problem = ({ error, status, refetch, project }) => <CannotShow
+  level={1}
   error={error}
   status={status}
   refetch={refetch}

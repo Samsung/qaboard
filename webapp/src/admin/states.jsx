@@ -1,9 +1,8 @@
 // Admin pages' error states: an admin whose role was removed meanwhile gets "not_admin" (403)
-import { NonIdealState } from "@blueprintjs/core";
 
 import { Link } from "../router";
 import { errorReason } from "../api/http";
-import { CannotShow, QueryError } from "../components/states";
+import { CannotShow, QueryError, NonIdealState } from "../components/states";
 
 
 export const NotAdmin = () => <NonIdealState

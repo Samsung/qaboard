@@ -5,6 +5,7 @@ import { html_base_url } from "./htmlDocument";
 import { HtmlFrame } from "./HtmlFrame";
 import { ViewerError, ViewerLoading } from "./ViewerStates";
 import { useLabels, useSiteConfig } from "../hooks";
+import { useHeadingLevel } from "../components/headings";
 
 
 // like the image viewer's (src/image-viewer/ImageViewer.jsx), with room for the card's header
@@ -16,6 +17,8 @@ const htmlQuery = (url, is_running) => fileQuery(url, { is_running, responseType
 const HtmlViewer = ({ path, path_ref = path, output_new, output_ref, style, labels: labels_ }) => {
   const labels = useLabels(labels_);
   const { sandbox_html } = useSiteConfig();
+  // the files' sides, under the run's name
+  const level = Math.min(useHeadingLevel(), 6);
   const url_new = output_new?.output_dir_url && path ? `${output_new.output_dir_url}/${path}` : undefined;
   const has_reference = !!output_ref?.output_dir_url;
   const url_ref = url_new && has_reference ? `${output_ref.output_dir_url}/${path_ref}` : undefined;
@@ -31,7 +34,8 @@ const HtmlViewer = ({ path, path_ref = path, output_new, output_ref, style, labe
   const width = style?.width || '100%';
   const maxHeight = style?.maxHeight ?? style?.height ?? DEFAULT_MAX_HEIGHT;
   // what the commit page calls them, in their colors
-  const heading = key => <h3><span aria-hidden style={{ color: labels.colors[key].css }}>●</span> {labels[key]}</h3>;
+  const Tag = `h${level}`;
+  const heading = key => <Tag className={level === 3 ? undefined : 'qa-h3'}><span aria-hidden style={{ color: labels.colors[key].css }}>●</span> {labels[key]}</Tag>;
   return <>
     {has_reference && heading('new')}
     <HtmlFrame html={query_new.data ?? ""} base={html_base_url(output_new.output_dir_url, path)} width={width} maxHeight={maxHeight} title={`${path} (${labels.new})`} isolate={sandbox_html}/>

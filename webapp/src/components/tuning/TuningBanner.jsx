@@ -1,11 +1,12 @@
 // On the views of a batch's results: says that the batch tried several parameters, and that Tuning Analysis compares them.
 // Without it, people look at the runs one by one and never open the analysis.
-import { Button, Callout, Intent } from "@blueprintjs/core";
+import { Button, Intent } from "@blueprintjs/core";
 
 import { updateSelected, useSelected } from "../../hooks";
 import { tuning_kind } from "./analysis";
 import { explorable } from "./explore";
 import { plural } from "./report";
+import { Callout } from "../headings";
 
 // on_cards: the Visualizations are shown: they can show one card per test, with sliders for the parameters
 const TuningBanner = ({ batch, on_cards }) => {

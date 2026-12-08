@@ -6,7 +6,8 @@ import { fireEvent, render, screen } from '@testing-library/react';
 
 import { MemoryRouter } from 'react-router';
 
-import { CannotShow, Loading, QueryError, ViewError, ViewLoading } from '../states';
+import { CannotShow, Loading, NonIdealState, QueryError, ViewError, ViewLoading } from '../states';
+import { Callout, Heading, HeadingLevel } from '../headings';
 
 
 const failed = (status, data = {}) => ({ response: { status, statusText: '', data } });
@@ -51,6 +52,41 @@ describe('Loading', () => {
     render(<ViewLoading label="Loading the commits"/>);
     expect(screen.getByLabelText('Loading the commits')).toBeInTheDocument();
     expect(screen.getByText('Loading the commits…')).toBeInTheDocument();
+    // not a heading: screen readers read it from the spinner
+    expect(screen.queryByRole('heading')).not.toBeInTheDocument();
+  });
+});
+
+// One h1 per page, then levels by structure: the titles of states and callouts are headings at the level where they
+// are, as big as Blueprint's (an h4, an h5)
+describe('heading levels', () => {
+  it('gives the titles of states and callouts the level where they are, and their size', () => {
+    render(<>
+      <NonIdealState title="No runs" description="Nothing yet."/>
+      <HeadingLevel>
+        <Callout title="Tuning needs artifacts">Build them first.</Callout>
+        <ViewError error={failed(500)} what="the runs"/>
+      </HeadingLevel>
+      <HeadingLevel level={1}><CannotShow status={404} kind="milestone"/></HeadingLevel>
+    </>);
+    const state = screen.getByRole('heading', { name: 'No runs', level: 2 });
+    expect(state).toHaveClass('bp6-heading', 'qa-h4');
+    expect(state.parentElement).toHaveClass('bp6-non-ideal-state-text');
+    expect(screen.getByText('Nothing yet.').parentElement).toBe(state.parentElement);
+    expect(screen.getByRole('heading', { name: 'Tuning needs artifacts', level: 3 })).toHaveClass('qa-h5');
+    expect(screen.getByRole('heading', { name: 'Could not load the runs', level: 3 })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Could not find the milestone', level: 1 })).toBeInTheDocument();
+  });
+
+  it('takes a level, and a size only when it differs', () => {
+    render(<>
+      <Heading>Section</Heading>
+      <Heading level={3} look={3}>Subsection</Heading>
+      <NonIdealState level={4} title="Empty"/>
+    </>);
+    expect(screen.getByRole('heading', { name: 'Section', level: 2 })).toHaveClass('bp6-heading');
+    expect(screen.getByRole('heading', { name: 'Subsection', level: 3 }).className).toBe('bp6-heading');
+    expect(screen.getByRole('heading', { name: 'Empty', level: 4 }).className).toBe('bp6-heading');
   });
 });
 

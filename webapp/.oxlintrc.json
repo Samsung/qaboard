@@ -21,11 +21,19 @@
     "jsx-a11y/no-autofocus": "off",
     "jsx-a11y/prefer-tag-over-role": "off",
     "jsx-a11y/label-has-associated-control": ["error", { "controlComponents": ["HTMLSelect"] }],
-    "no-extra-boolean-cast": "off"
+    "no-extra-boolean-cast": "off",
+    "no-restricted-imports": ["error", { "paths": [{
+      "name": "@blueprintjs/core", "importNames": ["Callout", "NonIdealState"],
+      "message": "Their titles are headings of a fixed level: use Callout from components/headings.jsx, NonIdealState from components/states.jsx"
+    }] }]
   },
   "overrides": [
     { "files": ["vite.config.js", "vite.image-viewer.config.js", "playwright.config.js", "releaseNotes.js", "e2e/**"], "env": { "node": true } },
-    { "files": ["**/*.test.{js,jsx,ts,tsx}"], "env": { "vitest": true } }
+    { "files": ["**/*.test.{js,jsx,ts,tsx}"], "env": { "vitest": true } },
+    { "files": ["src/components/states.jsx", "src/components/headings.jsx", "src/files/**", "src/image-viewer/**", "src/mcp-app/**", "src/trends/**",
+        "src/viewers/benchmarks/**", "src/viewers/flamegraph/**", "src/viewers/parallel/**", "src/viewers/audio/**", "src/viewers/transcript/**",
+        "src/viewers/junit/JunitReport.jsx", "**/*.test.{js,jsx,ts,tsx}", "**/playground.jsx", "e2e/**"],
+      "rules": { "no-restricted-imports": "off" } }
   ],
   "ignorePatterns": ["build/**", "build-image-viewer/**", "src/viewers/tof/*Controls.js", "src/viewers/tof/PCDLoader.js"]
 }

@@ -2,13 +2,13 @@
 // Jobs run in the background (`qaboard-admin jobs worker`, next to the backend): their page shows their progress and errors.
 import { useState } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, ButtonGroup, Callout, Card, Classes, Collapse, HTMLTable, Intent, NonIdealState, Switch, Tag, Tooltip } from "@blueprintjs/core";
+import { Alert, Button, ButtonGroup, Card, Classes, Collapse, HTMLTable, Intent, Switch, Tag, Tooltip } from "@blueprintjs/core";
 
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { history, Link } from "../router";
 import { Time } from "../settings/format";
-import { Loading } from "../components/states";
+import { Loading, NonIdealState } from "../components/states";
 import { AdminError } from "./states";
 import { jobsQuery, schedulesQuery, saveSchedule, deleteSchedule, runSchedule, scansQuery, deleteScan } from "./api";
 import { JobStatus, kind_labels, progressSummary, nbErrors, number, formatDuration, jobDuration, isStale, formatBytes } from "./jobs";
@@ -19,6 +19,7 @@ import { DataFolders } from "./DataFolders";
 import { Buckets } from "./Buckets";
 import { AdminQuotas } from "../quotas/AdminQuotas";
 import { ref } from '../publicIds';
+import { Callout, Heading } from "../components/headings";
 
 
 // Jobs only run if a worker does: admins must know when none does
@@ -80,7 +81,7 @@ const Jobs = () => {
   const jobs = data?.pages.flatMap(page => page.jobs) ?? [];
   const workers = data?.pages[0]?.workers;
   return <section aria-label="Jobs" style={{ marginBottom: 32 }}>
-    <h4 className={Classes.HEADING}>Jobs</h4>
+    <Heading look={4}>Jobs</Heading>
     {isPending && <Loading label="Loading the jobs"/>}
     {error && <AdminError error={error} refetch={refetch} what="the jobs"/>}
     {!isPending && !error && <>
@@ -141,7 +142,7 @@ const Schedules = () => {
 
   return <section aria-label="Schedules" style={{ marginBottom: 32 }}>
     <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 10 }}>
-      <h4 className={Classes.HEADING} style={{ margin: 0 }}>Schedules</h4>
+      <Heading look={4} style={{ margin: 0 }}>Schedules</Heading>
       {schedules.length > 0 && <SchedulesSummary schedules={schedules}/>}
       <span style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
         {schedules.length > 0 && <ShowButton shown={shown} onClick={() => setExpanded(!shown)} what={`the ${schedules.length} schedules`}/>}
@@ -274,7 +275,7 @@ const Scans = () => {
   };
   return <section aria-label="Scans" style={{ marginBottom: 32 }}>
     <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 10 }}>
-      <h4 className={Classes.HEADING} style={{ margin: 0 }}>Scans</h4>
+      <Heading look={4} style={{ margin: 0 }}>Scans</Heading>
       {scans.length > LATEST_SCANS && <ShowButton shown={all} onClick={() => setAll(!all)} what={`the ${scans.length - LATEST_SCANS} older scans`}/>}
     </div>
     <div style={{ overflowX: 'auto' }}>
@@ -324,7 +325,7 @@ export const Storage = () => {
   return <>
     <section aria-label="Clean the storage" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 12, marginBottom: 28 }}>
       {actions.map(action => <Card key={action.title} compact style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <h5 className={Classes.HEADING} style={{ margin: 0 }}>{action.title}</h5>
+        <Heading look={5} style={{ margin: 0 }}>{action.title}</Heading>
         <p className={Classes.TEXT_MUTED} style={{ margin: 0, flex: 1 }}>{action.description}</p>
         <div><Button icon={kind_icons[action.kind]} text="Start…" aria-label={`Start: ${action.title}`} onClick={() => setStarting(action)}/></div>
       </Card>)}

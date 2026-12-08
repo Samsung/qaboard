@@ -3,18 +3,19 @@
 // Then the settings about who gets an account and how long sessions last.
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, ButtonGroup, Callout, Card, Classes, Icon, InputGroup, Intent, NonIdealState, Spinner, Tag, Tooltip } from "@blueprintjs/core";
+import { Alert, Button, ButtonGroup, Card, Classes, Icon, InputGroup, Intent, Spinner, Tag, Tooltip } from "@blueprintjs/core";
 import styled from "styled-components";
 
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { copyWithToast } from "../utils/clipboard";
-import { Loading } from "../components/states";
+import { Loading, NonIdealState } from "../components/states";
 import { AdminError } from "./states";
 import { SettingsTable } from "./Settings";
 import { ProviderDialog, match_users_options } from "./ProviderDialog";
 import { ProviderLogo, has_logo } from "../login/ProviderLogo";
 import { signInAdminQuery, settingsQuery, deleteProvider, testProvider, reorderProviders } from "./api";
+import { Callout, Heading } from "../components/headings";
 
 
 const type_labels = { oidc: 'OIDC', ldap: 'LDAP', saml: 'SAML', local: 'Local accounts' };
@@ -234,7 +235,7 @@ export const SignIn = () => {
       </div>}
 
     {shown_settings.length > 0 && <>
-      <h4 className={Classes.HEADING} style={{ marginTop: 32 }}>Accounts and sessions</h4>
+      <Heading look={4} style={{ marginTop: 32 }}>Accounts and sessions</Heading>
       <p className={Classes.TEXT_MUTED} style={{ maxWidth: 720 }}>
         Who gets an account the first time they sign in, who hears about users waiting for approval, and how long
         users stay signed in. Also in Settings.

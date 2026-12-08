@@ -74,7 +74,7 @@ export const Report = styled.div`
   /* wide tables scroll inside their section, instead of widening the page */
   > * { min-width: 0; }
   .qa-optim-section > header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; margin-bottom: 2px; }
-  .qa-optim-section h3 { margin: 0; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+  .qa-optim-section h4 { margin: 0; font-size: 15px; display: flex; align-items: center; gap: 8px; }
   .qa-optim-section > p.qa-optim-how { margin: 0 0 10px; font-size: 13px; }
   .qa-optim-num { font-variant-numeric: tabular-nums; }
 `;
@@ -85,7 +85,7 @@ export const Header = styled.div`
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px 16px;
-  h2 { margin: 0 0 4px; font-size: 18px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  h3 { margin: 0 0 4px; font-size: 18px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .qa-optim-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; }
   /* an icon and its text; the sampler's span is inside its tooltip's target */
   .qa-optim-meta > span, .qa-optim-meta > a, .qa-optim-meta > .${Classes.POPOVER_TARGET} > span { display: inline-flex; align-items: center; gap: 5px; }
@@ -111,7 +111,7 @@ export const Small = styled.div`
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
   gap: 12px;
-  .qa-optim-small h4 { margin: 0; font-size: 13px; display: flex; justify-content: space-between; gap: 8px; }
+  .qa-optim-small h5 { margin: 0; font-size: 13px; display: flex; justify-content: space-between; gap: 8px; }
 `;
 
 // Wide tables scroll sideways inside it. width: 0 + min-width: 100% takes the container's width without widening the page:

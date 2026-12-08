@@ -2,13 +2,12 @@
 import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
-  Alignment, Button, Classes, Icon, Intent, Navbar, NavbarDivider, NavbarGroup, NavbarHeading, NonIdealState,
-} from "@blueprintjs/core";
+  Alignment, Button, Classes, Icon, Intent, Navbar, NavbarDivider, NavbarGroup, NavbarHeading, } from "@blueprintjs/core";
 import styled from "styled-components";
 
 import { history, Link } from "../router";
 import { userQuery, logged_out_user } from "../api/queries";
-import { ViewError } from "./states";
+import { ViewError, NonIdealState } from "./states";
 import AuthButton from "./authentication/Auth";
 import { AccountCallout } from "./authentication/PrivateContent";
 import { requestLogin } from "./authentication/login";
@@ -91,7 +90,8 @@ export const PageShell = ({ title, tab_title, description, wide = false, account
     </NavbarGroup>
   </WrappingNavbar>
   <Content $wide={wide}>
-    {title && <h2 className={`${Classes.HEADING} qa-page-title`}>{title}</h2>}
+    {/* the page's one h1 (components/headings.jsx), as big as an h2 */}
+    {title && <h1 className={`${Classes.HEADING} qa-h2 qa-page-title`}>{title}</h1>}
     {description && <p className={`${Classes.TEXT_MUTED} qa-page-description`}>{description}</p>}
     {children}
   </Content>

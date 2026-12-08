@@ -191,7 +191,7 @@ describe('Quality gate page, for viewers', () => {
   it('is readable signed out, links to the docs, and has the tabs of the Admin pages', async () => {
     renderPage({ [`GET ${settings_api}`]: settings() }, { user: { is_logged: false }, siteConfig: { docs_root: '/qa/' } });
     expect(await screen.findByRole('table', { name: 'Rules in qaboard.yaml' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Quality gate', level: 2 })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Quality gate', level: 1 })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Quality gate docs' })).toHaveAttribute('href', '/qa/docs/quality-gate');
     const tabs = within(screen.getByRole('navigation', { name: 'Project admin' }));
     expect(tabs.getByRole('link', { name: 'Quality gate' })).toHaveAttribute('aria-current', 'page');

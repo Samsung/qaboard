@@ -8,7 +8,6 @@ import {
   Classes,
   Card,
   Intent,
-  NonIdealState,
   SegmentedControl,
   Tooltip,
 } from "@blueprintjs/core";
@@ -59,7 +58,8 @@ import { batch_facts, has_result_metrics, is_metrics_view } from "./defaultViews
 import { default_sort_order } from "./selectors/sorting";
 import { several_shown } from "./comparison/sides";
 import { usePrefsStore } from "./stores/prefs";
-import { CannotShow, ViewLoading } from "./components/states";
+import { CannotShow, ViewLoading, NonIdealState } from "./components/states";
+import { HeadingLevel } from "./components/headings";
 import { project_url } from "./selection";
 
 // what the runs logged while they ran, all on the same plots: Plotly is only loaded for batches that have some
@@ -78,9 +78,10 @@ const ViewSectionBox = styled(Section)`
   margin-top: 0;
   margin-bottom: 32px;
 `;
-// a view that crashes doesn't take the others with it
-const ViewSection = ({ children, ...props }) => <ViewSectionBox {...props}>
-  <SectionErrorBoundary>{children}</SectionErrorBoundary>
+// a view that crashes doesn't take the others with it. Its headings are under its title (an h2, under the commit's h1);
+// `level` for those of a view without a title
+const ViewSection = ({ children, level = 3, ...props }) => <ViewSectionBox {...props}>
+  <HeadingLevel level={level}><SectionErrorBoundary>{children}</SectionErrorBoundary></HeadingLevel>
 </ViewSectionBox>;
 const ViewHeader = styled.div`
   display: flex;
@@ -155,7 +156,7 @@ const CiCommitResults = () => {
   const setMetricsView = usePrefsStore(state => state.setMetricsView);
 
   // the tab's title and icon: what the page shows, and the status of its runs
-  useCommitTab();
+  const page_title = useCommitTab();
   // ?prefill=: a link that fills Run Tests / Tuning (components/tuning/prefill_link.js)
   usePrefillLink(project);
 
@@ -431,6 +432,8 @@ const CiCommitResults = () => {
     <LocalChangesSharedContext value={shows_batch_messages ? local_changes.shared : null}>
     {/* --qa-sticky-top: what stays at the top of run cards (e.g. the logged media's timeline) stays under the header */}
     <Container style={{ marginTop: 0, paddingTop: header_height + header_gap, '--qa-sticky-top': `${header_height}px` }}>
+      {/* the page's h1, for screen readers: the header above shows the commit in rows of pickers */}
+      <h1 className="qa-sr-only">{page_title}</h1>
 
       {(!new_commit || !ref_commit) && show_ref_navbar && <Messages>
         {warning_messages}
@@ -447,7 +450,7 @@ const CiCommitResults = () => {
               {(shows_runs || views.includes('summary')) && !views.includes('optimization') && <TuningBanner batch={new_batch} on_cards={views.includes('output-list')}/>}
             </Messages>
 
-            {shows_state && <ViewSection>{commit_state}</ViewSection>}
+            {shows_state && <ViewSection level={2}>{commit_state}</ViewSection>}
 
             {/* One boundary for the views loaded on demand, that stays while users go from one to the other: the view
                 they leave shows until the next one's code is there. A boundary per view would show its placeholder

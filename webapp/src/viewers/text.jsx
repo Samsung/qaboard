@@ -9,6 +9,7 @@ import { is_same_data } from "../utils"
 import { ViewerError } from "./ViewerStates";
 import { useLabels } from "../hooks";
 import { is_patch } from "./fileTypes";
+import { Heading } from "../components/headings";
 
 const ansi_pattern = [
   '[\\u001B\\u009B][[\\]()#;?]*(?:(?:(?:[a-zA-Z\\d]*(?:;[a-zA-Z\\d]*)*)?\\u0007)',
@@ -170,7 +171,7 @@ function GenericTextViewer({ text_url_new, text_url_ref, filename, filename_ref,
   const side = key => <><span aria-hidden style={{ color: labels.colors[key].css }}>●</span> {labels[key]}</>;
   return <>
     {/* a toolbar row, like the image viewer's: smaller than the card's run name and the view's title */}
-    <h3 className={Classes.HEADING} style={text_header_style}>
+    <Heading look={3} style={text_header_style}>
       {!hide_filename && <span style={{marginRight: "5px"}}>{filename}</span>}
       {show_diff
         ? <Tooltip content={`Press T to swap ${labels.new} and ${labels.reference}`}>
@@ -189,7 +190,7 @@ function GenericTextViewer({ text_url_new, text_url_ref, filename, filename_ref,
       {!no_reference && has_same_data && <Tooltip content={`Same contents as ${compared_to}`}>
         <Tag style={{marginLeft: "5px", verticalAlign: "bottom"}} icon="duplicate" minimal>Identical to {compared_to}</Tag>
       </Tooltip>}
-    </h3>
+    </Heading>
     {editor_element}
   </>
 }

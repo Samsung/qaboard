@@ -2,7 +2,7 @@
 // email once, then sends them to sign in. Doesn't sign in: whoever opens the link proves they read the email, not
 // that they know the password.
 import { useEffect, useState } from "react";
-import { Callout, Card, Classes, Intent, Spinner } from "@blueprintjs/core";
+import { Card, Classes, Intent, Spinner } from "@blueprintjs/core";
 import { useLocation } from "react-router";
 import styled from "styled-components";
 
@@ -11,6 +11,7 @@ import { errorMessage } from "../api/http";
 import { useAppName } from "../hooks";
 import { PageShell } from "../components/PageShell";
 import { verifyEmail } from "./api";
+import { Callout, Heading } from "../components/headings";
 
 
 const Column = styled.div`
@@ -60,7 +61,7 @@ export const VerifyEmailPage = () => {
 
   return <PageShell account={false} tab_title="Confirm your email">
     <Column>
-      <h2 className={Classes.HEADING} style={{ margin: 0 }}>Confirm your email for {app_name}</h2>
+      <Heading look={2} level={1} style={{ margin: 0 }}>Confirm your email for {app_name}</Heading>
       {content}
     </Column>
   </PageShell>;

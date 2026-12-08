@@ -8,12 +8,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import styled from "styled-components";
-import { Button, Callout, Checkbox, Classes, Colors, Icon, Intent, Tag } from "@blueprintjs/core";
+import { Button, Checkbox, Classes, Colors, Icon, Intent, Tag } from "@blueprintjs/core";
 
 import { Link } from "../router";
 import { useUser, useSiteConfig } from "../hooks";
 import { click_selection, toggle_selection, select_all, move_focus, empty_selection } from "./gridSelection";
 import { input_name, thumbnail_url, full_path, in_repository } from "./api";
+import { Callout } from "../components/headings";
 
 
 const min_tile = 168;

@@ -4,10 +4,10 @@ import { useState } from "react";
 import styled from "styled-components";
 import { useQuery } from "@tanstack/react-query";
 import { DateTime } from "luxon";
-import { Button, Classes, Icon, InputGroup, Intent, NonIdealState, PopoverNext, SegmentedControl, Spinner, Tag } from "@blueprintjs/core";
+import { Button, Classes, Icon, InputGroup, Intent, PopoverNext, SegmentedControl, Spinner, Tag } from "@blueprintjs/core";
 
 import { http } from "../../api/http";
-import { QueryError } from "../states";
+import { QueryError, NonIdealState } from "../states";
 import { describe_request, request_batches } from "./history";
 
 

@@ -7,7 +7,6 @@ import {
   Alert,
   Button,
   ButtonGroup,
-  Callout,
   Classes,
   Dialog,
   DialogBody,
@@ -16,7 +15,6 @@ import {
   Icon,
   InputGroup,
   Intent,
-  NonIdealState,
   Section,
   SectionCard,
   Spinner,
@@ -30,7 +28,7 @@ import MonacoEditor, { MonacoDiffEditor } from "../MonacoEditor";
 import { toaster } from "../../toaster";
 import { copyWithToast } from "../../utils/clipboard";
 import { http } from "../../api/http";
-import { ViewError } from "../states";
+import { ViewError, NonIdealState } from "../states";
 import { updateSelected } from "../../selection";
 import { usePrefsStore } from "../../stores/prefs";
 import { blob_url } from "../../git";
@@ -40,6 +38,7 @@ import { ErrorBoundary } from "../ErrorBoundary";
 import { InlineErrorFallback } from "../ErrorFallback";
 import { BatchDefinitions, BatchFiles, BatchWarnings } from "./BatchReport";
 import { clearAvailableTestsRequest, openInAvailableTests, useAvailableTestsRequest } from "./availableTests";
+import { Callout, SectionTitle } from "../headings";
 
 
 
@@ -780,6 +779,7 @@ function BatchesEditorContent({ project, commit, config, git, web_url, available
           compact
           icon="properties"
           title="Batches"
+          titleRenderer={SectionTitle}
           subtitle={ready ? `${nb_batches} in ${file.name}.yml` : undefined}
           rightElement={<Tooltip content="Add a batch from an example" placement="top">
             <Button size="small" variant="minimal" icon="add" text="New" aria-label="New batch" disabled={!ready} onClick={addBatch} />
@@ -825,7 +825,7 @@ function BatchesEditorContent({ project, commit, config, git, web_url, available
           </SectionCard>
         </Section>
 
-        <Section compact icon="layers" title="Where batches come from" collapsible collapseProps={{ defaultIsOpen: true }}>
+        <Section compact icon="layers" title="Where batches come from" titleRenderer={SectionTitle} collapsible collapseProps={{ defaultIsOpen: true }}>
           <SectionCard>
             <ol className={Classes.LIST} style={{ marginTop: 0, paddingLeft: 20 }}>
               {files.map(f => <li key={f.id}>

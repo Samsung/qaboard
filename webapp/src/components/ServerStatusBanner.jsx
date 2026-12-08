@@ -5,7 +5,7 @@
 //    their text changes; danger banners stay
 // Fixed at the bottom of the window, above the pages: their layouts (fixed navbar and sidebar) don't move.
 import { useEffect, useRef, useState } from "react";
-import { Button, Callout, Intent } from "@blueprintjs/core";
+import { Button, Intent } from "@blueprintjs/core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import styled from "styled-components";
 
@@ -13,6 +13,7 @@ import { siteConfigQuery } from "../api/queries";
 import { useAppName, useSiteConfig } from "../hooks";
 import { LinkedText } from "../explore/Welcome";
 import { checkNow, useServerStatus } from "../serverStatus";
+import { Callout } from "./headings";
 
 export const DISMISSED_KEY = 'qaboard.banner.dismissed';
 

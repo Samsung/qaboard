@@ -6,10 +6,8 @@ import {
   Classes,
   Button,
   Tag,
-  Callout,
   FormGroup,
   Switch,
-  NonIdealState,
   InputGroup,
   SegmentedControl,
   Spinner,
@@ -23,6 +21,8 @@ import { OutputViewer } from "../viewers/OutputViewer";
 import { useSelected, useSiteConfig, useUrlText, updateSelected } from "../hooks";
 import { hasPathMappings } from "../utils/paths";
 import { copyDirectory } from "./logs/DirectoryActions";
+import { Callout } from "./headings";
+import { NonIdealState } from "./states";
 
 
 // The list of files in a commit's artifacts

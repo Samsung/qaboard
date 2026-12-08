@@ -2,12 +2,12 @@
 // the list loads more on demand, and exports download every matching event with the same filters.
 import { useEffect, useRef, useState } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { Button, Classes, HTMLSelect, InputGroup, Menu, MenuItem, NonIdealState, PopoverNext } from "@blueprintjs/core";
+import { Button, Classes, HTMLSelect, InputGroup, Menu, MenuItem, PopoverNext } from "@blueprintjs/core";
 import { useLocation } from "react-router";
 
 import { history } from "../router";
 import { actionLabel } from "../settings/format";
-import { Loading, QueryError } from "../components/states";
+import { Loading, QueryError, NonIdealState } from "../components/states";
 import { AuditEvents, useAuditRegistry } from "../settings/AuditEvents";
 import { readFilters, filtersSearch, filterParams, formatTarget, is_filtered } from "./filters";
 

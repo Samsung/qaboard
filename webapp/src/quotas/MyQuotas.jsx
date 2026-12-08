@@ -1,17 +1,18 @@
 // Storage usage → Quotas: the limits on the signed-in user's storage, how full they are, and asking for more.
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Callout, Card, Classes, HTMLTable, Intent, NonIdealState, Tag } from "@blueprintjs/core";
+import { Button, Card, Classes, HTMLTable, Intent, Tag } from "@blueprintjs/core";
 
 import { Link } from "../router";
 import { path_segment } from "../selection";
-import { Loading, QueryError } from "../components/states";
+import { Loading, QueryError, NonIdealState } from "../components/states";
 import { Time } from "../settings/format";
 import { formatBytes } from "../storage/format";
 import { decideRequest, myQuotasQuery } from "./api";
 import { AskDialog, showError, showSuccess } from "./dialogs";
 import { QuotaMeter, percent, place_names } from "./Meter";
 import { RunsThisMonth } from "./RunsThisMonth";
+import { Callout, Heading } from "../components/headings";
 
 
 const limited = meter => meter && meter.limit !== null && meter.limit !== undefined;
@@ -53,7 +54,7 @@ const MyRequests = ({ requests }) => {
     decideRequest(queryClient, request.id, { decision: 'cancel' }).then(() => showSuccess('Request cancelled')).catch(showError).finally(() => setBusy(null));
   };
   return <section aria-label="Your requests" style={{ marginTop: 24 }}>
-    <h5 className={Classes.HEADING}>Your requests</h5>
+    <Heading look={5}>Your requests</Heading>
     <div style={{ overflowX: 'auto' }}>
       <HTMLTable compact style={{ width: '100%' }} aria-label="Your requests">
         <thead><tr><th>For</th><th>Asked</th><th>Status</th><th>Answer</th><th>When</th><th aria-label="Actions"/></tr></thead>
@@ -115,7 +116,7 @@ export const MyQuotas = ({ project, storageUrl }) => {
     </Card>}
     {data.projects.filter(block => [...Object.values(block.member), ...Object.values(block.limits), ...block.groups].some(limited)).map(block => <Card compact key={block.project} style={{ marginBottom: 12 }} data-testid="quota-project">
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
-        <h5 className={Classes.HEADING} style={{ margin: 0, overflowWrap: 'anywhere' }}>{block.project}</h5>
+        <Heading look={5} style={{ margin: 0, overflowWrap: 'anywhere' }}>{block.project}</Heading>
         <span>
           <Link to={storageUrl('batches', { project: block.project })}>Your runs there</Link>
           {block.can_manage && <> · <Link to={`/${path_segment(block.project)}/admin/storage`}>Manage its quotas</Link></>}

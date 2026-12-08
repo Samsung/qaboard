@@ -3,7 +3,7 @@
 // The first `qa run` creates projects too: the dialog says so, with the commands.
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Callout, Classes, Dialog, DialogBody, DialogFooter, FormGroup, HTMLSelect, InputGroup, Intent } from "@blueprintjs/core";
+import { Button, Classes, Dialog, DialogBody, DialogFooter, FormGroup, HTMLSelect, InputGroup, Intent } from "@blueprintjs/core";
 
 import { history } from "../router";
 import { path_segment } from "../selection";
@@ -11,6 +11,7 @@ import { useUser } from "../hooks";
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { newProjectCheckQuery, createProject, projectIdProblem } from "./api";
+import { Callout } from "../components/headings";
 
 
 // what people type, checked once they pause

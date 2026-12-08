@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  Button, Callout, Checkbox, Classes, Dialog, DialogBody, DialogFooter, FormGroup, InputGroup, Intent, Radio, RadioGroup, TagInput,
+  Button, Checkbox, Classes, Dialog, DialogBody, DialogFooter, FormGroup, InputGroup, Intent, Radio, RadioGroup, TagInput,
 } from "@blueprintjs/core";
 import { DateTime } from "luxon";
 
@@ -12,6 +12,7 @@ import { copyWithToast } from "../utils/clipboard";
 import { scopes } from "./format";
 import { createToken } from "./api";
 import { CodeBlock } from "../components/CodeBlock";
+import { Callout, Heading } from "../components/headings";
 
 
 const preset_days = [30, 90, 365];
@@ -64,7 +65,7 @@ export const TokenSecret = ({ token, label = `Your new token, â€œ${token.name}â€
         rightElement={<Button icon="duplicate" text="Copy" intent={Intent.PRIMARY} onClick={() => copyWithToast(token.token, { what: 'the token' })}/>}
       />
     </FormGroup>
-    <h5 className={Classes.HEADING}>Use it</h5>
+    <Heading look={5} level={3}>Use it</Heading>
     {(token.scopes ?? []).includes('agent') ? <>
       <Snippet what="the agent's command" title="On the machine that runs your batches: an agent asks for the batches people start, and runs them"
                code={`export QABOARD_URL=${origin}\nexport QABOARD_AGENT_TOKEN=${token.token}\nqa agent run --repos 'github.com/your-organization/*'`}/>

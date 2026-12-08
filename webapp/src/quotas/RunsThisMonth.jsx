@@ -1,10 +1,11 @@
 // New runs this month against the limit admins set per person (backend/limits.py): on Storage usage → Quotas for
 // the signed-in user, and in Admin → Users for each user
 import { useQuery } from "@tanstack/react-query";
-import { Callout, Card, Classes, Colors, Intent, Tag } from "@blueprintjs/core";
+import { Card, Classes, Colors, Intent, Tag } from "@blueprintjs/core";
 import { DateTime } from "luxon";
 
 import { myLimitsQuery } from "./api";
+import { Callout, Heading } from "../components/headings";
 
 
 const WARN_AT = 0.8;
@@ -41,7 +42,7 @@ export const RunsThisMonth = () => {
   const state = runsState(runs);
   const date = resetsOn(runs.resets_at);
   return <Card compact style={{ marginBottom: 12 }} data-testid="runs-this-month">
-    <h5 className={Classes.HEADING} style={{ marginTop: 0 }}>New runs this month</h5>
+    <Heading look={5} style={{ marginTop: 0 }}>New runs this month</Heading>
     <RunsMeter runs={runs} style={{ maxWidth: 520 }}/>
     <p className={Classes.TEXT_MUTED} style={{ fontSize: 12, margin: '8px 0 0' }}>
       Runs you create in all projects, counted by the account that sends them{runs.counted_for ? '' : ' (yours, and the service accounts of projects you created)'}.

@@ -1,17 +1,18 @@
 // Storage usage > Exports: the folders "Export" wrote, who they belong to, how much they take, and deleting them.
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, Callout, Checkbox, Classes, HTMLSelect, HTMLTable, Icon, Intent, NonIdealState, Tag, Tooltip } from "@blueprintjs/core";
+import { Alert, Button, Checkbox, Classes, HTMLSelect, HTMLTable, Icon, Intent, Tag, Tooltip } from "@blueprintjs/core";
 
 import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { Link } from "../router";
 import { Time } from "../settings/format";
-import { Loading, QueryError } from "../components/states";
+import { Loading, QueryError, NonIdealState } from "../components/states";
 import { copyWithToast } from "../utils/clipboard";
 import { exportsQuery, deleteExports, measureExport } from "./api";
 import { formatBytes, formatNumber, plural, SizeBar, Path } from "./format";
 import { ref } from '../publicIds';
+import { Callout } from "../components/headings";
 
 
 // Exports are hard links by default: the files are the runs' files, under another name

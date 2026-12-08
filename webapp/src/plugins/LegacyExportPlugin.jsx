@@ -7,7 +7,6 @@ import {
   Classes,
   Intent,
   Tag,
-  Callout,
   FormGroup,
   ControlGroup,
   InputGroup,
@@ -23,6 +22,7 @@ import { Link } from "../router"
 import { copyWithToast } from "../utils/clipboard"
 import { useSiteConfig } from "../hooks";
 import { reportUrl } from "../errors";
+import { Callout } from "../components/headings";
 
 
 // By default we export the files of the first visualization

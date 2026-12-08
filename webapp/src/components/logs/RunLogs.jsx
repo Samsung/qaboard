@@ -15,6 +15,7 @@ import { runTime } from "../RunInfoMenu";
 import { attemptLogs } from "../../utils/attempts";
 import { resourcesDetails, resourcesText } from "../../utils/resources";
 import { OutputViewer } from "../../viewers/OutputViewer";
+import { Heading } from "../headings";
 
 
 // A list of runs, each with its logs
@@ -59,7 +60,7 @@ export const Header = styled.div`
   & > .${Classes.BUTTON}, & > .${Classes.TAG}, & > .${Classes.POPOVER_TARGET}:not(.run-name-target) {
     flex: none;
   }
-  h5 {
+  .${Classes.HEADING} {
     flex: 1 1 auto;
     min-width: 0;
     margin: 0;
@@ -261,7 +262,7 @@ export const RunLogs = memo(function RunLogs({ id, output, project, commit, expa
       />
       {!is_batch && <StatusTag output={output} />}
       {title
-        ? <h5 className={Classes.HEADING}>{title}</h5>
+        ? <Heading look={5}>{title}</Heading>
         : <RunName output={output} project={project} commit={commit} />
       }
       <LsfTag report={lsf.report} onClick={showLsfLog} />

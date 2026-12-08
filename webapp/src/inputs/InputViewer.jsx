@@ -3,7 +3,7 @@
 import { Fragment, Suspense, lazy, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import styled from "styled-components";
-import { AnchorButton, Button, Checkbox, Classes, Colors, Icon, NonIdealState, Overlay2, Spinner, Tag } from "@blueprintjs/core";
+import { AnchorButton, Button, Checkbox, Classes, Colors, Icon, Overlay2, Spinner, Tag } from "@blueprintjs/core";
 import { DateTime } from "luxon";
 
 import { Link } from "../router";
@@ -14,6 +14,7 @@ import { inputQuery, input_name, input_file_url, thumbnail_url, is_browser_image
 import { CopyPathButtons } from "./CopyPaths";
 import { thumbnail_retry, no_preview_reasons } from "./InputGrid";
 import { ref } from '../publicIds';
+import { NonIdealState } from "../components/states";
 
 const InputImage = lazy(() => import("./InputImage"));
 

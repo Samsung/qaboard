@@ -1,10 +1,11 @@
 // Above the runs of local batches: which code they ran, said once for all the runs when they share it.
 import { useState } from "react";
-import { Button, Callout, Intent } from "@blueprintjs/core";
+import { Button, Intent } from "@blueprintjs/core";
 
 import { updateSelected } from "../../hooks";
 import { LocalChangesDialogLoader } from "./LocalChangesTag";
 import { changes_sentence, local_changes_view, saved_file, short_sha, unpushed_text } from "./localChanges";
+import { Callout } from "../headings";
 
 const showLocalChangesView = () => updateSelected({ selected_views: local_changes_view });
 

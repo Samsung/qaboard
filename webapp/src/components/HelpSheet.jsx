@@ -41,7 +41,7 @@ const Columns = styled.div`
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
   gap: 8px 32px;
-  h4 {
+  h3 {
     margin: 14px 0 6px;
     font-size: 11px;
     font-weight: 600;
@@ -49,7 +49,7 @@ const Columns = styled.div`
     text-transform: uppercase;
     color: var(--qa-text-muted);
   }
-  h4:first-child {
+  h3:first-child {
     margin-top: 0;
   }
   table {
@@ -141,7 +141,7 @@ const HelpSheet = ({ isOpen, onClose }) => {
       <Columns>
         <div>
           {shortcuts.map(({ title, keys }) => <div key={title}>
-            <h4>{title}</h4>
+            <h3>{title}</h3>
             <HTMLTable compact>
               <tbody>
                 {keys.map(([key, what], idx) => <tr key={idx}><td>{key}</td><td>{what}</td></tr>)}
@@ -151,7 +151,7 @@ const HelpSheet = ({ isOpen, onClose }) => {
           <p className={Classes.TEXT_MUTED} style={{ marginTop: 10 }}>Shortcuts are ignored while you type in a text box.</p>
         </div>
         <div>
-          <h4>Words</h4>
+          <h3>Words</h3>
           <dl>
             <dt>Run</dt><dd>Your code from one commit, on one input, with one configuration and platform. It has output files, metrics and a log.</dd>
             <dt>Batch</dt><dd>Runs of the same commit, with a label. <strong>CI</strong> is the batch your CI runs; tuning experiments get their own. <Doc page="batches-running-on-multiple-inputs">Batches</Doc></dd>
@@ -160,13 +160,13 @@ const HelpSheet = ({ isOpen, onClose }) => {
             <dt>Target</dt><dd>A metric's goal, declared by your code or metrics file: tables and the Summary color runs that meet it. <Doc page="computing-quantitative-metrics">Metrics</Doc></dd>
             <dt>Artifacts</dt><dd>The build your CI saved for a commit, so you can run it again from the web app. <Doc page="storage/artifacts">Artifacts</Doc></dd>
           </dl>
-          <h4>Filtering runs</h4>
+          <h3>Filtering runs</h3>
           <p>
             <code>night indoor</code> both words, <code>-night</code> excludes, <code>2X5|GW1</code> regular expression,{" "}
             <code>threshold:0.5</code> tuning parameter, <code>fail</code>, <code>running</code>, <code>id:1234</code>.{" "}
             <Doc page="user-guide/finding-results#filter-syntax">Filter syntax</Doc>
           </p>
-          <h4>Searching commits</h4>
+          <h3>Searching commits</h3>
           <p>
             Words match the hash, message, committer, branch or batches. <code>branch:</code>, <code>committer:</code>,{" "}
             <code>batch:</code>, <code>message:</code> and <code>id:</code> look at one field. <Doc page="user-guide/finding-results#searching-commits">Searching commits</Doc>

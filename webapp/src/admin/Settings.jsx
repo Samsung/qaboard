@@ -4,13 +4,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "react-router";
-import { Button, Classes, HTMLSelect, Icon, InputGroup, Intent, KeyComboTag, Menu, MenuItem, NonIdealState, Tag } from "@blueprintjs/core";
+import { Button, Classes, HTMLSelect, Icon, InputGroup, Intent, KeyComboTag, Menu, MenuItem, Tag } from "@blueprintjs/core";
 import styled from "styled-components";
 
 import { history } from "../router";
 import { useSiteConfig } from "../hooks";
 import { WithCode } from "../settings/format";
-import { Loading } from "../components/states";
+import { Loading, NonIdealState } from "../components/states";
 import { AdminError } from "./states";
 import { settingsDataQuery } from "./api";
 import { filters, organize, readSettingsUrl, settingsUrl } from "./settings/model";
@@ -54,7 +54,7 @@ const Section = styled.section`
   margin-bottom: 32px;
   scroll-margin-top: 16px;
   .heading { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; }
-  .heading h3 { margin: 0; font-size: 17px; }
+  .heading h2.${Classes.HEADING} { margin: 0; font-size: 17px; }
   .group-description { margin: 0 0 12px; max-width: 80ch; }
   .variables-title { margin: 16px 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; display: flex; align-items: center; gap: 6px; }
 `;
@@ -189,7 +189,7 @@ export const Settings = ({ me }) => {
           {sections.map(section => <Section key={section.id} id={`group-${section.id}`} aria-labelledby={`group-title-${section.id}`}>
             <div className="heading">
               <Icon icon={section.icon} className={Classes.TEXT_MUTED}/>
-              <h3 id={`group-title-${section.id}`} className={Classes.HEADING}>{section.title}</h3>
+              <h2 id={`group-title-${section.id}`} className={`${Classes.HEADING} qa-h3`}>{section.title}</h2>
               {section.docs && <a href={docsUrl(docs_root, section.docs)} target="_blank" rel="noopener noreferrer" style={{ marginLeft: 'auto', fontSize: 13 }}>
                 Docs <Icon icon="share" size={11}/>
               </a>}

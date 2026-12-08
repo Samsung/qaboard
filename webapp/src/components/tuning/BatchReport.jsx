@@ -2,7 +2,8 @@
 // what may be wrong, where the batch is defined, and the batch files it read
 import React from "react";
 import styled from "styled-components";
-import { Callout, Classes, Colors, Icon, Intent, Tooltip } from "@blueprintjs/core";
+import { Classes, Colors, Icon, Intent, Tooltip } from "@blueprintjs/core";
+import { Callout } from "../headings";
 
 
 // `qa save-artifacts` => <code>qa save-artifacts</code>

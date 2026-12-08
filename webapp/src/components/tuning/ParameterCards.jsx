@@ -6,7 +6,7 @@ import { useInView } from "react-intersection-observer";
 import { useQueryClient } from "@tanstack/react-query";
 import styled from "styled-components";
 import {
-  Button, Callout, Classes, HTMLSelect, Icon, Intent, SegmentedControl, Slider, Tag, Tooltip,
+  Button, Classes, HTMLSelect, Icon, Intent, SegmentedControl, Slider, Tag, Tooltip,
 } from "@blueprintjs/core";
 
 import { OutputCard } from "../../viewers/OutputCard";
@@ -16,6 +16,7 @@ import { format } from "../../utils";
 import { differences, initial_values, neighbours, profile, resolve, valid_values, with_value } from "./explore";
 import { short_value } from "./analysis";
 import { distinct_label, distinct_labels, plural, value_text } from "./report";
+import { Callout } from "../headings";
 
 const choice_text = (value, parameter) => value === undefined ? 'default' : value_text(value, parameter);
 const values_text = (values, parameters) => parameters.map(p => `${p.name}: ${choice_text(values[p.name], p)}`).join(', ');

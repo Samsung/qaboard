@@ -3,11 +3,9 @@ import styled from "styled-components";
 
 import {
   Classes,
-  NonIdealState,
   Tag,
   Button,
   Intent,
-  Callout,
   MenuItem,
   Colors,
   CompoundTag,
@@ -25,6 +23,8 @@ import { summary_outputs, metric_values, summary_stats, mixed_parameters, change
 import { useLabels, useSiteConfig } from "../hooks";
 import { format_fixed } from "./metricsTable/stats";
 import { delta_words } from "../comparison/sides";
+import { NonIdealState } from "./states";
+import { Callout } from "./headings";
 
 
 

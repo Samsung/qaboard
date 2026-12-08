@@ -2,7 +2,7 @@
 // whether the maintainers know (Sentry), and how to tell them more. The details are there for those who want them.
 // The app's own boundary is outside the router: nothing here needs it, links go through `history`.
 import { useEffect, useRef, useState } from "react";
-import { AnchorButton, Button, Callout, Classes, Collapse, Icon, Intent, Tag, TextArea } from "@blueprintjs/core";
+import { AnchorButton, Button, Classes, Collapse, Icon, Intent, Tag, TextArea } from "@blueprintjs/core";
 import styled from "styled-components";
 
 import { captureFeedback, reportsErrors } from "../analytics";
@@ -12,6 +12,7 @@ import { useSiteConfig } from "../hooks";
 import { history } from "../router";
 import { useAppPageTitle } from "../pageTitle";
 import { copyText } from "../utils/clipboard";
+import { Callout } from "./headings";
 
 
 const Page = styled.div`
