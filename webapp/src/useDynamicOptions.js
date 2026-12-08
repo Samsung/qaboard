@@ -33,8 +33,10 @@ export const visualizations_with_files = (config, manifest) => {
   return found;
 };
 
-const empty_state = { options: {}, with_files: new Set() };
-const empty_registry = () => ({ options: new Map(), with_files: new Set(), timer: null, dirty: false });
+const no_names = [];
+const empty_state = { options: {}, with_files: new Set(), automatic: no_names };
+// automatic: the names of the views the app adds by itself to runs (viewers/runView.js with_run_files), as cards find them
+const empty_registry = () => ({ options: new Map(), with_files: new Set(), automatic: new Set(), timer: null, dirty: false });
 
 
 // reset_key: registrations are forgotten when it changes (e.g. another commit or batch)
@@ -53,9 +55,11 @@ export function useDynamicOptions({ config, reset_key, files_key }) {
     setState(state => {
       const same_options = JSON.stringify(options) === JSON.stringify(state.options);
       const same_files = r.with_files.size === state.with_files.size && [...r.with_files].every(name => state.with_files.has(name));
-      return same_options && same_files ? state : {
+      const same_automatic = r.automatic.size === state.automatic.length;
+      return same_options && same_files && same_automatic ? state : {
         options: same_options ? state.options : options,
         with_files: same_files ? state.with_files : new Set(r.with_files),
+        automatic: same_automatic ? state.automatic : [...r.automatic],
       };
     });
   };
@@ -81,7 +85,8 @@ export function useDynamicOptions({ config, reset_key, files_key }) {
       registry.current = empty_registry();
     } else if (previous.files_key !== files_key) {
       r.with_files = new Set();
-      setState(state => ({ ...state, with_files: new Set() }));
+      r.automatic = new Set();
+      setState(state => ({ ...state, with_files: new Set(), automatic: no_names }));
     }
   }, [reset_key, files_key]);
   useEffect(() => () => clearTimeout(registry.current.timer), []);
@@ -89,17 +94,20 @@ export function useDynamicOptions({ config, reset_key, files_key }) {
   const latest_config = useRef(config);
   useEffect(() => { latest_config.current = config });
 
-  const register = (output_id, options, manifest) => {
+  const register = (output_id, options, manifest, automatic = no_names) => {
     const r = registry.current;
     if (manifest)
       for (const name of visualizations_with_files(latest_config.current, manifest))
         r.with_files.add(name);
+    for (const name of automatic)
+      r.automatic.add(name);
     r.options.set(output_id, options);
     schedule();
   };
   return {
     dynamic_options: state.options,
     visualizations_with_files: state.with_files,
+    automatic_views: state.automatic,
     register,
   };
 }

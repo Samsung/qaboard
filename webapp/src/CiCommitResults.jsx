@@ -661,6 +661,7 @@ const CiCommitResults = () => {
           docs_root={docs_root}
           onToggleDynamicOptionSync={toggleDynamicOptionSync}
           visualizations_with_files={dynamic.visualizations_with_files}
+          automatic_views={dynamic.automatic_views}
           expanded={view_options_expanded}
           setExpanded={setViewOptionsExpanded}
           revealFiles={reveal_files}

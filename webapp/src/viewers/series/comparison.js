@@ -137,3 +137,34 @@ export const highlight_update = (traces, highlighted) => {
     'line.width': traces.map(trace => trace.is_ref ? REF_WIDTH : (!none && trace.run === highlighted ? 3 : WIDTH)),
   };
 };
+
+// What people chose in the comparison, kept in the page's address (controls.series_comparison) so that a reload or a
+// shared link shows the same: the runs hidden, { hidden: [ids] }, or those shown, { only: [ids] } (then runs that show
+// up later, e.g. while the batch goes on, stay hidden); color_by: a parameter; with_reference: true.
+// From the address: anything, what isn't of the expected type is dropped.
+export const clean_comparison_choice = choice => {
+  if (!choice || typeof choice !== 'object' || Array.isArray(choice)) return {};
+  const ids = value => Array.isArray(value) ? value.filter(id => typeof id === 'number' || typeof id === 'string') : undefined;
+  const clean = {};
+  if (ids(choice.only)) clean.only = ids(choice.only);
+  else if (ids(choice.hidden)?.length) clean.hidden = ids(choice.hidden);
+  if (typeof choice.color_by === 'string' && choice.color_by) clean.color_by = choice.color_by;
+  if (choice.with_reference === true) clean.with_reference = true;
+  return clean;
+};
+
+const same_id = id => other => String(other) === String(id);
+
+// The runs of `run_ids` the choice hides: a Set
+export const hidden_runs = (choice, run_ids) => choice.only
+  ? new Set(run_ids.filter(id => !choice.only.some(same_id(id))))
+  : new Set(run_ids.filter(id => (choice.hidden ?? []).some(same_id(id))));
+
+// The choice once a run is hidden, or shown again: the way people chose so far, the runs hidden or those shown
+export const toggle_run = (choice, id) => {
+  const { only, hidden = [], ...rest } = choice;
+  const toggled = list => list.some(same_id(id)) ? list.filter(other => !same_id(id)(other)) : [...list, id];
+  if (only) return { ...rest, only: toggled(only) };
+  const next = toggled(hidden);
+  return next.length > 0 ? { ...rest, hidden: next } : rest;
+};

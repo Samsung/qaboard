@@ -215,6 +215,32 @@ export const orderedItems = (entry, step) => {
   return cache.steps.get(step);
 };
 
+// What hovering a step of the timeline previews: an image key's sample there, the new run's and the reference's (each at
+// its nearest earlier step, as the key would show them). The key users are on (focus.key, and its sample) when it has
+// images by then, else the first of `keys` with images logged at that very step by either run.
+// { key, new: { item, step } | null, reference: { item, step } | null }, or null without such images.
+export const previewAt = (model_new, model_ref, keys, at, focus = {}) => {
+  const entry_of = key => model_new?.keys?.[key] ?? model_ref?.keys?.[key];
+  const is_image = key => entry_of(key)?.kind === 'image';
+  const logged_at = key => !!(model_new?.keys?.[key]?.by_step.has(at) || model_ref?.keys?.[key]?.by_step.has(at));
+  const has_by_then = key => itemAt(model_new, key, at).step !== null || itemAt(model_ref, key, at).step !== null;
+  const key = focus.key && keys.includes(focus.key) && is_image(focus.key) && has_by_then(focus.key)
+    ? focus.key
+    : keys.find(key => is_image(key) && logged_at(key));
+  if (key === undefined) return null;
+  const at_new = itemAt(model_new, key, at), at_ref = itemAt(model_ref, key, at);
+  const items_new = orderedItems(model_new?.keys?.[key], at_new.step);
+  const items_ref = orderedItems(model_ref?.keys?.[key], at_ref.step);
+  const sample = focus.key === key && focus.sample ? focus.sample : null;
+  const item_new = (sample && matchItem(sample, items_new).item) || items_new[0] || null;
+  const item_ref = item_new ? matchItem(item_new, items_ref, items_new).item : (sample && matchItem(sample, items_ref).item) || items_ref[0] || null;
+  return {
+    key,
+    new: item_new && { item: item_new, step: at_new.step },
+    reference: item_ref && { item: item_ref, step: at_ref.step },
+  };
+};
+
 // One sample at every step of a key: [{ step, item }], item null where it wasn't logged
 export const evolution = (model, key, sample) => {
   const entry = model?.keys?.[key];

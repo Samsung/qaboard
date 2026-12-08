@@ -6,7 +6,7 @@
 // - the step is the same for all the cards of the page (controls.media_step, in the URL), the key and sample users are
 //   on, and the evolution strip, are the card's (controls.media_focus, with the run's id): the address shares them
 // While the run goes on, new steps show up.
-import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { is_running } from "../../runStatus";
 import { useInView } from "react-intersection-observer";
 import { Button, Callout, Classes, Dialog, DialogBody, Tag, Tooltip } from "@blueprintjs/core";
@@ -23,9 +23,10 @@ import { slotSize } from "./ImageGrid";
 import Timeline from "./Timeline";
 import Contents, { FILTER_FROM, KeysFilter } from "./Contents";
 import { MediaKey } from "./keys";
-import { cleanFocus, formatStep, groupKeys, itemAt, mediaStepFor, mediaSteps, nextStep, orderedItems, sampleKey, summary } from "./media";
+import { cleanFocus, formatStep, groupKeys, itemAt, mediaStepFor, mediaSteps, nextStep, orderedItems, previewAt, sampleKey, summary } from "./media";
 import { useMediaModel, useRunText } from "./useMediaModel";
 import { MEDIA_SHORTCUTS, useMediaKeys } from "./useMediaKeys";
+import { fullscreenWhenThere } from "./fullscreen";
 import "./media.css";
 
 // cards at least that wide show the contents on the side
@@ -103,7 +104,8 @@ const LoggedMedia = ({ output_new, output_ref, path = 'media.jsonl', path_ref, l
   const [own_focus, setOwnFocus] = useState({});
   const [filter, setFilter] = useState('');
   const [help, setHelp] = useState(false);
-  const [flipped, setFlipped] = useState(false);
+  // space: one key's samples one image at a time, new or reference in the same spot ({ key, side }), null: both
+  const [flip, setFlip] = useState(null);
   const [series_choice, setSeriesChoice] = useState(undefined);
   const [contents_open, setContentsOpen] = useState(false);
   const [root, width, root_element] = useWidth(900);
@@ -150,9 +152,18 @@ const LoggedMedia = ({ output_new, output_ref, path = 'media.jsonl', path_ref, l
   const focus_key = focus.key && model_new?.keys[focus.key] ? focus.key : image_keys[0];
   const focus_items = focus_key ? orderedItems(model_new.keys[focus_key], itemAt(model_new, focus_key, step).step) : [];
   const focus_sample = focus.key === focus_key && focus.sample ? focus.sample : focus_items[0] ? sampleKey(focus_items[0], focus_items) : null;
+  // without a reference, there is nothing to flip
+  const onFlip = (key, side) => setFlip(side && compared ? { key, side } : null);
+  // f: the sample opens under its row, then takes the screen
+  const stopFullscreen = useRef(null);
+  const fullscreen = (key, sample) => {
+    stopFullscreen.current?.();
+    stopFullscreen.current = fullscreenWhenThere(root_element, () => root_element?.querySelector(`${selector('key', key)} ${selector('media-opened', sample)}`));
+  };
+  useEffect(() => () => stopFullscreen.current?.(), []);
   const keys_props = useMediaKeys({
     root: root_element, steps: all_steps, step, choose, focus, setFocus, focus_key, focus_items, focus_sample, selector,
-    flip: () => setFlipped(f => !f), openHelp: () => setHelp(true),
+    flip, onFlip, fullscreen, openHelp: () => setHelp(true),
   });
 
   if (query_new.isError) return <ViewerError path={path} error={query_new.error}/>;
@@ -176,15 +187,25 @@ const LoggedMedia = ({ output_new, output_ref, path = 'media.jsonl', path_ref, l
   const shown_keys = [...[...pinned].filter(key => matching.includes(key)), ...groups.flatMap(({ group, keys }) => collapsed[group] ? [] : keys)];
   const series_names = series ? sorted_keys(Object.keys(series.series)) : [];
   const series_name = series_choice === undefined ? defaultSeries(series_names) : series_choice;
-  const shown_images = shown_keys.filter(key => model_new.keys[key]?.kind === 'image');
 
+  // hovering a step: the image of the key users are on (else the first logged there), the new run's next to the reference's
   const preview = at => {
-    for (const key of shown_images) {
-      const items = model_new.keys[key].by_step.get(at);
-      if (items) return { src: fileUrl(output_new, items[0].path), label: `${key}${items[0].caption ? ` · ${items[0].caption}` : ''}` };
+    const found = previewAt(model_new, compared ? model_ref : null, shown_keys, at, { key: focus_key, sample: focus.key === focus_key ? focus.sample : undefined });
+    if (!found) {
+      const logged = shown_keys.filter(key => entries[key].by_step.has(at) || model_ref?.keys[key]?.by_step.has(at));
+      return { label: logged.length ? logged.join(', ') : 'nothing logged' };
     }
-    const logged = shown_keys.filter(key => entries[key].by_step.has(at));
-    return { label: logged.length ? logged.join(', ') : 'nothing logged' };
+    // alone, the image needs no name
+    const side = (which, output, name, color) => found[which]
+      ? { name, color, src: fileUrl(output, found[which].item.path), step: found[which].step, width: found[which].item.width, height: found[which].item.height }
+      : { name, color, missing: which === 'new' ? `Not in ${name} by then` : `Not in ${name}` };
+    const only_ref = !!entries[found.key]?.only_ref;
+    const sides = [
+      !only_ref && side('new', output_new, compared ? names.new : null, colors.new),
+      compared && side('reference', output_ref, names.reference, colors.reference),
+    ].filter(Boolean);
+    const item = found.new?.item ?? found.reference?.item;
+    return { sides, label: `${found.key}${item?.caption ? ` · ${item.caption}` : ''}` };
   };
   const jump = key => {
     if (pinned.has(key) || !collapsed[groupKeys([key])[0].group]) {
@@ -201,7 +222,7 @@ const LoggedMedia = ({ output_new, output_ref, path = 'media.jsonl', path_ref, l
   />;
   const key_props = {
     model_new, model_ref, step, output_new, output_ref: compared ? output_ref : undefined, labels, names, colors, onStep: choose,
-    focus, setFocus, flipped, onPin: key => togglePin(project_key, key), width: wide ? width - 236 : width,
+    focus, setFocus, flip, onFlip, onPin: key => togglePin(project_key, key), width: wide ? width - 236 : width,
     viewer_props: { ...props, labels: labels_, manifests, style, onControlsChange },
   };
   const following = chosen === undefined;

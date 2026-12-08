@@ -107,6 +107,9 @@ Your choices apply to every card, and stay in the page's address when you share 
   the range of their values, so a spike isn't lost.
 - **With many series**, the first 12 show; filter them by name, or show the others with the button under the plots.
 - **A gap in a curve** is a value that wasn't a number: a loss that became NaN.
+- **Hide the plots** with **Logged series**' switch in the [View options](/docs/user-guide/commit-page#view-options),
+  under **Visualizations**, like your project's visualizations: hidden, the cards don't fetch the runs' series, which
+  helps with large batches. **Logged media** and **System metrics** have a switch too.
 
 ### Compare all the runs on the same plots {/* #compare-logged-series */}
 The **Summary** view has a **Logged series** card when runs of the batch logged series: one plot per series, one
@@ -123,6 +126,8 @@ seeds.
    dashed.
 
 - Smoothing, the logarithmic scale and **By step** / **By time** are the same as on the cards, and shared with them.
+- The runs you hide or show alone, the color, and the reference's runs stay in the page's address: a reload or a link
+  you send shows the same plots. Runs that join the batch after you clicked **only** stay hidden.
 - The plots follow the page's filter: filter the runs at the top of the page to compare some of them. Past 40 runs,
   the first 40 show.
 - A plot's title says when only some of the runs logged its series.
@@ -137,14 +142,17 @@ predictions on a few validation images every 1000 steps, a TTS sample, the distr
 card shows them under **Logged media**, with nothing to set up, each next to the reference run's at the same step.
 
 1. **Pick a moment of the run on the timeline**: it shows where each key logged something, with the loss (or a series
-   you pick) drawn behind it, so you see where the interesting steps are. Hover a step to preview its images; click,
-   or use <kbd>←</kbd> <kbd>→</kbd>. **Latest** follows a run that is still running. Clicking a point of a
+   you pick) drawn behind it, so you see where the interesting steps are. Hover a step to preview the image of the
+   sample you're on there, the new run's next to the reference's; click, or use <kbd>←</kbd> <kbd>→</kbd>. **Latest** follows a run that is still running. Clicking a point of a
    [logged series](#logged-series) plot moves the media to that step, and once you picked a step the plots show it as a cursor.
 2. **Compare with the reference run**: each sample sits next to the reference's same sample, matched by the name
    your code gave it, so samples that come in another order still match. When a run didn't log at the step you picked,
    you see its last item before it, with a chip that says from which step.
 3. **Open an image** to compare it in the [image viewer](/docs/user-guide/image-viewer): zoom, pixel values, the
-   difference. **Follow one sample over training** with the filmstrip button (<kbd>e</kbd>): every step it was logged
+   difference; <kbd>f</kbd> opens it full screen (<kbd>Esc</kbd> leaves, the viewer stays open under its row).
+   **Flip new and reference in place** with <kbd>space</kbd> (or the key's flip button): each sample shows one image,
+   the reference's, then the new run's, in the same spot, to see what changed; <kbd>Esc</kbd> shows both again.
+   **Follow one sample over training** with the filmstrip button (<kbd>e</kbd>): every step it was logged
    at, new above reference.
 4. **Read boxes**: show or hide predictions and ground truth, hide boxes under a score, and see one color per label.
 
@@ -167,7 +175,8 @@ and videos come first, texts last.
 
 The step you picked is in the page's address, shared by every card, and so is the sample you opened: copy the address
 to send someone *this sample at this step*. <kbd>?</kbd> lists the shortcuts: <kbd>←</kbd> <kbd>→</kbd> between
-logged steps, <kbd>e</kbd> the filmstrip, <kbd>space</kbd> swaps new and reference.
+logged steps, <kbd>↑</kbd> <kbd>↓</kbd> between samples, <kbd>space</kbd> flips new and reference in place,
+<kbd>e</kbd> the filmstrip, <kbd>f</kbd> the image viewer full screen.
 
 </details>
 

@@ -41,3 +41,20 @@ test('another commit or batch starts over, a new filter forgets which views have
   rerender({ config, reset_key: 'b', files_key: 'scene' });
   expect(result.current.dynamic_options).toEqual({});
 });
+
+test('collects the views the app adds by itself to the runs, for the view options to list', () => {
+  const { result, rerender } = renderHook(props => useDynamicOptions(props), { initialProps: { config, reset_key: 'a', files_key: '' } });
+  act(() => {
+    result.current.register(1, {}, { 'series.json': {} }, ['Logged series']);
+    result.current.register(2, {}, { 'media.jsonl': {} }, ['Logged media', 'Logged series']);
+  });
+  act(() => vi.advanceTimersByTime(200));
+  expect(result.current.automatic_views).toEqual(['Logged series', 'Logged media']);
+  const before = result.current.automatic_views;
+  act(() => result.current.register(3, {}, {}, ['Logged series']));
+  act(() => vi.advanceTimersByTime(200));
+  expect(result.current.automatic_views).toBe(before);
+  // a new filter: the runs shown may not have them
+  rerender({ config, reset_key: 'a', files_key: 'scene' });
+  expect(result.current.automatic_views).toEqual([]);
+});

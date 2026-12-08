@@ -117,8 +117,8 @@ const shortcuts = [
   { title: "Logged media (click in the section first)", keys: [
     [<><Kbd>←</Kbd> <Kbd>→</Kbd></>, "Previous or next logged step, for all the runs of the page"],
     [<><Kbd>↑</Kbd> <Kbd>↓</Kbd></>, "Previous or next sample of the key"],
-    [<Kbd key="space">Space</Kbd>, "The reference on top, or the new run"],
-    [<><Kbd>e</Kbd> <Kbd>f</Kbd></>, "The sample across the steps, in the image viewer"],
+    [<Kbd key="space">Space</Kbd>, "Flip new and reference in place, one image per sample (Esc: both again)"],
+    [<><Kbd>e</Kbd> <Kbd>f</Kbd></>, "The sample across the steps, in the image viewer full screen"],
     [<Kbd key="?">?</Kbd>, "The section's shortcuts"],
   ]},
   { title: "Available Tests", keys: [

@@ -9,7 +9,7 @@ import Plot, { restylePlot } from "../components/Plot";
 import { fileQuery } from "../api/queries";
 import { sorted_keys } from "./series/series";
 import { REFRESH_INTERVAL, SeriesOptions, parse_file, plot_config, plot_layout, useSeriesOptions } from "./series/SeriesOptions";
-import { comparison_traces, highlight_update, run_labels, run_styles, series_counts, varying_params } from "./series/comparison";
+import { clean_comparison_choice, comparison_traces, hidden_runs, highlight_update, run_labels, run_styles, series_counts, toggle_run, varying_params } from "./series/comparison";
 import { started_from_code } from "./runView";
 
 // More lines than that can't be told apart, and each run is a request: people filter the runs
@@ -52,18 +52,25 @@ const toolbar_style = { display: 'flex', alignItems: 'center', gap: 14, flexWrap
 
 // - new_batch, ref_batch: the batches compared, with the runs the page's filters keep (.filtered.outputs)
 // - controls.series: the options shared with the runs' cards (smoothing, log scale, by step or time), in the URL
+// - controls.series_comparison: the runs hidden, the parameter that colors them, the reference's runs, in the URL too
+//   (series/comparison.js clean_comparison_choice). Without onControlsChange, the component keeps its own.
 const SeriesComparison = ({ new_batch, ref_batch, controls, onControlsChange, labels }) => {
   const [options, setOptions, preview] = useSeriesOptions(controls?.series, onControlsChange);
-  const [hidden, setHidden] = useState(() => new Set());
+  const [own_choice, setOwnChoice] = useState({});
+  const choice = onControlsChange ? clean_comparison_choice(controls?.series_comparison) : own_choice;
+  const choose = change => {
+    const next = clean_comparison_choice({ ...choice, ...change });
+    if (onControlsChange) onControlsChange({ series_comparison: Object.keys(next).length > 0 ? next : undefined });
+    else setOwnChoice(next);
+  };
   // The run under the pointer, in the list: its lines come forward in every plot. Not React state: Plotly restyles
   // the plots that are drawn, instead of React drawing them all again each time the pointer moves over the list
   const plots = useRef(new Map());
   const highlight = id => plots.current.forEach(element => restylePlot(element, highlight_update(element.data, id)));
   const register = key => element => element ? plots.current.set(key, element) : plots.current.delete(key);
-  const [color_by, setColorBy] = useState('');
   const [filter, setFilter] = useState('');
   const [show_all, setShowAll] = useState(false);
-  const [with_reference, setWithReference] = useState(false);
+  const with_reference = !!choice.with_reference;
 
   // Only the runs started from code can have series: for the others we would ask for files that don't exist
   const candidates = useMemo(() => (new_batch?.filtered?.outputs ?? [])
@@ -93,7 +100,7 @@ const SeriesComparison = ({ new_batch, ref_batch, controls, onControlsChange, la
   const logged_outputs = logged.map(({ output }) => output);
   const names = run_labels(logged_outputs);
   const params = varying_params(logged_outputs);
-  const color_param = params.includes(color_by) ? color_by : '';
+  const color_param = params.includes(choice.color_by) ? choice.color_by : '';
   const { styles, groups } = run_styles(logged_outputs, color_param);
   const runs = logged.map(({ output, model, ref_model }) => ({ id: output.id, label: names[output.id], style: styles[output.id], model, ref_model, output }));
 
@@ -102,14 +109,12 @@ const SeriesComparison = ({ new_batch, ref_batch, controls, onControlsChange, la
   const needle = filter.trim().toLowerCase();
   const matching = needle ? keys.filter(key => key.toLowerCase().includes(needle)) : keys;
   const shown = show_all ? matching : matching.slice(0, SHOWN_AT_FIRST);
+  const hidden = hidden_runs(choice, runs.map(run => run.id));
   const visible = runs.filter(run => !hidden.has(run.id));
 
-  const toggle = id => setHidden(hidden => {
-    const next = new Set(hidden);
-    if (!next.delete(id)) next.add(id);
-    return next;
-  });
-  const only = ids => setHidden(new Set(runs.filter(run => !ids.includes(run.id)).map(run => run.id)));
+  const toggle = id => choose(toggle_run(choice, id));
+  const only = ids => choose({ only: ids, hidden: undefined });
+  const showAll = () => choose({ only: undefined, hidden: undefined });
   const is_only = ids => visible.length === ids.length && ids.every(id => !hidden.has(id));
 
   const legend_row = run => {
@@ -132,7 +137,7 @@ const SeriesComparison = ({ new_batch, ref_batch, controls, onControlsChange, la
         size="small" variant="minimal" className={Classes.TEXT_MUTED}
         aria-label={`Show only ${run.label}`}
         title={is_only([run.id]) ? 'Show all the runs' : 'Show only this run'}
-        onClick={() => is_only([run.id]) ? setHidden(new Set()) : only([run.id])}
+        onClick={() => is_only([run.id]) ? showAll() : only([run.id])}
       >only</Button>
     </div>;
   };
@@ -155,13 +160,13 @@ const SeriesComparison = ({ new_batch, ref_batch, controls, onControlsChange, la
         minimal
         aria-label="Color the runs by"
         value={color_param}
-        onChange={e => setColorBy(e.target.value)}
+        onChange={e => choose({ color_by: e.target.value })}
         options={[{ value: '', label: 'One color per run' }, ...params.map(param => ({ value: param, label: `Color by ${param}` }))]}
       />}
       {has_references && <Switch
         checked={with_reference}
         label={`With ${labels?.reference ?? 'the reference'}'s runs, dashed`}
-        onChange={e => setWithReference(e.target.checked)}
+        onChange={e => choose({ with_reference: e.target.checked })}
         style={{ marginBottom: 0, fontSize: 12 }}
       />}
       {keys.length > 4 && <InputGroup size="small" leftIcon="search" placeholder="Filter series" value={filter} onChange={e => setFilter(e.target.value)} style={{ width: 160 }}/>}
@@ -169,8 +174,8 @@ const SeriesComparison = ({ new_batch, ref_batch, controls, onControlsChange, la
     <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
       <div style={legend_style} role="group" aria-label="Runs">
         <div style={{ display: 'flex', gap: 4, marginBottom: 4 }}>
-          <Button size="small" variant="minimal" disabled={hidden.size === 0} onClick={() => setHidden(new Set())}>Show all</Button>
-          <Button size="small" variant="minimal" disabled={visible.length === 0} onClick={() => setHidden(new Set(runs.map(run => run.id)))}>Hide all</Button>
+          <Button size="small" variant="minimal" disabled={hidden.size === 0} onClick={showAll}>Show all</Button>
+          <Button size="small" variant="minimal" disabled={visible.length === 0} onClick={() => only([])}>Hide all</Button>
         </div>
         {groups.length > 0
           ? groups.map(group => <div key={group.value} style={{ marginBottom: 6 }}>
@@ -180,7 +185,7 @@ const SeriesComparison = ({ new_batch, ref_batch, controls, onControlsChange, la
                 <Button
                   size="small" variant="minimal" className={Classes.TEXT_MUTED}
                   aria-label={`Show only ${color_param} = ${group.value}`}
-                  onClick={() => is_only(group.ids) ? setHidden(new Set()) : only(group.ids)}
+                  onClick={() => is_only(group.ids) ? showAll() : only(group.ids)}
                 >only</Button>
               </div>
               {runs.filter(run => group.ids.includes(run.id)).map(legend_row)}

@@ -172,7 +172,8 @@ const Viewer = ({ output_new, output_ref, path, path_ref, boxes }) => {
     const [, name, score] = /^(.*?)(?: ([\d.]+))?$/.exec(label ?? '');
     return { ...box, label: name || undefined, score: score ? Number(score) : undefined, units: imageWidth === 1 ? 'fraction' : undefined };
   }) };
-  return <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
+  // `f` takes it full screen (fullscreen.js)
+  return <div data-media-fullscreen style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
     <Side title="new">{side(url_new, item)}</Side>
     {url_ref && <Side title="reference">{side(url_ref, { width: 96, height: 72 })}</Side>}
   </div>;

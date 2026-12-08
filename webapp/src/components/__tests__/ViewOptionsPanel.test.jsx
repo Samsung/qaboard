@@ -325,6 +325,24 @@ test("when runs ask for their own view, a switch turns it off, and visualization
   expect(screen.queryByText('1 run')).not.toBeInTheDocument();
 });
 
+test("what the app shows by itself for runs started from code is listed first, so that people can hide it", () => {
+  const onToggleShow = vi.fn(() => () => {});
+  const outputs = { 1: { id: 1, data: { sdk: {} } } };
+  const props = { new_batch: { used_metrics: [], outputs }, dynamic_options: {}, onToggleShow, automatic_views: ['Logged series', 'Logged media'] };
+  const { unmount } = panel({}, props);
+  const switches = screen.getAllByRole('checkbox').map(element => element.closest('label').textContent);
+  expect(switches.slice(0, 3)).toEqual(['Logged serieslogged', 'Logged medialogged', 'Out']);
+  expect(screen.getByRole('checkbox', { name: /Logged series/ })).toBeChecked();
+  expect(screen.getByText('3 of 3 shown')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('checkbox', { name: /Logged series/ }));
+  expect(onToggleShow).toHaveBeenCalledWith('Logged series');
+  unmount();
+
+  panel({ show: { 'Logged series': false } }, props);
+  expect(screen.getByRole('checkbox', { name: /Logged series/ })).not.toBeChecked();
+  expect(screen.getByText('2 of 3 shown')).toBeInTheDocument();
+});
+
 test("without runs that ask for their own view, there is no switch for it", () => {
   panel({}, { new_batch: { used_metrics: [], outputs: { 1: { id: 1, configurations: ['base', { roi: [{ x: 0, y: 0, w: 1, h: 1 }] }] } } } });
   expect(screen.queryByText(/Each test's own view/)).not.toBeInTheDocument();

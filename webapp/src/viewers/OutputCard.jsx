@@ -437,11 +437,17 @@ const OutputCard = memo(function OutputCard(props) {
     [outputs_config, manifest_new, with_options],
   );
 
+  // What the app adds by itself to the run (runs created from code: "Logged series"...): the view options list them, so
+  // that people can hide them
+  const automatic_names = useMemo(
+    () => with_run_files(config_visualizations(outputs_config), manifest_new, output_new).filter(view => view.automatic).map(view => view.name).join('\n'),
+    [outputs_config, manifest_new, output_new],
+  );
   // The parent shows controls for the options shared by the outputs
   const register = useEffectEvent((output_id, options, manifest) => {
     if (!onRegisterOutputOptions) return;
     try {
-      onRegisterOutputOptions(output_id, options, manifest);
+      onRegisterOutputOptions(output_id, options, manifest, automatic_names ? automatic_names.split('\n') : []);
     } catch (error) {
       console.error('Failed to register options for output:', output_id, error);
       setRegistrationError(`Option registration failed: ${error.message}`);
@@ -452,7 +458,7 @@ const OutputCard = memo(function OutputCard(props) {
     // it only sets state when the parent fails to register the options
     // oxlint-disable-next-line react/set-state-in-effect
     if (should_register) register(output_id, options, manifest_new);
-  }, [should_register, output_id, options, manifest_new]);
+  }, [should_register, output_id, options, manifest_new, automatic_names]);
 
   // For each option, the value we show. Options are synced across outputs unless users unlink them,
   // then each card starts from the synced value. Runs may not have the value: we show the closest.
@@ -493,8 +499,9 @@ const OutputCard = memo(function OutputCard(props) {
   const views = with_run_files(configured_views, manifest_new, output_new);
   // what users chose in the view options, else what the run asks to show (its `view`), else the project's defaults
   const shown_by_run = run_shown(output_new, views);
-  // those aren't the project's visualizations: what runs ask to show doesn't hide them
-  const is_shown = view => view.automatic || is_visualization_shown(view, controls, shown_by_run);
+  // those aren't the project's visualizations: what runs ask to show doesn't hide them, people do in the view options.
+  // Hidden, they ask for no file: a batch of runs started from code doesn't poll each one's series.
+  const is_shown = view => view.automatic ? controls.show?.[view.name] !== false : is_visualization_shown(view, controls, shown_by_run);
 
   // whether the run has the file: projects that switched from PNG to TIFF images still show it
   const in_new_run = path => path === undefined || !!manifest_new?.[path] || (!!path?.endsWith('.png') && !!manifest_new?.[path.replace(/\.png$/i, '.tiff')]);

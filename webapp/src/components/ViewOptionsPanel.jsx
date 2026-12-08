@@ -76,6 +76,7 @@ const OptionHeader = styled.div`
 const noop = () => {};
 const no_options = {};
 const no_files = new Set();
+const no_names = [];
 
 // "show_debug" -> "Show debug"
 const humanize = name => optionLabel(name);
@@ -125,6 +126,8 @@ const ViewOptionsPanel = ({
   has_changes = false,
   onResetControls = noop,
   visualizations_with_files = no_files,
+  // the names of the views the app adds by itself to runs started from code ("Logged series"...: viewers/runView.js)
+  automatic_views = no_names,
   docs_root = '/',
   // below the page's fixed header
   top = 0,
@@ -216,8 +219,10 @@ const ViewOptionsPanel = ({
   const knows_files = visualizations_with_files.size > 0;
   // those people added stay listed, so they can remove them
   const has_files = view => !knows_files || !!view.added || visualizations_with_files.has(view.name || view.path);
-  const visualizations_in_runs = visualizations.filter(has_files);
   const visualizations_without_files = visualizations.filter(view => !has_files(view));
+  // what the app adds by itself comes first, as on the cards: shown unless people hide it
+  const automatic = automatic_views.filter(name => !visualizations.some(view => view.name === name)).map(name => ({ name, automatic: true }));
+  const visualizations_in_runs = [...automatic, ...visualizations.filter(has_files)];
   const nb_shown = visualizations_in_runs.filter(isVisualizationEnabled).length;
 
   const visualizations_by_name = new Map(visualizations.map(v => [v.name, v]));
@@ -265,6 +270,7 @@ const ViewOptionsPanel = ({
         onChange={onToggleShow(view.name)}
         labelElement={<>
           {view.label || view.name || view.path}
+          {view.automatic && <Tag minimal style={{ marginLeft: 6 }} title="Runs started from code show it without anything in qaboard.yaml">logged</Tag>}
           {view.added && <Tooltip content={<span>Added from here: <code>{view.path}</code></span>} placement="left">
             <Button
               size="small"
@@ -400,7 +406,7 @@ const ViewOptionsPanel = ({
   const order_label = (order === 1 ? ascending_label : descending_label).toLowerCase();
   const sort_changed = (sort_by !== undefined && sort_by !== default_by) || order !== default_sort_order(sort_value);
   const changes = {
-    visualizations: visualizations
+    visualizations: [...automatic, ...visualizations]
       .filter(view => isVisualizationEnabled(view) === !!view.default_hidden)
       .map(view => `${view.label || view.name || view.path} ${isVisualizationEnabled(view) ? 'shown' : 'hidden'}`)
       .concat(nb_runs_with_view > 0 && !run_views_on ? ["Each test's own view off"] : []),
@@ -442,7 +448,7 @@ const ViewOptionsPanel = ({
       summary: `${nb_shown} of ${visualizations_in_runs.length} shown`,
       meta: visualizations.length > 0 && <Meta>{nb_shown} of {visualizations_in_runs.length} shown</Meta>,
       content: <>
-        {visualizations.length === 0 && <Hint>None declared in <em>qaboard.yaml</em>. Runs started from code always show what they logged: series, test reports, benchmarks, profiles. Add one below.</Hint>}
+        {visualizations.length === 0 && <Hint>None declared in <em>qaboard.yaml</em>. Runs started from code show what they logged: series, media, test reports, benchmarks, profiles. Add one below.</Hint>}
         {visualizations_in_runs.length > 8 && <InputGroup
           leftIcon="search"
           placeholder="Filter visualizations"

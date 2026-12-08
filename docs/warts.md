@@ -300,8 +300,10 @@ run-centric page, screenshots for the docs, gaps against experiment trackers): `
 - `capture_output` saves what Python prints, not what C libraries write to the file descriptors, unlike `qa run`. [S, behaviour]
 - `ActiveRun.run` is a `Run`, whose `log_metrics()` is the script route, refused for running runs: two
   `log_metrics` that look alike. [S, behaviour]
-- The card's implicit "Logged series" can't be hidden: a batch of 200 such runs polls 200 files. In the Summary's
-  comparison, a highlight is lost when the plots are drawn again while the pointer is on a run (a live refresh). [S, behaviour]
+- In the Summary's comparison of series, a highlight is lost when the plots are drawn again while the pointer is on a
+  run (a live refresh). [S, behaviour]
+- Hiding **Logged series** in the View options stops the cards' series plots, not the series behind the **Logged
+  media** timeline: a card that shows its media still fetches (and, while the run goes on, polls) its series file. [S, behaviour]
 - Python's and the web app's series parsers round times differently on exact halves of a millisecond. [S, no change]
 - `finish()` hashes every file of the run's folder for the manifest, like `qa run`: slow with tens of GB of
   checkpoints. [S, behaviour]
@@ -311,10 +313,9 @@ run-centric page, screenshots for the docs, gaps against experiment trackers): `
   series get hundreds of metrics (`summary="none"`, or per series). [S, behaviour]
 - The web app shows cards in **Visualizations** for projects without visualizations only when a run of the batch
   was started from code (`data.sdk`): a `series.jsonl` written by another program needs an `outputs.visualizations`
-  entry. The implicit "Logged series" view isn't in the View options. [S, behaviour]
+  entry. [S, behaviour]
 - The Summary's comparison of runs' series (`SeriesComparison.jsx`) downloads one `series.json` per run, up to 40,
-  only for runs started from code; which runs are hidden and the color-by parameter aren't in the URL; averaging
-  the runs of a group (mean and spread over seeds) isn't done. [M, behaviour]
+  only for runs started from code; averaging the runs of a group (mean and spread over seeds) isn't done. [M, behaviour]
 - In notebooks, `capture_output` wraps `sys.stdout` and `sys.stderr` until `finish()`: what every cell prints meanwhile
   goes to the run's log.txt too. The wrapper passes ipykernel's `set_parent()` on (`TeeStream.DELEGATED`), not other
   attributes of the stream it wraps. [S, behaviour]
@@ -522,8 +523,9 @@ of `qaboard/media.py`, tested with the web app's parser on `tests/fixtures/media
 - The local stack (`docs-media/demo/local-stack/`) assumes Debian or Ubuntu as root (bind mount, `runuser`,
   `/usr/lib/postgresql`, `/mnt/qaboard`), and its ports and defaults are repeated in its scripts: a non-root path
   (`pg_ctl` on `PATH`, results under the stack folder) and one `stack.json` that `stack.py up` writes. [S, no change]
-- Web app: the evolution strip and the contents' thumbnails are for images only; `space` swaps which of new and
-  reference comes first, it isn't an in-place flip; `f` opens the sample inline, not full screen. [S, behaviour]
+- Web app: the evolution strip and the contents' thumbnails are for images only. `f` takes the image viewer full
+  screen only within the few seconds browsers allow after a key press: when the viewer takes longer to load, it stays
+  where it opened. [S, behaviour]
 - Web app: clicking a series plot to pick the media's step is checked in a browser only (Plotly doesn't run in
   jsdom): a Playwright check on the demo stack would keep it. The series' cursor uses the reference's media steps
   only when the series view gets the reference run (it has the series file too). [S, behaviour]
@@ -534,7 +536,6 @@ of `qaboard/media.py`, tested with the web app's parser on `tests/fixtures/media
   of stereo 48 kHz): a worker. [S, behaviour]
 - The step and the opened sample are in `?controls=` (`media_step`, `media_focus` with the run's id), not in
   `src/selection.js`: several cards on a page would collide on a page-level key or sample. [S, decide]
-- Web app: hovering the timeline previews the new run's first image only, small: new and reference, wider. [S, behaviour]
 - Web app: without an image server, or when it can't read a file, the image viewer shows the file as the browser
   decodes it (PNG, JPEG, WebP, GIF, AVIF, BMP): no tiles (a big image loads whole), and region thumbnails, which are
   IIIF, stay empty. TIFFs and raw formats still need the server. [S, behaviour]

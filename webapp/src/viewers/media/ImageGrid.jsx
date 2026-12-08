@@ -105,14 +105,16 @@ const Missing = ({ size, item, text }) => {
 };
 
 // items_new: the images logged at the step, items_ref: the reference's (null without a reference).
-// focused: the sampleKey users are on, flipped: the reference shown on top (space). width: the room there is.
+// focused: the sampleKey users are on. flip: null for new over reference, else 'new' or 'reference', the one shown in a
+// single spot per sample: space flips them in place, like the image viewer. width: the room there is.
 // expanded: { sample, content }: what to show under the row of a sample (the image viewer, the evolution strip)
-const ImageGrid = ({ items_new, items_ref, output_new, output_ref, names, colors, size: wanted_size, width = 800, filters, focused, flipped, onOpen, onEvolution, side_by_side_room = false, badges = true, expanded = null }) => {
+const ImageGrid = ({ items_new, items_ref, output_new, output_ref, names, colors, size: wanted_size, width = 800, filters, focused, flip = null, onOpen, onEvolution, side_by_side_room = false, badges = true, expanded = null }) => {
   const { fileUrl } = useMediaContext();
   const [show_all, setShowAll] = useState(false);
   const shown = show_all ? items_new : items_new.slice(0, SHOWN_AT_FIRST);
+  const flipping = !!items_ref && !!flip;
   // one image: new and reference side by side, when there is room
-  const side_by_side = items_new.length === 1 && !!items_ref && side_by_side_room;
+  const side_by_side = items_new.length === 1 && !!items_ref && side_by_side_room && !flipping;
   const { columns, size } = gridLayout(shown.length, width, wanted_size, side_by_side ? 2 : 1);
   const keys = sampleKeys(items_new);
   const expanded_at = expanded ? keys.indexOf(expanded.sample) : -1;
@@ -124,13 +126,13 @@ const ImageGrid = ({ items_new, items_ref, output_new, output_ref, names, colors
         const key = keys[i];
         const ref = items_ref ? matchItem(item, items_ref, items_new).item : null;
         const is_focused = focused === key;
+        // flipping: the same spot, a button whose image changes (the focus stays on it)
         const sides = [
-          <Thumbnail key="new" src={fileUrl(output_new, item.path)} item={item} size={size} label={items_ref ? names.new : undefined} color={colors.new} selected={is_focused} filters={filters} badges={badges} onClick={() => onOpen(key)}/>,
-          items_ref && (ref
-            ? <Thumbnail key="ref" src={fileUrl(output_ref, ref.path)} item={ref} size={size} label={names.reference} color={colors.reference} selected={is_focused} filters={filters} badges={badges} onClick={() => onOpen(key)}/>
+          (!flipping || flip === 'new') && <Thumbnail key="new" src={fileUrl(output_new, item.path)} item={item} size={size} label={items_ref ? names.new : undefined} color={colors.new} selected={is_focused} filters={filters} badges={badges} onClick={() => onOpen(key)}/>,
+          items_ref && (!flipping || flip === 'reference') && (ref
+            ? <Thumbnail key={flipping ? 'new' : 'ref'} src={fileUrl(output_ref, ref.path)} item={ref} size={size} label={names.reference} color={colors.reference} selected={is_focused} filters={filters} badges={badges} onClick={() => onOpen(key)}/>
             : <Missing key="ref" size={size} item={item} text={`Not in ${names.reference}`}/>),
         ].filter(Boolean);
-        if (flipped) sides.reverse();
         const caption = item.caption ?? item.id ?? `#${item.index ?? 0}`;
         return <Fragment key={key}>
           <figure data-sample={key} style={{ margin: 0, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 3 }}>
