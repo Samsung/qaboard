@@ -15,7 +15,7 @@ import { Time } from "../settings/format";
 import { Loading } from "../components/states";
 import { SubjectPicker } from "../access/SubjectPicker";
 import { SubjectName } from "../access/roles";
-import { AdminError } from "./states";
+import { AdminCannotShow, AdminError } from "./states";
 import {
   groupsQuery, groupQuery, signInAdminQuery, createGroup, deleteGroup, addGroupMember, removeGroupMember, addGroupRule, deleteGroupRule,
   startJob, isActiveJob,
@@ -295,9 +295,7 @@ export const GroupDetail = ({ id }) => {
   const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState(false);
   if (isPending) return <Loading label="Loading the group"/>;
-  if (error?.response?.status === 404)
-    return <NonIdealState icon="people" title="No such group" description="It may have been deleted." action={<Link to="/admin/groups">All groups</Link>}/>;
-  if (error) return <AdminError error={error} refetch={refetch} what="the group"/>;
+  if (error) return <AdminCannotShow error={error} refetch={refetch} kind="group" name={`#${id}`} list={{ to: '/admin/groups', text: 'All groups' }}/>;
   const { group, members, rules } = data;
   const remove = () => {
     setBusy(true);

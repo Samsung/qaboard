@@ -156,6 +156,20 @@ describe('Groups', () => {
     await waitFor(() => expect(calls(fetch, 'DELETE', '/api/v1/admin/groups/7')).toHaveLength(1));
     await waitFor(() => expect(history.location.pathname).toBe('/admin/groups'));
   });
+
+  it("says when a group can't be shown, and links to the others", async () => {
+    mockApi({ 'GET /api/v1/admin/groups/8': () => [{ error: 'No such group' }, 404] });
+    const { unmount } = renderAt('/admin/groups/8', <GroupDetail id="8"/>);
+    expect(await screen.findByText('Could not find the group #8')).toBeInTheDocument();
+    expect(screen.getByText('It may have been deleted, or the link is wrong.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'All groups' })).toHaveAttribute('href', '/admin/groups');
+    unmount();
+    vi.restoreAllMocks();
+    // admins whose role was removed meanwhile
+    mockApi({ 'GET /api/v1/admin/groups/8': () => [{ reason: 'not_admin' }, 403] });
+    renderAt('/admin/groups/8', <GroupDetail id="8"/>);
+    expect(await screen.findByText('Admins only')).toBeInTheDocument();
+  });
 });
 
 

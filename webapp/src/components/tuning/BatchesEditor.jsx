@@ -30,6 +30,7 @@ import MonacoEditor, { MonacoDiffEditor } from "../MonacoEditor";
 import { toaster } from "../../toaster";
 import { copyWithToast } from "../../utils/clipboard";
 import { http } from "../../api/http";
+import { ViewError } from "../states";
 import { updateSelected } from "../../selection";
 import { usePrefsStore } from "../../stores/prefs";
 import { blob_url } from "../../git";
@@ -460,7 +461,8 @@ function BatchesEditorContent({ project, commit, config, git, web_url, available
           serverChanged: restored && stored.base !== content,
         });
       })
-      .catch(error => updateDoc(name, { status: "error", loadError: errorMessage(error) }));
+      // the server's text answers, read: what the error states show
+      .catch(error => updateDoc(name, { status: "error", loadError: { response: { ...error?.response, data: { error: errorMessage(error) } } } }));
   }, [project, updateDoc]);
 
   useEffect(() => {
@@ -736,12 +738,7 @@ function BatchesEditorContent({ project, commit, config, git, web_url, available
           <pre style={{ whiteSpace: "pre-wrap", margin: 0 }}>{doc.saveError}</pre>
         </Callout>}
         {doc?.status === "error"
-          ? <NonIdealState
-              icon="error"
-              title={`Could not load ${file.name}.yml`}
-              description={doc.loadError}
-              action={<Button icon="refresh" text="Retry" onClick={() => load(file.name)} />}
-            />
+          ? <ViewError error={doc.loadError} refetch={() => load(file.name)} what={`${file.name}.yml`}/>
           : <EditorFrame>
               {/* Each file has its own model (path): switching tabs keeps the undo history and the cursor */}
               <div style={{ display: reviewing ? "none" : undefined }}>

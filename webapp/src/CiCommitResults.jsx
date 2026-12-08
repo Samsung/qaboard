@@ -37,7 +37,6 @@ import { LegacyExportPlugin } from "./plugins/LegacyExportPlugin";
 import { ScriptPlugin } from "./plugins/ScriptPlugin";
 import { humanFileSize, file_options as file_options_list, bit_accuracy_url_defaults } from "./viewers/bit_accuracy/utils";
 import { project_web_url } from "./utils";
-import { errorStatus, errorTitle, isRetryable } from "./api/http";
 import { useAgents } from "./agents";
 import { reference_branch_of, without_qaboard_yaml } from "./defaults";
 import { blob_url } from "./git";
@@ -58,7 +57,8 @@ import { batch_facts, has_result_metrics, is_metrics_view } from "./defaultViews
 import { default_sort_order } from "./selectors/sorting";
 import { several_shown } from "./comparison/sides";
 import { usePrefsStore } from "./stores/prefs";
-import { ViewLoading } from "./components/states";
+import { CannotShow, ViewLoading } from "./components/states";
+import { project_url } from "./selection";
 
 // what the runs logged while they ran, all on the same plots: Plotly is only loaded for batches that have some
 const SeriesComparison = lazy(() => import("./viewers/SeriesComparison"));
@@ -337,18 +337,15 @@ const CiCommitResults = () => {
       />;
     } else if (new_commit.error) {
       hidden_views = [...results_views, 'parameters'];
-      // e.g. "404 Sorry, we could not find...": a 4xx won't change if we retry. Same title as the commit's bar
-      const status = errorStatus(new_commit.error);
-      const client_error = status >= 400 && status < 500;
-      const not_found = status === 404;
-      commit_state = <NonIdealState
-        icon={not_found ? "search" : "error"}
-        title={not_found ? "Commit not found" : errorTitle(new_commit.error, "this commit")}
-        description={<p>
-          {not_found ? new_commit.error.replace(/^404\s+/, '') : new_commit.error}
-          {client_error && <><br/>Check the commit id, or whether its runs belong to another project.</>}
-        </p>}
-        action={!isRetryable(new_commit.error) ? undefined : <Button icon="refresh" text="Retry" onClick={() => refreshCommit(new_project, new_commit.id ?? null)}/>}
+      // e.g. "404 Sorry, we could not find...": a 4xx won't change if we retry
+      commit_state = <CannotShow
+        error={new_commit.error}
+        refetch={() => refreshCommit(new_project, new_commit.id ?? null)}
+        kind="commit"
+        name={(new_commit.id ?? new_commit_id) ? String(new_commit.id ?? new_commit_id).slice(0, 8) : undefined}
+        hint="Check the commit id, or whether its runs belong to another project."
+        ask="the project's owners"
+        list={{ to: project_url(new_project), text: 'All commits' }}
       />;
     } else if (!new_commit.is_loaded) {
       hidden_views = [...results_views, 'parameters'];

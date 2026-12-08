@@ -240,7 +240,7 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
   const touch = name => () => setTouched(touched => touched[name] ? touched : { ...touched, [name]: true });
   const is_missing = (name, value) => !!touched[name] && !value;
 
-  const default_parameter_search_auto = useMemo(() => optimize_template(metrics), [metrics]);
+  const default_parameter_search_auto = useMemo(() => optimize_template(metrics, docs_root), [metrics, docs_root]);
   const default_user = (config.runners || config).lsf?.user;
   const {
     experiment_name = "",
@@ -316,8 +316,8 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
     const { config: optimize_config, errors } = parse_optimize(parameter_search_auto);
     if (errors.length) return errors;
     const continuing = continuation(commit, experiment_name, optimize_config);
-    return [...check_optimize(optimize_config, metrics).map(e => e.message), ...(continuing?.error ? [continuing.error] : [])];
-  }, [search_type, parameter_search_auto, metrics, commit, experiment_name]);
+    return [...check_optimize(optimize_config, metrics, docs_root).map(e => e.message), ...(continuing?.error ? [continuing.error] : [])];
+  }, [search_type, parameter_search_auto, metrics, commit, experiment_name, docs_root]);
   // the answer to the last start, until users change something
   const [submit_check, setSubmitCheck] = useState(null);
   const current_check = submit_check?.request === request ? submit_check : check;

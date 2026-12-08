@@ -136,6 +136,14 @@ describe('check', () => {
       .toMatch(/^`solver.base_estimator` was a scikit-optimize setting/);
   });
 
+  it("links to this server's docs, like the server's messages", () => {
+    const solver = { evaluations: 5, objective: { map: {} }, search_space: [{ Real: { name: 'x', low: 0, high: 1 } }], solver: { name: 'skopt' } };
+    expect(check(solver, undefined, 'https://docs.example.com/')[0].message).toContain('see https://docs.example.com/docs/auto-optimization for');
+    // a relative docs_root, from this page's address
+    expect(check(solver, undefined, '/')[0].message).toContain(`see ${window.location.origin}/docs/auto-optimization for`);
+    expect(template(metrics, 'https://docs.example.com/')).toContain('# Settings: https://docs.example.com/docs/auto-optimization');
+  });
+
   it("needs to know which way is better for each metric of the objective", () => {
     const config = { evaluations: 5, objective: { psnr: {}, latency: {}, map: {} }, search_space: [{ Real: { name: 'x', low: 0, high: 1 } }] };
     const errors = check(config, metrics);

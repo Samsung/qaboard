@@ -3,7 +3,7 @@ import { NonIdealState } from "@blueprintjs/core";
 
 import { Link } from "../router";
 import { errorReason } from "../api/http";
-import { QueryError } from "../components/states";
+import { CannotShow, QueryError } from "../components/states";
 
 
 export const NotAdmin = () => <NonIdealState
@@ -16,3 +16,8 @@ export const NotAdmin = () => <NonIdealState
 export const AdminError = ({ error, refetch, what }) => errorReason(error) === 'not_admin'
   ? <NotAdmin/>
   : <QueryError error={error} refetch={refetch} what={what}/>;
+
+// The one thing an admin page is about (a job, a user...) can't be shown
+export const AdminCannotShow = props => errorReason(props.error) === 'not_admin'
+  ? <NotAdmin/>
+  : <CannotShow {...props}/>;

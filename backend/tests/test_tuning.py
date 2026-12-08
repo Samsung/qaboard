@@ -89,6 +89,13 @@ def test_pending_note_reads_the_storage_only_for_recent_kubernetes_submissions(t
     assert pending_note({**submission, "created_at": "2026-11-11T09:00:00Z"}, now=now) is None
 
 
+def test_check_tuning_search_links_to_this_servers_docs(monkeypatch):
+    import backend.api.tuning as tuning
+    monkeypatch.setattr(tuning, "docs_link", lambda path: f"https://qaboard.example.com{path}")
+    errors = tuning.check_tuning_search({"search_type": "optimize", "parameter_search": "objective: {psnr: {}}\nevaluations: 10\nsearch_space: []\nsolver: {n_initial_points: 3}"})
+    assert any("See https://qaboard.example.com/docs/auto-optimization" in e for e in errors)
+
+
 def test_check_tuning_search():
     from backend.api.tuning import check_tuning_search
     assert check_tuning_search({"search_type": "grid", "parameter_search": [{"a": 1}, {"a": 2}]}) == []

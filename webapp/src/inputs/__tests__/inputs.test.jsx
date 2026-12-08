@@ -1024,7 +1024,8 @@ describe('a collection', () => {
     expect(screen.getByRole('button', { name: 'Version 1: pick another' })).toBeInTheDocument();
     unmount();
     renderAt('collection', '/p/collections/8', <CollectionPage/>);
-    expect(await screen.findByText("This collection doesn't exist")).toBeInTheDocument();
+    expect(await screen.findByText('Could not find the collection')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'All collections' })).toHaveAttribute('href', '/p/collections');
   });
 });
 

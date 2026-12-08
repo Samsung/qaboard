@@ -2,13 +2,13 @@
 import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
-  Alignment, Button, Callout, Classes, Icon, Intent, Navbar, NavbarDivider, NavbarGroup, NavbarHeading, NonIdealState,
+  Alignment, Button, Classes, Icon, Intent, Navbar, NavbarDivider, NavbarGroup, NavbarHeading, NonIdealState,
 } from "@blueprintjs/core";
 import styled from "styled-components";
 
 import { history, Link } from "../router";
 import { userQuery, logged_out_user } from "../api/queries";
-import { errorMessage } from "../api/http";
+import { ViewError } from "./states";
 import AuthButton from "./authentication/Auth";
 import { AccountCallout } from "./authentication/PrivateContent";
 import { requestLogin } from "./authentication/login";
@@ -112,10 +112,7 @@ export const RequireLogin = ({ what = "see this page", children }) => {
   if (isPending)
     return <EmptyLoading/>;
   if (error && !user.is_logged)
-    return <Callout intent={Intent.DANGER} title="Could not check who you are">
-      <p>{errorMessage(error)}</p>
-      <Button icon="refresh" text="Retry" onClick={() => refetch()}/>
-    </Callout>;
+    return <ViewError error={error} refetch={refetch} title="Could not check who you are"/>;
   if (user.reason)
     return <AccountCallout user={user}/>;
   if (!user.is_logged)

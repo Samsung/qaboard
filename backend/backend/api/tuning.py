@@ -1130,9 +1130,9 @@ def check_tuning_search(tuning_search) -> list:
             return [f"The automated tuning configuration is not valid YAML: {e}"]
         if not isinstance(optim_config, dict):
             return ["The automated tuning configuration should be a YAML mapping, with an `objective`, an `evaluations` budget and a `search_space`."]
-        # the same checks as `qa optimize`, with the same messages
+        # the same checks as `qa optimize`, with the same messages as the web app's (which link to the same docs)
         from qaboard.optimization import check_config
-        return check_config(optim_config)
+        return check_config(optim_config, docs=docs_link('/docs/auto-optimization'))
     if search_type not in ('grid', 'sampler'):
         return [f"Unknown search type: {search_type}"]
     if parameter_search is None:

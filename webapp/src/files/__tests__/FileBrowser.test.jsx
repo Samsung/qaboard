@@ -218,7 +218,7 @@ describe('FileBrowser', () => {
 
   it('explains missing folders', async () => {
     renderAt('/s/algo/missing/')
-    expect(await screen.findByText('Not found')).toBeInTheDocument()
+    expect(await screen.findByText('Could not find this folder')).toBeInTheDocument()
     // the toolbar has the same button
     fireEvent.click(screen.getAllByRole('button', { name: 'Parent folder' }).at(-1))
     await screen.findByText('other/')
@@ -372,7 +372,7 @@ describe("users' HTML opened in a tab", () => {
 
   it('explains files it can\'t show', async () => {
     renderAt('/s/algo/project/outputs/missing.html')
-    expect(await screen.findByText('Not found')).toBeInTheDocument()
+    expect(await screen.findByText('Could not find missing.html')).toBeInTheDocument()
   })
 
   it('downloads files rather than opening them', async () => {

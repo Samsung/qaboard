@@ -13,7 +13,7 @@ import { toaster } from "../toaster";
 import { history, Link } from "../router";
 import { Time } from "../settings/format";
 import { Loading } from "../components/states";
-import { AdminError } from "./states";
+import { AdminCannotShow } from "./states";
 import { scanQuery, scanEntriesQuery, deleteScanPaths, importScanRuns, deleteScan } from "./api";
 import { formatBytes, number, JobStatus } from "./jobs";
 import { pressable } from "../utils/pressable";
@@ -114,9 +114,7 @@ export const ScanExplorer = ({ id }) => {
     enabled: !!scan,
   });
   if (isPending) return <Loading label="Loading the scan"/>;
-  if (error) return error?.response?.status === 404
-    ? <NonIdealState icon="search" title="This scan doesn't exist" action={<Link to="/admin/storage">Back to the storage</Link>}/>
-    : <AdminError error={error} refetch={refetch} what="the scan"/>;
+  if (error) return <AdminCannotShow error={error} refetch={refetch} kind="scan" name={`#${id}`} list={{ to: '/admin/storage', text: 'All scans' }}/>;
 
   const rows = entries?.entries ?? [];
   const max = Math.max(0, ...rows.map(e => e.bytes));

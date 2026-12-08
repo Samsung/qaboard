@@ -46,7 +46,7 @@ axe (WCAG 2.1 AA + best practices) on every page of a seeded server, light and d
 ## Loading, empty and error states
 One set, `components/states.jsx`: `ViewLoading`/`ViewError` (`NonIdealState`) for a page or view with nothing else on it, `Loading`/`QueryError` (small spinner, callout) inside a page, `viewers/ViewerStates.jsx` inside a viewer's card, `EmptyLoading` while code downloads. Spinners say what loads.
 - [x] One set of components for all, spinners that say what loads.
-- [ ] Other hand-written `NonIdealState` errors (tuning forms, `FileBrowser`, `MilestonePage`, `PageShell`) and the not-found states (admin job/scan/group/user say *No such…* or *This … doesn't exist*, with a link or a button): one wording and one kind of action.
+- [x] The thing a page is about can't be shown (admin job/scan/group/user, collection, milestone, commit): `CannotShow`, one wording by status (*Could not find / You don't have access to / Could not load the job #12*), Retry for failures, a link to the list. The file browser says the same without importing it (a light page). Left as they are: viewers' own states (`LogViewer`, `InputViewer`'s previews, `Parameters`' missing artifacts) and the designed 404 page (`notFound/`).
 
 ## Dependencies left behind
 Last reviewed in November 2026 (`npm outdated`, `npm audit`).

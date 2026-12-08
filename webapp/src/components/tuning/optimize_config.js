@@ -10,7 +10,15 @@ import { with_undeclared_metrics } from "../../utils";
 export const KINDS = ['Real', 'Integer', 'Categorical'];
 export const KIND_LABELS = { Real: 'Number', Integer: 'Whole number', Categorical: 'Choice' };
 export const SAMPLERS = ['auto', 'gp', 'tpe', 'random'];
-const DOCS = "https://samsung.github.io/qaboard/docs/auto-optimization";
+// The page that explains the settings, on this server's docs (`docs_root`), absolute: it's shown as text
+const docs_url = (docs_root = '/') => {
+  const url = `${docs_root}docs/auto-optimization`;
+  try {
+    return new URL(url, globalThis.location?.href).href;
+  } catch {
+    return url;
+  }
+};
 const LEGACY_SOLVER_KEYS = {
   base_estimator: "choose a `sampler` instead: `gp` (Gaussian processes), `tpe` or `random`",
   n_initial_points: "it is called `n_startup_trials` now",
@@ -35,13 +43,13 @@ const py = x => x === null || x === undefined ? 'None' : typeof x === 'boolean' 
 
 // The template of a new automated tuning: short, the guided form explains the rest. It starts with the project's
 // main metric when its code or metrics file says which way is better.
-export const template = (metrics) => {
+export const template = (metrics, docs_root) => {
   const declared = Object.keys(metrics?.available_metrics ?? {});
   const metric = [metrics?.default_metric, ...declared].find(m => m && ['higher', 'lower'].includes(metric_direction(m, metrics)));
   const objective = metric ? `\n  ${metric}: ${metric_direction(metric, metrics) === 'higher' ? 'max' : 'min'}` : ' {}';
   return `# Automated tuning: QA-Board runs the batch with parameters from search_space,
 # and searches for the ones that give the best objective.
-# Settings: ${DOCS}
+# Settings: ${docs_url(docs_root)}
 evaluations: 30
 objective:${objective}
 search_space: []
@@ -290,7 +298,7 @@ const check_search_space = search_space => {
   return errors;
 };
 
-const check_solver = solver => {
+const check_solver = (solver, docs_root) => {
   const errors = [];
   const error = message => errors.push({ path: ['solver'], message });
   if (solver === undefined || solver === null) return errors;
@@ -300,12 +308,12 @@ const check_solver = solver => {
   }
   const { name = 'optuna', sampler = 'auto', seed = 101, n_startup_trials = 10, ...rest } = solver;
   if (name !== 'optuna') {
-    error(`\`solver.name: ${py(name)}\` is not supported anymore: QA-Board tunes parameters with Optuna. Remove \`name\`, and see ${DOCS} for the solver's settings.`);
+    error(`\`solver.name: ${py(name)}\` is not supported anymore: QA-Board tunes parameters with Optuna. Remove \`name\`, and see ${docs_url(docs_root)} for the solver's settings.`);
     return errors;
   }
   for (const [key, hint] of Object.entries(LEGACY_SOLVER_KEYS))
     if (key in solver) {
-      error(`\`solver.${key}\` was a scikit-optimize setting: ${hint}. See ${DOCS}`);
+      error(`\`solver.${key}\` was a scikit-optimize setting: ${hint}. See ${docs_url(docs_root)}`);
       return errors;
     }
   if (!SAMPLERS.includes(sampler)) error(`Unknown \`solver.sampler: ${py(sampler)}\`. Expected one of: ${SAMPLERS.join(', ')}.`);
@@ -317,10 +325,10 @@ const check_solver = solver => {
 
 // metrics: the metrics' definitions (the code's and the metrics file's), to check that the objective says which way is
 // better for each metric. Without it, it isn't checked.
-export const check = (config, metrics) => {
+export const check = (config, metrics, docs_root) => {
   if (!is_map(config))
     return [{ path: [], message: "The configuration must be a YAML mapping, with at least `evaluations`, `objective` and `search_space`." }];
-  const errors = [...check_options(config, metrics), ...check_search_space(config.search_space), ...check_solver(config.solver)];
+  const errors = [...check_options(config, metrics), ...check_search_space(config.search_space), ...check_solver(config.solver, docs_root)];
   if (errors.length === 0 && is_map(config.preset_params)) {
     const tuned = parameters(config).map(p => p.name);
     const both = tuned.filter(name => name in config.preset_params);

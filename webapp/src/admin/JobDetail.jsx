@@ -12,7 +12,7 @@ import { toaster } from "../toaster";
 import { history, Link } from "../router";
 import { Time, parseDate } from "../settings/format";
 import { Loading } from "../components/states";
-import { AdminError } from "./states";
+import { AdminCannotShow, AdminError } from "./states";
 import { jobQuery, jobErrorsQuery, job_errors_page_size, cancelJob, retryJob, isActiveJob } from "./api";
 import { Pager } from "./Users";
 import {
@@ -121,9 +121,7 @@ export const JobDetail = ({ id }) => {
   const { data: job, isPending, error, refetch } = useQuery(jobQuery(id));
   const [busy, setBusy] = useState(false);
   if (isPending) return <Loading label="Loading the job"/>;
-  if (error) return error?.response?.status === 404
-    ? <NonIdealState icon="search" title="This job doesn't exist" action={<Link to="/admin/storage">Back to the storage</Link>}/>
-    : <AdminError error={error} refetch={refetch} what="the job"/>;
+  if (error) return <AdminCannotShow error={error} refetch={refetch} kind="job" name={`#${id}`} list={{ to: '/admin/storage', text: 'All jobs' }}/>;
 
   const act = promise => {
     setBusy(true);

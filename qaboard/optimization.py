@@ -297,8 +297,11 @@ def has_torch() -> bool:
     return False
 
 
-def parse_solver(solver: Any) -> dict[str, Any]:
-  """Read and validate the `solver` section of an optimization config: {sampler, seed, n_startup_trials}"""
+def parse_solver(solver: Any, docs: str = DOCS) -> dict[str, Any]:
+  """
+  Read and validate the `solver` section of an optimization config: {sampler, seed, n_startup_trials}.
+  `docs`: the page its errors link to (the server gives its own docs').
+  """
   if solver is None:
     solver = {}
   if not isinstance(solver, dict):
@@ -309,11 +312,11 @@ def parse_solver(solver: Any) -> dict[str, Any]:
   if name != 'optuna':
     raise ValueError(
       f"`solver.name: {name}` is not supported anymore: QA-Board tunes parameters with Optuna. "
-      f"Remove `name`, and see {DOCS} for the solver's settings."
+      f"Remove `name`, and see {docs} for the solver's settings."
     )
   for key, hint in LEGACY_SOLVER_KEYS.items():
     if key in solver:
-      raise ValueError(f"`solver.{key}` was a scikit-optimize setting: {hint}. See {DOCS}")
+      raise ValueError(f"`solver.{key}` was a scikit-optimize setting: {hint}. See {docs}")
 
   sampler_name = solver.pop('sampler', 'auto')
   if sampler_name not in SAMPLERS:
@@ -329,16 +332,17 @@ def parse_solver(solver: Any) -> dict[str, Any]:
   return {"sampler": sampler_name, "seed": seed, "n_startup_trials": n_startup_trials}
 
 
-def check_config(optim_config: Any) -> list[str]:
+def check_config(optim_config: Any, docs: str = DOCS) -> list[str]:
   """
   What's wrong with an optimization config, as messages for users: an empty list if nothing.
-  QA-Board's server checks configs with it before starting `qa optimize`.
+  QA-Board's server checks configs with it before starting `qa optimize`, with a link to its own docs (`docs`), like
+  the web app's messages.
   """
   errors = []
   checks = [
     lambda: parse_options(optim_config),
     lambda: parse_search_space(optim_config.get('search_space')),
-    lambda: parse_solver(optim_config.get('solver')),
+    lambda: parse_solver(optim_config.get('solver'), docs),
   ]
   for check in checks:
     try:

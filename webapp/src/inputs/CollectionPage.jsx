@@ -14,7 +14,6 @@ import {
 import { Link, history, useRouter } from "../router";
 import { useSelected, updateSelected } from "../selection";
 import { useUrlText, useUser } from "../hooks";
-import { errorMessage } from "../api/http";
 import { copyWithToast, copyLink } from "../utils/clipboard";
 import { usePageTitle, join_title, project_name } from "../pageTitle";
 import { toaster } from "../toaster";
@@ -31,7 +30,7 @@ import { InputViewer } from "./InputViewer";
 import { Page } from "./InputsPage";
 import { empty_selection } from "./gridSelection";
 import { CodeBlock } from "../components/CodeBlock";
-import { ViewError } from "../components/states";
+import { CannotShow, ViewError } from "../components/states";
 import { ref, parse_ref } from '../publicIds';
 
 
@@ -237,15 +236,15 @@ const PinMenu = ({ collection, my_groups, can_pin_everyone, togglePin }) => {
 };
 
 // Why we can't show a collection
-const Problem = ({ error, project }) => {
-  const status = error?.response?.status;
-  return <NonIdealState
-    icon={status === 403 ? 'lock' : status === 404 ? 'folder-close' : 'error'}
-    title={status === 404 ? "This collection doesn't exist" : status === 403 ? "You can't see this collection" : 'Could not load the collection'}
-    description={status === 404 ? 'The link may be wrong, or it was in another project.' : errorMessage(error)}
-    action={<Link to={collections_index_path(project)}><Button icon={collections_icon} text="All the collections"/></Link>}
-  />;
-};
+const Problem = ({ error, status, refetch, project }) => <CannotShow
+  error={error}
+  status={status}
+  refetch={refetch}
+  kind="collection"
+  hint="It may have been deleted, or it's in another project."
+  ask="the collection's owners"
+  list={{ to: collections_index_path(project), text: 'All collections' }}
+/>;
 
 
 const CollectionPage = () => {
@@ -260,7 +259,7 @@ const CollectionPage = () => {
   const set = (changes, options) => updateSelected(changes, { defaults: { tab: 'inputs', q: '', input: '', version: '' }, ...options });
   const [search, onSearch] = useUrlText(typeof query.q === 'string' ? query.q : '', q => set({ q }, { replace: true }), 300);
 
-  const { data: collection, error, isPending } = useQuery(collectionQuery(id, version_param, project));
+  const { data: collection, error, isPending, refetch } = useQuery(collectionQuery(id, version_param, project));
   const { my_groups, can_share } = useCollections(project);
   const actions = useCollectionActions(project);
   const version = version_param ?? collection?.version?.version ?? collection?.latest_version;
@@ -272,8 +271,8 @@ const CollectionPage = () => {
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState(null);
 
-  if (id === null) return <Page><Problem error={{ response: { status: 404 } }} project={project}/></Page>;
-  if (error) return <Page><Problem error={error} project={project}/></Page>;
+  if (id === null) return <Page><Problem status={404} project={project}/></Page>;
+  if (error) return <Page><Problem error={error} refetch={refetch} project={project}/></Page>;
   if (isPending || !collection) return <Page aria-busy="true">
     <h1 className={`${Classes.HEADING} ${Classes.SKELETON}`}>Loading the collection</h1>
     <p className={Classes.SKELETON}>Its versions and inputs</p>

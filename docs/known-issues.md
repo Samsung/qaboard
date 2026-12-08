@@ -31,7 +31,6 @@ Harmless for other sites (it only triggers on SIRC project names, paths or files
 - webapp: the WebCDE button when outputs contain a `cde.sh` (`components/tags.jsx`), with `QABOARD_WEBCDE_INSTALLER`.
 - webapp: projects with `legacy` (`migrate_legacy_commits.py`) are hidden from the projects lists (`is_listed` in
   `explore/tree.js`).
-- webapp: a few docs links bypass `docs_root` (`tuning/optimize_config.js`, `login/SetupPage.jsx`).
 - CLI: `\\netapp\vol23_algo` → `vol24_algo` rewrite (`compat.py`), `CDE-Users/HW_ALG` manifest rules (`utils.py`),
   `WEBCDE_CONNECTION_ID` in the celery runner, `idb.py`.
 - backend: DSK's SAML settings are in `backend/backend/api/saml/settings.json` (DSK must set `QABOARD_SAML_DIR`),

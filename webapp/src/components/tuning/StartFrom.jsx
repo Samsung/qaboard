@@ -6,7 +6,8 @@ import { useQuery } from "@tanstack/react-query";
 import { DateTime } from "luxon";
 import { Button, Classes, Icon, InputGroup, Intent, NonIdealState, PopoverNext, SegmentedControl, Spinner, Tag } from "@blueprintjs/core";
 
-import { http, errorMessage } from "../../api/http";
+import { http } from "../../api/http";
+import { QueryError } from "../states";
 import { describe_request, request_batches } from "./history";
 
 
@@ -31,7 +32,7 @@ const when = created_at => {
 const HistoryList = ({ project, commit_id, onPick }) => {
   const [scope, setScope] = useState('mine');
   const [search, setSearch] = useState('');
-  const { data, isPending, error } = useQuery({
+  const { data, isPending, error, refetch } = useQuery({
     queryKey: ['tuning-history', project, scope],
     queryFn: async ({ signal }) => (await http.get('/api/v1/tuning/history', { params: { project, scope }, signal, background: true })).data,
     staleTime: 30 * 1000,
@@ -54,7 +55,7 @@ const HistoryList = ({ project, commit_id, onPick }) => {
     </div>
     <div className="qa-history-list">
       {isPending ? <div style={{ padding: 24 }}><Spinner size={20} aria-label="Loading the previous batches"/></div>
-        : error ? <NonIdealState icon="error" iconSize={32} title="Could not list the previous batches" description={errorMessage(error)}/>
+        : error ? <QueryError error={error} refetch={refetch} what="the previous batches" compact/>
         : shown.length === 0 ? <NonIdealState
             icon="history"
             iconSize={32}

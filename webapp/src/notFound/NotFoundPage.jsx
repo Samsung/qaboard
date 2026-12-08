@@ -10,7 +10,7 @@ import styled from "styled-components";
 import { PageShell } from "../components/PageShell";
 import { SideLabel } from "../components/SideLabel";
 import { MetricTag } from "../components/metrics";
-import { LinkButton } from "../access/NoProjectAccess";
+import { LinkButton } from "../components/states";
 import { SubprojectsCard } from "../explore/SubprojectsCard";
 import { path_segments } from "../explore/tree";
 import { useProjects } from "../hooks";

@@ -19,7 +19,7 @@ import {
 } from "@blueprintjs/core";
 import {
   AlignLeftIcon, ArrowUpIcon, ChevronRightIcon, ClipboardIcon, CodeIcon, CompressedIcon, ConsoleIcon, CrossIcon, CubeIcon, DesktopIcon,
-  DisableIcon, DocumentIcon, DownloadIcon, DuplicateIcon, ErrorIcon, EyeOffIcon, EyeOpenIcon, FolderCloseIcon,
+  DocumentIcon, DownloadIcon, DuplicateIcon, ErrorIcon, EyeOffIcon, EyeOpenIcon, FolderCloseIcon,
   FlashIcon, FolderSharedIcon, HelpIcon, HomeIcon, LockIcon, LogInIcon, LogOutIcon, MediaIcon, MoonIcon, NumericalIcon,
   RedoIcon, RefreshIcon, SearchIcon, ShareIcon, StopIcon, ThIcon, TimelineLineChartIcon, TrashIcon, VideoIcon,
   WarningSignIcon,
@@ -793,14 +793,17 @@ function useWindowedRange(count, ref, enabled) {
 }
 
 
+// The same wording as the app's (CannotShow in components/states.jsx), without its dependencies: this page is light.
+// The parent folder is where to find the others.
 function ErrorState({ error, path, user, navigate, onSignIn, retry, support_url }) {
   const parent = parentPath(path)
+  const what = path.endsWith('/') ? 'this folder' : baseName(path)
   const up = parent && <Button icon={<ArrowUpIcon/>} text="Parent folder" onClick={() => navigate(parent)}/>
   if (error.status === 401)
     return <NonIdealState className="fb-error" icon={<LockIcon size={48}/>} title="Sign in to see these files"
       description={error.message?.replace(/ (Log|Sign) in[^.]*\.$/, '')} action={<Button intent={Intent.PRIMARY} icon={<LogInIcon/>} text="Sign in" onClick={onSignIn}/>}/>
   if (error.reason === 'forbidden')
-    return <NonIdealState className="fb-error" icon={<LockIcon size={48}/>} title="You don't have access"
+    return <NonIdealState className="fb-error" icon={<LockIcon size={48}/>} title={`You don't have access to ${what}`}
       description={<>
         <p>{error.message}</p>
         {user?.is_authenticated && <p className={Classes.TEXT_MUTED}>You are signed in as {user.user_name}.</p>}
@@ -808,12 +811,16 @@ function ErrorState({ error, path, user, navigate, onSignIn, retry, support_url 
       </>}
       action={up}/>
   if (error.status === 404)
-    return <NonIdealState className="fb-error" icon={<FolderCloseIcon size={48}/>} title="Not found" description={error.message} action={up}/>
+    return <NonIdealState className="fb-error" icon={<SearchIcon size={48}/>} title={`Could not find ${what}`}
+      description={error.message ?? "It may have been deleted, or the link is wrong."} action={up}/>
   if (error.status === 403)
-    return <NonIdealState className="fb-error" icon={<DisableIcon size={48}/>} title="Can't show this folder"
+    return <NonIdealState className="fb-error" icon={<LockIcon size={48}/>} title={`You don't have access to ${what}`}
       description={error.message ?? "The server doesn't allow you to see this folder."} action={up}/>
-  return <NonIdealState className="fb-error" icon={<WarningSignIcon size={48}/>} title="Could not load this folder"
-    description={error.message ?? `${error}`} action={<Button icon={<RefreshIcon/>} text="Retry" onClick={retry}/>}/>
+  return <NonIdealState className="fb-error" icon={<ErrorIcon size={48}/>} title={`Could not load ${what}`}
+    description={error.message ?? `${error}`} action={<ButtonGroup>
+      <Button intent={Intent.PRIMARY} icon={<RefreshIcon/>} text="Retry" onClick={retry}/>
+      {up}
+    </ButtonGroup>}/>
 }
 
 
@@ -830,11 +837,11 @@ function FileAccess({ path, user, navigate, onSignIn, support_url }) {
     return <div className="fb-loading"><Spinner size={SpinnerSize.SMALL}/></div>
   if (access.error)
     return <ErrorState error={access.error} path={path} user={user} navigate={navigate} onSignIn={onSignIn} retry={() => window.location.reload()} support_url={support_url}/>
-  return <NonIdealState className="fb-error" icon={<DisableIcon size={48}/>} title={`Can't open ${baseName(path)}`}
+  return <NonIdealState className="fb-error" icon={<ErrorIcon size={48}/>} title={`Could not load ${baseName(path)}`}
     description="QA-Board allows you to see this file, but the server could not read it. Check its permissions."
     action={<ButtonGroup>
-      <Button icon={<RefreshIcon/>} text="Retry" onClick={() => window.location.reload()}/>
-      {parent && <Button icon={<ArrowUpIcon/>} text="Open the folder" onClick={() => navigate(parent, { focus: baseName(path) })}/>}
+      <Button intent={Intent.PRIMARY} icon={<RefreshIcon/>} text="Retry" onClick={() => window.location.reload()}/>
+      {parent && <Button icon={<ArrowUpIcon/>} text="Parent folder" onClick={() => navigate(parent, { focus: baseName(path) })}/>}
     </ButtonGroup>}
   />
 }
