@@ -7,7 +7,7 @@ import styled from "styled-components";
 import { Button, Classes, Collapse, Icon, Tag, Tooltip } from "@blueprintjs/core";
 
 import { is_typing } from "./HelpSheet";
-import { sidebar } from "../design/tokens";
+import { siderSpace, useSiderSpace } from "../siderState";
 
 // wide enough for a short label under each icon
 export const rail_width = 56;
@@ -46,17 +46,19 @@ const write = (key, value) => {
   }
 };
 
-// The content area: the window minus the sidebar
-const sider_width = parseInt(sidebar.width.default, 10);
+// The content area: the window minus the app's sidebar (collapsed or not)
 const subscribe = callback => {
   window.addEventListener('resize', callback);
   return () => window.removeEventListener('resize', callback);
 };
-const useContentWidth = () => useSyncExternalStore(subscribe, () => window.innerWidth - sider_width, () => 1440 - sider_width);
+const useContentWidth = () => {
+  const sider_space = useSiderSpace();
+  return useSyncExternalStore(subscribe, () => window.innerWidth - sider_space, () => 1440 - sider_space);
+};
 
 // Open or collapsed: the user's choice is remembered, else it depends on the room
 export const useSidePanelExpanded = () => {
-  const [expanded, setExpandedState] = useState(() => read(expanded_key, window.innerWidth - sider_width >= open_by_default_from));
+  const [expanded, setExpandedState] = useState(() => read(expanded_key, window.innerWidth - siderSpace() >= open_by_default_from));
   const setExpanded = useCallback(value => {
     setExpandedState(value);
     write(expanded_key, value);

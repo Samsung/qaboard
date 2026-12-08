@@ -534,9 +534,7 @@ of `qaboard/media.py`, tested with the web app's parser on `tests/fixtures/media
   of stereo 48 kHz): a worker. [S, behaviour]
 - The step and the opened sample are in `?controls=` (`media_step`, `media_focus` with the run's id), not in
   `src/selection.js`: several cards on a page would collide on a page-level key or sample. [S, decide]
-- Web app, narrow windows (~700 px): the app's sidebar doesn't collapse by itself, so a run card gets ~460 px; the
-  section fits in it (it wraps and scrolls its tables) but shows little. Collapsing the sidebar under a width is the
-  app's. Hovering the timeline previews the new run's first image only, small: new and reference, wider. [S, behaviour]
+- Web app: hovering the timeline previews the new run's first image only, small: new and reference, wider. [S, behaviour]
 - Web app: without an image server, or when it can't read a file, the image viewer shows the file as the browser
   decodes it (PNG, JPEG, WebP, GIF, AVIF, BMP): no tiles (a big image loads whole), and region thumbnails, which are
   IIIF, stay empty. TIFFs and raw formats still need the server. [S, behaviour]

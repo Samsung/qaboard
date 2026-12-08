@@ -239,8 +239,8 @@ test('trends page navigation', async ({ page }) => {
 test('sidebar panels open in view', async ({ page }) => {
   // the "What's new" dialog would cover the page
   await page.addInitScript(() => localStorage.setItem('qaboard.release-notes.last-seen', '9999-12-31'));
-  // a small laptop's window: the sidebar scrolls
-  await page.setViewportSize({ width: 1024, height: 640 });
+  // a small laptop's window: the sidebar scrolls (narrower, it starts collapsed: see below)
+  await page.setViewportSize({ width: 1280, height: 640 });
   await page.goto(`/${project}/commit/abc123`);
   const nav = page.getByRole('navigation', { name: 'Navigation' });
   const viewport = page.viewportSize();
@@ -302,6 +302,18 @@ test('sidebar panels open in view', async ({ page }) => {
   await page.waitForLoadState('networkidle');
 });
 
+// On narrow windows the sidebar is collapsed from the first paint, before the app runs (index.html): pages don't jump
+test('the sidebar starts collapsed on narrow windows, before the app runs', async ({ page }) => {
+  // the app's code doesn't run: only index.html's
+  await page.route(/\.js(\?|$)/, route => route.fulfill({ contentType: 'text/javascript', body: '' }));
+  for (const [width, page_leaves] of [[1000, '48px'], [1280, '']]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`/${project}/commits`);
+    const sider_width = await page.evaluate(() => document.documentElement.style.getPropertyValue('--qa-sider-width'));
+    expect(sider_width, `${width}px`).toBe(page_leaves);
+  }
+});
+
 // Committers' avatars often can't be found or loaded
 test('avatars that fail to load show initials', async ({ page }) => {
   await page.route('**/api/v1/commits**', route => route.fulfill({ json: [{ ...commit, committer_avatar_url: 'https://gitlab.example.com/alice.png' }] }));
@@ -342,6 +354,8 @@ test('compact commit rows with many results tags', async ({ page }) => {
     nightly: batch('nightly', { valid_outputs: 4 }),
     tuning: batch('tuning', { valid_outputs: 2 }),
   } };
+  // the "What's new" dialog would cover the page
+  await page.addInitScript(() => localStorage.setItem('qaboard.release-notes.last-seen', '9999-12-31'));
   await page.route('**/api/v1/commits**', route => route.fulfill({ json: [busy] }));
   for (const width of [1400, 1250, 1150, 1100, 1050, 950, 800, 700]) {
     await page.setViewportSize({ width, height: 800 });

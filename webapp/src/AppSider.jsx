@@ -1,5 +1,4 @@
-import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
-import { create } from "zustand";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { reference_branch_of } from './defaults';
 import { Link, useLinkClickHandler, useRouter } from "./router";
 import { path_segment, project_url, url_for_selection } from "./selection";
@@ -38,6 +37,7 @@ import { project_admin_pages } from "./projectAdmin/ProjectAdminTabs"
 import { useCommitsList, useComparison, useProjects, useSiteConfig, useUser } from "./hooks"
 import { path_segments } from "./explore/tree"
 import { usePrefsStore } from "./stores/prefs"
+import { closeNarrowSider, expanded_width, subscribeNarrow, toggleSider, useSiderCollapsed, useSiderOverlay, useSiderSpace } from "./siderState"
 import { tuning_kind } from "./components/tuning/analysis"
 import { has_result_metrics } from "./defaultViews"
 import { has_local_changes_data, local_changes_view, unpushed_commit } from "./components/LocalChanges/localChanges"
@@ -46,39 +46,45 @@ import { parse_ref, is_named } from "./publicIds"
 import { repo_url, tree_url, commit_url, commits_url as git_commits_url, default_integrations } from "./git"
 
 // The sidebar's width, also what the page leaves free for it: a CSS variable (App.css), smaller when collapsed.
-// index.html sets it before the first paint, SiderWidthSync after.
+// index.html sets it before the first paint, SiderWidthSync after. Whether it's collapsed, on narrow windows too:
+// siderState.js
 export const sider_width = 'var(--qa-sider-width)';
-const expanded_width = sidebar.width.default;
-const collapsed_width = '48px';
-// On phones (index.html reads the same width) the sidebar starts collapsed: expanded, it took half the screen.
-// Expanding it there lasts until the page reloads, and doesn't change the preference computers use.
-export const narrow_screen_query = '(max-width: 640px)';
-const narrowQuery = () => typeof window !== 'undefined' && window.matchMedia ? window.matchMedia(narrow_screen_query) : null;
-const subscribeNarrow = callback => {
-  const query = narrowQuery();
-  query?.addEventListener?.('change', callback);
-  return () => query?.removeEventListener?.('change', callback);
-};
-const isNarrow = () => !!narrowQuery()?.matches;
-const useNarrowSider = create(() => ({ expanded: false }));
-const useIsNarrow = () => useSyncExternalStore(subscribeNarrow, isNarrow, () => false);
-export const useSiderCollapsed = () => {
-  const collapsed = usePrefsStore(state => !!state.siderCollapsed);
-  const narrow = useIsNarrow();
-  const expanded_on_narrow = useNarrowSider(state => state.expanded);
-  return narrow ? !expanded_on_narrow : collapsed;
-};
-const toggleSider = () => {
-  if (isNarrow()) useNarrowSider.setState(state => ({ expanded: !state.expanded }));
-  else usePrefsStore.getState().setSiderCollapsed(!usePrefsStore.getState().siderCollapsed);
-};
 const SiderCollapsedContext = createContext(false);
 
-const SiderWidthSync = ({ collapsed }) => {
+const SiderWidthSync = () => {
+  const space = useSiderSpace();
   useEffect(() => {
-    document.documentElement.style.setProperty('--qa-sider-width', collapsed ? collapsed_width : expanded_width);
-  }, [collapsed]);
+    document.documentElement.style.setProperty('--qa-sider-width', `${space}px`);
+  }, [space]);
   return null;
+};
+
+// On narrow windows the sidebar expanded covers the page: a click outside it, a link in it or Esc collapses it again.
+// So does the window crossing the width, either way.
+const useNarrowSiderClosing = (overlay, nav) => {
+  useEffect(() => subscribeNarrow(closeNarrowSider), []);
+  useEffect(() => {
+    if (!overlay) return;
+    // portals were opened from the sidebar, e.g. the account menu or the command palette
+    const in_portal = target => !!target?.closest?.(`.${Classes.PORTAL}`);
+    const onPointerDown = event => {
+      if (!nav.current?.contains(event.target) && !in_portal(event.target)) closeNarrowSider();
+    };
+    const onClick = event => {
+      if (nav.current?.contains(event.target) && event.target.closest?.('a[href]')) closeNarrowSider();
+    };
+    const onKeyDown = event => {
+      if (event.key === 'Escape' && !event.defaultPrevented && !in_portal(event.target)) closeNarrowSider();
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('click', onClick);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('click', onClick);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [overlay, nav]);
 };
 
 // Ctrl+\ (⌘\ on macOS) collapses or expands the sidebar, like in many apps
@@ -329,6 +335,13 @@ const Sider = styled.div`
 
     scrollbar-width: thin;
     scrollbar-color: ${colors.border} transparent;
+
+    /* expanded on a narrow window: over the page, which keeps the room of the icons */
+    &&.overlay {
+        width: ${expanded_width};
+        z-index: ${sidebar.overlayZIndex};
+        box-shadow: 4px 0 16px rgba(17, 20, 24, 0.3);
+    }
 
     /* Collapsed: a rail of icons. Names show on hover (SiderHint), a click on an entry with pages shows them */
     &&.collapsed {
@@ -984,13 +997,16 @@ const AppSider = () => {
   };
   const integrationProps = useIntegrationStatuses(template_context);
   const collapsed = useSiderCollapsed();
+  const overlay = useSiderOverlay();
   const toggle = toggleSider;
   useToggleShortcut(toggle);
+  const nav = useRef(null);
+  useNarrowSiderClosing(overlay, nav);
 
   return (
     <SiderCollapsedContext.Provider value={collapsed}>
-    <SiderWidthSync collapsed={collapsed}/>
-    <Sider className={`${Classes.DARK}${collapsed ? ' collapsed' : ''}`} aria-label="Navigation" as="nav">
+    <SiderWidthSync/>
+    <Sider ref={nav} className={classNames(Classes.DARK, { collapsed, overlay })} aria-label="Navigation" as="nav">
       {/* Header Section */}
       <SiderHeader>
         <Link to="/" className="qa-brand" title="All the projects"><Brand/></Link>

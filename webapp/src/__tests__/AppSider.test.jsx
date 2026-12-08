@@ -11,6 +11,7 @@ import { history, matchRoutes, RouteMatch } from '../router';
 import { routes } from '../routes';
 import { renderWithProviders } from '../test-utils';
 import { usePrefsStore } from '../stores/prefs';
+import { narrow_window_placeholder, narrow_window_query, with_narrow_window_query } from '../narrowWindow';
 
 const Page = () => {
   const { match } = matchRoutes(routes, useLocation().pathname);
@@ -270,22 +271,104 @@ describe('collapsing', () => {
     expect(document.documentElement.style.getPropertyValue('--qa-sider-width')).toBe('200px');
   });
 
-  test('starts collapsed on phones, and expanding it there leaves the preference alone', async () => {
-    const matchMedia = window.matchMedia;
-    window.matchMedia = query => ({ matches: query === '(max-width: 640px)', media: query, addEventListener: () => {}, removeEventListener: () => {} });
-    try {
-      renderSider('/kitefin/camera-isp/commits');
+  describe('narrow windows', () => {
+    // a window whose width we change: matchMedia answers our query, and tells its listeners when it changes
+    let narrow, listeners, matchMedia;
+    const resize = to_narrow => act(() => {
+      narrow = to_narrow;
+      for (const listener of listeners) listener({ matches: narrow, media: narrow_window_query });
+    });
+    beforeEach(() => {
+      narrow = true;
+      listeners = new Set();
+      matchMedia = window.matchMedia;
+      window.matchMedia = query => ({
+        get matches() { return query === narrow_window_query && narrow; },
+        media: query,
+        addEventListener: (_, listener) => listeners.add(listener),
+        removeEventListener: (_, listener) => listeners.delete(listener),
+      });
+    });
+    afterEach(() => { window.matchMedia = matchMedia; });
+
+    const expand = async () => {
       const nav = await screen.findByRole('navigation');
       expect(nav).toHaveClass('collapsed');
       fireEvent.click(screen.getByRole('button', { name: 'Expand the sidebar' }));
       expect(nav).not.toHaveClass('collapsed');
+      return nav;
+    };
+
+    test('it starts collapsed, expanded it covers the page, and what people chose for wide windows stays', async () => {
+      renderSider('/kitefin/camera-isp/commits');
+      const nav = await expand();
+      expect(nav).toHaveClass('overlay');
+      // the page keeps the room of the icons
+      expect(document.documentElement.style.getPropertyValue('--qa-sider-width')).toBe('48px');
       expect(usePrefsStore.getState().siderCollapsed).toBe(false);
       fireEvent.click(screen.getByRole('button', { name: 'Collapse the sidebar' }));
       expect(nav).toHaveClass('collapsed');
+      expect(nav).not.toHaveClass('overlay');
       expect(usePrefsStore.getState().siderCollapsed).toBe(false);
-    } finally {
-      window.matchMedia = matchMedia;
-    }
+    });
+
+    test('a click outside it, a link in it, or Esc collapses it; a click on a button in it does not', async () => {
+      renderSider('/kitefin/camera-isp/commits');
+      const outside = document.createElement('div');
+      document.body.appendChild(outside);
+      try {
+        let nav = await expand();
+        fireEvent.pointerDown(within(nav).getByRole('button', { name: 'Collapse the sidebar' }).closest('li'));
+        expect(nav).not.toHaveClass('collapsed');
+        fireEvent.pointerDown(outside);
+        expect(nav).toHaveClass('collapsed');
+
+        nav = await expand();
+        fireEvent.keyDown(window, { key: 'Escape' });
+        expect(nav).toHaveClass('collapsed');
+
+        nav = await expand();
+        fireEvent.click(await within(nav).findByRole('link', { name: /^Trends/ }));
+        expect(nav).toHaveClass('collapsed');
+      } finally {
+        outside.remove();
+      }
+    });
+
+    test('crossing the width collapses it, and wide windows get back what people chose', async () => {
+      usePrefsStore.setState({ siderCollapsed: false });
+      renderSider('/kitefin/camera-isp/commits');
+      const nav = await expand();
+      resize(false);
+      expect(nav).not.toHaveClass('collapsed');
+      expect(nav).not.toHaveClass('overlay');
+      expect(document.documentElement.style.getPropertyValue('--qa-sider-width')).toBe('200px');
+      // collapsed on the wide window: kept
+      fireEvent.click(screen.getByRole('button', { name: 'Collapse the sidebar' }));
+      expect(usePrefsStore.getState().siderCollapsed).toBe(true);
+      resize(true);
+      expect(nav).toHaveClass('collapsed');
+      fireEvent.click(screen.getByRole('button', { name: 'Expand the sidebar' }));
+      // the window gets wider while it's expanded over the page: what people chose comes back
+      resize(false);
+      expect(nav).toHaveClass('collapsed');
+      expect(nav).not.toHaveClass('overlay');
+      // ...and narrow again, it starts collapsed
+      usePrefsStore.setState({ siderCollapsed: false });
+      resize(true);
+      expect(nav).toHaveClass('collapsed');
+      expect(usePrefsStore.getState().siderCollapsed).toBe(false);
+    });
+  });
+
+  test("index.html collapses it on narrow windows before the first paint, with the app's query", async () => {
+    const { readFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const html = readFileSync(join(import.meta.dirname, '../../index.html'), 'utf8');
+    expect(html).toContain(`window.matchMedia('${narrow_window_placeholder}')`);
+    const built = with_narrow_window_query(html);
+    expect(built).toContain(`window.matchMedia('${narrow_window_query}')`);
+    expect(built).not.toContain(narrow_window_placeholder);
   });
 
   test('Ctrl+\\ toggles it, but not while typing', async () => {

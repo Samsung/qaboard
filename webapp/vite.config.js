@@ -7,6 +7,7 @@ import babel from '@rolldown/plugin-babel'
 import { visualizer } from 'rollup-plugin-visualizer'
 import { sentryVitePlugin } from '@sentry/vite-plugin'
 import { releaseNotes } from './releaseNotes.js'
+import { with_narrow_window_query } from './src/narrowWindow.js'
 
 // The JSON schemas of qaboard.yaml and the batch files, shared with the `qa` package and the docs website
 const schemas = fileURLToPath(new URL('../qaboard/schemas', import.meta.url))
@@ -96,9 +97,16 @@ const mcpApp = () => ({
   },
 })
 
+// index.html collapses the sidebar on narrow windows before the first paint, with the app's own query
+const narrowWindow = () => ({
+  name: 'qaboard-narrow-window',
+  transformIndexHtml: { order: 'pre', handler: with_narrow_window_query },
+})
+
 export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
+    narrowWindow(),
     // Automatic memoization of components and hooks https://react.dev/learn/react-compiler
     // Components that break the Rules of React are skipped: `REACT_COMPILER_LOG=1 npm run build` lists them.
     babel({ presets: [reactCompilerPreset({ logger: process.env.REACT_COMPILER_LOG ? compiler_logger : undefined })] }),

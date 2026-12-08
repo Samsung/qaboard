@@ -13,8 +13,8 @@
       try {
         var prefs = JSON.parse(localStorage.getItem('qaboard-prefs') || '{}').state || {};
         var theme = prefs.theme;
-        // collapsed on phones too: narrow_screen_query in src/AppSider.jsx
-        if (prefs.siderCollapsed || window.matchMedia('(max-width: 640px)').matches) document.documentElement.style.setProperty('--qa-sider-width', '48px');
+        // collapsed on narrow windows too: vite.config.js writes src/narrowWindow.js's query here
+        if (prefs.siderCollapsed || window.matchMedia('__QA_NARROW_WINDOW_QUERY__').matches) document.documentElement.style.setProperty('--qa-sider-width', '48px');
         if (theme === 'dark' || (theme !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
           document.documentElement.classList.add('bp6-dark');
           document.documentElement.style.colorScheme = 'dark';
