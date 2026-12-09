@@ -138,10 +138,10 @@ Press <kbd>o</kbd> to show or hide it. It lists only what applies to the view yo
 - **Files to show**: when runs have several files for a visualization, like the stages of a pipeline or the frames of
   a sequence, which one every card shows. See
   [Pipeline stages and frames](/docs/user-guide/other-viewers#pipeline-stages-and-frames).
-- **Viewers**: **Compare images** sets how every image viewer compares new and reference: side by side, with a wipe,
-  one at a time, or their difference. **Images as a contact sheet** shows each run's images in one row, without
-  their toolbar, to scan down the page ([contact sheet](/docs/user-guide/image-viewer#contact-sheet)). Then the
-  project's own switches, if it has some.
+- **Viewers**: **Images as a contact sheet** shows each run's images in one row, without their toolbar, to scan down
+  the page ([contact sheet](/docs/user-guide/image-viewer#contact-sheet)). Then the project's own switches, if it has
+  some. How images are compared (side by side, wipe, single, difference) is picked above any image, for all of them:
+  see [comparison modes](/docs/user-guide/image-viewer#comparison-modes).
 - **Configuration**: the settings all the runs shown share, **Hide them in each run**, and **Shorten long settings
   with …**.
 - **Sort runs**: by name, batch, database, status, configuration, run id, storage, a tuning parameter, a metric, or how
@@ -165,7 +165,6 @@ Press <kbd>o</kbd> to show or hide it. It lists only what applies to the view yo
   numbers, like its last frame, else its first). The value you pick applies to all runs; a run without it shows the
   closest one, with a note on its card. **Per run** lets you choose in each card instead. Changing an option keeps the
   image viewers' zoom and region.
-- **Compare images** can also be set above any image, or with the keys <kbd>1</kbd> to <kbd>4</kbd>.
 - **Sort runs**: the order reads like the values: *Highest first*, *A to Z*, *Newest first*, *Failed first*... Each
   starts in its natural order: names A to Z, failed runs first, metrics highest first. Names are sorted "naturally"
   (`frame2` before `frame10`), runs without a value come last, and ties are sorted by name. **Batch** and **Database**
@@ -225,6 +224,8 @@ The **Visualizations** view has one card per run. A card starts with:
   how they ended and what they measured: it's orange when one of them failed. Their logs are in the
   [Logs view](/docs/user-guide/logs#reading-a-log). Runs done again in the same folder, like those of older versions
   of `qa`, are tagged **done again**.
+- **a line of facts**: how long it took to compute, the storage of its files and when it was created, e.g.
+  *0.06s · 15.0 kB · 4 minutes ago*. Hover each for what it is.
 - **its main metrics**, each with its change against the reference run, colored when it gets better or worse: see
   [what the colors mean](/docs/user-guide/metrics#colors). With two references or more shown, one line compares
   the results instead, with **Details** for every metric and the settings that differ: see
@@ -238,33 +239,30 @@ tagged **Identical to the reference**. Cards load their files as you scroll to t
   caption="The facade's card: its PSNR, in red, still misses its 30 dB target, but its change, +5%, is green: better than the release. Then the regions saved for this photo, and both images, zoomed in together."
 />
 
-Next to the run's name, the **⋯** menu has the same as hovering its name, then redoes the run, or deletes it or only its
-output files, once you're signed in: see
-[Redo, stop and clean up runs](/docs/user-guide/running-from-the-webapp#redo-stop-and-clean-up-runs). It's the same
-menu in the logs.
+At the card's top right, three buttons; hover them for what they do:
+
+- the folder icon opens the run's output directory (or the reference's) in the [file browser](/docs/user-guide/files);
+- the copy icon copies its path, as a Linux or a Windows path;
+- the **⋯** menu has the same as hovering the run's name, plus who sent it and its peak memory, then redoes the run, or
+  deletes it or only its output files, once you're signed in: see
+  [Redo, stop and clean up runs](/docs/user-guide/running-from-the-webapp#redo-stop-and-clean-up-runs). It's the same
+  menu in the logs.
 
 <Shot
   id="commit/run-name-menu"
   caption="Hover a run's name: Trends follows this input over the commits; below, its batch, its input, its metadata, and who sent it, its compute time and its storage."
 />
 
-The folder icon opens the run's output directory (or the reference's) in the [file browser](/docs/user-guide/files);
-the copy icon copies its path, as a Linux or a Windows path. The button at the card's top right shows the card in full
-screen.
+To see images in full screen, use the image viewer's own button, or <kbd>f</kbd>: see
+[Full screen](/docs/user-guide/image-viewer#full-screen).
 
 To gather files from all the runs in one folder, use **Export**, next to the view's title: see
 [Exporting files](/docs/user-guide/sharing#exporting-files).
 
 <details>
-<summary>Compact cards, and the batch and database in runs' names</summary>
+<summary>The batch and database in runs' names</summary>
 
-**Compact cards**: pick **Compact** next to the view's title (**Comfortable** brings the cards back as above). Each
-card's header is one line, like the runs in the logs: its name, its configuration as text (hover it for the tags, and
-how they differ from the reference), its compute time and its buttons. There is less room around the visualizations.
-It applies to the **Visualizations** and **Output Files** views, and is also in the View options' **Display** section
-and in [Settings → Preferences](/docs/user-guide/account#settings).
-
-**Batch and database in names**: by default, runs' names start with their batch and their database only when the runs
+By default, runs' names start with their batch and their database only when the runs
 shown come from several, e.g. *night › frames/0001.png* and *day › frames/0001.png*. Databases are shortened to the end
 of their path that tells them apart: hover them for the full path. When all the runs shown have the same input, names
 are only what differs, e.g. *night* and *day*: hover a name for its input. Filter the runs to one batch and the names

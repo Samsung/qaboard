@@ -498,6 +498,8 @@ test('compares in full screen', async ({ page }) => {
   // a tall screen (browsers don't resize a window in full screen)
   await page.setViewportSize({ width: 1280, height: 1024 });
   const before = await page.locator('.qiv-stage').boundingBox();
+  // one full screen: the image viewer's. The run card has none of its own
+  await expect(page.getByRole('button', { name: /full screen/i })).toHaveCount(1);
   await page.getByRole('button', { name: 'Full screen (f)' }).click();
   await expect.poll(() => page.evaluate(() => document.fullscreenElement?.classList.contains('qiv'))).toBe(true);
   // the images take the screen

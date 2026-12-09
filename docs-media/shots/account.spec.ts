@@ -33,8 +33,8 @@ shot('account/preferences', {
   login: 'arjun',
   url: d => `${d.baseUrl}/settings/preferences`,
   viewport: { width: 1440, height: 1100 },
-  alt: 'Settings → Preferences: the theme (Same as your system, Light, Dark), Comfortable or Compact lists of commits and '
-    + 'run cards, when runs\' names start with their batch and database, the values written on the pixels, and two '
+  alt: 'Settings → Preferences: the theme (Same as your system, Light, Dark), Comfortable or Compact lists of commits, '
+    + 'when runs\' names start with their batch and database, the values written on the pixels, and two '
     + 'switches for the runs\' settings.',
   caption: 'Choose how lists, run cards and images look: signed in, your preferences follow you to every browser.',
   actions: async ui => {

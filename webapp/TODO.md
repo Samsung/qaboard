@@ -51,7 +51,6 @@ One set, `components/states.jsx`: `ViewLoading`/`ViewError` (`NonIdealState`) fo
 ## Dependencies left behind
 Last reviewed in November 2026 (`npm outdated`, `npm audit`).
 - [ ] three.js 0.136 -> current (0.187), ~1-2 days with a visual check on staging: our copies of `OrbitControls`/`PCDLoader`/`PointerLockControls` (`src/viewers/tof/`) can come from `three/addons`, also used by `src/viewers/pointcloud/`. Colors change since r152 (color management: vertex colors are read as linear sRGB, `ColorManagement.enabled = false` and `renderer.outputColorSpace = LinearSRGBColorSpace` keep today's look) and lights since r155 (physically correct intensities: the PCD meshes' `MeshStandardMaterial` gets darker). Convert `TofOutputCard` to a function component at the same time.
-- [ ] react-full-screen -> the Fullscreen API (`src/viewers/OutputCard.jsx`).
 - [ ] jsdom 28 -> 31 needs Node 22.22+ (SIRC's GitLab runners have 22.14, see above).
 - [ ] @babel/core 8: wait for babel-plugin-react-compiler to support it (1.0 depends on `@babel/types` 7).
 - [ ] **plotly.js 4 colors in users' figures**: 4.0 parses colors with culori: `rgb()`/`rgba()` with 0-1 fractions read differently and `hsv()` is rejected. `upgradeFigure` (`src/components/PlotlyPlot.jsx`) converts Mapbox traces but not these colors: normalize them if users report plots with wrong colors.

@@ -28,8 +28,6 @@ export const usePrefsStore = create()(persist(
     theme: 'system',
     // how lists of commits look: "comfortable" (a few lines per commit) or "compact" (one line per commit)
     commitListDensity: 'comfortable',
-    // how run cards look: "comfortable" (their tags on their own lines) or "compact" (one line of header, less space)
-    outputCardDensity: 'comfortable',
     // a branch's commit list shows its Trends (numbers and chart above the commits): closed until users open it
     branchTrendsOpen: false,
     // what runs' names start with: their batch and database. "auto" when the runs shown come from several, "always" or "never"
@@ -123,7 +121,6 @@ export const usePrefsStore = create()(persist(
     setAnnotationGroups: (source, choices) => set(state => ({ annotationGroups: { ...state.annotationGroups, [source]: { ...state.annotationGroups[source], ...choices } } })),
     setImageDiffSize: (project, size) => set(state => ({ imageDiffSize: { ...state.imageDiffSize, [project]: size } })),
     setCommitListDensity: density => set({ commitListDensity: density === 'compact' ? 'compact' : 'comfortable' }),
-    setOutputCardDensity: density => set({ outputCardDensity: density === 'compact' ? 'compact' : 'comfortable' }),
     setBranchTrendsOpen: open => set({ branchTrendsOpen: !!open }),
     setRunNameOrigin: origin => set({ runNameOrigin: run_name_origins.includes(origin) ? origin : 'auto' }),
     setGitEmails: emails => set({ git_emails: [...new Set(emails.map(e => e.trim().toLowerCase()).filter(e => e.includes('@')))] }),
@@ -174,7 +171,6 @@ export const usePrefsStore = create()(persist(
 export const useTuningForm = project => usePrefsStore(state => state.tuning[project] ?? empty);
 // whatever was saved, "comfortable" or "compact"
 export const useCommitListDensity = () => usePrefsStore(state => state.commitListDensity === 'compact' ? 'compact' : 'comfortable');
-export const useOutputCardDensity = () => usePrefsStore(state => state.outputCardDensity === 'compact' ? 'compact' : 'comfortable');
 // "auto", "always" or "never"
 export const useRunNameOrigin = () => usePrefsStore(state => run_name_origins.includes(state.runNameOrigin) ? state.runNameOrigin : 'auto');
 

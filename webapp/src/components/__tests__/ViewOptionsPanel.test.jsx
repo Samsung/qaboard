@@ -108,6 +108,13 @@ test('sections tell whether they are expanded', () => {
   expect(sorting).toHaveAttribute('aria-expanded', 'false');
 });
 
+test("images are compared from above them, not from the panel: it has their contact sheet, and no cards' density", () => {
+  panel({ image_mode: 'wipe' });
+  expect(screen.getByRole('checkbox', { name: /Images as a contact sheet/ })).toBeInTheDocument();
+  expect(screen.queryByRole('combobox', { name: 'Compare images' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('radiogroup', { name: 'Run cards density' })).not.toBeInTheDocument();
+});
+
 test('options chosen per run are set in each run card', () => {
   const onToggleDynamicOptionSync = vi.fn();
   panel({ dynamic_options_sync: { frame: false } }, { onToggleDynamicOptionSync });

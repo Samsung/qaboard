@@ -2,7 +2,7 @@ import { Fragment, memo, useEffect, useEffectEvent, useMemo, useRef, useState } 
 import { is_running } from "../runStatus";
 import { useInView } from 'react-intersection-observer'
 import { keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FullScreen, useFullScreenHandle } from "react-full-screen";
+import { DateTime } from "luxon";
 
 import styled from "styled-components";
 import {
@@ -22,13 +22,12 @@ import { is_visualization_shown, run_shown, with_run_files } from "./runView";
 import { added_view, suggest_views } from "./addedViews";
 import { MetricsTags, card_metric_keys } from "../components/metrics";
 import { is_junit } from "./fileTypes";
-import { ConfigurationsTags, OutputTags, PlatformTag, StatusTag, RunBadges, style_skeleton } from '../components/tags'
+import { OutputActions, OutputTags, StatusTag, RunBadges, style_skeleton } from '../components/tags'
 import { runTime } from '../components/RunInfoMenu'
 import { RunName } from '../components/runNames'
-import { LazyHoverPopover } from '../components/LazyPopover'
 import { ReferenceMatchTag } from '../matching/ReferenceMatchTag'
-import { configurationSummary } from '../configurations/tokens'
-import { useOutputCardDensity, usePrefsStore } from '../stores/prefs'
+import { usePrefsStore } from '../stores/prefs'
+import { humanFileSize } from "./bit_accuracy/utils";
 
 import { updateSelected, useReferencesTogether, useSides } from "../hooks";
 import { several_shown } from "../comparison/sides";
@@ -96,34 +95,6 @@ const SlimCard = styled(Card)`
   overflow: "auto";
 `;
 
-// The button is in the full screen element, to exit too. No tooltips in there: they show outside of it.
-const FullScreenable = ({ updateFullscreen, children }) => {
-  const handle = useFullScreenHandle();
-  return <FullScreen handle={handle} onChange={state => updateFullscreen(state)}>
-    <div style={{position: "relative"}}>
-      <div style={{position: "absolute", right: "0px", top: "0px", zIndex: 1}}>
-        <Button
-          size="small"
-          variant="minimal"
-          icon={handle.active ? "minimize" : "fullscreen"}
-          aria-label={handle.active ? "Exit full screen" : "Full screen"}
-          title={handle.active ? "Exit full screen (Esc)" : "Full screen: this run's visualizations. Images have their own, in their toolbar"}
-          onClick={handle.active ? handle.exit : handle.enter}
-        />
-      </div>
-    </div>
-    {children}
-  </FullScreen>;
-};
-
-// Cards out of view show nothing yet, so nothing in full screen either: there can be hundreds of them, and the button
-// was most of what they cost
-const FullScreenableSlimCard = ({ updateFullscreen, viewable, className, style, children }) =>
-  <SlimCard compact className={className} style={style}>
-    {viewable ? <FullScreenable updateFullscreen={updateFullscreen}>{children}</FullScreenable> : children}
-  </SlimCard>;
-
-
 // Long paths are cut, the tags after them stay on the line
 const run_path_style = {
   display: 'inline-block',
@@ -134,96 +105,69 @@ const run_path_style = {
   verticalAlign: 'bottom',
 };
 
-// Compact cards: the header is one line, like the runs in the logs. The configuration is text, its tags on hover.
-const CompactHeader = styled.div`
+// The run's name and tags, its actions at the right; under them, a line of facts
+const CardHeader = styled.div`
   display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  min-height: 30px;
-  /* the full screen button is at the top right */
-  padding-right: 28px;
-  margin-bottom: 4px;
-  font-size: 13px;
-  & > * {
+  align-items: flex-start;
+  gap: 8px;
+  .output-card-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin-bottom: 0;
+  }
+  .output-actions {
     flex: none;
-  }
-  .run-name-target {
-    flex: 0 1 auto;
-    min-width: 0;
-    max-width: ${props => props.$summary ? '65%' : 'none'};
-    font-weight: 600;
-  }
-  .summary {
-    flex: 1 1 0;
-    min-width: 0;
-    font-size: 12px;
-  }
-  .runtime {
-    font-size: 12px;
-    font-variant-numeric: tabular-nums;
-  }
-  .run-name-target, .summary, .runtime {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    display: flex;
+    align-items: center;
   }
 `;
+const facts_style = { fontSize: 12, margin: '2px 0 8px', fontVariantNumeric: 'tabular-nums' };
 
-const configuration_popover_style = { padding: 8, maxWidth: 600 };
+// The run's key facts, on one muted line: how long it took, the storage of its files, when it was created. The run's
+// menu (…) has them all, with who sent it and its peak memory.
+const run_facts = output => {
+  const facts = [];
+  const runtime = runTime(output);
+  if (runtime) facts.push({ key: 'time', text: runtime, title: 'Compute time' });
+  const storage = output?.data?.storage;
+  if (storage) facts.push({ key: 'storage', text: humanFileSize(storage, true), title: 'Storage used by its output files' });
+  if (output?.created_date) {
+    const created = DateTime.fromISO(output.created_date, { zone: 'utc' });
+    if (created.isValid) facts.push({ key: 'created', text: created.toRelative(), title: `Created ${created.toLocal().toFormat('yyyy-LL-dd HH:mm')}` });
+  }
+  return facts;
+};
+
+const RunFacts = ({ output }) => {
+  const facts = run_facts(output);
+  if (facts.length === 0) return null;
+  return <p className={`output-card-facts ${Classes.TEXT_MUTED}`} style={facts_style}>
+    {facts.map((fact, index) => <Fragment key={fact.key}>
+      {index > 0 && ' · '}
+      <span title={fact.title}>{fact.text}</span>
+    </Fragment>)}
+  </p>;
+};
+
 // like the batch Summary's "Logged series" (SeriesComparison.jsx)
 const automatic_heading_style = { margin: "14px 0 4px", fontSize: 14 };
 
 // The metrics junit_metrics() gives a report (qaboard/junit.py): in the group "Tests", or "Tests/<report>"
 const is_tests_metric = info => !!info?.group && (info.group === 'Tests' || info.group.startsWith('Tests/'));
 
-const OutputHeader = ({ project, commit, output, output_ref, type, manifests, style, prefix, viewable, compact }) => {
-  const tags = <OutputTags
-    output={output}
-    project={project}
-    output_ref={output_ref}
-    mismatch={output.reference_mismatch}
-    manifests={manifests}
-    commit={commit}
-    type={type}
-    configuration={!compact}
-    style={compact ? undefined : {marginLeft: '5px', marginRight: '5px'}}
-  />
-  const name = <RunName
-    output={output}
-    project={project}
-    commit={commit}
-    type={type}
-    style={compact ? undefined : run_path_style}
-  />
-  if (compact) {
-    const summary = configurationSummary(output);
-    const runtime = runTime(output);
-    return <CompactHeader $summary={!!summary}>
-      {prefix}
-      {name}
-      {viewable && <ReferenceMatchTag output={output}/>}
-      <RunBadges output={output}/>
-      {summary
-        ? <LazyHoverPopover className="summary" placement="bottom-start" content={<div style={configuration_popover_style}>
-            <PlatformTag platform={output.platform}/>
-            <ConfigurationsTags configurations={output.configurations ?? []} tuning={output.extra_parameters} mismatch={output.reference_mismatch} collapse={false}/>
-          </div>}>
-            <span className={Classes.TEXT_MUTED}>{summary}</span>
-          </LazyHoverPopover>
-        : <span className="summary"/>}
-      {!!runtime && <span className={`runtime ${Classes.TEXT_MUTED}`} title="Compute time">{runtime}</span>}
-      {viewable && tags}
-    </CompactHeader>
-  }
+const OutputHeader = ({ project, commit, output, output_ref, type, manifests, style, prefix, viewable }) => {
   const has_badges = (output.params?.badges ?? []).length > 0
   return <>
-    <Heading look={5} style={style}>
-      {prefix}
-      {name}
-      {viewable && <ReferenceMatchTag output={output}/>}
-      {viewable && tags}
-    </Heading>
+    <CardHeader>
+      <Heading look={5} className="output-card-title" style={style}>
+        {prefix}
+        <RunName output={output} project={project} commit={commit} type={type} style={run_path_style}/>
+        {viewable && <ReferenceMatchTag output={output}/>}
+        {viewable && <OutputTags output={output} output_ref={output_ref} mismatch={output.reference_mismatch} style={{marginLeft: '5px'}}/>}
+      </Heading>
+      {viewable && <OutputActions output={output} output_ref={output_ref} manifests={manifests} project={project} commit={commit} type={type}/>}
+    </CardHeader>
+    {viewable && <RunFacts output={output}/>}
     {has_badges && <p style={{maxWidth: '600px'}}>
       <RunBadges output={output}></RunBadges>
     </p>}
@@ -351,8 +295,6 @@ const OutputCard = memo(function OutputCard(props) {
     onRegisterOutputOptions, onToggleDynamicOptionSync, onControlsChange, labels, keep_files,
   } = props;
   const controls = props.controls ?? {};
-  // compact cards take less room around the visualizations, see the user's preferences
-  const compact = useOutputCardDensity() === 'compact';
   const contact_sheet = usePrefsStore(state => state.imageContactSheet);
   const sync_prefs = controls.dynamic_options_sync ?? no_options;
   const synced_values = controls.dynamic_options ?? no_options;
@@ -360,17 +302,23 @@ const OutputCard = memo(function OutputCard(props) {
   // We wait until the card comes into view to fetch the output manifest and render the viewers
   const { ref: in_view_ref, inView } = useInView({ triggerOnce: true, rootMargin: '100%', skip: !!props.viewable, fallbackInView: true });
   const viewable = !!props.viewable || inView;
-  const [fullscreen, setFullscreen] = useState(false);
   // Usage analytics: an output someone opened, i.e. took full screen (the cards of a list are all shown: showing
-  // them says nothing about what people looked at). Once per card.
+  // them says nothing about what people looked at). Viewers have their own full screen (images, videos, logged
+  // media): once per card, when one of its viewers takes the screen.
+  const card_ref = useRef(null);
   const opened = useRef(false);
-  const updateFullscreen = state => {
-    setFullscreen(state);
-    if (state && !opened.current) {
+  const onOpen = useEffectEvent(() => track('output_open', { viewer: type ?? 'files' }, { project_id: project }));
+  useEffect(() => {
+    if (!viewable) return;
+    const onChange = () => {
+      const element = document.fullscreenElement;
+      if (!element || opened.current || !card_ref.current?.contains(element)) return;
       opened.current = true;
-      track('output_open', { viewer: type ?? 'files' }, { project_id: project });
-    }
-  };
+      onOpen();
+    };
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, [viewable]);
   // values selected in this card for the options that are not synced across outputs
   const [local_selected, setLocalSelected] = useState({});
   const [registration_error, setRegistrationError] = useState();
@@ -636,7 +584,6 @@ const OutputCard = memo(function OutputCard(props) {
           path={path}
           path_ref={path_ref}
           style={{ ...style, ...view.style }}
-          fullscreen={fullscreen}
           config={config}
           labels={labels}
           others={others}
@@ -725,15 +672,15 @@ const OutputCard = memo(function OutputCard(props) {
   const maybe_style_skeleton = is_running(output_new) ? style_skeleton : {};
 
   return <div style={container_style} className="output-card" data-output-id={output_new.id} ref={in_view_ref}>
-    <FullScreenableSlimCard
-      updateFullscreen={updateFullscreen}
-      viewable={viewable}
-      className={compact ? "output-card compact" : "output-card"}
+    <SlimCard
+      compact
+      ref={card_ref}
+      className="output-card"
       style={{
         ...maybe_style_skeleton,
-        paddingBottom: !viewable ? (compact ? "40px" : "100px") : undefined,
+        paddingBottom: !viewable ? "100px" : undefined,
         // a contact sheet's rows are as high as their images
-        minHeight: type !== 'bit_accuracy' && !contact_sheet && !shows_nothing ? (compact ? "200px" : "400px") : undefined,
+        minHeight: type !== 'bit_accuracy' && !contact_sheet && !shows_nothing ? "400px" : undefined,
       }}
     >
       {error.new && <span key="error-new">
@@ -768,8 +715,7 @@ const OutputCard = memo(function OutputCard(props) {
         manifests={manifests}
         type={type}
         style={condensed_header_style}
-        compact={compact}
-        prefix={is_running(output_new) && <StatusTag output={output_new} style={compact ? undefined : { marginRight: '5px' }}/>}
+        prefix={is_running(output_new) && <StatusTag output={output_new} style={{ marginRight: '5px' }}/>}
       />}
       {/* History shows cards as hover previews, without a logs view */}
       {output_new.is_failed && (no_header
@@ -781,7 +727,7 @@ const OutputCard = memo(function OutputCard(props) {
       {output_ref?.deleted && <Tag key="ref-deleted" intent={Intent.WARNING}>Reference deleted</Tag>}
       {/* the viewers' headings are under the run's name */}
       <HeadingLevel>{content}</HeadingLevel>
-    </FullScreenableSlimCard>
+    </SlimCard>
   </div>
 })
 

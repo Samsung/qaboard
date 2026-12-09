@@ -1,8 +1,8 @@
 // Settings → Preferences: the same controls as in the pages, in one place
 import { Classes, FormGroup, Radio, RadioGroup, SegmentedControl, Switch } from "@blueprintjs/core";
 
-import { usePrefsStore, useCommitListDensity, useOutputCardDensity, useRunNameOrigin } from "../stores/prefs";
-import { density_options, commit_density_help, card_density_help } from "../components/DensityControl";
+import { usePrefsStore, useCommitListDensity, useRunNameOrigin } from "../stores/prefs";
+import { density_options, commit_density_help } from "../components/DensityControl";
 import { run_name_origin_options } from "../components/RunInfoMenu";
 
 
@@ -25,8 +25,6 @@ export const PreferencesTab = ({ user }) => {
   const setTheme = usePrefsStore(state => state.setTheme);
   const density = useCommitListDensity();
   const setDensity = usePrefsStore(state => state.setCommitListDensity);
-  const card_density = useOutputCardDensity();
-  const setCardDensity = usePrefsStore(state => state.setOutputCardDensity);
   const run_name_origin = useRunNameOrigin();
   const setRunNameOrigin = usePrefsStore(state => state.setRunNameOrigin);
   const pixel_values = usePrefsStore(state => state.imagePixelValues);
@@ -51,9 +49,6 @@ export const PreferencesTab = ({ user }) => {
       </FormGroup>
       <FormGroup label="Lists of commits" helperText={commit_density_help}>
         <SegmentedControl aria-label="Commit list density" options={density_options} value={density} onValueChange={setDensity} inline/>
-      </FormGroup>
-      <FormGroup label="Run cards" helperText={card_density_help}>
-        <SegmentedControl aria-label="Run cards density" options={density_options} value={card_density} onValueChange={setCardDensity} inline/>
       </FormGroup>
       <FormGroup label="Batch and database in runs' names" helperText="Runs' names can start with the batch and the database of their input, in the run cards, the logs and the tables.">
         <RadioGroup selectedValue={run_name_origin} onChange={e => setRunNameOrigin(e.currentTarget.value)}>

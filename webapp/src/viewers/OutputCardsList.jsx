@@ -5,7 +5,6 @@ import { Button, Intent } from "@blueprintjs/core";
 import { useSelected, useUrlText, updateSelected } from "../hooks";
 import { BitAccuracyForm, bit_accuracy_url_defaults } from "./bit_accuracy/utils";
 import { OutputCard } from "./OutputCard";
-import { useOutputCardDensity } from "../stores/prefs";
 import { explore } from "../components/tuning/explore";
 import { Callout } from "../components/headings";
 import { NonIdealState } from "../components/states";
@@ -30,7 +29,6 @@ function OutputCardsList({ type, project, config, metrics, new_commit, new_batch
   const [files_filter, onFilesFilterChange] = useUrlText(query.files_filter || '', value => save('files_filter', value));
   const update = name => name === 'files_filter' ? onFilesFilterChange : e => save(name, e?.target?.value ?? e);
   const toggle = name => () => save(name, !flag(name));
-  const compact = useOutputCardDensity() === 'compact';
 
   const outputs = useMemo(() => (new_batch?.filtered?.outputs ?? [])
     .map(id => [id, new_batch.outputs[id]])
@@ -92,7 +90,7 @@ function OutputCardsList({ type, project, config, metrics, new_commit, new_batch
         style={{
           display: "flex",
           justifyContent: "flex-start",
-          columnGap: compact ? "8px" : "15px",
+          columnGap: "15px",
           flexFlow: "row wrap",
         }}
       >

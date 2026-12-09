@@ -70,8 +70,8 @@ shot('commit/controls-panel', {
   url: d => halos(d, 'charts/(color|slanted) base'),
   storage: { 'controls-panel-expanded': 'true' },
   alt: 'The View options docked on the right of the run cards: a switch per visualization, including the hidden Color '
-    + 'errors and Noise vs signal, how image viewers compare images, and how the runs are sorted.',
-  caption: 'The View options show or hide visualizations, pick how images are compared, and sort the runs.',
+    + 'errors and Noise vs signal, images as a contact sheet, and how the runs are sorted.',
+  caption: 'The View options show or hide visualizations, and sort the runs.',
   actions: async ui => {
     const panel = controlsPanel(ui.page);
     // fold Files to show, so that Sort runs fits
@@ -80,7 +80,6 @@ shot('commit/controls-panel', {
     await ui.page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await ui.hold(400);
     await ui.anchor('visualizations', panel.getByRole('button', { name: 'Visualizations', exact: true }));
-    await ui.anchor('image-diff', panel.getByText('Compare images', { exact: true }));
     await ui.anchor('sorting', panel.getByRole('button', { name: 'Sort runs', exact: true }));
   },
 });

@@ -279,102 +279,51 @@ const open_in_webcde = async ({ output, commit, cde_sh }) => {
 // The run's menu: what we know about it (what hovering its name shows, see RunName), then what users can do with it.
 // The same in the run cards, the logs and the tables. Lists have 100s of runs: the menu is only created when opened.
 // `pick_reference`: on run cards, users can pick the reference run it compares with
-const RunMenuButton = ({ output, project, commit, type, style, pick_reference = false }) => <LazyPopover placement="bottom-end" content={
+// `title`: null when a tooltip says it instead
+const RunMenuButton = ({ output, project, commit, type, style, pick_reference = false, title = "Run info, history and actions" }) => <LazyPopover placement="bottom-end" content={
   <RunActionsMenu output={output} project={project} commit={commit}>
     {/* it changes what the run is compared with: first */}
     {pick_reference && <PickReferenceMenuItem output={output}/>}
     <RunInfoMenuItems project={project} commit={commit} output={output} type={type} />
   </RunActionsMenu>
 }>
-  <Button size="small" variant="minimal" icon="more" className={Classes.TEXT_MUTED} style={style} aria-label="Run actions" title="Run info, history and actions"/>
+  <Button size="small" variant="minimal" icon="more" className={Classes.TEXT_MUTED} style={style} aria-label="Run actions" title={title ?? undefined}/>
 </LazyPopover>
 
-// configuration: whether to show the platform and configuration tags (compact cards have them as text)
-const OutputTags = ({ output, output_ref, mismatch, manifests, project, commit, type, style, configuration = true }) => {
+// The run's tags, after its name in a run card: its platform and configuration, attempt, local changes...
+const OutputTags = ({ output, mismatch, output_ref, style }) => {
+  const { platform, configurations, deleted } = output;
+  return <span style={style}>
+    {deleted && <Tag icon="trash">deleted</Tag>}
+    <PlatformTag platform={platform} />
+    <ConfigurationsTags configurations={configurations} tuning={output.extra_parameters} mismatch={mismatch} />
+    <AttemptTag data={output.data} style={{ marginLeft: "5px" }}/>
+    <LocalChangesTag output={output} output_ref={output_ref}/>
+    <MismatchTags mismatch={mismatch} configurations={configurations} tuning={output.extra_parameters} input={false}/>
+  </span>
+}
+
+// What people do with a run card's run, grouped at the right of its header: open its output directory, copy its path,
+// (WebCDE), then its menu: what we know about it and its actions. Each says what it does on hover.
+// The menus open on click: their buttons only act directly when there is nothing to choose from.
+const OutputActions = ({ output, output_ref, manifests, project, commit, type, style }) => {
   const [waiting, setWaiting] = useState(false)
   const refreshCommit = useRefreshCommit()
   // where users install WebCDE, from QABOARD_WEBCDE_INSTALLER
   const { webcde_installer } = useSiteConfig()
   const refresh = () => refreshCommit(project, commit.id)
-  const { platform, configurations, output_dir_url, deleted, output_type } = output;
+  const { output_dir_url, deleted, output_type } = output;
   const cde_shs = !deleted ? Object.keys(manifests?.new ?? []).filter(path => path.endsWith("cde.sh")) : []
-  return <span style={style}>
-    {deleted && <Tag icon="trash">deleted</Tag>}
-    {configuration && <>
-      <PlatformTag platform={platform} />
-      <ConfigurationsTags configurations={configurations} tuning={output.extra_parameters} mismatch={mismatch} />
-    </>}
-    <AttemptTag data={output.data} style={{ marginLeft: "5px" }}/>
-    <LocalChangesTag output={output} output_ref={output_ref}/>
-
-    {output_type !== "batch" && <RunMenuButton output={output} project={project} commit={commit} type={type} style={{ marginLeft: "5px" }} pick_reference/>}
-
-    {/* The menus open on click: their buttons only act directly when there is nothing to choose from */}
-    {output_ref ? <PopoverNext placement="bottom" content={
-      <Menu>
-        <MenuItem
-          text="Open the output directory in the browser"
-          target="_blank"
-          rel="noopener noreferrer"
-          href={folder_url(output_dir_url)}
-          className={Classes.TEXT_MUTED} minimal
-          icon="folder-shared-open"
-        />
-        <MenuItem
-          text="Open the reference's output directory in the browser"
-          target="_blank"
-          rel="noopener noreferrer"
-          href={folder_url(output_ref.output_dir_url)}
-          className={Classes.TEXT_MUTED} minimal
-          icon="folder-shared-open"
-        />
-      </Menu>}
-    >
-      <Button size="small" variant="minimal" icon="folder-shared-open" className={Classes.TEXT_MUTED} aria-label="Open the output directory"/>
-    </PopoverNext> : <Tooltip content="Open the output directory" hoverOpenDelay={300}>
-      <AnchorButton
-        size="small"
-        variant="minimal"
-        icon="folder-shared-open"
-        className={Classes.TEXT_MUTED}
-        aria-label="Open the output directory"
-        target="_blank"
-        rel="noopener noreferrer"
-        href={folder_url(output_dir_url)}
-      />
-    </Tooltip>}
-
-    {(output_ref || hasPathMappings()) ? <PopoverNext placement="bottom" content={
-      <Menu>
-        {output_ref && <MenuDivider title="New Run" />}
-        <MenuItem text="Copy output directory" label={hasPathMappings() ? <Tag minimal>linux</Tag> : undefined} className={Classes.TEXT_MUTED} minimal icon="duplicate" onClick={() => copyDirectory(output_dir_url)} />
-        {hasPathMappings() && <MenuItem text="Copy output directory" label={<Tag minimal>windows</Tag>} className={Classes.TEXT_MUTED} minimal icon="duplicate" onClick={() => copyDirectory(output_dir_url, { windows: true })} />}
-        {output_ref && <>
-          <MenuDivider title="Reference Run" />
-          <MenuItem text="Copy the reference's output directory" label={hasPathMappings() ? <Tag minimal>linux</Tag> : undefined} className={Classes.TEXT_MUTED} minimal icon="duplicate" onClick={() => copyDirectory(output_ref.output_dir_url)} />
-          {hasPathMappings() && <MenuItem text="Copy the reference's output directory" label={<Tag minimal>windows</Tag>} className={Classes.TEXT_MUTED} minimal icon="duplicate" onClick={() => copyDirectory(output_ref.output_dir_url, { windows: true })} />}
-          </>
-        }
-      </Menu>}
-    >
-      <Button size="small" variant="minimal" icon="duplicate" className={Classes.TEXT_MUTED} style={{marginRight: '5px'}} aria-label="Copy the output directory"/>
-    </PopoverNext> : <Tooltip content="Copy the path of the output directory" hoverOpenDelay={300}>
-      <Button
-        size="small"
-        variant="minimal"
-        icon="duplicate"
-        className={Classes.TEXT_MUTED}
-        style={{marginRight: '5px'}}
-        aria-label="Copy the path of the output directory"
-        onClick={() => copyDirectory(output_dir_url)}
-      />
-    </Tooltip>}
+  const open_folder = output_ref ? "Open the output directory in the browser: this run's or the reference's" : "Open the output directory in the browser"
+  const copy_path = output_ref ? "Copy the path of the output directory: this run's or the reference's" : "Copy the path of the output directory"
+  return <span className="output-actions" style={style}>
     {cde_shs.map(cde_sh => {
       const cde_dir = cde_sh.replace(/\/?cde.sh$/, '')
       return <Tooltip key={cde_sh} content="Open in WebCDE">
       <Button
           outlined={true}
-          style={{margin: "5px"}}
+          size="small"
+          style={{marginRight: "5px"}}
           disabled={waiting}
           icon="open-application"
           text={cde_shs.length === 1 ? 'WebCDE' : cde_dir}
@@ -397,9 +346,75 @@ const OutputTags = ({ output, output_ref, mismatch, manifests, project, commit, 
       />
       </Tooltip>}
     )}
-    <MismatchTags mismatch={mismatch} configurations={configurations} tuning={output.extra_parameters} input={false}/>
+
+    {output_ref ? <PopoverNext placement="bottom" content={
+      <Menu>
+        <MenuItem
+          text="Open the output directory in the browser"
+          target="_blank"
+          rel="noopener noreferrer"
+          href={folder_url(output_dir_url)}
+          className={Classes.TEXT_MUTED} minimal
+          icon="folder-shared-open"
+        />
+        <MenuItem
+          text="Open the reference's output directory in the browser"
+          target="_blank"
+          rel="noopener noreferrer"
+          href={folder_url(output_ref.output_dir_url)}
+          className={Classes.TEXT_MUTED} minimal
+          icon="folder-shared-open"
+        />
+      </Menu>}
+    >
+      <Tooltip content={open_folder} hoverOpenDelay={300} placement="top">
+        <Button size="small" variant="minimal" icon="folder-shared-open" className={Classes.TEXT_MUTED} aria-label="Open the output directory"/>
+      </Tooltip>
+    </PopoverNext> : <Tooltip content={open_folder} hoverOpenDelay={300} placement="top">
+      <AnchorButton
+        size="small"
+        variant="minimal"
+        icon="folder-shared-open"
+        className={Classes.TEXT_MUTED}
+        aria-label="Open the output directory"
+        target="_blank"
+        rel="noopener noreferrer"
+        href={folder_url(output_dir_url)}
+      />
+    </Tooltip>}
+
+    {(output_ref || hasPathMappings()) ? <PopoverNext placement="bottom" content={
+      <Menu>
+        {output_ref && <MenuDivider title="New run" />}
+        <MenuItem text="Copy output directory" label={hasPathMappings() ? <Tag minimal>linux</Tag> : undefined} className={Classes.TEXT_MUTED} minimal icon="duplicate" onClick={() => copyDirectory(output_dir_url)} />
+        {hasPathMappings() && <MenuItem text="Copy output directory" label={<Tag minimal>windows</Tag>} className={Classes.TEXT_MUTED} minimal icon="duplicate" onClick={() => copyDirectory(output_dir_url, { windows: true })} />}
+        {output_ref && <>
+          <MenuDivider title="Reference run" />
+          <MenuItem text="Copy the reference's output directory" label={hasPathMappings() ? <Tag minimal>linux</Tag> : undefined} className={Classes.TEXT_MUTED} minimal icon="duplicate" onClick={() => copyDirectory(output_ref.output_dir_url)} />
+          {hasPathMappings() && <MenuItem text="Copy the reference's output directory" label={<Tag minimal>windows</Tag>} className={Classes.TEXT_MUTED} minimal icon="duplicate" onClick={() => copyDirectory(output_ref.output_dir_url, { windows: true })} />}
+          </>
+        }
+      </Menu>}
+    >
+      <Tooltip content={copy_path} hoverOpenDelay={300} placement="top">
+        <Button size="small" variant="minimal" icon="duplicate" className={Classes.TEXT_MUTED} aria-label="Copy the output directory"/>
+      </Tooltip>
+    </PopoverNext> : <Tooltip content={copy_path} hoverOpenDelay={300} placement="top">
+      <Button
+        size="small"
+        variant="minimal"
+        icon="duplicate"
+        className={Classes.TEXT_MUTED}
+        aria-label="Copy the path of the output directory"
+        onClick={() => copyDirectory(output_dir_url)}
+      />
+    </Tooltip>}
+
+    {output_type !== "batch" && <Tooltip content="Run info and actions: who sent it, when, its input, its Trends, redo, delete…" hoverOpenDelay={300} placement="top">
+      <RunMenuButton output={output} project={project} commit={commit} type={type} pick_reference title={null}/>
+    </Tooltip>}
   </span>
 }
 
 
-export { hidden_keys, RunActionsMenu, RunMenuButton, StatusTag, PlatformTag, ConfigurationsTags, MismatchTags, OutputTags, RunBadge, RunBadges, runName, style_skeleton };
+export { hidden_keys, RunActionsMenu, RunMenuButton, StatusTag, PlatformTag, ConfigurationsTags, MismatchTags, OutputActions, OutputTags, RunBadge, RunBadges, runName, style_skeleton };

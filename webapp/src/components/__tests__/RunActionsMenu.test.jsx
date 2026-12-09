@@ -5,7 +5,7 @@
 import { screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { Button, PopoverNext } from '@blueprintjs/core';
 
-import { RunActionsMenu, OutputTags } from '../tags';
+import { RunActionsMenu, OutputActions } from '../tags';
 import { toaster } from '../../toaster';
 import { renderWithProviders } from '../../test-utils';
 
@@ -98,7 +98,7 @@ describe('RunActionsMenu', () => {
 });
 
 
-describe('OutputTags', () => {
+describe('OutputActions', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it("says where to install WebCDE when it isn't running", async () => {
@@ -108,7 +108,7 @@ describe('OutputTags', () => {
     }));
     const run = { ...output, platform: 'linux', configurations: [], output_dir_url: '/s/mnt/qaboard/run', output_type: 'run' };
     renderWithProviders(
-      <OutputTags output={run} manifests={{ new: { 'sim/cde.sh': {} } }} project="p" commit={{ id: 'abcdef12' }}/>,
+      <OutputActions output={run} manifests={{ new: { 'sim/cde.sh': {} } }} project="p" commit={{ id: 'abcdef12' }}/>,
       { siteConfig: { webcde_installer: '\\\\server\\share\\WebCDE_Setup.exe' } },
     );
     fireEvent.click(screen.getByText('WebCDE'));

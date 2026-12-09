@@ -104,11 +104,11 @@ test('preferences use the same store as the pages', async () => {
   expect(screen.getByText(/follow you in every browser/)).toBeInTheDocument();
   fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Commit list density' })).getByRole('radio', { name: 'Compact' }));
   expect(usePrefsStore.getState().commitListDensity).toBe('compact');
-  fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Run cards density' })).getByRole('radio', { name: 'Compact' }));
-  expect(usePrefsStore.getState().outputCardDensity).toBe('compact');
+  // run cards have one look: no density to choose
+  expect(screen.queryByRole('radiogroup', { name: 'Run cards density' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('radio', { name: /^Never/ }));
   expect(usePrefsStore.getState().runNameOrigin).toBe('never');
-  usePrefsStore.setState({ commitListDensity: before.commitListDensity, outputCardDensity: before.outputCardDensity, runNameOrigin: before.runNameOrigin });
+  usePrefsStore.setState({ commitListDensity: before.commitListDensity, runNameOrigin: before.runNameOrigin });
 });
 
 test('activity loads older events on demand', async () => {

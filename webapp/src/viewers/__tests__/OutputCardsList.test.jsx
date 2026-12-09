@@ -11,7 +11,6 @@ import { ComparisonContext, TogetherContext } from '../../hooks';
 import { side_color } from '../../sideColors';
 
 import { OutputCardsList } from '../OutputCardsList';
-import { usePrefsStore } from '../../stores/prefs';
 
 
 const make_output = (id, extra) => ({
@@ -91,27 +90,26 @@ describe('OutputCardsList', () => {
   it('keeps cards light until they come into view', () => {
     const { container } = render_list({ ...props, ...batches(2) });
     expect(screen.getByText('input_1')).toBeInTheDocument();
-    expect(screen.queryByLabelText('Full screen')).toBeNull();
+    expect(screen.queryByLabelText('Run actions')).toBeNull();
     act(() => mockAllIsIntersecting(true));
-    expect(screen.getAllByLabelText('Full screen')).toHaveLength(2);
+    expect(screen.getAllByLabelText('Run actions')).toHaveLength(2);
     expect(cards(container)).toHaveLength(2);
   });
 
-  it('has compact cards: one line per run, the configuration as text, the same menu as the logs', async () => {
-    usePrefsStore.setState({ outputCardDensity: 'compact' });
-    try {
-      const outputs = { 1: make_output(1, { configurations: ['base'], extra_parameters: { lr: 0.1 }, metrics: { compute_time: 125 } }) };
-      const { container } = render_list({ ...props, new_batch: { outputs, filtered: { outputs: [1] } }, ref_batch: { outputs: {} } });
-      act(() => mockAllIsIntersecting(true));
-      expect(container.querySelector('.bp6-card.output-card')).toHaveClass('compact');
-      expect(screen.getByText('lr=0.1 · base')).toBeInTheDocument();
-      expect(screen.getByTitle('Compute time')).toHaveTextContent('2min5s');
-      fireEvent.click(screen.getByLabelText('Run actions'));
-      expect(await screen.findByText('Input path')).toBeInTheDocument();
-      expect(screen.getByText('Redo')).toBeInTheDocument();
-    } finally {
-      act(() => usePrefsStore.setState({ outputCardDensity: 'comfortable' }));
-    }
+  it("gives the cards' header its actions, each named, and a line of the run's key facts", async () => {
+    const outputs = { 1: make_output(1, { configurations: ['base'], metrics: { compute_time: 125 }, data: { storage: 15_000 } }) };
+    render_list({ ...props, new_batch: { outputs, filtered: { outputs: [1] } }, ref_batch: { outputs: {} } });
+    act(() => mockAllIsIntersecting(true));
+    // the viewers have their own full screen: the card has none
+    expect(screen.queryByLabelText('Full screen')).toBeNull();
+    expect(screen.getByLabelText('Open the output directory')).toBeInTheDocument();
+    expect(screen.getByLabelText('Copy the path of the output directory')).toBeInTheDocument();
+    expect(screen.getByTitle('Compute time')).toHaveTextContent('2min5s');
+    expect(screen.getByTitle('Storage used by its output files')).toHaveTextContent('15.0 kB');
+    expect(screen.getByTitle(/^Created /)).toHaveTextContent(/ago$/);
+    fireEvent.click(screen.getByLabelText('Run actions'));
+    expect(await screen.findByText('Input path')).toBeInTheDocument();
+    expect(screen.getByText('Redo')).toBeInTheDocument();
   });
 
   it('shows the run info in the cards\' menus too, like in the logs', async () => {
