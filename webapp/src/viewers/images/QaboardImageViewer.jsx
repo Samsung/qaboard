@@ -19,7 +19,7 @@ import { usePrefsStore } from '../../stores/prefs';
 import { at_most, is_same_data, same_pixels_only } from '../../utils';
 import { doneAgainInPlace, STALE_WARNING } from '../../utils/attempts';
 import { run_image_urls } from './utils';
-import { COMPARE_SCOPES, comparedFor, compareCandidates, pickCompared } from './compareWith';
+import { COMPARE_SCOPES, comparedFor, compareCandidates, INPUT, pickCompared, runInput } from './compareWith';
 import { annotationProvider, isGroupShown, regionProviders } from './regionProviders';
 import { AnnotationGroups } from './AnnotationGroups';
 import { regionsQuery, sizeKey } from './regionSearch';
@@ -79,15 +79,22 @@ const reference_path = (path, manifest) => {
   return [path.replace(/\.png$/i, '.tiff'), path.replace(/\.png$/, '.bmp')].find(candidate => manifest?.[candidate] !== undefined) ?? null;
 };
 
-// ...or another image of the run, e.g. its ground truth, picked in the viewer's "vs" menu.
-const otherImages = ({ output_new, path, manifests, image_servers }) => {
-  if (output_new.deleted || !output_new.output_dir_url) return [];
-  return compareCandidates(path, manifests?.new, image_servers).map(({ path: other, suggested, reason }) => ({
+// ...or another image of the run, e.g. its ground truth, picked in the viewer's "vs" menu. Its input comes first.
+const otherImages = ({ output_new, path, manifests, image_servers, input }) => {
+  const own_input = input ? [{
+    id: INPUT,
+    image: runImage({ output_dir_url: input.dir_url }, input.name, null, image_servers, 'input'),
+    group: 'Suggested',
+    detail: `The run's input: ${input.name}`,
+    title: input.file,
+  }] : [];
+  if (output_new.deleted || !output_new.output_dir_url) return own_input;
+  return [...own_input, ...compareCandidates(path, manifests?.new, image_servers).map(({ path: other, suggested, reason }) => ({
     id: other,
     image: runImage(output_new, other, manifests.new, image_servers, other),
     group: suggested ? 'Suggested' : 'This run',
     detail: reason,
-  }));
+  }))];
 };
 
 // The image picked to compare with is the same for the viewers of a visualization: each run's viewer compares with its
@@ -411,7 +418,8 @@ const ImageViewerForRuns = ({
   const contact_sheet = usePrefsStore(state => state.imageContactSheet);
   const page_shown = usePageComparisonStore(state => state.shown);
   const setPageShown = usePageComparisonStore(state => state.setShown);
-  const compare_with = otherImages({ output_new, path, manifests, image_servers });
+  const input = runInput(output_new, image_servers);
+  const compare_with = otherImages({ output_new, path, manifests, image_servers, input });
   const compared_entry = useComparedStore(state => state.by_path[path]);
   const compared_page = useNewPageKey();
   const { compared, alone } = comparedFor(compared_entry, output_new.id, compared_page);
@@ -425,7 +433,10 @@ const ImageViewerForRuns = ({
   // the regions where the images differ: of the image and the other image of the run, or its reference
   const [diff_size, setDiffSize] = useDiffSize();
   const names = { new: labels?.new ?? 'new', reference: labels?.reference ?? 'reference' };
-  const region_context = other
+  // the input is in its own folder: the server compares the files of two folders
+  const region_context = other === INPUT
+    ? { output_new, output_ref: { id: INPUT, output_dir_url: input.dir_url }, path, path_ref: input.name, diff_size, boxes, names }
+    : other
     ? { output_new, output_ref: output_new, path, path_ref: other, diff_size, boxes, names }
     : { output_new, output_ref: has_reference ? output_ref : null, path, path_ref, diff_size, boxes, boxes_ref: has_reference ? boxes_ref : undefined, names };
   const region_sets = useRegionSets(region_context, signed_in, setDiffSize);

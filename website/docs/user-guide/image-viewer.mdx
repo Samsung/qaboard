@@ -290,10 +290,15 @@ differences can average out. Zoom to 100% or more to compare every pixel, hover 
 
 ## Compare with another file {/* #compare-with-another-file-of-the-run */}
 To compare an image with its ground truth, the input or another stage, instead of the reference, click
-**vs reference ▾** next to the modes (or **vs** the name you gave the reference). The menu lists the run's other
-images, the likeliest first: the same name in another folder (`gt/0001.png` for `out/0001.png`), then names that start
-alike in the same folder. Type to find one, then click it or press <kbd>Enter</kbd>. It takes the reference's place in
-every mode, with its file name on a teal label.
+**vs reference ▾** next to the modes (or **vs** the name you gave the reference). The menu lists the run's input
+first, then the run's other images, the likeliest first: the same name in another folder (`gt/0001.png` for
+`out/0001.png`), then names that start alike in the same folder. Type to find one, then click it or press
+<kbd>Enter</kbd>. It takes the reference's place in every mode, with its file name on a teal label (**input** for the
+input).
+
+The input is listed when it's an image (or a format your site's image servers open, like raw files) in a folder the
+server reads: the storage, or a [data folder](/docs/backend-admin/storage#data-folders) your admins added. Inputs in
+your project's repository aren't.
 
 <Shot id="commit/image-vs-file" />
 

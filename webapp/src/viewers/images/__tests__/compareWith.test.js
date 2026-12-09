@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 
-import { closeness, comparedFor, compareCandidates, pickCompared } from '../compareWith';
+import { closeness, comparedFor, compareCandidates, pickCompared, runInput } from '../compareWith';
+import { run_image_urls } from '../utils';
 
 const manifest = paths => Object.fromEntries(paths.map(path => [path, { st_size: 1 }]));
 
@@ -39,6 +40,33 @@ describe('the images to compare with', () => {
     expect(closeness('out/a.png', 'other/b.png').score).toBe(0);
     expect(closeness('out/frame.png', 'out/frame_gt.png').score).toBeGreaterThan(closeness('out/frame.png', 'out/frame_x.png').score);
     expect(compareCandidates('a.png', undefined)).toEqual([]);
+  });
+});
+
+describe("the run's input", () => {
+  const run = (test_input_database, test_input_path) => ({ test_input_database, test_input_path });
+
+  it('is shown from its folder, like a run\'s file', () => {
+    const input = runInput(run('/mnt/data/', 'night/IMG 0042.png'));
+    expect(input).toEqual({ file: '/mnt/data/night/IMG 0042.png', dir_url: '/s/mnt/data/night', name: 'IMG 0042.png' });
+    const urls = run_image_urls(input.dir_url, input.name);
+    expect(urls.iiif).toBe('/iiif/2/mnt%2Fdata%2Fnight%2FIMG%200042.png');
+    expect(urls.url).toBe('/s/mnt/data/night/IMG%200042.png');
+    expect(urls.file).toBe('/s/mnt/data/night/IMG 0042.png');
+  });
+
+  it("is offered when it's an image the server can read", () => {
+    // in the project's repository: the server doesn't read it
+    expect(runInput(run('tests/data', 'a.png'))).toBeNull();
+    expect(runInput(run('.', '/mnt/data/a.png'))).toBeNull();
+    // not an image: a video, a folder of frames, a text file...
+    expect(runInput(run('/mnt/data', 'clip.mp4'))).toBeNull();
+    expect(runInput(run('/mnt/data', 'sequence_12'))).toBeNull();
+    expect(runInput(run('/mnt/data', ''))).toBeNull();
+    expect(runInput(undefined)).toBeNull();
+    // formats the site's image servers open
+    expect(runInput(run('/mnt/data', 'frame.raw12'))).toBeNull();
+    expect(runInput(run('/mnt/data', 'frame.raw12'), { default: '/iiif/2/', raw12: '/iiif/cde/' })?.name).toBe('frame.raw12');
   });
 });
 

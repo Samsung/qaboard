@@ -1,6 +1,6 @@
-// The other images of a run the image viewer offers to compare an image with (src/image-viewer/compareWith.jsx), e.g.
-// the ground truth or the input next to an output. The likeliest come first: the same name in another folder
-// (gt/0001.png for out/0001.png), names that start alike in the same folder (0001_gt.png for 0001.png)...
+// The other images the image viewer offers to compare a run's image with (src/image-viewer/compareWith.jsx): the run's
+// input (runInput), then its other files, e.g. the ground truth next to an output. The likeliest come first: the same
+// name in another folder (gt/0001.png for out/0001.png), names that start alike in the same folder (0001_gt.png)...
 import { is_image } from './utils';
 
 const dirname = path => path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
@@ -47,6 +47,27 @@ export const compareCandidates = (path, manifest, image_servers) => {
     .map(({ path, reason }) => ({ path, reason, suggested: true }));
   const is_suggested = new Set(suggested.map(candidate => candidate.path));
   return [...suggested, ...paths.filter(other => !is_suggested.has(other)).map(other => ({ path: other, suggested: false }))];
+};
+
+// The run's input, offered first: the viewer shows it like a run's file, by its absolute path under /s/ and the image
+// server, which read the data folders where datasets are (website/docs/backend-admin/storage.mdx). Its id can't be a
+// file of the run: those are relative paths.
+export const INPUT = 'qaboard:input';
+
+// { file, dir_url, name } of a run's input when it's an image, else null. Like the server's input_file: inputs in the
+// project's repository (a relative database) aren't files the server reads.
+export const runInput = (output, image_servers) => {
+  const database = String(output?.test_input_database ?? ''), path = String(output?.test_input_path ?? '');
+  if (!database.startsWith('/') || !path) return null;
+  const file = `${database.replace(/\/+$/, '')}/${path.replace(/^\/+/, '')}`;
+  if (!isImageFile(file, image_servers)) return null;
+  const slash = file.lastIndexOf('/');
+  return {
+    file,
+    // like the server's dir_to_url
+    dir_url: `/s${file.slice(0, slash).split('/').map(encodeURIComponent).join('/')}`,
+    name: file.slice(slash + 1),
+  };
 };
 
 // What the viewers of a visualization compare with: { page, all: path | null, runs: { [output id]: path | null } }.
