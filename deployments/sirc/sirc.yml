@@ -117,8 +117,9 @@ services:
     - ${QABOARD_SITE_DIR:-./deployments}/sirc/backend/ldap:/etc/ldap
     - /raid:/raid
     - /stage:/stage
-    - /home:/home
-    - /home:/raid/users
+    # autofs: without `shared`, the folders it mounts after the container started read "Too many levels of symbolic links"
+    - /home:/home:shared
+    - /home:/raid/users:shared
     - /stage/algo_data:/stage/algo_data
     - /stage/qa_data:/stage/qa_data
     - /stage/algo-datasets:/stage/algo-datasets
@@ -151,10 +152,10 @@ services:
     - /home/ispq/qaboard_prod/services/nginx/ssl/publish/publish.pem:/ssl/publish.pem
     - /home/ispq/qaboard_prod/services/nginx/ssl/publish/publish.key:/ssl/publish.key
     - ${QABOARD_SITE_DIR:-./deployments}/sirc/proxy/passwd:/etc/passwd
-    - /home:/home
+    - /home:/home:shared
     - /raid:/raid
     - /stage:/stage
-    - /home:/raid/users
+    - /home:/raid/users:shared
     - /stage/algo_data:/stage/algo_data
     - /stage/algo_archive:/stage/algo_archive
     - /stage/qa_data:/stage/qa_data

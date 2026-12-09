@@ -860,6 +860,34 @@ def test_copies_check_what_the_user_can_do(export_api, dummy_app, monkeypatch):
     shutil.rmtree(base)
 
 
+def test_exports_go_on_when_the_filesystem_doesnt_say_who_can_write(export_api, tmp_path, monkeypatch):
+  """Permission calls often fail on NFS: not knowing if the user or the server can write doesn't refuse the export"""
+  import errno
+  import tempfile
+  monkeypatch.setitem(sys.modules, 'backend.exports', MagicMock())
+  monkeypatch.setattr(export_api, 'check_storage_path', lambda path: None)
+  monkeypatch.setattr(os, 'access', lambda *args, **kwargs: False)
+  def mkstemp(*args, **kwargs):
+    raise OSError(errno.EIO, os.strerror(errno.EIO))
+  monkeypatch.setattr(tempfile, 'mkstemp', mkstemp)
+  folder = tmp_path / 'export'
+  folder.mkdir()
+  check = export_api.can_copy(folder, {})
+  assert check['folder_error'] is None and "didn't say" in check['error'] and str(folder) in check['error']
+  from backend import models
+  monkeypatch.setattr(models, 'Export', MagicMock(), raising=False)
+  models.Export.query.filter.return_value.first.return_value = None
+  assert export_api.check_folder(folder) == (False, False)
+  # a refusal still refuses
+  def refused(*args, **kwargs):
+    raise OSError(errno.EACCES, os.strerror(errno.EACCES))
+  monkeypatch.setattr(tempfile, 'mkstemp', refused)
+  assert export_api.can_copy(folder, {}) == {"folder_error": f"Permission denied: '{folder}'", "unreadable": []}
+  with pytest.raises(export_api.ExportError) as e:
+    export_api.check_folder(folder)
+  assert e.value.status == 403
+
+
 def test_exports_dont_go_in_the_folders_of_uploaded_runs(export_api, tmp_path, monkeypatch):
   """Those folders are the server's: another project's run would list what an export adds there"""
   from backend import uploads

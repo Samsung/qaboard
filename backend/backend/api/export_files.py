@@ -33,8 +33,8 @@ The preview's files say which entry of `runs` they come from (`item`), and their
 
 Copies are made as the user (fs_utils.as_user), so that they own them. Before copying, preview and export check, as
 the user, that they can write in the folder (if it exists) and read a few runs' files of each side: `copy_check`
-{user, groups_known, nb_checked, folder_error, unreadable: [{side, error}]}. The export refuses a folder they can't
-write in. `groups_known`: false when QA-Board only knows the user's primary group (accounts.groups_known).
+{user, groups_known, nb_checked, folder_error, unreadable: [{side, error}], error}. The export refuses a folder they can't
+write in, not one the filesystem doesn't say (`error`): permission calls often fail on NFS (fs_utils.can_write). `groups_known`: false when QA-Board only knows the user's primary group (accounts.groups_known).
 
 Files that fail are grouped by kind of problem (backend/export_problems.py): `problems` [{step, actor, code, about,
 count, examples, message, hint}], `nb_failed`, `nb_not_attempted` (when the first files all fail, we stop), and a
@@ -83,7 +83,7 @@ from qaboard.compat import windows_to_linux_path, linux_to_windows
 from qaboard.export_names import FIELDS, ExportNameError, file_name, input_fields, parse_template, render, split_extension
 from backend import app, db_session
 
-from backend.fs_utils import as_user, mkdir_shared, unix_identity, UnknownAccountError
+from backend.fs_utils import as_user, can_write, mkdir_shared, unix_identity, UnknownAccountError
 from backend.storage import check_storage_path, check_inside, UnsafePathError
 from backend.export_problems import Problems, DownloadError, MISSING, REFUSED, what_about, user_error
 from backend import buckets
@@ -833,10 +833,15 @@ def copy_samples(plan, items, per_side=COPY_CHECKS):
 
 def can_copy(folder, samples):
   """Run as the user: can they write in the folder (if it exists), and read the runs' files"""
-  folder_error = None
-  # what the user's account can do, not the server's (the real uid): with ACLs too, e.g. on NFS
-  if folder is not None and not os.access(folder, os.W_OK | os.X_OK, effective_ids=True):
-    folder_error = f"Permission denied: '{folder}'"
+  folder_error, error = None, None
+  if folder is not None:
+    # what the user's account can do, not the server's (the real uid): with ACLs too, e.g. on NFS
+    writable, e = can_write(folder, effective_ids=True)
+    if writable is False:
+      folder_error = f"{e.strerror or 'Permission denied'}: '{folder}'"
+    elif writable is None:
+      # permission calls often fail on network filesystems: not knowing doesn't refuse the export
+      error = f"the filesystem didn't say if it can write in '{folder}' ({e.strerror or e}). The export tries anyway."
   unreadable = []
   for side, paths in samples.items():
     for path in paths:
@@ -845,7 +850,7 @@ def can_copy(folder, samples):
           file.read(1)
       except OSError as e:
         unreadable.append({"side": side, "error": user_error(e)})
-  return {"folder_error": folder_error, "unreadable": unreadable}
+  return {"folder_error": folder_error, "unreadable": unreadable, **({"error": error} if error else {})}
 
 
 def check_copies(user, folder, plan, items):
@@ -1064,8 +1069,12 @@ def check_folder(export_dir):
   if not created:
     if not export_dir.is_dir() or export_dir.is_symlink():
       raise ExportError(f"ERROR: '{export_dir}' is not a folder", 403)
-    if not os.access(export_dir, os.W_OK):
+    writable, e = can_write(export_dir)
+    if writable is False:
       raise ExportError(f"The export folder need to be writable by all users. Call 'chmod a+w {export_dir}'", 403)
+    if writable is None:
+      # permission calls often fail on network filesystems: we try, files that fail say why
+      logger.warning("Could not check if the server can write in %s: %s", export_dir, e)
   tracked = None if created else Export.query.filter(Export.path == str(export_dir), Export.deleted_at.is_(None)).first()
   # an export a scan found in a folder someone chose isn't ours: users may have other files there
   ours = created or (tracked is not None and not in_chosen_folder(tracked))

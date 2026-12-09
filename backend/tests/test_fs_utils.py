@@ -6,7 +6,7 @@ import tempfile
 
 import pytest
 
-from backend.fs_utils import rmtree, as_user, mkdir_shared, chmod_shared, owner, owner_ids, unix_identity, UnknownAccountError
+from backend.fs_utils import rmtree, as_user, can_write, mkdir_shared, chmod_shared, owner, owner_ids, unix_identity, UnknownAccountError
 
 
 @pytest.fixture
@@ -208,3 +208,25 @@ def test_deletes_from_the_command_line(tmp_path):
   (folder / 'sub' / 'file.txt').write_text('x')
   subprocess.run([sys.executable, str(Path(backend.fs_utils.__file__)), str(folder)], check=True, timeout=60)
   assert not folder.exists()
+
+
+def test_can_write_doesnt_trust_access_alone(tmp_path, monkeypatch):
+  """access() says no when the call itself fails (NFS, faccessat2 refused by seccomp): we try, and only a refusal is a no"""
+  assert can_write(tmp_path) == (True, None)
+  # access() fails, but the folder is writable: we create and remove a file
+  monkeypatch.setattr(os, 'access', lambda *args, **kwargs: False)
+  assert can_write(tmp_path, effective_ids=True) == (True, None)
+  assert list(tmp_path.iterdir()) == []
+  def failing(code):
+    def mkstemp(*args, **kwargs):
+      raise OSError(code, os.strerror(code), str(tmp_path / '.qaboard-write-check-x'))
+    return mkstemp
+  for code in [errno.EACCES, errno.EPERM, errno.EROFS]:
+    monkeypatch.setattr(tempfile, 'mkstemp', failing(code))
+    writable, error = can_write(tmp_path)
+    assert writable is False and error.errno == code
+  # the filesystem doesn't say: e.g. autofs's "Too many levels of symbolic links", I/O errors, stale NFS handles
+  for code in [errno.ELOOP, errno.EIO, errno.ESTALE]:
+    monkeypatch.setattr(tempfile, 'mkstemp', failing(code))
+    writable, error = can_write(tmp_path)
+    assert writable is None and error.errno == code

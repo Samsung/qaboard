@@ -356,6 +356,35 @@ def as_user(user, f, *args, **kwargs):
   return return_value
 
 
+# What creating a file answers when it's refused: anything else (I/O errors, stale NFS handles, autofs' "Too many
+# levels of symbolic links"...) means the filesystem didn't say
+WRITE_DENIED = (errno.EACCES, errno.EPERM, errno.EROFS)
+
+
+def can_write(folder, effective_ids=False):
+  """
+  Whether we can create files in `folder`: (True, None), (False, error) or (None, error) when the filesystem doesn't say.
+  access() only guesses, and says no whenever the call itself fails: on NFS, or where Docker's seccomp profile refuses
+  faccessat2 (what effective_ids uses, with glibc >= 2.33) with EPERM. When it says no, we try: create and remove a
+  file. `effective_ids`: e.g. in as_user, where only the effective ids are the user's.
+  """
+  try:
+    if os.access(folder, os.W_OK | os.X_OK, effective_ids=effective_ids):
+      return True, None
+  except (OSError, NotImplementedError, ValueError):
+    pass
+  try:
+    fd, probe = tempfile.mkstemp(prefix='.qaboard-write-check-', dir=str(folder))
+  except OSError as e:
+    return (False if e.errno in WRITE_DENIED else None), e
+  os.close(fd)
+  try:
+    os.unlink(probe)
+  except OSError as e:
+    logger.warning("Could not remove %s: %s", probe, e)
+  return True, None
+
+
 def mkdir_shared(path: Path, mode=0o777):
   """
   `mkdir -p` where the folders we create get `mode`, e.g. so that users' runs, under their own accounts, write in them.
