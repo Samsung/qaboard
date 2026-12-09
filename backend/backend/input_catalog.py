@@ -668,45 +668,60 @@ def list_inputs(projects: Sequence[str], filters: InputFilters, sort: str = 'las
   return {"inputs": page, **facets}
 
 
-# Facets are cached a few minutes, for the same filters on the same inputs: users come back to the page, to filters
-# they had, and everyone starts from the same unfiltered page, whose metadata facets are the slowest to count (they
-# count every key and value of every input, ~0.7 s for 20k inputs with 15 keys). `facets_version` says when they
-# change: inputs added (counted by id, not by run: a project's CI runs every few minutes on the same inputs), and
-# metadata or missing files changed (metadata_changed, a counter per project in Redis, and in this process), runs deleted or
-# restored (live_generation). Not when a new run shows an input the live filter hid: its counts are up to FACETS_TTL late.
-FACETS_TTL = 300
-METADATA_GENERATION = "qaboard:inputs:metadata-generation:{}"
+# Facets are cached for the same filters on the same inputs, as long as what they count is the same: users come back to
+# the page, to filters they had, and everyone starts from the same unfiltered page, whose metadata facets are the
+# slowest to count (every key and value of every input). `facets_version` says when they change:
+# - inputs added to the scope (counted by id, not by run: a project's CI runs every few minutes on the same inputs);
+# - metadata or missing files changed (metadata_changed: one counter for the server, in Redis, and in this process),
+#   whichever project changed them: projects share inputs;
+# - which inputs the live filter hides (their count and ids, read after ensure_hidden): runs deleted or restored, and a
+#   new run that shows an input it hid.
+# FACETS_TTL bounds what the version can't see (SQL run by hand): with a 5-minute TTL, the first visit after 5 quiet
+# minutes rebuilt the metadata store (~2 s for 2M rows), then counted. Without Redis, other processes' metadata changes
+# aren't seen: the version then changes every FACETS_TTL_ALONE.
+FACETS_TTL = 24 * 3600
+FACETS_TTL_ALONE = 300
+METADATA_GENERATION = "qaboard:inputs:metadata-generation"
+
+FACETS_VERSION_SQL = f"""
+  SELECT count(*) AS n, max(test_input_id) AS last, count(*) FILTER (WHERE {HIDDEN}) AS hidden,
+         coalesce(sum(test_input_id) FILTER (WHERE {HIDDEN}), 0) AS hidden_ids
+  FROM input_projects WHERE project_id = ANY(:projects)
+"""
 
 
 def facets_version(projects: Sequence[str]) -> tuple:
-  """What the facets of the projects' inputs depend on, besides the filters: cheap (an index scan of input_projects)"""
-  row = one_of("SELECT count(*) AS n, max(test_input_id) AS last FROM input_projects WHERE project_id = ANY(:projects)",
-               {"projects": list(projects)}) or {}
-  generations: Optional[tuple] = None
-  # without Redis, only this thread caches: for FACETS_TTL, seeing only the changes this process made. Not asked again
-  # for a while after it failed: redis-py tries to connect for seconds, and every facets request asks
+  """
+  What the facets of the projects' inputs depend on, besides the filters: cheap (the scope's rows of input_projects).
+  Its first 4 items are what the metadata store depends on (metadata_store.store_of): not the live filter.
+  """
+  import time
+  row = one_of(FACETS_VERSION_SQL, {"projects": list(projects)}) or {}
+  generation: object = ('alone', int(time.time() // FACETS_TTL_ALONE))
+  # Not asked again for a while after it failed: redis-py tries to connect for seconds, and every facets request asks
   if redis_available():
     try:
-      generations = tuple(redis_client.mget([METADATA_GENERATION.format(p) for p in projects]))
+      generation = redis_client.get(METADATA_GENERATION)
     except Exception:
       redis_failed()
-  local = tuple(local_generations.get(p, 0) for p in projects)
-  return (int(row.get('n') or 0), row.get('last'), generations, local, live_generation())
+  return (int(row.get('n') or 0), row.get('last'), generation, local_generation[0],
+          (int(row.get('hidden') or 0), int(row.get('hidden_ids') or 0)))
 
 
 # metadata_changed in this process: without Redis, its own changes still reach its cached facets
-local_generations: Dict[str, int] = {}
+local_generation = [0]
 
 
 def metadata_changed(project_id: str):
   """
-  The metadata of inputs of the project changed: their cached facets are stale. After the change is committed, else
-  a request in between would cache what was there before. Best effort: without Redis, they're stale for FACETS_TTL.
+  The metadata of inputs of the project changed: cached facets are stale, those of every project (they share inputs).
+  After the change is committed, else a request in between would cache what was there before. Best effort: without
+  Redis, other processes see it within FACETS_TTL_ALONE.
   """
-  local_generations[project_id] = local_generations.get(project_id, 0) + 1
+  local_generation[0] += 1
   if redis_available():
     try:
-      redis_client.incr(METADATA_GENERATION.format(project_id))
+      redis_client.incr(METADATA_GENERATION)
     except Exception:
       redis_failed()
 

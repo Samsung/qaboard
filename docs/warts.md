@@ -362,11 +362,12 @@ Design: `docs/design/inputs-and-collections.md`.
 - `?database=` still filters (older links), but the web app no longer offers it, nor shows databases: only full
   paths and their folders. Remove the parameter and the `databases` facet once no link uses them. [S, API]
 - The metadata facets are counted from `input_metadata` (rows kept by triggers, `backend/metadata_sync.py`) in a store
-  per scope and process (`backend/metadata_store.py`, ~6 MB for 20k inputs with 15 keys, 2M rows at most per process,
-  shared through Redis; `QABOARD_METADATA_STORE=0` counts in SQL; a failure to build or count falls back to SQL). Each version of a scope's inputs and metadata, and every 5 minutes, one request builds it again
-  (~0.45 s for 20k inputs on PostgreSQL 12): a project whose CI adds inputs every few minutes pays it often; an update
-  of the arrays instead of a rebuild would fix it. Scopes above 1M rows (~65k inputs with 15 keys) are counted in SQL
-  from the same rows: ~0.15-0.5 s for 20k inputs. [M, perf]
+  per scope and process (`backend/metadata_store.py`, 36 MB for 2M rows, shared through Redis; `QABOARD_METADATA_STORE=0`
+  counts in SQL; a failure to build or count falls back to SQL). Each version of a scope's inputs and metadata, one
+  request builds it again (~2 s for 2M rows, ~350 MB at its peak) while the others wait: a project whose CI adds inputs
+  every few minutes pays it often. An update of the arrays instead of a rebuild, or a rebuild in the background that
+  serves the previous store meanwhile, would fix it. Scopes above `QABOARD_METADATA_STORE_MAX_ROWS` (5M) are counted
+  in SQL from the same rows: ~1.35 s for 2M rows. [M, perf]
 - `metadata_values` and `metadata_keys` are never pruned: values no input has anymore stay (a float per input per run
   that writes metadata: ~50 bytes each). Delete those without rows when it matters. Keys longer than 1000 bytes and
   values longer than 200 characters aren't kept (the facets never listed such values; filters still compare

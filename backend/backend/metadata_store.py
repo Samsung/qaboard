@@ -6,8 +6,9 @@ in input_metadata, then grouping their rows (~20 µs per input on PostgreSQL 12,
 Per scope (projects), a `Store` keeps the scope's rows of input_metadata as arrays (an input, its value, its JSON type,
 by key), and what the facets need of each value: its key, its text, its number, its order among the key's values in the
 database's collation (ties between values counted as often are broken in that order, like ORDER BY value). It is built
-from SQL on a miss (~0.1-0.2 s for 20k inputs with 15 keys), and kept while `version` is the same: the scope's inputs
-(count, latest id) and its metadata generations (input_catalog.facets_version), at most FACETS_TTL.
+from SQL on a miss (~0.1-0.2 s for 20k inputs with 15 keys, ~2 s for 2M rows, ~350 MB at its peak), and kept while
+`version` is the same: the scope's inputs (count, latest id) and the metadata generation (input_catalog.facets_version),
+at most FACETS_TTL. One process builds it at a time (a lock in Redis): the others wait for its copy in Redis.
 
 SQL still decides which inputs match: facets_of asks for the ids of the matches and, per input, which metadata filters
 it passes (`bits`), in the query that counts the folders. Here we count the inputs that pass every filter (the
@@ -17,7 +18,8 @@ Answers are those of metadata_values_sql: the tests run both (backend/tests/test
 - log histograms compute ln() with Python's libm, PostgreSQL with its own (musl in the alpine images): a value exactly
   on a bin's edge may fall in the next bin (never seen on the tests' and the benchmark's data);
 - facets of keys whose values are searched (`metadata_values`) are counted in SQL only.
-Scopes with more than MAX_ROWS rows are counted in SQL (memory: ~10 bytes per row, plus ~150 per distinct value).
+Scopes with more than MAX_ROWS rows are counted in SQL (~7 times slower: 1.35 s for 2M rows, against 0.2 s). A store takes
+~10 bytes per row, plus ~150 per distinct value: 36 MB for 2M rows with 214k distinct values, in each process.
 """
 import logging
 import math
@@ -35,10 +37,10 @@ import numpy as np
 logger = logging.getLogger(__name__)
 
 
-# rows of input_metadata (inputs x keys) above which a scope is counted in SQL
-MAX_ROWS = 1_000_000
+# rows of input_metadata (inputs x keys) above which a scope is counted in SQL (QABOARD_METADATA_STORE_MAX_ROWS)
+MAX_ROWS = int(os.environ.get('QABOARD_METADATA_STORE_MAX_ROWS', 5_000_000))
 # rows kept by a process, all scopes together (~20 bytes per row, plus ~150 per distinct value): the oldest go first
-MAX_ROWS_KEPT = 2_000_000
+MAX_ROWS_KEPT = 2 * MAX_ROWS
 # QABOARD_METADATA_STORE=0: always count in SQL
 ENABLED = os.environ.get('QABOARD_METADATA_STORE', '1') not in ('0', 'false', 'no')
 # stores are shared by the server's processes through Redis
@@ -249,11 +251,16 @@ _stores: Dict[tuple, Tuple[tuple, float, Optional[Store]]] = {}
 # one build at a time per scope (other threads wait for it), any number of scopes at once
 _locks: Dict[tuple, threading.Lock] = {}
 _locks_lock = threading.Lock()
+# The latest store of a scope in Redis, and its version: one per scope, replaced (a store of 2M rows is ~26 MB)
 REDIS_KEY = "qaboard:inputs:metadata-store:{}"
+VERSION_SUFFIX = ":version"
+# held by the process that builds a scope's store: the others wait for its copy, BUILD_WAIT_S at most
+LOCK_SUFFIX = ":building"
+BUILD_WAIT_S = 30
 
 
 def store_of(projects: Sequence[str], version: tuple) -> Optional[Store]:
-  """The scope's store, built again when `version` changed or after FACETS_TTL. None: count in SQL"""
+  """The scope's store, built again when `version` changed, or after FACETS_TTL. None: count in SQL"""
   from .input_catalog import FACETS_TTL
   from .hybrid_cache import redis_client, redis_available, redis_failed
   if not ENABLED:
@@ -268,22 +275,28 @@ def store_of(projects: Sequence[str], version: tuple) -> Optional[Store]:
     kept = _stores.get(scope)
     if kept and kept[0] == version and time.monotonic() - kept[1] < FACETS_TTL:
       return kept[2]
-    key = REDIS_KEY.format(pickle.dumps((scope, version)).hex())
-    found = False
-    if SHARED and redis_available():
-      try:
-        shared = redis_client.get(key)
-        if shared is not None:
-          store, found = pickle.loads(shared), True
-      except Exception:
-        redis_failed()
+    key = REDIS_KEY.format(pickle.dumps(scope).hex())
+    shared = SHARED and redis_available()
+    found, store = shared_store(key, version) if shared else (False, None)
     if not found:
-      store = build_safely(projects)
-      if SHARED and redis_available():
+      # None: this process builds it without the lock (Redis failed)
+      building = take_build_lock(key) if shared else None
+      if building is False:
+        # another process builds it: its copy, when it's there
+        found, store = wait_for_store(key, version)
+      if not found:
         try:
-          redis_client.set(key, pickle.dumps(store, protocol=pickle.HIGHEST_PROTOCOL), ex=FACETS_TTL)
-        except Exception:
-          redis_failed()
+          store = build_safely(projects)
+          if shared:
+            try:
+              redis_client.pipeline(transaction=True) \
+                .set(key, pickle.dumps(store, protocol=pickle.HIGHEST_PROTOCOL), ex=FACETS_TTL) \
+                .set(key + VERSION_SUFFIX, pickle.dumps(version), ex=FACETS_TTL).execute()
+            except Exception:
+              redis_failed()
+        finally:
+          if building:
+            release_build_lock(key)
     with _locks_lock:
       _stores.pop(scope, None)
       _stores[scope] = (version, time.monotonic(), store)
@@ -293,6 +306,54 @@ def store_of(projects: Sequence[str], version: tuple) -> Optional[Store]:
         _stores.pop(oldest)
         _locks.pop(oldest, None)
     return store
+
+
+def shared_store(key: str, version: tuple) -> Tuple[bool, Optional[Store]]:
+  """(found, store): the store of this version another process built, from Redis"""
+  from .hybrid_cache import redis_client, redis_failed
+  try:
+    shared, shared_version = redis_client.mget([key, key + VERSION_SUFFIX])
+    if shared is not None and shared_version is not None and pickle.loads(shared_version) == version:
+      return True, pickle.loads(shared)
+  except Exception:
+    redis_failed()
+  return False, None
+
+
+def take_build_lock(key: str) -> Optional[bool]:
+  """Whether this process builds the store (None: Redis failed, build it)"""
+  from .hybrid_cache import redis_client, redis_failed
+  try:
+    return bool(redis_client.set(key + LOCK_SUFFIX, os.getpid(), nx=True, ex=BUILD_WAIT_S * 2))
+  except Exception:
+    redis_failed()
+    return None
+
+
+def release_build_lock(key: str):
+  from .hybrid_cache import redis_client, redis_failed
+  try:
+    redis_client.delete(key + LOCK_SUFFIX)
+  except Exception:
+    redis_failed()
+
+
+def wait_for_store(key: str, version: tuple) -> Tuple[bool, Optional[Store]]:
+  """The store the process that holds the lock builds, BUILD_WAIT_S at most (then (False, None): build it here)"""
+  from .hybrid_cache import redis_client
+  deadline = time.monotonic() + BUILD_WAIT_S
+  while time.monotonic() < deadline:
+    time.sleep(0.1)
+    found, store = shared_store(key, version)
+    if found:
+      return found, store
+    try:
+      if not redis_client.exists(key + LOCK_SUFFIX):
+        # it's done (another version: it read the scope before a change, or after), it failed or gave up: build it here
+        return shared_store(key, version)
+    except Exception:
+      return False, None
+  return False, None
 
 
 def build_safely(projects: Sequence[str]) -> Optional[Store]:

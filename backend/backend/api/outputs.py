@@ -1152,7 +1152,7 @@ def save_output(data):
       return refused
   db_session.commit()
   if input_metadata_changed or input_file_back:
-    # the Inputs page's cached facets (input_catalog.facets_version). Other projects with the input: FACETS_TTL late.
+    # the Inputs page's cached facets (input_catalog.facets_version), those of every project: they share inputs
     input_metadata_changed_in(ci_commit.project_id)
   if not output.is_pending:
     # maybe the batch's last run: users may want to know
