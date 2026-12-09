@@ -94,7 +94,7 @@ def log_config(command: str | None) -> None:
 @click.option('--dryrun', is_flag=True, help="Only show what would be done.")
 # results are always shared (config.default_share): --share is accepted, for scripts that still give it
 @click.option('--share', 'share_flag', is_flag=True, hidden=True)
-@click.option('--database', type=PathType(), help="Where the inputs are. Default: inputs.database in qaboard.yaml.")
+@click.option('--database', type=PathType(), help="The folder your inputs live in: input paths are relative to it. Default: inputs.database in qaboard.yaml.")
 @click.option('--type', 'input_type', default=default_input_type, shell_complete=complete_input_types, help="The type of the inputs (inputs.types in qaboard.yaml).")
 @click.option('--offline', is_flag=True, help="Never contact QA-Board: results stay in output/.")
 # Not read from $QA_VERBOSE by Click (auto_envvar_prefix): older scripts set it to anything; qa reads it itself

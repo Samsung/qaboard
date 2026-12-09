@@ -9,6 +9,12 @@ Inputs are what your code runs on: an image, a video, a recording, a load profil
 as paths, relative to a folder you set in *qaboard.yaml*: the **database**. This page sets it up, so that
 `qa run --input` and `qa batch` find your inputs.
 
+:::note[The database is a folder]
+`database` is the root folder of your inputs, not a database in the SQL sense: a folder of files, in your repository
+or on a shared disk. Every input path starts from it, and QA-Board names an input by that path. The results QA-Board
+stores are elsewhere. How inputs fit with the rest: [Key concepts](/docs/get-started/concepts).
+:::
+
 ## Set where your inputs are {/* #the-database */}
 The camera ISP example keeps its inputs in the project, in its `inputs/` folder:
 

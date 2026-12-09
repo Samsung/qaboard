@@ -1,0 +1,234 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1070" width="1000" height="1070" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif">
+  <title>How QA-Board's pieces fit together</title>
+  <desc>Five rows, from a project down to one run. 1, Project: a git repository with qaboard.yaml at its root. Its key database, here "inputs", is the folder your inputs live in: an input is a path in it, like photos/facade.png. Test lists, in qa/batches.yaml, name inputs and configurations, like the ci test list. 2, Commits: versions of your code on branches, here main and isp/bilateral-denoise; we look at one commit of the branch. 3, Batches: that commit's runs, grouped by label: default, which CI runs with the ci test list; ines-halo, a teammate's runs from her computer; tune-denoise, a tuning experiment. 4, Tests and runs: in the default batch, inputs are rows and configurations columns. A test is an input with a configuration, like photos/facade.png with low-light; a run is that test run on this commit, on one platform, here linux. 5, New and reference: the run's output files, metrics and log are shown next to the reference's run of the same test, from the latest commit of the reference branch, main, or from a milestone like isp-4.1.</desc>
+  <style>
+    .qbd-panel { fill: var(--qb-dg-panel, #f4f6f9); stroke: var(--qb-dg-line, #d0d5dd); }
+    .qbd-card { fill: var(--qb-dg-card, #ffffff); stroke: var(--qb-dg-line, #d0d5dd); }
+    .qbd-t { fill: var(--qb-dg-text, #1c1e21); font-size: 14px; }
+    .qbd-m { fill: var(--qb-dg-muted, #5c6470); font-size: 13px; font-weight: 400; }
+    .qbd-ph { fill: var(--qb-dg-muted, #5c6470); font-size: 13px; font-weight: 700; }
+    .qbd-term { fill: var(--qb-dg-text, #1c1e21); font-size: 19px; font-weight: 700; }
+    .qbd-num { fill: var(--qb-dg-muted, #5c6470); font-size: 13px; font-weight: 700; }
+    .qbd-c { fill: var(--qb-dg-text, #1c1e21); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; font-weight: 400; }
+    .qbd-cm { fill: var(--qb-dg-muted, #5c6470); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+    .qbd-b { font-weight: 700; }
+    .qbd-line { fill: none; stroke: var(--qb-dg-strong, #8a929e); stroke-width: 1.5; }
+    .qbd-head { fill: var(--qb-dg-strong, #8a929e); }
+    .qbd-dot { fill: var(--qb-dg-card, #ffffff); stroke: var(--qb-dg-strong, #8a929e); stroke-width: 2; }
+    .qbd-hl { fill: var(--qb-dg-highlight, #fff1b8); }
+    .qbd-new { fill: none; stroke: var(--qb-dg-new, #1f6feb); stroke-width: 2.5; }
+    .qbd-newfill { fill: var(--qb-dg-new-bg, #e3eefe); stroke: var(--qb-dg-new, #1f6feb); stroke-width: 2; }
+    .qbd-newtext { fill: var(--qb-dg-new, #1f6feb); font-size: 13px; font-weight: 700; }
+    .qbd-ref { fill: none; stroke: var(--qb-dg-ref, #c2410c); stroke-width: 2.5; }
+    .qbd-reffill { fill: var(--qb-dg-ref-bg, #fdeadf); stroke: var(--qb-dg-ref, #c2410c); stroke-width: 2; }
+    .qbd-reftext { fill: var(--qb-dg-ref, #c2410c); font-size: 13px; font-weight: 700; }
+    .qbd-pill { fill: var(--qb-dg-ci-bg, #dcf3e3); stroke: var(--qb-dg-ci, #1a7f37); }
+    .qbd-pilltext { fill: var(--qb-dg-ci, #1a7f37); font-size: 11px; font-weight: 700; }
+    .qbd-good { fill: var(--qb-dg-ci, #1a7f37); font-weight: 700; }
+    .qbd-thumb { fill: var(--qb-dg-thumb, #c9d3df); }
+    .qbd-thumb2 { fill: var(--qb-dg-thumb2, #8d9cb0); }
+  </style>
+
+  <!-- 1. Project ============================================================ -->
+  <text class="qbd-num" x="20" y="35">1</text>
+  <text class="qbd-term" x="38" y="36">Project</text>
+  <text class="qbd-m" x="20" y="62">A git repository, with</text>
+  <text class="qbd-m" x="20" y="80"><tspan class="qbd-c">qaboard.yaml</tspan> at its root.</text>
+  <text class="qbd-m" x="20" y="112">Inputs are what your code</text>
+  <text class="qbd-m" x="20" y="130">runs on: paths in the folder</text>
+  <text class="qbd-m" x="20" y="148">that <tspan class="qbd-c">database</tspan> names.</text>
+  <text class="qbd-m" x="20" y="180">Test lists name the tests</text>
+  <text class="qbd-m" x="20" y="198">to run.</text>
+
+  <rect class="qbd-panel" x="240" y="10" width="750" height="240" rx="10"/>
+  <!-- qaboard.yaml -->
+  <rect class="qbd-card" x="255" y="25" width="235" height="210" rx="6"/>
+  <text class="qbd-c qbd-b" x="267" y="47">qaboard.yaml</text>
+  <text class="qbd-c" x="267" y="74">project:</text>
+  <text class="qbd-c" x="282" y="93">name: kitefin/camera-isp</text>
+  <text class="qbd-c" x="282" y="112">reference_branch: main</text>
+  <text class="qbd-c" x="267" y="131">inputs:</text>
+  <rect class="qbd-hl" x="262" y="136" width="228" height="20" rx="3"/>
+  <text class="qbd-c" x="282" y="150">database: inputs</text>
+  <text class="qbd-c" x="282" y="169">batches: qa/batches.yaml</text>
+  <text class="qbd-cm" x="267" y="188">outputs:</text>
+  <text class="qbd-cm" x="282" y="207">...</text>
+  <path class="qbd-line" d="M 412 146 L 503 146"/>
+  <path class="qbd-head" d="M 511 146 L 501 141 L 501 151 Z"/>
+  <!-- inputs/ folder -->
+  <rect class="qbd-card" x="512" y="25" width="208" height="210" rx="6"/>
+  <text class="qbd-c qbd-b" x="524" y="47">inputs/</text>
+  <text class="qbd-m" x="524" y="66">the folder your inputs live in</text>
+  <text class="qbd-cm" x="524" y="93">charts/</text>
+  <text class="qbd-c" x="539" y="112">slanted-edge.png</text>
+  <text class="qbd-cm" x="524" y="131">photos/</text>
+  <rect class="qbd-hl" x="512" y="136" width="208" height="20"/>
+  <text class="qbd-c" x="539" y="150">facade.png</text>
+  <text class="qbd-c" x="539" y="169">night-street.png</text>
+  <text class="qbd-cm" x="539" y="188">...</text>
+  <text class="qbd-m" x="524" y="210">An input: a path in it, like</text>
+  <text class="qbd-c" x="524" y="227">photos/facade.png</text>
+  <!-- test lists -->
+  <rect class="qbd-card" x="740" y="25" width="235" height="210" rx="6"/>
+  <text class="qbd-c qbd-b" x="752" y="47">qa/batches.yaml</text>
+  <text class="qbd-m" x="752" y="66">Test lists</text>
+  <text class="qbd-c qbd-b" x="752" y="93">ci:</text>
+  <text class="qbd-c" x="767" y="112">inputs:</text>
+  <text class="qbd-c" x="767" y="131">- charts/*.png</text>
+  <text class="qbd-c" x="767" y="150">- photos/facade.png</text>
+  <text class="qbd-c" x="767" y="169">configs: [base, low-light]</text>
+  <text class="qbd-c qbd-b" x="752" y="194">sweep-denoise:</text>
+  <text class="qbd-cm" x="767" y="213">...</text>
+  <path class="qbd-line" d="M 762 146 L 729 146"/>
+  <path class="qbd-head" d="M 722 146 L 732 141 L 732 151 Z"/>
+
+  <!-- 2. Commits ============================================================ -->
+  <text class="qbd-num" x="20" y="300">2</text>
+  <text class="qbd-term" x="38" y="301">Commits</text>
+  <text class="qbd-m" x="20" y="327">Versions of your code, on</text>
+  <text class="qbd-m" x="20" y="345">branches. QA-Board shows</text>
+  <text class="qbd-m" x="20" y="363">results commit by commit.</text>
+
+  <rect class="qbd-panel" x="240" y="275" width="750" height="130" rx="10"/>
+  <text class="qbd-c qbd-b" x="258" y="370">main</text>
+  <text class="qbd-m" x="258" y="394">the reference branch</text>
+  <path class="qbd-line" d="M 305 365 L 955 365"/>
+  <path class="qbd-line" d="M 440 365 C 470 365 470 317 500 317 L 640 317 C 670 317 670 365 700 365"/>
+  <text class="qbd-c" x="500" y="301">isp/bilateral-denoise</text>
+  <circle class="qbd-dot" cx="320" cy="365" r="7"/>
+  <circle class="qbd-dot" cx="380" cy="365" r="7"/>
+  <circle class="qbd-dot" cx="440" cy="365" r="7"/>
+  <circle class="qbd-dot" cx="620" cy="317" r="7"/>
+  <circle class="qbd-dot" cx="700" cy="365" r="7"/>
+  <circle class="qbd-dot" cx="800" cy="365" r="7"/>
+  <circle class="qbd-dot" cx="880" cy="365" r="7"/>
+  <circle class="qbd-newfill" cx="540" cy="317" r="9"/>
+  <text class="qbd-newtext" x="540" y="346" text-anchor="middle">this commit</text>
+  <circle class="qbd-reffill" cx="940" cy="365" r="9"/>
+  <text class="qbd-reftext" x="958" y="394" text-anchor="end">latest of main</text>
+
+  <!-- 3. Batches ============================================================ -->
+  <text class="qbd-num" x="20" y="455">3</text>
+  <text class="qbd-term" x="38" y="456">Batches</text>
+  <text class="qbd-m" x="20" y="482">A commit's runs with the</text>
+  <text class="qbd-m" x="20" y="500">same label. CI's is <tspan class="qbd-c qbd-b">default</tspan>;</text>
+  <text class="qbd-m" x="20" y="518">tuning experiments and</text>
+  <text class="qbd-m" x="20" y="536">teammates' runs get their</text>
+  <text class="qbd-m" x="20" y="554">own.</text>
+
+  <rect class="qbd-panel" x="240" y="430" width="750" height="175" rx="10"/>
+  <text class="qbd-ph" x="255" y="452">The batches of this commit</text>
+  <rect class="qbd-card" x="255" y="465" width="235" height="96" rx="6"/>
+  <rect class="qbd-new" x="255" y="465" width="235" height="96" rx="6"/>
+  <text class="qbd-c qbd-b" x="269" y="492">default</text>
+  <rect class="qbd-pill" x="332" y="479" width="26" height="17" rx="8.5"/>
+  <text class="qbd-pilltext" x="345" y="491.5" text-anchor="middle">CI</text>
+  <text class="qbd-m" x="269" y="518">Run by CI on every commit,</text>
+  <text class="qbd-m" x="269" y="536">with the <tspan class="qbd-c">ci</tspan> test list:</text>
+  <text class="qbd-c" x="269" y="552">qa batch ci</text>
+
+  <rect class="qbd-card" x="505" y="465" width="230" height="96" rx="6"/>
+  <text class="qbd-c qbd-b" x="519" y="492">ines-halo</text>
+  <text class="qbd-m" x="519" y="518">Ines's runs, from her</text>
+  <text class="qbd-m" x="519" y="536">computer, with the</text>
+  <text class="qbd-m" x="519" y="552"><tspan class="qbd-c">sweep-denoise</tspan> test list</text>
+
+  <rect class="qbd-card" x="750" y="465" width="225" height="96" rx="6"/>
+  <text class="qbd-c qbd-b" x="764" y="492">tune-denoise</text>
+  <text class="qbd-m" x="764" y="518">A tuning experiment,</text>
+  <text class="qbd-m" x="764" y="536">started from the web app,</text>
+  <text class="qbd-m" x="764" y="552">trying parameter values</text>
+
+  <text class="qbd-m" x="255" y="587">A test list names the tests to run; a label names the batch their runs go to.</text>
+
+  <!-- 4. Tests and runs ===================================================== -->
+  <text class="qbd-num" x="20" y="655">4</text>
+  <text class="qbd-term" x="38" y="656">Tests and runs</text>
+  <text class="qbd-m" x="20" y="682">A test is an input with a</text>
+  <text class="qbd-m" x="20" y="700">configuration.</text>
+  <text class="qbd-m" x="20" y="732">A run is one test, run on one</text>
+  <text class="qbd-m" x="20" y="750">commit, on one platform. It</text>
+  <text class="qbd-m" x="20" y="768">writes output files, returns</text>
+  <text class="qbd-m" x="20" y="786">metrics, and has a log.</text>
+
+  <rect class="qbd-panel" x="240" y="630" width="750" height="200" rx="10"/>
+  <text class="qbd-ph" x="255" y="652">The runs of its default batch</text>
+  <rect class="qbd-hl" x="622" y="662" width="126" height="158" rx="4"/>
+  <rect class="qbd-hl" x="252" y="728" width="496" height="42" rx="4"/>
+  <text class="qbd-m" x="480" y="678" text-anchor="end">configuration →</text>
+  <text class="qbd-c qbd-b" x="555" y="678" text-anchor="middle">base</text>
+  <text class="qbd-c qbd-b" x="685" y="678" text-anchor="middle">low-light</text>
+  <text class="qbd-c" x="480" y="710" text-anchor="end">charts/slanted-edge.png</text>
+  <text class="qbd-c" x="480" y="755" text-anchor="end">photos/facade.png</text>
+  <text class="qbd-c" x="480" y="800" text-anchor="end">photos/night-street.png</text>
+  <!-- one run per input and configuration -->
+  <rect class="qbd-card" x="500" y="688" width="110" height="34" rx="4"/>
+  <rect class="qbd-thumb" x="508" y="695" width="28" height="20" rx="2"/><path class="qbd-thumb2" d="M 508 715 L 517 704 L 524 710 L 529 706 L 536 715 Z"/>
+  <text class="qbd-m" x="544" y="710">run</text>
+  <rect class="qbd-card" x="630" y="688" width="110" height="34" rx="4"/>
+  <rect class="qbd-thumb" x="638" y="695" width="28" height="20" rx="2"/><path class="qbd-thumb2" d="M 638 715 L 647 704 L 654 710 L 659 706 L 666 715 Z"/>
+  <text class="qbd-m" x="674" y="710">run</text>
+  <rect class="qbd-card" x="500" y="733" width="110" height="34" rx="4"/>
+  <rect class="qbd-thumb" x="508" y="740" width="28" height="20" rx="2"/><path class="qbd-thumb2" d="M 508 760 L 517 749 L 524 755 L 529 751 L 536 760 Z"/>
+  <text class="qbd-m" x="544" y="755">run</text>
+  <rect class="qbd-card" x="500" y="778" width="110" height="34" rx="4"/>
+  <rect class="qbd-thumb" x="508" y="785" width="28" height="20" rx="2"/><path class="qbd-thumb2" d="M 508 805 L 517 794 L 524 800 L 529 796 L 536 805 Z"/>
+  <text class="qbd-m" x="544" y="800">run</text>
+  <rect class="qbd-card" x="630" y="778" width="110" height="34" rx="4"/>
+  <rect class="qbd-thumb" x="638" y="785" width="28" height="20" rx="2"/><path class="qbd-thumb2" d="M 638 805 L 647 794 L 654 800 L 659 796 L 666 805 Z"/>
+  <text class="qbd-m" x="674" y="800">run</text>
+  <rect class="qbd-newfill" x="630" y="733" width="110" height="34" rx="4"/>
+  <rect class="qbd-thumb" x="638" y="740" width="28" height="20" rx="2"/><path class="qbd-thumb2" d="M 638 760 L 647 749 L 654 755 L 659 751 L 666 760 Z"/>
+  <text class="qbd-newtext" x="674" y="755">a run</text>
+  <!-- legend of the highlights -->
+  <rect class="qbd-hl" x="768" y="677" width="14" height="14" rx="2"/>
+  <text class="qbd-t qbd-b" x="790" y="689">A test</text>
+  <text class="qbd-c" x="790" y="708">photos/facade.png</text>
+  <text class="qbd-c" x="790" y="726">+ low-light</text>
+  <rect class="qbd-newfill" x="768" y="749" width="14" height="14" rx="2"/>
+  <text class="qbd-t qbd-b" x="790" y="761">A run of it</text>
+  <text class="qbd-m" x="790" y="780">on this commit,</text>
+  <text class="qbd-m" x="790" y="798">platform <tspan class="qbd-c">linux</tspan></text>
+
+  <!-- 5. New and reference ================================================== -->
+  <text class="qbd-num" x="20" y="880">5</text>
+  <text class="qbd-term" x="38" y="881">New and reference</text>
+  <text class="qbd-m" x="20" y="907">Each run is shown next to the</text>
+  <text class="qbd-m" x="20" y="925">reference's run of the same</text>
+  <text class="qbd-m" x="20" y="943">test: by default, from the</text>
+  <text class="qbd-m" x="20" y="961">latest commit of the reference</text>
+  <text class="qbd-m" x="20" y="979">branch. A milestone is results</text>
+  <text class="qbd-m" x="20" y="997">saved to use as a reference.</text>
+
+  <rect class="qbd-panel" x="240" y="855" width="750" height="200" rx="10"/>
+  <text class="qbd-ph" x="255" y="877">That run, next to its reference run</text>
+  <!-- the new run -->
+  <rect class="qbd-card" x="255" y="890" width="350" height="150" rx="6"/>
+  <rect class="qbd-new" x="255" y="890" width="350" height="150" rx="6"/>
+  <text class="qbd-newtext" x="269" y="912">new</text>
+  <text class="qbd-c" x="304" y="912">photos/facade.png · low-light</text>
+  <text class="qbd-m" x="269" y="931">this commit, batch <tspan class="qbd-c">default</tspan></text>
+  <rect class="qbd-thumb" x="269" y="944" width="110" height="80" rx="3"/>
+  <path class="qbd-thumb2" d="M 269 1024 L 298 980 L 321 1004 L 340 985 L 379 1024 Z"/>
+  <text class="qbd-t qbd-b" x="393" y="958">Output files</text>
+  <text class="qbd-m" x="393" y="975">out.png, plots, reports</text>
+  <text class="qbd-t qbd-b" x="393" y="1000">Metrics <tspan class="qbd-m">PSNR </tspan><tspan class="qbd-m qbd-good">▲ better</tspan></text>
+  <text class="qbd-t qbd-b" x="393" y="1024">Log <tspan class="qbd-m">what the run printed</tspan></text>
+  <!-- same test -->
+  <text class="qbd-m" x="647" y="955" text-anchor="middle">same test</text>
+  <path class="qbd-line" d="M 617 966 L 677 966"/>
+  <path class="qbd-head" d="M 610 966 L 620 961 L 620 971 Z"/>
+  <path class="qbd-head" d="M 684 966 L 674 961 L 674 971 Z"/>
+  <!-- the reference run -->
+  <rect class="qbd-card" x="690" y="890" width="285" height="150" rx="6"/>
+  <rect class="qbd-ref" x="690" y="890" width="285" height="150" rx="6"/>
+  <text class="qbd-reftext" x="704" y="912">reference</text>
+  <text class="qbd-c" x="704" y="931">photos/facade.png · low-light</text>
+  <rect class="qbd-thumb" x="704" y="944" width="90" height="64" rx="3"/>
+  <path class="qbd-thumb2" d="M 704 1008 L 728 973 L 746 992 L 761 977 L 794 1008 Z"/>
+  <text class="qbd-m" x="806" y="958">from the latest</text>
+  <text class="qbd-m" x="806" y="976">commit of <tspan class="qbd-c">main</tspan>,</text>
+  <text class="qbd-m" x="806" y="994">or a milestone</text>
+  <text class="qbd-m" x="806" y="1012">like <tspan class="qbd-c">isp-4.1</tspan></text>
+  <text class="qbd-m" x="704" y="1029">Its files, metrics and log</text>
+</svg>

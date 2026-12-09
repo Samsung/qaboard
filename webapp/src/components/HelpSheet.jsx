@@ -153,13 +153,16 @@ const HelpSheet = ({ isOpen, onClose }) => {
         <div>
           <h3>Words</h3>
           <dl>
-            <dt>Run</dt><dd>Your code from one commit, on one input, with one configuration and platform. It has output files, metrics and a log.</dd>
-            <dt>Batch</dt><dd>Runs of the same commit, with a label. <strong>CI</strong> is the batch your CI runs; tuning experiments get their own. <Doc page="batches-running-on-multiple-inputs">Batches</Doc></dd>
-            <dt>New, reference</dt><dd>Results are always compared: each run with the reference's run of the same input. <Doc page="references-and-milestones">References</Doc></dd>
-            <dt>Milestone</dt><dd>A commit and batch you keep as a reference: a release, a benchmark.</dd>
+            <dt>Test</dt><dd>An input with a configuration, like <code>facade.png</code> at <code>low-light</code>.</dd>
+            <dt>Run</dt><dd>One test, run on one commit and platform. It has output files, metrics and a log.</dd>
+            <dt>Batch</dt><dd>A commit's runs with the same label. <strong>default</strong> is the one your CI runs; tuning experiments and your own runs get their own.</dd>
+            <dt>Test list</dt><dd>Tests listed under a name, like <code>ci</code>: what a batch runs. <Doc page="batches-running-on-multiple-inputs">Test lists</Doc></dd>
+            <dt>New, reference</dt><dd>Each run is compared with the reference's run of the same test. <Doc page="user-guide/comparing-results">References</Doc></dd>
+            <dt>Milestone</dt><dd>A commit's batch kept as a reference: a release, a benchmark.</dd>
             <dt>Target</dt><dd>A metric's goal, declared by your code or metrics file: tables and the Summary color runs that meet it. <Doc page="computing-quantitative-metrics">Metrics</Doc></dd>
             <dt>Artifacts</dt><dd>The build your CI saved for a commit, so you can run it again from the web app. <Doc page="storage/artifacts">Artifacts</Doc></dd>
           </dl>
+          <p style={{ marginTop: 8 }}><Doc page="get-started/concepts">How they fit together, in one picture</Doc></p>
           <h3>Filtering runs</h3>
           <p>
             <code>night indoor</code> both words, <code>-night</code> excludes, <code>2X5|GW1</code> regular expression,{" "}

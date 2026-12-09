@@ -127,7 +127,7 @@
       "description": "The configurations your code runs with, merged in order: names, paths or mappings of parameters (your code decides what they mean). Docs: https://samsung.github.io/qaboard/docs/specifying-configurations"
     },
     "database": {
-      "description": "Where the inputs are. Use a mapping when the path differs between Linux and Windows. `{project}` and `{subproject}` are replaced, and environment variables expanded.",
+      "description": "The folder your inputs live in, not a database in the SQL sense: input paths are relative to it. Use a mapping when the path differs between Linux and Windows. `{project}` and `{subproject}` are replaced, and environment variables expanded.",
       "anyOf": [
         {"type": "string"},
         {

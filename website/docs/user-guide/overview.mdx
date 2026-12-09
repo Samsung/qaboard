@@ -39,12 +39,13 @@ send your own project's results, or to change what the web app shows for it, see
 | **Branch** | A line of commits, like `main` or `isp/bilateral-denoise`. The project's reference branch, often `main`, is the code everyone uses. |
 | **Run** | The code of one commit, on one input (an image, a video, a recording...), with one configuration, like `low-light`. A run has output files, metrics and a log. |
 | **Test** | An input with its configuration, like `photos/facade.png` at `low-light`: what a run runs. The web app compares and charts results test by test. |
-| **Batch** | The runs of a commit that belong together. The one CI runs is shown as **CI**; tuning experiments and your own runs get their own batches. |
+| **Batch** | A commit's runs with the same label. The one CI runs is **default**; tuning experiments and your own runs get their own batches. |
+| **Test list** | Tests listed under a name, like `ci`: what a batch runs. The **Test lists** view shows them. |
 | **Metric** | A number each run reports: PSNR, mAP, p99 latency... Changes are green when they're better, red when they're worse. |
 | **New and reference** | What you look at, and what it's compared with. By default, the reference is the latest results of the project's reference branch. You can stack several references and switch between them. |
 | **Milestone** | Results saved to compare with later: a release, a benchmark, your best tuning. Yours, or shared with the project. |
 
-The other words, and how the `qa` command line and the server work together: [Key concepts](/docs/get-started/concepts).
+How these fit together, in one picture, and the other words: [Key concepts](/docs/get-started/concepts).
 
 ## The commit page {/* #the-commit-page */}
 You spend most of your time on a commit's page: its results, next to the reference's.

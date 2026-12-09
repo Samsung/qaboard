@@ -109,3 +109,36 @@ html[data-theme='dark'] .DocSearch {
     var(--ifm-color-emphasis-100) 100%
   );
 }
+
+/* Diagrams: SVG files in static/img/, imported in MDX, so they are inlined and their text stays text. Their <style>
+   reads these variables, with the light colors as fallbacks: opened on their own, they are light. */
+.qb-diagram {
+  margin: 0 0 var(--ifm-spacing-vertical);
+}
+.qb-diagram svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.qb-diagram figcaption {
+  margin-top: 0.5rem;
+  font-size: 0.9rem;
+  color: var(--ifm-color-emphasis-700);
+}
+html[data-theme='dark'] .qb-diagram {
+  --qb-dg-panel: #24272d;
+  --qb-dg-card: #1b1b1d;
+  --qb-dg-line: #3e444e;
+  --qb-dg-text: #e3e5e8;
+  --qb-dg-muted: #a8b0bb;
+  --qb-dg-strong: #7d8693;
+  --qb-dg-highlight: #4d4117;
+  --qb-dg-new: #79b0ff;
+  --qb-dg-new-bg: #1a3353;
+  --qb-dg-ref: #ffa06b;
+  --qb-dg-ref-bg: #4a2818;
+  --qb-dg-ci: #62d184;
+  --qb-dg-ci-bg: #173a22;
+  --qb-dg-thumb: #3a4452;
+  --qb-dg-thumb2: #5d6b7e;
+}
