@@ -21,7 +21,7 @@ export const neutral_cell = strength => ({
   style: { '--heat': interpolateBlues(0.06 + 0.44 * strength), '--heat-strength': strength.toFixed(2) },
 });
 
-// The Metrics Table's cells, for metrics with a target and a known direction: by how far a value is from the target,
+// The Metrics table's cells, for metrics with a target and a known direction: by how far a value is from the target,
 // relative to it. Yellow at the target, greener the more it beats it, redder the more it misses it, as dark as it gets
 // at 80% from it. Pass/fail targets (target_passfail): green or red.
 export const target_quality = (metric, value) => {
@@ -31,13 +31,13 @@ export const target_quality = (metric, value) => {
   return metric.smaller_is_better ? 0.5 + delta_relative / 2 : 0.5 - delta_relative / 2;
 };
 
-// The Metrics Diff's cells: how much a run improved vs its reference run. Changes of a few % are common: yellow for
+// The Metrics diff's cells: how much a run improved vs its reference run. Changes of a few % are common: yellow for
 // none, then greener (better) or redder (worse), as dark as it gets from about ±10%
 export const improvement_quality = (delta_relative, smaller_is_better) => {
   const improvement = smaller_is_better ? -delta_relative : delta_relative;
   return 0.5 + 0.5 * Math.tanh(improvement / 0.1);
 };
 
-// The Metrics Diff's cells, for metrics that don't say which way is better: how much the metric changed, from 0 to 1,
+// The Metrics diff's cells, for metrics that don't say which way is better: how much the metric changed, from 0 to 1,
 // like the colors of improvements
 export const change_strength = delta_relative => Math.min(Math.abs(Math.tanh(delta_relative / 0.1)), 1);

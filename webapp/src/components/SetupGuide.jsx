@@ -39,8 +39,8 @@ export const NoMetricsGuide = ({ runs, has_visualizations, has_compute_time }) =
       </Collapse>
       <div className={Classes.TEXT_MUTED} style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: 4 }}>
         Meanwhile:
-        {has_visualizations && <Button variant="minimal" size="small" icon="media" text="Visualizations" onClick={() => updateSelected({ selected_views: 'output-list' })}/>}
-        <Button variant="minimal" size="small" icon="folder-open" text="Output files" onClick={() => updateSelected({ selected_views: 'bit-accuracy' })}/>
+        {has_visualizations && <Button variant="minimal" size="small" icon="media" text="Visualizations" onClick={() => updateSelected({ selected_views: 'visualizations' })}/>}
+        <Button variant="minimal" size="small" icon="folder-open" text="Output files" onClick={() => updateSelected({ selected_views: 'output-files' })}/>
         <Button variant="minimal" size="small" icon="console" text="Logs" onClick={() => updateSelected({ selected_views: 'logs' })}/>
       </div>
     </div>}

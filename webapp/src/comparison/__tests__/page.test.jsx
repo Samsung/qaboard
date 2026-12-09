@@ -1,4 +1,4 @@
-// The header, the run cards and the Metrics Table read who is shown, the anchor and each reference's runs from the
+// The header, the run cards and the Metrics table read who is shown, the anchor and each reference's runs from the
 // same place (useComparison().sides): they agree, whatever users check.
 // Run with: cd webapp && npm test -- comparison/__tests__/page
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -28,7 +28,7 @@ const commit = id => ({
   batches: { default: { id: 1, label: 'default', data: {}, valid_outputs: commits[id].length, outputs: Object.fromEntries(commits[id].map(r => [r.id, r])) } },
 });
 
-// like the commit page: a card per run when several results are shown, and the Metrics Table
+// like the commit page: a card per run when several results are shown, and the Metrics table
 const Body = () => {
   const { new_batch, ref_batch, sides } = useComparison();
   return <>

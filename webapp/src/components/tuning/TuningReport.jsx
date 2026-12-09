@@ -1,4 +1,4 @@
-// The Tuning Analysis view of a batch whose runs differ by their parameters, without `qa optimize`: a grid, a sampling,
+// The Tuning analysis view of a batch whose runs differ by their parameters, without `qa optimize`: a grid, a sampling,
 // values tried by hand. Which parameter set is the best, how sure we are, and what to do next: the same page as for an
 // automated tuning (OptimizationReport.jsx), written for people who aren't optimization experts.
 // The logic is in analysis.js.
@@ -81,7 +81,7 @@ const insight_content = (insight, { metric_name, value, onOpenLogs, onRunBest, o
     return {
       icon: 'warning-sign', title: 'Each test ran with a single parameter set',
       text: <>The parameters differ from test to test, so a difference in {metric_name} can come from the test as much as from
-        the parameters. To compare parameters, run the same tests with each set: <strong>Run Tests / Tuning</strong> does it.</>,
+        the parameters. To compare parameters, run the same tests with each set: <strong>Run tests / tuning</strong> does it.</>,
     };
   if (kind === 'partial')
     return {
@@ -177,7 +177,7 @@ const ParameterEffect = ({ parameter, comparison, y_title, scale, suffix, import
       marker: { symbol: 'star', size: 15, color: primary, line: { color: dark ? Colors.DARK_GRAY3 : Colors.WHITE, width: 1.5 } },
       hovertemplate: `Best: ${parameter.name} %{text}<br>${y_title} %{y:.4g}<extra></extra>`,
     });
-  // long values by what tells them apart, as everywhere in Tuning Analysis; in full in the hover
+  // long values by what tells them apart, as everywhere in Tuning analysis; in full in the hover
   const ticks = categorical ? [...new Set(points.map(p => p.x))] : [];
   const labels = categorical ? distinct_labels(parameter) : null;
   const ticktext = ticks.map(x => labels.get(x) ?? x);
@@ -251,7 +251,7 @@ const TradeOffs = ({ comparison, parameters, metrics, info_of, goal_of, second, 
 
 // The Visualizations, one card per test with sliders for the parameters (ParameterCards.jsx), at these values, on this test
 const see_outputs = (test_name, params) => updateSelected({
-  selected_views: 'output-list', by_parameters: '1', parameters: JSON.stringify(params), test: test_name,
+  selected_views: 'visualizations', by_parameters: '1', parameters: JSON.stringify(params), test: test_name,
 });
 
 // Each test's metric for the best parameter sets: where the best on average loses
@@ -344,9 +344,9 @@ const SetsTable = ({ analysis, comparison, metrics, info_of, value_of, selection
             <td style={{ whiteSpace: 'nowrap' }}>
               <ButtonGroup variant="minimal" size="small">
                 {set_filter(s) && <Tooltip content="See these runs: their outputs, next to the reference's" hoverOpenDelay={300}>
-                  <Button icon="media" text="Outputs" onClick={() => updateSelected({ filter_batch_new: set_filter(s), selected_views: 'output-list' })}/>
+                  <Button icon="media" text="Outputs" onClick={() => updateSelected({ filter_batch_new: set_filter(s), selected_views: 'visualizations' })}/>
                 </Tooltip>}
-                <Tooltip content="Opens Run Tests / Tuning with these parameters, to run them on any batch of tests" hoverOpenDelay={300}>
+                <Tooltip content="Opens Run tests / tuning with these parameters, to run them on any batch of tests" hoverOpenDelay={300}>
                   <Button icon="play" text="Run…" onClick={() => onRun(s)}/>
                 </Tooltip>
               </ButtonGroup>
@@ -454,7 +454,7 @@ const TuningReport = ({ batch, outputs, project, commit_id, available_metrics, s
       </Tooltip>}
       {best && <ButtonGroup>
         <CopyMenu params={best_params}/>
-        <Tooltip content="Opens Run Tests / Tuning with these parameters, to run them on any batch of tests" hoverOpenDelay={300}>
+        <Tooltip content="Opens Run tests / tuning with these parameters, to run them on any batch of tests" hoverOpenDelay={300}>
           <Button intent={Intent.PRIMARY} icon="play" text="Run the best parameters…" onClick={() => runSet(best)} data-testid="run-best"/>
         </Tooltip>
       </ButtonGroup>}

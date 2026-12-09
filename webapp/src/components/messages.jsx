@@ -234,7 +234,7 @@ const BatchStatusMessages = ({ project, commit, batch, ref_batch, filter, local_
       {some_pending && !is_logged && <LoginHint text="Sign in to stop runs"/>}
     </Callout>
   )
-  // A failed evaluation of an automated tuning isn't one of the batch's runs: Tuning Analysis explains it
+  // A failed evaluation of an automated tuning isn't one of the batch's runs: Tuning analysis explains it
   const failed_runs = outputs.filter(o => o.is_failed && o.output_type !== 'optim_iteration')
   let failed_message = <FailedRunsCallout runs={failed_runs} filter={filter} onShowLogs={show_logs}/>
 

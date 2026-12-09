@@ -1,5 +1,5 @@
 /**
- * The numbers of the Summary and Metrics Diff views, on the fixture shared with the backend's tests:
+ * The numbers of the Summary and Metrics diff views, on the fixture shared with the backend's tests:
  * GET /api/v1/commit/<sha>/compare (used by `qa gate`) must give the same, see backend/tests/test_compare.py.
  * Run with: cd webapp && npm test -- compare
  */
@@ -67,7 +67,7 @@ describe('the Summary', () => {
 });
 
 
-describe('the Metrics Diff', () => {
+describe('the Metrics diff', () => {
   it('matches each run with the reference run of the fixture', () => {
     const { new_batch } = load();
     const rows = new_batch.filtered.outputs

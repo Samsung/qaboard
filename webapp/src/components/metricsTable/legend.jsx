@@ -27,7 +27,7 @@ const LegendLine = ({ items }) => {
   </Legend>;
 };
 
-// The Metrics Table: metrics with a target are colored by how far values are from it (target_quality), the others
+// The Metrics table: metrics with a target are colored by how far values are from it (target_quality), the others
 // in blue by how they rank among the new runs' (rankers)
 // with_refs: whether the table has columns for the reference's runs, that say "=" for the same value as new's
 export const KpiLegend = ({ metrics, rankers, with_refs, label_new }) => {
@@ -43,7 +43,7 @@ export const KpiLegend = ({ metrics, rankers, with_refs, label_new }) => {
   ]}/>;
 };
 
-// The Metrics Diff: changes vs the reference run, greener when better, redder when worse (improvement_quality),
+// The Metrics diff: changes vs the reference run, greener when better, redder when worse (improvement_quality),
 // in blue when we don't know which way is better (change_strength)
 export const DiffLegend = ({ metrics, label_ref }) => {
   const known = metrics.some(m => !is_direction_unknown(m));
@@ -55,7 +55,7 @@ export const DiffLegend = ({ metrics, label_ref }) => {
   ]}/>;
 };
 
-// The Metrics Table with a column per result (metric_cells in src/comparison/sides.js)
+// The Metrics table with a column per result (metric_cells in src/comparison/sides.js)
 export const SidesLegend = ({ anchor_label }) => <LegendLine items={[
   ['best', null, <><strong>Bold</strong>: each run's best value</>],
   ['delta', null, <>Under values, their change vs {anchor_label}: <span className="better">green</span> is better, <span className="worse">red</span> worse (beyond 1%)</>],

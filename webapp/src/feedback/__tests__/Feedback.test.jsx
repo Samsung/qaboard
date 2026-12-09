@@ -47,12 +47,12 @@ test('the button opens the form, which sends the message with the page it is abo
   const message = screen.getByTestId('feedback-message');
   expect(message).toHaveFocus();
   expect(screen.getByTestId('feedback-send')).toBeDisabled();
-  fireEvent.change(message, { target: { value: '  The Metrics Diff is empty with a milestone  ' } });
+  fireEvent.change(message, { target: { value: '  The Metrics diff is empty with a milestone  ' } });
   fireEvent.click(screen.getByTestId('feedback-send'));
   expect(await screen.findByText('Thank you!')).toBeInTheDocument();
   expect(screen.getByText(/they may email you about it/)).toBeInTheDocument();
   const [body] = sent();
-  expect(body).toMatchObject({ kind: 'problem', message: 'The Metrics Diff is empty with a milestone', contact: true, project: 'isp/denoiser' });
+  expect(body).toMatchObject({ kind: 'problem', message: 'The Metrics diff is empty with a milestone', contact: true, project: 'isp/denoiser' });
   // no secrets from the link
   expect(body.page).toBe('/isp/denoiser/commit/abc123?filter=night&token=[Filtered]');
   expect(body.context.viewport).toMatch(/^\d+×\d+/);

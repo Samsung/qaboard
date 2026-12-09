@@ -1,4 +1,4 @@
-// Run Tests / Tuning's Search automatically: a guided form over the YAML that `qa optimize` reads, for people who aren't optimization
+// Run tests / tuning's Search automatically: a guided form over the YAML that `qa optimize` reads, for people who aren't optimization
 // experts. Each step says what it's for and recommends values. The YAML stays one click away, and is the source of truth:
 // the form edits it in place (see optimize_config.js).
 import { useId, useMemo, useState } from "react";
@@ -286,7 +286,7 @@ export const OptimizeSetup = ({ value, onChange, metrics, tests = 0, commit, exp
             <Code>postprocess()</Code> return it, like <Code>{'{"sharpness": 0.4}'}</Code>.{' '}
             <a href={`${docs_root}docs/computing-quantitative-metrics`} target="_blank" rel="noopener noreferrer">Computing metrics</a>
             <div className={Classes.TEXT_MUTED} style={{ marginTop: 4 }}>
-              Can't change the code now? Use <strong>Choose the values</strong>, then score the runs with a script: <strong>Tuning Analysis</strong> gives you one to start from.
+              Can't change the code now? Use <strong>Choose the values</strong>, then score the runs with a script: <strong>Tuning analysis</strong> gives you one to start from.
             </div>
           </Callout>}
           {objective_names.map(metric => {
@@ -414,7 +414,7 @@ export const OptimizeSetup = ({ value, onChange, metrics, tests = 0, commit, exp
           <div><div className="title">Continues {continuing.batch.label}</div><div className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>after its {plural(continuing.done, 'evaluation')}</div></div>
         </div>}
         <p className={Classes.TEXT_MUTED} style={{ fontSize: 12, marginBottom: 0 }}>
-          Results show in <strong>Tuning Analysis</strong> as they arrive. If the search stops, start it again with the same label: it resumes.
+          Results show in <strong>Tuning analysis</strong> as they arrive. If the search stops, start it again with the same label: it resumes.
         </p>
         {support_url && <p style={{ fontSize: 12, marginTop: 6, marginBottom: 0 }}>Questions, ideas? Send <a href={support_url}>feedback</a>.</p>}
       </Card>

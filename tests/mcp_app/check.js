@@ -35,7 +35,7 @@ const RUN2 = 'runcqqqqqqqqqqqq';
   assert.ok((await events()).some(e => e.type === 'initialized'), 'the app initializes with the host');
   assert.ok((await events()).some(e => e.type === 'size'), 'the app tells the host its size');
   assert.match(await looking(), /the comparison of "group\/repo" "a1b2c3d40000" \(label "default"\)/);
-  await frame.click('text=Open the Metrics Diff');
+  await frame.click('text=Open the Metrics diff');
   await frame.click('text=Ask about the worst regression');
   await frame.click('td.qa-name >> text=night/02');
   await frame.waitForSelector('.qa-output .qiv canvas', { timeout: 30000 });

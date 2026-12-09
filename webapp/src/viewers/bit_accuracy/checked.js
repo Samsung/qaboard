@@ -10,7 +10,7 @@ export const IGNORED_FILES = ['manifest.inputs.json', 'run.json', 'log.txt', 'lo
 // Files QA-Board writes in the run's folder that have their own page, Logs: the run's log, its runner's (LSF, Dask,
 // Kubernetes, why it was pending), those of its earlier attempts (LOG, RUNNER_LOGS, ATTEMPT_LOG in qaboard/attempts.py),
 // and what it used of its machine (qaboard/system_metrics.py, and the file that replaces it while it's written).
-// The Output Files view doesn't list them.
+// The Output files view doesn't list them.
 const QABOARD_FILES = [
   /^log(\.attempt[1-9][0-9]*)?(\.(lsf|dask|k8s|pending))?\.txt$/,
   /^latest_attempt\.txt$/,

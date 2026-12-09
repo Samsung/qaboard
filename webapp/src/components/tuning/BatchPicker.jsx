@@ -1,6 +1,6 @@
-// Run Tests / Tuning: which tests to run. One field holds the batches to run: typing finds them among those people
+// Run tests / tuning: which tests to run. One field holds the batches to run: typing finds them among those people
 // can run on the commit. What they hold (their tests, where they are defined) stays a line, opened on demand, and
-// QA-Board's batch files (Available Tests) are edited without leaving the form.
+// QA-Board's batch files (Test lists) are edited without leaving the form.
 import { lazy, Suspense, useId, useMemo, useRef, useState } from "react";
 import styled from "styled-components";
 import { useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";

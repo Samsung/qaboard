@@ -33,7 +33,7 @@ The pictures come from a demo SDK's tests, at the moment the team's coding agent
 tests that failed.
 
 ### Nothing failing, and nothing fixed
-The Metrics Diff above says the missions suite has 12 tests instead of 24, and skips 2. The coverage didn't move: the
+The Metrics diff above says the missions suite has 12 tests instead of 24, and skips 2. The coverage didn't move: the
 remaining tests still run the same lines, they no longer check the battery reserve. The test viewer says which tests
 are gone: click a chip to see those tests, a test to see why it failed in the reference, and press <kbd>n</kbd> to go
 from one failure to the next.
@@ -125,8 +125,8 @@ logs and videos. For unit tests, it isn't:
 
 - **Each run is a process.** In the example, a run takes about 2 s, most of it starting Python, pytest and
   coverage.py. Its 609 tests in two modes as 1,218 runs would take 40 minutes of CPU instead of 20 s.
-- **A run per test makes the commit page a list of pass/fail cards**, and the Metrics Diff a table of 0s and 1s.
-  Per suite, the Metrics Diff says "missions: 12 tests instead of 24", and the test viewer says which.
+- **A run per test makes the commit page a list of pass/fail cards**, and the Metrics diff a table of 0s and 1s.
+  Per suite, the Metrics diff says "missions: 12 tests instead of 24", and the test viewer says which.
 - **The database copes either way.** A run is one row of the `outputs` table, with a few hundred bytes of metrics:
   the example's 10 runs per commit make 10,000 rows for 1,000 commits. Garbage collection deletes the runs' files
   after a while, keeps their metrics, and keeps everything on the reference branch and milestones (see

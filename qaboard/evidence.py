@@ -397,7 +397,7 @@ def compare(api: Api, selection: Selection, metrics: Optional[Sequence[str]] = N
     lines.append(f"- {message}")
   if selection.filter:
     lines.append(f"- The URL's filter ({code(selection.filter)}) isn't applied: these numbers are the whole batch's.")
-  lines.append(f"Metrics Diff for people: {links['metrics_diff']}")
+  lines.append(f"Metrics diff for people: {links['metrics_diff']}")
   if rows:
     lines.append('')
     lines.append('| metric | better when | reference | new | change of the medians | median change per test | tests better/worse/same | tests moved |')
@@ -638,7 +638,7 @@ def padded(region: Dict[str, Any], size: Optional[Tuple[int, int]], minimum: int
 
 
 def find_reference_run(api: Api, run: Dict[str, Any], reference: Optional[str]) -> Optional[int]:
-  """The reference's run for this run, paired like the web app's Metrics Diff (and like `compare`)"""
+  """The reference's run for this run, paired like the web app's Metrics diff (and like `compare`)"""
   if not (run.get('project') and run.get('commit_id')):
     return None
   try:

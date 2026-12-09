@@ -70,8 +70,16 @@ describe('reading the selection from the URL', () => {
     expect(select('/group/repo').branch).toBe(null);
   });
 
-  test('views are normalized', () => {
-    expect(select('/p/commit/a?selected_views=output_list').selected_views).toEqual(['output-list']);
+  test('views are normalized: older ids and underscores read as the views\' ids', () => {
+    expect(select('/p/commit/a?selected_views=output_list').selected_views).toEqual(['visualizations']);
+    expect(select('/p/commit/a?selected_views=bit_accuracy').selected_views).toEqual(['output-files']);
+    expect(select('/p/commit/a?selected_views=table-kpi&selected_views=table-compare').selected_views).toEqual(['metrics-table', 'metrics-diff']);
+    expect(select('/p/commit/a?selected_views=groups').selected_views).toEqual(['test-lists']);
+    expect(select('/p/commit/a?selected_views=optimization').selected_views).toEqual(['tuning-analysis']);
+    expect(select('/p/commit/a?selected_views=parameters').selected_views).toEqual(['artifacts']);
+    expect(select('/p/commit/a?selected_views=local_changes').selected_views).toEqual(['local-changes']);
+    expect(select('/p/commit/a?selected_views=tuning').selected_views).toEqual(['tuning']);
+    expect(select('/p/commit/a').selected_views).toBeUndefined();
   });
 
   test('routes', () => {

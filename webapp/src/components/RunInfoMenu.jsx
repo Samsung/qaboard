@@ -101,8 +101,8 @@ export const RunInfoMenuItems = ({ project, commit, output, type, history: with_
   return <>
     {with_history && !!output.test_input_path && !!commit?.branch && <RunHistoryMenuItem project={project} commit={commit} output={output} type={type} />}
     {!!output.data?.batch && <>
-      <MenuDivider key={"Batch"} title="Batch" />
-      <MenuItem key="batch" text={output.data.batch} icon="group-objects" onClick={on_copy(output.data.batch)} />
+      <MenuDivider key={"Test list"} title="Test list" />
+      <MenuItem key="batch" text={output.data.batch} icon="group-objects" htmlTitle={`The list of tests that ran it: qa batch ${output.data.batch}`} onClick={on_copy(output.data.batch)} />
     </>}
     {!!output.test_input_database && <>
       <MenuDivider key={"Database"} title="Database" />
@@ -120,7 +120,7 @@ export const RunInfoMenuItems = ({ project, commit, output, type, history: with_
         <pre>{JSON.stringify(output.test_input_metadata, null, 2)}</pre>
       </MenuItem>
     </>}
-    <MenuDivider key={"Output-Info"} title="Run Info" />
+    <MenuDivider key={"Output-Info"} title="Run info" />
     <SubmittedByMenuItem key="user" data={output.data} />
     {!!runtime && <MenuItem key="compute-time" text={runtime} label="compute time" icon="stopwatch" />}
     {!!output.created_date && <MenuItem

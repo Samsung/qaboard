@@ -96,7 +96,7 @@ Pieces in different directories that must agree; each side's `CLAUDE.md` points 
   different versions meet there, so the app shows answers it doesn't know as text. Its check in an MCP host
   (`tests/mcp_app/`, CI's `webapp` job) runs the tools on `tests/fake_qaboard.py`, which answers like the backend
   and the image server (tokens for images: `backend/backend/tokens.py`, `services/nginx/cors`).
-- **Links that open Run Tests / Tuning filled in** (`?selected_views=tuning&prefill=<JSON>`): built by
+- **Links that open Run tests / tuning filled in** (`?selected_views=tuning&prefill=<JSON>`): built by
   `prepare_tuning` in `qaboard/evidence_work.py`, read by `webapp/src/components/tuning/prefill_link.js`.
 
 ## Design docs, known warts, TODO

@@ -102,7 +102,7 @@ notes: write in them what makes it worth comparing with. See [Milestones](/docs/
 ## Name what you compare {/* #naming-what-you-compare */}
 Click a row's name to rename it, for example `ISP v2` and `ISP v1` (or press <kbd>F2</kbd> on the row). The whole
 page then uses these names: the labels of images and videos, the legends of plots, the headers of text diffs and HTML
-outputs, the flame graphs' choices, the **Summary**, and the columns of the **Metrics Table** and **Metrics Diff**
+outputs, the flame graphs' choices, the **Summary**, and the columns of the **Metrics table** and **Metrics diff**
 (`ISP v2 − ISP v1`). The names are saved in the link, so people you share it with see them too. Erase a name to go
 back to the one QA-Board gives.
 
@@ -123,7 +123,7 @@ viewers and the metrics [show them all together](#show-references-together), com
 
 :::info How to read the header
 - **One row per result**: new first, then each reference, in its color, with why it's there.
-- **Checkbox**: checked rows are shown everywhere (images, run cards, Metrics Table). Unchecked rows are **hidden**,
+- **Checkbox**: checked rows are shown everywhere (images, run cards, Metrics table). Unchecked rows are **hidden**,
   not removed.
 - **⚓ anchor**: the highlighted row. Every other result is compared to it: image differences and metric changes.
   Click a row's ⚓ to choose it, or press <kbd>r</kbd> for the next reference.
@@ -187,7 +187,7 @@ As soon as you compare with two references or more, the page shows new and all o
 - **the image viewer** shows the new image and every reference, each in its tile, zoomed together: see
   [Several references at once](/docs/user-guide/image-viewer#several-references-at-once);
 - **each run** says how the results compare on one line, and in [matrices](#comparison-details) when you ask;
-- **the Metrics Table** has [a column per result](/docs/user-guide/metrics#metrics-table-several).
+- **the Metrics table** has [a column per result](/docs/user-guide/metrics#metrics-table-several).
 
 Everywhere, the images and the metrics' changes are relative to the **anchor**: the highlighted row, tagged
 **⚓ anchor**, tinted and marked ⚓ in the run cards and the table. Changes read "this result vs the anchor": with
@@ -197,7 +197,7 @@ Everywhere, the images and the metrics' changes are relative to the **anchor**: 
   reference at first, so the page reads "new vs that reference", as with one reference. <kbd>r</kbd> and
   <kbd>Shift</kbd> <kbd>r</kbd> move it to the next and previous reference. Make new the anchor to see how each
   reference differs from it: <kbd>r</kbd> then only changes the reference the two-result views compare new with.
-- **Leave a reference out**: uncheck its checkbox. It leaves the image viewers, the matrices and the Metrics Table,
+- **Leave a reference out**: uncheck its checkbox. It leaves the image viewers, the matrices and the Metrics table,
   and keeps its row, dimmed and tagged **hidden**. New is always shown, and so is the anchor: its checkbox stays
   checked. With new as the anchor, unchecking the reference compared (the one <kbd>r</kbd> picks) hands its place
   to the next reference shown; the last one shown stays. With one reference
@@ -236,7 +236,7 @@ What every run of the page shares is said once, in the View options' **Configura
 <summary>Limits</summary>
 
 - The views that compare two results (the wipe, text and file diffs, plots, flame graphs, the blind test, the
-  Summary and the Metrics Diff) compare new with one reference: the anchor, or with new as the anchor the
+  Summary and the Metrics diff) compare new with one reference: the anchor, or with new as the anchor the
   reference <kbd>r</kbd> picks. The metrics' tabs name them: **Diff (new − develop)**.
 - You pick another reference run for the reference compared only: the others use the page's rules.
 - The page lists the new results' runs: a reference's run that no new run matches doesn't appear.

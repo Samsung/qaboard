@@ -937,7 +937,7 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
 
 - Found by an agent integrating a new project from the docs only (November 2026):
   - Metrics without a noise level: sub-millisecond timings of unchanged code are colored as 20-40% regressions in the
-    Metrics Diff. Benchmarks have "within the reported spread"; a per-metric tolerance (`Metric(..., tolerance=)`,
+    Metrics diff. Benchmarks have "within the reported spread"; a per-metric tolerance (`Metric(..., tolerance=)`,
     metrics.yaml) would cover the rest, in the gate too. [M, API]
 - Several references together (the image viewer's default once two references are stacked, "One at a time | Together"
   after the reference tabs, November 2026): only the image viewer shows them; every other viewer (videos, plots, text,

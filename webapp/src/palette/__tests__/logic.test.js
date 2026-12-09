@@ -77,7 +77,7 @@ describe('rank_batches', () => {
   const batches = [batch(1, 'sweep', 'kitefin/k3', 'feature'), batch(2, '@alice| denoise', 'hdr/tonemap', 'master'), { ...batch(3, 'default', 'kitefin/k5', 'master'), origin: 'ci' }];
 
   it('keeps the latest first without a query', () => {
-    expect(titles(rank_batches(batches, ''))).toEqual(['sweep', 'denoise', 'CI batch']);
+    expect(titles(rank_batches(batches, ''))).toEqual(['sweep', 'denoise', 'default']);
   });
 
   it('matches their name or project', () => {

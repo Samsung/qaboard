@@ -1,5 +1,5 @@
 /**
- * Run Tests / Tuning's field of batches to run: finding them, what they hold, editing them from the form.
+ * Run tests / tuning's field of batches to run: finding them, what they hold, editing them from the form.
  * Run with: cd webapp && npm test -- BatchPicker
  */
 import { screen, fireEvent, waitFor, within } from '@testing-library/react';

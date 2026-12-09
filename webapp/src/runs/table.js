@@ -177,7 +177,7 @@ export const commit_page_url = (project, run, compare) => {
       filter_ref: `id:${compare.id}`,
       ref_project: undefined,
     } : {}),
-    selected_views: 'output-list',
+    selected_views: 'visualizations',
   };
   Object.keys(query).forEach(key => query[key] === undefined && delete query[key]);
   return `/${path_segment(project)}/commit/${path_segment(run.commit?.id ?? '')}?${stringify_query(query)}`;

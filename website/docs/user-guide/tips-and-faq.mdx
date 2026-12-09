@@ -23,7 +23,7 @@ commit list to the pixel that changed. The [overview](/docs/user-guide/overview)
 
 ### Was my commit better or worse?
 Open the commit page: the **Summary** compares the median of each metric with the reference's, in green when it got
-better and in red when it got worse. Then the **Metrics Diff** shows each test's change. See
+better and in red when it got worse. Then the **Metrics diff** shows each test's change. See
 [Reading metrics](/docs/user-guide/metrics).
 
 ### What is my commit compared with?
@@ -54,7 +54,7 @@ view. A run that only passed on a later attempt may be flaky. See [run cards](/d
 
 ### What does the quality gate's comment on my pull request say? {/* #gate-comment */}
 Your project's CI checks each commit's metrics against the reference with `qa gate`, and posts the result on the
-pull request: which rules pass or fail, with a link to the **Metrics Diff**. *Undecidable* means the results to
+pull request: which rules pass or fail, with a link to the **Metrics diff**. *Undecidable* means the results to
 compare aren't all there yet. See [The gate on pull requests](/docs/quality-gate-pull-requests#what-the-comment-says),
 and the [rules your project's owners set](/docs/user-guide/project-gate).
 
@@ -149,9 +149,9 @@ Every viewer and tool has more:
 
 | Key | Where | What it does |
 |---|---|---|
-| <kbd>Ctrl</kbd> / <kbd>Shift</kbd> + click | Output Files, Artifacts & Configs | Select several files to diff. |
+| <kbd>Ctrl</kbd> / <kbd>Shift</kbd> + click | Output files, Artifacts & configs | Select several files to diff. |
 | <kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>F</kbd> | Logs | Search the log. <kbd>Enter</kbd> and <kbd>Shift</kbd> + <kbd>Enter</kbd> go to the next or previous match, <kbd>Esc</kbd> clears the search. |
-| <kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>S</kbd> | Available Tests | Save the batches file. |
+| <kbd>Ctrl</kbd> / <kbd>⌘</kbd> + <kbd>S</kbd> | Test lists | Save the batches file. |
 | ↑ ↓ <kbd>Enter</kbd> | Batch selector, search suggestions | Pick an item without the mouse. |
 | <kbd>F2</kbd>, <kbd>Delete</kbd>, <kbd>Alt</kbd> + <kbd>↑</kbd> <kbd>↓</kbd> | A reference's row, when something in it has the focus | Rename it, remove it (with an undo), move it up or down. |
 

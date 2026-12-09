@@ -1,5 +1,5 @@
-// The one way to fill Run Tests / Tuning from elsewhere: a previous batch (Start from a previous batch), a run's
-// parameters (Run these parameters on more tests), the best parameters of a tuning (Tuning Analysis).
+// The one way to fill Run tests / tuning from elsewhere: a previous batch (Start from a previous batch), a run's
+// parameters (Run these parameters on more tests), the best parameters of a tuning (Tuning analysis).
 // It takes plain data and returns what to put in the form's stored state (stores/prefs.js, `tuning[project]`).
 import { model_to_text } from './model';
 

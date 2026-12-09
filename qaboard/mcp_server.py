@@ -39,7 +39,7 @@ QA-Board tracks the outputs and metrics of each commit's runs (one input, some c
   Else `find_results` lists projects and commits.
 - Before saying a change is better: `compare` it with the reference, read the per-test counts and new failures, look
   at the outputs of the worst regressions (`look_at_output` with the run ids it gives), and give the person the
-  Metrics Diff link. A status other than `complete` means partial results: wait, or say so.
+  Metrics diff link. A status other than `complete` means partial results: wait, or say so.
 - Your own experiments: run them with `qa --label <name>`; `compare` them with the reference's CI runs, or with each
   other (`reference`: the other commit, `reference_label`: its label). `metric_history` follows a label over commits.
 - `compare` is evidence; when the project has a quality gate, its verdict (CI's `qa gate`, or `check_gate` when
@@ -182,8 +182,8 @@ def build_server(apis: Callable[[], 'Api'], *, local: bool, app: Optional[Callab
   @app_tool(name='compare', title='Compare with the reference', annotations=read_only, description=(
     "Is this commit better than its reference? Per metric: medians, the median change per test, how many tests got "
     "better or worse and whether that's consistent (a sign test), the tests that moved most (with run ids for "
-    "look_at_output), failed runs (new or not), reruns, and the Metrics Diff link for people. The same numbers as the "
-    "web app's Summary and Metrics Diff."))
+    "look_at_output), failed runs (new or not), reruns, and the Metrics diff link for people. The same numbers as the "
+    "web app's Summary and Metrics diff."))
   @guarded
   def compare(url: Url = None, project: Project = None, commit: Commit = None, label: Label = None, reference: Reference = None,
               reference_label: ReferenceLabel = None,
@@ -388,7 +388,7 @@ def prompts(mcp):
    metric an improvement.
 3. If runs failed, `failures`: say which failures are new compared with the reference.
 4. `look_at_output` on the two worst regressions (and the best improvement) to see what changed, and describe it.
-5. Report: a verdict in one sentence, a short table, what you looked at, what's uncertain, and the Metrics Diff link.
+5. Report: a verdict in one sentence, a short table, what you looked at, what's uncertain, and the Metrics diff link.
    Say when runs passed only after reruns, and when tests have no reference run."""
 
   @mcp.prompt(name='review_results', title='Review results', description='Review the results a QA-Board page shows, for a person.')

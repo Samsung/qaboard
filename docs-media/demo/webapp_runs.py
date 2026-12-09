@@ -4,7 +4,7 @@
 # dependencies = []
 # ///
 """
-Lets the demo stack list and run the examples' tests from the web app (Available Tests, Run Tests / Tuning).
+Lets the demo stack list and run the examples' tests from the web app (Test lists, Run tests / tuning).
 
   uv run docs-media/demo/webapp_runs.py link --project detection-eval     # the server sees the example's inputs
   uv run docs-media/demo/webapp_runs.py build --project detection-eval    # ...and runs them (a few minutes, once)

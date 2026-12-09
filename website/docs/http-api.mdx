@@ -201,7 +201,7 @@ On the machines that mount the storage, the same file is at the path after `/s`:
 `/mnt/qaboard/kitefin/detector/...`. Read it there instead of downloading large files.
 
 ### 4. Compare with the reference {/* #compare */}
-The numbers of the **Summary** and **Metrics Diff** views: each metric's median against the reference's, and each run
+The numbers of the **Summary** and **Metrics diff** views: each metric's median against the reference's, and each run
 against the reference run of the same test. [`qa gate`](/docs/quality-gate) decides from them.
 
 ```bash
@@ -464,7 +464,7 @@ curl -X PUT -H "Authorization: Bearer $QABOARD_TOKEN" --data-binary @build/my-to
 ```
 
 ### Start a batch on a commit {/* #start-a-batch */}
-`POST /commit/<sha>/batch?project=<project>` starts a batch on a commit as the web app's **Run Tests / Tuning** does:
+`POST /commit/<sha>/batch?project=<project>` starts a batch on a commit as the web app's **Run tests / tuning** does:
 QA-Board runs `qa batch` from the commit's artifacts, with the project's runner, and the runs show on the commit's
 page under `batch_label`. `POST /commit/<sha>/batch/check` takes the same request and only says what's wrong. Both
 need a token with the `act` scope, of an account with the developer role:

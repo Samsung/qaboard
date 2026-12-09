@@ -53,7 +53,7 @@ export function Compare({ data }) {
     {data.filter_ignored && <div className="qa-muted">The URL's filter isn't applied: the whole batch is compared.</div>}
     {(Array.isArray(data.messages) ? data.messages : []).map((message, i) => <div className="qa-muted" key={i}>• {text(message)}</div>)}
     <div className="qa-row qa-links">
-      <button type="button" className="qa-button" onClick={() => openLink(data.links?.metrics_diff)}>Open the Metrics Diff</button>
+      <button type="button" className="qa-button" onClick={() => openLink(data.links?.metrics_diff)}>Open the Metrics diff</button>
       {worst && <button type="button" className="qa-button" onClick={() => ask(`Why did the metric ${quoted(worst.metric)} regress on the test ${quoted(worst.test)} (run ${runId(worst.run_id)} vs reference run ${runId(worst.reference_run_id)})? Look at its outputs with look_at_output.`)}>Ask about the worst regression</button>}
       {!!data.failed && <button type="button" className="qa-button" onClick={() => ask(`Use failures to explain why runs failed in the project ${quoted(data.project)}, commit ${quoted(commit.id)}, label ${quoted(label)}.`)}>Why did {Number(data.failed)} run(s) fail?</button>}
     </div>

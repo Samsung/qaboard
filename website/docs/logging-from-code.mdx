@@ -184,7 +184,7 @@ run.log_artifact("report.html", html.encode())                           # or wr
 run.log_artifact(confusion_matrix_path)                                  # a file alone keeps its name
 ```
 
-The web app lists them in **Output Files** and opens them with the viewer their name picks: images, plots, text...
+The web app lists them in **Output files** and opens them with the viewer their name picks: images, plots, text...
 To show a file on the run's card, list it in [`outputs.visualizations`](/docs/visualizations). What the process
 prints is saved in the run's *log.txt*, shown in **Logs**.
 
@@ -256,11 +256,11 @@ qaboard: what QA-Board chose for you (said once; QA_QUIET=1 hides it, ...):
 **In the web app**, a run's card plots the series it logged, with the reference's, and what it uses of its machine.
 Test reports, benchmark files and profiles it saves show by their names
 ([what is recognized](/docs/upload-results#files)). Its metrics are in the tables, the **Summary** and **Trends**,
-its files in **Output Files**, what it printed in **Logs**. What you miss without a *qaboard.yaml*:
+its files in **Output files**, what it printed in **Logs**. What you miss without a *qaboard.yaml*:
 
 - **Visualizations of your files**: images and videos compared with the reference's, plots, 3D... A card shows the
   files `outputs.visualizations` lists ([visualizations](/docs/visualizations)). Until then, open them from
-  **Output Files**: each opens in the viewer its name picks.
+  **Output files**: each opens in the viewer its name picks.
 - **Runs from the web app**: running a batch again, or tuning, needs `qa run`, a *qaboard.yaml* and your build's
   artifacts ([tuning from the web app](/docs/tuning-from-the-webapp)).
 - **Project settings**: milestones, the quality gate's rules, integrations, which metrics to show first.

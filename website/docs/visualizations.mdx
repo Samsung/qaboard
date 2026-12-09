@@ -134,7 +134,7 @@ defaults, like before.
 | `images.roi` | [Regions of interest](#regions-of-interest). A `roi` key next to `view` does the same. |
 
 - **Image options are for all the run's images**, not for one visualization: they also apply to an image opened from
-  the **Output Files**.
+  the **Output files**.
 - **When several apply**, the input's metadata comes first, then the configurations in order: the last one wins, key
   by key, and lists of regions add up.
 - **People keep the last word.** What they turn on or off in the **View options** applies to all runs, and
@@ -147,7 +147,7 @@ defaults, like before.
 ## Every file your run writes {/* #output-files */}
 A visualization only chooses what shows on the cards: QA-Board keeps every file your run writes in
 `context.output_dir`.
-- The **Output Files** view lists all of a run's files, and which differ from the reference's: see
+- The **Output files** view lists all of a run's files, and which differ from the reference's: see
   [the commit page](/docs/user-guide/commit-page#output-files). `qa` writes their sizes and hashes in
   *manifest.outputs.json* at the end of each run, next to the run's log (*log.txt*) and metrics (*metrics.json*).
 - The [file browser](/docs/user-guide/files) opens any run's folder.
@@ -328,15 +328,17 @@ outputs:
 
 ## The view commit pages open on {/* #default-view */}
 Commit pages open on **Visualizations** when *qaboard.yaml* declares some, else on the metrics' **Summary** when the runs
-have metrics, else on the runs' **Output Files**. When every run failed, they open on the **Logs**. To always open
+have metrics, else on the runs' **Output files**. When every run failed, they open on the **Logs**. To always open
 another view, set `outputs.default_tab_details`:
 
 ```yaml title="qaboard.yaml"
 outputs:
-  default_tab_details: summary   # or table-kpi (Metrics Table), table-compare (Metrics Diff), output-list, bit-accuracy, logs
+  default_tab_details: summary   # or metrics-table, metrics-diff, visualizations, output-files, logs
 ```
 
-Links that name a view (`selected_views` in the URL) still open it.
+Links that name a view (`selected_views` in the URL) still open it. The views' older names (`table-kpi`,
+`table-compare`, `output-list`, `bit-accuracy`) still work, here and in links; older QA-Board servers
+only know those.
 
 ## Viewer options {/* #viewer-options */}
 <Anchor id="viewer-configuration" />
@@ -377,7 +379,7 @@ outputs:
 ## When nothing shows {/* #troubleshooting */}
 - **Invalid visualization path** on the cards: the web app can't read a `path` pattern. Hover the tag for the error.
 - A line like **2 more without files in these runs**, under the visualizations of the View options: hover it to see
-  which visualizations found no file in the runs shown. Compare their `path` with the run's files in **Output Files**.
+  which visualizations found no file in the runs shown. Compare their `path` with the run's files in **Output files**.
 - A run without the file shows nothing for that visualization. A file only the new run has shows alone, without the
   reference's.
 - You changed *qaboard.yaml* but the cards didn't: see [when the web app sees your changes](#show-an-image).

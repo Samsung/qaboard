@@ -121,7 +121,7 @@ const shortcuts = [
     [<><Kbd>e</Kbd> <Kbd>f</Kbd></>, "The sample across the steps, in the image viewer full screen"],
     [<Kbd key="?">?</Kbd>, "The section's shortcuts"],
   ]},
-  { title: "Available Tests", keys: [
+  { title: "Test lists", keys: [
     [<><Kbd>Ctrl</Kbd> <Kbd>S</Kbd></>, "Save the batches file (⌘ S on macOS)"],
   ]},
 ];

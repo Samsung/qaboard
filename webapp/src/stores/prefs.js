@@ -2,6 +2,7 @@
 // which groups of milestones are collapsed. Kept in localStorage.
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { is_metrics_view, normalize_view } from "../views";
 
 const empty = {};
 const run_name_origins = ['auto', 'always', 'never'];
@@ -18,11 +19,11 @@ export const usePrefsStore = create()(persist(
     // "group/repo" => true (expanded) or false (collapsed): the groups users opened or closed in Explore.
     // Others have their default (src/explore/ExplorePage.jsx)
     exploreGroups: {},
-    // project => what's in the form of Run Tests / Tuning, until it is started: {experiment_name, selected_group (the
+    // project => what's in the form of Run tests / tuning, until it is started: {experiment_name, selected_group (the
     // batches, "ci, night-*"), parameter_search (the values to try, as text), values_mode ("table" or "text")...}.
     // What was started is remembered by the server with each batch: "Start from a previous batch" (tuning/history.js)
     tuning: {},
-    // which Run Tests / Tuning form people use: 'new' (the default) or 'previous', kept for a while (tuning/FormVersion.jsx)
+    // which Run tests / tuning form people use: 'new' (the default) or 'previous', kept for a while (tuning/FormVersion.jsx)
     tuningForm: 'new',
     // "system" (follows the OS), "light" or "dark", see src/theme.js
     theme: 'system',
@@ -71,7 +72,8 @@ export const usePrefsStore = create()(persist(
     // batch id => {failed, at}: the batches users dismissed from the home page's "Needs attention", with how many
     // runs had failed. They come back if more fail.
     homeDismissed: {},
-    // the metrics view the sidebar's "Metrics" opens: 'summary', 'table-kpi' (each run's values) or 'table-compare' (their changes)
+    // the metrics view the sidebar's "Metrics" opens: 'summary', 'metrics-table' (each run's values) or 'metrics-diff' (their
+    // changes). Saved before views were renamed: 'table-kpi', 'table-compare' (normalize_view reads them)
     metricsView: 'summary',
     // project => true: users hid the guide of the projects whose runs have neither visualizations nor metrics
     setupGuideDismissed: {},
@@ -132,7 +134,7 @@ export const usePrefsStore = create()(persist(
         [id]: { failed, latest, at: new Date(now).toISOString() },
       },
     })),
-    setMetricsView: view => set({ metricsView: ['summary', 'table-kpi', 'table-compare'].includes(view) ? view : 'summary' }),
+    setMetricsView: view => set({ metricsView: is_metrics_view(normalize_view(view)) ? normalize_view(view) : 'summary' }),
     dismissSetupGuide: project => set(state => ({ setupGuideDismissed: { ...state.setupGuideDismissed, [project]: true } })),
     setListScope: (project, scope) => set(state => ({ listScope: { ...state.listScope, [project]: scope } })),
     setExportLast: (project, settings) => set(state => ({ exportLast: { ...state.exportLast, [project]: settings } })),

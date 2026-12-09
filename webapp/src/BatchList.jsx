@@ -13,7 +13,7 @@ import { path_segment } from "./selection";
 import { batchesPagesQuery } from "./api/queries";
 import { aggregation_metrics, useUser } from "./hooks";
 import { LoadMore } from "./components/LoadMore";
-import { format, metric_info, shortId } from "./utils";
+import { batch_name, format, metric_info, shortId } from "./utils";
 import { ViewError, ViewLoading, NonIdealState } from "./components/states";
 import { headlineAggregate } from "./metricGroups";
 import { Callout } from "./components/headings";
@@ -64,13 +64,8 @@ const Row = styled.li`
   }
 `;
 
-// What a batch is called in a list that says where it comes from and who started it: local batches are called
-// "@alice| name" (see pretty_label), the CI's "default"
-export const batch_name = batch => {
-  const local = batch.label.match(/^@[^|]+\| (.*)$/);
-  if (local) return local[1] === 'default' ? 'local run' : local[1];
-  return batch.label === 'default' ? (batch.origin === 'ci' || !batch.origin ? 'CI batch' : 'default') : batch.label;
-};
+// What a batch is called in a list that says where it comes from and who started it (utils.js)
+export { batch_name };
 
 // The name a list shows next to the commit's message: none for the CI's batch, `default`, or someone's local `default`
 export const batch_own_name = batch => {
@@ -180,7 +175,7 @@ export const BatchList = ({ project, project_data, branch, scope, hide_ci, onSho
     return <NonIdealState
       icon="search"
       title={scope === 'mine' ? "You haven't run anything here yet" : 'No batches yet'}
-      description={scope === 'mine' ? 'Start a batch from a commit\'s "Run Tests / Tuning" page, or with qa batch.' : undefined}
+      description={scope === 'mine' ? 'Start a batch from a commit\'s "Run tests / tuning" page, or with qa batch.' : undefined}
       action={scope === 'mine' && onShowEveryone ? <Button icon="people" text="Show everyone's" onClick={onShowEveryone}/> : undefined}
     />;
 

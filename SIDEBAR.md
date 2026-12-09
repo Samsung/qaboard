@@ -64,7 +64,7 @@ Modern, polished sidebar inspired by Linear, Notion, and Samsung design language
 
 ### ✅ Phase 3: Content Organization (Completed)
 - [x] Organized menu items under logical section headers
-- [x] **Metrics**: Summary, Metrics Table (was KPIs), Metrics Diff (was KPI diff)  
+- [x] **Metrics**: Summary, Metrics table (was KPIs), Metrics diff (was KPI diff)  
 - [x] **Outputs**: Visualizations, Output Files, Logs (with error badge)
 - [x] **Source**: Artifacts & Configs, Code
 - [x] **Tuning**: Available Tests, Run Tests/Tuning, Analysis

@@ -1,4 +1,4 @@
-// What the Tuning Analysis reports share: the layout, how values read, the parameters' ranges and impact, and running or
+// What the Tuning analysis reports share: the layout, how values read, the parameters' ranges and impact, and running or
 // copying a set of parameters. For OptimizationReport.jsx (automated tunings) and TuningReport.jsx (the others).
 import styled from "styled-components";
 import { Button, Classes, HTMLTable, Menu, MenuItem, PopoverNext, Tag, Tooltip, Intent } from "@blueprintjs/core";
@@ -173,7 +173,7 @@ export const ImportanceBar = ({ value, missing = "Shown after 8 evaluations, wit
 };
 
 
-// "Run these parameters": Run Tests / Tuning, with them filled in as the values to try
+// "Run these parameters": Run tests / tuning, with them filled in as the values to try
 export const useTryParameters = (project, label) => {
   const updateTuning = usePrefsStore(state => state.updateTuning);
   return params => {

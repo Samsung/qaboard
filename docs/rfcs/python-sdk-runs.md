@@ -149,7 +149,7 @@ the ones users mention first. Each is a decision: build, defer, or say no.
 | Need | Today in QA-Board | Gap |
 |---|---|---|
 | Training curves, several runs overlaid, smoothing, log scale | Plotly plots per run, side by side | The series viewer above; overlaying N runs on one axis; smoothing |
-| Final metrics compared across experiments and commits | Summary, Metrics Diff, History page | Fine. Add "group by a param" on the History page |
+| Final metrics compared across experiments and commits | Summary, Metrics diff, History page | Fine. Add "group by a param" on the History page |
 | Hyperparameters as first-class, filter and group by them | `configs`/`params` tags, filter box | Fine. Tables could show params as columns |
 | Logged images, image grids per step | Image viewer, dynamic visualizations (`:step`) | `log_image()` sugar writing to the dynamic path |
 | Artifacts and model files, versioned, downloadable | Output files, `qa save-artifacts` for builds | A per-run "model" file with a badge; a registry is out of scope |

@@ -2,7 +2,7 @@
 Compares the runs of two batches with the same numbers as the web app's views:
 - **Summary** (`webapp/src/components/metrics.jsx`): the median of each metric over the runs, the change vs the
   reference, and the share of runs that meet the metric's target;
-- **Metrics Diff** (`webapp/src/components/tables.jsx`): each run next to its reference run, matched like the web app
+- **Metrics diff** (`webapp/src/components/tables.jsx`): each run next to its reference run, matched like the web app
   does by default (`matching_output` in `webapp/src/matching/match.js`, without the rules users add in the web app's
   URL, see `webapp/src/matching/rules.js`).
 The web app's own helpers are in `webapp/src/utils/compare.js`. Both are tested against the same fixture,
@@ -126,7 +126,7 @@ def relative_change(new: Optional[float], ref: Optional[float]) -> Optional[floa
 
 
 def diff_cell(new, ref) -> Optional[Dict]:
-  """A Metrics Diff cell: the change between a run and its reference run"""
+  """A Metrics diff cell: the change between a run and its reference run"""
   if not is_number(new) or not is_number(ref):
     return None
   delta = new - ref
@@ -192,7 +192,7 @@ def summary_outputs(new_outputs: List[Dict], ref_outputs: List[Dict]) -> Tuple[L
 def compare_outputs(new_outputs: List[Dict], ref_outputs: List[Dict], available_metrics: Optional[Dict] = None, metrics: Optional[List[str]] = None) -> Dict[str, Any]:
   """
   Per metric, the Summary's numbers: {median, count, pass_rate} of the new and reference runs, and the change.
-  Per run, the Metrics Diff's: its reference run, how they differ, and the change of each metric.
+  Per run, the Metrics diff's: its reference run, how they differ, and the change of each metric.
   `metrics` restricts the metrics, by default all those with numbers in the new runs.
   """
   new_all = sorted((prepare_output(o) for o in new_outputs), key=lambda o: o['id'])

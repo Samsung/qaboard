@@ -226,7 +226,7 @@ Connecting the repository adds the committers' avatars, and lets QA-Board read e
 3. Push a commit: GitHub shows a green check next to the webhook's latest delivery.
 
 GitHub has to reach your server for this. When `qa` has a token, `qa batch` sets a commit status that links to the
-results (step 6), and `qa gate --post-status github` one that links to the Metrics Diff (step 7).
+results (step 6), and `qa gate --post-status github` one that links to the Metrics diff (step 7).
 
 </TabItem>
 <TabItem value="gitlab" label="GitLab">
@@ -278,7 +278,7 @@ other commit is compared with.
 
 ## 7. Compare and gate
 Open a commit from a feature branch: the commit page compares its runs with the latest results of the reference
-branch (`project.reference_branch` in *qaboard.yaml*). The **Metrics Diff** view shows how each metric changed, run
+branch (`project.reference_branch` in *qaboard.yaml*). The **Metrics diff** view shows how each metric changed, run
 by run: green when it got better, red when it got worse, once you
 [declare which way is better](/docs/computing-quantitative-metrics#declaring-metrics) for each metric. Until then,
 changes are shaded in blue. The outputs show side by side. To compare with a release

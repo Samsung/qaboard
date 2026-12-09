@@ -1,4 +1,4 @@
-// Finding batches by name as people type, for Run Tests / Tuning's field (BatchPicker.jsx).
+// Finding batches by name as people type, for Run tests / tuning's field (BatchPicker.jsx).
 
 /** Whether a name is a pattern (`night-*`), that `qa batch` matches against the batches' names */
 export const is_pattern = name => /[*?[]/.test(name);

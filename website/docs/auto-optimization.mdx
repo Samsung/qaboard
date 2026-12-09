@@ -14,11 +14,11 @@ see [Find the best parameters automatically](/docs/user-guide/automated-tuning).
 
 On the detector, the int8 model still lost AP on small objects against fp32, after a better calibration. An
 automated tuning searched the quantization and post-processing settings, 20 evaluations on the two slices where
-quantization hurts most, and the **Tuning Analysis** view showed what it found and which settings mattered:
+quantization hurts most, and the **Tuning analysis** view showed what it found and which settings mattered:
 
 <Shot
   id="tuning/analysis"
-  caption="The Tuning Analysis of an automated tuning: how it went and what to do next, the best parameters within the ranges searched, and the convergence."
+  caption="The Tuning analysis of an automated tuning: how it went and what to do next, the best parameters within the ranges searched, and the convergence."
 />
 
 ## Run an automated tuning {/* #qa-optimize */}
@@ -40,9 +40,9 @@ quantization hurts most, and the **Tuning Analysis** view showed what it found a
    as the CI does.
 
 3. **Look at the results.** On the commit page, select the experiment's batch, `tune-int8`, then the
-   **Tuning Analysis** view. The batch holds the runs of the best iteration so far.
+   **Tuning analysis** view. The batch holds the runs of the best iteration so far.
 
-From the web app, **Search automatically** in **Run Tests / Tuning** writes the same file with a guided form, and
+From the web app, **Search automatically** in **Run tests / tuning** writes the same file with a guided form, and
 starts `qa optimize` on the commit's code:
 
 <Shot
@@ -142,7 +142,7 @@ objective:
 ### Best trade-offs {/* #pareto */}
 With `pareto: true` and two or three metrics, each metric's loss is its own objective: there are no weights to
 choose. The search keeps the *Pareto front*, the evaluations that can't improve on one metric without losing on
-another, and **Tuning Analysis** shows them so you pick one. The batch keeps the runs of the evaluation with the
+another, and **Tuning analysis** shows them so you pick one. The batch keeps the runs of the evaluation with the
 lowest sum of the losses. With early stopping, an evaluation that changes the front counts as an improvement.
 
 ## The solver {/* #solver */}
@@ -161,7 +161,7 @@ solver:
 | `random` | Random parameters: a baseline to compare with. |
 
 With the same configuration and seed, and evaluations one at a time, a search tries the same parameters as long as
-the metrics are the same. **Tuning Analysis** says which sampler a search used.
+the metrics are the same. **Tuning analysis** says which sampler a search used.
 
 ## Resume {/* #resume */}
 `qa optimize` saves the search after each evaluation, in *optuna-journal.log* in the experiment's batch directory, or
@@ -175,7 +175,7 @@ Running the same experiment again continues it:
 - Evaluations that were running when the search stopped are left out, and the budget runs new ones instead.
 
 The web app starts each automated tuning with `--checkpoint` in the batch's directory, and **Continue the search…**
-in **Tuning Analysis** fills the form to continue one.
+in **Tuning analysis** fills the form to continue one.
 
 <details>
 <summary>What qa optimize saves, for scripts and integrations</summary>
@@ -214,7 +214,7 @@ instead when it finds an old setting:
 | `acq_func`, `acq_optimizer`, `xi`, `kappa`... | Removed: the samplers choose. |
 
 A checkpoint scikit-optimize saved (`--checkpoint something.pkl`) can't be continued: with a `.pkl` path, the search
-is saved next to it (*something.optuna.log*), from the start. **Tuning Analysis** draws the convergence itself:
+is saved next to it (*something.optuna.log*), from the start. **Tuning analysis** draws the convergence itself:
 there is no *plot_convergence.png* anymore.
 
 To try parameters you choose yourself, a grid or a sample, see

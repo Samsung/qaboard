@@ -74,13 +74,13 @@ async function paste(ui: Ui, editor: Locator, text: string) {
   }
 }
 
-// The Available Tests editor, and its side panel
+// The Test lists editor, and its side panel
 const editor = (page: Page) => page.locator('.monaco-editor').first();
 
 shot('tuning/available-tests', {
   project: DE,
   url: d => d.commitUrl(DE, 'kd-1-3', { view: 'groups' }),
-  alt: 'The Available Tests editor on Arjun\'s private batches: two int8 batches, the second\'s configs line indented one '
+  alt: 'The Test lists editor on Arjun\'s private batches: two int8 batches, the second\'s configs line indented one '
     + 'space too far and underlined in red; under the editor, the error with its line, at the top "1 error" and '
     + '"Unsaved changes"; on the side, the Batches panel lists int8-indoor and int8-small.',
   caption: 'Edit your private batches, or the shared ones, in the browser: mistakes show as you type, before you save.',
@@ -106,18 +106,18 @@ shot('tuning/available-tests', {
   },
   // the view, without the commit bar and the sidebar: its title and tabs, the editor and its problems, the side panel
   target: page => [
-    page.locator('h1, h2, h3', { hasText: /^Available Tests$/ }),
+    page.locator('h1, h2, h3', { hasText: /^Test lists$/ }),
     page.getByRole('list', { name: 'Problems' }),
     page.getByRole('list', { name: 'Batches' }).locator('xpath=ancestor::div[contains(@class, "bp6-section")][1]'),
   ],
   padding: 8,
 });
 
-// The form of Run Tests / Tuning, on the commit where the int8 model was tuned. Opened from the sidebar: the form
+// The form of Run tests / tuning, on the commit where the int8 model was tuned. Opened from the sidebar: the form
 // takes the logged-in user when it opens
 async function openForm(ui: Ui, { send = false } = {}) {
   if (!send) await readOnly(ui.page);
-  await ui.click(ui.page.getByText('Run Tests/Tuning', { exact: true }).or(ui.page.getByText('Run Tests / Tuning', { exact: true })).first());
+  await ui.click(ui.page.getByText('Run tests / tuning', { exact: true }).first());
   await ui.page.getByPlaceholder('my-tuning-experiment').waitFor();
   await ui.settle();
   // the form remembers its last values in the user's preferences, synced with the server: a retry would append to them
@@ -146,7 +146,7 @@ const editMode = (page: Page, mode: 'Guided' | 'YAML') => form(page).getByRole('
 shot('tuning/auto-form', {
   project: DE,
   url: d => d.commitUrl(DE, 'int8-percentile', { view: 'summary' }),
-  alt: 'Run Tests / Tuning with Search automatically chosen, filled with the int8 model\'s tuning: four parameters with their ranges or values, '
+  alt: 'Run tests / tuning with Search automatically chosen, filled with the int8 model\'s tuning: four parameters with their ranges or values, '
     + 'AP on small objects and mAP to improve, the model size to keep small, 20 evaluations, and a summary that says '
     + 'it\'s ready to start and counts the runs.',
   caption: 'Automated tuning: the parameters to tune, the metrics to improve and the budget, with a summary that says '
@@ -180,11 +180,11 @@ shot('tuning/auto-form', {
   padding: 8,
 });
 
-// The Available Tests view's "Which tests run?": the commit's ci batch, as `qa batch ci` would run it on this commit
+// The Test lists view's "Which tests run?": the commit's ci batch, as `qa batch ci` would run it on this commit
 shot('tuning/which-tests-run', {
   project: DE,
   url: d => d.commitUrl(DE, 'int8-percentile', { view: 'groups' }),
-  alt: 'The "Which tests run?" panel over the Available Tests view: the ci batch resolves to 8 tests on 4 inputs, the '
+  alt: 'The "Which tests run?" panel over the Test lists view: the ci batch resolves to 8 tests on 4 inputs, the '
     + 'indoor, outdoor, warehouse and small-objects slices, each with the fp32 and the int8 model at size 320.',
   caption: 'Check which tests a batch runs on this commit, with all the batch files: its inputs and their configurations.',
   actions: async ui => {
@@ -217,7 +217,7 @@ async function fillGrid(ui: Ui) {
 shot('tuning/manual-form', {
   project: DE,
   url: d => d.commitUrl(DE, 'int8-percentile', { view: 'summary' }),
-  alt: 'The Run Tests / Tuning form: the quant-search batch ticked in the list of batches, with its 2 tests beside it, '
+  alt: 'The Run tests / tuning form: the quant-search batch ticked in the list of batches, with its 2 tests beside it, '
     + 'Choose the values with a table of score_threshold 0.2 and 0.3 by nms_iou 0.5 and 0.7, "4 combinations", '
     + 'the batch label int8-nms, and "8 runs" with the Start 8 runs button in the bar at the bottom.',
   caption: 'Run a batch with other parameters: here every combination of 2 score thresholds and 2 NMS IoUs, 8 runs.',
@@ -244,8 +244,8 @@ shot('tuning/manual-form', {
 clip('tuning/launch-to-analysis', {
   project: DE,
   url: d => d.commitUrl(DE, 'int8-percentile', { view: 'summary' }),
-  alt: 'The Run Tests / Tuning form with a grid of score_threshold by nms_iou on quant-search, 8 runs: Start 8 runs launches it. '
-    + 'Then its batch, int8-nms, is picked, and its Tuning Analysis says which of the 4 parameter sets is best.',
+  alt: 'The Run tests / tuning form with a grid of score_threshold by nms_iou on quant-search, 8 runs: Start 8 runs launches it. '
+    + 'Then its batch, int8-nms, is picked, and its Tuning analysis says which of the 4 parameter sets is best.',
   caption: 'Start a sweep from the browser, then compare its runs in the Analysis view.',
   dedupeTolerance: 0.01,
   actions: async ui => {
@@ -297,10 +297,10 @@ const reportPlot = (page: Page, heading: string) => report(page).locator('sectio
 shot('tuning/analysis', {
   project: DE,
   url: d => d.commitUrl(DE, 'int8-percentile', { batch: 'tune-int8', view: 'optimization' }),
-  alt: 'The Tuning Analysis of tune-int8: done, 20 of 20 evaluations, the best objective and its metrics against the '
+  alt: 'The Tuning analysis of tune-int8: done, 20 of 20 evaluations, the best objective and its metrics against the '
     + 'first evaluation, what this tells you, the best parameters with the ranges searched and their impact, and the '
     + 'convergence of the objective.',
-  caption: 'The Tuning Analysis of an automated tuning: how it went and what to do next, the best parameters within the '
+  caption: 'The Tuning analysis of an automated tuning: how it went and what to do next, the best parameters within the '
     + 'ranges searched, and the convergence.',
   viewport: { width: 1440, height: 1800 },
   actions: async ui => {

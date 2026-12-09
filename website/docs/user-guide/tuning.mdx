@@ -11,12 +11,12 @@ background, and you don't need a terminal, except for one optional script.
 | Step | Where | In short |
 |---|---|---|
 | [1. Score your runs](#score) | Your code, or a script | Tuning compares parameters with metrics. No metric yet? A script adds one to the runs you have. |
-| [2. Try other parameters](#try) | **Run Tests / Tuning** | List the values to try, or say what to improve and let QA-Board search. |
-| [3. Read the results](#read) | **Tuning Analysis** | The best parameters, how much each one matters, and where they lose. |
-| [4. Refine](#refine) | **Tuning Analysis** | Follow **What this tells you**: widen a range, drop a parameter, search around the best. |
-| [5. Check before you adopt](#check) | **Run Tests / Tuning** | Run the best parameters on tests the tuning didn't see. |
+| [2. Try other parameters](#try) | **Run tests / tuning** | List the values to try, or say what to improve and let QA-Board search. |
+| [3. Read the results](#read) | **Tuning analysis** | The best parameters, how much each one matters, and where they lose. |
+| [4. Refine](#refine) | **Tuning analysis** | Follow **What this tells you**: widen a range, drop a parameter, search around the best. |
+| [5. Check before you adopt](#check) | **Run tests / tuning** | Run the best parameters on tests the tuning didn't see. |
 
-Not sure where you stand? Open **Tuning Analysis** in the sidebar of any commit page. On a batch that tried several
+Not sure where you stand? Open **Tuning analysis** in the sidebar of any commit page. On a batch that tried several
 parameters, it shows the results. On any other batch, it shows these steps with what's already done, and lists the
 commit's batches that have results to read.
 
@@ -24,8 +24,8 @@ commit's batches that have results to read.
 A **metric** is a number that scores a run: a sharpness, a noise level, an error, a runtime. Tuning needs at least
 one, because "better" has to be measurable.
 
-- If your runs already have metrics (the **Summary** and the **Metrics Table** show them), go to step 2.
-- If they don't, or not the one you care about, you don't have to change the project's code first. Tuning Analysis
+- If your runs already have metrics (the **Summary** and the **Metrics table** show them), go to step 2.
+- If they don't, or not the one you care about, you don't have to change the project's code first. Tuning analysis
   gives you a short Python script: write the function that computes your number from a run's files, run the script,
   and every run of the batch gets the metric. See
   [Score the runs with a script](/docs/user-guide/running-from-the-webapp#score-runs).
@@ -39,7 +39,7 @@ One limit: an [automated tuning](#try) needs the metric from each run as it ends
 project's code. Metrics added with a script work for comparing runs you already have.
 
 ## 2. Try other parameters {/* #try */}
-On the commit page of the code to tune, open **Run Tests / Tuning**, and choose the batches of tests to run: type in the field to find them. To repeat or adapt a batch you started before,
+On the commit page of the code to tune, open **Run tests / tuning**, and choose the batches of tests to run: type in the field to find them. To repeat or adapt a batch you started before,
 on any commit, click **Start from a previous batch**.
 Then, under **Parameters**, choose how to pick the values:
 
@@ -107,6 +107,6 @@ If the gain disappears on the larger batch, the tuning fitted its tests: tune ag
 parameters.
 
 <Cards>
-  <Card title="Running from the web app" to="/docs/user-guide/running-from-the-webapp">Start a grid, and every part of Tuning Analysis.</Card>
+  <Card title="Running from the web app" to="/docs/user-guide/running-from-the-webapp">Start a grid, and every part of Tuning analysis.</Card>
   <Card title="Find the best parameters automatically" to="/docs/user-guide/automated-tuning">Set up a search, read what it found, continue it.</Card>
 </Cards>

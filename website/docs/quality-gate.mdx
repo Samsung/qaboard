@@ -15,13 +15,13 @@ Tell us how it works for you in [GitHub issues](https://github.com/Samsung/qaboa
 
 `qa gate` fails your CI job when a commit's results regress against a reference: a metric's median gets worse than
 you allow, one test gets much worse, runs fail, or output files stop being bit-accurate. It decides on the numbers
-that the commit page's **Summary** and **Metrics Diff** show, and links to the Metrics Diff, so that whoever reviews
+that the commit page's **Summary** and **Metrics diff** show, and links to the Metrics diff, so that whoever reviews
 the change sees why.
 
 <Clip
   id="cli/gate"
   caption="On the commit that added a shared cache, the p99 latency is far worse than on main: the gate fails and exits with 1."
-  alt="A terminal runs qa gate. A table lists each rule with the new and reference values: the p99 latency row says FAIL, then the link to the Metrics Diff."
+  alt="A terminal runs qa gate. A table lists each rule with the new and reference values: the p99 latency row says FAIL, then the link to the Metrics diff."
 />
 
 ## Fail the CI when a metric regresses {/* #quick-start */}
@@ -37,7 +37,7 @@ the change sees why.
    ```
 
    `qa gate` compares the current commit's CI batch with the reference, prints a table of the rules with the new and
-   reference values, and the link to the Metrics Diff. It exits with `0` when every rule passes, `1` when one
+   reference values, and the link to the Metrics diff. It exits with `0` when every rule passes, `1` when one
    fails, `2` when it can't decide (see [exit codes](#exit-codes)).
 
 3. **Run it in the CI, after `qa batch`.** Run it even when `qa batch` failed, so that it reports the failed runs
@@ -73,7 +73,7 @@ the change sees why.
 
 <Shot
   id="ci/step-summary"
-  caption="In the job's summary, the gate's table shows which rule failed, with a link to the Metrics Diff."
+  caption="In the job's summary, the gate's table shows which rule failed, with a link to the Metrics diff."
   alt="A CI job summary titled Quality gate: fail, with a table of checks: the p99 latency's median is much worse than the reference's, over its limit."
 />
 
@@ -115,7 +115,7 @@ at most:
 
 <RepoFile path="examples/agent-evals/qaboard.yaml" title="qaboard.yaml" section="gate" />
 
-With `mean`, `min` or `max`, the gate aggregates each test's values, as the **Metrics Diff** shows them: the new runs'
+With `mean`, `min` or `max`, the gate aggregates each test's values, as the **Metrics diff** shows them: the new runs'
 values, and those of the reference runs they're compared with. Regressions are relative to the reference's aggregate:
 from a pass rate of 80%, `max_regression: 5%` allows 76%. When the reference's aggregate is 0, any change for the
 worse fails. `aggregate` applies to `max_regression`, `min` and `max`: it can't be used with
@@ -197,7 +197,7 @@ The gate uses the numbers of the commit page, so that what it says is what revie
   (its tuning iterations are left out), and over the reference's runs on the same inputs.
 - **Means, minimums and maximums, and rules with `batch`**: over the tests that have both a run and a reference run,
   so a scoped median can differ from the Summary's.
-- **Each test**, as in the **Metrics Diff**: each run is compared with the reference run that matches it best (the
+- **Each test**, as in the **Metrics diff**: each run is compared with the reference run that matches it best (the
   same input, then the closest configuration and tuning parameters, then the same platform).
 - The table shows each check's values, and how much worse or better they are.
 
@@ -272,7 +272,7 @@ them up, and check them with `qa --dryrun gate`: see [The gate on pull requests]
 `qa gate` prints a reminder that it's experimental on stderr: stdout only has the result.
 
 ## From scripts and agents
-`qa gate --json` prints the verdict, each check with its values, and the link to the Metrics Diff. `labels` lists
+`qa gate --json` prints the verdict, each check with its values, and the link to the Metrics diff. `labels` lists
 the labels checked, and `batches` has each label's results (its name from before `labels`). It also has
 `rules_changes`, how the rules differ from the reference's (each with `looser`), and for each label `reruns`: how
 many runs were done again, how many passed after a failed attempt, and which. Checks that come from the

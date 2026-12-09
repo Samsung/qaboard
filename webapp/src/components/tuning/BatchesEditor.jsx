@@ -1,4 +1,4 @@
-// "Available Tests": edit the shared and private files that define batches of tests
+// "Test lists": edit the shared and private files that define batches of tests
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import styled from "styled-components";
 import { useQueryClient } from "@tanstack/react-query";

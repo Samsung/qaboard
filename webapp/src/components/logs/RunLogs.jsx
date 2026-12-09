@@ -148,7 +148,7 @@ const RunDetails = ({ output, plotted, onPlot }) => {
   const resources = resourcesText(output)
   return <Details>
     <span className={`input ${Classes.TEXT_MUTED}`}>
-      {!!output.data?.batch && <span title="Batch">{output.data.batch} › </span>}
+      {!!output.data?.batch && <span title="Test list (qa batch)">{output.data.batch} › </span>}
       <span title="Input path">{input_path(output)}</span>
     </span>
     {has_configurations && <span className={`label ${Classes.TEXT_MUTED}`}>Configuration</span>}

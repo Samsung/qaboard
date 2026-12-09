@@ -238,7 +238,7 @@ const PathHeader = styled.div`
 // At most this many visualizations get their own button in an empty card's hint: the others are in the View options
 const MAX_SHOW_BUTTONS = 3;
 const files_or_logs = <>
-  <Button size="small" variant="minimal" icon="folder-open" text="Its files" onClick={() => updateSelected({ selected_views: 'bit-accuracy' })}/>
+  <Button size="small" variant="minimal" icon="folder-open" text="Its files" onClick={() => updateSelected({ selected_views: 'output-files' })}/>
   <Button size="small" variant="minimal" icon="console" text="Its logs" onClick={() => updateSelected({ selected_views: 'logs' })}/>
 </>;
 

@@ -45,7 +45,7 @@ tags:
   - name: Runs
     description: A run (an *output* in the API), its files, and metrics added by scripts.
   - name: Compare
-    description: A commit's runs against a reference, like the **Summary** and **Metrics Diff** views.
+    description: A commit's runs against a reference, like the **Summary** and **Metrics diff** views.
   - name: Batches
     description: >-
       Start a batch on a commit, as the web app's **Run Tests / Tuning** does: QA-Board runs `qa batch` (or
@@ -1355,7 +1355,7 @@ paths:
       operationId: compareCommit
       summary: Compare a commit's runs with a reference
       description: |
-        The numbers of the commit page's **Summary** and **Metrics Diff**: each metric's median against the
+        The numbers of the commit page's **Summary** and **Metrics diff**: each metric's median against the
         reference's, and each run against its reference run. `qa gate` uses it.
 
         Check `status` first: the numbers are final only when it is `complete`.
@@ -3390,7 +3390,7 @@ components:
               delta_relative: {type: [number, "null"], description: "`delta` divided by the reference median's absolute value."}
         tests:
           type: array
-          description: The **Metrics Diff**'s rows, one per run of the commit.
+          description: The **Metrics diff**'s rows, one per run of the commit.
           items:
             type: object
             properties:

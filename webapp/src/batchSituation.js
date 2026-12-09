@@ -1,4 +1,4 @@
-// Whether a batch started from the web app (Run Tests / Tuning, automated tuning, Run again) or runs redone from it
+// Whether a batch started from the web app (Run tests / tuning, automated tuning, Run again) or runs redone from it
 // can run, who runs it, and what to tell people before they click. One place for every button that starts a batch or
 // redoes runs; components/BatchesUnavailable.jsx says it. It follows the server's own decisions:
 // - /api/v1/config's `batches`: why the server can't start batches or redo runs itself (backend/server_runner.py

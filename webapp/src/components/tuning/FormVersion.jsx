@@ -1,4 +1,4 @@
-// Run Tests / Tuning has a new form, and keeps the previous one for a while: people switch both ways, and say why.
+// Run tests / tuning has a new form, and keeps the previous one for a while: people switch both ways, and say why.
 // Their answers are usage events (`tuning_form_feedback`), with the project: Admin → Usage lists the events.
 import { useState } from "react";
 import { Button, Checkbox, Classes, Dialog, DialogBody, DialogFooter, Intent, TextArea } from "@blueprintjs/core";

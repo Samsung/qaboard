@@ -2,7 +2,7 @@
 `qa gate`: fails the CI when quality regresses against a reference. Experimental: may change without notice.
 
 The rules are in the `gate:` section of qaboard.yaml. The numbers come from the server
-(GET /api/v1/commit/<sha>/compare), and are the ones the web app's Summary and Metrics Diff show.
+(GET /api/v1/commit/<sha>/compare), and are the ones the web app's Summary and Metrics diff show.
 
 Exit codes: 0 pass, 1 fail (a rule failed, or the gate's configuration has an error),
 2 undecidable (the reference or the runs are missing or still running, the server can't be reached).
@@ -371,7 +371,7 @@ def aggregate_of(values: list[float], how: str) -> float:
 
 def tests_values(tests: list[dict[str, Any]], metric: str) -> tuple[list[float], list[float]]:
   """
-  The metric's values in each new run, and in the reference runs they're compared with (the Metrics Diff's).
+  The metric's values in each new run, and in the reference runs they're compared with (the Metrics diff's).
   The server lists the new runs: reference runs that match none of them, or whose new run has no value, are left out.
   A reference run that matches several new runs counts once.
   """
@@ -420,7 +420,7 @@ def check_rule(rule: Rule, data: dict[str, Any], local_metrics: dict[str, Any]) 
   if not info or not info['new']['count']:
     return {**check, 'status': 'fail', 'message': f"no values of {rule.metric} in {where}"}
   # Medians of all the runs are the server's numbers, those of the Summary. Other aggregates, and the aggregates
-  # of some batches, come from each test's values, as the Metrics Diff shows them.
+  # of some batches, come from each test's values, as the Metrics diff shows them.
   aggregate = rule.aggregate or 'median'
   if aggregate == 'median' and not scoped:
     check['new'] = info['new']['median']
@@ -863,7 +863,7 @@ def redact(text: str, *secrets: Any) -> str:
 
 
 def post_commit_status(forge: str, result: dict[str, Any], context: str, project_root: str) -> str | None:
-  """Posts a commit status that links to the Metrics Diff. Returns an error message, or None."""
+  """Posts a commit status that links to the Metrics diff. Returns an error message, or None."""
   import requests
   from .site_config import site_config
   verdict = result['verdict']
@@ -958,7 +958,7 @@ def cut_text(text: str, length: int) -> str:
   """At most about `length` characters, cut at a line"""
   if len(text) <= length:
     return text
-  return text[:max(length, 0)].rsplit('\n', 1)[0] + '\n\n…the rest is in the Metrics Diff.\n\n'
+  return text[:max(length, 0)].rsplit('\n', 1)[0] + '\n\n…the rest is in the Metrics diff.\n\n'
 
 
 def comment_body(result: dict[str, Any], context: str, existing: str | None = None) -> str:
@@ -1400,7 +1400,7 @@ def render_text(result: dict[str, Any]) -> str:
     if reruns:
       lines += [f"  {reruns[0]}", *[f"    {line}" for line in reruns[1:]]]
     if batch.get('url'):
-      lines.append(f"Metrics Diff: {batch['url']}")
+      lines.append(f"Metrics diff: {batch['url']}")
   changes = describe_rules_changes(result.get('rules_changes') or [])
   if changes:
     lines += ['', changes[0], *[f"  {line}" for line in changes[1:]]]
@@ -1449,7 +1449,7 @@ def markdown_section(batch: dict[str, Any], project: str, details: bool = True) 
   """The Markdown of one label's results: its title, the table, then what reviewers should know. `details`: the
   lists of tests, which a long comment leaves out first"""
   title = batch_title(batch, project)
-  lines = [f"**{markdown_text(title)}**" + (f" · [Metrics Diff]({batch['url']})" if batch.get('url') else ''), '']
+  lines = [f"**{markdown_text(title)}**" + (f" · [Metrics diff]({batch['url']})" if batch.get('url') else ''), '']
   lines += [f"- {markdown_text(message)}" for message in batch.get('messages') or []]
   if batch.get('messages'):
     lines.append('')
@@ -1584,7 +1584,7 @@ def run_gate(gate: GateConfig, project: str, commit: str, fetch: Callable[[str],
 @click.option('--wait', is_flag=True, help="While the verdict is undecidable (e.g. the reference is still running), check again until --timeout.")
 @click.option('--timeout', type=float, default=1800, show_default=True, help="With --wait, give up after this many seconds.")
 @click.option('--interval', type=float, default=30, show_default=True, help="With --wait, seconds between checks.")
-@click.option('--post-status', type=click.Choice(['github', 'gitlab']), help="Post a commit status that links to the Metrics Diff.")
+@click.option('--post-status', type=click.Choice(['github', 'gitlab']), help="Post a commit status that links to the Metrics diff.")
 @click.option('--post-comment', 'comment_on', type=click.Choice(['github', 'gitlab']), help="Post the result as a comment on the commit's open pull request (merge request), or update the one posted before.")
 @click.option('--server', help="The QA-Board URL, e.g. http://localhost:5151. Default: from QABOARD_URL or your site's settings.")
 @click.pass_context

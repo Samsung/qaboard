@@ -154,7 +154,7 @@ Real, runnable QA-Board projects under `examples/`:
 |---|---|---|---|
 | `examples/image-quality` | Camera ISP / image enhancement | Simulated sensor (noise, Bayer) → demosaic → denoise → sharpen → tone-map; PSNR, SSIM, noise in flat patches, MTF50 on a slanted edge, runtime | Deep zoom on one 100MP+ image, synced zoom, perceptual diff + threshold, pixel tooltip, ROI histograms, auto-ROI, filters, per-stage dynamic outputs, targets, a fixed-point "HW model" platform for bit-accuracy, tuning |
 | `examples/serving-latency` | Server performance / tail latency | A small Rust inference gateway (request queue, dynamic batching, worker pool, CPU "model") driven by an open-loop load generator; p50/p90/p99/p99.9, max, variance across repeats, throughput, CPU, batch sizes; knobs: workers, max batch, max batch delay, allocator, CPU pinning, queue policy | Latency CDF overlays (log tail), throughput-vs-p99 curves, flame graphs (CPU), per-core utilization, History, hover-to-find-the-regression, tuning sweep + efficient frontier, the gate failing on p99 |
-| `examples/detection-eval` | CV / ML model evaluation | A permissively licensed detector (e.g. torchvision, BSD) at fp32 vs int8 vs input sizes; mAP, per-class recall, latency | Metrics Table/Diff per class, PR curves overlaid, images with boxes, HTML report, `qa optimize` + Analysis, milestones as model releases |
+| `examples/detection-eval` | CV / ML model evaluation | A permissively licensed detector (e.g. torchvision, BSD) at fp32 vs int8 vs input sizes; mAP, per-class recall, latency | Metrics table/Diff per class, PR curves overlaid, images with boxes, HTML report, `qa optimize` + Analysis, milestones as model releases |
 | `examples/robotics-3d` (phase 3) | Robotics / perception | Trajectory vs ground truth, point clouds, camera video | 6DoF viewer, point clouds, synced videos |
 | `examples/agent-evals` (phase 3) | LLM / agent features | Text tasks scored by checks; pass rate, cost, latency, transcripts | Text diffs, HTML reports, the gate |
 
@@ -380,7 +380,7 @@ Navbar: Product · Docs · Use cases · Roadmap · Release notes · Blog · GitH
     - monorepos;
     - bit-accuracy before a HW handoff;
     - W&B or TensorBoard alongside QA-Board.
-  - Agents: let a coding agent run `qa` and read the Metrics Diff (works today, CLI + API).
+  - Agents: let a coding agent run `qa` and read the Metrics diff (works today, CLI + API).
 - **User guide:** keep the text, replace every screenshot, add clips.
 - **Project integration:** deduplicate overlapping pages:
   - outputs / faq / sharing;
@@ -404,7 +404,7 @@ Navbar: Product · Docs · Use cases · Roadmap · Release notes · Blog · GitH
 1. **Hero:**
    - Headline and a one-line subhead.
    - CTAs: **"Run it locally in 5 minutes"** (the quickstart) and "Get started", plus GitHub stars.
-   - Visual: a 15-20 s muted loop of the commit page (synced zoom on an image diff → threshold → Metrics Diff), poster first.
+   - Visual: a 15-20 s muted loop of the commit page (synced zoom on an image diff → threshold → Metrics diff), poster first.
 2. **Proof strip:** open source (Apache 2.0), self-hosted, born at Samsung Israel R&D Center in 2018, the central
    quality platform for ~50 projects in production there.
 3. **"You already built half of this"**: the in-house pain, in the reader's words.
@@ -472,12 +472,12 @@ gate:
   - 1: regression.
   - 2: undecidable (reference missing or still running; `--wait` polls).
 - **Output:** a text, Markdown or JSON table. On GitHub it's also written to `$GITHUB_STEP_SUMMARY`.
-- **`--post-status github|gitlab`:** posts a commit status that links to the Metrics Diff. On GitHub this uses
+- **`--post-status github|gitlab`:** posts a commit status that links to the Metrics diff. On GitHub this uses
   `GITHUB_TOKEN` with `statuses: write`; GitLab uses a token. The job's own exit code already acts as the check.
 
 **Backend:**
 - A new `GET /api/v1/commit/<sha>/compare?reference=&batch=` returns per-metric aggregates: medians, per-test deltas, pass rates.
-- Tests prove it gives the same numbers as the Summary and Metrics Diff views.
+- Tests prove it gives the same numbers as the Summary and Metrics diff views.
 - The CLI, the future MCP server and API users all share this one endpoint.
 
 **Labelled experimental everywhere:** docs page badge, CLI notice, release note.
@@ -505,7 +505,7 @@ A public page, "Where QA-Board is going", plus a GitHub Project board for discus
 | **Cloud-native** | HTTP upload of outputs (unlocks GitHub-hosted runners and clusters without shared volumes); token-authenticated ingest; object storage for results (S3/R2/GCS/MinIO; Cantaloupe can read S3); a Kubernetes Job runner; published images and chart | Next (upload, ingest auth); images/chart Shipped in this effort |
 | **Enterprise** | Admin UI for users and groups; project-level roles and permissions; OIDC SSO next to LDAP/SAML; SCIM provisioning; API tokens UI; audit log; retention and quota policies UI; usage analytics; HA and backups (chart supports CloudNativePG); air-gapped installs | Exploring (air-gapped, HA: Shipped) |
 | **Collaboration** | Comments pinned to an output region or log line; review and "approve as new reference" with who/when; notifications (Slack/Teams/email) on regressions and finished batches | Exploring |
-| **Agents** | Quality gate (v1); OpenAPI spec and `--json` outputs; an MCP server (`qa mcp`: read results, metrics diffs, failing tests, image crops; then start batches); an agent kit (`AGENTS.md`/skill template: "run the batch and read the Metrics Diff before claiming it's better"); agent-authored badges; agents proposing tuning experiments; Metrics Diff summaries on PRs | Experimental (gate), Next (OpenAPI, MCP read-only), Exploring (rest) |
+| **Agents** | Quality gate (v1); OpenAPI spec and `--json` outputs; an MCP server (`qa mcp`: read results, metrics diffs, failing tests, image crops; then start batches); an agent kit (`AGENTS.md`/skill template: "run the batch and read the Metrics diff before claiming it's better"); agent-authored badges; agents proposing tuning experiments; Metrics diff summaries on PRs | Experimental (gate), Next (OpenAPI, MCP read-only), Exploring (rest) |
 | **Polish** | Dark mode; command palette (projects, branches, commits, views); date ranges in the URL; faster huge batches | Next (dark mode), Exploring (rest) |
 
 The statuses are my proposal; you curate them before the page goes live.

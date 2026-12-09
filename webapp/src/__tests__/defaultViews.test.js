@@ -9,17 +9,17 @@ const view_of = ({ config_outputs = {}, outputs }) => automatic_default_view(bat
 
 describe('the default view', () => {
   it('opens the visualizations when the project has some, even with metrics', () => {
-    expect(view_of({ config_outputs: { visualizations: [{ path: 'out.png' }] }, outputs: { 1: run({ psnr: 30 }) } })).toBe('output-list');
+    expect(view_of({ config_outputs: { visualizations: [{ path: 'out.png' }] }, outputs: { 1: run({ psnr: 30 }) } })).toBe('visualizations');
     // older projects named them detailed_views
-    expect(view_of({ config_outputs: { detailed_views: [{ path: 'out.png' }] }, outputs: { 1: run({}) } })).toBe('output-list');
+    expect(view_of({ config_outputs: { detailed_views: [{ path: 'out.png' }] }, outputs: { 1: run({}) } })).toBe('visualizations');
     // runs started from code show what they logged
-    expect(view_of({ outputs: { 1: run({ compute_time: 3 }, { data: { sdk: true } }) } })).toBe('output-list');
+    expect(view_of({ outputs: { 1: run({ compute_time: 3 }, { data: { sdk: true } }) } })).toBe('visualizations');
   });
 
   it('opens the metrics without visualizations, but not for their compute time alone', () => {
     expect(view_of({ outputs: { 1: run({ psnr: 30, compute_time: 3 }) } })).toBe('summary');
-    expect(view_of({ outputs: { 1: run({ compute_time: 3, is_failed: false }) } })).toBe('bit-accuracy');
-    expect(view_of({ outputs: { 1: run({}) } })).toBe('bit-accuracy');
+    expect(view_of({ outputs: { 1: run({ compute_time: 3, is_failed: false }) } })).toBe('output-files');
+    expect(view_of({ outputs: { 1: run({}) } })).toBe('output-files');
   });
 
   it('opens the logs when every run failed', () => {
@@ -37,9 +37,10 @@ describe('the default view', () => {
   });
 
   it("uses qaboard.yaml's choice", () => {
-    expect(default_views_of('output_list', 'summary')).toEqual(['output-list']);
-    expect(default_views_of(['summary', 'bit_accuracy'], 'logs')).toEqual(['summary', 'bit-accuracy']);
-    expect(default_views_of(undefined, 'bit-accuracy')).toEqual(['bit-accuracy']);
+    expect(default_views_of('output_list', 'summary')).toEqual(['visualizations']);
+    expect(default_views_of('visualizations', 'summary')).toEqual(['visualizations']);
+    expect(default_views_of(['summary', 'bit_accuracy'], 'logs')).toEqual(['summary', 'output-files']);
+    expect(default_views_of(undefined, 'output-files')).toEqual(['output-files']);
   });
 
   it('tells result metrics from those every run has', () => {

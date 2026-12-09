@@ -186,7 +186,7 @@ export const Agents = ({ project }) => {
     <p className={Classes.TEXT_MUTED} style={{ margin: '0 0 12px', maxWidth: 720 }}>
       An agent runs the batches people start from QA-Board on a machine of yours: <code>qa agent run</code> there asks
       for them. {data?.exclusive === false
-        ? <>This server runs batches itself: an agent runs those sent to it (<strong>Run on</strong> in Run Tests / Tuning). </>
+        ? <>This server runs batches itself: an agent runs those sent to it (<strong>Run on</strong> in Run tests / tuning). </>
         : null}
       To add one, create a token with the <strong>Agent</strong> scope for a service account above. {docs}
     </p>

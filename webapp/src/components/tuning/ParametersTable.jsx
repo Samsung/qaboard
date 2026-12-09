@@ -1,4 +1,4 @@
-// Run Tests / Tuning's "Choose the values", as a table: one row per parameter, its values as tags.
+// Run tests / tuning's "Choose the values", as a table: one row per parameter, its values as tags.
 // It is one view of the model of the parameters (model.js): it gets the text, edits the model, and writes the text.
 import { useId, useState } from "react";
 import styled from "styled-components";

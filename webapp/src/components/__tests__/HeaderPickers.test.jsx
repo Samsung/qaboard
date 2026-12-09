@@ -164,7 +164,7 @@ test('the person part lists your recent batches in the project, without the CIâ€
   fireEvent.click(screen.getByRole('checkbox', { name: 'CI batches' }));
   await waitFor(() => expect(within(listbox()).getAllByRole('option')).toHaveLength(2));
   options = within(listbox()).getAllByRole('option');
-  expect(options[1]).toHaveTextContent('CI batch');
+  expect(options[1]).toHaveTextContent(/defaultCI/);
   expect(options[1]).toHaveTextContent('new');
   // words filter them
   fireEvent.change(input, { target: { value: 'sweep' } });

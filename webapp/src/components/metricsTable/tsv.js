@@ -16,7 +16,7 @@ const run_columns = rows => {
   };
 };
 
-// The Metrics Table: each metric's value, and the reference run's when the table shows it.
+// The Metrics table: each metric's value, and the reference run's when the table shows it.
 // with_refs: the keys of metrics that have reference values, labels: [new, reference]
 export const kpi_tsv = ({ rows, metrics, with_refs, labels, name }) => {
   const runs = run_columns(rows);
@@ -32,7 +32,7 @@ export const kpi_tsv = ({ rows, metrics, with_refs, labels, name }) => {
   return to_tsv([header, ...lines]);
 };
 
-// The Metrics Table with several results shown: each metric's value for each of them
+// The Metrics table with several results shown: each metric's value for each of them
 // rows: [{ output, runs }], runs: the sides' runs (side_runs in src/comparison/sides.js), sides: their names
 export const sides_tsv = ({ rows, metrics, sides, name }) => {
   const runs = run_columns(rows);
@@ -44,7 +44,7 @@ export const sides_tsv = ({ rows, metrics, sides, name }) => {
   return to_tsv([header, ...lines]);
 };
 
-// The Metrics Diff: each metric's values, their difference and relative change (in %)
+// The Metrics diff: each metric's values, their difference and relative change (in %)
 export const diff_tsv = ({ rows, metrics, labels, name }) => {
   const runs = run_columns(rows);
   const header = [...runs.header, ...metrics.flatMap(m => [

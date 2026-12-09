@@ -1,4 +1,4 @@
-// Links that open Run Tests / Tuning filled in (prefill_link.js): the commit page fills the form once, and the form
+// Links that open Run tests / tuning filled in (prefill_link.js): the commit page fills the form once, and the form
 // says what the link filled, until people dismiss it or undo it.
 import { useEffect, useRef } from "react";
 import { create } from "zustand";

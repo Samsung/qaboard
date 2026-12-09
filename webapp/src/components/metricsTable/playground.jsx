@@ -1,5 +1,5 @@
-// The Metrics Table and Metrics Diff alone, with generated runs: npm start, then open /metrics-table.html
-// ?runs=2000&metrics=30 for bigger tables, ?references=3 for the Metrics Table with a column per result (&base=new: new is the base), ?view=kpi|diff for one of them, ?dark for the dark theme, ?sticky=0 without sticky headers.
+// The Metrics table and Metrics diff alone, with generated runs: npm start, then open /metrics-table.html
+// ?runs=2000&metrics=30 for bigger tables, ?references=3 for the Metrics table with a column per result (&base=new: new is the base), ?view=kpi|diff for one of them, ?dark for the dark theme, ?sticky=0 without sticky headers.
 // Like the commit page, a fixed header covers the top of the window, and the views' sections hide their overflow.
 import { StrictMode, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -108,11 +108,11 @@ const Page = () => {
     </header>
     <div style={{ padding: '88px 24px 600px', maxWidth: 1180, margin: '0 auto' }}>
       {view !== 'kpi' && <>
-        <h2 className={Classes.HEADING}>Metrics Diff</h2>
+        <h2 className={Classes.HEADING}>Metrics diff</h2>
         <section style={{ overflow: 'hidden', marginBottom: 32 }}><Card><TableCompare {...props}/></Card></section>
       </>}
       {view !== 'diff' && <>
-        <h2 className={Classes.HEADING}>Metrics Table</h2>
+        <h2 className={Classes.HEADING}>Metrics table</h2>
         <section style={{ overflow: 'hidden' }}><Card><TableKpi {...props} sides={sides}/></Card></section>
       </>}
     </div>

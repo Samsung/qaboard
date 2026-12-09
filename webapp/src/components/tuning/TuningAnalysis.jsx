@@ -1,4 +1,4 @@
-// The Tuning Analysis view: what a batch that tried several parameters found.
+// The Tuning analysis view: what a batch that tried several parameters found.
 // - an automated tuning (`qa optimize`): OptimizationReport.jsx
 // - runs that differ by their parameters (a grid, a sampling, values tried by hand): TuningReport.jsx
 // - anything else: how to get there, in three steps, and the commit's batches that have something to show
@@ -75,7 +75,7 @@ const GetStarted = ({ batch, commit, project, commit_id, available_metrics, filt
               : 'named like a region of the input (a crop, an ROI).'}
           </p>}
           <p style={{ marginBottom: 0 }}>
-            Tuning Analysis compares runs that tried different parameters: which values are best, which parameters matter, and what to try next.
+            Tuning analysis compares runs that tried different parameters: which values are best, which parameters matter, and what to try next.
           </p>
         </Callout>}
 

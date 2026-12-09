@@ -1,7 +1,7 @@
 # detection-eval: the K3 object detector (`kitefin/detector`)
 
 ## Purpose
-- **Shows:** model evaluation on QA-Board: metrics per class and per object size in the Metrics Table and Metrics Diff,
+- **Shows:** model evaluation on QA-Board: metrics per class and per object size in the Metrics table and Metrics diff,
   PR curves overlaid with the reference, detections drawn on images, an HTML report per run, `qa optimize` and the
   Analysis view, milestones as model releases.
 - **Audience:** computer vision and ML engineers who ship models to devices: quantization, input size, latency.

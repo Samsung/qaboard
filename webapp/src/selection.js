@@ -11,6 +11,7 @@ import { route_paths, app_paths, project_routes } from "./route_paths";
 import { side_color_count } from "./sideColors";
 import { track } from "./analytics";
 import { rules_from_query, rules_defaults } from "./matching/rules";
+import { normalize_views } from "./views";
 
 
 // Names in the URL's query string
@@ -531,7 +532,8 @@ export const selection_from_url = (match, search) => {
   else
     new_commit_id = query.commit ?? null;
 
-  const selected_views = as_list(query.selected_views)?.map(v => v.replace('_', '-'));
+  // older ids (?selected_views=bit-accuracy) read as the views' ids now
+  const selected_views = normalize_views(as_list(query.selected_views));
 
   const ref_side = {
     project: query.ref_project || project,

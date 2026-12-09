@@ -27,7 +27,7 @@ const Page = () => {
 };
 const show = () => renderWithProviders(<HistoryRouter history={history}><Page/></HistoryRouter>, { user: { is_logged: true, user_name: 'alice' }, siteConfig: {} });
 
-describe('links that fill Run Tests / Tuning', () => {
+describe('links that fill Run tests / tuning', () => {
   let fetch;
   beforeEach(() => {
     usePrefsStore.setState({ tuning: { proj: { experiment_name: 'mine', selected_group: 'nightly', other: 'kept' } } });

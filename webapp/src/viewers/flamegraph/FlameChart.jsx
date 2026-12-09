@@ -202,7 +202,7 @@ const FlameChart = ({ data, title, differential = false, width = 1180, inverted 
       role="group"
       aria-label="Flame graph: Tab to its frames, arrow keys to move, Enter to zoom, Escape to zoom out"
     />
-    {zoomed && <Button style={{ margin: "5px 0" }} icon="zoom-out" onClick={resetZoom}>Zoom Out</Button>}
+    {zoomed && <Button style={{ margin: "5px 0" }} icon="zoom-out" onClick={resetZoom}>Zoom out</Button>}
   </>;
 };
 

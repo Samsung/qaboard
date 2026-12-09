@@ -1,5 +1,5 @@
 /**
- * Tests for the "Available Tests" view, that edits the files defining batches.
+ * Tests for the "Test lists" view, that edits the files defining batches.
  * Run with: cd webapp && npm test -- BatchesEditor
  */
 import { screen, fireEvent, waitFor, within } from '@testing-library/react';

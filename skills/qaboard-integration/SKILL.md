@@ -173,7 +173,7 @@ only means no run failed. https://samsung.github.io/qaboard/docs/quality-gate#lo
 
 ## 6. Tell the agents of the project
 Add the snippet in `templates/AGENTS.md` to the project's `AGENTS.md` or `CLAUDE.md`: how to run the batch, and that a
-change is "better" only after comparing its runs with the reference's in the Metrics Diff. Pair it with the
+change is "better" only after comparing its runs with the reference's in the Metrics diff. Pair it with the
 `qaboard-results` skill.
 
 ## Checklist before saying it's done

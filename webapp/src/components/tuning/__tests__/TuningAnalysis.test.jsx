@@ -1,5 +1,5 @@
 /**
- * The Tuning Analysis view of batches that weren't tuned automatically: a grid, values tried by hand, or nothing yet.
+ * The Tuning analysis view of batches that weren't tuned automatically: a grid, values tried by hand, or nothing yet.
  * Run with: cd webapp && npm test -- TuningAnalysis
  */
 import { screen, fireEvent, within, act } from '@testing-library/react';
@@ -158,7 +158,7 @@ describe('TuningBanner', () => {
     const { rerender } = renderWithProviders(<HistoryRouter history={history}><TuningBanner batch={as_batch(grid())}/></HistoryRouter>);
     expect(screen.getByTestId('tuning-banner')).toHaveTextContent('This batch tried 4 parameter sets of denoise.strength on 3 tests.');
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'See which is best' })));
-    expect(new URLSearchParams(history.location.search).get('selected_views')).toBe('optimization');
+    expect(new URLSearchParams(history.location.search).get('selected_views')).toBe('tuning-analysis');
     rerender(<HistoryRouter history={history}><TuningBanner batch={as_batch([run('a.png', { x: 1 }, {})])}/></HistoryRouter>);
     expect(screen.queryByTestId('tuning-banner')).toBeNull();
   });

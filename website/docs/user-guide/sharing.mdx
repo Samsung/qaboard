@@ -53,10 +53,10 @@ On a commit page, `/<project>/commit/<hash>?...`:
 | `label`, `label_ref` | The [names you gave](/docs/user-guide/comparing-results#naming-what-you-compare) the new and the reference results |
 | `compare`, `ref_index` | The [other references](/docs/user-guide/comparing-results#several-references) you stacked, and which one is shown |
 | `new_project`, `ref_project` | Only when results come from [another project](/docs/user-guide/comparing-results#picking-a-reference) |
-| `selected_views` | The view: `summary`, `table-kpi` (Metrics Table), `table-compare` (Metrics Diff), `output-list` (Visualizations), `bit_accuracy` (Output Files), `logs`, `parameters` (Artifacts & Configs), `groups` (Available Tests), `tuning` (Run Tests / Tuning), `optimization` (Tuning Analysis) |
+| `selected_views` | The view: `summary`, `metrics-table`, `metrics-diff`, `visualizations`, `output-files`, `logs`, `artifacts` (Artifacts & configs), `local-changes`, `test-lists`, `tuning` (Run tests / tuning), `tuning-analysis`. Older links say `table-kpi`, `table-compare`, `output-list`, `bit-accuracy`, `parameters`, `groups` and `optimization`: they still open the same views |
 | `sort_by`, `sort_order` | How runs are sorted |
 | `controls` | Visualizations shown or hidden, how images are compared, the files to show (as JSON, only what you changed) |
-| `show_all_files`, `expand_all`, `files_filter`... | Options of the Output Files view (`params_...` for Artifacts & Configs) |
+| `show_all_files`, `expand_all`, `files_filter`... | Options of the Output files view (`params_...` for Artifacts & configs) |
 
 On the commit list, the search box is saved as `search`, and the date range as `from` and `to` (e.g.
 `?from=2026-09-01&to=2026-09-30`). On the Trends page, the filter, batch and chart options (`selected_metric`,
@@ -81,7 +81,7 @@ Results live on a shared storage, so you often want a path rather than a link (f
 
 ## Export files for a report {/* #exporting-files */}
 To put the outputs of many runs in a slide deck, a diff tool or a script, gather them in one folder. In the
-**Visualizations** and **Output Files** views, **Export** collects the files matching a pattern from all the (filtered)
+**Visualizations** and **Output files** views, **Export** collects the files matching a pattern from all the (filtered)
 runs, new and reference, into a new folder, and shows you every file's name before it exports:
 
 1. Filter the runs you want, e.g. `low-light` (see [Filter the runs](/docs/user-guide/finding-results#filter-syntax)).

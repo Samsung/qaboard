@@ -278,7 +278,7 @@ shot('commit/output-files', {
   alt: 'The files of the facade run on the hw-model platform that differ from the reference: metrics.json, greyed and '
     + 'tagged "not checked", then out.png, stages 4 and 5 in raw/ and stages/, and regs.txt, whose diff below shows the '
     + 'ROUNDING register going from 0 to 2.',
-  caption: 'Output Files lists only the files that changed: a rounding change in the fixed-point model shows in its '
+  caption: 'Output files lists only the files that changed: a rounding change in the fixed-point model shows in its '
     + 'register dump, then in the last two stages\' buffers.',
   // the card, its diff below the tree
   viewport: { width: 1440, height: 1300 },
@@ -535,7 +535,7 @@ shot('commit/batch-picker', {
 shot('commit/output-filter', {
   project: IQ,
   url: d => d.commitUrl(IQ, 'merge-bilateral', { reference: 'isp-4-1', view: 'table-kpi' }),
-  alt: 'The new commit\'s filter box with "low-light -gradient", saying how many runs match, and the Metrics Table below '
+  alt: 'The new commit\'s filter box with "low-light -gradient", saying how many runs match, and the Metrics table below '
     + 'listing only the low-light runs, the sky gradient left out.',
   caption: 'Words narrow down the runs, a minus sign leaves some out; the box counts the runs that match.',
   actions: async ui => {
@@ -1024,7 +1024,7 @@ shot('commit/image-fullscreen', {
   },
 });
 
-// Output Files: the tree of a run's files, only those that differ from the reference's by default. A folder opens with
+// Output files: the tree of a run's files, only those that differ from the reference's by default. A folder opens with
 // its caret (a click on its name does nothing), a file shows its diff below the tree.
 const treeCaret = (scope: Locator, folder: string) => scope.locator('.bp6-tree-node-content')
   // the inner locator is relative to each node: from the page
@@ -1037,7 +1037,7 @@ clip('commit/bit-accuracy-diff', {
   login: 'tobias',
   // the rounding change of the fixed-point model, on the hw-model platform
   url: d => compare(d, 'fxp-round-half-even', 'isp-4-1', 'photos/facade hw-model', { view: 'bit_accuracy' }),
-  alt: 'Output Files of the facade run on the hw-model platform: a click on regs.txt shows its diff below the tree, Next '
+  alt: 'Output files of the facade run on the hw-model platform: a click on regs.txt shows its diff below the tree, Next '
     + 'Diff jumps to the ROUNDING register, from 0 to 2; a Ctrl-click on metrics.json adds its diff below. Then a commit '
     + 'that only changed the docs: its run is bit-accurate.',
   caption: 'Click files to diff them with the reference, Ctrl-click to diff several. A commit that leaves every file '
@@ -1119,7 +1119,7 @@ const showOnly = (...names: Array<(typeof DET_VIZ)[number]>) => ({ show: Object.
 // int8-minmax against the fp32 release
 const int8 = (d: Demo, opts: { view?: 'summary' | 'table-kpi' | 'table-compare' | 'output-list'; filter?: string; controls?: Record<string, unknown> } = {}) =>
   d.commitUrl(DE, 'int8-minmax', { reference: 'kd-1-2', view: opts.view ?? 'output-list', filter: opts.filter, controls: opts.controls });
-// A view of the commit page, its title and its card: Summary, Metrics Table, Metrics Diff...
+// A view of the commit page, its title and its card: Summary, Metrics table, Metrics diff...
 const viewCard = (page: Page, title: string) =>
   page.locator('h2', { hasText: new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }).first().locator('xpath=../..');
 // The Metrics view: its title, the switch between Summary, Table and Diff next to it, and the card of the one shown
@@ -1163,7 +1163,7 @@ shot('commit/summary', {
 shot('commit/metrics-table', {
   project: DE,
   url: d => int8(d, { view: 'table-kpi' }),
-  alt: 'The Metrics Table of the first int8 commit: a row per slice and model, mAP, AP50, AP small and latency, new and '
+  alt: 'The Metrics table of the first int8 commit: a row per slice and model, mAP, AP50, AP small and latency, new and '
     + 'reference. mAP cells go from green on small-objects to orange on indoor and warehouse, by their distance to the '
     + '0.15 target in the header; latency cells are green.',
   caption: 'One row per test, colored by the distance to the targets set in metrics.yaml, shown in the headers.',
@@ -1178,10 +1178,10 @@ shot('commit/metrics-table', {
 shot('commit/metrics-diff', {
   project: DE,
   url: d => int8(d, { view: 'table-compare', filter: 'int8' }),
-  alt: 'The Metrics Diff of the int8 runs against the fp32 release, slice by slice: indoor mAP -35% and AP small -34% in '
+  alt: 'The Metrics diff of the int8 runs against the fp32 release, slice by slice: indoor mAP -35% and AP small -34% in '
     + 'orange, AP small -7% on small-objects and -15% outdoor, warehouse better, and the model size -72% in green on '
     + 'every slice.',
-  caption: 'The Metrics Diff shows each test\'s change: the int8 model is smaller everywhere, and much worse indoors.',
+  caption: 'The Metrics diff shows each test\'s change: the int8 model is smaller everywhere, and much worse indoors.',
   actions: async ui => {
     await swapMetric(ui, metricsView(ui.page), 'Latency per image', 'Model size');
     await ui.cursor.moveTo({ x: 1420, y: 880 });
@@ -1204,7 +1204,7 @@ clip('commit/compare-tour', {
     const { page } = ui;
     await ui.caption('The Summary: int8 against the fp32 release');
     await ui.hold(2500);
-    await ui.caption('The Metrics Diff: the change on each test');
+    await ui.caption('The Metrics diff: the change on each test');
     await ui.click(metricsViewSwitch(page, 'Diff'));
     await page.getByRole('radiogroup', { name: 'Metrics view' }).getByRole('radio', { name: 'Diff', checked: true }).waitFor();
     await ui.settle();
@@ -1382,7 +1382,7 @@ shot('commit/artifacts-configs', {
     await ui.settle();
     await mouseAway(ui);
   },
-  target: page => viewCard(page, 'Artifacts & Configs'),
+  target: page => viewCard(page, 'Artifacts & configs'),
   padding: 0,
 });
 
@@ -1533,19 +1533,19 @@ shot('commit/text-diff', {
 shot('commit/run-menu', {
   project: SL,
   url: d => sharedCache(d, 'steady-high', only('cdf')),
-  alt: 'The menu of the steady-high run\'s card, open under its menu icon: Redo, Delete, and Delete Output Files.',
+  alt: 'The menu of the steady-high run\'s card, open under its menu icon: Redo, Delete, and Delete Output files.',
   caption: 'From a run\'s menu: redo it, delete it, or delete only its output files.',
   actions: async ui => {
     await showCard(ui);
     const card = cards(ui.page).first();
     await ui.click(card.getByRole('button', { name: 'Run actions' }).first());
-    await ui.page.locator('.bp6-popover .bp6-menu', { hasText: 'Delete Output Files' }).waitFor();
+    await ui.page.locator('.bp6-popover .bp6-menu', { hasText: 'Delete Output files' }).waitFor();
     await ui.settle();
   },
   // the card's header: the run's name and its metrics, the menu under it
   target: page => [
     runTitle(page, 'steady-high'), cards(page).first().getByText('SLO miss', { exact: true }).locator('xpath=..'),
-    page.locator('.bp6-popover .bp6-menu', { hasText: 'Delete Output Files' }),
+    page.locator('.bp6-popover .bp6-menu', { hasText: 'Delete Output files' }),
   ],
   padding: 8,
 });
@@ -1773,9 +1773,9 @@ shot('commit/deleted-tests', {
   project: SQ,
   // the coding agent's change against main at the time, which had the missions bug
   url: d => d.commitUrl(SQ, 'green-ci', { reference: 'closest-robot', view: 'table-compare', filter: 'default' }),
-  alt: 'The Metrics Diff of the coding agent\'s change against main, suite by suite: missions goes from 10 failed '
+  alt: 'The Metrics diff of the coding agent\'s change against main, suite by suite: missions goes from 10 failed '
     + 'tests to 0, from 24 tests to 12, from 0 skipped to 2, and its coverage doesn\'t change.',
-  caption: 'No test fails any more, because half of them are gone: the Metrics Diff shows the missions suite lost 12 tests and skips 2.',
+  caption: 'No test fails any more, because half of them are gone: the Metrics diff shows the missions suite lost 12 tests and skips 2.',
   actions: async ui => {
     await ui.cursor.moveTo({ x: 1420, y: 880 });
     await ui.settle();
@@ -1812,14 +1812,14 @@ const releaseVariants = (d: Demo) => d.commitUrl(DE, 'kd-1-3', {
   reference: 'kd-1-2', view: 'table-kpi', batch: 'release', filter: 'small-objects -512',
 });
 const configurations = (page: Page) => page.getByLabel('Configurations', { exact: true });
-// The Metrics Table's row of a run: its name cell, by the settings it shows
+// The Metrics table's row of a run: its name cell, by the settings it shows
 const configTag = (page: Page, index: number) => metricsView(page).locator('.bp6-tag', { hasText: /^Config$/ }).nth(index);
 
 shot('commit/config-diff', {
   project: DE,
   url: releaseVariants,
   viewport: CONFIG_VIEWPORT,
-  alt: 'The int8 release\'s size variants against the fp32 release: above the Metrics Table, "vs. reference" lists the '
+  alt: 'The int8 release\'s size variants against the fp32 release: above the Metrics table, "vs. reference" lists the '
     + 'changes: fp32 removed, int8 added, size-320 to 416, and the model. Each row shows its own: fp32 struck through in '
     + 'red, int8 in green, "size-320 → 416" with only 320 → 416 marked.',
   caption: 'Each run shows how its settings differ from its reference run\'s: added in green, removed struck through, '
@@ -1917,8 +1917,8 @@ shot('commit/named-comparison', {
 shot('commit/run-name-menu', {
   project: IQ,
   url: d => d.commitUrl(IQ, 'merge-bilateral', { reference: 'isp-4-1', view: 'output-list', filter: 'photos/facade linux' }),
-  alt: 'The menu of a run\'s name, photos/facade.png, hovered in its run card: History, this input over time; its batch, '
-    + 'ci; its database and input path; its metadata; and Run Info: sent by ci, 1 s of compute time, created 20 days '
+  alt: 'The menu of a run\'s name, photos/facade.png, hovered in its run card: History, this input over time; its test list, '
+    + 'ci; its database and input path; its metadata; and Run info: sent by ci, 1 s of compute time, created 20 days '
     + 'ago, and its storage.',
   caption: 'Hover a run\'s name: History shows this input over time, and the menu says where the run comes from, who '
     + 'sent it, and what it cost.',

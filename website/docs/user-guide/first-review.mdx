@@ -58,7 +58,7 @@ More in [Picking a reference](/docs/user-guide/comparing-results#picking-a-refer
 The page opened on the **Summary**: each main metric's median over the runs, new against reference, with its change,
 green when it gets better and red when it gets worse. Medians say that something moved. To see which runs moved:
 
-1. Click **Metrics Diff** in the sidebar: one row per run, the change of each metric.
+1. Click **Metrics diff** in the sidebar: one row per run, the change of each metric.
 2. Type `base linux` in the **Filter runs…** box of the new commit's bar. The table keeps the 10 runs at ISO 100, on
    the float pipeline (the `hw-model` platform runs the camera chip's fixed-point model).
 
@@ -183,7 +183,7 @@ Each demo project has a story of its own. Its use case page says what to look fo
 
 <Cards>
   <Card title="An int8 model that misses small objects" to="/docs/use-cases/detection-eval" eyebrow="kitefin/detector">
-    The quantized detector is 72% smaller. Sort the Metrics Diff to find the slice that paid for it.
+    The quantized detector is 72% smaller. Sort the Metrics diff to find the slice that paid for it.
   </Card>
   <Card title="A p99 regression on one load profile" to="/docs/use-cases/serving-latency" eyebrow="kitefin/inference-gateway">
     The median over all tests hid it. Follow one test's p99 in Trends to the commit that more than tripled it.

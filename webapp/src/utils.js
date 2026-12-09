@@ -87,15 +87,25 @@ const shortId = (project, id) => {
 export const local_batch_user = batch => (batch.data || {}).type === 'local' || !!batch.label.match(/^@.+\| .+/)
   ? batch.label.replace('@', '').split('| ')[0]
   : null;
-const pretty_label = batch => {
-  const user = local_batch_user(batch);
-  if (user !== null) {
-    const label = batch.label.replace('@', '').split('| ')[1];
-    return label && label !== 'default' ? `${user} 🏠 ${label}` : `${user} 🏠`;
-  } else {
-    return batch.label === "default" ? "CI" : batch.label;
+// What a batch is called wherever the UI shows it. The CI's batch is labeled "default": the UI calls it "default" too,
+// never "CI batch" (a small CI tag next to it can say that the CI ran it). Local batches are "@alice| name": "name",
+// "local run" for their default one, or with `with_user`, "alice 🏠 name" ("alice 🏠" for their default one).
+export const batch_name = (batch, { with_user = false } = {}) => {
+  const label = batch?.label ?? 'default';
+  if (with_user) {
+    const user = local_batch_user({ ...batch, label });
+    if (user !== null) {
+      const own = label.replace('@', '').split('| ')[1];
+      return own && own !== 'default' ? `${user} 🏠 ${own}` : `${user} 🏠`;
+    }
+    return label;
   }
-}
+  const local = label.match(/^@[^|]+\| (.*)$/);
+  if (local) return local[1] === 'default' ? 'local run' : local[1];
+  return label;
+};
+// with the user of local batches
+const pretty_label = batch => batch_name(batch, { with_user: true })
 
 const safe_regex = s => {
   // creating regexes with user input can lead to invalid regexes...

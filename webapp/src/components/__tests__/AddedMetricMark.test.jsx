@@ -65,7 +65,7 @@ const batches = () => ({
   ref_batch: { outputs: { r: run('r', { sharpness: 0.3, psnr: 29 }, { psnr: { ...sharpness, value: 29, replaced: 28 } }) } },
 });
 
-test('the Metrics Table marks the cells with added values, and says how many runs have some', () => {
+test('the Metrics table marks the cells with added values, and says how many runs have some', () => {
   const { new_batch, ref_batch } = batches();
   renderWithProviders(<TableKpi new_batch={new_batch} ref_batch={ref_batch} metrics={['sharpness', 'psnr']} available_metrics={available_metrics}/>);
   // after the 3 rows of headers
@@ -81,7 +81,7 @@ test('the Metrics Table marks the cells with added values, and says how many run
   expect(addedMetricsHint(Object.values(new_batch.outputs), 'psnr')).toBeUndefined();
 });
 
-test('the Metrics Diff marks the differences of added values, saying which run they come from', () => {
+test('the Metrics diff marks the differences of added values, saying which run they come from', () => {
   const { new_batch, ref_batch } = batches();
   renderWithProviders(<TableCompare new_batch={new_batch} ref_batch={ref_batch} metrics={['sharpness', 'psnr']} available_metrics={available_metrics} labels={['New', 'Reference']}/>);
   const [sharpness_a, psnr_a] = screen.getAllByRole('row')[3].querySelectorAll('td');

@@ -722,7 +722,7 @@ class TofOutputCard extends Component {
 			<Button onClick={() => {this.setState({selected_output_type: "amplitude"})}}>Show amplitude</Button>
             <Button onClick={() => {this.setState({selected_output_type: "pcmdHeatmap"})}}>Show PCMD</Button>
             <Button onClick={() => {this.setState({selected_output_type: "AbsErrHeatmap"})}}>Show Abs Error</Button>
-            <Button onClick={() => {this.setState({selected_output_type: "customMap"})}}>Show Custom</Button>
+            <Button onClick={() => {this.setState({selected_output_type: "customMap"})}}>Show custom</Button>
           </div>
           <div>
             <Button onClick={() => {

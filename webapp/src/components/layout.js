@@ -1,6 +1,9 @@
 import { create } from "zustand";
 import styled from "styled-components";
 
+import { shows_reference_bar } from "../views";
+export { shows_reference_bar };
+
 
 // The page's content: its width follows the content area (the window minus the sidebar), not the window,
 // so that pages look the same whatever the sidebar takes. The side margins grow with the content area.
@@ -48,7 +51,6 @@ export const ledger_padding = 4;
 export const max_rows = 4;
 export const scrolled_rows = 3.5;
 export const expanded_rows = 12;
-export const shows_reference_bar = selected_views => !['logs', 'tuning', 'groups'].some(view => selected_views.includes(view));
 // whether users show all the references, past max_rows
 export const useLedgerStore = create(set => ({ expanded: false, setExpanded: expanded => set({ expanded }) }));
 export const scrolls = references => references.length > max_rows;

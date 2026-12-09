@@ -69,7 +69,7 @@ const viewers = {
     css: stylesheets('parallel'),
     packages: ['react', '@blueprintjs/core'],
     prefixes: ['qa-parallel'],
-    // the plot of Tuning Analysis: its adapter loads it when a report shows it
+    // the plot of Tuning analysis: its adapter loads it when a report shows it
     adapter: '../../components/tuning/ParallelCoordinatesPlot.jsx',
     lazy: { file: '../../components/tuning/ParallelCoordinatesPlot.jsx', specifier: '../../viewers/parallel/ParallelCoordinates' },
   },

@@ -318,7 +318,7 @@ const TableCompare = ({
       </Callout>
     </TableArea>;
 
-  // the column sorted: by its change, or by its values, e.g. sorted from the Metrics Table
+  // the column sorted: by its change, or by its values, e.g. sorted from the Metrics table
   const diff_sorted_key = changed_metric(sorting?.by) ?? sorting?.by;
   const runs = runs_header_cells({ sorting, onSort, shown: changed_outputs.length, total: outputs.length, failed: outputs.filter(([, o]) => o.is_failed).length });
   const tsv = () => diff_tsv({
@@ -402,7 +402,7 @@ const KpiRow = memo(({ output, output_ref, metrics, metrics_with_refs, rankers, 
   </tr>
 );
 
-// The Metrics Table with 2 references or more shown: each metric has a column per result, in the header's order and
+// The Metrics table with 2 references or more shown: each metric has a column per result, in the header's order and
 // colors. The anchor's column is tinted, the other cells say their change vs the anchor, the best value of a run is bold.
 const side_class = (side, index, extra) => ['side-cell', index === 0 && 'side-first', side.is_base && 'side-base', extra].filter(Boolean).join(' ');
 // the anchor's cells are tinted with its color

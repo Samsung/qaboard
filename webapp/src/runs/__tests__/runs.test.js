@@ -176,7 +176,7 @@ describe('the table', () => {
   });
 
   it('links to the run on its commit page, compared with another', () => {
-    expect(commit_page_url('kitefin/detector', runs[0])).toBe('/kitefin/detector/commit/11111111?batch=%40alice%7C%20sweep&filter=id%3A1&selected_views=output-list');
+    expect(commit_page_url('kitefin/detector', runs[0])).toBe('/kitefin/detector/commit/11111111?batch=%40alice%7C%20sweep&filter=id%3A1&selected_views=visualizations');
     expect(commit_page_url('p', runs[0], runs[1])).toContain('reference=22222222&batch_ref=%40alice%7C%20sweep&filter_ref=id%3A2');
   });
 

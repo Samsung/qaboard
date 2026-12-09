@@ -77,7 +77,7 @@ QA-Board's place is **after training**, when the question becomes "should we shi
 |---|---|---|
 | Training curves, logged per step | Their core, for hundreds of runs at once | Experimental: `run.log()` plots each run's series against its reference's, live, and the runs of a batch together, up to 40 |
 | Logging from any script or notebook | Two lines of code | Experimental: `qaboard.start_run()` ([log from your code](/docs/log-from-code)), with a QA-Board server to send results to; or wrap your code with `qa run` |
-| Comparing hundreds of runs at once | Their core | New against one reference at a time, or the image viewer with every stacked reference; a batch's logged series together; a tuning experiment's runs in **Tuning Analysis** |
+| Comparing hundreds of runs at once | Their core | New against one reference at a time, or the image viewer with every stacked reference; a batch's logged series together; a tuning experiment's runs in **Tuning analysis** |
 | System metrics, media per step, sweeps with early stopping | Yes | Experimental: memory, CPU and GPUs are measured, and images, sounds, videos, tables and histograms logged per step show next to the reference run's, with a step slider. No early stopping: sweeps are batches and `qa optimize` |
 | Hosted service | Weights & Biases, Comet, managed MLflow | Self-hosted only |
 | Model registry and lineage | Yes | No: runs link to your registry with badges |
@@ -139,7 +139,7 @@ QA-Board reviews each change, not each recording: every sequence of your test se
 its trajectory against the ground truth and the reference's, the map it built, sensor videos in sync, and
 trajectory metrics on **Trends** with a gate when one sequence gets worse (see [robotics](/docs/use-cases/robotics-3d)).
 Use both: let QA-Board say which sequences got worse with a change, and save the *.rrd* or *.mcap* with the run, so
-people download it from **Output Files** and open it in Rerun or Foxglove to see why.
+people download it from **Output files** and open it in Rerun or Foxglove to see why.
 
 ## Data versioning and experiments in git: DVC {/* #dvc */}
 DVC versions datasets and models next to your code, in git, and runs again the steps of a pipeline whose inputs

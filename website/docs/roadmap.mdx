@@ -29,7 +29,7 @@ Items have no dates. If one matters to your team, [tell us](#how-to-weigh-in).
 - **Fit existing workflows.** Your code, CI, cluster and other tools stay where they are. QA-Board shouldn't need
   to be the entrypoint of your code.
 - **Humans and agents review quality together.** Coding agents write a growing share of changes. They should run
-  the same tests, read the same Metrics Diff and meet the same targets as people, and a person decides what ships.
+  the same tests, read the same Metrics diff and meet the same targets as people, and a person decides what ships.
 
 ## What 2026 brought {/* #2026 */}
 Most of what the 2026 roadmap listed under comparisons, cloud-native and enterprise has shipped. The highlights, by
@@ -37,13 +37,13 @@ theme; every month's details are in the [release notes](/release-notes).
 
 - **Compare more than two.** Stack references (commits, branches, milestones, or another batch of the same commit)
   and the commit page shows them all: [a column per result](/docs/user-guide/metrics#metrics-table) in the Metrics
-  Table, one line per run with matrices of metrics and settings, and the image viewer's tiles with synced zoom,
+  table, one line per run with matrices of metrics and settings, and the image viewer's tiles with synced zoom,
   compared with an anchor you pick ([several references](/docs/user-guide/comparing-results#several-references)).
   Compare an image with [another file of the same run](/docs/user-guide/image-viewer#compare-with-another-file-of-the-run),
   like its input or ground truth, and run a [blind test](/docs/user-guide/image-viewer#blind-test).
 - **See what parameters do.** After a tuning, **By parameters** shows a card per test with a slider per parameter:
   move one and the output changes in place, at the same zoom
-  ([see what a parameter does](/docs/user-guide/running-from-the-webapp#by-parameters)). **Tuning Analysis** says
+  ([see what a parameter does](/docs/user-guide/running-from-the-webapp#by-parameters)). **Tuning analysis** says
   which parameters matter, and `qa optimize` [searches for the best ones](/docs/user-guide/automated-tuning).
 - **More viewers.** Videos, point clouds and trajectories, benchmarks, differential flame graphs, test reports, LLM
   conversations, logged series and media ([other viewers](/docs/user-guide/other-viewers)).
@@ -82,7 +82,7 @@ of a run may make it faster, never different.
 
 <RoadmapItem status="next" title="Parameters the form knows">
 Projects describe their parameters (groups, types, ranges, defaults, descriptions) with an optional hook, and
-**Run Tests / Tuning** offers a searchable list instead of names you type, with the project's own checks on the
+**Run tests / tuning** offers a searchable list instead of names you type, with the project's own checks on the
 values. Today's form already finds batches as you type, computes values with JavaScript and starts from a previous
 batch ([running tests](/docs/user-guide/running-from-the-webapp#running-tests-and-tuning)).
 </RoadmapItem>
@@ -193,7 +193,7 @@ in chat. We want it next to the outputs, with who decided, on what evidence.
 
 <RoadmapItem status="experimental" title="Quality gate" id="quality-gate">
 `qa gate` fails CI when quality regresses against the reference: rules per metric, a summary in the CI job, a commit
-status that links to the Metrics Diff, and a comment on the pull request, updated on each push. A project's owners
+status that links to the Metrics diff, and a comment on the pull request, updated on each push. A project's owners
 add rules a commit can't loosen, in **Admin → Quality gate** ([quality gate](/docs/quality-gate),
 [on pull requests](/docs/quality-gate-pull-requests), [project rules](/docs/user-guide/project-gate)).
 </RoadmapItem>
@@ -206,7 +206,7 @@ Teams channels a project's owners chose. Today QA-Board emails you when a batch 
 
 <RoadmapItem status="next" title="A noise floor per metric">
 A metric says how much it moves between identical runs (`noise: 2%`, or the spread a benchmark harness reported): the
-Metrics Diff grays changes within it, and the gate doesn't fail on them.
+Metrics diff grays changes within it, and the gate doesn't fail on them.
 </RoadmapItem>
 
 <RoadmapItem status="exploring" title="Approve as a milestone or the new reference">
@@ -218,13 +218,13 @@ the batches waiting for a decision.
 Pin a comment to a region of an image or to a line of a log, and see it on the commit page.
 </RoadmapItem>
 
-<RoadmapItem status="exploring" title="Metrics Diff summaries on pull requests">
+<RoadmapItem status="exploring" title="Metrics diff summaries on pull requests">
 Beyond the gate's rules: the metrics that changed most and the outputs behind them, with image crops, in the comment.
 </RoadmapItem>
 
 ## Agents {/* #agents */}
 A coding agent that can run your tests can also run `qa batch` and read the results. When an agent says a change is
-better, it should be checked like a person's change: same batches, same Metrics Diff, same targets.
+better, it should be checked like a person's change: same batches, same Metrics diff, same targets.
 
 <RoadmapItem status="experimental" title="An MCP server">
 `qa mcp` lets coding agents and chat clients find recent results, compare a commit with its reference, explain
@@ -312,7 +312,7 @@ The page lives in its link, like every view of QA-Board; a sandbox you want to f
 </RoadmapItem>
 
 <RoadmapItem status="exploring" title="The other views, with N results" id="n-way-comparisons">
-The image viewer and the Metrics Table show every reference. The Summary, the Metrics Diff, plots, text diffs and
+The image viewer and the Metrics table show every reference. The Summary, the Metrics diff, plots, text diffs and
 flame graphs compare new with one reference at a time.
 </RoadmapItem>
 

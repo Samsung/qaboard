@@ -48,9 +48,9 @@ const scenarios = {
     await page.getByText('Visualizations').first().click();
     await diff_shown(page);
   },
-  // Output Files: users click a file in the tree to see its diff
+  // Output files: users click a file in the tree to see its diff
   'output files': async page => {
-    await page.getByText('Output Files').first().click();
+    await page.getByText('Output files').first().click();
     await page.locator('.bp6-tree-node-label', { hasText: 'output.txt' }).first().click();
     await diff_shown(page);
   },

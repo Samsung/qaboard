@@ -139,7 +139,7 @@ export const GetStarted = () => {
   const { docs_root } = useSiteConfig();
   const steps = [
     { icon: 'key', title: 'Sign your runs', body: <>Run <code className={Classes.CODE}>qa auth login</code> in your terminal: the runs you send then show here, as yours. <a href={`${docs_root}docs/installation#signing-in`}>How to sign in</a></> },
-    { icon: 'play', title: 'Run your first batch', body: <>Run <code className={Classes.CODE}>qa batch</code> in your project, or <strong>Run Tests / Tuning</strong> from a commit's page. <a href={`${docs_root}docs/user-guide/running-from-the-webapp`}>Run from the web app</a> · <a href={`${docs_root}docs/batches-running-on-multiple-inputs`}>Write a batch</a></> },
+    { icon: 'play', title: 'Run your first batch', body: <>Run <code className={Classes.CODE}>qa batch</code> in your project, or <strong>Run tests / tuning</strong> from a commit's page. <a href={`${docs_root}docs/user-guide/running-from-the-webapp`}>Run from the web app</a> · <a href={`${docs_root}docs/batches-running-on-multiple-inputs`}>Write a batch</a></> },
     { icon: 'projects', title: 'Explore the projects', body: <>See what your teammates run, and pin your projects with their star. <Link to="/projects">Explore all projects</Link></> },
   ];
   return <Section id="get-started" title="Get started" icon="flag">

@@ -95,7 +95,7 @@ export const changes = (values, values_ref, metric) => {
 };
 
 
-// The metrics a view doesn't show whose runs changed vs their reference runs, counted like the Metrics Diff's
+// The metrics a view doesn't show whose runs changed vs their reference runs, counted like the Metrics diff's
 // columns (`changes`): those with runs worse, and those whose median change is over 1%, better or not.
 // Most runs worse first. [{ metric, better, worse, changed, ... }]
 // outputs: the runs, refs: their reference runs, in the same order (undefined without one), metrics: those not shown
@@ -133,7 +133,7 @@ const column = (outputs, refs, key) => ({
   values_ref: refs.map(o => o?.metrics?.[key]),
 });
 
-// The Metrics Table's: the distributions of the new runs' values, and of their reference runs'
+// The Metrics table's: the distributions of the new runs' values, and of their reference runs'
 export const kpi_column_stats = (outputs, ref_batch, metric) => {
   const table = table_cache(outputs, ref_batch);
   return cached(table.kpi, metric, () => {
@@ -147,7 +147,7 @@ export const kpi_column_stats = (outputs, ref_batch, metric) => {
   });
 };
 
-// The Metrics Table's with several results shown: each result's distribution, in the order of `rows`' sides.
+// The Metrics table's with several results shown: each result's distribution, in the order of `rows`' sides.
 // rows: for each run of the table, its sides' runs (side_runs in src/comparison/sides.js)
 export const sides_column_stats = (rows, nb_sides, metric) => {
   const columns = Array.from({ length: nb_sides }, (_, side) => rows.map(runs => runs[side].output?.metrics?.[metric.key]));
@@ -158,7 +158,7 @@ export const sides_column_stats = (rows, nb_sides, metric) => {
   };
 };
 
-// The Metrics Diff's: how the runs changed
+// The Metrics diff's: how the runs changed
 export const diff_column_stats = (outputs, ref_batch, metric) => {
   const table = table_cache(outputs, ref_batch);
   return cached(table.diff, metric, () => {

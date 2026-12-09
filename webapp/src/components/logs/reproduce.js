@@ -2,7 +2,7 @@ import { prefill_form } from '../tuning/prefill'
 import { model_from_parameters } from '../tuning/model'
 
 // How to run a `qa batch` again: its command, the snapshot of the batches it ran (qaboard/batch_snapshot.py),
-// the commands to run it again from a terminal, and what to fill in Run Tests / Tuning.
+// the commands to run it again from a terminal, and what to fill in Run tests / tuning.
 
 
 // Like Python's shlex.quote
@@ -105,7 +105,7 @@ export function terminalCommands(spec, { file, commit_id, label }) {
 
 
 /**
- * What Run Tests / Tuning is filled with, to start it again from QA-Board with the snapshot of the batches.
+ * What Run tests / tuning is filled with, to start it again from QA-Board with the snapshot of the batches.
  * Several batches: the form selects one name, we send an alias for them in a second file.
  */
 export function formPrefill(spec, { yaml, label, created_at }) {

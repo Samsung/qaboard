@@ -136,7 +136,7 @@ jobs with `wandb launch -j <job> -q <queue> -c config.json`.
 | The queue | The runner, its `namespace`, and a Kueue `queue` |
 | The agent's `max_jobs` | `concurrency` |
 | `resource_args` in a launch config | [Runner settings per batch](/docs/batches-running-on-multiple-inputs#runner-settings-per-batch) |
-| `wandb launch -q <queue>` | `qa batch <batch>`, or **Run Tests / Tuning** in the web app |
+| `wandb launch -q <queue>` | `qa batch <batch>`, or **Run tests / tuning** in the web app |
 | Sweeps | Batches with a `matrix`, tuning from the web app, `qa optimize` |
 
 **What differs:** there is no agent. `qa batch` creates the Jobs with your kubeconfig, so users need
@@ -176,7 +176,7 @@ Kubernetes glue that turns queued tasks into pods from a template. You enqueue t
 
 - **The Kubernetes glue** becomes the [kubernetes runner](/docs/kubernetes-runner), with your pod template as
   `job_template`.
-- **Enqueuing from the UI, cloning a task and editing its hyperparameters** becomes **Run Tests / Tuning** on a commit
+- **Enqueuing from the UI, cloning a task and editing its hyperparameters** becomes **Run tests / tuning** on a commit
   page: pick a batch, write the parameters to try, start. See
   [Running from the web app](/docs/user-guide/running-from-the-webapp).
 

@@ -1,4 +1,4 @@
-// Run Tests / Tuning with the values to try written as JavaScript, in the real code editor, against a mocked API.
+// Run tests / tuning with the values to try written as JavaScript, in the real code editor, against a mocked API.
 // The unit tests replace Monaco: what it does with the text (pastes, examples, its own errors) is checked here.
 import { test, expect } from '@playwright/test';
 

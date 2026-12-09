@@ -10,6 +10,7 @@ import { matchRoutes } from "./router";
 import { routes, matchAppRoute } from "./routes";
 import { parse_query } from "./selection";
 import { userQuery } from "./api/queries";
+import { normalize_view } from "./views";
 
 
 const decode = value => {
@@ -43,7 +44,7 @@ export const page_view_of = (pathname, search = '', { signed_in } = {}) => {
     const batch = first(query.batch);
     if (batch) view.batch_label = String(batch);
     const tab = first(query.selected_views);
-    if (tab) view.view = String(tab);
+    if (tab) view.view = normalize_view(String(tab));
   }
   view.key = [view.route, ...Object.values(params).map(value => value ?? '')].join('|');
   return view;

@@ -128,7 +128,7 @@ shots:
   - id: ci/pr-comment
     kind: still
     project: serving-latency
-    shows: 'The comment `qa gate --post-comment github` posts on the shared cache''s pull request (`qa --dryrun gate`, rendered with github-markdown-css in templates/pr-comment.html, a neutral frame with the pull request''s title and branches): "Quality gate: fail", the link to the Metrics Diff, p99 far over its 10% limit.'
+    shows: 'The comment `qa gate --post-comment github` posts on the shared cache''s pull request (`qa --dryrun gate`, rendered with github-markdown-css in templates/pr-comment.html, a neutral frame with the pull request''s title and branches): "Quality gate: fail", the link to the Metrics diff, p99 far over its 10% limit.'
     pages: [landing, use-cases/serving-latency, quality-gate-pull-requests]
     needs: cache-shared vs batch-overflow-fix
     phase: 3
@@ -141,7 +141,7 @@ shots:
       dark: standins/ci/pr-comment-dark.webp
       width: 880
       height: 470
-      alt: 'A pull request comment on the shared cache''s branch, "Quality gate: fail": the commit against main with a link to the Metrics Diff, and the table of checks: p99''s median 378.2 ms against 24.23 ms, 1461.0% worse for a 10% limit, FAIL; throughput 2.4% worse for 5%, pass; no failed runs, pass.'
+      alt: 'A pull request comment on the shared cache''s branch, "Quality gate: fail": the commit against main with a link to the Metrics diff, and the table of checks: p99''s median 378.2 ms against 24.23 ms, 1461.0% worse for a 10% limit, FAIL; throughput 2.4% worse for 5%, pass; no failed runs, pass.'
       caption: With --post-comment, qa gate posts its table on the pull request and updates it on each push.
 
   # Projects and commits
@@ -285,7 +285,7 @@ shots:
   - id: commit/compare-tour
     kind: clip
     project: detection-eval
-    shows: 'From the Summary (int8 runs against the fp32 release) to the Metrics Diff, with the Summary / Table / Diff switch next to the Metrics title, then sorting by mAP, ascending, in the View options brings the worst slice, indoor (-35%), to the top.'
+    shows: 'From the Summary (int8 runs against the fp32 release) to the Metrics diff, with the Summary / Table / Diff switch next to the Metrics title, then sorting by mAP, ascending, in the View options brings the worst slice, indoor (-35%), to the top.'
     pages: [user-guide/metrics, landing, use-cases/detection-eval]
     needs: int8-minmax
     phase: 2
@@ -360,7 +360,7 @@ shots:
   - id: commit/output-filter
     kind: still
     project: image-quality
-    shows: "The filter `low-light -gradient` keeps the low-light runs but the sky gradient's; the counter under the box and the Metrics Table count what's left."
+    shows: "The filter `low-light -gradient` keeps the low-light runs but the sky gradient's; the counter under the box and the Metrics table count what's left."
     pages: [user-guide/finding-results]
     needs: merge-bilateral
     phase: 2
@@ -375,7 +375,7 @@ shots:
   - id: commit/config-diff
     kind: still
     project: detection-eval
-    shows: 'kd-1.3''s release batch (every model at every size), filter "small-objects -512", against kd-1.2''s CI batch (fp32 at 320 px), in a 1180 px wide window: the "vs. reference" row (All 4 runs…: − fp32 in 2, + int8 in 2, size-320 → 416 in 2, a model change, 3 other changes), then the Metrics Table''s 4 runs, each with its own changes: fp32 size-320 (only the model changes), − fp32 + int8, size-[320 → 416] with only the number marked, and all of them; the model, a tuning parameter with a wrench, and the orange Config tag.'
+    shows: 'kd-1.3''s release batch (every model at every size), filter "small-objects -512", against kd-1.2''s CI batch (fp32 at 320 px), in a 1180 px wide window: the "vs. reference" row (All 4 runs…: − fp32 in 2, + int8 in 2, size-320 → 416 in 2, a model change, 3 other changes), then the Metrics table''s 4 runs, each with its own changes: fp32 size-320 (only the model changes), − fp32 + int8, size-[320 → 416] with only the number marked, and all of them; the model, a tuning parameter with a wrench, and the orange Config tag.'
     pages: [user-guide/comparing-results]
     features: [config-diff]
     needs: kd-1-3 (release batch) vs kd-1-2
@@ -741,7 +741,7 @@ shots:
   - id: commit/output-files
     kind: still
     project: image-quality
-    shows: Output Files of a hw-model run, the tree with the changed stage files highlighted, the help for the icons.
+    shows: Output files of a hw-model run, the tree with the changed stage files highlighted, the help for the icons.
     pages: [bit-accuracy, user-guide/commit-page]
     features: [bit-accuracy-tree]
     needs: fxp-round-half-even vs its parent, hw-model platform
@@ -766,7 +766,7 @@ shots:
   - id: commit/run-menu
     kind: still
     project: serving-latency
-    shows: 'A finished run card''s menu with Redo, Delete and Delete Output Files (runs stuck pending or running get Mark as Failed instead of Redo).'
+    shows: 'A finished run card''s menu with Redo, Delete and Delete Output files (runs stuck pending or running get Mark as Failed instead of Redo).'
     pages: [user-guide/running-from-the-webapp]
     phase: 2
     status: captured
@@ -781,7 +781,7 @@ shots:
   - id: commit/artifacts-configs
     kind: still
     project: detection-eval
-    shows: 'Artifacts & Configs: the build/flags.json diff between two quantization commits (quant_per_channel false to true).'
+    shows: 'Artifacts & configs: the build/flags.json diff between two quantization commits (quant_per_channel false to true).'
     pages: [storage/artifacts, user-guide/commit-page]
     needs: int8-per-channel vs int8-minmax
     phase: 2
@@ -863,7 +863,7 @@ shots:
   - id: commit/deleted-tests
     kind: still
     project: software-quality
-    shows: "The Metrics Diff of the coding agent's change against main: missions has 0 failed tests, but 12 tests instead of 24 and 2 skipped; the coverage doesn't move."
+    shows: "The Metrics diff of the coding agent's change against main: missions has 0 failed tests, but 12 tests instead of 24 and 2 skipped; the coverage doesn't move."
     pages: [use-cases/software-quality]
     needs: green-ci vs closest-robot
     phase: 3
@@ -1020,7 +1020,7 @@ shots:
   - id: tuning/which-tests-run
     kind: still
     project: detection-eval
-    shows: 'Available Tests'' "Which tests run?" on int8-percentile: the ci batch resolves to 8 tests, the 4 slices with the fp32 and the int8 model at size 320.'
+    shows: 'Test lists'' "Which tests run?" on int8-percentile: the ci batch resolves to 8 tests, the 4 slices with the fp32 and the int8 model at size 320.'
     pages: [batches-running-on-multiple-inputs, user-guide/available-tests]
     features: [batch-editor]
     needs: int8-percentile
@@ -1029,7 +1029,7 @@ shots:
   - id: tuning/manual-form
     kind: still
     project: detection-eval
-    shows: Run Tests / Tuning on int8-percentile, experiment int8-nms on quant-search (2 tests), Choose the values with a grid over score_threshold and nms_iou, 4 combinations, "8 runs" in the bar at the bottom, and the Start 8 runs button.
+    shows: Run tests / tuning on int8-percentile, experiment int8-nms on quant-search (2 tests), Choose the values with a grid over score_threshold and nms_iou, 4 combinations, "8 runs" in the bar at the bottom, and the Start 8 runs button.
     pages: [user-guide/running-from-the-webapp, user-guide/tuning, backend-admin/runners]
     needs: int8-percentile
     phase: 2
@@ -1037,7 +1037,7 @@ shots:
   - id: tuning/auto-form
     kind: still
     project: detection-eval
-    shows: 'Run Tests / Tuning with Search automatically chosen, its guided form filled from qa/tune-int8.yaml: four parameters with their ranges or values, AP small and mAP to improve and the model size to keep small, 20 evaluations, and the summary "Ready to start" with the runs it counts.'
+    shows: 'Run tests / tuning with Search automatically chosen, its guided form filled from qa/tune-int8.yaml: four parameters with their ranges or values, AP small and mAP to improve and the model size to keep small, 20 evaluations, and the summary "Ready to start" with the runs it counts.'
     pages: [auto-optimization, user-guide/automated-tuning, user-guide/running-from-the-webapp, tutorials/tuning]
     phase: 2
     status: captured
@@ -1045,7 +1045,7 @@ shots:
   - id: tuning/launch-to-analysis
     kind: clip
     project: detection-eval
-    shows: The manual-form grid (8 runs) is sent, its int8-nms batch picked in the batch selector once its runs are done, and its Tuning Analysis opened, with the best of its 4 parameter sets, then every set in parallel coordinates.
+    shows: The manual-form grid (8 runs) is sent, its int8-nms batch picked in the batch selector once its runs are done, and its Tuning analysis opened, with the best of its 4 parameter sets, then every set in parallel coordinates.
     pages: [tuning-from-the-webapp, user-guide/running-from-the-webapp, landing, tutorials/tuning]
     features: [tuning-analysis]
     needs: int8-percentile
@@ -1054,7 +1054,7 @@ shots:
   - id: tuning/analysis
     kind: still
     project: detection-eval
-    shows: 'The tune-int8 Tuning Analysis: done, 20 of 20 evaluations, the best objective and its metrics against the first evaluation, "What this tells you", the best parameters within the ranges searched with their impact, and the convergence of the objective.'
+    shows: 'The tune-int8 Tuning analysis: done, 20 of 20 evaluations, the best objective and its metrics against the first evaluation, "What this tells you", the best parameters within the ranges searched with their impact, and the convergence of the objective.'
     pages: [auto-optimization, use-cases/detection-eval, user-guide/automated-tuning, user-guide/running-from-the-webapp, tutorials/tuning, user-guide/tuning]
     features: [tuning-analysis]
     needs: int8-percentile (tune-int8)
@@ -1063,7 +1063,7 @@ shots:
   - id: tuning/frontier
     kind: still
     project: serving-latency
-    shows: 'Tuning Analysis''s trade-offs of the tune-batching sweep: CPU per request against p99, 12 configurations with the best trade-offs highlighted, the chosen one (16, 250 µs) hovered on it, next to (64, 250 µs): within the noise between identical configurations.'
+    shows: 'Tuning analysis''s trade-offs of the tune-batching sweep: CPU per request against p99, 12 configurations with the best trade-offs highlighted, the chosen one (16, 250 µs) hovered on it, next to (64, 250 µs): within the noise between identical configurations.'
     pages: [tuning-from-the-webapp, use-cases/serving-latency, user-guide/running-from-the-webapp, landing, tutorials/tuning, tutorials/perf-regression]
     features: [tuning-analysis]
     needs: cache-sharded (tune-batching)
@@ -1131,7 +1131,7 @@ shots:
   - id: landing/hero
     kind: clip
     project: image-quality
-    shows: "A 16 s loop: the Metrics Diff (PSNR and edge overshoot up), then synced zoom on the facade, the difference between the images and its maximum, and back to the Metrics Diff."
+    shows: "A 16 s loop: the Metrics diff (PSNR and edge overshoot up), then synced zoom on the facade, the difference between the images and its maximum, and back to the Metrics diff."
     pages: [introduction, user-guide/first-review, user-guide/overview, landing, alternatives, use-cases/image-quality]
     features: [image-synced-zoom, image-diff]
     needs: merge-bilateral vs isp-4-1
@@ -1176,7 +1176,7 @@ shots:
   - id: landing/bit-accuracy
     kind: clip
     project: image-quality
-    shows: Output Files of the facade's hw-model run, the files that changed; regs.txt's diff, inline, at the rounding register (0 → 2); then the docs-only commit's run, Bit-accurate.
+    shows: Output files of the facade's hw-model run, the files that changed; regs.txt's diff, inline, at the rounding register (0 → 2); then the docs-only commit's run, Bit-accurate.
     pages: [landing]
     features: [bit-accuracy-tree]
     needs: fxp-round-half-even and docs-tuning-guide vs isp-4-1, hw-model platform

@@ -117,7 +117,7 @@ describe('RunLogs', () => {
     const history = (await screen.findByTitle("See this input's results over time")).closest('a')
     expect(new URL(history.href, 'http://localhost').pathname).toBe('/p/trends/main')
     expect(screen.getByText('compute time')).toBeInTheDocument()
-    expect(screen.getByText('Run Info')).toBeInTheDocument()
+    expect(screen.getByText('Run info')).toBeInTheDocument()
     expect(screen.getByText('Redo')).toBeInTheDocument()
   })
 

@@ -820,7 +820,7 @@
       "width": 464
     },
     "ci/pr-comment": {
-      "alt": "A pull request comment titled \"Quality gate: fail\" on the shared cache's branch: the commit against main with a link to the Metrics Diff, and a table of the checks: p99's median many times the reference's for a 10% limit, FAIL; throughput and failed runs pass.",
+      "alt": "A pull request comment titled \"Quality gate: fail\" on the shared cache's branch: the commit against main with a link to the Metrics diff, and a table of the checks: p99's median many times the reference's for a 10% limit, FAIL; throughput and failed runs pass.",
       "app_version": "1.2.0+25396ff",
       "caption": "With --post-comment, qa gate posts its table on the pull request and updates it on each push.",
       "captured": "2026-11-24",
@@ -863,7 +863,7 @@
       "width": 880
     },
     "ci/step-summary": {
-      "alt": "The quality gate's summary in a CI job: \"Quality gate: fail\", the commit against its reference with a link to the Metrics Diff, and a table of the checks: p99 dozens of times the reference's for a 10% limit, FAIL; throughput and failed runs pass.",
+      "alt": "The quality gate's summary in a CI job: \"Quality gate: fail\", the commit against its reference with a link to the Metrics diff, and a table of the checks: p99 dozens of times the reference's for a 10% limit, FAIL; throughput and failed runs pass.",
       "app_version": "1.2.0+25396ff",
       "caption": "In GitHub Actions, qa gate adds its verdict and table to the job's summary.",
       "captured": "2026-11-24",
@@ -1429,7 +1429,7 @@
       "width": 1440
     },
     "commit/config-diff": {
-      "alt": "The int8 release's size variants against the fp32 release: above the Metrics Table, \"vs. reference\" lists the changes: fp32 removed, int8 added, size-320 to 416, and the model. Each row shows its own: fp32 struck through in red, int8 in green, \"size-320 → 416\" with only 320 → 416 marked.",
+      "alt": "The int8 release's size variants against the fp32 release: above the Metrics table, \"vs. reference\" lists the changes: fp32 removed, int8 added, size-320 to 416, and the model. Each row shows its own: fp32 struck through in red, int8 in green, \"size-320 → 416\" with only 320 → 416 marked.",
       "app_version": "1.2.0+25396ff",
       "caption": "Each run shows how its settings differ from its reference run's: added in green, removed struck through, changed values with an arrow. The changes are summed up once, above the runs.",
       "captured": "2026-11-24",
@@ -1673,9 +1673,9 @@
       "width": 1440
     },
     "commit/deleted-tests": {
-      "alt": "The Metrics Diff of the coding agent's change against main, suite by suite: missions goes from 10 failed tests to 0, from 24 tests to 12, from 0 skipped to 2, and its coverage doesn't change.",
+      "alt": "The Metrics diff of the coding agent's change against main, suite by suite: missions goes from 10 failed tests to 0, from 24 tests to 12, from 0 skipped to 2, and its coverage doesn't change.",
       "app_version": "1.2.0+25396ff",
-      "caption": "No test fails any more, because half of them are gone: the Metrics Diff shows the missions suite lost 12 tests and skips 2.",
+      "caption": "No test fails any more, because half of them are gone: the Metrics diff shows the missions suite lost 12 tests and skips 2.",
       "captured": "2026-11-24",
       "dark": {
         "files": {
@@ -2715,9 +2715,9 @@
       "width": 856
     },
     "commit/metrics-diff": {
-      "alt": "The Metrics Diff of the int8 runs against the fp32 release, slice by slice: indoor mAP -35% and AP small -34% in orange, AP small -7% on small-objects and -15% outdoor, warehouse better, and the model size -72% in green on every slice.",
+      "alt": "The Metrics diff of the int8 runs against the fp32 release, slice by slice: indoor mAP -35% and AP small -34% in orange, AP small -7% on small-objects and -15% outdoor, warehouse better, and the model size -72% in green on every slice.",
       "app_version": "1.2.0+25396ff",
-      "caption": "The Metrics Diff shows each test's change: the int8 model is smaller everywhere, and much worse indoors.",
+      "caption": "The Metrics diff shows each test's change: the int8 model is smaller everywhere, and much worse indoors.",
       "captured": "2026-11-24",
       "dark": {
         "files": {
@@ -2758,7 +2758,7 @@
       "width": 1104
     },
     "commit/metrics-table": {
-      "alt": "The Metrics Table of the first int8 commit: a row per slice and model, mAP, AP50, AP small and latency, new and reference. mAP cells go from green on small-objects to orange on indoor and warehouse, by their distance to the 0.15 target in the header; latency cells are green.",
+      "alt": "The Metrics table of the first int8 commit: a row per slice and model, mAP, AP50, AP small and latency, new and reference. mAP cells go from green on small-objects to orange on indoor and warehouse, by their distance to the 0.15 target in the header; latency cells are green.",
       "app_version": "1.2.0+25396ff",
       "caption": "One row per test, colored by the distance to the targets set in metrics.yaml, shown in the headers.",
       "captured": "2026-11-24",
@@ -2930,7 +2930,7 @@
       "width": 1112
     },
     "commit/output-filter": {
-      "alt": "The new commit's filter box with \"low-light -gradient\", 8 outputs under it, and the Metrics Table below listing only the low-light runs, the sky gradient left out.",
+      "alt": "The new commit's filter box with \"low-light -gradient\", 8 outputs under it, and the Metrics table below listing only the low-light runs, the sky gradient left out.",
       "app_version": "1.2.0+25396ff",
       "caption": "Words narrow down the runs, a minus sign leaves some out; the counters under the box count what's left.",
       "captured": "2026-11-24",
@@ -5151,7 +5151,7 @@
       "width": 855
     },
     "landing/hero": {
-      "alt": "The Metrics Diff of a new denoiser: PSNR up, edge overshoot up 163%. In the facade's images, zooming into one zooms the other, their difference shows between them, and a higher maximum leaves only the halos; then back to the Metrics Diff.",
+      "alt": "The Metrics diff of a new denoiser: PSNR up, edge overshoot up 163%. In the facade's images, zooming into one zooms the other, their difference shows between them, and a higher maximum leaves only the halos; then back to the Metrics diff.",
       "app_version": "1.2.0+25396ff",
       "caption": "Metrics and images side by side: the new denoiser wins PSNR, and the images show the halos it adds.",
       "captured": "2026-11-24",

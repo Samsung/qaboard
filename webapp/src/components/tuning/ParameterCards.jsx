@@ -20,7 +20,7 @@ import { Callout } from "../headings";
 
 const choice_text = (value, parameter) => value === undefined ? 'default' : value_text(value, parameter);
 const values_text = (values, parameters) => parameters.map(p => `${p.name}: ${choice_text(values[p.name], p)}`).join(', ');
-// in a control, long values (a command line...) by what tells them apart, as in Tuning Analysis: the full value is in its tooltip
+// in a control, long values (a command line...) by what tells them apart, as in Tuning analysis: the full value is in its tooltip
 const choice_label = (value, parameter) => value === undefined ? 'default' : distinct_label(value, parameter);
 // a segmented control is for a few short values: longer ones would push it out of its card
 const fits_segments = labels => labels.every(l => l.length <= 16) && labels.join('').length <= 48;
@@ -229,7 +229,7 @@ export const ParameterCards = ({ explored, ref_batch, metrics, card_props }) => 
     return () => clearTimeout(timer);
   }, [wanted, moved]);
 
-  // opened on a test (Tuning Analysis' Test by test): its card, once
+  // opened on a test (Tuning analysis' Test by test): its card, once
   const focus = query.test;
   useEffect(() => {
     if (!focus) return;

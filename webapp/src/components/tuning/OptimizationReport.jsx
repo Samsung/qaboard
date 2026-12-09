@@ -1,4 +1,4 @@
-// The Tuning Analysis view of an automated tuning (`qa optimize`): how the search went, the best parameters, what to do
+// The Tuning analysis view of an automated tuning (`qa optimize`): how the search went, the best parameters, what to do
 // next, and plots to understand why. Written for people who aren't optimization experts: every plot says how to read it.
 // The logic is in optimization.js.
 import { useEffect, useMemo, useState } from "react";
@@ -218,7 +218,7 @@ const ParameterEffect = ({ dimension, evaluations, summary, importance, dark, ta
       marker: { symbol: 'star', size: 15, color: primary, line: { color: dark ? Colors.DARK_GRAY3 : Colors.WHITE, width: 1.5 } },
       hovertemplate: `Best: ${dimension.name} %{text}<br>Objective %{y:.4g}<extra></extra>`,
     });
-  // long values by what tells them apart, as everywhere in Tuning Analysis; in full in the hover
+  // long values by what tells them apart, as everywhere in Tuning analysis; in full in the hover
   const categories = categorical ? dimension.choices.map(c => value_text(c, dimension)) : [];
   const labels = categorical ? distinct_labels(dimension) : null;
   const ticktext = categories.map(c => labels.get(c) ?? c);
@@ -411,7 +411,7 @@ const OptimizationReport = ({ batch, project, commit_id, available_metrics: decl
       </Tooltip>}
       {best && !pareto && <ButtonGroup>
         <CopyMenu params={best_params}/>
-        <Tooltip content="Opens Run Tests / Tuning with these parameters, to run them on any batch of tests" hoverOpenDelay={300}>
+        <Tooltip content="Opens Run tests / tuning with these parameters, to run them on any batch of tests" hoverOpenDelay={300}>
           <Button intent={Intent.PRIMARY} icon="play" text="Run the best parameters…" onClick={() => tryParameters(all_best_params)} data-testid="run-best"/>
         </Tooltip>
       </ButtonGroup>}

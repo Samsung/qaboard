@@ -21,7 +21,7 @@ From a commit's page, you can run its code again without a terminal:
 ## Run tests or a tuning experiment {/* #running-tests-and-tuning */}
 On the detector's `quant/int8` branch, the commit that calibrates int8 with percentiles still loses 7% of the AP on small objects. Can the post-processing win it back? Here is how to try 2 score thresholds and 2 NMS IoUs on `quant-search`, its outdoor and small-objects slices:
 
-1. On the commit page, select **Run Tests / Tuning** in the sidebar, under **Tuning**.
+1. On the commit page, select **Run tests / tuning** in the sidebar, under **Run**.
 2. Under **1 Choose the tests**, click the field and type the batch to run, `quant-search`: the list narrows as you type, and Enter adds the best match. Below the field, the form says what it runs: **2 tests**. Click that line to list them, with their inputs and configurations. Add several batches to run them together.
 3. If the form lists **platforms** (like Linux and Android), pick the one to run on. If it has a **Run on** field, your project also has [agents](/docs/backend-admin/agents#other-sites) on other machines, e.g. another site's cluster: choose one to run the batch there, from that site's copy of the code and data.
 4. Under **2 Set the parameters**, keep **Choose the values**. Click **Add a parameter**, name it `score_threshold`, and type the values to try, `0.2, 0.3`, then Enter. Do the same for `nms_iou` with `0.5, 0.7`: the table says **4 combinations**. To run the tests with the commit's own settings, add no parameter.
@@ -41,7 +41,7 @@ QA-Board checks the form as you fill it: under step 3, **Fix this to start** lis
 You rarely start from nothing: you run last week's sweep on a new commit, or a colleague's with one more value. Click **Start from a previous batch**, at the top of the form. It lists what was started from QA-Board in the project, on any commit, the most recent first: yours, or **Everyone's**. Each line says which tests it ran and which parameters it tried. Pick one: the form fills with its tests, parameters and label. Nothing starts until you click **Start**, and **Undo** in the message brings back what you had.
 
 ### Open a link that fills the form {/* #prefilled-links */}
-An assistant connected with [`qa mcp`](/docs/mcp) can prepare an experiment for you: it answers with a link to the commit's **Run Tests / Tuning**, filled with a batch label, the batches and the values to try. A box at the top of the form, **Filled in from a link**, lists what the link filled, and what it left out because it couldn't read it. A link fills only fields you could type in yourself: it doesn't start anything, and it can't choose the platform, runs that already exist, or an automated tuning. Check the form, change what you want, then click **Start**: that's the approval. **Undo** brings back what you had.
+An assistant connected with [`qa mcp`](/docs/mcp) can prepare an experiment for you: it answers with a link to the commit's **Run tests / tuning**, filled with a batch label, the batches and the values to try. A box at the top of the form, **Filled in from a link**, lists what the link filled, and what it left out because it couldn't read it. A link fills only fields you could type in yourself: it doesn't start anything, and it can't choose the platform, runs that already exist, or an automated tuning. Check the form, change what you want, then click **Start**: that's the approval. **Undo** brings back what you had.
 
 <details>
 <summary>Make such a link</summary>
@@ -98,7 +98,7 @@ The form changed in November 2026. **Use the previous form**, at the bottom, bri
 </details>
 
 <Anchor id="available-tests" />
-To write your own batches, or to check a batch file, click **Edit batch files** in the form or open the **Available Tests** view:
+To write your own batches, or to check a batch file, click **Edit batch files** in the form or open the **Test lists** view:
 see [Choosing the tests to run](/docs/user-guide/available-tests).
 
 ### Let the optimizer search the parameters {/* #automated-tuning */}
@@ -118,14 +118,14 @@ For the detector, `tune-int8` searched the calibration percentile, the layers to
 
 ## Look at the results {/* #tuning-analysis */}
 1. In the **new** row's batch selector, pick the new batch, `int8-nms`. Its runs show up as they start, and the page refreshes by itself while some are pending.
-2. A blue message above the results says the batch tried 4 parameter sets: click **See which is best**. Or select **Tuning Analysis** in the sidebar, under **Tuning**: it's highlighted when the batch has parameters to compare.
+2. A blue message above the results says the batch tried 4 parameter sets: click **See which is best**. Or select **Tuning analysis** in the sidebar, under **Run**: it's highlighted when the batch has parameters to compare.
 
 <Clip
   id="tuning/launch-to-analysis"
-  caption="The form starts 8 runs. Once they're done, pick their batch: Tuning Analysis draws one line per combination of score threshold and NMS IoU."
+  caption="The form starts 8 runs. Once they're done, pick their batch: Tuning analysis draws one line per combination of score threshold and NMS IoU."
 />
 
-Tuning Analysis compares the batch's **parameter sets**: the runs that share the same values of the parameters that change. It combines each set's metric over its tests, their average or their median, and reads from top to bottom:
+Tuning analysis compares the batch's **parameter sets**: the runs that share the same values of the parameters that change. It combines each set's metric over its tests, their average or their median, and reads from top to bottom:
 
 1. **Compare parameter sets by**: the metric that decides. When the project doesn't say whether higher or lower is better, the page asks.
 2. The **best** value, how far it is from your defaults or from the worst set, and on how many tests the best set wins.
@@ -174,20 +174,20 @@ for a choice between words.
 - What says which input runs isn't a parameter, even when it changes: settings named like a region of the input
   (`roi`, `crop`, `bbox`, `region`, and their coordinates like `roi.x`), and settings other than numbers whose values
   are each used by a single test, like a command line written for each image with its crop. They're part of the test:
-  each crop gets its own card. If nothing else changes, there are no sliders, no blue message, and Tuning Analysis says
+  each crop gets its own card. If nothing else changes, there are no sliders, no blue message, and Tuning analysis says
   the runs differ only by what they run on.
 - Long values, like command lines or paths, show what tells them apart (`…--crop 0,0,640,480 …`, `…/scene_0001/…`),
-  in full in their tooltip. Tuning Analysis shows them the same way, in its tables, plots and parallel coordinates.
-- In Tuning Analysis, click a cell of **Test by test** to open that test's card with that parameter set.
+  in full in their tooltip. Tuning analysis shows them the same way, in its tables, plots and parallel coordinates.
+- In Tuning analysis, click a cell of **Test by test** to open that test's card with that parameter set.
 - The values and the pinned ones are in the link: share it, and others see the same runs.
 
 ### No metrics yet? Score the runs with a script {/* #score-runs */}
-Tuning Analysis needs a metric: a number that scores each run. If your runs return none, or not the one you care about, you don't have to run again. The page gives a short Python script that goes over the batch's runs: write the function that computes your number from a run's files, run the script, and each run gets the metric. Then reload the page. See [Add metrics to runs](/docs/apis#log).
+Tuning analysis needs a metric: a number that scores each run. If your runs return none, or not the one you care about, you don't have to run again. The page gives a short Python script that goes over the batch's runs: write the function that computes your number from a run's files, run the script, and each run gets the metric. Then reload the page. See [Add metrics to runs](/docs/apis#log).
 
 On a batch whose runs all use the same parameters, the view says how to start instead: score the runs, try other parameters, and read the results. It also lists the commit's other batches that have parameters to compare.
 
 <details>
-<summary>Every part of Tuning Analysis</summary>
+<summary>Every part of Tuning analysis</summary>
 
 | Part | What it shows |
 |---|---|
@@ -219,7 +219,7 @@ aggregates all of them.
 
 | To... | Where |
 |---|---|
-| Redo **one run** | On its card (Visualizations or Output Files views), ☰ menu → **Redo**. In the Logs view, its **⋯** menu |
+| Redo **one run** | On its card (Visualizations or Output files views), ☰ menu → **Redo**. In the Logs view, its **⋯** menu |
 | Redo the **failed** runs of a batch | Commit bar menu (☰) → **Redo failed runs** |
 | Redo **deleted** runs | Commit bar menu → **Redo deleted runs**, or the button in the "N of the runs below were deleted" message |
 | Redo **all** runs of a batch | The row's **⋯** menu → **Manage the batch** → **Redo all runs…** |
@@ -354,7 +354,7 @@ asks for work for 15 minutes, it expires): see [Batches started from QA-Board](/
 the batch's logs say why its pod waits, e.g. no node with a free GPU, and the runs' logs why theirs wait.
 
 <details>
-<summary>Every message of the Run Tests / Tuning form</summary>
+<summary>Every message of the Run tests / tuning form</summary>
 
 | Message | What it means |
 |---|---|
@@ -377,6 +377,6 @@ the batch's logs say why its pod waits, e.g. no node with a free GPU, and the ru
 
 <Cards>
   <Card title="Logs and failed runs" to="/docs/user-guide/logs">Read a run's log while it runs, find why it failed, see the commands that started a batch.</Card>
-  <Card title="Reading metrics" to="/docs/user-guide/metrics">The Summary, Metrics Table and Metrics Diff of your experiment against the CI.</Card>
+  <Card title="Reading metrics" to="/docs/user-guide/metrics">The Summary, Metrics table and Metrics diff of your experiment against the CI.</Card>
   <Card title="Let people tune from the web app" to="/docs/tuning-from-the-webapp" eyebrow="Project integration">What a project needs for runs from the web app: artifacts, a task runner, emails.</Card>
 </Cards>

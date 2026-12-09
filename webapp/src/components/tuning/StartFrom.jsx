@@ -1,4 +1,4 @@
-// Run Tests / Tuning: "Start from a previous batch". Lists what was started from QA-Board in the project, on any
+// Run tests / tuning: "Start from a previous batch". Lists what was started from QA-Board in the project, on any
 // commit, and fills the form like it was then. The server remembers it with each batch (see history.js).
 import { useState } from "react";
 import styled from "styled-components";

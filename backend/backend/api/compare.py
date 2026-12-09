@@ -1,7 +1,7 @@
 """
 GET /api/v1/commit/<sha>/compare?project=&reference=&batch=
 
-A commit's runs against a reference, with the numbers of the commit page's Summary and Metrics Diff views:
+A commit's runs against a reference, with the numbers of the commit page's Summary and Metrics diff views:
 the median of each metric and its change, each run next to its reference run, and how many runs failed.
 `qa gate` uses it, and so can scripts and agents. See backend/backend/compare.py for the numbers.
 

@@ -151,7 +151,7 @@ export const commit_page = (project, commit, label) => {
 // Its batches were all deleted, e.g. to run tests on it again: it had runs (latest_output_datetime is never cleared)
 export const batches_deleted = commit => Object.keys(commit.batches ?? {}).length === 0 && !!commit.latest_output_datetime;
 const run_tests_page = (project, commit) => `/${project}/commit/${commit.id}?selected_views=tuning`;
-const batches_deleted_tooltip = "Its batches were deleted. Run tests on it again from Run Tests / Tuning.";
+const batches_deleted_tooltip = "Its batches were deleted. Run tests on it again from Run tests / tuning.";
 
 
 const CommitResults = ({ project, project_data = {}, commit, className, default_batch = "default" }) => {

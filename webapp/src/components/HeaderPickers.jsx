@@ -25,7 +25,8 @@ import { branchesQuery, commitQuery, commitsQuery } from "../api/queries";
 import { useUser } from "../hooks";
 import { toaster } from "../toaster";
 import { changeWithUndo } from "../selectionUndo";
-import { batch_counts, commit_counts, filter_batches, is_ci, next_index, own_label, parse_go, places_of } from "./pickerLogic";
+import { batch_counts, commit_counts, filter_batches, is_ci, next_index, parse_go, places_of } from "./pickerLogic";
+import { batch_name } from "../utils";
 
 
 // Which picker is open: {row: 'new' or a reference's index, kind: 'commits' or 'batches', text: what was pasted}
@@ -549,7 +550,7 @@ export const BatchesPanel = ({ row, close }) => {
     const counts = batch_counts(batch);
     const places = places_of(batch, row.rows);
     const commit = batch.commit ?? {};
-    const name = batch.label === 'default' ? (is_ci(batch) ? 'CI batch' : 'default') : own_label(batch.label);
+    const name = batch_name(batch);
     return {
       id: String(batch.id),
       onPick: mode => pick(batch, mode),
@@ -558,7 +559,7 @@ export const BatchesPanel = ({ row, close }) => {
         <span className="qa-option-main">
           <span className="qa-line">
             <span className="qa-strong qa-ellipsis" title={batch.label}>{name}</span>
-            {is_ci(batch) && name !== 'CI batch' && <span className="qa-place qa-none" style={{ '--place-color': 'var(--qa-side-other)' }}>CI</span>}
+            {is_ci(batch) && <span className="qa-place qa-none" style={{ '--place-color': 'var(--qa-side-other)' }}>CI</span>}
             {scope !== 'mine' && batch.user_name && !is_ci(batch) && <span className={`qa-none ${Classes.TEXT_MUTED}`} style={{ fontSize: 12 }}>{batch.user_name}</span>}
           </span>
           <span className="qa-line is-muted">

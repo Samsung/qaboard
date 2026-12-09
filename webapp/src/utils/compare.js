@@ -1,4 +1,4 @@
-// The numbers of the commit page's Summary and Metrics Diff views.
+// The numbers of the commit page's Summary and Metrics diff views.
 // The backend computes the same for GET /api/v1/commit/<sha>/compare, that `qa gate` uses (backend/backend/compare.py):
 // both are tested against tests/fixtures/metrics-compare.json. Change one, change the other.
 import { median } from "../utils";
@@ -78,7 +78,7 @@ export const summary_stats = (new_values, ref_values, metric) => {
 };
 
 
-// A Metrics Diff cell: the change between a run and its reference run
+// A Metrics diff cell: the change between a run and its reference run
 export const diff_cell = (metric_new, metric_ref) => {
   const delta = metric_new - metric_ref;
   return {

@@ -32,7 +32,7 @@ const change_prefix = 'change:';
 export const change_key = metric => `${change_prefix}${metric}`;
 // the metric of a change key, else null
 export const changed_metric = sort_by => typeof sort_by === 'string' && sort_by.startsWith(change_prefix) ? sort_by.slice(change_prefix.length) : null;
-// How much a run's metric changed vs its reference run's: the size of the relative change the Metrics Diff shows,
+// How much a run's metric changed vs its reference run's: the size of the relative change the Metrics diff shows,
 // whichever way. Nothing without both values.
 export const change_size = (value, ref_value) => {
   if (typeof value !== 'number' || typeof ref_value !== 'number' || !Number.isFinite(value) || !Number.isFinite(ref_value)) return undefined;

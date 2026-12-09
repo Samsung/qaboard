@@ -1,4 +1,4 @@
-// The previous Run Tests / Tuning form, kept for a while: people can go back to it from the new one (FormVersion.jsx).
+// The previous Run tests / tuning form, kept for a while: people can go back to it from the new one (FormVersion.jsx).
 // Don't add features here. Remove it once people stopped choosing it.
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
@@ -558,7 +558,7 @@ const LegacyTuningForm = ({ project, git, config, metrics, commit, available_tes
         </PopoverNext>}
         <p style={{marginBottom: '5px'}}>
           {is_missing('selected_group', selected_group) && "Choose a batch. "}
-          Batches are listed in <button type="button" style={link_button_style} onClick={() => updateSelected({ selected_views: 'groups' })}>Available Tests</button>.
+          Batches are listed in <button type="button" style={link_button_style} onClick={() => updateSelected({ selected_views: 'test-lists' })}>Test lists</button>.
         </p>
         {error && <p><Tag icon='warning-sign' intent={Intent.DANGER}>{error}</Tag></p>}
         {selected_group_info_loading && <span className={Classes.TEXT_MUTED}><Spinner size={12} style={{display: 'inline-flex', marginRight: '5px'}}/>Listing the tests…</span>}

@@ -127,7 +127,7 @@ export const SnapshotSummary = ({ snapshot }) => {
 
 
 /**
- * How to run a `qa batch` again: from QA-Board (Run Tests / Tuning, filled in), or from a terminal.
+ * How to run a `qa batch` again: from QA-Board (Run tests / tuning, filled in), or from a terminal.
  * `entry`: {kind: 'submission', submission} or {kind: 'command', id, command}.
  */
 export const RunAgainDialog = ({ isOpen, onClose, entry, batch, project, commit }) => {
@@ -173,13 +173,13 @@ export const RunAgainDialog = ({ isOpen, onClose, entry, batch, project, commit 
       <Section>
         <h4><Icon icon="application" />From QA-Board</h4>
         <p>
-          Fills in <strong>Run Tests / Tuning</strong> for this commit{has_snapshot ? ', with these batches' : ''}
+          Fills in <strong>Run tests / tuning</strong> for this commit{has_snapshot ? ', with these batches' : ''}
           {spec.tuning_search?.parameter_search && Object.keys(spec.tuning_search.parameter_search).length ? ' and the same tuning' : ''}.
           You can change them, and the name, before starting.
         </p>
         <BatchesUnavailable situation={situation} project={project} compact style={{ marginBottom: 8 }}/>
         <Button intent={Intent.PRIMARY} icon="play" onClick={openForm} disabled={has_snapshot && !yaml} loading={has_snapshot && loading}>
-          Open in Run Tests / Tuning
+          Open in Run tests / tuning
         </Button>
         {!!error && <span className={Classes.TEXT_MUTED} style={{ marginLeft: 8 }}>Could not read the batches: {error}</span>}
       </Section>

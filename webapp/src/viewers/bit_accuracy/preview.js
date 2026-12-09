@@ -1,4 +1,4 @@
-// How many files a run lists by default in the Output Files view.
+// How many files a run lists by default in the Output files view.
 // With many runs, listing every file of every run is a long scroll: each run lists its first rows, and says what
 // the others are (how many, different, added...). Users who ask for more (a filter, "Expand all folders", a folder
 // they open, the run's "more files" row) see everything.

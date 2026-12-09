@@ -64,7 +64,7 @@ Three kinds show on the run's card without anything in *qaboard.yaml*, and two g
 | [Test reports](/docs/viewers#test-reports) (JUnit XML) | *junit.xml*, *\*.junit.xml*, *\*-junit.xml*, *TEST-\*.xml* | The tests, against the reference's | The counts of tests, and their time |
 | [Benchmark files](/docs/benchmarks#harnesses) | *benchmarks.json*, *\*.benchmarks.json*, *\*-bench.json* | Each benchmark, against the reference's | One per benchmark |
 | [Profiles](/docs/flame-graphs) | *\*.folded*, *\*.speedscope.json*, *\*.cpuprofile* | A differential flame graph | |
-| Anything else | | In **Output Files**; on the card if [*qaboard.yaml* lists it](/docs/visualizations) | |
+| Anything else | | In **Output files**; on the card if [*qaboard.yaml* lists it](/docs/visualizations) | |
 
 ```bash
 pytest --junitxml=junit.xml --benchmark-json=pytest.benchmarks.json
@@ -79,7 +79,7 @@ qa upload --input codec junit.xml pytest.benchmarks.json cpu.folded build/covera
 - **Add metrics** with `-m name=value`, or from a JSON file with `--metrics metrics.json`. They win over those read
   from the files. `--no-read` reads none.
 - **Several test reports add up** in the metrics, like the report per class that Maven and Gradle write. The card
-  shows the first four files of each kind; the others are in **Output Files**.
+  shows the first four files of each kind; the others are in **Output files**.
 - **Metrics come grouped**: the tests' counts in `Tests`, the benchmarks in `Benchmarks/<family>`, so that **Trends**
   shows them over time without configuration. With several benchmark files, each file's name is a level, and a prefix
   of its metrics' keys: `Benchmarks/pytest/codec`, `pytest_...` ([grouping metrics](/docs/computing-quantitative-metrics#grouping-metrics)).

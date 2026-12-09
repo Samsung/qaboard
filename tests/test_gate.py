@@ -3,7 +3,7 @@ Tests for `qa gate` (qaboard/gate.py).
 
 The numbers the gate checks come from GET /api/v1/commit/<sha>/compare. Here they are those of the fixture shared with
 the backend's and the web app's tests (tests/fixtures/metrics-compare.json): the gate decides on the numbers the
-Summary and Metrics Diff views show. The server is faked: by mocks, or by a local HTTP server for the CLI itself.
+Summary and Metrics diff views show. The server is faked: by mocks, or by a local HTTP server for the CLI itself.
 """
 import os
 import re
@@ -124,7 +124,7 @@ class TestGateConfig(unittest.TestCase):
 
 
 class TestGateRules(unittest.TestCase):
-  """On the fixture's numbers: what the Summary and Metrics Diff views show"""
+  """On the fixture's numbers: what the Summary and Metrics diff views show"""
 
   def checks(self, evaluation):
     return [(c['kind'], c['metric'], c['status']) for c in evaluation['checks']]
@@ -196,7 +196,7 @@ class TestGateRules(unittest.TestCase):
     self.assertEqual(psnr['worst']['test'], 'photos/night.jpg')
     self.assertEqual((psnr['tests_compared'], psnr['over_limit']), (6, 1))
     self.assertAlmostEqual(psnr['regression'], 0.199999920000032)
-    # 101 and 108 (labelled "Scene 7") are more than 10% slower, 103 9.99999%: the Metrics Diff shows 10%
+    # 101 and 108 (labelled "Scene 7") are more than 10% slower, 103 9.99999%: the Metrics diff shows 10%
     self.assertEqual(latency['worst']['test'], 'Scene 7')
     self.assertEqual([t['test'] for t in latency['over_limit_tests']], ['Scene 7', 'charts/edge.png'])
     # the hw-model and linux runs of photos/street.jpg are told apart
@@ -362,13 +362,13 @@ class TestGateRun(unittest.TestCase):
     self.assertRegex(text, r'psnr, median +30\.5 dB +29\.75 dB +2\.5% better +1% worse +pass')
     self.assertRegex(text, r'psnr, each test \(worst: photos/night\.jpg\) +20 dB +25 dB +20\.0% worse +5% worse +FAIL')
     self.assertIn('psnr on photos/night.jpg: 20.0% worse', text)
-    self.assertIn(f'Metrics Diff: {url}', text)
+    self.assertIn(f'Metrics diff: {url}', text)
 
     markdown = g.render(result, 'markdown')
     self.assertIn('### Quality gate: fail', markdown)
     self.assertIn('| Check | New | Reference | Change | Limit | Result |', markdown)
     self.assertIn('| psnr, each test (worst: photos/night.jpg) | 20 dB | 25 dB | 20.0% worse | 5% worse | FAIL |', markdown)
-    self.assertIn(f'[Metrics Diff]({url})', markdown)
+    self.assertIn(f'[Metrics diff]({url})', markdown)
     self.assertIn('experimental', markdown)
 
     data = json.loads(g.render(result, 'json'))
@@ -686,7 +686,7 @@ class TestGateComments(unittest.TestCase):
     result['batches'][0]['messages'] = ['x' * 500] * 200
     body = g.comment_body(result, 'qaboard/gate')
     self.assertLess(len(body), 61_000)
-    self.assertIn('the rest is in the Metrics Diff', body)
+    self.assertIn('the rest is in the Metrics diff', body)
     self.assertIn(f'For commit {SHA[:10]}', body)
 
 
@@ -1199,7 +1199,7 @@ class TestSharedComment(unittest.TestCase):
     self.assertLess(len(body), g.MAX_COMMENT_LENGTH)
     self.assertEqual([s['label'] for s in g.comment_sections(body, 'qaboard/gate')], ['default', 'nightly'])
     self.assertIn('batch nightly: 3 runs, 1 failed', body)
-    self.assertIn('the rest is in the Metrics Diff', body)
+    self.assertIn('the rest is in the Metrics diff', body)
     self.assertIn(f'For commit {SHA[:10]}', body)
 
   def test_retries_once(self):

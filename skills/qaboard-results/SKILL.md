@@ -98,7 +98,7 @@ themselves, `prepare_tuning` gives a link to the web app's form filled in.
    `reference_mismatch` when the pairing isn't exact.
    `status` must be `complete`; `running`/`missing` say why.
 4. Report per test: which inputs improved, which regressed, which failed; the metric's direction
-   (`smaller_is_better`); and the link to the Metrics Diff
+   (`smaller_is_better`); and the link to the Metrics diff
    (`<server>/<project>/commit/<sha>?batch=<label>&selected_views=table-compare`). Say when a reference run is
    missing or the comparison is partial.
 

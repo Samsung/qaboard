@@ -31,7 +31,7 @@ MCP earns its place where the HTTP API leaves the agent (or the person) with wor
    teams build by hand against their database, with QA-Board's numbers (the same medians as the web app's) and links
    back to the pages that show the outputs.
 5. **Links for humans.** An agent that wants to convince a person should hand over the page that shows the
-   evidence: the Metrics Diff against the reference, the history of a metric, the image viewer on a test. Every tool
+   evidence: the Metrics diff against the reference, the history of a metric, the image viewer on a test. Every tool
    answer carries those links; agents can't guess the web app's URL scheme.
 6. **Packaged workflows.** MCP prompts (slash commands in Claude Code) ship the review procedure with the server:
    "did my change help", "review this batch", "nightly report".
@@ -42,7 +42,7 @@ verdict CI trusts, and the HTTP API stays the integration surface for scripts.
 ## Who it's for, and how they'd use it
 | Who | Client | Story |
 |---|---|---|
-| A coding agent changing an algorithm | Claude Code, Codex, Cursor (terminal or IDE) | Pushes, runs `qa batch --commit`, then asks `compare` and `failures`, looks at the worst regressions' outputs, and reports to the person with the Metrics Diff link. Monitors its own progress over its experiments with `metric_history`. |
+| A coding agent changing an algorithm | Claude Code, Codex, Cursor (terminal or IDE) | Pushes, runs `qa batch --commit`, then asks `compare` and `failures`, looks at the worst regressions' outputs, and reports to the person with the Metrics diff link. Monitors its own progress over its experiments with `metric_history`. |
 | A person reviewing an agent's (or a colleague's) change | Claude Desktop, VS Code chat | "Is this commit better than main? Show me where the images changed." Gets the comparison table, the crops and links, in the chat. |
 | A team lead | Claude Desktop, claude.ai, M365 Copilot | "How did the nightly do this week, which metrics drifted?" Gets a chart with the step changes and the commits that caused them. |
 
@@ -56,7 +56,7 @@ results do reach the model in Claude Code.
   becoming aware of each algorithm's parameters). Coding agents also have `qa batch --commit` (the `act` scope).
   Write tools, if ever, come with a confirmation (MCP's multi-round-trip requests, 2026-07-28 spec).
 - **Same numbers as the web app.** Tools call the server's endpoints (`/compare`, `/commits`, `/output/<id>`...);
-  medians, matching of reference runs and metric directions are the server's, as in the Summary and Metrics Diff.
+  medians, matching of reference runs and metric directions are the server's, as in the Summary and Metrics diff.
 - **Text for the model, structure for the UI.** `content` is compact Markdown the model reads; `structuredContent`
   holds the data the app renders (per the MCP Apps guidance it's not meant for the model's context). Lists are cut
   (top N), and the text says what was left out and how to get it (`runs_table`, the link).

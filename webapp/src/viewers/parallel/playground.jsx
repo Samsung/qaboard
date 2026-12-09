@@ -11,7 +11,7 @@ import "../../App.css";
 
 import { ParallelCoordinates } from './ParallelCoordinates';
 import { generate } from './generate';
-// the labels Tuning Analysis gives long values (a dev page: the viewer itself doesn't import the app)
+// the labels Tuning analysis gives long values (a dev page: the viewer itself doesn't import the app)
 import { distinct_texts } from '../../components/tuning/labels';
 
 const params = new URLSearchParams(window.location.search);
@@ -22,7 +22,7 @@ const t0 = performance.now();
 const data = params.has('empty')
   ? { columns: [], rows: [], marks: {} }
   : generate({ kind, rows: number('rows'), columns: number('columns') });
-// short labels for the long values of category columns, as Tuning Analysis' adapter gives them
+// short labels for the long values of category columns, as Tuning analysis' adapter gives them
 const name = v => typeof v === 'string' ? v : JSON.stringify(v);
 for (const column of data.columns) {
   const values = [...new Set(data.rows.map(r => r.values[column.key]).filter(v => v != null && typeof v !== 'number' && typeof v !== 'boolean').map(name))];

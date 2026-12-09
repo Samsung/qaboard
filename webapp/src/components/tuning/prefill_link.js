@@ -1,4 +1,4 @@
-// Links that open a commit's Run Tests / Tuning filled in, e.g. prepared by an assistant (`qa mcp`'s prepare_tuning):
+// Links that open a commit's Run tests / tuning filled in, e.g. prepared by an assistant (`qa mcp`'s prepare_tuning):
 //   /<project>/commit/<commit_id>?selected_views=tuning&prefill=<URL-encoded JSON>
 // The JSON is {label, batches, parameter_search, search_type, n_iter}, all optional, other keys ignored. People check
 // the form and click Start themselves: a link only fills what they could type in it, and never starts anything.
@@ -105,6 +105,6 @@ export const describe_link = ({ label, batches, parameter_search, search_type, n
   ].filter(Boolean);
 };
 
-/** The link that opens a commit's Run Tests / Tuning filled with `prefill` */
+/** The link that opens a commit's Run tests / tuning filled with `prefill` */
 export const prefill_link = (project, commit_id, prefill) =>
   `/${path_segment(project)}/commit/${path_segment(commit_id)}?selected_views=tuning&prefill=${encodeURIComponent(JSON.stringify(prefill))}`;

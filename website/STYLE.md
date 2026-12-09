@@ -111,7 +111,7 @@ Name things the way the web app does, and the same way every time.
 **UI labels** are written exactly as the app shows them, in bold. The source of truth is the code
 (`webapp/src/AppSider.jsx` for the sidebar); `SIDEBAR.md` documents how the sidebar is organized.
 
-- Commit page sections and views: **Metrics** (**Summary**, **Metrics Table**, **Metrics Diff**), **Outputs**
+- Commit page sections and views: **Metrics** (**Summary**, **Metrics table**, **Metrics diff**), **Outputs**
   (**Visualizations**, **Output Files**, **Logs**), **Source** (**Artifacts & Configs**, **Code**), **Tuning**
   (**Available Tests**, **Run Tests / Tuning**, **Tuning Analysis**).
 - Elsewhere: **Trends** (formerly "History"), **Milestones**, **Integrations** (formerly "Actions & Links"), the

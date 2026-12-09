@@ -274,7 +274,7 @@ export const Table = styled(HTMLTable)`
     display: inline-block;
   }
 
-  /* several results per metric (the Metrics Table with 2 references or more): a column per result, in its color.
+  /* several results per metric (the Metrics table with 2 references or more): a column per result, in its color.
      The base's column is tinted, the other cells say their change under their value, the best value is bold. */
   && .side-header {
     font-weight: 600;

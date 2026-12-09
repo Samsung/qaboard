@@ -59,7 +59,7 @@ Memoize `columns` and `rows`: the plot analyzes them again when they change.
 - `suffix`, `format(value) => string`: for the values in the tooltip.
 - `choices`: the order of the categories.
 - `categoryLabels`: `{ [category]: label }`, how categories read on the axis, in the legend and menus, e.g. short
-  labels for long values (Tuning Analysis gives those of `components/tuning/labels.js`, the same as in its tables).
+  labels for long values (Tuning analysis gives those of `components/tuning/labels.js`, the same as in its tables).
   A category is named as a string as it is, else as JSON. Tooltips show the whole value.
 
 `undefined`, `null` and `NaN` are missing values: their lines go through a "missing" strip under the axes.

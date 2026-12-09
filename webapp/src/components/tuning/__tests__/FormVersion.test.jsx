@@ -1,5 +1,5 @@
 /**
- * The new Run Tests / Tuning form and the previous one: switching both ways, feedback, the batches changed for one
+ * The new Run tests / tuning form and the previous one: switching both ways, feedback, the batches changed for one
  * run, and the values typed in the table sent as the server expects.
  * Run with: cd webapp && npm test -- FormVersion
  */

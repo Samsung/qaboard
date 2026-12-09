@@ -82,21 +82,34 @@ test("on a commit, the results views are links: a click switches view in the app
   expect(window.location.search).toBe('?batch=nightly&selected_views=logs');
   await vi.waitFor(() => expect(screen.getByRole('link', { name: /Logs/ })).toHaveClass('bp6-active'));
   // the default view drops from the URL: without visualizations nor metrics, the runs' files
-  expect(screen.getByRole('link', { name: /Output Files/ })).toHaveAttribute('href', '/kitefin/camera-isp/commit/0123456789abcdef?batch=nightly');
+  expect(screen.getByRole('link', { name: /Output files/ })).toHaveAttribute('href', '/kitefin/camera-isp/commit/0123456789abcdef?batch=nightly');
+});
+
+test("on a commit, the way back to its branch's commits comes first, and the Run section has the views to run tests", async () => {
+  renderSider('/kitefin/camera-isp/commit/0123456789abcdef');
+  // the commit has no branch here: the project's reference branch
+  const back = await screen.findByRole('link', { name: 'Commits on main' });
+  expect(back).toHaveAttribute('href', '/kitefin/camera-isp/commits/main');
+  expect(screen.getByText('Run')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Test lists' })).toHaveAttribute('href', '/kitefin/camera-isp/commit/0123456789abcdef?selected_views=test-lists');
+  expect(screen.getByRole('link', { name: 'Run tests / tuning' })).toHaveAttribute('href', '/kitefin/camera-isp/commit/0123456789abcdef?selected_views=tuning');
+  expect(fireEvent.click(back)).toBe(false);
+  expect(window.location.pathname).toBe('/kitefin/camera-isp/commits/main');
 });
 
 test("the metrics views are one entry: it opens the last one used, and its caret lists them all", async () => {
+  // saved before views were renamed: read as metrics-diff
   act(() => usePrefsStore.setState({ metricsView: 'table-compare' }));
   renderSider('/kitefin/camera-isp/commit/0123456789abcdef?batch=nightly');
   const link = await screen.findByRole('link', { name: /^Metrics/ });
-  expect(link).toHaveAttribute('href', '/kitefin/camera-isp/commit/0123456789abcdef?batch=nightly&selected_views=table-compare');
-  expect(screen.queryByRole('link', { name: 'Metrics Table' })).toBeNull();
-  const submenu = await openPanel(screen.getByRole('button', { name: 'Metrics views' }), 'Metrics Table');
-  const table = submenu.getByRole('link', { name: 'Metrics Table' });
+  expect(link).toHaveAttribute('href', '/kitefin/camera-isp/commit/0123456789abcdef?batch=nightly&selected_views=metrics-diff');
+  expect(screen.queryByRole('link', { name: 'Metrics table' })).toBeNull();
+  const submenu = await openPanel(screen.getByRole('button', { name: 'Metrics views' }), 'Metrics table');
+  const table = submenu.getByRole('link', { name: 'Metrics table' });
   expect(submenu.getByRole('link', { name: 'Summary' })).toHaveAttribute('href', '/kitefin/camera-isp/commit/0123456789abcdef?batch=nightly&selected_views=summary');
   expect(fireEvent.click(table)).toBe(false);
-  expect(window.location.search).toBe('?batch=nightly&selected_views=table-kpi');
-  expect(usePrefsStore.getState().metricsView).toBe('table-kpi');
+  expect(window.location.search).toBe('?batch=nightly&selected_views=metrics-table');
+  expect(usePrefsStore.getState().metricsView).toBe('metrics-table');
   act(() => usePrefsStore.setState({ metricsView: 'summary' }));
 });
 

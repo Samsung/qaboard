@@ -35,8 +35,9 @@ describe('commit_title', () => {
   });
   it('says which view is open only for the views people keep in their own tab, after the subject', () => {
     expect(commit_title({ project, commit_id, name_new: 'ISP v2', views: ['logs'] })).toBe('ISP v2 · Logs · isp');
-    expect(commit_title({ project, commit_id, name_new: 'ISP v2', views: ['optimization'] })).toBe('ISP v2 · Tuning Analysis · isp');
-    expect(commit_title({ project, commit_id, name_new: 'ISP v2', views: ['summary', 'output-list'] })).toBe('ISP v2 · isp');
+    expect(commit_title({ project, commit_id, name_new: 'ISP v2', views: ['tuning-analysis'] })).toBe('ISP v2 · Tuning analysis · isp');
+    expect(commit_title({ project, commit_id, name_new: 'ISP v2', views: ['test-lists'] })).toBe('ISP v2 · Test lists · isp');
+    expect(commit_title({ project, commit_id, name_new: 'ISP v2', views: ['summary', 'visualizations'] })).toBe('ISP v2 · isp');
   });
   it('puts the status first', () => {
     expect(commit_title({ project, commit_id, name_new: 'ISP v2', prefix: '12/40 ' })).toBe('12/40 ISP v2 · isp');

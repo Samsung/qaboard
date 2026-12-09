@@ -1,5 +1,5 @@
 /**
- * The Tuning Analysis view of an automated tuning. The batches come from webapp/e2e/fixtures/make_tuning.py.
+ * The Tuning analysis view of an automated tuning. The batches come from webapp/e2e/fixtures/make_tuning.py.
  * Run with: cd webapp && npm test -- OptimizationReport
  */
 import { screen, fireEvent, within } from '@testing-library/react';
@@ -71,7 +71,7 @@ describe('OptimizationReport', () => {
     expect(within(table).queryByText('100')).toBeNull();
   });
 
-  it('runs the best parameters from Run Tests / Tuning', () => {
+  it('runs the best parameters from Run tests / tuning', () => {
     show('tune-int8');
     fireEvent.click(screen.getByTestId('run-best'));
     const form = usePrefsStore.getState().tuning['kitefin/detector'];

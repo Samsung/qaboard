@@ -460,7 +460,7 @@ const COLLABORATION: Collaborator[] = [
     text: (
       <>
         <code>qa gate</code> fails a change that regresses, whoever wrote it. Its comment on the pull request has the
-        table and links to the Metrics Diff that shows why.
+        table and links to the Metrics diff that shows why.
       </>
     ),
     to: '/docs/quality-gate-pull-requests',
@@ -492,7 +492,7 @@ function PeopleAndAgents() {
         </ul>
         {/* The evidence a reviewer reads: the gate's comment */}
         <div className={clsx(styles.evidence, styles.evidenceOne)}>
-          <Shot id="ci/pr-comment" caption="The gate’s comment on a coding agent’s pull request: p99 is far over its limit, with the link to the Metrics Diff. Experimental." />
+          <Shot id="ci/pr-comment" caption="The gate’s comment on a coding agent’s pull request: p99 is far over its limit, with the link to the Metrics diff. Experimental." />
         </div>
       </div>
     </section>

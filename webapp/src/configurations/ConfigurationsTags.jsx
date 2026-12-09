@@ -285,7 +285,7 @@ const CopyAllItems = ({ configurations, tuning }) => {
   </>;
 };
 
-// Run Tests / Tuning, filled with this run's tuning parameters: to check them on more tests, or try values around them
+// Run tests / tuning, filled with this run's tuning parameters: to check them on more tests, or try values around them
 const RunOnMoreTests = ({ tuning }) => {
   const { new_project: project } = useSelected();
   const updateTuning = usePrefsStore(state => state.updateTuning);
@@ -293,7 +293,7 @@ const RunOnMoreTests = ({ tuning }) => {
   return <MenuItem
     icon="play"
     text="Run these parameters on more tests…"
-    title="Opens Run Tests / Tuning with them as the values to try: choose the tests, change values, start"
+    title="Opens Run tests / tuning with them as the values to try: choose the tests, change values, start"
     onClick={() => {
       updateTuning(project, prefill_form({ model: model_from_values(tuning), search_type: 'grid' }));
       updateSelected({ selected_views: 'tuning' });
