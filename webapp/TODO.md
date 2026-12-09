@@ -46,7 +46,8 @@ axe (WCAG 2.1 AA + best practices) on every page of a seeded server, light and d
 ## Loading, empty and error states
 One set, `components/states.jsx`: `ViewLoading`/`ViewError` (`NonIdealState`) for a page or view with nothing else on it, `Loading`/`QueryError` (small spinner, callout) inside a page, `viewers/ViewerStates.jsx` inside a viewer's card, `EmptyLoading` while code downloads. Spinners say what loads.
 - [x] One set of components for all, spinners that say what loads.
-- [x] The thing a page is about can't be shown (admin job/scan/group/user, collection, milestone, commit): `CannotShow`, one wording by status (*Could not find / You don't have access to / Could not load the job #12*), Retry for failures, a link to the list. The file browser says the same without importing it (a light page). Left as they are: viewers' own states (`LogViewer`, `InputViewer`'s previews, `Parameters`' missing artifacts) and the designed 404 page (`notFound/`).
+- [x] The thing a page is about can't be shown (admin job/scan/group/user, collection, milestone, commit): `CannotShow`, one wording by status (*Could not find / You don't have access to / Could not load the job #12*), Retry for failures, a link to the list. The file browser says the same without importing it (a light page). Left as they are: viewers' own states (`LogViewer`, `InputViewer`'s previews) and the designed 404 page (`notFound/`).
+- [x] One blocking reason per view, the most fundamental first, raw errors (paths, HTTP codes) in a collapsed `<Details>`: Artifacts & Configs' missing artifacts (by status: 404 not saved, 401/403 refused, else Retry), Run Tests / Tuning when nothing runs batches and no artifacts are declared.
 
 ## Dependencies left behind
 Last reviewed in November 2026 (`npm outdated`, `npm audit`).

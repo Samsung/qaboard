@@ -6,7 +6,7 @@ import { preloadMonaco } from "../../components/MonacoEditor"
 import { LazyPopover } from "../../components/LazyPopover"
 import { useIsDark } from "../../theme"
 import { getNodeById, forEachNode, visitDepthFirst, copyNodeData, filterNodes, updateMissingFrom, humanFileSize, state_colors } from "./utils"
-import { bitAccuracyChecker, markChecked, bitAccuracySummary, withoutQaboardFiles } from "./checked"
+import { bitAccuracyChecker, notCheckedReason, markChecked, bitAccuracySummary, withoutQaboardFiles } from "./checked"
 import { previewTree, countStates, countFiles } from "./preview"
 import { match_query, is_same_data } from "../../utils"
 import { useLabels } from "../../hooks"
@@ -81,7 +81,7 @@ const icon_style = {
 }
 
 // labels: what the commit page calls the new and reference runs
-const applyStyle = (has_reference, color_blind_friendly, output_new, output_ref, colors, labels) => node => {
+const applyStyle = (has_reference, color_blind_friendly, output_new, output_ref, colors, labels, why_not_checked) => node => {
     const { match, missing_from_reference, missing_from_new, checked } = node.nodeData;
     const is_folder = node.childNodes !== undefined;
     // files that bit_accuracy.patterns don't check (and folders with only those) are greyed
@@ -198,8 +198,9 @@ const applyStyle = (has_reference, color_blind_friendly, output_new, output_ref,
             size="small"
             variant="minimal"
             className={Classes.TEXT_MUTED}
-            endIcon={<Icon icon="download" size={10} style={{ opacity: 0.6 }} />}
+            endIcon={<Icon icon="import" size={12} style={{ opacity: 0.6 }} />}
             aria-label={`Download ${node.id} (${size_human})`}
+            title="Download the file"
             style={{ minHeight: 0, padding: '0 4px' }}
           >
             {size_human}
@@ -208,7 +209,10 @@ const applyStyle = (has_reference, color_blind_friendly, output_new, output_ref,
       </span>
     ) : sizeLabel;
     node.secondaryLabel = checked ? size : <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-      <Tooltip content="Not checked for bit-accuracy: see bit_accuracy.patterns in qaboard.yaml">
+      <Tooltip content={<span style={{ display: 'block', maxWidth: 320 }}>
+        Not checked for bit-accuracy: {why_not_checked(node.id) ?? "qaboard.yaml's bit_accuracy settings skip it"}.
+        Whether it differs from the reference doesn't count, like for <code>qa check-bit-accuracy</code>.
+      </span>}>
         <Tag minimal>not checked</Tag>
       </Tooltip>
       {size}
@@ -256,7 +260,7 @@ const mergeTrees = (tree_new, tree_ref, { files_filter, show_all_files, output_n
   tree_compared = tree_compared.sort( (a, b) => a.label.localeCompare(b.label) )
 
   const has_ref = tree_ref !== null && tree_ref !== undefined
-  forEachNode(tree_compared, applyStyle(has_ref, has_ref && color_blind_friendly, output_new, output_ref, colors, labels))
+  forEachNode(tree_compared, applyStyle(has_ref, has_ref && color_blind_friendly, output_new, output_ref, colors, labels, notCheckedReason(bit_accuracy)))
   return { mixed: tree_compared, summary };
 }
 

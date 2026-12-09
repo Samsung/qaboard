@@ -13,7 +13,7 @@ import {
   Spinner,
 } from "@blueprintjs/core";
 
-import { errorMessage } from "../api/http";
+import { errorMessage, errorStatus, isRetryable } from "../api/http";
 import { fileQuery } from "../api/queries";
 import { bit_accuracy_help, humanFileSize } from "../viewers/bit_accuracy/utils";
 import { event_value } from "../utils";
@@ -22,7 +22,7 @@ import { useSelected, useSiteConfig, useUrlText, updateSelected } from "../hooks
 import { hasPathMappings } from "../utils/paths";
 import { copyDirectory } from "./logs/DirectoryActions";
 import { Callout } from "./headings";
-import { NonIdealState } from "./states";
+import { Details, NonIdealState } from "./states";
 
 
 // The list of files in a commit's artifacts
@@ -76,21 +76,50 @@ const CommitParameters = ({ new_commit, ref_commit, config }) => {
 
   const artifacts = Object.keys(config.artifacts || {})
 
+  const artifact_picker = artifacts.length > 0 && <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '15px' }}>
+    <span>Artifacts</span>
+    <SegmentedControl
+      aria-label="Artifacts"
+      size="small"
+      value={artifact}
+      onValueChange={update('params_artifact')}
+      options={artifacts.map(name => ({ value: name, label: name }))}
+    />
+  </div>;
+
+  const path_buttons = <>
+    {/* without path mappings, Windows paths would only have flipped slashes */}
+    {hasPathMappings() && <Button style={{margin: '10px'}} className={Classes.TEXT_MUTED} icon="duplicate" onClick={() => copyDirectory(new_commit.artifacts_url, { windows: true })}>
+      Copy path <Tag minimal>windows</Tag>
+    </Button>}
+    <Button style={{margin: '10px'}} className={Classes.TEXT_MUTED} icon="duplicate" onClick={() => copyDirectory(new_commit.artifacts_url)}>
+      Copy path {hasPathMappings() && <Tag minimal>linux</Tag>}
+    </Button>
+    <AnchorButton rel="noopener noreferrer" target="_blank" href={new_commit.artifacts_url} style={{margin: '10px'}} className={Classes.TEXT_MUTED} icon="folder-shared-open">
+      View in browser
+    </AnchorButton>
+  </>;
+
+  // The commit's list of artifacts can't be read: only that, and what to do. There is nothing to filter or compare.
+  if (error.new)
+    return <div>
+      {artifact_picker}
+      <ArtifactsMissing
+        artifact={artifact}
+        error={error.new}
+        refetch={new_manifest.refetch}
+        url={manifest_url(new_commit, artifact)}
+        docs={artifacts_docs}
+        path_buttons={path_buttons}
+      />
+    </div>;
+
   const help_text = <>
     <p>
       Configurations are defined in your <strong>qaboard.yaml</strong>, eg as <code>artifacts.configurations</code>.
       {artifacts.length === 0 && <><br/>Declare other <code>artifacts</code> in <em>qaboard.yaml</em> to explore them here. {artifacts_docs}.</>}
     </p>
-    {artifacts.length > 0 && <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '15px' }}>
-      <span>Artifacts</span>
-      <SegmentedControl
-        aria-label="Artifacts"
-        size="small"
-        value={artifact}
-        onValueChange={update('params_artifact')}
-        options={artifacts.map(name => ({ value: name, label: name }))}
-      />
-    </div>}
+    {artifact_picker}
   </>
 
   const fake_output = {is_failed: false, is_running: false, is_pending: false, metrics: {}}
@@ -160,29 +189,56 @@ const CommitParameters = ({ new_commit, ref_commit, config }) => {
   return <div>
     {help_text}
     {forms}
-    {!!error.new ? <NonIdealState
-                      title={`Could not find the ${artifact}`}
-                      icon="folder-open"
-                      description={<>
-                        <p>To solve the issue, go to your commit's workspace and call<br/><code>qa save-artifacts</code>.</p>
-                        <p className={Classes.TEXT_MUTED}><code>{errorMessage(error.new)}</code></p>
-                      </>}
-                    />
-                 : viewer
-    }
-    <div style={{margin: '10px'}}>
-      {/* without path mappings, Windows paths would only have flipped slashes */}
-      {hasPathMappings() && <Button style={{margin: '10px'}} className={Classes.TEXT_MUTED} icon="duplicate" onClick={() => copyDirectory(new_commit.artifacts_url, { windows: true })}>
-        Copy path <Tag minimal>windows</Tag>
-      </Button>}
-      <Button style={{margin: '10px'}} className={Classes.TEXT_MUTED} icon="duplicate" onClick={() => copyDirectory(new_commit.artifacts_url)}>
-        Copy path {hasPathMappings() && <Tag minimal>linux</Tag>}
-      </Button>
-      <AnchorButton rel="noopener noreferrer" target="_blank" href={new_commit.artifacts_url} style={{margin: '10px'}} className={Classes.TEXT_MUTED} icon="folder-shared-open">
-        View in browser
-      </AnchorButton>
-    </div>
+    {viewer}
+    <div style={{margin: '10px'}}>{path_buttons}</div>
   </div>
+};
+
+
+// Why the commit's list of artifacts (its manifest, written by `qa save-artifacts`) can't be read, by the server's
+// answer. nginx answers 404 for a file that isn't there (snippets/qaboard-files-server.conf), 401/403 when the files
+// of a restricted project need a sign-in or an access, 5xx when the storage fails. A 403 is also what a server answers
+// for a folder it doesn't serve (e.g. scripts/dev.py's proxy: "outside the served roots"). The raw answer and the path
+// go in the Details: they are for admins.
+const ArtifactsMissing = ({ artifact, error, refetch, url, docs, path_buttons }) => {
+  const status = errorStatus(error);
+  let icon, title, description;
+  if (status === 404) {
+    icon = 'folder-open';
+    title = `No ${artifact} were saved for this commit`;
+    description = <p>
+      Save them with <code>qa save-artifacts</code> in the commit's CI, or from a checkout of the commit: it copies
+      the files listed under <code>artifacts</code> in <em>qaboard.yaml</em>. {docs}.
+    </p>;
+  } else if (status === 401) {
+    icon = 'lock';
+    title = `Sign in to see the ${artifact}`;
+    description = <p>This project's files are shown to signed-in users only.</p>;
+  } else if (status === 403) {
+    icon = 'lock';
+    title = `QA-Board can't read this commit's ${artifact}`;
+    description = <p>
+      The server refused to send them: you may not have access to this project's files, or the server doesn't serve
+      the storage they are in. Ask the server's administrators, with the details below.
+    </p>;
+  } else {
+    icon = 'error';
+    title = `Could not load the ${artifact}`;
+    description = <p>The server or its storage didn't answer as expected.</p>;
+  }
+  return <NonIdealState
+    icon={icon}
+    title={title}
+    description={<>
+      {description}
+      <Details>
+        <p><code>{errorMessage(error)}</code></p>
+        <p className={Classes.TEXT_MUTED}>Read from <code>{url}</code></p>
+        {path_buttons}
+      </Details>
+    </>}
+    action={refetch && isRetryable(error) ? <Button icon="refresh" text="Retry" onClick={() => refetch()}/> : undefined}
+  />;
 };
 
 export { CommitParameters };

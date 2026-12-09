@@ -74,6 +74,21 @@ export const bitAccuracyChecker = bit_accuracy => {
   return path => included.some(r => r.test(path)) && !excluded.some(r => r.test(path));
 };
 
+// Returns a function telling why a file isn't checked for bit-accuracy (null when it is), for people:
+// the files QA-Board writes at every run, those qaboard.yaml ignores, those its patterns don't list.
+export const notCheckedReason = bit_accuracy => {
+  const configured = asList(bit_accuracy?.patterns);
+  const included = (configured.length > 0 ? configured : ['*']).map(p => fnmatchRegExp(`*${p}`));
+  const ignored = asList(bit_accuracy?.ignore).map(i => fnmatchRegExp(`${i}*`));
+  const always_ignored = IGNORED_FILES.map(i => fnmatchRegExp(`${i}*`));
+  return path => {
+    if (always_ignored.some(r => r.test(path))) return 'it changes at every run (QA-Board writes it), so it is never checked';
+    if (ignored.some(r => r.test(path))) return 'qaboard.yaml ignores it (bit_accuracy.ignore)';
+    if (!included.some(r => r.test(path))) return "qaboard.yaml's bit_accuracy.patterns don't list it";
+    return null;
+  };
+};
+
 
 // Our trees are in the format expected by https://blueprintjs.com/docs/#core/components/tree
 // Each file node's nodeData has: match, missing_from_new, missing_from_reference (from the comparison with the reference).

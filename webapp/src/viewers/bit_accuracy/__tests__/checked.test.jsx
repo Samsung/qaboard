@@ -1,8 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
-import { screen } from '@testing-library/react';
+import { screen, fireEvent } from '@testing-library/react';
 import { renderWithProviders as render } from '../../../test-utils';
 
-import { fnmatchRegExp, bitAccuracyChecker, markChecked, bitAccuracySummary } from '../checked';
+import { fnmatchRegExp, bitAccuracyChecker, notCheckedReason, markChecked, bitAccuracySummary } from '../checked';
+import { BitAccuracyForm } from '../utils';
 import BitAccuracyViewer from '../bitAccuracyViewer';
 
 // the diffs below the tree aren't tested here
@@ -164,5 +165,37 @@ describe('BitAccuracyViewer', () => {
   it("doesn't say a run is bit-accurate without a reference", () => {
     show({ new: manifest() });
     expect(screen.queryByText('Bit-accurate')).not.toBeInTheDocument();
+  });
+
+  it("says on hover why a file isn't checked", async () => {
+    show({ new: manifest(), reference: manifest({ metrics: 'm2' }) });
+    fireEvent.mouseEnter(screen.getAllByText('not checked')[0]);
+    expect(await screen.findByText(/it changes at every run \(QA-Board writes it\)/)).toBeInTheDocument();
+  });
+});
+
+
+describe('notCheckedReason', () => {
+  it("says why each file that isn't checked isn't, like bitAccuracyChecker", () => {
+    const bit_accuracy = { patterns: ['*.png', '*.txt'], ignore: ['debug/'] };
+    const why = notCheckedReason(bit_accuracy);
+    const checked = bitAccuracyChecker(bit_accuracy);
+    expect(why('metrics.json')).toMatch(/changes at every run/);
+    expect(why('debug/out.png')).toMatch(/bit_accuracy\.ignore/);
+    expect(why('out.bin')).toMatch(/bit_accuracy\.patterns/);
+    for (const path of ['out.png', 'a/regs.txt', 'metrics.json', 'debug/out.png', 'out.bin', 'log.txt'])
+      expect(why(path) === null).toBe(checked(path));
+  });
+});
+
+
+describe('BitAccuracyForm', () => {
+  it('says what the icons and the filter keywords mean', () => {
+    render(<BitAccuracyForm files_filter="" toggle={() => () => {}} update={() => () => {}}/>);
+    const legend = screen.getByTestId('files-legend');
+    for (const state of ['different', 'added', 'removed', 'identical', 'not checked'])
+      expect(legend).toHaveTextContent(state);
+    expect(screen.getByTestId('files-filter-hint')).toHaveTextContent('diff: only files that differ, match: only the others');
+    expect(screen.getByPlaceholderText('Filter files by path, e.g. out.png')).toBeInTheDocument();
   });
 });

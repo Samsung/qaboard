@@ -547,18 +547,24 @@ const CiCommitResults = () => {
             {views.includes('tuning') && <ViewSection>
               <ViewTitle title="Run Tests / Tuning"/>
               {/* an agent of the project runs batches from its own copy of the repository: no artifacts needed */}
+              {/* One reason at a time, the most fundamental first: when nothing can run batches (no runner, no agent),
+                  artifacts wouldn't help, and an agent doesn't need them. The callout says they're needed for runs
+                  the server starts. */}
               {Object.keys(config.artifacts || {}).length === 0 && !has_agents
-                ? <>
-                  <BatchesUnavailable situation={batch_situation} project={project} style={{ marginBottom: 16, maxWidth: 900 }}/>
-                  <NonIdealState
-                    icon="heatmap"
-                    title="Running tests from the web app needs build artifacts"
-                    description={<p>
-                      QA-Board re-runs your code from the commit's saved build: declare which files to save as <code>artifacts</code> in <em>qaboard.yaml</em>.<br/>
-                      <a target="_blank" rel="noopener noreferrer" href={`${docs_root}docs/storage/artifacts`}>Learn how to declare artifacts</a> and <a target="_blank" rel="noopener noreferrer" href={`${docs_root}docs/tuning-from-the-webapp`}>run tests from the web app</a>.
-                    </p>}
-                  />
-                </>
+                ? batch_situation?.blocked
+                  ? <BatchesUnavailable situation={batch_situation} project={project} style={{ marginBottom: 16, maxWidth: 900 }} note={<>
+                      Runs the server starts re-run the commit's saved build: declare which files to save
+                      as <code>artifacts</code> in <em>qaboard.yaml</em>. An agent doesn't need them: it runs batches from its own checkout.{' '}
+                      <a target="_blank" rel="noopener noreferrer" href={`${docs_root}docs/storage/artifacts`}>Artifacts</a>
+                    </>}/>
+                  : <NonIdealState
+                      icon="heatmap"
+                      title="Running tests from the web app needs build artifacts"
+                      description={<p>
+                        QA-Board re-runs your code from the commit's saved build: declare which files to save as <code>artifacts</code> in <em>qaboard.yaml</em>.<br/>
+                        <a target="_blank" rel="noopener noreferrer" href={`${docs_root}docs/storage/artifacts`}>Learn how to declare artifacts</a> and <a target="_blank" rel="noopener noreferrer" href={`${docs_root}docs/tuning-from-the-webapp`}>run tests from the web app</a>.
+                      </p>}
+                    />
                 : <Card>
                   <PrivateContent enabled={true}>
                       <TuningForm

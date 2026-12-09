@@ -67,6 +67,14 @@ export const ViewError = ({ error, refetch, what, title, icon = "error", action,
 />;
 
 
+// What an empty or blocked state keeps out of its headline (the server's raw answer, paths, HTTP codes), collapsed:
+// what admins need to fix it, not what people read first
+export const Details = ({ children, summary = "Details" }) => <details style={{ marginTop: 8, textAlign: 'left', maxWidth: 560 }}>
+  <summary className={Classes.TEXT_MUTED} style={{ cursor: 'pointer', fontSize: 12 }}>{summary}</summary>
+  <div style={{ marginTop: 6, overflowWrap: 'anywhere' }}>{children}</div>
+</details>;
+
+
 // A button that opens a page of the app, as a link: users can open it in a new tab
 export const LinkButton = ({ to, ...props }) => {
   const onClick = useLinkClickHandler(to);

@@ -1,6 +1,7 @@
-import { Classes, Colors, Button, Icon, PopoverNext, Switch, InputGroup } from "@blueprintjs/core";
+import { Classes, Colors, Button, Icon, PopoverNext, Switch, InputGroup, Tooltip } from "@blueprintjs/core";
 
 import { useIsDark } from "../../theme";
+import { file_states } from "./preview";
 
 
 //----- Trees ----------------------------------------------------------------- 
@@ -205,7 +206,9 @@ const BitAccuracyHelp = () => {
   const colors = state_colors(useIsDark());
   return <div style={{ padding: '5px 15px', maxWidth: '600px' }}>
     <h3>Showing diffs</h3>
-    <p>Click on a file to show its diff versus the reference. Press <kbd>control</kbd> or <kbd>shift</kbd> to select multiple files</p>
+    <p>Click on a file to show its diff versus the reference. Press <kbd>control</kbd> or <kbd>shift</kbd> to select multiple files. Click a file's size to download it.</p>
+    <h3>Filtering</h3>
+    <p>{filter_help}</p>
     <h3>Bit-accuracy</h3>
     <p>Like <code>qa check-bit-accuracy</code>, only the files matching <code>bit_accuracy.patterns</code> in qaboard.yaml are checked (by default all files, except logs, <code>run.json</code> and <code>metrics.json</code>).</p>
     <h3>File icons</h3>
@@ -264,11 +267,12 @@ const BitAccuracyForm = ({ show_all_files, hide_runs_without_files, expand_all, 
   >
     {on.length > 0 ? <>File options: <strong>{on.join(', ')}</strong></> : 'File options'}
   </Button>;
-  return <div style={files_toolbar}>
+  return <>
+  <div style={files_toolbar}>
     <InputGroup
       id="files-filter"
       value={files_filter}
-      placeholder="Filter files by path"
+      placeholder="Filter files by path, e.g. out.png"
       aria-label="Filter files by path"
       onChange={update('files_filter')}
       type="text"
@@ -276,9 +280,11 @@ const BitAccuracyForm = ({ show_all_files, hide_runs_without_files, expand_all, 
       style={{ width: 320 }}
       rightElement={files_filter ? <Button variant="minimal" icon="cross" aria-label="Clear the filter" onClick={() => update('files_filter')('')}/> : undefined}
     />
-    <span className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>
-      <code>match:name</code> identical files, <code>diff:name</code> different ones
-    </span>
+    <Tooltip content={filter_help} placement="bottom">
+      <span className={Classes.TEXT_MUTED} style={{ fontSize: 12, cursor: 'help' }} data-testid="files-filter-hint">
+        <code>diff:</code> only files that differ, <code>match:</code> only the others
+      </span>
+    </Tooltip>
     {onShowOptions
       ? options_button
       : <PopoverNext placement="bottom-start" content={<div style={{ padding: '12px 16px', maxWidth: 320 }}><FileOptionSwitches options={options} toggle={toggle}/></div>}>
@@ -286,7 +292,28 @@ const BitAccuracyForm = ({ show_all_files, hide_runs_without_files, expand_all, 
       </PopoverNext>}
     <span style={{ marginLeft: 'auto' }}>{bit_accuracy_help}</span>
   </div>
+  <FilesLegend/>
+  </>
 }
+
+// How the filter reads what people type (match_query in utils.js, on "diff:<path>" or "match:<path>")
+const filter_help = <span style={{ display: 'block', maxWidth: 340 }}>
+  Words match parts of the files' paths, all of them must match (regular expressions work).
+  Add <code>diff:</code> to keep only the files that differ from the reference (e.g. <code>diff:png</code>),
+  {' '}<code>match:</code> for the others, and <code>-word</code> to hide paths with <em>word</em>.
+</span>;
+
+// One line that says what the views' icons and their colors mean, the same as the "N more files" rows' counts
+const FilesLegend = () => {
+  const colors = state_colors(useIsDark());
+  return <div className={Classes.TEXT_MUTED} style={{ fontSize: 12, margin: '-6px 0 12px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '2px 10px' }} data-testid="files-legend">
+    <span>Each run's files compared with its reference's, by color:</span>
+    {file_states.map(({ state, label, icon }) => <span key={state} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+      <Icon icon={icon} size={12} style={{ color: colors[state] }}/>{state === 'not_checked' ? 'not checked for bit-accuracy' : label}
+    </span>)}
+    <span>Click a file for its diff.</span>
+  </div>;
+};
 
 
 

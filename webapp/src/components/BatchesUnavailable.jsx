@@ -89,14 +89,16 @@ const title_of = situation => situation.redo ? "Runs can't be redone from here" 
 /**
  * Why nothing can run the batch from here, what to do, how servers are set up: a callout, where there is room.
  * With a situation that isn't blocked, it says nothing, except when the agents may refuse the commit's branch.
+ * `note`: what else the page needs, said after what to do, so that the page shows one blocking reason, not two.
  */
-export const BatchesUnavailable = ({ situation, project, style, compact = false }) => {
+export const BatchesUnavailable = ({ situation, project, style, compact = false, note }) => {
   if (situation?.branch_note) return <BranchNote situation={situation} style={style}/>;
   if (!situation?.blocked) return null;
   return <Callout intent={Intent.WARNING} icon="info-sign" title={title_of(situation)} style={style} compact={compact} data-testid="batches-unavailable">
     <p style={{ margin: '0 0 6px' }}>{blocked_summary(situation)}</p>
     <div>You can:</div>
     <WhatYouCanDo situation={situation} project={project}/>
+    {note && <p style={{ margin: '0 0 8px' }} data-testid="batches-unavailable-note">{note}</p>}
     <HowServersRunBatches situation={situation}/>
   </Callout>;
 };
