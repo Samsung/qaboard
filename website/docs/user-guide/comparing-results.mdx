@@ -28,8 +28,11 @@ the batch with how its runs did, the filter, and actions. For a reference, the r
 | ★ and its notes | A [milestone](#milestones): its notes (else its commit's message), and what tells it apart from the other milestones you compare: its group, who saved it and when. |
 | **Same commit as new** | The same commit, with another batch or filter. |
 
-Then comes the commit's message, who made it and when. ⓘ gives the rest: the full commit id (type another one there),
-the branch, the date.
+Then comes the commit's message, its branch, who made it and when. The message and the author are buttons (with a
+**▾**): the message lists the branch's other commits and takes a commit id, the author lists your recent batches. See
+[Go to another commit or batch](/docs/user-guide/commit-page#another-commit-or-batch). When a row shows results from
+another project, its name comes first, cut at its start when it's long (*…/team/image-pipeline-v2*): hover it for the
+full name.
 
 ## The default reference {/* #the-default-reference */}
 When you open a commit, the reference is the **latest commit with results on the project's reference branch**, often
@@ -44,12 +47,12 @@ same way.
 - Click **⇅**, at the start of the new results' row, to swap new and the reference.
 - Click **Change ▾** on a row: pick the reference branch's latest commit, a [milestone](#milestones), or
   another project.
-- Click **ⓘ** to type a commit hash (short hashes work), or click the branch name to select that branch's latest
-  commit.
+- Click the row's commit message to type or paste a commit hash (short hashes work) or a link, or pick
+  **Latest on _branch_**.
 
 None of these change your results: they change what the page shows, and its link. Each change says what it did, with
 an **Undo**; your browser's Back undoes it too. The pencil (✎) is only for what does change results, like renaming a
-batch in **⋯**.
+batch in **⋯ → Manage the batch**.
 
 <Shot
   id="commit/change-menu"

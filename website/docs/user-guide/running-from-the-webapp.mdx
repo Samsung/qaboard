@@ -222,10 +222,10 @@ aggregates all of them.
 | Redo **one run** | On its card (Visualizations or Output Files views), ☰ menu → **Redo**. In the Logs view, its **⋯** menu |
 | Redo the **failed** runs of a batch | Commit bar menu (☰) → **Redo failed runs** |
 | Redo **deleted** runs | Commit bar menu → **Redo deleted runs**, or the button in the "N of the runs below were deleted" message |
-| Redo **all** runs of a batch | Commit bar menu → **Redo all runs…** |
+| Redo **all** runs of a batch | The row's **⋯** menu → **Manage the batch** → **Redo all runs…** |
 | **Stop** pending runs | The **Stop runs** button above the views, shown while runs are pending |
 | Unblock a run stuck as pending | On its card, ☰ menu → **Mark as failed**, then **Redo** it |
-| Delete runs, or only their files | Card ☰ menu (**Delete…**, **Delete output files…**), or the **⋯** menu of the new results' row: failed runs, the whole batch, several batches |
+| Delete runs, or only their files | Card ☰ menu (**Delete…**, **Delete output files…**), or the **⋯** menu of the new results' row → **Delete**: failed runs, the whole batch, several batches |
 
 <Shot
   id="commit/run-menu"
@@ -244,7 +244,7 @@ Deleting runs can't be undone: their output files and metrics are gone. QA-Board
 - When you filter the batch's runs, the row's **⋯** menu only redoes the runs that match: **Redo the N runs that match the filter…**, **Redo filtered failed runs**, **Redo filtered deleted runs**. Moving runs follows the filter too: **Move the filtered runs to another batch**. Deleting doesn't: it applies to the whole batch, and the confirmation says so.
 - **Redo all runs…** asks you to confirm: the runs' current results are replaced when they start.
 - **Mark as failed** is for runs stuck as pending or running whose job is gone, e.g. killed by the cluster: they would never report.
-- **Delete files, keep metadata**, in the row's **⋯** menu, makes its delete actions free storage only: the runs and their metrics stay. A box then limits it to files matching patterns like `*.png`.
+- **Delete files, keep metadata**, in the delete dialogs of the row's **⋯ → Delete**, frees storage only: the runs and their metrics stay. A box then limits it to files matching patterns like `*.png`.
 - A batch with pending runs can't be renamed.
 
 </details>

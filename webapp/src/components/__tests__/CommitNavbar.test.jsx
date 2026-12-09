@@ -6,7 +6,6 @@ import { act, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router';
 
 import { CommitNavbar } from '../CommitNavbar';
-import { commitQuery } from '../../api/queries';
 import { selection_from_url } from '../../selection';
 import { renderWithProviders } from '../../test-utils';
 import { toaster } from '../../toaster';
@@ -21,7 +20,6 @@ const commit = {
   batches: {},
   is_loaded: true,
 };
-const latest = { id: '9999999999999999', branch: 'feature/denoise', batches: {}, data: {} };
 
 const renderNavbar = (props = {}, search = '', user = { is_logged: true, user_name: 'alice' }) => {
   window.history.replaceState(null, '', `/p/commit/${commit.id}${search}`);
@@ -45,27 +43,15 @@ const renderNavbar = (props = {}, search = '', user = { is_logged: true, user_na
 describe('CommitNavbar', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('selects the latest commit on the branch', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(latest), { status: 200 })));
-    const { queryClient } = renderNavbar();
-    // the commit's id and branch are in its details
-    fireEvent.click(screen.getByLabelText('About the new commit'));
-    expect(await screen.findByDisplayValue('abcdef12')).toBeInTheDocument();
-    fireEvent.click(screen.getAllByText('feature/denoise')[0]);
-    await waitFor(() => expect(window.location.pathname).toBe(`/p/commit/${latest.id}`));
-    expect(fetch.mock.calls[0][0]).toBe('/api/v1/commit/?project=p&branch=feature%2Fdenoise');
-    // the page won't fetch it again
-    expect(queryClient.getQueryData(commitQuery({ project: 'p', id: latest.id }).queryKey)).toMatchObject({ id: latest.id });
-  });
-
-  it('selects commits by id, once users pause typing', async () => {
+  it("its ⋯ menu copies the commit id and links to its author's commits", async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     renderNavbar();
-    fireEvent.click(screen.getByLabelText('About the new commit'));
-    const input = await screen.findByDisplayValue('abcdef12');
-    fireEvent.change(input, { target: { value: '1234' } });
-    fireEvent.change(input, { target: { value: '1234abcd' } });
-    expect(window.location.pathname).not.toBe('/p/commit/1234');
-    await waitFor(() => expect(window.location.pathname).toBe('/p/commit/1234abcd'));
+    fireEvent.click(screen.getByLabelText('Commit and batch actions'));
+    expect((await screen.findByText('Commits by alice')).closest('a')).toHaveAttribute('href', '/p/committer/alice');
+    fireEvent.click(screen.getByText('Copy the commit id'));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(commit.id));
+    delete navigator.clipboard;
   });
 
   it("the Change menu says it only changes the view, and its changes can be undone", async () => {
@@ -82,33 +68,51 @@ describe('CommitNavbar', () => {
     await waitFor(() => expect(`${window.location.pathname}${window.location.search}`).toBe(before));
   });
 
+  // the ⋯ menu's submenus open on hover
+  const openSubmenu = async (name, item) => {
+    fireEvent.click(screen.getByLabelText('Commit and batch actions'));
+    fireEvent.mouseEnter(await screen.findByText(name, { exact: true }));
+    return screen.findByText(item);
+  };
+
   it('asks before deleting a batch, and says the filter does not apply', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
     const batch = { id: 3, label: 'nightly', outputs: { 1: {}, 2: {}, 3: {} }, valid_outputs: 3, failed_outputs: 0, filtered: { outputs: [1] } };
     renderNavbar({ commit: { ...commit, batches: { nightly: batch } }, batch, filter: 'indoor' }, '?batch=nightly&filter=indoor');
-    fireEvent.click(screen.getByLabelText('Commit and batch actions'));
-    fireEvent.click(await screen.findByText('Delete all runs…'));
+    fireEvent.click(await openSubmenu('Delete', 'Delete all runs…'));
     const alert = within(await screen.findByRole('alertdialog'));
     expect(alert.getByText('Delete all the 3 runs of nightly?')).toBeInTheDocument();
     expect(alert.getByText("The filter doesn't apply: the whole batch is deleted.")).toBeInTheDocument();
     expect(fetch).not.toHaveBeenCalled();
-    fireEvent.click(alert.getByText('Delete runs'));
+    fireEvent.click(alert.getByRole('button', { name: 'Delete runs' }));
     await waitFor(() => expect(fetch.mock.calls.some(([url, init]) => url.startsWith('/api/v1/batch/3/') && init.method === 'DELETE')).toBe(true));
+    expect(fetch.mock.calls[0][0]).toContain('soft=false');
   });
 
-  it('copies a link to the page that pastes as its name', async () => {
-    const write = vi.fn(async () => {});
-    Object.defineProperty(navigator, 'clipboard', { value: { write }, configurable: true });
-    vi.stubGlobal('isSecureContext', true);
-    vi.stubGlobal('ClipboardItem', class { constructor(items) { this.items = items; } });
-    renderNavbar({ link: { text: 'ISP v2 · p', details: 'Faster denoising' } });
-    fireEvent.click(screen.getByLabelText('Copy a link to this page'));
-    await waitFor(() => expect(write).toHaveBeenCalled());
-    const [item] = write.mock.calls[0][0];
-    const blobText = blob => new Promise(resolve => { const reader = new FileReader(); reader.addEventListener('load', () => resolve(reader.result)); reader.readAsText(blob); });
-    expect(await blobText(item.items['text/html'])).toBe(`<a href="${window.location.href}">ISP v2 · p</a>: Faster denoising`);
-    expect(await blobText(item.items['text/plain'])).toBe(window.location.href);
-    delete navigator.clipboard;
+  it('the delete dialog asks whether to keep the metadata', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
+    const batch = { id: 3, label: 'nightly', outputs: { 1: {}, 2: {} }, valid_outputs: 1, failed_outputs: 1, filtered: {} };
+    renderNavbar({ commit: { ...commit, batches: { nightly: batch } }, batch }, '?batch=nightly');
+    fireEvent.click(await openSubmenu('Delete', 'Delete failed runs…'));
+    const alert = within(await screen.findByRole('alertdialog'));
+    expect(alert.getByText('Delete the 1 failed run of nightly?')).toBeInTheDocument();
+    fireEvent.click(alert.getByLabelText('Delete files, keep metadata'));
+    expect(alert.getByText('Delete the files of the 1 failed run of nightly?')).toBeInTheDocument();
+    fireEvent.change(alert.getByLabelText('Only delete files matching these patterns'), { target: { value: '*.png' } });
+    fireEvent.click(alert.getByRole('button', { name: 'Delete files' }));
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    const [url, init] = fetch.mock.calls[0];
+    expect(init.method).toBe('DELETE');
+    expect(url).toContain('only_failed=true');
+    expect(url).toContain('soft=true');
+    expect(decodeURIComponent(url)).toContain('filter=*.png');
+  });
+
+  it("the batch's actions are in Manage the batch", async () => {
+    const batch = { id: 3, label: 'nightly', outputs: { 1: {} }, valid_outputs: 1, failed_outputs: 0, filtered: {} };
+    renderNavbar({ commit: { ...commit, batches: { nightly: batch } }, batch }, '?batch=nightly');
+    fireEvent.click(await openSubmenu('Manage the batch', 'Rename the batch…'));
+    expect(await screen.findByLabelText("The batch's new name")).toHaveValue('nightly');
   });
 
   it("doesn't show placeholders for a commit that failed to load", () => {

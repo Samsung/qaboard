@@ -36,20 +36,25 @@ same way. Each shows:
   they're there, like **main** for the latest commit of the reference branch;
 - the short **commit hash**: click it to copy the full hash;
 - for a reference, why it's there (**Latest on main**, a milestone and its notes...), then the commit message, author
-  and date. Click the message (its **▾**) for the branch's other commits, the author and date for your recent batches:
-  see [Go to another commit or batch](#another-commit-or-batch) below;
+  and date. The message and the author are buttons, with a **▾**: the message opens the branch's other commits, the
+  author and date your recent batches. See [Go to another commit or batch](#another-commit-or-batch) below. Results
+  from another project show its name first; a long name is cut at its start (*…/team/image-pipeline-v2*), hover it
+  for the full name;
 - the **batch selector**, with how its runs did: the CI batch, your local runs, tuning experiments... See
   [Batches](/docs/user-guide/finding-results#batches);
 - a **filter** box, to keep only some runs: it says how many match. See the
-  [filter syntax](/docs/user-guide/finding-results#filter-syntax);
+  [filter syntax](/docs/user-guide/finding-results#filter-syntax). In a narrow window it is a filter icon: click it to
+  type, so the commits' messages keep their room;
 - a **star**, to save the results you see (this batch, with its filter) as a
   [milestone](/docs/user-guide/milestones#saving-a-milestone);
-- **ⓘ**, with the full commit hash (type another one to switch commits) and the branch (click it to select its latest
-  commit); **Change ▾**, to pick a branch, a milestone or another project. See
+- **Change ▾**, to pick a branch, a milestone or another project. See
   [choose another reference](/docs/user-guide/comparing-results#picking-a-reference);
-- a **link** button on the new results' row, to copy a link to the page that pastes as its name in chats, see
-  [Sharing](/docs/user-guide/sharing#links-are-shareable); a refresh button, and a menu (**⋯**) with the commit's and
-  the batch's folders and actions.
+- a menu (**⋯**): **Copy the commit id**, **Commits by** its author, then **Files ›**, **Manage the batch ›** and
+  **Delete ›** (see below).
+
+At the end of the first row, two buttons are for the whole page: the **link** copies a link to the page that pastes as
+its name in chats (see [Sharing](/docs/user-guide/sharing#links-are-shareable)), and **refresh** reloads the results
+of every row.
 
 **⇅**, at the start of the new results' row, swaps new and the reference. **+**, at the end of the last row, adds a
 reference: with several, checkboxes say which are shown, the highlighted row is the anchor ⚓ the images and the
@@ -81,14 +86,14 @@ The **Logs**, **Available Tests** and **Run Tests / Tuning** views only concern 
 row. While runs are pending, the page refreshes by itself every 15 seconds.
 
 <details>
-<summary>Every item of the ☰ menu</summary>
+<summary>Every item of a row's ⋯ menu</summary>
 
-| Section | Items |
+| Item | What's in it |
 |---|---|
-| Commit | **Copy artifacts directory** (Linux path, and Windows path when your server has path mappings), **View in browser**. |
-| Batch | **Copy output directory**, **View in browser**. **Move runs to another batch**, **Rename batch**. |
-| Redo | **Redo deleted runs**, **Redo failed runs**, **Redo all runs…**. With a filter, they redo only the runs that match it. See [Running from the web app](/docs/user-guide/running-from-the-webapp#redo-stop-and-clean-up-runs). |
-| Delete | **Delete failed runs…**, **Delete all runs…**, **Delete multiple batches**. With **Delete files, keep metadata**, only the files are deleted, optionally only those matching patterns like `*.png`. |
+| **Copy the commit id**, **Commits by** _author_ | The full commit hash; the author's commits. |
+| **Files ›** | The commit's artifacts and the batch's outputs: **Copy the directory** (Linux path, and Windows path when your server has path mappings), **View in browser**. |
+| **Manage the batch ›** | **Rename the batch…**, **Move runs to another batch…**; **Redo deleted runs**, **Redo failed runs**, **Redo all runs…** (with a filter, only the runs that match it; when nothing can redo them, **Why runs can't be redone…** says what to do; see [Running from the web app](/docs/user-guide/running-from-the-webapp#redo-stop-and-clean-up-runs)); **Audit log of this batch**. |
+| **Delete ›** | **Delete failed runs…**, **Delete all runs…**, **Delete multiple batches…**. Their dialog asks whether to **Delete files, keep metadata**: only the files are deleted, optionally only those matching patterns like `*.png`, and the runs stay with their metrics. |
 
 Batches that are milestones are protected: see [What a milestone keeps](/docs/user-guide/milestones#what-a-milestone-keeps).
 

@@ -773,7 +773,7 @@ export const CommitsPanel = ({ row, close, initial_text = '' }) => {
 const places_of_commit = (commit, project, rows) => rows.filter(row => row.project === project && !!row.commit_id && commit.id.startsWith(row.commit_id));
 
 
-// A part of a row that opens a picker: looks like the text it is, until hovered or focused
+// A part of a row that opens a picker: its text, with a faint outline and a caret that say it's a button
 const Picker = ({ kind, children, label, className = '' }) => {
   const row = useContext(PickerRowContext);
   const open = usePickerStore(state => state.open);

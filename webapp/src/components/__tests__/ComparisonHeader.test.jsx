@@ -91,6 +91,29 @@ test('milestones, and commits from the same branch', async () => {
   expect(header().getByRole('button', { name: 'Copy the commit id aaaaaaa' })).toBeInTheDocument();
 });
 
+test('one link and one refresh for the page: it reloads all the results compared', async () => {
+  show(`/p/commit/${d}?reference=${c}&compare=${a}`);
+  await waitFor(() => expect(screen.getByTestId('names')).toHaveTextContent('release 1.0, aaaaaaa'));
+  expect(header().getAllByRole('button', { name: 'Copy a link to this page' })).toHaveLength(1);
+  const reload = header().getByRole('button', { name: 'Reload the results compared' });
+  expect(header().getAllByRole('button', { name: 'Reload the results compared' })).toHaveLength(1);
+  // on the first row
+  expect(reload.closest('.qa-row')).toHaveTextContent('new');
+  await waitFor(() => expect(reload).toBeEnabled());
+  fetch.mockClear();
+  fireEvent.click(reload);
+  await waitFor(() => {
+    const asked = fetch.mock.calls.map(([url]) => new URL(url, 'http://localhost').pathname);
+    for (const id of [d, c, a]) expect(asked).toContain(`/api/v1/commit/${id}`);
+  });
+});
+
+test('another project: its name shows in full in a tooltip', async () => {
+  show(`/p/commit/${a}?reference=${b}&ref_project=team/research/image-pipeline-v2`);
+  const tag = await header().findByTitle('Results from the project team/research/image-pipeline-v2');
+  expect(tag).toHaveTextContent('team/research/image-pipeline-v2');
+});
+
 test('a newer commit of the same branch is later, not earlier', async () => {
   show(`/p/commit/${a}?reference=${d}`);
   await waitFor(() => expect(header().getByText('Later on this branch')).toBeInTheDocument());
