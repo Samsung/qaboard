@@ -1604,10 +1604,16 @@ def test_endpoints_that_read_files_require_login():
     routes = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)
               and any(isinstance(d, ast.Call) and ast.unparse(d.func) == "app.route" for d in node.decorator_list)]
     assert routes
+    # helpers of the module that check the path, e.g. _readable_image
+    checkers = {"readable_file", "_video_path"} | {
+      node.name for node in tree.body if isinstance(node, ast.FunctionDef) and node not in routes
+      and any(isinstance(call, ast.Call) and ast.unparse(call.func) == "readable_file" for call in ast.walk(node))
+    }
     for node in routes:
       assert "login_required" in [ast.unparse(d) for d in node.decorator_list], f"{name}:{node.name}"
       # and they check the path (inside the storage, readable by the user)
-      assert "readable_file" in ast.unparse(node) or "_video_path" in ast.unparse(node), f"{name}:{node.name}"
+      called = {ast.unparse(call.func) for call in ast.walk(node) if isinstance(call, ast.Call)}
+      assert called & checkers, f"{name}:{node.name}"
 
 
 def test_the_diff_report_endpoint_is_gone():

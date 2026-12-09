@@ -189,6 +189,48 @@ def maybe_memmapped_read_image(image_path):
     return None, None, e
 
 
+# Arrays computed from images (e.g. their reduced copies for the viewer's tiles: api/value_tiles.py), kept next to the
+# decoded images, memory-mapped, and evicted with them
+def cached_array(parts, compute):
+  """
+  The array `compute()` gives, computed once for `parts` (what it depends on: name the files with their mtime) and
+  kept on disk. Processes and threads asking at once wait for the one computing it.
+  """
+  key = json.dumps(parts, default=str)
+  hash = hashlib.sha1(key.encode()).hexdigest()
+  data_path = image_cache_dir / f"{hash}.dat"
+  info_path = image_cache_dir / f"{hash}.json"
+  for attempt in range(2):
+    if data_path.exists() and info_path.exists():
+      try:
+        return _open_cached(hash, data_path, info_path)[0]
+      except (FileNotFoundError, ValueError):
+        pass
+    if attempt:
+      break
+    with _image_lock(hash):
+      if data_path.exists() and info_path.exists():
+        continue
+      array = np.ascontiguousarray(compute())
+      tmp = f"{hash}.{os.getpid()}.{threading.get_ident()}"
+      tmp_data = image_cache_dir / f"{tmp}.dat.tmp"
+      tmp_info = image_cache_dir / f"{tmp}.json.tmp"
+      try:
+        fp = np.memmap(tmp_data, dtype=array.dtype, mode='w+', shape=array.shape)
+        fp[:] = array
+        fp.flush()
+        del fp
+        tmp_info.write_text(json.dumps({"meta": None, "shape": array.shape, "dtype": str(array.dtype)}))
+        tmp_data.rename(data_path)
+        tmp_info.rename(info_path)
+      finally:
+        tmp_data.unlink(missing_ok=True)
+        tmp_info.unlink(missing_ok=True)
+      clear_memmapped_cache_dir(keep=hash)
+  # removed by another process as soon as it was written: computed again, not kept
+  return compute()
+
+
 def _image_meta(meta):
   """What the image's values are, e.g. {"mode": "I;16"}"""
   if ImageType is not None:
@@ -491,3 +533,116 @@ def get_rois():
   tmp.rename(cached)
   timing = f"decode;dur={1000 * (decoded - start):.0f}, compare;dur={1000 * (time.time() - decoded):.0f}"
   return Response(body, mimetype='application/json', headers={'X-Regions-Cache': 'miss', 'Server-Timing': timing})
+
+
+# --- Tiles from the images' own values (see value_tiles.py) ---
+
+# 1: the first tiles; in the cache's keys, so that a change to how they're computed doesn't serve old ones
+VALUE_TILES_VERSION = 1
+# The tiles of a file don't change while it doesn't: browsers keep them a while, e.g. while users try adjustments back
+# and forth. Private: they need the user's access to the files.
+TILE_CACHE_CONTROL = 'private, max-age=3600'
+
+
+def _tile_index():
+  """scale, x, y (the tile's index) from the query, or raises ValueError"""
+  scale, tx, ty = (int(request.args[k]) for k in ('scale', 'x', 'y'))
+  return scale, tx, ty
+
+
+def _readable_image(url):
+  """The decoded image at a URL the caller can read and its path, or (None, None, an error response)"""
+  image_path, denied = readable_file(url)
+  if denied:
+    return None, None, denied
+  if not image_path.is_file():
+    return None, None, (jsonify({"error": f"Cannot find {image_path.name}"}), 404)
+  image, _, error = maybe_memmapped_read_image(image_path)
+  if error:
+    return None, None, (jsonify({"error": str(error)}), 400)
+  return image, image_path, None
+
+
+def _file_key(path):
+  stat = path.stat()
+  return [str(path), stat.st_size, stat.st_mtime_ns]
+
+
+@app.route("/api/v1/output/image/levels-tile", methods=['GET'])
+@login_required
+def get_levels_tile():
+  """
+  A tile of an image with display adjustments applied to its own values (16-bit, float...), as an 8-bit PNG: the image
+  viewer shows it over its own rendering of the image server's 8-bit tiles, which lose what's under a displayed step.
+  Query: image_url, scale (a power of 2: image pixels per cell, along x and y), x and y (the tile's index: tiles have
+  value_tiles.TILE cells), channel (rgb, r, g, b, luma), exposure (stops: a gain of 2^exposure), gamma, brightness
+  (-255 to 255), contrast. Like the viewer's
+  adjustments (webapp/src/image-viewer/adjustments.js). Zoomed out, cells average their pixels.
+  """
+  from . import value_tiles
+  try:
+    scale, tx, ty = _tile_index()
+    channel = request.args.get('channel', 'rgb')
+    if channel not in value_tiles.CHANNELS:
+      raise ValueError(f"channel is one of {', '.join(value_tiles.CHANNELS)}")
+    tone = {
+      'channel': channel,
+      'exposure': min(16.0, max(-16.0, float(request.args.get('exposure', 0)))),
+      'gamma': min(10.0, max(0.05, float(request.args.get('gamma', 1)))),
+      'brightness': min(255.0, max(-255.0, float(request.args.get('brightness', 0)))),
+      'contrast': min(10.0, max(0.0, float(request.args.get('contrast', 1)))),
+    }
+  except (KeyError, ValueError) as e:
+    return jsonify({"error": f"scale, x and y are integers, exposure, gamma, brightness and contrast numbers: {e}"}), 400
+  image, image_path, error = _readable_image(request.args.get('image_url'))
+  if error:
+    return error
+  start = time.time()
+  try:
+    level = None
+    if scale >= value_tiles.CACHED_SCALE:
+      level = cached_array(['levels', VALUE_TILES_VERSION, _file_key(image_path)], lambda: value_tiles.mean_level(image))
+    body = value_tiles.png(value_tiles.levels_tile(image, scale, tx, ty, tone, level))
+  except ValueError as e:
+    return jsonify({"error": str(e)}), 400
+  return Response(body, mimetype='image/png', headers={
+    'Cache-Control': TILE_CACHE_CONTROL,
+    'Server-Timing': f"tile;dur={1000 * (time.time() - start):.0f}",
+  })
+
+
+@app.route("/api/v1/output/image/diff-tile", methods=['GET'])
+@login_required
+def get_diff_tile():
+  """
+  A tile of the largest difference of two images' own values in each cell, per channel: the image viewer's
+  difference shows any change with it, at any zoom (it would average out, and changes of 16-bit images are lost in
+  8 bits). Query: image_url and image_url_ref (the first image minus the second), scale, x, y (like /levels-tile).
+  Answers the codes of the differences (value_tiles.encode_differences: 0 for none, then a log scale), zlib-compressed:
+  h x w x 3 bytes, h and w in X-Tile-Shape. Images of other sizes, or that can't be compared, answer 400.
+  """
+  from . import value_tiles
+  try:
+    scale, tx, ty = _tile_index()
+  except (KeyError, ValueError) as e:
+    return jsonify({"error": f"scale, x and y are integers: {e}"}), 400
+  a, path_a, error = _readable_image(request.args.get('image_url'))
+  if error:
+    return error
+  b, path_b, error = _readable_image(request.args.get('image_url_ref'))
+  if error:
+    return error
+  start = time.time()
+  try:
+    scales = value_tiles.check_pair(a, b)
+    level = None
+    if scale >= value_tiles.CACHED_SCALE:
+      level = cached_array(['diff', VALUE_TILES_VERSION, _file_key(path_a), _file_key(path_b)], lambda: value_tiles.diff_level(a, b))
+    codes = value_tiles.diff_tile(a, b, scale, tx, ty, level, scales)
+  except ValueError as e:
+    return jsonify({"error": str(e)}), 400
+  return Response(value_tiles.compress(codes), mimetype='application/octet-stream', headers={
+    'X-Tile-Shape': f"{codes.shape[0]},{codes.shape[1]}",
+    'Cache-Control': TILE_CACHE_CONTROL,
+    'Server-Timing': f"tile;dur={1000 * (time.time() - start):.0f}",
+  })

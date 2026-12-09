@@ -8,7 +8,7 @@ import { ComparePanel, useDistances } from './comparePanel';
 import { formatDistance, gridLayout, hasSource, nextShown, tileColor, tileName } from './grid';
 import { Tile } from './tiles';
 import { candidateLabel, CompareWithMenu } from './compareWith';
-import { describeAdjustments, filterPrimitives, normalizeAdjustments, changedAdjustments } from './adjustments';
+import { describeAdjustments, filterPrimitives, normalizeAdjustments, changedAdjustments, toneOf } from './adjustments';
 import { DEFAULT_DIFF, normalizeDiff } from './metrics';
 import { clipRegion, regionAsYaml } from './regions';
 import { DEFAULT_MODE, MODES } from './modes';
@@ -19,7 +19,8 @@ import { ANALYSES, normalizeAnalysis } from './analysis';
 import { AnalysisPanel } from './analysisPanel';
 import { normalizeSensorSetting } from './imageAnalysis';
 import { Crosshair, DiffLayer, GuideLine, HighlightLayer, ImageHighlightLayer, Minimap, PixelValues, RegionOutlines } from './overlays';
-import { AdjustmentsPanel, DiffLegend, DiffSettings, Readout, RegionsMenu, RegionsStrip, Shortcuts, ValuesBadge, ValuesPanel } from './panels';
+import { AdjustmentsPanel, DiffLegend, DiffSettings, Readout, RegionsMenu, RegionsStrip, Shortcuts, ValuesBadge, ValuesPanel, useEightBitDisplay } from './panels';
+import { DiffValuesLayer, LevelsLayer } from './serverLayers';
 import { Button, FilterPrimitive, Icon, MenuDivider, MenuItem, Popover, Segmented, Spinner } from './ui';
 import './image-viewer.css';
 
@@ -107,6 +108,16 @@ const saveCanvas = async (canvas, filter, filename) => {
 };
 
 
+// One state for several layers of tiles ({ status, error }: serverLayers.jsx): loading while one is, failed when one
+// did, else shown, with the first error. null without any.
+const summarizeStates = states => {
+  const known = states.filter(state => state && state.status !== 'off');
+  if (!known.length) return null;
+  // what's on its way first, then what failed (it says the rest shows 8-bit steps)
+  const status = ['loading', 'failed', 'shown'].find(value => known.some(state => state.status === value));
+  return { status, error: known.map(state => state.error).find(Boolean) ?? null };
+};
+
 export const ImageViewer = ({
   image,
   reference = null,
@@ -169,6 +180,11 @@ export const ImageViewer = ({
   // server, over all the pixels). Without them, the viewer reads the region with getPixels.
   getImageAnalysis,
   getImageHighlight,
+  // Tiles computed by the app from the images' own values (see serverTiles.js, README.md): the display adjustments'
+  // tone applied to images with more than 8 bits, and the largest difference of their values for the difference.
+  // The viewer shows its own rendering at once, then theirs once they arrive.
+  getLevelsTile,
+  getDiffTile,
   imageValuesUnavailable,
   // Told when users use a feature: 'pixel_pin', 'histogram' or 'analysis' (the panel opens). Apps count usage with it.
   onUse,
@@ -313,6 +329,8 @@ export const ImageViewer = ({
   const [details_setting, setDetails] = useControllable(details_prop, defaultDetails, onDetailsChange);
   const show_details = details_setting !== false;
   const diff_canvas = useRef(null);
+  // where the images' own values differ, from the app (DiffValuesLayer): the difference draws it (DiffLayer)
+  const diff_mask = useRef(null);
 
   // Layout: as wide as we can, as high as the window allows. The header (toolbar, regions, values) is as wide as we can be.
   const root = useRef(null);
@@ -443,6 +461,9 @@ export const ImageViewer = ({
   // The images the difference compares, to say when their small changes don't show (16-bit, float, raw: see DiffLegend)
   const sizes = { a: size_a, b: size_b };
   const diff_compared = [first, second].map(name => ({ image: images[name], size: sizes[name], name: names[name] }));
+  // The difference of the images' own values, from the app: images of the same size
+  const diff_values = !n_way && !!getDiffTile && !!size_a && !!size_b && size_a.width === size_b.width && size_a.height === size_b.height;
+  const [diff_values_state, setDiffValuesState] = useState(null);
   const swap = () => setSwapped(!swapped);
   // The toggle (t, the swap button, a click on the image shown alone) never changes the mode: in single mode it shows
   // the other image, else the images swap sides, or the difference its order. With swapped shared by the viewers of a
@@ -601,6 +622,15 @@ export const ImageViewer = ({
   const filter_id = `qiv-filter-${useId().replace(/:/g, '')}`;
   const primitives = filterPrimitives(adjustments);
   const filter = primitives.length > 0 ? `url(#${filter_id})` : undefined;
+  // ...whose tone the app applies to the images' own values when they have more than 8 bits: over them, the rest
+  const tone = toneOf(adjustments);
+  const rest_primitives = filterPrimitives(adjustments, 'rest');
+  const rest_filter = rest_primitives.length > 0 ? `url(#${filter_id}-rest)` : undefined;
+  const deeper = useEightBitDisplay(getLevelsTile && tone ? tiles : null, ['a', 'b'].map(name => ({ image: images[name], size: sizes[name], name })));
+  const levels = name => !n_way && !!getLevelsTile && !!tone && deeper.some(entry => entry.name === name);
+  // What users see of them, for the adjustments panel: 'loading', 'shown' or 'failed' (with an error), or null
+  const [levels_states, setLevelsStates] = useState({});
+  const levels_state = summarizeStates(['a', 'b'].filter(levels).map(name => levels_states[name]));
 
   const toggleFullscreen = () => {
     if (document.fullscreenElement === root.current) document.exitFullscreen?.();
@@ -792,6 +822,19 @@ export const ImageViewer = ({
     onPointerLeave={() => controller.unhover()}
   >
     <div className="qiv-osd" ref={element => { if (element) controller.attach(name, element); }} style={{ filter }} />
+    {levels(name) && <LevelsLayer
+      controller={controller}
+      pane={name}
+      image={images[name]}
+      size={sizes[name]}
+      tone={tone}
+      active={visible && shown(name)}
+      width={pane_width}
+      height={pane_height}
+      getLevelsTile={getLevelsTile}
+      filter={rest_filter}
+      onState={state => setLevelsStates(previous => ({ ...previous, [name]: state }))}
+    />}
     <HighlightLayer controller={controller} pane={name} highlight={highlight} active={visible && shown(name)} width={pane_width} height={pane_height} />
     <ImageHighlightLayer controller={controller} pane={name} mask={show_analysis ? image_masks?.[name] : null} active={visible && shown(name)} width={pane_width} height={pane_height} />
     {pixelValues(name)}
@@ -858,6 +901,9 @@ export const ImageViewer = ({
     <svg className="qiv-filters" aria-hidden="true" width="0" height="0">
       <filter id={filter_id} colorInterpolationFilters="sRGB">
         {primitives.map((primitive, i) => <FilterPrimitive key={i} primitive={primitive} />)}
+      </filter>
+      <filter id={`${filter_id}-rest`} colorInterpolationFilters="sRGB">
+        {rest_primitives.map((primitive, i) => <FilterPrimitive key={i} primitive={primitive} />)}
       </filter>
     </svg>
     <div className="qiv-header" ref={header}>
@@ -950,7 +996,7 @@ export const ImageViewer = ({
         {({ close }) => <RegionsMenu sets={regionSets} selected={active_set?.id ?? null} actions={regionActions} onSelect={selectSet} onCopy={copyRegion} close={close} />}
       </Popover>
       <Popover align="end" button={props => <Button {...props} icon="flash" title="Adjust the display: brightness, contrast, gamma, channels…" className={adjusted ? 'qiv-intent qiv-dot' : SECONDARY} />}>
-        <AdjustmentsPanel adjustments={adjustments} onChange={setAdjustments} />
+        <AdjustmentsPanel adjustments={adjustments} onChange={setAdjustments} values={levels_state} />
       </Popover>
       <Popover align="end" button={props => <Button
         {...props}
@@ -1104,19 +1150,32 @@ export const ImageViewer = ({
         onPointerMove={diff_between ? event => controller.hover('diff', event.clientX, event.clientY, event.currentTarget) : undefined}
         onPointerLeave={diff_between ? () => controller.unhover() : undefined}
       >
-        <DiffLayer controller={controller} order={[first, second]} diff={diff} active={visible} width={pane_width} height={pane_height} canvasRef={diff_canvas} onError={setDiffError} />
+        <DiffLayer controller={controller} order={[first, second]} diff={diff} active={visible} width={pane_width} height={pane_height} canvasRef={diff_canvas} onError={setDiffError} maskRef={diff_values ? diff_mask : undefined} />
+        {diff_values && <DiffValuesLayer
+          controller={controller}
+          first={images[first]}
+          second={images[second]}
+          size={size_a}
+          diff={diff}
+          active={visible}
+          width={pane_width}
+          height={pane_height}
+          getDiffTile={getDiffTile}
+          onState={setDiffValuesState}
+          maskRef={diff_mask}
+        />}
         {pixelValues('diff')}
         {regionOutlines('diff')}
         <Crosshair controller={controller} pane="diff" />
         {show_analysis && <GuideLine controller={controller} guide={guide} />}
         {diff_between && <>
           <span className="qiv-label qiv-label-left qiv-label-diff" title={`${names[first]} − ${names[second]}`}>difference</span>
-          <div className="qiv-stage-notes"><DiffLegend diff={diff} names={[names[first], names[second]]} tiles={tiles} compared={diff_compared} /></div>
+          <div className="qiv-stage-notes"><DiffLegend diff={diff} names={[names[first], names[second]]} tiles={tiles} compared={diff_compared} values={diff_values ? diff_values_state : null} /></div>
         </>}
         {diff_error && <div className="qiv-message qiv-pane-message">{diff_error}</div>}
       </div>}
       <div className="qiv-stage-notes" style={n_way ? { left: slot(anchor_index).left + 6, bottom: stage_height - slot(anchor_index).top - pane_height + 6, maxWidth: pane_width - 12 } : undefined}>
-        {mode === 'difference' && !diff_between && <DiffLegend diff={diff} names={n_way ? ['the earlier image', 'the later one'] : [names[first], names[second]]} tiles={tiles} compared={diff_compared} />}
+        {mode === 'difference' && !diff_between && <DiffLegend diff={diff} names={n_way ? ['the earlier image', 'the later one'] : [names[first], names[second]]} tiles={tiles} compared={diff_compared} values={diff_values ? diff_values_state : null} />}
         <ValuesBadge drawn={pixel_source !== 'off' ? values_drawn : null} />
       </div>
       {mode === 'wipe' && !n_way && <>

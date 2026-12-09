@@ -48,14 +48,13 @@ from typing import Callable, List, Optional, Tuple
 from qaboard.site_config import site_entry_points
 
 from .hybrid_cache import hybrid_cache
+from .images import allow_big_images
 
 logger = logging.getLogger(__name__)
 
 JPEG_QUALITY = 85
 VIDEO_EXTENSIONS = {'.mp4', '.mov', '.avi', '.mkv', '.webm', '.m4v', '.mpg', '.mpeg', '.wmv', '.flv', '.ts', '.mts', '.m2ts', '.3gp', '.ogv'}
 
-# Pillow refuses images above twice Image.MAX_IMAGE_PIXELS (decompression bombs): we allow our users' big images
-MAX_PIXELS = 400_000_000
 
 
 # Decoding big images takes memory and CPU (a 100 MP raw: ~1 GB, seconds): at most that many decodes at a time per
@@ -110,7 +109,7 @@ def with_pillow(path: str, size: int):
   if extension(path) in VIDEO_EXTENSIONS:
     return None
   from PIL import Image
-  Image.MAX_IMAGE_PIXELS = max(Image.MAX_IMAGE_PIXELS or 0, MAX_PIXELS // 2)
+  allow_big_images()
   image = Image.open(path)
   # JPEGs decode at 1/2, 1/4 or 1/8 of their size, much faster
   image.draft('RGB', (size, size))

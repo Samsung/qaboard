@@ -9,17 +9,18 @@ import { HIGHLIGHT } from './histogram';
 import { MASK } from './imageAnalysis';
 import { cellFont, formatNumber, formatSigned, MIN_CELL, subtractValues, textColorOn, visiblePixels } from './pixels';
 import { clipRegion } from './regions';
+import { onTiles } from './serverTiles';
 import { imageKey, thumbnailUrl } from './sources';
 
 // Redraws after the viewers draw (once per frame), and when `deps` change
-const useRedraw = (controller, draw, deps) => {
+export const useRedraw = (controller, draw, deps) => {
   const redraw = useEffectEvent(draw);
   useEffect(() => controller.onDraw(() => redraw()), [controller]);
   // oxlint-disable-next-line react/exhaustive-deps
   useEffect(() => redraw(), deps);
 };
 
-const sizeCanvas = (canvas, width, height, ratio) => {
+export const sizeCanvas = (canvas, width, height, ratio) => {
   const w = Math.max(1, Math.round(width * ratio));
   const h = Math.max(1, Math.round(height * ratio));
   if (canvas.width !== w || canvas.height !== h) {
@@ -31,24 +32,29 @@ const sizeCanvas = (canvas, width, height, ratio) => {
 
 // The difference of the two images, as displayed. Computed only while `active`.
 // order: the images as they show, ['a', 'b'] or ['b', 'a']: the difference is the first − the second
-export const DiffLayer = ({ controller, order = ['a', 'b'], diff, active, width, height, canvasRef, onError }) => {
+// maskRef: where the images' own values differ, from the app (DiffValuesLayer): drawn again when its tiles arrive
+export const DiffLayer = ({ controller, order = ['a', 'b'], diff, active, width, height, canvasRef, onError, maskRef }) => {
   const canvas = useRef(null);
   useLayoutEffect(() => {
     if (canvasRef) canvasRef.current = canvas.current;
   });
-  useRedraw(controller, () => {
+  const draw = () => {
     const a = controller.canvas(order[0]);
     const b = controller.canvas(order[1]);
     if (!active || !a || !b || !canvas.current) return;
     // until both viewers drew the same region
     if (!controller.aligned()) return;
     try {
-      renderDiff(canvas.current, a, b, diff);
+      const mask = maskRef?.current?.(Math.min(a.width, b.width), Math.min(a.height, b.height)) ?? null;
+      renderDiff(canvas.current, a, b, diff, mask);
       onError(null);
     } catch (error) {
       onError(error.message);
     }
-  }, [active, diff?.method, diff?.gain, diff?.max, width, height, order.join()]);
+  };
+  useRedraw(controller, draw, [active, diff?.method, diff?.gain, diff?.max, width, height, order.join()]);
+  const redraw = useEffectEvent(draw);
+  useEffect(() => maskRef ? onTiles(() => redraw()) : undefined, [maskRef]);
   return <canvas ref={canvas} className="qiv-diff" style={{ width, height }} />;
 };
 

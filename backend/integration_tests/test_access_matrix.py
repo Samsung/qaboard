@@ -265,7 +265,8 @@ def request_for(rule, kind: str, values: dict, project: str, folder: str, commit
   file = f"{folder}/secret-image.png"
   query = {
     "project": project, "commit": commit, "branch": 'master', "batch": 'default', "name": 'extra-batches', "q": 'secret',
-    "path": file, "image_url": f"/s{file}", "video_url": f"/s{file}", "url": f"/s{file}", "x": 0, "y": 0, "w": 1, "h": 1,
+    "path": file, "image_url": f"/s{file}", "image_url_ref": f"/s{file}", "video_url": f"/s{file}", "url": f"/s{file}",
+    "x": 0, "y": 0, "w": 1, "h": 1, "scale": 1,
     "frame": 0, "lo": 0, "hi": 1, "new_commit_id": commit, "database": str(STORAGE / "database"),
     "scope": "all", "shared": 1, "group": 'batch', "ref": 'secret-collection',
   }

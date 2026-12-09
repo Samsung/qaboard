@@ -383,6 +383,27 @@ def test_16_bit_color_tiffs_keep_their_bits(tmp_path, get_pixels, reader):
   assert np.allclose(np.array(data['values']), floats)
 
 
+@pytest.mark.parametrize('kind', ['png16', 'tiff16', 'png8'])
+def test_big_images_are_read_before_any_thumbnail(tmp_path, get_pixels, reader, kind, monkeypatch):
+  """Pillow refuses images over twice MAX_IMAGE_PIXELS (~179 megapixels by default): 200-megapixel images failed in
+  the processes that hadn't made a thumbnail yet"""
+  import numpy as np
+  import tifffile
+  # Pillow's default, scaled down: these images are "too big" for it
+  monkeypatch.setattr(Image, 'MAX_IMAGE_PIXELS', 4)
+  values = np.arange(5 * 4 * 3).reshape(4, 5, 3).astype(np.uint8 if kind == 'png8' else np.uint16)
+  path = tmp_path / ('image.tiff' if kind == 'tiff16' else 'image.png')
+  if kind == 'png16':
+    _png16(path, values)
+  elif kind == 'tiff16':
+    tifffile.imwrite(path, values, photometric='rgb')
+  else:
+    Image.fromarray(values).save(path)
+  status, data = get_pixels(path, x=0, y=0, w=5, h=4)
+  assert status == 200, data
+  assert np.array_equal(np.array(data['values']), values)
+
+
 def test_8_bit_images_are_still_read_by_pillow(test_image, get_pixels):
   status, data = get_pixels(test_image, x=0, y=0, w=1, h=1)
   assert data['meta'] == {'mode': 'RGB'}

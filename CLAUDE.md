@@ -83,6 +83,9 @@ Pieces in different directories that must agree; each side's `CLAUDE.md` points 
   `qaboard/benchmarks.py` / `webapp/src/viewers/benchmarks/parse.js` (`tests/fixtures/benchmarks/`),
   `qaboard/series.py` / `webapp/src/viewers/series/series.js` (`tests/fixtures/series/`),
   `qaboard/media.py` / `webapp/src/viewers/media/media.js` (`tests/fixtures/media/`).
+- **Tiles from the images' values** (the image viewer's levels and difference): `backend/backend/api/value_tiles.py`
+  computes them, `webapp/src/image-viewer/serverTiles.js` reads them (tile size, the log codes of differences) and
+  `adjustments.js` `toneOf` / `filterPrimitives` apply the same tone in the same order; the playground fakes them.
 - **File names the viewers recognize** (`webapp/src/viewers/fileTypes.js`) are the ones `qaboard/junit.py` and
   `qaboard/benchmarks.py` read metrics from.
 - **The tests' fake server** (`tests/test_active_run.py`) answers like the real backend endpoints.

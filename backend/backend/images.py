@@ -23,9 +23,20 @@ except ImportError as e:
   ImageType = None
 
 
+# Pillow refuses images above twice Image.MAX_IMAGE_PIXELS (decompression bombs, ~179 megapixels by default): we allow
+# our users' big images, e.g. of 200-megapixel sensors. The setting is global: whatever opens images first sets it.
+MAX_PIXELS = 400_000_000
+
+def allow_big_images():
+  from PIL import Image
+  if (Image.MAX_IMAGE_PIXELS or 0) < MAX_PIXELS // 2:
+    Image.MAX_IMAGE_PIXELS = MAX_PIXELS // 2
+
+
 def read_common_image(image_path):
   """(values, {"mode": ...}) of the formats Pillow reads, with all their bits"""
   from PIL import Image, UnidentifiedImageError
+  allow_big_images()
   image_path = Path(image_path)
   try:
     with Image.open(image_path) as image:
@@ -46,6 +57,8 @@ def reader(cde_read=None):
   if cde_read is None:
     return read_common_image
   def read_image(image_path):
+    # cde reads PNGs and TIFFs with Pillow too
+    allow_big_images()
     if _cut_by_pillow_at(image_path):
       return read_common_image(image_path)
     try:

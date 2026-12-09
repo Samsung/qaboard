@@ -223,6 +223,26 @@ JSON works too, but binary is about 3× smaller and needs no parsing. QA-Board's
 `GET /api/v1/output/image/pixels?image_url=…&x=…&y=…&w=…&h=…&format=binary` (backend/backend/api/image.py): it
 answers with the values' type and shape in `X-Pixels-Dtype` and `X-Pixels-Shape`, and keeps the decoded images on disk.
 
+### Tiles from the images' own values
+The viewer draws 8-bit tiles: with more bits (16-bit, float, raw), adjustments like a gain stretch 8-bit steps, and
+the difference misses changes smaller than a step. Apps that can read the values give tiles computed from them, drawn
+over the viewer's own rendering (`serverTiles.js`, `serverLayers.jsx`):
+- `getLevelsTile(image, { scale, x, y, tone })`: the adjustments' tone (`Tone` in `index.d.ts`: a channel, exposure,
+  gamma, brightness, contrast, in that order, clipped after each like an SVG filter) applied to the image's values, as
+  something to draw (an `ImageBitmap`). Asked for images with more than 8 bits (from `getPixels`' answers) when the
+  tone changes the display; the rest of the adjustments (sharpen, invert, false colors) apply over it.
+- `getDiffTile(image, other, { scale, x, y })`: per cell and RGB channel, the largest |image − other| of its pixels, in
+  the 0-255 display scale, coded in 8 bits (0: none, then 14 codes per doubling from 255/65535/2; `DIFFERENCES` decodes
+  them). For images of the same size. **Any change** shows every difference, **Absolute** amplifies them; the
+  other measures stay on the displayed colors, and where they show no difference but the values differ, their
+  faintest color (`renderDiff`'s mask in `diffRenderer.js`): never more than a larger difference.
+
+A tile has 256×256 cells, each `scale`×`scale` pixels of the image (`scale` a power of 2, cut at the image's edges);
+tile (x, y) starts at pixel (256·scale·x, 256·scale·y). The viewer asks for the tiles in view at the zoom, aborts those
+that leave it, waits for sliders to stay still 250 ms, and shows a new setting's tiles only once all those in view
+arrived: until then, its own rendering. Zoomed in or out, tiles of other scales stand in for those on their way.
+QA-Board's server computes them (`backend/backend/api/value_tiles.py`); the playground fakes them in JavaScript.
+
 ### Raw images: analysis by channel of the sensor
 With `getPixels`, the analysis panel (<kbd>a</kbd>) measures the image's own values too: **Image values**, next to
 its views. Its histograms, row and column profiles and statistics are then per channel of the sensor's color filter
@@ -365,6 +385,7 @@ resolution), and show a cross where the pointer is on the others. Viewers off-sc
 | `adjustments`, `defaultAdjustments`, `onAdjustmentsChange` | `{ brightness, contrast, gamma, sharpen, channel, falseColor, invert }` | none | How images look. Only the display changes. |
 | `pixelValues`, `defaultPixelValues`, `onPixelValuesChange` | `'image' \| 'display' \| 'off'` | `'image'` | [Values](#pixel-values-the-images-or-the-displayed-ones) written on the pixels when zoomed in. `'image'` needs `getPixels`, else they're the displayed ones. |
 | `getPixels` | `(image, { x, y, w, h }, { signal }) => Promise<{ data, width, height, channels?, mode? } \| { values, mode? }>` | | The image's own values, by tiles of 64×64 |
+| `getLevelsTile`, `getDiffTile` | `(image, { scale, x, y, tone }, { signal }) => Promise<CanvasImageSource>`, `(image, other, { scale, x, y }, { signal }) => Promise<{ width, height, codes }>` | | [Tiles computed from the images' own values](#tiles-from-the-images-own-values): the adjustments' tone, the largest difference |
 | `getImageAnalysis`, `getImageHighlight` | `(image, request, { signal }) => Promise<ImageAnalysis \| null>`, `Promise<ImageHighlight>` | | The [analysis of the image values](#raw-images-analysis-by-channel-of-the-sensor) of the view, and the pixels in a range, computed by the app, e.g. on its server: the viewer doesn't read the view with `getPixels`. `null` when the app can't for that image: the viewer reads it with `getPixels` |
 | `imageValuesUnavailable` | `string` | | Without `getPixels`, why the image's own values aren't available, e.g. "Log in to read the images' own values" |
 | `onViewChange` | `({ x, y, w, h, width, height }) => void` | | Told the region of the image in view, in its pixels (and the image's size), once users stop zooming and panning. Give a stable function |

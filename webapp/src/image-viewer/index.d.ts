@@ -65,7 +65,18 @@ export interface DiffSettings {
   layout?: 'between' | 'alone';
 }
 
+/** The adjustments the app applies to the images' own values (getLevelsTile), in this order */
+export interface Tone {
+  channel: 'rgb' | 'r' | 'g' | 'b' | 'luma';
+  exposure: number;
+  gamma: number;
+  brightness: number;
+  contrast: number;
+}
+
 export interface Adjustments {
+  /** A gain of 2^exposure (stops, EV), applied first */
+  exposure?: number;
   /** Added to each channel, from -255 to 255 */
   brightness?: number;
   /** Around mid-gray */
@@ -415,6 +426,18 @@ export interface ImageViewerProps {
   getImageAnalysis?: (image: ImageDescriptor, request: ImageAnalysisRequest, options: { signal: AbortSignal }) => Promise<ImageAnalysis | null>;
   /** With getImageAnalysis: the pixels of the region in a range of values, to highlight them */
   getImageHighlight?: (image: ImageDescriptor, request: ImageHighlightRequest, options: { signal: AbortSignal }) => Promise<ImageHighlight>;
+  /**
+   * The display adjustments' tone (channel, exposure, gamma, brightness, contrast) applied by the app to the images' own
+   * values, for images with more than 8 bits: a tile of 256x256 cells, each scale x scale pixels of the image (scale: a
+   * power of 2), at tile (x, y). Resolves to what to draw, e.g. an ImageBitmap. The viewer shows its 8-bit rendering
+   * meanwhile, and the tiles once every tile in view arrived. Needs getPixels (to know which images have more than 8 bits).
+   */
+  getLevelsTile?: (image: ImageDescriptor, tile: { scale: number; x: number; y: number; tone: Tone }, options: { signal: AbortSignal }) => Promise<CanvasImageSource>;
+  /**
+   * The largest difference of two images' own values in each cell of a tile (as getLevelsTile's), per RGB channel (gray
+   * repeated), coded in 8 bits on a log scale (serverTiles.js DIFFERENCES). For images of the same size.
+   */
+  getDiffTile?: (image: ImageDescriptor, other: ImageDescriptor, tile: { scale: number; x: number; y: number }, options: { signal: AbortSignal }) => Promise<{ width: number; height: number; codes: Uint8Array }>;
   /** Without getPixels: why the images' own values aren't available, e.g. "Sign in to read the images' own values" */
   imageValuesUnavailable?: string;
   /** Told when users use a feature: 'pixel_pin', 'flip' (through more than two images), 'histogram' or 'analysis' (the panel opens). Apps count usage with it */

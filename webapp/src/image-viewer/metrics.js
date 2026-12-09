@@ -207,7 +207,8 @@ export const formatDiffValue = (method, value) => {
 const context_gray = (r, g, b) => 255 + (luma(r, g, b) - 255) * 0.1;
 
 // Renders the difference of two RGBA buffers of the same size into `out` (e.g. ImageData.data), like the GPU does.
-export const renderDiff = (a, b, out, diff) => {
+// mask: an RGBA buffer of their size, opaque where the images' own values differ, or null (see diffRenderer.js)
+export const renderDiff = (a, b, out, diff, mask = null) => {
   const { method, gain, max } = normalizeDiff(diff);
   const heat = colormap('inferno');
   const diverging = colormap('diverging');
@@ -226,36 +227,40 @@ export const renderDiff = (a, b, out, diff) => {
     const j = 3 * Math.round(255 * (1 - Math.min(1, amount)));
     put(i, heat[j], heat[j + 1], heat[j + 2]);
   };
+  const diverging_at = amount => {
+    const j = 3 * Math.round(255 * (0.5 + 0.5 * amount));
+    return [diverging[j], diverging[j + 1], diverging[j + 2]];
+  };
+  // the faintest colors: where the values differ, though the displayed ones show nothing
+  const faint_up = diverging_at(CONTEXT_BELOW / 2);
+  const faint_down = diverging_at(-CONTEXT_BELOW / 2);
+  const faint_neither = faint_up.map((c, k) => (c + faint_down[k]) / 2);
   for (let i = 0; i < a.length; i += 4) {
     const ca = opaque(a[i], a[i + 1], a[i + 2], a[i + 3]);
     const cb = opaque(b[i], b[i + 1], b[i + 2], b[i + 3]);
+    const differs = !!mask && mask[i + 3] > 0;
     switch (method) {
       case 'absolute':
         put(i, ...[0, 1, 2].map(c => Math.min(255, Math.abs(ca[c] - cb[c]) * gain)));
         break;
       case 'signed': {
-        const amount = Math.max(-1, Math.min(1, (luma(...ca) - luma(...cb)) * gain / 255));
-        if (Math.abs(amount) < CONTEXT_BELOW / 2) put_context(i, ca);
-        else {
-          const j = 3 * Math.round(255 * (0.5 + 0.5 * amount));
-          put(i, diverging[j], diverging[j + 1], diverging[j + 2]);
-        }
+        const shown = (luma(...ca) - luma(...cb)) * gain / 255;
+        const amount = Math.max(-1, Math.min(1, shown));
+        if (Math.abs(amount) >= CONTEXT_BELOW / 2) put(i, ...diverging_at(amount));
+        else if (!differs) put_context(i, ca);
+        else put(i, ...(shown === 0 ? faint_neither : shown > 0 ? faint_up : faint_down));
         break;
       }
-      case 'perceptual': {
-        const amount = Math.sqrt(yiqDistance(ca, cb) / YIQ_MAX) / max;
-        if (amount < CONTEXT_BELOW) put_context(i, ca);
-        else put_heat(i, amount);
-        break;
-      }
+      case 'perceptual':
       case 'deltaE': {
-        const amount = deltaE2000(srgbToLab(...ca), srgbToLab(...cb)) / max;
-        if (amount < CONTEXT_BELOW) put_context(i, ca);
-        else put_heat(i, amount);
+        const amount = (method === 'perceptual' ? Math.sqrt(yiqDistance(ca, cb) / YIQ_MAX) : deltaE2000(srgbToLab(...ca), srgbToLab(...cb))) / max;
+        if (amount >= CONTEXT_BELOW) put_heat(i, amount);
+        else if (differs) put_heat(i, CONTEXT_BELOW);
+        else put_context(i, ca);
         break;
       }
       default:
-        if (ca[0] !== cb[0] || ca[1] !== cb[1] || ca[2] !== cb[2]) put(i, 230, 30, 30);
+        if (differs || ca[0] !== cb[0] || ca[1] !== cb[1] || ca[2] !== cb[2]) put(i, 230, 30, 30);
         else put_context(i, ca);
     }
   }

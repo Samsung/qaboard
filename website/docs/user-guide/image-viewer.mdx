@@ -260,15 +260,25 @@ Pick how to measure it next to the modes, and its maximum or amplification:
 | **ΔE 2000** | The CIEDE2000 color difference, up to a maximum of ΔE 1 to 20 (5 by default). Under 1 you can't see it; about 2.3 is barely noticeable. | Color: white balance, the color correction matrix, chroma denoising. It tells whether a change is visible. |
 | **Absolute** | Each channel of \|new − reference\|, amplified ×1 to ×64 (×4 by default). Black means identical. | Which channel changed: a cast in one channel, a demosaicing change on red and blue. |
 | **Signed** | The luma (brightness) of new − reference: red where new is brighter, blue where it's darker, amplified. | Brightness shifts: the tone curve, the black level, exposure, the bright and dark rims of halos. |
-| **Any change** | In red, every pixel whose displayed value changed at all. | Changes that should be none, like a refactor. Zoom to 100% or more. |
+| **Any change** | In red, every pixel whose value changed at all. | Changes that should be none, like a refactor. |
 
-:::caution[The difference is of what you see]
-It's computed on what the viewer displays: 8-bit colors, at your screen's resolution. 16-bit, float and raw images are
-converted to 8 bits first: a change smaller than a displayed step (1/256 of the range) doesn't show, not even in **Any
-change**. The legend then says **8-bit display**. Zoomed out, a screen pixel averages many image pixels: small
-differences can average out. Zoom to 100% or more to compare every pixel, hover it for the difference of the
-[image values](#pixel-values-the-images-or-the-displayed-ones), let the server compare the full images
-([where they differ](#find-where-images-differ)), and for bit-exact outputs, use the [bit accuracy checks](/docs/bit-accuracy).
+:::info[The difference of the images' values]
+Signed in, when the images have the same size, QA-Board's server also compares the images' own values, and the legend
+says **image values** (**comparing the values…** meanwhile: you see the difference of the displayed colors):
+- **Any change** shows every pixel that differs, even by less than a displayed step (1/256 of the range) in a 16-bit,
+  float or raw image.
+- **Absolute** amplifies those small differences.
+- The other measures stay computed on the displayed colors. Where those look the same, or too close to color, but the
+  values differ, they show their faintest color: never more than a larger difference.
+
+Zoomed out, a screen pixel shows the largest difference of the image pixels under it: a single pixel that changed
+still shows.
+
+Otherwise, the difference is of what the viewer displays: 8-bit colors, at your screen's resolution. Changes smaller
+than a displayed step don't show, and the legend says **8-bit display**; zoomed out, a screen pixel averages many
+image pixels. Hover a pixel for the difference of the [image values](#pixel-values-the-images-or-the-displayed-ones),
+let the server find [where the images differ](#find-where-images-differ), and for bit-exact outputs, use the
+[bit accuracy checks](/docs/bit-accuracy).
 :::
 
 <Shot
@@ -541,10 +551,16 @@ automatic** also goes back to the metadata.
 </details>
 
 ## Adjust the display {/* #adjust-the-display */}
-The adjustments button changes how the images look: **Brightness**, **Contrast**, **Gamma**, **Sharpen**, one
-**Channel** (**R**, **G**, **B** or **Luma**) as gray levels, **False colors** (Turbo, Viridis or Inferno) and
-**Invert**. Raise the gamma to look into the shadows of a night shot at ISO 3200, show one channel to see its noise
-alone, or spread small gray-level changes over a false-color palette.
+The adjustments button changes how the images look: **Exposure** (a gain, in stops), **Brightness**, **Contrast**,
+**Gamma**, **Sharpen**, one **Channel** (**R**, **G**, **B** or **Luma**) as gray levels, **False colors** (Turbo,
+Viridis or Inferno) and **Invert**. Raise the exposure of a 10-bit image stored in 16 bits, raise the gamma to look into
+the shadows of a night shot at ISO 3200, show one channel to see its noise alone, or spread small gray-level changes
+over a false-color palette.
+
+Images with more than 8 bits (16-bit, float, raw) show as 8 bits: stretched by a gain, their steps would show as
+bands. Signed in, QA-Board's server applies the exposure, gamma, brightness, contrast and channel to the images' own
+values instead: the viewer shows its 8-bit version while you move the sliders, then the server's, all at once, when
+it arrives.
 
 The adjustments apply to both images, and to the same visualization in the other runs' cards, so that they stay
 comparable. Only the display changes: the pixel values, the difference and the histograms are the images'. A dot on the

@@ -466,6 +466,7 @@
 }
 .qiv-pixel-values,
 .qiv-highlight,
+.qiv-server-tiles,
 .qiv-diff {
   position: absolute;
   inset: 0;
