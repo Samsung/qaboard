@@ -6,7 +6,8 @@ import { useQueries } from "@tanstack/react-query";
 import { Button, Card, Classes, HTMLSelect, InputGroup, SegmentedControl, Spinner } from "@blueprintjs/core";
 
 import { SeriesOptions } from "../viewers/series/SeriesOptions";
-import { comparison_traces, group_traces, series_counts } from "../viewers/series/comparison";
+import { comparison_traces, group_traces, runs_axis, series_counts } from "../viewers/series/comparison";
+import { axis_choices } from "../viewers/series/series";
 import { ComparisonPlot, series_query } from "../viewers/series/plots";
 import { by_interest } from "./table";
 import { Callout, Heading } from "../components/headings";
@@ -84,7 +85,7 @@ export const RunsPlots = ({ runs, plotted, total, groups, group_by, params, line
       Plotting the first {plotted} of {total} runs. Select rows, or open an experiment, to plot others.
     </Callout>}
     <div style={toolbar_style}>
-      <SeriesOptions options={options} setOptions={setOptions} preview={preview}/>
+      <SeriesOptions options={options} setOptions={setOptions} preview={preview} axes={axis_choices(logged.map(run => run.model))}/>
       {params.length > 0 && <HTMLSelect
         minimal
         aria-label="Group the runs by"
@@ -106,6 +107,7 @@ export const RunsPlots = ({ runs, plotted, total, groups, group_by, params, line
         key={`${key}|${as_bands}`}
         name={counts[key] < logged.length ? `${key} (${counts[key]} of ${logged.length} runs)` : key}
         options={options}
+        axis={runs_axis(key, logged, options.x)}
         many={logged.length > 6 || as_bands}
         register={register(key)}
         width={plot_width}

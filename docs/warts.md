@@ -316,6 +316,11 @@ run-centric page, screenshots for the docs, gaps against experiment trackers): `
   entry. [S, behaviour]
 - The Summary's comparison of runs' series (`SeriesComparison.jsx`) downloads one `series.json` per run, up to 40,
   only for runs started from code; averaging the runs of a group (mean and spread over seeds) isn't done. [M, behaviour]
+- Series axes (`set_axis`, `start_run(x=)`, W&B's `step_metric`): *series.json* keeps a series' x only for its
+  declared axis. Another series picked in the web app's axis menu is matched by step (`at_steps` in
+  `webapp/src/viewers/series/series.js`): exact until that series is downsampled (~1000 points), then the mean of
+  its bucket, e.g. a fractional epoch at an epoch's boundary. Points logged before the axis was declared have no x
+  (a gap). `qa mcp`'s series comparisons (`evidence_outputs.py`) are by step only. [S, behaviour]
 - In notebooks, `capture_output` wraps `sys.stdout` and `sys.stderr` until `finish()`: what every cell prints meanwhile
   goes to the run's log.txt too. The wrapper passes ipykernel's `set_parent()` on (`TeeStream.DELEGATED`), not other
   attributes of the stream it wraps. [S, behaviour]

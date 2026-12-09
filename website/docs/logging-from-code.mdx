@@ -94,6 +94,11 @@ run.log({"val": {"loss": 0.42, "top1": 0.71}}, step=120)   # nested mappings: va
   `max`, `mean`, or `none` to keep a series out of the metrics. Names can be patterns:
   `{"val/*": "min", "system/*": "none"}`, and `"*"` sets the default.
 - `NaN` and infinities are kept in the series, where they show as gaps, and never become the metric.
+- **Plot by epoch** (or by samples seen, or any series you log) with `start_run(x={"val/*": "epoch"})`, or
+  `x="epoch"` for every series. Log the epoch as a series, with the values or before them:
+  `run.log({"val/loss": loss, "epoch": epoch})`. Each point keeps the epoch logged with it, else the last one logged
+  before, so the plots stay exact on long runs. `run.set_axis("val/*", "epoch")` does the same once the run started.
+  In the web app, **By epoch** is then the default, and you can still plot by step, by time, or by any other series.
 - `run.log()` never waits for the server: it writes to memory, and a background thread writes the files every 2
   seconds.
 

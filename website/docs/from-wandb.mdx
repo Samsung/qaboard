@@ -123,7 +123,7 @@ metrics (CPU, memory, GPU) are sampled by QA-Board itself.
 | Other values in `log()` (lists...) | Not kept | |
 | `config` changed after the first log | Partial: kept as parameters, not in the run's identity | Set it in `wandb.init(config=...)` |
 | A config that isn't a mapping, namespace or absl flags | Not kept | Pass a dictionary |
-| `define_metric(step_metric="epoch")` | Not supported: series have one x axis, the step | Log the x value as its own series |
+| `define_metric(step_metric="epoch")` | Supported: the series are plotted by `epoch` by default, with the last epoch logged at each point (W&B's `step_sync`) | |
 | `define_metric(summary="best")` | Partial: with `goal="minimize"` or `"maximize"`, the min or max | |
 | `define_metric(summary="first" \| "copy")`, several summaries | Not supported: one summary per series, last, min, max or mean | `run.summary["x"] = value` |
 | `define_metric(hidden=True)` | Not supported: the series is shown | `summary="none"` keeps it out of the metrics |
@@ -145,7 +145,7 @@ metrics (CPU, memory, GPU) are sampled by QA-Board itself.
 | `init(fork_from=...)`, `init(resume_from=...)` | Not supported: runs aren't forked or rewound | `resume=True`, or a new run |
 | `init(sync_tensorboard=True)`, `monitor_gym` | Not supported | Log the values with `wandb.log()` |
 | Other functions of `wandb` and of its runs | QA-Board's module: they do nothing, said once | |
-| Framework loggers (Lightning, Transformers, Keras) | With `wandb` installed and mirrored: what they log through W&B's API, also with W&B [turned off](#stop-wandb). Their `define_metric(step_metric=...)` isn't: the series are by step | |
+| Framework loggers (Lightning, Transformers, Keras) | With `wandb` installed and mirrored: what they log through W&B's API, also with W&B [turned off](#stop-wandb), plotted by their global step like in W&B | |
 
 </details>
 

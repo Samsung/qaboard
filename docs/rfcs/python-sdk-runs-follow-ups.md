@@ -234,7 +234,7 @@ against their current documentation: check it before publishing any of it in `we
 | What they have | QA-Board today | Gap | Next step |
 |---|---|---|---|
 | A runs table across a project: sort, filter, group, columns per config and summary; runs organized by a namespace or path | Runs per commit and batch; batches across commits; experiment names are flat | **The main gap**: no run-centric view, no hierarchy of experiments | Part A. L |
-| A workspace of panels: any metrics, any runs, saved per user and shared | One plot per series, on a card or in the Summary; options in the URL | No custom panels (two series on one plot, a chosen x axis such as epoch, pinned plots) | Let people pick the x axis from a logged series, and put several series on one plot, in the comparison. M |
+| A workspace of panels: any metrics, any runs, saved per user and shared | One plot per series, on a card or in the Summary; options in the URL | No custom panels (two series on one plot, pinned plots). Done: any logged series as the x axis, e.g. epoch (`start_run(x=)`, `run.set_axis()`, W&B's `step_metric`; *series.json* keeps each point's x) | Put several series on one plot, in the comparison. M |
 | Hundreds of runs on one plot, grouped with mean and spread over seeds | 40 runs of one batch, colored by a parameter | No averaging over a group; no runs from several batches | Mean and min/max band per color group (the files already have what it needs). S. Several batches: with part A |
 | Two lines to start, anywhere, hosted | `start_run()` in a project with a server and shared storage | Setup: a server to run, a storage the server reads, a *qaboard.yaml* | Decide: uploads over HTTP (`docs/design/http-upload.md`) would remove the shared storage for small files; a hosted service is out of scope |
 | Rich media per step: images, tables, audio, with a step slider | **Shipped, experimental (November 2026)**: `run.log({...: qaboard.Image(...)})` and `run.log_image/audio/video/table/histogram/text()`, `qaboard/media.py` (*media.jsonl* and *media/&lt;key&gt;/&lt;step&gt;_&lt;index&gt;.&lt;ext&gt;*); the card's **Logged media** with one step slider, each item next to the reference run's at the same step; an audio viewer, a table viewer, histograms over steps | Masks, a media panel across runs (with A), downsampling of long runs' media: `docs/warts.md` (Logged media) | — |
@@ -285,7 +285,7 @@ what is experimental.
 
 What QA-Board lacks as a product, by how often trackers' code hits it (both shims warn about these):
 1. ~~Media per step~~: shipped, through `run.log_media()`. Left: masks, wandb.plot.* drawn as charts (their tables are logged), MLflow's several images per key and step.
-2. A custom x axis (`define_metric(step_metric=)`): one step axis per run. → C's "workspace of panels" row.
+2. ~~A custom x axis (`define_metric(step_metric=)`)~~: done, series declare their axis (`qaboard/series.py`).
 3. A model registry and artifact versions/lineage. → decide (C).
 4. Reading past runs from the tracker API (`wandb.Api()`, `mlflow.search_runs`) across processes. → A.1's runs endpoint.
 5. Sweeps (`wandb.sweep/agent`), alerts, datasets (`log_input`), tracing/GenAI: point to `qa optimize`, nothing else.

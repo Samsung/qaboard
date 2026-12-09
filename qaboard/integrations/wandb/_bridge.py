@@ -264,6 +264,7 @@ class Bridge:
     self.summary: dict[str, Any] = {}  # what wandb's summary would show: the last values, and what was set
     self._pending: dict[str, Any] = {}
     self._summaries: dict[str, str] = {}
+    self._axes: dict[str, str] = {}    # define_metric(step_metric=...), before the run starts
     self._directions: dict[str, bool] = {}
     self._identity: dict[str, Any] | None = None
     self._saved: list[tuple[str, str | None]] = []
@@ -291,6 +292,7 @@ class Bridge:
           input_name(self.args.name), configs=[configs] if configs else None,
           batch=input_name(self.args.group) or input_name(self.args.project),
           share=False if self.local else None, resume=self.args.resume, summary=dict(self._summaries) or 'last',
+          x=dict(self._axes) or None,
         )
       except Exception as e:
         hint = " With W&B code, set QA_PROJECT=group/repo." if 'project' in str(e) else ''
@@ -408,7 +410,8 @@ class Bridge:
   def define_metric(self, name: str, step_metric: Any = None, summary: str | None = None, goal: str | None = None,
                     hidden: bool | None = None, **_: Any) -> None:
     if step_metric is not None:
-      UNSUPPORTED.warn("define_metric(step_metric=...)", "series have one x axis, the step: log the x value as its own series to see it")
+      # a name, or what define_metric() returned for it
+      self._set_axis(str(name), getattr(step_metric, 'name', step_metric))
     if hidden:
       UNSUPPORTED.warn("define_metric(hidden=True)", "the series is shown like the others; summary=\"none\" keeps it out of the metrics")
     if goal in ('minimize', 'maximize') and '*' not in str(name):
@@ -434,6 +437,21 @@ class Bridge:
       if self.run is not None:
         # the run started: its summaries are read when its metrics are computed
         self.run._summaries[str(name)] = kept[0]
+
+  def _set_axis(self, name: str, axis: Any) -> None:
+    """define_metric(name, step_metric=axis): the series' plots are by `axis`, like in W&B. step_sync is always on"""
+    if not isinstance(axis, str) or not axis or axis.startswith('_') or axis in ('step', 'time') or not name:
+      # wandb's own "_step", or names the web app keeps for its axes
+      if axis != '_step':
+        UNSUPPORTED.warn(f"define_metric(step_metric={axis!r})", "the axis is a series the run logs, like \"epoch\": the plots stay by step")
+      return
+    with self._lock:
+      self._axes[name] = axis
+      if self.run is not None:
+        try:
+          self.run.set_axis(name, axis)
+        except Exception as e:
+          self.error('define_metric', e)
 
   # --- files --------------------------------------------------------------------------------------------------------
   def log_artifact(self, artifact: Any, name: str | None = None, aliases: Any = None, what: str = 'log_artifact') -> None:

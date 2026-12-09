@@ -49,7 +49,7 @@ from .payloads import results_payload, serialize_path
 from .public_ids import new_public_id, is_public_id
 from .http_client import FINAL_RETRY_DELAYS
 from .results import ResultsError, Run, _request, _script_source
-from .series import Point, SeriesWriter, as_number, flatten, read_series
+from .series import NOT_AXES, Point, SeriesWriter, as_number, flatten, read_series
 from . import media as media_module
 from .reporting import RunReporter
 
@@ -533,7 +533,8 @@ def start_run(input: str | None = None, *, configs: Sequence[Any] | None = None,
               project: str | None = None, commit: str | None = None, output_dir: str | Path | None = None,
               share: bool | None = None, resume: bool = False, summary: str | Mapping[str, str] = 'last',
               database: str | Path | None = None, platform: str | None = None, capture_output: bool = True,
-              server: str | None = None, token: str | None = None, _upload_without_storage: bool = False) -> 'ActiveRun':
+              server: str | None = None, token: str | None = None, x: str | Mapping[str, str] | None = None,
+              _upload_without_storage: bool = False) -> 'ActiveRun':
   """
   Starts a run from your code, and returns it: log to it, then `finish()` it, or use it as a context manager.
 
@@ -562,9 +563,12 @@ def start_run(input: str | None = None, *, configs: Sequence[Any] | None = None,
     Otherwise, starting a run again is a new attempt: the web app shows the latest, and remembers the earlier ones.
   - `summary`: which value of each logged series is the run's metric: "last" (default), "min", "max", "mean", or
     "none"; or a mapping by series, with `*` patterns: `{"val/loss": "min", "system/*": "none", "*": "last"}`.
+  - `x`: the horizontal axis of the series' plots, by default their steps: another series the run logs, e.g.
+    `x="epoch"`, or a mapping by series, with `*` patterns: `{"val/*": "epoch"}`. See `run.set_axis()`.
   - `capture_output`: also save what the process prints in the run's log.txt, shown in the web app's Logs.
   - `server`, `token`: by default those `qa` uses (QABOARD_URL..., `qa auth login`).
   """
+  axes = _axes_argument(x)
   if experiment is not None:
     if not isinstance(experiment, str):
       raise TypeError(f"start_run(experiment=...) is a name like 'backbone/lr-sweep', not {experiment!r}")
@@ -601,10 +605,23 @@ def start_run(input: str | None = None, *, configs: Sequence[Any] | None = None,
     setup=plan.setup, input=plan.input, database=plan.database, configurations=list(plan.configurations), batch=plan.batch,
     raw_batch=plan.raw_batch, batch_name=plan.batch_name, platform=plan.platform, output_dir=run_dir, share=plan.share,
     offline=plan.offline, resume=plan.resume, summaries=dict(plan.summaries), server=plan.server, token=token,
-    capture_output=capture_output, uploads_files=plan.uploads_files,
+    capture_output=capture_output, uploads_files=plan.uploads_files, axes=axes,
   )
   run._start()
   return run
+
+
+def _axes_argument(x: Any) -> dict[str, str]:
+  """start_run(x=...) as {pattern: series}. Checked before anything is written"""
+  if x is None:
+    return {}
+  axes = {'*': x} if isinstance(x, str) else dict(x) if isinstance(x, Mapping) else None
+  if axes is None or not all(isinstance(k, str) and k and isinstance(v, str) and v for k, v in axes.items()):
+    raise TypeError(f"start_run(x=...) is the name of a series, like 'epoch', or a mapping like {{'val/*': 'epoch'}}, not {x!r}")
+  for axis in axes.values():
+    if axis.startswith('_') or axis in NOT_AXES:
+      raise ValueError(f"start_run(x={x!r}): {axis!r} can't be an axis: plots are by step by default; an axis is a series the run logs, like 'epoch'")
+  return axes
 
 
 class ActiveRun:
@@ -617,7 +634,8 @@ class ActiveRun:
   """
   def __init__(self, *, setup: _Setup, input: str, database: Path, configurations: list[Any], batch: str, raw_batch: str,
                platform: str, output_dir: Path, share: bool, offline: bool, resume: bool, summaries: dict[str, str],
-               server: str, token: str | None, capture_output: bool, batch_name: str | None = None, uploads_files: bool = False):
+               server: str, token: str | None, capture_output: bool, batch_name: str | None = None, uploads_files: bool = False,
+               axes: Mapping[str, str] | None = None):
     self._setup = setup
     self.project = setup.project
     self.commit = setup.commit
@@ -649,6 +667,7 @@ class ActiveRun:
     self._offline = offline
     self._resume = resume
     self._summaries = summaries
+    self._axes = dict(axes or {})
     self._token = token
     # how often the server is told about the run: not an argument, the default suits servers with thousands of runs
     try:
@@ -786,6 +805,24 @@ class ActiveRun:
     for key, value in media.items():
       self._add_media(key, logged_step, functools.partial(_same, value))
     return logged_step
+
+  def set_axis(self, series: str, axis: str) -> None:
+    """
+    Plots `series` by another series instead of by step: `run.set_axis("val/*", "epoch")`, then
+    `run.log({"val/loss": loss, "epoch": epoch})`. `series` is a name or a pattern ("val/*", "*" for all); a name wins
+    over patterns. Each point keeps the value of `axis` logged with it, else the last one logged before. The web app
+    plots by it by default, and can still plot by step, time, or any series. Like `start_run(x=...)`, at any time:
+    points logged before keep no value of the axis.
+    """
+    if not isinstance(series, str) or not series or not isinstance(axis, str) or not axis:
+      raise TypeError(f"run.set_axis() takes the names of two series, like run.set_axis('val/*', 'epoch'), not {series!r}, {axis!r}")
+    if axis.startswith('_') or axis in NOT_AXES:
+      raise ValueError(f"run.set_axis({series!r}, {axis!r}): {axis!r} can't be an axis: plots are by step by default; an axis is a series the run logs, like 'epoch'")
+    with self._lock:
+      self._axes[series] = axis
+      if self._series is not None:
+        self._series.set_axis(series, axis)
+        self._changed = True
 
   def log_media(self, key: str, value: Any, step: int | None = None) -> int:
     """
@@ -1075,7 +1112,7 @@ class ActiveRun:
     global _hooks_installed
     setup = self._setup
     with self._lock:
-      self._series = SeriesWriter(self.output_dir, resume=self._resume)
+      self._series = SeriesWriter(self.output_dir, resume=self._resume, axes=self._axes)
       self._media = media_module.MediaLog(self.output_dir, resume=self._resume, save=self._save_file)
     from . import system_metrics
     if system_metrics.enabled(setup.config):

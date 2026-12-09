@@ -948,6 +948,33 @@ run.finish()
 """)
     self.assertEqual(result.returncode, 0, result.stderr)
 
+  def test_series_by_another_series(self):
+    result = self.python(QA_OFFLINE='1', code="""
+import json
+import qaboard as qb
+def raises(error, f, *args, **kwargs):
+  try:
+    f(*args, **kwargs)
+  except error:
+    return
+  raise AssertionError(f"{f} didn't raise {error}")
+raises(ValueError, qb.start_run, x="step")
+raises(TypeError, qb.start_run, x={"val/*": 1})
+run = qb.start_run(x={"val/*": "epoch"})
+for epoch in (1, 2):
+  run.log({"train/loss": 1 / epoch, "samples": 64 * epoch})
+  run.log({"val/loss": 2 / epoch, "epoch": epoch})
+run.set_axis("train/*", "samples")
+run.log({"train/loss": 0.1, "samples": 192})
+raises(ValueError, run.set_axis, "train/*", "_step")
+run.finish()
+series = json.loads((run.output_dir / "series.json").read_text())["series"]
+assert (series["val/loss"]["axis"], series["val/loss"]["x"]) == ("epoch", [1, 2]), series["val/loss"]
+assert (series["train/loss"]["axis"], series["train/loss"]["x"]) == ("samples", [None, None, 192]), series["train/loss"]
+assert "axis" not in series["epoch"]
+""")
+    self.assertEqual(result.returncode, 0, result.stderr)
+
   def test_a_thread_that_logs_while_the_run_finishes(self):
     # it checked that the run goes on just before another thread finished it
     code = """

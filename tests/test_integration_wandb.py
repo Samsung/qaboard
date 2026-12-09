@@ -245,8 +245,32 @@ class TestDropIn(WandbTestCase):
     """))
     metrics = self.metrics(self.run_dir('summaries'))
     self.assertEqual((metrics['val/acc'], metrics['loss'], metrics['first'], metrics['late']), (3, 1, 2, 2))
-    for warned in ('define_metric(summary="first")', 'define_metric(step_metric=...)'):
-      self.assertIn(warned, result.stderr)
+    self.assertIn('define_metric(summary="first")', result.stderr)
+    self.assertNotIn('step_metric', result.stderr)
+
+  def test_step_metric_is_the_axis_of_plots(self):
+    # like Hugging Face's and Lightning's loggers: their global step is every series' axis, logged with them
+    result = self.ok(self.python("""
+      import qaboard.integrations.wandb as wandb
+      run = wandb.init(name="axes")
+      wandb.define_metric("train/global_step")
+      wandb.define_metric("*", step_metric="train/global_step", step_sync=True)
+      epoch = wandb.define_metric("epoch")
+      for step in (10, 20, 30):
+        wandb.log({"train/loss": 1 / step, "train/global_step": step})
+      wandb.log({"val/acc": 0.5, "epoch": 1})
+      wandb.define_metric("val/*", step_metric=epoch)   # after the run started, with what define_metric returned
+      wandb.log({"val/acc": 0.7, "epoch": 2})
+      wandb.finish()
+    """))
+    summary = json.loads((self.run_dir('axes') / 'series.json').read_text())
+    self.assertEqual(summary['axes'], {'*': 'train/global_step', 'val/*': 'epoch'})
+    series = summary['series']
+    self.assertEqual((series['train/loss']['axis'], series['train/loss']['x']), ('train/global_step', [10, 20, 30]))
+    self.assertNotIn('axis', series['train/global_step'])
+    # by epoch once val/* is: the point before has no epoch
+    self.assertEqual((series['val/acc']['axis'], series['val/acc']['x']), ('epoch', [None, 2]))
+    self.assertNotIn('step_metric', result.stderr)
 
   def test_media_are_logged_at_their_step(self):
     result = self.ok(self.python("""

@@ -25,9 +25,10 @@ export const series_query = output => ({
 
 // with many runs, a label with every run's value hides the plot: only the closest
 // register: tells the comparison the plot's element once Plotly drew it, null when it is removed
-export const ComparisonPlot = ({ name, traces, options, many, register, width = PLOT_WIDTH, height = PLOT_HEIGHT }) => <Plot
+// axis: the horizontal axis of the traces (comparison.js runs_axis)
+export const ComparisonPlot = ({ name, traces, options, axis, many, register, width = PLOT_WIDTH, height = PLOT_HEIGHT }) => <Plot
   data={traces}
-  layout={plot_layout(name, options, { width, height, hovermode: many ? 'closest' : 'x unified' })}
+  layout={plot_layout(name, options, { width, height, hovermode: many ? 'closest' : 'x unified', axis })}
   config={plot_config}
   onInitialized={(_, element) => register(element)}
   onPurge={() => register(null)}

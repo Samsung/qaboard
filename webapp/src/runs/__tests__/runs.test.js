@@ -8,7 +8,7 @@ import {
   best_values, by_interest, commit_page_url, display_labels, duration_seconds, first_sort, format_duration, group_runs, metric_columns,
   metric_direction, metric_keys, python_snippet, sort_runs,
 } from '../table';
-import { group_band, group_traces, highlight_update } from '../../viewers/series/comparison';
+import { group_band, group_traces, highlight_update, runs_axis } from '../../viewers/series/comparison';
 
 describe('the address', () => {
   it('has defaults that stay out of links', () => {
@@ -16,6 +16,15 @@ describe('the address', () => {
     expect(state).toMatchObject({ scope: 'all', days: DEFAULT_DAYS, status: [], ci: false, q: '', selected: [], run: null, lines: 'runs', sort: null, metrics: undefined });
     expect(state.hidden).toEqual(new Set());
     expect(runs_url({ pathname: '/a/runs', search: '' }, { scope: 'all', days: DEFAULT_DAYS, ci: false, hidden: [], lines: 'runs' }).search).toBe('');
+    // each series by its own axis, else by step
+    expect(state.series.x).toBeUndefined();
+  });
+
+  it('keeps the horizontal axis chosen: step, time or a series', () => {
+    expect(runs_state('?x=train/epoch').series.x).toBe('train/epoch');
+    expect(runs_state('?x=step').series.x).toBe('step');
+    expect(runs_url({ pathname: '/a/runs', search: '' }, { series: { x: 'train/epoch' } }).search).toBe('?x=train%2Fepoch');
+    expect(runs_url({ pathname: '/a/runs', search: '?x=time' }, { series: { x: undefined } }).search).toBe('');
   });
 
   it('reads and writes everything people choose', () => {
@@ -209,5 +218,18 @@ describe('the mean and range of a group', () => {
     expect(highlight_update(traces, 'group:1')['line.width']).toEqual([0, 0, 2, 3]);
     // hidden runs leave their group
     expect(group_traces('loss', { groups, runs, hidden: new Set([1, 3]), options: { x: 'step' } }).map(t => t.name)).toEqual(['lr=0.1 (1 run)']);
+  });
+
+  it('averages the runs by the axis their series declare', () => {
+    // run 1 logged its epochs every 2 steps, run 2 every 3: by epoch they line up
+    const runs = [
+      { id: 1, model: { series: { loss: { ...series([2, 4], [4, 2]), axis: 'epoch', x: [1, 2] } } } },
+      { id: 2, model: { series: { loss: { ...series([3, 6], [6, 4]), axis: 'epoch', x: [1, 2] } } } },
+    ];
+    const groups = [{ value: 'a', label: 'a', style: { color: '#2d72d2' }, ids: [1, 2] }];
+    const line = group_traces('loss', { groups, runs, hidden: new Set(), options: { smoothing: 0 } }).find(t => !t.is_band);
+    expect([line.x, line.y]).toEqual([[1, 2], [5, 3]]);
+    expect(runs_axis('loss', runs, undefined)).toBe('epoch');
+    expect(runs_axis('loss', runs, 'time')).toBe('time');
   });
 });

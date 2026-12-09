@@ -94,7 +94,7 @@ input and configurations from a commit to the next ([what makes a run](/docs/log
 | Tag `mlflow.source.git.commit` | The commit, when it isn't the current one |
 | Tags | Parameters, under `tags/`: `tags/team` |
 | `mlflow.note.content`, the user, the source file, the parent run | Parameters: `mlflow/note`, `mlflow/user`, `mlflow/source`, `mlflow/parent_run_id`. In mirror mode, also the MLflow run's id and address, `mlflow/run_id` and `mlflow/url` |
-| `log_metric(key, value, step)` | A point of the series `key`, at `step`. The series' last value is a metric of the run, like MLflow's latest value |
+| `log_metric(key, value, step)` | A point of the series `key`, at `step`. The series' last value is a metric of the run, like MLflow's latest value. To plot by epoch when `step` is the global step, log `epoch` as a metric too, and pick **By epoch** in the web app |
 | A metric logged several times without a step | A series, at steps 0, 1, 2...: MLflow gives them all step 0 |
 | `end_run()`, leaving the `with` block | The run ends: finished, or failed for `FAILED` and `KILLED` and when an exception ends the block |
 | Artifacts | Files of the run, in its folder: `log_artifact("a.png", "plots")` is *plots/a.png* |

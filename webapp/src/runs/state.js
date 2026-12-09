@@ -55,7 +55,8 @@ export const runs_state = search => {
     series: {
       smoothing: Number.isFinite(smoothing) && smoothing >= 0 && smoothing < 1 ? smoothing : default_options.smoothing,
       log: query.log === '1',
-      x: query.x === 'time' ? 'time' : 'step',
+      // "step", "time" or a series; undefined: each series by its own axis
+      x: text(query.x) || undefined,
     },
   };
 };
@@ -68,7 +69,7 @@ const as_query = changes => {
       Object.assign(query, {
         smoothing: value.smoothing ? String(value.smoothing) : undefined,
         log: value.log ? '1' : undefined,
-        x: value.x === 'time' ? 'time' : undefined,
+        x: value.x || undefined,
       });
     } else if (key === 'hidden' || key === 'selected' || key === 'status') {
       const values = [...(value ?? [])];

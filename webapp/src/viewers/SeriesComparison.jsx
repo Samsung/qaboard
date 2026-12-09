@@ -5,9 +5,9 @@ import { useMemo, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { Button, Card, Classes, HTMLSelect, InputGroup, Spinner, Switch, Tag } from "@blueprintjs/core";
 
-import { sorted_keys } from "./series/series";
+import { axis_choices, sorted_keys } from "./series/series";
 import { SeriesOptions, useSeriesOptions } from "./series/SeriesOptions";
-import { clean_comparison_choice, comparison_traces, hidden_runs, run_labels, run_styles, series_counts, toggle_run, varying_params } from "./series/comparison";
+import { clean_comparison_choice, comparison_traces, hidden_runs, run_labels, run_styles, runs_axis, series_counts, toggle_run, varying_params } from "./series/comparison";
 import { ComparisonPlot, series_query, useHighlight } from "./series/plots";
 import { started_from_code } from "./runView";
 import { Callout, Heading } from "../components/headings";
@@ -136,7 +136,7 @@ const SeriesComparison = ({ project, new_batch, ref_batch, controls, onControlsC
       Showing the first {MAX_RUNS} of {candidates.length} runs. Filter the runs at the top of the page to compare others.
     </Callout>}
     <div style={toolbar_style}>
-      <SeriesOptions options={options} setOptions={setOptions} preview={preview}/>
+      <SeriesOptions options={options} setOptions={setOptions} preview={preview} axes={axis_choices(runs.flatMap(run => [run.model, run.ref_model]))}/>
       {params.length > 0 && <HTMLSelect
         minimal
         aria-label="Color the runs by"
@@ -179,6 +179,7 @@ const SeriesComparison = ({ project, new_batch, ref_batch, controls, onControlsC
             key={key}
             name={counts[key] < runs.length ? `${key} (${counts[key]} of ${runs.length} runs)` : key}
             options={options}
+            axis={runs_axis(key, runs, options.x)}
             many={visible.length > 6}
             register={register(key)}
             traces={comparison_traces(key, { runs, hidden, options, reference_name: labels?.reference ?? 'reference' })}

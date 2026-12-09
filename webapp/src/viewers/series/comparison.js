@@ -1,6 +1,6 @@
 // The series of many runs on the same plots (SeriesComparison.jsx): which runs, how they are named and colored, and
 // the traces to draw. Pure functions, tested in __tests__/seriesComparison.test.js.
-import { smooth } from './series';
+import { plot_axis, smooth, x_values } from './series';
 import { is_hidden } from "../../configurations/tokens";
 
 // One color per run, or per value of a parameter. Readable on the light and dark themes; runs past the last color
@@ -93,20 +93,26 @@ export const series_counts = models => {
   return counts;
 };
 
+// The horizontal axis of the plot of `key`: the one chosen, else what the runs' series declare (series.js plot_axis)
+// runs: [{ model, ref_model? }]
+export const runs_axis = (key, runs, chosen) => plot_axis(runs.flatMap(run => [run.model, run.ref_model]), key, chosen);
+
 // The traces of one series: a line per run that logged it, in the run's color; its reference run's dashed and
-// thinner, in the same color. Hidden runs are left out.
+// thinner, in the same color. Hidden runs are left out, and those without the plot's axis (runs_axis).
 // runs: [{ id, label, style, model, ref_model? }]
 export const comparison_traces = (key, { runs, hidden, options, reference_name = 'reference' }) => {
   const traces = [];
+  const axis = runs_axis(key, runs, options.x);
   for (const run of runs) {
     if (hidden?.has(run.id)) continue;
     for (const [side, model] of [['ref', run.ref_model], ['new', run.model]]) {
       const series = model?.series?.[key];
-      if (!series) continue;
+      const x = x_values(model, key, axis);
+      if (!series || !x) continue;
       const is_ref = side === 'ref';
       const name = is_ref ? `${run.label} (${reference_name})` : run.label;
       traces.push({
-        x: options.x === 'time' ? series.time : series.step,
+        x,
         y: smooth(series.value, options.smoothing),
         type: 'scatter',
         mode: series.step.length > 1 ? 'lines' : 'markers',
@@ -157,11 +163,12 @@ const value_at = (xs, ys, x, from) => {
 
 // The mean, min and max of several runs' series at each step: runs are compared where they have values (a run that
 // stopped early leaves the others). NaN values (diverged) are skipped. { x, mean, min, max, count }
+// A series' `xs`, when it has them, are its horizontal values (x_values), else `x` says which: "step" or "time".
 export const group_band = (series_list, { x = 'step', smoothing = 0 } = {}) => {
   const curves = series_list
     .filter(Boolean)
     .map(series => {
-      const xs = x === 'time' ? series.time : series.step;
+      const xs = series.xs ?? (x === 'time' ? series.time : series.step);
       const ys = smooth(series.value, smoothing);
       // sorted by x, without missing values
       const points = xs.map((v, i) => [v, ys[i]]).filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b)).sort((a, b) => a[0] - b[0]);
@@ -204,11 +211,15 @@ const with_alpha = (hex, alpha) => {
 // Groups of one run are a plain line. A trace's `run` is its group's key, for highlight_update.
 export const group_traces = (key, { groups, runs, hidden, options }) => {
   const models = new Map(runs.map(run => [run.id, run.model]));
+  const axis = runs_axis(key, runs, options.x);
   const traces = [];
   for (const group of groups) {
-    const series = group.ids.filter(id => !hidden?.has(id)).map(id => models.get(id)?.series?.[key]).filter(Boolean);
+    const series = group.ids.filter(id => !hidden?.has(id)).map(id => {
+      const xs = x_values(models.get(id), key, axis);
+      return xs ? { ...models.get(id).series[key], xs } : null;
+    }).filter(Boolean);
     if (series.length === 0) continue;
-    const band = group_band(series, options);
+    const band = group_band(series, { smoothing: options.smoothing });
     if (band.x.length === 0) continue;
     const name = `${group.label} (${series.length} run${series.length === 1 ? '' : 's'})`;
     const id = `group:${group.value}`;
