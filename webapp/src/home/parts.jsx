@@ -1,10 +1,11 @@
 // The home page's building blocks: its cards, their loading and error states, and the rows of batches
-import { Classes, Icon } from "@blueprintjs/core";
+import { Classes, Icon, Tag } from "@blueprintjs/core";
 import styled from "styled-components";
 
 import { Link } from "../router";
 import { path_segment } from "../selection";
-import { batch_name, batch_url, OriginTag } from "../BatchList";
+import { batch_own_name, batch_url, OriginTag } from "../BatchList";
+import { shortId } from "../utils";
 import { Time } from "../settings/format";
 import { QueryError } from "../components/states";
 
@@ -68,12 +69,13 @@ export const Row = styled.li`
   &:last-child { border-bottom: none; }
   .qa-home-meta { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: center; font-size: 13px; min-width: 0; }
   .qa-home-title { font-weight: 600; overflow-wrap: anywhere; }
+  .qa-home-title:not(:hover) { color: var(--qa-text); }
   /* one line: what's long (branches, messages) is cut, the full text on hover */
   .qa-home-sub { display: flex; gap: 8px; align-items: center; font-size: 12px; min-width: 0; overflow: hidden; white-space: nowrap; margin-top: 2px; }
   .qa-home-sub > * { flex: none; }
   .qa-home-sub > .qa-home-cut { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  /* the branch says more than the message: the message is cut first, the branch only past 45% */
-  .qa-home-sub > .qa-home-branch { flex-shrink: 0; max-width: 45%; }
+  /* the branch is cut first, the project only past 45% */
+  .qa-home-sub > .qa-home-project { flex-shrink: 0; max-width: 45%; }
   .qa-home-side { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; align-items: center; }
   @media (max-width: 560px) {
     grid-template-columns: 20px minmax(0, 1fr);
@@ -100,23 +102,25 @@ export const Empty = ({ children }) => <p className={Classes.TEXT_MUTED} style={
 
 export const ProjectLink = ({ project }) => <Link to={`/${path_segment(project)}`} className={Classes.TEXT_MUTED} style={{ overflowWrap: 'anywhere' }}>{project}</Link>;
 
-// A batch: its label, project and commit, when it last ran. `icon` says how it went, `children` go on the right.
+// A batch: its commit's message, the batch's name when it isn't the CI's `default`, then the project, branch and when
+// it last ran. `icon` says how it went, `children` go on the right.
 export const BatchRow = ({ batch, icon, show_user = false, link = batch_url(batch.project, batch), children }) => {
   const { commit } = batch;
   const message = (commit?.message ?? '').split('\n')[0];
+  const name = batch_own_name(batch);
   return <Row>
     {icon}
     <div style={{ minWidth: 0 }}>
       <div className="qa-home-meta">
-        <Link to={link} className="qa-home-title" title={batch.label}>{batch_name(batch)}</Link>
-        <ProjectLink project={batch.project}/>
+        <Link to={link} className="qa-home-title" title={commit?.message}>{message || (commit?.id ? shortId(batch.project, commit.id) : name ?? 'default')}</Link>
+        {name && <Tag minimal round title={batch.label}>{name}</Tag>}
         {batch.origin && batch.origin !== 'ci' && <OriginTag origin={batch.origin}/>}
       </div>
       <div className={`qa-home-sub ${Classes.TEXT_MUTED}`}>
-        {show_user && batch.user_name && <span><Icon icon="person" size={12}/> {batch.user_name}</span>}
+        <span className="qa-home-cut qa-home-project"><ProjectLink project={batch.project}/></span>
+        {commit?.branch && <span className="qa-home-cut" title={commit.branch}><Icon icon="git-branch" size={12}/> {commit.branch}</span>}
         {batch.latest_output_datetime && <Time iso={batch.latest_output_datetime}/>}
-        {commit?.branch && <span className="qa-home-cut qa-home-branch" title={commit.branch}><Icon icon="git-branch" size={12}/> {commit.branch}</span>}
-        {message && <span className="qa-home-cut" title={commit.message}>{message}</span>}
+        {show_user && batch.user_name && <span><Icon icon="person" size={12}/> {batch.user_name}</span>}
       </div>
     </div>
     <div className="qa-home-side">{children}</div>

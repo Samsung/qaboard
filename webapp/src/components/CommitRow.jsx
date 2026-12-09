@@ -46,6 +46,16 @@ const Message = styled.span`
   font-weight: 600;
 `;
 
+// The commit's message opens its page: it reads as text, a link when pointed at
+const MessageLink = styled(Link)`
+  && {
+    color: inherit;
+  }
+  &&:hover {
+    color: var(--qa-link);
+  }
+`;
+
 // The commit message's body, after its first line
 const MessageBody = styled.div`
   font-size: 12px;
@@ -427,7 +437,8 @@ const MilestoneStar = ({ milestones }) => <LazyTooltip content={<span>Milestone{
 </LazyTooltip>
 
 
-// A few lines per commit: its message, its body's first line, hash, branch, date and committer, then its CI batch's results
+// A few lines per commit: its message (the link to its page), its body's first line, hash, branch, date and committer,
+// then the results of its batch: the CI's `default`
 const ComfortableCommitRow = ({ commit, project, project_data = {}, className, tag, default_batch }) => {
   const commit_url = git_commit_url(project_data, commit.id)
   const has_data = !!commit?.authored_datetime
@@ -449,7 +460,9 @@ const ComfortableCommitRow = ({ commit, project, project_data = {}, className, t
         <CommitContent style={{ maxWidth: "600px" }}>
           {tag}
           {commit_milestones.length > 0 && <MilestoneStar milestones={commit_milestones}/>}
-          <Message className={maybe_skeletton}>{has_data ? message_title : 'xxxxxxxxxx xxxxxx xxxxxxxxx xxxxxxxxxxx'}</Message>
+          <Message className={maybe_skeletton}>{has_data
+            ? <MessageLink to={commit_page(project, commit, ci_batch_of(commit, default_batch).label)}>{message_title || short_id}</MessageLink>
+            : 'xxxxxxxxxx xxxxxx xxxxxxxxx xxxxxxxxxxx'}</Message>
           {has_data && !!message_body && <MessageBody className={Classes.TEXT_MUTED} title={message_body}>{message_body}</MessageBody>}
           <div>
             <LazyTooltip content="View the commit's diff">
@@ -624,7 +637,7 @@ const RowActions = styled.span`
 `;
 
 
-// The status of the commit's CI batch, as an icon: finished, failed, running, waiting...
+// The status of the commit's batch (the CI's `default`), as an icon: finished, failed, running, waiting...
 export const commit_status = (commit, default_batch) => {
   const { batch } = ci_batch_of(commit, default_batch);
   const { valid_outputs = 0, pending_outputs = 0, running_outputs = 0, failed_outputs = 0 } = batch ?? {};
@@ -651,7 +664,7 @@ const CommitStatusIcon = ({ commit, default_batch }) => {
   </LazyTooltip>;
 }
 
-// The CI batch's results, on one line: what's still running or failed, the main metric, and a link to the runs.
+// The results of the commit's batch (the CI's `default`), on one line: what's still running or failed, the main metric, and a link to the runs.
 // What doesn't fit (the median, all the aggregated metrics, other batches) is in tooltips.
 const CompactCommitResults = ({ project, project_data = {}, commit, default_batch = "default" }) => {
   if (commit.message === undefined || commit.message === null)
@@ -749,10 +762,12 @@ const CompactCommitRow = ({ commit, project, project_data = {}, className, tag, 
           {short_id}
         </CommitShortId>
       </LazyTooltip>
-      <CompactMessage title={has_data ? message.trim() : undefined}>
+      <CompactMessage>
         {tag}
         {commit_milestones.length > 0 && <MilestoneStar milestones={commit_milestones}/>}
-        {has_data ? message_title : skeleton_text('xxxxxxxxxx xxxxxx xxxxxxxxx xxxxxxxxxxx')}
+        {has_data
+          ? <MessageLink to={commit_page(project, commit, ci_batch_of(commit, default_batch).label)} title={message.trim()}>{message_title || short_id}</MessageLink>
+          : skeleton_text('xxxxxxxxxx xxxxxx xxxxxxxxx xxxxxxxxxxx')}
       </CompactMessage>
       {has_data
         ? <CompactLink to={`/${project}/commits/${commit.branch || ''}`} title={commit.branch}>

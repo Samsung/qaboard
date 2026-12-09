@@ -141,7 +141,10 @@ test('home', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Running now' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Needs attention' })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'denoise' })).toBeVisible();
+    // rows lead with the commit's message, the batch's name next to it
+    const recent_batches = page.getByRole('list', { name: 'Your recent batches' });
+    await expect(recent_batches.getByRole('link', { name: 'Hello world' })).toHaveAttribute('href', /batch=denoise/);
+    await expect(recent_batches.getByText('denoise', { exact: true })).toBeVisible();
     await expect(page.getByRole('list', { name: 'Your projects' }).getByRole('link', { name: project })).toBeVisible();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow, `width ${width}`).toBeLessThanOrEqual(0);

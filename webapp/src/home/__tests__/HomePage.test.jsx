@@ -85,6 +85,10 @@ describe('the home page', () => {
     const recent_list = screen.getByRole('list', { name: 'Your recent batches' });
     expect(within(recent_list).queryByText('sweep')).not.toBeInTheDocument();
     expect(within(recent_list).getByText('denoise-1')).toBeInTheDocument();
+    // the commit's message leads the row and opens the batch, its name next to it
+    expect(within(recent_list).getAllByRole('link', { name: 'Faster denoising' }).map(link => link.getAttribute('href')))
+      .toContain(`/kitefin/k3/commit/${'b'.repeat(40)}?batch=denoise-1&batch_ref=denoise-1`);
+    expect(within(recent_list).getAllByRole('link', { name: 'kitefin/k3' })[0]).toHaveAttribute('href', '/kitefin/k3');
     // formatted like the project's pages
     expect(within(recent_list).getByText(/31\.3/)).toHaveTextContent('31.3dB');
     // without fetching each project

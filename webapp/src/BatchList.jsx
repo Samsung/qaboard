@@ -54,8 +54,9 @@ const Row = styled.li`
   padding: 10px 0;
   border-bottom: 1px solid var(--qa-border);
   &:last-child { border-bottom: none; }
-  .qa-batch-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; font-size: 13px; }
-  .qa-batch-label { font-weight: 600; overflow-wrap: anywhere; }
+  .qa-batch-meta { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; font-size: 13px; }
+  .qa-batch-message { font-weight: 600; font-size: 14px; overflow-wrap: anywhere; }
+  .qa-batch-message:not(:hover) { color: var(--qa-text); }
   .qa-batch-results { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; align-items: center; font-variant-numeric: tabular-nums; }
   @media (max-width: 640px) {
     grid-template-columns: auto minmax(0, 1fr);
@@ -69,6 +70,12 @@ export const batch_name = batch => {
   const local = batch.label.match(/^@[^|]+\| (.*)$/);
   if (local) return local[1] === 'default' ? 'local run' : local[1];
   return batch.label === 'default' ? (batch.origin === 'ci' || !batch.origin ? 'CI batch' : 'default') : batch.label;
+};
+
+// The name a list shows next to the commit's message: none for the CI's batch, `default`, or someone's local `default`
+export const batch_own_name = batch => {
+  const name = (batch.label ?? '').replace(/^@[^|]+\| /, '');
+  return name === 'default' ? null : name;
 };
 
 const relative = date => date ? DateTime.fromISO(date, { zone: 'utc' }).toRelative() : null;
@@ -103,9 +110,11 @@ export const DefaultMetric = ({ batch, qatools_metrics }) => {
   </Tooltip>;
 };
 
+// Its commit's message first, the batch's name when it isn't the CI's `default`, then hash · branch · time muted
 const BatchRow = ({ project, batch, qatools_metrics, checked, onCheck, show_user }) => {
   const { commit } = batch;
   const message = (commit.message ?? '').split('\n')[0];
+  const name = batch_own_name(batch);
   return <Row>
     <Checkbox
       checked={checked}
@@ -115,15 +124,17 @@ const BatchRow = ({ project, batch, qatools_metrics, checked, onCheck, show_user
     />
     <div style={{ minWidth: 0 }}>
       <div className="qa-batch-meta">
-        <Link to={batch_url(project, batch)} className="qa-batch-label" title={batch.label}>{batch_name(batch)}</Link>
+        <Link to={batch_url(project, batch)} className="qa-batch-message" title={commit.message}>{message || shortId(project, commit.id)}</Link>
+        {name && <Tag minimal round title={batch.label}>{name}</Tag>}
         <OriginTag origin={batch.origin}/>
         {show_user && batch.user_name && batch.origin !== 'ci' && <span className={Classes.TEXT_MUTED}><Icon icon="person" size={12}/> {batch.user_name}</span>}
       </div>
       <div className={`qa-batch-meta ${Classes.TEXT_MUTED}`}>
-        <span title={commit.message}><code>{shortId(project, commit.id)}</code>{commit.branch && <> on {commit.branch}</>}{message && <> · {message}</>}</span>
+        <span><code>{shortId(project, commit.id)}</code>{commit.branch && <> · <Icon icon="git-branch" size={12}/> {commit.branch}</>}</span>
         {batch.latest_output_datetime && <span title={DateTime.fromISO(batch.latest_output_datetime, { zone: 'utc' }).toLocal().toLocaleString(DateTime.DATETIME_MED)}>
           {relative(batch.latest_output_datetime)}
         </span>}
+        {commit.committer_name && <span>by {commit.committer_name}</span>}
       </div>
     </div>
     <div className="qa-batch-results">

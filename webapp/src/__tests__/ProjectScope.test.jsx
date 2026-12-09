@@ -83,9 +83,12 @@ describe('the project page for signed-in users', () => {
     // whoever committed it
     expect(await screen.findByText('Latest on master')).toBeInTheDocument();
     expect(await screen.findByText('Bob on master')).toBeInTheDocument();
-    // everyone's is one click away
-    expect(await screen.findByText('2 commits by everyone')).toBeInTheDocument();
+    // how many, and everyone's one click away: the toggle, not a second one
+    expect(await screen.findByText('Your 1 commit')).toBeInTheDocument();
+    expect(screen.queryByText(/by everyone/)).not.toBeInTheDocument();
     expect(screen.getByRole('radio', { name: /Yours/ })).toBeChecked();
+    // the commit's message leads the row, and opens the batch
+    expect(within(list).getByRole('link', { name: 'Alice tunes' })).toHaveAttribute('href', `/${project}/commit/${'b'.repeat(40)}?batch=sweep&batch_ref=sweep`);
   });
 
   it('compares two batches', async () => {
@@ -118,7 +121,7 @@ describe('the project page for signed-in users', () => {
     renderPage(`/${project}?scope=all`);
     expect(await screen.findByText('Bob on master')).toBeInTheDocument();
     expect(screen.queryByRole('list', { name: 'Batches' })).not.toBeInTheDocument();
-    await waitFor(() => expect(screen.getByText('1 yours')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('2 commits')).toBeInTheDocument());
     fireEvent.click(screen.getByRole('radio', { name: /Yours/ }));
     expect(usePrefsStore.getState().listScope[project]).toBe('mine');
     expect(history.push).toHaveBeenCalled();

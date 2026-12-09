@@ -34,7 +34,8 @@ const renderRow = (props = {}) => renderWithProviders(
 describe('CommitRow', () => {
   it('links to the commit, its branch and its committer', () => {
     renderRow();
-    expect(screen.getByText('Faster denoising')).toBeInTheDocument();
+    // the message opens the commit's page, on the batch shown
+    expect(screen.getByRole('link', { name: 'Faster denoising' })).toHaveAttribute('href', '/group/proj/commit/abcdef1234567890?batch=nightly&batch_ref=nightly');
     expect(screen.getByText('feature/denoise').closest('a')).toHaveAttribute('href', '/group/proj/commits/feature/denoise');
     expect(screen.getByText('by alice').closest('a')).toHaveAttribute('href', '/group/proj/committer/alice');
     // we compare with the same batch in the reference
@@ -92,6 +93,7 @@ describe('CommitRow, compact', () => {
     const row = within(screen.getByRole('listitem'));
     // the whole message on hover
     expect(row.getByText('Faster denoising')).toHaveAttribute('title', 'Faster denoising\n\nThe LUT was indexed twice.');
+    expect(row.getByRole('link', { name: 'Faster denoising' })).toHaveAttribute('href', '/group/proj/commit/abcdef1234567890?batch=nightly&batch_ref=nightly');
     expect(row.queryByText('The LUT was indexed twice.')).not.toBeInTheDocument();
     expect(row.getByText('abcdef12')).toHaveAttribute('href', 'https://gitlab.com/group/proj/-/commit/abcdef1234567890');
     expect(row.getByText('feature/denoise').closest('a')).toHaveAttribute('href', '/group/proj/commits/feature/denoise');
@@ -139,7 +141,7 @@ describe('CommitRow, compact', () => {
 
 describe('commit_status', () => {
   const batch = counts => ({ batches: { default: { valid_outputs: 0, pending_outputs: 0, running_outputs: 0, failed_outputs: 0, ...counts } } });
-  it('says how the CI batch went', () => {
+  it("says how the commit's batch went", () => {
     expect(commit_status(batch({ valid_outputs: 1 })).label).toBe('1 run finished');
     expect(commit_status(batch({ valid_outputs: 2, failed_outputs: 1 })).icon).toBe('error');
     expect(commit_status(batch({ valid_outputs: 2, pending_outputs: 3, running_outputs: 1 })).label).toBe('1 running, 2 waiting for a runner, 2 finished');

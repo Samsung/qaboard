@@ -16,7 +16,7 @@ import {
 
 import { Suspense, lazy, useRef, useState } from "react";
 import { useRouter } from "./router";
-import { parse_local_date, path_segment } from "./selection";
+import { format_local_date, parse_local_date, path_segment } from "./selection";
 import { ComparisonHeader } from "./components/ComparisonHeader";
 import { SelectBatchesNav } from "./components/tuning/SelectBatches";
 import { useBranches, useCommitsList, useComparison, useUrlText, updateSelected } from "./hooks";
@@ -70,6 +70,14 @@ export function filterBranch(query, branch) {
   return branch.toLowerCase().indexOf(text.toLowerCase()) >= 0;
 }
 
+
+// "From" and "to" in the date inputs, before the dates
+const DateLabel = styled.span.attrs({ className: Classes.TEXT_MUTED, 'aria-hidden': true })`
+  display: inline-block;
+  padding: 0 4px 0 8px;
+  line-height: 30px;
+  font-size: 13px;
+`;
 
 // One row that never wraps: the search boxes get narrower with the content area (cqi: % of the navbar's width)
 const StyledNavbar = styled(Navbar)`
@@ -131,7 +139,11 @@ const CommitsListNavbar = () => {
   }
 
   const { route } = selected;
-  const date_input_props = {style: {width:'100px'}}
+  // the range's ends say what they are: "From Dec 5, 2026" "to Dec 8, 2026"
+  const date_inputs_props = [
+    { style: { width: '150px' }, 'aria-label': 'From (the first day)', leftElement: <DateLabel>From</DateLabel> },
+    { style: { width: '130px' }, 'aria-label': 'To (the last day)', leftElement: <DateLabel>to</DateLabel> },
+  ]
   // searches look at all the commits (see useCommitsList)
   const is_searching = route.is_commits && !!selected.search?.trim()
   return (
@@ -139,17 +151,17 @@ const CommitsListNavbar = () => {
       <NavbarGroup style={{marginLeft: '20px'}}>
         {/* Until the picker loads, the same inputs, so that the navbar doesn't move */}
         <Suspense fallback={<ControlGroup>
-          {date_range.map((date, index) => <InputGroup key={index} {...date_input_props} value={date?.toLocaleDateString() ?? ""} disabled readOnly/>)}
+          {date_range.map((date, index) => <InputGroup key={index} {...date_inputs_props[index]} value={format_local_date(date)} disabled readOnly/>)}
         </ControlGroup>}>
         <Tooltip content="Searches look at all the commits, whatever the dates." disabled={!is_searching}>
         <DateRangeInput
-          endInputProps={{...date_input_props, 'aria-label': 'End date'}}
-          startInputProps={{...date_input_props, 'aria-label': 'Start date'}}
+          startInputProps={date_inputs_props[0]}
+          endInputProps={date_inputs_props[1]}
           disabled={is_searching}
           value={date_range}
           maxDate={today}
           allowSingleDayRange
-          formatDate={date => date == null ? "" : date.toLocaleDateString()}
+          formatDate={date => format_local_date(date)}
           parseDate={str => parse_local_date(str)}
           onChange={changeDates}
           shortcuts

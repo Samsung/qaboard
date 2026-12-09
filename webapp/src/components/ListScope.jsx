@@ -1,7 +1,7 @@
 // Above the project's commits: whose (yours or everyone's), with or without the CI's batches, as batches or commits,
-// and how many there are in each scope, so that "show everyone's" is always one click away.
+// and how many commits there are in these dates. Everyone's is always one click away: the toggle.
 import { useQuery } from "@tanstack/react-query";
-import { Button, Classes, SegmentedControl, Switch, Tooltip } from "@blueprintjs/core";
+import { Classes, SegmentedControl, Switch, Tooltip } from "@blueprintjs/core";
 import styled from "styled-components";
 
 import { commitCountsQuery } from "../api/queries";
@@ -22,21 +22,14 @@ const Toolbar = styled.div`
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-const Counts = ({ counts, scope, hide_ci, onScope }) => {
+// How many commits the list has in the dates picked. Switching to the other scope is the Yours / Everyone toggle's job.
+const Counts = ({ counts, scope, hide_ci }) => {
   if (typeof counts?.all !== 'number') return <span className={`qa-scope-counts ${Classes.TEXT_MUTED}`}>&nbsp;</span>;
   const everyone = hide_ci ? counts.without_ci : counts.all;
-  if (scope === 'mine')
-    return <span className="qa-scope-counts">
-      Your {plural(counts.mine ?? 0, 'commit')}
-      <span className={Classes.TEXT_MUTED}> in these dates · </span>
-      <Button variant="minimal" size="small" text={`${plural(everyone, 'commit')} by everyone`} endIcon="arrow-right" onClick={() => onScope('all')}/>
-    </span>;
   return <span className="qa-scope-counts">
-    {plural(everyone, 'commit')}{hide_ci && ' with batches outside the CI'}<span className={Classes.TEXT_MUTED}> in these dates</span>
-    {counts.mine !== null && counts.mine !== undefined && onScope && <>
-      <span className={Classes.TEXT_MUTED}> · </span>
-      <Button variant="minimal" size="small" text={`${counts.mine} yours`} endIcon="arrow-right" onClick={() => onScope('mine')}/>
-    </>}
+    {scope === 'mine' ? `Your ${plural(counts.mine ?? 0, 'commit')}` : plural(everyone, 'commit')}
+    {scope !== 'mine' && hide_ci && ' with batches outside the CI'}
+    <span className={Classes.TEXT_MUTED}> in these dates</span>
   </span>;
 };
 
@@ -55,7 +48,7 @@ export const ListScopeToolbar = ({ list, branch, committer, view, children }) =>
   };
   const show_scope = has_scope && user.is_logged;
   return <Toolbar>
-    {!search && <Counts counts={counts} scope={scope} hide_ci={hide_ci} onScope={show_scope ? onScope : null}/>}
+    {!search && <Counts counts={counts} scope={scope} hide_ci={hide_ci}/>}
     {search && <span className="qa-scope-counts"/>}
     {show_scope && <SegmentedControl
       aria-label="Whose commits"

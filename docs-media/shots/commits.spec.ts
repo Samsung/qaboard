@@ -257,7 +257,7 @@ shot('commits/compact', {
   // two weeks of everyone's commits: the allocators, the queue policies, the batcher's crash and the agent's cache
   url: d => d.url(SL, 'commits', { from: day(d, -31), to: day(d, -20), scope: 'all', view: 'commits' }),
   alt: 'The inference gateway\'s commits in the compact list: one line each, grouped by day, in aligned columns: a '
-    + 'status icon, hash, message, branch, committer, date, the CI batch\'s average p99 and its runs; the batcher change '
+    + 'status icon, hash, message, branch, committer, date, the default batch\'s average p99 and its runs; the batcher change '
     + 'that crashed shows a red icon and "1 failed".',
   caption: 'Compact puts each commit on one line, in columns that line up from one day to the next: hover a cell for '
     + 'what doesn\'t fit.',
@@ -274,8 +274,8 @@ shot('commits/compact', {
 shot('commits/yours', {
   project: IQ,
   url: d => d.url(IQ),
-  alt: 'The camera ISP project signed in as Ines, Yours selected: the latest commit on main, its CI batch still '
-    + 'running, then her tune-denoise and ines-halo batches, both ticked, and "Compare tune-denoise with ines-halo".',
+  alt: 'The camera ISP project signed in as Ines, Yours selected: the latest commit on main, its batch still '
+    + 'running, then her batches, each led by its commit\'s message, tune-denoise and ines-halo both ticked, and "Compare tune-denoise with ines-halo".',
   caption: 'Signed in, a project\'s page starts with the batches you started. Tick two of them to compare them.',
   actions: async ui => {
     const { page } = ui;
