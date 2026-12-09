@@ -1,5 +1,4 @@
 import { Fragment, memo, useContext, useDeferredValue, useMemo, useState } from "react";
-import { interpolateRdYlGn, interpolateBlues } from "d3-scale-chromatic";
 import {
   Button,
   Classes,
@@ -26,24 +25,10 @@ import { kpi_column_stats, diff_column_stats, sides_column_stats, has_changes, f
 import { MetricColumnHeader, SortButton, DistributionSummary, ChangesSummary, sort_state, aria_sort, is_direction_unknown, has_target } from "./metricsTable/columns"
 import { change_key, changed_metric } from "../selectors/sorting";
 import { kpi_tsv, diff_tsv, sides_tsv } from "./metricsTable/tsv"
+import { quality_cell, neutral_cell, target_quality, improvement_quality, change_strength } from "./metricsTable/colors"
+import { KpiLegend, DiffLegend, SidesLegend } from "./metricsTable/legend"
 import { Callout } from "./headings";
 
-
-// Cells colored by quality (App.css .heat-cell): in the light theme, light colors with dark text; in the dark theme,
-// the same hues tinted onto the card, so that the table doesn't glare
-// `strength`: from 0 (neutral, yellow) to 1 (as good or bad as it gets)
-const colored_cell = (background, quality) => background
-  ? { className: 'heat-cell', style: { '--heat': background, '--heat-strength': Math.abs(2 * quality - 1).toFixed(2) } }
-  : {};
-
-// For metrics that don't say which way is better: a neutral hue, from 0 (light) to 1 (strong)
-const neutral_cell = strength => ({
-  className: 'heat-cell',
-  style: { '--heat': interpolateBlues(0.06 + 0.44 * strength), '--heat-strength': strength.toFixed(2) },
-});
-
-// How much a metric changed, from 0 to 1. Like the colors of improvements, it saturates around ±20%
-const change_strength = delta_relative => Math.min(Math.abs(Math.tanh(delta_relative / 0.1)), 1);
 
 // How values rank among those of a column: 0 for the smallest, 1 for the largest. null if they're all the same.
 const lower_bound = (sorted, value, strict) => {
@@ -82,12 +67,6 @@ const RowHeaderCell = ({ output }) => {
   );
 };
 
-// Changes of a few % are common: the colors saturate around ±20% instead of ±100%
-const improvement_quality = (delta_relative, smaller_is_better) => {
-  const improvement = smaller_is_better ? -delta_relative : delta_relative;
-  return Math.max(Math.min(0.5 + 0.5 * Math.tanh(improvement / 0.1), 0.9), 0.08);
-};
-
 // e.g. "-50%", or "-0.39%" for small changes instead of "-0%"
 const small_percent_formatter = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 2 });
 const format_percent = percent => Math.abs(percent) >= 1 || percent === 0 ? percent_formatter.format(percent) : small_percent_formatter.format(percent);
@@ -113,10 +92,9 @@ const ColumnsMetricImprovement = ({ metrics_new, metrics_ref, metric, labels, ad
         <span className="same">=</span>
         <AddedMarks added_new={added_new} added_ref={added_ref} metric={metric} labels={labels}/>
       </td>;
-    const quality = improvement_quality(delta_relative, metric.smaller_is_better);
     const colors = is_direction_unknown(metric)
       ? (Number.isFinite(delta_relative) ? neutral_cell(change_strength(delta_relative)) : {})
-      : colored_cell(metric_ref && interpolateRdYlGn(quality), quality);
+      : metric_ref ? quality_cell(improvement_quality(delta_relative, metric.smaller_is_better)) : {};
     // native tooltips: tables can have thousands of cells
     return <td {...colors} title={title}>
       <span>{metric_formatter(delta * (metric.scale ?? 1), metric)} ({format_percent(100 * delta_relative)}%)</span>
@@ -148,17 +126,11 @@ const QualityCell = ({ metric_info, metric, metric_ref, rank, label_new, added, 
     metric === undefined || metric === null
   )
     return <EmptyCell/>;
-  const delta_relative = metric_info.target ? (metric_info.target - metric) / (metric_info.target + 0.000001) : 0;
-  const raw_quality = metric_info.target_passfail
-    ? Number(metric_info.smaller_is_better ? metric_info.target >= metric : metric_info.target < metric)
-    : (metric_info.smaller_is_better ? (0.5 + delta_relative/2) : (0.5 - delta_relative/2));
-  const quality = Math.max(Math.min(raw_quality, 0.9), 0.08)
-  const color = interpolateRdYlGn(quality)
   const is_numeric = !isNaN(metric)
   const metric_for_display = is_numeric ? metric * metric_info.scale : metric
   let colors = {};
   if (is_numeric && has_target(metric_info) && !is_direction_unknown(metric_info))
-    colors = colored_cell(color, quality);
+    colors = quality_cell(target_quality(metric_info, metric));
   else if (is_number(metric) && rank)
     colors = neutral_cell(rank(metric));
   return (
@@ -367,6 +339,7 @@ const TableCompare = ({
         <CopyButton tsv={tsv} count={changed_outputs.length}/>
       </TableToolbar>
       <HiddenMetrics count={hidden_count} shown={metrics_.length}/>
+      <DiffLegend metrics={metrics_} label_ref={label_ref}/>
       <TableScroller stickyTop={stickyTop} label="Metrics diff">
         <Table compact>
           <ColumnGroup metrics={metrics_} sorted_key={onSort ? diff_sorted_key : undefined}/>
@@ -478,6 +451,7 @@ const TableSides = ({ sides, ref_batch, outputs, metrics_, hidden_count, added_h
         <CopyButton tsv={() => sides_tsv({ rows, metrics: metrics_, sides, name })} count={rows.length}/>
       </TableToolbar>
       <HiddenMetrics count={hidden_count} shown={metrics_.length}/>
+      <SidesLegend anchor_label={base.label}/>
       <TableScroller stickyTop={stickyTop} label="Metrics table">
         <Table compact>
           <ColumnGroup metrics={metrics_} spans={() => sides.length} sorted_key={sorted_key}/>
@@ -573,6 +547,7 @@ const TableKpi = ({
         <CopyButton tsv={tsv} count={outputs.length}/>
       </TableToolbar>
       <HiddenMetrics count={hidden_count} shown={metrics_.length}/>
+      <KpiLegend metrics={metrics_} rankers={rankers} with_refs={metrics_.some(m => with_refs.has(m.key))} label_new={label_new}/>
       <TableScroller stickyTop={stickyTop} label="Metrics table">
         <Table compact>
           <ColumnGroup metrics={metrics_} spans={m => with_refs.has(m.key) ? 2 : 1} sorted_key={sorted_key}/>

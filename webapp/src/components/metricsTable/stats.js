@@ -95,6 +95,18 @@ export const changes = (values, values_ref, metric) => {
 };
 
 
+// The metrics a view doesn't show whose runs changed vs their reference runs, counted like the Metrics Diff's
+// columns (`changes`): those with runs worse, and those whose median change is over 1%, better or not.
+// Most runs worse first. [{ metric, better, worse, changed, ... }]
+// outputs: the runs, refs: their reference runs, in the same order (undefined without one), metrics: those not shown
+export const unshown_changes = (outputs, refs, metrics) => metrics
+  .map(metric => ({
+    metric,
+    ...changes(outputs.map(o => o.metrics?.[metric.key]), refs.map(o => o?.metrics?.[metric.key]), metric),
+  }))
+  .filter(c => c.worse > 0 || (c.changed > 0 && Math.abs(c.median_change ?? 0) > 0.01))
+  .sort((a, b) => (b.worse ?? 0) - (a.worse ?? 0) || Math.abs(b.median_change ?? 0) - Math.abs(a.median_change ?? 0));
+
 // Each column's summary, once per runs, reference and metric definition: switching metrics only computes the new ones.
 // outputs: the table's [id, output], ref_batch: where their reference runs are (output.reference_id)
 const caches = new WeakMap();

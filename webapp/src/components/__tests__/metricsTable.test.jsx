@@ -6,7 +6,7 @@ import { screen, fireEvent, within } from '@testing-library/react';
 import { vi } from 'vitest';
 
 import { TableCompare, TableKpi } from '../tables';
-import { distribution, changes, column_decimals, format_fixed, to_tsv } from '../metricsTable/stats';
+import { distribution, changes, column_decimals, format_fixed, to_tsv, unshown_changes } from '../metricsTable/stats';
 import { sides_tsv } from '../metricsTable/tsv';
 import { renderWithProviders } from '../../test-utils';
 import { copyWithToast } from '../../utils/clipboard';
@@ -60,6 +60,18 @@ describe('column statistics', () => {
     // we don't know which way is better: only changes
     expect(changes(values, values_ref, metric('loss', { smaller_is_better: null }))).toMatchObject({ better: null, worse: null, changed: 3, unchanged: 1 });
     expect(changes(['ok', 'ok'], ['ok', 'failed'], metric('status'))).toMatchObject({ changed: 1, unchanged: 1 });
+  });
+
+  it('finds the metrics not shown whose runs got worse, or changed by more than 1%', () => {
+    const outputs = [{ metrics: { a: 1, b: 100, c: 10, d: 5 } }, { metrics: { a: 1, b: 100, c: 10, d: 5 } }];
+    const refs = [{ metrics: { a: 1, b: 110, c: 9, d: 5.01 } }, { metrics: { a: 1, b: 105, c: 11, d: 5 } }];
+    const found = unshown_changes(outputs, refs, [
+      metric('a'),                                   // the same
+      metric('b'),                                   // better, by 5 to 10%
+      metric('c'),                                   // one run worse
+      metric('d', { smaller_is_better: null }),      // a tiny change, no known direction
+    ]);
+    expect(found.map(c => [c.metric.key, c.better, c.worse])).toEqual([['c', 1, 1], ['b', 2, 0]]);
   });
 
   it('formats a column with the same decimals, so that numbers line up', () => {
