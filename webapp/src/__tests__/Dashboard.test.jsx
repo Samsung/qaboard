@@ -122,5 +122,8 @@ describe('Dashboard', () => {
     renderPage(`/${project}/history/master`);
     expect(await screen.findByText('Performance over time')).toBeInTheDocument();
     expect(screen.queryByText('Tests and benchmarks over time')).not.toBeInTheDocument();
+    // named like the sidebar, the branch and project for screen readers
+    expect(screen.getByRole('heading', { level: 1, name: 'Trends of master in group/proj' })).toHaveTextContent(/^Trends/);
+    expect(screen.getByRole('heading', { level: 2, name: 'Performance over time' })).toBeInTheDocument();
   });
 });
