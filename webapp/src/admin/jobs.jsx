@@ -148,6 +148,7 @@ export const counters = {
     { key: 'commits', label: 'Commits' },
     { key: 'artifacts', label: 'Commits without artifacts', dry: 'Commits whose artifacts would be deleted' },
     { key: 'artifacts_files', label: 'Artifact files deleted', dry: 'Artifact files to delete' },
+    { key: 'commits_deleted', label: 'Commits deleted', hint: "Nothing was left of them: no batches, no artifacts." },
   ],
 };
 

@@ -138,6 +138,11 @@ export const commit_page = (project, commit, label) => {
   return `/${project}/commit/${commit.id}${search}`
 }
 
+// Its batches were all deleted, e.g. to run tests on it again: it had runs (latest_output_datetime is never cleared)
+export const batches_deleted = commit => Object.keys(commit.batches ?? {}).length === 0 && !!commit.latest_output_datetime;
+const run_tests_page = (project, commit) => `/${project}/commit/${commit.id}?selected_views=tuning`;
+const batches_deleted_tooltip = "Its batches were deleted. Run tests on it again from Run Tests / Tuning.";
+
 
 const CommitResults = ({ project, project_data = {}, commit, className, default_batch = "default" }) => {
     let incomplete_data = (commit.message === undefined || commit.message === null) && !is_placeholder_commit(commit.id);
@@ -159,6 +164,10 @@ const CommitResults = ({ project, project_data = {}, commit, className, default_
         {commit.is_recent
           ? <LazyTooltip content={<span>The CI may still be running: results appear once <code>qa batch</code> uploads them.</span>}>
               <Tag minimal icon="time" style={{ marginLeft: "10px" }}>Waiting for results</Tag>
+            </LazyTooltip>
+          : batches_deleted(commit)
+          ? <LazyTooltip content={batches_deleted_tooltip}>
+              <LinkButton style={{ marginLeft: "10px" }} to={run_tests_page(project, commit)} variant="minimal" icon="play" text="Batches deleted: run tests"/>
             </LazyTooltip>
           : <LazyTooltip content="No run was uploaded for this commit. Check its CI pipeline.">
               <LinkButton
@@ -628,6 +637,8 @@ export const commit_status = (commit, default_batch) => {
     return { icon: 'tick-circle', intent: Intent.SUCCESS, label: `${runs(valid_outputs)} finished` };
   if (commit.is_recent)
     return { icon: 'time', label: 'Waiting for results' };
+  if (batches_deleted(commit))
+    return { icon: 'circle', label: 'Its batches were deleted' };
   return { icon: 'circle', label: 'No results' };
 }
 
@@ -651,6 +662,10 @@ const CompactCommitResults = ({ project, project_data = {}, commit, default_batc
     return commit.is_recent
       ? <LazyTooltip content={<span>The CI may still be running: results appear once <code>qa batch</code> uploads them.</span>}>
           <Tag minimal icon="time">Waiting for results</Tag>
+        </LazyTooltip>
+      : batches_deleted(commit)
+      ? <LazyTooltip content={batches_deleted_tooltip}>
+          <LinkButton to={run_tests_page(project, commit)} variant="minimal" size="small" icon="play" text="Batches deleted: run tests"/>
         </LazyTooltip>
       : <LazyTooltip content="No run was uploaded for this commit. Check its CI pipeline.">
           <LinkButton to={page} className={Classes.TEXT_MUTED} variant="minimal" size="small" text="No results"/>

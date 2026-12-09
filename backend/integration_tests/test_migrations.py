@@ -453,3 +453,18 @@ def test_milestones_get_numbers(alembic, make_user):
     sql("UPDATE milestones SET number = :number WHERE id = :id", number=first[1], id=third[0])
   sql("DELETE FROM milestones")
   sql("DELETE FROM projects WHERE id LIKE 'a/%'")
+
+
+def test_commits_keep_a_latest_output_datetime_only_if_they_got_runs(alembic):
+  """bc0e3a61e1fa: commits took their authored date as latest_output_datetime; runs moved it"""
+  sql("INSERT INTO projects (id, data) VALUES ('p', '{}')")
+  for hexsha, latest in [('never', "'2026-10-01'"), ('ran', "'2026-10-02'"), ('unknown', 'NULL')]:
+    sql(f"INSERT INTO ci_commits (hexsha, project_id, authored_datetime, latest_output_datetime, committer_name, data) "
+        f"VALUES ('{hexsha}', 'p', '2026-10-01', {latest}, 'Bob', '{{}}')")
+  alembic('downgrade', 'f3c5e7a9b1d4')
+  alembic('upgrade', 'head')
+  assert sql("SELECT hexsha, latest_output_datetime IS NOT NULL FROM ci_commits ORDER BY hexsha") == [
+    ('never', False), ('ran', True), ('unknown', False)]
+  alembic('downgrade', 'f3c5e7a9b1d4')
+  assert sql("SELECT count(*) FROM ci_commits WHERE latest_output_datetime IS NULL") == [(0,)]
+  alembic('upgrade', 'head')

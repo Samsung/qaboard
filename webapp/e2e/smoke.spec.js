@@ -6,7 +6,8 @@ const commit = {
   id: 'abc123', hexsha: 'abc123', project_id: project, branch: 'master',
   committer_name: 'Alice', message: 'Hello world',
   authored_datetime: '2026-09-01T10:00:00Z', committed_datetime: '2026-09-01T10:00:00Z',
-  latest_output_datetime: '2026-09-01T10:00:00Z',
+  // no runs yet (with runs, then without batches, it's a commit whose batches were deleted)
+  latest_output_datetime: null,
   batches: {}, data: {}, parents: [],
 };
 

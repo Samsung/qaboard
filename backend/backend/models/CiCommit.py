@@ -101,6 +101,8 @@ class CiCommit(Base):
                          order_by=Batch.created_date,
                         )
 
+  # When runs were last sent (or batches started from the web app). None: it never got any, e.g. a commit only
+  # `qa save-artifacts` sent. The lists show commits that have batches or had runs (api.py commit_is_listed).
   latest_output_datetime = Column(DateTime(timezone=True))
   # Whether its artifacts were deleted (what `qa save-artifacts` saved), nothing about its runs: they have their own `deleted`
   artifacts_deleted = Column(Boolean(), default=False)
@@ -225,7 +227,7 @@ class CiCommit(Base):
     self.authored_datetime = authored_datetime
     self.committer_name = committer_name if committer_name else 'unknown'
     self.commit_type = commit_type
-    self.latest_output_datetime = authored_datetime
+    self.latest_output_datetime = None  # until it gets runs
     self.data = {}
 
 

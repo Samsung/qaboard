@@ -10,6 +10,7 @@ Commits whose branch we don't know are cleaned like the others. The server reads
 `project.milestones`: projects that list some and that it can't clone are skipped.
 
 Runs and artifacts are deleted independently: `CiCommit.artifacts_deleted` says nothing about the runs.
+Old commits with nothing left, no batches and no artifacts, are deleted (the hard_delete job removes empty batches).
 
 The default configuration is:
 ```yaml
@@ -47,7 +48,7 @@ from pathlib import Path
 
 import click
 from click import secho
-from sqlalchemy import func, or_, not_
+from sqlalchemy import func, and_, or_, not_
 
 from .database import db_session
 from .models import Project, CiCommit, Batch, Output
@@ -289,13 +290,18 @@ def _collect_project_garbage(project, report, now, before, default_after, can_de
                .join(Batch, Output.batch_id == Batch.id)
                .filter(Batch.ci_commit_id == CiCommit.id, Output.deleted.isnot(True))  # index ix_outputs_live_batch_id
                .exists())
+  from .jobs.artifacts import artifacts_left as artifacts_left_sql
   if project_can_delete_artifacts:
-    from .jobs.artifacts import artifacts_left as artifacts_left_sql
     left = or_(live_runs, artifacts_left_sql()) if can_delete_outputs else artifacts_left_sql()
   elif can_delete_outputs:
     left = live_runs
   else:
     return True  # nothing to do
+  if can_delete_outputs:
+    # Commits with nothing left: no batches (the hard_delete job removes the batches it emptied, people delete
+    # theirs) and no artifacts. The lists show them while they're recent (api.py commit_is_listed): deleted here.
+    # Those whose artifacts are still there are kept: the artifacts would be lost to the delete_artifacts job.
+    left = or_(left, and_(~CiCommit.batches.any(), ~artifacts_left_sql()))
   commits = (
       db_session.query(CiCommit)
       .filter(CiCommit.project == project)
@@ -374,6 +380,7 @@ def _collect_project_garbage(project, report, now, before, default_after, can_de
           commit_deleted = not nb_outputs and deleted_artifacts and can_delete_outputs and not kept_batches
           if commit_deleted:
               report.log(f"DELETE {commit}", level='debug')
+              report.add(commits_deleted=1)
               db_session.delete(commit)
           garbage_event.add(
             runs=nb_outputs_deleted, commits=1 if nb_outputs_deleted or summary["nb_deleted"] else 0, commits_deleted=1 if commit_deleted else 0,
@@ -443,7 +450,7 @@ def collect_garbage(select_project, report, before=None, default_after='1month',
 
   totals = report.progress
   report.log(
-    f"{'[DRYRUN] would have deleted' if dryrun else 'Deleted'}: {totals.get('outputs', 0)} outputs and the artifacts of {totals.get('artifacts', 0)} commits ({totals.get('artifacts_files', 0)} files), in {totals.get('commits', 0)} commits. {report.nb_errors} errors.",
+    f"{'[DRYRUN] would have deleted' if dryrun else 'Deleted'}: {totals.get('outputs', 0)} outputs and the artifacts of {totals.get('artifacts', 0)} commits ({totals.get('artifacts_files', 0)} files), in {totals.get('commits', 0)} commits; {totals.get('commits_deleted', 0)} commits with nothing left deleted. {report.nb_errors} errors.",
     level='success' if not report.nb_errors else 'warning',
   )
 
