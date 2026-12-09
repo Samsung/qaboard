@@ -190,10 +190,13 @@ without their database.
     `facets=folders|metadata` answer no page.
   - Then: a page 0.06-0.15 s, the count and folders 0.12-0.3 s, the metadata 0.2-0.6 s (1.2 s unfiltered with a
     subproject: expanding and grouping 300k keys and values is ~0.5 s of it). Before: 1-1.6 s each.
-  - The facets are cached for 5 minutes (`cached_facets`), keyed by the filters and `facets_version`: how many
-    inputs the scope has, its latest input id, a counter per project bumped when metadata changes (`POST
-    /inputs`, runs that send other metadata; other projects with the input see it within the TTL), and the live
-    filter's counter (runs deleted). Cached: ~20 ms. A new filter is always a miss: the cache helps going back.
+  - The facets are cached (`cached_facets`) while `facets_version` is the same, a day at most: how many inputs the
+    scope has, its latest input id, one counter for the server bumped when metadata changes (`POST /inputs`, runs
+    that send other metadata, files found missing: projects share inputs), and the count and ids of the inputs the
+    live filter hides (read after it's refreshed: runs deleted or restored, a new run that shows an input). Cached:
+    ~20 ms. A new filter is always a miss: the cache helps going back. Until December 2026 they expired after 5
+    minutes, and the version had a counter of the server's run deletions instead of the hidden inputs: the first
+    visit after 5 quiet minutes, or after any deletion anywhere, counted again (a store rebuilt: ~2 s for 2M rows).
   - The live filter, measured again with a year of CI: 20k inputs, 6,000 batches and 2.6M runs in the project (70%
     deleted), 4.8M runs in all, on PostgreSQL 12 and 16 (the alpine images, `services/db/qaboard.conf`'s settings).
     It was an `EXISTS` in every query, so in each of the 3-4 requests a filter change sends (a page, the count and
@@ -225,11 +228,14 @@ without their database.
     2. Counted in memory (`backend/metadata_store.py`): per scope, `input_metadata`'s rows as numpy arrays and what
        the facets need of each value (its key, text, number as a float and exactly, its rank in the database's
        collation for ties), built from SQL on a miss, kept while `facets_version` (without the live filter) is the same,
-       at most `FACETS_TTL`, shared by processes through Redis. SQL still says which inputs match, and which metadata
+       at most `FACETS_TTL`, shared by processes through Redis (the latest per scope; one process builds it, a lock in
+       Redis, the others wait for its copy). SQL still says which inputs match, and which metadata
        filters each passes, in the query that counts the folders; the metadata filters are evaluated once per input in
        `m` (`m.passes`) instead of in every count. Counting: 8-20 ms. A store: ~6 MB for 20k inputs with 15 keys (~40k
-       distinct values), built in ~0.45 s (12) on a miss; scopes above `MAX_ROWS` (1M rows) are counted in SQL (1.), and so is everything when building or counting fails
-       (in a savepoint), or with `QABOARD_METADATA_STORE=0`. A process keeps 2M rows at most (~40 MB), the oldest go first.
+       distinct values), built in ~0.45 s (12) on a miss; scopes above `MAX_ROWS` (`QABOARD_METADATA_STORE_MAX_ROWS`, 5M rows; 1M until December 2026) are counted in SQL
+       (1.), and so is everything when building or counting fails (in a savepoint), or with `QABOARD_METADATA_STORE=0`.
+       A process keeps 2 × `MAX_ROWS` at most, the oldest go first. 2M rows (67k inputs with 30 keys, 214k distinct
+       values): built in 1.8-4 s (~350 MB at its peak), 36 MB kept, 26 MB in Redis; counting 0.2 s, against 1.35 s in SQL.
     3. (precomputed unfiltered counts) not needed.
 
     | metadata, median ms (PG 12 / 16) | before | after (1. + 2.) | its count+folders, after |

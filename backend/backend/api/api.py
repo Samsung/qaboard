@@ -224,12 +224,21 @@ def int_arg(name, default=None, min_value=0, max_value=None):
   return min(value, max_value) if max_value is not None else value
 
 
+def commit_is_listed():
+  """
+  The commits the lists show: those with batches, or that had runs, e.g. a commit whose batches people deleted to
+  run tests on it again. Not those that never had any: what older servers created for each push, or what only
+  `qa save-artifacts` sent (latest_output_datetime is set when runs are sent, and never cleared).
+  """
+  return or_(CiCommit.latest_output_datetime.isnot(None), CiCommit.batches.any())
+
+
 @app.route("/api/v1/commits")
 @app.route("/api/v1/commits/")
 @app.route("/api/v1/commits/<path:branch>")
 def get_commits(branch=None):
   """
-  The commits with results of a project, newest first, as a list.
+  The commits of a project that have or had results (commit_is_listed), newest first, as a list.
   - By default, those in the date range ?from=&to=, or the last days with commits.
   - Only a branch's: /api/v1/commits/<branch>, or a committer's: ?committer=
   - ?q=: search the whole history, see backend/search.py. The date range applies only if from/to are given.
@@ -321,8 +330,7 @@ def get_commits(branch=None):
   # outputs are serialized from rows, below
   ci_commits = ci_commits.options(selectinload(batches))
   ci_commits = (in_scope(ci_commits)
-    # only commits with results
-    .filter(CiCommit.batches.any())
+    .filter(commit_is_listed())
     # the id makes pages stable when commits have the same date
     .order_by(CiCommit.authored_datetime.desc(), CiCommit.id.desc())
   )
@@ -386,7 +394,7 @@ def scope_and_origins(scopes=SCOPES):
 @app.route("/api/v1/commit-counts/")
 def get_commits_counts():
   """
-  How many commits with results the lists would show, for each scope: {"all", "mine", "without_ci"}.
+  How many commits the lists would show, for each scope: {"all", "mine", "without_ci"}.
   `mine` is null for anonymous users. Same parameters as /api/v1/commits: project, branch, committer, from, to
   (by default the last 30 days: counts are never over the whole history).
   """
@@ -399,7 +407,7 @@ def get_commits_counts():
     from_date = (to_datetime(request.args['from']) if request.args.get('from') else now - datetime.timedelta(days=30)) - datetime.timedelta(hours=3)
   except ValueError as e:
     return jsonify({"error": f"Invalid dates: {e}"}), 400
-  query = db_session.query(CiCommit.id).filter(CiCommit.project_id == project_id, CiCommit.batches.any())
+  query = db_session.query(CiCommit.id).filter(CiCommit.project_id == project_id, commit_is_listed())
   branch = (request.args.get('branch') or '').replace('origin/', '')
   if branch:
     query = query.filter(CiCommit.branch.in_([branch, f'origin/{branch}']))

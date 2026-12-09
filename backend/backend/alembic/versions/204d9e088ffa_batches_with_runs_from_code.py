@@ -4,7 +4,7 @@ data.has_runs_from_code: those get the Runs page in the sidebar. The server mark
 we only read the runs created since October (outputs.created_date is indexed), not the whole table.
 
 Revision ID: 204d9e088ffa
-Revises: f3c5e7a9b1d4
+Revises: bc0e3a61e1fa
 Create Date: 2026-11-17 10:00:00.000000
 
 """
@@ -14,7 +14,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision = '204d9e088ffa'
-down_revision = 'f3c5e7a9b1d4'
+down_revision = 'bc0e3a61e1fa'
 branch_labels = None
 depends_on = None
 

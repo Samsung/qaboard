@@ -1153,7 +1153,7 @@ def save_output(data):
       return refused
   db_session.commit()
   if input_metadata_changed or input_file_back:
-    # the Inputs page's cached facets (input_catalog.facets_version). Other projects with the input: FACETS_TTL late.
+    # the Inputs page's cached facets (input_catalog.facets_version), those of every project: they share inputs
     input_metadata_changed_in(ci_commit.project_id)
   # Runs started from code (qaboard.start_run()): their batch says so, and their project gets the Runs page
   if isinstance(data.get('data'), dict) and data['data'].get('sdk'):

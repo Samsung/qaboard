@@ -1028,3 +1028,112 @@ def test_stores_kept_are_bounded(db, inputs, monkeypatch):
   for project in ('k1', 'k2'):
     assert catalog.list_inputs([project], InputFilters(), with_page=False)['metadata']
   assert list(metadata_store._stores) == ([('k2',)] if metadata_store.ENABLED else [])
+
+
+def test_facets_version_follows_what_the_facets_count(db, inputs):
+  # The facets stay cached while it's the same (input_catalog.FACETS_TTL is long): it must change with what they count
+  catalog.refresh_hidden('a')
+  version = catalog.facets_version(['a'])
+  assert version[4] == (1, inputs.sun), "day/sun.png is hidden: its runs were deleted"
+
+  assert catalog.facets_version(['a']) == version
+  # a new run shows an input the live filter hid
+  add_run(db.cursor, 'a', inputs.sun)
+  shown = catalog.facets_version(['a'])
+  assert shown != version and shown[:4] == version[:4], "the metadata store doesn't depend on the live filter"
+  # its runs deleted, once the live filter is refreshed (ensure_hidden, before the version is read)
+  db.cursor.execute("UPDATE outputs SET deleted = true WHERE test_input_id = %s", (inputs.sun,))
+  catalog.refresh_hidden('a')
+  assert catalog.facets_version(['a']) == version
+  # metadata changed by another project: inputs are shared
+  catalog.metadata_changed('another/project')
+  assert catalog.facets_version(['a'])[:4] != version[:4]
+  # a new input
+  changed = catalog.facets_version(['a'])
+  add_run(db.cursor, 'a', add_input(db.cursor, 'new.png'))
+  assert catalog.facets_version(['a'])[:4] != changed[:4]
+
+
+class FakeRedis:
+  """What metadata_store asks of Redis"""
+  def __init__(self):
+    self.data = {}
+  def get(self, key):
+    return self.data.get(key)
+  def mget(self, keys):
+    return [self.data.get(k) for k in keys]
+  def set(self, key, value, nx=False, ex=None):
+    if nx and key in self.data:
+      return None
+    self.data[key] = value if isinstance(value, bytes) else str(value).encode()
+    return True
+  def delete(self, *keys):
+    for k in keys:
+      self.data.pop(k, None)
+  def exists(self, key):
+    return int(key in self.data)
+  def pipeline(self, transaction=True):
+    redis = self
+    class Pipeline:
+      def __init__(self):
+        self.calls = []
+      def set(self, *args, **kwargs):
+        self.calls.append((args, kwargs))
+        return self
+      def execute(self):
+        return [redis.set(*a, **k) for a, k in self.calls]
+    return Pipeline()
+
+
+@pytest.fixture
+def shared_stores(monkeypatch):
+  """metadata_store with a Redis of its own, and a build that says when it runs"""
+  import pickle
+  from backend import hybrid_cache
+  redis = FakeRedis()
+  monkeypatch.setattr(hybrid_cache, "redis_client", redis)
+  monkeypatch.setattr(hybrid_cache, "redis_available", lambda: True)
+  monkeypatch.setattr(metadata_store, "SHARED", True)
+  monkeypatch.setattr(metadata_store, "ENABLED", True)
+  monkeypatch.setattr(metadata_store, "_stores", {})
+  monkeypatch.setattr(metadata_store, "BUILD_WAIT_S", 2)
+  built = []
+  monkeypatch.setattr(metadata_store, "build_safely", lambda projects: built.append(projects) or f"built by {os.getpid()}")
+  key = metadata_store.REDIS_KEY.format(pickle.dumps(('p',)).hex())
+  return SimpleNamespace(redis=redis, built=built, key=key, pickle=pickle)
+
+
+def test_one_process_builds_a_store_the_others_wait_for_it(shared_stores):
+  import threading
+  s = shared_stores
+  # another process holds the lock: we wait for its copy, and don't build
+  s.redis.set(s.key + metadata_store.LOCK_SUFFIX, 1)
+  def other_process_done():
+    s.redis.set(s.key, s.pickle.dumps("built elsewhere"))
+    s.redis.set(s.key + metadata_store.VERSION_SUFFIX, s.pickle.dumps((1,)))
+    s.redis.delete(s.key + metadata_store.LOCK_SUFFIX)
+  threading.Timer(0.3, other_process_done).start()
+  assert metadata_store.store_of(['p'], (1,)) == "built elsewhere" and s.built == []
+  # another version: we build it (holding the lock meanwhile), and share it
+  assert metadata_store.store_of(['p'], (2,)).startswith("built by") and s.built == [['p']]
+  assert s.pickle.loads(s.redis.get(s.key + metadata_store.VERSION_SUFFIX)) == (2,)
+  assert not s.redis.exists(s.key + metadata_store.LOCK_SUFFIX)
+
+
+def test_a_store_is_built_here_when_its_builder_gives_up(shared_stores):
+  s = shared_stores
+  # the lock goes without a copy (the other process failed): we build it
+  s.redis.set(s.key + metadata_store.LOCK_SUFFIX, 1)
+  import threading
+  threading.Timer(0.3, lambda: s.redis.delete(s.key + metadata_store.LOCK_SUFFIX)).start()
+  assert metadata_store.store_of(['p'], (1,)).startswith("built by") and s.built == [['p']]
+
+
+def test_stores_not_shared_are_built_without_waiting(shared_stores, monkeypatch):
+  import time
+  s = shared_stores
+  monkeypatch.setattr(metadata_store, "SHARED", False)
+  s.redis.set(s.key + metadata_store.LOCK_SUFFIX, 1)
+  started = time.monotonic()
+  assert metadata_store.store_of(['p'], (1,)).startswith("built by")
+  assert time.monotonic() - started < 1

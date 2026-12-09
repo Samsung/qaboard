@@ -819,6 +819,44 @@ def test_garbage_collection_deletes_runs_whatever_happened_to_the_artifacts(admi
   assert live(ids.values()) == {ids['reference'], ids['milestone'], ids['recent']}
 
 
+def test_garbage_collection_deletes_commits_with_nothing_left(admin, world):
+  """Runs are cleaned, the hard delete removes them and their batch, and the next pass the commit: nothing is left"""
+  from backend.models import CiCommit
+  def commit(hexsha, days, artifacts_deleted=True):
+    when = now() - datetime.timedelta(days=days)
+    commit = CiCommit(hexsha, project=world.project('proj'), branch='feature', authored_datetime=when)
+    commit.latest_output_datetime, commit.artifacts_deleted = when, artifacts_deleted
+    world.db.add(commit)
+  world.run(world.batch('proj', hexsha='1' * 40), deleted=False, files=True)
+  commit('2' * 40, days=400, artifacts_deleted=False)  # its artifacts are still there, maybe to run tests again
+  commit('3' * 40, days=1)                             # recent: its batches were just deleted
+  commit('4' * 40, days=400)                           # nothing left
+  world.db.flush()
+  ran = world.db.query(CiCommit).filter(CiCommit.hexsha == '1' * 40).one()
+  ran.authored_datetime = ran.latest_output_datetime = now() - datetime.timedelta(days=400)
+  ran.artifacts_deleted = True
+  world.commit()
+  def commits():
+    world.db.expire_all()
+    return {c.hexsha[0] for c in world.db.query(CiCommit).filter(CiCommit.project_id == 'proj')}
+
+  answer = start(admin, kind='garbage_collect', projects=['proj'])
+  run_jobs()
+  done = job(admin, answer["id"])
+  assert done["status"] == 'done', done
+  assert done["progress"]["commits_deleted"] == 1 and done["progress"]["outputs"] == 1
+  # its cleaned run is still in the database
+  assert commits() == {'1', '2', '3'}
+
+  answer = start(admin, kind='hard_delete', projects=['proj'])
+  run_jobs()
+  assert job(admin, answer["id"])["status"] == 'done'
+  answer = start(admin, kind='garbage_collect', projects=['proj'])
+  run_jobs()
+  assert job(admin, answer["id"])["progress"]["commits_deleted"] == 1
+  assert commits() == {'2', '3'}
+
+
 def test_garbage_collection_keeps_pending_runs(admin, world):
   """e.g. a long training on an old commit: its files are being written, and it may use the commit's build"""
   from backend.models import CiCommit

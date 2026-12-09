@@ -263,14 +263,16 @@ function useCommitsListState(selected, project_data, { enabled, refetchInterval,
   // Thanks to TanStack Query's structural sharing, refetches that bring nothing new keep the same arrays
   const derived = useMemo(() => {
     const all = data ?? [];
-    // Hide commits without results, except recent ones: their CI may still be running
-    const commits = all.some(has_batches) ? all.filter(c => c.is_recent || has_batches(c)) : all;
+    // Lists show what the server sends: commits that have or had results, e.g. those whose batches were all
+    // deleted, to run tests on them again. Trends asks for the CI's batch only and draws results: it hides commits
+    // without them, except recent ones (their CI may still be running).
+    const commits = dashboard && all.some(has_batches) ? all.filter(c => c.is_recent || has_batches(c)) : all;
     // lists of my commits, or without the CI's, may not have the default branch's latest commit: we ask for it.
     // Branch and committer pages keep their latest listed commit.
     const filtered = scope === 'mine' || (hide_ci && !branch && !committer);
     const latest_commit = filtered ? undefined : branch ? all[0] : all.find(c => c.branch === default_branch);
     return { commits, ids: all.map(c => c.id), latest_commit };
-  }, [data, branch, committer, default_branch, scope, hide_ci]);
+  }, [data, dashboard, branch, committer, default_branch, scope, hide_ci]);
 
   // The project's latest commit on its default branch may not be in the pages we loaded:
   // other branches can have many more recent commits. We then ask for it.

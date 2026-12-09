@@ -58,6 +58,12 @@ describe('CommitRow', () => {
     expect(screen.getByText('2 failed').closest('a')).toHaveAttribute('href', '/group/proj/commit/abcdef1234567890');
   });
 
+  it("offers to run tests on commits whose batches were deleted", () => {
+    renderRow({ commit: { ...commit, batches: {}, latest_output_datetime: '2026-10-02T10:00:00Z' } });
+    expect(screen.getByText('Batches deleted: run tests').closest('a')).toHaveAttribute('href', '/group/proj/commit/abcdef1234567890?selected_views=tuning');
+    expect(screen.queryByText('No results')).not.toBeInTheDocument();
+  });
+
   it('asks before deleting all the runs', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
     renderRow();
@@ -118,6 +124,12 @@ describe('CommitRow, compact', () => {
     expect(screen.getAllByText('Waiting for results').length).toBeGreaterThan(0);
   });
 
+  it("offers to run tests on commits whose batches were deleted", () => {
+    renderCompact({ commit: { ...commit, batches: {}, latest_output_datetime: '2026-10-02T10:00:00Z' } });
+    expect(screen.getByText('Batches deleted: run tests').closest('a')).toHaveAttribute('href', '/group/proj/commit/abcdef1234567890?selected_views=tuning');
+    expect(screen.getByTitle('Its batches were deleted')).toBeInTheDocument();
+  });
+
   it('shows placeholders while the commit loads', () => {
     renderCompact({ commit: { id: 'abcdef1234567890', batches: {} } });
     expect(document.querySelectorAll('li .bp6-skeleton').length).toBeGreaterThan(2);
@@ -133,5 +145,6 @@ describe('commit_status', () => {
     expect(commit_status(batch({ valid_outputs: 2, pending_outputs: 3, running_outputs: 1 })).label).toBe('1 running, 2 waiting for a runner, 2 finished');
     expect(commit_status({ batches: {}, is_recent: true }).label).toBe('Waiting for results');
     expect(commit_status({ batches: {} }).label).toBe('No results');
+    expect(commit_status({ batches: {}, latest_output_datetime: '2026-10-02T10:00:00Z' }).label).toBe('Its batches were deleted');
   });
 });

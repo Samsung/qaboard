@@ -357,13 +357,17 @@ const CiCommitResults = () => {
       commit_state = <ViewLoading label="Loading the commit's results"/>;
     } else {
       hidden_views = results_views;
+      // it had runs: people deleted its batches, often to run tests on it again
+      const batches_deleted = !!new_commit.latest_output_datetime;
       commit_state = <NonIdealState
         icon="inbox"
-        title="No results for this commit yet"
-        description={<p>
-          Results appear once <code>qa batch</code> runs on this commit, usually in your CI.{" "}
-          {ci_docs_link}
-        </p>}
+        title={batches_deleted ? "This commit's batches were deleted" : "No results for this commit yet"}
+        description={batches_deleted
+          ? <p>Run tests on it again, or wait for <code>qa batch</code> to run on it in your CI.</p>
+          : <p>
+              Results appear once <code>qa batch</code> runs on this commit, usually in your CI.{" "}
+              {ci_docs_link}
+            </p>}
         action={<Button icon="play" text="Run tests on this commit" onClick={() => updateSelected({ selected_views: 'tuning' })}/>}
       />;
     }

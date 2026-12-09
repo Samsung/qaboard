@@ -466,7 +466,7 @@ def remember_file_state(row, project_id: str, state: str, folders=(), path: Opti
     if back:
       input_files.forget_folders_of([path])
     db_session.commit()
-    # the page's cached facets count them. Other projects that have the input: within input_catalog.FACETS_TTL
+    # the cached facets count them, those of every project that has the input (input_catalog.metadata_changed)
     catalog.metadata_changed(project_id)
   except Exception as e:
     db_session.rollback()

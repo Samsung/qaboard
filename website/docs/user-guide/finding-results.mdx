@@ -158,7 +158,9 @@ CI batch went:
 - **N runs**, which opens the commit page.
 
 **Waiting for results** means the CI may still be running. **No results** means no run was uploaded for the commit's
-CI batch: check its CI pipeline, or open one of its other batches.
+CI batch: check its CI pipeline, or open one of its other batches. **Batches deleted: run tests** means the commit had
+runs and all its batches were deleted: click it to [run tests](/docs/user-guide/running-from-the-webapp) on it again.
+The list keeps those commits until the [cleanup of old data](/docs/storage/deleting-old-data) removes them.
 
 The list refreshes every minute. The 50 latest commits show up first, more come as you scroll down (or click
 **More commits**). To see more commits at once, pick **Compact** above the list: one line per commit (see below).
