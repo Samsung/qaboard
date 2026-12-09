@@ -1,6 +1,7 @@
 # Follow-ups to "creating runs from Python": what is left for training teams
 
-Status: notes for discussion, November 2026. Nothing here is implemented or decided.
+Status: notes for discussion, November 2026. Part A's first version is implemented (experimental): see
+"What shipped of part A" at its end. The rest is not implemented or decided.
 Follows `docs/rfcs/python-sdk-runs.md`, whose first version shipped as experimental (`qaboard.start_run()`, the series
 viewer on run cards, the comparison of a batch's runs in the Summary view).
 Three parts: (A) a run-centric view of a project, (B) the screenshots the new docs miss, (C) the gaps against a
@@ -154,6 +155,42 @@ that opens with its outputs in full viewers and against a reference.
 4. The plots above the table, driven by visibility, selection and hover; the URL state.
 5. Group by with mean and band; delete from a node; milestones that hold runs; the page as a project's home.
 
+### What shipped of part A (November 2026)
+Steps 1 to 4 of the order above, and parts of 5. Code: `backend/backend/runs_list.py` (the queries, plain SQL tested on
+PostgreSQL in `backend/tests/test_runs_list.py`), `backend/backend/api/runs.py`, `webapp/src/runs/`, `qaboard/results.py`.
+User docs: `website/docs/user-guide/runs.mdx`.
+
+- **Endpoints**: `GET /api/v1/experiments` (the tree's rows: counts per experiment, from the project's batches with
+  runs in the window, then their runs by `batch_id`) and `GET /api/v1/runs` (a page of runs, the running first, then
+  the latest by `coalesce(started_at, created_date)`). Both start from `batches.latest_output_datetime` (indexed) for
+  the project and a window (30 days by default): they never scan a project's runs. The text filter is the web app's,
+  in Python, over at most the 5000 latest runs of the selection (`X-Scanned` says when it stopped). Not measured on a
+  production copy yet: do it before making the page a default for big projects.
+- **Which projects get the page**: the server marks a batch (`data.sdk`) and its project (`data.has_runs_from_code`)
+  when it gets a run started from code; the migration `204d9e088ffa` marks those of the runs since October. The
+  sidebar shows **Runs** under **History**. Open question 1:
+  `project.home: runs` in *qaboard.yaml* puts it first and opens the project on it. No share-of-runs heuristic.
+- **Python**: `start_run(experiment=)`, `batch=` its alias; `qaboard.runs(project=, experiment=, since=, scope=,
+  status=, user=, filter=)` and the Runs page's address in `qaboard.runs(url)` / `qa runs` (also `--experiment`,
+  `--since`, `--mine`); `run.experiment`.
+- **Web app**: the tree (levels with one child are merged, like folders in editors), the table (status, a name with
+  what differs, experiment under the level, metrics with the best in bold (direction declared, else guessed from the
+  name), the varying parameters, who, when, duration, commit with `*` when dirty), the plots above it driven by the
+  eye, the selection and hover, group by a parameter with each value's mean and range, quick filters, the run in a
+  drawer with the commit page's card and **Compare with…** any other run, a Python snippet. The URL holds everything
+  (`webapp/src/runs/state.js`, which `qaboard/results.py` reads too).
+- **Decisions taken while building it**: the CI's runs are hidden by default (`?ci=1`); metrics and parameters come
+  right after the run's name, before who/when/commit, since they are what people compare; sorting orders the runs
+  loaded (no server-side sort by a JSON metric: open question on scale); the route is `/<project>/runs/<experiment>`,
+  matched after the other project pages, with the project before the *last* `/runs/`: experiments can't have levels
+  named `commit`, `commits`, `committer`, `history`, `dashboard`, `milestone` or `runs`, and a project named
+  `.../runs` loses its own page to its parent's Runs page.
+- **Bounds, after a review**: offsets past 100000 are refused; with the CI's runs, at most 90 days; queries stop after
+  30 s (503, with what to narrow); the text filter reads the 5000 latest runs of the selection in one query. The
+  markers are written in SQL, once (`mark_runs_from_code`), not by rewriting rows.
+- **Not done**: deleting an experiment's files from its node (point 1), milestones that hold runs (point 6), a
+  reference for training runs (open question 3), the shots (part B).
+
 ## B. Screenshots the docs miss
 
 The new pages have no pictures: `website/docs/logging-from-code.mdx`, **Logged series** and **Compare all the runs
@@ -197,7 +234,7 @@ against their current documentation: check it before publishing any of it in `we
 | What they have | QA-Board today | Gap | Next step |
 |---|---|---|---|
 | A runs table across a project: sort, filter, group, columns per config and summary; runs organized by a namespace or path | Runs per commit and batch; batches across commits; experiment names are flat | **The main gap**: no run-centric view, no hierarchy of experiments | Part A. L |
-| A workspace of panels: any metrics, any runs, saved per user and shared | One plot per series, on a card or in the Summary; options in the URL | No custom panels (two series on one plot, a chosen x axis such as epoch, pinned plots) | Let people pick the x axis from a logged series, and put several series on one plot, in the comparison. M |
+| A workspace of panels: any metrics, any runs, saved per user and shared | One plot per series, on a card or in the Summary; options in the URL | No custom panels (two series on one plot, pinned plots). Done: any logged series as the x axis, e.g. epoch (`start_run(x=)`, `run.set_axis()`, W&B's `step_metric`; *series.json* keeps each point's x) | Put several series on one plot, in the comparison. M |
 | Hundreds of runs on one plot, grouped with mean and spread over seeds | 40 runs of one batch, colored by a parameter | No averaging over a group; no runs from several batches | Mean and min/max band per color group (the files already have what it needs). S. Several batches: with part A |
 | Two lines to start, anywhere, hosted | `start_run()` in a project with a server and shared storage | Setup: a server to run, a storage the server reads, a *qaboard.yaml* | Decide: uploads over HTTP (`docs/design/http-upload.md`) would remove the shared storage for small files; a hosted service is out of scope |
 | Rich media per step: images, tables, audio, with a step slider | **Shipped, experimental (November 2026)**: `run.log({...: qaboard.Image(...)})` and `run.log_image/audio/video/table/histogram/text()`, `qaboard/media.py` (*media.jsonl* and *media/&lt;key&gt;/&lt;step&gt;_&lt;index&gt;.&lt;ext&gt;*); the card's **Logged media** with one step slider, each item next to the reference run's at the same step; an audio viewer, a table viewer, histograms over steps | Masks, a media panel across runs (with A), downsampling of long runs' media: `docs/warts.md` (Logged media) | — |
@@ -248,7 +285,7 @@ what is experimental.
 
 What QA-Board lacks as a product, by how often trackers' code hits it (both shims warn about these):
 1. ~~Media per step~~: shipped, through `run.log_media()`. Left: masks, wandb.plot.* drawn as charts (their tables are logged), MLflow's several images per key and step.
-2. A custom x axis (`define_metric(step_metric=)`): one step axis per run. → C's "workspace of panels" row.
+2. ~~A custom x axis (`define_metric(step_metric=)`)~~: done, series declare their axis (`qaboard/series.py`).
 3. A model registry and artifact versions/lineage. → decide (C).
 4. Reading past runs from the tracker API (`wandb.Api()`, `mlflow.search_runs`) across processes. → A.1's runs endpoint.
 5. Sweeps (`wandb.sweep/agent`), alerts, datasets (`log_input`), tracing/GenAI: point to `qa optimize`, nothing else.

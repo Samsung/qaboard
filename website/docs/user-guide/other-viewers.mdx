@@ -95,8 +95,10 @@ epoch. Their card plots each of these series, at the top, without the project ha
 2. **Smooth noisy curves** with the **Smoothing** slider: the curve becomes a moving average, and the values as
    they are stay behind, faded.
 3. **Switch to a logarithmic scale** with **Log scale**, e.g. for a loss that drops by orders of magnitude.
-4. **Compare by step or by time**: **By step** lines runs up on their steps, **By time** on the seconds since each
-   started, to see which one got there faster.
+4. **Compare by step, by time, or by another series**: **By step** lines runs up on their steps, **By time** on the
+   seconds since each started, to see which one got there faster. Pick any series the run logged, like **By epoch**
+   or **By samples**, to plot the others against it. Series the code plots by epoch (`start_run(x=...)`, W&B's
+   `step_metric`) are plotted by it by default, with its title under the plot.
 
 Your choices apply to every card, and stay in the page's address when you share it.
 
@@ -125,7 +127,8 @@ seeds.
 4. **Add the reference**: **With the reference's runs, dashed** draws each run's reference run in the same color,
    dashed.
 
-- Smoothing, the logarithmic scale and **By step** / **By time** are the same as on the cards, and shared with them.
+- Smoothing, the logarithmic scale and the horizontal axis (**By step**, **By time**, **By epoch**...) are the same as
+  on the cards, and shared with them.
 - The runs you hide or show alone, the color, and the reference's runs stay in the page's address: a reload or a link
   you send shows the same plots. Runs that join the batch after you clicked **only** stay hidden.
 - The plots follow the page's filter: filter the runs at the top of the page to compare some of them. Past 40 runs,

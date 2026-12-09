@@ -58,6 +58,19 @@ with wandb.init(project="detector", group="lr-sweep", name="coco-mini", config={
 The module has W&B's API, `wandb` doesn't have to be installed, and nothing is sent to W&B. `run.qaboard` is the
 QA-Board run, with [its own methods](/docs/log-from-code#logging), and `run.dir` its folder.
 
+## Stop sending runs to W&B {/* #stop-wandb */}
+Keep the code, and the frameworks that log through W&B (Hugging Face's `report_to="wandb"`, Lightning's
+`WandbLogger`), and turn W&B off where they run:
+
+```bash
+WANDB_MODE=disabled python -m qaboard.integrations.wandb train.py
+```
+
+W&B's library still runs, but sends nothing and keeps nothing; QA-Board gets the runs, shared as usual
+(`QA_OFFLINE=1` keeps them on this machine). `WANDB_MODE=offline` does the same, and W&B also keeps its files in
+*./wandb/* for `wandb sync`. A `mode=` written in the code applies to both: `wandb.init(mode="disabled" if debug else
+None)` still logs nothing anywhere while you debug.
+
 ## How runs are identified {/* #identity */}
 A QA-Board run is identified by its project, commit, batch, input and configuration
 ([what makes a run](/docs/log-from-code#identity)): runs with the same input and configuration are compared from a
@@ -71,8 +84,9 @@ commit to the next.
 | `config=`, `wandb.config.update()`, `wandb.config.x = ...` | The configuration, one mapping. Dictionaries, `argparse` namespaces, absl flags and YAML files |
 | `tags=`, `notes=`, `job_type=`, `entity=`, `id=` | Parameters: `wandb/tags`... They don't identify the run |
 | `resume="allow"`, `"must"`, `"auto"`, `True` | `start_run(resume=True)`: the run continues, with its steps |
-| `mode="offline"`, `WANDB_MODE=offline` | The run stays on this machine, like `share=False` |
-| `mode="disabled"`, `WANDB_MODE=disabled` | No run |
+| `mode="offline"` in the code | The run stays on this machine, like `share=False` |
+| `mode="disabled"` in the code | No run |
+| `WANDB_MODE=offline` or `disabled`, `wandb offline`, `wandb disabled` | Mirrored (`python -m`, `mirror()`): W&B is off or offline, and QA-Board gets the run as usual ([stop using W&B](#stop-wandb)). With the drop-in module: like the same mode in the code |
 | W&B's environment variables | `WANDB_PROJECT`, `WANDB_RUN_GROUP`, `WANDB_NAME`, `WANDB_TAGS`... are read like W&B does |
 
 **The QA-Board run starts at the first call that logs something** (`log`, `summary`, an artifact, `run.dir`, the
@@ -109,7 +123,7 @@ metrics (CPU, memory, GPU) are sampled by QA-Board itself.
 | Other values in `log()` (lists...) | Not kept | |
 | `config` changed after the first log | Partial: kept as parameters, not in the run's identity | Set it in `wandb.init(config=...)` |
 | A config that isn't a mapping, namespace or absl flags | Not kept | Pass a dictionary |
-| `define_metric(step_metric="epoch")` | Not supported: series have one x axis, the step | Log the x value as its own series |
+| `define_metric(step_metric="epoch")` | Supported: the series are plotted by `epoch` by default, with the last epoch logged at each point (W&B's `step_sync`) | |
 | `define_metric(summary="best")` | Partial: with `goal="minimize"` or `"maximize"`, the min or max | |
 | `define_metric(summary="first" \| "copy")`, several summaries | Not supported: one summary per series, last, min, max or mean | `run.summary["x"] = value` |
 | `define_metric(hidden=True)` | Not supported: the series is shown | `summary="none"` keeps it out of the metrics |
@@ -131,7 +145,7 @@ metrics (CPU, memory, GPU) are sampled by QA-Board itself.
 | `init(fork_from=...)`, `init(resume_from=...)` | Not supported: runs aren't forked or rewound | `resume=True`, or a new run |
 | `init(sync_tensorboard=True)`, `monitor_gym` | Not supported | Log the values with `wandb.log()` |
 | Other functions of `wandb` and of its runs | QA-Board's module: they do nothing, said once | |
-| Framework loggers (Lightning, Transformers, Keras) | With `wandb` installed and mirrored: what they log through W&B's API | |
+| Framework loggers (Lightning, Transformers, Keras) | With `wandb` installed and mirrored: what they log through W&B's API, also with W&B [turned off](#stop-wandb), plotted by their global step like in W&B | |
 
 </details>
 

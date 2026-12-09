@@ -21,6 +21,14 @@ have the same resolution.
      "series": {"train/loss": {"points": 120000, "step": [...], "time": [...], "value": [...], "min": [...], "max": [...]}}}
 
 `time` is in seconds since `started_at`. `min` and `max` are there once buckets hold several points.
+
+A series can have another series as its horizontal axis, e.g. "val/loss" by "epoch" (`SeriesWriter.set_axis`, from
+`start_run(x=...)` or wandb's `define_metric(step_metric=...)`). Its buckets then also keep the value of that series at
+their last point: the one logged with it, else the last one logged before. Exact whatever the downsampling, unlike
+matching the two series' steps once they are downsampled. The declarations are kept for `resume`:
+
+    {..., "axes": {"val/*": "epoch"},
+     "series": {"val/loss": {..., "axis": "epoch", "x": [1, 2, ...]}}}
 The web app reads both files into the same model (webapp/src/viewers/series/series.js): both are tested on
 tests/fixtures/series/. Change one, change the other.
 
@@ -34,6 +42,7 @@ import re
 import threading
 import time as time_module
 import uuid
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any, ContextManager, IO, NamedTuple
 from collections.abc import Iterable, Iterator, Mapping
@@ -48,6 +57,8 @@ TIME = '_time'
 # Series keep between MAX_POINTS and 2 x MAX_POINTS buckets in series.json
 MAX_POINTS = 500
 NON_FINITE = {'NaN': math.nan, 'Infinity': math.inf, '-Infinity': -math.inf}
+# What the web app calls the steps and the time on its horizontal axis: not names of axes
+NOT_AXES = ('step', 'time')
 # Like the web app (is_series in webapp/src/viewers/series/series.js, both tested on tests/fixtures/file-types.json):
 # series.json, results/series.jsonl, train.series.json... Other names need `type: series`
 FILE_PATTERN = re.compile(r'(^|/)([^/]*[._-])?series\.(json|jsonl|ndjson)$', re.IGNORECASE)
@@ -119,27 +130,36 @@ def _round(value: float) -> float:
   return float(f"{value:.6g}")
 
 
+def _round_x(value: float) -> float:
+  """Values of an axis: whole numbers as they are (step 1234567 is not 1234570), others like values"""
+  if isinstance(value, int) or value == int(value):
+    return int(value)
+  return _round(value)
+
+
 class Downsampled:
   """A series with a bounded number of points: buckets of `stride` consecutive values."""
-  __slots__ = ('max_points', 'stride', 'points', 'buckets')
+  __slots__ = ('max_points', 'stride', 'points', 'buckets', 'axis')
 
   def __init__(self, max_points: int = MAX_POINTS):
     self.max_points = max(2, max_points)
     self.stride = 1
     self.points = 0
-    # [last step, last time, sum of the finite values, how many are finite, min, max, how many values]
+    # [last step, last time, sum of the finite values, how many are finite, min, max, how many values, last x]
     self.buckets: list[list[Any]] = []
+    # the name of the series that is its horizontal axis, if it has one: x is its value at each bucket's last point
+    self.axis: str | None = None
 
-  def add(self, step: int, value: float, time: float) -> None:
+  def add(self, step: int, value: float, time: float, x: float | None = None) -> None:
     self.points += 1
     finite = math.isfinite(value)
     bucket = self.buckets[-1] if self.buckets else None
     if bucket is None or bucket[6] >= self.stride:
-      self.buckets.append([step, time, value if finite else 0.0, int(finite), value if finite else None, value if finite else None, 1])
+      self.buckets.append([step, time, value if finite else 0.0, int(finite), value if finite else None, value if finite else None, 1, x])
       if len(self.buckets) > 2 * self.max_points:
         self._halve()
       return
-    bucket[0], bucket[1] = step, time
+    bucket[0], bucket[1], bucket[7] = step, time, x
     bucket[6] += 1
     if finite:
       bucket[2] += value
@@ -153,7 +173,7 @@ class Downsampled:
       a, b = self.buckets[i], self.buckets[i + 1]
       lows = [v for v in (a[4], b[4]) if v is not None]
       highs = [v for v in (a[5], b[5]) if v is not None]
-      merged.append([b[0], b[1], a[2] + b[2], a[3] + b[3], min(lows) if lows else None, max(highs) if highs else None, a[6] + b[6]])
+      merged.append([b[0], b[1], a[2] + b[2], a[3] + b[3], min(lows) if lows else None, max(highs) if highs else None, a[6] + b[6], b[7]])
     if len(self.buckets) % 2:
       merged.append(self.buckets[-1])
     self.buckets = merged
@@ -170,6 +190,10 @@ class Downsampled:
     if self.stride > 1:
       series['min'] = [_round(b[4]) if b[4] is not None else None for b in self.buckets]
       series['max'] = [_round(b[5]) if b[5] is not None else None for b in self.buckets]
+    if self.axis is not None:
+      # null before the axis has a value, or before it was declared
+      series['axis'] = self.axis
+      series['x'] = [_round_x(b[7]) if b[7] is not None else None for b in self.buckets]
     return series
 
 
@@ -282,6 +306,7 @@ def _parse_summary(data: dict[str, Any]) -> dict[str, Any]:
       'time': s['time'] if _is_list(s.get('time'), length) else [0] * length,
       'value': _numbers(s['value']),
       **({'min': _numbers(s['min']), 'max': _numbers(s['max'])} if _is_list(s.get('min'), length) and _is_list(s.get('max'), length) else {}),
+      **({'axis': s['axis'], 'x': _numbers(s['x'])} if isinstance(s.get('axis'), str) and _is_list(s.get('x'), length) else {}),
     }
   return {'started_at': data['started_at'] if _is_finite(data.get('started_at')) else 0, 'series': series}
 
@@ -300,6 +325,17 @@ def series_keys(output_dir: str | Path) -> list[str]:
   return list(keys)
 
 
+def _saved_axes(path: Path) -> dict[str, str]:
+  """The axes declared in a series.json, to resume its run"""
+  try:
+    axes = json.loads(path.read_text(encoding='utf-8')).get('axes')
+  except (OSError, ValueError, AttributeError):
+    return {}
+  if not isinstance(axes, dict):
+    return {}
+  return {k: v for k, v in axes.items() if isinstance(k, str) and isinstance(v, str) and k and v and not v.startswith('_') and v not in NOT_AXES}
+
+
 class SeriesWriter:
   """
   Appends to a run's series.jsonl, and keeps its series.json up to date: `append()` buffers, `flush()` writes.
@@ -308,10 +344,11 @@ class SeriesWriter:
   writes (slow on some network file systems): `append()` doesn't wait for the files.
   """
   def __init__(self, output_dir: str | Path, resume: bool = False, max_points: int = MAX_POINTS,
-               name: str = '', history: bool = True):
+               name: str = '', history: bool = True, axes: Mapping[str, str] | None = None):
     """
     - name: the files are <name>.series.jsonl and <name>.series.json, e.g. system.series.json (qaboard/system_metrics.py)
     - history: whether to write the .jsonl with every point, or only the .json, whose size is bounded
+    - axes: the horizontal axis of series, see set_axis. With `resume`, those of the files are kept, under these.
     """
     self.output_dir = Path(output_dir)
     self.max_points = max_points
@@ -329,6 +366,12 @@ class SeriesWriter:
     self._pending: list[str] = []          # lines of the .jsonl appended since the last flush
     # held while the files are written: flushes don't interleave, and what one writes is never older than the last's
     self._write_lock = threading.Lock()
+    self.axes: dict[str, str] = {}
+    if resume:
+      for pattern, key in _saved_axes(self.output_dir / self.summary_name).items():
+        self.set_axis(pattern, key)
+    for pattern, key in (axes or {}).items():
+      self.set_axis(pattern, key)
     if resume:
       for step, time, values in read_history(self.output_dir / self.history_name):
         self._add(step, time, values)
@@ -339,6 +382,35 @@ class SeriesWriter:
         except OSError:
           pass
 
+  def set_axis(self, pattern: str, key: str) -> None:
+    """
+    Plots the series named `pattern` ("val/loss", or "val/*", "*") by the series `key` ("epoch") instead of by step.
+    From then on, their points keep the value of `key` logged with them, else the last one logged before.
+    A series' own name wins over patterns, "*" comes last; a series is never its own axis.
+    """
+    if not isinstance(pattern, str) or not isinstance(key, str) or not pattern or not key:
+      raise TypeError(f"the axis of series is the name of a series, e.g. {{'val/*': 'epoch'}}: got {{{pattern!r}: {key!r}}}")
+    if key.startswith('_') or key in NOT_AXES:
+      raise ValueError(f"{key!r} can't be an axis: series are plotted by step or time by default; an axis is a series the run logs, e.g. 'epoch'")
+    self.axes[pattern] = key
+    for name, series in self.series.items():
+      axis = self.axis_of(name)
+      if axis != series.axis:
+        # the values of another axis, or none: earlier points have no value of this one
+        series.axis = axis
+        for bucket in series.buckets:
+          bucket[7] = None
+    self._dirty = True
+
+  def axis_of(self, key: str) -> str | None:
+    """The series that is the axis of `key`, None for its steps"""
+    axis = self.axes.get(key)
+    if axis is None:
+      axis = next((how for pattern, how in self.axes.items() if pattern != '*' and fnmatchcase(key, pattern)), None)
+    if axis is None:
+      axis = self.axes.get('*')
+    return axis if axis != key else None
+
   def _add(self, step: int, time: float, values: Mapping[str, float]) -> None:
     if self.started_at is None:
       self.started_at = time
@@ -348,7 +420,14 @@ class SeriesWriter:
       series = self.series.get(key)
       if series is None:
         series = self.series[key] = Downsampled(self.max_points)
-      series.add(step, value, time)
+        series.axis = self.axis_of(key) if self.axes else None
+      x = None
+      if series.axis is not None:
+        # logged with it, else the last value before, like wandb's step_sync
+        x = values.get(series.axis)
+        if x is None or not math.isfinite(x):
+          x = self.last.get(series.axis)
+      series.add(step, value, time, x)
       if math.isfinite(value):
         self.last[key] = value
         stats = self.stats.get(key)
@@ -390,6 +469,7 @@ class SeriesWriter:
       'version': VERSION,
       'started_at': round(started_at, 3),
       'updated_at': round(time_module.time(), 3),
+      **({'axes': dict(self.axes)} if self.axes else {}),
       'series': {key: series.to_dict(started_at) for key, series in self.series.items()},
     }
 

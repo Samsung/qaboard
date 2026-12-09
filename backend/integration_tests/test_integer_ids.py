@@ -123,6 +123,8 @@ EXTRA = (
   '/api/v1/activity/overview?window=7d', '/api/v1/activity/runs?window=7d',
   '/api/v1/storage/items?group=commit', '/api/v1/storage/items?group=branch',
   '/api/v1/admin/audit?format=jsonl', '/api/v1/admin/audit?limit=500',
+  f'/api/v1/runs?project={PROJECT}&origin=webapp,local,ci&since_days=90',
+  f'/api/v1/experiments?project={PROJECT}&origin=webapp,local,ci&since_days=90',
 )
 
 

@@ -28,6 +28,9 @@ export const route_paths = {
   // collections and the pages below: their public id, or integer id (links from before public ids)
   collection: "/:project_id+/collections/:collection_id(\\d+|[a-z2-7]{16})",
   collections: "/:project_id+/collections",
+  // a project's runs across commits, by experiment: /<project>/runs/<experiment with slashes> (src/runs/). After the
+  // other pages: experiments can't have levels named like them (commit, commits, history, milestone...)
+  runs: "/:project_id+/runs/:name*",
   project: "/:project_id+",
 };
 

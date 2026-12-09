@@ -3,11 +3,11 @@
 import { useState } from "react";
 import { HTMLSelect, Slider, Switch } from "@blueprintjs/core";
 
-import { parse_series } from "./series";
+import { axis_title, default_options, parse_series } from "./series";
 
 // Running runs write their series every few seconds
 export const REFRESH_INTERVAL = 10 * 1000;
-export const default_options = { smoothing: 0, log: false, x: 'step' };
+export { default_options } from "./series";
 
 // { model } or { error }, for files that may not be series
 export const parse_file = text => {
@@ -35,7 +35,34 @@ export const useSeriesOptions = (chosen, onControlsChange) => {
   return [options, setOptions, preview];
 };
 
-export const SeriesOptions = ({ options, setOptions, preview }) => <>
+// The choices of horizontal axis. axes: { declared, others } (axis_choices): by default, each series by its own axis
+const axis_options = (axes, chosen) => {
+  const { declared = [], others = [] } = axes ?? {};
+  const by_default = declared.length === 0 ? 'By step' : declared.length === 1 ? `By ${declared[0]}` : "By each series' axis";
+  const values = [
+    ...(declared.length > 0 ? ['step'] : []),
+    'time',
+    ...(declared.length > 1 ? declared : []),
+    ...others,
+  ];
+  // e.g. from a link, a series these runs didn't log
+  if (chosen && !values.includes(chosen) && !declared.includes(chosen)) values.push(chosen);
+  return [
+    { value: '', label: by_default },
+    ...values.map(value => ({ value, label: value === 'step' ? 'By step' : value === 'time' ? 'By time' : `By ${value}` })),
+  ];
+};
+
+// The value shown for the axis chosen: the default's when it is the only declared axis, or the steps without any
+const shown_axis = (axes, chosen) => {
+  const declared = axes?.declared ?? [];
+  if (!chosen) return '';
+  if (declared.length === 1 && chosen === declared[0]) return '';
+  if (declared.length === 0 && chosen === 'step') return '';
+  return chosen;
+};
+
+export const SeriesOptions = ({ options, setOptions, preview, axes }) => <>
   <span style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 12 }}>
     Smoothing
     <span style={{ width: 110, display: 'inline-block', marginRight: 10 }}>
@@ -52,21 +79,21 @@ export const SeriesOptions = ({ options, setOptions, preview }) => <>
   <HTMLSelect
     minimal
     aria-label="Horizontal axis"
-    value={options.x}
-    onChange={e => setOptions({ x: e.target.value })}
-    options={[{ value: 'step', label: 'By step' }, { value: 'time', label: 'By time' }]}
+    value={shown_axis(axes, options.x)}
+    onChange={e => setOptions({ x: e.target.value || undefined })}
+    options={axis_options(axes, options.x)}
   />
 </>;
 
-// A plot of one series: small, with its name as title
-export const plot_layout = (name, options, { width, height, hovermode = 'x unified' }) => ({
+// A plot of one series: small, with its name as title. axis: its horizontal axis, "step" by default (plot_axis)
+export const plot_layout = (name, options, { width, height, hovermode = 'x unified', axis = 'step' }) => ({
   width,
   height,
   margin: { l: 50, r: 10, t: 30, b: 35 },
   title: { text: name, font: { size: 13 }, x: 0.02, xanchor: 'left' },
   showlegend: false,
   hovermode,
-  xaxis: { automargin: true, title: options.x === 'time' ? { text: 'seconds', font: { size: 11 } } : undefined },
+  xaxis: { automargin: true, title: axis_title(axis) ? { text: axis_title(axis), font: { size: 11 } } : undefined },
   yaxis: { automargin: true, type: options.log ? 'log' : 'linear' },
 });
 

@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { format_duration, is_series, parse_series, smooth, sorted_keys } from '../series/series';
+import { axis_choices, format_duration, is_series, parse_series, plot_axis, smooth, sorted_keys, x_values } from '../series/series';
 import { with_run_files } from '../runView';
 
 const FIXTURES = path.join(import.meta.dirname, '../../../../tests/fixtures/series');
@@ -29,6 +29,14 @@ describe('parse_series', () => {
     const text = read('training.downsampled.expected.json');
     expect(parse_series(text)).toEqual(expected('training.downsampled.expected.json'));
     expect(parse_series({ ...JSON.parse(text), updated_at: 1731500010 })).toEqual({ ...expected('training.downsampled.expected.json'), updated_at: 1731500010 });
+  });
+
+  it('reads the axes of series, like Python does', () => {
+    for (const name of ['epochs.expected.json', 'epochs.downsampled.expected.json'])
+      expect(parse_series(read(name))).toEqual(expected(name));
+    expect(parse_series(read('epochs.expected.json')).series['train/loss'].x).toEqual([null, null, null, 1, 1, 1, 1, 2, 2, 2, 2, 3]);
+    // an axis without its values is left out
+    expect(parse_series({ format: 'qaboard-series', series: { a: { step: [0, 1], value: [1, 2], axis: 'epoch', x: [1] } } }).series.a.axis).toBeUndefined();
   });
 
   it('stays small for long runs, and keeps the spikes', () => {
@@ -162,5 +170,36 @@ describe('with_run_files', () => {
     expect(with_run_files(by_path, manifest, from_code).map(view => view.name)).toEqual(['Benchmarks', 'Flame graph', 'Unit tests']);
     const by_type = [{ name: 'Timings', path: 'bench.txt', type: 'benchmarks/go' }, { name: 'CPU', path: 'perf.txt', type: 'flame' }];
     expect(with_run_files(by_type, manifest, from_code).map(view => view.name)).toEqual(['Tests: junit.xml', 'Tests: other.junit.xml', 'Timings', 'CPU']);
+  });
+});
+
+describe('axes', () => {
+  const model = { series: {
+    'val/loss': { step: [3, 7, 11], time: [1, 2, 3], value: [1.5, 1, 0.8], axis: 'epoch', x: [1, 2, 3] },
+    'train/loss': { step: [0, 3, 5, 7, 12], time: [0, 1, 1.5, 2, 3.5], value: [5, 4, 3, 2, 1] },
+    epoch: { step: [3, 7, 11], time: [1, 2, 3], value: [1, 2, 3] },
+  } };
+
+  it('plots a series by its own axis, else by step, unless people chose one', () => {
+    expect(plot_axis([model], 'val/loss')).toBe('epoch');
+    expect(plot_axis([null, model], 'val/loss')).toBe('epoch');
+    expect(plot_axis([model], 'train/loss')).toBe('step');
+    expect(plot_axis([model], 'val/loss', 'time')).toBe('time');
+  });
+
+  it('gives the values of the axis: kept with the series, else those of the axis at the same steps', () => {
+    expect(x_values(model, 'val/loss', 'epoch')).toEqual([1, 2, 3]);
+    expect(x_values(model, 'val/loss', 'step')).toEqual([3, 7, 11]);
+    expect(x_values(model, 'val/loss', 'time')).toEqual([1, 2, 3]);
+    // logged at that step, else the last before it, nothing before the first
+    expect(x_values(model, 'train/loss', 'epoch')).toEqual([null, 1, 1, 2, 3]);
+    // steps that went back, e.g. resumed from a checkpoint
+    expect(x_values({ series: { ...model.series, b: { step: [7, 3], value: [0, 0] } } }, 'b', 'epoch')).toEqual([2, 1]);
+    expect(x_values(model, 'train/loss', 'samples')).toBeNull();
+    expect(x_values(model, 'other', 'step')).toBeNull();
+  });
+
+  it('lists the axes declared first, then the other series', () => {
+    expect(axis_choices([model, null])).toEqual({ declared: ['epoch'], others: ['train/loss', 'val/loss'] });
   });
 });

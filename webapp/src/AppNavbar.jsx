@@ -217,8 +217,9 @@ const CommitsListNavbar = () => {
 
 const AppNavbar = () => {
   const { selected } = useComparison();
-  // the Access page, the project's other Admin pages and the Inputs pages have nothing to search or filter here
-  if (selected.route.is_access || selected.route.is_project_admin || selected.route.is_inputs) return <StyledNavbar aria-hidden="true"/>;
+  // the Access page, the project's other Admin pages and the Inputs pages have nothing to search or filter here. The
+  // Runs page has its own filters.
+  if (selected.route.is_access || selected.route.is_project_admin || selected.route.is_inputs || selected.route.is_runs) return <StyledNavbar aria-hidden="true"/>;
   return selected.route.is_commit ? <CommitsNavbars/> : <CommitsListNavbar/>;
 }
 

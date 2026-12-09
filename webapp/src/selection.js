@@ -45,13 +45,15 @@ export const route_info = (path, params = {}) => {
   // the Trends page, by its names old and new
   const is_history = ['trends', 'trends_branch', 'history', 'history_branch', 'dashboard', 'dashboard_branch'].includes(name);
   const is_access = name === 'access';
+  // a project's runs across commits (src/runs/)
+  const is_runs = name === 'runs';
   // the project's Admin pages besides Access: `section` says which (gate, storage, audit)
   const is_project_admin = name === 'project_admin';
   const section = is_project_admin ? params.section ?? null : null;
   // the Inputs page, the collections and a collection's page
   const is_inputs = ['inputs', 'collection', 'collections'].includes(name);
   const is_collection = name === 'collection' || name === 'collections';
-  return { is_committer, is_commits, is_commit, is_history, is_access, is_project_admin, section, is_inputs, is_collection, is_list: is_commits || is_committer };
+  return { is_committer, is_commits, is_commit, is_history, is_access, is_runs, is_project_admin, section, is_inputs, is_collection, is_list: is_commits || is_committer };
 };
 
 const decode = value => {

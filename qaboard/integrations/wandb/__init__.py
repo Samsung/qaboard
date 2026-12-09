@@ -196,7 +196,8 @@ class Run:
   """What wandb.init() returns. `run.qaboard` is the QA-Board run (`qaboard.start_run()`'s), started when needed"""
   def __init__(self, args: InitArgs, config: Config):
     self._args = args
-    self._bridge = Bridge(args, config=config.as_dict)
+    # `import wandb` gave this module: mirror() put it there, wandb isn't installed (`python -m qaboard.integrations.wandb`)
+    self._bridge = Bridge(args, config=config.as_dict, via_mirror=sys.modules.get('wandb') is sys.modules[__name__])
     self._id = str(args.id) if args.id else _random_id()
     self._dir: str | None = None
     self.config = config

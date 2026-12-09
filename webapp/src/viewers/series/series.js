@@ -4,8 +4,9 @@
 //   no series.json, and keep the same number of points, the same way.
 // Both give the same model, like in Python: both are tested on tests/fixtures/series/. Change one, change the other.
 //
-//   { started_at, updated_at?, series: { [key]: { points, step: [], time: [], value: [], min?: [], max?: [] } } }
-// `time` is in seconds since started_at; `value` is null where a point is NaN or infinite.
+//   { started_at, updated_at?, series: { [key]: { points, step: [], time: [], value: [], min?: [], max?: [], axis?, x?: [] } } }
+// `time` is in seconds since started_at; `value` is null where a point is NaN or infinite. A series plotted by another
+// (`axis`, e.g. "epoch": run.set_axis() or wandb's step_metric) has that series' value at each of its points in `x`.
 
 export const FORMAT = 'qaboard-series';
 export const MAX_POINTS = 500;
@@ -129,6 +130,7 @@ const parse_summary = data => {
       time: is_array(s.time, s.step.length) ? s.time : s.step.map(() => 0),
       value: s.value,
       ...(is_array(s.min, s.step.length) && is_array(s.max, s.step.length) ? { min: s.min, max: s.max } : {}),
+      ...(typeof s.axis === 'string' && is_array(s.x, s.step.length) ? { axis: s.axis, x: s.x } : {}),
     };
   }
   return {
@@ -183,3 +185,59 @@ export const format_duration = seconds => {
   if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${String(Math.round(seconds % 60)).padStart(2, '0')}s`;
   return `${Math.floor(seconds / 3600)}h ${String(Math.floor((seconds % 3600) / 60)).padStart(2, '0')}m`;
 };
+
+// The options of plots of series: smoothing (0 to 0.99), log scale, and `x`, the horizontal axis (SeriesOptions.jsx):
+// "step", "time", or a series, e.g. "epoch". Undefined: each series by its own axis, else by step.
+export const default_options = { smoothing: 0, log: false };
+
+// The horizontal axis of a plot of `key`: the one chosen, else the axis of the first run's series that has one, else
+// the steps. A plot has one axis, whatever each run declared.
+export const plot_axis = (models, key, chosen) => {
+  if (chosen) return chosen;
+  for (const model of models)
+    if (model?.series?.[key]?.axis) return model.series[key].axis;
+  return 'step';
+};
+
+// The value of `other` at each of `steps`: logged at that step, else the last before it (null before its first),
+// like the axes Python keeps. Exact, unless `other` is downsampled: then the mean of its points around.
+const at_steps = (steps, other) => {
+  const xs = [];
+  let j = -1;
+  let previous = -Infinity;
+  for (const step of steps) {
+    // steps that went back (a run resumed from a checkpoint): search again from the start
+    if (step < previous) j = -1;
+    previous = step;
+    while (j + 1 < other.step.length && other.step[j + 1] <= step) j += 1;
+    xs.push(j >= 0 ? other.value[j] : null);
+  }
+  return xs;
+};
+
+// The horizontal values of a run's series `key` by `axis` ("step", "time" or a series): those its run kept when that
+// series is its axis, else that series' values at the same steps. null when the run didn't log it.
+export const x_values = (model, key, axis) => {
+  const series = model?.series?.[key];
+  if (!series) return null;
+  if (axis === 'step') return series.step;
+  if (axis === 'time') return series.time;
+  if (series.axis === axis && series.x) return series.x;
+  const other = model.series[axis];
+  return other ? at_steps(series.step, other) : null;
+};
+
+// The axes people can choose besides step and time: those the series declare, then the other series
+export const axis_choices = models => {
+  const declared = new Set();
+  const keys = new Set();
+  for (const model of models)
+    for (const [key, series] of Object.entries(model?.series ?? {})) {
+      keys.add(key);
+      if (series.axis) declared.add(series.axis);
+    }
+  return { declared: [...declared].sort(), others: sorted_keys([...keys].filter(key => !declared.has(key))) };
+};
+
+// A plot's horizontal axis title: none for steps
+export const axis_title = axis => axis === 'time' ? 'seconds' : axis === 'step' ? undefined : axis;

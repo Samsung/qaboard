@@ -12,6 +12,8 @@ const CiCommitList = page(() => import("./CiCommitList"));
 const CiCommitResults = page(() => import("./CiCommitResults"));
 const Dashboard = page(() => import("./Dashboard"));
 const MilestonePage = page(() => import("./milestones/MilestonePage"));
+const RunsPage = page(() => import("./runs/RunsPage"));
+const ProjectHome = page(() => import("./runs/ProjectHome"));
 const InputsPage = page(() => import("./inputs/InputsPage"));
 const CollectionPage = page(() => import("./inputs/CollectionPage"));
 const CollectionsPage = page(() => import("./inputs/CollectionsPage"));
@@ -43,13 +45,15 @@ const pages = {
   trends: Dashboard,
   history_branch: Dashboard,
   history: Dashboard,
+  runs: RunsPage,
   milestone: MilestonePage,
   project_admin: ProjectAdminPage,
   access: AccessPage,
   inputs: InputsPage,
   collection: CollectionPage,
   collections: CollectionsPage,
-  project: CiCommitList,
+  // the commits, or the runs for projects that train (qaboard.yaml's project.home)
+  project: ProjectHome,
 };
 
 // Project pages, in matching order: the first match wins

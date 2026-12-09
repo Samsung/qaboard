@@ -23,7 +23,7 @@ In a project (a folder with a *qaboard.yaml*, see [Start a project](/docs/projec
 ```python title="train.py"
 import qaboard as qb
 
-with qb.start_run(input="train/coco-mini", configs=["resnet50", {"lr": 1e-3}], batch="lr-sweep") as run:
+with qb.start_run(input="train/coco-mini", configs=["resnet50", {"lr": 1e-3}], experiment="detector/lr-sweep") as run:
     for step, batch in enumerate(loader):
         loss = train_step(batch)
         run.log({"train/loss": loss, "lr": scheduler.lr}, step=step)   # a point of each series
@@ -34,8 +34,8 @@ with qb.start_run(input="train/coco-mini", configs=["resnet50", {"lr": 1e-3}], b
 
 Run it with `python train.py`. It prints where the run's files are and its address in the web app. Open it: in the
 **Visualizations** view, the run's card plots `train/loss` and `lr` as they are logged, with the reference run's
-curves dashed on the same axes. The **Summary** view plots all the runs of the batch together, one color per run
-([Logged series](/docs/user-guide/other-viewers#logged-series) in the user guide).
+curves dashed on the same axes. The project's **Runs** page lists your experiments as a tree, and plots the runs of
+each together, whatever their commit ([Runs across commits](/docs/user-guide/runs) in the user guide).
 Leaving the `with` block ends the run; an exception ends it as failed, with the error in its log.
 
 You need what `qa run` needs to share results: the `qaboard` package, a server (`QABOARD_URL`, or your site's package), and to be
@@ -53,7 +53,7 @@ If you come from an experiment tracker:
 | You know | In QA-Board | With `start_run()` |
 |---|---|---|
 | Project | The project | The one of the *qaboard.yaml* above the current folder, or `project="group/repo"` without one |
-| Experiment, group | A batch | `batch="lr-sweep"`. Outside the CI, your runs go to your own batch, shown as yours, like with `qa run` |
+| Experiment, group | An experiment, a batch | `experiment="detector/lr-sweep"` (or `batch=`, its other name). Slashes make levels. Outside the CI, your runs go to your own batch, shown as yours, in the same experiment as everyone's |
 | Run name | The input and the configurations | `input="train/coco-mini"`: what the run works on, a dataset or any name. Default: the script's name |
 | Config, hyperparameters | Configurations | `configs=["resnet50", {"lr": 1e-3}]`: names and mappings, like `qa --config`. `run.params` merges the mappings |
 | Code version | The commit | The git `HEAD`, or the CI's commit. A run whose tracked files differ from the commit is recorded as such (`data.dirty`) |
@@ -62,6 +62,21 @@ If you come from an experiment tracker:
 
 Two runs with other configurations are two runs, shown side by side in the batch. Starting the same run again is a
 new attempt of it: see [run again, or resume](#attempts).
+
+**There are no run ids to generate or keep track of.** Trackers that name runs with a random id can't tell that
+Tuesday's run and today's are the same training on two commits: QA-Board can, because the configuration names the
+run. To start several runs of one configuration, a few seeds or a repeated trial, put what differs in the
+configuration: `configs=[{"lr": 1e-3, "seed": seed}]`. The web app then groups them by `seed`, or draws their mean
+and range. To point someone to a run, copy its link in the web app; in code, `run.id` is its number on the server.
+
+### Name your experiments {/* #experiments */}
+Name experiments like folders, `<area>/<question>`: `backbone/lr-sweep`, `backbone/resnet-vs-convnext`,
+`quantization/int8-calibration`. The [Runs page](/docs/user-guide/runs) shows them as a tree: open `backbone` to see
+the runs of everything under it, and every level has an address to share. Keep what varies between the runs of an
+experiment in `configs`, the seed or the trial included, not in its name: the runs of an experiment then compare,
+and the page colors and groups them by those parameters. Your runs and your teammates' of the same experiment are
+one level, whoever ran them. There are no groups or tags to create: a level is a group, and a new name a new one. Levels can't be named like the web app's pages: `commit`, `commits`, `committer`,
+`trends`, `history`, `dashboard`, `milestone` or `runs`, nor end with `access`, `inputs` or `collections`.
 
 ## Log values, metrics, parameters and files {/* #logging */}
 
@@ -79,6 +94,11 @@ run.log({"val": {"loss": 0.42, "top1": 0.71}}, step=120)   # nested mappings: va
   `max`, `mean`, or `none` to keep a series out of the metrics. Names can be patterns:
   `{"val/*": "min", "system/*": "none"}`, and `"*"` sets the default.
 - `NaN` and infinities are kept in the series, where they show as gaps, and never become the metric.
+- **Plot by epoch** (or by samples seen, or any series you log) with `start_run(x={"val/*": "epoch"})`, or
+  `x="epoch"` for every series. Log the epoch as a series, with the values or before them:
+  `run.log({"val/loss": loss, "epoch": epoch})`. Each point keeps the epoch logged with it, else the last one logged
+  before, so the plots stay exact on long runs. `run.set_axis("val/*", "epoch")` does the same once the run started.
+  In the web app, **By epoch** is then the default, and you can still plot by step, by time, or by any other series.
 - `run.log()` never waits for the server: it writes to memory, and a background thread writes the files every 2
   seconds.
 
@@ -167,6 +187,32 @@ run.log_artifact(confusion_matrix_path)                                  # a fil
 The web app lists them in **Output Files** and opens them with the viewer their name picks: images, plots, text...
 To show a file on the run's card, list it in [`outputs.visualizations`](/docs/visualizations). What the process
 prints is saved in the run's *log.txt*, shown in **Logs**.
+
+**Save checkpoints in the run's folder**, under *checkpoints/* or with a model's extension (`.pt`, `.ckpt`,
+`.safetensors`, `.onnx`, `.h5`...): the [Runs page](/docs/user-guide/runs#files) lists them first in the run's
+**Files**, with a download button and the code that loads them. From a notebook, a run's files are in its
+`output_dir`:
+
+```python
+run = qb.runs("<the Runs page's address, with the run open>")[0]
+model.load_state_dict(torch.load(run.output_dir / "checkpoints/best.pt", map_location="cpu"))
+```
+
+**Log the whole configuration.** What defines the run goes in `configs`, your hyperparameters and the config file's
+name; the rest of what it ran with goes in `log_params()`: paths, the number of workers, resolved defaults
+(`run.log_params(vars(args))`). The run's **Configuration** tab shows both, and anyone can run it again with the same
+values. Only `configs` tells runs apart: a new number of workers is not a new run.
+
+### Links {/* #links */}
+```python
+run.log_link("Model card", f"https://models.example.com/detector/{run.id}")
+run.log_link("Dataset", "https://data.example.com/coco-mini", icon="database")
+```
+
+Links show in the run's **Links** tab on the Runs page, and as badges on its card. The same text again replaces the
+link. The run's commit adds its own: the links of the project's [Integrations menu](/docs/triggering-third-party-tools),
+filled for the run's commit (a template like `${commit.id}` works), and the commit's [artifacts](/docs/storage/artifacts).
+`qa run` projects give the same links as [`badges` in the run's parameters](/docs/computing-quantitative-metrics#metrics-shown-as-a-run-time-configuration).
 
 ## Where the files go, with and without a server {/* #files */}
 | | Files | Web app |
@@ -271,8 +317,8 @@ run.finish()          # or run.fail("the loss diverged")
 |---|---|---|
 | `input` | The script's name | What the run works on: a path relative to the inputs' database, or any name. |
 | `configs` | `[]` | The configurations: names and mappings. |
-| `batch` | `"default"` | The batch. Outside the CI, runs go to your own batch of that name. |
-| `label` | | The batch too, under the name `qa --label` gives it: give either. With both, `label` is the batch in the web app, and `batch` names the group of tests on the run's card, like `qa --label nightly batch unit-tests`. |
+| `experiment` | `"default"` | What the run belongs to, e.g. `"backbone/lr-sweep"`: slashes make levels of the [Runs page](/docs/user-guide/runs). Outside the CI, runs go to your own batch of that name. `batch=` is the same argument. |
+| `batch`, `label` | | The same as `experiment`, by the names `qa batch` and `qa --label` give it: give one. With `batch` and `label` (or `experiment`), `batch` names the group of tests on the run's card, like `qa --label nightly batch unit-tests`. |
 | `project` | The *qaboard.yaml*'s | Required without a *qaboard.yaml*, except in a CI job: its repository. |
 | `commit` | The git `HEAD`, or the CI's | A full commit id, or a branch, tag or short id of the folder's repository. |
 | `share` | In the CI, or with a server | `False` keeps the run local. `QA_OFFLINE=1` does it for a whole process. |
@@ -287,10 +333,11 @@ run.finish()          # or run.fail("the loss diverged")
 </details>
 
 ## What it doesn't do yet {/* #limits */}
-- **Compare runs across batches or commits on one plot.** The **Summary** view plots the runs of one batch
-  together, up to 40, and each with its reference run.
+- **More than 40 runs on one plot.** The [Runs page](/docs/user-guide/runs) plots the first 40 runs of an
+  experiment, or those you tick, whatever their commit; group them by a parameter to see the mean and range of each
+  value.
 - **Alerts, a model registry, segmentation masks.** Link to your registry with
-  [badges](/docs/deep-learning#workflows); save masks as images of their own. What runs use of their machine is measured for you
+  [`run.log_link()`](#links); save masks as images of their own. What runs use of their machine is measured for you
   ([memory, CPU and GPUs](/docs/system-metrics)).
 - **Sweeps.** Loop over configurations in your script, or use [automated tuning](/docs/auto-optimization) with
   `qa run`.

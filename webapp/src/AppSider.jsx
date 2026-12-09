@@ -33,6 +33,7 @@ import { useHelpSheet, is_typing } from "./components/HelpSheet"
 import { PaletteButton } from "./palette/CommandPalette"
 import { LogsMenuItem, logs_hint_class } from "./AppSiderLogsItem"
 import { project_admin_pages } from "./projectAdmin/ProjectAdminTabs"
+import { has_runs_page, project_home, runs_path } from "./runs/state"
 
 import { useCommitsList, useComparison, useProjects, useSiteConfig, useUser } from "./hooks"
 import { path_segments } from "./explore/tree"
@@ -791,11 +792,18 @@ const ProjectSideCommitList = ({ project, project_data = {}, commit = {}, ref_co
   const branch = selected.branch ?? reference_branch;
   const commits_url = branch ? `/${path_segment(project)}/commits/${path_segment(branch)}` : `/${path_segment(project)}/commits`;
   const history_url = branch ? `/${path_segment(project)}/trends/${path_segment(branch)}` : `/${path_segment(project)}/trends`;
+  // Runs across commits: for projects with runs started from code, first for those that train (project.home: runs)
+  const is_runs = selected.route.is_runs;
+  const runs_first = project_home(project_data) === 'runs';
+  const runs_item = (is_runs || has_runs_page(project_data)) && <SiderItem name="Runs" hint="Your experiments: every run of the project whatever its commit, their curves on the same plots, the best, each run opened in place. (Runs across commits)">
+    <NavRouterLink to={runs_path(project)} active={is_runs} icon="lab-test" text="Runs"/>
+  </SiderItem>;
   return <>
     <NavList>
+      {runs_first && runs_item}
       {/* The branch's commits: highlighted on their page, a link elsewhere */}
       <SiderItem name={branch ? `Commits on ${branch}` : tag && !is_branch && !(is_project_home || is_history) ? `Commits by ${tag}` : 'All commits'}>
-        {(is_project_home || is_history || is_admin)
+        {(is_project_home || is_history || is_admin || is_runs)
           ? <NavRouterLink to={commits_url} text={(is_branch || project_data.is_loaded) ? branch ?? 'All commits' : <span className={Classes.SKELETON}>branch</span>} title={branch ? `Commits on ${branch}` : 'Commits on all branches'} icon='git-branch'/>
           : <NavLink icon={is_branch ? "git-branch" : 'user'} active text={tag ?? 'All commits'} title={is_branch ? `Commits on ${tag}` : tag && `Commits by ${tag}`}/>
         }
@@ -804,6 +812,7 @@ const ProjectSideCommitList = ({ project, project_data = {}, commit = {}, ref_co
       <SiderItem name="Trends" hint="Tests, benchmarks and metrics of the branch, commit after commit.">
         <NavRouterLink to={history_url} active={is_history} icon="timeline-line-chart" text="Trends"/>
       </SiderItem>
+      {!runs_first && runs_item}
       <SiderData project={project}/>
     </NavList>
     <SectionDivider />
@@ -1038,7 +1047,7 @@ const AppSider = () => {
 
       {/* Navigation Section: views of the results on commit pages, else (commit lists, history, admin) the project's pages */}
       <SiderSection>
-        {(route.is_list || route.is_history || route.is_access || route.is_project_admin || route.is_inputs) && (
+        {(route.is_list || route.is_history || route.is_access || route.is_project_admin || route.is_inputs || route.is_runs) && (
           <SiderMenu>
             <ProjectSideCommitList
               commit={latest_commit}

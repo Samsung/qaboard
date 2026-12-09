@@ -32,6 +32,7 @@ from ..tokens import end_batch_token
 from ..attempts import record_attempt
 from ..input_catalog import record_run_in_savepoint, metadata_changed as input_metadata_changed_in
 from ..access import invalid_project
+from ..runs_list import mark_runs_from_code
 from ..audit import audit, capped, diff
 from .auth import login_required, ingest_access, require_project_access, hidden_refusal
 from ..public_ids import ref_filter, ref_of, is_public_id
@@ -1154,6 +1155,13 @@ def save_output(data):
   if input_metadata_changed or input_file_back:
     # the Inputs page's cached facets (input_catalog.facets_version), those of every project: they share inputs
     input_metadata_changed_in(ci_commit.project_id)
+  # Runs started from code (qaboard.start_run()): their batch says so, and their project gets the Runs page
+  if isinstance(data.get('data'), dict) and data['data'].get('sdk'):
+    try:
+      mark_runs_from_code(db_session, batch.id, ci_commit.project_id)
+    except Exception as e:
+      db_session.rollback()
+      logger.warning("Could not mark the batch %s as having runs from code: %s", batch.id, e)
   if not output.is_pending:
     # maybe the batch's last run: users may want to know
     on_run_ended(db_session, output.data.get('root_command_id'))

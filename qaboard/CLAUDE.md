@@ -28,6 +28,9 @@ are theirs), `local_changes.py`, `system_metrics.py` (+ `.series`). The web app 
   `active_run.py`. `plan_run()` says which run it would start (`qa --dryrun upload`). Without a qaboard.yaml it says
   once what it chose (`active_run.defaults_chosen`).
 - Series it logs: `series.py`; media per step: `media.py` (*media.jsonl* and *media/*).
+- `qaboard.runs(project=, experiment=, since=...)` and `qaboard.runs(<Runs page URL>)` read runs across commits
+  (`results.py` `_project_runs`, `_runs_page`: the web app's `src/runs/state.js` writes the same URL keys).
+  `experiment=` is the batch, slashes nest it; `run.log_link()` adds badges (`data.params.badges`).
 - Design and what's left out: `docs/rfcs/python-sdk-runs.md`, next steps `docs/rfcs/python-sdk-runs-follow-ups.md`;
   user docs: `website/docs/logging-from-code.mdx`.
 

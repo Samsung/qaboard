@@ -525,6 +525,38 @@ with qb.start_run(input="train/coco-mini") as run:
     self.assertEqual(len([r for r in server.requests if r[0] == 'PATCH']), 1)  # asked once
     self.assertEqual(server.outputs()[-1]['metrics']['loss'], 1 / 3)
 
+  def test_experiments_are_named_with_slashes(self):
+    server = self.server()
+    result = self.python(server=server, code=(
+      "import qaboard as qb\n"
+      "with qb.start_run(input='train/coco-mini', configs=['resnet50', {'lr': 0.001}], experiment='backbone/lr-sweep') as run:\n"
+      "  assert (run.experiment, run.batch) == ('backbone/lr-sweep', '@alice| backbone/lr-sweep'), (run.experiment, run.batch)\n"
+      "  assert run.run.experiment == 'backbone/lr-sweep'\n"
+      "  run.log({'loss': 1.0})\n"
+    ))
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertEqual(server.outputs()[-1]['batch_label'], '@alice| backbone/lr-sweep')
+    self.assertTrue(self.shared_dir('@alice| backbone/lr-sweep').is_dir())
+    # label= is the same argument, by the name `qa --label` gives it; batch= too, else it names the group of tests
+    result = self.python(QA_OFFLINE='1', code=(
+      "import qaboard as qb\n"
+      "for kwargs in ({'experiment': 'a', 'label': 'b'}, {'experiment': 3}):\n"
+      "  try:\n"
+      "    qb.start_run(capture_output=False, **kwargs)\n"
+      "  except TypeError as e:\n"
+      "    print(e)\n"
+      "  else:\n"
+      "    raise AssertionError(kwargs)\n"
+      "with qb.start_run(experiment='x', batch='x', capture_output=False) as run:\n"
+      "  assert run.experiment == 'x'\n"
+      "with qb.start_run(experiment='x/y', batch='unit', capture_output=False) as run:\n"
+      "  assert run.experiment == 'x/y', run.experiment\n"
+      "with qb.start_run(capture_output=False) as run:\n"
+      "  assert run.experiment == 'default'\n"
+    ))
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertIn('they are the same argument', result.stdout)
+
   def test_the_ci_uses_its_commit_and_the_batch_as_named(self):
     server = self.server()
     result = self.python(server=server, CI='true', CI_COMMIT_SHA='a' * 40, CI_COMMIT_REF_NAME='feature/quantize')
@@ -876,6 +908,13 @@ run.log_params({"model": {"width": 2}, "lr": 0.2})
 run.log_metrics({"long": "x" * 600})
 assert dict(run.metrics) == {"loss": 0.2, "ok": 2.0, "mAP": 0.41, "verdict": "good", "long": "x" * 500}, run.metrics
 assert run.params == {"lr": 0.2, "model": {"depth": 50, "width": 2}}, run.params
+# links: the same text replaces the link, they show as the run's badges
+run.log_link("Model card", "https://hub/v1")
+run.log_link("Dataset", "https://data/coco", icon="database")
+run.log_link("Model card", "https://hub/v2")
+assert run.params["badges"] == [{"text": "Dataset", "href": "https://data/coco", "icon": "database"}, {"text": "Model card", "href": "https://hub/v2"}], run.params
+raises(TypeError, run.log_link, "Model card", None)
+run.log_params({"badges": []})
 # saving the same name again replaces the file: it is the run's own
 run.log_artifact("checkpoints/last.pt", b"1")
 assert run.log_artifact("checkpoints/last.pt", b"22").read_bytes() == b"22"
@@ -885,7 +924,7 @@ assert run.log_artifact(run.output_dir.parent / "report.html") == run.output_dir
 # the same Run as qaboard.runs(url) gives
 picture = run.run
 assert type(picture) is Run and picture.state == 'running' and picture.input == 'eval' and picture.metrics == run.metrics
-assert picture.params == run.params and picture.data['params'] == {"model": {"depth": 50, "width": 2}, "lr": 0.2}
+assert picture.params == run.params and picture.data["params"] == {"model": {"depth": 50, "width": 2}, "lr": 0.2, "badges": []}
 run.finish()
 assert run.run.state == 'finished' and run.run.metrics['is_failed'] is False
 assert [p.value for p in run.run.series("loss")][:3] == [1.0, 0.5, 0.25]
@@ -906,6 +945,33 @@ for value in (3.0, 1.0, 2.0):
   run.log({"val/loss": value, "val/top1": value, "system/gpu": value, "train/loss": value})
 assert dict(run.metrics) == {"val/loss": 1.0, "val/top1": 3.0, "train/loss": 2.0}, run.metrics
 run.finish()
+""")
+    self.assertEqual(result.returncode, 0, result.stderr)
+
+  def test_series_by_another_series(self):
+    result = self.python(QA_OFFLINE='1', code="""
+import json
+import qaboard as qb
+def raises(error, f, *args, **kwargs):
+  try:
+    f(*args, **kwargs)
+  except error:
+    return
+  raise AssertionError(f"{f} didn't raise {error}")
+raises(ValueError, qb.start_run, x="step")
+raises(TypeError, qb.start_run, x={"val/*": 1})
+run = qb.start_run(x={"val/*": "epoch"})
+for epoch in (1, 2):
+  run.log({"train/loss": 1 / epoch, "samples": 64 * epoch})
+  run.log({"val/loss": 2 / epoch, "epoch": epoch})
+run.set_axis("train/*", "samples")
+run.log({"train/loss": 0.1, "samples": 192})
+raises(ValueError, run.set_axis, "train/*", "_step")
+run.finish()
+series = json.loads((run.output_dir / "series.json").read_text())["series"]
+assert (series["val/loss"]["axis"], series["val/loss"]["x"]) == ("epoch", [1, 2]), series["val/loss"]
+assert (series["train/loss"]["axis"], series["train/loss"]["x"]) == ("samples", [None, None, 192]), series["train/loss"]
+assert "axis" not in series["epoch"]
 """)
     self.assertEqual(result.returncode, 0, result.stderr)
 

@@ -106,6 +106,11 @@ lazily, and their CSS doesn't leak. Don't import the app from them.
 - **Agents** of a project (`qa agent run`) and the CI workflow that runs batches when none runs: `access/Agents.jsx`, on
   the Access page; the tuning form's **Run on** reads them with `agents.js`.
 - **File types** the viewers recognize: `viewers/fileTypes.js`.
+- **Runs** (`src/runs/`, `/<project>/runs/<experiment>`): a project's runs across commits, by experiment (batch labels
+  without `@user| `, nested by slashes: `tree.js`). The URL is the state (`state.js`; `qaboard/results.py` `_runs_page`
+  reads the same keys), runs are named by their public id there (`api.js`). The plots share `viewers/series/plots.jsx`
+  and `comparison.js` with the Summary's comparison; the run panel's files, configuration and links: `files.js`,
+  `RunDetails.jsx`. Server: `backend/backend/api/runs.py`, `runs_list.py`. Plan: `docs/rfcs/python-sdk-runs-follow-ups.md`.
 
 ## Release notes ("What's new")
 - Code: `src/releaseNotes/` (popup, panel, links). Vite reads `website/release-notes/*.md` when it builds, serves or

@@ -65,6 +65,9 @@ details: a new action needs no frontend change. Docs: `website/docs/backend-admi
   (`backend/input_previews.py`, `PUT /inputs/<id>/preview`), kept per project in the thumbnails' folder, encoded again
   here. Client: `qaboard/input_previews.py`.
 - **Heartbeats**: runs report at least every 2 minutes and are failed when silent (`backend/heartbeats.py`).
+- **Runs across commits** (the web app's Runs page, `qaboard.runs(project=, experiment=)`): `api/runs.py`
+  (`/api/v1/runs`, `/api/v1/experiments`) on `runs_list.py`, which also marks batches and projects with runs from code
+  (`mark_runs_from_code`, called when such runs arrive).
 - **Local changes**: the server caps `runs.local_changes` and keeps only known fields (`backend/local_changes.py`).
 - **Reference branch**: `backend/reference_branch.py`, kept in sync with the web app and `qa` (root `CLAUDE.md`).
 - Refusal codes are `qaboard/conventions.py` `Reason`, shared with `qa`. `tests/test_active_run.py` (repo root) fakes

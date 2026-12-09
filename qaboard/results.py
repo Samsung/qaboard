@@ -18,8 +18,10 @@ evals: `qaboard.start_run()`, qaboard/active_run.py) give the same `Run`. Its at
 This module doesn't need a qaboard.yaml: it only talks to the server, found in the URL. It reads the token to send
 like the rest of qa (qaboard/credentials.py).
 """
+import datetime
 import hashlib
 import math
+import re
 import shutil
 import sys
 from dataclasses import dataclass, field, fields
@@ -35,7 +37,7 @@ from .filters import filter_runs, run_params
 from .metrics import split_metrics, declared_metrics
 from .series import Point
 # how we talk to the server, shared with qaboard/upload.py, commit_artifacts.py, run_files.py...
-from .http_client import ResultsError, request_json  # noqa: F401 (ResultsError: imported from here)
+from .http_client import ResultsError, request_json, request as http_request  # noqa: F401 (ResultsError: imported from here)
 
 
 # Runs of `qa optimize`'s iterations: the web app doesn't show them with the batch's runs
@@ -125,6 +127,64 @@ def parse_url(url: str, server: str | None = None) -> _Selection:
     filter=_text(query, 'filter_ref'),
   )
   return _Selection(server=server, new=new, reference=reference, url=url)
+
+
+def _runs_page(url: str, server: str | None = None) -> dict[str, Any] | None:
+  """
+  What the web app's Runs page shows, from its address: `https://qaboard/<project>/runs/<experiment>?scope=mine&days=7`.
+  None for other pages. The keys are runs()'s arguments (webapp/src/runs/state.js writes them).
+  """
+  parts = urlsplit(url.strip())
+  if not parts.scheme or not parts.netloc:
+    return None
+  path = unquote(parts.path)
+  if server:
+    prefix = urlsplit(server.rstrip('/')).path
+    stripped = _strip_prefix(path, prefix) if prefix.strip('/') else path
+    if stripped is None:
+      return None
+    path = stripped
+  segments = [s for s in path.split('/') if s]
+  # like the web app's routes (webapp/src/route_paths.js): the project is everything before the last "runs"
+  index = next((i for i in reversed(range(len(segments))) if segments[i] == 'runs'), None)
+  if index is None or index == 0:
+    return None
+  # the web app's routes for commits, trends... come first: /ml/runs/commit/abc is a commit of the project "ml/runs"
+  if any(segment in FIRST_ROUTES for segment in segments[1:]) or _exact_route(segments):
+    return None
+  query = parse_qs(parts.query, keep_blank_values=True)
+  days = _text(query, 'days')
+  statuses = [s for s in (_text(query, 'status') or '').split(',') if s in STATUSES]
+  # the runs' public ids, or integer ids in links from before them
+  selected = [i.strip() for i in (_text(query, 'selected') or '').split(',') if RUN_REF.fullmatch(i.strip())]
+  # the run open in the page: its link gives that run
+  opened = _text(query, 'run')
+  return {
+    'server': (server or f"{parts.scheme}://{parts.netloc}").rstrip('/'),
+    'project': '/'.join(segments[:index]),
+    'experiment': '/'.join(segments[index + 1:]) or None,
+    # like the web app (webapp/src/runs/state.js): what it doesn't know is the default
+    'scope': 'mine' if _text(query, 'scope') == 'mine' else 'all',
+    'since': int(days) if days and days.isdigit() and int(days) > 0 else 30,
+    'status': statuses or None,
+    'filter': _text(query, 'q'),
+    'user': _text(query, 'user'),
+    'include_ci': _text(query, 'ci') == '1',
+    'selected': [opened] if opened and RUN_REF.fullmatch(opened) else selected,
+  }
+
+
+# The web app's project routes matched before the Runs page (webapp/src/route_paths.js)
+FIRST_ROUTES = ('committer', 'commits', 'commit', 'dashboard', 'trends', 'history', 'milestone')
+# a run in the Runs page's address: its public id, or its integer id
+RUN_REF = re.compile(r'[a-z2-7]{16}|\d+')
+
+
+def _exact_route(segments: list[str]) -> bool:
+  """The pages matched before the Runs page when they end the address (route_paths.js exact_route_names)"""
+  last, before = segments[-1], (segments[-2] if len(segments) > 1 else None)
+  return (last in ('access', 'inputs', 'collections') or (before == 'admin' and last in ('gate', 'storage', 'audit'))
+          or (before == 'collections' and RUN_REF.fullmatch(last) is not None))
 
 
 # Run's fields given as read-only mappings
@@ -227,6 +287,11 @@ class Run:
     )
     run._output_dir_url = output.get('output_dir_url') or None
     return run
+
+  @property
+  def experiment(self) -> str:
+    """The batch without the "@you| " of runs made outside the CI: what the web app's Runs page groups runs by"""
+    return re.sub(r'^@[^|]+\| ', '', self.batch or 'default')
 
   @property
   def state(self) -> str:
@@ -486,9 +551,104 @@ def _side_runs(server: str, side: _Side, *, token: str | None, include_deleted: 
   return Runs(runs, side=side, commit=commit.get('id'), server=server)
 
 
+# The Runs page's pages: GET /api/v1/runs answers at most that many runs at a time
+RUNS_PAGE = 500
+SCOPES = ('all', 'mine', 'others')
+STATUSES = ('running', 'pending', 'failed', 'finished')
+
+
+def _since_days(since: int | datetime.timedelta | datetime.datetime | datetime.date | None) -> int | None:
+  """Days, rounded up: the server's window"""
+  if since is None:
+    return None
+  if isinstance(since, bool) or not isinstance(since, (int, datetime.timedelta, datetime.date)):
+    raise TypeError(f"since={since!r}: days, a timedelta or a date")
+  if isinstance(since, int):
+    days: float = since
+  elif isinstance(since, datetime.timedelta):
+    days = since.total_seconds() / 86400
+  else:
+    start = since if isinstance(since, datetime.datetime) else datetime.datetime.combine(since, datetime.time())
+    now = datetime.datetime.now(start.tzinfo) if start.tzinfo else datetime.datetime.now()
+    days = (now - start).total_seconds() / 86400
+  if days <= 0:
+    raise ValueError(f"since={since!r} is not in the past")
+  return max(1, math.ceil(days))
+
+
+def _project_runs(project: str, *, experiment: str | None, since: Any, scope: str | None, user: str | None,
+                  status: str | Sequence[str] | None, include_ci: bool | None, filter: str | None,
+                  limit: int | None, server: str | None, token: str | None, include_deleted: bool,
+                  include_hidden: bool, dry_run: bool) -> Runs:
+  """A project's runs across commits, from GET /api/v1/runs: what the Runs page lists"""
+  if scope is not None and scope not in SCOPES:
+    raise ValueError(f"scope={scope!r}: expected one of {', '.join(map(repr, SCOPES))}")
+  statuses = [status] if isinstance(status, str) else list(status or [])
+  unknown = [s for s in statuses if s not in STATUSES]
+  if unknown:
+    raise ValueError(f"status={status!r}: expected some of {', '.join(map(repr, STATUSES))}")
+  if limit is not None and limit < 1:
+    raise ValueError(f"limit={limit!r}: at least 1")
+  server_url = (server or default_server()[0]).rstrip('/')
+  params: dict[str, Any] = {'project': project}
+  if experiment:
+    params['experiment'] = experiment.strip('/')
+  days = _since_days(since)
+  if days:
+    params['since_days'] = days
+  if scope:
+    params['scope'] = scope
+  if user:
+    params['user'] = user
+  if statuses:
+    params['status'] = ','.join(statuses)
+  if filter:
+    params['q'] = filter
+  # like the Runs page: the CI's runs are left out unless asked
+  if not include_ci:
+    params['origin'] = 'webapp,local'
+  rows: list[dict[str, Any]] = []
+  seen: set = set()
+  offset = 0
+  scanned = None
+  while limit is None or len(rows) < limit:
+    page_size = RUNS_PAGE if limit is None else min(RUNS_PAGE, limit - len(rows))
+    answer = http_request(server_url, 'runs', params={**params, 'limit': page_size, 'offset': offset}, token=token)
+    try:
+      page = answer.json()
+    except ValueError as e:
+      raise ResultsError(f"{server_url} answered runs with what isn't JSON: update it, or name a commit") from e
+    raw = getattr(answer, 'headers', None)
+    headers = {k: v for k, v in raw.items() if isinstance(v, str)} if isinstance(raw, Mapping) else {}
+    if not isinstance(page, list):
+      raise ResultsError(f"{server_url} doesn't list runs across commits: update it, or name a commit")
+    scanned = scanned or {k.lower(): v for k, v in headers.items()}.get('x-scanned')
+    new = [row for row in page if row.get('id') not in seen]
+    seen.update(row.get('id') for row in new)
+    rows.extend(new)
+    offset += len(page)
+    # the last page, or one that brings nothing new
+    if len(page) < page_size or not new:
+      break
+  if scanned:
+    print(f"WARNING: the filter {filter!r} only looked at the {scanned} latest runs: give experiment= or a shorter since= to search the others.", file=sys.stderr)
+  found = [Run.from_api(row, project=project, commit=(row.get('commit') or {}).get('id'),
+                        batch=(row.get('batch') or {}).get('label') or 'default', server=server_url) for row in rows]
+  if not include_deleted:
+    found = [r for r in found if not r.deleted]
+  if not include_hidden:
+    found = [r for r in found if r.type not in HIDDEN_RUN_TYPES]
+  for run in found:
+    run._token, run._dry_run = token, dry_run
+  return Runs(found, server=server_url)
+
+
 def runs(url: str | None = None, *, project: str | None = None, commit: str | None = None, branch: str | None = None,
          batch: str | None = None, filter: str | None = None, side: str = 'new', server: str | None = None,
-         token: str | None = None, include_deleted: bool = False, include_hidden: bool = False, dry_run: bool = False) -> Runs:
+         token: str | None = None, include_deleted: bool = False, include_hidden: bool = False, dry_run: bool = False,
+         experiment: str | None = None, since: int | datetime.timedelta | datetime.datetime | datetime.date | None = None,
+         scope: str | None = None, user: str | None = None, status: str | Sequence[str] | None = None,
+         include_ci: bool | None = None, limit: int | None = None) -> Runs:
   """
   The runs a web app page shows, as `Run` objects.
 
@@ -497,12 +657,51 @@ def runs(url: str | None = None, *, project: str | None = None, commit: str | No
   arguments override what the URL says: `commit=` or `branch=` replaces the URL's. `side='reference'` gives the runs of
   the reference bar (`?reference=&batch_ref=&filter_ref=`) instead of the compared ones (`side='new'`).
 
+  Runs across commits, like the web app's Runs page (whose address works too): give the project and `experiment=`, `since=`, `scope=`, `user=` or
+  `status=`, without a commit or a URL. `runs(project='group/repo', experiment='backbone/lr-sweep', since=7)`: the runs
+  of that experiment and of those under it, whoever ran them, on any commit, the running first, then the latest.
+  `since`: days, a timedelta or a date (default: 30 days). `scope`: "mine", "others" or "all". `status`: "running",
+  "pending", "failed", "finished", or several. `include_ci=True`: the CI's runs too, left out by default like on
+  the page. `filter` is the web app's filter: it looks at the 5000 latest runs of the selection, and warns when there were
+  more. `limit`: at most this many runs (default: all of them), before runs whose files were deleted are left out.
+
   `server`: the QA-Board server, when the URL doesn't say (its address, or when it is served under a path prefix).
   Without a URL, the server is the one `qa` uses (QABOARD_URL...). `token`: an API token, else the one `qa` is
   signed in with. Left out unless asked: runs whose files were deleted (`include_deleted`), and runs the web app
   doesn't list with the batch, like `qa optimize`'s iterations (`include_hidden`). With `dry_run=True`, `run.log_metrics()`
   prints what it would add instead of sending it: try scripts on it first (`run.log_metrics(..., dry_run=False)` sends anyway).
   """
+  page = _runs_page(url, server) if url else None
+  if page is not None:
+    # the Runs page's address: what it lists, unless arguments say otherwise
+    if side != 'new' or commit is not None or branch is not None or batch is not None:
+      raise ValueError(f"{url} is a Runs page: it lists runs across commits, without commit=, branch=, batch= or side=")
+    found = _project_runs(
+      project or page['project'],
+      experiment=experiment if experiment is not None else page['experiment'],
+      since=since if since is not None else page['since'],
+      scope=scope if scope is not None else page['scope'],
+      user=user if user is not None else page['user'],
+      status=status if status is not None else page['status'],
+      include_ci=include_ci if include_ci is not None else page['include_ci'],
+      filter=filter if filter is not None else page['filter'],
+      limit=limit, server=page['server'], token=token,
+      include_deleted=include_deleted, include_hidden=include_hidden, dry_run=dry_run)
+    if page['selected']:
+      # the run open in the page, else the runs selected in the table: the page plots those
+      found = Runs([r for r in found if r.public_id in page['selected'] or str(r.id) in page['selected']], server=found.server)
+    return found
+  across = {'experiment': experiment, 'since': since, 'scope': scope, 'user': user, 'status': status, 'include_ci': include_ci, 'limit': limit}
+  if any(value is not None for value in across.values()):
+    given = [name for name, value in (('url', url), ('commit', commit), ('branch', branch), ('batch', batch)) if value is not None]
+    if given or side != 'new':
+      raise ValueError(f"runs(experiment=, since=, scope=...) lists runs across commits: without {', '.join(given) or 'side'}. "
+                       "For the runs of one commit, use runs(project=, commit=, batch=), or a web app URL.")
+    if not project:
+      raise ValueError("Which project? runs(project='group/repo', experiment='backbone/lr-sweep')")
+    return _project_runs(project, experiment=experiment, since=since, scope=scope, user=user, status=status,
+                         include_ci=include_ci, filter=filter, limit=limit, server=server, token=token,
+                         include_deleted=include_deleted, include_hidden=include_hidden, dry_run=dry_run)
   if side not in SIDES:
     raise ValueError(f"side={side!r}: expected one of {', '.join(map(repr, SIDES))}. 'new' gives the runs compared, 'reference' those of the reference bar.")
   selected: _Side
