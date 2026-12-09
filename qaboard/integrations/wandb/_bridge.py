@@ -133,10 +133,14 @@ class InitArgs:
     if resume is None:
       resume = env_flag('WANDB_RESUME')
     self.resume = resume in (True, 'allow', 'must', 'auto', 'true', 'True')
-    mode = get('mode') or settings_mode or env_flag('WANDB_MODE')
+    code_mode = get('mode') or settings_mode
+    mode = code_mode or env_flag('WANDB_MODE')
     if str(os.environ.get('WANDB_DISABLED', '')).lower() in ('1', 'true', 'yes'):
-      mode = 'disabled'
+      code_mode, mode = None, 'disabled'
     self.mode: str | None = str(mode).lower() if mode else None
+    # the code chose the mode (`mode="disabled" if debug else "online"`), rather than the environment (WANDB_MODE,
+    # WANDB_DISABLED) or W&B's settings (`wandb offline`, `wandb disabled`): see Bridge.wandb_only
+    self.mode_from_code = bool(code_mode)
     self.reinit = get('reinit')
     self.include = get('config_include_keys')
     self.exclude = get('config_exclude_keys')
@@ -237,15 +241,25 @@ class Bridge:
   A W&B run seen by QA-Board. Never raises for what QA-Board can't do: says it once (UNSUPPORTED), and goes on.
   - `config`: gives the run's config now (wandb's, or the drop-in's)
   - `mirror`: wandb also gets the calls, and prints its own warnings (e.g. for steps that go back)
+  - `via_mirror`: the run comes through `mirror()` or `python -m qaboard.integrations.wandb`, also when they gave the
+    drop-in module because wandb isn't installed. Default: `mirror`
   """
-  def __init__(self, args: InitArgs, config: Callable[[], Mapping[str, Any]], mirror: bool = False):
+  def __init__(self, args: InitArgs, config: Callable[[], Mapping[str, Any]], mirror: bool = False, via_mirror: bool | None = None):
     self.args = args
     self._config = config
     self.mirror = mirror
     self.run: Any = None             # the ActiveRun, once started
     self.started = False
     self.finished = False
-    self.skipped = args.disabled     # no QA-Board run: disabled, or not rank 0
+    # W&B turned off or offline by the environment or its settings, where QA-Board mirrors it (`python -m
+    # qaboard.integrations.wandb`, `mirror()`): that's how teams stop sending runs to W&B, not a wish to log nothing.
+    # QA-Board still gets the run, shared as usual (QA_OFFLINE=1 keeps it here). A mode the code gives applies to both.
+    via_mirror = mirror if via_mirror is None else via_mirror
+    self.wandb_only = via_mirror and not args.mode_from_code and (args.disabled or args.offline)
+    if self.wandb_only and not quiet():
+      say_once('mirror:wandb-off', f"W&B is {args.mode} here: QA-Board still gets the runs (QA_OFFLINE=1 keeps them on this machine)")
+    self.skipped = args.disabled and not self.wandb_only     # no QA-Board run: disabled, or not rank 0
+    self.local = args.offline and not self.wandb_only
     self.step = 0
     self.summary: dict[str, Any] = {}  # what wandb's summary would show: the last values, and what was set
     self._pending: dict[str, Any] = {}
@@ -276,7 +290,7 @@ class Bridge:
         self.run = start_run(
           input_name(self.args.name), configs=[configs] if configs else None,
           batch=input_name(self.args.group) or input_name(self.args.project),
-          share=False if self.args.offline else None, resume=self.args.resume, summary=dict(self._summaries) or 'last',
+          share=False if self.local else None, resume=self.args.resume, summary=dict(self._summaries) or 'last',
         )
       except Exception as e:
         hint = " With W&B code, set QA_PROJECT=group/repo." if 'project' in str(e) else ''
