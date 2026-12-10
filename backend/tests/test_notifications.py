@@ -289,8 +289,13 @@ def test_webapp_requests(monkeypatch, dummy_app):
     # not for automated tuning yet
     assert tuning.notify_when_done({'notify': 'email'}, 'c1', None, None, 'jdoe', True) is None
     assert tuning.notify_when_done({'notify': 'email', 'batch_label': 'x'}, 'c1', None, None, 'jdoe', False) == {'error': "can't send emails"}
-    # on by default, e.g. for clients that don't know about emails
+    # on by default, e.g. for clients that don't know about emails, where the server sends emails
+    monkeypatch.setattr(tuning, 'email_enabled', lambda: True)
     assert tuning.notify_when_done({'batch_label': 'x'}, 'c1', None, None, 'jdoe', False) == {'error': "can't send emails"}
+    # elsewhere nobody asked: no warning (the web app asks only when the server sends emails)
+    monkeypatch.setattr(tuning, 'email_enabled', lambda: False)
+    assert tuning.notify_when_done({'batch_label': 'x'}, 'c1', None, None, 'jdoe', False) is None
+    assert tuning.notify_when_done({'notify': 'email', 'batch_label': 'x'}, 'c1', None, None, 'jdoe', False) == {'error': "can't send emails"}
 
 
 @pytest.fixture

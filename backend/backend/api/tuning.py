@@ -43,6 +43,7 @@ from ..runner_jobs import driver_without_storage
 from .. import tokens, agents, agent_dispatch, uploads, limits
 from ..audit import audit, capped, fingerprint, update_meta
 from ..notifications.batches import request_batch_notification, cancel_batch_notification
+from ..notifications.mail import email_enabled
 from .auth import login_required, reads_only, require_project_access, is_authorized_user, forbidden_project
 
 logger = logging.getLogger(__name__)
@@ -1592,6 +1593,9 @@ def notify_when_done(data, command_id, ci_commit, batch, user, do_optimize):
         return None
     if do_optimize:
         # not supported yet: its iterations are separate batches, between them no runs are pending
+        return None
+    # on by default where the server sends emails: elsewhere, nobody asked (the web app only asks when it can), no warning
+    if 'notify' not in data and not email_enabled():
         return None
     notification, error = request_batch_notification(
         db_session, command_id, ci_commit, batch, user,
