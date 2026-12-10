@@ -1,0 +1,5 @@
+description: Color correction
+params:
+  matrix: {type: Real, shape: [3, 3], min: -4, max: 4, default: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], description: Sensor RGB to sRGB}
+  saturation: {type: Real, min: 0, max: 2, default: 1.0, description: Saturation after the matrix}
+  lut: {type: String, default: srgb.cube, description: Output look-up table file}

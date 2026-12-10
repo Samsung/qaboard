@@ -114,8 +114,8 @@ describe('reading values', () => {
     expect(parse_value('[1, 2')).toEqual({ value: '[1, 2', error: expect.stringMatching(/brackets/) });
     expect(parse_value('"abc')).toEqual({ value: '"abc', error: expect.stringMatching(/quote/) });
     expect(parse_value('  ').error).toBeTruthy();
-    // the description of the parameter is not used yet
-    expect(parse_value('5', { type: 'int', min: 0, max: 3 })).toEqual({ value: 5, error: null });
+    // with the parameter's description (the project's params()), its range too: params.test.jsx
+    expect(parse_value('5', { type: 'Integer', min: 0, max: 3 })).toEqual({ value: 5, error: '5 is above the maximum, 3' });
   });
 
   it('shows values so that typing them back gives the same', () => {

@@ -110,6 +110,10 @@ def run(context):
   runs (`run.log_metrics()`, see the `qaboard-results` skill) don't belong in the project's code; metrics the project should
   always have do.
 
+- To help people tune from the web app, add an optional `params(context)` that returns the parameters of
+  `context.configs` (key, type, current value, range...): the form then suggests them and checks values. Check it with
+  `qa batch <batch> --params`. Format: https://samsung.github.io/qaboard/docs/tuning-from-the-webapp#describe-your-parameters
+
 Details and a complete example: `references/entrypoint.md`.
 
 ## 3. Batches

@@ -1,0 +1,2 @@
+scene: street
+brightness: 0.8

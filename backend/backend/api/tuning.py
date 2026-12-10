@@ -5,6 +5,7 @@ import logging
 import re
 import os
 import json
+import time
 import uuid
 import shutil
 import signal
@@ -634,6 +635,152 @@ def get_group():
         logger.warning("Could not list the tests of %s %s %s: %s: %s", project_id, commit_id, name, type(e).__name__, e)
         return response([], [], error=as_in_qaboard_yaml(str(e)) or f"{type(e).__name__} while listing the tests, see the server's logs")
     return response(tests, missing)
+
+
+# What `qa batch --params` answered, per commit, batches and structural changes: the form asks again when a batch
+# is picked again. Per process, a few minutes: the commit's code doesn't change, its batch files may (users' files).
+PARAMS_CACHE: Dict[str, Any] = {}
+PARAMS_CACHE_SIZE = 64
+PARAMS_CACHE_SECONDS = 10 * 60
+
+
+def entrypoint_has_params_hook(entrypoint: Path) -> bool:
+  """Whether the entrypoint defines or imports `params`: without it we don't run the project's code at all."""
+  try:
+    source = entrypoint.read_text(encoding="utf-8", errors="replace")
+  except OSError:
+    return False
+  return bool(re.search(r'^\s*(def params\(|from .* import.*\bparams\b)', source, re.MULTILINE))
+
+
+@app.route("/api/v1/tests/params", methods=["POST"])
+@login_required
+def get_params():
+    """
+    The parameters the project describes for the tuning form, for the tests of a batch on a commit: its entrypoint's
+    optional `params(context)`, called by `qa batch --params` in the commit's artifacts once per configuration
+    (qaboard/params_contract.py). Body: {"groups": [...], "batches_files"?: [...], "changes"?: {key: value}}: the
+    structural changes the person made, given to the hook. Runs don't read the answer: it's a menu for the form.
+    {"available": false} when the project has no hook, or when we can't run its code here.
+    """
+    names = [n for n in [*request.args.getlist("name"), *request.args.getlist("name[]")] if n]
+    project_id = request.args["project"]
+    unavailable = {"version": 1, "available": False, "configurations": [], "warnings": []}
+    if not names:
+        return jsonify(unavailable)
+    # it runs `qa batch --params` in the commit's artifacts
+    if forbidden := require_project_access(None, project_id):
+        return forbidden
+    if agents.wanted(project_id, request.args.get('run_on')):
+        # agents run the commit's code on their machines: we don't have it
+        return jsonify({**unavailable, "agents": True})
+    data = request.get_json(silent=True) or {}
+    changes = data.get("changes") or {}
+    if not isinstance(changes, dict):
+        return jsonify({"error": "changes must be an object of parameter values"}), 400
+    try:
+        groups = list(data.get("groups") or [])
+    except Exception as e:
+        return jsonify({"error": f"Invalid groups: {e}"}), 400
+    commit_id = request.args.get("commit")
+    if not commit_id:
+        return jsonify(unavailable)
+    try:
+        ci_commit = CiCommit.query.filter(CiCommit.project_id == project_id, CiCommit.hexsha.startswith(commit_id)).one()
+    except NoResultFound:
+        return jsonify("Sorry, the commit id was not found"), 404
+    qatools_config = deepcopy(commit_qaboard_config(ci_commit))
+    entrypoint = (qatools_config.get('project') or {}).get('entrypoint')
+    if not entrypoint or not entrypoint_has_params_hook(ci_commit.repo_artifacts_dir / entrypoint):
+        return jsonify(unavailable)
+    if not runs_in_server(server_runner()):
+        return jsonify({**unavailable, "warnings": [
+            "This project describes its parameters with `params()`, but this QA-Board server doesn't run projects' code "
+            f"itself (QABOARD_TUNING_RUNNER isn't local or celery). See {docs_link(DOCS)}"
+        ]})
+    try:
+        files = [{"source": "qaboard", "path": f"{group}.yml", "location": get_groups_path(project_id, name=group), "exists": True} for group in groups]
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    sent, sent_errors = sent_batches_files(data.get("batches_files"))
+    if sent_errors:
+        return jsonify({"error": " ".join(sent_errors)}), 400
+    if sent:
+        sent_dir = Path(tempfile.mkdtemp(prefix="qaboard-sent-batches-"))
+        @after_this_request
+        def remove_sent(response):
+            shutil.rmtree(sent_dir, ignore_errors=True)
+            return response
+        for idx, sent_file in enumerate(sent):
+            sent_file["location"] = sent_dir / f"{idx}.yaml"
+            sent_file["location"].write_text(sent_file.pop("content"), encoding="utf-8")
+    files = [*commit_batches_files(ci_commit, qatools_config), *files, *sent]
+    files_batches = [(f, read_batches_file(f)) for f in files]
+    batches_paths = [f["location"] for f, batches in files_batches if batches is not None]
+
+    # the batch files' contents are part of the key: users edit theirs
+    cache_key = json.dumps({
+        "commit": ci_commit.hexsha, "project": project_id, "names": names, "changes": changes,
+        "files": [[str(f["path"]), batches] for f, batches in files_batches],
+    }, sort_keys=True, default=str)
+    now = time.monotonic()
+    cached = PARAMS_CACHE.get(cache_key)
+    if cached and now - cached[0] < PARAMS_CACHE_SECONDS:
+        return jsonify({**cached[1], "cached": True})
+
+    cwd = ci_commit.artifacts_dir
+    # We run code from this folder, which comes from unauthenticated API calls
+    try:
+        check_storage_path(cwd)
+    except UnsafePathError as e:
+        return jsonify({"error": str(e)}), 400
+    parent_including_cwd = [*list(reversed(list(cwd.parents))), cwd]
+    envrcs = [f'source {quote(str(p / ".envrc"))}\n' for p in parent_including_cwd if (p / '.envrc').exists()]
+    cmd = ' '.join([
+        'qa',
+        'batch',
+        *list(itertools.chain.from_iterable((('--batches-file', quote(str(f))) for f in batches_paths))),
+        '--params',
+        # a qa older than --params would forward it to `qa run` and *run* the batch: with this, it only lists the inputs
+        '--list-inputs',
+        *(['--params-changes', quote(json.dumps(changes))] if changes else []),
+        *('--batch=' + quote(n) for n in names),
+    ])
+    cmd = '\n'.join([*envrcs, cmd])
+    logger.debug("Parameters of %s %s %s: %s", project_id, commit_id, names, cmd)
+    collections_file = write_resolved_collections(files_batches, project_id)
+    try:
+        from ..local_jobs import qa_environment
+        env = qa_environment(f"params-{uuid.uuid4()}", celery=False)
+        if collections_file:
+            env[RESOLVED_COLLECTIONS_ENV] = collections_file
+        process = run_with_timeout(['bash', '-c', cmd], cwd=cwd, timeout=LIST_TESTS_TIMEOUT, env=env)
+    except subprocess.TimeoutExpired:
+        return jsonify({"error": f"params() took more than {LIST_TESTS_TIMEOUT}s: QA-Board stopped it."}), 504
+    except OSError as e:
+        return jsonify({"error": f"Could not run the project's params(): {e}"}), 500
+    finally:
+        if collections_file:
+            Path(collections_file).unlink(missing_ok=True)
+    try:
+        process.check_returncode()
+        described = json.loads(process.stdout)
+        if not isinstance(described, dict):
+            raise ValueError("not an object")
+    except Exception:
+        errors = re.findall(r'^Error: (.*)$', process.stderr, re.MULTILINE)
+        if errors:
+            error = errors[-1]
+        elif process.returncode == 0:
+            error = "The project's qa is too old for `qa batch --params`: upgrade qaboard where its artifacts run."
+        else:
+            error = process.stderr[-5000:] or process.stdout[-5000:]
+        logger.info("Parameters of %s %s %s: %s", project_id, commit_id, names, error[-500:])
+        return jsonify({"error": error}), 500
+    if len(PARAMS_CACHE) >= PARAMS_CACHE_SIZE:
+        PARAMS_CACHE.pop(next(iter(PARAMS_CACHE)))
+    PARAMS_CACHE[cache_key] = (now, described)
+    return jsonify(described)
 
 
 # What makes a top-level mapping of a batch file a batch, rather than a value reused in batches, like

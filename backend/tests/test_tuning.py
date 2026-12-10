@@ -1059,3 +1059,96 @@ def test_start_a_batch_from_an_api_client(dummy_app, tmp_path, monkeypatch):
     assert event.meta["parameters_sha256"] == hashlib.sha256(event.meta["parameters"].encode()).hexdigest()
     assert "parameters_truncated" not in event.meta
     assert "export QABOARD_TUNING=true" in started["script"]
+
+
+# The parameters the project describes for the tuning form: `qa batch --params` (POST /api/v1/tests/params)
+PARAMS = {"version": 1, "available": True, "warnings": [], "configurations": [
+    {"configs": ["base.cfg"], "tests": 1, "params": [{"key": "A.gain", "type": "Real", "value": 1.0, "min": 0, "max": 16}]},
+]}
+
+
+@pytest.fixture
+def params_hook(batches_setup, monkeypatch):
+    """The commit's entrypoint defines params(context)"""
+    import backend.api.tuning as tuning
+    (batches_setup.artifacts / "qa/main.py").write_text("def params(context):\n  return {}\n")
+    monkeypatch.setattr(tuning, "check_storage_path", lambda path: None)
+    monkeypatch.setattr(tuning, "PARAMS_CACHE", {})
+    return batches_setup
+
+
+def describe_params(app, name="ci", changes=None):
+    from backend.api.tuning import get_params
+    query = {"project": "group/repo", "name": name, "commit": "94d909ca"}
+    body = {"groups": [], **({"changes": changes} if changes is not None else {})}
+    with app.test_request_context("/api/v1/tests/params", method="POST", query_string=query, json=body):
+        result = get_params()
+        response, status = result if isinstance(result, tuple) else (result, result.status_code)
+        return response.get_json(), status
+
+
+def test_params_runs_qa_batch_params_and_caches_it(dummy_app, params_hook, monkeypatch):
+    import json
+    import subprocess
+    import backend.api.tuning as tuning
+    commands = []
+    def qa_batch_params(cmd, cwd, timeout, env=None):
+        commands.append(cmd[-1])
+        return subprocess.CompletedProcess(cmd, 0, json.dumps(PARAMS), "")
+    monkeypatch.setattr(tuning, "run_with_timeout", qa_batch_params)
+    data, status = describe_params(dummy_app)
+    assert status == 200 and data == PARAMS
+    assert "--params --list-inputs" in commands[0] and "--batch=ci" in commands[0] and "--params-changes" not in commands[0]
+    # asked again: from the cache
+    data, status = describe_params(dummy_app)
+    assert data["cached"] is True and len(commands) == 1
+    # structural changes reach the hook, and are part of the cache key
+    data, status = describe_params(dummy_app, changes={"A.__Version__": "1.2.0"})
+    assert len(commands) == 2 and "--params-changes" in commands[1] and "1.2.0" in commands[1]
+
+
+def test_params_without_a_hook_runs_nothing(dummy_app, batches_setup, monkeypatch):
+    import backend.api.tuning as tuning
+    (batches_setup.artifacts / "qa/main.py").write_text("def run(context):\n  pass\n")
+    def never(*args, **kwargs):
+        raise AssertionError("ran the project's code")
+    monkeypatch.setattr(tuning, "run_with_timeout", never)
+    data, status = describe_params(dummy_app)
+    assert status == 200 and data["available"] is False
+
+
+@pytest.mark.parametrize("runner", [None, "lsf"])
+def test_params_needs_the_opt_in(dummy_app, params_hook, monkeypatch, runner):
+    import backend.api.tuning as tuning
+    if runner:
+        monkeypatch.setenv("QABOARD_TUNING_RUNNER", runner)
+    else:
+        monkeypatch.delenv("QABOARD_TUNING_RUNNER")
+    monkeypatch.setattr(tuning, "run_with_timeout", lambda *a, **k: (_ for _ in ()).throw(AssertionError("ran code")))
+    data, status = describe_params(dummy_app)
+    assert status == 200 and data["available"] is False
+    assert "doesn't run projects' code" in data["warnings"][0]
+
+
+def test_params_errors(dummy_app, params_hook, monkeypatch):
+    import subprocess
+    import backend.api.tuning as tuning
+    monkeypatch.setattr(tuning, "run_with_timeout", lambda cmd, cwd, timeout, env=None: subprocess.CompletedProcess(cmd, 1, "", "Traceback...\nError: No batch named ci\n"))
+    data, status = describe_params(dummy_app)
+    assert status == 500 and data["error"] == "No batch named ci"
+    data, status = describe_params(dummy_app, changes=["not", "a", "dict"])
+    assert status == 400
+    # a qa older than --params: --list-inputs keeps it from running the batch, and it prints no JSON
+    monkeypatch.setattr(tuning, "run_with_timeout", lambda cmd, cwd, timeout, env=None: subprocess.CompletedProcess(cmd, 0, "street.txt\n", ""))
+    data, status = describe_params(dummy_app)
+    assert status == 500 and "too old" in data["error"]
+
+
+def test_entrypoint_has_params_hook(tmp_path):
+    from backend.api.tuning import entrypoint_has_params_hook
+    entrypoint = tmp_path / "main.py"
+    assert not entrypoint_has_params_hook(entrypoint)
+    entrypoint.write_text("def run(context):\n  return context.params\n")
+    assert not entrypoint_has_params_hook(entrypoint)
+    entrypoint.write_text("from .contract import run, params\n")
+    assert entrypoint_has_params_hook(entrypoint)

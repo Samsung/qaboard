@@ -1,0 +1,2 @@
+scene: park
+brightness: 0.7

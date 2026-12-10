@@ -1,6 +1,6 @@
 // What people type as the values to try, read in one place: the table's tags, the range filler and pasted text.
-// It knows nothing about the parameters yet. Later, projects describe theirs ({type, min, max, default, description,
-// group}) and the same function checks the values against that description.
+// When the project describes the parameter (its params() hook, params.js), the same function checks the value against
+// that description: {type, min, max, categories, shape, readonly}.
 
 const number_pattern = /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i;
 export const is_number_text = text => number_pattern.test(String(text).trim());
@@ -17,9 +17,16 @@ const register_list = trimmed => {
  * Reads one value as typed: numbers, true/false and null stay what they are, "1" in quotes is text, a list like
  * [[0, 1], [1, 0]] is one value (a matrix). Returns {value, error}: with an error, `value` is what we keep anyway
  * (the text), like the JSON editor always did, and `error` says what looks wrong.
- * `description` ({type, min, max, default, description, group}) is not used yet.
+ * `description`: the parameter as the project describes it ({type, min, max, categories, shape, readonly}): a value it
+ * refuses has an `error` too (check_value).
  */
-export const parse_value = (text, _description = undefined) => {
+export const parse_value = (text, description = undefined) => {
+  const read = read_value(text);
+  if (read.error || !description) return read;
+  return { value: read.value, error: check_value(read.value, description) };
+};
+
+const read_value = text => {
   const trimmed = String(text ?? '').trim();
   if (trimmed === '') return { value: '', error: 'Empty value' };
   if (is_number_text(trimmed)) return { value: Number(trimmed), error: null };
@@ -39,6 +46,45 @@ export const parse_value = (text, _description = undefined) => {
     }
   }
   return { value: trimmed, error: null };
+};
+
+const is_number = value => typeof value === 'number' && Number.isFinite(value);
+const cells = (value, shape) => {
+  if (shape.length === 0) return [value];
+  if (!Array.isArray(value)) return null;
+  // a matrix of one row may be written as a flat list: [0, 0, 0] for shape [1, 3]
+  if (shape.length === 2 && shape[0] === 1 && value.length === shape[1] && !value.some(Array.isArray)) return value;
+  if (value.length !== shape[0]) return null;
+  const inner = value.map(row => cells(row, shape.slice(1)));
+  return inner.some(row => row === null) ? null : inner.flat();
+};
+
+/**
+ * Why the project's description of a parameter refuses a value, or null: the type, the range, the options, a matrix's
+ * shape, read-only parameters. Basic checks only: whether values go together is the project's code to say.
+ */
+export const check_value = (value, description) => {
+  const { type, min, max, categories, shape, readonly } = description ?? {};
+  if (readonly) return 'read-only: the project sets it';
+  if (shape?.length) {
+    const flat = cells(value, shape);
+    if (flat === null) return `${compact_json(value)} is not a ${shape.join('×')} matrix`;
+    for (const cell of flat) {
+      const error = check_value(cell, { type, min, max, categories });
+      if (error) return `in the matrix: ${error}`;
+    }
+    return null;
+  }
+  const shown = typeof value === 'string' ? value : compact_json(value);
+  if (type === 'Integer' && !(is_number(value) && Number.isInteger(value))) return `${shown} is not a whole number`;
+  if (type === 'Real' && !is_number(value)) return `${shown} is not a number`;
+  if (type === 'Bool' && typeof value !== 'boolean') return `${shown} is not true or false`;
+  if (type === 'String' && typeof value !== 'string') return `${shown} is not text`;
+  if (type === 'Categorical' && Array.isArray(categories) && !categories.some(c => c === value || String(c) === String(value)))
+    return `${shown} is not one of ${categories.join(', ')}`;
+  if (is_number(value) && is_number(min) && value < min) return `${shown} is below the minimum, ${min}`;
+  if (is_number(value) && is_number(max) && value > max) return `${shown} is above the maximum, ${max}`;
+  return null;
 };
 
 /** JSON on one line, spaced like people write it: [[0, 1], {"a": 1}] */

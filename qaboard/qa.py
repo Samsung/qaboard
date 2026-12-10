@@ -1090,6 +1090,27 @@ default_lsf_concurrency = lsf_config.get('concurrency', 0)
 dask_config = (config.get('runners') or {}).get('dask') or {}
 default_dask_concurrency = dask_config.get('concurrency')
 
+def describe_params(ctx, kwargs, params_changes):
+  """`qa batch --params`: what the entrypoint's params(context) says, per configuration of the batch's tests (params_contract.py)."""
+  from .params_contract import describe, parse_changes
+  from .conventions import with_extra_batches_files
+  try:
+    changes = parse_changes(params_changes)
+  except ValueError as e:
+    raise click.UsageError(str(e))
+  names, _ = split_batch_names(kwargs.get('batch_names') or ())
+  batches = [*names, *(kwargs.get('batches') or ())]
+  if not batches:
+    ui.fail("Give the batch whose parameters to describe.", hint="qa batch BATCH --params")
+  hook = getattr(entrypoint_module(config), 'params', None)
+  if not callable(hook):
+    return describe([], None)
+  batches_files = with_extra_batches_files(kwargs.get('batches_files') or ())
+  contexts = iter_inputs(batches, batches_files, ctx.obj['database'], ctx.obj['configurations'], ctx.obj['platform'],
+                         {"type": "local"}, config, ctx.obj['inputs_settings'])
+  return describe(contexts, hook, changes)
+
+
 def batch_json_output(command):
   """
   `qa batch --json` and `--list-batches`, around the command: it runs as usual with --save-runs, printing on stderr,
@@ -1097,8 +1118,15 @@ def batch_json_output(command):
   """
   import functools
   @functools.wraps(command)
-  def wrapper(ctx, *args, as_json=False, list_batches=False, **kwargs):
+  def wrapper(ctx, *args, as_json=False, list_batches=False, show_params=False, params_changes=None, **kwargs):
     from .json_output import stdout_to_stderr, print_json
+    if show_params:
+      with stdout_to_stderr():
+        described = describe_params(ctx, kwargs, params_changes)
+      print_json(described)
+      return
+    if params_changes:
+      raise click.UsageError("--params-changes goes with --params.")
     if list_batches:
       names = completion.batch_names(kwargs.get('batches_files') or [])
       if as_json:
@@ -1264,7 +1292,7 @@ default_action_on_pending = config.get('outputs', {}).get('action_on_pending', "
 BATCH_HELP_SECTIONS = [
   ("What to run", ['batches', 'batches_files', 'runs_file', 'tuning_search_dict', 'tuning_search_file', 'on_commit']),
   ("Runs done before", ['action_on_existing', 'action_on_pending', 'prefix_outputs_path']),
-  ("Listing instead of running", ['list_batches', 'list_contexts', 'list_output_dirs', 'list_inputs']),
+  ("Listing instead of running", ['list_batches', 'list_contexts', 'list_output_dirs', 'list_inputs', 'show_params', 'params_changes']),
   ("Output", ['as_json', 'save_runs', 'no_wait']),
   ("Runner", ['runner'], "The celery, kubernetes and windows runners take their options from `runners:` in qaboard.yaml."),
   ("Local runner (--runner local)", ['local_concurrency', 'local_timeout'], "Defaults: runners.local in qaboard.yaml."),
@@ -1302,6 +1330,8 @@ BATCH_HELP_SECTIONS = [
 @click.option('--action-on-pending', default=default_action_on_pending, type=click.Choice(ACTIONS_ON_PENDING), shell_complete=complete_actions_on_pending, help="When there are already pending runs, whether to do wait (then run) / sync (use those runs' results) / skip (don't run) / run (run as usual, can cause races)")
 @click.option('--prefix-outputs-path', type=PathType(), default=None, help='Save the runs under this folder instead: $prefix/$output_path')
 @click.option('--list-batches', is_flag=True, help="Print the batches and aliases of the batches files, one per line (with --json: {\"batches\": [{\"name\", \"kind\": batch|alias, \"file\"}]}).")
+@click.option('--params', 'show_params', is_flag=True, help="Print as JSON the parameters the project describes for the tuning form: the entrypoint's params(context), called once per configuration of the batch's tests. Nothing runs.")
+@click.option('--params-changes', help="With --params: parameter values the hook gets in context.params, e.g. another version of a block, as JSON.")
 @click.option('--json', 'as_json', is_flag=True, help="Print a summary as JSON on stdout once the batch is done (or started, with --no-wait): its runs as --list describes them, the exit code, the batch's page... What the runs print goes to stderr. --list already prints JSON.")
 @click.argument('batch_names', nargs=-1, type=click.UNPROCESSED, shell_complete=complete_batches)
 @click.pass_context
@@ -1598,6 +1628,17 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
     # They start together, with the options of the first run, e.g. its concurrency
     jobs = JobGroup(job_options=rerun_job_options(runs_job_options, default_runner_options, explicit_runner_overrides), split_by_job_options=False)
 
+  # tuning parameters the project describes for some tests only go to those tests (params_contract.TunedParameters)
+  tuned_parameters = None
+  if runs is None and tuning_search and tuning_search.get('parameter_search'):
+    hook = getattr(entrypoint_module(config), 'params', None)
+    if callable(hook):
+      from .params_contract import TunedParameters
+      inputs_iter = list(inputs_iter)
+      tuned_parameters = TunedParameters(inputs_iter, hook)
+  # with them, tests without a parameter would run once per value: they run once
+  started_runs: set = set()
+
   total_runs = 0
   # What --list and --save-runs print, in order: the jobs we start, and the runs we skip (as --list prints them)
   listed: list = []
@@ -1609,6 +1650,16 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
       extra_parameters = {**ctx.obj['extra_parameters'], **run_context.extra_parameters}
       input_forwarded_args = [*forwarded_args, *extra_parameters.pop('forwarded_args', [])]
     for tuning_params, tuning_str, tuning_hash in iter_parameters(tuning_search, filetype=filetype, extra_parameters=extra_parameters):
+      if tuned_parameters is not None:
+        kept = tuned_parameters.kept(run_context, tuning_params)
+        run_key = json.dumps([str(run_context.input_path), run_context.configurations, kept], sort_keys=True, default=str)
+        if run_key in started_runs:
+          continue
+        started_runs.add(run_key)
+        if kept != tuning_params:
+          from .conventions import pretty_hash
+          tuning_params, tuning_str = kept, json.dumps(kept, sort_keys=True)
+          tuning_hash = pretty_hash(tuning_str)
       if not prefix_outputs_path:
           batch_conf_dir = make_batch_conf_dir(
             outputs_commit,

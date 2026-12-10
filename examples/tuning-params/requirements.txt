@@ -1,0 +1,2 @@
+# qa/main.py's dependencies, besides the qaboard CLI (which brings pyyaml)
+pyyaml

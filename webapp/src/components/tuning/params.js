@@ -1,0 +1,185 @@
+// The parameters a project describes for the tuning form: what its entrypoint's params(context) answers, through
+// `qa batch --params` and POST /api/v1/tests/params (qaboard/params_contract.py, ADR-001).
+// The answer has one list per configuration of the batch's tests; the form shows one catalog, merged by key.
+import { check_value } from './values';
+
+const plural = (n, word, words = `${word}s`) => `${n} ${n === 1 ? word : words}`;
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+export const no_catalog = { available: false, params: new Map(), total_tests: 0, configurations: [], warnings: [], errors: [] };
+
+// "base.yaml + night.yaml"
+export const configs_label = configs => (configs ?? []).map(c => typeof c === 'string' ? c : JSON.stringify(c)).join(' + ') || 'no configuration';
+
+/**
+ * The answer, merged by key: {available, total_tests, configurations: [{label, tests}], warnings, errors,
+ * params: Map(key => {key, type, min, max, categories, shape, default, description, path, readonly, structural,
+ *   values: [{value, tests, configs: [label], sources: [source]}], tests, partial: [labels] | null})}.
+ * A parameter some configurations don't have is `partial`: tuning it applies to every test.
+ */
+export const catalog_from = answer => {
+  if (!answer?.available) return { ...no_catalog, warnings: answer?.warnings ?? [] };
+  const configurations = (answer.configurations ?? []).map(c => ({ label: configs_label(c.configs), tests: c.tests ?? 0, error: c.error }));
+  const total_tests = configurations.reduce((sum, c) => sum + c.tests, 0);
+  const params = new Map();
+  (answer.configurations ?? []).forEach((configuration, index) => {
+    const { label, tests } = configurations[index];
+    for (const p of configuration.params ?? []) {
+      if (!p?.key) continue;
+      const known = params.get(p.key) ?? { ...p, values: [], tests: 0, configurations: [] };
+      known.tests += tests;
+      known.configurations.push(label);
+      const existing = known.values.find(v => same(v.value, p.value));
+      if (existing) {
+        existing.tests += tests;
+        existing.configs.push(label);
+        if (p.source) existing.sources.push(p.source);
+      } else {
+        known.values.push({ value: p.value, tests, configs: [label], sources: p.source ? [p.source] : [] });
+      }
+      params.set(p.key, known);
+    }
+  });
+  for (const p of params.values()) {
+    p.partial = p.tests < total_tests ? p.configurations : null;
+    delete p.value;
+    delete p.source;
+  }
+  return {
+    available: true,
+    params,
+    total_tests,
+    configurations,
+    warnings: answer.warnings ?? [],
+    errors: configurations.filter(c => c.error).map(c => `${c.label}: ${c.error}`),
+  };
+};
+
+const short = value => {
+  const text = typeof value === 'string' ? value : JSON.stringify(value);
+  return text.length > 24 ? `${text.slice(0, 22)}…` : text;
+};
+
+/** "Real · 0 to 1", "Categorical: box, gaussian", "Integer matrix 3×3 · -4 to 4", with " · read-only" */
+export const describe_type = p => {
+  const shape = p.shape?.length ? ` matrix ${p.shape.join('×')}` : '';
+  const range = p.min !== undefined && p.max !== undefined ? ` · ${p.min} to ${p.max}`
+    : p.min !== undefined ? ` · at least ${p.min}` : p.max !== undefined ? ` · at most ${p.max}` : '';
+  const options = p.categories?.length ? `: ${p.categories.slice(0, 6).join(', ')}${p.categories.length > 6 ? '…' : ''}` : '';
+  return `${p.type}${shape}${range}${options}${p.readonly ? ' · read-only' : ''}`;
+};
+
+/** "now 0.35 in all 12 tests", or "now 0.35 (6 tests, base.yaml) · 0.6 (6 tests, base.yaml + night.yaml)" */
+export const describe_current = (p, total_tests) => {
+  if (p.values.length === 1 && !p.partial) return `now ${short(p.values[0].value)} in all ${plural(total_tests, 'test')}`;
+  return `now ${p.values.map(v => `${short(v.value)} (${plural(v.tests, 'test')}, ${v.configs.join(' · ')})`).join(' · ')}`;
+};
+
+/** Where the current value comes from: "configs/night.yaml", "blocks/sensor.yaml, version 1.1.0", "default" */
+export const describe_source = p => {
+  const sources = p.values.flatMap(v => v.sources);
+  const labels = [...new Set(sources.map(s => [s.path, s.comment].filter(Boolean).join(', ')).filter(Boolean))];
+  return labels.length ? labels.join(' · ') : null;
+};
+
+/** Suggestions for what's typed in a name: names that start with it first, then those containing it. */
+export const matching_params = (catalog, text, limit = 8) => {
+  const query = text.trim().toLowerCase();
+  if (!catalog.available) return [];
+  const all = [...catalog.params.values()];
+  if (!query) return all.slice(0, limit);
+  const score = p => {
+    const key = p.key.toLowerCase();
+    if (key === query) return -1;
+    if (key.startsWith(query)) return 0;
+    if (key.split(/[._]/).some(part => part.startsWith(query))) return 1;
+    if (key.includes(query)) return 2;
+    if ((p.description ?? '').toLowerCase().includes(query)) return 3;
+    return null;
+  };
+  return all.map(p => [score(p), p]).filter(([s]) => s !== null).sort((a, b) => a[0] - b[0]).slice(0, limit).map(([, p]) => p);
+};
+
+const distance = (a, b) => {
+  const row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let previous = row[0];
+    row[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const current = row[j];
+      row[j] = Math.min(row[j] + 1, row[j - 1] + 1, previous + (a[i - 1] === b[j - 1] ? 0 : 1));
+      previous = current;
+    }
+  }
+  return row[b.length];
+};
+
+/** The project's name closest to a name it doesn't have, if one is close: "denoise.gian" => "denoise.gain" */
+export const closest_name = (catalog, name) => {
+  let best = null;
+  let best_distance = Infinity;
+  for (const key of catalog.params.keys()) {
+    const d = key.toLowerCase() === name.toLowerCase() ? 0 : distance(key, name);
+    if (d < best_distance) {
+      best = key;
+      best_distance = d;
+    }
+  }
+  return best !== null && best_distance <= Math.max(2, Math.floor(name.length / 5)) ? best : null;
+};
+
+/**
+ * What a row says about its parameter: {param, errors: [{value, error}], unknown, suggestion}.
+ * Unknown names are a warning only: the project may read parameters it doesn't describe.
+ */
+export const check_row = (catalog, key, values) => {
+  if (!catalog.available || !key) return null;
+  const param = catalog.params.get(key);
+  if (!param) return { param: null, errors: [], unknown: true, suggestion: closest_name(catalog, key) };
+  const errors = values.map(value => ({ value, error: check_value(value, param) })).filter(e => e.error);
+  return { param, errors, unknown: false, suggestion: null };
+};
+
+/** Every value the project's description refuses, in all the sets: the form doesn't start with them. */
+export const refused_values = (catalog, sets) => {
+  if (!catalog.available || !sets) return [];
+  const refused = [];
+  for (const rows of sets)
+    for (const row of rows) {
+      const checked = check_row(catalog, row.key?.trim(), row.values ?? []);
+      for (const e of checked?.errors ?? []) refused.push(`${row.key.trim()}: ${e.error}`);
+    }
+  return [...new Set(refused)];
+};
+
+/**
+ * The structural parameters given one value (e.g. another version of a block): the project describes its parameters
+ * again with them. Several values, or several sets: the first configuration's list stays.
+ */
+export const structural_changes = (catalog, sets) => {
+  if (!catalog.available || !sets || sets.length !== 1) return {};
+  const changes = {};
+  for (const row of sets[0]) {
+    const param = catalog.params.get(row.key?.trim());
+    if (param?.structural && row.values?.length === 1 && !check_value(row.values[0], param)) changes[param.key] = row.values[0];
+  }
+  return changes;
+};
+
+/**
+ * How many runs a grid starts when some parameters exist only in some tests: `qa batch` gives each test only the
+ * parameters it has, and doesn't repeat it for the values of the others (params_contract.TunedParameters).
+ * null when nothing changes the usual count (tests × combinations), or the catalog doesn't list the same tests.
+ */
+export const runs_with_partial = (catalog, sets, tests) => {
+  if (!catalog.available || !sets || catalog.total_tests !== tests) return null;
+  const filled = sets.map(rows => rows.filter(r => r.key.trim() && r.values.length > 0)).filter(rows => rows.length > 0);
+  const partial = key => catalog.params.get(key.trim())?.partial;
+  if (!filled.some(rows => rows.some(r => partial(r.key)))) return null;
+  return catalog.configurations.reduce((total, configuration) => {
+    const combinations = filled.reduce((sum, rows) => sum + rows
+      .filter(r => !partial(r.key) || partial(r.key).includes(configuration.label))
+      .reduce((product, r) => product * r.values.length, 1), 0);
+    return total + configuration.tests * combinations;
+  }, 0);
+};

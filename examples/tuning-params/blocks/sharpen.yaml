@@ -1,0 +1,5 @@
+description: Edge enhancement
+params:
+  gain: {type: Real, min: 0, max: 3, default: 1.0, description: Edge enhancement gain}
+  threshold: {type: Integer, min: 0, max: 255, default: 12, description: Edges weaker than this are not enhanced}
+  mode: {type: Categorical, categories: [edge, unsharp], default: edge, description: How edges are found}

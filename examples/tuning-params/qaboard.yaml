@@ -1,0 +1,27 @@
+# A tiny project that describes its parameters to the tuning form with params(context): see README.md.
+project:
+  name: examples/tuning-params
+  description: A toy image pipeline whose entrypoint describes its parameters, for the tuning form's autocomplete.
+  entrypoint: qa/main.py
+  reference_branch: main
+
+inputs:
+  database:
+    linux: inputs
+    windows: inputs
+  globs: ['*.txt']
+  batches: qa/batches.yaml
+
+outputs:
+  metrics: qa/metrics.yaml
+
+# What QA-Board needs to run the tests, and to call params(), from the web app
+artifacts:
+  code:
+    glob:
+    - qaboard.yaml
+    - qa/*.py
+    - qa/*.yaml
+    - configs/*.yaml
+    - blocks/*.yaml
+    - inputs/*.txt

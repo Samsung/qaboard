@@ -1,0 +1,8 @@
+# The settings every test starts from. Blocks pick their version; the version's table (blocks/) sets the rest.
+sensor.__Version__: 1.1.0
+sensor.black_level: 64
+denoise.__Version__: 1.1.0
+denoise.strength: 0.35
+denoise.radius: 2
+sharpen.gain: 1.0
+color.matrix: [[1.62, -0.48, -0.14], [-0.22, 1.41, -0.19], [-0.03, -0.55, 1.58]]

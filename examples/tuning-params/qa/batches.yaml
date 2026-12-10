@@ -1,0 +1,19 @@
+# Inputs are relative to inputs/. Configurations are files of configs/, applied in order.
+# night_tests runs each scene twice: with base.yaml, and with base.yaml then night.yaml.
+night_tests:
+  inputs:
+  - street.txt
+  - park.txt
+  - office.txt
+  - chart.txt
+  - alley.txt
+  - parking.txt
+  matrix:
+    configs:
+    - [base.yaml]
+    - [base.yaml, night.yaml]
+
+# One scene, one configuration: quick checks
+smoke:
+  inputs: [chart.txt]
+  configs: [base.yaml]

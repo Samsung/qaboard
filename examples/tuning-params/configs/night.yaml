@@ -1,0 +1,5 @@
+# On top of base.yaml, in low light: the denoise block's version 1.2.0 adds a chroma filter
+denoise.__Version__: 1.2.0
+denoise.strength: 0.6
+denoise.chroma_sigma: 20
+sharpen.gain: 0.8

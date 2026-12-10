@@ -21,6 +21,7 @@ import {
   Radio,
   RadioGroup,
   SegmentedControl,
+  Spinner,
   Tag,
   Tooltip,
   Icon,
@@ -36,6 +37,7 @@ import { template as optimize_template, parse as parse_optimize, check as check_
 import Learn from './learn'
 import BatchPicker, { parse_selection, useBatches } from './BatchPicker'
 import ParametersTable from './ParametersTable'
+import { catalog_from, no_catalog, refused_values, runs_with_partial, structural_changes } from './params'
 import StartFrom from './StartFrom'
 import { model_from_text, model_from_parameters, model_to_parameters, model_to_text, count_combinations, count_runs, is_code, with_code_result } from './model'
 import { setup_code_editor } from './code'
@@ -209,6 +211,28 @@ const useDebounced = (value, delay) => {
   return debounced;
 };
 
+// The parameters the project describes for the batch's tests, with its entrypoint's params(context) (params.js).
+// `changes`: the structural parameters given one value (e.g. another version of a block): the project describes
+// its parameters again with them.
+const useProjectParams = ({ project, selection, commit_id, available_tests_files, is_logged, batches_files, run_on, changes }) => {
+  const selected = selection.join(', ');
+  const query = useQuery({
+    queryKey: ['tests-params', project, selected, commit_id ?? null, available_tests_files, batches_files ?? null, run_on ?? null, changes],
+    queryFn: async ({ signal }) => {
+      const params = { project, name: selection.length > 1 ? selection : selection[0], commit: commit_id, ...(run_on ? { run_on } : {}) };
+      const body = { groups: Object.values(available_tests_files ?? {}), changes, ...(batches_files ? { batches_files } : {}) };
+      return (await http.post('/api/v1/tests/params', body, { params, signal, background: true })).data;
+    },
+    enabled: !!selected && !!commit_id && is_logged,
+    placeholderData: keepPreviousData,
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+  });
+  const catalog = useMemo(() => selected && query.data ? catalog_from(query.data) : no_catalog, [selected, query.data]);
+  return { catalog, loading: !!selected && query.isFetching, error: query.error ? errorMessage(query.error) : null };
+};
+
+
 // Asks the server what would go wrong if we started now (unknown batch, missing artifacts...)
 const no_check = { errors: [], warnings: [] };
 const useTuningCheck = ({ project, commit_id, request, is_logged }) => {
@@ -281,6 +305,14 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
   const { group_info: selected_group_info, loading: selected_group_info_loading, counting, error } = useGroupInfo({
     project, selection, commit_id: commit?.id, available_tests_files, is_logged, batches_files, run_on,
   });
+  // the parameters the project describes: suggested in the table, values checked
+  const [structural, setStructural] = useState({});
+  const { catalog, loading: params_loading, error: params_error } = useProjectParams({
+    project, selection, commit_id: commit?.id, available_tests_files, is_logged, batches_files, run_on, changes: structural,
+  });
+  const next_structural = useMemo(() => structural_changes(catalog, model.sets), [catalog, model.sets]);
+  if (JSON.stringify(next_structural) !== JSON.stringify(structural) && !params_loading) setStructural(next_structural);
+  const refused = useMemo(() => search_type === 'optimize' ? [] : refused_values(catalog, model.sets), [catalog, model.sets, search_type]);
   const changed = useMemo(() => changed_batches(batches_files), [batches_files]);
   const batches_list_files = useMemo(() => Object.values(available_tests_files ?? {}).filter(Boolean), [available_tests_files]);
   const { data: batches_list } = useBatches({ project, commit_id: commit?.id, files: batches_list_files, enabled: is_logged, run_on });
@@ -440,7 +472,10 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
   const { tests } = selected_group_info;
   // the server can't list the tests without running the project's code (its own iter_inputs): `qa batch` will
   const unlisted = !!selected_group_info.unlisted;
-  const { combinations, runs: total_runs } = count_runs({ combinations: all_combinations, tests: tests.length, search_type, n_iter: search_options?.n_iter });
+  const { combinations, runs: every_test_runs } = count_runs({ combinations: all_combinations, tests: tests.length, search_type, n_iter: search_options?.n_iter });
+  // parameters only some tests have: the others run once, without them
+  const partial_runs = search_type === 'grid' ? runs_with_partial(catalog, model.sets, tests.length) : null;
+  const total_runs = partial_runs ?? every_test_runs;
   const invalid = combinations === null;
 
 
@@ -511,8 +546,16 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
         of {all_combinations}
       </span>}
     </div>
+    {(params_loading || catalog.available || params_error) && <div className={`qa-tuning-params-status ${Classes.TEXT_MUTED}`} style={{ fontSize: 13, marginBottom: 10, display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }} data-testid="tuning-params-status" aria-live="polite">
+      {params_loading
+        ? <><Spinner size={14}/> Reading the project's parameters… You can type names meanwhile.</>
+        : params_error
+          ? <><Icon icon="warning-sign" size={12}/> Could not read the project's parameters: {params_error}. Names are free text.</>
+          : <><Icon icon="tick-circle" size={12} intent={Intent.SUCCESS}/> {catalog.params.size} parameters from the project, for {catalog.total_tests} tests in {catalog.configurations.length} configuration{catalog.configurations.length === 1 ? '' : 's'}: {catalog.configurations.map(c => `${c.label} (${c.tests})`).join(' · ')}{Object.keys(structural).length > 0 && <>, with {Object.entries(structural).map(([k, v]) => `${k} = ${v}`).join(', ')}</>}</>}
+      {[...catalog.errors, ...catalog.warnings].map(w => <div key={w} style={{ flexBasis: '100%', color: 'var(--qa-text-warning, #935610)' }}>{w}</div>)}
+    </div>}
     {shows_table
-      ? <ParametersTable value={parameter_search || ''} onChange={updateParameterSearch} known={known_names}/>
+      ? <ParametersTable value={parameter_search || ''} onChange={updateParameterSearch} known={known_names} catalog={catalog}/>
       : <>
         {values_mode !== 'text' && <Callout icon="code" style={{ marginBottom: 10 }} data-testid="tuning-text-only">
           {model.reason === 'function'
@@ -575,13 +618,14 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
     : total_runs > MAX_RUNS ? `Too many runs: ${total_runs} (at most ${MAX_RUNS}). Run a random sample, or fewer tests.`
     : undefined;
   const label_blocker = experiment_name.length === 0 ? 'Give the results a label, in step 3' : undefined;
-  const hint = blocker ?? label_blocker ?? (check_errors.length > 0 ? 'Fix what step 3 lists first' : undefined) ?? (search_type !== 'optimize' && total_runs >= 1000 ? "Over 1000 runs: check the cluster has room" : undefined);
-  const hint_intent = !counting && (invalid || total_runs > MAX_RUNS) && search_type !== "optimize" ? Intent.DANGER : undefined;
+  const hint = blocker ?? label_blocker ?? (refused.length > 0 ? `Fix the values the project refuses: ${refused[0]}${refused.length > 1 ? ` (and ${refused.length - 1} more)` : ''}` : undefined) ?? (check_errors.length > 0 ? 'Fix what step 3 lists first' : undefined) ?? (search_type !== 'optimize' && total_runs >= 1000 ? "Over 1000 runs: check the cluster has room" : undefined);
+  const hint_intent = (!counting && (invalid || total_runs > MAX_RUNS) && search_type !== "optimize") || refused.length > 0 ? Intent.DANGER : undefined;
   const disabled = submitted ||
     situation.blocked ||
     counting ||
     !is_logged ||
     check_errors.length > 0 ||
+    refused.length > 0 ||
     !user ||
     experiment_name.length === 0 ||
     (!total_runs && search_type !== "optimize" && !unlisted) ||
@@ -777,7 +821,9 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
                 <span className={Classes.TEXT_MUTED}>
                   {tests.length === 0
                     ? '— no tests chosen yet'
-                    : `= ${tests.length} test${tests.length === 1 ? '' : 's'} × ${combinations} combination${combinations === 1 ? '' : 's'}`}
+                    : partial_runs !== null
+                      ? `(not ${tests.length} × ${combinations}: tests run only with the parameters they have)`
+                      : `= ${tests.length} test${tests.length === 1 ? '' : 's'} × ${combinations} combination${combinations === 1 ? '' : 's'}`}
                 </span>
               </>}
       </div>

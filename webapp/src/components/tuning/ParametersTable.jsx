@@ -7,6 +7,7 @@ import { Button, Classes, Icon, InputGroup, Intent, PopoverNext, SegmentedContro
 import { model_from_text, model_to_text, set_combinations, filled_rows, row as make_row } from "./model";
 import { parse_value, format_value, split_values, range_values, is_number_text } from "./values";
 import { model_from_registers } from "./registers";
+import { no_catalog, matching_params, check_row, describe_type, describe_current, describe_source } from "./params";
 
 
 const Table = styled.div`
@@ -14,13 +15,21 @@ const Table = styled.div`
   .qa-params-set-title { display: flex; align-items: center; gap: 8px; padding: 6px 0 2px; font-weight: 600; }
   .qa-params-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; padding: 8px 0; border-bottom: 1px solid var(--qa-border); }
   .qa-params-row:last-of-type { border-bottom: none; }
-  .qa-params-name { width: 240px; flex: none; }
+  .qa-params-name { width: 240px; flex: none; position: relative; }
+  .qa-params-suggestions { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; width: min(560px, 90vw); margin: 0; padding: 4px 0; list-style: none;
+    background: var(--qa-surface, #fff); border: 1px solid var(--qa-border); border-radius: 4px; box-shadow: 0 8px 24px rgba(17, 20, 24, 0.18); max-height: 340px; overflow: auto; }
+  .qa-params-suggestions [role="option"] { padding: 6px 10px; cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; font-size: 13px; }
+  .qa-params-suggestions [aria-selected="true"] { background: var(--qa-hover, rgba(45, 114, 210, 0.1)); }
+  .qa-params-suggestions .qa-params-suggestion-key { font-family: var(--bp-font-family-monospace, monospace); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+  .qa-params-suggestions .qa-params-suggestion-detail { grid-column: 1 / -1; font-size: 12px; }
+  .qa-params-suggestions .qa-params-suggestion-warning { color: var(--qa-text-warning, #935610); }
+  .qa-params-about { flex-basis: 100%; font-size: 12px; display: flex; flex-wrap: wrap; gap: 4px 14px; }
   .qa-params-name input { font-family: var(--bp-font-family-monospace, monospace); }
   .qa-params-values { flex: 1; min-width: min(260px, 100%); }
   .qa-params-count { flex: none; width: 70px; line-height: 30px; font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
   .qa-params-hint { flex-basis: 100%; font-size: 12px; display: flex; align-items: center; gap: 6px; }
   .qa-params-error { color: var(--qa-text-danger); }
-  .qa-params-warning { color: var(--qa-text-danger); }
+  .qa-params-warning { color: var(--qa-text-warning); }
   .qa-params-then { text-align: center; font-size: 12px; margin: -4px 0 6px; }
   .qa-params-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   @media (max-width: 700px) { .qa-params-name { width: 100%; } }
@@ -78,6 +87,95 @@ const RangeForm = ({ row, onApply }) => {
 };
 
 
+// The name of a parameter, with the project's parameters as suggestions (params.js): type, range, current value
+const NameField = ({ value, onChange, onPaste, catalog, intent, list }) => {
+  const listbox = useId();
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const options = open ? matching_params(catalog, value) : [];
+  const exact = options.length === 1 && options[0].key === value.trim();
+  const shown = exact ? [] : options;
+  const pick = key => {
+    onChange(key);
+    setOpen(false);
+  };
+  const onKeyDown = e => {
+    if (!shown.length) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      setActive(index => (index + (e.key === 'ArrowDown' ? 1 : shown.length - 1)) % shown.length);
+    } else if (e.key === 'Enter' || (e.key === 'Tab' && value.trim())) {
+      if (e.key === 'Enter') e.preventDefault();
+      pick(shown[Math.min(active, shown.length - 1)].key);
+    } else if (e.key === 'Escape') {
+      setOpen(false);
+    }
+  };
+  return <div className="qa-params-name">
+    <InputGroup
+      aria-label="Parameter name"
+      placeholder={catalog.available ? `name: ${catalog.params.size} parameters, type to search` : 'name, e.g. threshold'}
+      value={value}
+      list={catalog.available ? undefined : list}
+      intent={intent}
+      role={catalog.available ? 'combobox' : undefined}
+      aria-expanded={catalog.available ? shown.length > 0 : undefined}
+      aria-controls={catalog.available ? listbox : undefined}
+      aria-autocomplete={catalog.available ? 'list' : undefined}
+      onChange={e => { onChange(e.target.value); setOpen(true); setActive(0); }}
+      onFocus={() => setOpen(true)}
+      onBlur={() => setOpen(false)}
+      onKeyDown={onKeyDown}
+      onPaste={onPaste}
+      autoComplete="off"
+    />
+    {shown.length > 0 && <div className="qa-params-suggestions" id={listbox} role="listbox" aria-label="The project's parameters" data-testid="parameters-suggestions">
+      {shown.map((p, index) => <div
+        key={p.key}
+        role="option"
+        tabIndex={-1}
+        aria-selected={index === active}
+        onMouseDown={e => { e.preventDefault(); pick(p.key); }}
+        onMouseEnter={() => setActive(index)}
+      >
+        <span className="qa-params-suggestion-key">{p.key}</span>
+        <span className={Classes.TEXT_MUTED}>{describe_type(p)}</span>
+        <span className={`qa-params-suggestion-detail ${Classes.TEXT_MUTED}`}>
+          {describe_current(p, catalog.total_tests)}{p.description ? ` · ${p.description}` : ''}
+        </span>
+        {p.partial && <span className="qa-params-suggestion-detail qa-params-suggestion-warning">only in {plural(p.tests, 'test')}: {p.partial.join(' · ')}</span>}
+      </div>)}
+    </div>}
+  </div>;
+};
+
+// What the project says about a row's parameter, under it: its type and range, current values, where they come from
+const ParameterAbout = ({ checked, catalog, onRename }) => {
+  if (!checked) return null;
+  if (checked.unknown) return <div className="qa-params-hint qa-params-warning" data-testid="parameters-unknown">
+    <Icon icon="warning-sign" size={12}/> The project describes no parameter with this name: your code may still read it.
+    {checked.suggestion && <> Did you mean <Button variant="minimal" size="small" intent={Intent.PRIMARY} onClick={() => onRename(checked.suggestion)}><code>{checked.suggestion}</code></Button>?</>}
+  </div>;
+  const { param, errors } = checked;
+  const source = describe_source(param);
+  return <>
+    <div className={`qa-params-about ${Classes.TEXT_MUTED}`} data-testid="parameters-about">
+      <span>{describe_type(param)}</span>
+      <span>{describe_current(param, catalog.total_tests)}</span>
+      {source && <span>source: {source}</span>}
+      {param.structural && <span>changing it changes the list of parameters</span>}
+      {param.description && <span>{param.description}</span>}
+    </div>
+    {param.partial && <div className="qa-params-hint qa-params-warning" data-testid="parameters-partial">
+      <Icon icon="warning-sign" size={12}/> Only in {plural(param.tests, 'test')} of {catalog.total_tests}: {param.partial.join(' · ')}. The other tests run without it, and aren't repeated for its values.
+    </div>}
+    {errors.length > 0 && <div className="qa-params-hint qa-params-error" data-testid="parameters-refused">
+      <Icon icon="error" size={12}/> {errors[0].error}{errors.length > 1 && ` (and ${errors.length - 1} more)`}: fix it to start.
+    </div>}
+  </>;
+};
+
+
 // Rows need an id that stays when people rename them, for React and the focus
 let last_id = 0;
 const with_ids = sets => sets.map(rows => ({ id: ++last_id, rows: rows.map(r => ({ ...r, id: ++last_id })) }));
@@ -96,10 +194,11 @@ const pasted_rows = text => {
 
 /**
  * The parameters and the values to try, as a table.
- * `value` is the text, `onChange` gets the new text. `known`: names to suggest. Render it only for text the table
- * can show (model_from_text(value).sets).
+ * `value` is the text, `onChange` gets the new text. `known`: names to suggest. `catalog`: the parameters the project
+ * describes (params.js), suggested with their type, range and current values, and checked. Render it only for text the
+ * table can show (model_from_text(value).sets).
  */
-export const ParametersTable = ({ value, onChange, known = [] }) => {
+export const ParametersTable = ({ value, onChange, known = [], catalog = no_catalog }) => {
   const id = useId();
   // rows being written (no name, no values yet) are not in the text: we keep them here
   const [state, setState] = useState(() => ({ text: value, sets: with_ids(model_from_text(value).sets ?? [[]]) }));
@@ -142,6 +241,7 @@ export const ParametersTable = ({ value, onChange, known = [] }) => {
         changeSet(set.id, rows);
       };
       const typeValues = (r, texts) => {
+        // the project's checks show under the row (ParameterAbout): here, only what doesn't read as a value
         const read = texts.flatMap(text => split_values(String(text))).map(text => ({ text, ...parse_value(text) }));
         setTypedErrors(errors => ({ ...errors, [r.id]: read.filter(v => v.error && v.text !== '') }));
         changeRow(r.id, { values: unique(read.filter(v => v.text !== '').map(v => v.value)) });
@@ -161,17 +261,15 @@ export const ParametersTable = ({ value, onChange, known = [] }) => {
             const key = r.key.trim();
             const duplicate = !!key && keys.indexOf(key) !== row_index;
             const errors = (typed_errors[r.id] ?? []).filter(e => r.values.some(v => same(v, e.value)));
+            const checked = duplicate ? null : check_row(catalog, key, r.values);
             return <div className="qa-params-row" key={r.id} data-testid={`parameters-row-${set_index}-${row_index}`}>
-              <InputGroup
-                className="qa-params-name"
-                aria-label="Parameter name"
-                placeholder="name, e.g. threshold"
+              <NameField
                 value={r.key}
+                catalog={catalog}
                 list={`${id}-known`}
-                intent={duplicate ? Intent.DANGER : undefined}
-                onChange={e => changeRow(r.id, { key: e.target.value })}
+                intent={duplicate || checked?.errors.length ? Intent.DANGER : checked?.unknown ? Intent.WARNING : undefined}
+                onChange={key => changeRow(r.id, { key })}
                 onPaste={e => paste(r.id, e)}
-                autoComplete="off"
               />
               {/* pasted lists of values, matrices with a row per line: the input would drop the new lines */}
               <div className="qa-params-values" onPasteCapture={e => {
@@ -187,8 +285,8 @@ export const ParametersTable = ({ value, onChange, known = [] }) => {
                 onChange={texts => typeValues(r, texts)}
                 separator={false}
                 addOnBlur
-                tagProps={{ minimal: true }}
-                intent={errors.length ? Intent.WARNING : undefined}
+                tagProps={tag => ({ minimal: true, intent: checked?.errors.some(e => format_value(e.value) === tag) ? Intent.DANGER : undefined })}
+                intent={checked?.errors.length ? Intent.DANGER : errors.length ? Intent.WARNING : undefined}
               />
               </div>
               <span className={`qa-params-count ${Classes.TEXT_MUTED}`}>{r.values.length > 0 && plural(r.values.length, 'value')}</span>
@@ -202,6 +300,8 @@ export const ParametersTable = ({ value, onChange, known = [] }) => {
                 ? <div className="qa-params-hint qa-params-error"><Icon icon="error" size={12}/> {key} is already listed{several ? ' in this set' : ''}: only the last one counts.</div>
                 : errors.length > 0
                   ? <div className="qa-params-hint qa-params-warning" data-testid="parameters-value-error"><Icon icon="warning-sign" size={12}/> <code>{errors[0].text}</code>: {errors[0].error}.</div>
+                  : checked && (checked.unknown || checked.param)
+                    ? <ParameterAbout checked={checked} catalog={catalog} onRename={name => changeRow(r.id, { key: name })}/>
                   : !key
                     ? <div className={`qa-params-hint ${Classes.TEXT_MUTED}`}><Icon icon="edit" size={12}/> Name it like your code reads it, e.g. <code>threshold</code> or <code>denoise.strength</code>. Not counted until it has a name.</div>
                     : r.values.length === 0

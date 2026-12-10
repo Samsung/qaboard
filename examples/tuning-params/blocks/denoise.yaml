@@ -1,0 +1,14 @@
+description: Spatial noise reduction
+params:
+  enable: {type: Bool, default: true, description: Spatial noise reduction}
+  strength: {type: Real, min: 0, max: 1, default: 0.25, description: Blend between the input and the filtered image}
+  radius: {type: Integer, min: 1, max: 5, default: 2, description: "Filter support, in pixels"}
+  mode: {type: Categorical, categories: [box, gaussian, bilateral], default: gaussian, description: Filter kernel}
+versions:
+  1.0.0: {}
+  1.1.0: {}
+  # 1.2.0 adds a chroma filter
+  1.2.0: {chroma_sigma: 14}
+version_params:
+  1.2.0:
+    chroma_sigma: {type: Real, min: 0, max: 64, default: 14, description: Range sigma on chroma}
