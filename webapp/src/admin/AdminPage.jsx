@@ -10,8 +10,8 @@ import { useLinkClickHandler, useRouter } from "../router";
 import { NotAdmin } from "./states";
 import { PageShell, RequireLogin } from "../components/PageShell";
 import { NavDisclosure, NavLink, NavList } from "../components/SiderNav";
-import { Overview } from "./Overview";
-import { Usage } from "./Usage";
+import { Overview, overview_tabs } from "./Overview";
+import { Usage, usage_tabs } from "./Usage";
 import { Users } from "./Users";
 import { UserDetail } from "./UserDetail";
 import { Groups, GroupDetail } from "./Groups";
@@ -20,10 +20,10 @@ import { ServiceAccounts } from "../access/ServiceAccounts";
 import { ConnectedApps } from "./ConnectedApps";
 import { Audit } from "./Audit";
 import { Settings } from "./Settings";
-import { Security } from "./Security";
-import { SignIn } from "./SignIn";
+import { Security, security_tabs } from "./Security";
+import { SignIn, sign_in_tabs } from "./SignIn";
 import { AccessRequests } from "./AccessRequests";
-import { Storage } from "./Storage";
+import { Storage, storage_tabs } from "./Storage";
 import { JobDetail } from "./JobDetail";
 import { ScanExplorer } from "./ScanExplorer";
 import { accessRequestsQuery } from "./api";
@@ -41,20 +41,20 @@ export const section_groups = [
   { id: 'activity', title: 'Activity' },
 ];
 
-// In the navigation's order
+// In the navigation's order. `tabs`: those of the sections in tabs (AdminTabs.jsx), each with its URL
 export const sections = [
-  { id: 'overview', group: 'start', title: 'Overview', icon: 'dashboard', Panel: Overview },
+  { id: 'overview', group: 'start', title: 'Overview', icon: 'dashboard', Panel: Overview, tabs: overview_tabs },
   { id: 'users', group: 'people', title: 'Users', icon: 'people', Panel: Users },
   { id: 'groups', group: 'people', title: 'Groups', icon: 'inherited-group', Panel: Groups },
   { id: 'requests', group: 'people', title: 'Access requests', icon: 'endorsed', Panel: AccessRequests },
-  { id: 'sign-in', group: 'people', title: 'Sign-in', icon: 'log-in', Panel: SignIn },
+  { id: 'sign-in', group: 'people', title: 'Sign-in', icon: 'log-in', Panel: SignIn, tabs: sign_in_tabs },
   { id: 'tokens', group: 'tokens', title: 'Tokens', icon: 'key', Panel: AdminTokens },
   { id: 'service-accounts', group: 'tokens', title: 'Service accounts', icon: 'build', Panel: InstanceServiceAccounts },
   { id: 'apps', group: 'tokens', title: 'Connected apps', icon: 'applications', Panel: ConnectedApps },
   { id: 'settings', group: 'server', title: 'Settings', icon: 'cog', Panel: Settings },
-  { id: 'security', group: 'server', title: 'Security', icon: 'shield', Panel: Security },
-  { id: 'storage', group: 'server', title: 'Storage', icon: 'database', Panel: Storage },
-  { id: 'usage', group: 'activity', title: 'Usage', icon: 'timeline-line-chart', Panel: Usage },
+  { id: 'security', group: 'server', title: 'Security', icon: 'shield', Panel: Security, tabs: security_tabs },
+  { id: 'storage', group: 'server', title: 'Storage', icon: 'database', Panel: Storage, tabs: storage_tabs },
+  { id: 'usage', group: 'activity', title: 'Usage', icon: 'timeline-line-chart', Panel: Usage, tabs: usage_tabs },
   { id: 'audit', group: 'activity', title: 'Audit', icon: 'history', Panel: Audit },
 ];
 

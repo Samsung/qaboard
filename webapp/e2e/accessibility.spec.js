@@ -102,7 +102,7 @@ const pages = [
   { name: 'commit page', path: `/${project}/commit/new?reference=ref`, ready: page => page.getByText('Release 1.0').first() },
   // the runs' cards, with their metrics' tags
   { name: 'commit page, visualizations', path: `/${project}/commit/new?reference=ref&selected_views=output-list`, ready: page => page.getByText('images/A.png').first() },
-  { name: 'admin, storage', path: '/admin/storage', ready: page => page.getByRole('table', { name: 'Storage locations' }) },
+  { name: 'admin, storage', path: '/admin/storage/locations', ready: page => page.getByRole('table', { name: 'Storage locations' }) },
   // the header's pickers: a row's commit part opens its branch's commits, its person part recent batches
   { name: 'commit page, commit picker', path: `/${project}/commit/new?reference=ref`, open: page => page.locator('.qa-pick-commit').first().click(), ready: page => page.getByRole('option', { name: /Release 1.0/ }) },
   { name: 'commit page, batches picker', path: `/${project}/commit/new?reference=ref`, open: page => page.locator('.qa-pick-batches').first().click(), ready: page => page.getByRole('combobox', { name: 'Filter the batches' }) },

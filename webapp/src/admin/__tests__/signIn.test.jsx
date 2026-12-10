@@ -72,6 +72,23 @@ describe('Sign-in', () => {
     expect(db.getByRole('button', { name: 'Delete Keycloak' })).toBeInTheDocument();
   });
 
+  it('has tabs: the sign-in methods, then the accounts and sessions settings', async () => {
+    const setting = {
+      key: 'sessions.idle_days', label: 'Idle sessions end after', group: 'sign_in', value: 30, default: 30, source: 'default', env: null, description: 'Days.',
+      type: 'int', choices: null, nullable: false, editable: true,
+      layers: { env: { name: null, set: false, value: null, error: null }, database: { set: false, value: null, updated_by: null, updated_at: null, error: null }, default: { value: 30, text: null } },
+    };
+    mockApi({ 'GET /api/v1/admin/sign-in': sign_in(), 'GET /api/v1/admin/settings': { settings: [setting], groups: [] } });
+    renderAt('/admin/sign-in', <SignIn/>);
+    expect(await screen.findByTestId('provider-sso')).toBeInTheDocument();
+    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Sign-in methods', 'Accounts and sessions']);
+    expect(screen.queryByTestId('setting-sessions.idle_days')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Accounts and sessions' }));
+    expect(history.location.pathname).toBe('/admin/sign-in/accounts');
+    expect(await screen.findByTestId('setting-sessions.idle_days')).toBeInTheDocument();
+    expect(screen.queryByTestId('provider-sso')).not.toBeInTheDocument();
+  });
+
   it('shows the checks of a test, and looks up a user in LDAP', async () => {
     const fetch = mockApi({
       'GET /api/v1/admin/sign-in': sign_in(),

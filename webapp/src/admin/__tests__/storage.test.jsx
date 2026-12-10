@@ -60,6 +60,22 @@ describe('routes', () => {
 
 
 describe('Storage', () => {
+  it('has tabs: the jobs, the quotas, where files go', async () => {
+    const fetch = mockApi({});
+    renderAt('/admin/storage', <Storage/>);
+    expect(await screen.findByRole('region', { name: 'Clean the storage' })).toBeInTheDocument();
+    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Clean up & jobs', 'Quotas', 'Where files go']);
+    // the other tabs ask nothing before they show
+    expect(calls(fetch, 'GET', '/api/v1/admin/storage-locations')).toEqual([]);
+    fireEvent.click(screen.getByRole('tab', { name: 'Where files go' }));
+    expect(history.location.pathname).toBe('/admin/storage/locations');
+    await waitFor(() => expect(calls(fetch, 'GET', '/api/v1/admin/storage-locations')).toHaveLength(1));
+    expect(screen.queryByRole('region', { name: 'Clean the storage' })).not.toBeInTheDocument();
+    // /admin/storage/jobs is the first tab too
+    expect(matchAppRoute('/admin/storage/jobs')?.match.params).toEqual({ section: 'storage', tab: 'jobs' });
+    expect(matchAppRoute('/admin/storage/jobs/7')?.route.name).toBe('admin_job');
+  });
+
   it('lists jobs and schedules, and says when no worker runs them', async () => {
     mockApi({
       'GET /api/v1/admin/jobs': { jobs: [job(), job({ id: 8, status: 'queued', dry_run: true, progress: {} })], next_before_id: null, workers: { online: [], last_seen_at: null } },

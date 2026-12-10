@@ -1,6 +1,8 @@
 // Admin → Settings: every setting, grouped, with where its value comes from (backend/settings.py). The environment
 // wins over what's saved here, which wins over the default. Secrets are encrypted, and never shown again.
 // The URL keeps the search and the filter (?q=&filter=), and links to a setting (?setting=key) or a group (?group=id).
+// Without a search or a filter, one group shows at a time (the first one, the linked one, or the setting's), picked in
+// the list on the side: all of them is a page of tens of thousands of pixels. A search or a filter shows every match.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "react-router";
@@ -112,7 +114,9 @@ export const Settings = ({ me }) => {
   useEffect(() => {
     if (!loaded) return;
     const id = url.setting ? `setting-${url.setting}` : url.group ? `group-${url.group}` : null;
-    if (id) requestAnimationFrame(() => scrollTo(id));
+    // a group shown alone is at the top: only scrolled back to when the page was scrolled past it
+    const above = id => (document.getElementById(id)?.getBoundingClientRect?.().top ?? 0) < 0;
+    if (id) requestAnimationFrame(() => { if (url.setting || above(id)) scrollTo(id); });
   }, [loaded, url.setting, url.group]);
   const highlighted = url.setting;
 
@@ -122,6 +126,16 @@ export const Settings = ({ me }) => {
 
   const { sections, counts } = organized;
   const filtered = !!url.query || url.filter !== 'all';
+  const of_setting = url.setting && sections.find(section => [...section.settings, ...section.variables].some(item => item.key === url.setting));
+  const current = filtered ? null : (of_setting ?? sections.find(section => section.id === url.group) ?? sections[0])?.id;
+  const shown = filtered ? sections : sections.filter(section => section.id === current);
+  // browsing, a group replaces the other; with a search, it's a place in the list
+  const goTo = id => {
+    if (filtered) {
+      history.replace(settingsUrl({ ...url, query, setting: null, group: id }));
+      scrollTo(`group-${id}`);
+    } else history.push(settingsUrl({ group: id }));
+  };
   const clear = () => { setQuery(''); history.replace(settingsUrl({})); };
   const email_enabled = !!data.settings.find(s => s.key === 'email.smtp_host')?.is_set;
 
@@ -172,7 +186,9 @@ export const Settings = ({ me }) => {
               icon={section.icon}
               text={section.title}
               label={String(section.settings.length || '')}
-              onClick={() => { history.replace(settingsUrl({ ...url, query, setting: null, group: section.id })); scrollTo(`group-${section.id}`); }}
+              active={section.id === current}
+              aria-current={section.id === current ? 'true' : undefined}
+              onClick={() => goTo(section.id)}
             />)}
           </Menu>
           {filtered && <Button size="small" variant="minimal" icon="filter-remove" text="Show all" onClick={clear} style={{ marginTop: 8 }}/>}
@@ -181,12 +197,12 @@ export const Settings = ({ me }) => {
           <div className="jump" style={{ marginBottom: 16 }}>
             <HTMLSelect
               aria-label="Go to a group of settings"
-              value=""
-              onChange={e => e.target.value && scrollTo(`group-${e.target.value}`)}
-              options={[{ value: '', label: 'Go to…' }, ...sections.map(section => ({ value: section.id, label: section.title }))]}
+              value={current ?? ''}
+              onChange={e => e.target.value && goTo(e.target.value)}
+              options={[...(current ? [] : [{ value: '', label: 'Go to…' }]), ...sections.map(section => ({ value: section.id, label: section.title }))]}
             />
           </div>
-          {sections.map(section => <Section key={section.id} id={`group-${section.id}`} aria-labelledby={`group-title-${section.id}`}>
+          {shown.map(section => <Section key={section.id} id={`group-${section.id}`} aria-labelledby={`group-title-${section.id}`}>
             <div className="heading">
               <Icon icon={section.icon} className={Classes.TEXT_MUTED}/>
               <h2 id={`group-title-${section.id}`} className={`${Classes.HEADING} qa-h3`}>{section.title}</h2>

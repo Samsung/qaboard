@@ -484,6 +484,8 @@ test.describe('user management pages', () => {
     await page.goto('/admin/groups');
     await expect(page.getByRole('link', { name: 'camera-team' })).toBeVisible();
     await page.getByRole('navigation', { name: 'Admin' }).getByRole('link', { name: 'Overview' }).click();
+    await page.getByRole('tab', { name: /Roles on all projects/ }).click();
+    await expect(page).toHaveURL(/\/admin\/overview\/roles$/);
     await expect(page.getByRole('table', { name: 'Roles on all projects' }).getByText('qa')).toBeVisible();
     await page.waitForLoadState('networkidle');
   });

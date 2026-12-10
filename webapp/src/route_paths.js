@@ -55,6 +55,9 @@ export const app_paths = {
   activity: "/activity",
   // the sections of admin/AdminPage.jsx, its tests check they all have their URL
   admin: "/admin/:section(overview|usage|users|groups|requests|sign-in|tokens|service-accounts|apps|storage|audit|security|settings)?",
+  // a section's tab (admin/AdminTabs.jsx), only after a section and by name: /admin/<project's page> and
+  // /admin/users/<a project's page> stay projects' pages. The tests check every section's tabs are listed
+  admin_tab: "/admin/:section(overview|usage|storage|security|sign-in)/:tab(security|more|roles|summary|people|groups|projects|jobs|quotas|locations|high|medium|low|unknown|ok|methods|accounts)",
   // the ways to sign in, ?next=<page> to go back to it (see login/LoginPage.jsx)
   login: "/login",
   // a new server's first admin (see login/SetupPage.jsx)

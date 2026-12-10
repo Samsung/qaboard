@@ -1230,7 +1230,7 @@ describe('thumbnails', () => {
     // the format without a decoder is the tile's business, not the server's setup
     expect(await within(notice).findByText(/2 thumbnails so far/)).toBeInTheDocument();
     expect(within(notice).getByText('/data/captures/night/street/IMG_0001.raw')).toBeInTheDocument();
-    expect(within(notice).getByRole('link', { name: 'Open the data folders' })).toHaveAttribute('href', '/admin/storage');
+    expect(within(notice).getByRole('link', { name: 'Open the data folders' })).toHaveAttribute('href', '/admin/storage/locations');
     fireEvent.click(within(notice).getByRole('button', { name: 'Hide this message' }));
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
     fetch.mockRestore();

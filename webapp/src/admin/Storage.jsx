@@ -18,6 +18,7 @@ import { StorageLocations } from "./StorageLocations";
 import { DataFolders } from "./DataFolders";
 import { Buckets } from "./Buckets";
 import { AdminQuotas } from "../quotas/AdminQuotas";
+import { AdminTabs, useAdminTab } from "./AdminTabs";
 import { ref } from '../publicIds';
 import { Callout, Heading } from "../components/headings";
 
@@ -320,7 +321,7 @@ const Scans = () => {
   </section>;
 };
 
-export const Storage = () => {
+const CleanUp = () => {
   const [starting, setStarting] = useState(null);
   return <>
     <section aria-label="Clean the storage" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 12, marginBottom: 28 }}>
@@ -331,13 +332,30 @@ export const Storage = () => {
       </Card>)}
     </section>
     {starting && <JobDialog kind={starting.kind} initial={starting.initial} title={starting.title} isOpen onClose={() => setStarting(null)}/>}
-    <AdminQuotas/>
-    <StorageLocations/>
-    <Buckets/>
-    <DataFolders/>
     <Scans/>
     <Schedules/>
     <Jobs/>
+  </>;
+};
+
+// /admin/storage/jobs is the first tab, /admin/storage/jobs/<id> a job's page
+export const storage_tabs = [
+  { id: 'jobs', title: 'Clean up & jobs', icon: 'clean' },
+  { id: 'quotas', title: 'Quotas', icon: 'pie-chart' },
+  { id: 'locations', title: 'Where files go', icon: 'folder-open' },
+];
+
+export const Storage = () => {
+  const tab = useAdminTab(storage_tabs);
+  return <>
+    <AdminTabs section="storage" tabs={storage_tabs} selected={tab} label="Storage"/>
+    {tab.id === 'jobs' && <CleanUp/>}
+    {tab.id === 'quotas' && <AdminQuotas/>}
+    {tab.id === 'locations' && <>
+      <StorageLocations/>
+      <Buckets/>
+      <DataFolders/>
+    </>}
   </>;
 };
 

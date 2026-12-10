@@ -521,7 +521,7 @@ def accounts(user_ids: Iterable[int]) -> Dict[int, dict]:
   user_ids = [u for u in set(user_ids) if u is not None]
   if not user_ids:
     return {}
-  rows = rows_of("SELECT id, user_name, full_name FROM users WHERE id IN :ids", {"ids": tuple(user_ids)})
+  rows = rows_of("SELECT id, user_name, full_name, email FROM users WHERE id IN :ids", {"ids": tuple(user_ids)})
   return {row['id']: row for row in rows}
 
 
@@ -540,6 +540,8 @@ def users(filters: Filters, limit: Optional[int] = 500) -> List[dict]:
       "user_id": row['user_id'],
       "user_name": account.get('user_name') or row['user_name'],
       "full_name": account.get('full_name'),
+      # admins ask people about their experience
+      "email": account.get('email'),
       "verified": bool(row['verified']),
       "active_days": int(row['active_days']),
       "web_events": int(row['web_events']),
@@ -549,6 +551,139 @@ def users(filters: Filters, limit: Optional[int] = 500) -> List[dict]:
       "events": int(row['events']),
       "last_seen_at": iso(row['last_seen_at']),
       "projects": [project for _, project in top],
+    })
+  return result
+
+
+# Who did what: the people of an activity, e.g. those who ran an automated tuning, for admins to ask them how it went.
+# An activity is a condition on the events: one of ACTIVITIES, or `event:<name>` for any event (catalog in
+# docs/design/usage-analytics.md). Only events with a person (PERSON) count.
+class Activity:
+  def __init__(self, id: str, label: str, description: str, condition: str, group: str):
+    self.id, self.label, self.description, self.condition, self.group = id, label, description, condition, group
+
+  def describe(self) -> dict:
+    return {"id": self.id, "label": self.label, "description": self.description, "group": self.group}
+
+
+def batch_kind(kind: str) -> str:
+  return f"event = 'batch_start' AND properties->>'kind' = '{kind}'"
+
+
+# In the order admins see them. `group`: doing, looking, cli
+ACTIVITIES = (
+  Activity('tuning', 'Tuning', 'Started a tuning from the web app', batch_kind('tuning'), 'doing'),
+  Activity('automated_tuning', 'Automated tuning', 'Started an automated tuning (qa optimize) from the web app', batch_kind('automated_tuning'), 'doing'),
+  Activity('run_tests', 'Run tests', 'Started tests on a commit from the web app', batch_kind('run_tests'), 'doing'),
+  Activity('redo', 'Redo', 'Ran runs again from the web app', batch_kind('redo'), 'doing'),
+  Activity('milestones', 'Milestones', 'Saved a milestone', "event = 'milestone_save'", 'doing'),
+  Activity('exports', 'Exports', 'Exported runs or files', "event = 'export_start'", 'doing'),
+  Activity('comparisons', 'Comparisons', 'Compared commits', "event = 'commit_compare'", 'looking'),
+  Activity('outputs', 'Outputs opened', "Opened a run's outputs", "event = 'output_open'", 'looking'),
+  Activity('image_viewer', 'Image viewer', "Used the image viewer's features", "event = 'image_viewer_use'", 'looking'),
+  Activity('qa_batch', 'qa batch', 'Ran batches with qa batch from a terminal (not dry runs)', CLI_BATCH, 'cli'),
+  Activity('cli', 'Any qa command', 'Ran qa commands from a terminal', "event = 'cli_command'", 'cli'),
+)
+ACTIVITIES_BY_ID = {activity.id: activity for activity in ACTIVITIES}
+# The events the activities above describe all of: the others are listed by their name
+DESCRIBED_EVENTS = ('batch_start', 'milestone_save', 'export_start', 'commit_compare', 'output_open', 'image_viewer_use', 'cli_command')
+
+
+def activity_of(value: Optional[str]) -> Optional[Activity]:
+  """An activity id, or `event:<name>`: None when it's neither"""
+  value = (value or '').strip()
+  if value in ACTIVITIES_BY_ID:
+    return ACTIVITIES_BY_ID[value]
+  if value.startswith('event:') and EVENT_NAME.match(value[len('event:'):]):
+    name = value[len('event:'):]
+    # a valid name is safe in SQL: [a-z0-9_]
+    return Activity(value, name, f"Sent the {name} event", f"event = '{name}'", 'events')
+  return None
+
+
+# Per account and name, then per person: how often each activity happened, and if at all. Then, for the other events,
+# the same by event name.
+def activities_sql() -> str:
+  by_account = ",\n".join(f"count(*) FILTER (WHERE {a.condition}) AS a_{a.id}" for a in ACTIVITIES)
+  by_person = ", ".join(f"sum(a_{a.id}) AS a_{a.id}" for a in ACTIVITIES)
+  totals = ", ".join(f"coalesce(sum(a_{a.id}), 0) AS events_{a.id}, count(*) FILTER (WHERE a_{a.id} > 0) AS people_{a.id}" for a in ACTIVITIES)
+  return f"""
+    SELECT {totals} FROM (
+      SELECT {PERSON} AS person, {by_person} FROM (
+        SELECT user_id, user_name, {by_account}
+        FROM usage_events WHERE {{where}} AND (user_id IS NOT NULL OR user_name IS NOT NULL) AND event IN :described
+        GROUP BY user_id, user_name
+      ) a
+      GROUP BY 1
+    ) p
+  """
+
+
+OTHER_EVENTS = f"""
+  SELECT event, sum(events) AS events, count(*) AS people FROM (
+    SELECT event, {PERSON} AS person, sum(events) AS events FROM (
+      SELECT event, user_id, user_name, count(*) AS events
+      FROM usage_events WHERE {{where}} AND (user_id IS NOT NULL OR user_name IS NOT NULL) AND event NOT IN :described
+      GROUP BY event, user_id, user_name
+    ) a
+    GROUP BY 1, 2
+  ) p
+  GROUP BY 1 ORDER BY people DESC, events DESC, event
+"""
+
+
+def activities(filters: Filters) -> List[dict]:
+  """Each activity of ACTIVITIES (even those nobody did), then the other events, with how many people did them, how often"""
+  params = {**filters.params(), "described": DESCRIBED_EVENTS}
+  row = one_of(activities_sql().format(where=filters.where()), params)
+  result = [{**a.describe(), "events": int(row.get(f'events_{a.id}') or 0), "people": int(row.get(f'people_{a.id}') or 0)} for a in ACTIVITIES]
+  for other in rows_of(OTHER_EVENTS.format(where=filters.where()), params):
+    activity = activity_of(f"event:{other['event']}")
+    if activity:  # names stored before the checks were stricter are skipped
+      result.append({**activity.describe(), "events": int(other['events']), "people": int(other['people'])})
+  return result
+
+
+ACTIVITY_PEOPLE = f"""
+  SELECT {PERSON} AS person, max(user_id) AS user_id, max(user_name) AS user_name, bool_and(verified) AS verified,
+    sum(times) AS times, min(first_at) AS first_at, max(last_at) AS last_at
+  FROM (
+    SELECT user_id, user_name, bool_and(verified) AS verified, count(*) AS times, min(created_at) AS first_at, max(created_at) AS last_at
+    FROM usage_events WHERE {{where}} AND ({{condition}}) AND (user_id IS NOT NULL OR user_name IS NOT NULL)
+    GROUP BY user_id, user_name
+  ) a
+  GROUP BY 1 ORDER BY last_at DESC, times DESC
+  LIMIT :limit
+"""
+
+ACTIVITY_PROJECTS = f"""
+  SELECT {PERSON} AS person, project_id, count(*) AS events
+  FROM usage_events WHERE {{where}} AND ({{condition}}) AND project_id IS NOT NULL AND (user_id IS NOT NULL OR user_name IS NOT NULL)
+  GROUP BY 1, 2
+"""
+
+
+def activity_people(filters: Filters, activity: Activity, limit: Optional[int] = 500) -> List[dict]:
+  """The people who did it in the period, the latest first: how many times, when first and last, in which projects"""
+  sql = dict(where=filters.where(), condition=activity.condition)
+  rows = rows_of(ACTIVITY_PEOPLE.format(**sql), {**filters.params(), "limit": limit})
+  projects: Dict[str, list] = {}
+  for row in rows_of(ACTIVITY_PROJECTS.format(**sql), filters.params()):
+    projects.setdefault(row['person'], []).append((int(row['events']), row['project_id']))
+  known = accounts(row['user_id'] for row in rows)
+  result = []
+  for row in rows:
+    account = known.get(row['user_id'], {})
+    result.append({
+      "user_id": row['user_id'],
+      "user_name": account.get('user_name') or row['user_name'],
+      "full_name": account.get('full_name'),
+      "email": account.get('email'),
+      "verified": bool(row['verified']),
+      "times": int(row['times']),
+      "first_at": iso(row['first_at']),
+      "last_at": iso(row['last_at']),
+      "projects": [project for _, project in sorted(projects.get(row['person'], []), reverse=True)[:TOP_PROJECTS]],
     })
   return result
 

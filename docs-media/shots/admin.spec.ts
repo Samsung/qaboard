@@ -49,7 +49,7 @@ shot('admin/settings', {
     + 'its variable, where its value comes from and a switch, choices or a text field.',
   caption: 'Change settings without restarting the server. Click a badge to see where a value comes from: those set in the server\'s environment can only be changed there.',
   actions: async ui => {
-    await ui.page.getByTestId('setting-ingest.auth').waitFor();
+    await ui.page.getByTestId('setting-auth.allowed_email_domains').waitFor();
     await ui.cursor.moveTo(away);
     await ui.settle();
   },

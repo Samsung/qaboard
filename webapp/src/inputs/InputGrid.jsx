@@ -324,7 +324,7 @@ export const ThumbnailNotice = ({ problems, onCheckFiles }) => {
     </p>}
     {about_folders && <p style={{ margin: '6px 0 0' }}>
       {/* only admins see this one (notice_shows) */}
-      <Link to="/admin/storage">Open the data folders</Link> · 
+      <Link to="/admin/storage/locations">Open the data folders</Link> · 
       <a href={`${docs_root}docs/backend-admin/storage#data-folders`} target="_blank" rel="noopener noreferrer">How data folders work</a>
     </p>}
     <Button variant="minimal" size="small" icon="cross" aria-label="Hide this message" title="Hide" onClick={() => setDismissed(true)} style={{ position: 'absolute', top: 8, right: 8 }}/>

@@ -1,0 +1,49 @@
+// The tabs of an admin section, for what would otherwise be one long page: each tab has its URL,
+// /admin/<section>/<tab> (route_paths.js `admin`), the first one /admin/<section>. `keep`: the query parameters that
+// stay when switching tabs (e.g. Usage's period), the others belong to the tab they were set in.
+import { Tab, Tabs } from "@blueprintjs/core";
+import { useLocation } from "react-router";
+
+import { history } from "../router";
+import { ScrollingTabs } from "../components/PageShell";
+
+
+// tabs: [{id, title, icon?, count?, intent?}]. The first one is the default. Read from the URL, /admin/<section>/<tab>
+export const tabOf = pathname => pathname.split('/').filter(Boolean)[2];
+export const useAdminTab = tabs => {
+  const { pathname } = useLocation();
+  return tabs.find(tab => tab.id === tabOf(pathname)) ?? tabs[0];
+};
+
+export const adminTabUrl = (section, tabs, id, search = '') => `/admin/${section}${id && id !== tabs[0].id ? `/${id}` : ''}${search}`;
+
+const keptSearch = (search, keep) => {
+  const params = new URLSearchParams(search);
+  const kept = new URLSearchParams();
+  for (const key of keep)
+    if (params.has(key)) kept.set(key, params.get(key));
+  const query = kept.toString();
+  return query ? `?${query}` : '';
+};
+
+// `count`: next to the title, e.g. what's left to review; nothing while it's unknown
+export const AdminTabs = ({ section, tabs, selected, keep = [], label }) => {
+  const location = useLocation();
+  return <ScrollingTabs style={{ marginBottom: 20 }}>
+    <Tabs
+      id={`admin-${section}-tabs`}
+      aria-label={label}
+      selectedTabId={selected.id}
+      onChange={id => history.push(adminTabUrl(section, tabs, id, keptSearch(location.search, keep)))}
+    >
+      {tabs.map(tab => <Tab
+        key={tab.id}
+        id={tab.id}
+        title={tab.title}
+        icon={tab.icon}
+        tagContent={typeof tab.count === 'number' ? tab.count : undefined}
+        tagProps={tab.intent ? { intent: tab.intent } : undefined}
+      />)}
+    </Tabs>
+  </ScrollingTabs>;
+};

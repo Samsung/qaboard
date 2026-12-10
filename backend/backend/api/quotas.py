@@ -323,7 +323,7 @@ def request_storage_quota():
               **({"message": row.message} if row.message else {})})
   db_session.commit()
   who = f"{user.full_name} ({user.user_name})" if user.full_name else user.user_name
-  page = f"{quotas.public_url() or 'QA-Board'}/{scope}/admin/storage" if subject == 'member' else f"{quotas.public_url() or 'QA-Board'}/admin/storage"
+  page = f"{quotas.public_url() or 'QA-Board'}/{scope}/admin/storage" if subject == 'member' else f"{quotas.public_url() or 'QA-Board'}/admin/storage/quotas"
   text = (f"{who} asks for a storage quota of {quotas.human(wanted)} for {about}: it is {quotas.human(now['limit'])}, {quotas.human(now['used'])} used."
           + (f"\nTheir message: {row.message}" if row.message else '') + f"\nApprove or deny: {page}")
   # a member's request: the project's owners decide. Admins decide the others: notifications tell them (quota_request.to_admins)

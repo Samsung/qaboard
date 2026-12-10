@@ -2,7 +2,8 @@
 Usage analytics (backend/usage.py, docs/design/usage-analytics.md):
 - POST /api/v1/events: where the web app and the `qa` CLI send what people do. Answers 204 whether the events were
   stored or dropped (analytics.enabled off, unverified events when ingest.auth is "token"): a bad event is never an error.
-- GET /api/v1/admin/usage/*: the numbers of Admin > Usage, with ?format=csv on the tables.
+- GET /api/v1/admin/usage/*: the numbers of Admin > Usage, with ?format=csv on the tables; who did what
+  (/activities, /people?activity=).
 - GET /api/v1/user/usage: users' own numbers.
 """
 import io
@@ -178,7 +179,7 @@ USAGE_CACHE_SECONDS = 300
 
 
 @hybrid_cache(ttl=USAGE_CACHE_SECONDS, maxsize=64)
-def cached_usage(name: str, since: str, until: str, project: str, bucket: str = None):
+def cached_usage(name: str, since: str, until: str, project: str, bucket: str = None, activity: str = None):
   """The JSON of an Admin > Usage table. The arguments are the query string's: they were checked by filters_from_args"""
   period = usage_lib.Period(usage_lib.parse_date(since), usage_lib.parse_date(until, end_of_day=True))
   filters = usage_lib.Filters(period, project)
@@ -192,11 +193,15 @@ def cached_usage(name: str, since: str, until: str, project: str, bucket: str = 
     return {**period.describe(), "groups": usage_lib.groups(filters)}
   if name == 'projects':
     return {**period.describe(), "projects": usage_lib.projects(filters)}
+  if name == 'activities':
+    return {**period.describe(), "activities": usage_lib.activities(filters)}
+  if name == 'people':
+    return {**period.describe(), "people": usage_lib.activity_people(filters, usage_lib.activity_of(activity))}
   raise ValueError(name)
 
 
-def usage_of(name: str, bucket: str = None):
-  return cached_usage(name, request.args.get('since') or '', request.args.get('until') or '', request.args.get('project') or '', bucket)
+def usage_of(name: str, bucket: str = None, activity: str = None):
+  return cached_usage(name, request.args.get('since') or '', request.args.get('until') or '', request.args.get('project') or '', bucket, activity)
 
 
 @app.route('/api/v1/admin/usage/summary', methods=['GET'])
@@ -222,7 +227,7 @@ def admin_usage_timeseries():
   return jsonify(usage_of('timeseries', bucket))
 
 
-USER_COLUMNS = ('user_id', 'user_name', 'full_name', 'verified', 'active_days', 'web_events', 'cli_commands', 'commits_viewed', 'batches_started', 'events', 'last_seen_at', 'projects')
+USER_COLUMNS = ('user_id', 'user_name', 'full_name', 'email', 'verified', 'active_days', 'web_events', 'cli_commands', 'commits_viewed', 'batches_started', 'events', 'last_seen_at', 'projects')
 
 
 @app.route('/api/v1/admin/usage/users', methods=['GET'])
@@ -268,6 +273,38 @@ def admin_usage_projects():
   if wants_csv():
     return csv_response(projects, PROJECT_COLUMNS, f"qaboard-usage-projects-{period_label(filters)}.csv")
   return jsonify({**filters.period.describe(), "projects": projects})
+
+
+@app.route('/api/v1/admin/usage/activities', methods=['GET'])
+@app.route('/api/v1/admin/usage/activities/', methods=['GET'])
+@admin_required
+def admin_usage_activities():
+  """What people did in the period (tuning, comparisons, qa batch... and the other events), with how many did it"""
+  filters, error = filters_from_args()
+  if error:
+    return error
+  return jsonify(usage_of('activities'))
+
+
+PEOPLE_COLUMNS = ('user_id', 'user_name', 'full_name', 'email', 'verified', 'times', 'first_at', 'last_at', 'projects')
+
+
+@app.route('/api/v1/admin/usage/people', methods=['GET'])
+@app.route('/api/v1/admin/usage/people/', methods=['GET'])
+@admin_required
+def admin_usage_people():
+  """Who did an activity in the period (?activity=automated_tuning, or event:<name>), the latest first: to ask them about it"""
+  filters, error = filters_from_args()
+  if error:
+    return error
+  activity = usage_lib.activity_of(request.args.get('activity'))
+  if activity is None:
+    known = ', '.join(a.id for a in usage_lib.ACTIVITIES)
+    return jsonify({"error": f"`activity` must be one of {known}, or event:<name>"}), 400
+  if wants_csv():
+    return csv_response(usage_lib.activity_people(filters, activity, limit=None), PEOPLE_COLUMNS,
+                        f"qaboard-usage-{activity.id.replace(':', '-')}-{period_label(filters)}.csv")
+  return jsonify({**usage_of('people', activity=activity.id), "activity": activity.describe()})
 
 
 @app.route('/api/v1/admin/usage/events', methods=['GET'])

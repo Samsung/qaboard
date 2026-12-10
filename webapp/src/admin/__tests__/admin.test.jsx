@@ -53,9 +53,15 @@ describe('AdminPage', () => {
   };
 
   // else /admin/<section> would be a project's page
-  it('has a URL for each section', () => {
-    for (const { id } of sections)
+  it('has a URL for each section, and each tab of a section', () => {
+    for (const { id, tabs } of sections) {
       expect(matchAppRoute(`/admin/${id}`)?.match.params.section).toBe(id);
+      for (const tab of tabs ?? [])
+        expect(matchAppRoute(`/admin/${id}/${tab.id}`)?.match.params).toEqual({ section: id, tab: tab.id });
+    }
+    // not the pages of projects named like a section
+    expect(matchAppRoute('/admin/usage/commits')).toBeNull();
+    expect(matchAppRoute('/admin/users/people')).toBeNull();
   });
 
   it('lists every section in a side navigation, grouped, the current one marked', async () => {
@@ -177,7 +183,7 @@ describe('AdminPage', () => {
       const answer = routes[`${init.method ?? 'GET'} ${new URL(url, 'http://localhost').pathname}`];
       return typeof answer === 'function' ? answer() : json(answer ?? {});
     });
-    renderPage('/admin', admin);
+    renderPage('/admin/overview/more', admin);
     expect(await screen.findByText('12')).toBeInTheDocument();
     expect(screen.getByText('Errors are reported to Sentry')).toBeInTheDocument();
     expect(screen.getByLabelText('Looking at the last 90 days of usage…')).toBeInTheDocument();
@@ -197,7 +203,7 @@ describe('AdminPage', () => {
       'GET /api/v1/admin/overview': { counts: {}, checklist: [], value_checklist: [], maintainers },
       'POST /api/v1/admin/settings': { settings: [] },
     });
-    renderPage('/admin', admin);
+    renderPage('/admin/overview/more', admin);
     const write = await screen.findByRole('button', { name: 'Tell them about your team' });
     // the admin's email app opens with the message: QA-Board sends nothing by itself
     expect(write).toHaveAttribute('href', 'mailto:maintainers@example.com?subject=Hello%20from%20a%20QA-Board%20server&body=Hi%20QA-Board%20maintainers%2C%0A-%20Sign-in%3A%20local%20%26%20oidc%0A');
@@ -211,7 +217,7 @@ describe('AdminPage', () => {
 
   it("still says how to reach the maintainers once admins wrote", async () => {
     mockApi({ 'GET /api/v1/admin/overview': { counts: {}, checklist: [], value_checklist: [], maintainers: { email: 'maintainers@example.com', subject: 's', body: 'b', status: 'dismissed' } } });
-    renderPage('/admin', admin);
+    renderPage('/admin/overview/more', admin);
     expect(await screen.findByRole('link', { name: 'maintainers@example.com' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Tell them about your team' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'No thanks' })).not.toBeInTheDocument();
@@ -219,7 +225,7 @@ describe('AdminPage', () => {
 
   it('says when the server refuses: not an admin anymore', async () => {
     mockApi({ 'GET /api/v1/admin/overview': () => [{ error: 'Only admins can do this.', reason: 'not_admin' }, 403] });
-    renderPage('/admin/overview', admin);
+    renderPage('/admin/overview/more', admin);
     expect(await screen.findByText('Admins only')).toBeInTheDocument();
   });
 });
@@ -431,19 +437,30 @@ describe('Settings', () => {
   const posted = fetch => calls(fetch, 'POST', '/api/v1/admin/settings').map(([, init]) => JSON.parse(init.body));
   const renderSettings = (path = '/admin/settings') => renderAt(path, <Settings me={admin}/>);
 
+  const openGroup = title => fireEvent.click(within(screen.getByRole('navigation', { name: 'Setting groups' })).getByText(title));
+
   it('groups the settings, and says where values come from', async () => {
     mockSettings();
     renderSettings();
-    expect(await screen.findByRole('heading', { name: 'Jenkins' })).toBeInTheDocument();
-    const env_row = within(screen.getByTestId('setting-auth.require_sign_in'));
+    // one group at a time: the first one
+    const env_row = within(await screen.findByTestId('setting-auth.require_sign_in'));
+    expect(screen.getByRole('heading', { name: 'Sign-in' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Jenkins' })).not.toBeInTheDocument();
     expect(env_row.getByText('Environment')).toBeInTheDocument();
     expect(env_row.getByText(/Set by/)).toHaveTextContent('Set by $QABOARD_LOGIN_REQUIRED');
     expect(env_row.getByRole('button', { name: 'Save it here' })).toBeInTheDocument();
     // read-only: no switch
     expect(env_row.queryByLabelText('Value of auth.require_sign_in')).not.toBeInTheDocument();
-    expect(within(screen.getByTestId('setting-auth.allowed_origins')).getByText('Saved here')).toBeInTheDocument();
+    // the others are listed on the side
+    openGroup('Jenkins');
+    expect(await screen.findByRole('heading', { name: 'Jenkins' })).toBeInTheDocument();
+    expect(history.location.search).toBe('?group=jenkins');
+    expect(screen.queryByTestId('setting-auth.require_sign_in')).not.toBeInTheDocument();
+    openGroup('API tokens and results');
     // `code` in descriptions
-    expect(within(screen.getByTestId('setting-ingest.auth')).getByText('qa').tagName).toBe('CODE');
+    expect(within(await screen.findByTestId('setting-ingest.auth')).getByText('qa').tagName).toBe('CODE');
+    openGroup('Security');
+    expect(within(await screen.findByTestId('setting-auth.allowed_origins')).getByText('Saved here')).toBeInTheDocument();
     // the popover tells each layer
     fireEvent.click(within(screen.getByTestId('setting-auth.allowed_origins')).getByText('Saved here'));
     const popover = within(await screen.findByTestId('provenance'));
@@ -471,12 +488,13 @@ describe('Settings', () => {
     fireEvent.change(screen.getByLabelText('Search settings'), { target: { value: 'jenkins token' } });
     await waitFor(() => expect(history.location.search).toBe('?q=jenkins+token'));
     // the list is filtered when the page renders with the new URL, after the URL changed
-    await waitFor(() => expect(screen.queryByTestId('setting-ingest.auth')).not.toBeInTheDocument());
-    expect(screen.getByTestId('setting-jenkins.build_token')).toBeInTheDocument();
+    // a search shows its matches in every group
+    expect(await screen.findByTestId('setting-jenkins.build_token')).toBeInTheDocument();
+    expect(screen.queryByTestId('setting-ingest.auth')).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Search settings'), { target: { value: 'nothing like this' } });
     expect(await screen.findByText('No settings match')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Show all the settings' }));
-    expect(await screen.findByTestId('setting-ingest.auth')).toBeInTheDocument();
+    expect(await screen.findByTestId('setting-auth.local_signup')).toBeInTheDocument();
   });
 
   it('switches booleans and picks choices right away', async () => {
@@ -484,14 +502,15 @@ describe('Settings', () => {
     renderSettings();
     fireEvent.click(await screen.findByLabelText('Value of auth.local_signup'));
     await waitFor(() => expect(posted(fetch)).toEqual([{ 'auth.local_signup': false }]));
-    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Value of ingest.auth' })).getByRole('radio', { name: 'warn' }));
+    openGroup('API tokens and results');
+    fireEvent.click(within(await screen.findByRole('radiogroup', { name: 'Value of ingest.auth' })).getByRole('radio', { name: 'warn' }));
     await waitFor(() => expect(posted(fetch)).toHaveLength(2));
     expect(posted(fetch)[1]).toEqual({ 'ingest.auth': 'warn' });
   });
 
   it('edits numbers, empty means not set when it can be', async () => {
     const fetch = mockSettings();
-    renderSettings();
+    renderSettings('/admin/settings?group=tokens');
     const row = within(await screen.findByTestId('setting-tokens.default_lifetime_days'));
     fireEvent.change(row.getByLabelText('Value of tokens.default_lifetime_days'), { target: { value: '1.5' } });
     fireEvent.click(row.getByRole('button', { name: 'Save' }));
@@ -520,7 +539,7 @@ describe('Settings', () => {
 
   it('edits lists as tags, and resets settings to their default', async () => {
     const fetch = mockSettings();
-    renderSettings();
+    renderSettings('/admin/settings?group=security');
     const row = within(await screen.findByTestId('setting-auth.allowed_origins'));
     const input = row.getByLabelText('Value of auth.allowed_origins');
     fireEvent.change(input, { target: { value: 'https://b.example' } });
@@ -534,7 +553,7 @@ describe('Settings', () => {
 
   it('never shows secrets: admins replace them', async () => {
     const fetch = mockSettings();
-    renderSettings();
+    renderSettings('/admin/settings?group=jenkins');
     const row = within(await screen.findByTestId('setting-jenkins.build_token'));
     fireEvent.click(row.getByRole('button', { name: 'Set jenkins.build_token' }));
     const input = row.getByLabelText('Value of jenkins.build_token');
@@ -546,7 +565,7 @@ describe('Settings', () => {
 
   it('edits records in a dialog, keeping their secrets', async () => {
     const fetch = mockSettings();
-    renderSettings();
+    renderSettings('/admin/settings?group=jenkins');
     const row = within(await screen.findByTestId('setting-jenkins.servers'));
     expect(row.getByText('jenkins.example.com')).toBeInTheDocument();
     fireEvent.click(row.getByRole('button', { name: 'Edit jenkins.example.com' }));
@@ -581,7 +600,7 @@ describe('Settings', () => {
     settings = [...initial(), setting({ key: 'notifications.rules', label: 'Notifications', group: 'jenkins', type: 'records', record_key: 'name', record_noun: 'notification',
       fields: notification_fields, default: [], source: 'database', value: [{ name: 'New projects', events: ['project.create'], channel: 'email', emails: ['admins'], chat_ids: [], bot_token: null }] })];
     const fetch = mockSettings({ 'POST /api/v1/admin/notifications/test': () => [{ error: 'SMTPConnectError: down' }, 502] });
-    renderSettings();
+    renderSettings('/admin/settings?group=jenkins');
     const row = within(await screen.findByTestId('setting-notifications.rules'));
     // events by their label
     expect(row.getByText(/Created a project · email · admins/)).toBeInTheDocument();

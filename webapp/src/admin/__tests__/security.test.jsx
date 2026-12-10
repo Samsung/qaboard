@@ -80,8 +80,12 @@ it('says the defaults suit trusted teams, and who can help', async () => {
   const write = screen.getByRole('link', { name: 'write to them' });
   expect(write.getAttribute('href')).toBe('mailto:maintainers@example.com?subject=Hello&body=Hi');
   expect(screen.getByText('4 to review')).toBeInTheDocument();
-  expect(screen.getByText('3 high')).toBeInTheDocument();
+  // by severity, in tabs that count them
+  const tabs = screen.getAllByRole('tab').map(tab => tab.textContent);
+  expect(tabs).toEqual(['High3', 'Medium1', 'Low0', 'Not checked1', 'As recommended2']);
 });
+
+const openTab = name => fireEvent.click(screen.getByRole('tab', { name: new RegExp(`^${name}`) }));
 
 it('shows each setting, where its value comes from, and links to it', async () => {
   mockApi();
@@ -102,21 +106,28 @@ it('shows each setting, where its value comes from, and links to it', async () =
   expect(sign_in.queryByRole('button', { name: /Apply/ })).not.toBeInTheDocument();
 
   // no single value to apply
-  const limit = within(screen.getByTestId('security-runs_per_day'));
+  openTab('Medium');
+  expect(history.location.pathname).toBe('/admin/security/medium');
+  const limit = within(await screen.findByTestId('security-runs_per_day'));
   expect(limit.getByText('Set a limit (0: none)')).toBeInTheDocument();
   expect(limit.queryByRole('button', { name: /Apply/ })).not.toBeInTheDocument();
 
   // fine, or not needed on this server
-  expect(within(screen.getByTestId('security-ingest_auth')).getByText('OK')).toBeInTheDocument();
+  openTab('As recommended');
+  expect(within(await screen.findByTestId('security-ingest_auth')).getByText('OK')).toBeInTheDocument();
   const captcha = within(screen.getByTestId('security-captcha'));
   expect(captcha.getByText('Not needed')).toBeInTheDocument();
   expect(captcha.getByText('Local sign-up is off.')).toBeInTheDocument();
 
   // the server's environment: not a setting of Admin → Settings
-  const runner = within(screen.getByTestId('security-tuning_runner'));
+  openTab('High');
+  const runner = within(await screen.findByTestId('security-tuning_runner'));
   expect(runner.queryByRole('link', { name: 'Runner of web app batches' })).not.toBeInTheDocument();
   expect(runner.getByRole('note')).toHaveTextContent('Batches run in the server.');
-  expect(within(screen.getByTestId('security-sentry')).getByText("Couldn't check")).toBeInTheDocument();
+  openTab('Not checked');
+  expect(within(await screen.findByTestId('security-sentry')).getByText("Couldn't check")).toBeInTheDocument();
+  openTab('Low');
+  expect(await screen.findByText('Nothing of low severity to review.')).toBeInTheDocument();
 });
 
 it('applies a recommended value once confirmed, with the settings endpoint', async () => {
@@ -135,9 +146,11 @@ it('applies a recommended value once confirmed, with the settings endpoint', asy
   fireEvent.click(row.getByRole('button', { name: 'Apply the recommended value of projects.default_visibility' }));
   fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Apply' }));
   await waitFor(() => expect(posted(fetch)).toEqual([{ 'projects.default_visibility': 'private' }]));
-  // the review is read again
-  await waitFor(() => expect(within(screen.getByTestId('security-default_visibility')).getByText('OK')).toBeInTheDocument());
+  // the review is read again: it's fine now
+  await waitFor(() => expect(screen.queryByTestId('security-default_visibility')).not.toBeInTheDocument());
   expect(screen.getByText('3 to review')).toBeInTheDocument();
+  openTab('As recommended');
+  expect(within(await screen.findByTestId('security-default_visibility')).getByText('OK')).toBeInTheDocument();
 });
 
 it('links the overview item to the page', async () => {

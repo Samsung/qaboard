@@ -560,6 +560,12 @@ export const usageTimeseriesQuery = (params, bucket = 'day') => usageQuery('time
 export const usageUsersQuery = params => usageQuery('users', params);
 export const usageGroupsQuery = params => usageQuery('groups', params);
 export const usageProjectsQuery = params => usageQuery('projects', params);
+// Who did what (backend/usage.py ACTIVITIES): {activities: [{id, label, description, group, events, people}]}, the
+// known ones first, then the other events (`event:<name>`)
+export const usageActivitiesQuery = params => usageQuery('activities', params);
+// The people of one activity, the latest first: {activity, people: [{user_id, user_name, full_name, email, verified,
+// times, first_at, last_at, projects}]}
+export const usagePeopleQuery = (params, activity) => ({ ...usageQuery('people', params, { activity }), enabled: !!activity });
 // A user's last 30 days: {total, active_days, first_seen_at, last_seen_at, by_event, by_project}
 export const usageUserQuery = id => queryOptions({
   queryKey: ['admin', 'usage', 'user', String(id)],
@@ -568,7 +574,7 @@ export const usageUserQuery = id => queryOptions({
   staleTime: 60 * 1000,
 });
 // The same tables as CSV, for spreadsheets: users, groups, projects, or the raw events
-export const usageCsvUrl = (table, params) => buildUrl(`/api/v1/admin/usage/${table}`, { ...usageParams(params), format: 'csv' });
+export const usageCsvUrl = (table, params, extra = {}) => buildUrl(`/api/v1/admin/usage/${table}`, { ...usageParams(params), ...extra, format: 'csv' });
 
 
 // Admin → Storage → Storage locations (backend/locations.py): {locations: [{id, url, path, projects, runs,

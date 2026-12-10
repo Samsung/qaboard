@@ -9,6 +9,7 @@ import { DateTime } from 'luxon';
 import { history } from '../../router';
 import { matchAppRoute } from '../../routes';
 import { Usage, UsageChart, paramsFor, readFilters, usageFigure, bucket_label } from '../Usage';
+import { emailsOf, mailtoUrl } from '../UsagePeople';
 import { Overview } from '../Overview';
 import { UserDetail } from '../UserDetail';
 import { ActivityTab } from '../../settings/ActivityTab';
@@ -59,7 +60,7 @@ const timeseries = { buckets: [
   { start: '2026-10-29', web_users: 8, cli_users: 2, commits_viewed: 30, outputs_opened: 90, batches_started: 1, cli_commands: 10 },
 ] };
 const users = { users: [
-  { user_id: 2, user_name: 'alice', full_name: 'Alice', verified: true, active_days: 20, web_events: 900, cli_commands: 50, commits_viewed: 120, batches_started: 10, last_seen_at: '2026-11-03T09:00:00Z', projects: ['isp/hdr', 'isp/denoise'] },
+  { user_id: 2, user_name: 'alice', full_name: 'Alice', email: 'alice@example.com', verified: true, active_days: 20, web_events: 900, cli_commands: 50, commits_viewed: 120, batches_started: 10, last_seen_at: '2026-11-03T09:00:00Z', projects: ['isp/hdr', 'isp/denoise'] },
   { user_id: null, user_name: 'bob', full_name: null, verified: false, active_days: 5, web_events: 0, cli_commands: 30, commits_viewed: 0, batches_started: 4, last_seen_at: '2026-11-01T09:00:00Z', projects: ['isp/hdr'] },
 ] };
 const groups = { groups: [{ group_id: 7, name: 'ISP team', members: 10, active_members: 8, active_days: 60, commits_viewed: 200, batches_started: 15, cli_commands: 90 }] };
@@ -67,7 +68,23 @@ const projects = { projects: [
   { project_id: 'isp/hdr', product: 'isp', people: 12, commits_viewed: 200, outputs_opened: 800, batches_started: 20, cli_commands: 100, ci_runs: 5000, status: 'active' },
   { project_id: 'isp/legacy', product: 'isp', people: 0, commits_viewed: 0, outputs_opened: 0, batches_started: 0, cli_commands: 0, ci_runs: 4000, status: 'ci_only' },
 ] };
+const activities = { activities: [
+  { id: 'tuning', label: 'Tuning', description: 'Started a tuning from the web app', group: 'doing', events: 12, people: 3 },
+  { id: 'automated_tuning', label: 'Automated tuning', description: 'Started an automated tuning (qa optimize) from the web app', group: 'doing', events: 4, people: 2 },
+  { id: 'comparisons', label: 'Comparisons', description: 'Compared commits', group: 'looking', events: 0, people: 0 },
+  { id: 'qa_batch', label: 'qa batch', description: 'Ran batches with qa batch from a terminal', group: 'cli', events: 7, people: 1 },
+  { id: 'event:tuning_form_feedback', label: 'tuning_form_feedback', description: 'Sent the tuning_form_feedback event', group: 'events', events: 2, people: 2 },
+] };
+const automated = {
+  activity: activities.activities[1],
+  people: [
+    { user_id: 3, user_name: 'carol', full_name: 'Carol C', email: 'carol@example.com', verified: true, times: 3, first_at: '2026-10-10T09:00:00Z', last_at: '2026-11-02T09:00:00Z', projects: ['isp/hdr'] },
+    { user_id: null, user_name: 'dave', full_name: null, email: null, verified: false, times: 1, first_at: '2026-10-20T09:00:00Z', last_at: '2026-10-20T09:00:00Z', projects: [] },
+  ],
+};
 const usage_api = {
+  'GET /api/v1/admin/usage/activities': activities,
+  'GET /api/v1/admin/usage/people': automated,
   'GET /api/v1/admin/usage/summary': summary,
   'GET /api/v1/admin/usage/timeseries': timeseries,
   'GET /api/v1/admin/usage/users': users,
@@ -82,9 +99,9 @@ describe('filters', () => {
   });
 
   it('reads the period and the project from the URL, and asks for the last N days', () => {
-    expect(readFilters('')).toEqual({ period: '30d', project: '' });
-    expect(readFilters('?period=7d&project=isp')).toEqual({ period: '7d', project: 'isp' });
-    expect(readFilters('?period=nope')).toEqual({ period: '30d', project: '' });
+    expect(readFilters('')).toEqual({ period: '30d', project: '', activity: '' });
+    expect(readFilters('?period=7d&project=isp&activity=tuning')).toEqual({ period: '7d', project: 'isp', activity: 'tuning' });
+    expect(readFilters('?period=nope')).toEqual({ period: '30d', project: '', activity: '' });
     const now = DateTime.fromISO('2026-11-03T12:00:00');
     expect(paramsFor({ period: '7d', project: '' }, now)).toEqual({ since: '2026-10-28', until: '2026-11-03', project: undefined, bucket: 'day' });
     expect(paramsFor({ period: '12m', project: 'isp' }, now)).toEqual({ since: '2025-11-04', until: '2026-11-03', project: 'isp', bucket: 'week' });
@@ -93,12 +110,12 @@ describe('filters', () => {
 
 
 describe('Usage', () => {
-  it('shows the numbers, the trends and the leaderboards', async () => {
+  it('shows the numbers and the trends, and asks only for them', async () => {
     const fetch = mockApi(usage_api);
     renderAt('/admin/usage', <Usage/>, { user: admin });
     expect(await screen.findByText('Active users')).toBeInTheDocument();
     const people = screen.getByRole('region', { name: 'People' });
-    expect(within(people).getByText('42')).toBeInTheDocument();
+    expect(await within(people).findByText('42')).toBeInTheDocument();
     // the period before
     expect(within(people).getByText('vs 38')).toBeInTheDocument();
     expect(screen.getByText('10 tuning, 2 automated tuning, 5 run tests, 3 redo, 5 qa batch')).toBeInTheDocument();
@@ -110,18 +127,68 @@ describe('Usage', () => {
     expect(screen.getByRole('img', { name: /Batches started and qa commands, per day/ })).toBeInTheDocument();
     expect(screen.getByTestId('bar-batches_started')).toHaveAttribute('data-y', '2,3,1');
     expect(screen.getByTestId('bar-cli_commands')).toHaveAttribute('data-y', '20,25,10');
-    // the leaderboards link to the users, groups and projects
-    expect(await screen.findByRole('link', { name: 'Alice' })).toHaveAttribute('href', '/admin/users/2');
-    expect(screen.getByText('unverified')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'ISP team' })).toHaveAttribute('href', '/admin/groups/7');
-    expect(screen.getByRole('link', { name: 'isp/legacy' })).toHaveAttribute('href', '/isp/legacy');
-    expect(screen.getByText('CI only')).toBeInTheDocument();
-    // CSV exports of each table
-    const csv = screen.getAllByText('CSV').map(el => el.closest('a').getAttribute('href'));
-    expect(csv).toHaveLength(3);
-    expect(csv[0]).toMatch(/^\/api\/v1\/admin\/usage\/users\?since=\d{4}-\d{2}-\d{2}&until=\d{4}-\d{2}-\d{2}&format=csv$/);
     // the default period: 30 days, by day
     expect(urls(fetch, '/api/v1/admin/usage/timeseries')[0]).toMatch(/bucket=day$/);
+    // each is seconds of SQL on large servers: the other tabs' tables wait for their tab
+    for (const table of ['users', 'groups', 'projects', 'activities'])
+      expect(urls(fetch, `/api/v1/admin/usage/${table}`)).toEqual([]);
+  });
+
+  it('has a tab for the groups and one for the projects, that keep the period', async () => {
+    const fetch = mockApi(usage_api);
+    renderAt('/admin/usage?period=90d', <Usage/>, { user: admin });
+    fireEvent.click(await screen.findByRole('tab', { name: 'Groups' }));
+    expect(history.location.pathname).toBe('/admin/usage/groups');
+    expect(history.location.search).toBe('?period=90d');
+    expect(await screen.findByRole('link', { name: 'ISP team' })).toHaveAttribute('href', '/admin/groups/7');
+    expect(urls(fetch, '/api/v1/admin/usage/groups')[0]).toMatch(/since=/);
+    fireEvent.click(screen.getByRole('tab', { name: 'Projects' }));
+    expect(await screen.findByRole('link', { name: 'isp/legacy' })).toHaveAttribute('href', '/isp/legacy');
+    expect(screen.getByText('CI only')).toBeInTheDocument();
+    const csv = screen.getAllByText('CSV').map(el => el.closest('a').getAttribute('href'));
+    expect(csv).toHaveLength(1);
+    expect(csv[0]).toMatch(/^\/api\/v1\/admin\/usage\/projects\?since=\d{4}-\d{2}-\d{2}&until=\d{4}-\d{2}-\d{2}&format=csv$/);
+  });
+
+  it('lists everyone, the most active first, with their email', async () => {
+    mockApi(usage_api);
+    renderAt('/admin/usage/people', <Usage/>, { user: admin });
+    expect(await screen.findByRole('link', { name: 'Alice' })).toHaveAttribute('href', '/admin/users/2');
+    expect(screen.getByRole('link', { name: 'alice@example.com' })).toHaveAttribute('href', 'mailto:alice@example.com');
+    expect(screen.getByText('unverified')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Everyone' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('CSV').closest('a').getAttribute('href')).toMatch(/^\/api\/v1\/admin\/usage\/users\?/);
+  });
+
+  it('lists who did an activity, the latest first, to write to them', async () => {
+    const fetch = mockApi(usage_api);
+    renderAt('/admin/usage/people?period=90d', <Usage/>, { user: admin });
+    // the activities, by group, with how many people did each
+    const who = await screen.findByRole('group', { name: 'Who' });
+    expect(within(who).getByRole('button', { name: /^Tuning/ })).toHaveTextContent('Tuning3');
+    expect(within(who).getByText('Other events')).toBeInTheDocument();
+    expect(within(who).getByRole('button', { name: /tuning_form_feedback/ })).toBeInTheDocument();
+    fireEvent.click(within(who).getByRole('button', { name: /^Automated tuning/ }));
+    expect(history.location.search).toBe('?period=90d&activity=automated_tuning');
+    expect(await screen.findByRole('link', { name: 'Carol C' })).toHaveAttribute('href', '/admin/users/3');
+    expect(screen.getByRole('heading', { name: /Automated tuning/ })).toHaveTextContent('2 people');
+    expect(screen.getByText('Started an automated tuning (qa optimize) from the web app')).toBeInTheDocument();
+    expect(urls(fetch, '/api/v1/admin/usage/people').at(-1)).toMatch(/activity=automated_tuning/);
+    // dave has no account: no email
+    expect(screen.getByText('dave')).toBeInTheDocument();
+    expect(screen.getByText('1 without an email')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy 1 email' })).toBeEnabled();
+    expect(screen.getByText('Write to them').closest('a')).toHaveAttribute('href', mailtoUrl(['carol@example.com'], 'QA-Board: how was automated tuning?'));
+    expect(screen.getByText('CSV').closest('a').getAttribute('href')).toMatch(/\/api\/v1\/admin\/usage\/people\?since=.*&activity=automated_tuning&format=csv$/);
+    // back to everyone
+    fireEvent.click(within(who).getByRole('button', { name: 'Everyone' }));
+    expect(history.location.search).toBe('?period=90d');
+    expect(await screen.findByRole('link', { name: 'Alice' })).toBeInTheDocument();
+  });
+
+  it('writes to people in Bcc, and only once to each', () => {
+    expect(emailsOf([{ email: 'a@x.com' }, { email: null }, { email: 'a@x.com' }, { email: 'b@x.com' }])).toEqual(['a@x.com', 'b@x.com']);
+    expect(mailtoUrl(['a@x.com', 'b+1@x.com'], 'How was it?')).toBe('mailto:?bcc=a%40x.com,b%2B1%40x.com&subject=How%20was%20it%3F');
   });
 
   it('changes the period and the project filter in the URL, and asks the server again', async () => {
@@ -136,19 +203,17 @@ describe('Usage', () => {
     await waitFor(() => expect(urls(fetch, '/api/v1/admin/usage/summary').at(-1)).toMatch(/project=isp/));
   });
 
-  it("asks for the trends and the tables without waiting for the summary", async () => {
-    // the summary is the slowest to compute: the rest shows up as it comes
+  it("shows the trends without waiting for the summary", async () => {
+    // the summary is the slowest to compute: the rest shows up as it comes, the tiles wait in their place
     vi.spyOn(globalThis, 'fetch').mockImplementation(url => {
       const { pathname } = new URL(url, 'http://localhost');
       return pathname === '/api/v1/admin/usage/summary' ? new Promise(() => {}) : json(usage_api[`GET ${pathname}`] ?? {});
     });
     renderAt('/admin/usage', <Usage/>, { user: admin });
-    expect(await screen.findByRole('link', { name: 'Alice' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'ISP team' })).toBeInTheDocument();
     expect(await screen.findByRole('img', { name: /Active users and commits looked at/ })).toBeInTheDocument();
-    // the summary is still loading
-    expect(screen.getByLabelText('Loading the usage')).toBeInTheDocument();
-    expect(screen.queryByText('Active users')).not.toBeInTheDocument();
+    // the summary is still loading: its tiles, without numbers
+    expect(screen.getByRole('region', { name: 'People' })).toHaveAttribute('aria-busy', 'true');
+    expect(screen.queryByText('42')).not.toBeInTheDocument();
   });
 
   it('says when nothing happened in the period', async () => {
@@ -239,9 +304,14 @@ describe('Overview', () => {
       ],
     } });
     renderAt('/admin', <Overview/>, { user: admin });
-    expect(await screen.findByText('Get more from QA-Board')).toBeInTheDocument();
-    expect(screen.getByText('3 to look at')).toBeInTheDocument();
-    expect(screen.getByText('All good')).toBeInTheDocument();
+    // the security checklist first, the rest in tabs that count what's left
+    expect(await screen.findByText('All good')).toBeInTheDocument();
+    const tab = await screen.findByRole('tab', { name: /^Get more from QA-Board/ });
+    await waitFor(() => expect(tab).toHaveTextContent('Get more from QA-Board3'));
+    expect(screen.getByRole('tab', { name: /^Security checklist/ })).toHaveTextContent(/^Security checklist$/);
+    fireEvent.click(tab);
+    expect(history.location.pathname).toBe('/admin/overview/more');
+    expect(await screen.findByText('3 to look at')).toBeInTheDocument();
     // where to go: by id, or as the item says
     // email is set up in Admin → Settings → Email, single sign-on in Admin → Sign-in
     expect(screen.getByRole('link', { name: "Email notifications aren't configured" })).toHaveAttribute('href', '/admin/settings?group=email');

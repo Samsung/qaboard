@@ -20,6 +20,7 @@ import { settingsUrl } from "./settings/model";
 import { formatSettingValue } from "./settingValue";
 import { docsUrl } from "./settings/SettingRow";
 import { saveSetting, securityReviewQuery } from "./api";
+import { AdminTabs, useAdminTab } from "./AdminTabs";
 import { Callout } from "../components/headings";
 
 
@@ -162,27 +163,51 @@ const UsersFiles = ({ check }) => {
 const Summary = ({ summary }) => {
   if (!summary) return null;
   if (!summary.to_review) return <Tag minimal round intent={Intent.SUCCESS} icon="tick">Everything follows the recommendations</Tag>;
-  return <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 6 }}>
-    <Tag minimal round intent={Intent.WARNING}>{summary.to_review} to review</Tag>
-    {Object.entries(severities).filter(([id]) => summary.by_severity?.[id]).map(([id, { label, intent }]) =>
-      <Tag key={id} minimal round intent={intent}>{summary.by_severity[id]} {label.toLowerCase()}</Tag>)}
-  </span>;
+  // by severity in the tabs
+  return <Tag minimal round intent={Intent.WARNING}>{summary.to_review} to review</Tag>;
 };
 
+
+// What's to review, by severity, then what couldn't be checked (only when some couldn't), then what is fine
+export const security_tabs = [
+  { id: 'high', title: 'High', icon: 'error', intent: Intent.DANGER },
+  { id: 'medium', title: 'Medium', icon: 'warning-sign', intent: Intent.WARNING },
+  { id: 'low', title: 'Low', icon: 'info-sign', intent: Intent.PRIMARY },
+  { id: 'unknown', title: 'Not checked', icon: 'help' },
+  { id: 'ok', title: 'As recommended', icon: 'tick-circle' },
+];
+export const tabOfCheck = check => check.ok === true && !check.error ? 'ok'
+  : check.ok === false && severities[check.severity] ? check.severity
+  : 'unknown';
+const empty_tab = {
+  high: 'Nothing of high severity to review.',
+  medium: 'Nothing of medium severity to review.',
+  low: 'Nothing of low severity to review.',
+  unknown: 'Every setting could be checked.',
+  ok: 'No setting follows the recommendations yet.',
+};
 
 export const Security = () => {
   const { data, isPending, error, refetch } = useQuery(securityReviewQuery);
   const [applying, setApplying] = useState(null);
   const { docs_root = '/' } = useSiteConfig();
+  const all = sortChecks(data?.checks ?? []);
+  const count = id => all.filter(check => tabOfCheck(check) === id).length;
+  const tabs = security_tabs
+    .filter(t => t.id !== 'unknown' || count('unknown') > 0)
+    .map(t => ({ ...t, count: count(t.id), intent: t.id !== 'ok' && count(t.id) ? t.intent : undefined }));
+  const tab = useAdminTab(tabs);
   if (error) return <AdminError error={error} refetch={refetch} what="the security review"/>;
   if (isPending) return <Loading/>;
-  const checks = sortChecks(data?.checks ?? []);
+  const checks = all.filter(check => tabOfCheck(check) === tab.id);
   return <section aria-label="Security review">
     <Intro maintainers={data?.maintainers}/>
-    <UsersFiles check={checks.find(check => check.id === 'files_host')}/>
+    <UsersFiles check={all.find(check => check.id === 'files_host')}/>
     <div style={{ marginBottom: 12 }}><Summary summary={data?.summary}/></div>
+    <AdminTabs section="security" tabs={tabs} selected={tab} label="Security settings, by severity"/>
+    {checks.length === 0 && <p className={Classes.TEXT_MUTED}>{empty_tab[tab.id]}</p>}
     {/* on narrow screens, the table scrolls sideways instead of the page */}
-    <div style={{ overflowX: 'auto' }}>
+    {checks.length > 0 && <div style={{ overflowX: 'auto' }}>
     <Table compact aria-label="Security settings">
       <thead>
         <tr><th>Setting</th><th>Now</th><th>Recommended</th><th>Why</th><th>Status</th></tr>
@@ -204,7 +229,7 @@ export const Security = () => {
         </tr>)}
       </tbody>
     </Table>
-    </div>
+    </div>}
     <ApplyAlert check={applying} onClose={() => setApplying(null)}/>
   </section>;
 };

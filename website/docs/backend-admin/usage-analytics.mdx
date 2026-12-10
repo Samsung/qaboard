@@ -35,19 +35,27 @@ Users see their own numbers in **Settings → Activity**. Admins see everyone's.
 
 ## Admin → Usage
 Pick a period (7 days, 30 days, 90 days, 12 months) and, optionally, a project or a product (the first part of the
-project ids, e.g. `group/repo`):
+project ids, e.g. `group/repo`). The page has a tab for each question; the period and project stay when you switch:
 
-- **Headline numbers**, with the previous period's for comparison: people active in the web app and in the CLI,
-  new users; commits looked at, comparisons, outputs opened, image viewer uses; batches started (tuning, automated
-  tuning, "Run tests", redos, `qa batch` from terminals), `qa` commands, exports, milestones; and the CI's runs, for
-  scale. "Outputs opened" counts the outputs people open full screen, not every run card shown.
-- **Trends**: active users and commits looked at per day or week, batches started and `qa` commands.
-- **Leaderboards**: users, groups (from your directory or single sign-on, see
-  [Groups](/docs/backend-admin/project-access#groups)) and projects, with their active days, commits looked at,
-  batches started and `qa` commands. Each table has a **CSV** button.
-- **Adoption per project**: who looks, what they start, and a status: **active**, **CI only** (runs arrive but
-  nobody opened them in the period: a project to deprecate, or a team to show around), **quiet** (no runs and no
-  looks, but some before), **new** (its first event is in the period).
+- **Summary**: the headline numbers, with the previous period's for comparison: people active in the web app and in
+  the CLI, new users; commits looked at, comparisons, outputs opened, image viewer uses; batches started (tuning,
+  automated tuning, "Run tests", redos, `qa batch` from terminals), `qa` commands, exports, milestones; and the
+  CI's runs, for scale. "Outputs opened" counts the outputs people open full screen, not every run card shown.
+  Below, the trends: active users and commits looked at per day or week, batches started and `qa` commands.
+- **People**: who did what. Pick an activity (started an automated tuning, a tuning, "Run tests", saved a
+  milestone, compared commits, used the image viewer, ran `qa batch`... or any other event recorded) and see the
+  people who did it in the period, the most recent first: how many times, their first and last time, their
+  projects, and their email. **Copy the emails**, or **Write to them** opens your mail client with them in Bcc, to
+  ask how it went. Without an activity, it lists everyone active, with their active days, commits looked at,
+  batches started and `qa` commands.
+- **Groups** (from your directory or single sign-on, see [Groups](/docs/backend-admin/project-access#groups)) and
+  **Projects**: their active people, commits looked at, batches started and `qa` commands. Each project has an
+  adoption status: **active**, **CI only** (runs arrive but nobody opened them in the period: a project to
+  deprecate, or a team to show around), **quiet** (no runs and no looks, but some before), **new** (its first
+  event is in the period).
+
+Each table has a **CSV** button. The links are the filters: `/admin/usage/people?period=90d&activity=automated_tuning`
+is who started an automated tuning in the last 90 days.
 
 The numbers are computed at most every 5 minutes, for all the server's processes (in Redis): the latest events can
 take that long to show up. The first time a long period is shown, on a server with months of events, computing
@@ -74,7 +82,8 @@ Nothing is deleted: at a hundred users, a month of events is a few hundred thous
 come with the rollups, if a big server ever needs them.
 
 ## Export and query the data
-- **CSV**: the **CSV** buttons of **Admin → Usage** export each table for the period, and
+- **CSV**: the **CSV** buttons of **Admin → Usage** export each table for the period;
+  `/api/v1/admin/usage/people?activity=automated_tuning&since=2026-01-01&format=csv` the people of an activity, and
   `/api/v1/admin/usage/events?since=2026-01-01&format=csv` the raw events (as an admin, or with a token with the
   `admin` scope).
 - **From the server**:

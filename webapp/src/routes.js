@@ -66,6 +66,7 @@ const app_pages = {
   admin_job: AdminPage,
   admin_scan: AdminPage,
   admin: AdminPage,
+  admin_tab: AdminPage,
   storage: StoragePage,
   activity: ActivityPage,
   device: DevicePage,

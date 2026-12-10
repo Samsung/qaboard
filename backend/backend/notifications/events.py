@@ -139,7 +139,7 @@ def link_of(event: dict) -> Optional[str]:
     ref = event.get("target_public_id") or _user_ref(event['target_id'])
     return f"{base}/admin/users/{ref}"
   if event.get("target_type") == 'quota':
-    return f"{base}/admin/storage"
+    return f"{base}/admin/storage/quotas"
   if event.get("project_id"):
     return f"{base}/{quote(event['project_id'], safe='/')}"
   return None
