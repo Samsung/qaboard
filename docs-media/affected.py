@@ -13,6 +13,7 @@ for SHOTS_ONLY, tapes/record.py --only and publish.py --only. Prints nothing whe
 - webapp/**, docs-media/shots/lib/**, the shots' config and packages: every still and clip (the areas of the specs);
   the tapes record terminals, not the web app. docs-media/fonts.conf: every shot (*)
 - docs-media/shots/<area>.spec.ts: <area>/*; docs-media/shots/templates/<subject>.html: */<subject>
+- what specs create on the stack before capturing: docs-media/demo/training_runs.py (runs/*), webapp_runs.py (tuning/*)
 - examples/<project>/**: the project's shots (shots.yaml), which need a reseed
 - docs-media/tapes/<area>-<subject>.tape: <area>/<subject>; tapes/_settings.tape or tapes/record.py: every tape
 - what the quickstarts' tapes start: deployments/quickstart/** (quickstart/compose), charts/qaboard/** (quickstart/kind),
@@ -29,7 +30,9 @@ import yaml
 DOCS_MEDIA = Path(__file__).resolve().parent
 REPO = DOCS_MEDIA.parent
 AREAS = ["quickstart", "cli", "ci", "projects", "commits", "integrations", "commit", "logs", "history", "tuning", "files",
-         "whats-new", "auth", "landing", "activity", "storage", "account", "access", "admin"]
+         "whats-new", "auth", "landing", "activity", "storage", "account", "access", "project-admin", "admin", "runs"]
+# What specs create on the restored stack before capturing, besides the stories (docs-media/demo/)
+DEMO_STATE = {r"^docs-media/demo/training_runs\.py$": "runs/*", r"^docs-media/demo/webapp_runs\.py$": "tuning/*"}
 # What the quickstarts' tapes start
 QUICKSTARTS = {r"^deployments/quickstart/": "quickstart/compose", r"^charts/qaboard/": "quickstart/kind",
                r"^docs-media/demo-data/": "quickstart/*"}
@@ -67,6 +70,7 @@ def affected(files: list[str]) -> list[str]:
         elif f in ("docs-media/tapes/_settings.tape", "docs-media/tapes/record.py"):
             globs.update(t for t in tapes if t)
         globs.update(shot for pattern, shot in QUICKSTARTS.items() if re.search(pattern, f))
+        globs.update(shot for pattern, shot in DEMO_STATE.items() if re.search(pattern, f))
     return sorted(globs)
 
 

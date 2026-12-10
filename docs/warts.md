@@ -324,6 +324,10 @@ run-centric page, screenshots for the docs, gaps against experiment trackers): `
 - In notebooks, `capture_output` wraps `sys.stdout` and `sys.stderr` until `finish()`: what every cell prints meanwhile
   goes to the run's log.txt too. The wrapper passes ipykernel's `set_parent()` on (`TeeStream.DELEGATED`), not other
   attributes of the stream it wraps. [S, behaviour]
+- Two ideas of "in the CI": `config.is_ci` reads `CI` and `GIT_COMMIT`, `run_context()` also a CI provider's variable
+  (`GITHUB_ACTIONS`, `GITLAB_CI`...). Without `CI` but with `GITHUB_ACTIONS`, a run goes to the person's own batch
+  (`@user| ...`, "outside the CI") yet is sent with origin `ci`, which the Runs page hides by default. Seen with
+  `docs-media/demo/training_runs.py`, which now unsets both. [S, behaviour]
 
 ## Inputs and collections (`backend/input_catalog.py`, `qa inputs add`, November 2026)
 Design: `docs/design/inputs-and-collections.md`.

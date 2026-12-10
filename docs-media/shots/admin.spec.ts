@@ -155,15 +155,16 @@ shot('admin/oidc-provider', {
   project: null,
   login: ADMIN,
   url: d => `${d.baseUrl}/admin/sign-in`,
-  alt: 'The Add an OIDC provider dialog filled in: Kitefin SSO, id keycloak, issuer https://sso.kitefin.example/realms/'
-    + 'kitefin, client qaboard, its secret stored encrypted, scopes openid profile email groups, accounts matched by '
+  alt: 'The Add a sign-in provider dialog, OpenID Connect chosen, filled in: Kitefin SSO, id keycloak, issuer '
+    + 'https://sso.kitefin.example/realms/kitefin, client qaboard, its secret stored encrypted, scopes openid profile email groups, accounts matched by '
     + 'verified email, Recommended on.',
   caption: 'Add a provider from the admin panel: its secret is stored encrypted, or read from an environment variable of the server.',
   viewport: { width: 1440, height: 1300 },
   actions: async ui => {
     const { page } = ui;
-    await ui.click(page.getByRole('button', { name: 'Add OIDC provider' }));
-    const dialog = page.getByRole('dialog', { name: 'Add an OIDC provider' });
+    await ui.click(page.getByRole('button', { name: 'Add a provider' }));
+    // OpenID Connect is the provider chosen by default
+    const dialog = page.getByRole('dialog', { name: 'Add a sign-in provider' });
     await ui.type(dialog.getByRole('textbox', { name: 'Name', exact: true }), KEYCLOAK.name);
     await ui.type(dialog.getByRole('textbox', { name: 'ID', exact: true }), KEYCLOAK.id);
     await ui.type(dialog.getByRole('textbox', { name: 'Issuer', exact: true }), KEYCLOAK.issuer);
@@ -178,7 +179,7 @@ shot('admin/oidc-provider', {
     await ui.cursor.moveTo({ x: 1420, y: 1280 });
     await ui.settle();
   },
-  target: page => page.getByRole('dialog', { name: 'Add an OIDC provider' }),
+  target: page => page.getByRole('dialog', { name: 'Add a sign-in provider' }),
   padding: 0,
 });
 

@@ -50,6 +50,11 @@ starts `qa optimize` on the commit's code:
   caption="Automated tuning from the web app: the parameters to tune, the metrics to improve and the budget, with a summary that says when it's ready."
 />
 
+It runs, like [`qa optimize --commit`](/docs/tuning-from-the-webapp#from-the-command-line) from a terminal, where the
+web app's batches run: with the server's runner, or on your [agent](/docs/tuning-from-the-webapp#agents) when the
+server can't reach your compute. An agent saves the search in QA-Board as it goes: starting the same tuning again
+continues it, whichever agent takes it.
+
 ## The configuration {/* #configuration */}
 
 | Key | Default | Meaning |

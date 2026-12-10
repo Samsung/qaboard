@@ -284,7 +284,8 @@ qa agent run --repos 'github.com/acme/*' --run-as-command 'sudo -n -E -u {user}'
 - **A repository the agent can clone.** It finds it in the project's *qaboard.yaml* (`project.url`). Without one,
   start the agent with `--clone-url 'git@github.com:{path}.git'`.
 - **Batches defined in the commit's batch files** (`inputs.batches`). The agent reads them in its own copy of the
-  commit: batches kept in QA-Board, or sent with `qa batch --commit --batches-file`, aren't used.
+  commit, then those kept in QA-Board or sent with `qa batch --commit --batches-file`, unless it runs with
+  `--commit-batches-only`.
 - **Or a build step**, for projects that would rather build on the agent's machine than save artifacts: the agent
   runs `agent.setup` once per commit, before its first batch (after the artifacts, if any).
 

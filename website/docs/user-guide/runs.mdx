@@ -12,6 +12,14 @@ are, which run of a sweep is the best and what it used, how today's run compares
 The Runs page is new, like `qaboard.start_run()`: its layout, its columns and the options in its address may change.
 :::
 
+<Shot
+  id="runs/experiments"
+  callouts={[
+    {anchor: 'tree', label: 'The experiments, folded by their slashes'},
+    {anchor: 'plots', label: 'What every run logged, on the same plots'},
+  ]}
+/>
+
 ## Find your experiment {/* #experiments */}
 On the left, the project's **experiments** form a tree: the names your code gives them, folded by their slashes.
 `detector/lr-sweep` is under `detector`, `detector/lr-sweep/warmup` under `detector/lr-sweep`. Each level says how many
@@ -43,9 +51,13 @@ The table drives the plots:
 - **Tick rows** to plot only them (<kbd>Space</kbd> on the focused row). Their best values are those in bold.
   **Plot every run shown** brings back the others.
 
+<Shot id="runs/hover-curves" />
+
 **Group by** a parameter (e.g. `lr`) gives each of its values a color, and splits the table in groups. Pick
 **Mean and range** to draw each group as one line, the mean of its runs, with a band from the lowest to the highest:
 what a learning rate gives over several seeds, rather than what one seed gave.
+
+<Shot id="runs/mean-and-range" />
 
 <details>
 <summary>Which runs are plotted</summary>
@@ -88,6 +100,14 @@ viewer, as on its commit's page. <kbd>Esc</kbd> or the browser's Back closes it.
 - **Open on the commit page** goes to the run's commit, filtered to the run (and compared with the other run): its
   logs, its attempts, the batch's other views.
 
+<Shot id="runs/compare" />
+
+Below its curves, the run's **Logged media**: what it logged at its steps, like predictions on validation images, next
+to the other run's at the same step. The filmstrip button follows one sample over the whole training
+([logged media](/docs/user-guide/other-viewers#logged-media)).
+
+<Shot id="runs/media-evolution" />
+
 ### Get its checkpoints, its configuration and its links {/* #files */}
 The run's tabs have what you need to use it, past its curves:
 
@@ -98,6 +118,8 @@ The run's tabs have what you need to use it, past its curves:
   **Copy as JSON** to run it again with changes.
 - **Links**: the pages the run links to (its model card, its dataset, a dashboard), the links of the project's
   **Integrations** menu filled for the run's commit, and the commit's artifacts.
+
+<Shot id="runs/checkpoints" />
 
 Training code that saves its checkpoints in the run's folder and logs its links gets all of this without setting
 anything up: see [files](/docs/log-from-code#artifacts) and [links](/docs/log-from-code#links).
