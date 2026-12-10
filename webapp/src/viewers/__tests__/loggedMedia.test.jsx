@@ -413,6 +413,9 @@ describe('LoggedMedia: keyboard', () => {
     const strip = await screen.findByTestId('evolution-strip');
     // the first image at the step: dog, at every step it was logged, wherever the loader put it
     expect(strip).toHaveTextContent('across 2 steps');
+    // the rows named once, in the header; under a frame, only the reference's own step when it isn't the same
+    expect(within(strip).getByTestId('evolution-rows')).toHaveTextContent(/above, .* below/);
+    await waitFor(() => expect(strip).toHaveTextContent('@ 0'));
     await waitFor(() => expect(images(strip)).toEqual(['/s/new/media/val/samples/0_1.png', '/s/ref/media/val/samples/0_0.png', '/s/new/media/val/samples/10_0.png', '/s/ref/media/val/samples/0_0.png']));
     fireEvent.keyDown(button, { key: 'Escape' });
     expect(screen.queryByTestId('evolution-strip')).not.toBeInTheDocument();
