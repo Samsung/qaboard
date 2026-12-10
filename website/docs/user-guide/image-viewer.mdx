@@ -446,8 +446,12 @@ what the images show (the displayed values, from 0 to 255) in the view: zoom on 
 ### Histograms {/* #histograms */}
 The histogram shows the red, green, blue and luminance (**Y**) histograms of what the images show, new in solid
 lines and the reference dashed. Zoom on a region to see its histograms. Hover them to read the share of the pixels at a
-value, in each channel. They count the displayed values, from 0 to 255. **log y**, in the histogram's corner, puts the
-counts on a log scale: a few clipped or hot pixels show.
+value in each channel, and how many (pixels of the screen: the displayed values are counted on what's drawn). They
+count the displayed values, from 0 to 255. In the histogram's corner:
+- **log y** puts the counts on a log scale: a few clipped or hot pixels show.
+- **fit each** scales each curve to its own highest bin, to compare their shapes when one channel or image has far more
+  pixels at a value, e.g. a blue sky. Their heights don't compare then.
+- The last button makes the histogram taller, without full screen; click it again to make it shorter.
 
 **Highlight a range of values** by dragging on the histogram: stripes mark the pixels in the range on the images, the
 rest is dimmed, and below the histogram you read the share of each image in the range. A pixel is highlighted when all
@@ -532,7 +536,8 @@ automatic** also goes back to the metadata.
 - **Histogram** shows each channel's values, from 0 to the white level or the highest value, whichever is higher:
   nothing is cut at 255. **log x** and **log y**, in its corner, put the values and the counts on a log scale: the dark
   values of HDR and linear images spread out (integers keep one bin each for the small values), rare values show.
-  Log x isn't offered when values go below 0. Drag on it to highlight a range of values on the images, like on the
+  Log x isn't offered when values go below 0. **fit each** and the button to make it taller work like on the displayed
+  values. Hovering it reads the share of each channel's values in a bin, and how many. Drag on it to highlight a range of values on the images, like on the
   displayed values: the pixels of the channels shown within the range, one sensor pixel at a time, e.g. click **R** to
   find the reds near the white level. Below the histogram, the share of each image in the range.
 

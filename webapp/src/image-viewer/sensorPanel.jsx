@@ -662,9 +662,9 @@ const ImageProfiles = ({ state, comparing, names, shown, marker, onGuideChange }
 // The histograms of the channels' values. Each bin is as high as its share of the values per width on the axis (the
 // same as its share when bins are as wide; log bins and the histograms of two images, binned differently, compare).
 // The highest bin is at the top, but those of the extreme values (often clipped): they'd squash the rest. On a log
-// counts axis, LOG_Y_DECADES decades under it.
+// counts axis, LOG_Y_DECADES decades under it. With each, every curve has its own highest bin at the top.
 const LOG_Y_DECADES = 5;
-const drawHistograms = (element, analyses, shown, { scale, logY }) => {
+const drawHistograms = (element, analyses, shown, { scale, logY, each = false }) => {
   const ratio = window.devicePixelRatio || 1;
   const width = element.clientWidth;
   const height = element.clientHeight;
@@ -689,13 +689,17 @@ const drawHistograms = (element, analyses, shown, { scale, logY }) => {
       return Float64Array.from(bins, (n, k) => n / total / widths[k]);
     });
   });
-  let max = 0;
-  densities.forEach((channels, s) => channels.forEach((density, c) => {
-    if (!shown(analyses[s].channels[c])) return;
+  const highest = density => {
+    let m = 0;
     const skip = density.length > 2 ? 1 : 0;
-    for (let k = skip; k < density.length - skip; k++) max = Math.max(max, density[k]);
+    for (let k = skip; k < density.length - skip; k++) m = Math.max(m, density[k]);
+    return m;
+  };
+  let shared = 0;
+  densities.forEach((channels, s) => channels.forEach((density, c) => {
+    if (shown(analyses[s].channels[c])) shared = Math.max(shared, highest(density));
   }));
-  const height_of = d => {
+  const height_of = (d, max) => {
     if (!max || !(d > 0)) return 0;
     if (!logY) return Math.min(1, d / max);
     return Math.min(1, Math.max(0, (Math.log10(d / max) + LOG_Y_DECADES) / LOG_Y_DECADES));
@@ -743,7 +747,8 @@ const drawHistograms = (element, analyses, shown, { scale, logY }) => {
     context.moveTo(x, MARGIN.top);
     context.lineTo(x, MARGIN.top + plot_height);
     context.stroke();
-    context.fillText(label, Math.min(x + 3, width - MARGIN.right - 30), MARGIN.top);
+    // under the scales' buttons, in the top right corner
+    context.fillText(label, Math.min(x + 3, width - MARGIN.right - 30), MARGIN.top + 24);
   }
   context.setLineDash([]);
   context.globalAlpha = 1;
@@ -757,11 +762,12 @@ const drawHistograms = (element, analyses, shown, { scale, logY }) => {
       const channel = analysis.channels[c];
       if (!shown(channel)) return;
       const color = channel.color ?? text;
+      const max = each ? highest(density) || shared : shared;
       // steps: each bin as wide as its values
       context.beginPath();
       context.moveTo(X(edges[0]), Y(0));
       for (let k = 0; k < density.length; k++) {
-        const y = Y(height_of(density[k]));
+        const y = Y(height_of(density[k], max));
         context.lineTo(X(edges[k]), y);
         context.lineTo(X(edges[k + 1]), y);
       }
@@ -805,7 +811,7 @@ const formatTick = v => {
 };
 
 // How users like the axes of the histogram of image values, for the next viewers of the page
-const histogram_settings = { logX: false, logY: false };
+const histogram_settings = { logX: false, logY: false, each: false, expanded: false };
 
 // The histograms of the image values. Users drag on it to highlight a range of values on the images, of the channels
 // shown: range is { lo, hi } in the image's values (both included), or null.
@@ -826,7 +832,7 @@ const ImageHistogram = ({ state, comparing, shown, range = null, onRangeChange, 
   const log_available = analyses.every(analysis => !!analysis.histograms.log);
   const scale = settings.logX && log_available ? 'log' : 'linear';
   const draw = useEffectEvent(() => {
-    if (canvas.current) drawHistograms(canvas.current, analyses, shown, { scale, logY: settings.logY });
+    if (canvas.current) drawHistograms(canvas.current, analyses, shown, { scale, logY: settings.logY, each: settings.each });
   });
   useEffect(() => {
     draw();
@@ -900,11 +906,13 @@ const ImageHistogram = ({ state, comparing, shown, range = null, onRangeChange, 
     if (a.integers) return to - from <= 1 ? String(from) : `${formatValue(from, true, 0)}–${formatValue(to - 1, true, 0)}`;
     return `${formatValue(from, false, 0)}–${formatValue(to, false, 0)}`;
   };
-  // the other image's share in its bin of the same values (it may be binned differently)
+  // the share of a channel's values in a bin, and how many: of the other image, in its bin of the same values (it may
+  // be binned differently)
   const shareOf = (analysis, c, k) => {
     const histogram = histogramOf(analysis, scale);
     const bin = analysis === a ? k : binOf(histogram.edges, (edges[k] + edges[k + 1]) / 2);
-    return formatShare(histogram.counts[c][bin] / (analysis.stats[c]?.count || 1));
+    const count = histogram.counts[c][bin];
+    return `${formatShare(count / (analysis.stats[c]?.count || 1))} (${formatInteger(count)})`;
   };
   const position = v => `calc(${MARGIN.left}px + (100% - ${MARGIN.left + MARGIN.right}px) * ${axis.at(v)})`;
   const shown_names = [];
@@ -916,7 +924,7 @@ const ImageHistogram = ({ state, comparing, shown, range = null, onRangeChange, 
   return <div className="qiv-image-histogram">
     <div
       ref={plot}
-      className="qiv-profile-plot qiv-image-histogram-plot"
+      className={`qiv-profile-plot qiv-image-histogram-plot ${settings.expanded ? 'qiv-expanded' : ''}`}
       role="slider"
       tabIndex={0}
       aria-label="Histograms of the image values. Drag to highlight a range of values on the images: the arrows move it, Escape clears it"
@@ -940,6 +948,8 @@ const ImageHistogram = ({ state, comparing, shown, range = null, onRangeChange, 
       <ScaleToggles
         logX={scale === 'log'}
         logY={settings.logY}
+        each={settings.each}
+        expanded={settings.expanded}
         onChange={change}
         logXUnavailable={log_available ? null : 'The values go below 0: no log scale for them'}
       />
@@ -950,7 +960,7 @@ const ImageHistogram = ({ state, comparing, shown, range = null, onRangeChange, 
         {a.channels.map((channel, c) => shown(channel) && <span key={channel.key}>
           <span style={{ color: channel.color ?? undefined }}>{channel.name}</span> {shareOf(a, c, hover)}{both ? ` / ${shareOf(b, c, hover)}` : ''}
         </span>)}
-      </> : <span className="qiv-muted">Hover to read the share of each channel's values</span>}
+      </> : <span className="qiv-muted">Hover to read the share of each channel's values, and how many</span>}
     </div>
     <div className="qiv-histogram-footer">
       {range ? <span className="qiv-histogram-summary">

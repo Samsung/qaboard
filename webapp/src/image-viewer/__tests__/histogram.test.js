@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
-import { ALL_CHANNELS, dragRange, formatShare, histogramMax, histogramOf, inRange, rangeDrag, renderHighlight, toggleChannel, valueAt } from '../histogram';
+import { ALL_CHANNELS, channelMax, dragRange, formatCount, formatShare, histogramMax, histogramOf, inRange, rangeDrag, renderHighlight, toggleChannel, valueAt } from '../histogram';
 
 const ONLY_RED = [true, false, false, false];
 
@@ -31,6 +31,15 @@ describe('histograms', () => {
     bins[0][255] = 100;
     expect(histogramMax(series, ALL_CHANNELS)).toBe(0.5);
     expect(histogramMax(series, [false, false, false, false])).toBe(0);
+  });
+
+  it("scales a channel to its own highest bin, without the clipped values", () => {
+    const bins = new Float64Array(256);
+    bins[0] = 50;
+    bins[10] = 10;
+    bins[20] = 40;
+    expect(channelMax(bins, 100)).toBe(0.4);
+    expect(channelMax(new Float64Array(256), 0)).toBe(0);
   });
 
   it('draws stripes on the highlighted pixels, and dims the others', () => {
@@ -85,5 +94,10 @@ describe('the range users drag', () => {
     expect(formatShare(1, 1e6)).toBe('<0.01%');
     expect(formatShare(1, 3)).toBe('33.3%');
     expect(formatShare(1, 30)).toBe('3.33%');
+  });
+
+  it('formats counts', () => {
+    expect(formatCount(0)).toBe('0');
+    expect(formatCount(1234567)).toBe('1,234,567');
   });
 });

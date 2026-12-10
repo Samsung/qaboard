@@ -395,6 +395,51 @@ test('analyzes the view: histogram, row and column profiles, statistics, and rem
   await expect(page.getByRole('radio', { name: 'Statistics' })).toBeChecked();
 });
 
+test('fits each curve on its own, counts the pixels at a value, and makes the histogram taller', async ({ page }) => {
+  await setup(page);
+  await expect(page.getByRole('button', { name: /^new 512×384/ })).toBeVisible();
+  await page.getByRole('button', { name: /analysis of the view/ }).click();
+  await expect(page.getByRole('radio', { name: 'Histogram' })).toBeChecked();
+  const plot = page.locator('.qiv-histogram-plot');
+  const drawn = () => plot.locator('canvas').evaluate(canvas => canvas.toDataURL());
+  await expect.poll(async () => (await drawn()).length).toBeGreaterThan(2000);
+
+  // each curve to its own highest bin: drawn otherwise
+  const shared = await drawn();
+  await plot.getByRole('button', { name: 'fit each' }).click();
+  await expect(plot.getByRole('button', { name: 'fit each' })).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(drawn).not.toBe(shared);
+
+  // hovering a value: the share of the pixels drawn at it, and how many
+  const box = await settledBox(plot);
+  await page.mouse.move(box.x + box.width * 128.5 / 256, box.y + box.height / 2);
+  await expect(page.locator('.qiv-histogram-readout')).toContainText(/^128/);
+  await expect(page.locator('.qiv-histogram-readout')).toContainText(/%\s\([\d,]+\)/);
+
+  // taller, then back
+  const height = box.height;
+  await plot.getByRole('button', { name: 'Taller histogram' }).click();
+  await expect.poll(async () => (await plot.boundingBox()).height).toBeGreaterThan(2 * height);
+  await plot.getByRole('button', { name: 'Shorter histogram' }).click();
+  await expect.poll(async () => (await plot.boundingBox()).height).toBe(height);
+
+  // the image values too: how many of the values of each channel are in a bin
+  await page.getByRole('radio', { name: 'Image values' }).click();
+  const values = page.locator('.qiv-image-histogram-plot');
+  await expect(values.getByRole('button', { name: 'fit each' })).toBeVisible();
+  // until the analysis is done: the sensor's card shows above, the histogram moves
+  let at = null;
+  let dx = 0;
+  await expect(async () => {
+    await values.scrollIntoViewIfNeeded();
+    at = await values.boundingBox();
+    await page.mouse.move(at.x + at.width / 2 + (dx++ % 3), at.y + at.height / 2);
+    await expect(page.locator('.qiv-image-histogram .qiv-histogram-readout')).toContainText(/%\s\([\d,]+\)/, { timeout: 500 });
+  }).toPass();
+  await values.getByRole('button', { name: 'Taller histogram' }).click();
+  await expect.poll(async () => (await values.boundingBox()).height).toBeGreaterThan(at.height);
+});
+
 test('analyzes raw images by channel of their CFA, from their metadata or guessed from the pixels', async ({ page }) => {
   await setup(page, { raw: true });
   await expect(page.getByRole('button', { name: /^new 512×384/ })).toBeVisible();

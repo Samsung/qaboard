@@ -260,6 +260,8 @@ million 16-bit pixels, 300 kB.
 The histogram's **log x** and **log y** buttons, in its corner, put the values or the counts on a log scale: the dark
 values of HDR or linear images spread out, rare values (hot pixels, a few clipped ones) show. The log scale of the
 values is log10(1 + v): integers keep one bin each for the small values. It isn't offered when values go below 0.
+**fit each** scales each curve to its own highest bin (their shapes compare, their heights don't), and the last
+button makes the histogram taller. Hovering reads each bin's share of a channel's values, and how many.
 
 A card says what the sensor is, with a diagram of the CFA, and where each value comes from:
 
