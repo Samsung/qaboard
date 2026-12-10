@@ -365,6 +365,9 @@ describe('selecting in the grid', () => {
   test('click, ctrl+click, shift+click, ctrl+shift+click', () => {
     let state = click_selection(empty_selection, 0, item_at);
     expect(ids(state)).toEqual([1]);
+    // once something is selected, a plain click adds or removes, like ctrl+click
+    expect(ids(click_selection(state, 1, item_at))).toEqual([1, 2]);
+    expect(ids(click_selection(click_selection(state, 1, item_at), 0, item_at))).toEqual([2]);
     state = click_selection(state, 1, item_at, { toggle: true });
     expect(ids(state)).toEqual([1, 2]);
     state = click_selection(state, 1, item_at, { toggle: true });
@@ -373,9 +376,10 @@ describe('selecting in the grid', () => {
     // the range skips what isn't loaded
     state = click_selection(click_selection(empty_selection, 0, item_at), 4, item_at, { shift: true });
     expect(ids(state)).toEqual([1, 2, 4, 5]);
-    // shift moves the end, not the anchor
+    // the anchor stays; with inputs selected, shift+click adds the range
     state = click_selection(state, 1, item_at, { shift: true });
-    expect(ids(state)).toEqual([1, 2]);
+    expect(ids(state)).toEqual([1, 2, 4, 5]);
+    expect(state.anchor).toBe(0);
     state = click_selection(click_selection(empty_selection, 4, item_at), 3, item_at, { toggle: true });
     expect(ids(state).sort()).toEqual([4, 5]);
     // ctrl+shift+click adds the range to what was selected
@@ -393,11 +397,11 @@ describe('selecting in the grid', () => {
     expect(ids(state)).toEqual([9, 1, 2, 7]);
     expect(state.matching).toEqual({ ...matching, count: 4 });
     expect(selected_inputs(state, new Map([[2, input(2)]])).map(i => i.id)).toEqual([1, 2]);
-    // ctrl+click keeps where the selection came from, a click starts another one
+    // ctrl+click, and a click now that inputs are selected, keep where the selection came from
     const toggled = toggle_selection(state, 0, item_at);
     expect(ids(toggled)).toEqual([9, 2, 7]);
     expect(toggled.matching.count).toBe(4);
-    expect(click_selection(state, 1, item_at).matching).toBeUndefined();
+    expect(click_selection(state, 0, item_at)).toEqual(toggled);
   });
 
   test('arrows move in rows and columns', () => {
@@ -499,7 +503,16 @@ describe('the Inputs page', () => {
     expect(body.inputs).toEqual(Array.from({ length: 450 }, (_, i) => i + 1));
     expect(body.notes).toBe(notes);
     await waitFor(() => expect(toaster.show).toHaveBeenCalled());
-    expect(vi.mocked(toaster.show).mock.calls.at(-1)[0].action.text).toBe('Open collection');
+    const open = vi.mocked(toaster.show).mock.calls.at(-1)[0].action;
+    expect(open.text).toBe('Open collection');
+    // a link to it, and a plain click navigates in the app
+    expect(open.href).toMatch(/^\/p\/collections\/\w+$/);
+    const push = vi.spyOn(history, 'push').mockImplementation(() => {});
+    const click = { button: 0, preventDefault: vi.fn() };
+    open.onClick(click);
+    expect(click.preventDefault).toHaveBeenCalled();
+    expect(push).toHaveBeenCalledWith(open.href);
+    push.mockRestore();
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Selection' })).not.toBeInTheDocument());
   });
 
@@ -867,7 +880,16 @@ describe('the save dialog', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     // the notes say how many were added, then where they came from
     expect(calls.find(c => c.url === '/api/v1/collections/4/versions').body).toEqual({ inputs: [1, 2, 3, 4], base_version: 2, notes: 'Added 2 inputs. From Inputs: folder night — 4 inputs' });
-    expect(vi.mocked(toaster.show).mock.calls.at(-1)[0].action.text).toBe('Open collection');
+    const open = vi.mocked(toaster.show).mock.calls.at(-1)[0].action;
+    expect(open.text).toBe('Open collection');
+    // a link to it, and a plain click navigates in the app
+    expect(open.href).toMatch(/^\/p\/collections\/\w+$/);
+    const push = vi.spyOn(history, 'push').mockImplementation(() => {});
+    const click = { button: 0, preventDefault: vi.fn() };
+    open.onClick(click);
+    expect(click.preventDefault).toHaveBeenCalled();
+    expect(push).toHaveBeenCalledWith(open.href);
+    push.mockRestore();
   });
 
   test('adding inputs that are all in it already: nothing to save', async () => {

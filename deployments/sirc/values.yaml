@@ -42,8 +42,8 @@ config:
   # What scripts install besides qaboard (the web app's Script snippets, the docs): SIRC's site package
   QABOARD_CLI_REQUIREMENTS: 'qaboard-site-sirc @ git+ssh://git@gitlab-srv/common-infrastructure/qaboard#subdirectory=deployments/sirc/cli'
   QABOARD_LOGIN_HINT: Try your Windows credentials.
-  # Files that come with inputs (the Inputs viewer, item.sidecars): raws' imgprops, partial configurations. Same as the site package's
-  QABOARD_INPUT_SIDECARS: '{".raw": ["{stem}.imgprops", "{stem}/{stem}.cde"]}'
+  # Files that come with inputs (the Inputs viewer, item.sidecars): raws' imgprops, partial configurations, and the images saved with them (the viewer shows them). Same as the site package's
+  QABOARD_INPUT_SIDECARS: '{".raw": ["{stem}.imgprops", "{stem}/{stem}.cde", "{stem}.bmp", "{stem}.png"]}'
   # Thumbnails of inputs: the site package reads .raw and .hex with cde. A raw's decode takes ~1 GB: 2 at a time per process
   QABOARD_THUMBNAIL_DECODES: "2"
   QABOARD_WEBCDE_INSTALLER: '\\netapp\Joint\WebCDE\WebCDE_Setup.exe'

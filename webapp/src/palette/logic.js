@@ -3,6 +3,8 @@
 import { batch_name, batch_url } from "../BatchList";
 import { path_segment, project_url } from "../selection";
 import { runs_path } from "../runs/state";
+import { collection_path, collection_search_text, collections_index_path, input_name, inputs_path, pretty_name } from "../inputs/api";
+import { ref } from "../publicIds";
 
 const day_ms = 24 * 3600 * 1000;
 const time = date => {
@@ -175,6 +177,43 @@ export function rank_commits(project, commits, query, { limit = 5 } = {}) {
 }
 
 
+/**
+ * The project's collections (its own and its ancestors', from /api/v1/collections), those whose name matches the
+ * query best, or else their description, project or who made or pinned them. Archived ones aren't listed there.
+ */
+export function rank_collections(project, collections, query, { limit = 5 } = {}) {
+  if (!project || !query?.trim()) return [];
+  return (collections ?? []).map(collection => {
+    const title = pretty_name(collection.name);
+    const match = match_title_or(query, title, collection_search_text(collection));
+    if (!match) return null;
+    return {
+      key: `collection:${collection.id}`, section: 'collections', title, positions: match.positions, collection,
+      url: collection_path(project, collection),
+      // pinned and favorite collections are those users look for
+      score: match.score + (collection.pinned ? 3 : 0) + (collection.favorite ? 2 : 0),
+    };
+  }).filter(Boolean).sort(by_score).slice(0, limit);
+}
+
+/**
+ * Inputs the server found for the query (/api/v1/inputs?q=: in their paths), in its order. Those whose name
+ * matches come first; the others matched in their folders.
+ */
+export function rank_inputs(project, inputs, query, { limit = 5 } = {}) {
+  if (!project || !query?.trim()) return [];
+  return (inputs ?? []).slice(0, limit).map((input, index) => {
+    const title = input_name(input);
+    const match = fuzzy_match(query, title);
+    return {
+      key: `input:${input.id}`, section: 'inputs', title, positions: match?.positions ?? [], input,
+      url: inputs_path(project, { input: String(ref(input)) }),
+      // below the pages and collections of the same name: there are many inputs, and they come later
+      score: (match ? match.score * 0.8 : 1) - index * 0.01,
+    };
+  }).sort((a, b) => b.score - a.score);
+}
+
 export const settings_tabs = [
   { id: 'profile', title: 'Profile', icon: 'person', keywords: 'account name email git' },
   { id: 'preferences', title: 'Preferences', icon: 'settings', keywords: 'options' },
@@ -193,6 +232,9 @@ export function app_items({ user, docs_root = '/', is_dark = false, project = nu
   const logged = !!user?.is_logged;
   const pages = [
     // the project's runs across commits, for projects whose code creates runs (src/runs/)
+    // its data (src/inputs/): the sidebar's Data entry
+    project && { key: 'inputs', title: 'Inputs', subtitle: project, icon: 'layers', url: inputs_path(project), keywords: 'data images files captures search folders metadata' },
+    project && { key: 'collections', title: 'Collections', subtitle: project, icon: 'box', url: collections_index_path(project), keywords: 'data sets datasets lists of inputs' },
     project && has_runs && { key: 'runs', title: 'Runs', subtitle: project, icon: 'lab-test', url: runs_path(project), keywords: 'experiments trainings sweeps across commits', suggested: true },
     { key: 'home', title: 'Home', icon: 'home', url: '/', keywords: 'start', suggested: true },
     { key: 'explore', title: 'Explore projects', icon: 'projects', url: '/projects', keywords: 'all every list tree', suggested: true },
@@ -229,6 +271,8 @@ export const section_titles = {
   commits: 'Commits',
   projects: 'Projects',
   branches: 'Branches',
+  collections: 'Collections',
+  inputs: 'Inputs',
   batches: 'Your recent batches',
   pages: 'Pages',
   actions: 'Actions',

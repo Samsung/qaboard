@@ -1,5 +1,5 @@
 // The command palette: Ctrl+K (⌘K on macOS), or "/" when not typing, opens it from any page, to go to a project,
-// a branch or commit of the current project, one of the user's recent batches, a page of the app, or do an action.
+// a branch, commit, collection or input of the current project, one of the user's recent batches, a page of the app, or do an action.
 // Mounted once in App.jsx; buttons open it with useCommandPalette().open. Matching and ranking: logic.js.
 import { createContext, useCallback, useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
 import { queryOptions, useQuery } from "@tanstack/react-query";
@@ -23,8 +23,12 @@ import { requestLogin } from "../components/authentication/login";
 import { ProjectAvatar } from "../components/avatars";
 import { origins } from "../BatchList";
 import { track } from "../analytics";
+import { collections_icon } from "../inputs/icons";
+import { useCollections } from "../inputs/hooks";
+import { input_name, inputs_params } from "../inputs/api";
 import {
-  app_items, group_sections, highlight_parts, looks_like_sha, rank_app_items, rank_batches, rank_branches, rank_commits, rank_projects,
+  app_items, group_sections, highlight_parts, looks_like_sha, rank_app_items, rank_batches, rank_branches, rank_collections, rank_commits,
+  rank_inputs, rank_projects,
 } from "./logic";
 
 
@@ -140,6 +144,18 @@ const useDebounced = (value, delay) => {
 // The project whose page we're on, if any (route_paths.js)
 export { current_project };
 
+// The project's inputs whose paths contain the words (the Inputs page's search)
+const inputs_limit = 5;
+const inputsSearchQuery = (project, q) => queryOptions({
+  queryKey: ['inputs', project, 'palette', q],
+  queryFn: async ({ signal }) => {
+    const { data } = await http.get('/api/v1/inputs', { params: { ...inputs_params(project, { q }), facets: 0, limit: inputs_limit }, signal, background: true });
+    return Array.isArray(data?.inputs) ? data.inputs : [];
+  },
+  staleTime: 60 * 1000,
+  placeholderData: (previous, previous_query) => previous_query?.queryKey[1] === project ? previous : undefined,
+});
+
 
 // ---------------------------------------------------------------- the palette
 const debounce_ms = 200;
@@ -199,6 +215,10 @@ const PaletteContent = ({ onClose, typing }) => {
   const branches = useQuery({ ...branchesQuery(project, branch_word), enabled: !!project && !!branch_word });
   const sha = project && looks_like_sha(debounced) ? debounced.toLowerCase() : null;
   const commits = useQuery({ ...commitsQuery(project, sha), enabled: !!sha });
+  const collections = useCollections(project);
+  // two letters at least: one matches most paths
+  const input_words = project && debounced.length >= 2 && !sha ? debounced : null;
+  const inputs = useQuery({ ...inputsSearchQuery(project, input_words), enabled: !!input_words });
 
   // the project's own pages too, e.g. its runs
   const project_data = useProjectData(project);
@@ -208,15 +228,17 @@ const PaletteContent = ({ onClose, typing }) => {
     ...rank_commits(project, commits.data, trimmed),
     ...rank_projects(projects.data, trimmed, { favorites, now }),
     ...rank_branches(project, branches.data, trimmed),
+    ...rank_collections(project, collections.list, trimmed),
+    ...rank_inputs(project, input_words ? inputs.data : [], trimmed),
     ...rank_batches(user.is_logged ? batches.data : [], trimmed),
     ...rank_app_items(pages, trimmed),
-  ], trimmed), [project, commits.data, projects.data, branches.data, batches.data, pages, favorites, now, trimmed, user.is_logged]);
+  ], trimmed), [project, commits.data, projects.data, branches.data, collections.list, input_words, inputs.data, batches.data, pages, favorites, now, trimmed, user.is_logged]);
   const items = useMemo(() => sections.flatMap(section => section.items), [sections]);
 
   // The first item is active until users pick another; it follows the best match while results arrive
   const active = items.find(item => item.key === active_key) ?? items[0] ?? null;
   const loading = (projects.isPending && !projects.data)
-    || (!!project && trimmed !== '' && (trimmed !== debounced || branches.isFetching))
+    || (!!project && trimmed !== '' && (trimmed !== debounced || branches.isFetching || inputs.isFetching))
     || (!!sha && commits.isFetching);
 
   const select = (item, event) => {
@@ -238,7 +260,7 @@ const PaletteContent = ({ onClose, typing }) => {
     if (item.action === 'sign-in') requestLogin();
   };
 
-  const placeholder = project ? 'Search projects, branches, commits, pages…' : 'Search projects, batches, pages…';
+  const placeholder = project ? 'Search projects, branches, commits, collections, inputs, pages…' : 'Search projects, batches, pages…';
   return <QueryList
     items={items}
     itemListPredicate={keep_all}
@@ -357,6 +379,31 @@ const RowContent = ({ item }) => {
           <span className="qa-palette-subtitle">{batch.project}{batch.commit?.branch && <> · {batch.commit.branch}</>}</span>
         </span>
         <span className="qa-palette-meta"><BatchState batch={batch}/><span>{relative(batch.latest_output_datetime)}</span></span>
+      </>;
+    }
+    case 'collections': {
+      const { collection } = item;
+      return <>
+        <Icon icon={collections_icon} className="qa-palette-icon"/>
+        <span className="qa-palette-text">
+          {title}
+          {(collection.description || collection.inherited) && <span className="qa-palette-subtitle">{collection.inherited ? `From ${collection.project}` : collection.description}</span>}
+        </span>
+        <span className="qa-palette-meta">
+          {collection.pinned && <Icon icon="pin" size={12} title="Pinned"/>}
+          {collection.favorite && <Icon icon="star" size={12} title="Favorite"/>}
+          <span>{(collection.size ?? 0).toLocaleString('en-US')} input{collection.size === 1 ? '' : 's'}</span>
+        </span>
+      </>;
+    }
+    case 'inputs': {
+      const { input } = item;
+      return <>
+        <Icon icon="media" className="qa-palette-icon"/>
+        <span className="qa-palette-text">
+          {title}
+          <span className="qa-palette-subtitle" title={input.path}>{input.path !== input_name(input) ? input.path : input.database}</span>
+        </span>
       </>;
     }
     case 'branches':
