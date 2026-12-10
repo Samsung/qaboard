@@ -3,7 +3,7 @@
 import { Fragment, Suspense, lazy, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import styled from "styled-components";
-import { AnchorButton, Button, Checkbox, Classes, Colors, Icon, Overlay2, Spinner, Tag } from "@blueprintjs/core";
+import { AnchorButton, Button, Checkbox, Classes, Colors, Icon, Overlay2, SegmentedControl, Spinner, Tag } from "@blueprintjs/core";
 import { DateTime } from "luxon";
 
 import { Link } from "../router";
@@ -80,6 +80,18 @@ const Shell = styled.div`
   }
   .qa-viewer-image > * {
     width: 100%;
+  }
+  /* the input, or an image that comes with it */
+  .qa-viewer-pictures {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    min-height: 0;
+  }
+  .qa-viewer-switcher {
+    max-width: 100%;
+    overflow-x: auto;
   }
   .qa-viewer-arrow.${Classes.BUTTON} {
     flex: none;
@@ -220,7 +232,35 @@ const NoPreview = ({ input, url }) => {
 };
 
 // The file when browsers decode its format and it loads, else the server's preview
+// The images that come with it (a raw's .bmp or .png, by the site's sidecar rules): the viewer switches to them
+export const image_sidecars = sidecars => (sidecars ?? []).filter(file => is_browser_image(file.name));
+const the_input = '';
+
 const InputPicture = ({ project, input }) => {
+  const { data } = useQuery(inputQuery(project, ref(input)));
+  const images = image_sidecars(data?.sidecars);
+  const [shown, setShown] = useState(the_input);
+  const sidecar = images.find(file => file.name === shown);
+  const picture = sidecar
+    ? <Suspense fallback={<Spinner size={32}/>}>
+      <InputImage key={sidecar.url} syncKey={`input-${input.id}`} image={{ url: sidecar.url, label: sidecar.name, href: sidecar.url }}/>
+    </Suspense>
+    : <InputFile project={project} input={input}/>;
+  if (images.length === 0) return picture;
+  return <div className="qa-viewer-pictures">
+    <SegmentedControl
+      size="small"
+      aria-label="Image shown"
+      className="qa-viewer-switcher"
+      value={sidecar ? sidecar.name : the_input}
+      onValueChange={setShown}
+      options={[{ label: input_name(input), value: the_input }, ...images.map(file => ({ label: file.name, value: file.name }))]}
+    />
+    {picture}
+  </div>;
+};
+
+const InputFile = ({ project, input }) => {
   const browser_image = is_browser_image(input.path);
   const file = browser_image ? input_file_url(project, input) : null;
   const file_status = useImageStatus(file);

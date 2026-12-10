@@ -485,8 +485,9 @@ const InputsPage = () => {
       event.preventDefault();
       search_box.current?.focus();
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    // "/" searches the inputs here, before the command palette (it opens on "/" elsewhere, and finds inputs too)
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
   }, []);
 
   // Three requests, each shown when it's there: the inputs by pages (0.1 s), how many match and where (their count and

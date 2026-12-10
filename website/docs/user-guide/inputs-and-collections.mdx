@@ -21,7 +21,9 @@ You'll do three things:
 Open **Inputs**, under **Data** in the project's sidebar. It lists the inputs of the runs of the project and of its subprojects, the
 most recently used first, and the inputs you [added before any run](#add-inputs).
 
-- **Search** paths, e.g. `night street`: every word must match, anywhere in the input's full path.
+- **Search** paths, e.g. `night street`: every word must match, anywhere in the input's full path. <kbd>/</kbd> goes
+  to the search box. From any page of the project, <kbd>Ctrl</kbd>+<kbd>K</kbd> (or <kbd>/</kbd>) finds inputs and
+  collections by name too.
 - Pick a **Folder** in the tree: click a folder's name to show its inputs, or its arrow to look at its subfolders
   without changing what's shown. Each folder says how many inputs match in it. The tree starts where your inputs
   are, e.g. `/mnt/data/projectX`, not at `/`; folders with a single subfolder are skipped (`2024/night` is one
@@ -122,7 +124,8 @@ previous and next inputs. The side panel says what uses the input: the **collect
 **batches that ran it** (with how many runs and when last; batches are the ones your batch files name), and its
 **recent runs**, the 50 latest, with links to them. **Files with
 it** lists the files that come with it, like `0001.metadata.yaml` next to `0001.raw`, and those your site configured
-([sidecar files](/docs/backend-admin/thumbnails#sidecars)); scripts get them as `item.sidecars`.
+([sidecar files](/docs/backend-admin/thumbnails#sidecars)); scripts get them as `item.sidecars`. When some of them
+are images, like the `.bmp` saved with a raw, buttons above the picture switch between the input and them.
 
 <details>
 <summary>Why an input shows a placeholder instead of a thumbnail</summary>
@@ -142,7 +145,7 @@ it doesn't find), a message above the inputs says it once, with an example path 
 
 ## Save a collection {/* #save-a-collection */}
 1. Select inputs: click one, <kbd>Shift</kbd>-click to select a range, <kbd>Ctrl</kbd>-click (<kbd>⌘</kbd> on macOS) to add
-   or remove one. To take every input your search and filters match, click **Select all N matching** above the grid:
+   or remove one. Once inputs are selected, a click adds or removes one too, like the tiles' checkboxes. To take every input your search and filters match, click **Select all N matching** above the grid:
    the grid loads inputs as you scroll, and this selects those not loaded yet too.
 2. Click **Save as collection** in the selection bar.
 3. Type a **Collection name**: `/` makes groups, e.g. `night/hard-cases`. Add a **Description**: what the inputs have
