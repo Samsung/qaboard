@@ -957,6 +957,9 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
   (in 4 threads); then 3-30 ms a tile (a levels PNG: ~10-30 ms). Many users dragging sliders on many images would
   want their own service. Every tile is an API request: with `limits.requests_per_minute` set low, a few views reach it (they're
   not in `UNCOUNTED_PATHS`). The levels' tone ignores alpha, and float images whose max ≤ 1 are taken as 0-1.
+  Integers of more than 16 bits (raws read by cde in 64 bits) are scaled by the bit depth their reader's metadata
+  gives, else by the fewest usual bits that hold the largest values sampled: a dark raw without one looks brighter
+  than the site's image server may show it.
   Also: 8-bit images get them too (no 8-bit steps to fix, but their difference shows changes the display rounds the
   same; decoding a 200-megapixel JPEG fills ~600 MB of the image cache); zoomed in past 1/16 on a big image, every tile
   of the difference reads the files' rows (a level reduced by 4, cached, would answer most zooms); the tiles are kept in

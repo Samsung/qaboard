@@ -24,6 +24,27 @@ def test_display_scale_is_the_display_s():
   assert vt.display_scale(np.zeros((2, 2), np.complex64)) is None
 
 
+def test_raw_values_in_wide_integers_are_shown_by_their_bit_depth():
+  # e.g. raws read by cde: 10-bit values in 64-bit integers
+  raw = np.array([[1023, 1023], [512, 64]], np.uint64)
+  assert vt.display_scale(raw, bits=10) == pytest.approx(255 / 1023)
+  # the reader doesn't say: the fewest usual bits that hold them
+  assert vt.display_scale(raw) == pytest.approx(255 / 1023)
+  assert vt.display_scale(np.full((32, 32), 4095, np.int64)) == pytest.approx(255 / 4095)
+  assert vt.display_scale(np.full((32, 32), 4096, np.uint32)) == pytest.approx(255 / 16383)
+  # a 10-bit raw in 16 bits, when its reader says so
+  assert vt.display_scale(np.zeros((2, 2), np.uint16), bits=10) == pytest.approx(255 / 1023)
+  # they're compared and adjusted like the others
+  other = raw.copy()
+  other[0, 0] = 1022
+  assert vt.check_pair(raw, other, (10, 10)) == (pytest.approx(255 / 1023),) * 2
+  codes = vt.diff_tile(raw, other, 1, 0, 0, scales=vt.check_pair(raw, other, (10, 10)))
+  assert codes[0, 0].tolist() == [vt.encode_differences(np.float32(255 / 1023))] * 3
+  assert (codes.reshape(-1, 3)[1:] == 0).all()
+  assert vt.levels_tile(raw, 1, 0, 0, {}, bits=10)[0, 1].tolist() == [255, 255, 255]
+  assert vt.levels_tile(raw, 1, 0, 0, {'exposure': -1}, bits=10)[0, 1].tolist() == [128, 128, 128]
+
+
 def test_the_display_scale_of_floats_on_disk_is_read_once_per_file(tmp_path):
   path = tmp_path / 'values.dat'
   values = np.memmap(path, dtype=np.float32, mode='w+', shape=(64, 64))
@@ -198,6 +219,21 @@ def test_diff_tile(images, call):
   # ramp - 0: 0 in the first column, then 3, 6...: all differ
   assert (codes[:, 0] == 0).all() and (codes[:, 1:] > 0).all()
   assert vt.decode_differences(codes[0, 1, 0]) == pytest.approx(3 * 255 / 65535, rel=0.05)
+
+
+def test_raw_images_by_the_bit_depth_their_reader_says(images, call):
+  # like cde: 12-bit values in 64-bit integers, the bit depth in the metadata (the values alone would say 10 bits)
+  raw = {images['gray']: np.zeros((40, 300), np.uint64), images['ramp']: np.full((40, 300), 1000, np.uint64)}
+  import backend.api.image as image_api
+  read = lambda path: (raw[path], {'bits': 12}, None)
+  with patch.object(image_api, 'maybe_memmapped_read_image', read):
+    response = call('get_diff_tile', f"image_url=/s{images['ramp']}&image_url_ref=/s{images['gray']}&scale=1&x=0&y=0")
+    assert status(response) == 200
+    codes = np.frombuffer(zlib.decompress(response.data), np.uint8)
+    assert vt.decode_differences(codes[0]) == pytest.approx(1000 * 255 / 4095, rel=0.05)
+    response = call('get_levels_tile', f"image_url=/s{images['ramp']}&scale=1&x=0&y=0")
+    assert status(response) == 200
+    assert np.asarray(Image.open(io.BytesIO(response.data)))[0, 0].tolist() == [62, 62, 62]
 
 
 def test_tiles_refuse_what_they_cant_do(images, call):
