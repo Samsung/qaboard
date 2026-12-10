@@ -1038,7 +1038,7 @@ shots:
   - id: tuning/auto-form
     kind: still
     project: detection-eval
-    shows: 'Run tests / tuning with Search automatically chosen, its guided form filled from qa/tune-int8.yaml: four parameters with their ranges or values, AP small and mAP to improve and the model size to keep small, 20 evaluations, and the summary "Ready to start" with the runs it counts.'
+    shows: 'Run tests / tuning with Search automatically chosen, its guided form filled from qa/tune-int8.yaml: four parameters with their ranges or values, AP small and mAP to improve and the model size to keep small, 20 evaluations, each part ticked green, and the runs it starts counted next to Start.'
     pages: [auto-optimization, user-guide/automated-tuning, user-guide/running-from-the-webapp, tutorials/tuning]
     phase: 2
     status: captured

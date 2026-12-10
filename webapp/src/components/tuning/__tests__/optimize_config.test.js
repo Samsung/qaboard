@@ -6,7 +6,7 @@ import batches from '../../../../e2e/fixtures/tuning.json';
 import {
   template, parse, set, parameters, setParameter, addParameter, removeParameter, changeKind, objectiveMetrics,
   setObjectiveMetric, renameObjectiveMetric, recommended_evaluations, suggest_log, metric_direction, check, from_batch,
-  known_parameters, objective_goal, metrics_to_choose, from_space, grid_to_space,
+  known_parameters, suggested_parameters, objective_goal, metrics_to_choose, from_space, grid_to_space,
 } from '../optimize_config';
 
 const metrics = {
@@ -209,6 +209,27 @@ describe('from_batch', () => {
 describe('known_parameters', () => {
   it("lists the commit's tuning parameters", () => {
     expect(known_parameters({ batches })).toEqual(['nms_iou', 'quant_keep_fp32', 'quant_percentile', 'score_threshold']);
+  });
+});
+
+describe('suggested_parameters', () => {
+  const commit = values => ({ batches: { b: { outputs: Object.fromEntries(values.map((extra_parameters, i) => [i, { extra_parameters }])) } } });
+  it('searches the range of the values the runs tried', () => {
+    expect(suggested_parameters(commit([{ t: 0.2, k: 3, mode: 'a', on: 0 }, { t: 0.8, k: 7, mode: 'b', on: 1 }]))).toEqual([
+      { kind: 'Integer', name: 'k', low: 3, high: 7, log: false, tried: 2 },
+      { kind: 'Categorical', name: 'mode', categories: ['a', 'b'], tried: 2 },
+      // 0 and 1 are a switch
+      { kind: 'Categorical', name: 'on', categories: [0, 1], tried: 2 },
+      { kind: 'Real', name: 't', low: 0.2, high: 0.8, log: false, tried: 2 },
+    ]);
+  });
+  it('searches around the one value the runs tried, and skips what is not one value', () => {
+    expect(suggested_parameters(commit([{ t: 0.4, k: 5, z: 0, list: [1, 2] }]))).toEqual([
+      { kind: 'Integer', name: 'k', low: 2, high: 10, log: false, tried: 1 },
+      { kind: 'Real', name: 't', low: 0.2, high: 0.8, log: false, tried: 1 },
+      { kind: 'Integer', name: 'z', low: 0, high: 10, log: false, tried: 1 },
+    ]);
+    expect(suggested_parameters({ batches })).toHaveLength(known_parameters({ batches }).length);
   });
 });
 

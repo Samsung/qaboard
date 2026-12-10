@@ -414,3 +414,31 @@ export const known_parameters = commit => {
       for (const name of Object.keys(output.extra_parameters ?? {})) names.add(name);
   return [...names].sort();
 };
+
+// The parameters the commit's runs were tuned with, as rows to add in one click: the range of the values they tried,
+// or around the one value they tried, so people who don't know the names or a sensible range have a start
+export const suggested_parameters = commit => {
+  const seen = new Map();
+  for (const batch of Object.values(commit?.batches ?? {}))
+    for (const output of Object.values(batch.outputs ?? {}))
+      for (const [name, value] of Object.entries(output.extra_parameters ?? {})) {
+        if (!seen.has(name)) seen.set(name, new Map());
+        seen.get(name).set(JSON.stringify(value), value);
+      }
+  const rows = [];
+  for (const [name, by_key] of [...seen.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    const values = [...by_key.values()];
+    // lists and objects aren't one value to search
+    if (!values.every(v => is_num(v) || typeof v === 'string' || typeof v === 'boolean')) continue;
+    if (values.length > 1) {
+      const row = grid_to_space({ [name]: values })?.rows[0];
+      if (row) rows.push({ ...row, tried: values.length });
+    } else if (is_num(values[0])) {
+      const v = values[0];
+      const integer = Number.isInteger(v);
+      const [low, high] = v === 0 ? [0, integer ? 10 : 1] : [v / 2, v * 2].sort((a, b) => a - b);
+      rows.push({ kind: integer ? 'Integer' : 'Real', name, low: integer ? Math.floor(low) : low, high: integer ? Math.ceil(high) : high, log: false, tried: 1 });
+    } else rows.push({ kind: 'Categorical', name, categories: values, tried: 1 });
+  }
+  return rows;
+};

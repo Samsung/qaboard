@@ -149,10 +149,10 @@ shot('tuning/auto-form', {
   project: DE,
   url: d => d.commitUrl(DE, 'int8-percentile', { view: 'summary' }),
   alt: 'Run tests / tuning with Search automatically chosen, filled with the int8 model\'s tuning: four parameters with their ranges or values, '
-    + 'AP on small objects and mAP to improve, the model size to keep small, 20 evaluations, and a summary that says '
-    + 'it\'s ready to start and counts the runs.',
-  caption: 'Automated tuning: the parameters to tune, the metrics to improve and the budget, with a summary that says '
-    + 'when it\'s ready.',
+    + 'AP on small objects and mAP to improve, the model size to keep small, and 20 evaluations, each part ticked green, '
+    + 'and the runs it starts counted next to the Start button.',
+  caption: 'Automated tuning: the parameters to tune, the metrics to improve and the budget, each ticked once it has '
+    + 'what it needs.',
   // tall enough for the whole guided form, and the Start button under it
   viewport: { width: 1440, height: 2000 },
   actions: async ui => {
@@ -166,7 +166,8 @@ shot('tuning/auto-form', {
     const yaml = fs.readFileSync(path.join(REPO, 'examples/detection-eval/qa/tune-int8.yaml'), 'utf8');
     await paste(ui, form(ui.page).locator('.monaco-editor').last(), yaml.slice(yaml.indexOf('evaluations:')));
     await ui.click(editMode(ui.page, 'Guided'));
-    await ui.page.getByTestId('optimize-summary').getByText('Ready to start').waitFor();
+    // every part of the guided form is ticked
+    await expect(form(ui.page).locator('[data-testid^="optimize-step-"][data-done="true"]')).toHaveCount(3);
     // The server checks the form's settings 500 ms after a change, and until it answers the form shows the previous
     // answer: the errors of the configuration before the paste, in a "Fix this to start" callout above the Start
     // button. The shot's box was measured with it, and captured without it.

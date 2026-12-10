@@ -1,10 +1,11 @@
 // Run tests / tuning's Search automatically: a guided form over the YAML that `qa optimize` reads, for people who aren't optimization
-// experts. Each step says what it's for and recommends values. The YAML stays one click away, and is the source of truth:
-// the form edits it in place (see optimize_config.js).
+// experts. Each step says what it's for and recommends values, and its letter turns into a green tick once it has what
+// it needs, like the form's numbered steps. The YAML stays one click away, and is the source of truth: the form edits
+// it in place (see optimize_config.js).
 import { useId, useMemo, useState } from "react";
 import styled from "styled-components";
 import {
-  Alert, Button, Card, Checkbox, Classes, Collapse, FormGroup, HTMLSelect, Icon, InputGroup, Intent,
+  Alert, Button, Checkbox, Classes, Collapse, FormGroup, HTMLSelect, Icon, InputGroup, Intent,
   NumericInput, Radio, RadioGroup, SegmentedControl, Switch, TagInput, Tooltip,
 } from "@blueprintjs/core";
 
@@ -13,30 +14,28 @@ import { useSiteConfig } from "../../hooks";
 import {
   KINDS, KIND_LABELS, template, parse, set, parameters as get_parameters, setParameter, addParameter, removeParameter,
   changeKind, objectiveMetrics, objective_options, objective_goal, setObjectiveMetric, renameObjectiveMetric,
-  recommended_evaluations, suggest_log, metrics_to_choose, check, from_batch, known_parameters, continuation,
+  recommended_evaluations, suggest_log, metrics_to_choose, check, from_batch, known_parameters, suggested_parameters, continuation,
 } from "./optimize_config";
 import { Callout } from "../headings";
 
+// One column: what's done shows on each step's letter, and the form's bar counts the runs, so nothing floats beside it
 const Layout = styled.div`
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
-  gap: 20px;
-  align-items: start;
-  @media (max-width: 1100px) { grid-template-columns: minmax(0, 1fr); }
+  max-width: 960px;
   .qa-setup-step { margin-bottom: 22px; }
   .qa-setup-step > h3 { display: flex; align-items: center; gap: 10px; margin: 0 0 2px; font-size: 15px; }
   .qa-setup-step > p.qa-setup-how { margin: 0 0 10px 34px; font-size: 13px; }
   .qa-setup-step > .qa-setup-body { margin-left: 34px; }
   .qa-setup-number { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%;
-    font-size: 12px; font-weight: 600; background: none; color: var(--qa-intent-primary); box-shadow: inset 0 0 0 1.5px var(--qa-intent-primary); flex: none; }
+    font-size: 12px; font-weight: 600; background: none; color: var(--qa-intent-primary); box-shadow: inset 0 0 0 1.5px var(--qa-intent-primary); flex: none;
+    transition: background-color 150ms, box-shadow 150ms; }
+  .qa-setup-number[data-done="true"] { background: var(--qa-text-success); color: #fff; box-shadow: none; }
+  .qa-setup-suggestions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0 8px; }
+  .qa-setup-runs { margin: 2px 0 10px; }
   .qa-setup-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--qa-border); }
   .qa-setup-row:last-of-type { border-bottom: none; }
   .qa-setup-row-error { flex-basis: 100%; font-size: 12px; color: #cd4246; }
   .bp6-dark & .qa-setup-row-error { color: #fa999c; }
   .qa-setup-hint { flex-basis: 100%; font-size: 12px; display: flex; align-items: center; gap: 6px; }
-  .qa-setup-aside { position: sticky; top: 12px; }
-  .qa-setup-check { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 2px 8px; margin-bottom: 10px; }
-  .qa-setup-check .title { font-weight: 600; }
   .qa-num { font-variant-numeric: tabular-nums; }
 `;
 
@@ -77,8 +76,12 @@ const category_value = text => {
   return trimmed;
 };
 
-const Step = ({ number, title, how, children }) => <section className="qa-setup-step">
-  <h3><span className="qa-setup-number" aria-hidden="true">{number}</span>{title}</h3>
+const Step = ({ number, title, how, done, children }) => <section className="qa-setup-step" data-testid={`optimize-step-${number}`} data-done={!!done}>
+  <h3>
+    <span className="qa-setup-number" data-done={!!done} aria-hidden="true">{done ? <Icon icon="tick" size={12}/> : number}</span>
+    {title}
+    {done && <span className="qa-sr-only"> (done)</span>}
+  </h3>
   {how && <p className={`qa-setup-how ${Classes.TEXT_MUTED}`}>{how}</p>}
   <div className="qa-setup-body">{children}</div>
 </section>;
@@ -132,6 +135,7 @@ export const OptimizeSetup = ({ value, onChange, metrics, tests = 0, commit, exp
   const errors = useMemo(() => config ? check(config, metrics) : [], [config, metrics]);
   const params = useMemo(() => get_parameters(config), [config]);
   const known = useMemo(() => known_parameters(commit), [commit]);
+  const suggested = useMemo(() => suggested_parameters(commit), [commit]);
   const previous = useMemo(() => Object.values(commit?.batches ?? {}).filter(b => b.data?.optimization_config?.config), [commit]);
   const default_value = useMemo(() => template(metrics), [metrics]);
 
@@ -196,26 +200,17 @@ export const OptimizeSetup = ({ value, onChange, metrics, tests = 0, commit, exp
     </div>;
 
   const kind_options = KINDS.map(k => ({ value: k, label: KIND_LABELS[k] }));
-  const summary_items = [
-    {
-      ok: params.length > 0 && errors_at(errors, ['search_space']).length === 0,
-      title: params.length > 0 ? plural(params.length, 'parameter') : 'Add the parameters to tune',
-      detail: params.map(p => p.name).filter(Boolean).join(', '),
-    },
-    {
-      ok: objective_names.length > 0 && errors_at(errors, ['objective']).length === 0 && errors_at(errors, ['pareto']).length === 0,
-      title: objective_names.length > 0 ? (pareto ? 'Best trade-offs between' : objective_names.length > 1 ? 'Combines' : 'Improves') : 'Choose what to improve',
-      detail: objective_names.map(m => choices[m]?.label ?? m).join(pareto ? ' and ' : ', '),
-    },
-    {
-      ok: evaluations !== null && errors_at(errors, ['evaluations']).length === 0 && !continuing?.error,
-      title: evaluations !== null ? (continuing ? `${plural(Math.max(0, evaluations - continuing.done), 'more evaluation')}` : `${plural(evaluations, 'evaluation')}${patience ? ' at most' : ''}`) : 'Set the number of evaluations',
-      detail: evaluations !== null && tests > 0
-        ? `up to ${Math.max(0, evaluations - (continuing?.done ?? 0)) * tests} runs (${plural(tests, 'test')} each)${parallel > 1 ? `, ${parallel} evaluations at a time` : ''}`
-        : (tests === 0 ? 'choose the batch of tests above to count the runs' : ''),
-    },
-  ];
-  const ready = errors.length === 0 && !continuing?.error;
+  // each step's tick
+  const done = {
+    parameters: params.length > 0 && errors_at(errors, ['search_space']).length === 0,
+    objective: objective_names.length > 0 && errors_at(errors, ['objective']).length === 0 && errors_at(errors, ['pareto']).length === 0,
+    budget: evaluations !== null && errors_at(errors, ['evaluations']).length === 0 && errors_at(errors, ['early_stopping']).length === 0
+      && errors_at(errors, ['parallel_sampling']).length === 0 && !continuing?.error,
+  };
+  const to_run = evaluations !== null ? Math.max(0, evaluations - (continuing?.done ?? 0)) : null;
+  // the parameters the runs already used, not in the search yet
+  const names = new Set(params.map(p => p.name));
+  const suggestions = suggested.filter(p => !names.has(p.name));
 
   return <div data-testid="optimize-setup">
     {header}
@@ -229,8 +224,8 @@ export const OptimizeSetup = ({ value, onChange, metrics, tests = 0, commit, exp
             : <>It runs {plural(Math.max(0, (evaluations ?? 0) - continuing.done), 'more evaluation')}. To start over instead, use another label.</>}
         </Callout>}
 
-        <Step number="a" title="Parameters to tune" how={<>The tuning parameters your code reads, and the values to try. Your code gets them like the values you list under Choose the values.</>}>
-          {params.length === 0 && <p className={Classes.TEXT_MUTED}>No parameter yet.</p>}
+        <Step number="a" title="Parameters to tune" done={done.parameters} how={<>The parameters your code reads, and the range the search may try for each. 2 to 6 parameters work best.</>}>
+          {params.length === 0 && suggestions.length === 0 && <p className={Classes.TEXT_MUTED}>No parameter yet.</p>}
           {params.map((p, index) => {
             const row_errors = errors_at(errors, ['search_space', index]);
             const change = changes => onChange(setParameter(value, index, { ...p, ...changes }));
@@ -275,12 +270,26 @@ export const OptimizeSetup = ({ value, onChange, metrics, tests = 0, commit, exp
                 : <div className={`qa-setup-hint ${Classes.TEXT_MUTED}`}><Icon icon="edit" size={12}/> Name it like your code reads it, e.g. <Code>threshold</Code> or <Code>denoise.strength</Code>.</div>}
             </div>;
           })}
+          {suggestions.length > 0 && <div className="qa-setup-suggestions" data-testid="optimize-suggestions">
+            <span className={Classes.TEXT_MUTED}>{params.length === 0 ? "This commit's runs were tuned with:" : 'Also tuned in its runs:'}</span>
+            {suggestions.map(p => <Tooltip
+              key={p.name}
+              hoverOpenDelay={300}
+              content={p.kind === 'Categorical'
+                ? `Tries ${p.categories.map(String).join(', ')}`
+                : `From ${p.low} to ${p.high}: ${p.tried > 1 ? `the range of the ${p.tried} values the runs tried` : 'around the value the runs tried'}. Change it after.`}
+            >
+              <Button size="small" variant="outlined" icon="add" onClick={() => onChange(addParameter(value, p))}>
+                <span className={Classes.MONOSPACE_TEXT}>{p.name}</span>
+              </Button>
+            </Tooltip>)}
+          </div>}
           <datalist id={`${id}-known`}>{known.map(name => <option key={name} value={name}>{name}</option>)}</datalist>
           <RowErrors messages={errors.filter(e => e.path.length === 1 && e.path[0] === 'search_space' && params.length > 0).map(e => e.message)}/>
           <Button icon="add" text="Add a parameter" onClick={() => onChange(addParameter(value, { kind: 'Real', name: '', low: 0, high: 1 }))} style={{ marginTop: 8 }} data-testid="add-parameter"/>
         </Step>
 
-        <Step number="b" title="What “better” means" how={<>The metrics to improve, any your runs return, averaged over the batch's runs. Say which way is better for each: the search looks for the parameters with the best ones.</>}>
+        <Step number="b" title="What “better” means" done={done.objective} how={<>The metrics to improve, any your runs return, averaged over the batch's runs. Say which way is better for each: the search looks for the parameters with the best ones.</>}>
           {available.length === 0 && <Callout icon="timeline-line-chart" intent={Intent.WARNING} style={{ marginBottom: 10 }} data-testid="optimize-no-metrics">
             <strong>This commit's runs return no metrics yet.</strong> The search needs one, computed by each run: have your code's <Code>run()</Code> or{' '}
             <Code>postprocess()</Code> return it, like <Code>{'{"sharpness": 0.4}'}</Code>.{' '}
@@ -313,7 +322,8 @@ export const OptimizeSetup = ({ value, onChange, metrics, tests = 0, commit, exp
                 intent={goal ? Intent.NONE : Intent.DANGER}
                 onValueChange={g => onChange(setObjectiveMetric(value, metric, { ...options, goal: g }))}
               />
-              {!pareto && <>
+              {/* one metric: its weight changes nothing */}
+              {!pareto && (objective_names.length > 1 || weight !== 1) && <>
                 <span className={Classes.TEXT_MUTED} style={{ marginLeft: 8 }}>weight</span>
                 <NumberField aria-label={`Weight of ${metric}`} value={weight} onChange={w => onChange(setObjectiveMetric(value, metric, { ...options, weight: w }))} width={80}/>
               </>}
@@ -349,7 +359,7 @@ export const OptimizeSetup = ({ value, onChange, metrics, tests = 0, commit, exp
           <RowErrors messages={errors_at(errors, ['pareto'])}/>
         </Step>
 
-        <Step number="c" title="Budget" how={<>Each evaluation runs the batch with new parameters. More evaluations find better parameters, and take longer.</>}>
+        <Step number="c" title="Budget" done={done.budget} how={<>An evaluation runs the tests of step 1 once, with new values. More evaluations find better values, and take longer.</>}>
           <FormGroup inline label="Evaluations" labelFor={`${id}-evaluations`} style={{ marginBottom: 6 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
               <NumberField id={`${id}-evaluations`} value={evaluations ?? undefined} integer onChange={n => update(['evaluations'], n)} width={80}/>
@@ -360,6 +370,11 @@ export const OptimizeSetup = ({ value, onChange, metrics, tests = 0, commit, exp
             </div>
           </FormGroup>
           <RowErrors messages={errors_at(errors, ['evaluations'])}/>
+          {to_run !== null && to_run > 0 && <div className={`qa-setup-runs ${Classes.TEXT_MUTED}`} data-testid="optimize-runs">
+            {tests > 0
+              ? <>{patience ? 'At most' : 'That is'} <strong className="qa-num">{plural(to_run * tests, 'run')}</strong>: {continuing ? plural(to_run, 'more evaluation') : plural(to_run, 'evaluation')} × {plural(tests, 'test')}{parallel > 1 && `, ${parallel} evaluations at a time`}.</>
+              : <>Choose the tests in step 1 to count the runs.</>}
+          </div>}
           <FormGroup inline label="At the same time" labelFor={`${id}-parallel`} helperText="Several evaluations at once finish sooner; the search learns a bit less from each." style={{ marginBottom: 6 }}>
             <NumericInput id={`${id}-parallel`} min={1} max={32} value={parallel} onValueChange={n => Number.isInteger(n) && n >= 1 && update(['parallel_sampling'], n === 1 ? undefined : n)} style={{ width: 60 }}/>
           </FormGroup>
@@ -398,26 +413,11 @@ export const OptimizeSetup = ({ value, onChange, metrics, tests = 0, commit, exp
             </p>
           </div>
         </Collapse>
-      </div>
-
-      <Card compact className="qa-setup-aside" data-testid="optimize-summary">
-        <h4 style={{ marginTop: 0 }}>{ready ? <><Icon icon="tick-circle" intent={Intent.SUCCESS}/> Ready to start</> : 'To start'}</h4>
-        {summary_items.map((item, i) => <div className="qa-setup-check" key={i}>
-          <Icon icon={item.ok ? 'tick-circle' : 'circle'} intent={item.ok ? Intent.SUCCESS : Intent.NONE} className={item.ok ? undefined : Classes.TEXT_MUTED}/>
-          <div>
-            <div className="title">{item.title}</div>
-            {item.detail && <div className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>{item.detail}</div>}
-          </div>
-        </div>)}
-        {continuing && <div className="qa-setup-check">
-          <Icon icon="history" intent={Intent.PRIMARY}/>
-          <div><div className="title">Continues {continuing.batch.label}</div><div className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>after its {plural(continuing.done, 'evaluation')}</div></div>
-        </div>}
-        <p className={Classes.TEXT_MUTED} style={{ fontSize: 12, marginBottom: 0 }}>
-          Results show in <strong>Tuning analysis</strong> as they arrive. If the search stops, start it again with the same label: it resumes.
+        <p className={Classes.TEXT_MUTED} style={{ fontSize: 12, margin: '14px 0 0' }} data-testid="optimize-after">
+          Results show in <strong>Tuning analysis</strong> as each evaluation ends. If the search stops, start it again with the same label: it resumes.
+          {support_url && <> Questions, ideas? Send <a href={support_url}>feedback</a>.</>}
         </p>
-        {support_url && <p style={{ fontSize: 12, marginTop: 6, marginBottom: 0 }}>Questions, ideas? Send <a href={support_url}>feedback</a>.</p>}
-      </Card>
+      </div>
     </Layout>
   </div>;
 };

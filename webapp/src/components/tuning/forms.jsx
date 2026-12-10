@@ -316,12 +316,17 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
   }, [project, experiment_name, platform, search_type, search_options, parameter_search, parameter_search_auto, model, selection, available_tests_files, batches_files, user, overwrite, email_notifications, run_on]);
   const check = useTuningCheck({ project, commit_id: commit?.id, request, is_logged });
   // the automated tuning's configuration, checked as users type. The server checks it too, with the same messages.
-  const optimize_errors = useMemo(() => {
-    if (search_type !== 'optimize') return [];
+  // Also the evaluations it will run (null if unknown), for the bar's count.
+  const { errors: optimize_errors, evaluations: optimize_evaluations } = useMemo(() => {
+    if (search_type !== 'optimize') return { errors: [], evaluations: null };
     const { config: optimize_config, errors } = parse_optimize(parameter_search_auto);
-    if (errors.length) return errors;
+    if (errors.length) return { errors, evaluations: null };
     const continuing = continuation(commit, experiment_name, optimize_config);
-    return [...check_optimize(optimize_config, metrics, docs_root).map(e => e.message), ...(continuing?.error ? [continuing.error] : [])];
+    const evaluations = Number.isInteger(optimize_config?.evaluations) ? Math.max(0, optimize_config.evaluations - (continuing?.done ?? 0)) : null;
+    return {
+      errors: [...check_optimize(optimize_config, metrics, docs_root).map(e => e.message), ...(continuing?.error ? [continuing.error] : [])],
+      evaluations,
+    };
   }, [search_type, parameter_search_auto, metrics, commit, experiment_name, docs_root]);
   // the answer to the last start, until users change something
   const [submit_check, setSubmitCheck] = useState(null);
@@ -569,7 +574,7 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
     : selection.length === 0 ? "Choose the tests to run, in step 1"
     : counting ? "Counting the tests…"
     : (tests.length === 0 && !unlisted) ? "The batch has no tests: step 1 says why"
-    : search_type === "optimize" ? (optimize_errors.length > 0 ? "Fix the automated tuning's configuration first: step 2 says what's missing" : undefined)
+    : search_type === "optimize" ? (optimize_errors.length > 0 ? "Finish step 2 first: its parts without a green tick say what's missing" : undefined)
     : model.pending ? "Running the code of the values to try…"
     : invalid ? `Fix the values to try first: ${model.error ?? 'they are not valid'}`
     : total_runs > MAX_RUNS ? `Too many runs: ${total_runs} (at most ${MAX_RUNS}). Run a random sample, or fewer tests.`
@@ -587,6 +592,8 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
     (!total_runs && search_type !== "optimize" && !unlisted) ||
     (invalid && search_type !== "optimize") ||
     (search_type === "optimize" && optimize_errors.length > 0) ||
+    // the grid's count says when there's nothing to run; an automated tuning needs tests too
+    (search_type === "optimize" && (selection.length === 0 || (tests.length === 0 && !unlisted))) ||
     total_runs > MAX_RUNS;
   // the steps' ticks
   const tests_done = selection.length > 0 && (tests.length > 0 || unlisted);
@@ -765,7 +772,13 @@ const NewTuningForm = ({ project, git, config, metrics, commit, available_tests_
     <div className="qa-tuning-bar" data-testid="tuning-bar">
       <div className="qa-tuning-total" data-testid="tuning-total" aria-live="polite">
         {search_type === 'optimize'
-          ? <><strong>Automated tuning</strong>{tests.length > 0 && <span className={Classes.TEXT_MUTED}> on {tests.length} test{tests.length === 1 ? '' : 's'}</span>}</>
+          ? (tests.length > 0 && optimize_evaluations
+            // like the grid's count: the runs, then where they come from
+            ? <>
+              <strong>Up to {optimize_evaluations * tests.length} run{optimize_evaluations * tests.length === 1 ? '' : 's'}</strong>{' '}
+              <span className={Classes.TEXT_MUTED}>= {optimize_evaluations} evaluation{optimize_evaluations === 1 ? '' : 's'} × {tests.length} test{tests.length === 1 ? '' : 's'}, chosen as the search learns</span>
+            </>
+            : <><strong>Automated tuning</strong>{tests.length > 0 && <span className={Classes.TEXT_MUTED}> on {tests.length} test{tests.length === 1 ? '' : 's'}</span>}</>)
           : invalid
             ? <strong className="qa-text-danger">The values to try are not valid</strong>
             : counting
