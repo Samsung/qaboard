@@ -262,6 +262,9 @@ the step, the time in seconds since the epoch, and the values logged together.
 - Values are numbers. Write `"NaN"`, `"Infinity"` and `"-Infinity"` as texts: they show as gaps.
 - Lines without `_step` count from the previous one. Lines that aren't objects are skipped, like a last line cut
   when the run was killed.
+- To plot a series by another one, like the epoch, write both in the same lines: people pick **By epoch** in the
+  web app. Runs from Python make it the default with [`start_run(x=...)`](/docs/log-from-code#series), which saves
+  the axis in *series.json*: `"axis": "epoch"` and its values, `"x"`, in each series.
 - The viewer keeps 500 to 1000 points per series, and shows the range of the values each point stands for: long
   runs stay fast, and a spike still shows. *series.json* is that reduced version, written by the Python package
   next to the full *series.jsonl*, so that the web app doesn't download the whole history.

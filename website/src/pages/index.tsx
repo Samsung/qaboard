@@ -158,9 +158,9 @@ const ENTRY_POINTS: EntryPoint[] = [
     title: 'Send your project’s results',
     text: (
       <>
-        Wrap your code with <code>qa</code>, step by step. Your integration decides what the web app shows: your
-        metrics and targets, the viewer each output needs, batches on your cluster and in CI, tuning, a quality gate
-        (experimental).
+        Wrap your code with <code>qa</code>, step by step, or log from your training loop. Your integration decides
+        what the web app shows: your metrics and targets, the viewer each output needs, batches on your cluster and in
+        CI, tuning, a quality gate (experimental).
       </>
     ),
     to: '/docs/introduction',

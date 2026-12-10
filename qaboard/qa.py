@@ -57,7 +57,7 @@ from .config import project, project_root, subproject, config
 from .config import default_batches_files, get_default_database, default_batch_label, default_platform
 from .config import get_default_configuration, default_input_type
 from .config import commit_id, outputs_commit, artifacts_commit, root_qatools, artifacts_commit_root
-from .config import user, is_ci, on_windows, available_metrics, uploads_files, repo_root, COMMANDS_WITHOUT_PROJECT
+from .config import user, is_ci, on_windows, available_metrics, uploads_files, repo_root, COMMANDS_WITHOUT_PROJECT, sends_unsent_runs
 from .metrics import split_metrics, resolve_definitions, write_definitions_file, with_default_direction
 from . import analytics
 from . import __version__
@@ -142,7 +142,7 @@ def qa(ctx, platform, configurations, label, tuning, tuning_filepath, dryrun, sh
     return
   # `qa upload` works outside a project too: it reads --label, --configuration and --platform itself
   # `qa fetch-artifacts` and `qa send-batch-log` only talk to the server, e.g. in a pod before it has the commit's qaboard.yaml
-  if ctx.invoked_subcommand in COMMANDS_WITHOUT_PROJECT:
+  if ctx.invoked_subcommand in COMMANDS_WITHOUT_PROJECT or (ctx.invoked_subcommand == 'sync' and sends_unsent_runs(sys.argv)):
     return
   # Local runs save their results in output/: only some commands need the storage
   needed_by = storage_needed_by(ctx.invoked_subcommand, share, is_ci)
@@ -1024,10 +1024,63 @@ def postprocess(ctx, input_path, output_path, forwarded_args):
     ignore_unknown_options=True,
 ))
 @click.pass_context
-@click.option('-i', '--input', 'input_path', required=True, type=PathType(), shell_complete=complete_inputs, help='Path of the input/recording/test we should work on, relative to the database directory.')
-@click.option('-o', '--output', 'output_path', type=PathType(), default=None, help='Custom output directory path.')
-def sync(ctx, input_path, output_path):
-  """Send a run's metrics.json to QA-Board again, e.g. after editing it."""
+@click.option('-i', '--input', 'input_path', type=PathType(), shell_complete=complete_inputs, help="Instead: send again the metrics.json of the run of this input (its path relative to the database), e.g. after editing it.")
+@click.option('-o', '--output', 'output_path', type=PathType(), default=None, help='With --input: custom output directory path.')
+@click.option('--server', help="The server to send the runs to. Default: the one they were meant for, else QABOARD_URL or the one you signed in to.")
+@click.argument('folders', nargs=-1, type=click.UNPROCESSED)
+def sync(ctx, input_path, output_path, server, folders):
+  """
+  Send the runs QA-Board didn't get: runs from code whose server was away, or refused them.
+
+  \b
+  Examples:
+    qa sync                         # the runs in output/ the server doesn't have
+    qa sync output/ /scratch/runs   # those under these folders, or these run folders
+    qa --dryrun sync                # list them, with why they weren't sent
+    qa sync --input images/a.jpg    # send a run's metrics.json again, e.g. after editing it
+
+  A run started with qaboard.start_run() keeps everything in its folder when the server is away for the whole run,
+  and says how to send it: from any machine that has the folder and can reach the server, signed in as you.
+  Docs: https://samsung.github.io/qaboard/docs/log-from-code#send-later
+  """
+  if input_path is None:
+    from .unsent import find, send, url_of, read, SendError
+    from .results import ResultsError
+    dryrun = bool(ctx.find_root().params.get('dryrun'))
+    if not folders:
+      from .config import project_dir
+      folders = tuple(path for path in (Path(project_dir or Path.cwd()) / 'output', Path.cwd() / 'output') if path.is_dir())[:1]
+      if not folders:
+        ui.fail("No output/ folder here: give the folders of the runs to send, e.g. `qa sync output/`.")
+    found = list(find(folders))
+    if not found:
+      click.echo(f"Nothing to send: QA-Board has the runs under {', '.join(str(f) for f in folders)}.", err=True)
+      return
+    failed = 0
+    for run_dir in found:
+      if dryrun:
+        try:
+          record = read(run_dir)
+        except (OSError, ValueError) as e:
+          ui.warning(f"{run_dir}: {e}")
+          failed += 1
+          continue
+        destination = server or record.get('server') or 'the default server'
+        click.echo(f"{run_dir}\n  would be sent to {destination} ({record.get('reason') or 'not sent'}, {record.get('saved_at')})")
+        url = url_of(server or record.get('server'), record['payload'])
+        if url:
+          click.echo(f"  at {url}")
+        continue
+      try:
+        url = send(run_dir, server=server)
+      except (SendError, ResultsError, OSError, ValueError) as e:
+        failed += 1
+        ui.warning(f"not sent: {run_dir}\n  {e}")
+        continue
+      click.secho(f"sent: {url or run_dir}", fg='green')
+    if failed:
+      ui.fail(f"{failed} of {len(found)} runs were not sent: they are kept to send again with `qa sync`.")
+    return
   run_context = RunContext.from_click_run_context(ctx, config)
   if (run_context.output_dir / 'metrics.json').exists():
     with (run_context.output_dir / 'metrics.json').open('r') as f:

@@ -57,7 +57,14 @@ ignore_config_errors = ignore_config_errors or is_doctor_command
 # `qa fetch-artifacts` and `qa send-batch-log` only talk to the server
 # `qa completion` and `qa version` don't need one either, nor `qa project` (it uses the project's name when there is one)
 COMMANDS_WITHOUT_PROJECT = ('upload', 'fetch-artifacts', 'send-batch-log', 'restore', 'completion', 'version', 'project', 'agent')
-is_command_without_project = is_qa_program(sys.argv) and invoked_command(sys.argv) in COMMANDS_WITHOUT_PROJECT
+
+
+def sends_unsent_runs(argv: list[str]) -> bool:
+  """`qa sync [folders]`, not `qa sync --input x`: it sends runs their server didn't get (qaboard/unsent.py), from any folder"""
+  return invoked_command(argv) == 'sync' and not any(arg in ('-i', '--input') or arg.startswith('--input=') for arg in argv)
+
+
+is_command_without_project = is_qa_program(sys.argv) and (invoked_command(sys.argv) in COMMANDS_WITHOUT_PROJECT or sends_unsent_runs(sys.argv))
 ignore_config_errors = ignore_config_errors or is_command_without_project
 # `qa --version`, and shell completion (qaboard/completion.py): it prints nothing but candidates, without a project too
 ignore_config_errors = ignore_config_errors or '--version' in sys.argv or '_QA_COMPLETE' in os.environ

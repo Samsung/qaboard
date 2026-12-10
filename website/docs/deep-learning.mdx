@@ -1,26 +1,90 @@
 ---
 id: deep-learning
-sidebar_label: Deep learning & MLOps
-title: Deep learning and MLOps workflows
-description: Evaluate your models' inference in QA-Board next to the training tracker you already use, log trainings from your code, and gate model releases in the CI.
+sidebar_label: Deep learning
+title: Deep learning, from a training to a release
+description: "Log your trainings from your code, plot them by epoch, find and compare them whatever their commit on the Runs page, then evaluate the model on your test set against the release and gate it in the CI."
 ---
 
-Keep training with the tools built for it, and evaluate inference in QA-Board: what each model does on each input,
-against the reference model, commit after commit. This page shows how projects connect the two.
+Train, compare and release models with QA-Board: log your trainings from the training loop, find and compare them
+whatever their commit, then evaluate the model you keep on your test set, input by input, against the model you
+released, and gate its release in the CI. This page is the path, with the page for each step.
 
-:::note[Trainings in QA-Board too]
-Experimental: [`qaboard.start_run()`](/docs/log-from-code) creates a run from your training loop or notebook, and
-plots what it logs at each step next to the reference run's, while it trains. The project's
-[Runs page](/docs/user-guide/runs) lists your experiments as a tree, plots their runs together whatever their commit,
-and opens any run against any other. It doesn't replace a tracker for comparing hundreds of runs at once: see
-[what it doesn't do yet](/docs/log-from-code#limits).
+:::caution[Experimental]
+Runs started from code (`qaboard.start_run()`) and the **Runs** page are new: their arguments, the page's layout and
+its options may change.
 :::
 
 <Shot id="runs/mean-and-range" />
 
+## From a training to a release {/* #path */}
+1. **Log a training** from its loop: `qaboard.start_run()`, then `run.log()` at each step
+   ([log a training](/docs/log-from-code#quick-start)). Code written for W&B or MLflow can log as it is
+   ([from W&B](/docs/from-wandb), [from MLflow](/docs/from-mlflow)).
+2. **Plot validation metrics by epoch**: `start_run(x={"val/*": "epoch"})`, and log the epoch with them
+   ([series](/docs/log-from-code#series)). Choose which value is the run's metric, e.g. the lowest validation loss,
+   with `summary=`.
+3. **Log predictions on a few validation samples**: images with their boxes, tables, sounds, texts, at each
+   validation ([media](/docs/log-from-code#media)). Each shows next to the other run's same sample, at the same step
+   ([what you see](/docs/user-guide/other-viewers#logged-media)).
+4. **Save checkpoints in the run's folder, and link the model card**
+   ([files](/docs/log-from-code#artifacts), [links](/docs/log-from-code#links)). Memory, CPU and GPU use are
+   measured for you ([memory, CPU and GPUs](/docs/system-metrics)). After a preemption, `resume=True` continues the
+   run ([resume](/docs/log-from-code#attempts)).
+5. **Find your trainings on the Runs page**: name experiments `<area>/<question>`, like `backbone/lr-sweep`, and the
+   page shows them as a tree ([name your experiments](/docs/log-from-code#experiments),
+   [the Runs page](/docs/user-guide/runs)).
+6. **Compare runs**: their curves on the same plots, grouped by a parameter for the mean and range over seeds, the best
+   value of each metric in bold, any run against any other whatever their commit
+   ([see how the trainings went](/docs/user-guide/runs#plots), [compare two](/docs/user-guide/runs#open-a-run)).
+7. **Read runs from Python**: `qaboard.runs(project=..., experiment=..., since=7)`, or the page's address, then the
+   best run's checkpoint with `run.local_path()` ([from Python](/docs/user-guide/runs#python),
+   [results in scripts](/docs/apis#runs-in-scripts)).
+8. **Evaluate the model on your test set** with `qa batch`: its outputs and metrics on each input, against the
+   reference model's, commit after commit ([below](#evaluate-a-model)).
+9. **Gate its release in the CI** with `qa gate`, experimental ([below](#mlops)).
+
+## A training, end to end {/* #training */}
+Steps 1 to 4 in one script. Its runs show on the project's **Runs** page under `detector/lr-sweep`, one per learning
+rate and seed:
+
+```python title="train.py"
+import qaboard as qb
+import torch
+
+configs = ["detector.yaml", {"backbone": "mobilenet-v3", "lr": lr, "seed": seed}]   # what makes the run
+with qb.start_run(input="coco-mini", configs=configs, experiment="detector/lr-sweep",
+                  x={"val/*": "epoch"}, summary={"val/loss": "min", "epoch": "none"}) as run:
+    run.log_params({"device": "cuda:0", "workers": args.workers})                  # what it ran with
+    run.log_link("Dataset", "https://data.example.com/coco-mini")
+    (run.output_dir / "checkpoints").mkdir(exist_ok=True)
+    step = 0
+    for epoch in range(epochs):
+        for batch in train_loader:
+            loss = train_step(batch)
+            run.log({"train/loss": loss, "lr": scheduler.get_last_lr()[0]}, step=step)
+            step += 1
+        val = evaluate(model, val_loader)
+        run.log({
+            "epoch": epoch,                                                         # the x axis of val/*
+            "val/loss": val.loss,
+            "val/mAP": qb.Metric(val.map, smaller_is_better=False),
+            "val/samples": [qb.Image(image, boxes=boxes, id=name) for name, image, boxes in val.predictions[:3]],
+        }, step=step)
+        torch.save(model.state_dict(), run.output_dir / "checkpoints" / "last.pt")
+```
+
+Here `train_step()`, `evaluate()` and their loaders are yours. The run's metrics are the lowest `val/loss` and the
+last value of the other series; `qb.Metric` says that a higher mAP is better, for the bold best values and the
+colors. Every argument and method is in [log from your code](/docs/log-from-code).
+
+## Trainings in QA-Board, or in your tracker {/* #trackers */}
 Training trackers like [Weights & Biases](https://wandb.ai/), MLflow or TensorBoard are great at what they're built
-for (as of 2026): logging experiments without setting up a project, comparing many training curves at once, early
-stopping, reports. Evaluating a model for release asks other questions, where QA-Board helps:
+for (as of 2026): comparing hundreds of training curves at once, sweeps with early stopping, reports, hosted with
+nothing to set up. QA-Board's Runs page plots 40 runs at a time and has no sweeps or alerts yet
+([what it doesn't do yet](/docs/log-from-code#limits)). Keep your tracker for that if you have one: with the
+[W&B](/docs/from-wandb) or [MLflow](/docs/from-mlflow) integration, the same code logs to both.
+
+Evaluating a model for release asks other questions, where QA-Board helps:
 - Which inputs got worse? Go from a metric to the outputs of one difficult input, side by side with the reference
   model's, with [synced viewers](/docs/visualizations).
 - Is it better than the release? Compare with a reference model, or a [milestone](/docs/references-and-milestones).
@@ -46,16 +110,16 @@ evaluates:
 See [metrics shown as a run-time configuration](/docs/computing-quantitative-metrics#metrics-shown-as-a-run-time-configuration)
 for the format. Projects often add the training's hyperparameters and final losses, read from their tracker's API.
 
-Trainings logged with `start_run()` get the same with less: their checkpoints, saved in the run's folder, are listed
-first in the run's **Files** on the [Runs page](/docs/user-guide/runs#files), with a download button and the code that
-loads them; `run.log_link("Model card", url)` adds a link; and the links of your Integrations menu show for the run's
-commit, with no setup. See [files and links](/docs/log-from-code#artifacts).
+Trainings logged with `start_run()` get the same with less: see step 4 of [the path](#path).
 
 ## Evaluate a model from your training runs {/* #evaluate-a-model */}
 Write a `run()` function that:
 1. reads a model id from `context.params`, or defaults to the model trained for the commit;
 2. fetches that model and its details from your tracker or model registry: hyperparameters, a link to its training
-   page;
+   page. Trainings logged in QA-Board are one call away:
+   `qb.runs(project="kitefin/detector", experiment="detector/lr-sweep")` lists them with their metrics and
+   parameters, and `run.local_path("checkpoints/last.pt")` gives the checkpoint of the one you pick
+   ([results in scripts](/docs/apis#local-path));
 3. runs the model on `context.input_path`, and saves what you want to look at: detections drawn on the images, a
    per-class report, precision-recall curves;
 4. computes the evaluation metrics, and returns them with the model's details as `params`.
@@ -68,7 +132,8 @@ qa --label kd-1.4-rc1 --tuning '{"model": "kd-1.4-rc1"}' batch ci
 ```
 
 Here `model` is your own parameter's name, read by your `run()`. A script that lists your recent training runs can
-start an evaluation of the best ones the same way.
+start an evaluation of the best ones the same way. The evaluations are runs of the commit, compared input by input
+with the reference's on its page: see [the commit page](/docs/user-guide/commit-page).
 
 ## Gate model releases in the CI {/* #mlops */}
 In an MLOps pipeline, the CI:

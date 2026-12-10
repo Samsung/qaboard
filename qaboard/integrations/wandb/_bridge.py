@@ -11,6 +11,7 @@ import glob as globbing
 import os
 import sys
 import threading
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
 from collections.abc import Callable, Mapping
@@ -265,7 +266,9 @@ class Bridge:
     self._pending: dict[str, Any] = {}
     self._summaries: dict[str, str] = {}
     self._axes: dict[str, str] = {}    # define_metric(step_metric=...), before the run starts
-    self._directions: dict[str, bool] = {}
+    # define_metric("val/*", goal=...): smaller_is_better by pattern, given to each metric of that name it sees
+    self._goals: dict[str, bool] = {}
+    self._directed: set[str] = set()
     self._identity: dict[str, Any] | None = None
     self._saved: list[tuple[str, str | None]] = []
     self._lock = threading.RLock()
@@ -291,7 +294,7 @@ class Bridge:
         self.run = start_run(
           input_name(self.args.name), configs=[configs] if configs else None,
           batch=input_name(self.args.group) or input_name(self.args.project),
-          share=False if self.local else None, resume=self.args.resume, summary=dict(self._summaries) or 'last',
+          share='later' if self.local else None, resume=self.args.resume, summary=dict(self._summaries) or 'last',
           x=dict(self._axes) or None,
         )
       except Exception as e:
@@ -380,6 +383,7 @@ class Bridge:
         UNSUPPORTED.warn(f"values of type {type(value).__name__} in wandb.log()", "not logged: series are numbers")
     # the numbers first: they are the step, whatever happens to its media
     if numbers:
+      self._direct(numbers)
       self.run.log(numbers, step=self.step)
       self.summary.update(numbers)
     if texts:
@@ -404,6 +408,7 @@ class Bridge:
         except TypeError:
           UNSUPPORTED.warn(f"summary values of type {type(value).__name__}", "not kept: metrics are numbers, booleans and short texts")
       if metrics:
+        self._direct(metrics)
         self.summary.update(metrics)
         self.run.log_metrics(metrics)
 
@@ -412,11 +417,16 @@ class Bridge:
     if step_metric is not None:
       # a name, or what define_metric() returned for it
       self._set_axis(str(name), getattr(step_metric, 'name', step_metric))
+    if goal in ('minimize', 'maximize'):
+      with self._lock:
+        self._goals[str(name)] = goal == 'minimize'
+        self._directed.clear()  # a name wins over patterns, the latest over earlier ones: seen again
+      if '*' not in str(name):  # also a metric that was already logged, and won't be again
+        from ...metrics import define_metric
+        define_metric(str(name), smaller_is_better=goal == 'minimize')
     if hidden:
+      # W&B hides it from its automatic charts, and keeps it in the summary
       UNSUPPORTED.warn("define_metric(hidden=True)", "the series is shown like the others; summary=\"none\" keeps it out of the metrics")
-    if goal in ('minimize', 'maximize') and '*' not in str(name):
-      from ...metrics import define_metric
-      define_metric(str(name), smaller_is_better=goal == 'minimize')
     if not summary:
       return
     kept: list[str] = []
@@ -437,6 +447,21 @@ class Bridge:
       if self.run is not None:
         # the run started: its summaries are read when its metrics are computed
         self.run._summaries[str(name)] = kept[0]
+
+  def _direct(self, metrics: Mapping[str, Any]) -> None:
+    """define_metric(goal=...): which way is better, for the metrics whose name it gives, or matches ("val/*")"""
+    if not self._goals:
+      return
+    from ...metrics import define_metric
+    for key in metrics:
+      if key in self._directed:
+        continue
+      self._directed.add(key)
+      smaller = self._goals.get(key)
+      if smaller is None:
+        smaller = next((v for pattern, v in reversed(self._goals.items()) if fnmatchcase(key, pattern)), None)
+      if smaller is not None:
+        define_metric(key, smaller_is_better=smaller)
 
   def _set_axis(self, name: str, axis: Any) -> None:
     """define_metric(name, step_metric=axis): the series' plots are by `axis`, like in W&B. step_sync is always on"""

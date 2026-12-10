@@ -248,6 +248,23 @@ class TestDropIn(WandbTestCase):
     self.assertIn('define_metric(summary="first")', result.stderr)
     self.assertNotIn('step_metric', result.stderr)
 
+  def test_goals_by_name_and_pattern(self):
+    # goal= is in older W&B versions (not 0.31)
+    self.ok(self.python("""
+      import qaboard.integrations.wandb as wandb
+      wandb.init(name="goals")
+      wandb.define_metric("val/*", goal="maximize")
+      wandb.define_metric("val/loss", goal="minimize")      # a name wins over a pattern
+      for step in (1, 2):
+        wandb.log({"val/acc": 0.5 * step, "val/loss": 1 / step, "loss": 1})
+      wandb.summary["val/top5"] = 0.9                         # summary values too
+      wandb.finish()
+    """))
+    definitions = json.loads((self.run_dir('goals') / 'metrics_definitions.json').read_text())
+    self.assertEqual({k: definitions[k]['smaller_is_better'] for k in ('val/acc', 'val/loss', 'val/top5')},
+                     {'val/acc': False, 'val/loss': True, 'val/top5': False})
+    self.assertNotIn('smaller_is_better', definitions.get('loss', {}))
+
   def test_step_metric_is_the_axis_of_plots(self):
     # like Hugging Face's and Lightning's loggers: their global step is every series' axis, logged with them
     result = self.ok(self.python("""
@@ -365,7 +382,8 @@ class TestDropIn(WandbTestCase):
       wandb.log({"loss": 1})
       wandb.finish()
       offline = wandb.init(name="offline", mode="offline")
-      assert offline.qaboard.share is False
+      # like `wandb sync` for W&B's copy: kept to send with `qa sync`, the server isn't told now
+      assert offline.qaboard.share is True and offline.qaboard._offline
       offline.finish()
       with wandb.init(name="crash"):
         wandb.log({"loss": 1})
@@ -377,6 +395,8 @@ class TestDropIn(WandbTestCase):
     self.assertEqual(sorted(runs), ['again', 'again2', 'crash', 'exit-code', 'offline', 'ok'])
     failed = {name: self.metrics(run_dir)['is_failed'] for name, run_dir in runs.items()}
     self.assertEqual(failed, {'again': False, 'again2': False, 'crash': True, 'exit-code': True, 'offline': False, 'ok': False})
+    self.assertTrue((runs['offline'] / '.qaboard/unsent.json').is_file())
+    self.assertIn(f"qa sync {runs['offline']}", result.stderr)
 
   def test_runs_end_with_the_process(self):
     self.ok(self.python("""

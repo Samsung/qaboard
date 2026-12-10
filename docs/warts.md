@@ -307,8 +307,20 @@ run-centric page, screenshots for the docs, gaps against experiment trackers): `
 - Python's and the web app's series parsers round times differently on exact halves of a millisecond. [S, no change]
 - `finish()` hashes every file of the run's folder for the manifest, like `qa run`: slow with tens of GB of
   checkpoints. [S, behaviour]
-- A run whose every message to the server failed isn't sent later: `qa sync` doesn't know about series or about
-  runs it didn't start. [M, behaviour]
+- `qa sync <folder>` (qaboard/unsent.py) re-creates an upload run that the server knew but didn't hear end as running
+  (`keep_previous`), which records a spurious in-place attempt in `data.previous_attempts`. It also sends the run as
+  it was when it ended, even if a newer attempt of the same run reached the server since. [S, behaviour]
+- `qa sync <folder>` only sends runs of `start_run()` (and `qa upload`, the W&B and MLflow shims): a `qa run` whose
+  server was away has no *.qaboard/unsent.json*, and `qa sync --input` sends its metrics only, to a server that knows
+  the run. A run that never reached the server isn't listed anywhere but on the machine that has its folder: nothing
+  tells the web app or the person that runs are waiting, beyond what the run printed. [S, behaviour]
+- The **Runs** page is in the sidebar and the command palette only for projects with runs from code
+  (`data.has_runs_from_code`, set when such runs arrive; the migration back-filled runs since October 2026) or with
+  `project.home: runs` (`has_runs_page` in `webapp/src/runs/state.js`). Projects whose runs all come from `qa run` reach
+  it only by its address or the Summary's "All the runs of ..., across commits" link, though it lists their runs too.
+  By design; the docs say it (`user-guide/runs.mdx`). [S, behaviour]
+- No screenshot shows plotting by epoch (`start_run(x=)`): the demo trainings (`docs-media/demo/training_runs.py`)
+  don't log with an axis. `runs/by-epoch` is planned in `docs-media/shots.yaml` once they do. [S, docs]
 - Every logged series is a metric by default (its last value), the learning rate too: projects with hundreds of
   series get hundreds of metrics (`summary="none"`, or per series). [S, behaviour]
 - The web app shows cards in **Visualizations** for projects without visualizations only when a run of the batch
@@ -331,6 +343,9 @@ run-centric page, screenshots for the docs, gaps against experiment trackers): `
 
 ## Inputs and collections (`backend/input_catalog.py`, `qa inputs add`, November 2026)
 Design: `docs/design/inputs-and-collections.md`.
+
+- The roadmap calls inputs and collections experimental, but `user-guide/inputs-and-collections.mdx` and `inputs.mdx`
+  have no `:::caution[Experimental]` (STYLE.md). Decide which is right. [S, docs]
 
 - Input metadata is shared by the projects of the input's scope (`test_inputs.data.metadata`; every project of the
   server unless `inputs.shared_by: namespace`, `backend/input_scopes.py`): `POST /inputs` (`qa inputs add`,
@@ -455,6 +470,9 @@ plugin, `qaboard:` and `qaboard+<uri>`). What QA-Board lacks as a product is in 
 `website/docs/from-wandb.mdx` and `from-mlflow.mdx`, and said at runtime through `_common.Unsupported`: keep the three
 in sync. Limits of the shims themselves:
 
+- Reading runs back through the trackers' APIs doesn't reach QA-Board: `wandb.Api()` is a no-op in the drop-in
+  module, and MLflow's `search_runs` sees only the current process's runs (or the real store's, mirrored). Scripts read
+  QA-Board's runs with `qaboard.runs(project=, experiment=)`. [M, behaviour]
 - Both use private parts of `active_run.py`: `_summaries` (wandb's `define_metric` after the start), `_series.last_step`,
   `_default_input`, `_metric_value`, `_jsonable`, and install `start_run()`'s exit hooks early (a run first started at
   exit can't register atexit hooks). Make them public, or a small `ActiveRun.set_summary()`, before a third shim. [S, behaviour]
@@ -462,6 +480,15 @@ in sync. Limits of the shims themselves:
   part of the identity: *log.txt* misses what was printed before. [S, behaviour]
 - MLflow: all params logged before the first metric become configurations (`QABOARD_MLFLOW_CONFIGS` narrows them):
   autolog's dozens of params make long configurations. Params are parsed back to numbers. [S, behaviour]
+- MLflow has steps only: summaries and axes come from the environment (`QABOARD_MLFLOW_SUMMARY`, `QABOARD_MLFLOW_X`),
+  for every run of the process, not per run or from the code (a tag like `qaboard.x` would be). A step's metrics are
+  one `run.log()` only when they come in one batch (`log_metrics`, `log_batch`): an `epoch` logged by its own
+  `log_metric()` after the values at that step is the next points' epoch. Lightning's `autolog(log_every_n_step=N)`
+  logs epoch metrics at the epoch's index and step metrics at the global step: by step, their plots don't line up
+  (`QABOARD_MLFLOW_X=epoch` only helps when the module logs `epoch` itself; not checked with Lightning). `log_metric(timestamp=)` is dropped: a
+  point's time is when it's logged (`ActiveRun.log()` takes no time; `SeriesWriter.append` does). [S, behaviour]
+- MLflow datasets (`log_input`) are parameters, `datasets/<context>/<name>` = digest and source type, never
+  configurations: two runs on different data compare as the same test, with a changed parameter. [S, decide]
 - MLflow standalone: reading runs or artifacts of other processes raises; `synchronous=False` is logged synchronously.
   Mirror: `get_tracking_uri()` and artifact URIs show the `qaboard+`/`qaboard-artifacts:` forms; a hand-written
   `mlflow-artifacts:/` URI doesn't resolve; no Databricks. Checked by hand against MLflow 3.18.0 (November 2026, the
@@ -477,7 +504,14 @@ in sync. Limits of the shims themselves:
   ends the run as finished (with `python -m` or a `with` block it is failed). Tests use a fake wandb (`TestRunner` is
   skipped where wandb is installed). Checked by hand against wandb 0.31.2 (November 2026, `WANDB_MODE=offline`, the
   run made shared by the test script): `python -m` (exit codes, an exception), `mirror()`, `define_metric`, summary,
-  artifacts, `alert`, and without wandb installed. [S, behaviour]
+  artifacts, `alert`, and without wandb installed; again with wandb 0.31.3 (December 2026): `WANDB_MODE=offline`
+  mirrored, `define_metric("val/*", step_metric="epoch", summary="max")`, `hidden=True`, images with boxes,
+  histograms and tables per step. [S, behaviour]
+- wandb: `define_metric(goal=...)` and `summary="best"` are kept for older wandb versions: wandb 0.31's
+  `define_metric()` has no `goal` (a TypeError from wandb itself when mirrored). Goals are process-wide
+  (`qaboard.metrics.define_metric`), given to each metric the run logs that matches, a name over patterns: a later
+  run in the process with the same names gets them too. `hidden=True` is said, not kept: W&B hides the series from
+  its automatic charts only, and keeps it in the summary, so it stays a metric here. [S, behaviour]
 
 ## Logged media (`qaboard/media.py`, `webapp/src/viewers/media/`, November 2026)
 
@@ -743,6 +777,8 @@ Design and the list of what is left: `docs/design/bring-your-own-bucket.md` §5.
 
 ## Storage quotas (`backend/quotas.py`, December 2026)
 Design and what isn't there: `docs/design/storage-quotas.md` §6. Known when it shipped:
+- The roadmap calls storage quotas experimental, but their docs pages and release notes don't. Decide which is
+  right. [S, docs]
 - **Only tested on moto and the dev server**: never with several uWSGI processes under load. Processes share what
   they admit every 2 s and cache usage 60 s: the overshoot under many parallel runs wasn't measured. [M]
 - **Shared-storage runs are never refused**: they don't ask the server. Sites that only use a shared storage get
@@ -1001,6 +1037,9 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
 
 ## Deployments, services, charts
 
+- **The docs site's build hangs silently** (`yarn build`, idle after the media plugin's "remote mode" line, no child
+  process, no socket) with a `.docusaurus` cache from an earlier build of other docs; `rm -rf website/.docusaurus`
+  fixed it (December 2026). Not reproduced on purpose; CI builds from a clean checkout. [S, behaviour]
 - **PostgreSQL 12 is EOL** (compose, production.yml): upgrade with dump/restore (known-issues.md). [M, behaviour]
 - **RabbitMQ 3 is EOL**: move to 4.x after `rabbitmqctl enable_feature_flag all` (known-issues.md). [S, behaviour]
 - **Cantaloupe**: drop `services/cantaloupe/logback.xml` with 5.0.9. 5.0.6 fixed TurboJpegProcessor's 415 on

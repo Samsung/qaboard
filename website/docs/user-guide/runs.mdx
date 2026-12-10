@@ -5,8 +5,23 @@ sidebar_label: Runs across commits
 description: Find your trainings and experiments whatever their commit, compare their curves on the same plots, pick the best, and open any run against any other.
 ---
 The **Runs** page lists a project's runs whatever their commit, by experiment: where your trainings from this week
-are, which run of a sweep is the best and what it used, how today's run compares with Tuesday's. Projects whose code
-[creates runs](/docs/log-from-code) (a training loop, a notebook) have it in the sidebar, under **History**.
+are, which run of a sweep is the best and what it used, how today's run compares with Tuesday's. It's for projects
+whose code [creates runs](/docs/log-from-code) as it goes, like a training loop or a notebook: open **Runs** in the
+project's sidebar, under **Trends**.
+
+<details>
+<summary>No Runs in the sidebar?</summary>
+
+The sidebar shows **Runs** once a run started from code (`qaboard.start_run()`, also [`qa upload`](/docs/upload-results)
+and code [written for W&B](/docs/from-wandb) or [MLflow](/docs/from-mlflow)) has reached the project's server, or
+when the project [makes it its home](#home), then first. In projects whose runs all come from `qa run`, neither the
+sidebar nor the <kbd>Ctrl</kbd> <kbd>K</kbd> search offers it.
+
+The page is there for every project all the same: open `/<project>/runs` in the web app's address, or **All the runs
+of …, across commits** above a batch's [logged series](/docs/user-guide/other-viewers#compare-logged-series). It lists
+the runs people started themselves; the CI's are [hidden](#experiments) until you ask for them.
+
+</details>
 
 :::caution[Experimental]
 The Runs page is new, like `qaboard.start_run()`: its layout, its columns and the options in its address may change.
@@ -140,8 +155,11 @@ the run open in it, and `qa runs "<address>" --json` from a shell. To load a che
 
 ```python
 run = qb.runs("<the page's address, with the run open>")[0]
-state = torch.load(run.output_dir / "checkpoints/best.pt", map_location="cpu")
-``` See [results from Python](/docs/apis).
+state = torch.load(run.local_path("checkpoints/best.pt"), map_location="cpu")
+```
+
+`run.local_path()` gives the file in the run's folder where the storage is mounted, and otherwise downloads it once.
+See [results in scripts](/docs/apis#runs-in-scripts).
 
 ## Make it the project's home {/* #home */}
 For projects that train, open the project on its runs rather than its commits: in *qaboard.yaml*,
@@ -160,3 +178,15 @@ away, under it.
 - **Pin a set of runs as a milestone**, to make it a reference with a name and notes.
 - **Sort across every run**: sorting orders the runs loaded, the latest first. Open a level, or shorten the time
   window, to sort the runs you care about.
+
+<Cards>
+  <Card title="Logged series and media" to="/docs/user-guide/other-viewers#logged-series" eyebrow="User guide">
+    The curves and the samples of one run on its card, next to its reference run's.
+  </Card>
+  <Card title="Log from your code" to="/docs/log-from-code" eyebrow="Project integration">
+    What your training code calls to get its runs here: experiments, series by epoch, media, checkpoints, links.
+  </Card>
+  <Card title="Deep learning" to="/docs/deep-learning" eyebrow="Project integration">
+    From a training to a release: evaluate the model on your test set, commit after commit, and gate it in CI.
+  </Card>
+</Cards>

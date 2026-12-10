@@ -61,7 +61,8 @@ theme; every month's details are in the [release notes](/release-notes).
   admins and for each project ([audit log](/docs/backend-admin/audit-log)); storage quotas per project, group and
   person ([storage quotas](/docs/backend-admin/storage-quotas)); limits per team; usage analytics; Prometheus
   metrics ([monitoring](/docs/backend-admin/monitoring)); high availability, backups and air-gapped installs.
-- **Logging from code.** Training loops and notebooks create runs with `qaboard.start_run()`; scripts read results
+- **Logging from code.** Training loops and notebooks create runs with `qaboard.start_run()`, found and compared
+  whatever their commit on the [Runs page](/docs/user-guide/runs); scripts read results
   and [add metrics to existing runs](/docs/http-api#add-metrics), from Python or the HTTP API; memory, CPU and GPU use
   is [measured](/docs/system-metrics) with nothing to set up.
 - **Agents.** `qa mcp`, a remote MCP server, skills, `--json` on `qa` commands ([JSON output](/docs/using-the-qa-cli#json-output)),
@@ -283,9 +284,11 @@ reserved for nothing. QA-Board already records each run's peak memory
 ([LSF](/docs/lsf-integration)).
 </RoadmapItem>
 
-<RoadmapItem status="next" title="Batches on your own machines">
-`qa agent` runs on the machines a project chooses and runs the batches people start from the web app there, with
-the machine's own checkout and credentials: no runner for the server to reach.
+<RoadmapItem status="shipped" title="Batches on your own machines">
+`qa agent run` runs on the machines a team chooses and runs the batches people start from the web app or with
+`qa batch --commit` there, with the machine's own checkout and credentials: no runner for the server to reach. With
+no agent online, QA-Board can start a CI workflow of the repository to be the agent
+([when the server can't reach your compute](/docs/tuning-from-the-webapp#agents), [agents](/docs/backend-admin/agents)).
 </RoadmapItem>
 
 <RoadmapItem status="exploring" title="More buckets">
@@ -323,7 +326,8 @@ flame graphs compare new with one reference at a time.
 `qaboard.start_run(...)` from training loops, notebooks and scripts, without `qa run`: values and media (images,
 sounds, videos, tables, histograms) at each step, metrics, parameters and files. The web app plots them while the
 run goes on, next to the reference run's, and the runs of a batch on the same plots
-([log from your code](/docs/log-from-code)).
+([log from your code](/docs/log-from-code)). A run whose server was away the whole time is sent later with `qa sync`
+([send a run later](/docs/log-from-code#send-later)).
 </RoadmapItem>
 
 <RoadmapItem status="experimental" title="Log with your W&B or MLflow code">
@@ -331,14 +335,16 @@ Run your script with `python -m qaboard.integrations.wandb train.py`, or set `ML
 existing logging also goes to QA-Board ([from W&B](/docs/from-wandb), [from MLflow](/docs/from-mlflow)).
 </RoadmapItem>
 
-<RoadmapItem status="next" title="Experiments across commits">
-Group runs from several commits and batches in one experiment, with `start_run(experiment=...)`, and compare their
-parameters and curves together, not only the runs of one batch or one tuning.
+<RoadmapItem status="experimental" title="Experiments across commits">
+Name experiments with slashes, `start_run(experiment="backbone/lr-sweep")`: the **Runs** page shows them as a tree,
+plots their runs together whatever their commit, with each parameter value's mean and range over seeds, and opens any
+run against any other. `qaboard.runs(project=..., experiment=...)` reads the same runs
+([runs across commits](/docs/user-guide/runs)).
 </RoadmapItem>
 
 <RoadmapItem status="exploring" title="More to log from code">
-Segmentation masks on logged images, runs logged while the server was away sent later, and a pytest plugin that
-makes a run of a test session.
+Segmentation masks on logged images, alerts when a training ends or fails, sweeps for code that calls
+`start_run()`, more than 40 runs on one plot, and a pytest plugin that makes a run of a test session.
 </RoadmapItem>
 
 ## How to weigh in

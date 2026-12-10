@@ -2,10 +2,11 @@
 id: alternatives
 title: QA-Board compared with other tools
 sidebar_label: Compared with other tools
-description: Where QA-Board fits next to experiment trackers, FiftyOne and Voxel51, Rerun and Foxglove, DVC, LLM eval platforms, test dashboards, benchmarking tools and in-house dashboards. What each does best, where QA-Board differs, and when teams use both.
+description: Where QA-Board fits next to Weights & Biases, MLflow and other experiment trackers, FiftyOne and Voxel51, Rerun and Foxglove, DVC, LLM eval platforms, test dashboards and benchmarking tools. What each does best, where QA-Board differs, what it lacks, and when teams use both.
 ---
 Choosing how your team tracks quality? This page says where QA-Board fits next to the tools you may be comparing it
-with: what each does best, where QA-Board differs, and when to use both. It describes these tools as of November 2026.
+with: what each does best, where QA-Board differs, what it doesn't do, and when to use both. It describes these tools
+as of December 2026, from their public documentation.
 
 QA-Board answers one question, for every change: **is it better than what we ship, on every input of our test set,
 and if not, where and why?** Other tools answer neighboring questions, and some answer them better than QA-Board does.
@@ -15,7 +16,7 @@ Most teams end up with QA-Board next to one of them, not instead of it.
 | If your main question is... | Reach for | Where QA-Board fits |
 |---|---|---|
 | Is this change better than what we ship, on every input, and why? | **QA-Board** | What it's built for. |
-| Which training run converged best? | An experiment tracker: Weights & Biases, MLflow, TensorBoard | After training: the checkpoint you'd ship, against the model you shipped, input by input. |
+| Which training run converged best? | An experiment tracker: Weights & Biases, MLflow, TensorBoard | Logs trainings too, experimental, and plots each against its reference run. Then the checkpoint you'd ship, against the model you shipped, input by input. [How they compare](#experiment-trackers). |
 | Which samples are mislabeled, and where does the model fail on our dataset? | Dataset curation: FiftyOne, or Voxel51 for teams | Every commit's evaluation against the release's, and the outputs of the code around the model. |
 | What did the robot see and do in this recording? | A robotics data viewer: Rerun, Foxglove | Every sequence replayed on every commit, against the reference's and the ground truth. |
 | Which data and parameters produced this model? | Data versioning: DVC, lakeFS | Reads your inputs where they are, and compares each commit's outputs in the browser. |
@@ -33,65 +34,150 @@ Most teams end up with QA-Board next to one of them, not instead of it.
 2. **The outputs, not only the numbers.** Viewers built for heavy data put the new run next to the reference, in sync:
    images down to the pixel values your code saved, with deep zoom on 100-megapixel images, videos frame by frame,
    point clouds and trajectories, flame graph diffs, plots overlaid, test reports, logs, and the HTML your code writes.
-3. **Anything you measure.** Your `run()` returns numbers and writes files. Camera pipelines, models, servers, embedded
-   code, robots, test suites and LLM agents get the same review, on the same server.
+3. **Anything you measure.** Your `run()` returns numbers and writes files; a training loop logs as it goes. Camera
+   pipelines, models, servers, embedded code, robots, test suites and LLM agents get the same review, on the same
+   server.
 4. **Your compute, your storage, your network.** `qa` runs where your code already runs: a laptop, CI, LSF,
    Kubernetes, Celery, Dask (on Slurm too), Jenkins. Runs save their outputs in a storage your server reads in place,
-   like an NFS share, or, where it isn't mounted, send them to your server over HTTP (experimental, see
+   like an NFS share, or send them to your server over HTTP, or to a project's own S3 bucket (both experimental, see
    [without a shared storage](/docs/storage/uploads)). No third-party service sees your results. The server is
    self-hosted and open source (Apache 2.0), with every feature, including on networks without internet access.
 5. **The whole team, from the browser.** Everyone with the developer role on a project, not only those who write
    code, can rerun tests with other parameters, start a sweep or an automated tuning, and read what it found, without
-   a terminal. This needs the shared storage, where the commit's build is.
+   a terminal. The runs go to your runners, or to an [agent](/docs/backend-admin/agents) on your own machines.
 6. **Built for releases.** Milestones for what shipped, bit-accuracy checks before a hardware handoff, and a quality
    gate in CI (`qa gate`, experimental) that comments on the pull request, with rules a project's owners set out of
    the commits' reach. Coding agents run the same tests and meet the same targets as people: they read results with
-   `qaboard.runs(url)`, `qa runs` and the compare API, with [skills](/docs/agents) that teach them how. A run done
-   again keeps the record of its earlier attempts.
+   `qaboard.runs(url)`, `qa runs` and the compare API, with [skills](/docs/agents) that teach them how, and
+   `qa mcp` (experimental) answers chat clients. A run done again keeps the record of its earlier attempts.
 7. **Proven in production.** Samsung's central quality platform since 2018: about 50 projects and more than 40
    million runs.
 
 ## Experiment trackers, for deep learning {/* #experiment-trackers */}
-**If your team's daily work is training deep networks, keep your experiment tracker: today it's the better tool for
-that job.** Weights & Biases, MLflow, TensorBoard, Comet, ClearML and Aim are built around the training loop, and do
-it very well:
-- Two lines of code log a training script or a notebook, with nothing to configure first.
-- Live training curves, per step, for hundreds of runs at once, with GPU and system metrics.
-- Hyperparameter sweeps that stop bad trials early.
-- Model registries and lineage: which data and code produced which checkpoint.
-- Hosted services (Weights & Biases, now part of CoreWeave Forge; Comet; managed MLflow), or open source you run
-  yourself (MLflow, TensorBoard, Aim). ClearML's server is source-available (SSPL), with single sign-on and roles in
-  its paid plans. Neptune's hosted service closed in March 2026, after OpenAI acquired the company.
+Weights & Biases, MLflow, TensorBoard, ClearML, Comet and Aim are built around the training loop, and do it very
+well: two lines of code log a script or a notebook, hundreds of runs share a plot, sweeps stop bad trials early,
+datasets and models get versions and lineage, and reports share what a team learned. Several are also hosted
+services, with nothing to install.
 
-QA-Board's place is **after training**, when the question becomes "should we ship this model?":
-- **Against the release, on every slice.** The candidate next to the model you shipped, per slice, class and object
-  size, on every commit: see [model evaluation](/docs/use-cases/detection-eval).
-- **The outputs, at full size.** Trackers log images and media too, and some compare them across runs in tables.
-  QA-Board goes further for heavy outputs: synced deep zoom, image and video differences, the pixel values your code
-  saved, point clouds and trajectories.
-- **The code around the model.** Pre- and post-processing, quantization, the runtime on the device: the whole
-  pipeline is evaluated per commit, like the rest of your product.
-- **Your data stays in place.** Evaluations run on your cluster and read your test set where it is.
+**QA-Board logs trainings too, and reviews them like everything else**: each run against its reference run, the
+outputs behind the metrics, and the checkpoint you'd ship against the model you shipped, on every commit. Its
+training features are new and experimental. Some of what trackers do is missing, and some, like a hosted service, is
+out of scope: the [comparison with Weights & Biases](#wandb) says which.
 
-| | Experiment trackers | QA-Board, November 2026 |
+### Train with QA-Board {/* #training */}
+
+:::caution[Experimental]
+`qaboard.start_run()`, the Runs page and the W&B and MLflow shims are new: their API, the Runs page's layout and
+what the shims map may change.
+:::
+
+```python title="train.py"
+import qaboard as qb
+
+with qb.start_run(experiment="detector/lr-sweep", configs=[{"lr": 1e-3}]) as run:
+    for step, batch in enumerate(loader):
+        run.log({"train/loss": train_step(batch)}, step=step)
+```
+
+- **Log from a training loop or a notebook** with [`qaboard.start_run()`](/docs/log-from-code): values at each step,
+  metrics with their direction and target, parameters, files, checkpoints and links. `resume=True` continues a
+  preempted run, and a run done again keeps its earlier attempts. Memory, CPU and GPUs are
+  [measured for you](/docs/system-metrics).
+- **Watch it train against the reference.** The run's card plots each series next to its reference run's, dashed,
+  by step, time or epoch, with smoothing and a log scale. Images (with boxes), sounds, videos, tables, histograms and
+  HTML logged at each step show next to the reference run's at the same step, and a filmstrip follows one sample over
+  the whole training ([logged series and media](/docs/user-guide/other-viewers#logged-series)).
+- **Find and pick the best run** on the [Runs page](/docs/user-guide/runs): experiments as a tree, the runs of every
+  commit on the same plots, grouped by a parameter with their mean and range over seeds, a table sorted by any
+  metric. Open any run against any other with every viewer, and get its checkpoints with the code that loads them.
+- **Read the same runs from code**: `qaboard.runs(project=..., experiment=...)` in a notebook, `qa runs --json` in a
+  shell, a run's series and files on any machine ([runs in scripts](/docs/apis#runs-in-scripts)).
+- **Keep your W&B or MLflow code**: run it with `python -m qaboard.integrations.wandb train.py`, or set
+  `MLFLOW_TRACKING_URI=qaboard:`, and its runs go to QA-Board too, or instead ([from W&B](/docs/from-wandb),
+  [from MLflow](/docs/from-mlflow)).
+- **Then evaluate what you'd ship**, on the test set, on every commit: the candidate next to the model you shipped,
+  per slice, class and object size ([model evaluation](/docs/use-cases/detection-eval)), the code around the model
+  included: pre- and post-processing, quantization, the runtime on the device.
+
+### Compared with Weights & Biases {/* #wandb */}
+Weights & Biases (part of CoreWeave since 2025) is the tracker teams most often compare QA-Board with. For a team that
+trains and evaluates models, as of December 2026:
+
+- **Both** log from code and notebooks, plot live curves, measure the system, log media at each step, resume runs,
+  work offline and sync later, and give scripts the runs.
+- **QA-Board goes further** on review: every commit against the reference by default, each input's outputs in synced
+  viewers, runs started from the browser on your own cluster, a quality gate in the CI, and every feature
+  self-hosted, with your data where it is.
+- **W&B goes further** on training at scale: hundreds of runs on custom dashboards, sweeps that stop bad trials early,
+  versioned artifacts with lineage and a registry, reports, alerts, integrations with every framework, and a hosted
+  service.
+
+| | Weights & Biases | QA-Board |
 |---|---|---|
-| Training curves, logged per step | Their core, for hundreds of runs at once | Experimental: `run.log()` plots each run's series against its reference's, live, and the runs of a batch together, up to 40 |
-| Logging from any script or notebook | Two lines of code | Experimental: `qaboard.start_run()` ([log from your code](/docs/log-from-code)), with a QA-Board server to send results to; or wrap your code with `qa run` |
-| Comparing hundreds of runs at once | Their core | New against one reference at a time, or the image viewer with every stacked reference; a batch's logged series together; a tuning experiment's runs in **Tuning analysis** |
-| System metrics, media per step, sweeps with early stopping | Yes | Experimental: memory, CPU and GPUs are measured, and images, sounds, videos, tables and histograms logged per step show next to the reference run's, with a step slider. No early stopping: sweeps are batches and `qa optimize` |
-| Hosted service | Weights & Biases, Comet, managed MLflow | Self-hosted only |
-| Model registry and lineage | Yes | No: runs link to your registry with badges |
-| Each commit against the release, by default | By convention | Yes |
-| Heavy outputs in sync with the reference: 100 MP images, videos, point clouds, flame graphs | Media panels and tables | Yes, down to pixel values |
-| Starting evaluations from the browser, on your own cluster | Some, with job launchers | Yes: on the server, LSF, Kubernetes, Dask or Celery |
-| Beyond ML: imaging, performance, robotics, tests | Possible, not the focus | The same review for anything measured |
-| Open source, with every feature | MLflow, TensorBoard, Aim | Yes, Apache 2.0 |
+| **Logging** | | |
+| Log from a script or a notebook | `wandb.init()` and `wandb.log()`, to the hosted service or your server | Experimental: `qaboard.start_run()` and `run.log()`, to your QA-Board server. Without a *qaboard.yaml* too |
+| Metrics, parameters, summaries | Yes | Yes, and metrics declare which way is better and their target |
+| Custom x axis (epoch, samples seen) | `define_metric(step_metric=)` | `start_run(x="epoch")`, `run.set_axis()`, W&B's `step_metric` through the shim |
+| System metrics: GPU, CPU, memory | Yes | Yes, every 5 seconds, for runs of `qa run` too |
+| Media at each step | Images with boxes and masks, audio, video, 3D, tables, histograms, HTML, Plotly | Images with boxes, audio, video, tables, histograms, text, HTML, Plotly, each next to the reference run's at the same step. No masks |
+| Resume, offline then sync, crashed runs | Yes | `resume=True`; a run whose server was away is [sent later](/docs/log-from-code#send-later) with `qa sync`; runs that stop reporting are failed after 15 minutes |
+| Framework integrations | Built in: Lightning, Transformers, Keras and dozens more | None of its own: frameworks' W&B loggers work through the [W&B shim](/docs/from-wandb), with `wandb` installed, and MLflow's `autolog()` through the [MLflow plugin](/docs/from-mlflow) |
+| Notebooks | A run's panels inline | Works, prints the run's link: no inline view |
+| **Comparing runs** | | |
+| Runs of a project | A runs table: sort, filter, group, any column | Experimental: the [Runs page](/docs/user-guide/runs), experiments as a tree, sort, filter, group by a parameter |
+| Many runs on one plot | Hundreds, on dashboards of panels you arrange and save | Up to 40, one plot per series, with the mean and range of each group. No custom dashboards |
+| Two runs side by side | Yes, in panels and tables | Any two runs with every viewer, images and videos in sync, down to pixel values |
+| Each commit against the release | By convention: you tag and filter runs | Yes, by default, input by input, with milestones for releases |
+| Heavy outputs: 100 MP images, videos, point clouds, flame graphs | Media panels and tables | Viewers in sync with the reference: deep zoom, differences, pixel values |
+| Code of each run | Its commit, and the diff of uncommitted changes | Its commit, and [local changes](/docs/local-changes) next to the reference run's; `qa restore` gets the code back |
+| **Running experiments** | | |
+| Sweeps | Grid, random and Bayesian, with Hyperband early termination; agents you start run the trials | From the web app: a grid or a random sample on a batch, or an [automated tuning](/docs/user-guide/automated-tuning) (Optuna) that QA-Board runs for you, then **Tuning analysis**. For code wrapped with `qa run`, not `start_run()` scripts; no early stopping of trials |
+| Runs started from the browser, on your compute | W&B Launch: queues served by agents in your clusters | **Run tests / tuning** and **Redo**: on LSF, Kubernetes, Dask, Celery, or an [agent](/docs/backend-admin/agents) on your machines, from the commit's build |
+| A quality gate in CI | Not built in | `qa gate` (experimental): fails the CI and comments on the pull request |
+| **Data, models and sharing** | | |
+| Checkpoints and files | Versioned artifacts, aliases, lineage graph | Files of each run, checkpoints listed with **Download** and the code that loads them. No versions or lineage |
+| Datasets | Versioned artifacts, by reference to your buckets | Read where they are, not copied; [collections](/docs/user-guide/inputs-and-collections) are versioned lists of inputs |
+| Model registry | Yes | No: link to yours with `run.log_link()` or badges |
+| Reports | Documents with live panels, shared by link | No editor: every page's address keeps what it shows; milestones have notes |
+| Alerts | `wandb.alert()`, automations on runs and artifacts, Slack and webhooks | An email when a batch ends, the gate's comment on the pull request. No alert when a run crashes or a metric crosses a line |
+| Coding agents | An MCP server | `qa mcp` and the remote MCP server (experimental), [skills](/docs/agents), `qa runs --json` |
+| **Hosting** | | |
+| Where it runs | Hosted, dedicated cloud, or self-managed | Self-hosted only: Docker Compose or Kubernetes |
+| Where results live | Uploaded to W&B's storage | Read in place in your storage, or in [your own bucket](/docs/storage/buckets) (experimental) |
+| Single sign-on, roles, audit log | Single sign-on and audit logs in its enterprise plans | In the open source server (Apache 2.0): OpenID Connect, SAML or LDAP, roles per project, an audit log, storage quotas |
 
-Many teams use both: the tracker for training, QA-Board to evaluate what they'd ship, each run linking to its
-training page. See [deep learning and MLOps](/docs/deep-learning). Logging from training loops and notebooks, with
-values per step, is experimental ([log from your code](/docs/log-from-code)), and so is logging with the code you
-wrote for [W&B](/docs/from-wandb) or [MLflow](/docs/from-mlflow); importers of past runs are on the
-[roadmap](/docs/roadmap#log-from-your-code).
+<details>
+<summary>Out of scope for QA-Board</summary>
+
+- **A hosted service.** You run the server: Docker Compose or Kubernetes ([deploy](/docs/deploy)).
+- **LLM tracing and observability**, like W&B Weave: see [LLM evaluation platforms](#llm-evals).
+- **A model registry and a dataset store of its own**: QA-Board links to yours and reads data where it is.
+- **Launching training on rented GPUs**: runs go to the clusters and runners you already have.
+
+</details>
+
+What is planned for logging from code is on the [roadmap](/docs/roadmap#log-from-your-code).
+
+### MLflow, TensorBoard, ClearML and others {/* #other-trackers */}
+- **MLflow** is open source, with a tracking server you run, autologging for the main frameworks, a model registry,
+  and tracing and evaluation for LLM apps. Managed MLflow is offered by several clouds. Set
+  `MLFLOW_TRACKING_URI=qaboard:` and your MLflow code logs to QA-Board, or `qaboard+<your MLflow URI>` to keep both
+  ([what is kept](/docs/from-mlflow#compatibility)).
+- **TensorBoard** reads the event files of a training from a folder, with no server to set up. QA-Board doesn't read
+  them: log the same values with `run.log()`.
+- **ClearML** logs trainings automatically and runs tasks on its agents, from queues. Its server is source-available
+  (SSPL), with single sign-on and roles in its paid plans. To run your evaluations on the same machines, see
+  [coming from ClearML](/docs/coming-from-other-tools#clearml-agent).
+- **Comet** and **Aim** track experiments too: Comet hosted or on your servers, Aim open source. Neptune's hosted
+  service closed in March 2026, after OpenAI acquired the company.
+
+QA-Board doesn't import past runs from a tracker: keep the tracker for your history, and start new runs in QA-Board.
+
+### Use both {/* #use-both */}
+Many teams keep their tracker for training and use QA-Board to evaluate what they'd ship: each evaluation links to
+its training page with a badge, and the gate holds back a model that got worse on a slice
+([deep learning and MLOps](/docs/deep-learning)). To try QA-Board's training features without changing your code,
+mirror your W&B or MLflow runs to it: the tracker keeps getting everything.
 
 ## Visual data and robotics tools {/* #visual-data */}
 ### FiftyOne and Voxel51 {/* #fiftyone */}
@@ -152,7 +238,7 @@ out any commit, with **Trends** across commits, milestones, a gate, and runs sta
 doesn't version data: keep your test set in DVC or lakeFS, and have `run()` read it where it is.
 
 ## LLM and agent evaluation platforms {/* #llm-evals */}
-Langfuse, LangSmith, Braintrust and Arize Phoenix are built for LLM applications, and do what QA-Board doesn't:
+Langfuse, LangSmith, Braintrust, Arize Phoenix and W&B Weave are built for LLM applications, and do what QA-Board doesn't:
 - traces of every model and tool call, in development and in production;
 - monitoring of production traffic, and eval datasets built from it;
 - libraries of LLM-as-judge scorers, annotation queues for human review, prompt playgrounds.
@@ -207,10 +293,12 @@ run (experimental).
 ## What QA-Board doesn't do {/* #non-features */}
 - **CI.** Call `qa` from the CI you have: GitHub Actions, GitLab CI, Jenkins (see [CI integration](/docs/ci-integration)).
 - **Production monitoring.** QA-Board compares commits before they ship.
-- **Data versioning.** Keep your datasets in DVC, lakeFS or your own storage: QA-Board reads inputs where they are.
+- **Data versioning.** Keep your datasets in DVC, lakeFS or your own storage: QA-Board reads inputs where they are,
+  and [collections](/docs/user-guide/inputs-and-collections) version lists of them, not their files.
 - **Dataset curation and labeling.** Use FiftyOne, Voxel51 or your annotation tool; the image viewer can show the
   regions people marked in another app ([annotations](/docs/user-guide/image-viewer#annotations)).
-- **A model registry.** Runs can link to it with badges.
+- **A model registry, artifact lineage, reports and alerts on runs.** Runs link to your registry with badges and
+  `run.log_link()`; see [compared with W&B](#wandb).
 - **A hosted service.** You run the server: Docker Compose or Kubernetes (see [deploy](/docs/deploy)). Runs save
   their outputs in a storage the server mounts, like an NFS share, or send them to the server over HTTP
   (experimental), or straight to a project's own S3 bucket ([your own bucket](/docs/storage/buckets), experimental).
@@ -218,6 +306,7 @@ run (experimental).
 ## Where next
 <Cards>
   <Card title="Use cases" to="/docs/use-cases" eyebrow="See it">The regressions QA-Board catches, in images, models, latency, robotics, tests and agents.</Card>
+  <Card title="Log from your code" to="/docs/log-from-code" eyebrow="Project integration">Log a training or a notebook with qaboard.start_run(), or keep your W&B or MLflow code.</Card>
   <Card title="Deep learning and MLOps" to="/docs/deep-learning" eyebrow="Project integration">Evaluate models next to the training tracker you already use.</Card>
   <Card title="Coming from another tool" to="/docs/coming-from-other-tools" eyebrow="Project integration">Run the batches you run with MLflow Projects, W&B Launch, ClearML, job arrays or Kubernetes Jobs today.</Card>
   <Card title="Roadmap" to="/docs/roadmap" eyebrow="What's next">What we're building, with the status of each item.</Card>

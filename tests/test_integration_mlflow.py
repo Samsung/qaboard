@@ -159,6 +159,44 @@ class TestFluentApi(MlflowTestCase):
     self.assertEqual(info['configurations'], [{'lr': 0.1, 'seed': 3}])
     self.assertEqual(info['logged']['params']['data_dir'], '/tmp/xyz')
 
+  def test_plot_by_epoch_and_summaries(self):
+    result, runs = self.python("""
+      import mlflow
+      with mlflow.start_run(run_name="a"):
+          for step, epoch in ((100, 0), (200, 1), (300, 2)):
+              # like Hugging Face's and Lightning's loggers: the epoch in the same batch, after the values
+              mlflow.log_metrics({"val_loss": [0.5, 0.3, 0.4][epoch], "lr": 0.1 / (epoch + 1), "epoch": epoch}, step=step)
+          mlflow.log_metric("train_loss", 0.2, step=300)
+    """, QABOARD_MLFLOW_X='val_*=epoch', QABOARD_MLFLOW_SUMMARY='val_*=min,lr=none,last=wrong')
+    run_dir = self.only(runs)
+    summary = json.loads((run_dir / 'series.json').read_text())
+    self.assertEqual(summary['axes'], {'val_*': 'epoch'})
+    series = summary['series']
+    # each point has the epoch logged with it, not the one before
+    self.assertEqual((series['val_loss']['axis'], series['val_loss']['x']), ('epoch', [0, 1, 2]))
+    self.assertNotIn('axis', series['train_loss'])
+    metrics = self.metrics(run_dir)
+    self.assertEqual((metrics['val_loss'], metrics['epoch'], metrics['train_loss']), (0.3, 2, 0.2))
+    self.assertNotIn('lr', metrics)
+    self.assertIn("QABOARD_MLFLOW_SUMMARY='val_*=min,lr=none,last=wrong': 'last=wrong' is left out", result.stderr)
+
+  def test_datasets_are_parameters(self):
+    _, runs = self.python("""
+      import mlflow
+      from mlflow.data.meta_dataset import MetaDataset
+      from mlflow.data.http_dataset_source import HTTPDatasetSource
+      with mlflow.start_run(run_name="a"):
+          mlflow.log_param("lr", 0.1)
+          mlflow.log_input(MetaDataset(HTTPDatasetSource("https://example.com/train.csv"), name="coco", digest="abc123"), context="training")
+          mlflow.log_metric("loss", 1.0)
+          mlflow.log_input(MetaDataset(HTTPDatasetSource("https://example.com/val.csv"), name="coco", digest="def456"), context="eval")
+    """)
+    info = self.run_json(self.only(runs))
+    self.assertEqual(info['configurations'], [{'lr': 0.1}])   # datasets don't identify the run
+    params = info['logged']['params']
+    self.assertEqual((params['datasets/training/coco'], params['datasets/eval/coco']),
+                     ({'digest': 'abc123', 'source_type': 'http'}, {'digest': 'def456', 'source_type': 'http'}))
+
   def test_commit_tag(self):
     git(self.project, 'commit', '-q', '--allow-empty', '-m', 'Later')
     _, runs = self.python(f"""
@@ -380,6 +418,9 @@ class TestMirror(MlflowTestCase):
           mlflow.log_metric("loss", 0.4, step=1)
           mlflow.log_metric("loss", 0.3, step=2, synchronous=False)
           mlflow.log_text("hi", "a/b.txt")
+          from mlflow.data.meta_dataset import MetaDataset
+          from mlflow.data.http_dataset_source import HTTPDatasetSource
+          mlflow.log_input(MetaDataset(HTTPDatasetSource("https://example.com/train.csv"), name="coco", digest="abc123"))
       # MLflow's store is the source of truth: in another client, without QA-Board
       client = mlflow.MlflowClient(tracking_uri="file://{mlruns}")
       stored = client.get_run(run.info.run_id)
@@ -394,6 +435,7 @@ class TestMirror(MlflowTestCase):
     self.assertEqual(next(mlruns.glob(f'*/{run_id}/artifacts/a/b.txt')).read_text(), 'hi')
     info = self.run_json(run_dir)
     self.assertEqual((info['batch'], info['input_path'], info['configurations']), ('mirrored', 'm1', [{'lr': 0.1}]))
+    self.assertEqual(info['logged']['params']['datasets/coco'], {'digest': 'abc123', 'source_type': 'http'})
     self.assertEqual(self.series(run_dir, 'loss'), [(1, 0.4), (2, 0.3)])
     self.assertEqual((run_dir / 'a/b.txt').read_text(), 'hi')
 

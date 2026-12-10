@@ -72,7 +72,7 @@ model on a slice of your test set:
 | Parameters (`-P`, `--args`, `${...}` variables) | [Configurations](/docs/specifying-configurations), and tuning parameters in `context.params` |
 | A queue, a backend, a resource | A [runner](/docs/runners), with its queue, namespace or worker queue |
 | A job template, a queue configuration | The runner's settings, and `runners.kubernetes.job_template` |
-| Logged metrics | What `run()` returns |
+| Logged metrics | What `run()` returns, or what your code logs with [`run.log()`](/docs/log-from-code) |
 | Artifacts | The output files a run writes in `context.output_dir` |
 | A hyperparameter search | [Tuning from the web app](/docs/tuning-from-the-webapp), and `qa optimize` |
 
@@ -120,8 +120,9 @@ runners:
 your code and inputs from the shared storage. Remove the `{replaced-with-...}` placeholders from your template:
 QA-Board sets the name, image and command. Your environment variables reach the pods, but not secrets like
 `MLFLOW_TRACKING_TOKEN`: add them to the template from a Secret, see
-[give the runs a token](/docs/kubernetes-runner#token). MLflow's tracking stays useful for training; QA-Board
-compares the outputs of every input, commit after commit.
+[give the runs a token](/docs/kubernetes-runner#token). Keep MLflow's tracking for training, or send what it logs to
+QA-Board with `MLFLOW_TRACKING_URI=qaboard:` ([from MLflow](/docs/from-mlflow)); QA-Board compares the outputs of
+every input, commit after commit.
 
 ## W&B Launch {/* #wandb-launch */}
 **You have** a launch queue whose configuration is a Kubernetes Job spec, with variables like `${image_uri}`, a launch
@@ -134,18 +135,20 @@ jobs with `wandb launch -j <job> -q <queue> -c config.json`.
 |---|---|
 | The queue's Job spec | `runners.kubernetes.job_template`, and settings like `resources`, `node_selector`, `tolerations` |
 | The queue | The runner, its `namespace`, and a Kueue `queue` |
-| The agent's `max_jobs` | `concurrency` |
+| The launch agent | `qa agent run` on a machine that reaches your cluster ([agents](/docs/backend-admin/agents)), or none |
+| The agent's `max_jobs` | `concurrency`, for runs; the agent's `--jobs`, for batches |
 | `resource_args` in a launch config | [Runner settings per batch](/docs/batches-running-on-multiple-inputs#runner-settings-per-batch) |
 | `wandb launch -q <queue>` | `qa batch <batch>`, or **Run tests / tuning** in the web app |
 | Sweeps | Batches with a `matrix`, tuning from the web app, `qa optimize` |
 
-**What differs:** there is no agent. `qa batch` creates the Jobs with your kubeconfig, so users need
+**What differs:** you don't need an agent. `qa batch` creates the Jobs with your kubeconfig, so users need
 [permissions in a namespace](/docs/kubernetes-runner#permissions): see [Run batches on Kubernetes](/docs/kubernetes-runner).
 People without them start batches from the web app: the QA-Board server starts `qa batch` in a pod of the namespace,
 as them, and that pod creates the Jobs with a ServiceAccount the admins set up, see
-[Run batches from the web app](/docs/backend-admin/runners#kubernetes). Like a launch queue, a namespace is shared by
-a team: its users trust each other. Launch builds images from your code; QA-Board uses one image and the shared
-storage.
+[Run batches from the web app](/docs/backend-admin/runners#kubernetes). When the server can't reach your cluster, an
+[agent](/docs/backend-admin/agents) on a machine of yours asks QA-Board for the batches people start and runs them,
+like a launch agent: it only makes outbound requests. Like a launch queue, a namespace is shared by a team: its users
+trust each other. Launch builds images from your code; QA-Board uses one image and the commit's build.
 
 ## ClearML Agent {/* #clearml-agent */}
 **You have** agents on your GPU machines (`clearml-agent daemon --queue default --docker --gpus 0`), or the ClearML
@@ -181,8 +184,9 @@ Kubernetes glue that turns queued tasks into pods from a template. You enqueue t
   [Running from the web app](/docs/user-guide/running-from-the-webapp).
 
 **What differs:** a ClearML agent clones your repository and installs its requirements for each task. QA-Board runs
-in an environment you prepared: the commit's [artifacts](/docs/storage/artifacts), like your build, on the shared
-storage, and its *.envrc* or your image.
+in an environment you prepared: the commit's [artifacts](/docs/storage/artifacts), like your build, and its *.envrc*
+or your image. A QA-Board [agent](/docs/backend-admin/agents) comes closest to ClearML's: it checks out each commit
+once, adds what your CI built, and runs your `agent.setup` command, like a build, before the commit's first batch.
 
 ## Slurm and LSF job arrays {/* #job-arrays */}
 **You have** a job array script, with a list of inputs and a limit on how many run at once:
@@ -308,21 +312,23 @@ branch's, and shown on the commit page; a CI that fails when metrics regress, wi
 [quality gate](/docs/quality-gate) (experimental).
 
 ## What differs from all of them {/* #what-differs */}
-Compared in November 2026, with the tools' public docs.
+Compared in December 2026, with the tools' public docs.
 
 - **A shared storage, at the same paths.** The machines that run your code read it, and your inputs, from a shared
   storage, and write their outputs there. QA-Board doesn't build an image for each run or copy your code: it runs a
   commit's [artifacts](/docs/storage/artifacts). Where the results storage isn't mounted, runs can
   [send their files to the server](/docs/storage/uploads) instead (experimental), and a cluster runs batches when
-  its nodes share the project's folder; starting runs from the web app still needs the shared storage
+  its nodes share the project's folder. Without a shared storage, the web app still starts runs on the server's
+  machine or on Kubernetes, from the artifacts `qa save-artifacts` sent, or through an agent
   ([what needs it](/docs/storage/uploads#limits)).
 - **Your cluster's scheduler, not a queue of its own.** QA-Board sends the runs to LSF, Slurm, Kubernetes or Celery,
   and leaves the quotas and priorities to them, e.g. to Kueue. W&B Launch and ClearML have queues served by their
-  agents.
+  agents; QA-Board's agents start batches, and hand their runs to your scheduler too.
 - **Results of each input, for each commit.** Tracking tools excel at logging a training run's metrics as it goes.
   QA-Board compares the final metrics and output files of every input, between commits, branches and experiments,
-  with viewers for images, videos, point clouds and reports. Runs can log values as they go too, with
-  [`qaboard.start_run()`](/docs/log-from-code) (experimental).
+  with viewers for images, videos, point clouds and reports. Trainings can log values as they go too, with
+  [`qaboard.start_run()`](/docs/log-from-code), and the [Runs page](/docs/user-guide/runs) compares them across
+  commits (both experimental): see [compared with other tools](/docs/alternatives#wandb).
 
 ## Where to go next
 

@@ -1397,6 +1397,24 @@ shots:
     phase: 3
     status: planned
     experimental: true
+  - id: runs/by-epoch
+    kind: still
+    project: detection-eval
+    shows: 'The efficientnet-lite0 run of detector/backbone open, compared with mobilenet-v3: its val/loss and val/mAP plotted By epoch, the axis its code chose with start_run(x={"val/*": "epoch"}), named under the plots; train/loss still by step.'
+    pages: [log-from-code, user-guide/other-viewers, deep-learning]
+    needs: 'the trainings of docs-media/demo/training_runs.py, logging the epoch with start_run(x=...) (they do not yet)'
+    phase: 3
+    status: planned
+    experimental: true
+  - id: runs/python
+    kind: still
+    project: detection-eval
+    shows: 'The Python dialog of detector/lr-sweep: the code that reads the runs the page shows with qb.runs(...), ready to copy, and the same with qa runs.'
+    pages: [user-guide/runs, deep-learning]
+    needs: the trainings of docs-media/demo/training_runs.py
+    phase: 3
+    status: planned
+    experimental: true
 
   # A project's Admin pages (Access has its own area)
   - id: admin/oidc-provider

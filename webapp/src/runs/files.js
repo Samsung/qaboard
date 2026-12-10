@@ -46,14 +46,16 @@ export const run_files = manifest => {
 // The URL of a file of the run, from its folder's: each part of the path is encoded, not the slashes
 export const file_url = (output_dir_url, path) => `${output_dir_url}/${path.split('/').map(encodeURIComponent).join('/')}`;
 
-// How to get a file from Python, from the address of this page, which opens the run
+// How to get a file from Python, from the address of this page, which opens the run. run.local_path() (qaboard/results.py)
+// gives the file in the run's folder where the storage is mounted, else downloads it once: run.output_dir is only there
+// on machines that mount it, not on servers whose runs send their files over HTTP
 export const load_snippet = (page_url, path) => {
   const py_string = text => JSON.stringify(text);
   const lines = [
     'import qaboard as qb',
     '',
     `run = qb.runs(${py_string(page_url)})[0]`,
-    `path = run.output_dir / ${py_string(path)}`,
+    `path = run.local_path(${py_string(path)})`,
   ];
   if (/\.(pt|pth|ckpt)$/i.test(path)) lines.push('state = torch.load(path, map_location="cpu")');
   else if (/\.safetensors$/i.test(path)) lines.push('state = safetensors.torch.load_file(path)');

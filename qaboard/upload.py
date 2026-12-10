@@ -44,6 +44,7 @@ from urllib.parse import quote
 
 from .conventions import Reason, RUN_FILES_REFUSALS
 from .http_client import ResultsError, FILE_TIMEOUT, FINAL_RETRY_DELAYS, RETRY_DELAYS, put_to_storage, request, request_json
+from .unsent import FILE as UNSENT_FILE
 
 # Files runs add to, at the root of their folder: we send what was added
 APPENDED_FILES = ('log.txt', 'series.jsonl', 'media.jsonl')
@@ -323,7 +324,8 @@ class Uploader:
       for name in names:
         file = Path(root) / name
         path = file.relative_to(self.directory).as_posix()
-        if path in APPENDED_FILES or is_temporary(name):
+        # what `qa sync` sends later (qaboard/unsent.py): not one of the run's files
+        if path in APPENDED_FILES or path == UNSENT_FILE or is_temporary(name):
           continue
         if not final and path not in LIVE_FILES and not (path.startswith(f"{MEDIA_FOLDER}/") and media) and not any(fnmatchcase(path, pattern) for pattern in self.live):
           continue

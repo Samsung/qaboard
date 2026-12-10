@@ -4,7 +4,7 @@ import type {SidebarsConfig} from '@docusaurus/plugin-content-docs';
 // sidebar, are in src/components/DocsSwitcher: add a sidebar there too.
 // Each section answers one question: "I want to look at results my team produced" is the user guide, "I want to send my
 // project's results" is Project integration, "I run the server" is Admin. Get started sends readers to the right one.
-// A page with sub-pages (log from code, then its W&B and MLflow shims) is a category whose index is that page: grouping
+// A page with sub-pages (log from code, then deep learning and its W&B and MLflow shims) is a category whose index is that page: grouping
 // pages here keeps their URLs. A page that moves to another folder needs a redirect in docusaurus.config.ts.
 // A doc's sidebar label is its frontmatter's sidebar_label: it wins over a `label` given here.
 
@@ -24,6 +24,8 @@ const sidebars: SidebarsConfig = {
         'get-started/concepts',
         // The walkthrough of the web app on the demo projects lives in the user guide (it replaced the product tour)
         {type: 'link', label: 'Your first review (user guide)', href: '/docs/user-guide/first-review'},
+        // Teams that train models: the path from a training to a release, in Project integration
+        {type: 'link', label: 'Deep learning', href: '/docs/deep-learning'},
         // Project integration's page for coding agents, which do most of an integration
         {type: 'link', label: 'With a coding agent', href: '/docs/agents'},
       ],
@@ -59,7 +61,6 @@ const sidebars: SidebarsConfig = {
       collapsed: false,
       items: [
         'user-guide/finding-results',
-        'user-guide/runs',
         'user-guide/commit-page',
         'user-guide/metrics',
         {
@@ -73,6 +74,18 @@ const sidebars: SidebarsConfig = {
         'user-guide/inputs-and-collections',
         'user-guide/trends',
         'user-guide/local-changes',
+      ],
+    },
+    {
+      // Projects whose code creates runs (training loops, notebooks): the Runs page, then what a run's card shows of
+      // what it logged. The sidebar of the web app shows Runs to those projects only (webapp/src/runs/state.js)
+      type: 'category',
+      label: 'Trainings',
+      collapsed: false,
+      items: [
+        'user-guide/runs',
+        {type: 'link', label: 'Logged series', href: '/docs/user-guide/other-viewers#logged-series'},
+        {type: 'link', label: 'Logged media', href: '/docs/user-guide/other-viewers#logged-media'},
       ],
     },
     {
@@ -146,16 +159,23 @@ const sidebars: SidebarsConfig = {
     {
       // Runs that qa run doesn't start: code that starts by itself, and files other tools already wrote
       type: 'category',
-      label: 'Other ways to create runs',
+      label: 'Log from code, upload results',
       collapsed: false,
       items: [
         {
-          // Training loops, notebooks, then the same from code written for W&B or MLflow: shims, with their
-          // compatibility matrices
+          // Training loops and notebooks; then the path of teams that train, from a training to a release (it was a
+          // recipe: the same URL); then the same from code written for W&B or MLflow: shims, with their
+          // compatibility matrices; and the Runs page, in the user guide
           type: 'category',
           label: 'Log from your code',
           link: {type: 'doc', id: 'log-from-code'},
-          items: ['from-wandb', 'from-mlflow'],
+          collapsed: false,
+          items: [
+            'deep-learning',
+            'from-wandb',
+            'from-mlflow',
+            {type: 'link', label: 'The Runs page (user guide)', href: '/docs/user-guide/runs'},
+          ],
         },
         // Results other tools already wrote: test reports, benchmarks, profiles
         'upload-results',
@@ -250,7 +270,7 @@ const sidebars: SidebarsConfig = {
     {
       type: 'category',
       label: 'Recipes',
-      items: ['deep-learning', 'bit-accuracy', 'monorepo-subprojects', 'debugging-runs-with-an-IDE'],
+      items: ['bit-accuracy', 'monorepo-subprojects', 'debugging-runs-with-an-IDE'],
     },
     'faq',
   ],

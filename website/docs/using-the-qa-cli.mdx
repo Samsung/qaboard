@@ -29,7 +29,7 @@ in your shell ([Shell completion](#shell-completion)), and `--json` prints resul
 | `qa doctor` | Checks *qaboard.yaml*, the server, the storage and the runner, and says how to fix problems. | [Check your setup](/docs/doctor) |
 | `qa completion install` | Completes `qa`'s commands, options and batch names in your shell. | [Shell completion](#shell-completion) |
 | `qa postprocess --input <input>` | Redoes only your `postprocess()` function, on a run's files. | [Postprocessing](/docs/running-your-code#postprocess) |
-| `qa sync --input <input>` | Sends a run's *metrics.json* to QA-Board again. | |
+| `qa sync [folders]` | Sends the runs from code that QA-Board didn't get: their server was away, or refused them. With `--input <input>`: sends a run's *metrics.json* again. | [Send a run later](/docs/log-from-code#send-later) |
 | `qa get <setting>` | Prints a setting, e.g. `qa get config`, `qa get --input A.jpg output_dir`. | [API](/docs/apis) |
 | `qa runs <url>` | Lists the runs a web app page shows: their folders, or everything with `--json`. | [Runs in scripts](/docs/apis#runs-in-scripts) |
 | `qa restore <run>` | Makes a branch with the code a local run ran: its commit and its uncommitted changes. | [Local changes](/docs/local-changes#restore) |

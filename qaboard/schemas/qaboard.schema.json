@@ -54,6 +54,7 @@
         "remote_type": {"type": "string", "description": "Unused: the git host's type is found from `url`."},
         "entrypoint": {"type": "string", "description": "The Python file with your `run` (and `postprocess`, `metadata`, `iter_inputs`...) functions, relative to the root qaboard.yaml."},
         "reference_branch": {"type": "string", "description": "The branch whose latest commit is the default reference. Default: master."},
+        "home": {"enum": ["commits", "runs"], "description": "The page the project opens on in the web app: its commits (default), or its runs across commits, for projects that train."},
         "milestones": {"type": "array", "items": {"type": "string"}, "description": "Branches, tags or commits shown as milestones to compare with. Their results are never deleted."},
         "avatar_url": {"type": "string", "description": "Default: the git host's avatar."},
         "description": {"type": "string", "description": "Default: the git host's description."}

@@ -30,7 +30,9 @@ describe('checkpoints', () => {
     expect(file_url('/s/runs/1', 'checkpoints/epoch=3 #1.pt')).toBe('/s/runs/1/checkpoints/epoch%3D3%20%231.pt');
     const code = load_snippet('https://qa/p/runs?run=1', 'checkpoints/best.pt');
     expect(code).toContain('qb.runs("https://qa/p/runs?run=1")[0]');
-    expect(code).toContain('run.output_dir / "checkpoints/best.pt"');
+    // works without a shared storage too: downloaded once when the run's folder isn't mounted
+    expect(code).toContain('path = run.local_path("checkpoints/best.pt")');
+    expect(code).not.toContain('output_dir');
     expect(code).toContain('torch.load');
     expect(load_snippet('u', 'model.onnx')).not.toContain('torch');
   });
