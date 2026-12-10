@@ -1,5 +1,6 @@
 /**
- * The search box above the commits: typing filters them, Enter doesn't leave the page unless users picked a branch or commit.
+ * The search box above the commits: typing filters them, Enter doesn't leave the page unless users picked a branch or commit,
+ * or named a committer.
  * Run with: cd webapp && npm test -- AppNavbar
  */
 import { act, fireEvent, screen } from '@testing-library/react';
@@ -17,7 +18,7 @@ const json = data => new Response(JSON.stringify(data), { headers: { 'Content-Ty
 const fetchMock = vi.fn(async url => {
   const { pathname } = new URL(url, 'http://localhost');
   if (pathname === '/api/v1/project/branches') return json(['master', 'feature/master-fix']);
-  if (pathname.startsWith('/api/v1/commits')) return json([]);
+  if (pathname.startsWith('/api/v1/commits')) return json([{ id: 'c1', committer_name: 'Alice Martin', branch: 'master', authored_date: '2026-12-01T10:00:00Z', batches: {} }]);
   if (pathname === '/api/v1/project') return json({ qatools_config: { project: { name: project } } });
   if (pathname === '/api/v1/projects') return json({});
   return json({ is_authenticated: false });
@@ -66,6 +67,25 @@ test('Picking a commit with the arrow keys, then Enter, goes to it', async () =>
   press(input, 'ArrowDown');
   press(input, 'Enter');
   expect(history.push).toHaveBeenCalledWith(`/${project}/commit/abc123`);
+});
+
+test('"committer:" and Enter go to the commits of that committer', async () => {
+  const input = renderNavbar();
+  act(() => input.focus());
+  fireEvent.change(input, { target: { value: 'committer:bob' } });
+  await screen.findByText('bob');
+  press(input, 'Enter');
+  expect(history.push.mock.calls.at(-1)[0].pathname).toMatch(/\/committer\/bob$/);
+});
+
+test('a committer of the listed commits is offered as you type their name', async () => {
+  const input = renderNavbar();
+  act(() => input.focus());
+  fireEvent.change(input, { target: { value: 'alice' } });
+  expect(await screen.findByText('Alice Martin')).toBeInTheDocument();
+  // a part of a name: Enter still filters
+  press(input, 'Enter');
+  expect(history.push).not.toHaveBeenCalled();
 });
 
 test.each([`/${project}/access`, `/${project}/admin/gate`])('%s has nothing to search: the navbar is empty', url => {

@@ -16,7 +16,7 @@ results on all branches, newest first. From there, find a commit in one of three
 - **Scroll the list.** Commits are grouped by day. Click a commit's message, or the **N runs** button on the right of
   its row (e.g. **5 runs**), to open the commit page.
 - **Search for it.** Type a word of its message, a committer's name or the start of its hash in the search box at the
-  top right (*Search commits, or go to a branch or commit…*). It searches all the project's commits, not only the
+  top right (*Search commits, or go to a branch, committer or commit…*). It searches all the project's commits, not only the
   latest. See [Search commits](#searching-commits).
 - **Open its branch.** Click the branch name in any row, or the reference branch at the top of the sidebar, to see
   only that branch's commits.
@@ -226,7 +226,9 @@ you can type them that way, with numbers in your language's order, or as `2026-1
   `/<project>/commits/<branch>`. For a branch QA-Board has no results of (a typo, a branch whose CI doesn't run
   `qa`), it says so and links to the branches with a similar name.
 - **A committer**: click an avatar or a committer's name to see their commits on all branches:
-  `/<project>/committer/<name>`.
+  `/<project>/committer/<name>`. Or type their name in the search box: it offers **Commits by** the committers
+  of the listed commits whose name matches. <kbd>Enter</kbd> opens it when you typed their full name or
+  `committer:<name>`; otherwise pick it with <kbd>↓</kbd>.
 
 A branch's page starts with a **Trends** card, closed at first: click it to open it, and it stays as you leave
 it. When the runs have test reports or benchmarks, it shows their headline numbers (see
@@ -244,7 +246,7 @@ input on its own, open [Trends](/docs/user-guide/trends).
 On a branch page, all the branch's commits in the date range come at once (up to 1000), for the chart.
 
 ## Search commits {/* #searching-commits */}
-The search box at the top right of the commit list (*Search commits, or go to a branch or commit…*) searches **all
+The search box at the top right of the commit list (*Search commits, or go to a branch, committer or commit…*) searches **all
 the project's commits**, not only those in the date range. On a branch page, it searches the branch's commits.
 Results come as you pause typing, newest first, under a "Searching all commits" banner that counts the matches.
 
