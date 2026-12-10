@@ -144,6 +144,8 @@ Runs started from code can log images, sounds, videos, tables, histograms and te
 predictions on a few validation images every 1000 steps, a TTS sample, the distribution of a layer's weights. Their
 card shows them under **Logged media**, with nothing to set up, each next to the reference run's at the same step.
 
+<Shot id="runs/logged-media" />
+
 1. **Pick a moment of the run on the timeline**: it shows where each key logged something, with the loss (or a series
    you pick) drawn behind it, so you see where the interesting steps are. Hover a step to preview the image of the
    sample you're on there, the new run's next to the reference's; click, or use <kbd>←</kbd> <kbd>→</kbd>. **Latest** follows a run that is still running. Clicking a point of a
@@ -158,6 +160,8 @@ card shows them under **Logged media**, with nothing to set up, each next to the
    **Follow one sample over training** with the filmstrip button (<kbd>e</kbd>): every step it was logged
    at, new above reference.
 4. **Read boxes**: show or hide predictions and ground truth, hide boxes under a score, and see one color per label.
+
+<Shot id="runs/media-evolution" />
 
 Each kind has its view:
 - **Tables**: sort, filter, and **Diff** against the reference's table, rows joined by a key column you can change:

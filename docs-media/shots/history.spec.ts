@@ -188,7 +188,7 @@ shot('history/test-volume', {
   target: page => [
     performanceOverTime(page).getByText('Performance over time', { exact: true }),
     performanceOverTime(page).locator('.js-plotly-plot').first(),
-    performanceOverTime(page).getByText(/may not be evaluated on the same tests/),
+    performanceOverTime(page).getByText(/may not be the same tests in every commit/),
   ],
   padding: 8,
 });

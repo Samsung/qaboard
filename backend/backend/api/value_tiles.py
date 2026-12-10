@@ -48,38 +48,57 @@ _CHANNEL_ROWS = {
 }
 
 
-def display_scale(image):
+def display_scale(image, bits=None):
   """
   What to multiply the values with, to get the 0-255 the viewer displays, or None for values it can't show.
   16-bit images: the image server sends them as they are, browsers keep their high byte (gray PNGs: v // 256), the
   image server's TIFFs round (v / 257): 255 / 65535 is within a step of both.
+  bits: the values' bit depth, when their reader says it (raw images: sensor_info's bit_depth), e.g. 10-bit values in
+  64-bit integers. Without it, integers of more than 16 bits are taken to use the fewest usual bits holding their values.
   """
   dtype = image.dtype
+  if bits and dtype.kind in 'ui':
+    return 255.0 / (2 ** bits - 1)
   if dtype == np.bool_:
     return 255.0
   if dtype in (np.uint8, np.int8):
     return 1.0
   if dtype in (np.uint16, np.int16):
     return 255.0 / 65535
-  if dtype in (np.uint32, np.int32):
-    return 255.0 / (2 ** 32 - 1)
+  if dtype.kind in 'ui':
+    # e.g. raw images read in 64 bits. Reading every 16th row of a big image on disk takes a while: once per file
+    return _once_per_file(image, lambda sample: 255.0 / (2 ** _bits_holding(sample) - 1))
   if np.issubdtype(dtype, np.floating):
-    # floats: 0-1, or already 0-255. Reading every 16th row of a big image on disk takes a while: once per file
-    key = _file_of(image)
-    if key is not None and key in _float_scales:
-      return _float_scales[key]
-    sample = np.asarray(image[::16, ::16], dtype=np.float32)
-    top = float(np.nanmax(sample)) if sample.size and not np.isnan(sample).all() else 0.0
-    factor = 255.0 if top <= 1.0 else 1.0
-    if key is not None:
-      _float_scales[key] = factor
-      while len(_float_scales) > 64:
-        del _float_scales[next(iter(_float_scales))]
-    return factor
+    # floats: 0-1, or already 0-255
+    def from_sample(sample):
+      sample = sample.astype(np.float32, copy=False)
+      top = float(np.nanmax(sample)) if sample.size and not np.isnan(sample).all() else 0.0
+      return 255.0 if top <= 1.0 else 1.0
+    return _once_per_file(image, from_sample)
   return None
 
 
-_float_scales = {}
+# the bit depths of sensors and of image formats
+USUAL_BITS = (8, 10, 12, 14, 16, 20, 24, 32, 64)
+
+def _bits_holding(values):
+  top = int(values.max()) if values.size else 0
+  return next((bits for bits in USUAL_BITS if top < 2 ** bits), 64)
+
+
+_scales_of_files = {}
+
+def _once_per_file(image, from_sample):
+  """from_sample(every 16th value of every 16th row), remembered for images read from a file (memory maps)"""
+  key = _file_of(image)
+  if key is not None and key in _scales_of_files:
+    return _scales_of_files[key]
+  factor = from_sample(np.asarray(image[::16, ::16]))
+  if key is not None:
+    _scales_of_files[key] = factor
+    while len(_scales_of_files) > 64:
+      del _scales_of_files[next(iter(_scales_of_files))]
+  return factor
 
 
 def _file_of(image):
@@ -184,12 +203,12 @@ def mean_level(image):
   return level.astype(np.float32, copy=False)
 
 
-def levels_tile(image, scale, tx, ty, tone, level=None):
+def levels_tile(image, scale, tx, ty, tone, level=None, bits=None):
   """
   The tile (tx, ty) at `scale` of the image with `tone` (apply_tone's arguments) applied: uint8, h x w x 3.
-  level: mean_level(image), for scales from CACHED_SCALE; else (or None) from the image.
+  level: mean_level(image), for scales from CACHED_SCALE; else (or None) from the image. bits: see display_scale.
   """
-  factor = display_scale(image)
+  factor = display_scale(image, bits)
   if factor is None:
     raise ValueError(f"Values of type {image.dtype} can't be shown")
   check_channels(image)
@@ -239,13 +258,13 @@ def differences(a, b, scale_a, scale_b):
   return d
 
 
-def check_pair(a, b):
-  """The display scales of two images to compare, or raises"""
+def check_pair(a, b, bits=(None, None)):
+  """The display scales of two images to compare, or raises. bits: of each, see display_scale"""
   if a.shape[:2] != b.shape[:2]:
     (h1, w1), (h2, w2) = a.shape[:2], b.shape[:2]
     raise ValueError(f"The images have different sizes: {w1}x{h1} and {w2}x{h2}")
   check_channels(a, b)
-  scales = display_scale(a), display_scale(b)
+  scales = display_scale(a, bits[0]), display_scale(b, bits[1])
   if None in scales:
     raise ValueError(f"Values of type {a.dtype if scales[0] is None else b.dtype} can't be compared")
   return scales
@@ -278,9 +297,12 @@ def _largest_differences(a, b, region, scale, scales):
   return np.concatenate([reduce(start, stop) for start, stop in _bands(y1 - y0, width, scale)])
 
 
-def diff_level(a, b):
-  """The largest differences of two images in each cell of CACHED_SCALE x CACHED_SCALE pixels, coded: uint8 h x w x 3"""
-  scales = check_pair(a, b)
+def diff_level(a, b, scales=None):
+  """
+  The largest differences of two images in each cell of CACHED_SCALE x CACHED_SCALE pixels, coded: uint8 h x w x 3.
+  scales: check_pair(a, b), if known.
+  """
+  scales = scales or check_pair(a, b)
   height, width = a.shape[:2]
   return encode_differences(_largest_differences(a, b, (0, 0, width, height), CACHED_SCALE, scales))
 

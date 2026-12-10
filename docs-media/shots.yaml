@@ -46,6 +46,7 @@ features:
   file-browser: Keyboard-driven file browser
   batch-editor: Monaco batch editor with problems and test listing
   tuning-analysis: Tuning analysis, efficient frontier, convergence
+  by-parameters: A tuning batch's runs with a slider per parameter, each card swapping its run in place at the same zoom
   milestones: Milestones, personal and shared, with groups, favorites and links
   blind-test: Blind tests, the images called A and B in a random order until revealed
   image-modes: Images compared side by side, with a wipe, one at a time in place (Single) or as their difference
@@ -197,7 +198,7 @@ shots:
   - id: commits/branch-evolution
     kind: still
     project: serving-latency
-    shows: 'The Trends card above main''s commit list, opened (a preference set in the API''s answer only): the gateway''s metrics have no groups, so it shows the chart, the median p99 of each commit''s CI batch, and of the nightly batches, over six weeks; the int8 commit''s point hovered, with its commit (New) and the one before (Reference) below.'
+    shows: 'The Trends card above main''s commit list, opened (a preference set in the API''s answer only): the gateway''s metrics have no groups, so it shows the chart, the median p99 of each commit''s CI batch, and of the nightly batches, over six weeks; the int8 commit''s point hovered, with its commit and the one before ("compared with") below.'
     pages: [user-guide/finding-results, user-guide/trends]
     phase: 2
     status: captured
@@ -262,7 +263,7 @@ shots:
   - id: commit/summary
     kind: still
     project: detection-eval
-    shows: 'Summary of the first int8 model (int8 runs) against the fp32 release kd-1.2, with Model size added to the metrics: model size -72% in green; AP small -21% and recall of small objects -4% in red while the median mAP barely moves (-5%); pass-rate bars, box plots.'
+    shows: 'Summary of the first int8 model (int8 runs) against the fp32 release kd-1.2, with Model size added to the metrics: model size -72% in green; AP small -21% and recall of small objects -4% in red while the median mAP barely moves (-5%); a row per metric, how many runs miss its target, box plots.'
     pages: [computing-quantitative-metrics, user-guide/metrics]
     needs: int8-minmax vs kd-1-2
     phase: 2
@@ -277,7 +278,7 @@ shots:
   - id: commit/metrics-diff
     kind: still
     project: detection-eval
-    shows: 'The int8 runs against the fp32 release, per slice, with Model size added: model size -72% green everywhere, mAP -35% and AP small -34% orange on indoor, AP small -7% on small-objects and -15% outdoor; warehouse gets better.'
+    shows: 'The int8 runs against the fp32 release, per slice, with Model size added: model size -72% green everywhere, mAP -35% and AP small -34% red on indoor, AP small -5% on small-objects and -15% outdoor; warehouse gets better.'
     pages: [get-started/tutorial, user-guide/metrics, use-cases/detection-eval, use-cases/overview]
     needs: int8-minmax
     phase: 2
@@ -325,7 +326,7 @@ shots:
   - id: commit/reference-rows
     kind: still
     project: image-quality
-    shows: 'The commit page''s header for merge-bilateral with two references (from the URL: reference and compare): a row for the new results, then the isp-4.1 milestone, compared with (radio button checked), with its star and notes, then main''s head at T0 (chroma-low-light), "Latest on main" with its message, author and runs; each row with its short commit id, batch and filter.'
+    shows: 'The commit page''s header for merge-bilateral with two references (from the URL: reference and compare): a row for the new results, then the isp-4.1 milestone, the anchor (highlighted, its ⚓ filled), with its star and notes, then main''s head at T0 (chroma-low-light), shown too (its box checked), "Latest on main" with its message, author and runs; each row with its short commit id, batch and filter.'
     pages: [user-guide/comparing-results]
     features: [reference-rows]
     needs: merge-bilateral vs isp-4-1 and chroma-low-light
@@ -384,7 +385,7 @@ shots:
   - id: commit/config-tag-diff
     kind: still
     project: detection-eval
-    shows: 'The same page, the Config tag of the int8 run at 416 px hovered: its popover alone, "Settings compared to the reference run: 2 changed, 1 added, 1 removed", the diff (− fp32 in red, + int8 in green, ~ size-320 → 416 and ~ model "kd-1.2-fp32-320" → "kd-1.3-int8-416" in orange), the legend, Copy the changes and Copy the reference''s qa options.'
+    shows: 'The same page, the Config tag of the int8 run at 416 px clicked: its popover alone, "Settings compared to the reference run: 2 changed, 1 added, 1 removed", the diff (− fp32 in red, + int8 in green, ~ size-320 → 416 and ~ model "kd-1.2-fp32-320" → "kd-1.3-int8-416" in orange), the legend, Copy the changes and Copy the reference''s qa options.'
     pages: [user-guide/comparing-results]
     features: [config-diff]
     needs: kd-1-3 (release batch) vs kd-1-2
@@ -405,7 +406,7 @@ shots:
     project: image-quality
     shows: The View options open, with the visualization switches (hidden ones included), how images are compared, and Sort runs.
     pages: [user-guide/commit-page, user-guide/overview, visualizations]
-    anchors: [visualizations, image-diff, sorting]
+    anchors: [visualizations, sorting]
     phase: 1
     status: published
   - id: commit/image-sbs
@@ -1037,7 +1038,7 @@ shots:
   - id: tuning/auto-form
     kind: still
     project: detection-eval
-    shows: 'Run tests / tuning with Search automatically chosen, its guided form filled from qa/tune-int8.yaml: four parameters with their ranges or values, AP small and mAP to improve and the model size to keep small, 20 evaluations, and the summary "Ready to start" with the runs it counts.'
+    shows: 'Run tests / tuning with Search automatically chosen, its guided form filled from qa/tune-int8.yaml: four parameters with their ranges or values, AP small and mAP to improve and the model size to keep small, 20 evaluations, each part ticked green, and the runs it starts counted next to Start.'
     pages: [auto-optimization, user-guide/automated-tuning, user-guide/running-from-the-webapp, tutorials/tuning]
     phase: 2
     status: captured
@@ -1069,6 +1070,26 @@ shots:
     needs: cache-sharded (tune-batching)
     phase: 2
     status: captured
+  # Which knob makes the halos: bilateral-denoise raised the denoise strength and the detail boost at once; its
+  # tune-denoise grid sweeps both in low light (examples/image-quality/story.yaml)
+  - id: tuning/by-parameters
+    kind: clip
+    project: image-quality
+    shows: "The tune-denoise sweep By parameters: the facade's card zoomed on the window frame, as its difference with the pinned run of detail_boost 1.0. Sliding detail_boost from 1.25 to 1.5 lights up the frame's edges (the halos); then denoise_strength 2.0 speckles the whole image (the noise)."
+    pages: [user-guide/running-from-the-webapp, use-cases/image-quality]
+    features: [by-parameters, image-diff]
+    needs: bilateral-denoise (tune-denoise)
+    phase: 3
+    status: planned
+  - id: tuning/parallel-coordinates
+    kind: still
+    project: image-quality
+    shows: "Tuning analysis of tune-denoise compared by edge overshoot, its Every parameter set at a glance (about 16:10): 12 lines colored by overshoot across PSNR, MTF50, Overshoot (moved next to the parameters; SSIM and the runtimes hidden), denoise_strength and detail_boost. The most overshoot at denoise_strength 1.0 and detail_boost 1.5, the least (Best) at 2.0 and 1.0."
+    pages: [user-guide/running-from-the-webapp, use-cases/image-quality, landing]
+    features: [tuning-analysis]
+    needs: bilateral-denoise (tune-denoise)
+    phase: 3
+    status: planned
 
   # Files and global
   - id: files/browser
@@ -1310,11 +1331,78 @@ shots:
     phase: 3
     status: published
 
+  # The Runs page: the detector's trainings, logged with qaboard.start_run(). The snapshot has none:
+  # docs-media/demo/training_runs.py creates them before the shots, with simulated curves (see its docstring)
+  - id: runs/experiments
+    kind: still
+    project: detection-eval
+    shows: 'The detector''s Runs page at the level "detector", as Arjun: the experiments as a tree (detector unfolded: small-objects/mosaic, backbone, warmup, lr-sweep with one failed run; quant/qat-int8), the validation and training curves of its 16 runs one color per run, and the top of the table.'
+    pages: [user-guide/runs, use-cases/detection-eval, log-from-code]
+    needs: the trainings of docs-media/demo/training_runs.py
+    anchors: [tree, plots]
+    phase: 3
+    status: planned
+    experimental: true
+  - id: runs/mean-and-range
+    kind: still
+    project: detection-eval
+    shows: 'detector/lr-sweep grouped by lr, as Mean and range: a line per learning rate with a band over its 3 seeds; 0.001 ends highest, 0.003 rises faster then lower, its loss spikes where one seed diverged. The table below in 3 groups, the diverged run failed.'
+    pages: [user-guide/runs, use-cases/detection-eval, deep-learning, landing]
+    needs: the trainings of docs-media/demo/training_runs.py
+    phase: 3
+    status: planned
+    experimental: true
+  - id: runs/hover-curves
+    kind: still
+    project: detection-eval
+    shows: 'A 16:10 crop of detector/lr-sweep sorted by mAP: the val/mAP and val/mAP_small plots, the best run hovered in the table below, its curves bold and the others faded.'
+    pages: [user-guide/runs, landing]
+    needs: the trainings of docs-media/demo/training_runs.py
+    phase: 3
+    status: planned
+    experimental: true
+  - id: runs/compare
+    kind: still
+    project: detection-eval
+    shows: 'The efficientnet-lite0 run of detector/backbone open in the panel, compared with the mobilenet-v3 run: its experiment, commit, who ran it, its checkpoints, its metrics with their change, and its curves with the other run''s dashed.'
+    pages: [user-guide/runs, use-cases/detection-eval]
+    needs: the trainings of docs-media/demo/training_runs.py
+    phase: 3
+    status: planned
+    experimental: true
+  - id: runs/checkpoints
+    kind: still
+    project: detection-eval
+    shows: 'The Files tab of that run: checkpoints/best.pt and last.pt first, with their size, Download, and buttons that copy their path and the Python code that loads them; then the other files.'
+    pages: [user-guide/runs, log-from-code]
+    needs: the trainings of docs-media/demo/training_runs.py
+    phase: 3
+    status: planned
+    experimental: true
+  - id: runs/logged-media
+    kind: still
+    project: detection-eval
+    shows: 'Logged media of the efficientnet-lite0 run of detector/backbone, compared with mobilenet-v3: the timeline of both runs'' validations over the loss, then val/samples at the last one, three photos with predictions and dashed labels, each above the other run''s.'
+    pages: [user-guide/other-viewers, log-from-code]
+    needs: the trainings of docs-media/demo/training_runs.py (their media)
+    phase: 3
+    status: planned
+    experimental: true
+  - id: runs/media-evolution
+    kind: still
+    project: detection-eval
+    shows: 'The filmstrip of outdoor/14.jpg in that run: its predictions at each validation from the first, above mobilenet-v3''s; few and misplaced boxes early, then on the dashed labels.'
+    pages: [user-guide/other-viewers, user-guide/runs, use-cases/detection-eval]
+    needs: the trainings of docs-media/demo/training_runs.py (their media)
+    phase: 3
+    status: planned
+    experimental: true
+
   # A project's Admin pages (Access has its own area)
   - id: admin/oidc-provider
     kind: still
     project: null
-    shows: The Add an OIDC provider dialog filled in for the demo world's Keycloak (Kitefin SSO, https://sso.kitefin.example/realms/kitefin), not saved. The client secret stored encrypted (or read from an environment variable) and how existing accounts are matched.
+    shows: The Add a sign-in provider dialog, OpenID Connect chosen, filled in for the demo world's Keycloak (Kitefin SSO, https://sso.kitefin.example/realms/kitefin), not saved. The client secret stored encrypted (or read from an environment variable) and how existing accounts are matched.
     pages: [backend-admin/sign-in]
     phase: 3
     status: planned

@@ -103,7 +103,9 @@ function checkOptions(id: string, options: ShotOptions) {
 
 /** Registers a still: one Playwright test named after the id, tagged @still (reducedMotion: 'reduce'). */
 export function shot(id: ShotId, options: ShotOptions): void {
-  checkOptions(id, options);
+  // The options are checked in the test (captureStill): one shot's bad alt text fails it alone, an error here would stop
+  // Playwright from loading any spec, and every other shot from being captured
+  checkId(id);
   if (registered.has(id)) throw new Error(`[shots] ${id} is registered twice`);
   registered.add(id);
   if (!isSelected(id)) return;
@@ -116,7 +118,7 @@ export function shot(id: ShotId, options: ShotOptions): void {
 
 /** Registers a clip: one Playwright test named after the id, tagged @clip (reducedMotion: 'no-preference'). */
 export function clip(id: ShotId, options: ClipOptions): void {
-  checkOptions(id, options);
+  checkId(id);   // the options: in the test (captureClip), like shot()'s
   if (registered.has(id)) throw new Error(`[shots] ${id} is registered twice`);
   registered.add(id);
   if (!isSelected(id)) return;
@@ -356,8 +358,8 @@ async function failureScreenshot(page: Page, id: ShotId, env: CaptureEnv) {
 
 /** Captures out/<id>/still.png and meta.json */
 export async function captureStill(browser: Browser, id: ShotId, options: ShotOptions, env: CaptureEnv) {
+  const dir = prepareDir(id, env);   // first: a shot that fails leaves no capture of an earlier run to publish
   checkOptions(id, options);
-  const dir = prepareDir(id, env);
   const { context, page, tracker } = await openPage(browser, 'still', id, options, env);
   try {
     const ui = new UiImpl(page, env.demo, tracker, 'still', undefined, () => applyMasks(page, options));
@@ -392,8 +394,8 @@ export async function captureStill(browser: Browser, id: ShotId, options: ShotOp
 
 /** Records out/<id>/frames/, frames.ffconcat, captions.vtt and meta.json */
 export async function captureClip(browser: Browser, id: ShotId, options: ClipOptions, env: CaptureEnv) {
-  checkOptions(id, options);
   const dir = prepareDir(id, env);
+  checkOptions(id, options);
   const { context, page, tracker } = await openPage(browser, 'clip', id, options, env);
   try {
     if (options.actions) {

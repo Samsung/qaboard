@@ -498,7 +498,7 @@ describe('TuningForm', () => {
     unmount();
     // sites without a support page (QABOARD_SUPPORT_URL=""): no feedback link
     renderWithProviders(<TuningForm project="proj" config={config} metrics={metrics} commit={commit} available_tests_files={{}}/>, { siteConfig: { support_url: '' } });
-    expect(screen.getByTestId('optimize-summary')).toBeInTheDocument();
+    expect(screen.getByTestId('optimize-after')).toBeInTheDocument();
     expect(screen.queryByText('feedback')).not.toBeInTheDocument();
   });
 
@@ -519,7 +519,7 @@ describe('TuningForm', () => {
     expect(form.parameter_search_auto).toContain('loss: min');
     expect(form.parameter_search_auto).toContain('mode: a');
     expect(screen.getByRole('radio', { name: /Search automatically/ })).toHaveAttribute('aria-checked', 'true');
-    expect(screen.getByTestId('optimize-summary')).toBeInTheDocument();
+    expect(screen.getByTestId('optimize-setup')).toBeInTheDocument();
     // back to the values they listed
     await act(async () => fireEvent.click(screen.getByTestId('tuning-mode-manual')));
     expect(usePrefsStore.getState().tuning.proj.search_type).toBe('grid');
@@ -551,15 +551,19 @@ describe('TuningForm', () => {
       <TuningForm project="proj" config={config} metrics={metrics} commit={commit} available_tests_files={{}}/>,
       { user: { is_logged: true, user_name: 'alice' }, siteConfig: {} },
     );
-    // the template improves the default metric, and needs parameters
-    expect(screen.getByText('Add the parameters to tune')).toBeInTheDocument();
+    // the template improves the default metric, and needs parameters: each step's letter turns into a tick once done
+    const step = letter => screen.getByTestId(`optimize-step-${letter}`);
+    expect(step('a')).toHaveAttribute('data-done', 'false');
+    expect(step('b')).toHaveAttribute('data-done', 'true');
+    expect(step('c')).toHaveAttribute('data-done', 'true');
     expect(screen.getByTestId('tuning-start')).toBeDisabled();
     fireEvent.click(screen.getByTestId('add-parameter'));
     fireEvent.change(screen.getByLabelText('Parameter name'), { target: { value: 'threshold' } });
     fireEvent.change(screen.getByLabelText('To'), { target: { value: '0.5' } });
-    expect(await screen.findByText('Ready to start')).toBeInTheDocument();
-    // two tests per evaluation
-    expect(await screen.findByText(/up to 60 runs/)).toBeInTheDocument();
+    expect(step('a')).toHaveAttribute('data-done', 'true');
+    // two tests per evaluation, counted in the budget and in the bar, like a grid's runs
+    await waitFor(() => expect(screen.getByTestId('optimize-runs')).toHaveTextContent('That is 60 runs: 30 evaluations × 2 tests.'));
+    expect(screen.getByTestId('tuning-total')).toHaveTextContent('Up to 60 runs = 30 evaluations × 2 tests');
     const start = screen.getByTestId('tuning-start');
     expect(start).toHaveTextContent('Start automated tuning');
     expect(start).toBeEnabled();
@@ -604,7 +608,44 @@ describe('TuningForm', () => {
     expect(screen.getByTestId('tuning-start')).toBeDisabled();
     fireEvent.click(screen.getByText('Use 30'));
     expect(usePrefsStore.getState().tuning.proj.parameter_search_auto).toContain('evaluations: 30');
-    expect(screen.getByText('10 more evaluations')).toBeInTheDocument();
+    expect(screen.getByTestId('optimize-continuing')).toHaveTextContent('It runs 10 more evaluations');
+  });
+
+  it("offers the parameters the commit's runs were tuned with, with the range they tried", () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => json({ tests: [] }));
+    const tuned = { ...commit, batches: { sweep: { label: 'sweep', outputs: {
+      1: { extra_parameters: { strength: 0.2, mode: 'fast' } },
+      2: { extra_parameters: { strength: 0.8, mode: 'slow' } },
+    } } } };
+    usePrefsStore.getState().updateTuning('proj', { search_type: 'optimize' });
+    renderWithProviders(<TuningForm project="proj" config={config} metrics={metrics} commit={tuned} available_tests_files={{}}/>, { siteConfig: {} });
+    const suggestions = screen.getByTestId('optimize-suggestions');
+    fireEvent.click(within(suggestions).getByRole('button', { name: 'strength' }));
+    const yaml = usePrefsStore.getState().tuning.proj.parameter_search_auto;
+    expect(yaml).toContain('name: strength');
+    expect(yaml).toContain('low: 0.2');
+    expect(yaml).toContain('high: 0.8');
+    // once added, it's no longer offered
+    expect(within(screen.getByTestId('optimize-suggestions')).queryByRole('button', { name: 'strength' })).toBeNull();
+    expect(screen.getByTestId('optimize-step-a')).toHaveAttribute('data-done', 'true');
+  });
+
+  it('asks for the weights of the metrics only when there are several', () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => json({ tests: [] }));
+    usePrefsStore.getState().updateTuning('proj', { search_type: 'optimize', parameter_search_auto: 'evaluations: 20\nobjective:\n  loss: min\nsearch_space:\n  - Real: {name: x, low: 0, high: 1}\n' });
+    renderWithProviders(<TuningForm project="proj" config={config} metrics={metrics} commit={commit} available_tests_files={{}}/>, { siteConfig: {} });
+    expect(screen.queryByLabelText('Weight of loss')).toBeNull();
+    act(() => usePrefsStore.getState().updateTuning('proj', { parameter_search_auto: 'evaluations: 20\nobjective:\n  loss: min\n  runtime: min\nsearch_space:\n  - Real: {name: x, low: 0, high: 1}\n' }));
+    expect(screen.getByLabelText('Weight of loss')).toBeInTheDocument();
+    expect(screen.getByLabelText('Weight of runtime')).toBeInTheDocument();
+  });
+
+  it("doesn't start an automated tuning without tests", () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => json({ errors: [], warnings: [] }));
+    usePrefsStore.getState().updateTuning('proj', { experiment_name: 'tune', search_type: 'optimize', parameter_search_auto: 'evaluations: 20\nobjective:\n  loss: min\nsearch_space:\n  - Real: {name: x, low: 0, high: 1}\n' });
+    renderWithProviders(<TuningForm project="proj" config={config} metrics={metrics} commit={commit} available_tests_files={{}}/>, { user: { is_logged: true, user_name: 'alice' }, siteConfig: {} });
+    expect(screen.getByTestId('tuning-start')).toBeDisabled();
+    expect(screen.getByTestId('tuning-bar')).toHaveTextContent('Choose the tests to run, in step 1');
   });
 });
 

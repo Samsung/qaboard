@@ -2,12 +2,15 @@
 # Screenshots, clips and terminal recordings for the docs: docs-media/README.md#when-it-runs-githubworkflowsdocs-mediayml
 # The demo stack is built from this checkout and restored from its snapshot (or seeded), the shots are captured,
 # then publish.py uploads what changed to the qaboard-media bucket and updates website/media.json:
-# - workflow_dispatch: the main way. Opens a pull request with website/media.json.
+# - workflow_dispatch: the main way. Opens a pull request with website/media.json, or commits it to the branch
+#   (commit_to_branch: to capture again what failed in an earlier run, on its branch).
 # - pull requests labeled docs-media (branches of this repository only): the affected shots, committed to the branch,
 #   with a before/after gallery as a comment.
 # - tags v*: every shot, strict (no retry), then a pull request.
 # - monthly, with the release notes: every shot, a pull request only if something changed beyond the tolerance, gc.
 # Never on push. Fork pull requests never run it: they would need the R2 secrets.
+# When some captures fail (not in strict runs), the others are published, the job fails, and its summary lists the
+# failed shots with the command that captures them again (docs-media/README.md#when-some-captures-fail).
 # It also builds the quickstarts' demo-data image from the snapshot, and tests it with the Docker Compose quickstart:
 # published to ghcr.io/<owner>/qaboard from master (demo-data) and release tags (demo-data-<version>), never from
 # pull requests or other branches. The quickstarts' tapes (quickstart/*) use it: they're recorded last, once the demo
@@ -34,6 +37,10 @@ on:
         description: Upload, and open a pull request with website/media.json
         type: boolean
         default: true
+      commit_to_branch:
+        description: Commit website/media.json to this branch instead of opening a pull request (not the default branch)
+        type: boolean
+        default: false
   pull_request:
     types: [labeled, synchronize]
   push:
@@ -63,7 +70,8 @@ jobs:
         contains(github.event.pull_request.labels.*.name, 'docs-media') &&
         (github.event.action != 'labeled' || github.event.label.name == 'docs-media'))
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    # a reseed (~95 min) then every shot in both themes (~65 min), the tapes and the publish: over 3 hours
+    timeout-minutes: 300
     env:
       R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
       R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -92,20 +100,34 @@ jobs:
           INPUT_ONLY: ${{ inputs.only }}
           INPUT_RESEED: ${{ inputs.reseed }}
           INPUT_PUBLISH: ${{ inputs.publish }}
+          INPUT_COMMIT: ${{ inputs.commit_to_branch }}
           BASE_REF: ${{ github.base_ref }}
+          PR_BRANCH: ${{ github.event.pull_request.head.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          only='*'; reseed=false; publish=true; strict=false; gc=false
+          only='*'; reseed=false; publish=true; strict=false; gc=false; commit=false; branch=
           case "$EVENT" in
-            workflow_dispatch) only="${INPUT_ONLY:-*}"; reseed="$INPUT_RESEED"; publish="$INPUT_PUBLISH" ;;
+            workflow_dispatch)
+              only="${INPUT_ONLY:-*}"; reseed="$INPUT_RESEED"; publish="$INPUT_PUBLISH"
+              if [ "$INPUT_COMMIT" = true ]; then
+                # before the hour of captures: where they'd land
+                if [ "$GITHUB_REF_TYPE" != branch ] || [ "$GITHUB_REF_NAME" = "$DEFAULT_BRANCH" ] || [ "$publish" != true ]; then
+                  echo "::error::commit_to_branch commits to the dispatched branch: not a tag, not $DEFAULT_BRANCH, and with publish"
+                  exit 1
+                fi
+                commit=true; branch="$GITHUB_REF_NAME"
+              fi ;;
             pull_request)
               git fetch --no-tags origin "$BASE_REF"
               only=$(uv run docs-media/affected.py "origin/$BASE_REF")
-              if git diff --name-only "origin/$BASE_REF...HEAD" | grep -q '^examples/'; then reseed=true; fi ;;
+              if git diff --name-only "origin/$BASE_REF...HEAD" | grep -q '^examples/'; then reseed=true; fi
+              commit=true; branch="$PR_BRANCH" ;;
             push) strict=true ;;
             schedule) gc=true ;;
           esac
           {
             echo "only=$only"; echo "reseed=$reseed"; echo "publish=$publish"; echo "strict=$strict"; echo "gc=$gc"
+            echo "commit=$commit"; echo "branch=$branch"
           } | tee -a "$GITHUB_OUTPUT"
           if [ -z "$only" ]; then echo "::notice::No shot is affected by this change"; fi
 
@@ -214,7 +236,7 @@ jobs:
           npx playwright test "${projects[@]}" --pass-with-no-tests --retries "$retries"
 
       # Also when some captures failed (not in strict runs): publishing the others keeps what failed as it was, and the
-      # job still fails
+      # job still fails. record.py records every tape, then fails if one did
       - name: Record the tapes
         id: tapes
         if: ${{ !cancelled() && steps.scope.outputs.only != '' && steps.restore.outcome == 'success' && (steps.capture.outcome == 'success' || steps.scope.outputs.strict != 'true') }}
@@ -247,7 +269,9 @@ jobs:
       # docs: the demo stack stops first (its containers and logs stay). The kind cluster needs about 8 GB of disk.
       - name: Record the quickstarts' tapes
         id: quickstart-tapes
-        if: ${{ !cancelled() && steps.tapes.outcome == 'success' && steps.quickstart.outcome == 'success' }}
+        if: >-
+          !cancelled() && steps.quickstart.outcome == 'success' &&
+          (steps.tapes.outcome == 'success' || (steps.tapes.outcome == 'failure' && steps.scope.outputs.strict != 'true'))
         env:
           ONLY: ${{ steps.scope.outputs.only }}
         run: |
@@ -263,19 +287,48 @@ jobs:
             exit 1
           }
 
-      # Whether the quickstarts' tapes were recorded or not (that step fails the job)
+      # What was captured, whatever failed (those steps fail the job; publish.py --keep-going fails too when some shots
+      # don't pass its checks, once it published the others). Strict runs publish only if every capture and tape passed.
+      # The shots that failed have no out/<id>/meta.json (written last): they keep their published version.
       - name: Publish
         id: publish
-        if: ${{ !cancelled() && steps.tapes.outcome == 'success' }}
+        if: >-
+          !cancelled() && steps.restore.outcome == 'success' &&
+          (steps.scope.outputs.strict != 'true' || (steps.capture.outcome == 'success' && steps.tapes.outcome == 'success'))
         env:
           ONLY: ${{ steps.scope.outputs.only }}
           PUBLISH: ${{ steps.scope.outputs.publish }}
+          STRICT: ${{ steps.scope.outputs.strict }}
         run: |
-          if [ "$PUBLISH" = true ]; then
-            uv run docs-media/publish.py --only "$ONLY"
+          args=(--only "$ONLY")
+          if [ "$PUBLISH" != true ]; then args+=(--dry-run); fi
+          if [ "$STRICT" != true ]; then args+=(--keep-going); fi
+          uv run docs-media/publish.py "${args[@]}"
+
+      # The shots this run didn't publish (out/failed.txt) and the command that captures only them, on the branch the
+      # others landed on: in the job summary, the pull request's gallery comment and the body of the one opened below
+      - name: What failed
+        if: ${{ !cancelled() && steps.scope.outputs.only != '' }}
+        env:
+          ONLY: ${{ steps.scope.outputs.only }}
+          PUBLISH: ${{ steps.scope.outputs.publish }}
+          COMMIT: ${{ steps.scope.outputs.commit }}
+          BRANCH: ${{ steps.scope.outputs.branch }}
+          THEMES: ${{ inputs.themes || 'both' }}
+          CAPTURE: ${{ steps.capture.outcome }}
+        run: |
+          if [ "$COMMIT" = true ]; then
+            retry="--ref $BRANCH -f commit_to_branch=true"
+          elif [ "$PUBLISH" = true ] && ! git diff --quiet -- website/media.json README.md; then
+            # the pull request opened below: the retry commits to it
+            retry="--ref docs-media/refresh-$GITHUB_RUN_ID -f commit_to_branch=true"
           else
-            uv run docs-media/publish.py --only "$ONLY" --dry-run
+            retry="--ref $GITHUB_REF_NAME"
+            if [ "$PUBLISH" != true ]; then retry+=" -f publish=false"; fi
           fi
+          if [ "$THEMES" != both ]; then retry+=" -f themes=$THEMES"; fi
+          uv run docs-media/publish.py failures --only "$ONLY" --capture-outcome "$CAPTURE" \
+            --retry "gh workflow run docs-media.yml $retry" --summary "$GITHUB_STEP_SUMMARY"
 
       - name: Gallery
         if: always() && steps.scope.outputs.only != ''
@@ -286,33 +339,49 @@ jobs:
             docs-media/out/gallery/
             docs-media/out/gallery.md
             docs-media/out/publish-report.json
+            docs-media/out/failed.txt
+            docs-media/out/playwright.json
             docs-media/out/test-results/
           if-no-files-found: ignore
           retention-days: 14
 
-      - name: Commit website/media.json to the pull request
-        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.publish.outcome == 'success' }}
+      # Pull requests, and dispatches with commit_to_branch: also what publish.py published when other shots failed
+      - name: Commit website/media.json to the branch
+        if: >-
+          !cancelled() && steps.scope.outputs.commit == 'true' &&
+          (steps.publish.outcome == 'success' || steps.publish.outcome == 'failure')
         env:
-          BRANCH: ${{ github.event.pull_request.head.ref }}
+          BRANCH: ${{ steps.scope.outputs.branch }}
           PR: ${{ github.event.pull_request.number }}
         run: |
           if ! git diff --quiet -- website/media.json README.md; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git commit -m "Docs media: update the screenshots" -m "From $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" -- website/media.json README.md
+            # the branch may have moved during the captures (a dispatch isn't cancelled by a push)
+            git fetch --no-tags origin "$BRANCH"
+            git rebase FETCH_HEAD
             git push origin "HEAD:$BRANCH"
           fi
-          # one gallery comment per pull request, updated by each run
-          # (none when no shot was captured, e.g. the affected shots have no spec yet)
+          # one gallery comment per pull request, updated by each of its runs; a dispatch comments the branch's pull
+          # request, if any, with a comment of its own (none when no shot was captured or failed, e.g. the affected shots
+          # have no spec yet)
           if [ ! -f docs-media/out/gallery.md ]; then
             echo "::notice::No shot was captured: no gallery to comment"
             exit 0
           fi
-          gh pr comment "$PR" --edit-last --body-file docs-media/out/gallery.md 2>/dev/null \
-            || gh pr comment "$PR" --body-file docs-media/out/gallery.md
+          if [ -n "$PR" ]; then
+            gh pr comment "$PR" --edit-last --body-file docs-media/out/gallery.md 2>/dev/null \
+              || gh pr comment "$PR" --body-file docs-media/out/gallery.md
+          elif pr=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty') && [ -n "$pr" ]; then
+            { echo "From [this run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)."; echo; cat docs-media/out/gallery.md; } > /tmp/body.md
+            gh pr comment "$pr" --body-file /tmp/body.md
+          fi
 
       - name: Open a pull request with website/media.json
-        if: ${{ !cancelled() && github.event_name != 'pull_request' && steps.publish.outcome == 'success' && steps.scope.outputs.publish == 'true' }}
+        if: >-
+          !cancelled() && steps.scope.outputs.commit != 'true' && steps.scope.outputs.publish == 'true' &&
+          (steps.publish.outcome == 'success' || steps.publish.outcome == 'failure')
         env:
           # a dispatch on a branch targets that branch; tags and the monthly refresh target the default branch
           BASE: ${{ github.ref_type == 'branch' && github.ref_name || github.event.repository.default_branch }}

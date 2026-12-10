@@ -324,6 +324,10 @@ run-centric page, screenshots for the docs, gaps against experiment trackers): `
 - In notebooks, `capture_output` wraps `sys.stdout` and `sys.stderr` until `finish()`: what every cell prints meanwhile
   goes to the run's log.txt too. The wrapper passes ipykernel's `set_parent()` on (`TeeStream.DELEGATED`), not other
   attributes of the stream it wraps. [S, behaviour]
+- Two ideas of "in the CI": `config.is_ci` reads `CI` and `GIT_COMMIT`, `run_context()` also a CI provider's variable
+  (`GITHUB_ACTIONS`, `GITLAB_CI`...). Without `CI` but with `GITHUB_ACTIONS`, a run goes to the person's own batch
+  (`@user| ...`, "outside the CI") yet is sent with origin `ci`, which the Runs page hides by default. Seen with
+  `docs-media/demo/training_runs.py`, which now unsets both. [S, behaviour]
 
 ## Inputs and collections (`backend/input_catalog.py`, `qa inputs add`, November 2026)
 Design: `docs/design/inputs-and-collections.md`.
@@ -957,6 +961,9 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
   (in 4 threads); then 3-30 ms a tile (a levels PNG: ~10-30 ms). Many users dragging sliders on many images would
   want their own service. Every tile is an API request: with `limits.requests_per_minute` set low, a few views reach it (they're
   not in `UNCOUNTED_PATHS`). The levels' tone ignores alpha, and float images whose max ≤ 1 are taken as 0-1.
+  Integers of more than 16 bits (raws read by cde in 64 bits) are scaled by the bit depth their reader's metadata
+  gives, else by the fewest usual bits that hold the largest values sampled: a dark raw without one looks brighter
+  than the site's image server may show it.
   Also: 8-bit images get them too (no 8-bit steps to fix, but their difference shows changes the display rounds the
   same; decoding a 200-megapixel JPEG fills ~600 MB of the image cache); zoomed in past 1/16 on a big image, every tile
   of the difference reads the files' rows (a level reduced by 4, cached, would answer most zooms); the tiles are kept in

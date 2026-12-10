@@ -157,6 +157,12 @@ web app can do with them.
 Stopping and starting runs from the web app needs settings on the server: your QA-Board admins follow
 [Run batches from the web app](/docs/backend-admin/runners).
 
+**When the server can't reach your compute**, like a QA-Board server in the cloud and a cluster behind your
+firewall, run an agent next to your scheduler: `qa agent run`, on a machine that can submit its jobs. It asks
+QA-Board for the batches people start, from the web app or with `qa batch --commit`, checks out the commit, and runs
+`qa batch` there with the runner of the commit's *qaboard.yaml*. See
+[When the server can't reach your compute](/docs/tuning-from-the-webapp#agents).
+
 <details>
 <summary>Logs of each runner</summary>
 

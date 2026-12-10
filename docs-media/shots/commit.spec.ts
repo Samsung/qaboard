@@ -576,11 +576,12 @@ shot('commit/reference-rows', {
     reference: 'isp-4-1', view: 'table-kpi', query: { compare: d.sha(IQ, 'chroma-low-light') },
   }),
   alt: 'The bilateral denoiser\'s merge with two references: the header has a row for the new results, then the isp-4.1 '
-    + 'milestone, compared with (its radio button checked), with its notes, and the latest commit of main, with its '
-    + 'message, author and runs.',
-  caption: 'Each reference has its row, which says why it\'s there. Click its radio button, or press r, to compare with it.',
+    + 'milestone, the anchor (highlighted, its ⚓ filled), with its notes, and the latest commit of main, shown too, '
+    + 'with its message, author and runs.',
+  caption: 'Each reference has its row, which says why it\'s there. The anchor is highlighted: click another row\'s ⚓, or press r.',
   actions: async ui => {
-    await comparisonHeader(ui.page).getByRole('radio').first().waitFor();
+    // the first reference, isp-4.1, is the anchor until people choose (ComparisonHeader.jsx: AnchorButton)
+    await comparisonHeader(ui.page).getByRole('button', { name: / is the anchor$/ }).waitFor();
     await mouseOff(ui);
     await ui.settle();
   },
@@ -1128,7 +1129,8 @@ const metricsView = (page: Page) => viewCard(page, 'Metrics');
 const metricsViewSwitch = (page: Page, view: 'Summary' | 'Table' | 'Diff') =>
   page.getByRole('radiogroup', { name: 'Metrics view' }).getByRole('radio', { name: view, exact: true });
 
-// The metrics a view shows: a tag input above it. Replaces one metric with another
+// The metrics a view shows: a tag input above it, its tags named by the metrics' short_label (metrics.yaml). Replaces
+// one metric with another
 async function swapMetric(ui: Ui, scope: Locator, remove: string, add: string) {
   const input = scope.locator('.bp6-tag-input').first();
   await ui.click(input.locator('.bp6-tag', { hasText: remove }).locator('.bp6-tag-remove'));
@@ -1147,12 +1149,12 @@ async function swapMetric(ui: Ui, scope: Locator, remove: string, add: string) {
 shot('commit/summary', {
   project: DE,
   url: d => int8(d, { view: 'summary', filter: 'int8' }),
-  alt: 'The Summary of the int8 runs against the fp32 release: median mAP -5%, AP small -21% and recall of small '
-    + 'objects -4% in red, model size 3.86 MB against 13.8 MB (-72%) in green; pass-rate bars under the metrics with a '
-    + 'target, box plots on the right.',
+  alt: 'The Summary of the int8 runs against the fp32 release, a row per metric: median mAP -5%, AP small -21% and '
+    + 'recall of small objects -4% in red, model size 3.86 MB against 13.8 MB (-72%) in green; how many runs miss each '
+    + 'target, box plots of the runs on the right.',
   caption: 'The Summary compares the medians over the runs: the int8 model is much smaller, and finds fewer small objects.',
   actions: async ui => {
-    await swapMetric(ui, metricsView(ui.page), 'Latency per image', 'Model size');
+    await swapMetric(ui, metricsView(ui.page), 'Latency', 'Model size');
     await ui.plots();
     await ui.cursor.moveTo({ x: 1400, y: 880 });
   },
@@ -1179,11 +1181,11 @@ shot('commit/metrics-diff', {
   project: DE,
   url: d => int8(d, { view: 'table-compare', filter: 'int8' }),
   alt: 'The Metrics diff of the int8 runs against the fp32 release, slice by slice: indoor mAP -35% and AP small -34% in '
-    + 'orange, AP small -7% on small-objects and -15% outdoor, warehouse better, and the model size -72% in green on '
+    + 'red, AP small -5% on small-objects and -15% outdoor, warehouse better, and the model size -72% in green on '
     + 'every slice.',
   caption: 'The Metrics diff shows each test\'s change: the int8 model is smaller everywhere, and much worse indoors.',
   actions: async ui => {
-    await swapMetric(ui, metricsView(ui.page), 'Latency per image', 'Model size');
+    await swapMetric(ui, metricsView(ui.page), 'Latency', 'Model size');
     await ui.cursor.moveTo({ x: 1420, y: 880 });
   },
   target: page => metricsView(page),
@@ -1335,8 +1337,9 @@ shot('commit/detections', {
   // in full screen, each image is half as wide as the screen: at 2x, a little smaller than the photo (and its budget)
   viewport: { width: 840, height: 640 },
   actions: async ui => {
-    // In full screen, the images fill the screen, whatever the cards' width (qaboard.yaml: outputs.style.width)
-    await cards(ui.page).first().locator('[aria-label="Full screen"]').evaluate(e => (e as HTMLElement).click());
+    // In full screen, the images fill the screen, whatever the cards' width (qaboard.yaml: outputs.style.width). The
+    // cards have no full screen of their own: the image viewer's
+    await ui.click(cards(ui.page).first().getByRole('button', { name: 'Full screen (f)' }));
     await ui.page.waitForFunction(() => !!document.fullscreenElement);
     await ui.settle();
     await ui.tiles();
@@ -1838,14 +1841,14 @@ shot('commit/config-tag-diff', {
   project: DE,
   url: releaseVariants,
   viewport: CONFIG_VIEWPORT,
-  alt: 'The Config tag of the int8 run at 416 px, hovered: "2 changed, 1 added, 1 removed", then a diff, line by line: '
+  alt: 'The Config tag of the int8 run at 416 px, clicked: "2 changed, 1 added, 1 removed", then a diff, line by line: '
     + 'minus fp32, plus int8, size 320 to 416, and the model from kd-1.2-fp32-320 to kd-1.3-int8-416; buttons to copy '
     + 'the changes or the reference\'s qa options.',
-  caption: 'Hover the Config tag of a run for how its settings differ from its reference run\'s, line by line, like a '
+  caption: 'Click the Config tag of a run for how its settings differ from its reference run\'s, line by line, like a '
     + 'git diff.',
   actions: async ui => {
-    // the int8 run at 416 px: every kind of change
-    await ui.hover(configTag(ui.page, 3));
+    // the int8 run at 416 px: every kind of change. The tag opens its popover on click (webapp/src/components/tags.jsx)
+    await ui.click(configTag(ui.page, 3));
     await ui.page.locator('.bp6-popover', { hasText: 'Settings compared to the reference run' }).waitFor();
     await ui.settle();
   },

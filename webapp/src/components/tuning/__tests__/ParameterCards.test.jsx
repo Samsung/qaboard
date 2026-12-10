@@ -12,7 +12,7 @@ import { renderWithProviders } from '../../../test-utils';
 
 // the card: which run it shows, against which
 vi.mock('../../../viewers/OutputCard', () => ({
-  OutputCard: ({ output_new, output_ref, keep_files }) => <div data-testid="card" data-keep={String(!!keep_files)}>
+  OutputCard: ({ output_new, output_ref, keep_files, labels }) => <div data-testid="card" data-keep={String(!!keep_files)} data-labels={labels ? `${labels.new} | ${labels.reference}` : ''}>
     run {output_new.id} vs {output_ref ? output_ref.id : 'none'}
   </div>,
 }));
@@ -75,6 +75,8 @@ describe('ParameterCards', () => {
     const ref = shown('a.png · base').match(/vs (\d+)/)[1];
     expect(runs[ref].params).toEqual({ strength: 2, mode: 'slow' });
     expect(runs[ref].test_input_path).toBe('a.png');
+    // the images are named by their values, not "new" and the reference's name
+    expect(within(card_of('a.png · base')).getByTestId('card').dataset.labels).toBe('strength: 1, mode: fast | pinned: strength: 2, mode: slow');
   });
 
   it('lets one test have its own values', () => {

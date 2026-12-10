@@ -38,6 +38,8 @@ curves dashed on the same axes. The project's **Runs** page lists your experimen
 each together, whatever their commit ([Runs across commits](/docs/user-guide/runs) in the user guide).
 Leaving the `with` block ends the run; an exception ends it as failed, with the error in its log.
 
+<Shot id="runs/experiments" caption="The Runs page of a project that trains: its experiments as a tree, the curves its runs logged, and the table that picks the best." />
+
 You need what `qa run` needs to share results: the `qaboard` package, a server (`QABOARD_URL`, or your site's package), and to be
 signed in when the server asks for it, and always when files are sent to the server (`qa auth login`, or
 `QABOARD_TOKEN`). The run's files are saved in the shared
@@ -106,6 +108,8 @@ run.log({"val": {"loss": 0.42, "top1": 0.71}}, step=120)   # nested mappings: va
 Log images, sounds, videos, tables, histograms and texts with `run.log()`, next to the numbers, or with a method per
 kind. The run's card shows them under **Logged media**, with a step slider, each next to the reference run's at the
 same step ([what you see](/docs/user-guide/other-viewers#logged-media)):
+
+<Shot id="runs/logged-media" caption="A detector's predictions on three validation photos, logged at each validation with their labels as ground truth, next to the other run's." />
 
 ```python
 import qaboard as qb
@@ -197,6 +201,8 @@ prints is saved in the run's *log.txt*, shown in **Logs**.
 run = qb.runs("<the Runs page's address, with the run open>")[0]
 model.load_state_dict(torch.load(run.output_dir / "checkpoints/best.pt", map_location="cpu"))
 ```
+
+<Shot id="runs/checkpoints" />
 
 **Log the whole configuration.** What defines the run goes in `configs`, your hyperparameters and the config file's
 name; the rest of what it ran with goes in `log_params()`: paths, the number of workers, resolved defaults

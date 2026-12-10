@@ -602,6 +602,22 @@ const DETAILS: Detail[] = [
     fit: 'left',
   },
   {
+    title: 'Which parameter does it',
+    text: 'Color a sweep’s parameter sets by one metric, here the halos’ edge overshoot, and follow the worst lines to the values they share.',
+    media: <Shot id="tuning/parallel-coordinates" caption="" />,
+  },
+  {
+    title: 'Trainings next to the commits',
+    text: 'Runs you start from your training code, with what they logged on the same plots: hover one to bring its curves forward. Experimental.',
+    media: <Shot id="runs/hover-curves" caption="" />,
+  },
+  {
+    title: 'Seeds as one line',
+    text: 'Group a sweep’s runs by learning rate: each value’s mean, with the range its seeds span around it.',
+    media: <Shot id="runs/mean-and-range" caption="" />,
+    fit: 'top',
+  },
+  {
     title: 'The file’s own values',
     text: 'Hover a pixel: its values in both images as your code saved them, 16-bit or float included, not only the colors on screen.',
     media: <Shot id="landing/pixel-values" caption="" />,

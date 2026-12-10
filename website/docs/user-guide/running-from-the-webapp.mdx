@@ -139,6 +139,13 @@ The **?** buttons explain each idea, like an impact or a best trade-off, with li
 
 From there, **Run the best parameters…** opens the form with them, to check them on a larger batch, and **Search automatically…** sets up an [automated tuning](#automated-tuning) over the ranges this batch tried.
 
+For the camera ISP, a sweep tried 4 denoise strengths by 3 detail boosts in low light. Compared by **Edge overshoot (halos)**, **Every parameter set at a glance** colors each line by it. The line with the most overshoot comes from the highest boost with the weakest denoise; the one marked **Best**, from the lowest boost with the strongest denoise. An axis's menu moves it (**Move right** put **Overshoot** next to the parameters) or hides it, like SSIM here.
+
+<Shot
+  id="tuning/parallel-coordinates"
+  caption="Twelve parameter sets colored by edge overshoot: the most overshoot comes with the highest detail boost and the weakest denoise."
+/>
+
 For the inference gateway, a sweep tried the batching settings of the sharded cache: max batch 1, 16 and 64, by max delay 0, 250, 1000 and 4000 µs, on the steady-high and heavy-tail-high load profiles. Comparing by **CPU per request**, with p99 as the other metric, **Trade-offs with another metric** shows which settings are worth it:
 
 <Shot
@@ -158,6 +165,11 @@ Metrics don't show everything: to look at the images themselves, open **Visualiz
 switch its title's **Each run** to **By parameters** (or click **See them with sliders** in the blue message). The
 page then shows one card per test instead of one per run, with a slider for each parameter that changes, or a picker
 for a choice between words.
+
+<Clip
+  id="tuning/by-parameters"
+  caption="The camera ISP's denoise sweep, against the run with a detail boost of 1.0, pinned: raising the boost lights up the window frame's edges, a stronger denoise changes the noise everywhere."
+/>
 
 - **Move a slider**: the card shows the run with that value, in place. The image viewer keeps its zoom and position,
   so you see what the parameter does where you were looking. Arrow keys move a slider one value at a time.
@@ -307,8 +319,9 @@ ways: its admins choose a [runner](/docs/backend-admin/runners) for it, or your 
 (`qa agent run`) on its own machines, or in its CI.
 
 - **This QA-Board server doesn't start batches itself, and no agent runs this project's**: your admins didn't choose
-  a runner. Your team can run an agent: the message gives the command, and the project's owners create its token on
-  the project's **Access** page. Or ask your admins to choose a runner. Admins also get a link to the setting.
+  a runner. Your team can [run an agent](/docs/tuning-from-the-webapp#agents): the message gives the command, and the
+  project's owners create its token on the project's **Access** page. Or ask your admins to choose a runner. Admins
+  also get a link to the setting.
 - **The project's agents run its batches, and none is running now**: start the agent where it runs. Within a minute
   of it asking for work, **Start** works again. The project's owners can also have QA-Board start a
   [CI job](/docs/backend-admin/agents#ci) when no agent runs.
@@ -378,5 +391,5 @@ the batch's logs say why its pod waits, e.g. no node with a free GPU, and the ru
 <Cards>
   <Card title="Logs and failed runs" to="/docs/user-guide/logs">Read a run's log while it runs, find why it failed, see the commands that started a batch.</Card>
   <Card title="Reading metrics" to="/docs/user-guide/metrics">The Summary, Metrics table and Metrics diff of your experiment against the CI.</Card>
-  <Card title="Let people tune from the web app" to="/docs/tuning-from-the-webapp" eyebrow="Project integration">What a project needs for runs from the web app: artifacts, a task runner, emails.</Card>
+  <Card title="Let people tune from the web app" to="/docs/tuning-from-the-webapp" eyebrow="Project integration">What a project needs for runs from the web app: artifacts, a runner or an agent, emails.</Card>
 </Cards>

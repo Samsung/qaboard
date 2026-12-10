@@ -16,16 +16,17 @@ const at = (d: Demo, days: number, time: string) => `${day(d, days)}T${time}:00Z
 const days = (page: Page) => page.locator('.bp6-card', { has: page.getByText(/ — \d+ commits?$/) });
 const filterBox = (page: Page) => page.locator('.bp6-navbar input[placeholder^="Search commits"]').first();
 
-// Hovers the point of the first line of a Plotly chart at that date (CommitsEvolution draws a point per commit)
+// Hovers the point of the first line of a Plotly chart at that date (CommitsEvolution draws a point per commit: x is
+// the commit's position, its date is in customdata)
 async function hoverPoint(ui: Ui, plot: Locator, date: string) {
   await ui.plots();
   const position = await plot.evaluate((gd, date) => {
     const { data, _fullLayout: layout } = gd as unknown as {
-      data: Array<{ x: string[]; y: number[] }>;
-      _fullLayout: { xaxis: { _offset: number; d2p(v: string): number }; yaxis: { _offset: number; d2p(v: number): number } };
+      data: Array<{ x: number[]; y: number[]; customdata: string[] }>;
+      _fullLayout: { xaxis: { _offset: number; d2p(v: number): number }; yaxis: { _offset: number; d2p(v: number): number } };
     };
-    const { x, y } = data[0];
-    const i = x.findIndex(v => Math.abs(new Date(v).getTime() - new Date(date).getTime()) < 60_000);
+    const { x, y, customdata: dates } = data[0];
+    const i = dates.findIndex(v => Math.abs(new Date(v).getTime() - new Date(date).getTime()) < 60_000);
     if (i < 0) throw new Error(`no point at ${date}`);
     return { x: layout.xaxis._offset + layout.xaxis.d2p(x[i]), y: layout.yaxis._offset + layout.yaxis.d2p(y[i]) };
   }, date);
@@ -55,8 +56,8 @@ shot('commits/branch-evolution', {
   project: SL,
   url: d => d.url(SL, 'commits/main', { from: day(d, -42), to: day(d, 0) }),
   alt: 'The Trends card above main\'s commits, open: a chart of the median p99 of each commit\'s CI batch over six weeks, '
-    + 'falling from over 10 ms to a few. The point of the int8 commit is hovered: below the chart, it shows as New, the '
-    + 'commit before it as Reference.',
+    + 'falling from over 10 ms to a few. The point of the int8 commit is hovered: below the chart, its commit, compared '
+    + 'with the one before it.',
   // a click keeps the point's commit as the reference (CommitsEvolution.jsx: onClick), for the points hovered next
   caption: 'Open the Trends card of a branch to chart a metric over its commits. Hover a point: its commit and the one '
     + 'before show below the chart; click one to keep it as the reference while you hover others.',

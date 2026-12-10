@@ -537,8 +537,8 @@ def get_rois():
 
 # --- Tiles from the images' own values (see value_tiles.py) ---
 
-# 1: the first tiles; in the cache's keys, so that a change to how they're computed doesn't serve old ones
-VALUE_TILES_VERSION = 1
+# 1: the first tiles; 2: integers of more than 16 bits by their bit depth. In the cache's keys, so that a change to how they're computed doesn't serve old ones
+VALUE_TILES_VERSION = 2
 # The tiles of a file don't change while it doesn't: browsers keep them a while, e.g. while users try adjustments back
 # and forth. Private: they need the user's access to the files.
 TILE_CACHE_CONTROL = 'private, max-age=3600'
@@ -551,16 +551,20 @@ def _tile_index():
 
 
 def _readable_image(url):
-  """The decoded image at a URL the caller can read and its path, or (None, None, an error response)"""
+  """
+  (the decoded image at a URL the caller can read, its path, its values' bit depth if its reader says it, None), or
+  (None, None, None, an error response)
+  """
   image_path, denied = readable_file(url)
   if denied:
-    return None, None, denied
+    return None, None, None, denied
   if not image_path.is_file():
-    return None, None, (jsonify({"error": f"Cannot find {image_path.name}"}), 404)
-  image, _, error = maybe_memmapped_read_image(image_path)
+    return None, None, None, (jsonify({"error": f"Cannot find {image_path.name}"}), 404)
+  image, meta, error = maybe_memmapped_read_image(image_path)
   if error:
-    return None, None, (jsonify({"error": str(error)}), 400)
-  return image, image_path, None
+    return None, None, None, (jsonify({"error": str(error)}), 400)
+  # e.g. raws read by cde: 10-bit values in 64-bit integers
+  return image, image_path, (sensor_info(meta) or {}).get('bit_depth'), None
 
 
 def _file_key(path):
@@ -594,7 +598,7 @@ def get_levels_tile():
     }
   except (KeyError, ValueError) as e:
     return jsonify({"error": f"scale, x and y are integers, exposure, gamma, brightness and contrast numbers: {e}"}), 400
-  image, image_path, error = _readable_image(request.args.get('image_url'))
+  image, image_path, bits, error = _readable_image(request.args.get('image_url'))
   if error:
     return error
   start = time.time()
@@ -602,7 +606,7 @@ def get_levels_tile():
     level = None
     if scale >= value_tiles.CACHED_SCALE:
       level = cached_array(['levels', VALUE_TILES_VERSION, _file_key(image_path)], lambda: value_tiles.mean_level(image))
-    body = value_tiles.png(value_tiles.levels_tile(image, scale, tx, ty, tone, level))
+    body = value_tiles.png(value_tiles.levels_tile(image, scale, tx, ty, tone, level, bits))
   except ValueError as e:
     return jsonify({"error": str(e)}), 400
   return Response(body, mimetype='image/png', headers={
@@ -626,18 +630,18 @@ def get_diff_tile():
     scale, tx, ty = _tile_index()
   except (KeyError, ValueError) as e:
     return jsonify({"error": f"scale, x and y are integers: {e}"}), 400
-  a, path_a, error = _readable_image(request.args.get('image_url'))
+  a, path_a, bits_a, error = _readable_image(request.args.get('image_url'))
   if error:
     return error
-  b, path_b, error = _readable_image(request.args.get('image_url_ref'))
+  b, path_b, bits_b, error = _readable_image(request.args.get('image_url_ref'))
   if error:
     return error
   start = time.time()
   try:
-    scales = value_tiles.check_pair(a, b)
+    scales = value_tiles.check_pair(a, b, (bits_a, bits_b))
     level = None
     if scale >= value_tiles.CACHED_SCALE:
-      level = cached_array(['diff', VALUE_TILES_VERSION, _file_key(path_a), _file_key(path_b)], lambda: value_tiles.diff_level(a, b))
+      level = cached_array(['diff', VALUE_TILES_VERSION, _file_key(path_a), _file_key(path_b)], lambda: value_tiles.diff_level(a, b, scales))
     codes = value_tiles.diff_tile(a, b, scale, tx, ty, level, scales)
   except ValueError as e:
     return jsonify({"error": str(e)}), 400

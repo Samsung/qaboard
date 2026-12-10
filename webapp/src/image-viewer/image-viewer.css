@@ -1608,6 +1608,11 @@
 .qiv-image-histogram-plot {
   height: 170px;
 }
+/* taller, asked for in its corner */
+.qiv-histogram-plot.qiv-expanded,
+.qiv-image-histogram-plot.qiv-expanded {
+  height: max(320px, 50vh);
+}
 /* the range dims the rest of the plot, not of the panel */
 .qiv-image-histogram-area {
   position: absolute;
@@ -2259,6 +2264,10 @@
   border-color: var(--qiv-accent);
   color: var(--qiv-accent);
   opacity: 1;
+}
+.qiv-scale-toggle .qiv-icon {
+  vertical-align: -1px;
+  fill: currentColor;
 }
 .qiv-scale-toggle:disabled {
   opacity: 0.35;

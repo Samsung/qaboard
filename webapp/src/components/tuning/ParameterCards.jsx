@@ -11,7 +11,7 @@ import {
 
 import { OutputCard } from "../../viewers/OutputCard";
 import { manifestQuery } from "../../api/queries";
-import { updateSelected, useSelected } from "../../hooks";
+import { updateSelected, useLabels, useSelected } from "../../hooks";
 import { format } from "../../utils";
 import { differences, initial_values, neighbours, profile, resolve, valid_values, with_value } from "./explore";
 import { short_value } from "./analysis";
@@ -150,6 +150,14 @@ const ParameterCard = ({ test, parameters, total_sets, wanted, moved, onChange, 
   const run = found.run;
   const compared = pinned ? resolve(test, parameters, pinned) : null;
   const output_ref = compared ? compared.run.output : ref_batch?.outputs?.[run.output.reference_id];
+  // against pinned values, both images are runs of this batch: the viewers name them by their values, not by the
+  // page's new and reference
+  const page_labels = useLabels();
+  const labels = compared ? {
+    ...page_labels,
+    new: short_value(values_text(run.params, parameters), 60),
+    reference: `pinned: ${short_value(values_text(compared.run.params, parameters), 60)}`,
+  } : undefined;
 
   const change = (name, value) => {
     if (own) {
@@ -208,6 +216,7 @@ const ParameterCard = ({ test, parameters, total_sets, wanted, moved, onChange, 
       output_type={run.output.output_type}
       output_new={run.output}
       output_ref={output_ref}
+      labels={labels ?? card_props?.labels}
       keep_files
     />
   </div>;
