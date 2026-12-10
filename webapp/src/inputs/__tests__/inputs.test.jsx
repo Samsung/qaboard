@@ -503,7 +503,16 @@ describe('the Inputs page', () => {
     expect(body.inputs).toEqual(Array.from({ length: 450 }, (_, i) => i + 1));
     expect(body.notes).toBe(notes);
     await waitFor(() => expect(toaster.show).toHaveBeenCalled());
-    expect(vi.mocked(toaster.show).mock.calls.at(-1)[0].action.text).toBe('Open collection');
+    const open = vi.mocked(toaster.show).mock.calls.at(-1)[0].action;
+    expect(open.text).toBe('Open collection');
+    // a link to it, and a plain click navigates in the app
+    expect(open.href).toMatch(/^\/p\/collections\/\w+$/);
+    const push = vi.spyOn(history, 'push').mockImplementation(() => {});
+    const click = { button: 0, preventDefault: vi.fn() };
+    open.onClick(click);
+    expect(click.preventDefault).toHaveBeenCalled();
+    expect(push).toHaveBeenCalledWith(open.href);
+    push.mockRestore();
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Selection' })).not.toBeInTheDocument());
   });
 
@@ -871,7 +880,16 @@ describe('the save dialog', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     // the notes say how many were added, then where they came from
     expect(calls.find(c => c.url === '/api/v1/collections/4/versions').body).toEqual({ inputs: [1, 2, 3, 4], base_version: 2, notes: 'Added 2 inputs. From Inputs: folder night — 4 inputs' });
-    expect(vi.mocked(toaster.show).mock.calls.at(-1)[0].action.text).toBe('Open collection');
+    const open = vi.mocked(toaster.show).mock.calls.at(-1)[0].action;
+    expect(open.text).toBe('Open collection');
+    // a link to it, and a plain click navigates in the app
+    expect(open.href).toMatch(/^\/p\/collections\/\w+$/);
+    const push = vi.spyOn(history, 'push').mockImplementation(() => {});
+    const click = { button: 0, preventDefault: vi.fn() };
+    open.onClick(click);
+    expect(click.preventDefault).toHaveBeenCalled();
+    expect(push).toHaveBeenCalledWith(open.href);
+    push.mockRestore();
   });
 
   test('adding inputs that are all in it already: nothing to save', async () => {

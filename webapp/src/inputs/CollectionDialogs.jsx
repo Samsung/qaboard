@@ -85,8 +85,21 @@ const notes_for_adding = (notes, initial_notes) => {
   return text === initial_notes.trim() ? added => `${added_notes(added)}. ${text}` : text;
 };
 
-// Opens a collection from a toast
-const open_action = (project, collection) => collection?.id ? { text: 'Open collection', onClick: () => history.push(collection_path(project, collection)) } : undefined;
+// Opens a collection from a toast. A link: middle and Ctrl/⌘ clicks open a tab, and when the app can't navigate (the
+// click failed in the toaster's own React root), the browser still goes there
+export const open_action = (project, collection) => {
+  if (!collection?.id) return undefined;
+  const path = collection_path(project, collection);
+  return {
+    text: 'Open collection',
+    href: path,
+    onClick: event => {
+      if (event?.button > 0 || event?.metaKey || event?.ctrlKey || event?.shiftKey || event?.altKey) return;
+      event?.preventDefault?.();
+      history.push(path);
+    },
+  };
+};
 
 // `onSaved(collection)`. `notes`: the notes of version 1, prefilled (where the inputs came from), users can edit them
 // Like milestones': personal first, shared by developers
