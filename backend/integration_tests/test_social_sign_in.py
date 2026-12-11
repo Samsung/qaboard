@@ -295,6 +295,22 @@ def test_directory_names_cant_be_taken(github, make_client, monkeypatch):
   assert github.sign_in(make_client()).status_code == 302
 
 
+def test_reserved_and_look_alike_names(github, make_user, make_client, monkeypatch):
+  """Public providers let people choose their name: not `admin`, nor one an admin reserved, nor `ALICE` next to `alice`"""
+  from backend import settings
+  from backend.models import User
+  make_user('alice')
+  monkeypatch.setenv('QABOARD_RESERVED_NAMES', 'acme')
+  settings.invalidate_cache()
+  for login, error in (('Admin', 'not_allowed'), ('ACME', 'not_allowed'), ('ALICE', 'account_exists')):
+    github.user = {**github.user, "login": login}
+    assert error_of(github.sign_in(make_client())) == error, login
+  assert User.query.count() == 1
+  github.user = {**github.user, "login": "acme-fan"}
+  assert github.sign_in(make_client()).status_code == 302
+  settings.invalidate_cache()
+
+
 def test_tenants_and_hosts_arent_case_sensitive():
   from backend.sign_in import presets
   assert presets.public_service(presets.apply('microsoft', {"tenant": "Common"}))

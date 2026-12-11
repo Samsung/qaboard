@@ -706,6 +706,8 @@ created_date, last_login_at, active_tokens}`.
 - `POST /api/v1/admin/users/<id>` `{status?: active|disabled, is_admin?: bool}` → `User`. You can't disable yourself
   or remove your own admin role, and admins from `QABOARD_ADMINS` can't be demoted (400 with a sentence).
 - `POST /api/v1/admin/users/<id>/revoke-tokens` → `{revoked: n}`.
+- `POST /api/v1/admin/users/delete-pending` `{status: pending|unverified, search?}` → `{deleted, remaining}`: deletes
+  accounts that never got in (not admins, nor service accounts), 500 per request, audited `user.delete_pending`.
 - `GET /api/v1/admin/tokens?user=<id>&status=active&limit=&offset=` → `{tokens: [Token + user: {id, user_name}], total}`.
 - `DELETE /api/v1/admin/tokens/<id>` → `Token`.
 - `GET /api/v1/admin/audit?action=&actor=<user_name>&target_type=&target_id=&before_id=&limit=100` →
@@ -1071,7 +1073,10 @@ the server lets; archived by their owners. A subset of §6, nothing to throw awa
 - `projects.create`: `anywhere` (default) | `namespace-members` (§6's `own-namespaces`, renamed: it's also about orgs) |
   `admins`. `namespaces.create`: `anyone` (default) | `admins`. Admins create anything.
 - Your personal namespace is your user name (people only, not service accounts). A first segment that is a legacy
-  org named like a user stays the org's (§6's collision rule): the admin decides.
+  org named like a user stays the org's (§6's collision rule): the admin decides. Names that only admins claim
+  (`projects.unclaimable`, added 2027-03 for servers open to public sign-in): reserved ones (`RESERVED_NAMES`: admin,
+  support...; the setting `namespaces.reserved`: organizations') and those that differ only in case from an
+  existing namespace. Reserved names are also refused as user names at local sign-up and from public providers.
 - Under `namespace-members`, membership is the grant-based role only (`member_role`): `projects.signed_in_role:
   developer` would otherwise make everyone a member of every public namespace. A grant on a deeper prefix (`ns/repo`)
   lets its developers create sub-projects there. One-segment ids (`isp`) are refused there, with `alice/isp` offered.

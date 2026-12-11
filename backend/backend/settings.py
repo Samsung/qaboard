@@ -443,12 +443,12 @@ DEFINITIONS = {
     label="Captcha secret key", group='sign_in',
   ),
   'auth.signups_per_day': Definition(
-    "The most new accounts per day (UTC) that get in without an admin, from local sign-up and first sign-ins with any sign-in method. Beyond, new accounts wait for an admin's approval, as with auth.access_policy \"approval\". Accounts admins create aren't counted. 0: no limit.",
+    "The most new accounts per day (UTC) that get in without an admin, from local sign-up and first sign-ins with any sign-in method. Beyond, new accounts wait for an admin's approval, as with auth.access_policy \"approval\", and the admins get one notification a day about them. Past twice this many new accounts, local sign-up and public sign-in methods (GitHub, Google...) create none until the next day. Accounts admins create aren't counted. 0: no limit.",
     0, int, env='QABOARD_SIGNUPS_PER_DAY', minimum=0, label="New accounts per day", group='sign_in', unit='accounts',
     docs="/docs/backend-admin/sign-in#limit-sign-ups",
   ),
   'auth.signups_per_address_per_day': Definition(
-    "The most local sign-ups per client address and day (UTC). More are refused until the next day. Behind a proxy that adds X-Forwarded-For, set QABOARD_TRUSTED_PROXY_HOPS, or every sign-up shares the proxy's address. 0: no limit.",
+    "The most local sign-ups, and first sign-ins with public sign-in methods (GitHub, Google...), per client address and day (UTC). More are refused until the next day. Behind a proxy that adds X-Forwarded-For, set QABOARD_TRUSTED_PROXY_HOPS, or every sign-up shares the proxy's address. 0: no limit.",
     0, int, env='QABOARD_SIGNUPS_PER_ADDRESS_PER_DAY', minimum=0, label="Sign-ups per address and day", group='sign_in', unit='accounts',
     docs="/docs/backend-admin/sign-in#limit-sign-ups",
   ),
@@ -503,6 +503,11 @@ DEFINITIONS = {
     "Who claims new top-level names (namespaces, the first part of project ids): \"anyone\" signed in (they become its owner), or \"admins\". Signed-in users always have their own namespace, named like their user name.",
     'anyone', str, env='QABOARD_NAMESPACES_CREATE', choices=('anyone', 'admins'),
     label="Who claims new namespaces", group='access', docs="/docs/backend-admin/project-access#who-creates-projects",
+  ),
+  'namespaces.reserved': Definition(
+    "Names only admins give to namespaces, and nobody gets as a user name by signing up or with a public sign-in method (GitHub, Google...), any case: e.g. your organizations' names, before you open sign-in. Names like admin, root, support or security are always reserved. Existing namespaces and accounts aren't affected.",
+    [], list, env='QABOARD_RESERVED_NAMES', parse_env=env_list,
+    label="Reserved names", group='access', placeholder="acme", docs="/docs/backend-admin/project-access#reserved-names",
   ),
   'projects.hide_from_outsiders': Definition(
     "People who can't see a project don't learn whether it exists, nor who owns it: refusals are the same for projects that exist and those that don't, and don't name their owners (access requests still reach them); creating a project in a namespace one isn't a member of doesn't say whether it exists. Turn it on when users from different organizations share the server. Off: refusals name the owners to ask.",

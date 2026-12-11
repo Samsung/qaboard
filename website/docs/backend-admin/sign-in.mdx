@@ -268,13 +268,18 @@ accounts people create. These settings are in **Admin → Settings → Sign-in**
 
 - **New accounts per day** (`auth.signups_per_day`, `QABOARD_SIGNUPS_PER_DAY`): beyond this many new accounts in a day
   (UTC), the next ones wait for an admin, as with [the `approval` policy](#decide-who-gets-an-account): people aren't
-  turned away, admins are told, and approve them in **Admin → Users**. It counts local sign-ups and first sign-ins with
+  turned away, and approve them in **Admin → Users**. It counts local sign-ups and first sign-ins with
   every method (single sign-on, GitHub, SAML, LDAP). Not counted: accounts that wait for an admin anyway, those admins
   create, and sign-ups that must [confirm their email](#local-sign-up) until they do.
+  - Admins get **one notification a day** about the accounts held this way (the first, which says more wait), not
+    one each. Delete those you don't want in bulk in **Admin → Users**: filter on **Pending**, search, **Delete these**.
+  - Past **twice** this many accounts in a day, local sign-up and public sign-in methods (GitHub, Google, Microsoft's
+    multi-tenant endpoints, gitlab.com) create no account until the next day: *Too many new accounts today*. Your
+    company's sign-in methods (LDAP, SAML, your own single sign-on) still create accounts, held for an admin.
 - **Sign-ups per address and day** (`auth.signups_per_address_per_day`, `QABOARD_SIGNUPS_PER_ADDRESS_PER_DAY`): local
-  sign-ups from one client address. Beyond, sign-up answers *Too many accounts were created from your network today*
-  until the next day. Only accounts created count, not typos. Sign-ins with a provider aren't limited by address: the
-  people of an office often share one. Behind proxies, set [`QABOARD_TRUSTED_PROXY_HOPS`](#rate-limits-and-proxies),
+  sign-ups, and first sign-ins with public sign-in methods (GitHub, Google...), from one client address. Beyond, they
+  answer *Too many accounts were created from your network today* until the next day. Only accounts created count,
+  not typos. Your company's sign-in methods aren't limited by address: the people of an office often share one. Behind proxies, set [`QABOARD_TRUSTED_PROXY_HOPS`](#rate-limits-and-proxies),
   else every sign-up has the proxy's address and they all share one count.
 - **Blocked email domains** (`auth.blocked_email_domains`, `QABOARD_BLOCKED_EMAIL_DOMAINS`, comma-separated): emails
   at these domains, or their subdomains, can't sign up, nor get a new account from a sign-in method. People see that
@@ -284,7 +289,8 @@ accounts people create. These settings are in **Admin → Settings → Sign-in**
   or none: turn on `auth.signup_verify_email` too.
 
 Held sign-ups and refusals are in the [audit log](/docs/backend-admin/audit-log): *Signed up over the day's limit*
-and *Was refused signing up* (once per address and day for the limit by address). The counts are kept in Redis,
+and *Was refused signing up* (once per address and day for the limit by address, once a day past twice the limit).
+Names people can't take, like `admin` or your organizations': [reserved names](/docs/backend-admin/project-access#reserved-names). The counts are kept in Redis,
 shared by the server's processes; without Redis, each process counts its own, and the limits are looser.
 
 ## Sessions

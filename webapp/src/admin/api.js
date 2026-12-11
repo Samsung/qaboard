@@ -62,6 +62,14 @@ export const updateUser = async (queryClient, id, changes) => {
   return data;
 };
 
+// Deletes the accounts with this status (pending, unverified) that match the search, e.g. after a flood of sign-ups.
+// The server deletes a few hundred per request: {deleted, remaining}
+export const deletePendingUsers = async (queryClient, { status, search }) => {
+  const { data } = await http.post('/api/v1/admin/users/delete-pending', { status, search: search || undefined });
+  invalidateUsers(queryClient);
+  return data;
+};
+
 // What admins set for one person instead of the server's limits (backend/api/limits.py):
 // {limits: {runs_per_person_month: {override, value, default, limit}, requests_per_minute: {...}}, runs: {period, limit, used, resets_at, exempt, counted_for}}
 export const userLimitsQuery = id => queryOptions({

@@ -76,10 +76,50 @@ def is_human(user) -> bool:
   return user is not None and getattr(user, 'kind', 'human') == 'human'
 
 
+# Names that would pass for the server's staff or pages: no one claims them by signing up, with a public sign-in
+# method, or with a first project. Admins do. More in the setting namespaces.reserved (e.g. organizations' names).
+RESERVED_NAMES = frozenset({
+  'admin', 'admins', 'administrator', 'root', 'superuser', 'sysadmin', 'system', 'staff', 'moderator', 'official',
+  'qaboard', 'qa-board', 'support', 'help', 'helpdesk', 'security', 'abuse', 'postmaster', 'hostmaster', 'webmaster',
+  'noreply', 'no-reply', 'anonymous', 'api', 'www', 's', 'static', 'assets', 'auth', 'oauth', 'login', 'logout',
+  'signin', 'signup', 'setup', 'settings', 'account', 'accounts', 'billing', 'explore', 'activity', 'storage',
+  'verify-email',
+})
+
+
+def is_reserved(name: Optional[str]) -> bool:
+  """Whether only admins give this name to a namespace or an account (RESERVED_NAMES, namespaces.reserved), any case"""
+  from .settings import setting
+  if not isinstance(name, str) or not name.strip():
+    return False
+  name = name.strip().casefold()
+  return name in RESERVED_NAMES or name in {str(n).strip().casefold() for n in setting('namespaces.reserved') or []}
+
+
+def unclaimable(path: str) -> Optional[str]:
+  """
+  Why people can't claim this namespace, which doesn't exist yet: it's reserved, or another namespace has the same
+  name in another case (`Acme` next to `acme`). None when they can, per namespaces.create. Admins always can.
+  """
+  from sqlalchemy import func
+  from .models import Namespace
+  if is_reserved(path):
+    return f"{path} is a reserved name on this server"
+  other = Namespace.query.filter(func.lower(Namespace.path) == path.lower(), Namespace.path != path).first()
+  if other is not None:
+    return f"{path} is too close to the namespace {other.path}"
+  return None
+
+
 def personal_namespace(user) -> Optional[str]:
-  """A user's own namespace: their user name, if it can be the first part of project ids"""
+  """
+  A user's own namespace: their user name, if it can be the first part of project ids. Not a name they can't claim
+  (`unclaimable`), unless it's theirs already.
+  """
   from .access.policy import is_valid_project_id
   if not is_human(user) or not user.user_name or '/' in user.user_name or not is_valid_project_id(user.user_name, new=True):
+    return None
+  if find_namespace(user.user_name) is None and unclaimable(user.user_name):
     return None
   return user.user_name
 
@@ -213,6 +253,11 @@ def _check_new(actor, project_id: str, root: Optional[str], check: CreateCheck, 
     check.allowed = True
     return check
   if namespace is None:
+    if why := unclaimable(ns_path):
+      admins = admins_to_ask()
+      own_fix = f"Use your own namespace: set project.name to {name_suggestion} in qaboard.yaml, or ask" if name_suggestion else "Ask"
+      return deny(CREATE_DENIED, f"{why}: only admins create the namespace {ns_path}.",
+                  f"{own_fix} an admin{_names(admins)} to create the namespace {ns_path}.", admins)
     if setting('namespaces.create') == 'admins':
       admins = admins_to_ask()
       own_fix = f"Use your own namespace: set project.name to {name_suggestion} in qaboard.yaml, or ask" if name_suggestion else "Ask"

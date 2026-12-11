@@ -6,6 +6,7 @@ import pytest
 
 from .conftest import login
 from .test_oidc import idp, error_of  # noqa: F401 (a fixture)
+from .test_social_sign_in import github  # noqa: F401 (a fixture)
 
 PASSWORD = 'correct horse'
 
@@ -209,3 +210,112 @@ def test_blocked_email_domains_and_single_sign_on(idp, make_client, monkeypatch)
   assert User.query.filter(User.user_name == 'bob').count() == 0
   failure = events('auth.login_failed')[-1]
   assert failure.meta["reason"] == "not_allowed" and "auth.blocked_email_domains" in failure.meta["detail"]
+
+
+def test_reserved_user_names(client, monkeypatch):
+  from backend.models import User
+  configure(monkeypatch, QABOARD_RESERVED_NAMES='acme')
+  for name in ('admin', 'Support', 'ACME'):
+    answer = signup(client, name)
+    assert answer.status_code == 409 and 'reserved' in answer.get_json()["error"], name
+  assert User.query.count() == 0
+  assert signup(client, 'acme-dev').status_code == 200
+
+
+def test_sign_ups_past_twice_the_limit_are_refused(make_client, monkeypatch):
+  """The hard cap: as many held as let in, then no account at all until the next day"""
+  from backend.models import User
+  configure(monkeypatch, QABOARD_SIGNUPS_PER_DAY=1)
+  assert signup(make_client(), 'alice', address='203.0.113.1').get_json()["status"] == "active"
+  assert signup(make_client(), 'bob', address='203.0.113.2').get_json()["status"] == "pending"
+  for address in ('203.0.113.3', '203.0.113.4'):
+    refused = signup(make_client(), 'carol', address=address)
+    assert refused.status_code == 429
+    body = refused.get_json()
+    assert (body["reason"], body["limit"], body["per"]) == ("rate_limited", 2, "day") and int(refused.headers['Retry-After']) > 0
+  assert User.query.filter(User.user_name == 'carol').count() == 0
+  # audited once a day, not for each
+  assert [(e.target_label, e.meta["reason"]) for e in events('auth.signup_refused')] == [("carol", "cap")]
+  from backend import limits
+  limits.reset()
+  assert signup(make_client(), 'carol').get_json()["status"] == "active"
+
+
+def test_held_sign_ups_notify_the_admins_once_a_day(make_client, monkeypatch):
+  from backend.audit import serialize
+  from backend.notifications.events import names_of
+  configure(monkeypatch, QABOARD_SIGNUPS_PER_DAY=2)
+  for name in ('alice', 'bob', 'carol', 'dave'):
+    signup(make_client(), name, address=f'203.0.113.{len(name)}')
+  assert [status(n) for n in ('alice', 'bob', 'carol', 'dave')] == ['active', 'active', 'pending', 'pending']
+  for name in ('carol', 'dave'):
+    client = login(make_client(), name, PASSWORD)
+  # dave says why: still quiet
+  assert client.post('/api/v1/user/access-request', json={"message": "let me in"}).status_code == 200
+  requests = events('access_request.create') + events('access_request.update')
+  notified = [(e.target_label, 'access_request.to_admins' in names_of(serialize(e))) for e in requests]
+  assert notified == [("carol", True), ("dave", False), ("dave", False)]
+  first = events('access_request.create')[0]
+  assert first.meta["held"] is True and "Admin → Users" in first.meta["note"]
+  # accounts that wait because of the access policy notify, as before
+  from backend import limits
+  limits.reset()
+  configure(monkeypatch, QABOARD_ACCESS_POLICY='approval')
+  signup(make_client(), 'erin')
+  login(make_client(), 'erin', PASSWORD)
+  erin = [e for e in events('access_request.create') if e.target_label == 'erin']
+  assert 'access_request.to_admins' in names_of(serialize(erin[0])) and "held" not in erin[0].meta
+
+
+def test_public_sign_in_methods_are_limited_like_sign_ups(github, make_client, monkeypatch):  # noqa: F811
+  """GitHub, Google...: anyone gets an account there, so first sign-ins count per address, and stop at the cap"""
+  from backend.models import User
+  from backend import limits
+  configure(monkeypatch, QABOARD_SIGNUPS_PER_ADDRESS_PER_DAY=1)
+  assert github.sign_in(make_client()).status_code == 302
+  assert User.query.filter(User.user_name == 'octocat').one().status == 'active'
+  # signing in again isn't a new account
+  assert github.sign_in(make_client()).status_code == 302
+  github.user = {**github.user, "id": 4343, "login": "mallory"}
+  assert error_of(github.sign_in(make_client())) == 'rate_limited'
+  assert User.query.filter(User.user_name == 'mallory').count() == 0
+  # the cap
+  configure(monkeypatch, QABOARD_SIGNUPS_PER_ADDRESS_PER_DAY=0, QABOARD_SIGNUPS_PER_DAY=1)
+  limits.reset()
+  assert signup(make_client(), 'alice').get_json()["status"] == "active"
+  assert signup(make_client(), 'bob').get_json()["status"] == "pending"
+  assert error_of(github.sign_in(make_client())) == 'rate_limited'
+  assert User.query.filter(User.user_name == 'mallory').count() == 0
+
+
+def test_admins_delete_pending_accounts_in_bulk(make_client, logged_in, monkeypatch):
+  from backend.models import User, AccessRequest
+  from backend import limits
+  monkeypatch.setenv('QABOARD_ADMINS', 'root')
+  root = logged_in('root')
+  bob = logged_in('bob')
+  configure(monkeypatch, QABOARD_SIGNUPS_PER_DAY=1)
+  # over three days
+  for day in (['alice', 'spam1'], ['carol', 'spam2'], ['dave', 'spam3']):
+    for name in day:
+      signup(make_client(), name)
+    limits.reset()
+  assert [status(n) for n in ('alice', 'spam1', 'carol', 'spam2')] == ['active', 'pending', 'active', 'pending']
+  User.query.filter(User.user_name == 'dave').one().status = 'pending'
+  from backend.database import db_session
+  db_session.commit()
+  login(make_client(), 'spam1', PASSWORD)
+  assert AccessRequest.query.count() == 1
+  # accounts that got in aren't deleted here, and only admins delete
+  assert root.post('/api/v1/admin/users/delete-pending', json={"status": "active"}).status_code == 400
+  assert bob.post('/api/v1/admin/users/delete-pending', json={"status": "pending"}).status_code == 403
+  # the search narrows them, like Admin → Users'
+  answer = root.post('/api/v1/admin/users/delete-pending', json={"status": "pending", "search": "spam"})
+  assert answer.status_code == 200 and answer.get_json() == {"deleted": 3, "remaining": 0}
+  assert sorted(u.user_name for u in User.query.all()) == ['alice', 'bob', 'carol', 'dave', 'root']
+  assert AccessRequest.query.count() == 0
+  event = events('user.delete_pending')[0]
+  assert event.actor_label == 'root' and event.meta["count"] == 3 and sorted(event.meta["users"]) == ['spam1', 'spam2', 'spam3']
+  # the names are free again
+  limits.reset()
+  assert signup(make_client(), 'spam1').status_code == 200

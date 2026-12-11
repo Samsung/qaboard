@@ -134,8 +134,17 @@ def oidc_account(provider, claims: dict, linking_user=None):
   if user is not None and user.kind != 'service':
     return user, email
 
-  if User.query.filter(User.user_name == user_name).one_or_none() is not None:
+  # like local sign-up, public providers' names are compared ignoring case: "ACME" next to "acme" would pass for it
+  if public:
+    from ..search import escape_like
+    taken = User.query.filter(User.user_name.ilike(escape_like(user_name), escape='\\')).first() is not None
+  else:
+    taken = User.query.filter(User.user_name == user_name).one_or_none() is not None
+  if taken:
     raise SignInError('account_exists', f"There is already a QA-Board account named {user_name}, and {provider.name} isn't set to match accounts by user name")
+  from ..projects import is_reserved
+  if public and is_reserved(user_name):
+    raise SignInError('not_allowed', f"{user_name} is a reserved name (namespaces.reserved), and {provider.name} lets users choose their user name: ask an admin")
   if public and directory_has(user_name):
     raise SignInError('account_exists', f"{user_name} is a user name of the directory (LDAP): sign in with it, then link {provider.name} from your account")
   if reserved_admin_name(provider, user_name, subject, email, claims, match):
@@ -144,9 +153,16 @@ def oidc_account(provider, claims: dict, linking_user=None):
       f"create this account from it. If it's really them, add their verified email or {provider.id}:{subject} to $QABOARD_ADMINS, "
       f"or create the account another way (e.g. qaboard-admin)."
     ))
-  from .signup_limits import is_blocked, hold
+  from .signup_limits import is_blocked, hold, cap_reached, cap, address_full, count_address
   if is_blocked(email):
     raise SignInError('not_allowed', f"{email}'s domain is in auth.blocked_email_domains: QA-Board doesn't create the account {user_name}")
+  # anyone gets an account at public providers: limited like local sign-ups
+  from ..audit import client_ip
+  address = client_ip()
+  if public and cap_reached():
+    raise SignInError('rate_limited', f"There were {cap()} new accounts today, twice auth.signups_per_day: no new account until tomorrow")
+  if public and address_full(address):
+    raise SignInError('rate_limited', "This address created auth.signups_per_address_per_day accounts today")
   if email and User.query.filter(User.email == email).one_or_none() is not None:
     email_for_account = None # emails are unique: the other account keeps it
   else:
@@ -163,6 +179,8 @@ def oidc_account(provider, claims: dict, linking_user=None):
   db_session.flush()
   # auth.signups_per_day
   hold(user, provider.id)
+  if public:
+    count_address(address)
   from ..audit import audit
   audit('user.create', 'user', user.id, user.user_name, user=user, meta={"provider": provider.id, "status": user.status})
   # the `qa` commands they ran before signing in, as this name, are theirs (backend/usage.py). Not for names

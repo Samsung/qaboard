@@ -50,7 +50,8 @@ ACTIONS = {
   'auth.signup': Action("Signed up", 'sign_in'),
   # auth.signups_per_day: the new account waits for an admin (backend/sign_in/signup_limits.py)
   'auth.signup_held': Action("Signed up over the day's limit of new accounts: waits for an admin", 'sign_in'),
-  # auth.signups_per_address_per_day (the first refusal per address and day), auth.blocked_email_domains
+  # auth.signups_per_address_per_day (the first refusal per address and day), the cap of twice auth.signups_per_day
+  # (the first refusal of the day), auth.blocked_email_domains
   'auth.signup_refused': Action("Was refused signing up", 'sign_in'),
   'auth.email_verify': Action("Confirmed their email", 'sign_in'),
   'auth.email_verify_resend': Action("Asked for the link to confirm their email again", 'sign_in'),
@@ -91,6 +92,8 @@ ACTIONS = {
   'user.password_reset': Action("Reset a password", 'users'),
   # what admins set for one person instead of the server's limits on runs and requests (backend/limits.py)
   'user.limits': Action("Changed a person's limits", 'users'),
+  # accounts that never got in (waiting for an admin, or to confirm their email), in bulk: meta.users has their names
+  'user.delete_pending': Action("Deleted accounts that waited for an admin", 'users'),
   'group.create': Action("Created a group", 'users'),
   'group.update': Action("Changed a group", 'users'),
   'group.delete': Action("Deleted a group", 'users'),

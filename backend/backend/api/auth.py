@@ -147,6 +147,12 @@ def signup():
       audit('auth.signup_refused', 'user', None, user_name, meta={"reason": "rate_limited", "limit": setting('auth.signups_per_address_per_day')})
       db_session.commit()
     return refused
+  # twice auth.signups_per_day today, held ones included: no more accounts
+  if refused := signup_limits.cap_refusal():
+    if signup_limits.first_refusal_today('cap', 'server'):
+      audit('auth.signup_refused', 'user', None, user_name, meta={"reason": "cap", "limit": signup_limits.cap()})
+      db_session.commit()
+    return refused
   # before looking at the name: bots don't learn which are taken
   try:
     captcha.verify(request.form.get('captcha'), address)
@@ -164,7 +170,9 @@ def signup():
     return jsonify({"error": "This user name is already taken"}), 409
   # admins whatever the database says: they sign in with the directory, or get an account from `qaboard-admin create-admin`
   from ..admins import env_admins
-  if user_name.casefold() in {a.casefold() for a in env_admins()}:
+  # admin, support... and the names admins keep for organizations (projects.is_reserved)
+  from ..projects import is_reserved
+  if user_name.casefold() in {a.casefold() for a in env_admins()} or is_reserved(user_name):
     return jsonify({"error": "This user name is reserved: sign in with your usual account, or ask an admin."}), 409
   # Never log or return the form or the exception: they contain the password, its hash, or the SQL query
   try:

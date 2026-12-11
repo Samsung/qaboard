@@ -1781,6 +1781,8 @@ UNCHECKED_PROJECT_ROUTES = {
   ("ci_trust.py", "token_exchange"),
   # it reads no project: whether a token can send results at all, before nginx receives a file
   ("outputs.py", "authorize_upload"),
+  # it reads no project: whether the user name is reserved (projects.is_reserved)
+  ("auth.py", "signup"),
   # login_required checks ?project=, the only project it reads
   ("tuning.py", "check_tuning"), ("integrations.py", "proxy_webook"),
 }

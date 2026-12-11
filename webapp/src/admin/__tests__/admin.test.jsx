@@ -254,6 +254,28 @@ describe('Users', () => {
     await waitFor(() => expect(calls(fetch, 'GET', '/api/v1/admin/users').at(-1)[0]).toBe('/api/v1/admin/users?status=disabled&admin=true&limit=50&offset=0'));
   });
 
+  it('deletes the pending accounts listed, after a flood of sign-ups', async () => {
+    const fetch = mockApi({
+      'GET /api/v1/admin/users': { users: [user({ user_name: 'spam1', status: 'pending' }), user({ id: 3, user_name: 'spam2', status: 'pending' })], total: 2 },
+      'POST /api/v1/admin/users/delete-pending': { deleted: 2, remaining: 0 },
+    });
+    const show = vi.spyOn(toaster, 'show').mockImplementation(() => {});
+    renderAt('/admin/users?status=pending&search=spam', <Users/>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete these 2' }));
+    expect(await screen.findByText(/Delete the 2 accounts waiting for an admin/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(show).toHaveBeenCalledWith(expect.objectContaining({ message: 'Deleted 2 accounts.' })));
+    const [, init] = calls(fetch, 'POST', '/api/v1/admin/users/delete-pending')[0];
+    expect(JSON.parse(init.body)).toEqual({ status: 'pending', search: 'spam' });
+  });
+
+  it('offers no bulk delete for accounts that got in', async () => {
+    mockApi({ 'GET /api/v1/admin/users': { users: [user()], total: 1 } });
+    renderAt('/admin/users?status=active', <Users/>);
+    expect(await screen.findByText('Alice')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Delete these/ })).not.toBeInTheDocument();
+  });
+
   it("shows users' pictures, else their initials", async () => {
     mockApi({ 'GET /api/v1/admin/users': { users: [
       user({ avatar_url: '/api/v1/users/2/picture?v=ab12cd34' }),

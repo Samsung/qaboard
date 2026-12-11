@@ -44,6 +44,11 @@ const messages = {
     title: "This user name is already taken",
     text: `A QA-Board account already has the user name ${provider ?? 'this sign-in method'} gives you. If it's yours, sign in the way you usually do, then link ${provider ?? 'it'} in Settings → Sign-in methods; otherwise ask an admin.`,
   }),
+  // the server's limits on new accounts (auth.signups_per_day, auth.signups_per_address_per_day)
+  rate_limited: (provider, app) => ({
+    title: "Too many new accounts today",
+    text: `This ${app} server isn't taking more new accounts today. Try again tomorrow, or ask an admin.`,
+  }),
   // linking a sign-in method from Settings
   identity_taken: (provider, app) => ({
     title: "It's another account's",
@@ -61,7 +66,7 @@ const generic = () => ({
 
 export const signInError = (code, provider, app = 'QA-Board') => (messages[code] ?? generic)(provider, app);
 
-const intents = { user_pending: Intent.WARNING, sso_expired: Intent.WARNING, sign_in_required: Intent.WARNING };
+const intents = { user_pending: Intent.WARNING, sso_expired: Intent.WARNING, sign_in_required: Intent.WARNING, rate_limited: Intent.WARNING };
 
 
 export const SignInError = ({ code, reference, provider, app_name, style }) => {

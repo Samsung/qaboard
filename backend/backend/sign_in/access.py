@@ -51,9 +51,12 @@ def request_access(user, message: str = ''):
   if message:
     request_row.message = message[:2000]
   if is_new or message:
+    from .signup_limits import request_meta
     who = f"{user.full_name} ({user.user_name})" if user.full_name and user.full_name != user.user_name else user.user_name
     audit('access_request.create' if is_new else 'access_request.update', 'user', user.id, who, user=user, meta={
       "kind": 'instance', **({"email": user.email} if user.email else {}), **({"message": request_row.message} if request_row.message else {}),
+      # accounts held by auth.signups_per_day: one notification a day, not one each
+      **request_meta(user, is_new),
     })
   return request_row
 

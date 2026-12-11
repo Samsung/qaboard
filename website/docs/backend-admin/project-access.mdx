@@ -77,6 +77,21 @@ People create projects with **New project** (home page, Explore), `qa project cr
 they can't, the web app and `qa` say why and whom to ask: the namespace's owners, else admins, and the project they
 could create in their own namespace. Push webhooks only create projects with `projects.create: anywhere`.
 
+### Reserved names {/* #reserved-names */}
+Personal namespaces are named after user names, which people choose when they sign up or at GitHub and Google. So
+that nobody claims your organization's name, or one that passes for your staff, only admins create namespaces with a
+**reserved name**, and nobody gets one as a user name by signing up or with a public sign-in method:
+- names like `admin`, `root`, `qaboard`, `support`, `security`, `help`, `api`, `www` or `login`, always;
+- those you list in `namespaces.reserved` (`QABOARD_RESERVED_NAMES`, comma-separated), e.g. your organizations'
+  names: set it **before you open sign-in**;
+- names that differ only in case from a namespace that exists (`Acme` next to `acme`); public sign-in methods
+  can't create an account named like an existing one in another case either.
+
+Names are compared ignoring case. Namespaces and accounts that exist keep working: reserve a name, then create its
+first project yourself (**New project**) and give its team the owner role on the namespace. Accounts from your
+company's sign-in methods (LDAP, SAML, your own single sign-on) keep their names, without a personal namespace when
+it's reserved.
+
 <details>
 <summary>Move an existing server to namespace-members</summary>
 

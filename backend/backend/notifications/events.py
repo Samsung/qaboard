@@ -27,9 +27,11 @@ def _meta(event: dict) -> dict:
 # Events that are audit events with something more, e.g. auth.login with meta.first_login: {name: (label, category, test)}
 DERIVED = {
   'auth.first_login': ("Signed in for the first time", 'sign_in', lambda e: e["action"] == 'auth.login' and bool(_meta(e).get("first_login"))),
-  # requests the admins decide: to use QA-Board (sign_in/access.py), for more storage (api/quotas.py) but a member's
+  # requests the admins decide: to use QA-Board (sign_in/access.py), for more storage (api/quotas.py) but a member's.
+  # Not the `quiet` ones: accounts held by auth.signups_per_day, past the day's first (sign_in/signup_limits.py)
   'access_request.to_admins': ("Asked the admins for access", 'access',
-                               lambda e: e["action"] in ('access_request.create', 'access_request.update') and _meta(e).get("kind") == 'instance'),
+                               lambda e: e["action"] in ('access_request.create', 'access_request.update') and _meta(e).get("kind") == 'instance'
+                               and not _meta(e).get("quiet")),
   'quota_request.to_admins': ("Asked the admins for more storage", 'storage',
                               lambda e: e["action"] == 'quota_request.create' and _meta(e).get("subject") != 'member'),
   # feedback by kind (backend/feedback.py), e.g. problems to the team's chat, ideas by email
@@ -195,6 +197,8 @@ def text_of(name: str, event: dict, test: bool = False) -> str:
     lines.append(f"Project: {event['project_id']}")
   if _meta(event).get("message"):
     lines.append(f"Message: {_meta(event)['message']}")
+  if _meta(event).get("note"):
+    lines.append(str(_meta(event)["note"]))
   link = link_of(event)
   if link:
     lines.append(link)

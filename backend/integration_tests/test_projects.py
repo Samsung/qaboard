@@ -148,6 +148,38 @@ def test_admins_only(client, logged_in, monkeypatch):
   assert response.status_code == 409
 
 
+def test_reserved_and_look_alike_namespaces(client, logged_in, make_user, monkeypatch):
+  """Names that pass for the server's staff, those admins reserve, and `Acme` next to `acme`: admins only"""
+  from backend import settings
+  policy(monkeypatch, 'namespace-members', 'anyone')
+  monkeypatch.setenv('QABOARD_RESERVED_NAMES', 'acme, Initech')
+  settings.invalidate_cache()
+  check = lambda client, project: client.get(f'/api/v1/projects/check?project={project}').get_json()
+  # an account named like a reserved name, e.g. from a directory: no personal namespace by itself
+  support = logged_in('support')
+  for project in ('support/isp', 'Security/isp', 'acme/isp', 'INITECH/isp'):
+    answer = check(support, project)
+    assert not answer["allowed"] and answer["reason"] == 'project_create_denied' and 'reserved' in answer["error"], (project, answer)
+  assert check(support, 'support/isp')["suggestion"] is None
+  # nor one named like an existing namespace in another case
+  alice = logged_in('alice')
+  assert alice.post('/api/v1/projects', json={"project": "camera/isp"}, headers={"Origin": "http://localhost:5151"}).status_code == 201
+  answer = check(alice, 'Camera/nr')
+  assert not answer["allowed"] and 'too close to the namespace camera' in answer["error"]
+  camera = logged_in('Camera')
+  assert not check(camera, 'Camera/isp')["allowed"]
+  # others are as before
+  assert check(alice, 'alice/isp')["allowed"] and check(alice, 'newteam/isp')["allowed"]
+  # admins create them, e.g. for the organization, then give it owners
+  root = logged_in('root', is_admin=True)
+  assert root.post('/api/v1/projects', json={"project": "acme/isp"}, headers={"Origin": "http://localhost:5151"}).status_code == 201
+  # existing ones aren't affected: reserving a name later doesn't take it from its owners
+  monkeypatch.setenv('QABOARD_RESERVED_NAMES', 'acme, Initech, camera')
+  settings.invalidate_cache()
+  assert check(alice, 'camera/nr')["allowed"]
+  settings.invalidate_cache()
+
+
 def test_check(client, logged_in, monkeypatch):
   policy(monkeypatch, 'namespace-members')
   alice = logged_in('alice')

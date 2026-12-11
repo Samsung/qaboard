@@ -5,6 +5,7 @@ Admins are users with `is_admin` and those in $QABOARD_ADMINS (see backend/admin
 """
 import os
 import datetime
+import logging
 
 from flask import request, jsonify, g
 from sqlalchemy import or_
@@ -24,6 +25,7 @@ from ..sign_in.profiles import avatar_url, public as public_profile
 from ..sign_in import identities
 from ..public_ids import resolves
 
+logger = logging.getLogger(__name__)
 
 # what admins set
 USER_STATUSES = ('active', 'pending', 'disabled')
@@ -420,11 +422,7 @@ def admin_users():
   limit, offset = pagination()
   if limit is None:
     return jsonify({"error": "limit and offset must be numbers"}), 400
-  query = User.query
-  search = (request.args.get('search') or '').strip()
-  if search:
-    pattern = f"%{search}%"
-    query = query.filter(or_(User.user_name.ilike(pattern), User.full_name.ilike(pattern), User.email.ilike(pattern)))
+  query = searched_users(User.query, request.args.get('search'))
   status = request.args.get('status')
   if status:
     if status not in LISTED_STATUSES:
@@ -441,6 +439,56 @@ def admin_users():
     users = query.order_by(User.last_login_at.desc().nullslast(), User.id.desc()).offset(offset).limit(limit).all()
   counts = active_token_counts([u.id for u in users])
   return jsonify({"users": [serialize_user(u, counts.get(u.id, 0)) for u in users], "total": total})
+
+
+def searched_users(query, search):
+  """Users whose name, user name or email has `search` (Admin → Users' search)"""
+  search = (search or '').strip() if isinstance(search, str) else ''
+  if not search:
+    return query
+  from ..search import escape_like
+  pattern = f"%{escape_like(search)}%"
+  return query.filter(or_(User.user_name.ilike(pattern, escape='\\'), User.full_name.ilike(pattern, escape='\\'), User.email.ilike(pattern, escape='\\')))
+
+
+# The statuses of accounts that never got in: sign-ups waiting for an admin, or to confirm their email
+DELETABLE_STATUSES = ('pending', 'unverified')
+# accounts deleted per request: the web app asks again for the rest
+DELETE_BATCH = 500
+
+
+@app.route('/api/v1/admin/users/delete-pending', methods=['POST'])
+@app.route('/api/v1/admin/users/delete-pending/', methods=['POST'])
+@admin_required
+def admin_delete_pending_users():
+  """
+  {status: pending | unverified, search?}: deletes the accounts with this status, among those Admin → Users lists with
+  this search, e.g. after a flood of sign-ups (backend/sign_in/signup_limits.py). Not admins, nor service accounts.
+  Up to DELETE_BATCH at once: answers {deleted, remaining}. Their sessions, identities and requests go with them.
+  """
+  body = request.get_json(silent=True) or {}
+  status = body.get('status')
+  if status not in DELETABLE_STATUSES:
+    return jsonify({"error": f"status must be one of {', '.join(DELETABLE_STATUSES)}: only accounts that never got in are deleted here."}), 400
+  query = searched_users(User.query.filter(User.status == status, User.kind == 'human'), body.get('search'))
+  candidates = [u for u in query.order_by(User.id).all() if not is_admin(u) and not u.is_admin]
+  deleted = []
+  for user in candidates[:DELETE_BATCH]:
+    try:
+      with db_session.begin_nested():
+        # tokens don't go with their user (no ON DELETE CASCADE): accounts that wait for an admin can't use them
+        Token.query.filter(Token.user_id == user.id).delete(synchronize_session=False)
+        db_session.delete(user)
+        db_session.flush()
+      deleted.append(user.user_name)
+    except Exception as e:
+      logger.warning("Could not delete the account %s: %s", user.user_name, type(e).__name__)
+  if deleted:
+    audit('user.delete_pending', 'user', None, f"{len(deleted)} accounts", meta={
+      "status": status, "search": body.get('search') or None, "count": len(deleted), "users": deleted[:100],
+    })
+  db_session.commit()
+  return jsonify({"deleted": len(deleted), "remaining": len(candidates) - len(deleted)})
 
 
 def get_user_or_404(user_id):

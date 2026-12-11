@@ -1,7 +1,7 @@
 // Admin → Users: search, filters and pages. Filters are in the URL (?search=&status=&admin=true&offset=)
 import { useEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Button, Classes, HTMLSelect, HTMLTable, InputGroup, Intent, Switch, Tag, Tooltip } from "@blueprintjs/core";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Alert, Button, Classes, HTMLSelect, HTMLTable, InputGroup, Intent, Switch, Tag, Tooltip } from "@blueprintjs/core";
 import { useLocation } from "react-router";
 
 import { history, Link } from "../router";
@@ -9,7 +9,9 @@ import { UserAvatar } from "../components/avatars";
 import { Time, AdminTag, loginTypeLabel } from "../settings/format";
 import { Loading, NonIdealState } from "../components/states";
 import { AdminError } from "./states";
-import { usersQuery, users_page_size } from "./api";
+import { usersQuery, users_page_size, deletePendingUsers } from "./api";
+import { errorMessage } from "../api/http";
+import { toaster } from "../toaster";
 import { CreateUserDialog } from "./CreateUserDialog";
 import { ref } from '../publicIds';
 
@@ -33,6 +35,42 @@ const status_options = [
   { value: 'disabled', label: 'Disabled' },
   { value: 'unverified', label: 'Email not confirmed' },
 ];
+
+// Accounts that never got in, which admins delete in bulk, e.g. after a flood of sign-ups
+const deletable_statuses = ['pending', 'unverified'];
+
+const DeleteListed = ({ status, search, total }) => {
+  const queryClient = useQueryClient();
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const label = status === 'pending' ? 'waiting for an admin' : "that didn't confirm their email";
+  const remove = () => {
+    setBusy(true);
+    deletePendingUsers(queryClient, { status, search })
+      .then(({ deleted, remaining }) => toaster.show({
+        message: `Deleted ${deleted} account${deleted === 1 ? '' : 's'}${remaining ? `: ${remaining} left, delete again for the rest` : ''}.`,
+        intent: Intent.SUCCESS, icon: 'tick', timeout: 5000,
+      }))
+      .catch(error => toaster.show({ message: errorMessage(error), intent: Intent.DANGER, timeout: 8000 }))
+      .finally(() => { setBusy(false); setConfirming(false); });
+  };
+  return <>
+    <Button icon="trash" intent={Intent.DANGER} variant="outlined" text={`Delete these ${total}`} onClick={() => setConfirming(true)}/>
+    <Alert
+      isOpen={confirming}
+      intent={Intent.DANGER}
+      icon="trash"
+      cancelButtonText="Cancel"
+      confirmButtonText="Delete"
+      loading={busy}
+      onCancel={() => setConfirming(false)}
+      onConfirm={remove}
+      canEscapeKeyCancel
+    >
+      <p>Delete the {total} account{total === 1 ? '' : 's'} {label}{search ? <> matching <strong>{search}</strong></> : ''}? Admins aren't deleted. Their requests go with them; people can sign up again.</p>
+    </Alert>
+  </>;
+};
 
 const readFilters = search => {
   const params = new URLSearchParams(search);
@@ -91,6 +129,7 @@ export const Users = () => {
       <span style={{ marginLeft: 'auto' }} className={Classes.TEXT_MUTED}>
         {!isPending && !error && `${total} user${total === 1 ? '' : 's'}`}
       </span>
+      {deletable_statuses.includes(filters.status) && !filters.admin && total > 0 && !isPending && !error && <DeleteListed status={filters.status} search={filters.search} total={total}/>}
       <Button icon="new-person" intent={Intent.PRIMARY} text="New user" onClick={() => setCreating(true)}/>
     </div>
     <CreateUserDialog isOpen={creating} onClose={() => setCreating(false)}/>

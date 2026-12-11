@@ -16,7 +16,9 @@ Admins see **Admin** in the user menu, at `/admin`:
   [Usage analytics](/docs/backend-admin/usage-analytics)).
 - **Users**: search them, see when they last signed in and their tokens, disable accounts, make admins, approve
   the users who [wait for an admin](/docs/backend-admin/sign-in#decide-who-gets-an-account).
-  A disabled user's sessions and tokens stop working at their next request.
+  A disabled user's sessions and tokens stop working at their next request. Filtered on **Pending** or **Email not
+  confirmed**, **Delete these** deletes the accounts listed (with the search), e.g. after a
+  [flood of sign-ups](/docs/backend-admin/sign-in#limit-sign-ups): accounts that never got in, never admins.
 - **Groups**: groups of users, filled by hand or from your directory, and their roles on projects (see
   [Project access and roles](/docs/backend-admin/project-access#groups)).
 - **Access requests**: users who asked for access to a project.

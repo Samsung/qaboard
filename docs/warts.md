@@ -140,15 +140,16 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   made developers the agents set up as viewers, from their own grants only. One that was a viewer through a group, the
   project's visibility, or a token pattern like `acme/cam*` gets no batches and leaves the project's agents: the agent
   isn't told why, and people see "no agent". [S, behaviour]
-- **Personal namespaces are named after user names**, which public sign-in providers (GitHub, Google...) let people
-  choose: the first to sign in as `acme` owns the namespace `acme` if no admin created it first. Servers with
-  `namespaces.create: admins` should create their organizations' namespaces before opening sign-in. [S, behaviour]
-- **Sign-ups over `auth.signups_per_day` still create accounts** (`backend/sign_in/signup_limits.py`): they wait for
-  an admin, each with an access request that notifies the admins. A flood from many addresses (which
-  `auth.signups_per_address_per_day` and the captcha don't stop) fills Admin → Users and the admins' inboxes. Next: a
-  hard cap past the limit (e.g. twice it), one digest of held sign-ups instead of a notification each, and a way to
-  delete pending accounts in bulk. The limit by address applies to local sign-up only, not to first sign-ins with
-  GitHub or Google. [S, behaviour]
+- **Personal namespaces are named after user names**, first come, first served (like GitHub): reserved names
+  (`projects.RESERVED_NAMES`, `namespaces.reserved`) and names that differ only in case from an existing namespace
+  are admins' only, but any other name goes to the first to sign in with it. User names aren't de-duplicated across
+  sign-in methods: whoever takes `acme` first (local sign-up, GitHub) stops another provider's `acme` from signing in
+  (`account_exists`) until an admin links or renames. A scheme apart for personal namespaces (e.g. `~alice`) would end
+  the collisions, at the cost of existing ids and links. [S, behaviour]
+- **Sign-up floods**, past `auth.signups_per_day` (`backend/sign_in/signup_limits.py`): the cap (twice the limit) counts
+  in Redis, per process without it; the admins' "digest" is the day's first held request, not a list sent later; and
+  accounts that wait because of the access policy (`approval`, `domains`) are neither capped nor quiet: one
+  notification each. [S, behaviour]
 
 ## Backend
 - Limits (`backend/limits.py`): new runs per project and day are counted when a run is created, before its commit:
