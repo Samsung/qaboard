@@ -93,6 +93,23 @@ def is_id(value) -> bool:
   return isinstance(value, int) or (isinstance(value, str) and PUBLIC_ID.match(value) is not None)
 
 
+# --- exports that agents write (qaboard/export_agent.py; the server: backend/backend/export_agents.py, api/export_agents.py) ---
+# the name of a folder agents export to (`qa agent run --export-to NAME=FOLDER`): what people choose in the export dialog
+EXPORT_ROOT_NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
+
+
+class ExportFailure:
+  """
+  What an agent says of a file of an export it didn't write: {to, file, step, code, error}. `step` is one of
+  backend/backend/export_problems.py STEPS ('download': getting it, 'copy': writing it, 'crop'); `code` an errno name
+  (its disk), a storage's code (the bucket it downloaded from), or one of these
+  """
+  REFUSED_FILE = 'refused_file'                                # the server doesn't send the file (403)
+  GONE = 'gone'                                                # the file isn't there anymore (404)
+  UNSAFE_PATH = 'UnsafePathError'                              # a name the agent doesn't write: outside its folder
+  STEPS = ('download', 'copy', 'crop', 'folder')
+
+
 class Reason:
   """
   Why the server refuses what clients send: the `reason` of its JSON errors, {"error": <for people>, "reason": <for
@@ -116,6 +133,17 @@ class Reason:
   INVALID_RUN = 'invalid_run'                                  # the run's names can't be folders' names
   # --- exports (backend/api/export_files.py) ---
   NO_SHARED_PATHS = 'no_shared_paths'                          # people don't open the server's folders (storage.shared_paths): exports are zips, not folders
+  NO_ARCHIVES = 'no_archives'                                  # the server keeps no zips to prepare: no exports folder, nor uploads' folder
+  EXPORT_DESTINATION_OFF = 'export_destination_off'            # the server doesn't offer this destination (storage.export_destinations): /api/v1/config's `exports.destinations` says which it does
+  UNKNOWN_WINDOWS_SHARE = 'unknown_windows_share'              # a Windows path on no share the server maps (QABOARD_PATH_MAPPINGS): `shares` lists those it knows
+  # an export made later (backend/backend/api/exports.py), and its zip's download
+  EXPORT_NOT_READY = 'export_not_ready'                        # 409: the export is still being made: nothing to download yet
+  EXPORT_FAILED = 'export_failed'                              # 409: the export failed (`error` says why): nothing to download
+  EXPORT_GONE = 'export_gone'                                  # 410: the export was deleted, or expired (`deleted_at`, `expired`), or its zip is gone
+  NOT_A_ZIP = 'not_a_zip'                                      # 409: the export isn't a zip to download (it went to a bucket, a team machine...)
+  EXPORT_TOKEN = 'export_token'                                # 403: only the token an agent got with the export it claimed, for that export while it writes it
+  NO_EXPORTS_BUCKET = 'no_exports_bucket'                      # the project connected no bucket for exports (Admin → Storage)
+  NO_EXPORT_AGENT = 'no_export_agent'                          # the export's agent doesn't exist, has no such folder (--export-to), or isn't running
   # --- the run's public id, that qa chooses (qaboard/public_ids.py) ---
   # not 16 characters of a-z and 2-7, only digits, or another run's: one answer for all, it says nothing of other runs. qa sends the run again without it
   INVALID_PUBLIC_ID = 'invalid_public_id'

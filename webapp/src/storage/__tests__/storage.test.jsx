@@ -2,7 +2,7 @@
  * Storage usage: users' usage by project, batch, commit, branch and folder, deleting their runs' files.
  * Run with: cd webapp && npm test -- storage/
  */
-import { act, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { unstable_HistoryRouter as HistoryRouter, useLocation } from 'react-router';
 
 import { history, RouteMatch } from '../../router';
@@ -434,6 +434,136 @@ describe('Leftovers, rules, exports and untracked files', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete 1 export' }));
     await waitFor(() => expect(calls(fetch, 'POST', '/api/v1/storage/exports/delete')).toHaveLength(1));
     expect(lastBody(fetch, 'POST', '/api/v1/storage/exports/delete')).toEqual({ ids: [1] });
+  });
+
+  it('lists the zips QA-Board prepares, their state, and a Download button once ready', async () => {
+    const archive = { id: 4, public_id: 'abcdefghijklmnop', path: '/algo/exports/.archives/0123/p-abc-night.zip', name: 'night', project_id: 'proj/a', created_by: 'alice', owner: 'alice', source: 'web',
+      created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-02T00:00:00Z', bytes: 300 * 1024 ** 2, linked_bytes: 0, files: 8, exports: 1, exported_by: ['alice'], in_chosen_folder: false, can_delete: true,
+      destination: 'archive', filename: 'p-abc-night.zip', expires_at: '2026-10-09T00:00:00Z', progress: { files: 8, done: 8, failed: 0 } };
+    mockApi({
+      'GET /api/v1/storage/overview': overview,
+      'GET /api/v1/storage/jobs': { jobs: [] },
+      'GET /api/v1/storage/exports': { exports: [
+        { ...archive, state: 'done', download_url: '/api/v1/exports/abcdefghijklmnop/download' },
+        { ...archive, id: 5, public_id: 'bbcdefghijklmnop', state: 'running', expires_at: null, progress: { files: 8, done: 3, failed: 0 } },
+      ], totals: { count: 2, bytes: 600 * 1024 ** 2, linked_bytes: 0 } },
+    });
+    renderAt('/storage/exports?export=abcdefghijklmnop');
+    const [ready, running] = await screen.findAllByTestId('export');
+    expect(ready).toHaveAttribute('aria-current', 'true');
+    expect(within(ready).getByText('p-abc-night.zip')).toBeInTheDocument();
+    expect(within(ready).getByText('Ready')).toBeInTheDocument();
+    expect(within(ready).getByRole('button', { name: 'Download' })).toHaveAttribute('href', '/api/v1/exports/abcdefghijklmnop/download');
+    // no path to copy or measure: it's a zip, not a folder
+    expect(within(ready).queryByRole('button', { name: /^(Copy|Measure)/ })).not.toBeInTheDocument();
+    expect(within(running).getByText('Preparing')).toBeInTheDocument();
+    expect(within(running).getByText('3/8 files')).toBeInTheDocument();
+    expect(within(running).queryByRole('button', { name: 'Download' })).not.toBeInTheDocument();
+  });
+
+  it("lists the exports in the project's bucket, with their s3:// URL to copy", async () => {
+    const url = 's3://team/qaboard/exports/alice/2026-10-01-night-0123abcd/';
+    mockApi({
+      'GET /api/v1/storage/overview': overview,
+      'GET /api/v1/storage/jobs': { jobs: [] },
+      'GET /api/v1/storage/exports': { exports: [{ id: 6, public_id: 'cbcdefghijklmnop', path: url, name: 'night', project_id: 'proj/a', created_by: 'alice', owner: 'alice', source: 'web',
+        created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-02T00:00:00Z', bytes: 300 * 1024 ** 2, linked_bytes: 0, files: 12, exports: 1, exported_by: ['alice'], in_chosen_folder: false,
+        can_delete: true, destination: 'bucket', filename: null, state: 'done', expires_at: null, progress: { files: 8, done: 8, failed: 0 }, bucket_url: url,
+        sync_command: `aws s3 sync ${url} 2026-10-01-night-0123abcd`, console_url: 'https://s3.console.aws.amazon.com/s3/buckets/team' }], totals: { count: 1, bytes: 300 * 1024 ** 2, linked_bytes: 0 } },
+    });
+    renderAt('/storage/exports');
+    const [row] = await screen.findAllByTestId('export');
+    expect(within(row).getByText(url)).toBeInTheDocument();
+    expect(within(row).getByText('Ready')).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: `Copy ${url}` })).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Open in the AWS console' })).toHaveAttribute('href', 'https://s3.console.aws.amazon.com/s3/buckets/team');
+    expect(within(row).queryByRole('button', { name: 'Download' })).not.toBeInTheDocument();
+  });
+
+  // the email's Download link, once refused, or the dialog's link: the export at the top, and why
+  it('shows the export a link names at the top, and says why its download was refused', async () => {
+    const archive = { id: 4, public_id: 'abcdefghijklmnop', path: '/algo/exports/.archives/0123/p-abc-night.zip', name: 'night', project_id: 'proj/a', hexsha: '0123456789abcdef', batch_label: 'default',
+      created_by: 'alice', owner: 'alice', source: 'web', created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-02T00:00:00Z', bytes: 300 * 1024 ** 2, linked_bytes: 0, files: 8, exports: 1,
+      exported_by: ['alice'], in_chosen_folder: false, can_delete: false, destination: 'archive', destination_label: 'A zip to download', where: 'p-abc-night.zip', filename: 'p-abc-night.zip',
+      state: 'done', expires_at: '2026-10-09T12:00:00Z', progress: { files: 8, done: 8, failed: 0 } };
+    let linked = { ...archive, deleted_at: '2026-10-09T13:00:00Z' };
+    const fetch = mockApi({
+      'GET /api/v1/storage/overview': overview,
+      'GET /api/v1/storage/jobs': { jobs: [] },
+      'GET /api/v1/storage/exports': () => [{ exports: [], totals: { count: 0, bytes: 0, linked_bytes: 0 }, linked }],
+    });
+    renderAt('/storage/exports?export=abcdefghijklmnop&problem=export_gone');
+    const top = await screen.findByRole('region', { name: 'This export' });
+    expect(top).toHaveTextContent('This zip expired on October 9');
+    expect(within(top).getByRole('link', { name: 'Export again from its commit' })).toHaveAttribute('href', '/proj/a/commit/0123456789abcdef?batch=default');
+    expect(new URL(calls(fetch, 'GET', '/api/v1/storage/exports')[0][0], 'http://localhost').searchParams.get('export')).toBe('abcdefghijklmnop');
+    cleanup();
+
+    linked = { ...archive, state: 'failed', message: 'The disk is full.', expires_at: null };
+    renderAt('/storage/exports?export=abcdefghijklmnop&problem=export_failed');
+    const failed = await screen.findByRole('region', { name: 'This export' });
+    expect(failed).toHaveTextContent('The export failedThe disk is full.');
+    expect(within(failed).getByRole('link', { name: 'Export again from its commit' })).toBeInTheDocument();
+    cleanup();
+
+    linked = { ...archive, state: 'running', expires_at: null, progress: { files: 8, done: 3, failed: 0 } };
+    renderAt('/storage/exports?export=abcdefghijklmnop&problem=export_not_ready');
+    const running = await screen.findByRole('region', { name: 'This export' });
+    expect(running).toHaveTextContent("Preparing p-abc-night.zipIt's being prepared: its Download button shows here when it's ready.3 of 8 files");
+    cleanup();
+
+    // not theirs, or never was
+    linked = null;
+    renderAt('/storage/exports?export=zzzzzzzzzzzzzzzz&problem=not_found');
+    expect(await screen.findByRole('region', { name: 'This export' })).toHaveTextContent("This export isn't hereIt doesn't exist, or isn't yours");
+  });
+
+  it("says the files of exports to a bucket QA-Board doesn't delete in stay there", async () => {
+    const url = 's3://team/qaboard/exports/alice/proj/a/2026-10-01-night-0123abcd/';
+    mockApi({
+      'GET /api/v1/storage/overview': overview,
+      'GET /api/v1/storage/jobs': { jobs: [] },
+      'GET /api/v1/storage/exports': { exports: [{ id: 6, public_id: 'cbcdefghijklmnop', path: url, name: 'night', project_id: 'proj/a', created_by: 'alice', owner: 'alice', source: 'web',
+        created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-02T00:00:00Z', bytes: 300 * 1024 ** 2, linked_bytes: 0, files: 12, exports: 1, exported_by: ['alice'], in_chosen_folder: false,
+        can_delete: true, destination: 'bucket', where: url, state: 'done', bucket_url: url, bucket_deletes: false }], totals: { count: 1, bytes: 300 * 1024 ** 2, linked_bytes: 0 } },
+    });
+    renderAt('/storage/exports');
+    const [row] = await screen.findAllByTestId('export');
+    fireEvent.click(within(row).getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete…' }));
+    expect(await screen.findByTestId('kept-in-bucket')).toHaveTextContent("The files of 1 export stay in the bucket: its owners don't let QA-Board delete there.");
+  });
+
+  it("lists the exports written on team machines, where they are, and that deleting them leaves the files there", async () => {
+    const written = { id: 6, public_id: 'cbcdefghijklmnop', path: 'agent:lab:results/alice/proj/a/2026-10-01-night-0123abcd', name: 'night', project_id: 'proj/a', created_by: 'alice', owner: 'alice', source: 'web',
+      created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-02T00:00:00Z', bytes: null, linked_bytes: 0, files: 8, exports: 1, exported_by: ['alice'], in_chosen_folder: false, can_delete: true,
+      destination: 'agent', where: 'results/alice/proj/a/2026-10-01-night-0123abcd on lab', agent: { name: 'lab', root: 'results', folder: 'alice/proj/a/2026-10-01-night-0123abcd' }, state: 'done', agent_path: '/data/results/alice/proj/a/2026-10-01-night-0123abcd', progress: { files: 8, done: 8, failed: 0 } };
+    mockApi({
+      'GET /api/v1/storage/overview': overview,
+      'GET /api/v1/storage/jobs': { jobs: [] },
+      'GET /api/v1/storage/exports': { exports: [written, { ...written, id: 7, public_id: 'dbcdefghijklmnop', state: 'queued', agent_path: undefined }], totals: { count: 2, bytes: 0, linked_bytes: 0 } },
+    });
+    renderAt('/storage/exports');
+    const [done, queued] = await screen.findAllByTestId('export');
+    expect(within(done).getByText('/data/results/alice/proj/a/2026-10-01-night-0123abcd')).toBeInTheDocument();
+    expect(within(done).getByText('On lab')).toBeInTheDocument();
+    expect(within(done).getByText('Done')).toBeInTheDocument();
+    expect(within(done).queryByRole('button', { name: /^(Download|Copy|Measure)/ })).not.toBeInTheDocument();
+    expect(within(queued).getByText('results/alice/proj/a/2026-10-01-night-0123abcd on lab')).toBeInTheDocument();
+    expect(within(queued).getByText('Waiting for lab')).toBeInTheDocument();
+    fireEvent.click(within(done).getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete…' }));
+    expect(await screen.findByTestId('on-agents')).toHaveTextContent("1 export is on team machines: QA-Board forgets it, and its files stay there. Those still being written are stopped: their machine removes what it wrote.");
+    // only folders are shared with others
+    expect(screen.getByRole('alertdialog')).not.toHaveTextContent('People you shared them with');
+    expect(screen.queryByTestId('active')).not.toBeInTheDocument();
+    // deleting one still being made stops it
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(within(done).getByRole('checkbox'));
+    fireEvent.click(within(queued).getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete…' }));
+    expect(await screen.findByTestId('active')).toHaveTextContent('It is still being made: QA-Board stops it.');
+    expect(screen.getByRole('button', { name: 'Stop and delete 1 export' })).toBeInTheDocument();
   });
 
   it('warns that deleting an export in a folder someone chose deletes the whole folder', async () => {

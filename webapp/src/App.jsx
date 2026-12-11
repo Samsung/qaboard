@@ -49,6 +49,7 @@ import { ManageMilestonesHost } from "./milestones/ManageMilestones"
 import { useImportLegacyMilestones } from "./milestones/hooks"
 import { ProjectAccessGate } from "./access/NoProjectAccess"
 import { ProjectNotFoundGate } from "./notFound/ProjectNotFoundGate"
+import { ExportWatcher } from "./export/watched"
 
 // In development, inspect queries and their cache: https://tanstack.com/query/latest/docs/framework/react/devtools
 // Its button sits bottom-right: bottom-left, it covered the sidebar's Collapse and user menu
@@ -126,6 +127,8 @@ const App = ({ persist = true }) => {
               <CommandPaletteProvider>
                 {/* usage analytics: which pages people look at */}
                 <PageViews/>
+                {/* the exports people asked for in this tab: a toast when each one ends */}
+                <ExportWatcher/>
                 <PageErrorBoundary name="routes" fallback={pageFallback}>
                   <Routes/>
                 </PageErrorBoundary>

@@ -10,7 +10,9 @@ files straight to that bucket, and QA-Board shows them as before: same pages, sa
 
 Use it when your team should pay for and control its results' storage: its own cloud account, its own retention
 rules, its own region. A bucket can also take the project's [commits' artifacts](/docs/storage/artifacts), or a
-second bucket can, with rules of its own: artifacts usually need to stay longer than runs' files.
+second bucket can, with rules of its own: artifacts usually need to stay longer than runs' files. And it can take the
+[exports](/docs/user-guide/sharing#export-bucket) people make from the project's pages, once the server's
+administrators offer them.
 
 :::caution[Experimental]
 Buckets are new, and build on [runs that send their files over HTTP](/docs/storage/uploads). Tell us how it goes.
@@ -26,7 +28,7 @@ Buckets are new, and build on [runs that send their files over HTTP](/docs/stora
 ## Connect a bucket {/* #connect */}
 Open the project, then **Admin → Storage → Connect a bucket**. The form guides you:
 
-1. **Choose what the bucket is for**: runs' files, commits' artifacts (`qa save-artifacts`), or both
+1. **Choose what the bucket is for**: runs' files, commits' artifacts (`qa save-artifacts`), exports, or several
    ([what goes where](#what-goes-where)).
 2. **Choose where the bucket is**: Amazon S3, Cloudflare R2, or another storage that speaks S3's API (MinIO, Ceph,
    Garage, SeaweedFS...). For those, QA-Board only connects to the addresses its administrators
@@ -113,6 +115,7 @@ One rule: **your bucket has the run's files, QA-Board keeps what it needs to lis
 | Its metrics, parameters and manifest (the list of its files with their sizes and hashes: `metrics.json`, `run.json`, `manifest.outputs.json`) | The QA-Board server | The QA-Board server, a few KB per run |
 | A commit's artifacts: its build, code and data, with a bucket **for artifacts** | Your bucket, at `<folder>/<project>/-/<commit>/artifacts/...` | |
 | A commit's *qaboard.yaml* files, its batch files (`inputs.batches`), its entrypoint, and the artifacts' manifests | The QA-Board server, which reads them to list the tests and start tunings | |
+| Exports to the project's bucket, with a bucket **for exports** | Your bucket, at `<folder>/exports/<user>/<date>-<name>-<id>/` | |
 
 Files keep their address when they move: the web app follows a log while the run writes it, and shows the same
 log from the bucket once it ended. When the bucket doesn't answer, they wait on the server and move later. A run
@@ -121,10 +124,19 @@ that goes on later (`qa run --keep-previous`, `start_run(resume=True)`) sends it
 So the project's history, its comparisons, the quality gate and bit-accuracy checks work without the bucket, and
 still do after the bucket's own rules deleted old files.
 
-**Each bucket says what it is for**: runs' files, commits' artifacts, or both. A bucket for runs' files only never
-takes artifacts: they stay on the QA-Board server, as without a bucket. One bucket at a time receives the project's
-new runs, and one its new artifacts: the same, or two buckets with their own lifecycle rules, credentials and
-largest file. A commit's artifacts stay where they were first sent: connecting another bucket later moves nothing.
+**Each bucket says what it is for**: runs' files, commits' artifacts, exports, or several. A bucket for runs' files
+only never takes artifacts: they stay on the QA-Board server, as without a bucket. One bucket at a time receives the
+project's new runs, one its new artifacts and one its exports: the same, or buckets with their own lifecycle rules,
+credentials and largest file. A commit's artifacts stay where they were first sent: connecting another bucket later
+moves nothing.
+
+**Exports**: with a bucket for exports, the export dialog offers **The project's bucket**, when the server's
+administrators offer exports to buckets: `bucket` in `storage.export_destinations` (*Export destinations*, see [where
+people export](/docs/backend-admin/storage#export-destinations)). Until then, Admin → Storage says so. QA-Board writes the export
+(the same files, crops and `0.export.csv` as a folder or a zip) under `exports/` in the background, copying files
+inside the storage when the bucket's credentials can read the runs' files, else downloading and sending them; people
+get them with their tools, e.g. `aws s3 sync`. QA-Board doesn't expire them: they stay until people delete them in
+**Storage usage → Exports**, or until your lifecycle rules do (e.g. delete `exports/` after 30 days).
 
 ### The largest file {/* #largest-file */}
 Files over **5 GB** aren't kept: the run says which file, and that it wasn't stored. Most files that big are there by

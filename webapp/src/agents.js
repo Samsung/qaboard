@@ -8,7 +8,7 @@ import { http } from './api/http';
 
 const none = { enabled: false, agents: [], requests: [] };
 
-// {enabled, exclusive, agents: [{name, online, seen_at, refs, repositories}], requests, dispatch, has_agents, online, loading}
+// {enabled, exclusive, agents: [{name, online, seen_at, refs, repositories, export_roots}], requests, dispatch, has_agents, online, loading}
 // `exclusive`: the server starts no batches itself, the agents run them all. False: they run those that ask (run_on).
 // `dispatch`: the CI workflow QA-Board starts when none is online, if any. `loading`: not known yet.
 // `enabled: false`: not asked, for those who only need them on some servers (batchSituation.js)

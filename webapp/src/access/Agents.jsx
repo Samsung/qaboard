@@ -10,13 +10,13 @@ import {
 
 import { http, errorMessage } from "../api/http";
 import { toaster } from "../toaster";
-import { useSiteConfig } from "../hooks";
+import { useSiteConfig, useExportDestinations } from "../hooks";
 import { Time } from "../settings/format";
 import { Loading, QueryError } from "../components/states";
 import { Callout, Heading } from "../components/headings";
 
 
-// {enabled, exclusive, agents: [{name, account, online, seen_at, version, refs, repositories, busy}], requests, dispatch}
+// {enabled, exclusive, agents: [{name, account, online, seen_at, version, refs, repositories, busy, batches, export_roots}], requests, dispatch}
 const agentsQuery = project => ({
   queryKey: ['agents', project],
   queryFn: async ({ signal }) => (await http.get('/api/v1/agents', { params: { project }, signal })).data,
@@ -178,6 +178,8 @@ const Workflow = ({ project, inherited }) => {
 export const Agents = ({ project }) => {
   const { docs_root } = useSiteConfig();
   const { data, isPending, error, refetch } = useQuery(agentsQuery(project));
+  // exports to team machines: only when the server's admins turn them on (storage.export_destinations)
+  const agents_offered = useExportDestinations().includes('agent');
   const agents = data?.agents ?? [];
   const requests = (data?.requests ?? []).slice(0, 8);
   const docs = docs_root ? <a href={`${docs_root}docs/backend-admin/agents`} target="_blank" rel="noopener noreferrer">How agents work</a> : null;
@@ -185,7 +187,9 @@ export const Agents = ({ project }) => {
     <Heading look={4} style={{ margin: '0 0 8px' }}>Agents</Heading>
     <p className={Classes.TEXT_MUTED} style={{ margin: '0 0 12px', maxWidth: 720 }}>
       An agent runs the batches people start from QA-Board on a machine of yours: <code>qa agent run</code> there asks
-      for them. {data?.exclusive === false
+      for them. With <code>--export-to NAME=FOLDER</code>, it also writes the exports people send to it: the export
+      dialog offers its folders as <strong>A team machine</strong>{agents_offered ? '' : <>, once the server's administrators
+      add <code>agent</code> to <strong>Export destinations</strong> (Admin → Settings → Storage)</>}. {data?.exclusive === false
         ? <>This server runs batches itself: an agent runs those sent to it (<strong>Run on</strong> in Run tests / tuning). </>
         : null}
       To add one, create a token with the <strong>Agent</strong> scope for a service account above. {docs}
@@ -198,7 +202,7 @@ export const Agents = ({ project }) => {
         : <div style={{ overflowX: 'auto' }}>
           <HTMLTable compact style={{ width: '100%', minWidth: 640 }} aria-label="Agents">
             <thead>
-              <tr><th>Agent</th><th>State</th><th>Last asked for work</th><th>Runs</th><th>Version</th></tr>
+              <tr><th>Agent</th><th>State</th><th>Last asked for work</th><th>Does</th><th>Version</th></tr>
             </thead>
             <tbody>
               {agents.map(agent => <tr key={agent.id} data-testid={`agent-${agent.name}`}>
@@ -218,8 +222,11 @@ export const Agents = ({ project }) => {
                 </td>
                 <td><Time iso={agent.seen_at} never="Never"/></td>
                 <td style={{ fontSize: 12 }}>
-                  {list(agent.repositories) ?? <span className={Classes.TEXT_MUTED}>Not said yet</span>}
+                  {list(agent.repositories)
+                    ? <>Batches of {list(agent.repositories)}</>
+                    : <span className={Classes.TEXT_MUTED}>{agent.batches === false ? 'No batches' : 'Batches: not said yet'}</span>}
                   {list(agent.refs) && <div className={Classes.TEXT_MUTED}>{agent.refs.includes('*') ? 'any branch' : `branches: ${list(agent.refs)}`}</div>}
+                  {list(agent.export_roots) && <div>Exports into {list(agent.export_roots)}</div>}
                 </td>
                 <td>{agent.version ?? <span className={Classes.TEXT_MUTED}>-</span>}</td>
               </tr>)}

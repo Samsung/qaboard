@@ -297,6 +297,7 @@ const extract_drive_and_folder = path => {
 }
 
 const are_on_same_filesystem = (path1, path2) => {
+  if (!path1 || !path2) return false;
   // path2 = path2.replace(/\//g, '\\');
   const drive_folder_1 = extract_drive_and_folder(path1);
   const drive_folder_2 = extract_drive_and_folder(path2);

@@ -515,6 +515,9 @@ UNAUTHENTICATED_ENDPOINTS = {
   # agents ask for the batches to run and report on them: only with an agent's token (api/agents.py agent_token),
   # which does nothing else (actor.AGENT_ENDPOINTS)
   ("agents.py", "agent_claim"), ("agents.py", "agent_report"),
+  # and on the exports they claimed (api/export_agents.py): the report with the agent's token; the plan and its report's
+  # files only with the claim's token (actor.EXPORT_TOKEN_ENDPOINTS), for its export while the agent writes it (claimed)
+  ("export_agents.py", "agent_export_report"), ("export_agents.py", "agent_export_plan"), ("export_agents.py", "agent_export_report_files"),
   # and their files sent in parts: more URLs, completing, dropping them. The same token and checks, and the upload
   # must be one the plan made for that run, file and size (buckets.parts_token)
   ("outputs.py", "plan_upload_parts"), ("outputs.py", "complete_upload_parts"), ("outputs.py", "abort_upload_parts"),
@@ -1734,6 +1737,8 @@ PROJECT_CHECKS = {
   "check_sender",
   # exports to a folder and as a zip (api/export_files.py, export_zip.py): require_project_access, then check_runs_access
   "read_request",
+  # exports made later, and those agents write (api/export_agents.py): read_request again, as who asked (export_jobs.plan_again)
+  "plan_again",
   "get_milestone", "get_collection", "resolved", "managed_account", "check_read_access", "readable_file", "_video_path", "input_path", "github_workflow", "gitlab_project", "jenkins_trigger_access",
 }
 UNCHECKED_PROJECT_ROUTES = {

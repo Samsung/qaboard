@@ -72,6 +72,8 @@ export const progressSummary = job => {
     parts.push(`${plural(progress.runs_failed ?? 0, 'run')} ${job.dry_run ? 'to mark as failed' : 'marked as failed'}`);
   } else if (['delete_runs', 'delete_exports', 'delete_paths'].includes(job.kind)) {
     parts.push(`${formatBytes(progress.bytes_deleted ?? 0)} freed`);
+  } else if (job.kind === 'export') {
+    parts.push(progress.files !== undefined ? `${plural(progress.files, 'file')}, ${formatBytes(progress.bytes ?? 0)}` : `${plural(progress.files_planned ?? 0, 'file')} to export`);
   } else if (job.kind === 'import_runs') {
     parts.push(`${plural(progress.runs_imported ?? 0, 'run')} added`);
   } else if (job.kind === 'sync_groups' && progress.users !== undefined) {
@@ -130,6 +132,11 @@ export const counters = {
     { key: 'bytes_deleted', label: 'Freed', main: true, format: 'bytes', hint: "At most: hard links free their space only when the runs are deleted too." },
     { key: 'exports_deleted', label: 'Exports deleted' },
     { key: 'exports_failed', label: 'Not deleted, because of errors', intent: Intent.DANGER },
+  ],
+  export: [
+    { key: 'files', label: 'Files exported', main: true },
+    { key: 'bytes', label: 'Size', format: 'bytes' },
+    { key: 'files_planned', label: 'Files to export' },
   ],
   import_runs: [
     { key: 'runs_imported', label: 'Runs added to QA-Board', main: true },

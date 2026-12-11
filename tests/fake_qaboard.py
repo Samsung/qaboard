@@ -352,7 +352,7 @@ class Handler(BaseHTTPRequestHandler):
       # the web app's build has the app; without it, the web app answers its page for any path
       return self.answer(200, (APP if Handler.has_app else '<html><div id="root"></div></html>').encode(), 'text/html')
     if path == '/api/v1/config':
-      return self.answer(200, {'image_servers': {'default': '/iiif/2/'}, 'storage': {'shared_folders': True, 'shared_paths': True}})
+      return self.answer(200, {'image_servers': {'default': '/iiif/2/'}, 'storage': {'shared_folders': True, 'shared_paths': True}, 'exports': {'destinations': ['folder']}})
     if path == '/api/v1/project':
       return self.answer(200, PROJECT_DATA)
     if path == '/api/v1/projects':

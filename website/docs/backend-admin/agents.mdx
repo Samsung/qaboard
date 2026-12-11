@@ -364,10 +364,44 @@ to who started it.
   repositories and branches) and its latest requests.
 </details>
 
+## Write exports on your machines {/* #exports */}
+Where the server's storage isn't where people work (e.g. a server in the cloud), an agent can also write the
+[exports](/docs/user-guide/sharing#export-agent) people make in the web app, in a folder of its machine that they open:
+
+```bash
+qa agent run --repos 'github.com/acme/*' --export-to results=/data/qaboard-exports
+# or only exports: an agent without --repos runs no batches
+qa agent run --export-to results=/data/qaboard-exports
+```
+
+:::note[Turn them on first]
+Exports to team machines aren't offered by default: add `agent` to `storage.export_destinations` (*Export
+destinations* in **Admin → Settings → Storage**, e.g. `zip,agent`, see [where people
+export](/docs/backend-admin/storage#export-destinations)). Until then, the agent says so when it starts, and the
+export dialog doesn't show it.
+:::
+
+`--export-to NAME=FOLDER` (repeatable) names a folder that exists. People see **A team machine** under **Where** in
+the export dialog, and pick *&lt;NAME&gt; on &lt;agent&gt;*, for the projects the agent's token covers (*not running*
+when it stops). The project's **Access** page lists it with what it does, e.g. *Exports into results*. Each export goes
+into a new folder, `FOLDER/<user>/<project>/<date>-<name>-<id>`, never elsewhere: names the server sends are checked to stay
+in it. The agent fetches each file from QA-Board with a token it gets with the export: of who asked, it only reads
+that export's files, and ends with it. Files kept in a project's bucket come straight from the bucket. What fails is
+listed in `0.export-errors.txt`, like for other exports. Files are written as the agent's account: give it a folder
+people can read, e.g. with the group's permissions. Exports run next to batches, within `--jobs`: an agent busy with
+batches takes exports when one ends. Exports nobody can take fail after 15 minutes: the agent isn't running, or was
+restarted without that `--export-to` folder. The agent tells QA-Board how far it is every 10 seconds, also while one big
+file downloads; an export deleted while it's written is cancelled, and the agent removes its folder.
+
+Each export an agent takes is in the [audit log](/docs/backend-admin/audit-log) (*An agent took an export to write*).
+QA-Board doesn't count these exports in its storage, and deleting one doesn't delete its files: clean the folder up
+yourself, e.g. with `find /data/qaboard-exports -mtime +30 -delete`.
+
 ## Options
 | | |
 |---|---|
-| `--repos PATTERN` | Repositories it runs code of: `github.com/acme/*`. Required, repeatable. |
+| `--repos PATTERN` | Repositories it runs code of: `github.com/acme/*`. Repeatable. Needed to run batches. |
+| `--export-to NAME=FOLDER` | Also write the exports people send to this machine, in a new folder inside FOLDER. Repeatable. See [above](#exports). |
 | `--refs PATTERN` | Branches whose commits it runs: `main`, `release/*`. Repeatable. Default: the default branch. |
 | `--all-branches` | Any branch. See [above](#security). |
 | `--clone-url TEMPLATE` | How to clone a project's repository when *qaboard.yaml* has no `project.url`: `git@github.com:{path}.git`. Still checked against `--repos`. |

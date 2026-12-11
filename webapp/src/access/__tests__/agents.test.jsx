@@ -28,6 +28,7 @@ const agents = {
     { id: 1, name: 'korea', account: 'acme/runner[bot]', online: true, busy: false, seen_at: new Date().toISOString(), version: '1.2.0', refs: ['main'], repositories: ['github.com/acme/*'] },
     { id: 2, name: 'india', account: 'acme/runner[bot]', online: false, seen_at: null, version: null, refs: null, repositories: null },
     { id: 3, name: 'old', account: 'acme/runner[bot]', online: false, expired: true, expires_at: '2026-01-01T00:00:00Z', seen_at: '2025-12-31T00:00:00Z' },
+    { id: 4, name: 'lab', account: 'acme/lab', online: true, busy: false, seen_at: new Date().toISOString(), version: '1.2.0', batches: false, export_roots: ['results', 'scratch'] },
   ],
   requests: [{ id: 'a', status: 'failed', commit: '3f2a9c1d04', batch_label: 'night', agent: 'korea', created_at: new Date().toISOString(), message: "The commit isn't on main." }],
 };
@@ -40,7 +41,12 @@ describe('Agents', () => {
     renderWithProviders(<Agents project={project}/>, { user: alice, siteConfig: {} });
     const korea = await screen.findByTestId('agent-korea');
     expect(within(korea).getByText('Running')).toBeInTheDocument();
-    expect(within(korea).getByText('github.com/acme/*')).toBeInTheDocument();
+    expect(korea).toHaveTextContent('Batches of github.com/acme/*');
+    // the exports people send it (qa agent run --export-to), and the page says how
+    expect(screen.getByTestId('agent-lab')).toHaveTextContent('No batchesExports into results, scratch');
+    expect(screen.getByRole('region', { name: 'Agents' })).toHaveTextContent('With --export-to NAME=FOLDER, it also writes the exports people send to it');
+    // the server's admins turn exports to team machines on (storage.export_destinations): not by default
+    expect(screen.getByRole('region', { name: 'Agents' })).toHaveTextContent("the export dialog offers its folders as A team machine, once the server's administrators add agent to Export destinations (Admin → Settings → Storage).");
     expect(within(screen.getByTestId('agent-india')).getByText('Never started')).toBeInTheDocument();
     expect(screen.getByText("The commit isn't on main.")).toBeInTheDocument();
     expect(within(screen.getByTestId('agent-old')).getByText('Token expired')).toBeInTheDocument();

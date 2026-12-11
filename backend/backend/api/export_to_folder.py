@@ -23,7 +23,6 @@ from flask import request, jsonify, g, make_response
 from sqlalchemy.orm import joinedload
 
 
-from qaboard.compat import windows_to_linux_path
 from qaboard.conventions import serialize_config
 from qaboard.matching import run_distance
 from qaboard.filters import match_query, searched_text
@@ -34,7 +33,8 @@ from backend.storage import check_storage_path, UnsafePathError, shared_paths
 from ..models import CiCommit, Batch, slugify_hash
 from ..config import qaboard_url
 from .auth import login_required, require_project_access
-from .export_files import list_bucket, fetch, download_max, no_shared_paths_refusal
+from .export_files import list_bucket, fetch, download_max, no_shared_paths_refusal, chosen_folder, ExportError
+from ..export_destinations import refused_offer
 from ..buckets import human_size
 from ..actor import is_same_origin, error as error_response
 
@@ -149,6 +149,8 @@ def export_to_folder():
   # a folder of the server is no use to people who don't open its storage: they download zips (api/export_zip.py)
   if not shared_paths():
     return no_shared_paths_refusal()
+  if refused := refused_offer('folder'):
+    return refused
   project_id = request.args['project']
   ref_project_id = request.args.get('ref_project', project_id)
   # it creates links or copies in a folder: an action on the project's runs
@@ -194,9 +196,12 @@ def export_to_folder():
   query_string = f"{project_id} {new_commit.hexsha} {ref_commit.hexsha if ref_commit else ''} {new_batch.id} {ref_batch.id  if ref_batch else ''} {filter_new} {filter_ref}"
   m = hashlib.md5(query_string.encode('utf-8')).hexdigest()
 
-  if "export_dir" in request.args:
-    export_dir = Path(request.args['export_dir'])
-    export_dir = windows_to_linux_path(export_dir).resolve()
+  if request.args.get('export_dir', '').strip():
+    # Windows paths too, on the shares of the path mappings, in quotes or not, else refused (like /api/v1/exports)
+    try:
+      export_dir = chosen_folder(request.args['export_dir'])
+    except ExportError as e:
+      return jsonify(e.body()), e.status
   else:
     # all in one place if admins chose it (storage.exports_root), else next to the commit's runs
     from ..exports import default_dir

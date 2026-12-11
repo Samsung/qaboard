@@ -218,24 +218,50 @@ def export_totals(user, projects=None) -> dict:
   return {"count": row[0], "bytes": int(row[1]), "linked_bytes": int(row[2])}
 
 
+def linked_export(ref):
+  """
+  The export `?export=` names (a link from an email, or the export dialog), whatever the list's sort and filters: its
+  record, also if it was deleted (`deleted_at`), if it's theirs, else None
+  """
+  from ..models import Export
+  from ..exports import serialize
+  from .auth import hidden_refusal
+  export_id = id_of(Export, ref) if parse_ref(ref) is not None else None
+  export = db_session.get(Export, export_id) if export_id is not None else None
+  if export is None or not is_theirs(export) or (export.project_id and hidden_refusal(export.project_id, True)):
+    return None
+  return {**serialize(export), "can_delete": export.deleted_at is None and can_delete_export(export)}
+
+
 @app.route('/api/v1/storage/exports', methods=['GET'])
 @app.route('/api/v1/storage/exports/', methods=['GET'])
 @login_required
 def storage_exports():
+  """
+  The exports (500 at most), with their totals. Sorted by `sort`: oldest, newest, else the biggest, those still
+  being made first. `?export=<id>`: also `linked`, that export's record wherever it is in the list (None if it isn't theirs)
+  """
+  from sqlalchemy import case
   from ..models import Export
   from ..exports import serialize
+  from ..export_jobs import ACTIVE
   who = whose(request.args)
   projects = [p for p in (request.args.get('project') or '').split(',') if p]
   query = exports_query(who['user'], projects)
-  sort = {'oldest': Export.updated_at.asc(), 'newest': Export.updated_at.desc()}.get(request.args.get('sort'), Export.bytes.desc().nullslast())
-  return jsonify({
-    "exports": [{**serialize(e), "can_delete": can_delete_export(e)} for e in query.order_by(sort).limit(500)],
+  sort = {'oldest': [Export.updated_at.asc()], 'newest': [Export.updated_at.desc()]}.get(
+    request.args.get('sort'), [case((Export.state.in_(ACTIVE), 0), else_=1), Export.bytes.desc().nullslast(), Export.updated_at.desc()])
+  answer = {
+    "exports": [{**serialize(e), "can_delete": can_delete_export(e)} for e in query.order_by(*sort, Export.id.desc()).limit(500)],
     "totals": export_totals(who['user'], projects),
-  })
+  }
+  if request.args.get('export'):
+    answer["linked"] = linked_export(request.args['export'])
+  return jsonify(answer)
 
 
 def is_theirs(export) -> bool:
-  return is_admin() or me() in (export.created_by, accounts.resolve(export.owner))
+  from ..exports import is_theirs
+  return is_theirs(export, g.get('actor'))
 
 
 def can_delete_export(export) -> bool:
@@ -265,11 +291,13 @@ def storage_delete_exports():
     return jsonify({"error": f"You can only delete your exports: {refused[0].path} isn't yours."}), 403
   if not exports:
     return jsonify({"error": "These exports were already deleted."}), 400
+  from ..export_destinations import destination_class
   size = sum(e.bytes or 0 for e in exports)
   job = queue.create('delete_exports', {
     "export_ids": [e.id for e in exports], "requested_by": me(),
-    # the job deletes them as they are now: not if someone exported into them since
-    "updated_at": {str(e.id): e.updated_at.isoformat() for e in exports},
+    # the job deletes them as they are now: not if someone exported into them since (folders: several exports go there).
+    # Exports still being made are stopped
+    "updated_at": {str(e.id): e.updated_at.isoformat() for e in exports if destination_class(e.destination).reused},
     "description": f"{len(exports)} export{'s' if len(exports) > 1 else ''} ({human(size)})",
   }, user=g.actor.user)
   audit('storage.delete_exports', 'job', job.id, job.params['description'], meta={"paths": [e.path for e in exports][:50], "bytes": size})

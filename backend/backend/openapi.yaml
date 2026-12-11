@@ -2200,7 +2200,9 @@ paths:
         What the export into a folder would do, without writing anything: the files' names (the first 500), those used
         by several files, the files already there, and `limit`: what it downloads from buckets against what the server
         downloads per export. Servers whose storage people don't open from their computers refuse it (400
-        `no_shared_paths`): export a zip.
+        `no_shared_paths`): export a zip. So do servers whose admins don't offer folders (400 `export_destination_off`,
+        with the `destinations` it offers, like `/config`'s `exports.destinations`). A `folder.path` on Windows is on
+        one of the shares the server maps, else 400 `unknown_windows_share`, with the `shares` it knows.
       requestBody: {$ref: "#/components/requestBodies/Export"}
       responses:
         "200":
@@ -2221,7 +2223,7 @@ paths:
       description: >-
         Writes the files in a folder of the server's storage, with `0.export.csv` and `0.export.json` (where each file
         comes from), and answers where. Only on servers whose storage people open from their computers, else 400
-        `no_shared_paths`: export a zip.
+        `no_shared_paths`: export a zip. Refused like the preview (`export_destination_off`, `unknown_windows_share`).
       requestBody: {$ref: "#/components/requestBodies/Export"}
       responses:
         "200":
@@ -2257,7 +2259,9 @@ paths:
       summary: Preview an export as a zip
       description: >-
         What the zip would have: the files' names (the first 500), those used by several files, its `filename`, and
-        `limit`: what its files weigh (crops not counted) against what the server sends per download.
+        `limit`: what its files weigh (crops not counted) against what the server sends per download. Servers that
+        don't offer zips refuse it (400 `export_destination_off`, with the `destinations` they offer): by default,
+        servers whose storage people open from their computers offer folders instead.
       requestBody: {$ref: "#/components/requestBodies/ExportZip"}
       responses:
         "200":
@@ -2301,6 +2305,119 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
+
+  /exports/{destination}/preview:
+    post:
+      tags: [Exports]
+      operationId: previewExportLater
+      summary: Preview an export made later
+      description: >-
+        What the export would have, like the preview of a zip, with what its destination says: `delivery` (the
+        destination), `where` it goes, and `refusal` ({message, reason}) when it can't be made now, else null.
+        `archive`: a zip prepared, then downloaded from a link (`filename`, `archive`). `bucket`: files in the
+        project's bucket for exports. `agent`: files in a folder of an agent's machine, with `agent` (its folder, and
+        whether the agent can take it: `state`).
+      parameters:
+        - {$ref: "#/components/parameters/ExportDestination"}
+      requestBody: {$ref: "#/components/requestBodies/Export"}
+      responses:
+        "200":
+          description: What the export would have.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ExportPreview"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+
+  /exports/{destination}:
+    post:
+      tags: [Exports]
+      operationId: exportLater
+      summary: Export in the background, as a zip to download from a link, into the project's bucket or a folder of an agent
+      description: >-
+        Checks the export like the preview, then it's made in the background, without the deadline of a download:
+        the same files and reports as `/exports/zip`. Follow it with `GET /exports/{id}`. Who asked gets an email
+        when it's ready, when the server sends emails. A destination the server doesn't offer is refused, here and
+        in the preview (400 `export_destination_off`): `archive` is offered with zips, `bucket` and `agent` only when
+        the server's admins turn them on (`storage.export_destinations`).
+        `archive`: the server makes the zip; download it from `download_url`, until `expires_at`. 400 `no_archives`
+        when the server has no folder to keep them.
+        `bucket`: the server writes the files in a new folder of the project's bucket for exports, `bucket_url`, kept
+        until deleted; 400 `no_exports_bucket` when the project's owners connected none.
+        `agent`: with `agent: {name, root}`, one of the project's agents (`qa agent run --export-to NAME=FOLDER`)
+        writes the files into `<root>/<user>/<project>/<date>-<name>-<id>` on its machine (`where`, `agent`); 400
+        `no_export_agent` when it doesn't exist, has no such folder, or isn't running.
+      parameters:
+        - {$ref: "#/components/parameters/ExportDestination"}
+      requestBody: {$ref: "#/components/requestBodies/Export"}
+      responses:
+        "201":
+          description: The export, queued.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ExportRecord"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: Several files would have the same name.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "413":
+          description: "Zips: more than the server exports at once (`QABOARD_EXPORT_DOWNLOAD_MAX_MB`, 2 GB by default)."
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
+  /exports/{export_id}:
+    get:
+      tags: [Exports]
+      operationId: getExport
+      summary: An export, and its state
+      description: "Your exports (admins: everyone's), as Storage usage → Exports lists them. Others get 404."
+      parameters:
+        - {name: export_id, in: path, required: true, schema: {type: string}, description: Its public id.}
+      responses:
+        "200":
+          description: The export.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ExportRecord"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "410": {$ref: "#/components/responses/ExportGone"}
+
+  /exports/{export_id}/download:
+    get:
+      tags: [Exports]
+      operationId: downloadExport
+      summary: Download an export made as a zip
+      description: >-
+        The zip, once its `state` is `done`, to who asked and admins. Ranges are supported. The link goes by email:
+        browsers (`Accept: text/html`) that aren't signed in are sent to sign in first, and those it refuses to the
+        export in the web app, `/storage/exports?export=<id>&problem=<reason>`, which says why.
+      parameters:
+        - {name: export_id, in: path, required: true, schema: {type: string}, description: Its public id.}
+      responses:
+        "200":
+          description: The zip.
+          content:
+            application/zip:
+              schema: {type: string, format: binary}
+        "302":
+          description: "Browsers: to sign in, or to the export in the web app (`problem`: the refusal's reason)."
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: Not ready yet (`export_not_ready`), failed (`export_failed`), or not a zip (`not_a_zip`).
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "410": {$ref: "#/components/responses/ExportGone"}
 
   /user/me/:
     get:
@@ -2709,6 +2826,12 @@ components:
       schema: {type: string, enum: ["true", "false"]}
 
   parameters:
+    ExportDestination:
+      name: destination
+      in: path
+      required: true
+      description: "Where an export made later goes: `archive`, a zip to download from a link; `bucket`, a folder in the project's bucket for exports; `agent`, a folder of an agent's machine."
+      schema: {type: string, enum: [archive, bucket, agent]}
     RunsSinceDays:
       name: since_days
       in: query
@@ -3019,6 +3142,13 @@ components:
       content:
         application/json:
           schema: {$ref: "#/components/schemas/Error"}
+    ExportGone:
+      description: >-
+        The export was deleted, or expired (`export_gone`): `deleted_at`, `expired` (deleted by the retention of
+        prepared zips and failed exports), its `project_id` and `hexsha` to export again. Also a zip that isn't there anymore.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
 
   schemas:
     ExportRequest:
@@ -3049,11 +3179,17 @@ components:
         type: {type: string, enum: [link, copy], default: link, description: "Folders only: zips have copies."}
         folder:
           type: object
-          description: "Folders: {name, id} for a new folder, or {path}. Zips: `name` and `id` name the zip."
+          description: "Folders: {name, id} for a new folder, or {path}: a Linux path, or a Windows one on a share the server maps (drive letters, `\\\\server\\share`, either slash, in quotes or not). Zips: `name` and `id` name the zip."
           properties:
             name: {type: string}
             id: {type: string, pattern: "^[0-9a-f]{8}$"}
             path: {type: string}
+        agent:
+          type: object
+          description: "Into a folder of an agent (`POST /exports/agent`): the agent's name, and the name of one of its folders (`--export-to NAME=FOLDER`)."
+          properties:
+            name: {type: string}
+            root: {type: string}
         sides:
           type: object
           description: The commit page the export comes from, for the link back to it.
@@ -3076,7 +3212,15 @@ components:
               region: {type: [string, "null"]}
         nb_collisions: {type: integer}
         errors: {type: array, items: {type: string}}
-        destination: {type: string, enum: [folder, zip]}
+        destination: {type: string, enum: [folder, zip, archive, bucket, agent]}
+        where: {type: string, description: "Exports made later: where they go, for people, e.g. s3://team-results/qaboard/exports/alice/acme/app/, results/alice/acme/app/2027-04-02-night-1a2b3c4d on lab-agent."}
+        refusal:
+          type: [object, "null"]
+          description: "Exports made later: why the destination can't take it now (the export would be refused the same), else null."
+          properties:
+            message: {type: string}
+            reason: {type: string, example: no_export_agent}
+        agent: {$ref: "#/components/schemas/ExportAgent"}
         nb_downloads: {type: integer, description: The files downloaded from the projects' buckets.}
         download_bytes: {type: integer}
         limit:
@@ -3091,6 +3235,67 @@ components:
             error: {type: [string, "null"]}
         filename: {type: string, description: "Zips: the file's name, e.g. group-project-1a2b3c4d-night-scenes.zip."}
         folder: {type: string, description: Folders.}
+        delivery:
+          type: string
+          enum: [download, archive, bucket, agent]
+          description: >-
+            Zips: how the web app gets it. `download` at once, or `archive` for big zips (from `archive.from` bytes):
+            prepared with `POST /exports/archive`. Exports made later: their destination.
+        archive:
+          type: object
+          description: "Zips prepared later: from what size (`from`), for how many `days` they're kept, whether the server prepares any."
+          properties:
+            from: {type: integer}
+            days: {type: integer}
+            available: {type: boolean, description: Whether the server keeps zips to download later.}
+        email: {type: [string, "null"], description: "Exports made later: whom we email when it's ready, null: nobody (it's in Storage usage → Exports)."}
+    ExportAgent:
+      type: object
+      description: >-
+        Into a folder of an agent: which agent, its folder (`root`) and the export's folder in it. While it waits for
+        the agent (previews, queued exports): whether it can take it, `state`: `ready`, `busy` (it runs batches: it
+        takes it when one ends), `offline` (not running), `missing_folder` (running without that folder).
+      properties:
+        name: {type: string, example: lab-agent}
+        root: {type: string, example: results}
+        folder: {type: string, example: alice/acme/app/2027-04-02-night-1a2b3c4d}
+        online: {type: boolean}
+        busy: {type: boolean}
+        state: {type: string, enum: [ready, busy, offline, missing_folder]}
+    ExportRecord:
+      type: object
+      description: An export the server keeps track of, as listed in Storage usage → Exports.
+      properties:
+        id: {type: integer}
+        public_id: {type: string}
+        name: {type: [string, "null"]}
+        project_id: {type: [string, "null"]}
+        hexsha: {type: [string, "null"]}
+        destination: {type: string, enum: [folder, archive, bucket, agent]}
+        destination_label: {type: string, description: "The destination, for people: A folder, A zip to download, The project's bucket, A team machine."}
+        where: {type: [string, "null"], description: "Where it is, for people: its folder, its zip's name, its s3:// folder, <root>/<folder> on <agent>."}
+        state: {type: string, enum: [queued, running, done, failed]}
+        message: {type: [string, "null"], description: Why it failed, or what went wrong with some files.}
+        progress:
+          type: object
+          properties:
+            files: {type: [integer, "null"]}
+            done: {type: [integer, "null"]}
+            failed: {type: [integer, "null"]}
+        bytes: {type: [integer, "null"]}
+        files: {type: [integer, "null"]}
+        filename: {type: [string, "null"]}
+        download_url: {type: string, description: "Zips, once done: where to download them."}
+        bucket_url: {type: string, description: "Exports to the project's bucket: their folder there, an s3:// URL."}
+        bucket_deletes: {type: boolean, description: "Exports to the project's bucket: whether deleting it deletes its files (its owners may not let QA-Board delete there)."}
+        sync_command: {type: string, description: "Exports to the project's bucket, once done: the AWS CLI command that downloads them."}
+        console_url: {type: [string, "null"], description: "Exports to the project's bucket, once done: their folder in the AWS console, for Amazon S3."}
+        agent: {$ref: "#/components/schemas/ExportAgent"}
+        agent_path: {type: [string, "null"], description: "Into a folder of an agent, once done: the folder's path on its machine."}
+        agent_bytes: {type: [integer, "null"], description: "Into a folder of an agent, once done: what it wrote, as it says (it doesn't count in the server's storage)."}
+        expires_at: {type: [string, "null"], format: date-time, description: "Zips prepared later, and failed exports: when they're deleted."}
+        deleted_at: {type: [string, "null"], format: date-time}
+        created_at: {type: string, format: date-time}
     OAuthClient:
       type: object
       properties:

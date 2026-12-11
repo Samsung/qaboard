@@ -104,12 +104,14 @@ import backend.api.tuning
 import backend.api.export_to_folder
 import backend.api.export_files
 import backend.api.export_zip
+import backend.api.exports
 import backend.api.image
 import backend.api.annotations
 import backend.api.video
 import backend.api.milestones
 import backend.api.inputs
 import backend.api.agents
+import backend.api.export_agents
 import backend.api.collections
 import backend.api.auth
 import backend.api.tokens

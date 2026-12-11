@@ -51,7 +51,8 @@ export const situation_of = ({ config, agents, redo = false, run_on, branch, def
   const asked = !redo && (run_on === 'agent' || !!name);
   const base = { redo, agents: [], agent: name, dispatch: null, branch_note: null };
   if (agents?.loading && (exclusive || asked)) return { ...base, who: 'unknown', blocked: false, reason: null };
-  const list = agents?.agents ?? [];
+  // (agents started with --export-to alone write exports, and run no batches)
+  const list = (agents?.agents ?? []).filter(a => a.batches !== false);
   if (!asked && !(exclusive && list.length > 0)) {
     return problem
       ? { ...base, who: 'none', blocked: true, reason: problem }

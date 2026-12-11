@@ -5,8 +5,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Alert, Button, Classes, Collapse, Dialog, DialogBody, DialogFooter, FormGroup, HTMLSelect, Icon, InputGroup,
-  Intent, Radio, RadioGroup, Switch, Tag,
+  Alert, Button, Checkbox, Classes, Collapse, Dialog, DialogBody, DialogFooter, FormGroup, HTMLSelect, Icon, InputGroup,
+  Intent, Radio, RadioGroup, Switch, Tag, Tooltip,
 } from "@blueprintjs/core";
 import styled from "styled-components";
 
@@ -17,6 +17,7 @@ import { Time } from "../../settings/format";
 import { Loading, QueryError } from "../../components/states";
 import { projectStorageQuery, previewBucket, saveBucket, changeBucket, disconnectBucket, binary_size, scope_text, is_project_scope } from "./api";
 import { Callout } from "../../components/headings";
+import { useExportDestinations } from "../../hooks";
 
 
 export const providers = [
@@ -169,21 +170,23 @@ const form_of = (bucket, server) => {
     // what a TB costs per month there, as text while it is typed: for cost estimates (the project's quotas)
     price_per_tb_month: bucket?.price_per_tb_month != null ? String(bucket.price_per_tb_month) : '',
     addressing: bucket?.addressing ?? '',
-    // runs' files, commits' artifacts, or both: buckets from before purposes are for runs
+    // runs' files, commits' artifacts, exports, one or several: buckets from before purposes are for runs
     purposes: bucket?.purposes ?? ['runs'],
   };
 };
 
-// What a bucket is for, as the form's choice and back: "runs", "artifacts" or "both"
-export const purpose_choice = purposes => purposes?.includes('artifacts') ? (purposes.includes('runs') ? 'both' : 'artifacts') : 'runs';
-const purposes_of_choice = choice => choice === 'both' ? ['runs', 'artifacts'] : [choice];
-// "runs", "artifacts", "runs and artifacts": what a bucket receives
-export const purpose_text = bucket => ({ runs: 'runs', artifacts: 'artifacts', both: 'runs and artifacts' })[purpose_choice(bucket.purposes)];
+// What a bucket is for (backend/buckets.py PURPOSES), in this order: `noun` in "receives new runs", `long` in "For: runs' files"
 const purposes = [
-  { value: 'runs', label: "Runs' files", help: <>What <code>qa run</code> and the SDK send.</> },
-  { value: 'artifacts', label: "Commits' artifacts", help: <>What <code>qa save-artifacts</code> sends: the code and binaries batches started from QA-Board run. They usually need to stay longer than runs' files.</> },
-  { value: 'both', label: "Both" },
+  { value: 'runs', label: "Runs' files", noun: 'runs', long: "runs' files", help: <>What <code>qa run</code> and the SDK send.</> },
+  { value: 'artifacts', label: "Commits' artifacts", noun: 'artifacts', long: "commits' artifacts", help: <>What <code>qa save-artifacts</code> sends: the code and binaries batches started from QA-Board run. They usually need to stay longer than runs' files.</> },
+  { value: 'exports', label: "Exports", noun: 'exports', long: 'exports', help: <>Everyone who can open the project can export here ("The project's bucket"): QA-Board writes in <code>exports/</code>. People download with their own access to the bucket: give them read access to <code>exports/</code>. Its lifecycle rules decide how long files stay.</> },
 ];
+// a bucket's purposes, in purposes' order: buckets from before purposes are for runs
+const purposes_of = bucket_purposes => purposes.filter(purpose => (bucket_purposes?.length ? bucket_purposes : ['runs']).includes(purpose.value));
+const and_list = words => words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
+// "runs", "artifacts", "runs and artifacts", "runs, artifacts and exports": what a bucket receives
+export const purpose_text = bucket => and_list(purposes_of(bucket.purposes).map(purpose => purpose.noun));
+const purpose_long_text = bucket => and_list(purposes_of(bucket.purposes).map(purpose => purpose.long));
 
 // null without a price: no cost estimate
 const price_of = text => {
@@ -244,6 +247,8 @@ const usePreview = body => {
 // `bucket`: the one to change, else connects one. `scope`: who it is for; `scopeEditable`: admins type it.
 // `admin`: the server's administrators can also use the server's own credentials.
 export const BucketForm = ({ scope: given_scope, scopeEditable = false, server, bucket = null, admin = false, onClose, onSaved }) => {
+  // the export dialog offers buckets only when the server's admins turn them on (storage.export_destinations)
+  const buckets_offered = useExportDestinations().includes('bucket');
   const queryClient = useQueryClient();
   const editing = bucket?.id != null;
   const [scope, setScope] = useState(given_scope ?? '');
@@ -332,14 +337,21 @@ export const BucketForm = ({ scope: given_scope, scopeEditable = false, server, 
         <InputGroup id="bucket-scope" value={scope} onChange={e => { setScope(e.target.value); setTest(null); setError(null); }} placeholder="team-a/" className={Classes.MONOSPACE_TEXT} spellCheck={false} autoFocus/>
       </FormGroup>}
 
-      <FormGroup label="What this bucket is for" labelFor="bucket-purpose" helperText={purpose_choice(form.purposes) === 'runs'
-        ? <>Commits' artifacts stay where they are: on the QA-Board server, unless another bucket takes them.</>
-        : <>The manifests, qaboard.yaml and the batch files stay on the server, which reads them. Artifacts already saved stay where they are.</>}>
-        <RadioGroup name="bucket-purpose" aria-label="What this bucket is for" inline selectedValue={purpose_choice(form.purposes)} onChange={e => update({ purposes: purposes_of_choice(e.currentTarget.value) })}>
-          {purposes.map(purpose => <Radio key={purpose.value} value={purpose.value} label={purpose.label}/>)}
-        </RadioGroup>
-        {purposes.find(purpose => purpose.value === purpose_choice(form.purposes))?.help && <p className={`${Classes.TEXT_MUTED} qa-note`} style={{ margin: 0 }}>
-          {purposes.find(purpose => purpose.value === purpose_choice(form.purposes)).help}
+      <FormGroup label="What this bucket is for" helperText={form.purposes.includes('artifacts')
+        ? <>The manifests, qaboard.yaml and the batch files stay on the server, which reads them. Artifacts already saved stay where they are.</>
+        : form.purposes.includes('runs') ? <>Commits' artifacts stay where they are: on the QA-Board server, unless another bucket takes them.</> : null}>
+        <div role="group" aria-label="What this bucket is for">
+          {purposes.map(purpose => {
+            // at least one
+            const last = form.purposes.length === 1 && form.purposes.includes(purpose.value);
+            return <Checkbox key={purpose.value} inline checked={form.purposes.includes(purpose.value)} disabled={last}
+              labelElement={<Tooltip content="A bucket is for at least one thing" disabled={!last} placement="top"><span>{purpose.label}</span></Tooltip>}
+              onChange={e => update({ purposes: purposes.map(p => p.value).filter(value => value === purpose.value ? e.target.checked : form.purposes.includes(value)) })}/>;
+          })}
+        </div>
+        {purposes_of(form.purposes).map(purpose => <p key={purpose.value} className={`${Classes.TEXT_MUTED} qa-note`} style={{ margin: 0 }}>{purpose.help}</p>)}
+        {form.purposes.includes('exports') && !buckets_offered && <p className="qa-note" style={{ margin: '4px 0 0' }}>
+          This server doesn't offer exports to buckets: the export dialog shows this bucket once its administrators add <code>bucket</code> to <strong>Export destinations</strong> (Admin → Settings → Storage).
         </p>}
       </FormGroup>
 
@@ -450,7 +462,7 @@ export const BucketForm = ({ scope: given_scope, scopeEditable = false, server, 
         <Step aria-label="Advanced">
           <Switch checked={form.checksums} onChange={e => update({ checksums: e.target.checked })} label="Check uploads with SHA-256"/>
           <p className={`${Classes.TEXT_MUTED} qa-note`}>Turn it off only if the storage refuses checksums.</p>
-          <Switch checked={form.delete} onChange={e => update({ delete: e.target.checked })} label={purpose_choice(form.purposes) === 'runs' ? "QA-Board deletes the files of deleted runs" : purpose_choice(form.purposes) === 'artifacts' ? "QA-Board deletes the files of deleted artifacts" : "QA-Board deletes the files of deleted runs and artifacts"}/>
+          <Switch checked={form.delete} onChange={e => update({ delete: e.target.checked })} label={`QA-Board deletes the files of deleted ${purpose_text(form)}`}/>
           <p className={`${Classes.TEXT_MUTED} qa-note`}>When off, the policy has no <code>s3:DeleteObject</code>: the bucket's lifecycle rules decide what goes.</p>
           <Switch checked={form.redirect_downloads} disabled={!server.redirect_min_bytes && !form.redirect_downloads} onChange={e => update({ redirect_downloads: e.target.checked })} label="Large downloads come straight from the bucket"/>
           <p className={`${Classes.TEXT_MUTED} qa-note`}>
@@ -546,10 +558,11 @@ const credentials_text = bucket => bucket.credentials === 'role' ? <>role <span 
   : <>access key <span {...mono}>{bucket.access_key_id}</span></>;
 
 const runs_text = runs => `${runs ?? 0} run${runs === 1 ? '' : 's'}`;
-// what a bucket that receives nothing new is kept for: its runs, its commits' artifacts
+// what a bucket that receives nothing new is kept for: its runs, its commits' artifacts, its exports
 const kept_text = bucket => [
   ...(bucket.purposes?.includes('runs') || bucket.runs ? [runs_text(bucket.runs)] : []),
   ...(bucket.commits ? [`the artifacts of ${bucket.commits} commit${bucket.commits === 1 ? '' : 's'}`] : []),
+  ...(bucket.purposes?.includes('exports') ? ['the exports there'] : []),
 ].join(' and ') || runs_text(0);
 
 export const BucketUse = ({ bucket }) => bucket.enabled
@@ -650,7 +663,7 @@ export const BucketList = ({ storage, admin = false, empty = null }) => {
             {bucket.enabled && bucket.runs > 0 && <span className={Classes.TEXT_MUTED}>{runs_text(bucket.runs)}</span>}
             {bucket.enabled && bucket.commits > 0 && <span className={Classes.TEXT_MUTED}>artifacts of {bucket.commits} commit{bucket.commits === 1 ? '' : 's'}</span>}
           </div>
-          <p className="qa-bucket-line">For: <strong>{({ runs: "runs' files", artifacts: "commits' artifacts", both: "runs' files and commits' artifacts" })[purpose_choice(bucket.purposes)]}</strong></p>
+          <p className="qa-bucket-line">For: <strong>{purpose_long_text(bucket)}</strong></p>
           <p className={`${Classes.TEXT_MUTED} qa-bucket-line`}>
             {provider_label(bucket.provider)}
             {bucket.endpoint && <> · <span {...mono}>{bucket.endpoint}</span></>}
@@ -682,7 +695,7 @@ export const BucketList = ({ storage, admin = false, empty = null }) => {
       onClick={() => setOpen({})}
     />}
     {can_manage && buckets.some(bucket => bucket.enabled) && <p className={Classes.TEXT_MUTED} style={{ margin: '8px 0 0', fontSize: 12 }}>
-      One bucket at a time receives the new runs of {is_project_scope(scope) ? 'the project' : scope_text(scope)}, and one its commits' new artifacts: connecting another for the same use keeps this one to read what it has.
+      One bucket at a time receives the new runs of {is_project_scope(scope) ? 'the project' : scope_text(scope)}, one its commits' new artifacts, and one its exports: connecting another for the same use keeps this one to read what it has.
     </p>}
     <BucketDialog open={open} onClose={() => setOpen(null)} scope={scope} server={server} admin={admin}/>
     <Disconnect scope={scope} bucket={disconnecting} onClose={() => setDisconnecting(null)}/>

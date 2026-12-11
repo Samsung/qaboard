@@ -78,8 +78,20 @@ left when they delete the runs for good, usually with a schedule listed in *What
 ## Exports
 **Export** on the commit page gathers files from many runs in a new folder, to share them. **Exports** lists yours:
 their name, folder, size, the commit and batch they come from, and when you last exported there. Check the ones you don't need
-and **Delete…**: no terminal needed. The runs aren't deleted. Zips you [download](/docs/user-guide/sharing#export-zip) aren't listed:
-the server doesn't keep them.
+and **Delete…**: no terminal needed. The runs aren't deleted. Zips your browser [downloads](/docs/user-guide/sharing#export-zip) at
+once aren't listed: the server doesn't keep them. Big zips QA-Board [prepares](/docs/user-guide/sharing#export-links)
+are: *Queued*, *Preparing* (with how many files are in), then *Ready* with a **Download** button, until they expire.
+Exports to the [project's bucket](/docs/user-guide/sharing#export-bucket) are listed with their `s3://` URL, to copy:
+deleting one deletes its folder in the bucket, unless the bucket's owners don't let QA-Board delete there: then the files
+stay, and the confirmation says so. Exports to a [team machine](/docs/user-guide/sharing#export-agent) show where they
+are on the machine, e.g. *Waiting for lab*, *lab is writing*, then *Done*. They take no space on the server; deleting
+one forgets it, and its files stay on that machine. Deleting an export that's still being made stops it (**Stop and
+delete**): what it wrote is removed. Failed exports stay listed, with why and **Export again from its commit**, as
+long as prepared zips are kept.
+
+The links of the emails and of the export dialog open this page with their export at the top. A download link
+opened once the zip expired, was deleted, failed or isn't ready yet lands there too, and says which: *This zip expired
+on December 18*, the export's error, or how far it got.
 
 :::caution[Exports are links]
 By default, an export's files are hard links to the runs' files: they take no extra space, but deleting the runs doesn't

@@ -33,6 +33,7 @@ STEPS = {
   'crop': "cropping images",
   'replace': "replacing files",
   'download': "downloading files from the project's bucket",
+  'upload': "writing files in the project's bucket for exports",
 }
 
 # what buckets answer (S3's error codes, or ours), by what users can do about it
@@ -96,6 +97,8 @@ def explain(problem: Problem, folder) -> dict:
   code = problem.code
   if problem.step == 'download' and code not in errno.errorcode.values():
     return explain_download(code)
+  if problem.step == 'upload' and code not in errno.errorcode.values() and code not in ('RefusedFile', 'UnsafePathError'):
+    return explain_upload(code)
   if code == 'TooSlow':
     return {"message": "The export took too long: the files left weren't exported.",
             "hint": "Export fewer files at a time, e.g. fewer runs or a narrower pattern."}
@@ -152,6 +155,17 @@ def explain_download(code: str) -> dict:
     return {"message": "The export took too long: the files left in the project's bucket weren't downloaded.",
             "hint": "Export fewer files at a time, e.g. fewer runs or a narrower pattern."}
   return {"message": "The project's bucket didn't give some files.", "hint": "Ask your QA-Board admins, with the reference below."}
+
+
+def explain_upload(code: str) -> dict:
+  """Files the project's bucket for exports didn't take (api/export_bucket.py BucketWriter), by what the storage said"""
+  owners = "ask the project's owners to test its bucket for exports in Admin → Storage"
+  if code in REFUSED:
+    return {"message": "The project's bucket for exports refused the files.", "hint": f"Its credentials or policy changed: {owners}."}
+  if code in UNREACHABLE:
+    return {"message": "QA-Board couldn't reach the project's bucket for exports, or it was too busy.",
+            "hint": f"Export again later. If it lasts, {owners}, or your QA-Board admins (the server's network)."}
+  return {"message": "The project's bucket for exports didn't take some files.", "hint": "Ask your QA-Board admins, with the reference below."}
 
 
 class Problems:

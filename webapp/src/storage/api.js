@@ -98,11 +98,12 @@ export const rulesQuery = project => queryOptions({
   staleTime: 5 * 60 * 1000,
 });
 
-// The exports QA-Board tracks: {exports, totals: {count, bytes, linked_bytes}}
-export const exportsQuery = (filters, sort = 'size') => queryOptions({
-  queryKey: ['storage', 'exports', whoseParams(filters), filters.project ?? '', sort],
+// The exports QA-Board tracks: {exports, totals: {count, bytes, linked_bytes}}, and with `linked` (an export's id, from
+// ?export= in the page's URL), `linked`: that export's record wherever it is in the list, also once deleted, or null
+export const exportsQuery = (filters, sort = 'size', linked = null) => queryOptions({
+  queryKey: ['storage', 'exports', whoseParams(filters), filters.project ?? '', sort, linked ?? ''],
   queryFn: async ({ signal }) => (await http.get('/api/v1/storage/exports', {
-    params: { ...whoseParams(filters), project: filters.project || undefined, sort }, signal,
+    params: { ...whoseParams(filters), project: filters.project || undefined, sort, export: linked || undefined }, signal,
   })).data,
   placeholderData: keepIfSameWhose(whoseParams(filters)),
   staleTime: 30 * 1000,

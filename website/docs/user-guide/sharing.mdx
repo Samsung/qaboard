@@ -82,7 +82,8 @@ Results live on a shared storage, so you often want a path rather than a link (f
 ## Export files for a report {/* #exporting-files */}
 To put the outputs of many runs in a slide deck, a diff tool or a script, gather them in one folder. In the
 **Visualizations** and **Output files** views, **Export** collects the files matching a pattern from all the (filtered)
-runs, new and reference, into a new folder, and shows you every file's name before it exports:
+runs, new and reference, into a new folder (or a zip, on servers whose storage you don't open: see
+[Where exports go](#export-where)), and shows you every file's name before it exports:
 
 1. Filter the runs you want, e.g. `low-light` (see [Filter the runs](/docs/user-guide/finding-results#filter-syntax)).
 2. Click **Export** at the right of the view's title.
@@ -93,8 +94,8 @@ runs, new and reference, into a new folder, and shows you every file's name befo
 4. Check the names: the dialog shows an example, each part in its color with its name under it, and what each part
    says. The **Preview** lists every file's name in the same colors, and says if two files would get the same name, if
    paths are too long for Windows, or if files are already there.
-5. Click **Export**. The folder's Windows path is copied to your clipboard, and both its Windows and Linux paths show
-   in the box, with what was exported.
+5. Click **Export**. The folder's path is copied to your clipboard: its Windows path if your computer runs Windows,
+   else its Linux path. The box shows both, each with a copy button, with what was exported.
 
 <Shot
   id="commit/export"
@@ -122,9 +123,24 @@ else, only for this export (the page and its milestones keep their names), and t
 comes from (run, input, settings, region), and `0.export.json` adds the runs' configurations, for scripts.
 
 By default, the exported files are **links** to the original files: nothing is copied, so it's fast. Don't edit them:
-you'd edit the runs' files. To copy them, open **More options**; to export into a folder you choose, pick it under
-**Where**. Links are hard links, that open on Windows too. When the runs' files are on another filesystem, they can only be symbolic links, which
+you'd edit the runs' files. To copy them, open **More options**. Links are hard links, that open on Windows too. When the runs' files are on another filesystem, they can only be symbolic links, which
 Windows often can't open ("Disk read error"): the export says so, export copies then.
+
+### Where exports go {/* #export-where */}
+What the dialog offers depends on your QA-Board server:
+- **Where you open the server's storage from your computer** (on premises, with a shared storage): folders, ready at
+  once, with no size limit. **A new folder** is the default; **A folder I choose** adds the files to one of yours.
+  Names work on Windows (*Windows-compatible names*, in **More options**, is on).
+- **Where you don't** (e.g. in the cloud): a zip, with nothing to choose. Your browser downloads it, or, when it's big,
+  QA-Board prepares it and emails you a link (see below).
+- Your QA-Board admins can offer more: zips next to folders, the [project's bucket](#export-bucket), a
+  [team machine](#export-agent) ([Export destinations](/docs/backend-admin/storage#export-destinations)). **Where**
+  then lists them, each with a line that says what it is.
+
+For **A folder I choose**, type or paste the folder's Linux path, e.g. `/mnt/team/reports/night`, or its Windows path:
+on a share, `\\fileserver\team\reports\night`, or a mapped drive, `Z:\reports\night`. Back or forward slashes, any case for the
+share's name, and the quotes Explorer's **Copy as path** adds all work. The dialog shows the folder's path on the
+server; a Windows path on a share QA-Board doesn't know says which shares it knows.
 
 Runs of projects that keep their files in [their own bucket](/docs/storage/buckets) are exported too: their files
 can't be linked, so they're downloaded into the folder, as copies even when you export links. The preview shows their
@@ -139,16 +155,60 @@ fail, the dialog says why, once per kind of problem, with what to do. To ask you
 them to what went wrong.
 
 ### Download a zip {/* #export-zip */}
-To get the files on your own machine, or where you can't open the server's folders, pick **A zip to download** under
-**Where**: your browser downloads `<project>-<commit>-<name>.zip`, with the same files, names, crops, `0.export.csv`,
+On servers whose storage you don't open from your computer, e.g. in the cloud, exports are zips (where your admins
+offer zips next to folders, pick **A zip to download** under **Where**): your browser downloads `<project>-<commit>-<name>.zip`, with the same files, names, crops, `0.export.csv`,
 `0.export.json` and link to the page as a folder. Everything in it is a copy. The preview shows the zip's size; a zip
 over the most QA-Board sends in one download (2 GB unless your QA-Board admins changed it) is refused: export fewer
 runs or files, or use a narrower pattern. A zip is sent as it's made and stops after about 3 minutes: files it didn't
 have time for, or couldn't read, are left out and listed in `0.export-errors.txt` inside it. If the download doesn't
-start, **Download it again** asks for the same zip. Zips aren't kept on the server: only in your browser's downloads.
+start, **Download it again** asks for the same zip. These zips aren't kept on the server: only in your browser's downloads.
 
-On a server whose storage you don't open from your computer, e.g. in the cloud, exports are only downloaded as zips:
-the dialog doesn't offer folders, links or paths, and **Export (legacy)** isn't shown.
+### Big zips, prepared {/* #export-links */}
+A zip over 200 MB (your QA-Board admins can change it) isn't downloaded while you wait: the preview says QA-Board
+prepares it, and the button says **Prepare the zip and email me a link**. Click it: QA-Board writes the zip on the
+server, with no time limit, and the dialog shows how far it got. You can close it: QA-Board emails you a download link
+when the zip is ready, or if it failed. Without emails, the button says **Prepare the zip**. Either way, while
+QA-Board is open in your browser, a message pops up when the zip is ready, with its **Download** button, and the zip
+is in [Storage usage → Exports](/docs/user-guide/storage-usage#exports). Only you, and your QA-Board admins, can
+download it: the link asks you to sign in. QA-Board keeps it 7 days (unless your admins changed it), then deletes it;
+delete it sooner in **Storage usage → Exports**. A download link opened once the zip expired, failed or isn't ready
+yet leads there too, and says why. It has the same files and report as a zip downloaded at once, and the same limit on
+its size: when a zip is too big, the preview offers the project's bucket or a team machine when your admins offer
+them, which have no limit. If
+an export fails, **Export again** in the dialog asks for the same export again.
+
+### To the project's bucket {/* #export-bucket */}
+When your QA-Board admins offer buckets ([Export destinations](/docs/backend-admin/storage#export-destinations)) and
+the project's owners connected a [bucket for exports](/docs/storage/buckets#what-goes-where), **Where** also offers
+**The project's bucket**. You need read access to the bucket to get the files: QA-Board writes them there, you
+download them with your own credentials (ask the project's owners), and the preview says so. It shows the folder, e.g.
+`s3://team-results/qaboard/exports/<you>/<project>/`, and the button says **Export N files to the bucket**. QA-Board
+writes the export there in the background, in a new folder `<date>-<name>-<id>/`, with the same files, names, crops
+and `0.export.csv` as a folder, and no size limit. The dialog shows how far it got; you can close it. When it's done,
+QA-Board emails you (if it sends emails), a message pops up while QA-Board is open, and the dialog and [Storage usage → Exports](/docs/user-guide/storage-usage#exports)
+show its `s3://` URL to copy, the command that downloads it (`aws s3 sync s3://... <folder>`) and, for Amazon S3, a
+link to the folder in the AWS console. QA-Board keeps it until you delete it in **Storage usage → Exports**, which
+deletes the folder in the bucket (unless the bucket's owners don't let QA-Board delete there), or until the bucket's
+lifecycle rules do.
+
+### To a team machine {/* #export-agent */}
+When your QA-Board admins offer team machines ([Export destinations](/docs/backend-admin/storage#export-destinations))
+and your team set up a machine to write exports (an [agent](/docs/backend-admin/agents#exports) with export folders),
+**Where** offers **A team machine**: pick its **Folder**, e.g. *results on lab*. The machine copies the files
+into a new folder there, `<folder>/<you>/<project>/<date>-<name>-<id>`, with the same names, crops and report as a zip,
+and no size limit. The preview says where, e.g. *copied by lab into a new folder in results: alice/proj/2026-12-10-night-ab12cd34*;
+the button says **Export N files to lab**. The dialog then follows the export: *Waiting for lab* (and why: *lab is
+running batches: it takes the export when one ends*), then how far it got, and the folder's path on the machine once
+done. You can close it: the export is in [Storage usage → Exports](/docs/user-guide/storage-usage#exports), a message
+pops up when it's done while QA-Board is open, and QA-Board emails you, if it sends emails. A machine that isn't
+running can't take exports: the dialog says so, with a link to the project's agents, to see who runs it. An export the
+machine can't take within 15 minutes (it isn't running, or no longer has that folder), or that it stops writing,
+fails. Deleting it in **Storage usage → Exports** forgets it, and its files stay on the machine; deleting one that's
+still being written stops it: the machine removes what it wrote.
+
+On a server whose storage you don't open from your computer, e.g. in the cloud, exports are downloaded as zips (or go
+to the project's bucket or a team machine, when your admins offer them): the dialog doesn't offer folders, links or
+paths, and **Export (legacy)** isn't shown.
 
 :::note[The previous export]
 **Export (legacy)**, next to **Export**, is the previous export, unchanged, with the same names and folders as before:

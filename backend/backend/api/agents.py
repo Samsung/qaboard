@@ -3,6 +3,7 @@ Agents (`qa agent run`, backend/agents.py, docs/design/batch-agents.md).
 
 POST /api/v1/agents/claim                    an agent asks for work: {request} or {request: null}. Its token only.
 POST /api/v1/agents/requests/<id>/report     what it says of the request it claimed. Its token only.
+POST /api/v1/agents/exports/<id>/...         the exports it claimed (api/export_agents.py)
 GET  /api/v1/agents?project=                 a project's agents and its latest requests, for who reads the project
 GET  /api/v1/agents/requests/<id>/log.txt    the end of the output of the batch an agent ran, for the logs page
 GET, PUT, DELETE /api/v1/agents/dispatch?project=   the CI workflow that runs a project's (or a folder's) batches
@@ -11,7 +12,7 @@ GET, PUT, DELETE /api/v1/agents/dispatch?project=   the CI workflow that runs a 
 from flask import request, jsonify, g, make_response
 
 from backend import app, db_session
-from .. import agents, agent_dispatch
+from .. import agents, agent_dispatch, export_agents
 from ..access import authorize, denied
 from ..access.grants import AccessError, clean_path
 from ..audit import audit
@@ -36,17 +37,23 @@ def info_of(body: dict) -> dict:
     "version": str(body['version'])[:50] if body.get('version') else None,
     "refs": texts(body.get('refs')), "repositories": texts(body.get('repositories')),
     "busy": body.get('busy') is True, "server_batches": body.get('server_batches') is True,
+    # the folders it writes exports into (backend/export_agents.py), by name; whether it runs batches (default: yes)
+    "export_roots": export_agents.clean_roots(body.get('export_roots')), "batches": body.get('batches') is not False,
   }
 
 
 @app.route('/api/v1/agents/claim', methods=['POST'])
 def agent_claim():
-  """{version, refs, repositories, busy} => {request}: the next batch to run, or null. Asked every few seconds."""
+  """
+  {version, refs, repositories, busy, export_roots?, batches?} => {request}: the next batch to run, or export to write
+  (`kind`: "export", backend/export_agents.py), or null. Asked every few seconds.
+  """
   token, refused = agent_token()
   if refused:
     return refused
   body = request.get_json(silent=True)
-  claimed = agents.claim(token, info_of(body if isinstance(body, dict) else {}))
+  # batches, then the exports to write in its folders
+  claimed = agents.claim(token, info_of(body if isinstance(body, dict) else {}), others=(export_agents.claim,))
   return jsonify({"request": claimed, "interval": 5})
 
 

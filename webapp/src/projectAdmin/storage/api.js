@@ -20,11 +20,13 @@ const asStorage = (data, scope) => ({
   effective: data?.effective ?? null,
   // where the commits' new artifacts go: a bucket for artifacts, or null for the server
   effective_artifacts: data?.effective_artifacts ?? null,
+  // the bucket people can export to (api/export_bucket.py), or null
+  effective_exports: data?.effective_exports ?? null,
   uploads: { enabled: true, off_reason: null, ...data?.uploads },
   server: { ...no_server, ...data?.server, endpoints: data?.server?.endpoints ?? [] },
 });
 
-// {scope, can_manage, buckets: [{id, scope, url, enabled, purposes: ["runs" | "artifacts"], provider, bucket, prefix, region, endpoint, addressing,
+// {scope, can_manage, buckets: [{id, scope, url, enabled, purposes: ["runs" | "artifacts" | "exports"], provider, bucket, prefix, region, endpoint, addressing,
 // credentials: keys | role | server, access_key_id, role_arn, external_id, checksums, delete, redirect_downloads, inline_max, has_secret,
 // status: {ok, at, steps: [{id, label, ok, error, hint}]} | null, runs, commits, policy, trust_policy}],
 // effective: {url, scope, inherited, inline_max} | null, effective_artifacts: {url, scope, inherited} | null, uploads: {enabled, off_reason},

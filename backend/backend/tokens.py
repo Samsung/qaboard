@@ -29,7 +29,7 @@ TEMPORARY_PREFIX = 'qab_tmp_'
 # the token of a batch QA-Board starts (tokens.mint_for_batch): runners forward it to the runs' pods
 BATCH_PREFIX = BATCH_TOKEN_PREFIX
 # token kinds that the server issues for a short time
-TEMPORARY_KINDS = ('ci', 'batch', 'oauth', 'images')
+TEMPORARY_KINDS = ('ci', 'batch', 'oauth', 'images', 'export')
 BASE62 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
 RANDOM_LENGTH = 40
 CHECKSUM_LENGTH = 6
@@ -313,6 +313,51 @@ def mint_for_images(actor, paths: List[str]):
 
 def is_images_token(token) -> bool:
   return getattr(token, 'kind', None) == 'images'
+
+
+# How long the token of an export an agent claims works, at most: an export that takes longer is failed by its silence first
+EXPORT_TOKEN_LIFETIME = datetime.timedelta(days=2)
+
+
+def mint_for_export(user, export, agent_name: str, claim_id: str, projects: List[str]) -> str:
+  """
+  The token an agent gets when it claims an export (backend/export_agents.py), of who asked (`user`): it reads that
+  export's plan, files and report's files only (actor.EXPORT_TOKEN_ENDPOINTS, api/export_agents.py claimed), as long
+  as the claim is the agent's. Limited to `projects`, those of the export's runs, to reading. Revoked when the
+  export ends (revoke_export_tokens); unused for a day it expires, and after EXPORT_TOKEN_LIFETIME in any case.
+  Not audited: the claim is (storage.claim_export). The caller commits. Returns the secret, only known now.
+  """
+  from .actor import Actor
+  _, secret = mint(
+    user, name=f"Export {export.public_id or export.id} by the agent {agent_name}", scopes=['read', 'act'], kind='export',
+    projects=projects, expires_at=utcnow() + EXPORT_TOKEN_LIFETIME, idle_expiry_days=1, created_by=user, actor=Actor(user),
+    audit_action=None, data={"export_id": export.id, "claim_id": claim_id, "agent": agent_name},
+  )
+  return secret
+
+
+def is_export_token(token) -> bool:
+  """The token an agent gets when it claims an export (mint_for_export): for that export's files only"""
+  return getattr(token, 'kind', None) == 'export'
+
+
+def revoke_export_tokens(export_id: int, reason: str) -> int:
+  """
+  Revokes the tokens agents got with an export (e.g. it ended, or was deleted), and commits. Returns how many. Never
+  raises: it comes after what people asked for
+  """
+  from backend import db_session
+  from .models import Token
+  try:
+    found = Token.query.filter(Token.kind == 'export', Token.revoked.isnot(True), Token.data['export_id'].astext == str(export_id)).all()
+    revoked = [token for token in found if revoke(token, reason=reason)]
+    if revoked:
+      db_session.commit()
+    return len(revoked)
+  except Exception as e:
+    logger.warning("Could not revoke the tokens of the export %s: %s: %s", export_id, type(e).__name__, e)
+    db_session.rollback()
+    return 0
 
 
 def images_allow(token, path: Optional[str]) -> bool:

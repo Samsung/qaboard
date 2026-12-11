@@ -123,3 +123,29 @@ def test_refused_where_people_dont_open_the_servers_folders(export_api, dummy_ap
     g.actor = SimpleNamespace(user=None, token='a token')
     response = export_api.export_to_folder()
     assert response.status_code == 400 and response.get_json()['reason'] == 'no_shared_paths' and 'zip' in response.get_json()['error']
+
+
+def test_windows_folders_and_destinations(export_api, dummy_app, monkeypatch):
+  """Like /api/v1/exports: Windows paths on no share the server maps are refused with the shares it knows, and folders when admins don't offer them"""
+  import qaboard.compat
+  import backend.export_destinations as destinations
+  from flask import g
+  monkeypatch.setattr(export_api, 'shared_paths', lambda: True)
+  monkeypatch.setattr(export_api, 'require_project_access', lambda *args, **kwargs: None)
+  commit = SimpleNamespace(hexsha='abc', get_or_create_batch=lambda label: SimpleNamespace(id=1, outputs=[]))
+  monkeypatch.setattr(export_api, 'load_commit', lambda project, commit_id: commit)
+  monkeypatch.setattr(qaboard.compat, 'mappings', (('\\\\netapp\\algo', '/algo'),))
+  offered = ['folder']
+  monkeypatch.setattr(destinations, 'offered', lambda: offered)
+  def export(export_dir):
+    with dummy_app.test_request_context('/api/v1/export/', query_string={"project": "p", "new_commit_id": "abc", "export_dir": export_dir}, method='POST'):
+      g.user = {"user_name": "alice"}
+      g.actor = SimpleNamespace(user=None, token='a token')
+      response = export_api.export_to_folder()
+      return response.status_code, response.get_json()
+  status, error = export('"\\\\elsewhere\\share\\x"')
+  assert (status, error['reason'], error['shares']) == (400, 'unknown_windows_share', ['\\\\netapp\\algo'])
+  assert error['error'].startswith("QA-Board doesn't know where \\\\elsewhere\\share\\x is")
+  offered = ['zip']
+  status, error = export('/algo/x')
+  assert (status, error['reason'], error['destinations']) == (400, 'export_destination_off', ['zip'])

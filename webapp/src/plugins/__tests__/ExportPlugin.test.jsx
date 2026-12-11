@@ -9,6 +9,8 @@ import { ExportPlugin } from '../ExportPlugin';
 import { history } from '../../router';
 import { renderWithProviders } from '../../test-utils';
 import { usePrefsStore } from '../../stores/prefs';
+import { setPathMappings } from '../../utils/paths';
+import copy from 'copy-to-clipboard';
 
 vi.mock('copy-to-clipboard', () => ({ default: vi.fn() }));
 
@@ -462,13 +464,17 @@ describe('ExportPlugin', () => {
   it('downloads a zip, next to the folders, where people open the server\'s folders', async () => {
     const fetch = server({ zip_preview: zip_plan() });
     const submitted = forms();
-    open();
-    // folders by default, as before
+    // the server's admins offer zips too (storage.export_destinations)
+    open(undefined, { siteConfig: { exports: { destinations: ['folder', 'zip'] } } });
+    // folders by default
     const where = await screen.findByRole('radiogroup', { name: 'Where' });
-    expect(within(where).getAllByRole('radio').map(r => r.textContent)).toEqual(['A new folder', 'A folder I choose', 'A zip to download']);
+    expect(within(where).getAllByRole('radio').map(r => r.closest('label').textContent)).toEqual(['A new folder', 'A folder I choose', 'A zip to download']);
     expect(within(where).getByRole('radio', { name: 'A new folder' })).toBeChecked();
+    // each option says what it is in a line
+    expect(within(where).getByRole('radio', { name: 'A new folder' })).toHaveAccessibleDescription(/^On the shared storage, ready at once/);
     expect(previews(fetch)[0]).toMatchObject({ type: 'link' });
     fireEvent.click(within(where).getByRole('radio', { name: 'A zip to download' }));
+    expect(within(where).getByRole('radio', { name: 'A zip to download' })).toHaveAccessibleDescription(/^Your browser downloads it/);
     // what it weighs, the cap, its name; no links in a zip
     const preview = await screen.findByRole('region', { name: 'Preview' });
     await waitFor(() => expect(preview).toHaveTextContent('4 files from 4 runs in a zip of about 12 MB, p-abc-night.zip. QA-Board sends up to 2 GB per download.'));
@@ -528,5 +534,273 @@ describe('ExportPlugin', () => {
     // even when the last export went to a folder
     usePrefsStore.setState({ exportLast: { p: { folder_mode: 'path', folder_path: '/algo/mine' } } });
     expect(screen.getByRole('button', { name: /as a zip/ })).toBeInTheDocument();
+  });
+
+  // big zips: the server writes them, the dialog follows them, then offers them to download
+  it('prepares big zips on the server, and emails a link', async () => {
+    const asked = { id: 9, public_id: 'abcdefghijklmnop', destination: 'archive', state: 'queued', filename: 'p-abc-night.zip', progress: { files: 4, done: 0, failed: 0 } };
+    let polls = 0;
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(url => {
+      if (url.startsWith('/api/v1/exports/zip/preview'))
+        return json(zip_plan({ delivery: 'archive', limit: { bytes: 300 * 1024 ** 2, max: 2 * 1024 ** 3, error: null }, archive: { from: 200 * 1024 ** 2, days: 7, available: true }, email: 'alice@example.com' }));
+      if (url.startsWith('/api/v1/exports/archive')) return json({ ...asked, preview: {} }, 201);
+      if (url.startsWith('/api/v1/exports/abcdefghijklmnop')) {
+        polls += 1;
+        return json(polls < 2 ? { ...asked, state: 'running', progress: { files: 4, done: 2, failed: 0 } }
+          : { ...asked, state: 'done', files: 8, bytes: 300 * 1024 ** 2, expires_at: '2027-04-20T10:00:00Z', download_url: '/api/v1/exports/abcdefghijklmnop/download' });
+      }
+      return json({});
+    });
+    const submitted = forms();
+    open(undefined, { siteConfig: { storage: { shared_folders: false, shared_paths: false } } });
+    const preview = await screen.findByRole('region', { name: 'Preview' });
+    await waitFor(() => expect(preview).toHaveTextContent("It's big: QA-Board prepares it, then emails you a download link. It keeps it 7 days."));
+    fireEvent.click(await screen.findByRole('button', { name: 'Prepare the zip and email me a link' }));
+    const result = await screen.findByRole('region', { name: 'Last export' });
+    await waitFor(() => expect(result).toHaveTextContent("We'll email you a download link at alice@example.com when it's ready."));
+    // no download in a frame: the server writes it
+    expect(submitted).toEqual([]);
+    const [, init] = fetch.mock.calls.find(([url]) => url.startsWith('/api/v1/exports/archive'));
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body)).toMatchObject({ project: 'p', folder: { name: '' } });
+    // it follows the export until it's ready
+    await waitFor(() => expect(result).toHaveTextContent('Ready: 8 files in p-abc-night.zip (300 MB)'), { timeout: 8000 });
+    expect(within(result).getByRole('button', { name: 'Download' })).toHaveAttribute('href', '/api/v1/exports/abcdefghijklmnop/download');
+    expect(result).toHaveTextContent('QA-Board keeps it until April 20.');
+  }, 15_000);
+
+  // exports to a folder of a team machine: its agent (`qa agent run --export-to`) writes them
+  it("exports to a folder on a team machine, and follows it", async () => {
+    const location = 'results/alice/p/2026-11-05-night-abcd1234 on lab';
+    const agent = { name: 'lab', root: 'results', folder: 'alice/p/2026-11-05-night-abcd1234' };
+    const asked = { id: 9, public_id: 'abcdefghijklmnop', destination: 'agent', state: 'queued', where: location, agent, progress: { files: 4, done: 0, failed: 0 } };
+    const agents = [{ name: 'gpu', online: true, export_roots: [] }, { name: 'old', online: false, export_roots: ['archive'] }, { name: 'lab', online: true, export_roots: ['results'] }];
+    let polls = 0;
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation((url, init) => {
+      if (url.startsWith('/api/v1/agents')) return json({ enabled: true, agents });
+      if (url.startsWith('/api/v1/exports/agent/preview')) {
+        // like the server: the agent the request names, and whether it can take it
+        const { name, root } = JSON.parse(init.body).agent;
+        const online = agents.find(a => a.name === name).online;
+        return json(zip_plan({ destination: 'agent', delivery: 'agent', agent: { ...agent, name, root, online, busy: false, state: online ? 'ready' : 'offline' },
+          where: name === 'lab' ? location : `${root}/${agent.folder} on ${name}`,
+          refusal: online ? null : { message: `${name} isn't running, so it can't take exports. Ask whoever runs it to start it again, or export elsewhere.`, reason: 'no_export_agent' } }));
+      }
+      if (url.startsWith('/api/v1/exports/agent')) return json({ ...asked, preview: {} }, 201);
+      if (url.startsWith('/api/v1/exports/zip/preview')) return json(zip_plan());
+      if (url.startsWith('/api/v1/exports/abcdefghijklmnop')) {
+        polls += 1;
+        return json(polls < 2 ? { ...asked, state: 'running', progress: { files: 4, done: 2, failed: 0 } }
+          : { ...asked, state: 'done', files: 8, agent_path: '/data/results/alice/p/2026-11-05-night-abcd1234' });
+      }
+      return json({});
+    });
+    open(undefined, { siteConfig: { storage: { shared_folders: false, shared_paths: false }, exports: { destinations: ['zip', 'bucket', 'agent'] } } });
+    fireEvent.click(await screen.findByRole('radio', { name: 'A team machine' }));
+    // the agents with export folders, those that run first
+    const machine = await screen.findByLabelText('Folder');
+    expect([...machine.options].map(o => o.textContent)).toEqual(['results on lab', 'archive on old (not running)']);
+    expect(screen.getByText('lab copies the files into a new folder inside results.')).toBeInTheDocument();
+    const preview = await screen.findByRole('region', { name: 'Preview' });
+    await waitFor(() => expect(preview).toHaveTextContent('4 files from 4 runs, copied by lab into a new folder in results: alice/p/2026-11-05-night-abcd1234.'));
+    const [, previewed] = fetch.mock.calls.find(([url]) => url.startsWith('/api/v1/exports/agent/preview'));
+    expect(JSON.parse(previewed.body)).toMatchObject({ agent: { name: 'lab', root: 'results' } });
+    expect(JSON.parse(previewed.body)).not.toHaveProperty('type');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Export 4 files to lab' }));
+    const result = await screen.findByRole('region', { name: 'Last export' });
+    await waitFor(() => expect(result).toHaveTextContent('Exporting to results on lab'));
+    const [, init] = fetch.mock.calls.find(([url, init]) => url.startsWith('/api/v1/exports/agent?') && init.method === 'POST');
+    expect(JSON.parse(init.body)).toMatchObject({ project: 'p', agent: { name: 'lab', root: 'results' } });
+    await waitFor(() => expect(result).toHaveTextContent('Done: 8 files on lab'), { timeout: 8000 });
+    expect(result).toHaveTextContent('In /data/results/alice/p/2026-11-05-night-abcd1234 on lab.');
+    expect(within(result).queryByRole('button', { name: 'Download' })).not.toBeInTheDocument();
+    await waitFor(() => expect(usePrefsStore.getState().exportLast.p).toMatchObject({ folder_mode: 'agent', agent_target: 'lab/results' }));
+
+    // an agent that doesn't run takes nothing
+    fireEvent.change(machine, { target: { value: 'old/archive' } });
+    expect(await screen.findByText("old isn't running")).toBeInTheDocument();
+    expect(screen.getByText(/Ask whoever runs it to start it again/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: "See the project's agents" })).toHaveAttribute('href', '/p/access');
+    expect(screen.getByRole('button', { name: /^Export 4 files/ })).toBeDisabled();
+  }, 15_000);
+
+  it("says where to find the export when the server can't email, and exports again once it failed", async () => {
+    let asked = 0;
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(url => {
+      if (url.startsWith('/api/v1/exports/zip/preview'))
+        return json(zip_plan({ delivery: 'archive', archive: { from: 0, days: 7, available: true }, email: null }));
+      if (url.startsWith('/api/v1/exports/archive')) {
+        asked += 1;
+        return json({ id: 8 + asked, destination: 'archive', state: 'queued', filename: 'p-abc-night.zip' }, 201);
+      }
+      if (url.startsWith('/api/v1/exports/9')) return json({ id: 9, destination: 'archive', state: 'failed', message: 'The disk is full.' });
+      // deleted meanwhile
+      if (url.startsWith('/api/v1/exports/10')) return json({ error: 'This export was deleted on April 3. Export again from its commit\'s page.', reason: 'export_gone' }, 410);
+      return json({});
+    });
+    open(undefined, { siteConfig: { storage: { shared_folders: false, shared_paths: false } } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Prepare the zip' }));
+    const result = await screen.findByRole('region', { name: 'Last export' });
+    expect(result).toHaveTextContent("Keep QA-Board open to be told when it's ready, or find it later in Storage usage → Exports.");
+    await waitFor(() => expect(result).toHaveTextContent('The export failedThe disk is full.'), { timeout: 8000 });
+    // the same request again
+    fireEvent.click(within(result).getByRole('button', { name: 'Export again' }));
+    await waitFor(() => expect(fetch.mock.calls.filter(([url, init]) => url.startsWith('/api/v1/exports/archive') && init.method === 'POST')).toHaveLength(2));
+    const [first, second] = fetch.mock.calls.filter(([url, init]) => url.startsWith('/api/v1/exports/archive') && init.method === 'POST');
+    expect(JSON.parse(second[1].body)).toEqual(JSON.parse(first[1].body));
+    // and says when it's gone
+    await waitFor(() => expect(result).toHaveTextContent("This export isn't here anymoreThis export was deleted on April 3."), { timeout: 8000 });
+  }, 15_000);
+
+  // the project's bucket for exports (api/export_bucket.py): the server writes the files there, people get them with their tools
+  it("exports to the project's bucket when its owners connected one for exports", async () => {
+    const url = 's3://team/qaboard/exports/alice/2027-04-01-night-abcd1234/';
+    const asked = { id: 9, public_id: 'abcdefghijklmnop', destination: 'bucket', state: 'queued', path: url, progress: { files: 4, done: 0, failed: 0 } };
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(request_url => {
+      if (request_url.startsWith('/api/v1/project/storage/destination')) return json({ bucket: null, artifacts: null, exports: { url: 's3://team/qaboard/' } });
+      if (request_url.startsWith('/api/v1/exports/zip/preview')) return json(zip_plan());
+      if (request_url.startsWith('/api/v1/exports/bucket/preview'))
+        return json(zip_plan({ destination: 'bucket', filename: undefined, delivery: 'bucket', where: 's3://team/qaboard/exports/alice/p/', email: 'alice@example.com' }));
+      if (request_url.startsWith('/api/v1/exports/bucket')) return json({ ...asked, preview: {} }, 201);
+      if (request_url.startsWith('/api/v1/exports/abcdefghijklmnop'))
+        return json({ ...asked, state: 'done', files: 10, bytes: 12 * 1024 ** 2, bucket_url: url, sync_command: `aws s3 sync ${url} 2027-04-01-night-abcd1234`, console_url: 'https://s3.console.aws.amazon.com/s3/buckets/team' });
+      return json({});
+    });
+    open(undefined, { siteConfig: { storage: { shared_folders: false, shared_paths: false }, exports: { destinations: ['zip', 'bucket', 'agent'] } } });
+    // a zip, or the bucket
+    fireEvent.click(await screen.findByRole('radio', { name: "The project's bucket" }));
+    expect(screen.getByRole('radio', { name: 'A zip to download' })).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: 'A new folder' })).not.toBeInTheDocument();
+    const preview = await screen.findByRole('region', { name: 'Preview' });
+    await waitFor(() => expect(preview).toHaveTextContent('4 files from 4 runs into a new folder of s3://team/qaboard/exports/alice/p/'));
+    expect(preview).toHaveTextContent('QA-Board writes them in the background, then emails you');
+    expect(preview).toHaveTextContent("You need read access to this bucket to download them: ask the project's owners if you don't have it.");
+    fireEvent.click(await screen.findByRole('button', { name: 'Export 4 files to the bucket' }));
+    const result = await screen.findByRole('region', { name: 'Last export' });
+    const [, init] = fetch.mock.calls.find(([request_url]) => request_url === '/api/v1/exports/bucket?project=p' || request_url.startsWith('/api/v1/exports/bucket?'));
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body)).not.toHaveProperty('type');
+    await waitFor(() => expect(result).toHaveTextContent("In the project's bucket: 10 files (12 MB)"), { timeout: 8000 });
+    expect(result).toHaveTextContent(`aws s3 sync ${url} 2027-04-01-night-abcd1234`);
+    expect(within(result).getByRole('button', { name: 'Open in the AWS console' })).toHaveAttribute('href', 'https://s3.console.aws.amazon.com/s3/buckets/team');
+  }, 15_000);
+
+  it("offers the destinations without a size limit when a zip is too big", async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(url => {
+      if (url.startsWith('/api/v1/project/storage/destination')) return json({ bucket: null, artifacts: null, exports: { url: 's3://team/qaboard/' } });
+      if (url.startsWith('/api/v1/exports/bucket/preview'))
+        return json(zip_plan({ destination: 'bucket', filename: undefined, delivery: 'bucket', where: 's3://team/qaboard/exports/alice/p/' }));
+      if (url.startsWith('/api/v1/exports/zip/preview'))
+        return json(zip_plan({ limit: { bytes: 3 * 1024 ** 3, max: 2 * 1024 ** 3, error: 'This zip would be 3 GB: QA-Board makes zips of 2 GB at most.' } }));
+      return json({});
+    });
+    open(undefined, { siteConfig: { storage: { shared_folders: false, shared_paths: false }, exports: { destinations: ['zip', 'bucket', 'agent'] } } });
+    expect(await screen.findByText(/This zip would be 3 GB/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: "Export to the project's bucket" }));
+    expect(screen.getByRole('radio', { name: "The project's bucket" })).toBeChecked();
+    expect(await screen.findByRole('button', { name: 'Export 4 files to the bucket' })).toBeEnabled();
+  }, 15_000);
+
+  it("offers every destination under Where: a zip, the project's bucket and a team machine", async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(url => {
+      if (url.startsWith('/api/v1/project/storage/destination')) return json({ bucket: null, artifacts: null, exports: { url: 's3://team/qaboard/' } });
+      if (url.startsWith('/api/v1/agents')) return json({ enabled: true, agents: [{ name: 'lab', online: true, export_roots: ['results'] }] });
+      if (url.startsWith('/api/v1/exports/agent/preview'))
+        return json(zip_plan({ destination: 'agent', delivery: 'agent', agent: { name: 'lab', root: 'results', folder: 'alice/p/x', online: true, busy: false, state: 'ready' }, where: 'results/alice/p/x on lab', refusal: null }));
+      if (url.startsWith('/api/v1/exports/bucket/preview'))
+        return json(zip_plan({ destination: 'bucket', filename: undefined, delivery: 'bucket', where: 's3://team/qaboard/exports/alice/p/' }));
+      if (url.startsWith('/api/v1/exports/zip/preview')) return json(zip_plan());
+      return json({});
+    });
+    open(undefined, { siteConfig: { storage: { shared_folders: false, shared_paths: false }, exports: { destinations: ['zip', 'bucket', 'agent'] } } });
+    await screen.findByRole('radio', { name: 'A team machine' });
+    const where = screen.getByRole('radiogroup', { name: 'Where' });
+    expect(within(where).getAllByRole('radio').map(r => r.closest('label').textContent)).toEqual(['A zip to download', "The project's bucket", 'A team machine']);
+    expect(within(where).getByRole('radio', { name: "The project's bucket" })).toHaveAccessibleDescription("QA-Board writes the files in s3://team/qaboard/, with no size limit. You download them with your own access to the bucket.");
+    expect(within(where).getByRole('radio', { name: 'A team machine' })).toHaveAccessibleDescription('lab copies the files into a new folder there, with no size limit.');
+    fireEvent.click(screen.getByRole('radio', { name: "The project's bucket" }));
+    expect(await screen.findByRole('button', { name: 'Export 4 files to the bucket' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: 'A team machine' }));
+    expect(await screen.findByRole('button', { name: 'Export 4 files to lab' })).toBeInTheDocument();
+  }, 15_000);
+
+  // what servers offer by default (/api/v1/config's exports.destinations): folders where people open the server's folders
+  it("offers only folders where people open the server's folders: a new folder by default, or one they choose", async () => {
+    const fetch = server();
+    open();
+    // no list of one destination: the choice between a new folder and one people choose
+    const where = await screen.findByRole('radiogroup', { name: 'Where' });
+    expect(within(where).getAllByRole('radio').map(r => r.textContent)).toEqual(['A new folder', 'A folder I choose']);
+    expect(within(where).getByRole('radio', { name: 'A new folder' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByText('On the shared storage, ready at once.')).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: 'A zip to download' })).not.toBeInTheDocument();
+    // with names Windows opens
+    await waitFor(() => expect(previews(fetch)[0]).toMatchObject({ windows: true, type: 'link', folder: { name: '' } }));
+    // nothing asked about destinations the server doesn't offer
+    expect(fetch.mock.calls.filter(([url]) => /^\/api\/v1\/(exports\/zip|agents|project\/storage)/.test(url))).toEqual([]);
+    fireEvent.click(within(where).getByRole('radio', { name: 'A folder I choose' }));
+    expect(screen.getByText(/A folder of yours on the shared storage, its Linux or Windows path/)).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Folder' })).toBeInTheDocument();
+  });
+
+  it("offers nothing to choose for zips where people don't open the server's folders, and says when nothing is offered", async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(url => url.startsWith('/api/v1/project/storage/destination')
+      ? json({ bucket: null, artifacts: null, exports: null }) : json({}));
+    // the server's admins offer only the projects' buckets, and this project has none
+    open(undefined, { siteConfig: { storage: { shared_folders: false, shared_paths: false }, exports: { destinations: ['bucket'] } } });
+    expect(await screen.findByText('Nowhere to export')).toBeInTheDocument();
+    expect(screen.getByText(/This QA-Board server exports to projects' buckets, and this project has none/)).toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup', { name: 'Where' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Download a zip' })).toBeDisabled();
+  });
+
+  it("takes a folder's Windows path, as Explorer copies it, and says which shares the server knows", async () => {
+    setPathMappings([['\\\\netapp\\algo', '/algo']]);
+    try {
+      const fetch = server({ preview: plan({ folder: '/algo/mine', folder_exists: true }) });
+      open(undefined, { siteConfig: { path_mappings: [['\\\\netapp\\algo', '/algo']] } });
+      fireEvent.click(await screen.findByRole('radio', { name: 'A folder I choose' }));
+      const folder = screen.getByRole('textbox', { name: 'Folder' });
+      expect(folder).toHaveAttribute('placeholder', '/linux/path or \\\\netapp\\algo\\folder');
+      // in quotes, the share in another case
+      fireEvent.change(folder, { target: { value: ' "\\\\NetApp\\Algo\\mine" ' } });
+      expect(await screen.findByText(/On the server:/)).toHaveTextContent("On the server: /algo/mine. QA-Board adds files there, it doesn't replace what's there.");
+      await waitFor(() => expect(previews(fetch).at(-1).folder).toMatchObject({ path: '\\\\NetApp\\Algo\\mine' }));
+      // a share the server doesn't map: said here, not previewed
+      const asked = previews(fetch).length;
+      fireEvent.change(folder, { target: { value: '\\\\other\\share\\x' } });
+      expect(await screen.findByText(/QA-Board doesn't know this share/)).toHaveTextContent("QA-Board doesn't know this share. The shares it knows: \\\\netapp\\algo. Or give the folder's Linux path.");
+      expect(screen.getByRole('button', { name: 'Export' })).toBeDisabled();
+      // and Linux paths
+      fireEvent.change(folder, { target: { value: '/algo/mine' } });
+      await waitFor(() => expect(previews(fetch).at(-1).folder).toMatchObject({ path: '/algo/mine' }));
+      expect(previews(fetch).slice(asked).every(body => body.folder.path === '/algo/mine')).toBe(true);
+    } finally {
+      setPathMappings([]);
+    }
+  });
+
+  it.each([
+    ['Win32', ['Windows', 'Linux']],
+    ['MacIntel', ['Linux', 'Windows']],
+  ])("shows the export's folder with the path of the person's computer first, each to copy (%s)", async (platform, order) => {
+    setPathMappings([['\\\\netapp\\algo', '/algo']]);
+    vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue(platform);
+    const paths = { Windows: '\\\\netapp\\algo\\exports\\x', Linux: '/algo/exports/x' };
+    try {
+      const done = plan({ folder: '/algo/exports/x' });
+      server({ preview: done, exported: { ...done, nb_files_exported: 4, export_id: 7, mapping: '0.export.csv', skipped: [], nb_skipped: 0 } });
+      open(undefined, { siteConfig: { path_mappings: [['\\\\netapp\\algo', '/algo']] } });
+      fireEvent.click(await screen.findByRole('button', { name: 'Export 4 files' }));
+      const result = await screen.findByRole('region', { name: 'Last export' });
+      await waitFor(() => expect(result).toHaveTextContent(order.map(os => `${os}${paths[os]}`).join('')));
+      // the first is copied at once
+      expect(copy).toHaveBeenLastCalledWith(paths[order[0]], { format: 'text/plain' });
+      fireEvent.click(within(result).getByRole('button', { name: `Copy the ${order[1]} path` }));
+      await waitFor(() => expect(copy).toHaveBeenLastCalledWith(paths[order[1]], { format: 'text/plain' }));
+    } finally {
+      setPathMappings([]);
+    }
   });
 });

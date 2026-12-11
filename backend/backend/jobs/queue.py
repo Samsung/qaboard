@@ -108,13 +108,17 @@ def requeue_stale(now=None) -> int:
   return len(stale)
 
 
-def claim(worker_id: str, interactive: Optional[bool] = None) -> Optional[int]:
-  """The next queued job, now running on this worker. `interactive`: only those kinds (True), or only the others (False)"""
+def claim(worker_id: str, interactive: Optional[bool] = None, lane: Optional[str] = None) -> Optional[int]:
+  """
+  The next queued job, now running on this worker. `lane`: only the kinds of that lane (kinds.lane_kinds:
+  "maintenance", "interactive", "exports"); `interactive`: the same as lane "interactive" (True) or "maintenance" (False)
+  """
   query = Job.query.filter(Job.status == 'queued')
-  if interactive is True:
-    query = query.filter(Job.kind.in_(kinds.INTERACTIVE))
-  elif interactive is False:
-    query = query.filter(Job.kind.notin_(kinds.INTERACTIVE))
+  if lane is None and interactive is not None:
+    lane = 'interactive' if interactive else 'maintenance'
+  if lane is not None:
+    lane_kinds, of_lane = kinds.lane_kinds(lane)
+    query = query.filter(Job.kind.in_(lane_kinds) if of_lane else Job.kind.notin_(lane_kinds))
   job = query.order_by(Job.id).with_for_update(skip_locked=True).first()
   if job is None:
     db_session.commit()

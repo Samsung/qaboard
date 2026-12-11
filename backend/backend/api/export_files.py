@@ -58,14 +58,20 @@ in a bucket too (list_bucket, fetch).
 In folders that were there before, we only add files: they're someone's, maybe not the user's.
 We replace files only in the folders of our exports, and never delete folders.
 
-Destinations: exports go into a folder here, or are downloaded as a zip (backend/api/export_zip.py,
-POST /api/v1/exports/zip). Both read the request the same way (read_request), make the same plan (make_plan: names,
-sources, crops), write it with write_files and the same report (report_files: the links back to the page,
-0.export.csv, 0.export.json, and 0.export-errors.txt when files failed): a Writer says where files go, FolderWriter
-(links or copies, as above) or export_zip.ZipWriter. describe() says what an export would do, with its destination's
+Destinations: exports go into a folder here, are downloaded as a zip (backend/api/export_zip.py,
+POST /api/v1/exports/zip), or are made later: a zip the server prepares, a folder in the project's bucket, a folder on
+a team's machine (backend/export_jobs.py, backend/export_destinations/). All read the request the same way
+(read_request), make the same plan (make_plan: names, sources, crops), write it with write_with_report: its files
+(write_files), then the same report (report_files: the links back to the page, 0.export.csv, 0.export.json, and
+0.export-errors.txt when files failed). A Writer says where files go: FolderWriter (links or copies, as above),
+export_zip.ZipWriter and ArchiveWriter, export_bucket.BucketWriter; an agent writes them itself
+(api/export_agents.py, with report_of). describe() says what an export would do, with its destination's
 own keys (Folder, export_zip.Zip) and `limit`: what it moves in the request against download_max().
 Folders only make sense where people open the server's storage (storage.shared_paths): elsewhere they're refused
-(no_shared_paths_refusal), and the web app offers only zips.
+(no_shared_paths_refusal), and the web app offers only zips. Which destinations a server offers is
+export_destinations.offered() (storage.export_destinations): by default folders where shared, zips elsewhere; the
+endpoints refuse the others (refused_offer). The folder people choose (`folder.path`) may be a Windows path on a share
+of the path mappings: chosen_folder.
 """
 import logging
 import os
@@ -90,16 +96,17 @@ from flask import request, jsonify, g
 from sqlalchemy.orm import joinedload
 
 
-from qaboard.compat import windows_to_linux_path, linux_to_windows
+from qaboard.compat import linux_to_windows, mapped_to_linux, is_windows_path, pasted_path, windows_roots
 from qaboard.conventions import Reason
 from qaboard.export_names import FIELDS, ExportNameError, file_name, input_fields, parse_template, render, split_extension
 from backend import app, db_session
 
 from backend.fs_utils import as_user, can_write, mkdir_shared, unix_identity, UnknownAccountError
 from backend.storage import check_storage_path, check_inside, UnsafePathError, shared_paths
-from backend.export_problems import Problems, DownloadError, MISSING, REFUSED, what_about, user_error
+from backend.export_problems import Problems, DownloadError, RefusedFile, MISSING, REFUSED, what_about, user_error
 from backend import buckets
 from backend.accounts import groups_known
+from backend.export_destinations import refused_offer
 from ..models import Batch, Output
 from ..public_ids import parse_ref, id_of, ref_of
 from .. import integer_ids
@@ -158,10 +165,16 @@ def download_max(environ=os.environ) -> int:
 
 
 class ExportError(Exception):
-  """The request can't be done: a 4xx with this message"""
-  def __init__(self, message, status=400):
+  """The request can't be done: a 4xx with this message, and a `reason` (qaboard.conventions.Reason) and more for programs"""
+  def __init__(self, message, status=400, reason=None, **details):
     super().__init__(message)
     self.status = status
+    self.reason = reason
+    self.details = details
+
+  def body(self) -> dict:
+    """The JSON of its response"""
+    return {"error": str(self), **({"reason": self.reason} if self.reason else {}), **self.details}
 
 
 @dataclass
@@ -560,6 +573,44 @@ def name_files(items, listing, template, separator, export_dir, folder, windows,
     "file_in_names": with_file,
     "name_errors": name_errors,
   }
+
+
+def plan_bytes(plan):
+  """About what the plan's files weigh: its whole files, on the server or as their bucket listed them. Not crops"""
+  total = 0
+  for f in plan['files']:
+    if f['region']:
+      continue
+    if f.get('bucket'):
+      total += f['bucket'].size
+      continue
+    try:
+      total += os.stat(f['source']).st_size
+    except OSError:
+      pass
+  return total
+
+
+def check_sendable(path):
+  """
+  Files the server reads for the user and sends (zips, exports made later, an agent's files): only the files they
+  could open from QA-Board, as the file server checks them (backend/files.py is_readable: in its storage, never the
+  server's own files, links resolved; api/files.py check_read_access: the rules admins set). Not other files, e.g. a
+  run's link to the server's secrets. Raises RefusedFile, without the path: the report names the file
+  """
+  from backend.files import is_readable
+  from .files import check_read_access
+  if not is_readable(str(path)):
+    raise RefusedFile("QA-Board doesn't send files outside its storage, e.g. a link to another file")
+  if check_read_access(str(path)) is not None:
+    raise RefusedFile("Your account can't open this file from QA-Board")
+
+
+def check_entry(name):
+  """Names of files the server writes elsewhere than in a folder of its own (zips, buckets): relative, without "..", which tools would extract elsewhere"""
+  parts = name.split('/')
+  if not name or name.startswith('/') or '\\' in name or any(part in ('', '.', '..') for part in parts):
+    raise UnsafePathError(f"{name} can't be a name in an export")
 
 
 def downloads(plan):
@@ -1091,19 +1142,22 @@ class FolderWriter(Writer):
     return ()
 
 
-def write_files(plan, writer: Writer, items=None):
+def write_files(plan, writer: Writer, items=None, tick=None):
   """
-  Writes the plan's files with a writer (FolderWriter, export_zip.ZipWriter): a generator of the bytes the writer
-  sends (a zip's), that returns (exported, skipped, problems): what failed, grouped (backend/export_problems.py).
-  Exported files that are symbolic links have `symlink`: Windows shares often can't open them. Skipped files have
-  `skipped`. When the first GIVE_UP_AFTER files all fail, the others would too: we stop (`problems.not_attempted`).
-  Files of buckets are downloaded (`downloaded`), until the writer's deadline. Their crops read the server's cached
-  copy (bucket_copy).
+  Writes the plan's files with a writer (FolderWriter, export_zip.ZipWriter, ArchiveWriter, export_bucket.BucketWriter):
+  a generator of the bytes the writer sends (a zip's), that returns (exported, skipped, problems): what failed,
+  grouped (backend/export_problems.py). Exported files that are symbolic links have `symlink`: Windows shares often
+  can't open them. Skipped files have `skipped`. When the first GIVE_UP_AFTER files all fail, the others would too: we
+  stop (`problems.not_attempted`). Files of buckets are downloaded (`downloaded`), until the writer's deadline. Their
+  crops read the server's cached copy (bucket_copy). `tick(nb files done)`, before each file: what an export made later
+  saves of its progress (export_jobs.Ticker; what it raises stops the export)
   """
   exported, skipped = [], []
   problems = Problems()
   images = OpenImages()
   for index, f in enumerate(plan['files']):
+    if tick is not None:
+      tick(index)
     if not exported and problems.count >= GIVE_UP_AFTER:
       problems.not_attempted = len(plan['files']) - index
       break
@@ -1151,6 +1205,47 @@ def write_files(plan, writer: Writer, items=None):
       problems.add(e, step=doing.step, actor=doing.actor, source=f['source'], f=f, side=side)
   images.close()
   return exported, skipped, problems
+
+
+def report_of(req, plan, exported, problems, *, destination, where, folder=None, context=None):
+  """
+  (the report's files, {name: text}: report_files, the reference of the problems for admins or None): what every
+  export writes after its files. `destination`, `context` (a dict, or what returns one): what the logs say of the
+  problems, for admins
+  """
+  reference = problems.report({
+    "destination": destination, "user": g.user.get('user_name'), "project_id": req.project_id, "template": req.template,
+    "nb_files": len(plan['files']), "nb_exported": len(exported), "not_attempted": problems.not_attempted,
+    **((context() if callable(context) else context) or {}),
+  }) if problems.count else None
+  return report_files(plan, exported, problems, req, reference=reference, where=where, folder=folder), reference
+
+
+def write_with_report(req, plan, writer: Writer, *, destination, where, folder=None, context=None, tick=None):
+  """
+  Writes the plan's files (write_files), then the report's (report_of): what every destination the server writes
+  does. A generator of the bytes the writer sends, that returns (exported, skipped, problems, reference)
+  """
+  exported, skipped, problems = yield from write_files(plan, writer, items=req.items, tick=tick)
+  files, reference = report_of(req, plan, exported, problems, destination=destination, where=where, folder=folder, context=context)
+  yield from writer.write_report(files) or ()
+  return exported, skipped, problems, reference
+
+
+def pump(chunks, sink, tick):
+  """Writes a generator's bytes with `sink`, calls `tick()` after each chunk, returns what the generator returns"""
+  try:
+    while True:
+      try:
+        chunk = next(chunks)
+      except StopIteration as done:
+        return done.value
+      if chunk:
+        sink(chunk)
+      tick()
+  finally:
+    # stopped midway (tick raised): e.g. the zip's entry being written is dropped
+    chunks.close()
 
 
 def drain(steps):
@@ -1356,6 +1451,14 @@ def check_plan(plan):
                       "Export fewer runs, or only some of the folders' files, e.g. dma_out/*.bin.")
 
 
+def plan_request(req):
+  """The plan of an export that names its files itself (a zip, an archive...: not a folder, whose files may be there), checked"""
+  plan = make_plan(req.items, req.pattern, req.template, req.separator, windows=req.windows, file_in_names=req.file_in_names,
+                   whole_files=req.whole_files, folders=req.folders)
+  check_plan(plan)
+  return plan
+
+
 def check_names(plan):
   """Before exporting: names used by several files, and paths too long for Windows"""
   if plan['collisions']:
@@ -1389,11 +1492,9 @@ def run_export(req, export_dir, dry_run):
   if created:
     create_folder(export_dir)
   writer = FolderWriter(export_dir, req.export_type, g.actor.user, replace=ours, key=req.key)
-  exported, skipped, problems = drain(write_files(plan, writer, items=req.items))
   # admins get the tracebacks, in the logs and Sentry, users a reference
-  reference = problems.report(debug_context(export_dir, req.export_type, g.actor.user, project_id=req.project_id, template=req.template,
-                                            nb_files=len(plan['files']), nb_exported=len(exported), not_attempted=problems.not_attempted)) if problems.count else None
-  writer.write_report(report_files(plan, exported, problems, req, reference=reference, where=export_dir, folder=export_dir))
+  exported, skipped, problems, reference = drain(write_with_report(req, plan, writer, destination='folder', where=export_dir, folder=export_dir,
+                                                                   context=lambda: debug_context(export_dir, req.export_type, g.actor.user)))
   # users see their exports, and their size, in "Storage usage" (backend/exports.py), and can delete them:
   # not folders that were there before
   export_id = None
@@ -1480,10 +1581,34 @@ def export_key(body):
   return key
 
 
+def chosen_folder(text) -> Path:
+  """
+  The folder people chose (`folder.path`), as the server mounts it: a Linux path, or a Windows one on a share or drive
+  of the path mappings (QABOARD_PATH_MAPPINGS: qaboard.compat.mapped_to_linux), with slashes or backslashes, in quotes
+  and spaces as people paste them (Explorer's "Copy as path" adds quotes). Raises ExportError for a Windows path on no
+  share the server knows (`shares`: the ones it knows), and for relative paths
+  """
+  path = pasted_path(str(text))
+  linux = mapped_to_linux(path)
+  if linux is None and is_windows_path(path):
+    shares = windows_roots()
+    if shares:
+      raise ExportError(f"QA-Board doesn't know where {path} is: it isn't on a share of its storage. The shares it knows are "
+                        f"{', '.join(shares)}: choose a folder there, or give its Linux path.", reason=Reason.UNKNOWN_WINDOWS_SHARE, shares=shares)
+    raise ExportError(f"QA-Board doesn't know where {path} is: this server knows no Windows shares (its admins map them to its "
+                      "folders with QABOARD_PATH_MAPPINGS). Give the folder's Linux path, e.g. /mnt/storage/exports.",
+                      reason=Reason.UNKNOWN_WINDOWS_SHARE, shares=[])
+  linux = linux if linux is not None else path
+  if not linux.startswith('/'):
+    shares = windows_roots()
+    raise ExportError(f"Give the folder's full path, not {path}: e.g. /mnt/storage/exports{f', or a folder of {shares[0]}' if shares else ''}.")
+  return Path(linux).resolve()
+
+
 def export_folder(body, user_name, project_id, commit, key):
   folder = body.get('folder') or {}
-  if folder.get('path'):
-    return windows_to_linux_path(Path(str(folder['path']))).resolve()
+  if folder.get('path') and str(folder['path']).strip():
+    return chosen_folder(folder['path'])
   name = str(folder.get('name') or '')
   return new_folder(user_name, project_id, commit, name, key)
 
@@ -1587,6 +1712,9 @@ def export_runs():
   # a folder of the server is no use to people who don't open its storage: they download zips (api/export_zip.py)
   if not shared_paths():
     return no_shared_paths_refusal()
+  # admins may offer zips, buckets or team machines instead (storage.export_destinations)
+  if refused := refused_offer('folder'):
+    return refused
   body = request.get_json(silent=True) or {}
   try:
     req, refused = read_request(body)
@@ -1597,4 +1725,4 @@ def export_runs():
   except ExportNameError as e:
     return jsonify({"error": str(e)}), 400
   except ExportError as e:
-    return jsonify({"error": str(e)}), e.status
+    return jsonify(e.body()), e.status

@@ -90,6 +90,9 @@ Pieces in different directories that must agree; each side's `CLAUDE.md` points 
   `qaboard/benchmarks.py` read metrics from.
 - **The tests' fake server** (`tests/test_active_run.py`) answers like the real backend endpoints.
 - **Refusal codes**: `Reason` in `qaboard/conventions.py`, shared with the backend.
+- **Exports agents write** (`qa agent run --export-to`): `qaboard/export_agent.py` (the agent: claim, plan, files,
+  report) and `backend/backend/api/export_agents.py`, `backend/backend/export_agents.py` (the server). Their shared
+  names (root names, file failure codes) are in `qaboard/conventions.py` (`EXPORT_ROOT_NAME`, `ExportFailure`).
 - **Local changes** (`data.local_changes`): written by `qaboard/local_changes.py`, capped to known fields by
   `backend/backend/local_changes.py`, shown by `webapp/src/components/LocalChanges/`.
 - **What `qa` and the SDK send with results** is built in one place: `qaboard/payloads.py`.
@@ -100,7 +103,10 @@ Pieces in different directories that must agree; each side's `CLAUDE.md` points 
   (`tests/mcp_app/`, CI's `webapp` job) runs the tools on `tests/fake_qaboard.py`, which answers like the backend
   and the image server (tokens for images: `backend/backend/tokens.py`, `services/nginx/cors`).
 - **Whether people and runs share the server's storage** (`/api/v1/config`'s `storage`): sent by `backend/backend/storage.py`,
-  read by the web app (`useSharedPaths` in `webapp/src/hooks.js`), `qaboard/doctor.py` and `tests/fake_qaboard.py`.
+  read by the web app (`useSharedPaths` in `webapp/src/hooks.js`), `qaboard/doctor.py` and `tests/fake_qaboard.py`. With
+  it, **where people export** (`exports.destinations`: folders where shared, else zips, or `storage.export_destinations`):
+  `offered()` in `backend/backend/export_destinations/`, read by `useExportDestinations` (`webapp/src/hooks.js`,
+  `exportDestinations` in `utils/paths.js`, the default of servers that don't say) and `tests/fake_qaboard.py`.
 - **Links that open Run tests / tuning filled in** (`?selected_views=tuning&prefill=<JSON>`): built by
   `prepare_tuning` in `qaboard/evidence_work.py`, read by `webapp/src/components/tuning/prefill_link.js`.
 

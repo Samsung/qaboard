@@ -961,6 +961,10 @@ def zips(export_api, zip_api, tmp_path, dummy_app, monkeypatch):
   import zipfile
   from flask import g
   state = SimpleNamespace(runs=[], zip=None, response=None)
+  # every destination, unless a test offers fewer (storage.export_destinations)
+  import backend.export_destinations as destinations
+  state.offered = list(destinations.CHOICES)
+  monkeypatch.setattr(destinations, 'offered', lambda: state.offered)
   monkeypatch.setattr(export_api, 'Output', MagicMock())
   export_api.Output.query.options.return_value.filter.return_value.all.side_effect = lambda: state.runs
   # alice may act on the project: access rules are tested in test_security.py
@@ -1103,7 +1107,7 @@ def test_zips_are_refused_above_the_cap_before_anything_is_sent(export_api, zip_
   status, preview = zips.post(body, preview=True)
   assert status == 200 and (preview['limit']['bytes'], preview['limit']['max']) == (3 * 1024 * 1024, 2 * 1024 * 1024)
   # for people: no setting's name, what to do; a folder where there are
-  assert preview['limit']['error'] == ("This zip would be 3 MB: QA-Board sends at most 2 MB per download. Export fewer runs or files (a narrower pattern), "
+  assert preview['limit']['error'] == ("This zip would be 3 MB: QA-Board makes zips of 2 MB at most. Export fewer runs or files (a narrower pattern), "
                                        "in several zips, or ask your QA-Board admins to raise the limit. Or export to a new folder: it has no size limit.")
   status, error = zips.post(body)
   assert status == 413 and error['error'] == preview['limit']['error']
@@ -1186,5 +1190,78 @@ def test_folders_are_refused_where_people_dont_open_the_servers_folders(export_a
     assert (status, error['reason'], error['error']) == (400, 'no_shared_paths', export_api.NO_SHARED_PATHS_ERROR) and 'zip' in error['error']
   assert zips.post(zip_body(), preview=True)[0] == 200
   monkeypatch.setattr(export_api, 'shared_paths', lambda: True)
-  status, preview = zips.folder(zip_body(folder={"path": str(zips.storage.parent / 'export'), "id": "0123abcd"}), preview=True)
+  status, preview = zips.folder(one_run(folder={"path": str(zips.storage.parent / 'export'), "id": "0123abcd"}), preview=True)
   assert status == 200 and preview['destination'] == 'folder' and preview['folder'] == str(zips.storage.parent / 'export') and 'filename' not in preview
+
+
+def test_destinations_the_server_doesnt_offer_are_refused(export_api, zips, monkeypatch):
+  """storage.export_destinations: by default folders where people open the server's storage, zips elsewhere"""
+  zips.runs = [with_images(stored_run(zips.storage, 1, 'scenes/a.raw', files=()), 'out.png'), with_images(stored_run(zips.storage, 2, 'scenes/b.raw', files=()), 'out.png')]
+  monkeypatch.setattr(export_api, 'check_folder', lambda export_dir: (True, True))
+  monkeypatch.setattr(export_api, 'shared_paths', lambda: True)
+  zips.offered = ['folder']
+  for preview in (True, False):
+    status, error = zips.post(zip_body(), preview=preview)
+    assert (status, error['reason'], error['destinations']) == (400, 'export_destination_off', ['folder'])
+    assert error['error'].startswith("This QA-Board server doesn't export to zips to download: it exports to folders of its shared storage.")
+  in_folder = zip_body(folder={"path": str(zips.storage.parent / 'export'), "id": "0123abcd"})
+  assert zips.folder(in_folder, preview=True)[0] == 200
+  zips.offered = ['zip', 'bucket']
+  status, error = zips.folder(in_folder, preview=True)
+  assert (status, error['reason']) == (400, 'export_destination_off') and 'zips to download and projects\' buckets' in error['error']
+  assert zips.post(zip_body(), preview=True)[0] == 200
+
+
+def test_offered_destinations(monkeypatch):
+  import backend.export_destinations as destinations
+  import backend.settings
+  import backend.storage
+  chosen, shared = [], True
+  monkeypatch.setattr(backend.settings, 'setting', lambda key: chosen if key == 'storage.export_destinations' else None)
+  monkeypatch.setattr(backend.storage, 'shared_paths', lambda: shared)
+  assert destinations.offered() == ['folder']
+  shared = False
+  assert destinations.offered() == ['zip']
+  # in the web app's order; folders need shared paths; unknown names are ignored
+  chosen = ['agent', 'folder', 'bucket', 'nope']
+  assert destinations.offered() == ['bucket', 'agent']
+  chosen = ['folder']
+  assert destinations.offered() == ['zip']
+  shared, chosen = True, ['zip', 'folder']
+  assert destinations.offered() == ['folder', 'zip']
+  assert destinations.not_offered('zip') is None
+  message, reason = destinations.not_offered('agent')
+  assert reason == 'export_destination_off' and 'team machines' in message and 'Export destinations' in message
+  # every destination says what admins call it
+  assert {destinations.destination_class(kind).offer for kind in destinations.DESTINATIONS} == {'folder', 'zip', 'bucket', 'agent'}
+  with pytest.raises(ValueError, match="not nope"):
+    backend.settings.validate('storage.export_destinations', ['zip', 'nope'])
+  assert backend.settings.validate('storage.export_destinations', [' zip ', 'bucket']) == ['zip', 'bucket']
+
+
+def test_folders_people_choose_on_windows_shares(export_api, zips, monkeypatch):
+  """"A folder I choose": Windows paths on the shares of the path mappings, as people paste them, else what shares it knows"""
+  import qaboard.compat
+  zips.runs = [with_images(stored_run(zips.storage, 1, 'scenes/a.raw', files=()), 'out.png')]
+  monkeypatch.setattr(export_api, 'check_folder', lambda export_dir: (True, True))
+  monkeypatch.setattr(export_api, 'shared_paths', lambda: True)
+  root = zips.storage.parent
+  monkeypatch.setattr(qaboard.compat, 'mappings', (('\\\\NetApp\\Algo\\', f'{root}/'), ('Z:', f'{root}/z')))
+  for pasted, folder in [
+    (' "\\\\netapp\\algo\\exports\\mine" ', root / 'exports' / 'mine'),
+    ('//NETAPP/algo/exports/mine/', root / 'exports' / 'mine'),
+    ('\\\\netapp\\algo/exports\\mine', root / 'exports' / 'mine'),
+    ('z:\\mine', root / 'z' / 'mine'),
+    (f"'{root}/linux'", root / 'linux'),
+  ]:
+    status, preview = zips.folder(one_run(folder={"path": pasted, "id": "0123abcd"}), preview=True)
+    assert (status, preview.get('folder')) == (200, str(folder)), pasted
+  for pasted in ('\\\\netapp\\algo2\\exports', 'Y:\\exports', '"\\\\other\\share"'):
+    status, error = zips.folder(one_run(folder={"path": pasted, "id": "0123abcd"}), preview=True)
+    assert (status, error['reason'], error['shares']) == (400, 'unknown_windows_share', ['\\\\NetApp\\Algo', 'Z:']), pasted
+    assert pasted.strip('"') in error['error'] and 'The shares it knows are \\\\NetApp\\Algo, Z:' in error['error']
+  status, error = zips.folder(one_run(folder={"path": 'exports/mine', "id": "0123abcd"}), preview=True)
+  assert status == 400 and error['error'].startswith("Give the folder's full path, not exports/mine") and 'reason' not in error
+  monkeypatch.setattr(qaboard.compat, 'mappings', ())
+  status, error = zips.folder(one_run(folder={"path": 'C:\\Users\\me', "id": "0123abcd"}), preview=True)
+  assert (status, error['reason'], error['shares']) == (400, 'unknown_windows_share', []) and 'knows no Windows shares' in error['error']

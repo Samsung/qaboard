@@ -1,12 +1,14 @@
 """
 Runs the jobs: `qaboard-admin jobs worker`, started by the backend's container next to the web server.
 
-- Two lanes: maintenance jobs (hard deletes, cleanups... they can take hours) run one at a time, and users' jobs
-  (kinds.INTERACTIVE, e.g. deleting their runs from "Storage usage") run next to them, so users don't wait.
+- Lanes: maintenance jobs (hard deletes, cleanups... they can take hours) run one at a time, users' jobs
+  (kinds.INTERACTIVE, e.g. deleting their runs from "Storage usage") next to them, so users don't wait, and exports
+  made later (kinds.EXPORTS), EXPORT_SLOTS at once: a long export doesn't hold back other people's, nor deletions.
 - Housekeeping runs in a thread of its own, so long jobs don't hold it back: it queues again the jobs of dead workers,
   fails silent runs, starts the jobs of schedules when they're due, keeps the storage usage up to date
   (backend/storage_usage.py)...
-- Hourly, deletes old jobs' errors and what connected apps no longer need (oauth.clean_up).
+- Hourly, deletes old jobs' errors and what connected apps no longer need (oauth.clean_up), and queues the deletion
+  of the exports that expired (export_jobs.expire).
 - Several workers can run (e.g. one per replica): the database decides who runs what.
 - On SIGTERM (deploys), running jobs stop at their next check and are queued again: they resume later.
 - A heartbeat says it's alive: if it's killed, its jobs are queued again after a few minutes (queue.STALE_AFTER).
@@ -44,6 +46,8 @@ USAGE_EVERY = 300
 SWEEP_EVERY = 6 * 3600
 # How often we check whether the server is read-only (maintenance.read_only)
 READ_ONLY_EVERY = 5.0
+# exports made later that run at once, in each worker
+EXPORT_SLOTS = 3
 USAGE_LOCK = 802_517  # pg_advisory_lock key: one worker at a time updates the storage usage
 # The worker schedules a nightly rebuild of the storage usage, and runs one if there was none. QABOARD_STORAGE_USAGE_AUTO=0 to manage it yourself.
 USAGE_SCHEDULE = {"name": "Storage usage", "kind": "storage_usage", "cron": "17 3 * * *", "timezone": "UTC", "params": {}}
@@ -65,7 +69,7 @@ class Worker:
     self.poll_seconds = poll_seconds
     self.echo = echo
     self.stop_event = threading.Event()
-    self.running = {}  # lane => job id
+    self.running = {}  # lane (exports: "exports:<slot>") => job id
     self.purged_at = None
     self.usage_at = None
     self.swept_at = None
@@ -77,7 +81,8 @@ class Worker:
 
   @property
   def job_id(self):
-    return self.running.get('maintenance') or self.running.get('interactive')
+    """One of the jobs it runs (JobWorker.job_id)"""
+    return next((job_id for _, job_id in sorted(self.running.items()) if job_id), None)
 
   def stopping(self) -> bool:
     return self.stop_event.is_set()
@@ -194,6 +199,15 @@ class Worker:
       except Exception as e:
         db_session.rollback()
         logger.warning("worker %s: could not clean up the connected apps' tokens: %s", self.id, e)
+      try:
+        # exports made later (backend/export_jobs.py): deleted once expired, failed if their job ended without them
+        from .. import export_jobs
+        expired = export_jobs.expire(now)
+        if any(expired.values()):
+          logger.info("worker %s: exports: %s", self.id, expired, extra={"exports": expired})
+      except Exception as e:
+        db_session.rollback()
+        logger.warning("worker %s: could not expire the exports: %s", self.id, e)
     if not self.swept_at or (now - self.swept_at).total_seconds() > SWEEP_EVERY:
       self.swept_at = now
       try:
@@ -227,10 +241,10 @@ class Worker:
       self.stop_event.wait(bucket_moves.POLL_EVERY)
 
   def run_next(self, lane: str) -> bool:
-    """The next job of the lane, if there's one. Returns whether a job ran."""
+    """The next job of the lane (a slot of it: "exports:1"), if there's one. Returns whether a job ran."""
     if self.paused():
       return False
-    job_id = queue.claim(self.id, interactive=lane == 'interactive')
+    job_id = queue.claim(self.id, lane=lane.split(':')[0])
     if job_id is None:
       return False
     self.running[lane] = job_id
@@ -258,7 +272,7 @@ class Worker:
         db_session.remove()
       self.stop_event.wait(self.poll_seconds)
 
-  def tick(self, lanes=('maintenance', 'interactive')):
+  def tick(self, lanes=('maintenance', 'interactive', 'exports')):
     """The next job of each lane. Returns whether a job ran."""
     ran = False
     for lane in lanes:
@@ -301,10 +315,11 @@ class Worker:
     logger.info("worker %s: waiting for jobs", self.id)
     try:
       if once:
-        self.lane_loop(('maintenance', 'interactive'), once=True)
+        self.lane_loop(('maintenance', 'interactive', 'exports'), once=True)
         self.move_files()
       else:
         threads = [threading.Thread(target=self.lane_loop, args=(('interactive',),), daemon=True),
+                   *(threading.Thread(target=self.lane_loop, args=((f'exports:{slot}',),), daemon=True) for slot in range(EXPORT_SLOTS)),
                    threading.Thread(target=self.housekeeping_loop, daemon=True),
                    threading.Thread(target=self.files_loop, daemon=True)]
         for thread in threads:

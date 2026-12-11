@@ -724,7 +724,36 @@ Design and the list of what is left: `docs/design/bring-your-own-bucket.md` §5.
   fails midway (a bucket that stops answering, the deadline) is dropped from the zip's directory, its bytes stay in
   the file. Each zip holds a uWSGI thread for up to ~4-5 minutes (a slow client too): the chart's default, 1 process
   × 4 threads, serves everyone else with what's left; a few people downloading big zips at once slow the whole
-  server. Zips aren't Export records: Storage usage and the folder ids don't list them.
+  server. Zips aren't Export records: Storage usage and the folder ids don't list them. Zips over
+  `storage.export_link_from_mb` (200 MB) are prepared by the `export` job instead (`backend/export_jobs.py`), which
+  has no deadline: below it, the request's limits stay.
+- **Zips prepared by the `export` job are downloaded through Flask** (`send_file` in `api/exports.py`): uWSGI's
+  offload threads (`offload-threads` in `backend/uwsgi.ini`) send them, so harakiri (300 s) doesn't cut slow
+  downloads (checked with uWSGI alone: a 20 MB file at 2 MB/s with harakiri at 3 s). Not checked behind nginx with a
+  slow client and a zip over nginx's 1 GB of temporary file, where nginx stops reading from uWSGI for a while. Range
+  requests (resuming a download) aren't offloaded. nginx's `X-Accel-Redirect` to an internal location on the
+  archives folder would take uWSGI out of it; not done, since that folder can be anywhere in the storage. Archives
+  aren't counted in storage quotas (like folder exports, `storage-quotas.md` §6), and the storage scan sees
+  `.archives/` as files QA-Board doesn't track, owned by the server. A job interrupted by a deploy starts its zip
+  again from the beginning. There's no notification in the app: the email, the dialog and Storage usage say it.
+- **Exports to a project's bucket** (`api/export_bucket.py`): archives (zips by link) stay on the server even when the
+  project has a bucket for exports; writing them there with a signed download URL isn't done. Files of other buckets
+  stream through the server (download, then upload in parts, 2 parts of 64 MiB in memory at a time) when the
+  credentials for exports aren't the runs' (`same_storage` compares the endpoint and the access key or role, then
+  tries CopyObject and falls back); no size cap, no deadline. Progress is saved per file, not within a big file.
+  Deleting an export while its job writes it can leave the files written after the deletion (the job stops at its next
+  tick). Not counted in storage quotas, nor in the bucket's usage QA-Board shows. A refused upload of the report
+  fails the export when its files were written (`0.export.csv` is missing).
+- **Exports agents write** (`backend/export_agents.py`, `qaboard/export_agent.py`, December 2026): one file at a time,
+  each through the server (bucket files straight from the bucket; crops are made on the server, which downloads
+  bucket images for them). Not resumed: an agent killed mid-export leaves its partial folder (Ctrl+C removes it) and
+  the export fails 5 minutes later. Deleting one only forgets it: its files stay on the agent's machine, and nothing
+  cleans them up. The file endpoint serves any file of the export's runs, as who asked, not only planned ones (it
+  plans nothing, to stay cheap per file); the report's files are planned again, and say when the names changed
+  meanwhile. Windows' path length is checked against the folder's name only: the agent's FOLDER isn't known to the
+  server. Files are written as the agent's account, with its umask: people read them if its folder lets them.
+  Agents only offer the folders they advertise in the projects their token covers; a folder name (`NAME`) is shown
+  to people as it is.
 - **The storage scan reads `Output.output_dir`**: it doesn't see bucket files. Storage usage counts `data.storage`
   (the client's measure of all files) and doesn't split what the server holds from what the bucket holds.
 - **The server's readers download whole files** from the bucket into a cache (`bucket_files.local_copy`) for pixel

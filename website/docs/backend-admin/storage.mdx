@@ -206,6 +206,22 @@ results, and the worker reads it as root. Files of uids the backend can't name s
 </details>
 
 ## Exports
+### Where people export {/* #export-destinations */}
+The export dialog offers what suits your server, with nothing to set up:
+- **With a storage people open from their computers** (on premises): folders on it, ready at once, with no size limit.
+  *A new folder* is the default; *A folder I choose* takes a Linux path, or a Windows one on the shares of
+  `QABOARD_PATH_MAPPINGS` (drive letters, `\\server\share`, either slash, in any case, in quotes as Explorer copies
+  them). A Windows path on a share the server doesn't map is refused with the shares it knows.
+- **Without one** (*Runs save files in a storage shared with the server* off, e.g. in the cloud): zips, downloaded at
+  once, or [prepared and emailed as a link](#export-links) when they're big.
+
+To choose, list the destinations in `storage.export_destinations` (*Export destinations* in **Admin → Settings →
+Storage**, or `QABOARD_EXPORT_DESTINATIONS=folder,zip`): `folder`, `zip`, `bucket` ([the project's
+bucket](#export-bucket)), `agent` ([team machines](/docs/backend-admin/agents#exports)). The last two are only offered
+when you list them. Folders are never offered without a storage people open. The web app reads them in
+`/api/v1/config` (`exports.destinations`), and the API refuses the others (`400 export_destination_off`), scripts too.
+
+### Folders
 Exports from the web app are recorded with their folder, name, project, commit, batch, who made them and their size.
 Each export gets a new folder, `<date>-<name>-<id>` (the name is optional). By default they go to a `share/` folder next
 to the commit's results, which is hard to find among the results. Put them all
@@ -223,11 +239,44 @@ the folder and read the runs' files, and says what they can't, and when QA-Board
 When files fail, users see what went wrong, and a reference to find the details in the logs and Sentry: see
 [monitoring exports](/docs/backend-admin/monitoring#exports).
 
+### Zips QA-Board prepares {/* #export-links */}
+Zips over 200 MB aren't sent while people wait: QA-Board writes them on the server, in the `export` job, then emails
+the person who asked a link to download them (and lists them in their **Storage usage → Exports**, with a **Download**
+button). Smaller zips are downloaded at once, as before. The settings, in **Admin → Settings**:
+
+- `storage.export_link_from_mb` (*Prepare zips bigger than*, `QABOARD_EXPORT_LINK_FROM_MB`, 200): zips over this size
+  are prepared, and their owner gets a download link. `0`: every zip is.
+- `storage.export_link_days` (*Keep prepared zips*, `QABOARD_EXPORT_LINK_DAYS`, 7): how long QA-Board keeps them, and
+  lists failed exports. The jobs worker deletes the ones that expired every hour, with a **Delete exports** job by
+  `retention`, in the audit log like people's.
+
+They go to `.archives/` in `storage.exports_root`, else in the folder of [uploads](/docs/backend-admin/uploads)
+(`QABOARD_UPLOAD_ROOT`). Without either, there's nowhere to keep them, and every zip is downloaded at once. A zip
+QA-Board prepares has at most what a download has (`QABOARD_EXPORT_DOWNLOAD_MAX_MB`, 2 GB), but no time limit: it
+isn't made in a web request. Only who asked, and admins, see and download it; people sign in to download it from the
+email. Emails need an SMTP server (`email.smtp_host` in [settings](/docs/backend-admin/settings)): without one, people find their zips in
+**Storage usage → Exports**. The jobs worker must run: zips wait in the queue until it does. Each worker makes 3 exports
+at once, in a lane of their own: a long export doesn't hold back people's deletions, nor the maintenance jobs.
+Like other exports, they don't count in [storage quotas](/docs/backend-admin/storage-quotas).
+
+### Exports to a project's bucket {/* #export-bucket */}
+When `storage.export_destinations` lists `bucket` and a project's owners connect a [bucket for
+exports](/docs/storage/buckets#what-goes-where) (or you do, for a group or every project, in **Admin → Storage**),
+people can export there: the same `export` job writes the files under
+`<the bucket's folder>/exports/<user>/<project>/<date>-<name>-<id>/`, without size limit, copying files inside the storage when
+the bucket's credentials can read the runs' files, else downloading and sending them through the server. It needs no
+disk on the server. QA-Board doesn't expire them: deleting one in **Storage usage → Exports** deletes its folder in the
+bucket (unless the bucket's owners turned off deletes), and the bucket's lifecycle rules apply.
+
 <details>
 <summary>The export APIs</summary>
 
 The web app previews and exports with `POST /api/v1/exports/preview` and `POST /api/v1/exports`: it sends the runs, and
-how to name their files (a template, and fields per run); the server lists the files and checks the names. The older
+how to name their files (a template, and fields per run); the server lists the files and checks the names. Zips are
+`POST /api/v1/exports/zip` (downloaded at once) or `POST /api/v1/exports/archive` (prepared, with the same request):
+`GET /api/v1/exports/<id>` says where they're at, `GET /api/v1/exports/<id>/download` downloads them.
+`POST /api/v1/exports/bucket` exports to the project's bucket, with the same request: `GET /api/v1/exports/<id>` gives
+its `bucket_url` and `sync_command` once done. The older
 `/api/v1/export` (query parameters), which scripts call, is deprecated but works as before, with its own names and
 `0.common.json`/`0.mappings.json`. Its answers carry a `Deprecation: true` header, so you can find its callers in your
 proxy's logs before it's removed.

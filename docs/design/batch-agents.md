@@ -131,6 +131,14 @@ had), plus a small table to claim them (`command_id`, project, status, agent, le
 - The form offers the commit's batches. Batches saved in QA-Board are shown as not available with agents, and why.
 - Refusals by the agent are shown as they are: "this commit isn't on main or release/*: the agent only runs those".
 
+### Exports (December 2026)
+`qa agent run --export-to NAME=FOLDER` also writes exports into folders of its machine
+(`docs/no-shared-storage-audit.md` §3): its claims say `export_roots` (and `batches: false` without `--repos`); the
+same `/api/v1/agents/claim` answers either a batch or `{kind: "export", token, root, folder}`. Exports never go to
+agents that don't advertise the folder asked for (older agents never get them). The export's token is of who asked,
+confined to that export's endpoints; the agent reports with its own token, like for batches. The agent decides where:
+the folder is always a new one inside FOLDER, whatever names the server sends.
+
 ### Listing the tests before running (the tuning form)
 The form lists the inputs a batch would run on. Without the project's code and its inputs on the server, only
 collections resolve there. First: the form shows the batches' names and what their files say, and the inputs once

@@ -23,6 +23,12 @@ describe('situation_of', () => {
     expect(blocked_summary(situation_of({ config: config('no_runner'), agents: none, redo: true }))).toMatch(/doesn't redo runs itself/);
   });
 
+  it("doesn't count agents that only write exports", () => {
+    const exporter = { ...runner, name: 'exporter', batches: false, export_roots: ['results'] };
+    expect(situation_of({ config: config('no_runner'), agents: agents([exporter]) })).toMatchObject({ who: 'none', blocked: true, reason: 'no_runner' });
+    expect(situation_of({ config: config('no_runner'), agents: agents([exporter, runner]) })).toMatchObject({ who: 'agent', agents: ['runner'] });
+  });
+
   it('follows servers from before `batches`', () => {
     expect(server_problem({ server_actions: { batches: false } })).toBe('no_runner');
     expect(server_problem({ server_actions: { batches: true } })).toBeNull();

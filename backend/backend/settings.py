@@ -342,6 +342,12 @@ def _check_read_only_message(value):
 PROJECT_ID = re.compile(r'[^\s/][^\s]*')
 
 
+def _check_export_destinations(values):
+  from .export_destinations import CHOICES
+  if unknown := [v for v in values if v not in CHOICES]:
+    raise ValueError(f"lists destinations among {', '.join(CHOICES)}, not {', '.join(unknown)}")
+
+
 def _check_project_ids(values):
   if len(values) > 24:
     raise ValueError("must list at most 24 projects")
@@ -882,6 +888,22 @@ DEFINITIONS = {
     None, str, env='QABOARD_EXPORTS_ROOT', nullable=True,
     label="Exports folder", group='storage', placeholder="/algo/qaboard/exports", check=_check_exports_root,
     default_text="A share/ folder next to each commit's runs.",
+  ),
+  'storage.export_destinations': Definition(
+    "Where people can export runs' files from the commit page. Empty: what suits the server, automatically. Where people open the server's storage from their computers (Runs save files in a storage shared with the server): folders on it, \"A new folder\" or \"A folder I choose\", Windows paths included. Elsewhere: zips, downloaded at once or prepared and sent as a link (Prepare zips bigger than). Or list them: folder, zip, bucket (the project's bucket for exports, Admin → Storage) and agent (team machines, `qa agent run --export-to`). Folders are only offered where people open the server's storage.",
+    [], list, env='QABOARD_EXPORT_DESTINATIONS', parse_env=env_list, check=_check_export_destinations,
+    label="Export destinations", group='storage', placeholder="zip", docs="/docs/backend-admin/storage#export-destinations",
+    default_text="Folders where people open the server's storage, else zips.",
+  ),
+  'storage.export_link_from_mb': Definition(
+    "Zips bigger than this aren't downloaded at once: QA-Board prepares the zip in the background, emails a download link to who asked (when emails are set up), and lists it in Storage usage → Exports. A download at once must end within the request's few minutes: keep it to what an ordinary connection downloads in 3 minutes. 0: always prepared. Prepared zips are kept in the exports folder (else the uploads' folder), in .archives/: without either, every zip is downloaded at once and this does nothing.",
+    200, int, env='QABOARD_EXPORT_LINK_FROM_MB', minimum=0,
+    label="Prepare zips bigger than", group='storage', unit='MB', docs="/docs/backend-admin/storage#export-links",
+  ),
+  'storage.export_link_days': Definition(
+    "How long the zips QA-Board prepares are kept once ready, and failed exports listed: then they're deleted, as if their owners deleted them in Storage usage → Exports.",
+    7, int, env='QABOARD_EXPORT_LINK_DAYS', minimum=1,
+    label="Keep prepared zips", group='storage', unit='days', docs="/docs/backend-admin/storage#export-links",
   ),
   'storage.quota_mode': Definition(
     "What happens when a run's files would go over a storage quota: \"report\" only shows who is over, to try limits before they bite; \"enforce\" refuses the files (the run continues, without them). Quotas are set in Admin → Storage and in projects' Admin → Storage.",

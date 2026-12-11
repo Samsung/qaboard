@@ -156,6 +156,9 @@ UNCHECKED_CONTROL = {
   'storage_job': "needs a deletion job", 'storage_job_errors': "needs a deletion job",
   'user_picture': "needs a picture",
   'object_location': "needs a project's bucket",
+  'get_export': "needs an export made later (integration_tests/test_exports.py: 404 to others)",
+  'download_export': "needs an export made later (integration_tests/test_exports.py: 404 to others)",
+  'agent_export_file': "needs an agent's claim and its token (integration_tests/test_export_agents.py)",
 }
 # They're sent a project's name and say what they know about it (only what outsiders may know: compared in the shared-server setup)
 ECHOES_THE_NAME = {

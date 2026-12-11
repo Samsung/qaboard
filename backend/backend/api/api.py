@@ -29,7 +29,7 @@ from .auth import is_authorized_user, get_current_user, forbidden_project
 from ..mine import identity_of, identity_named, commit_is_mine, batch_is_mine, batch_is_not_mine, batch_origin_in, parse_origins, SCOPES, BATCH_SCOPES
 from ..notifications.mail import email_enabled
 from ..settings import app_name, setting, sandbox_html, source as settings_source
-from .. import uploads, server_actions, server_runner, maintenance, storage
+from .. import uploads, server_actions, server_runner, maintenance, storage, export_destinations
 from ..maintenance import UNAVAILABLE_RETRY_AFTER
 from ..config import upload_max_file_size
 from ..annotations import describe_sources
@@ -144,6 +144,9 @@ def _site_config() -> dict:
         # storage the server reads (else they send their files); `shared_paths`, people open the server's folders from
         # their machines (else the web app offers no paths to copy and no exports to a folder)
         "storage": {"shared_folders": storage.shared_folders(), "shared_paths": storage.shared_paths()},
+        # where people can export runs' files (backend/export_destinations): ["folder"] where they open the server's storage,
+        # else ["zip"], or what admins chose (storage.export_destinations) among folder, zip, bucket, agent
+        "exports": {"destinations": export_destinations.offered()},
         # The docs served by this server at /docs/ match its version. Can be e.g. https://samsung.github.io/qaboard/
         "docs_root": setting('web.docs_root') or '/',
         # What scripts install to use qa and the SDK here: pip requirements, e.g. a site package next to qaboard

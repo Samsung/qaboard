@@ -14,8 +14,9 @@ Design, threat model and what's next (quotas): docs/design/bring-your-own-bucket
   no CORS to set up on the bucket.
 - **Who**: a project's owners connect a bucket for their project (and its sub-projects), admins for a group or for
   everyone ("*"). The most specific one takes a project's new runs; the others stay to read the runs already there.
-- **What for** (`purposes`): runs' files, commits' artifacts (`qa save-artifacts`, api/commit_artifacts.py), or both.
-  Rows from before purposes are for runs: a project's artifacts move to a bucket only when its owners say so.
+- **What for** (`purposes`): runs' files, commits' artifacts (`qa save-artifacts`, api/commit_artifacts.py), the
+  exports people ask for (export_destinations/bucket.py), or several. Rows from before purposes are for runs: a project's
+  artifacts move to a bucket only when its owners say so.
 - **Credentials**: an access key (encrypted, backend/encryption.py, never sent back), or an IAM role the server
   assumes with an external id it chose (AWS), or the server's own identity (admins only: owners could otherwise make
   the server read buckets they can't).
@@ -89,8 +90,8 @@ MAX_PLANNED_FILES = 1000
 INDEX_FILES = frozenset({'log.txt', 'series.jsonl', 'media.jsonl', 'series.json', 'run.json', 'metrics.json',
                          'manifest.outputs.json', 'manifest.inputs.json'})
 PROVIDERS = ('aws', 'r2', 's3')
-# What a bucket takes: runs' files, commits' artifacts. One enabled bucket per scope and purpose
-PURPOSES = ('runs', 'artifacts')
+# What a bucket takes: runs' files, commits' artifacts, exports (export_destinations/bucket.py). One enabled bucket per scope and purpose
+PURPOSES = ('runs', 'artifacts', 'exports')
 CREDENTIALS = ('keys', 'role', 'server')
 BUCKET_NAME = re.compile(r'[a-z0-9][a-z0-9.\-_]{1,61}[a-z0-9]')
 REGION = re.compile(r'[a-z0-9][a-z0-9\-]{0,30}')
@@ -262,7 +263,8 @@ def clean_purposes(value, existing=None) -> List[str]:
   if isinstance(value, str):
     value = [value]
   if not isinstance(value, (list, tuple)) or not value or any(p not in PURPOSES for p in value):
-    raise BucketError("What is the bucket for? `purposes` is a list of \"runs\" (runs' files) and \"artifacts\" (commits' artifacts, `qa save-artifacts`).")
+    raise BucketError("What is the bucket for? `purposes` is a list of \"runs\" (runs' files), \"artifacts\" (commits' artifacts, `qa save-artifacts`) "
+                      "and \"exports\" (the exports people ask for).")
   return [p for p in PURPOSES if p in value]
 
 
@@ -292,8 +294,8 @@ def covers(scope: str, project_id: str) -> int:
 
 def for_project(project_id: str, purpose: str = 'runs') -> Optional[Bucket]:
   """
-  Where the big files of the project's new runs go (or with `purpose="artifacts"`, its commits' new artifacts): the
-  most specific enabled bucket for that purpose, None for the server's storage
+  Where the big files of the project's new runs go (or with `purpose="artifacts"`, its commits' new artifacts; with
+  "exports", the exports people ask for): the most specific enabled bucket for that purpose, None for the server's storage
   """
   if policy() == 'off' or not project_id:
     return None
@@ -1013,6 +1015,12 @@ def commits_in(row) -> int:
   return CiCommit.query.filter(CiCommit.storage_url.startswith(row.url, autoescape=True)).count()
 
 
+def exports_in(row) -> int:
+  """How many exports people made to a bucket are still there (export_destinations/bucket.py)"""
+  from .models import Export
+  return Export.query.filter(Export.path.startswith(row.url, autoescape=True), Export.deleted_at.is_(None)).count()
+
+
 def _take_over(row, purposes, record: Callable) -> None:
   """
   One enabled bucket per scope and purpose: the scope's other enabled buckets stop taking what `row` now takes. They
@@ -1109,21 +1117,25 @@ def set_enabled(row, enabled: bool, record: Optional[Callable] = None) -> None:
 
 def remove(row, force: bool = False, record: Optional[Callable] = None) -> int:
   """
-  Forgets a bucket, not its files. Refused while runs or commits' artifacts are in it, unless `force`: the web app
-  couldn't show their files, and batches couldn't fetch the artifacts
+  Forgets a bucket, not its files. Refused while runs, commits' artifacts or exports are in it, unless `force`: the web
+  app couldn't show their files, batches couldn't fetch the artifacts, exports couldn't be deleted
   """
   from backend import db_session
   from .audit import audit
   runs = runs_in(row)
   commits = commits_in(row)
+  exports = exports_in(row)
   if runs and not force:
     raise BucketError(f"{runs} runs have files in {row.url}: QA-Board couldn't show them anymore. Stop sending new runs there instead, "
                       "or remove it anyway.", 'has_runs', 409)
   if commits and not force:
     raise BucketError(f"{commits} commits have their artifacts in {row.url}: QA-Board couldn't start batches from them anymore. Stop "
                       "sending new artifacts there instead, or remove it anyway.", 'has_runs', 409)
+  if exports and not force:
+    raise BucketError(f"{exports} {'export is' if exports == 1 else 'exports are'} in {row.url}: QA-Board couldn't show how to get them, nor delete them anymore. Stop sending "
+                      "new exports there instead, or remove it anyway.", 'has_runs', 409)
   (record or audit)('bucket.delete', target_type='bucket', target_id=row.id, target_label=row.url, project_id=_project(row.scope),
-                    meta={"scope": row.scope, "runs": runs, "commits": commits})
+                    meta={"scope": row.scope, "runs": runs, "commits": commits, "exports": exports})
   db_session.delete(row)
   invalidate()
   return runs
@@ -1142,7 +1154,7 @@ def _project(scope: str) -> Optional[str]:
   return None if scope == '*' or scope.endswith('/') else scope
 
 
-def serialize(row, runs: Optional[int] = None, commits: Optional[int] = None) -> dict:
+def serialize(row, runs: Optional[int] = None, commits: Optional[int] = None, exports: Optional[int] = None) -> dict:
   options = dict(row.options or {})
   return {
     "id": row.id, "public_id": row.public_id,
@@ -1164,6 +1176,7 @@ def serialize(row, runs: Optional[int] = None, commits: Optional[int] = None) ->
     "updated_at": row.updated_at.isoformat() + 'Z' if isinstance(row.updated_at, datetime.datetime) else None,
     **({"runs": runs} if runs is not None else {}),
     **({"commits": commits} if commits is not None else {}),
+    **({"exports": exports} if exports is not None else {}),
   }
 
 

@@ -109,19 +109,63 @@ def _load_path_rewrites():
 rewrites = _load_path_rewrites()
 
 
-def windows_to_linux(path : str) -> str:
-  path = path.replace('/', '\\')
+def pasted_path(text: str) -> str:
+  """
+  A path as people paste it, without the spaces around it and the quotes around it: Explorer's "Copy as path" adds
+  double quotes, e.g. "\\\\server\\share\\folder"
+  """
+  text = text.strip()
+  while len(text) >= 2 and text[0] == text[-1] and text[0] in '"\'':
+    text = text[1:-1].strip()
+  return text
+
+
+# C:, C:\..., C:/..., \\server\share, //server/share, or a path with backslashes
+_windows_path = re.compile(r'^(?:[A-Za-z]:(?:[\\/]|$)|\\\\|//(?!/))')
+
+
+def is_windows_path(path: str) -> bool:
+  """Whether it's a path as Windows users write it: a drive letter, a share (\\\\server\\share or //server/share), or backslashes"""
+  return bool(_windows_path.match(path)) or '\\' in path
+
+
+def _windows_root(prefix: str) -> str:
+  """A mapping's Windows prefix, compared: backslashes, without the one at its end (Z:\\ is Z:)"""
+  return prefix.replace('/', '\\').rstrip('\\')
+
+
+def windows_roots() -> list[str]:
+  """The Windows shares and drives of the path mappings (QABOARD_PATH_MAPPINGS), as people write them: what a Windows path must start with"""
+  return list(dict.fromkeys(_windows_root(windows) for windows, _ in mappings))
+
+
+def mapped_to_linux(path: str):
+  """
+  The Linux path of a Windows path, by the first path mapping whose share or drive it's in, None if it's in none.
+  Slashes or backslashes, share and drive names in any case, \\\\server\\share2 isn't in \\\\server\\share.
+  """
+  windows = path.replace('/', '\\')
   for path_windows, path_linux in mappings:
-    path_windows_re = re.escape(path_windows)
-    if re.match(path_windows_re, path, re.IGNORECASE):
-      path = re.sub(path_windows_re, path_linux, path, count=1, flags=re.IGNORECASE)
-      break
-  return path.replace('\\', '/')
+    root = _windows_root(path_windows)
+    if not root or not windows.lower().startswith(root.lower()):
+      continue
+    rest = windows[len(root):]
+    if rest and not rest.startswith('\\'):
+      continue
+    linux = path_linux.rstrip('/')
+    return (linux + rest.replace('\\', '/')) or '/'
+  return None
+
+
+def windows_to_linux(path : str) -> str:
+  """The Linux path of a Windows path (mapped_to_linux), else the same path with slashes"""
+  linux = mapped_to_linux(path)
+  return linux if linux is not None else path.replace('\\', '/')
 
 def linux_to_windows(path : str) -> str:
   for path_windows, path_linux in mappings:
     if path.startswith(path_linux):
-      path = path.replace(path_linux, path_windows)
+      path = path_windows + path[len(path_linux):]
       break
   path = path.replace('/', '\\')
   for pattern, replacement in rewrites:

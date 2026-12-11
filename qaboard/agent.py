@@ -2,7 +2,8 @@
 `qa agent run`: runs the batches people start from QA-Board (Run Tests, tuning, `qa batch --commit`) on a machine
 of the project's team, for servers that don't reach their compute. It asks the server for work every few seconds
 (HTTPS, outbound only) and runs `qa batch` for each request. Design: docs/design/batch-agents.md.
-Server side: backend/backend/agents.py.
+Server side: backend/backend/agents.py. With --export-to, it also writes exports people send to this machine
+(qaboard/export_agent.py).
 
 **What it trusts is its own checkout, not the server.** The server only says: which project and commit, which batch
 names, the label, the platform, the tuning values. Here we decide:
@@ -29,7 +30,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Callable, Sequence
 
 import click
 
@@ -112,6 +113,8 @@ class Settings:
   # the commit's saved artifacts (what its CI built: `qa save-artifacts`) are fetched into its working copy:
   # 'any', 'trusted' (only those the project's CI or an owner sent), or 'none'
   artifacts: str = 'any'
+  # folders it writes exports into (--export-to NAME=FOLDER): {name: folder}. Without --repos it only writes exports
+  export_roots: dict[str, Path] = field(default_factory=dict)
   qa: tuple[str, ...] = field(default_factory=lambda: (sys.executable, '-c', 'from qaboard.qa import main; main()'))
 
 
@@ -575,21 +578,29 @@ class Api:
   def __init__(self, settings: Settings):
     self.settings = settings
 
-  def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
+  def _post(self, path: str, body: dict[str, Any], retries: Sequence[float] = ()) -> dict[str, Any]:
     from . import http_client
-    return http_client.request_json(self.settings.server, path, method='POST', json=body, token=self.settings.token, timeout=(10, 60))
+    return http_client.request_json(self.settings.server, path, method='POST', json=body, token=self.settings.token, timeout=(10, 60), retries=retries)
 
   def claim(self, busy: bool = False) -> dict[str, Any] | None:
     from . import __version__
     answer = self._post('agents/claim', {"version": __version__, "refs": list(self.settings.refs) or (["*"] if self.settings.all_branches else None),
                                          "repositories": list(self.settings.repos), "busy": busy,
                                          # what the server tells people: whether batches kept in QA-Board run here
-                                         "server_batches": self.settings.server_batches})
+                                         "server_batches": self.settings.server_batches,
+                                         # exports it writes, in these folders (qaboard/export_agent.py), and whether it runs batches
+                                         "export_roots": list(self.settings.export_roots), "batches": bool(self.settings.repos)})
     request = answer.get('request')
     return request if isinstance(request, dict) else None
 
   def report(self, request: dict[str, Any], status: str, **more: Any) -> dict[str, Any]:
-    return self._post(f"agents/requests/{request['id']}/report", {"claim_id": request['claim_id'], "status": status, **more})
+    return self._post(f"agents/{work_of(request).reports_to}/{request['id']}/report", {"claim_id": request['claim_id'], "status": status, **more})
+
+  def report_end(self, request: dict[str, Any], status: str, **more: Any) -> dict[str, Any]:
+    """A report that must arrive (e.g. an export is written): tried again like a run's end (http_client.FINAL_RETRY_DELAYS)"""
+    from .http_client import FINAL_RETRY_DELAYS
+    return self._post(f"agents/{work_of(request).reports_to}/{request['id']}/report", {"claim_id": request['claim_id'], "status": status, **more},
+                      retries=FINAL_RETRY_DELAYS)
 
 
 def stop_process(process: subprocess.Popen) -> None:
@@ -765,6 +776,37 @@ def clean_up(settings: Settings, now: float | None = None) -> int:
   return removed
 
 
+def describe_batch(request: dict[str, Any], settings: Settings) -> str:
+  return f"{request.get('project')} {str(request.get('commit'))[:12]} {request.get('batch_label')!r}"
+
+
+def handle_export(request: dict[str, Any], settings: Settings, api: Api) -> str:
+  from .export_agent import handle_export
+  return handle_export(request, settings, api, _shutdown.is_set)
+
+
+def describe_export(request: dict[str, Any], settings: Settings) -> str:
+  from .export_agent import describe
+  return describe(request, settings)
+
+
+@dataclass(frozen=True)
+class Work:
+  """A kind of request the agent claims: what does it, where it reports (agents/<reports_to>/<id>/report), how the output names it"""
+  run: Callable[[dict[str, Any], Settings, Api], str]
+  reports_to: str
+  describe: Callable[[dict[str, Any], Settings], str]
+
+
+# batches (their `kind` says what they do, e.g. 'redo'), and exports (backend/backend/export_agents.py)
+BATCH = Work(run=handle, reports_to='requests', describe=describe_batch)
+WORK = {'export': Work(run=handle_export, reports_to='exports', describe=describe_export)}
+
+
+def work_of(request: dict[str, Any]) -> Work:
+  return WORK.get(str(request.get('kind')), BATCH)
+
+
 def loop(settings: Settings, api: Api | None = None, once: bool = False, timeout: float | None = None) -> int:
   """
   Asks for work and does it, `settings.jobs` requests at a time, until interrupted (or once: after one request, or
@@ -780,16 +822,13 @@ def loop(settings: Settings, api: Api | None = None, once: bool = False, timeout
   _shutdown.clear()
   cleaned = 0.0
 
-  def name(request: dict[str, Any]) -> str:
-    return f"{request.get('project')} {str(request.get('commit'))[:12]} {request.get('batch_label')!r}"
-
   with ThreadPoolExecutor(max_workers=jobs, thread_name_prefix='qa-agent') as pool:
     try:
       while result is None:
         for future in [f for f in running if f.done()]:
           request = running.pop(future)
           status = future.result()
-          click.echo(f"{name(request)}: {status}")
+          click.echo(f"{work_of(request).describe(request, settings)}: {status}")
           if once:
             result = 0 if status == 'done' else 1
         if result is not None:
@@ -815,7 +854,7 @@ def loop(settings: Settings, api: Api | None = None, once: bool = False, timeout
             said_away = True
           request = None
         if request is not None:
-          running[pool.submit(handle, request, settings, api)] = request
+          running[pool.submit(work_of(request).run, request, settings, api)] = request
           # more may wait: ask again at once, unless we are full
           if len(running) < jobs:
             continue
@@ -825,7 +864,7 @@ def loop(settings: Settings, api: Api | None = None, once: bool = False, timeout
             click.secho("QA-Board never answered: no batch was run.", fg='red', err=True)
             result = 1
           else:
-            click.echo("No batch to run.", err=True)
+            click.echo("No batch to run." if settings.repos else "Nothing to do.", err=True)
             result = 0
           break
         # (a request that ends is seen within a second)
@@ -842,11 +881,11 @@ def loop(settings: Settings, api: Api | None = None, once: bool = False, timeout
 
 @click.group()
 def agent():
-  """Run the batches people start from QA-Board, on your machines."""
+  """Run the batches people start from QA-Board, and write their exports, on your machines."""
 
 
 @agent.command()
-@click.option('--repos', multiple=True, required=True, help="Repositories this agent runs code of, as host/path with wildcards: 'github.com/acme/*'. Repeat it for several. A project of another repository is refused.")
+@click.option('--repos', multiple=True, help="Repositories this agent runs code of, as host/path with wildcards: 'github.com/acme/*'. Repeat it for several. A project of another repository is refused. Needed to run batches.")
 @click.option('--refs', multiple=True, help="Branches whose commits it runs, with wildcards: main, 'release/*'. Repeat it. Default: the repository's default branch.")
 @click.option('--all-branches', is_flag=True, help="Run commits of any branch of the repositories. Anyone who can push a branch there then chooses what runs on this machine: only where that is already true (your CI's runners). Pull requests from forks are never fetched.")
 @click.option('--projects', multiple=True, metavar='PATTERN', help="QA-Board projects it runs batches of, with wildcards: 'acme/camera/*'. Repeat it. Default: every project its token covers. Its own list: the token's is set on the server.")
@@ -865,15 +904,24 @@ def agent():
 @click.option('--databases', multiple=True, metavar='PATTERN', help="Folders that runs to redo may read their inputs from, besides where the commit's qaboard.yaml says the project's inputs are: '/data/shared/*'. Repeat it.")
 @click.option('--run-as-command', metavar='COMMAND', help="Run each batch as who started it, with this command put before `qa batch`: 'sudo -n -E -u {user}'. {user} is their QA-Board user name, which must be an account here. The batch keeps its environment only if your command keeps it (sudo -E). Needs --run-as-users.")
 @click.option('--run-as-users', multiple=True, metavar='PATTERN', help="With --run-as-command: the users batches may run as, with wildcards ('*' for any but root). Repeat it. Batches of others are refused.")
-def run(repos, refs, all_branches, projects, server_batches, artifacts, clone_url, workdir, token_file, pass_env, once, timeout, interval, jobs, keep_builds, keep_days, databases, run_as_command, run_as_users):
+@click.option('--export-to', 'export_to', multiple=True, metavar='NAME=FOLDER', help="Also write the exports people send to this machine, from the web app's export dialog, in a new folder inside FOLDER: 'results=/data/qaboard-exports'. People see NAME. Repeat it for several. Without --repos, the agent only writes exports. The server's admins must offer team machines: 'agent' in Export destinations (Admin → Settings → Storage).")
+def run(repos, refs, all_branches, projects, server_batches, artifacts, clone_url, workdir, token_file, pass_env, once, timeout, interval, jobs, keep_builds, keep_days, databases, run_as_command, run_as_users, export_to):
   """
   Ask QA-Board for the batches people start in your projects, and run them here with `qa batch`.
 
   The agent's token is a service account's, with the "agent" scope (a project's or a folder's Access page).
   It runs code of your repositories with what this machine reaches: start it as an account, or in a container,
   that only reaches what batches need. Docs: /docs/backend-admin/agents
+
+  With --export-to, it also writes the exports people send to this machine from the web app: copies of runs'
+  files, in a new folder inside the folder you give. The web app offers it once the server's admins add "agent" to
+  its Export destinations (storage.export_destinations).
   """
   from .credentials import default_server
+  from .export_agent import offered_by, parse_export_roots
+  export_roots = parse_export_roots(export_to)
+  if not repos and not export_roots:
+    raise click.ClickException("Give the repositories it runs batches of (--repos), or folders it writes exports into (--export-to), or both.")
   token = token_file.read_text().strip() if token_file else os.environ.get(TOKEN_VARIABLE, '').strip()
   if not token:
     raise click.ClickException(f"Give the agent's token in ${TOKEN_VARIABLE}, or with --token-file.")
@@ -883,14 +931,14 @@ def run(repos, refs, all_branches, projects, server_batches, artifacts, clone_ur
     raise click.ClickException("--run-as-command needs {user} in it, and --run-as-users: who batches may run as ('*' for anyone but root).")
   if run_as_users and not run_as_command:
     raise click.ClickException("--run-as-users needs --run-as-command.")
-  if shutil.which('git') is None:
+  if repos and shutil.which('git') is None:
     raise click.ClickException("git isn't installed here: the agent clones your repositories with it.")
   server = os.environ.get('QABOARD_URL') or default_server()[0]
   settings = Settings(
     server=server.rstrip('/'), token=token, workdir=(workdir or Path.home() / '.cache' / 'qaboard' / 'agent').resolve(),
     repos=tuple(repos), refs=tuple(refs), all_branches=all_branches, clone_url=clone_url, pass_env=tuple(pass_env), interval=max(1.0, interval), jobs=jobs,
     run_as_command=run_as_command, run_as_users=tuple(run_as_users), databases=tuple(databases), keep_days=keep_days, keep_builds=keep_builds,
-    projects=tuple(projects), server_batches=server_batches, artifacts=artifacts,
+    projects=tuple(projects), server_batches=server_batches, artifacts=artifacts, export_roots=export_roots,
   )
   settings.workdir.mkdir(parents=True, exist_ok=True)
   if not run_as_command and os.name != 'nt':
@@ -900,7 +948,12 @@ def run(repos, refs, all_branches, projects, server_batches, artifacts, clone_ur
     except OSError:
       pass
   branches = "any branch" if all_branches else (', '.join(refs) if refs else "their default branch")
-  click.echo(f"Agent of {settings.server}: runs {branches} of {', '.join(repos)}. Ctrl+C stops it.", err=True)
+  does = [f"runs {branches} of {', '.join(repos)}"] if repos else []
+  does += [f"exports to {name}={folder}" for name, folder in export_roots.items()]
+  click.echo(f"Agent of {settings.server}: {', '.join(does)}. Ctrl+C stops it.", err=True)
+  if export_roots and offered_by(settings.server, token) is False:
+    click.secho("This QA-Board server doesn't offer exports to team machines: people can't choose this one until its admins "
+                "add \"agent\" to Export destinations (Admin → Settings → Storage, storage.export_destinations).", fg='yellow', err=True)
   try:
     sys.exit(loop(settings, once=once, timeout=timeout))
   except KeyboardInterrupt:

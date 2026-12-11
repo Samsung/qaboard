@@ -1,5 +1,6 @@
 """
-Exports ("Export to a shared folder"): folders of links or copies of runs' files, that users share. QA-Board's runs
+Exports ("Export to a shared folder"): folders of links or copies of runs' files, that users share. Also, in the same
+table and list, the exports people get later, e.g. zips to download from a link: backend/export_jobs.py. QA-Board's runs
 don't account for them, and they can be big, so we track them (models/Export.py): users see and delete theirs in
 "Storage usage", and storage scans find the ones we didn't track.
 
@@ -24,7 +25,8 @@ from .database import db_session
 from .models import Export
 from .fs_utils import measure
 from .settings import setting
-from . import accounts
+from . import accounts, export_jobs
+from .export_destinations import destination_class
 
 logger = logging.getLogger(__name__)
 
@@ -52,13 +54,28 @@ def folder_name(name: str, key: str) -> str:
   return f"{utcnow():%Y-%m-%d}-{name + '-' if name else ''}{key[:8]}"
 
 
+def relative_folder(user_name: str, project_id: str, name: Optional[str] = None, key: Optional[str] = None) -> str:
+  """
+  Where a user's exports of a project go, in the place exports go (storage.exports_root, the project's bucket, an
+  agent's folder): <user>/<project>, and with `key`, the export's own folder in it, <user>/<project>/<date>-<name>-<id>
+  """
+  parts = [safe(user_name), *(safe(part) for part in project_id.split('/'))]
+  return '/'.join([*parts, folder_name(name or '', key)] if key is not None else parts)
+
+
 def default_dir(user_name: str, project_id: str, key: str, name: str = '') -> Optional[Path]:
   """Where an export goes, with `storage.exports_root`, <date>-<name>-<id>. None: as before, next to the runs"""
   root = setting('storage.exports_root')
   if not root:
     return None
-  project = '/'.join(safe(part) for part in project_id.split('/'))
-  return Path(root) / safe(user_name) / project / folder_name(name, key)
+  return Path(root) / relative_folder(user_name, project_id, name, key)
+
+
+def is_theirs(export: Export, actor) -> bool:
+  """Who sees, downloads, deletes an export: admins, who made it, and who owns its files"""
+  if actor is None or actor.user is None:
+    return False
+  return bool(actor.is_admin) or actor.user.user_name in (export.created_by, accounts.resolve(export.owner))
 
 
 def owner_name(uid: int) -> str:
@@ -67,6 +84,12 @@ def owner_name(uid: int) -> str:
 
 
 def measure_export(export: Export) -> Export:
+  """What it weighs, measured again, as its destination says (folders: measure_folder; exports made later were measured when made)"""
+  destination_class(export.destination).measure(export)
+  return export
+
+
+def measure_folder(export: Export) -> Export:
   totals = measure(Path(export.path))
   export.bytes = totals['bytes']
   export.linked_bytes = totals['linked_bytes']
@@ -197,4 +220,6 @@ def serialize(export: Export) -> dict:
     "exports": len((export.data or {}).get('exports') or []),
     "exported_by": sorted(exporters(export)),
     "in_chosen_folder": in_chosen_folder(export),
+    # its destination, state, progress, where it is, links (export_jobs.serialize)
+    **export_jobs.serialize(export),
   }

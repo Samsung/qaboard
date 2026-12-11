@@ -1,7 +1,8 @@
 """
 Exports downloaded as a zip: the same export as into a folder (api/export_files.py: the request, the plan, its
 execution with write_files, its report), written in an archive while it's sent (backend/zip_stream.py). The one
-destination on servers whose storage people don't open from their computers (storage.shared_paths).
+destination on servers whose storage people don't open from their computers (storage.shared_paths), and where admins
+offer it (storage.export_destinations: export_destinations.offered()). Elsewhere it's refused.
 
 - POST /api/v1/exports/zip/preview: what the zip would have, like the preview of a folder (export_files.describe),
   with its `filename`, and `limit`: what its files weigh (crops not counted) against download_max().
@@ -17,6 +18,11 @@ and sends at the browser's speed: past ZIP_DEADLINE, the file being sent is drop
 others are left out ('TooSlow'), and the zip ends with its report, valid; 0.export-errors.txt lists what's missing.
 Each zip holds one of uWSGI's threads while it's sent (docs/warts.md, Uploads). Nothing is written on the server,
 nothing is recorded in Storage usage.
+
+So big zips aren't downloaded at once: the preview says how the web app gets it (`delivery`): "download" up to
+storage.export_link_from_mb, else "archive": the same zip, prepared on the server by the `export` job, without
+deadline (ArchiveWriter, the destination export_destinations/archive.py), that people download from a link
+(api/exports.py), emailed to them when it's ready. Both stop at download_max() (`limit`).
 """
 import json
 import logging
@@ -26,20 +32,21 @@ import stat
 import time
 from dataclasses import dataclass
 from time import monotonic
-from typing import ClassVar
+from typing import ClassVar, Optional
 
 from flask import request, jsonify, g, Response, stream_with_context
 
 from qaboard.export_names import ExportNameError
 from backend import app
 from backend.buckets import human_size
+from backend.export_destinations import refused_offer
 from backend.export_problems import DownloadError, RefusedFile
-from backend.storage import UnsafePathError, shared_paths
+from backend.storage import shared_paths
 from backend.zip_stream import ZipStream
 from .auth import login_required, reads_only
 from .export_files import (
-  ExportError, Writer, check_names, check_plan, describe, download_max, downloads, gone_from_bucket, make_plan, primed,
-  read_request, report_files, signed_url, stream_download, too_much_to_download, write_files,
+  ExportError, Writer, check_entry, check_names, check_sendable, describe, download_max, downloads, gone_from_bucket, plan_bytes,
+  plan_request, primed, read_request, signed_url, stream_download, too_much_to_download, write_with_report,
 )
 
 logger = logging.getLogger(__name__)
@@ -53,28 +60,6 @@ ZIP_DEADLINE = 210
 ZIP_CHUNK = 256 * 1024
 # the export's JSON in a form (the web app's): nginx takes request bodies up to 10 MB
 MAX_FORM_BYTES = 10 * 1024 * 1024
-
-
-def check_sendable(path):
-  """
-  Zips are read by the server for the user: only the files they could open from QA-Board, as the file server checks
-  them (backend/files.py is_readable: in its storage, never the server's own files, links resolved; api/files.py
-  check_read_access: the rules admins set). Not other files, e.g. a run's link to the server's secrets. Raises
-  RefusedFile, without the path: the report names the file
-  """
-  from backend.files import is_readable
-  from .files import check_read_access
-  if not is_readable(str(path)):
-    raise RefusedFile("QA-Board doesn't send files outside its storage, e.g. a link to another file")
-  if check_read_access(str(path)) is not None:
-    raise RefusedFile("Your account can't open this file from QA-Board")
-
-
-def check_entry(name):
-  """Names in zips: relative, without "..", which tools would extract elsewhere than where people extract the zip"""
-  parts = name.split('/')
-  if not name or name.startswith('/') or '\\' in name or any(part in ('', '.', '..') for part in parts):
-    raise UnsafePathError(f"{name} can't be a name in a zip")
 
 
 def read_chunks(handle, size=None):
@@ -159,35 +144,36 @@ class ZipWriter(Writer):
       yield from self.archive.write_bytes(name, text.encode())
 
 
-def zip_bytes(plan):
-  """About what a zip of the plan weighs: its whole files, on the server or as their bucket listed them. Not crops"""
-  total = 0
-  for f in plan['files']:
-    if f['region']:
-      continue
-    if f.get('bucket'):
-      total += f['bucket'].size
-      continue
-    try:
-      total += os.stat(f['source']).st_size
-    except OSError:
-      pass
-  return total
+def unlimited_destinations(project_id) -> list:
+  """The destinations without a size limit, that the server offers (storage.export_destinations), that people could export to instead of a zip, for people"""
+  from backend import agents, buckets
+  from backend.export_destinations import offered as offers
+  offered = []
+  if project_id and 'bucket' in offers() and buckets.for_project(project_id, 'exports') is not None:
+    offered.append("the project's bucket")
+  if project_id and 'agent' in offers() and any(a['online'] and a.get('export_roots') for a in agents.serving(project_id)):
+    offered.append("a team machine")
+  return offered
 
 
-def too_big_for_a_zip(plan, size, limit):
-  text = (f"This zip would be {human_size(size)}: QA-Board sends at most {human_size(limit)} per download. "
+def too_big_for_a_zip(plan, size, limit, project_id=None):
+  from backend.export_destinations import offered
+  text = (f"This zip would be {human_size(size)}: QA-Board makes zips of {human_size(limit)} at most. "
           "Export fewer runs or files (a narrower pattern), in several zips, or ask your QA-Board admins to raise the limit.")
+  others = unlimited_destinations(project_id)
   # links and copies on the server move nothing in the request: only downloads from buckets count
-  if shared_paths() and downloads(plan)[1] <= limit:
-    text += " Or export to a new folder: it has no size limit."
+  if shared_paths() and 'folder' in offered() and downloads(plan)[1] <= limit:
+    others.insert(0, "a new folder")
+  if others:
+    text += f" Or export to {' or '.join(others)}: {'it has' if len(others) == 1 else 'they have'} no size limit."
   return text
 
 
 @dataclass
 class Zip:
-  """A zip's destination, for export_files.describe: its name, what it sends"""
+  """A zip's destination, for export_files.describe: its name, what it sends. `project_id`: what else it can suggest"""
   filename: str
+  project_id: Optional[str] = None
   kind: ClassVar[str] = 'zip'
 
   def describe(self, plan) -> dict:
@@ -195,9 +181,9 @@ class Zip:
 
   def size(self, plan):
     """(what the zip's files weigh, crops not counted, why it's too much or None): also what it downloads from buckets, images it crops included"""
-    size, limit = zip_bytes(plan), download_max()
+    size, limit = plan_bytes(plan), download_max()
     if size > limit:
-      return size, too_big_for_a_zip(plan, size, limit)
+      return size, too_big_for_a_zip(plan, size, limit, self.project_id)
     nb, downloaded = downloads(plan)
     if downloaded > limit:
       return size, too_much_to_download(nb, downloaded, limit)
@@ -212,22 +198,30 @@ def zip_name(req):
 
 
 def zip_plan(req):
-  """The plan of a zip, checked, and what the preview says: the same for the preview and the download"""
-  plan = make_plan(req.items, req.pattern, req.template, req.separator, windows=req.windows, file_in_names=req.file_in_names,
-                   whole_files=req.whole_files, folders=req.folders)
-  check_plan(plan)
-  return plan, {**describe(plan, req.items, Zip(zip_name(req))), "type": "copy", "windows": req.windows}
+  """
+  The plan of a zip, checked, and what the preview says: the same for the preview and the download. With how the web
+  app gets it (`delivery`): "download" at once, or "archive" for big zips (prepared: export_jobs.delivery), and
+  `archive`, `email` (export_jobs.later_info)
+  """
+  from backend import export_jobs
+  plan = plan_request(req)
+  result = {**describe(plan, req.items, Zip(zip_name(req), req.project_id)), "type": "copy", "windows": req.windows}
+  return plan, {**result, "delivery": export_jobs.delivery(result["limit"]["bytes"]), **export_jobs.later_info(g.user.get('user_name'))}
+
+
+def zip_chunks(req, plan, writer, destination='zip', tick=None):
+  """
+  The zip's bytes, as they're written: the files, then the report (write_with_report), then its end. Returns
+  (exported, problems)
+  """
+  exported, _, problems, _ = yield from write_with_report(req, plan, writer, destination=destination, where='the zip', tick=tick)
+  yield writer.archive.close()
+  return exported, problems
 
 
 def send_zip(req, plan, started):
-  """The zip's bytes, as they're written: the files (write_files with a ZipWriter), then the report (report_files)"""
-  archive = ZipStream()
-  writer = ZipWriter(archive, started)
-  exported, _, problems = yield from write_files(plan, writer, items=req.items)
-  reference = problems.report({"destination": "zip", "user": g.user.get('user_name'), "project_id": req.project_id, "template": req.template,
-                               "nb_files": len(plan['files']), "nb_exported": len(exported), "not_attempted": problems.not_attempted}) if problems.count else None
-  yield from writer.write_report(report_files(plan, exported, problems, req, reference=reference, where='the zip'))
-  yield archive.close()
+  """The zip's bytes, as they're sent"""
+  yield from zip_chunks(req, plan, ZipWriter(ZipStream(), started))
 
 
 def request_body():
@@ -253,6 +247,9 @@ def export_zip():
   """
   started = time.monotonic()
   dry_run = request.path.rstrip('/').endswith('/preview')
+  # where people open the server's storage, exports go to folders, unless admins offer zips (storage.export_destinations)
+  if refused := refused_offer('zip'):
+    return refused
   body = request_body()
   if body is None:
     return jsonify({"error": "The export's request is JSON: the body, or a form's `request` field"}), 400
@@ -269,7 +266,7 @@ def export_zip():
   except ExportNameError as e:
     return jsonify({"error": str(e)}), 400
   except ExportError as e:
-    return jsonify({"error": str(e)}), e.status
+    return jsonify(e.body()), e.status
   logger.info("Sending an export as a zip", extra={"project": req.project_id, "nb_files": len(plan['files']), "zip_bytes": result['limit']['bytes']})
   return Response(stream_with_context(logged(send_zip(req, plan, started))), mimetype='application/zip', headers={
     "Content-Disposition": f'attachment; filename="{result["filename"]}"',
@@ -277,6 +274,18 @@ def export_zip():
     "X-Accel-Buffering": "no",
     "Cache-Control": "no-store",
   })
+
+
+class ArchiveWriter(ZipWriter):
+  """
+  Writes an export in a zip on the server, for its owner to download later (export_destinations/archive.py): like
+  ZipWriter, without deadline, in a job
+  """
+  def __init__(self, archive: ZipStream):
+    super().__init__(archive, time.monotonic())
+
+  def deadline(self, f):
+    return None
 
 
 def logged(chunks):

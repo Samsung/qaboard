@@ -72,7 +72,7 @@ def server_info() -> dict:
 def describe(row) -> dict:
   options = dict(row.options or {})
   return {
-    **buckets.serialize(row, runs=buckets.runs_in(row), commits=buckets.commits_in(row)),
+    **buckets.serialize(row, runs=buckets.runs_in(row), commits=buckets.commits_in(row), exports=buckets.exports_in(row)),
     "policy": buckets.iam_policy(options),
     **({"trust_policy": buckets.trust_policy(options, buckets.server_identity())} if options.get('credentials') == 'role' else {}),
   }
@@ -82,6 +82,7 @@ def answer(scope: str) -> dict:
   is_project = scope != '*' and not scope.endswith('/')
   effective = buckets.for_project(scope) if is_project else None
   artifacts = buckets.for_project(scope, 'artifacts') if is_project else None
+  exports = buckets.for_project(scope, 'exports') if is_project else None
   return {
     "scope": scope,
     "can_manage": buckets.policy() != 'off' and (is_admin() or (is_project and buckets.policy() == 'owners' and can('project.access', scope))),
@@ -90,6 +91,8 @@ def answer(scope: str) -> dict:
     "effective": {"url": effective.url, "scope": effective.scope, "inherited": effective.scope != scope, "inline_max": effective.inline_max, "max_file_size": effective.max_file_size} if effective else None,
     # where its commits' new artifacts go (`qa save-artifacts`): a bucket for artifacts, or the server (None)
     "effective_artifacts": {"url": artifacts.url, "scope": artifacts.scope, "inherited": artifacts.scope != scope, "max_file_size": artifacts.max_file_size} if artifacts else None,
+    # where the exports people ask for go, when they choose the project's bucket (export_destinations/bucket.py): None, they can't
+    "effective_exports": {"url": exports.url, "scope": exports.scope, "inherited": exports.scope != scope} if exports else None,
     # the server keeps every run's index, whatever the bucket: without uploads, nothing is sent anywhere
     "uploads": {"enabled": uploads.enabled(scope) if is_project else uploads.enabled(), "off_reason": None if (uploads.enabled(scope) if is_project else uploads.enabled()) else uploads.off_reason()},
     "server": server_info(),
@@ -120,7 +123,8 @@ def project_storage_destination():
   """
   Where the big files of ?project='s new uploaded runs go, for who sees the project (`qa doctor` checks that its
   machine reaches it): {"bucket": {"url", "endpoint", "min_size"}} or {"bucket": null} for the server's storage.
-  `artifacts`: the same for its commits' artifacts (`qa save-artifacts`). Nothing about credentials.
+  `artifacts`: the same for its commits' artifacts (`qa save-artifacts`); `exports`: {"url"} of the bucket exports can go
+  to (the export dialog offers it). Nothing about credentials.
   """
   project_id, error = project_param(request.args.get('project'))
   if error:
@@ -130,9 +134,11 @@ def project_storage_destination():
     return denied(decision)
   bucket = buckets.for_project(project_id)
   artifacts = buckets.for_project(project_id, 'artifacts')
+  exports = buckets.for_project(project_id, 'exports')
   return jsonify({
     "bucket": {"url": bucket.url, "endpoint": buckets.endpoint_of(bucket.options), "min_size": bucket.inline_max, "max_file_size": bucket.max_file_size} if bucket else None,
     "artifacts": {"url": artifacts.url, "endpoint": buckets.endpoint_of(artifacts.options), "max_file_size": artifacts.max_file_size} if artifacts else None,
+    "exports": {"url": exports.url} if exports else None,
   })
 
 
@@ -168,7 +174,7 @@ def save_project_bucket():
   """
   Connects a bucket for `scope`, or with `id` changes one: {scope, purposes, provider, bucket, prefix, region,
   endpoint, credentials, access_key_id, secret_access_key, role_arn, checksums, delete, redirect_downloads, inline_max, max_file_size}.
-  `purposes`: what it takes, ["runs"] (the default), ["artifacts"] or both; the scope's other buckets stop taking it.
+  `purposes`: what it takes, some of "runs" (the default), "artifacts", "exports"; the scope's other buckets stop taking it.
   The server tests it first, step by step (write with a signed URL, read, list, delete): 422 with the steps when one
   fails, and nothing is saved. `dry_run: true` only tests. A secret that isn't sent stays.
   """
@@ -254,4 +260,4 @@ def admin_buckets():
   """Every bucket connected on the server, for Admin → Storage"""
   if not is_admin():
     return jsonify({"error": "Only QA-Board admins can do this.", "reason": "not_admin"}), 403
-  return jsonify({"buckets": [buckets.serialize(row, runs=buckets.runs_in(row), commits=buckets.commits_in(row)) for row in buckets.rows()], "server": server_info()})
+  return jsonify({"buckets": [buckets.serialize(row, runs=buckets.runs_in(row), commits=buckets.commits_in(row), exports=buckets.exports_in(row)) for row in buckets.rows()], "server": server_info()})
