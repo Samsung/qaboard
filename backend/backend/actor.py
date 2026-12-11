@@ -24,6 +24,7 @@ from flask.sessions import SecureCookieSessionInterface
 
 from .settings import setting
 from . import tokens as tokens_lib
+from .oauth import is_mcp_token
 
 logger = logging.getLogger(__name__)
 
@@ -67,6 +68,15 @@ AGENT_ENDPOINTS = {'agent_claim', 'agent_report', 'agent_export_report'}
 # What the token an agent gets with an export it claims calls (api/export_agents.py): the export's plan, its files,
 # its report files. Each checks the export is the token's, and still the agent's to write
 EXPORT_TOKEN_ENDPOINTS = {'agent_export_plan', 'agent_export_file', 'agent_export_report_files'}
+# What a connected app's token for QA-Board's MCP server calls (oauth.is_mcp_token): what the MCP server (`qa mcp
+# --http`) calls with it for its tools (qaboard/evidence*.py: tests/test_oauth.py checks they're all here), and the
+# check nginx makes for the runs' files and images it reads
+MCP_TOKEN_ENDPOINTS = {
+  'get_current_user', 'get_site_config', 'get_projects', 'get_project', 'list_milestones',
+  'get_commits', 'api_ci_commit', 'compare_commit', 'get_batches', 'list_batches',
+  'get_output', 'get_output_manifest', 'get_rois', 'image_access',
+  'authorize_files', 'object_location',
+}
 
 # What the tokens of the batches QA-Board starts (tokens.mint_for_batch) can change: their batch's results, checked
 # by each endpoint (batch_token_limits). Not commits: only `qa save-artifacts` sends them, never a batch.
@@ -383,6 +393,11 @@ def resolve_actor():
   # An agent's token (backend/agents.py) only asks for the batches to run and reports on them
   if SCOPE_AGENT in (getattr(g.actor.token, 'scopes', None) or []) and request.endpoint not in AGENT_ENDPOINTS:
     return error(403, 'agent_token', "This is an agent's token: it only asks for the batches to run (qa agent run).")
+  # A connected app's token for QA-Board's MCP server (the resource it asked for, RFC 8707) reads what the MCP server
+  # reads with it: backend/oauth.py audience_of
+  if is_mcp_token(g.actor.token) and request.endpoint not in MCP_TOKEN_ENDPOINTS:
+    return error(403, 'mcp_token', "This app's token is for QA-Board's MCP server (/mcp) only. To call the API, the "
+                 "app asks for the resource QA-Board's URL (RFC 8707), and the user allows it again.")
   if not is_api or request.method == 'OPTIONS':
     # git hosts' push webhooks change things too: refused while the server is read-only
     if request.path.startswith('/webhook/') and request.method not in SAFE_METHODS:

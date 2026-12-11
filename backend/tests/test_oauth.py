@@ -2,8 +2,11 @@
 QA-Board's OAuth 2.1 authorization server (backend/oauth.py): what it checks, without a database.
 The flow, on PostgreSQL: integration_tests/test_oauth.py.
 """
+import re
+import ast
 import base64
 import hashlib
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -155,3 +158,97 @@ def test_parameters_are_sent_once(client):
   twice.add("redirect_uri", REDIRECT_URI)
   with pytest.raises(oauth.ClientError):
     oauth.authorization_request(twice)
+
+
+@pytest.mark.parametrize("resource, audience", [
+  ("https://qa.example.com/mcp", "mcp"),
+  ("https://qa.example.com/mcp/", "mcp"),
+  ("https://example.com/qaboard/mcp", "mcp"),
+  # apps that don't say are MCP clients: what connected apps are for
+  (None, "mcp"),
+  # QA-Board's URL: the API
+  ("https://qa.example.com", "api"),
+  ("https://qa.example.com/", "api"),
+  ("https://qa.example.com/api/v1", "api"),
+  ("https://qa.example.com/mcp-other", "api"),
+])
+def test_audience(resource, audience):
+  assert oauth.audience_of(resource) == audience
+
+
+def test_mcp_tokens():
+  assert oauth.is_mcp_token(SimpleNamespace(kind="oauth", data={"resource": "https://qa.example.com/mcp"}))
+  assert oauth.is_mcp_token(SimpleNamespace(kind="oauth", data={"resource": None}))
+  assert oauth.is_mcp_token(SimpleNamespace(kind="oauth", data=None))
+  assert not oauth.is_mcp_token(SimpleNamespace(kind="oauth", data={"resource": "https://qa.example.com"}))
+  # people's own tokens have no audience
+  assert not oauth.is_mcp_token(SimpleNamespace(kind="personal", data=None))
+  assert not oauth.is_mcp_token(None)
+
+
+REPO = Path(__file__).resolve().parents[2]
+API = Path(__file__).resolve().parents[1] / "backend" / "api"
+
+
+def mcp_server_calls():
+  """
+  {(method, path)}: what the MCP server calls with its callers' tokens, with "x" for what's computed: api.get/post in
+  qaboard/evidence*.py (self.get/post in evidence_base.py's Api), request_json in mcp_http.py
+  """
+  def texts(node):
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+      return [node.value]
+    if isinstance(node, ast.JoinedStr):
+      return [''.join(v.value if isinstance(v, ast.Constant) else 'x' for v in node.values)]
+    if isinstance(node, ast.IfExp):
+      return texts(node.body) + texts(node.orelse)
+    raise AssertionError(f"Can't read the path of a call: {ast.unparse(node)}")
+
+  calls = set()
+  for module in [*(REPO / "qaboard").glob("evidence*.py"), REPO / "qaboard" / "mcp_http.py"]:
+    for node in ast.walk(ast.parse(module.read_text(encoding="utf-8"))):
+      if not isinstance(node, ast.Call) or not node.args:
+        continue
+      func = node.func
+      # (not in evidence_base.Api's get and post, of their callers' path)
+      if isinstance(func, ast.Name) and func.id == "request_json" and len(node.args) > 1 and not isinstance(node.args[1], ast.Name):
+        method = next((k.value.value for k in node.keywords if k.arg == "method"), "GET")
+        calls |= {(method, path) for path in texts(node.args[1])}
+      elif isinstance(func, ast.Attribute) and func.attr in ("get", "post") and isinstance(func.value, ast.Name) and (
+          func.value.id == "api" or (func.value.id == "self" and module.name == "evidence_base.py")):
+        calls |= {(func.attr.upper(), path) for path in texts(node.args[0])}
+  return calls
+
+
+def api_routes():
+  """The API's routes, read from backend/api/ (the tests don't run Flask's app): a werkzeug Map to their functions"""
+  from werkzeug.routing import Map, Rule
+  rules = []
+  for module in API.glob("*.py"):
+    for node in ast.parse(module.read_text(encoding="utf-8")).body:
+      if not isinstance(node, ast.FunctionDef):
+        continue
+      for decorator in node.decorator_list:
+        if isinstance(decorator, ast.Call) and getattr(decorator.func, "attr", None) == "route":
+          methods = next((ast.literal_eval(k.value) for k in decorator.keywords if k.arg == "methods"), ["GET"])
+          # our own converters (e.g. <ref:...>) match like strings
+          path = re.sub(r"<(?!path:|int:)[^:<>]+:([^<>]+)>", r"<\1>", decorator.args[0].value)
+          rules.append(Rule(path, endpoint=node.name, methods=methods))
+  return Map(rules, strict_slashes=False).bind("localhost")
+
+
+def test_mcp_tokens_reach_what_the_mcp_server_calls():
+  """
+  An app's token for QA-Board's MCP server only calls actor.MCP_TOKEN_ENDPOINTS: what `qa mcp --http` calls with it.
+  A tool's new call must be added there, else it fails for the apps' users
+  """
+  if not (REPO / "qaboard" / "evidence.py").exists():
+    pytest.skip("Needs the qaboard package's source")
+  from backend.actor import MCP_TOKEN_ENDPOINTS
+  routes = api_routes()
+  calls = mcp_server_calls()
+  assert len(calls) > 10, calls
+  called = {routes.match(f"/api/v1/{path.split('?')[0]}", method=method)[0] for method, path in calls}
+  assert sorted(called - MCP_TOKEN_ENDPOINTS) == []
+  # and nothing more but where nginx asks whether the token reads the runs' files and images the tools read
+  assert sorted(MCP_TOKEN_ENDPOINTS - called) == ["authorize_files", "object_location"]

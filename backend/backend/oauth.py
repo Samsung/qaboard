@@ -5,12 +5,14 @@ website/docs/backend-admin/mcp-clients.mdx.
 
 - Admins register the apps (OAuthClient): a name, a secret shown once, the exact URIs users are sent back to. Dynamic
   client registration (RFC 7591) would add clients without a creator, with the same columns.
-- The authorization code flow, with PKCE (S256, required) and the `resource` the app asks for (RFC 8707, recorded).
+- The authorization code flow, with PKCE (S256, required) and the `resource` the app asks for (RFC 8707).
   Users allow the app on the web app's consent page (/oauth/consent), signed in.
-- Access tokens are ordinary API tokens (kind "oauth", the "read" scope, an hour, Token.oauth_grant): the whole API
-  accepts them, and their `data` says which app and grant they are for. Each refresh mints a new one: the previous one
-  works until it expires, so that an app's call isn't cut when it refreshes for another. Expired ones are deleted at
-  the next refresh, or by clean_up: a grant has one or two.
+- Access tokens are API tokens (kind "oauth", the "read" scope, an hour, Token.oauth_grant) whose `data` says which
+  app, grant and resource they are for. The resource is their audience (audience_of): tokens for the MCP server, or
+  for no resource, only call what the MCP server calls with them (actor.MCP_TOKEN_ENDPOINTS); tokens for QA-Board's
+  URL read the whole API. Each refresh mints a new one: the previous one works until it expires, so that an app's
+  call isn't cut when it refreshes for another. Expired ones are deleted at the next refresh, or by clean_up: a grant
+  has one or two.
 - Refresh tokens rotate. One that comes twice was stolen, like a code that comes twice: the grant is revoked.
 - One grant per user and app: allowing the app again replaces the earlier grant (replace_earlier_grants).
 - Revoking the grant (Settings → Connected apps), one of its tokens (Admin → Tokens) or the app's registration (Admin →
@@ -40,6 +42,8 @@ CODE_LIFETIME = datetime.timedelta(minutes=2)
 # Used codes are kept that long after they expire: one that comes back still revokes what it gave (exchange_code)
 EXPIRED_CODES_KEPT = datetime.timedelta(days=1)
 ACCESS_TOKEN_LIFETIME = datetime.timedelta(hours=1)
+# The path of QA-Board's MCP server, under its URL (qaboard/mcp_http.py MCP_PATH): the resource MCP clients ask for
+MCP_PATH = '/mcp'
 # Revoked grants are deleted that long after, with their access tokens: until then Admin → Tokens shows those
 REVOKED_GRANTS_KEPT = datetime.timedelta(days=90)
 MAX_NAME_LENGTH = 100
@@ -257,7 +261,7 @@ def parse_scope(value: Optional[str]) -> List[str]:
 
 
 def clean_resource(values: List[str]) -> Optional[str]:
-  """The resource the app asks a token for (RFC 8707), e.g. QA-Board's MCP server: recorded, the token works on the whole API"""
+  """The resource the app asks a token for (RFC 8707): QA-Board's MCP server, or QA-Board's URL for the API (audience_of)"""
   if not values:
     return None
   if len(values) > 1:
@@ -266,6 +270,23 @@ def clean_resource(values: List[str]) -> Optional[str]:
   if not parts.scheme or not parts.netloc or '#' in values[0]:
     raise OAuthError('invalid_target', "The resource must be an absolute URI without a fragment, e.g. https://qaboard.example.com/mcp.")
   return values[0]
+
+
+def audience_of(resource: Optional[str]) -> str:
+  """
+  What tokens for this resource can call: 'mcp', what QA-Board's MCP server calls with them (actor.MCP_TOKEN_ENDPOINTS),
+  or 'api', the whole API. MCP clients ask for the MCP server (<QA-Board>/mcp, RFC 8707): it's what connected apps are
+  for, also when they don't say (older clients). Apps that call the API ask for QA-Board's URL. Decided by the path:
+  the host depends on how the request reached us (QABOARD_URL, proxies), and either way the token works only here.
+  """
+  if resource is None:
+    return 'mcp'
+  return 'mcp' if urlsplit(resource).path.rstrip('/').endswith(MCP_PATH) else 'api'
+
+
+def is_mcp_token(token) -> bool:
+  """An app's token for QA-Board's MCP server: it only calls what the MCP server calls (actor.resolve_actor)"""
+  return getattr(token, 'kind', None) == 'oauth' and audience_of((token.data or {}).get('resource')) == 'mcp'
 
 
 def authorization_request(params) -> AuthorizationRequest:

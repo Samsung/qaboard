@@ -72,7 +72,9 @@ it gets the tools without an app. Its viewers read whole files with `read_output
 `image_access` (a token for those images only, from the server), tools only the app sees (`output_content`,
 `image_access` in `evidence.py`); models get `look_at_output`. The token only goes to the server's origin.
 `qa mcp --http` (`mcp_http.py`) is the remote server, an OAuth protected resource: each call uses its caller's token,
-never the machine's, and keeps no cookies (threads answer every caller). Tests: `tests/test_mcp_server.py` against `tests/fake_qaboard.py` (answers like the real
+never the machine's, and keeps no cookies (threads answer every caller). The tokens apps get for it only call the
+endpoints in `MCP_TOKEN_ENDPOINTS` (`backend/backend/actor.py`): a tool's new API call is added there (the backend's
+`tests/test_oauth.py` fails until it is). Tests: `tests/test_mcp_server.py` against `tests/fake_qaboard.py` (answers like the real
 endpoints: change them together), `tests/test_mcp_http.py`; the app in a real host: `tests/mcp_app/README.md`.
 Design and what's left: `docs/rfcs/mcp-server.md`; user docs: `website/docs/mcp.mdx`.
 

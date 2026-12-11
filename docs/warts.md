@@ -82,10 +82,12 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   rolling deploy or after a rollback. It doesn't shadow the built-in (other argument type), but on PostgreSQL < 15
   every role can create functions in `public`: databases shared with other roles (e.g. a BI tool's) should
   `REVOKE CREATE ON SCHEMA public FROM PUBLIC`. Drop the shim in a later migration once no older version runs. [S]
-- **Connected apps (OAuth, `backend/oauth.py`)**: the `resource` apps ask for is recorded, not enforced: an app's
-  token works on the whole API (with the `read` scope), not only on the MCP server. Two refreshes with the same
-  refresh token at once (an app without a lock) revoke the grant: RFC 9700 asks for it, a short grace period would be
-  kinder. No dynamic client registration (RFC 7591) yet: MCP clients that require it can't connect. [M, API]
+- **Connected apps (OAuth, `backend/oauth.py`)**: no dynamic client registration (RFC 7591) yet: MCP clients that
+  require it can't connect. The audience of a token is decided by its resource's path (`/mcp` or not), not its host:
+  an app that asks for another server's URL gets a token for our API, which it could ask for anyway (no other server
+  trusts QA-Board's tokens). The MCP server accepts the apps' tokens for the API too (they read more than it does).
+  Two refreshes with the same refresh token at once (an app without a lock) revoke the grant, as RFC 9700 asks: a
+  grace period would be kinder; left out on purpose, as it weakens reuse detection. [M, API]
 
 - **Servers with `storage.shared_folders` on (the default) trust whoever sends results with the storage**: a run
   says which folder of the storage roots is its own, a commit where its artifacts are (`output_directory`,

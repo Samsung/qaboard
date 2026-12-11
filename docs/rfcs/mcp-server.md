@@ -110,7 +110,9 @@ variables when given.
      resource/mcp` (and without `/mcp`, which some clients try) says resource `<public URL>/mcp`, authorization server
      `<public URL>`, scope `read`; a request without a good token gets a 401 whose `WWW-Authenticate` points there.
      Clients then read QA-Board's RFC 8414 metadata (`/.well-known/oauth-authorization-server`, the backend) and get a
-     token for each person. Tokens are ordinary API tokens (kind `oauth`, scope `read`), not bound to an audience.
+     token for each person. Tokens are API tokens (kind `oauth`, scope `read`) for that resource: QA-Board only
+     accepts them where the MCP server calls with them (`actor.MCP_TOKEN_ENDPOINTS`, backend's `tests/test_oauth.py`
+     checks it against `evidence*.py`).
    - **Tokens**: the server checks one with `GET /api/v1/user/me/` (it must be authenticated and have `read`) and
      remembers the answer for a minute, by the token's hash. Each tool call builds its `evidence.Api` with the
      caller's token, so QA-Board checks every request it makes, and the answer is what that person may read;

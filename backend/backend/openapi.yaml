@@ -2502,7 +2502,7 @@ paths:
         - {name: code_challenge_method, in: query, required: true, schema: {type: string, const: S256}}
         - {name: scope, in: query, description: "`read` (the default). Other scopes are ignored.", schema: {type: string, default: read}}
         - {name: state, in: query, description: Sent back as it is., schema: {type: string}}
-        - {name: resource, in: query, description: "What the token is for (RFC 8707), e.g. QA-Board's MCP server `https://<qaboard>/mcp`: recorded, the token works on the whole API.", schema: {type: string, format: uri}}
+        - {name: resource, in: query, description: "What the token is for (RFC 8707): QA-Board's MCP server `https://<qaboard>/mcp` (also without a resource), whose tokens only call what the MCP server calls; or `https://<qaboard>` for the whole API, read-only.", schema: {type: string, format: uri}}
       responses:
         "302": {description: "To the consent page, or back to the app with an error."}
         "400": {description: "Unknown app (`invalid_client`) or redirect URI (`invalid_request`): an HTML page for users."}
@@ -2516,8 +2516,9 @@ paths:
         The token endpoint. Apps authenticate with their secret: HTTP Basic (`client_secret_basic`) or in the form
         (`client_secret_post`). `authorization_code` exchanges a code (single use, 2 minutes) checking its PKCE
         `code_verifier`; `refresh_token` gives new tokens. Refresh tokens are used once: a used one, like a used code,
-        revokes what it gave. The access token is a QA-Board token (`qab_tmp_…`, kind `oauth`, scope `read`) that
-        works on the whole API for an hour; `GET /user/me/` says which app it is for. Refresh tokens expire after
+        revokes what it gave. The access token is a QA-Board token (`qab_tmp_…`, kind `oauth`, scope `read`) for an
+        hour, for the grant's resource: the MCP server's are refused elsewhere (403 `mcp_token`); `GET /user/me/`
+        says which app it is for. Refresh tokens expire after
         `oauth.refresh_idle_expiry_days` (90) days without use. Recorded in the audit log (`oauth.token`).
       security:
         - {}
