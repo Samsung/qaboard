@@ -213,8 +213,8 @@ def test_exports_to_the_projects_bucket(team, run, s3, monkeypatch, copies):
   run_id, run_folder, prefix = run
   bob = team['bob']
   streamed = []
-  stream_download = export_bucket.stream_download
-  monkeypatch.setattr(export_bucket, 'stream_download', lambda *args, **kwargs: streamed.append(args) or stream_download(*args, **kwargs))
+  stream_remote = export_bucket.stream_remote
+  monkeypatch.setattr(export_bucket, 'stream_remote', lambda *args, **kwargs: streamed.append(args) or stream_remote(*args, **kwargs))
   if not copies:
     monkeypatch.setattr(export_bucket, 'same_storage', lambda a, b: False)
   regions = [{"name": "roi", "x": 10, "y": 5, "w": 20, "h": 10}]

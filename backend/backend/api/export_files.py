@@ -726,18 +726,20 @@ def export_file(source, dest, type, user=None):
 _s3_code = re.compile(r'<Code>([^<]{1,64})</Code>')
 
 
-def stream_download(url, size, chunk_size=1024 * 1024):
+def stream_download(url, size, checks, chunk_size=1024 * 1024):
   """
   The bytes of a file of a project's bucket, as they come, from a URL signed for that file (buckets.sign_download).
   Raises DownloadError with the storage's code: before the first bytes when it refuses, after the last ones when it
   gave another size than it listed (the file isn't whole: download and zips drop it), 'Unreachable' when the
   connection fails, also midway. The URL is never in errors: it's what lets anyone read the file for a while.
+  `checks`: buckets.address_checks of the file's bucket, for where the request connects (stream_remote passes it).
   """
   import requests
   import urllib3
+  from backend import outbound
   received = 0
   try:
-    with requests.Session() as session, session.get(url, stream=True, allow_redirects=False, timeout=DOWNLOAD_TIMEOUT) as response:
+    with buckets.http_session(checks) as session, session.get(url, stream=True, allow_redirects=False, timeout=DOWNLOAD_TIMEOUT) as response:
       if response.status_code >= 300:
         found = _s3_code.search(response.text or '')
         code = found.group(1) if found else f"HTTP{response.status_code}"
@@ -748,8 +750,8 @@ def stream_download(url, size, chunk_size=1024 * 1024):
         yield chunk
   # midway, urllib3's own errors (ProtocolError, ReadTimeoutError...) come from response.raw
   except (requests.RequestException, urllib3.exceptions.HTTPError) as e:
-    # not `e`: its text has the URL
-    raise DownloadError(f"Could not reach the project's bucket ({type(e).__name__})", 'Unreachable') from None
+    # not `e`: its text has the URL. A refusal doesn't
+    raise DownloadError(outbound.refusal_of(e) or f"Could not reach the project's bucket ({type(e).__name__})", 'Unreachable') from None
   if received != size:
     raise DownloadError(f"The bucket gave {received} bytes, not the {size} it listed: the file changed meanwhile", 'SizeMismatch')
 
@@ -769,16 +771,17 @@ def _chain(first, rest):
   yield from rest
 
 
-def download(url, dest, size):
+def download(url, dest, size, checks):
   """
   Saves a file of a project's bucket at `dest`, from a URL signed for that file: as the user for copies
   (fs_utils.as_user), who never gets the bucket's credentials. Written to a temporary name next to `dest`, then
   renamed: never a partial file, and never replaces one (FileExistsError). Raises DownloadError with the storage's code.
+  `checks`: buckets.address_checks.
   """
   dest = Path(dest)
   temporary = dest.parent / f".qaboard-{os.urandom(6).hex()}.part"
   try:
-    chunks = primed(stream_download(url, size))
+    chunks = primed(stream_download(url, size, checks))
     # 'x': never through a link someone put there
     with open(temporary, 'xb') as f:
       for chunk in chunks:
@@ -810,6 +813,11 @@ def signed_url(remote):
     raise as_download_error(e) from e
 
 
+def stream_remote(remote, chunk_size=1024 * 1024):
+  """The bytes of a run's file in its bucket (InBucket), as they come (stream_download), from a URL signed for it"""
+  return stream_download(signed_url(remote), remote.size, buckets.address_checks(remote.bucket.options), chunk_size=chunk_size)
+
+
 def gone_from_bucket(remote, error):
   """
   Storages answer 403 for keys that aren't there to whoever can't list the bucket, and some (moto) for any missing
@@ -831,9 +839,9 @@ def fetch(remote, dest, type, user=None):
     if type == 'copy':
       if user is None:
         raise Exception("Need Login")
-      as_user(user.user_name, download, url, str(dest), remote.size)
+      as_user(user.user_name, download, url, str(dest), remote.size, buckets.address_checks(remote.bucket.options))
     else:
-      download(url, str(dest), remote.size)
+      download(url, str(dest), remote.size, buckets.address_checks(remote.bucket.options))
   except DownloadError as e:
     if gone := gone_from_bucket(remote, e):
       raise gone from None

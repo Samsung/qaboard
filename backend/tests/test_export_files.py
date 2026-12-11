@@ -114,7 +114,7 @@ def bucket(export_api, monkeypatch):
   for name in ('http_proxy', 'https_proxy', 'all_proxy', 'no_proxy'):
     monkeypatch.delenv(name, raising=False)
     monkeypatch.delenv(name.upper(), raising=False)
-  the_bucket = SimpleNamespace(url='s3://team-results/qaboard/', name='team-results')
+  the_bucket = SimpleNamespace(url='s3://team-results/qaboard/', name='team-results', options={})
 
   def list_objects(bucket, prefix, delimiter=None, limit=100_000):
     state.listed.append(prefix)
@@ -135,6 +135,7 @@ def bucket(export_api, monkeypatch):
   monkeypatch.setattr(export_api, 'buckets', SimpleNamespace(
     of_url=lambda url, project: the_bucket if state.connected else None, key_of=real.key_of, describe=real.describe,
     human_size=real.human_size, BucketError=real.BucketError, list_objects=list_objects, error_code=real.error_code,
+    address_checks=real.address_checks, http_session=real.http_session,
     client=lambda bucket: SimpleNamespace(head_object=head_object),
     sign_download=lambda bucket, key: f"http://127.0.0.1:{server.server_port}/{key}",
   ))
@@ -257,8 +258,8 @@ def test_copies_of_bucket_files_are_downloaded_as_the_user(export_api, tmp_path,
   folder.mkdir()
   exported, _, problems = export_api.execute(plan, folder, 'copy', SimpleNamespace(user_name='alice'), replace=True, items=items)
   assert problems.count == 0 and exported[0]['downloaded'] and (folder / 'big.bin').read_text() == 'big'
-  [(user, function, url, dest, size)] = calls
-  assert (user, function, dest, size) == ('alice', 'download', str(folder / 'big.bin'), '3') and url.endswith('/qaboard/proj/-/aa/1/big.bin')
+  [(user, function, url, dest, size, checks)] = calls
+  assert (user, function, dest, size, checks) == ('alice', 'download', str(folder / 'big.bin'), '3', 'None') and url.endswith('/qaboard/proj/-/aa/1/big.bin')
   # copies' checks read samples of the server's files only
   assert export_api.copy_samples(plan, items) == {}
   # what fails in the user's process comes back pickled, with the storage's code
@@ -317,6 +318,28 @@ def test_connections_cut_midway(export_api, tmp_path, bucket):
   exported, _, problems = export_api.execute(plan, folder, 'link', None, replace=True, items=items)
   [problem] = problems.describe(folder)
   assert exported == [] and problem['code'] == 'Unreachable' and list(folder.iterdir()) == []
+
+
+def test_buckets_of_endpoints_anyone_may_use_are_read_on_public_addresses_only(export_api, tmp_path, bucket, monkeypatch):
+  """QABOARD_BUCKET_ENDPOINTS="*" (backend/buckets.py address_checks): the download checks where it connects"""
+  monkeypatch.setenv('QABOARD_BUCKET_ENDPOINTS', '*')
+  run = in_bucket(stored_run(tmp_path, 1, 'a.raw', files=()), bucket, {'a.bin': 'a'})
+  items = [export_api.Item(run, 'new', {})]
+  plan = export_api.make_plan(items, '*', '{file}', '_')
+  folder = tmp_path / 'export'
+  folder.mkdir()
+  # an endpoint admins listed: wherever it is
+  monkeypatch.setattr(export_api.buckets.of_url(None, None), 'options', {"endpoint": "http://127.0.0.1"})
+  monkeypatch.setenv('QABOARD_BUCKET_ENDPOINTS', 'http://127.0.0.1')
+  exported, _, problems = export_api.execute(plan, folder, 'link', None, replace=True, items=items)
+  assert problems.count == 0 and (folder / 'a.bin').read_text() == 'a'
+  # one `*` allows: the signed URL reaches the server's own network, refused
+  monkeypatch.setenv('QABOARD_BUCKET_ENDPOINTS', '*')
+  served = len(bucket.served)
+  _, _, problems = export_api.execute(plan, folder, 'link', None, replace=True, items=items)
+  [problem] = problems.describe(folder)
+  assert problem['code'] == 'Unreachable' and len(bucket.served) == served
+  assert "127.0.0.1 isn't on the internet" in json_text(problem)
 
 
 def test_crops_of_bucket_images(export_api, tmp_path, bucket, monkeypatch):

@@ -1,9 +1,14 @@
 """
 What backend/buckets.py decides without a database or a bucket. With them: integration_tests/test_buckets.py.
 """
+import socket
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 
-from backend import buckets
+import pytest
+
+from backend import buckets, outbound
 
 
 def test_endpoints_anyone_may_use_are_only_public(monkeypatch):
@@ -26,3 +31,120 @@ def test_endpoints_anyone_may_use_are_only_public(monkeypatch):
   resolved = {'s3.example.com': public, 'mixed.example.com': [public[0], '64:ff9b::a00:1']}
   monkeypatch.setattr(buckets, 'socket', SimpleNamespace(getaddrinfo=lambda host, port: [(None, None, None, None, (a, 0)) for a in resolved[host]]))
   assert buckets.is_public_host('s3.example.com') and not buckets.is_public_host('mixed.example.com')
+
+
+# ==========================================
+# Endpoints `*` allows are checked where the server connects (address_checks): a host public when the bucket was
+# saved can resolve to the server's own network later (DNS rebinding), and with virtual addressing the bucket's name
+# is in the host
+@pytest.fixture
+def storage(monkeypatch):
+  """A storage on 127.0.0.1 that counts requests (and answers 404), connected to directly, and a fake DNS"""
+  for name in ('http_proxy', 'https_proxy', 'all_proxy', 'no_proxy'):
+    monkeypatch.delenv(name, raising=False)
+    monkeypatch.delenv(name.upper(), raising=False)
+  seen = []
+
+  class Handler(BaseHTTPRequestHandler):
+    def answer(self):
+      seen.append((self.command, self.headers.get('Host'), self.path))
+      self.send_response(404)
+      self.send_header('Content-Length', '0')
+      self.end_headers()
+    do_GET = do_HEAD = do_PUT = answer
+
+    def log_message(self, *args):
+      pass
+
+  server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+  threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+  answers = {}
+
+  def resolve(host, port=None):
+    answer = answers.get(host, [host])  # addresses resolve to themselves
+    addresses = answer() if callable(answer) else answer
+    return [(socket.AF_INET6 if ':' in a else socket.AF_INET, socket.SOCK_STREAM, 6, '', (a, port or 0)) for a in addresses]
+  monkeypatch.setattr(outbound, 'resolve', resolve)
+  buckets._clients.clear()
+  yield SimpleNamespace(port=server.server_port, requests=seen, dns=answers)
+  server.shutdown()
+  server.server_close()
+
+
+def options_of(endpoint, **more):
+  return {"provider": "s3", "bucket": "team", "prefix": "", "region": "us-east-1", "endpoint": endpoint,
+          "credentials": "keys", "access_key_id": "AKIAEXAMPLE", "addressing": "path", **more}
+
+
+def test_endpoints_admins_listed_are_reached_wherever_they_are(monkeypatch, storage):
+  endpoint = f"http://127.0.0.1:{storage.port}"
+  monkeypatch.setenv('QABOARD_BUCKET_ENDPOINTS', f"{endpoint} *")
+  assert buckets.address_checks(options_of(endpoint)) is None
+  assert buckets.address_checks({"provider": "aws", "region": "eu-west-1"}) is None
+  with pytest.raises(Exception) as e:
+    buckets.client_for(options_of(endpoint), 'secret').head_object(Bucket='team', Key='a.bin')
+  assert buckets.error_code(e.value) == '404' and storage.requests
+
+
+def test_endpoints_anyone_may_use_are_checked_at_each_connection(monkeypatch, storage):
+  """What resolved to a public address when the bucket was saved, then resolves to the server's own"""
+  endpoint = f"http://storage.example.com:{storage.port}"
+  monkeypatch.setenv('QABOARD_BUCKET_ENDPOINTS', '*')
+  answers = iter([['93.184.215.14']])
+  storage.dns['storage.example.com'] = lambda: next(answers, ['127.0.0.1'])
+  assert outbound.check_url(endpoint, buckets.address_checks(options_of(endpoint))) is None  # as when saved
+  s3 = buckets.client_for(options_of(endpoint), 'secret')
+  with pytest.raises(Exception) as e:
+    s3.head_object(Bucket='team', Key='a.bin')
+  assert "storage.example.com isn't on the internet" in buckets.describe(e.value) and 'QABOARD_BUCKET_ENDPOINTS' in buckets.describe(e.value)
+  # with virtual addressing, the bucket's name is in the host: the endpoint's check said nothing about it
+  storage.dns['storage.example.com'] = ['93.184.215.14']
+  storage.dns['team.storage.example.com'] = ['127.0.0.1']
+  with pytest.raises(Exception) as e:
+    buckets.client_for(options_of(endpoint, addressing='virtual'), 'secret').list_objects_v2(Bucket='team')
+  assert "team.storage.example.com isn't on the internet" in buckets.describe(e.value)
+  # the connection test, also its requests with signed URLs
+  storage.dns['storage.example.com'] = ['127.0.0.1']
+  result = buckets.check(options_of(endpoint), 'secret')
+  assert not result['ok'] and "isn't on the internet" in result['steps'][-1]['error']
+  # an endpoint admins removed from the list: public addresses only too
+  monkeypatch.setenv('QABOARD_BUCKET_ENDPOINTS', '')
+  assert buckets.address_checks(options_of(endpoint)) is not None
+  assert storage.requests == []
+
+
+def test_the_client_checks_through_botocores_connection_pools(monkeypatch, storage):
+  """check_connections sets private attributes of botocore: this fails if they change"""
+  monkeypatch.setenv('QABOARD_BUCKET_ENDPOINTS', '*')
+  s3 = buckets.client_for(options_of('https://storage.example.com'), 'secret')
+  http = s3._endpoint.http_session
+  assert http._manager.pool_classes_by_scheme is http._pool_classes_by_scheme
+  assert all(pool.__name__.startswith('Checked') for pool in http._pool_classes_by_scheme.values())
+  # through a proxy, connections go to the proxy, trusted (it resolves the host itself)
+  monkeypatch.setenv('HTTPS_PROXY', 'http://proxy.example.com:3128')
+  assert 'proxy.example.com' in buckets.address_checks(options_of('https://storage.example.com')).trusted
+
+
+def test_nginx_proxies_the_address_checked(monkeypatch, storage):
+  """nginx would look the host up again: it gets the address we checked, and the Host the URL was signed for"""
+  monkeypatch.setenv('QABOARD_BUCKET_ENDPOINTS', 'https://minio.example.com *')
+  def bucket(endpoint):
+    return buckets.Bucket(id=1, scope='p', url='s3://team/', options=options_of(endpoint))
+  url = 'https://storage.example.com/team/a.bin?X-Amz-Signature=abc'
+  storage.dns['storage.example.com'] = ['93.184.215.14']
+  assert buckets.proxy_target(bucket('https://storage.example.com'), url) == ('https://93.184.215.14/team/a.bin?X-Amz-Signature=abc', 'storage.example.com')
+  storage.dns['storage.example.com'] = ['2606:4700::1']
+  assert buckets.proxy_target(bucket('https://storage.example.com:8443'), url.replace('.com/', '.com:8443/')) == (
+    'https://[2606:4700::1]:8443/team/a.bin?X-Amz-Signature=abc', 'storage.example.com:8443')
+  # the default port isn't in the Host botocore signs
+  assert buckets.proxy_target(bucket('https://storage.example.com'), url.replace('.com/', '.com:443/'))[1] == 'storage.example.com'
+  storage.dns['storage.example.com'] = ['93.184.215.14', '10.0.0.1']
+  with pytest.raises(buckets.BucketError) as e:
+    buckets.proxy_target(bucket('https://storage.example.com'), url)
+  assert e.value.reason == 'endpoint_not_allowed'
+  # endpoints admins listed, and AWS: as signed, nginx resolves them
+  minio = 'https://minio.example.com/team/a.bin?X-Amz-Signature=abc'
+  assert buckets.proxy_target(bucket('https://minio.example.com'), minio) == (minio, 'minio.example.com')
+  aws = buckets.Bucket(id=1, scope='p', url='s3://team/', options={"provider": "aws", "region": "eu-west-1"})
+  signed = 'https://team.s3.eu-west-1.amazonaws.com/a.bin?s=1'
+  assert buckets.proxy_target(aws, signed) == (signed, 'team.s3.eu-west-1.amazonaws.com')

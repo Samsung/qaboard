@@ -242,6 +242,11 @@ class TestNginxSnippets(unittest.TestCase):
     self.assertIn("internal;", proxy)
     self.assertIn("set $qaboard_object_url $upstream_http_x_qaboard_object_url;", proxy)
     self.assertIn("proxy_pass $qaboard_object_url;", proxy)
+    # the URL may name an address the backend checked (endpoints `*` allows: backend/buckets.py proxy_target): the
+    # host it was signed for goes in Host and SNI (nginx 1.24 tried: SNI without the port, Host as given)
+    self.assertIn("set $qaboard_object_host $upstream_http_x_qaboard_object_host;", proxy)
+    self.assertIn("proxy_set_header Host $qaboard_object_host;", proxy)
+    self.assertIn("proxy_ssl_name $qaboard_object_host;", proxy)
     # no cookie, no token to the bucket; its errors (bucket names, keys) and headers don't come back
     self.assertIn("proxy_pass_request_headers off;", proxy)
     self.assertIn("proxy_intercept_errors on;", proxy)
@@ -262,7 +267,7 @@ class TestNginxSnippets(unittest.TestCase):
     # the same header and endpoint as the backend's
     api = (SNIPPETS.parent.parent.parent / "backend" / "backend" / "api" / "files.py").read_text()
     self.assertIn("OBJECT_REDIRECT = '/__qaboard/object'", api)
-    self.assertIn("'X-QABoard-Object-URL': url", api)
+    self.assertIn("'X-QABoard-Object-URL': target, 'X-QABoard-Object-Host': host", api)
     self.assertIn("resolver $resolvers", (SNIPPETS.parent / "configure.sh").read_text())
 
 

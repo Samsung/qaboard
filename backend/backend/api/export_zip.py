@@ -46,7 +46,7 @@ from backend.zip_stream import ZipStream
 from .auth import login_required, reads_only
 from .export_files import (
   ExportError, Writer, check_entry, check_names, check_sendable, describe, download_max, downloads, gone_from_bucket, plan_bytes,
-  plan_request, primed, read_request, signed_url, stream_download, too_much_to_download, write_with_report,
+  plan_request, primed, read_request, stream_remote, too_much_to_download, write_with_report,
 )
 
 logger = logging.getLogger(__name__)
@@ -129,7 +129,7 @@ class ZipWriter(Writer):
   def download(self, f, remote):
     try:
       # what the bucket refuses fails before the zip has the file
-      chunks = primed(stream_download(signed_url(remote), remote.size, chunk_size=ZIP_CHUNK))
+      chunks = primed(stream_remote(remote, chunk_size=ZIP_CHUNK))
     except DownloadError as e:
       if gone := gone_from_bucket(remote, e):
         raise gone from None

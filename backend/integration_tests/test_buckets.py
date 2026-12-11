@@ -366,6 +366,7 @@ def test_files_in_the_bucket_are_read_like_the_servers(team, s3, client):
   assert 'Cache-Control' not in response.headers and response.headers['Content-Type'] == 'application/octet-stream'
   # (signed for HEAD: a URL signed for GET would be refused)
   assert response.headers['X-QABoard-Object-URL'].startswith(f"https://{BUCKET}.s3.") and 'big.bin?' in response.headers['X-QABoard-Object-URL']
+  assert response.headers['X-QABoard-Object-Host'] == f"{BUCKET}.s3.{REGION}.amazonaws.com"
   # outside a run that uses a bucket: nothing to find
   assert team['carol'].get('/api/v1/files/object', query_string={"path": f"{folder.parent}/elsewhere.bin"}).status_code == 404
   assert team['carol'].get('/api/v1/files/object', query_string={"path": str(folder)}).status_code == 404
@@ -616,6 +617,41 @@ def test_the_image_server_reads_bucket_images_with_requests_it_signs(team, s3, c
   assert client.get('/api/v1/files/authorize', environ_overrides=iiif).status_code == 401
   assert team['dave'].get('/api/v1/files/authorize', environ_overrides=iiif).status_code == 403
   assert team['carol'].get('/api/v1/files/authorize', environ_overrides=iiif).status_code == 204
+
+
+def test_buckets_of_endpoints_anyone_may_use_never_send_nginx_or_the_image_server_to_resolve_them(team, s3, client, monkeypatch):
+  """
+  Endpoints QABOARD_BUCKET_ENDPOINTS allows with `*` (buckets.address_checks; here moto's AWS, as if): nginx gets the
+  address we checked, the image server the file itself, read with our checked connections (tests/test_buckets.py)
+  """
+  from backend import buckets, image_server, outbound
+  run_id, folder, prefix = uploaded_run(team, s3)
+  path = f"{folder}/plots/big.bin"
+  monkeypatch.setattr(buckets, 'address_checks', lambda options: outbound.Policy(frozenset(), private_networks=False))
+  answers = {}
+  monkeypatch.setattr(outbound, 'resolve', lambda host, port=None: [(2, 1, 6, '', (a, port)) for a in answers[host]])
+  host = f"{BUCKET}.s3.{REGION}.amazonaws.com"
+  answers[host] = ['93.184.215.14']
+  nginx = {"QABOARD_ORIGINAL_URI": f"/s{path}", "QABOARD_ORIGINAL_METHOD": "GET"}
+  response = team['carol'].get('/api/v1/files/object', environ_overrides=nginx)
+  assert response.status_code == 200 and response.headers['X-QABoard-Object-URL'].startswith('https://93.184.215.14/')
+  assert response.headers['X-QABoard-Object-Host'] == host
+  answers[host] = ['169.254.169.254']
+  response = team['carol'].get('/api/v1/files/object', environ_overrides=nginx)
+  assert response.status_code == 502 and 'X-QABoard-Object-URL' not in response.headers and "isn't on the internet" in response.get_json()['error']
+
+  # the image server: HEAD, then ranged GETs, answered here like the bucket would
+  monkeypatch.setenv('QABOARD_IMAGE_SERVER_SECRET', 'image-server-secret-for-tests')
+  url = '/api/v1/files/image-server'
+  head = client.head(url, query_string=image_server.sign(path))
+  assert head.status_code == 200 and head.headers['Content-Length'] == str(len(BIG)) and head.headers['Accept-Ranges'] == 'bytes' and 'Location' not in head.headers
+  ranged = client.get(url, query_string=image_server.sign(path), headers={"Range": "bytes=10-19"})
+  assert ranged.status_code == 206 and ranged.data == BIG[10:20] and ranged.headers['Content-Range'] == f"bytes 10-19/{len(BIG)}"
+  whole = client.get(url, query_string=image_server.sign(path))
+  assert whole.status_code == 200 and whole.data == BIG
+  missing = client.get(url, query_string=image_server.sign(f"{folder}/missing.bin"))
+  assert missing.status_code in (403, 404) and 'Location' not in missing.headers
+  assert client.get(url, query_string=image_server.sign(path), headers={"Range": f"bytes={len(BIG) + 10}-"}).status_code == 416
 
 
 def test_servers_without_buckets_answer_missing_files_at_once(team, s3, monkeypatch):

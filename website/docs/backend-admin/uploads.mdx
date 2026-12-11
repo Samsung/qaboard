@@ -213,7 +213,7 @@ What you decide, in the server's environment (the `.env` file, or the chart's `c
 | Variable | Default | |
 |---|---|---|
 | `QABOARD_PROJECT_BUCKETS` | `owners` | Who connects buckets: `owners` (a project's owners, and admins), `admins` (owners see where their files go, you connect), or `off` |
-| `QABOARD_BUCKET_ENDPOINTS` | none | The S3-compatible storages buckets can be on, besides Amazon S3: addresses separated by spaces or commas, e.g. `https://minio.example.com https://<account id>.r2.cloudflarestorage.com`. `*` allows any public HTTPS address |
+| `QABOARD_BUCKET_ENDPOINTS` | none | The S3-compatible storages buckets can be on, besides Amazon S3: addresses separated by spaces or commas, e.g. `https://minio.example.com https://<account id>.r2.cloudflarestorage.com`. `*` allows any public HTTPS address: the server checks the address at each connection, also when the bucket's name is in the host ([below](#buckets-public-endpoints)) |
 | `QABOARD_INLINE_MAX` | `0` | Files smaller than this, in bytes, stay on your server instead of going to buckets. `0`: buckets take every file of a run. Raise it only to serve small files from your own disk |
 | `QABOARD_BUCKET_CACHE_MB` | `2048` | The copies the server keeps of bucket files it reads itself (pixel values, image differences), in `QABOARD_BUCKET_CACHE_DIR` (the data folder's `cache/buckets`) |
 | `QABOARD_BUCKET_CACHE_MAX_FILE_MB` | `1024` | The largest bucket file the server copies to read it (never more than the cache): bigger ones are refused, e.g. a pixel readout of a huge image. People still open and download them |
@@ -246,7 +246,9 @@ when the backend is down). Every `server` that includes the first must include t
 but answers 500 for every missing file. The default configuration and the Helm chart include both. The bucket's
 host is looked up when a request comes: `configure.sh` writes the container's DNS servers in
 `snippets/qaboard-resolver.conf`, used by that location only (`NGINX_RESOLVER` overrides them). On servers without
-buckets, the backend answers these requests at once.
+buckets, the backend answers these requests at once. For buckets on endpoints `*` allows, the backend gives the proxy
+an address it checked rather than a host, with the host to send in `Host` and TLS (`proxy_set_header Host` and
+`proxy_ssl_name` in that location): update both snippets together with the backend.
 :::
 
 <details>
@@ -296,6 +298,20 @@ to it, within `QABOARD_UPLOAD_MAX_FILE_MB`, and it passes them on.
 
 What isn't there yet: [the list](/docs/storage/buckets#limits).
 
+### Endpoints anyone may use (`*`) {/* #buckets-public-endpoints */}
+With `*` in `QABOARD_BUCKET_ENDPOINTS`, owners choose the storage's host: it must be on the internet, never your
+network nor a cloud metadata service. A host can resolve to a public address when the bucket is saved and to an
+internal one later, so the server checks the address each time it connects, not once:
+- **The backend and the jobs worker** check every connection to the bucket (with virtual addressing, the bucket's
+  name is part of the host and is checked too), and follow no redirect.
+- **The proxy** gets the address the backend just checked, so it doesn't look the host up again.
+- **The image server** follows any redirect a storage answers, and looks hosts up itself: for these buckets, the
+  backend reads the image for it, in parts, rather than sending it to the bucket. Their tiles cost the backend a
+  request per 2 MB read, like other buckets, plus the bytes.
+
+Endpoints you list are trusted wherever they are (a MinIO on your network), and so are Amazon S3's. An endpoint you
+remove from the list keeps working for the buckets on it, on public addresses only.
+
 ### Downloads straight from the bucket {/* #downloads-straight-from-the-bucket */}
 Every byte read from a bucket goes through your server by default: the bucket's network out to the server, then
 the server's out to the browser. For big files that people download, the bucket can send them itself: owners turn
@@ -325,7 +341,8 @@ buckets.
      there, and `deployments/deploy.py` passes it to the image server. Restart both.
    - **Helm chart**: nothing to do, the chart generates it with its other secrets (`QABOARD_IMAGE_SERVER_SECRET` in
      the secret). With `secret.existingSecret`, add that key to your secret.
-2. **The image server needs to reach the buckets** (out, HTTPS), as the backend and the proxy do. Java doesn't read
+2. **The image server needs to reach the buckets** (out, HTTPS), as the backend and the proxy do (not those on
+   endpoints `*` allows: [the backend reads them for it](#buckets-public-endpoints)). Java doesn't read
    `HTTPS_PROXY`: behind a proxy, set `HttpSource.proxy.http.host` and `.port` in `cantaloupe.properties`.
 3. It reaches the backend at `http://backend:3001`, its own HTTP port, not the proxy
    (`QABOARD_IMAGE_SERVER_BACKEND_URL` on the image server changes it). Kubernetes network policies must allow it,

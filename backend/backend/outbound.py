@@ -13,6 +13,10 @@ where they connect: hosts that resolve to addresses the server shouldn't reach f
 The check is made on the addresses the connection uses, so that a host can't answer a public address to a first
 lookup and a private one to the connection (DNS rebinding). `check_url` is made before too: requests that go through a
 proxy connect to the proxy, which resolves the host itself, and refusals say what was refused.
+
+Buckets projects bring use the same checks (buckets.address_checks): their boto3 clients' connections
+(`checked_pools`) and the requests the server makes with URLs it signed, for endpoints that QABOARD_BUCKET_ENDPOINTS
+allows with `*`.
 """
 import ipaddress
 import socket
@@ -24,7 +28,6 @@ from urllib.parse import urlsplit
 
 import requests
 from requests.adapters import HTTPAdapter
-from urllib3.connection import HTTPConnection, HTTPSConnection
 from urllib3.connectionpool import HTTPConnectionPool, HTTPSConnectionPool
 from urllib3.exceptions import ConnectTimeoutError, NameResolutionError, NewConnectionError
 from urllib3.util.connection import create_connection
@@ -74,10 +77,16 @@ class AddressRefused(NewConnectionError):
     super().__init__(conn, refusal)
 
 
+WEBHOOKS_ADVICE = ("Its administrators can add the host to QABOARD_PROXY_HOSTS, or let webhooks reach private networks "
+                   "(actions.webhooks_private_networks).")
+
+
 @dataclass(frozen=True)
 class Policy:
   trusted: FrozenSet[str]
   private_networks: bool
+  # how administrators allow a host the policy refuses
+  advice: str = WEBHOOKS_ADVICE
 
   def trusts(self, host: str) -> bool:
     return host.strip('[]').lower().rstrip('.') in self.trusted
@@ -93,8 +102,7 @@ class Policy:
       return None
     if self.private_networks:
       return f"{host} resolves to a link-local address, e.g. a cloud metadata service: the server doesn't send projects' requests there"
-    return (f"{host} isn't on the internet: the server only sends projects' requests to public addresses. Its administrators "
-            "can add the host to QABOARD_PROXY_HOSTS, or let webhooks reach private networks (actions.webhooks_private_networks).")
+    return f"{host} isn't on the internet: the server only sends projects' requests to public addresses. {self.advice}"
 
 
 def policy(trusted: Iterable[str] = ()) -> Policy:
@@ -153,13 +161,16 @@ def _checked_connection(base, checks: Policy):
   return CheckedConnection
 
 
+def checked_pools(checks: Policy, http_pool=HTTPConnectionPool, https_pool=HTTPSConnectionPool) -> dict:
+  """urllib3's connection pools by scheme (or subclasses of them, like botocore's), whose connections check their addresses"""
+  return {scheme: type(f'Checked{pool.__name__}', (pool,), {'ConnectionCls': _checked_connection(pool.ConnectionCls, checks)})
+          for scheme, pool in (('http', http_pool), ('https', https_pool))}
+
+
 class CheckedAdapter(HTTPAdapter):
   def __init__(self, checks: Policy, **kwargs):
     self.checks = checks
-    self.pool_classes = {
-      'http': type('CheckedHTTPConnectionPool', (HTTPConnectionPool,), {'ConnectionCls': _checked_connection(HTTPConnection, checks)}),
-      'https': type('CheckedHTTPSConnectionPool', (HTTPSConnectionPool,), {'ConnectionCls': _checked_connection(HTTPSConnection, checks)}),
-    }
+    self.pool_classes = checked_pools(checks)
     super().__init__(**kwargs)
 
   def init_poolmanager(self, *args, **kwargs):

@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
-from flask import request, jsonify
+from flask import Response, request, jsonify
 
 from backend import app
 from ..models import Project, Output
@@ -319,16 +319,20 @@ def object_location():
     return '', 200, {'X-Accel-Redirect': FILE_PAGE, 'Content-Type': 'text/html; charset=utf-8'}
   disposition = bucket_files.browser_redirect(found, method=method, download=download, fetch_mode=request.headers.get('Sec-Fetch-Mode', ''),
                                               fetch_dest=request.headers.get('Sec-Fetch-Dest', ''))
+  proxied = original_uri and disposition is None
   try:
     url = buckets.sign_download(found.bucket, found.key, method='HEAD' if method == 'HEAD' else 'GET', disposition=disposition)
+    # where nginx connects (for endpoints that `*` allows, an address checked now), and the Host the URL was signed for
+    target, host = buckets.proxy_target(found.bucket, url) if proxied else (url, '')
   except Exception as e:
     logger.warning("Could not sign a URL for %s in %s: %s", found.key, found.bucket.url, buckets.describe(e))
     return jsonify({"error": f"The project's bucket ({found.bucket.url}) can't be reached: {e if isinstance(e, buckets.BucketError) else buckets.describe(e)}", "reason": "bucket_refused"}), 502
   # the bucket needn't know which page linked to the file
   redirect = {'Location': url, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}
-  if original_uri and disposition is None:
+  if proxied:
     # nginx keeps some of this answer's headers for the file (Content-Type, Cache-Control...): nothing to keep
-    return '', 200, {'X-Accel-Redirect': OBJECT_REDIRECT, 'X-QABoard-Object-URL': url, 'Content-Type': buckets.content_type_of(found.key)}
+    return '', 200, {'X-Accel-Redirect': OBJECT_REDIRECT, 'X-QABoard-Object-URL': target, 'X-QABoard-Object-Host': host,
+                     'Content-Type': buckets.content_type_of(found.key)}
   return '', 302, {**redirect, **({'X-QABoard-Redirect': 'browser'} if disposition and not original_uri else {})}
 
 
@@ -338,6 +342,8 @@ def image_server_object():
   For the image server only (backend/image_server.py): where ?path=/the/run/folder/image.tiff is, when its run keeps
   it in its project's bucket. A redirect to a URL signed for this file and this method (Cantaloupe sends HEAD, then
   ranged GETs, and follows redirects), 404 when it isn't in a bucket.
+  Buckets whose endpoint `*` allows (buckets.address_checks): the file itself, read here (`relay_object`). Cantaloupe
+  would look their host up itself and follow any redirect it answers, wherever it points: our connections check both.
   No user check: the request has no user. nginx checked who asks for the image on /iiif/ before the image server
   asked us, and only the image server can sign the request (&expires=&signature=, with its secret).
   """
@@ -350,12 +356,49 @@ def image_server_object():
   found = bucket_files.find(path)
   if found is None or not found.relative or found.relative.split('/')[-1].startswith(uploads.TEMPORARY_PREFIX):
     return jsonify({"error": f"{path} isn't in a project's bucket.", "reason": "not-found"}), 404
+  if buckets.address_checks(found.bucket.options) is not None:
+    return relay_object(found)
   try:
     url = buckets.sign_download(found.bucket, found.key, method='HEAD' if request.method == 'HEAD' else 'GET')
   except Exception as e:
     logger.warning("Could not sign a URL for %s in %s: %s", found.key, found.bucket.url, buckets.describe(e))
     return jsonify({"error": "The project's bucket can't be reached.", "reason": "bucket_refused"}), 502
   return '', 302, {'Location': url, 'Cache-Control': 'no-store'}
+
+
+def relay_object(found):
+  """A file of a bucket, read with the server's client and answered like the bucket does: HEAD, GET with a Range"""
+  s3, name, key = buckets.client(found.bucket), found.bucket.name, found.key
+  asked = request.headers.get('Range')
+  try:
+    if request.method == 'HEAD':
+      answer = s3.head_object(Bucket=name, Key=key)
+    else:
+      answer = s3.get_object(Bucket=name, Key=key, **({"Range": asked} if asked else {}))
+  except Exception as e:
+    code = buckets.error_code(e)
+    if code in ('404', 'NoSuchKey', 'NotFound'):
+      return jsonify({"error": "The file isn't in the project's bucket.", "reason": "not-found"}), 404
+    if code in ('403', 'AccessDenied'):
+      # as the bucket says it: storages answer 403 for missing keys to credentials that can't list
+      return jsonify({"error": "The project's bucket refused the file.", "reason": "bucket_refused"}), 403
+    if code == 'InvalidRange':
+      return jsonify({"error": "Range not satisfiable"}), 416
+    logger.warning("Could not read %s in %s: %s", key, found.bucket.url, buckets.describe(e))
+    return jsonify({"error": "The project's bucket can't be reached.", "reason": "bucket_refused"}), 502
+  headers = {'Content-Length': str(answer['ContentLength']), 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store',
+             'Content-Type': buckets.content_type_of(key)}
+  if answer.get('ContentRange'):
+    headers['Content-Range'] = answer['ContentRange']
+  status = 206 if answer.get('ContentRange') else 200
+  if request.method == 'HEAD':
+    return Response(status=status, headers=headers)  # no body: Response('') would say Content-Length: 0
+  def chunks():
+    try:
+      yield from answer['Body'].iter_chunks(1024 * 1024)
+    finally:
+      answer['Body'].close()
+  return Response(chunks(), status=status, headers=headers, direct_passthrough=True)
 
 
 def describe_run(output) -> dict:

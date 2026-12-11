@@ -15,7 +15,7 @@ import time
 
 from backend import buckets
 from backend.export_problems import DownloadError, RefusedFile
-from .export_files import Writer, check_entry, check_sendable, gone_from_bucket, primed, signed_url, stream_download
+from .export_files import Writer, check_entry, check_sendable, gone_from_bucket, primed, stream_remote
 
 logger = logging.getLogger(__name__)
 
@@ -152,7 +152,7 @@ class BucketWriter(Writer):
         logger.info("Could not copy %s inside the storage, it's downloaded and sent: %s", remote.key, buckets.describe(e))
     try:
       # what the bucket refuses fails before anything is sent
-      chunks = primed(stream_download(signed_url(remote), remote.size, chunk_size=CHUNK))
+      chunks = primed(stream_remote(remote, chunk_size=CHUNK))
     except DownloadError as e:
       if gone := gone_from_bucket(remote, e):
         raise gone from None

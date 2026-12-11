@@ -21,7 +21,7 @@ Design, threat model and what's next (quotas): docs/design/bring-your-own-bucket
   assumes with an external id it chose (AWS), or the server's own identity (admins only: owners could otherwise make
   the server read buckets they can't).
 - **Endpoints**: AWS's, and the ones admins list in $QABOARD_BUCKET_ENDPOINTS. Never one a user typed: the server and
-  its proxy send requests there.
+  its proxy send requests there. With `*` there, any public host, checked at each connection (`address_checks`).
 """
 import base64
 import datetime
@@ -186,6 +186,79 @@ def check_endpoint(endpoint: str) -> str:
     return endpoint
   raise BucketError(f"This server doesn't connect to {endpoint}. Its administrators list the S3-compatible storages projects can use in "
                     "QABOARD_BUCKET_ENDPOINTS; Amazon S3 needs no endpoint.", 'endpoint_not_allowed')
+
+
+ENDPOINT_ADVICE = "Its administrators can list the bucket's endpoint in QABOARD_BUCKET_ENDPOINTS."
+
+
+def address_checks(options: dict):
+  """
+  How the server checks where it connects for a bucket (an outbound.Policy), or None for the endpoints admins trust:
+  AWS's (from a region we validated), and those they listed in QABOARD_BUCKET_ENDPOINTS, wherever they are.
+  The others, allowed by `*`, were public when saved, but a host can resolve elsewhere later (DNS rebinding), and with
+  virtual addressing the bucket's name is in the host: they reach public addresses only, checked at each connection
+  (`client_for`, `http_session`), and nginx and the image server are given addresses checked here (`proxy_target`,
+  api/files.py `image_server_object`). Not actions.webhooks_private_networks: `*` was always public hosts only.
+  """
+  endpoint = options.get('endpoint')
+  if not endpoint:
+    return None
+  try:
+    if normalize_endpoint(endpoint) in allowed_endpoints():
+      return None
+  except BucketError:
+    pass
+  from . import outbound
+  return outbound.Policy(frozenset(outbound.environment_proxy_hosts()), private_networks=False, advice=ENDPOINT_ADVICE)
+
+
+def check_connections(s3, checks) -> None:
+  """
+  Makes a boto3 client check the addresses of the connections it opens (outbound.py), also through a proxy
+  (to the proxy, which resolves the host itself: the environment's proxies are trusted, as for webhooks). botocore
+  follows no redirect (urllib3's are off), and its region redirects stay on the client's endpoint. Its connection
+  pools are private attributes: tests/test_buckets.py fails if botocore changes them.
+  """
+  from botocore.awsrequest import AWSHTTPConnectionPool, AWSHTTPSConnectionPool
+  from . import outbound
+  pools = outbound.checked_pools(checks, AWSHTTPConnectionPool, AWSHTTPSConnectionPool)
+  http = s3._endpoint.http_session
+  http._pool_classes_by_scheme = pools  # for the proxies' managers, made at their first request
+  http._manager.pool_classes_by_scheme = pools
+
+
+def http_session(checks):
+  """A requests.Session for URLs we signed, that checks the addresses it connects to with `checks` (address_checks)"""
+  import requests
+  from . import outbound
+  return outbound.session(checks) if checks is not None else requests.Session()
+
+
+def proxy_target(bucket: 'Bucket', url: str) -> Tuple[str, str]:
+  """
+  What nginx proxies for a URL we signed (/__qaboard/object): (the URL it connects to, the Host it sends, the one
+  the URL was signed for). For endpoints whose addresses are checked (address_checks), the URL names the address
+  checked here and now: nginx would look the host up again itself, and get what the host answers then.
+  """
+  parts = urlsplit(url)
+  hostname = parts.hostname or ''
+  default_port = 443 if parts.scheme == 'https' else 80
+  port = f":{parts.port}" if parts.port and parts.port != default_port else ''
+  host = (f"[{hostname}]" if ':' in hostname else hostname) + port
+  checks = address_checks(bucket.options)
+  if checks is None:
+    return url, host
+  from . import outbound
+  try:
+    addresses = [info[4][0] for info in outbound.resolve(hostname, parts.port or default_port)]
+  except (OSError, UnicodeError) as e:
+    raise BucketError(f"The bucket's endpoint {hostname} doesn't resolve: {e}", 'bucket_refused', 502)
+  refusal = checks.refusal(hostname, addresses)
+  if refusal:
+    raise BucketError(refusal, 'endpoint_not_allowed', 502)
+  address = addresses[0]
+  netloc = (f"[{address}]" if ':' in address else address) + (f":{parts.port}" if parts.port else '')
+  return parts._replace(netloc=netloc).geturl(), host
 
 
 # ==========================================
@@ -390,6 +463,9 @@ def client_for(options: dict, secret: Optional[str] = None, cache_key: Optional[
   credentials, expires = _session_credentials(options, secret)
   client = boto3.client('s3', region_name=options.get('region') or 'us-east-1', endpoint_url=options.get('endpoint') or None,
                         config=_config(options), **credentials)
+  checks = address_checks(options)
+  if checks is not None:
+    check_connections(client, checks)
   if cache_key is not None:
     with _clients_lock:
       for key in [k for k in _clients if k[0] == cache_key[0] and k != cache_key]:
@@ -408,7 +484,8 @@ def describe(error: Exception) -> str:
   if isinstance(response, dict) and response.get('Error'):
     code, message = response['Error'].get('Code'), response['Error'].get('Message')
     return f"{code}: {message}" if message else str(code)
-  return f"{type(error).__name__}: {error}"
+  from .outbound import refusal_of
+  return refusal_of(error) or f"{type(error).__name__}: {error}"
 
 
 def error_code(error: Exception) -> Optional[str]:
@@ -694,7 +771,6 @@ def check(options: dict, secret: Optional[str]) -> dict:
   URL like `qa` does, read part of it, list it, delete it. Returns {"ok", "at", "steps": [{"id", "label", "ok",
   "error", "hint"}]}: the first step that fails stops the test.
   """
-  import requests
   steps: List[dict] = []
   probe = Bucket(id=None, scope='', url=url_of(options), options=options, secret_encrypted=None)
   key = f"{probe.prefix}.qaboard-connection-test/{uuid.uuid4().hex}.txt"
@@ -724,14 +800,16 @@ def check(options: dict, secret: Optional[str]) -> dict:
       params["ChecksumSHA256"] = base64.b64encode(bytes.fromhex(sha256)).decode()
       headers["x-amz-checksum-sha256"] = params["ChecksumSHA256"]
     url = probe_client.generate_presigned_url('put_object', Params=params, ExpiresIn=300)
-    answer = requests.put(url, data=body, headers=headers, timeout=(5, 20), allow_redirects=False)
+    with http_session(address_checks(options)) as http:
+      answer = http.put(url, data=body, headers=headers, timeout=(5, 20), allow_redirects=False)
     if answer.status_code >= 300:
       raise BucketError(f"HTTP {answer.status_code}: {s3_error_text(answer.text)}")
     state['written'] = True
 
   def read():
     url = state['s3'].generate_presigned_url('get_object', Params={"Bucket": probe.name, "Key": key}, ExpiresIn=300)
-    answer = requests.get(url, headers={"Range": "bytes=0-7"}, timeout=(5, 20), allow_redirects=False)
+    with http_session(address_checks(options)) as http:
+      answer = http.get(url, headers={"Range": "bytes=0-7"}, timeout=(5, 20), allow_redirects=False)
     if answer.status_code != 206 or answer.content != body[:8]:
       raise BucketError(f"HTTP {answer.status_code} for a Range request" + (f": {s3_error_text(answer.text)}" if answer.status_code >= 300 else " (expected 206 with the first 8 bytes)"))
 

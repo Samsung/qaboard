@@ -689,9 +689,9 @@ Design and the list of what is left: `docs/design/bring-your-own-bucket.md` §5.
   delegate. Tiles are then cached 5 days by path, like local ones: a run that starts again shows its previous
   tiles until they expire (as for the server's files; nothing purges Cantaloupe's cache).
 - **Cantaloupe follows any redirect the bucket's endpoint sends** after the backend's 302 (5.0.8 builds HttpSource's
-  OkHttp client with `followRedirects(true)`, with no setting to turn it off): a blind GET from the image server's
-  network to wherever an endpoint redirects. Mitigation: buckets are only on Amazon S3 or endpoints admins listed in
-  `QABOARD_BUCKET_ENDPOINTS` (with `*`, public hosts only); keep the image server's own network closed.
+  OkHttp client with `followRedirects(true)`, with no setting to turn it off), and resolves hosts itself. It is only
+  sent to Amazon S3 and endpoints admins listed in `QABOARD_BUCKET_ENDPOINTS`, which they trust; buckets on endpoints
+  `*` allows are read by the backend for it (`api/files.py` `relay_object`), so their tiles' bytes cross the backend.
 - **Missing bucket files** under a run's folder: the backend redirects anyway (it doesn't ask the bucket first),
   the bucket answers 404 (or 403 for credentials without `s3:ListBucket`), and Cantaloupe says the same.
 - **The server still stores** the logs and series of runs in progress, every run's manifests, `metrics.json` and
@@ -758,8 +758,12 @@ Design and the list of what is left: `docs/design/bring-your-own-bucket.md` §5.
 - **The server's readers download whole files** from the bucket into a cache (`bucket_files.local_copy`) for pixel
   values and differences: slow the first time for huge images. Files above `QABOARD_BUCKET_CACHE_MAX_FILE_MB` (1 GB)
   are refused (413); one download per file at a time.
-- **`*` in `QABOARD_BUCKET_ENDPOINTS`** checks that a host resolves to public addresses when the bucket is saved or
-  previewed, not at each request: DNS that changes later isn't caught.
+- **`*` in `QABOARD_BUCKET_ENDPOINTS`**: the server checks the address of each connection (`buckets.address_checks`),
+  and gives nginx the address it checked. Left: through an HTTP proxy (`HTTPS_PROXY`), the proxy resolves the host,
+  and only the connection to the proxy is checked (the proxy's own rules apply, as for webhooks); nginx gets the
+  host's first address only, with no fallback when it doesn't answer; each file read through nginx costs the backend
+  a DNS lookup. Batches the server starts (`QABOARD_TUNING_RUNNER`) fetch commits' artifacts with signed URLs and no
+  check, like any code of the project they run.
 - **Every 404 under `/s/` now asks the backend** (it answers without a query when no bucket exists), and bucket
   files ask it for every read: nothing is cached in nginx. nginx no longer logs missing files (`log_not_found off`).
 - **A run that starts again while its previous attempt still sends** can leave that attempt's objects in the
