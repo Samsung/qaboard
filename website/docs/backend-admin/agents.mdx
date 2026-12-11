@@ -44,7 +44,8 @@ batches with or without tuning values, and [automated tunings](/docs/auto-optimi
 An agent is a **service account** with a token that can do one thing: ask for batches to run.
 
 1. Open the project's **Access** page, as one of its owners.
-2. Under **Service accounts**, create one, e.g. `runner`, with the *viewer* role.
+2. Under **Service accounts**, create one, e.g. `runner`, with the *developer* role: its batches send results as the
+   people who start them.
 3. Create a token for it, check **Agent** (it unchecks the rest), and copy the command it shows: the token is shown
    once.
 
@@ -53,14 +54,17 @@ folder (`acme`, or `acme/camera`) instead of one project, as an owner of the fol
 
 ```bash
 curl -X POST $QABOARD_URL/api/v1/service-accounts -b cookies.txt \
-     -H 'Content-Type: application/json' -d '{"name": "runner", "project": "acme", "role": "viewer"}'
+     -H 'Content-Type: application/json' -d '{"name": "runner", "project": "acme", "role": "developer"}'
 # {"id": 12, ...}
 curl -X POST $QABOARD_URL/api/v1/service-accounts/12/tokens -b cookies.txt \
      -H 'Content-Type: application/json' -d '{"name": "runner", "scopes": ["agent"]}'
 # {"token": "qab_svc_...", ...}
 ```
 
-An agent's token is refused everywhere else: it reads no project, no run, no file. Like every token it expires (90
+An agent's token is refused everywhere else: it reads no project, no run, no file. It gets the batches of the projects
+its token covers where its service account is a developer (or an owner): make it a viewer, or remove its role, to
+stop it. Agents set up as viewers before December 2026 were made developers on the projects their tokens cover; one
+that gets no batches, and isn't listed under the project's agents, needs the role. Like every token it expires (90
 days by default, a year at most: choose it when you create it): the Access page shows when, and an agent whose token
 expired stops with *QA-Board refused this agent*. Create a new token for the same service account and restart it.
 

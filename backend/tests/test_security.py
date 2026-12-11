@@ -1706,13 +1706,18 @@ def test_responses_say_browsers_must_not_guess_their_type(dummy_app):
 
 
 def test_batch_tokens_only_change_what_batches_send():
-  """The endpoints batch tokens can call to change something (actor.BATCH_TOKEN_ENDPOINTS) exist: a typo would refuse them"""
-  from backend.actor import BATCH_TOKEN_ENDPOINTS
+  """
+  The endpoints batch tokens can call to change something (actor.BATCH_TOKEN_ENDPOINTS), and to read
+  (BATCH_TOKEN_READS), exist: a typo would refuse them
+  """
+  from backend.actor import BATCH_TOKEN_ENDPOINTS, BATCH_TOKEN_READS
   api = Path(__file__).parent.parent / "backend" / "api"
   defined = {node.name for f in api.glob("*.py") for node in ast.parse(f.read_text()).body if isinstance(node, ast.FunctionDef)}
-  assert sorted(BATCH_TOKEN_ENDPOINTS - defined) == []
-  # what `qa save-artifacts` sends isn't for them, nor what users start or delete
-  assert not BATCH_TOKEN_ENDPOINTS & {"upload_commit_artifact", "plan_commit_artifacts", "start_tuning", "redo_batch", "stop_batch", "delete_batch", "request_project_access"}
+  assert sorted((BATCH_TOKEN_ENDPOINTS | BATCH_TOKEN_READS) - defined) == []
+  # what `qa save-artifacts` sends isn't for them (the commit, its artifacts), nor what users start or delete
+  assert not BATCH_TOKEN_ENDPOINTS & {"api_ci_commit", "upload_commit_artifact", "plan_commit_artifacts", "start_tuning", "redo_batch", "stop_batch", "delete_batch", "request_project_access"}
+  # nor what their user reads elsewhere, and the project's settings and members
+  assert not BATCH_TOKEN_READS & {"list_tokens", "my_sessions", "list_my_apps", "my_audit_events", "get_projects", "project_settings", "project_audit", "directory", "proxy_gitlab"}
 
 
 def test_auth_module_defines_each_name_once():

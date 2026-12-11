@@ -672,6 +672,19 @@ class TestJenkinsTrigger(unittest.TestCase):
     self.assertEqual((data["project"], data["commit"], data["build_url"], data["params"]), ("group/repo", "abc123", "http://jenkins/job/windows", {"task": "echo hi"}))
     self.assertIn("token", data)
 
+  def test_status_checks_say_which_project(self):
+    # a batch's token only checks the builds of the Jenkins jobs of its project
+    import requests
+    from qaboard.runners import jenkins_windows
+    answer = mock.MagicMock(status_code=200)
+    answer.json.return_value = {"status": "running"}
+    with mock.patch.object(requests.Session, 'post', return_value=answer) as post, \
+         mock.patch.object(jenkins_windows, 'project_name', return_value="group/repo"), \
+         mock.patch.object(sys.modules['qaboard.config'], 'commit_id', "abc123"):
+      self.assertEqual(jenkins_windows.build_status({"web_url": "http://jenkins/job/windows/12/"}), "running")
+    self.assertTrue(post.call_args.args[0].endswith("/jenkins/build/"))
+    self.assertEqual(post.call_args.kwargs["json"], {"web_url": "http://jenkins/job/windows/12/", "project": "group/repo", "commit": "abc123"})
+
 
 class TestJenkinsPolling(unittest.TestCase):
   POLL_ENV_VARS = ('QA_JENKINS_TIMEOUT', 'QA_JENKINS_STATUS_INTERVAL')

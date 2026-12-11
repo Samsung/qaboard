@@ -26,9 +26,9 @@ def accepts_uploads(storage, monkeypatch):
   return root
 
 
-def agent_for(owner, project, make_client, name='runner'):
+def agent_for(owner, project, make_client, name='runner', role='developer'):
   """A service account of the project (or folder) with an agent's token: (headers, the account)"""
-  account = owner.post('/api/v1/service-accounts', json={"name": name, "project": project, "role": "viewer"})
+  account = owner.post('/api/v1/service-accounts', json={"name": name, "project": project, "role": role})
   assert account.status_code == 201, account.get_json()
   token = owner.post(f"/api/v1/service-accounts/{account.get_json()['id']}/tokens", json={"name": name, "scopes": ["agent"]})
   assert token.status_code == 201, token.get_json()
@@ -229,6 +229,11 @@ def test_an_agent_redoes_runs(team, client, make_client):
   assert [run["input_path"] for run in runs] == ["inputs/a.txt", "inputs/b.txt"] and runs[0]["database"]
   # which runs is ours to say; where they go isn't: no runner, no queue
   assert runs[1]["job_options"] == {"max_memory": 4000}
+  # its token changes those runs only (tokens.run_allowed): not the others of the batch, nor new ones
+  from backend.models import Token
+  redone = {o.id for o in Output.query.filter(Output.batch_id == batch_id).all()}
+  assert "run_ids" not in request
+  assert set(Token.query.filter(Token.kind == 'batch').one().data["runs"]) == redone
   # viewers don't, the CI's batch isn't an agent's to replace
   assert team['carol'].post('/api/v1/batch/redo', json={"id": batch_id}).status_code == 403
   assert "the CI's" in team['bob'].post('/api/v1/batch/redo', json={"id": default_id}).get_json()["error"]
@@ -282,6 +287,33 @@ def test_agents_serve_their_projects_only(team, client, make_client, logged_in):
   # and another agent can't report on it, even with the claim's id
   stolen = client.post(f"/api/v1/agents/requests/{request['id']}/report", json={"claim_id": request["claim_id"], "status": "done"}, headers=other)
   assert stolen.status_code == 404
+
+
+def test_an_agents_account_needs_a_role_in_the_project(team, client, make_client):
+  """Its token's patterns aren't enough: the agent of an account that lost its role gets nothing (agents.covers)"""
+  from backend.database import db_session
+  from backend.models import Token
+  from backend.service_accounts import grant_of
+  headers, _ = agent_for(team['alice'], PROJECT, make_client)
+  claim(client, headers)
+  assert start(team['bob']).status_code == 200
+  db_session.delete(grant_of(Token.query.filter(Token.kind == 'service').one().user))
+  db_session.commit()
+  assert claim(client, headers) is None
+
+
+def test_an_agents_account_must_be_a_developer(team, client, make_client):
+  """It sends results as the people who start batches: a viewer's agent gets nothing, until owners make it a developer"""
+  headers, account = agent_for(team['alice'], PROJECT, make_client, role='viewer')
+  assert claim(client, headers) is None
+  # not one of the project's agents: nobody runs its batches
+  refused = start(team['bob'])
+  assert refused.status_code == 400 and refused.get_json()["reason"] == 'no_server_runner'
+  changed = team['alice'].post(f"/api/v1/service-accounts/{account['id']}", json={"role": "developer"})
+  assert changed.status_code == 200, changed.get_json()
+  claim(client, headers)
+  assert start(team['bob']).status_code == 200
+  assert claim(client, headers)["project"] == PROJECT
 
 
 def test_who_asked_must_still_be_allowed_when_it_is_claimed(team, client, make_client):

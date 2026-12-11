@@ -29,7 +29,7 @@ export const scopes = [
   { id: 'admin', label: 'Admin', description: 'Use the admin API: users, tokens, settings.', admin_only: true },
 ];
 // For service accounts only, and alone on a token: an agent's (qa agent run). It is refused everywhere else.
-export const agent_scope = { id: 'agent', label: 'Agent', description: 'Run the batches people start, on your machines (qa agent run). Nothing else: choose it alone.', exclusive: true };
+export const agent_scope = { id: 'agent', label: 'Agent', description: 'Run the batches people start, on your machines (qa agent run): its account needs the developer role. Nothing else: choose it alone.', exclusive: true };
 const scope_descriptions = Object.fromEntries([...scopes, agent_scope].map(scope => [scope.id, scope.description]));
 
 export const ScopeTags = ({ scopes: token_scopes = [] }) => <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 4 }}>

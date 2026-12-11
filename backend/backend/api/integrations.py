@@ -843,15 +843,7 @@ def jenkins_build():
     return jsonify({"error": "Expected a JSON object"}), 400
   if forbidden := jenkins_trigger_access(data, checking=True):
     return forbidden
-  if "build_url" in data or "web_url" in data:
-    if "build_url" in data:
-      url = data['build_url']
-    else:
-      url = data['web_url']
-    if isinstance(url, str) and not url.endswith("/api/json"):
-      url = f"{url.rstrip('/')}/api/json"
-  else:
-    url = data.get('url')
+  url = jenkins_build_status_url(data)
   if not isinstance(url, str) or not jenkins_status_url_allowed(url):
     return jsonify({"error": f"ERROR: {url} is not on a Jenkins server QA-Board has credentials for (with the scheme and port of the Jenkins jobs projects use)"}), 403
   credentials = jenkins_hostname_credentials(url)
@@ -976,14 +968,16 @@ def batch_token_jenkins_limits(data, project_id, checking):
   """
   A batch token (tokens.mint_for_batch) starts the Jenkins builds of the windows runner for its batch: of its project
   and commit, and only the jobs their qaboard.yaml lists, never any job on the Jenkins hosts we have credentials for.
-  Checking a build's status only says the status, on those hosts: `qa` doesn't say the project there.
+  It checks the status of those jobs' builds only (batch_token_jenkins_status_limits).
   None if it can (or it's not a batch token), else the response to return.
   """
   from .. import tokens
   from ..actor import batch_token_refused
   token = g.actor.token
-  if not tokens.is_batch_token(token) or checking:
+  if not tokens.is_batch_token(token):
     return None
+  if checking:
+    return batch_token_jenkins_status_limits(data, project_id)
   commit_id = data.get('commit') if isinstance(data.get('commit'), str) else None
   build_url = data.get('build_url')
   if not project_id or not tokens.batch_allows(token, project_id, commit_id, any_batch=True):
@@ -991,6 +985,33 @@ def batch_token_jenkins_limits(data, project_id, checking):
   # not the batches' qaboard.yaml: the token sends its batch's
   if not isinstance(build_url, str) or not is_declared_jenkins_job(build_url, project_id, commit_id, with_batches=False):
     return batch_token_refused(f"start Jenkins jobs that {jenkins_jobs_owner(project_id)} doesn't list (runners.jenkins.build_url, or jenkins integrations)")
+  return None
+
+
+def jenkins_build_status_url(data):
+  """The URL of the build whose status jenkins_build reads, from what the windows runner sends"""
+  url = data.get('build_url', data.get('web_url')) if ("build_url" in data or "web_url" in data) else data.get('url')
+  if isinstance(url, str) and ("build_url" in data or "web_url" in data) and not url.endswith("/api/json"):
+    url = f"{url.rstrip('/')}/api/json"
+  return url
+
+
+def batch_token_jenkins_status_limits(data, project_id):
+  """
+  A batch token checks the status of the builds of the Jenkins jobs it may start (batch_token_jenkins_limits): of its
+  project's (or the sub-project's it says), at its commit. Older `qa` don't say the project: the token's.
+  """
+  from .. import tokens
+  from ..actor import batch_token_refused
+  token = g.actor.token
+  commit_id = (token.data or {}).get('commit')
+  if not project_id or not tokens.batch_allows(token, project_id, commit_id, any_batch=True):
+    project_id = (token.data or {}).get('project')
+  url = jenkins_build_status_url(data)
+  # a build: <job>/<number>/api/json
+  match = re.fullmatch(r'(?P<job>.+)/\d+/api/json', url.strip()) if isinstance(url, str) else None
+  if match is None or not is_declared_jenkins_job(match.group('job'), project_id, commit_id, with_batches=False):
+    return batch_token_refused(f"check Jenkins builds of jobs that {jenkins_jobs_owner(project_id)} doesn't list (runners.jenkins.build_url, or jenkins integrations)")
   return None
 
 

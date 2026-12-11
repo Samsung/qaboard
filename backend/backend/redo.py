@@ -29,7 +29,7 @@ from .artifacts import ArtifactsUnavailable, EXIT_TRAP, cd_lines, runner_unsuppo
 from .server_runner import server_runner, redo_runner, refusal
 from . import tokens
 from .audit import audit, capped, update_meta
-from .submissions import record_submission, user_batch_dir, submission_dir, startup_logs
+from .submissions import record_submission, user_batch_dir, batch_outputs_dir, submission_dir, startup_logs
 
 logger = logging.getLogger(__name__)
 
@@ -102,10 +102,9 @@ def output_runner(output):
 
 
 def redo_script(ci_commit, user, command_id, batch_command) -> str:
-  # CI results are saved under the CI user's folder (QABOARD_DEFAULT_USER), runs started here under the user's
-  outputs_dir_prefix = str(user_batch_dir(ci_commit.outputs_dir, user))
-  # without a shared storage, runs save their files in their copy of the artifacts, then send them (cd_lines)
-  shared = ci_commit.uploaded_artifacts_dir is None
+  # CI results are saved under the CI user's folder (QABOARD_DEFAULT_USER), runs started here under the user's.
+  # Without a shared storage, runs save their files in their copy of the artifacts, then send them (cd_lines)
+  outputs_dir_prefix = batch_outputs_dir(ci_commit, user)
   return '\n'.join([
     '#!/bin/bash',
     # Tells users how it went, like other batches started from QA-Board
@@ -113,9 +112,9 @@ def redo_script(ci_commit, user, command_id, batch_command) -> str:
     'set -ex',
     "export CI=true",
     f"export GIT_COMMIT={quote(ci_commit.hexsha)}",
-    *([f"export QA_OUTPUTS_COMMIT={quote(outputs_dir_prefix)}",
+    *([f"export QA_OUTPUTS_COMMIT={quote(str(outputs_dir_prefix))}",
        # backward compatibility with previous qa versions, remove later...
-       f"export QATOOLS_CI_COMMIT_DIR={quote(outputs_dir_prefix)}"] if shared else []),
+       f"export QATOOLS_CI_COMMIT_DIR={quote(str(outputs_dir_prefix))}"] if outputs_dir_prefix is not None else []),
     "export QABOARD_TUNING=true",
     f'export QA_BATCH_COMMAND_ID={quote(command_id)}',
     "",
@@ -221,8 +220,10 @@ def redo_outputs(batch, outputs, user_info, actor=None, selection=None) -> dict:
 
   try:
     # runs without a shared storage, or on servers that require tokens, send results with a token of the user. Until
-    # the batch is stopped: runs that were pending run again under their first command id, not this one
-    token = tokens.mint_for_batch(actor, ci_commit, command_id, runner, batch_label=batch.label, log_dir=log_dir, until_stopped=True)
+    # the batch is stopped: runs that were pending run again under their first command id, not this one. It changes
+    # these runs only, not the others of the batch (e.g. the CI's, still running), and saves them where we said
+    token = tokens.mint_for_batch(actor, ci_commit, command_id, runner, batch_label=batch.label, log_dir=log_dir, until_stopped=True,
+                                  runs=[output.id for output in outputs], outputs_dir=batch_outputs_dir(ci_commit, user))
     if on_kubernetes:
       from .runner_jobs import submit_driver
       def record_driver(driver):
@@ -302,7 +303,9 @@ def redo_with_agent(batch, outputs, user_info, selection=None):
     requested_by_id=g.actor.user.id, created_at=created_at,
     # data only, like the batches agents run: which runs, not how or where
     request={"kind": "redo", "batch_label": batch.label, "batches": [], "runs": [agent_run_spec(output) for output in outputs],
-             "platform": None, "tuning_search": {}, "overwrite": True},
+             "platform": None, "tuning_search": {}, "overwrite": True,
+             # (for us: the only runs its token changes, tokens.run_allowed)
+             "run_ids": [output.id for output in outputs]},
   )
   db_session.add(request)
   audit('batch.redo', 'batch', batch.id, batch.label, project_id=project_id, meta={

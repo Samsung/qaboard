@@ -468,3 +468,39 @@ def test_commits_keep_a_latest_output_datetime_only_if_they_got_runs(alembic):
   alembic('downgrade', 'f3c5e7a9b1d4')
   assert sql("SELECT count(*) FROM ci_commits WHERE latest_output_datetime IS NULL") == [(0,)]
   alembic('upgrade', 'head')
+
+
+def test_agents_accounts_become_developers(alembic, make_user):
+  """9d1e4c7a2b35: agents need runs.ingest where they run batches: their accounts' viewer roles there become developer"""
+  ids = {name: make_user(name).id for name in ('everywhere', 'scoped', 'wider', 'owner', 'not_agent', 'revoked')}
+  def token(user, projects='[]', scopes='["agent"]', revoked=False):
+    sql("INSERT INTO tokens (user_id, kind, name, scopes, projects, revoked) VALUES (:u, 'service', 'agent', CAST(:s AS jsonb), CAST(:p AS jsonb), :r)",
+        u=ids[user], s=scopes, p=projects, r=revoked)
+  def grant(user, resource_id, role, resource_type='project', expires_at=None):
+    sql("INSERT INTO role_grants (subject_type, subject_id, resource_type, resource_id, role, source, granted_at, expires_at) "
+        "VALUES ('user', :u, :t, :r, :role, 'manual', now(), :e)", u=ids[user], t=resource_type, r=resource_id, role=role, e=expires_at)
+  def grants(user):
+    return sorted(sql("SELECT resource_type, resource_id, role FROM role_grants WHERE subject_type = 'user' AND subject_id = :u", u=ids[user]))
+  token('everywhere'); grant('everywhere', 'a', 'viewer'); grant('everywhere', '', 'viewer', resource_type='instance')
+  token('scoped', '["a/x", "b/*", "c/y*"]'); grant('scoped', 'a/x', 'viewer'); grant('scoped', 'b/sub', 'viewer')
+  grant('scoped', 'c', 'viewer'); grant('scoped', 'z', 'viewer')
+  token('wider', '["a/x"]'); grant('wider', 'a', 'viewer', expires_at='2030-01-01')
+  token('owner'); grant('owner', 'a', 'owner')
+  token('not_agent', scopes='["read"]'); grant('not_agent', 'a', 'viewer')
+  token('revoked', revoked=True); grant('revoked', 'a', 'viewer')
+  alembic('downgrade', 'e7b9d1f3a5c8')
+  alembic('upgrade', 'head')
+  # a token without projects: all the account's roles
+  assert grants('everywhere') == [('instance', '', 'developer'), ('project', 'a', 'developer')]
+  # a token's projects: their grants and those under them; other wildcards, and other projects, stay
+  assert grants('scoped') == [('project', 'a/x', 'developer'), ('project', 'b/sub', 'developer'), ('project', 'c', 'viewer'), ('project', 'z', 'viewer')]
+  # a viewer through a wider grant: developer on the token's project alone, until the wider one expires
+  assert grants('wider') == [('project', 'a', 'viewer'), ('project', 'a/x', 'developer')]
+  assert sql("SELECT expires_at FROM role_grants WHERE subject_id = :u AND resource_id = 'a/x'", u=ids['wider'])[0][0].year == 2030
+  # nothing lowered; other tokens, revoked agents unchanged
+  assert grants('owner') == [('project', 'a', 'owner')]
+  assert grants('not_agent') == [('project', 'a', 'viewer')] and grants('revoked') == [('project', 'a', 'viewer')]
+  # again (the deploy again after a rollback): nothing changes
+  alembic('downgrade', 'e7b9d1f3a5c8')
+  alembic('upgrade', 'head')
+  assert grants('wider') == [('project', 'a', 'viewer'), ('project', 'a/x', 'developer')]

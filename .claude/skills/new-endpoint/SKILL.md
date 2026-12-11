@@ -40,7 +40,8 @@ nobody). Routes then use the decorators and helpers of `backend/backend/api/auth
   (`backend/backend/server_actions.py`). Start with `if refused := server_actions.refusal('<action>'): return refused`
   and list the function in `GATES` there (or in `NOT_GATED` with why): `backend/tests/test_server_actions.py` checks it.
 - Endpoints open without sign-in (`PUBLIC_ENDPOINTS`), what `qa` sends results to (`INGEST_ENDPOINTS`) and what a
-  batch's own token may call (`BATCH_TOKEN_ENDPOINTS`) are lists in `actor.py`: touch them only on purpose.
+  batch's own token may call (`BATCH_TOKEN_ENDPOINTS`, and read: `BATCH_TOKEN_READS`) are lists in `actor.py`: touch
+  them only on purpose. A read `qa` or the SDK does during a run must be in `BATCH_TOKEN_READS`, or batches get 403.
 - Browser sessions can't write cross-site (`actor.py`): nothing to do, but don't make a write a GET.
 
 ## 3. The audit event

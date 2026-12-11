@@ -106,10 +106,16 @@ def setup(tmp_path, monkeypatch):
   return fake_qa
 
 
-def test_redo_outputs(setup, tmp_path):
+def test_redo_outputs(setup, tmp_path, monkeypatch):
   batch, calls = setup()
   outputs = [make_output("images/a.jpg"), make_output("images/b.jpg", data={})]
+  minted = []
+  monkeypatch.setattr(redo.tokens, "mint_for_batch", lambda *args, **kwargs: minted.append(kwargs))
   submission = redo.redo_outputs(batch, outputs, {"user_name": "arthurf"})
+  # its token only changes these runs, saved where we said (tokens.run_allowed, output_dir_allowed)
+  [kwargs] = minted
+  assert kwargs["runs"] == [o.id for o in outputs] and kwargs["until_stopped"]
+  assert kwargs["outputs_dir"] == tmp_path / "outputs" / "arthurf" / "project" / "abcdef"
 
   assert submission["status"] == "done", redo.log_tail(submission)
   assert submission["exit_code"] == 0

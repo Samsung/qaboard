@@ -59,8 +59,6 @@ INGEST_ENDPOINTS = {
   ('usage_events', 'POST'),
 }
 SAFE_METHODS = {'GET', 'HEAD', 'OPTIONS'}
-# What the tokens of the batches QA-Board starts (tokens.mint_for_batch) can change: their batch's results, checked
-# by each endpoint (batch_token_limits). They read like other tokens.
 # The one endpoint tokens for images are for: where nginx asks who can read an image (api/files.py)
 IMAGES_TOKEN_ENDPOINT = 'authorize_files'
 # What an agent's token calls (api/agents.py)
@@ -70,16 +68,34 @@ AGENT_ENDPOINTS = {'agent_claim', 'agent_report', 'agent_export_report'}
 # its report files. Each checks the export is the token's, and still the agent's to write
 EXPORT_TOKEN_ENDPOINTS = {'agent_export_plan', 'agent_export_file', 'agent_export_report_files'}
 
+# What the tokens of the batches QA-Board starts (tokens.mint_for_batch) can change: their batch's results, checked
+# by each endpoint (batch_token_limits). Not commits: only `qa save-artifacts` sends them, never a batch.
 BATCH_TOKEN_ENDPOINTS = {
   'new_output_webhook', 'report_output_progress', 'add_output_metrics', 'upload_output_file', 'authorize_upload',
   # where the run's files go when its project has a bucket, and its files sent in parts
   'plan_upload', 'plan_upload_parts', 'complete_upload_parts', 'abort_upload_parts',
   # run.log_artifact() lists the run's files again
   'refresh_output_manifest',
-  'update_batch', 'api_ci_commit', 'append_submission_log',
+  'update_batch', 'append_submission_log',
   # the windows runner starts runs with Jenkins builds
   'jenkins_build_trigger', 'jenkins_build',
   'usage_events', 'revoke_token', 'logout',
+}
+# ... and what they read: what `qa` and the SDK read from a batch's runs, in the token's project (and its
+# sub-projects: a monorepo's batch runs theirs). Not their user's own data (tokens, sessions, apps...), nor the
+# project's settings, members or audit log: the code of the commit a batch runs holds the token.
+BATCH_TOKEN_READS = {
+  'get_site_config', 'health', 'get_current_user',
+  # commits and runs: `qa batch` (the runs already there), `qa optimize`, `qa check-bit-accuracy`, `qa gate`, qaboard.runs()
+  'api_ci_commit', 'compare_commit', 'get_output', 'get_output_manifest',
+  # qaboard.runs(project=, experiment=): runs across commits (qaboard/results.py)
+  'get_runs', 'get_experiments',
+  # files under /s/, as nginx asks (runs' files and manifests, a commit's artifacts), and the list of a commit's artifacts
+  'authorize_files', 'object_location', 'get_commit_artifacts',
+  # qaboard.inputs(), input collections
+  'list_inputs', 'get_input', 'list_collections', 'read_collection', 'collection_inputs', 'resolve_collection',
+  # qa doctor
+  'project_access', 'project_storage_destination',
 }
 
 
@@ -163,12 +179,14 @@ def is_batch_request() -> bool:
 
 
 def output_batch_token_limits(output, what: str = "send results to this run"):
-  """batch_token_limits for an existing run: its commit and batch"""
+  """batch_token_limits for an existing run: its commit and batch, and for a redo's token one of the runs it does again"""
   actor = g.get('actor')
   if not tokens_lib.is_batch_token(actor.token if actor is not None else None):
     return None
   batch = output.batch
-  return batch_token_limits(batch.ci_commit.project_id, batch.ci_commit.hexsha, batch.label, what=what)
+  if refused := batch_token_limits(batch.ci_commit.project_id, batch.ci_commit.hexsha, batch.label, what=what):
+    return refused
+  return None if tokens_lib.run_allowed(actor.token, output) else batch_token_refused(what)
 
 
 # Sentences say what's wrong: the CLI and the web app add what to do, where they know the context (CI, a browser...)
@@ -377,8 +395,8 @@ def resolve_actor():
     return unauthenticated()
   if g.actor.token is not None and request.method in SAFE_METHODS and not g.actor.has_scope('read') and request.endpoint != 'get_current_user':
     return error(403, 'missing_scope', "This token can't read: it needs the \"read\" scope.", required='read')
-  if tokens_lib.is_batch_token(g.actor.token) and request.method not in SAFE_METHODS and request.endpoint not in BATCH_TOKEN_ENDPOINTS:
-    return error(403, tokens_lib.BATCH_TOKEN_REFUSAL, "This is the token of a batch QA-Board started: it can only send the results of its batch.")
+  if tokens_lib.is_batch_token(g.actor.token) and request.endpoint not in (BATCH_TOKEN_READS if request.method in SAFE_METHODS else BATCH_TOKEN_ENDPOINTS):
+    return error(403, tokens_lib.BATCH_TOKEN_REFUSAL, "This is the token of a batch QA-Board started: it only sends the results of its batch, and reads what its runs need.")
   # read-only mode (backend/maintenance.py): changes are refused, but signing in and out, and admins' settings
   from . import maintenance
   if refused := maintenance.read_only_refusal(request.method, request.endpoint, current_app.view_functions.get(request.endpoint or '')):

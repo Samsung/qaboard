@@ -153,7 +153,8 @@ def test_a_batch_token_is_refused_outside_of_its_batch(logged_in, make_client, u
   # where its files go (a project without a bucket): batch tokens were refused it, and qa then sent none of the run's files
   assert client.post(f"/api/v1/output/{mine}/upload-plan", headers=bearer(secret), json={"files": []}).get_json() == {"direct": False}
   assert client.post('/api/v1/batch/', headers=bearer(secret), json=commit_payload(batch_label="tuning")).status_code == 200
-  assert client.post('/api/v1/commit/', headers=bearer(secret), json=commit_payload()).status_code == 200
+  # not its commit: it's everyone's (`qa save-artifacts` sends it, never a batch)
+  assert refused(client.post('/api/v1/commit/', headers=bearer(secret), json=commit_payload()))
 
   # batch B of the same commit, sent with a personal token
   theirs = start_run(client, personal, batch_label="nightly").get_json()["id"]
@@ -175,9 +176,22 @@ def test_a_batch_token_is_refused_outside_of_its_batch(logged_in, make_client, u
   # nor anything else that changes the project, even what the user could do
   assert refused(client.post('/api/v1/project/access/requests', headers=bearer(secret), json={"project": PROJECT, "role": "maintainer"}))
   assert refused(client.post('/api/v1/batch/stop', headers=bearer(secret), json={"id": 1}))
-  # reading stays project-wide
+  # it reads what runs read in its project: other commits too (qa check-bit-accuracy compares with the reference)
   answer = client.get(f"/api/v1/commit/{OTHER_SHA}?project={PROJECT}", headers=bearer(secret))
   assert answer.status_code != 403, answer.get_json()
+  assert client.get(f"/api/v1/commit/{SHA}?project={PROJECT}", headers=bearer(secret)).status_code == 200
+  assert client.get(f"/api/v1/output/{mine}", headers=bearer(secret)).status_code == 200
+  assert client.get(f"/api/v1/collections?project={PROJECT}", headers=bearer(secret)).status_code == 200
+  assert client.get('/api/v1/user/me/', headers=bearer(secret)).status_code == 200
+  # qaboard.runs(project=, experiment=)
+  for url in (f"/api/v1/runs?project={PROJECT}", f"/api/v1/experiments?project={PROJECT}"):
+    answer = client.get(url, headers=bearer(secret))
+    assert answer.status_code == 200, (url, answer.get_json())
+  # not what its user reads elsewhere: their tokens, sessions, apps, the projects they see, the project's settings...
+  for url in ('/api/v1/user/tokens', '/api/v1/user/sessions', '/api/v1/user/apps', '/api/v1/user/audit', '/api/v1/projects',
+              f'/api/v1/project/settings?project={PROJECT}', f'/api/v1/project/audit?project={PROJECT}', '/api/v1/directory'):
+    assert refused(client.get(url, headers=bearer(secret))), url
+  assert client.get('/api/v1/user/tokens', headers=bearer(personal)).status_code == 200
 
 
 def test_nginx_asks_before_receiving_a_batch_tokens_files(logged_in, make_client, uploads_root):
@@ -285,7 +299,7 @@ def test_a_batch_token_creates_no_commits_nor_projects(logged_in, make_client):
   answer = client.post('/api/v1/output/', headers=bearer(secret), json=output_payload(project=sub, batch_label="tuning"))
   assert answer.status_code == 404 and "batch tokens don't create commits" in answer.get_json()["error"]
   assert client.post('/api/v1/batch/', headers=bearer(secret), json=commit_payload(project=sub, batch_label="tuning")).status_code == 404
-  assert client.post('/api/v1/commit/', headers=bearer(secret), json=commit_payload(project=sub)).status_code == 404
+  assert refused(client.post('/api/v1/commit/', headers=bearer(secret), json=commit_payload(project=sub)))
   db_session.expire_all()
   assert Project.query.filter(Project.id == sub).one_or_none() is None
   # once the sub-project's commit exists (e.g. its CI saved its artifacts)
@@ -306,9 +320,8 @@ def test_a_batch_token_doesnt_change_its_commit(logged_in, make_client, storage)
   db_session.commit()
   client = make_client()
   # the commit's metadata, whether its artifacts are usable, who sent it
-  answer = client.post('/api/v1/commit/', headers=bearer(secret), json=commit_payload(
-    data={"qatools_config": {"x": 1}, "deleted": False, "submitted_by": "x", "metrics": 1}))
-  assert answer.status_code == 200 and "nothing was saved" in answer.get_json()["warning"]
+  assert refused(client.post('/api/v1/commit/', headers=bearer(secret), json=commit_payload(
+    data={"qatools_config": {"x": 1}, "deleted": False, "submitted_by": "x", "metrics": 1})))
   # where its artifacts are, its configuration
   elsewhere = storage / "elsewhere"
   elsewhere.mkdir()
@@ -371,3 +384,89 @@ def test_a_batch_token_only_starts_its_projects_jenkins_jobs(logged_in, make_cli
   answer = trigger(build_url=job, project=PROJECT, commit=SHA)
   assert answer.status_code == 200, answer.get_json()
   assert started == [job]
+  # and checks the status of that job's builds, not of any job on the Jenkins hosts we have credentials for
+  from types import SimpleNamespace
+  fetched = []
+  monkeypatch.setattr(integrations, "jenkins_credentials", lambda: {"jenkins.example.com": {"user": "u", "token": "t"}})
+  monkeypatch.setattr(integrations.requests, "get", lambda url, **kwargs: fetched.append(url) or SimpleNamespace(
+    status_code=200, json=lambda: {"building": True}, headers={}))
+  status = lambda **data: client.post('/api/v1/jenkins/build/', headers=bearer(secret), json=data)
+  # older `qa` don't say the project: the token's
+  for data in ({"web_url": f"{job}/12/"}, {"web_url": f"{job}/12/", "project": PROJECT, "commit": SHA}, {"url": f"{job}/12/api/json"}):
+    answer = status(**data)
+    assert answer.status_code == 200 and answer.get_json()["status"] == "running", (data, answer.get_json())
+  for data in ({"web_url": "https://jenkins.example.com/job/deploy/12/"}, {"web_url": "https://jenkins.example.com/job/deploy/12/", "project": "group/other"},
+               {"url": "https://jenkins.example.com/queue/item/3/api/json"}, {"web_url": f"{job}/"}):
+    assert refused(status(**data)), data
+  assert fetched == [f"{job}/12/api/json"] * 3
+
+
+def test_a_redos_token_only_changes_the_runs_it_does_again(logged_in, make_client, uploads_root):
+  """Not the other runs of its batch, e.g. the CI's still running, nor new ones"""
+  alice = logged_in('alice', is_admin=True)
+  personal = alice.post('/api/v1/user/tokens', json={"name": "t", "scopes": ["read", "ingest", "act"]}).get_json()["token"]
+  client = make_client()
+  redone = start_run(client, personal, rel_input_path="inputs/a.txt").get_json()["id"]
+  running = start_run(client, personal, rel_input_path="inputs/b.txt").get_json()["id"]
+  _, secret = batch_token('alice', batch="default", until_stopped=True, runs=[redone])
+  assert start_run(client, secret, rel_input_path="inputs/a.txt").status_code == 200
+  assert client.put(f"/api/v1/output/{redone}/files/log.txt", headers=bearer(secret), data=b"x").status_code == 200
+  assert client.patch(f"/api/v1/output/{redone}/progress", headers=bearer(secret), json={"metrics": {"loss": 1}}).status_code == 200
+  assert refused(start_run(client, secret, rel_input_path="inputs/b.txt"))
+  assert refused(client.put(f"/api/v1/output/{running}/files/log.txt", headers=bearer(secret), data=b"stolen"))
+  assert refused(client.patch(f"/api/v1/output/{running}/progress", headers=bearer(secret), json={"metrics": {"loss": 0}}))
+  assert refused(client.post(f"/api/v1/output/{running}/upload-plan", headers=bearer(secret), json={"files": []}))
+  assert refused(start_run(client, secret, rel_input_path="inputs/new.txt"))
+  from backend.database import db_session
+  from backend.models import Output, TestInput
+  db_session.expire_all()
+  assert Output.query.join(TestInput).filter(TestInput.path == "inputs/new.txt").count() == 0
+
+
+def test_a_batch_tokens_runs_stay_in_its_folder(logged_in, make_client, monkeypatch, tmp_path):
+  """On a storage shared with the server, runs say where their files are: not anywhere under the storage roots"""
+  import backend.storage
+  monkeypatch.setattr(backend.storage, 'storage_roots', [tmp_path])
+  logged_in('alice', is_admin=True)
+  ours = tmp_path / "outputs" / "alice" / "commit"
+  _, secret = batch_token('alice', batch="tuning", outputs_dir=str(ours))
+  client = make_client()
+  send = lambda output_dir: client.post('/api/v1/output/', headers=bearer(secret), json=output_payload(batch_label="tuning", output_directory=str(output_dir)))
+  answer = send(ours / "tuning" / "inputs-a")
+  assert answer.status_code == 200, answer.get_json()
+  for elsewhere in (tmp_path / "outputs" / "qaboard" / "commit" / "default" / "inputs-a", ours / ".." / "other", tmp_path / "group-other"):
+    assert refused(send(elsewhere)), elsewhere
+  # a link inside the folder that leads out of it is out of it
+  (ours / "tuning").mkdir(parents=True, exist_ok=True)
+  (tmp_path / "group-other").mkdir()
+  (ours / "tuning" / "link").symlink_to(tmp_path / "group-other", target_is_directory=True)
+  assert refused(send(ours / "tuning" / "link" / "inputs-a"))
+
+
+def test_expired_temporary_tokens_are_deleted(logged_in):
+  """One per image opened outside the web app, per CI job, per export an agent claims: deleted a while after they stop working"""
+  from backend import tokens
+  from backend.database import db_session
+  from backend.models import User, Token
+  logged_in('alice')
+  alice = User.query.filter(User.user_name == 'alice').one()
+  now = tokens.utcnow()
+  def token(kind, expires_ago=None, revoked_ago=None):
+    expires_at = now - expires_ago if expires_ago is not None else now + datetime.timedelta(hours=1)
+    row, _ = tokens.mint(alice, name=kind, scopes=['read'], kind=kind, audit_action=None, expires_at=expires_at)
+    if revoked_ago is not None:
+      row.revoked, row.revoked_at = True, now - revoked_ago
+    return row.id
+  day = datetime.timedelta(days=1)
+  old_images, new_images = token('images', 2 * day), token('images', datetime.timedelta(hours=1))
+  old_ci, new_ci, revoked_ci = token('ci', 91 * day), token('ci', 2 * day), token('ci', revoked_ago=91 * day)
+  old_export, new_export = token('export', revoked_ago=8 * day), token('export', revoked_ago=day)
+  # batch tokens stay: runs say which sent them, and they say which agent ran their batch (agents.ran_by_agent)
+  old_batch, personal = token('batch', 400 * day), token('personal', 400 * day)
+  db_session.commit()
+  assert tokens.clean_up(now) == {"images": 1, "ci": 2, "export": 1}
+  db_session.commit()
+  db_session.expire_all()
+  left = {t.id for t in Token.query.all()}
+  assert {new_images, new_ci, new_export, old_batch, personal} <= left
+  assert not {old_images, old_ci, revoked_ci, old_export} & left

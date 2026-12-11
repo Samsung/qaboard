@@ -239,7 +239,7 @@ def batch_needs_token(ci_commit) -> bool:
 
 
 def mint_for_batch(actor, ci_commit, command_id: str, runner: str, *, batch_label: str, log_dir=None, until_stopped: bool = False,
-                   optimize: bool = False) -> Optional[str]:
+                   optimize: bool = False, runs: Optional[List[int]] = None, outputs_dir=None) -> Optional[str]:
   """
   The token of the runs of a batch QA-Board starts (tuning, redo, `qa batch --commit`) with `runner`, if they need
   one (batch_needs_token), else None. None too for RUNNERS_WITHOUT_TOKEN: artifacts.runner_unsupported refuses them
@@ -255,6 +255,9 @@ def mint_for_batch(actor, ci_commit, command_id: str, runner: str, *, batch_labe
     secrets: its prefix says what it is (qaboard/runners/env.py). Who reads a namespace's ConfigMaps can use it while
     it is valid: a namespace is a trust domain (docs/design/kubernetes-runner.md).
   `log_dir`: the batch's folder of scripts and logs, where its driver may send its log (PUT .../submissions/<id>/log).
+  `runs`: a redo's, the ids of the runs it does again: the only ones it changes (run_allowed).
+  `outputs_dir`: on a storage shared with the server, where the batch saves its runs (QA_OUTPUTS_COMMIT): they
+  can't say they are elsewhere (output_dir_allowed).
   Saved in the database. Raises ValueError without a signed-in user.
   """
   if runner in RUNNERS_WITHOUT_TOKEN or not batch_needs_token(ci_commit):
@@ -270,6 +273,7 @@ def mint_for_batch(actor, ci_commit, command_id: str, runner: str, *, batch_labe
       "command_id": command_id, **({"log_dir": str(log_dir)} if log_dir else {}), **({"until_stopped": True} if until_stopped else {}),
       # its batch (batch_allows)
       "project": ci_commit.project_id, "commit": ci_commit.hexsha, "batch": batch_label, **({"optimize": True} if optimize else {}),
+      **({"runs": [int(i) for i in runs]} if runs is not None else {}), **({"outputs_dir": str(outputs_dir)} if outputs_dir else {}),
     },
   )
   db_session.commit()
@@ -309,6 +313,34 @@ def mint_for_images(actor, paths: List[str]):
     created_by=actor.user, actor=actor, audit_action=None, data={"paths": list(paths)},
   )
   return secret, expires_at
+
+
+# How long expired temporary tokens stay listed (Admin → Tokens, a service account's tokens), by kind, before the jobs
+# worker deletes them (clean_up). Batch tokens stay: runs' `submitted_by` say which, and their data says which agent
+# ran the batch (agents.ran_by_agent). Apps' tokens: oauth.clean_up.
+EXPIRED_KEPT = {
+  # one per image someone opens outside the web app: nothing refers to them, they're never audited
+  'images': datetime.timedelta(days=1),
+  # one per CI job (backend/ci_trust.py): the audit log keeps their exchange, with the job and its claims
+  'ci': datetime.timedelta(days=90),
+  # one per export an agent claims (mint_for_export), revoked when it ends: the audit log keeps the claim
+  'export': datetime.timedelta(days=7),
+}
+
+
+def clean_up(now: Optional[datetime.datetime] = None) -> dict:
+  """
+  Deletes the temporary tokens that expired, or were revoked, over EXPIRED_KEPT ago (the jobs worker calls it hourly).
+  Nothing here works anymore, and the audit log keeps its own events: not audited. Returns how many of each kind,
+  the caller commits.
+  """
+  from sqlalchemy import or_
+  from .models import Token
+  now = now or utcnow()
+  return {
+    kind: Token.query.filter(Token.kind == kind, or_(Token.expires_at < now - kept, Token.revoked_at < now - kept)).delete(synchronize_session=False)
+    for kind, kept in EXPIRED_KEPT.items()
+  }
 
 
 def is_images_token(token) -> bool:
@@ -399,6 +431,29 @@ def batch_allows(token, project_id: Optional[str], hexsha: Optional[str], batch_
   if not data.get('project') or not project_id or not matches_project([data['project']], project_id):
     return False
   return any_batch or batch_label_allowed(data, batch_label)
+
+
+def run_allowed(token, output) -> bool:
+  """
+  Whether a batch token changes this run of its batch (batch_allows checked the batch): a redo's, only the runs it
+  does again, not the others of its batch (e.g. the CI's, still running), nor new ones.
+  """
+  runs = (token.data or {}).get('runs')
+  return runs is None or getattr(output, 'id', None) in runs
+
+
+def output_dir_allowed(token, output_directory) -> bool:
+  """
+  Whether a run of a batch token on a storage shared with the server may say its files are in `output_directory`:
+  inside the folder the server gave its batch (mint_for_batch's `outputs_dir`), not anywhere under the storage roots,
+  where the server would later delete them with the run.
+  """
+  outputs_dir = (token.data or {}).get('outputs_dir')
+  if not outputs_dir or not output_directory:
+    return True
+  from pathlib import Path
+  from os.path import realpath
+  return Path(realpath(output_directory)).is_relative_to(realpath(outputs_dir))
 
 
 def batch_description(token) -> str:

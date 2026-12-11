@@ -223,8 +223,11 @@ def build_status(build_info):
   )
   session.mount('https://', adapter)
   session.mount('http://', adapter)
+  from ..config import commit_id
   check_destination(api_prefix)
-  r = session.post(f"{api_prefix}/jenkins/build/", json=build_info, headers=api_headers, verify=api_verify, timeout=api_timeout, hooks=LOG_HOOKS)
+  # the project and commit whose Jenkins jobs it checks: a batch's token only checks theirs
+  body = {**build_info, "project": project_name(), "commit": commit_id}
+  r = session.post(f"{api_prefix}/jenkins/build/", json=body, headers=api_headers, verify=api_verify, timeout=api_timeout, hooks=LOG_HOOKS)
   try:
       r.raise_for_status()
       if r.json().get('error'):

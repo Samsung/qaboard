@@ -7,7 +7,8 @@ Runs the jobs: `qaboard-admin jobs worker`, started by the backend's container n
 - Housekeeping runs in a thread of its own, so long jobs don't hold it back: it queues again the jobs of dead workers,
   fails silent runs, starts the jobs of schedules when they're due, keeps the storage usage up to date
   (backend/storage_usage.py)...
-- Hourly, deletes old jobs' errors and what connected apps no longer need (oauth.clean_up), and queues the deletion
+- Hourly, deletes old jobs' errors, what connected apps no longer need (oauth.clean_up) and temporary tokens that
+  expired a while ago (tokens.clean_up: one per image opened in a chat, one per CI job...), and queues the deletion
   of the exports that expired (export_jobs.expire).
 - Several workers can run (e.g. one per replica): the database decides who runs what.
 - On SIGTERM (deploys), running jobs stop at their next check and are queued again: they resume later.
@@ -31,7 +32,7 @@ from sqlalchemy import update, text
 from ..database import db_session, engine
 from ..models import Job, JobWorker, JobSchedule
 from . import queue, alerts
-from .. import bucket_moves, heartbeats, uploads, oauth, maintenance
+from .. import bucket_moves, heartbeats, uploads, oauth, maintenance, tokens
 from .. import config as server_config
 from ..notifications import batches as batch_notifications
 from .report import utcnow
@@ -199,6 +200,14 @@ class Worker:
       except Exception as e:
         db_session.rollback()
         logger.warning("worker %s: could not clean up the connected apps' tokens: %s", self.id, e)
+      try:
+        deleted = tokens.clean_up(now)
+        db_session.commit()
+        if any(deleted.values()):
+          logger.info("worker %s: deleted expired temporary tokens: %s", self.id, deleted, extra=deleted)
+      except Exception as e:
+        db_session.rollback()
+        logger.warning("worker %s: could not delete the expired temporary tokens: %s", self.id, e)
       try:
         # exports made later (backend/export_jobs.py): deleted once expired, failed if their job ended without them
         from .. import export_jobs

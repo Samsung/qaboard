@@ -86,7 +86,8 @@ what batches need.
   Admin → Service accounts) with a token **restricted to the agent endpoints** (a new scope, `agent`, refused
   everywhere else like the tokens for images are in `actor.resolve_actor`) and to that prefix (tokens' project
   patterns: `tokens.matches_project`). Created by the prefix's owners (the owner role on the namespace or folder),
-  or admins. An organization of several namespaces, when QA-Board has them, is a longer list of prefixes.
+  or admins. Its account must be a developer where it runs batches (`agents.AGENT_PERMISSION`, `runs.ingest`): they
+  send results as the people who start them (migration 9d1e4c7a2b35 made the agents set up as viewers developers). An organization of several namespaces, when QA-Board has them, is a longer list of prefixes.
 - Anyone can create a project under a prefix they may write to: what protects the agent is its own lists of
   repositories and refs, not which projects exist.
 - `qa agent run`: asks `POST /api/v1/agents/requests` every few seconds (a short, indexed query: no long poll, the

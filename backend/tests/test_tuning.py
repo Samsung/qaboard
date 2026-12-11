@@ -303,6 +303,8 @@ def test_batch_script_runs_as_the_user(tmp_path):
     script = _generate_batch_script(commit, "arjun", tmp_path, "id", "qa batch ci", {})
     assert "export QA_USER=arjun;" in script
     assert script.index("export QA_USER") < script.index("qa batch ci")
+    # its runs go to the user's folder: its token keeps them there (tokens.output_dir_allowed)
+    assert "export QA_OUTPUTS_COMMIT=/mnt/qaboard/outputs/arjun/x;" in script
 
 
 # ==========================================

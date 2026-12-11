@@ -952,6 +952,9 @@ def save_output(data):
     return refused
   # its commit exists, and stays as it is: where its artifacts are, its config, the project's...
   from_batch = is_batch_request()
+  # on a shared storage, its runs stay in the folder the server gave the batch: the server deletes their folders with them
+  if from_batch and not tokens.output_dir_allowed(g.actor.token, output_directory):
+    return batch_token_refused(f"save runs outside of the folder of its batch ({output_directory})")
 
   # We get a handle on the Commit object related to our new output
   try:
@@ -1020,6 +1023,10 @@ def save_output(data):
                                          extra_parameters=data['extra_parameters'],
                                          test_input=test_input,
                                         )
+  # a redo's token only changes the runs it does again
+  if from_batch and not tokens.run_allowed(g.actor.token, output):
+    db_session.rollback()
+    return batch_token_refused("send the results of runs it doesn't do again")
   # the run is found by what anyone can say about it: without a token, no one replaces a run that sent its files
   if not submitted_by and (output.data or {}).get('uploads_files'):
     db_session.rollback()

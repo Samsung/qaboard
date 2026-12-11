@@ -175,7 +175,7 @@ class Reason:
   # --- batch tokens (tokens.mint_for_batch in backend/backend/tokens.py) ---
   BATCH_TOKEN_REQUIRED = 'batch_token_required'                # only the batch's own token sends its log
   INVALID_LOG_DIR = 'invalid_log_dir'
-  BATCH_TOKEN_LIMITED = 'batch_token_limited'                  # a batch's token only changes its batch (commit + label) of its project
+  BATCH_TOKEN_LIMITED = 'batch_token_limited'                  # a batch's token only changes its batch (commit + label; a redo's runs) of its project, reads what runs need
   # --- api.hide_integer_ids (backend/backend/integer_ids.py) ---
   CLIENT_OUTDATED = 'client_outdated'                          # 409: this qa reads ids as integers, the server sends public ids: upgrade
   # --- maintenance (backend/backend/maintenance.py; nginx answers the last two too, services/nginx/) ---

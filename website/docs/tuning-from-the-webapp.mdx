@@ -142,7 +142,7 @@ One agent per site is usually enough: it only starts batches, and your scheduler
 
 ### Set it up {/* #set-up-an-agent */}
 1. **Create the agent's token.** On the project's **Access** page, as one of its owners: under **Service accounts**,
-   create one with the *viewer* role, then a token for it with **Agent** checked. Copy it: it's shown once. For
+   create one with the *developer* role, then a token for it with **Agent** checked. Copy it: it's shown once. For
    every project of a folder, see [the agent's token](/docs/backend-admin/agents#1-create-the-agents-token).
 2. **Prepare the machine.** Install `qa` (with your runner's extra, if it has one) and `git`. Batches run with this
    `qa` and its Python environment: install your code's dependencies there. `git` must clone your repository without

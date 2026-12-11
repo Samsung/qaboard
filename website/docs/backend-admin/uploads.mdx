@@ -146,8 +146,10 @@ Whoever can send files can put any file on your server, which serves it to every
   client is: other pods, e.g. runs, would say it themselves. It takes effect when the cluster's network plugin
   enforces NetworkPolicies; otherwise keep pods that run projects' code in other clusters, or add your own policy.
   The backend's HTTP port stays open for health checks: it refuses files.
-- **Who can read a batch's token** (the driver pod's ConfigMap) can read the project and change that batch's results
-  while the token is valid, nothing else. Refusals say it's a batch's token (reason `batch_token_limited`). If you
+- **Who can read a batch's token** (the driver pod's ConfigMap) can read the project's results, files and inputs, and
+  change that batch's results (a redo's: the runs it does again) while the token is valid, nothing else: not what the
+  person who started the batch reads elsewhere, nor the project's settings or members. Refusals say it's a batch's
+  token (reason `batch_token_limited`). If you
   write your own proxy configuration, include `snippets/qaboard-uploads-auth.conf` in the files' locations: it sets
   the path the upload check gets (`QABOARD_ORIGINAL_URI`, as nginx routes it). Without it, the proxy refuses every
   file sent with a batch's token.

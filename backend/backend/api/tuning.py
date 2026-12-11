@@ -36,7 +36,7 @@ from ..config import qaboard_data_shared_dir
 from ..shell_utils import safe_user_name, lsf_bridge_command
 from ..storage import check_storage_path, UnsafePathError
 from ..submissions import record_submission, MAX_SUBMISSIONS, user_batch_dir, submission_dir, append_log, startup_logs # noqa: F401
-from ..submissions import submission_request, history_entry
+from ..submissions import submission_request, history_entry, batch_outputs_dir
 from ..artifacts import ArtifactsUnavailable, EXIT_TRAP, cd_lines, runner_unsupported
 from ..server_runner import server_runner, runs_in_server, refusal as runner_refusal, DOCS
 from ..runner_jobs import driver_without_storage
@@ -821,8 +821,8 @@ def _generate_batch_script(ci_commit, user, working_directory, command_id, batch
     envrcs = [f'source {quote(str(p / ".envrc"))}\n' for p in parent_including_cwd if (p / '.envrc').exists()]
 
     uploaded = ci_commit.uploaded_artifacts_dir is not None
-    default_user = os.environ.get('QABOARD_DEFAULT_USER', 'qaboard')
-    outputs_dir_prefix = str(ci_commit.outputs_dir).replace(f'/outputs/{default_user}/', f'/outputs/{user}/')
+    # where its runs go: its token keeps them there (tokens.output_dir_allowed)
+    outputs_dir_prefix = str(batch_outputs_dir(ci_commit, user))
     script = "".join([
         "#!/bin/bash\n",
         # Helps users understand why they see no runs
@@ -1464,7 +1464,8 @@ def start_tuning(hexsha):
 
     try:
         # runs without a shared storage, or on servers that require tokens, send results with a token of the user
-        token = tokens.mint_for_batch(g.get('actor'), ci_commit, command_id, runner, batch_label=str(data['batch_label']), log_dir=log_dir, until_stopped=do_optimize, optimize=do_optimize)
+        token = tokens.mint_for_batch(g.get('actor'), ci_commit, command_id, runner, batch_label=str(data['batch_label']), log_dir=log_dir, until_stopped=do_optimize, optimize=do_optimize,
+                                     outputs_dir=batch_outputs_dir(ci_commit, user))
         if runner == 'lsf':
             submission.update(_dispatch_lsf(qa_batch_path, log_dir, user, ci_commit, do_optimize))
             submission["status"] = "submitted"
