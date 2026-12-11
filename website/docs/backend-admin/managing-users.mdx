@@ -424,7 +424,7 @@ nginx serves the output and artifacts files under `/s/`, and by default anyone w
 
 In both cases, nginx must ask the backend before sending files. The default configuration does (and the helm chart, `proxy.restrictFiles: true`); in your own, add `include snippets/qaboard-files-auth.conf;` to **all** the `/s/` locations, `include snippets/qaboard-iiif-auth.conf;` to the image server's (`/iiif/`), and `include snippets/qaboard-files-server.conf;` to its `server` block. Without the latter, nginx refuses to serve those files rather than serve them unchecked. Files can be reached from several locations through symlinks: the backend checks where links lead, but only for the locations that ask it.
 
-In the [file browser](../user-guide/files.mdx), users who are not signed in see **Sign in to see these files**, others **You don't have access**. Scripts can authenticate with an API token: `curl -H "Authorization: Bearer <token>" https://qaboard/s/...`
+In the [file browser](../user-guide/files.mdx), users who are not signed in see **Sign in to see these files**, others **You don't have access**. With `projects.hide_from_outsiders`, the files of projects they can't see answer like files that don't exist ([servers shared by several organizations](/docs/backend-admin/project-access#servers-shared-by-several-organizations)). Scripts can authenticate with an API token: `curl -H "Authorization: Bearer <token>" https://qaboard/s/...`
 
 ### Restricted projects
 The `projects` restricted in `users_restrict.yml` also restrict their files: the outputs and artifacts folders from the projects' `storage` in *qaboard.yaml*. If needed, you can also restrict other folders under `paths`, with the same rules as projects:

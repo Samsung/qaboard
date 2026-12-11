@@ -23,9 +23,10 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   serve the storage from another registrable domain, with a sign-in handoff: [docs/design/user-content-host.md](design/user-content-host.md).
   [L, behaviour]
 - **What outsiders can still tell with `projects.hide_from_outsiders`** (`integration_tests/test_access_matrix.py` lists them):
-  paths under a private project's storage (`/s/...`, `/api/v1/files/authorize`, `/api/v1/files/run`) are refused
-  while other paths are open, so a path that names a project tells that it exists (and is private); and where
-  `projects.create` lets outsiders create the name, results sent to it can't be refused like a missing project. [S]
+  where `projects.create` lets outsiders create the name, results sent to it can't be refused like a missing
+  project; the image server's URLs (`/iiif/`) of a private project's images are refused (403, nginx's
+  `/__qaboard/iiif-auth`) while missing images get the image server's 404 (files under `/s/` answer like missing
+  ones since December 2026: `X-QABoard-Hidden`, `@qaboard_files_refused`). [S]
 - **Viewers write caches and records**: `POST /output/<id>/manifest` (lists the run's files again, saved as its
   manifest, also with a token that only reads) and `POST /inputs/check-files` (marks inputs whose file is missing,
   like thumbnails do) need `project.read` only. They save what is on the disk, not users' data, but a viewer can make
@@ -124,8 +125,9 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
     every project of a server without private ones: any signed-in user then reads the server's size and growth. Fine
     while projects are public by default; servers shared by several organizations should make projects private
     (`projects.hide_from_outsiders`). [S, behaviour]
-  - **Files under `/s/`** are checked by nginx's `auth_request` per project folder: the answer for a folder of a
-    private project and of no project may differ (401/403 vs 404), and run folders name the project and commit. [S]
+  - **Images under `/iiif/`** of a private project are refused (403) while missing ones get the image server's
+    404 (files under `/s/` answer alike with `projects.hide_from_outsiders`). Run folders' paths name the project and
+    commit, to whoever has the URL. [S]
   - **Response times** differ between existing projects (access checks, queries) and missing ones. [S, no change]
   - **Paths in answers**: runs' `output_dir_url` and the upload folder (`QABOARD_UPLOAD_ROOT`) are shown to whoever
     reads the run, which also tells the server's storage layout. [S, no change]
@@ -615,9 +617,6 @@ object storage mount.
     upper-case or short id from a project token creates another commit (batch tokens need the exact full id, and
     never create commits or projects). Lowercasing for everyone would move shared-storage folders, which both the
     server and `qa` derive from the id as given, and orphan existing upper-case rows [S, behaviour];
-  - the files pre-check (`snippets/qaboard-files-server.conf`, `/__qaboard/files-auth`) still passes the raw
-    `$request_uri`, unlike the uploads one (`$uri`): switching needs `path_from_url` to stop decoding a second time,
-    else `%252e` becomes `..` [S];
   - a SIGKILL (or uWSGI's harakiri) during a write leaves a `.qaboard-upload-*` file next to it: not served, and
     removed by the jobs worker after a day (only when it runs). [S]
   - files show as they arrive, and a run started again while its previous attempt still sends gets the old

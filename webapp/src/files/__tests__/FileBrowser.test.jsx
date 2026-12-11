@@ -251,9 +251,20 @@ describe('FileBrowser', () => {
   it('explains missing folders', async () => {
     renderAt('/s/algo/missing/')
     expect(await screen.findByText('Could not find this folder')).toBeInTheDocument()
+    // servers that hide private projects answer the same for their folders: signed out, it may be one
+    expect(screen.getByText("If it is a private project's, sign in to see it.")).toBeInTheDocument()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Sign in' }).at(-1))
+    expect(navigateTo).toHaveBeenLastCalledWith('/login?next=%2Fs%2Falgo%2Fmissing%2F')
     // the toolbar has the same button
     fireEvent.click(screen.getAllByRole('button', { name: 'Parent folder' }).at(-1))
     await screen.findByText('other/')
+  })
+
+  it('explains missing folders to signed-in users', async () => {
+    server.user = { is_authenticated: true, user_name: 'alice' }
+    renderAt('/s/algo/missing/')
+    expect(await screen.findByText('Could not find this folder')).toBeInTheDocument()
+    expect(screen.queryByText("If it is a private project's, sign in to see it.")).not.toBeInTheDocument()
   })
 
   it('asks users to log in for restricted folders', async () => {

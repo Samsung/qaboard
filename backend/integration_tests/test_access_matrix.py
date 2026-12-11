@@ -135,12 +135,11 @@ SELF_FOR_ANONYMOUS = {'get_projects', 'directory', 'check_new_project', 'audit_a
 # without the project's name or its owners, even when the server doesn't hide projects (access/__init__.py hidden_refusal)
 OBJECT_IDS = {'output_id', 'batch_id', 'collection_id', 'milestone_id', 'request_id', 'account_id', 'grant_id'}
 BODY_IDS = {'stop_batch', 'redo_batch', 'rename_batch', 'move_batch'}
-# What outsiders can tell with projects.hide_from_outsiders, because it is what the request names, not who has what
-HIDDEN_DIFFERS = {
-  'authorize_files': "a path in a private project's storage is refused, others' are open: the path names the project (docs/warts.md)",
-  'run_of_folder': "same: the folder's project",
-  'list_files': "same: the folder's project",
-}
+# What outsiders can tell with projects.hide_from_outsiders, because it is what the request names, not who has what.
+# (The files under /s/ answer like paths of no project since December 2026: authorize_files, run_of_folder, list_files)
+HIDDEN_DIFFERS = {}
+# With projects.hide_from_outsiders, they answer what they answer for what doesn't exist, which isn't a refusal
+ANSWERED_LIKE_ABSENT = {'run_of_folder': '{"run": null}, as for folders in no run'}
 # Answers "done" to callers who can't see what they delete, and deletes nothing (checked at the end)
 IDEMPOTENT = {('update_output', 'DELETE'): "deleting a run that isn't there (anymore) is done: the same for runs the caller can't see"}
 # Routes the owner's GET can't reach with the fixture's objects: they're refused to the others by the same checks as their siblings
@@ -456,7 +455,7 @@ def test_every_route_refuses_who_has_no_role(world, app, make_client, setting, s
         continue
       if (endpoint, method) in IDEMPOTENT and verdict.status == 200:
         continue
-      if not verdict.refused():
+      if not verdict.refused() and not (strict and endpoint in ANSWERED_LIKE_ABSENT):
         problems.append(f"{label}: {verdict.status}, expected a refusal (401/403/404): {verdict.text[:150]}")
         continue
       if by_id(rule) and who in ("anonymous", "dave (no role)"):

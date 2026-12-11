@@ -27,9 +27,9 @@ from flask import request, jsonify
 from backend import app
 from ..models import Project, Output
 from ..config import files_unix_permissions_roots
-from ..files import normalize, path_from_url, is_image_server_url, image_server_path, is_readable, not_readable, longest_prefix, folder_for, folder_and_parents, list_directory, unix_account, unix_can_read, USER_PLACEHOLDER
+from ..files import normalize, path_from_url, path_from_nginx, is_image_server_url, image_server_path, is_readable, not_readable, longest_prefix, folder_for, folder_and_parents, list_directory, unix_account, unix_can_read, USER_PLACEHOLDER
 from .auth import get_current_user, restrictions, matches_rules, is_authorized_user
-from ..access import authorize, current_actor, effective_visibility, regained, groups_hint
+from ..access import authorize, current_actor, effective_visibility, regained, groups_hint, hides_projects
 from ..settings import setting
 from .. import bucket_files, buckets, data_folders, image_server, locations, uploads
 from ..storage import shared_folders
@@ -102,8 +102,16 @@ def file_restriction(path: str):
   return restriction
 
 
-def check_read_access(path: str):
-  """None if the current user can read the path, else an error response."""
+# The refusals of a project the user can't see at all: with projects.hide_from_outsiders, answered like a path of no project
+HIDDEN_REASONS = ('sign_in_required', 'missing_role', 'token_project')
+
+
+def check_read_access(path: str, missing=None):
+  """
+  None if the current user can read the path, else an error response.
+  `missing`: what the caller answers for a path that doesn't exist. With projects.hide_from_outsiders, the answer for
+  the paths of projects the user can't see, which must not tell that the project exists.
+  """
   if setting('auth.require_sign_in') and not get_current_user(to_jsonify=False).get('is_authenticated'):
     return jsonify({"error": "Sign in to see these files.", "reason": "login"}), 401
   # Through symlinks users could reach restricted files from public folders
@@ -137,6 +145,8 @@ def check_read_access(path: str):
         # they may have joined a group since we last read theirs: read them again, at most every few minutes
         if decision.allowed or regained(actor, decision):
           continue
+        if missing is not None and hides_projects() and decision.reason in HIDDEN_REASONS:
+          return missing
         if decision.reason == 'sign_in_required':
           return jsonify({"error": f"Only some users can see the project {project_id}. Log in to see these files.", "reason": "login"}), 401
         return jsonify({"error": f"Only some users can see the project {project_id}.{groups_hint(decision.groups)}", "reason": "forbidden", "project": project_id,
@@ -178,39 +188,72 @@ def readable_file(url, *parts):
   return Path(path), None
 
 
+def nginx_path():
+  """
+  The path nginx serves, when it asks: QABOARD_ORIGINAL_PATH, its $uri (snippets/qaboard-files-auth.conf), else None.
+  Like every WSGI variable, its bytes come as latin-1: file names are UTF-8, or kept as they are (surrogateescape).
+  """
+  uri = request.environ.get('QABOARD_ORIGINAL_PATH')
+  return uri.encode('latin-1').decode('utf-8', 'surrogateescape') if uri is not None else None
+
+
+def missing_file(path: str):
+  """The 404 of a file or folder that doesn't exist, the same everywhere: projects.hide_from_outsiders answers it too"""
+  return jsonify({"error": f"{path} doesn't exist (yet, or anymore).", "reason": "not-found"}), 404
+
+
+# On our refusal, nginx answers like for a file that doesn't exist (@qaboard_files_refused, snippets/qaboard-files-server.conf)
+HIDDEN_HEADER = 'X-QABoard-Hidden'
+
+
 @app.route('/api/v1/files/authorize')
 def authorize_files():
   """
   Whether the user can read a file: 204 if yes, else 401 (log in) or 403.
-  nginx asks before serving files (auth_request), with the original URL in QABOARD_ORIGINAL_URI.
-  Others can ask with ?path=/algo/some/file
+  nginx asks before serving files (auth_request): for files under /s/, with the path it serves in QABOARD_ORIGINAL_PATH
+  (its $uri: decoded, `..` resolved); for the image server, with the URL in QABOARD_ORIGINAL_URI.
+  With projects.hide_from_outsiders, the files of projects the user can't see are refused with X-QABoard-Hidden: nginx
+  answers like for files that don't exist.
+  Others can ask with ?path=/algo/some/file. With projects.hide_from_outsiders: 404 for paths that don't exist, the
+  answer for those of projects the user can't see.
   """
-  original_uri = request.environ.get('QABOARD_ORIGINAL_URI')
+  original_path = nginx_path()
+  original_uri = request.environ.get('QABOARD_ORIGINAL_URI') if original_path is None else None
   actor = current_actor()
   images_token = actor.token if actor is not None and tokens_lib.is_images_token(actor.token) else None
   if images_token is not None and not (original_uri and is_image_server_url(original_uri)):
     # a token for images (tokens.mint_for_images): not for the files under /s/, nor for whoever asks with ?path=
     return jsonify({"error": "This token only reads the images it was made for, from the image server.", "reason": "images_token"}), 403
-  if original_uri and is_image_server_url(original_uri):
+  if original_path is not None or (original_uri and not is_image_server_url(original_uri)):
+    # files under /s/ (snippets/qaboard-files-auth.conf). nginx configurations older than QABOARD_ORIGINAL_PATH send
+    # the URL as the client sent it: read like nginx does
+    path = path_from_nginx(original_path) if original_path is not None else path_from_url(original_uri)
+    if path is None:
+      return jsonify({"error": "This URL isn't a file QA-Board serves.", "reason": "forbidden"}), 403
+    hidden = (missing_file(path)[0], 403, {HIDDEN_HEADER: '1'})
+    denied = check_read_access(path, missing=hidden)
+    return denied if denied else ('', 204)
+  if original_uri:
     # the image server's tiles: snippets/qaboard-iiif-auth.conf. nginx keeps our answer for a minute per image and user
     path = image_server_path(original_uri)
     if path is None:
-      return jsonify({"error": "This image's identifier can't be read.", "reason": "forbidden"}), 403
+      return jsonify({"error": "This image's URL can't be read.", "reason": "forbidden"}), 403
     if images_token is not None and not tokens_lib.images_allow(images_token, path):
       return jsonify({"error": "This token only reads the images it was made for.", "reason": "images_token"}), 403
     if not path:
       return '', 204
-  elif original_uri:
-    path = path_from_url(original_uri)
-    if path is None:
-      return '', 204
-  else:
-    path = request.args.get('path')
-    if not path:
-      return jsonify({"error": "Missing ?path="}), 400
-    path = normalize(path)
-  denied = check_read_access(path)
-  return denied if denied else ('', 204)
+    denied = check_read_access(path)
+    return denied if denied else ('', 204)
+  path = request.args.get('path')
+  if not path:
+    return jsonify({"error": "Missing ?path="}), 400
+  path = normalize(path)
+  denied = check_read_access(path, missing=missing_file(path))
+  if denied:
+    return denied
+  if hides_projects() and not os.path.lexists(path) and bucket_files.find(path) is None:
+    return missing_file(path)
+  return '', 204
 
 
 OBJECT_REDIRECT = '/__qaboard/object'
@@ -250,18 +293,21 @@ def object_location():
   """
   original_uri = request.environ.get('QABOARD_ORIGINAL_URI')
   if original_uri:
-    path = path_from_url(original_uri)
+    # the file nginx looked for ($uri), and the query the client sent (configurations from before: the URL alone)
+    original_path = nginx_path()
+    path = path_from_nginx(original_path) if original_path is not None else path_from_url(original_uri)
     download = 'download' in parse_qs(urlsplit(original_uri).query, keep_blank_values=True)
   else:
     path = normalize(request.args['path']) if request.args.get('path') else None
     download = 'download' in request.args
   if path is None:
     return jsonify({"error": "Which file? ?path= is missing"}), 400
-  missing = jsonify({"error": f"{path} doesn't exist (yet, or anymore).", "reason": "not-found"}), 404
+  missing = missing_file(path)
   if not buckets.buckets():
     # most servers: nginx asks for every missing file. Said to anyone, it says nothing: no file is in a bucket
     return missing
-  denied = check_read_access(path)
+  # projects.hide_from_outsiders: nginx also asks for the files of projects the user can't see (@qaboard_files_refused)
+  denied = check_read_access(path, missing=missing)
   if denied:
     return denied
   found = bucket_files.find(path)
@@ -351,7 +397,8 @@ def run_of_folder():
   if not path:
     return jsonify({"error": "Missing ?path="}), 400
   path = normalize(path)
-  denied = check_read_access(path)
+  # projects.hide_from_outsiders: a folder of a project the user can't see is in no run they can see
+  denied = check_read_access(path, missing=jsonify({"run": None}))
   if denied:
     return denied
   # Results store the folder their client used, maybe through a symlink
@@ -375,7 +422,7 @@ def list_files(url_path=''):
   The content of a folder, as JSON. nginx sends us /s/some/folder/ when browsers ask for JSON.
   """
   path = normalize(url_path)
-  denied = check_read_access(path)
+  denied = check_read_access(path, missing=missing_file(path))
   if denied:
     return denied
   if not is_readable(path):
@@ -391,8 +438,10 @@ def list_files(url_path=''):
   # with what the run keeps in its project's bucket (backend/bucket_files.py)
   if listing is not False:
     listing = bucket_files.merge_listing(path, listing, MAX_ENTRIES)
+  if listing is False:
+    return jsonify({"error": f"{path} is not a folder.", "reason": "not-found"}), 404
   if not listing:
-    return jsonify({"error": f"{path} is not a folder, or it doesn't exist (yet, or anymore).", "reason": "not-found"}), 404
+    return missing_file(path)
   response = jsonify(listing)
   # Browsers get the file browser's page at this same URL. With Back, they show what they cached for the URL
   # (even with no-cache): if it's this JSON, users see it instead of the file browser.

@@ -622,7 +622,7 @@ def test_servers_without_buckets_answer_missing_files_at_once(team, s3, monkeypa
   from backend.api import files
   checked = []
   asked = {"QABOARD_ORIGINAL_URI": f"/s/{PROJECT}/output/log.txt"}
-  monkeypatch.setattr(files, 'check_read_access', lambda path: checked.append(path))
+  monkeypatch.setattr(files, 'check_read_access', lambda path, missing=None: checked.append(path))
   response = team['dave'].get('/api/v1/files/object', environ_overrides=asked)
   assert response.status_code == 404 and response.get_json()["reason"] == 'not-found' and checked == []
   # with a bucket, who asks is checked first

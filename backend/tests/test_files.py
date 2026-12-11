@@ -11,7 +11,7 @@ import pytest
 import requests # before the auth fixture stubs simplejson, that requests would use
 
 from backend import files
-from backend.files import normalize, path_from_url, longest_prefix, folder_for, list_directory, is_readable
+from backend.files import normalize, path_from_url, path_from_nginx, image_server_path, longest_prefix, folder_for, list_directory, is_readable
 
 
 @pytest.mark.parametrize("path, expected", [
@@ -32,9 +32,50 @@ def test_normalize(path, expected):
   ("/s/", "/"),
   ("/api/v1/config", None),
   ("/sim/x", None),
+  # read like nginx reads it: decoded once, then `..` and `//` resolved, before we look for /s/
+  ("/s/%2e%2e/s/algo/x", "/algo/x"),
+  ("/s/../s/algo/x", "/algo/x"),
+  ("//s/algo/x", "/algo/x"),
+  ("/x/../s/algo/x", "/algo/x"),
+  ("/s/algo%2fx", "/algo/x"),
+  ("/s/algo/%252e%252e/x", "/algo/%2e%2e/x"),
+  ("/s/../../algo", None),
+  ("http://qaboard/s/algo/x?y=1", "/algo/x"),
 ])
 def test_path_from_url(url, expected):
   assert path_from_url(url) == expected
+
+
+@pytest.mark.parametrize("uri, expected", [
+  ("/s/algo/a b/c.txt", "/algo/a b/c.txt"),
+  # nginx decoded it: not again
+  ("/s/algo/a%20b", "/algo/a%20b"),
+  ("/s/algo/%2e%2e/x", "/algo/%2e%2e/x"),
+  # parts of the name, not a query
+  ("/s/algo/a?b#c", "/algo/a?b#c"),
+  ("/s/", "/"),
+  ("/api/v1/x", None),
+  ("", None),
+])
+def test_path_from_nginx(uri, expected):
+  assert path_from_nginx(uri) == expected
+
+
+@pytest.mark.parametrize("url, expected", [
+  ("/iiif/2/algo%2Fx.png/full/max/0/default.jpg", "/algo/x.png"),
+  ("/iiif/3/algo%2Fx.png/info.json?x=1", "/algo/x.png"),
+  ("/iiif/2/", ""),
+  ("/iiif/2/algo%2F..%2Fx.png/info.json", None),
+  # the image server's web server resolves them: the image it reads isn't the first part's
+  ("/iiif/2/algo%2Fpublic.png/../algo%2Fsecret.png/info.json", None),
+  ("/iiif/2/x/%2e%2e/algo%2Fsecret.png/info.json", None),
+  ("/iiif/2/x/..;/algo%2Fsecret.png/info.json", None),
+  ("/iiif/2/algo%2Fpublic.png;/../algo%2Fsecret.png/info.json", None),
+  ("/iiif/2//algo%2Fsecret.png/info.json", None),
+  ("/iiif/2/./algo%2Fsecret.png/info.json", None),
+])
+def test_image_server_path(url, expected):
+  assert image_server_path(url) == expected
 
 
 def test_longest_prefix():
@@ -338,7 +379,72 @@ def test_authorize_files_from_nginx(api_files, dummy_app):
   assert authorize("/iiif/3/algo%2Fsec%2572et%2Fimage.png/info.json") == 204  # decoded once, like the image server: another folder
   assert authorize("/iiif/cde/algo%2Fsecret%2Fimage.raw/full/max/0/default.jpg") == 401
   assert authorize("/iiif/2/algo%2Fpublic%2F..%2Fsecret%2Fimage.png/info.json") == 403
+  assert authorize("/iiif/2/algo%2Fpublic%2Fimage.png/../algo%2Fsecret%2Fimage.png/info.json") == 403
   assert authorize("/iiif/2/") == 204
+  # nginx configurations from before QABOARD_ORIGINAL_PATH: the URL read like nginx reads it. These were let through
+  assert authorize("/s/%2e%2e/s/algo/secret/log.txt") == 401
+  assert authorize("//s/algo/secret/log.txt") == 401
+  assert authorize("/x/../s/algo/secret/log.txt") == 401
+  assert authorize("//iiif/2/algo%2Fsecret%2Fimage.png/info.json") == 403
+  assert authorize("/x/../iiif/2/algo%2Fsecret%2Fimage.png/info.json") == 403
+
+
+def test_authorize_files_from_nginx_with_the_path_it_serves(api_files, dummy_app):
+  """QABOARD_ORIGINAL_PATH: nginx's $uri, decoded and `..` resolved (snippets/qaboard-files-auth.conf)"""
+  def authorize(path):
+    with dummy_app.test_request_context("/api/v1/files/authorize", environ_base={"QABOARD_ORIGINAL_PATH": path}):
+      return api_files.authorize_files()[1]
+  assert authorize("/s/algo/public/log.txt") == 204
+  assert authorize("/s/algo/secret/log.txt") == 401
+  # not decoded again: another folder
+  assert authorize("/s/algo/sec%72et/log.txt") == 204
+  # the bytes of UTF-8 names come as latin-1, like every WSGI variable
+  assert authorize("/s/algo/secret/é.txt".encode().decode('latin-1')) == 401
+  # what isn't a file under /s/ is refused (before, other URLs were let through)
+  assert authorize("") == 403
+  assert authorize("/iiif/2/algo%2Fsecret%2Fimage.png/info.json") == 403
+
+
+def test_hidden_projects_files(api_files, dummy_app, monkeypatch, tmp_path):
+  """projects.hide_from_outsiders: who can't see a project gets the answers of paths that don't exist"""
+  monkeypatch.setattr(api_files, "hides_projects", lambda: True)
+  monkeypatch.setattr(api_files, "is_readable", lambda path: True)
+  monkeypatch.setattr(api_files.bucket_files, "find", lambda path: None)
+  monkeypatch.setattr(api_files, "Output", MagicMock())
+  api_files.Output.query.filter.return_value.all.return_value = []
+  hidden, absent = "/algo/group/repo/run", f"{tmp_path}/absent/run"
+
+  def call(view, url, *args, **environ):
+    """(status, body with the paths replaced, headers)"""
+    with dummy_app.test_request_context(url, environ_base=environ):
+      response = view(*args)
+    if not isinstance(response, tuple):
+      response = (response, response.status_code)
+    body, status, headers = (*response, {})[:3]
+    body = body if isinstance(body, str) else body.get_data(as_text=True)
+    return status, body.replace(hidden, "<path>").replace(absent, "<path>"), dict(headers)
+
+  for user in (None, "alice"):
+    if user:
+      login(monkeypatch, api_files, user)
+    # nginx's check: refused, with the header that makes nginx answer like for a file that doesn't exist
+    status, _, headers = call(api_files.authorize_files, "/", QABOARD_ORIGINAL_PATH=f"/s{hidden}/log.txt")
+    assert (status, headers) == (403, {"X-QABoard-Hidden": "1"}), user
+    # the others: the same answers as for a path that doesn't exist
+    for view, url in ((api_files.authorize_files, "/api/v1/files/authorize?path={}/log.txt"), (api_files.run_of_folder, "/api/v1/files/run?path={}"),
+                      (api_files.object_location, "/api/v1/files/object?path={}/log.txt")):
+      answers = [call(view, url.format(folder)) for folder in (hidden, absent)]
+      assert answers[0] == answers[1] and answers[0][0] in (200, 404), (user, url, answers)
+    answers = [call(api_files.list_files, "/", f"{folder}/") for folder in (hidden, absent)]
+    assert answers[0] == answers[1] and answers[0][0] == 404, (user, answers)
+  # who can see it
+  login(monkeypatch, api_files, "bob")
+  assert call(api_files.authorize_files, "/", QABOARD_ORIGINAL_PATH=f"/s{hidden}/log.txt")[0] == 204
+  # without the setting: the refusal says why, and ?path= doesn't look at the disk
+  monkeypatch.setattr(api_files, "hides_projects", lambda: False)
+  login(monkeypatch, api_files, "alice")
+  assert call(api_files.authorize_files, "/", QABOARD_ORIGINAL_PATH=f"/s{hidden}/log.txt")[0::2] == (403, {})
+  assert call(api_files.authorize_files, f"/api/v1/files/authorize?path={absent}/log.txt")[0] == 204
 
 
 def test_authorize_files_from_users(api_files, dummy_app):

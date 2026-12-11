@@ -79,6 +79,29 @@ class TestNginxSnippets(unittest.TestCase):
     regex = regex.replace("(?<", "(?P<")
     self.assertEqual(re.match(regex, "/iiif/2/mnt%2Fa%2Fb.png/full/max/0/default.jpg").group("identifier"), "mnt%2Fa%2Fb.png")
     self.assertEqual(re.match(regex, "/iiif/3/mnt%2Fb.png?x=1").group("identifier"), "mnt%2Fb.png")
+    self.assertEqual(re.match(regex, "/iiif/2/mnt%2Fb.png/info.json").group("identifier"), "mnt%2Fb.png")
+    # the image server resolves these: the URL may read another image than its first part's, it is checked alone
+    for url in ("/iiif/2/mnt%2Fpublic.png/../mnt%2Fprivate.png/info.json", "/iiif/2/x/%2e%2E/mnt%2Fprivate.png/info.json",
+                "/iiif/2/mnt%2Fpublic.png;/../mnt%2Fprivate.png/info.json", "/iiif/2/x/..;/mnt%2Fprivate.png/info.json",
+                "/iiif/2//mnt%2Fprivate.png/info.json", "/iiif/../iiif/2/mnt%2Fprivate.png/info.json", "/iiif/2/./mnt%2Fx.png/info.json"):
+      self.assertIsNone(re.match(regex, url), url)
+    self.assertIn("default $request_uri;", files[files.index("$qaboard_iiif_identifier {"):])
+
+  def test_the_files_check_is_asked_about_the_file_nginx_serves(self):
+    """$uri, not the raw $request_uri, that the backend would read another way (tests/test_nginx_files.py runs nginx)"""
+    auth = (SNIPPETS / "qaboard-files-auth.conf").read_text()
+    self.assertLess(auth.index("set $qaboard_files_uri $uri;"), auth.index("auth_request /__qaboard/files-auth;"))
+    server = (SNIPPETS / "qaboard-files-server.conf").read_text()
+    check = server[server.index("location = /__qaboard/files-auth {"):]
+    check = check[:check.index("\n}")]
+    self.assertIn("uwsgi_param QABOARD_ORIGINAL_PATH $qaboard_files_uri;", check)
+    self.assertNotIn("$request_uri", check)
+    api = (SNIPPETS.parent.parent.parent / "backend" / "backend" / "api" / "files.py").read_text()
+    self.assertIn("request.environ.get('QABOARD_ORIGINAL_PATH')", api)
+    # projects.hide_from_outsiders: the backend's header says to answer like for a file that doesn't exist
+    self.assertIn("auth_request_set $qaboard_files_hidden $upstream_http_x_qaboard_hidden;", auth)
+    self.assertIn("HIDDEN_HEADER = 'X-QABoard-Hidden'", api)
+    self.assertIn("error_page 403 = @qaboard_files_refused;", (SNIPPETS / "qaboard-files.conf").read_text())
 
   def test_the_backend_knows_nginx_checked_the_token(self):
     """The backend's yes reaches the endpoints that receive files (uploads.unchecked_by_proxy)"""
@@ -205,6 +228,8 @@ class TestNginxSnippets(unittest.TestCase):
     self.assertIn("recursive_error_pages on;", files)
     ask = server[server.index("location @qaboard_object {"):server.index("location = /__qaboard/object {")]
     self.assertIn("uwsgi_param PATH_INFO /api/v1/files/object;", ask)
+    # the file nginx looked for, and the URL for its query
+    self.assertIn("uwsgi_param QABOARD_ORIGINAL_PATH $uri;", ask)
     self.assertIn("uwsgi_param QABOARD_ORIGINAL_URI $request_uri;", ask)
     self.assertIn("uwsgi_param QABOARD_ORIGINAL_METHOD $request_method;", ask)
     # large downloads: the backend's 302 to the bucket reaches the browser (bucket_files.browser_redirect), and the

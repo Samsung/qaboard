@@ -833,9 +833,16 @@ function ErrorState({ error, path, user, navigate, onSignIn, retry, support_url 
         {support_url && <p><a href={support_url}>Ask for access</a></p>}
       </>}
       action={up}/>
-  if (error.status === 404)
+  if (error.status === 404) {
+    // servers that hide private projects (projects.hide_from_outsiders) answer this for their files too
+    const signedOut = user?.is_authenticated === false
     return <NonIdealState className="fb-error" icon={<SearchIcon size={48}/>} title={`Could not find ${what}`}
-      description={error.message ?? "It may have been deleted, or the link is wrong."} action={up}/>
+      description={<>
+        <p>{error.message ?? "It may have been deleted, or the link is wrong."}</p>
+        {signedOut && <p className={Classes.TEXT_MUTED}>If it is a private project's, sign in to see it.</p>}
+      </>}
+      action={<>{up}{signedOut && <Button icon={<LogInIcon/>} text="Sign in" onClick={onSignIn}/>}</>}/>
+  }
   if (error.status === 403)
     return <NonIdealState className="fb-error" icon={<LockIcon size={48}/>} title={`You don't have access to ${what}`}
       description={error.message ?? "The server doesn't allow you to see this folder."} action={up}/>

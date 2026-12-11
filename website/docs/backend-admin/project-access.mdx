@@ -180,7 +180,7 @@ keep projects private by default and also turn on:
 
 | Setting | What it changes |
 |---|---|
-| `projects.hide_from_outsiders` (`QABOARD_HIDE_FROM_OUTSIDERS=1`) | People who can't see a project get the same answer as for a project that doesn't exist: no "this project is private", no list of its owners. Access requests are accepted the same way for both, and only reach owners when the project exists. Results sent without a token (`ingest.auth: off` or `warn`) to a project the sender can't see are refused like for a new project they may not create. |
+| `projects.hide_from_outsiders` (`QABOARD_HIDE_FROM_OUTSIDERS=1`) | People who can't see a project get the same answer as for a project that doesn't exist: no "this project is private", no list of its owners. Access requests are accepted the same way for both, and only reach owners when the project exists. Results sent without a token (`ingest.auth: off` or `warn`) to a project the sender can't see are refused like for a new project they may not create. Its files under `/s/` answer like files that don't exist (404), also to visitors who aren't signed in: the file browser tells them to sign in if it's a private project's. |
 | `api.hide_integer_ids` (`QABOARD_HIDE_INTEGER_IDS=1`) | API answers, exports, emails, links and messages name runs, batches, milestones, users and the other objects by their public id only: their integer `id`, and the integer ids inside them (`batch_id`, audit events' details...), become the public id. Requests still take both. Run the `public_ids` job first: the setting can't be turned on while objects don't have a public id. `qa` versions from before it are refused, with a message to upgrade. |
 | `users.directory: shared` (`QABOARD_USERS_DIRECTORY=shared`) | The member pickers find only the people and groups who share a project, namespace or group with you. Others are found by their exact user name, email or group name. Admins still find everyone. |
 
@@ -199,6 +199,8 @@ are named by a random public id in links and API answers, rather than by numbers
   table after table, shows in **Admin → Storage**, and can be stopped and started again.
 - **Integer ids** are still in API answers next to public ids, for older `qa` versions and scripts, unless
   `api.hide_integer_ids` is on. Old links with them keep working either way. Commits are named by their sha.
+- **Images of the image server** (`/iiif/`): a private project's are refused (403), missing ones are the image
+  server's 404.
 - Response times differ a little between projects that exist and those that don't.
 </details>
 

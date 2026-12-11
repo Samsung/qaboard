@@ -29,27 +29,52 @@ def normalize(path: str) -> str:
   return os.path.normpath('/' + path.lstrip('/'))
 
 
+def url_path(url: str) -> str:
+  """The path of a URL as clients send it, not decoded: '/s/a%20b?x=1' => '/s/a%20b'. '//s/a' is a path, not a host"""
+  split = urlsplit(url)
+  return split.path if split.scheme else url.split('?', 1)[0].split('#', 1)[0]
+
+
 def path_from_url(url: str) -> Optional[str]:
-  """The path of a file URL: '/s/algo/a%20b?x=1' => '/algo/a b'. None if it's not under /s/"""
-  url_path = unquote(urlsplit(url).path)
-  if url_path != '/s' and not url_path.startswith('/s/'):
+  """
+  The path of a file URL: '/s/algo/a%20b?x=1' => '/algo/a b'. None if it's not under /s/.
+  Read like nginx does: decoded once, then `.`, `..` and `//` resolved, before we look for /s/: nginx serves
+  '/s/%2e%2e/s/a' and '//s/a' from /a.
+  """
+  path = normalize(unquote(url_path(url)))
+  if path != '/s' and not path.startswith('/s/'):
     return None
-  return normalize(url_path[2:])
+  return normalize(path[2:])
+
+
+def path_from_nginx(uri: str) -> Optional[str]:
+  """
+  The file of nginx's $uri, the path it serves: '/s/algo/a b' => '/algo/a b'. None if it's not under /s/.
+  nginx decoded it and resolved its `..`: not decoded again ('%252e' is a folder named '%2e', not '..'), and its `?`
+  and `#` are part of the name.
+  """
+  if uri != '/s' and not uri.startswith('/s/'):
+    return None
+  return normalize(uri[2:])
 
 
 def is_image_server_url(url: str) -> bool:
   """URLs of the image server (Cantaloupe, IIIF), which nginx proxies under /iiif/<version or server>/"""
-  return urlsplit(url).path.startswith('/iiif/')
+  return url_path(url).startswith('/iiif/')
 
 
 def image_server_path(url: str) -> Optional[str]:
   """
   The file an image server's URL reads: '/iiif/2/algo%2Fx.png/full/max/0/default.jpg' => '/algo/x.png'. Its identifier
   is the file's path with its slashes encoded, decoded once, like Cantaloupe does (FilesystemSource, path_prefix /).
-  '' for its URLs without an image (e.g. /iiif/2/), None for identifiers we refuse ("..": the image server and we could
-  read them differently).
+  '' for its URLs without an image (e.g. /iiif/2/), None for URLs we refuse because the image server and we could
+  read them differently: nginx passes it the URL as the client sent it, and its web server resolves `.` and `..` parts
+  (also encoded) and drops `;parameters`, e.g. /iiif/2/a/../<identifier>/... is not a's. And identifiers with `..`.
   """
-  parts = urlsplit(url).path.split('/')
+  raw = url_path(url)
+  parts = raw.split('/')
+  if any(c in raw for c in ';#\\') or any(unquote(part) in ('.', '..') or (not part and 0 < i < len(parts) - 1) for i, part in enumerate(parts)):
+    return None
   if len(parts) < 4 or not parts[3]:
     return ''
   path = unquote(parts[3])

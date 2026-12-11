@@ -123,6 +123,9 @@ jobs:
         run: |
           if [ "$BASE" = "0000000000000000000000000000000000000000" ]; then exit 0; fi
           .github/scripts/check_migrations.py "$BASE"
+      - name: nginx, for the tests that run its configuration (tests/test_nginx_files.py)
+        # the runners' image has it; else Ubuntu's
+        run: command -v nginx || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends nginx)
       - name: Unit Tests
         run: |
           # git is needed in the tests and setup to fail if not setup

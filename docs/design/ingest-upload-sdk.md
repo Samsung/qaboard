@@ -147,8 +147,6 @@ what became of each part). In order, for a cloud-hosted server that takes upload
    (its fallback for branches named `*/artifacts` is a hidden coupling). The CLI's "can I read this run's folder
    here?" checks (`runners/job.py`, `bit_accuracy.py`, `qa.py`) were left apart: each is `not uploads_files` with a
    different local condition. `api.notify_qa_database` and the other direct `requests` callers could use `http_client`.
-   The files pre-check (`snippets/qaboard-files-server.conf`) passes `$request_uri`: switching to `$uri` needs
-   `path_from_url` to stop decoding a second time first (`%252e` would become `..`).
 15. Trying Windows clients.
 
 ## 4. If the server ever talks to object storage itself
