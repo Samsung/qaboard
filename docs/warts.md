@@ -27,15 +27,14 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   project; the image server's URLs (`/iiif/`) of a private project's images are refused (403, nginx's
   `/__qaboard/iiif-auth`) while missing images get the image server's 404 (files under `/s/` answer like missing
   ones since December 2026: `X-QABoard-Hidden`, `@qaboard_files_refused`). [S]
-- **Viewers write caches and records**: `POST /output/<id>/manifest` (lists the run's files again, saved as its
-  manifest, also with a token that only reads) and `POST /inputs/check-files` (marks inputs whose file is missing,
-  like thumbnails do) need `project.read` only. They save what is on the disk, not users' data, but a viewer can make
-  the server list folders and hide inputs of the project and the namespaces that share them. [S]
-- **Any signed-in user starts SSH session tasks**: `POST /api/v1/task/celery/<id>` (`api/tasks.py`, for WebCDE) needs a
-  login, not a project role, and `actions.ssh_sessions` is on by default. Admins who don't use WebCDE turn the action
-  off (Admin → Settings → Server actions); next, require a role or an admin. [S, behaviour]
-- **Existence of exports and storage jobs by id**: `POST /storage/exports/delete` answers differently for exports that
-  exist (not yours) and those that don't, and ids are sequential. [S]
+- **Thumbnails record what they find for anyone who reads the project**: `GET /inputs/<id>/thumbnail`
+  (`remember_file_state` in `api/inputs.py`) marks an input missing, or its folder unreachable, which hides it here
+  and in the projects that share it. It is what is on the disk, one input per request, but a viewer of a public
+  project can make the server look at its inputs' folders. ("Check files", the same for every input at once, needs
+  the developer role since December 2026.) [S]
+- **SSH session tasks on servers set up before December 2026**: `POST /api/v1/task/celery/<id>` (`api/tasks.py`, for
+  WebCDE) starts a task that holds a Celery worker for any signed-in user: the task has no project to check a role
+  against. New servers save `actions.ssh_sessions` off; older ones keep it on until admins turn it off. [S]
 - **Anonymous results**: where `ingest.auth` is `off` or `warn` (the default is `token` since November 2026), anyone can send results to any project, and through
   the `qaboard_config` they send, add hosts to the integrations' allow-list or Jenkins jobs that anonymous `qa` may start.
   They can also replace existing runs, sent with a token or not: runs are found by what anyone can read about them
@@ -63,8 +62,10 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   account can read there. Admin → Settings warns. Newer servers require the roots (`storage.data_roots_required`, saved
   at setup). Files in a data folder follow `QABOARD_LOGIN_RESTRICTED_YAML` paths and Unix permissions, not a project's
   visibility. [S, behaviour]
-- The GitLab "play job" endpoint doesn't check that the job is listed in qaboard.yaml (GitHub workflows do): left out so
-  that integrations defined only on branches keep working. [S, behaviour]
+- The GitLab "play job" endpoint plays the jobs listed in the qaboard.yaml of the project, of the commit, or of its
+  batches (`gitlab_job_declared`, like the web app shows them): batches' configurations come with results, so where
+  `ingest.auth` lets anonymous results in, anyone can add a job name that a developer then plays by clicking it. The
+  webhook proxy trusts the same configurations. [S, behaviour]
 - `deployments/sirc/metabase.yml` has default passwords (`metabase`, its database and backups) and publishes Metabase's
   database on 5434 of docker-prod-srv-1. Read the password from `.env` (`MB_DB_PASS`, `POSTGRES_PASSWORD`) after an
   `ALTER USER metabase PASSWORD ...`, and drop the port (or bind it to 127.0.0.1) once nobody connects from elsewhere. [S, behaviour]

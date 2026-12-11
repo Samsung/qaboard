@@ -521,8 +521,8 @@ UNAUTHENTICATED_ENDPOINTS = {
   # and their files sent in parts: more URLs, completing, dropping them. The same token and checks, and the upload
   # must be one the plan made for that run, file and size (buckets.parts_token)
   ("outputs.py", "plan_upload_parts"), ("outputs.py", "complete_upload_parts"), ("outputs.py", "abort_upload_parts"),
-  # run.log_artifact() lists a run's files again (derived data): any signed-in user who can read the project, checked
-  # in the endpoint, with a token of any scope; batch tokens only for their batch's runs (output_batch_token_limits)
+  # run.log_artifact() lists a run's files again and saves them: who sends results to the project (runs.ingest),
+  # checked in the endpoint; batch tokens only for their batch's runs (output_batch_token_limits)
   ("outputs.py", "refresh_output_manifest"),
   # `qa save-artifacts` without a shared storage sends a commit's artifacts (api/commit_artifacts.py): the same token,
   # always, into a folder the server chooses for a commit it already knows

@@ -20,7 +20,7 @@ meant for others (public, or about the caller only) fails here until it's listed
 The owner's own GETs are called first, to check that the generic requests reach the endpoints, and at the end nothing
 the project holds has changed. tests/test_security.py checks from the code that routes that change things need a login.
 Not covered, for lack of objects to name: routes of runs started by agents, commit artifacts, storage jobs and exports,
-videos, project buckets (their ids), and SSH tasks.
+videos, and project buckets (their ids).
 """
 import json
 import re
@@ -98,6 +98,7 @@ SELF = {
   'my_storage_quotas': "the caller's", 'storage_untracked': "admins' (answers the caller's own: none)",
   'activity_overview': "the runs the caller can see", 'activity_items': "the runs the caller can see", 'activity_runs': "the runs the caller can see",
   'activity_fail': "marks the caller's own runs as failed, and refuses projects they can't change",
+  'task_celery': "an SSH session on a Celery worker (WebCDE), for any signed-in user: no project. Off here, as on new servers",
   'audit_actions': "the labels of audit events: no data", 'storage_delete_exports': "the caller's own", 'storage_delete': "deletes the caller's own runs",
   'storage_delete_untracked': "deletes files only their owners may, from the latest scan",
   'authorize_upload': "nginx's check before a file's body: a token that can send results. The file's endpoint checks the project",
@@ -105,8 +106,6 @@ SELF = {
 # POSTs that don't change what the project holds, and what viewers and read-only tokens may call
 READS = {
   'check_tuning': "dry run: says what starting a batch would do",
-  'check_files': "records which input files exist, like thumbnails do (not audited: a cache of the disk)",
-  'refresh_output_manifest': "lists the run's files again: the web app asks it for whoever reads the run",
   'storage_preview': "dry run of a delete",
   'favorite_collection': "the caller's favorites", 'favorite_milestone': "the caller's favorites",
   'request_project_access': "outsiders ask the owners for a role",
@@ -125,9 +124,7 @@ OWNED = {
 }
 ADMIN_ENDPOINTS = {'admin_buckets'}
 # Routes that can't be called with a generic request: the reason, and where they're checked
-SKIPPED = {
-  'task_celery': "starts an SSH session in a Celery worker: refused unless admins enable server_actions' ssh_sessions (tests/test_server_actions.py)",
-}
+SKIPPED: dict = {}
 
 # self routes that anonymous visitors may call: they answer what a visitor can see
 SELF_FOR_ANONYMOUS = {'get_projects', 'directory', 'check_new_project', 'audit_actions'}
@@ -227,6 +224,8 @@ def world(team, setting, make_client):
   db_session.remove()
   # the way `qa` sends results: with a token (ingest.auth's default), not anonymously
   setting('QABOARD_INGEST_AUTH', 'token')
+  # as on new servers: the signed-in users of the walk don't start SSH sessions on Celery workers (task_celery)
+  setting('QABOARD_ACTIONS_SSH_SESSIONS', 'false')
   return {"values": values, "folder": str(STORAGE / PROJECT / 'output'), "team": team, "tokens": {
     # alice owns the project: tokens that can't use it
     "other_projects": new_token(alice, projects=['other/*'])["token"],

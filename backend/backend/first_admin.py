@@ -145,6 +145,8 @@ NEW_SERVER_SETTINGS = {
   'storage.data_roots_required': True,
   # projects' webhooks only reach the internet, and the hosts admins configured (backend/outbound.py)
   'actions.webhooks_private_networks': False,
+  # any signed-in user would start tasks on the Celery workers that wait for an SSH connection (WebCDE, api/tasks.py)
+  'actions.ssh_sessions': False,
 }
 
 

@@ -151,7 +151,9 @@ integrations:
 
 Clicking plays the job of that name in the commit's latest pipeline (users need to be logged in, and to be
 developers of the project). The server uses its own token, so it only shows and plays the jobs of the project's
-repository, for users who can access the project. The QA-Board server needs a GitLab token with the `api` scope to
+repository, for users who can access the project, and only plays the jobs a *qaboard.yaml* lists: the project's (from
+its reference branch), or the one of the commit the job is played for, so an integration added on a branch works on
+its commits. The QA-Board server needs a GitLab token with the `api` scope to
 play jobs (`read_api` is enough to show their status). See [Git hosts](/docs/backend-admin/git-hosts#tokens).
 
 ### Jenkins builds {/* #trigger-jenkins-builds */}

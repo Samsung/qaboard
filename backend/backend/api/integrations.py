@@ -498,7 +498,8 @@ def proxy_webook():
 # ==========================================
 # qaboard.yaml: integrations: [{text: "My job", gitlabCI: {job_name: "my-job"}}]
 # The web app sends {project, gitlab_host, project_id, commit_id, job_name, job_id?}
-# We use the server's token: users can only see and play the jobs of the projects they can access, on their repository.
+# We use the server's token: users can only see and play the jobs of the projects they can access, on their repository,
+# and only play those a qaboard.yaml lists (the project's, the commit's or its batches': gitlab_job_declared).
 
 def gitlab_project(data, permission):
   """(the GitLab host, the URL-quoted path of the repository) of the QA-Board project `data['project']`"""
@@ -548,6 +549,21 @@ def gitlab_pipeline_jobs(host, project_id, commit_id):
       return jobs
     page += 1
 
+def gitlab_job_declared(project_id, commit_id, job_name) -> bool:
+  """
+  Whether a qaboard.yaml lists the job: the project's, or the one of the commit it is played for (and its batches'),
+  like the web app shows them. Integrations defined on a branch only work on its commits.
+  """
+  if not isinstance(job_name, str) or not job_name:
+    return False
+  for _, config in configs_of(project_id, commit_id if isinstance(commit_id, str) else None):
+    for integration in iter_integrations(config.get('integrations') if isinstance(config, dict) else None):
+      gitlab = integration.get('gitlabCI')
+      if isinstance(gitlab, dict) and matches_template(gitlab.get('job_name'), job_name):
+        return True
+  return False
+
+
 def gitlab_job_named(host, project_id, commit_id, job_name):
   jobs = gitlab_pipeline_jobs(host, project_id, commit_id)
   matching_jobs = [j for j in jobs if j['name'] == job_name]
@@ -590,6 +606,8 @@ def gitlab_play_manual_job():
   data = request.get_json(silent=True)
   try:
     host, project_id = gitlab_project(data, 'runs.act')
+    if not gitlab_job_declared(data['project'], data.get('commit_id'), data.get('job_name')):
+      raise IntegrationError(f"The qaboard.yaml of {data['project']} has no gitlabCI integration with job_name {data.get('job_name')!r}", 403)
     job = gitlab_job_named(host, project_id, data['commit_id'], data['job_name'])
     # It starts code in CI: recorded whether GitLab accepts or not
     meta = {"repo": str(data.get('project_id'))[:200], "commit": str(data['commit_id'])[:100], "job_id": job['id'], "host": host.url}

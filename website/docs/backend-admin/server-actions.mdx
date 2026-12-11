@@ -16,7 +16,7 @@ actions**, and `QABOARD_TUNING_RUNNER` for batches, shown under **Server** on th
 | Restore artifacts from the source code | `actions.restore_artifacts` | On | When a commit's artifacts are missing, the server checks the commit out and runs `qa save-artifacts` | Users send them again with `qa save-artifacts`, or the project sets `recreate_artifacts` in its *qaboard.yaml* |
 | Start CI jobs | `actions.ci_jobs` | On | The server starts GitLab jobs, GitHub workflows and Jenkins builds with its credentials: for the projects' [integrations](/docs/triggering-third-party-tools), `recreate_artifacts`, and `qa`'s Jenkins runner | It still shows their statuses. Users start jobs from the CI's pages |
 | Send projects' webhooks | `actions.webhooks` | On | The server sends the HTTP requests of the projects' webhook integrations, checks their links, and calls `recreate_artifacts`' webhook. Only to the hosts of the project's integrations, your git hosts and `web.proxy_hosts`, and not to link-local addresses or, if you choose, private networks ([below](#private-networks)) | Webhook buttons answer that the server doesn't send them |
-| Start SSH sessions on Celery workers | `actions.ssh_sessions` | On | Signed-in users start tasks on the Celery workers that wait for an SSH connection | The request is refused |
+| Start SSH sessions on Celery workers | `actions.ssh_sessions` | On (new servers: off) | Signed-in users start tasks on the Celery workers that wait for an SSH connection | The request is refused |
 
 Each `actions.*` setting also has an environment variable (`QABOARD_ACTIONS_RESTORE_ARTIFACTS=false`,
 `QABOARD_ACTIONS_CI_JOBS`, `QABOARD_ACTIONS_WEBHOOKS`, `QABOARD_ACTIONS_SSH_SESSIONS`). The environment wins: set

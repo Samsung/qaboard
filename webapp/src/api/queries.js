@@ -373,7 +373,8 @@ export const manifestQuery = output => {
       });
       if (saved !== undefined && typeof saved !== 'string') return saved;
       // Missing (runs that crashed before saving it) or corrupt (e.g. a running output updated it while it ended):
-      // the server lists the run's files again and saves them. For people who aren't signed in, it lists them only.
+      // the server lists the run's files again and saves them, for who sends results to the project. For the others
+      // (viewers, people not signed in), it lists them only.
       const api_url = `/api/v1/output/${run_ref(output)}/manifest/`;
       const { data } = await http.post(api_url, undefined, { signal, background: true }).catch(error => {
         if (![401, 403].includes(errorStatus(error))) throw error;

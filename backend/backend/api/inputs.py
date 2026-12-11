@@ -406,7 +406,9 @@ def check_files():
       raise CollectionError("`after` is the id of the last input checked, a positive integer")
   except CollectionError as e:
     return error_response(e)
-  if forbidden := require_project_access(None, project_id, 'project.read'):
+  # it hides inputs, here and in the projects that share them, and reads the disk for up to CHECK_SECONDS: the
+  # project's developers, who curate its inputs. Thumbnails still record what they find, one input at a time
+  if forbidden := require_project_access(None, project_id, 'collections.write'):
     return forbidden
   import time
   deadline = time.monotonic() + CHECK_SECONDS

@@ -880,6 +880,20 @@ def test_only_signed_in_users_refresh_manifests(manifest_api, dummy_app):
   manifest_api.test_output.update_manifest.assert_called_once_with(compute_hashes=False)
 
 
+def test_viewers_and_read_only_tokens_dont_rewrite_manifests(manifest_api, dummy_app, monkeypatch):
+  """A manifest saved by its run (with hashes) stays: only who sends results to the project lists the files again"""
+  from flask import jsonify
+  asked = []
+  def require_project_access(user_info, project_id, permission='runs.act'):
+    asked.append((project_id, permission))
+    return jsonify({"error": "Forbidden", "reason": "forbidden_project"}), 403
+  monkeypatch.setattr(manifest_api, "require_project_access", require_project_access)
+  viewer = SimpleNamespace(user="carol", token=None)
+  assert get_manifest(manifest_api, dummy_app, actor=viewer, method="POST")[1] == 403
+  assert asked == [("group/repo", "runs.ingest")]
+  manifest_api.test_output.update_manifest.assert_not_called()
+
+
 def test_batch_tokens_refresh_their_batchs_manifests_only(manifest_api, dummy_app):
   """run.log_artifact() in a batch the server started"""
   output = manifest_api.test_output

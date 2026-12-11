@@ -853,9 +853,12 @@ def refresh_output_manifest(output_id):
   output, error = manifest_output(output_id)
   if error:
     return error
-  # it changes the run's files: signed-in users only
+  # it changes the run's files: signed-in users who send results to the project (run.log_artifact()). Viewers, and
+  # the web app for them, list the files with GET, which saves nothing
   if g.get('actor') is None or g.actor.user is None:
     return unauthenticated()
+  if forbidden := require_project_access(None, output.batch.ci_commit.project_id, 'runs.ingest'):
+    return forbidden
   # run.log_artifact() in batches the server started: their own runs only
   if refused := output_batch_token_limits(output, what="list the files of this run again"):
     return refused

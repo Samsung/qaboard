@@ -283,14 +283,13 @@ def storage_delete_exports():
     raise ParamsError("Select the exports to delete: `ids`")
   # public ids or integer ids
   ids = [found for found in (id_of(Export, i) for i in ids) if found is not None]
-  exports = Export.query.filter(Export.id.in_(ids), Export.deleted_at.is_(None)).all()
+  # exports of others that the user may not delete are ignored like ids that do not exist: ids are sequential
+  exports = [e for e in Export.query.filter(Export.id.in_(ids), Export.deleted_at.is_(None)) if is_theirs(e) or can_delete_export(e)]
   refused = [e for e in exports if not can_delete_export(e)]
-  if refused and is_theirs(refused[0]):
-    return jsonify({"error": f"{refused[0].path} has other people's files, and deleting an export deletes its folder: ask them, or an admin."}), 403
   if refused:
-    return jsonify({"error": f"You can only delete your exports: {refused[0].path} isn't yours."}), 403
+    return jsonify({"error": f"{refused[0].path} has other people's files, and deleting an export deletes its folder: ask them, or an admin."}), 403
   if not exports:
-    return jsonify({"error": "These exports were already deleted."}), 400
+    return jsonify({"error": "These exports don't exist, or were already deleted."}), 400
   from ..export_destinations import destination_class
   size = sum(e.bytes or 0 for e in exports)
   job = queue.create('delete_exports', {
@@ -386,7 +385,11 @@ def storage_delete_untracked():
   paths = (request.get_json(silent=True) or {}).get('paths')
   if scan is None or not isinstance(paths, list) or not paths:
     raise ParamsError("Select what to delete: `paths`")
-  entries = StorageScanEntry.query.filter(StorageScanEntry.scan_id == scan.id, StorageScanEntry.path.in_(paths)).all()
+  query = StorageScanEntry.query.filter(StorageScanEntry.scan_id == scan.id, StorageScanEntry.path.in_(paths))
+  if not is_admin():
+    # only what storage_untracked lists to them: paths of others answer like paths the scan did not find
+    query = query.filter(StorageScanEntry.owner.in_(accounts.aliases(me())))
+  entries = query.all()
   if len(entries) != len(set(paths)):
     raise ParamsError("Some paths aren't in the latest scan")
   for entry in entries:

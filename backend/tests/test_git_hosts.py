@@ -405,7 +405,9 @@ def integrations(monkeypatch, tmp_path):
     "org/repo": GITHUB_PROJECT,
     "org/repo/sub": GITHUB_PROJECT, # subprojects share the repository's git data
     "secret": GITHUB_PROJECT,
-    "group/gitlab-repo": {"git": {"path_with_namespace": "group/gitlab-repo", "web_url": "https://gitlab.example.com/group/gitlab-repo"}, "qatools_config": GITHUB_PROJECT["qatools_config"]},
+    "group/gitlab-repo": {"git": {"path_with_namespace": "group/gitlab-repo", "web_url": "https://gitlab.example.com/group/gitlab-repo"}, "qatools_config": {
+      "integrations": [*GITHUB_PROJECT["qatools_config"]["integrations"], {"text": "Deploy", "gitlabCI": {"job_name": "deploy"}}],
+    }},
   })
   module.can = lambda permission, project: project != "secret"
   module.setting = MagicMock(side_effect=lambda key: {"ingest.auth": "off", "auth.allowed_origins": [], "jenkins.anonymous_jobs": [], "jenkins.build_token": None}[key])
@@ -562,6 +564,43 @@ def test_gitlab_jobs(integrations, dummy_app, monkeypatch):
       assert status in (400, 403, 404), (handler, bad)
   api.assert_not_called()
   github.api.assert_not_called()
+
+
+def test_gitlab_jobs_played_are_listed_in_qaboard_yaml(integrations, dummy_app, monkeypatch):
+  """The server's token only plays the jobs a qaboard.yaml lists: the project's, or the commit's (branches' own integrations)"""
+  from types import SimpleNamespace
+  gitlab = integrations.git_hosts.default
+  gitlab.token = "gl"
+  jobs = [{"id": 3, "name": "deploy", "status": "manual"}, {"id": 4, "name": "release-prod", "status": "manual"}, {"id": 5, "name": "bench-night"}]
+  api = MagicMock(side_effect=lambda *args, **kwargs: next(responses))
+  monkeypatch.setattr(gitlab, "api", api)
+  commits = {}
+
+  class FakeCommits:
+    project_id = hexsha = None
+
+    class query:
+      @staticmethod
+      def filter(*conditions):
+        return SimpleNamespace(one_or_none=lambda: commits.get("abc"))
+  monkeypatch.setattr(integrations, "CiCommit", FakeCommits)
+  params = {"project": "group/gitlab-repo", "project_id": "group/gitlab-repo", "commit_id": "abc"}
+
+  def play(job_name):
+    with dummy_app.test_request_context("/api/v1/gitlab/job/play", method="POST", json={**params, "job_name": job_name}):
+      return integrations.gitlab_play_manual_job()
+
+  for job_name in ("release-prod", "bench-night", None, ["deploy"]):
+    assert play(job_name)[1] == 403, job_name
+  api.assert_not_called()
+  # a commit's own qaboard.yaml, e.g. on a branch: a template the web app filled
+  commits["abc"] = SimpleNamespace(data={"qatools_config": {"integrations": [{"text": "Bench", "sub": [{"text": "x", "gitlabCI": {"job_name": "bench-${branch}"}}]}]}}, batches=[])
+  responses = iter([response(json_data={"last_pipeline": {"id": 7}}), response(json_data=jobs), response(json_data={"id": 5, "status": "pending"})])
+  assert play("bench-night")[1] == 200
+  assert api.call_args_list[-1].args == ("POST", "/projects/group%2Fgitlab-repo/jobs/5/play")
+  api.reset_mock()
+  assert play("release-prod")[1] == 403
+  api.assert_not_called()
 
 
 def test_jenkins_build_urls_use_the_configured_host(integrations, dummy_app, monkeypatch):

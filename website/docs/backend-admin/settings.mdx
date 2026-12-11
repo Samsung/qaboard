@@ -119,6 +119,8 @@ older servers keep off so that upgrades change nothing:
 - `web.proxy_verify_tls: true`: the image proxy and the webhooks check certificates. Change it in **Admin → Settings**.
 - `storage.data_roots_required: true`: [data folders](/docs/backend-admin/storage#data-folders) must be inside
   `QABOARD_DATA_ROOTS`. Only the environment changes it (`QABOARD_DATA_ROOTS_REQUIRED=false`), not an admin's session.
+- `actions.ssh_sessions: false`: signed-in users don't start SSH sessions on the Celery workers. Sites that use WebCDE
+  turn it on in **Admin → Settings → Server actions**.
 
 Older servers can turn them on: `web.proxy_verify_tls` in **Admin → Settings**, `QABOARD_DATA_ROOTS_REQUIRED=true` in
 the backend's environment.
@@ -219,7 +221,7 @@ write to. Runs that send their files to the server can't get around it.
 | `actions.ci_jobs` | `QABOARD_ACTIONS_CI_JOBS` | `true` | The server starts CI jobs for users with its own credentials: GitLab jobs, GitHub workflows and Jenkins builds, from the projects' integrations, recreate_artifacts and qa's Jenkins runner. Off: it still shows their statuses. |
 | `actions.webhooks` | `QABOARD_ACTIONS_WEBHOOKS` | `true` | The server sends the HTTP requests of the projects' qaboard.yaml: webhook integrations, their link checks, and recreate_artifacts with a webhook. They only go to the hosts of the project's integrations, git hosts and web.proxy_hosts. |
 | `actions.webhooks_private_networks` | `QABOARD_WEBHOOKS_PRIVATE_NETWORKS` | `true` (new servers: `false`) | Projects' webhooks reach private networks: hosts on the server's own network, private addresses and loopback. Off: only addresses on the internet, except the hosts admins configured (web.proxy_hosts, git hosts, Jenkins servers, QA-Board's URL). Link-local addresses, e.g. cloud metadata services, are never reached. |
-| `actions.ssh_sessions` | `QABOARD_ACTIONS_SSH_SESSIONS` | `true` | Signed-in users start tasks on the Celery workers that wait for an SSH connection (WebCDE sessions). |
+| `actions.ssh_sessions` | `QABOARD_ACTIONS_SSH_SESSIONS` | `true` (new servers: `false`) | Signed-in users start tasks on the Celery workers that wait for an SSH connection (WebCDE sessions). |
 
 See [server actions](/docs/backend-admin/server-actions).
 
