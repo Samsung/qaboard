@@ -719,6 +719,12 @@ Design and the list of what is left: `docs/design/bring-your-own-bucket.md` §5.
   A background export would lift it (`bring-your-own-bucket.md` §5 item 6). Runs with over 100,000 objects under the
   pattern's prefix: the rest isn't considered (a note says so). moto doesn't check signatures: the tests don't show
   that the URL given to the user's process reads only its file.
+- **Zip exports are sent in the web request too** (`send_zip` in `api/export_zip.py`): files left after 210 s
+  (`ZIP_DEADLINE`, checked before each file and each 256 KB) are `TooSlow` in `0.export-errors.txt`; an entry that
+  fails midway (a bucket that stops answering, the deadline) is dropped from the zip's directory, its bytes stay in
+  the file. Each zip holds a uWSGI thread for up to ~4-5 minutes (a slow client too): the chart's default, 1 process
+  × 4 threads, serves everyone else with what's left; a few people downloading big zips at once slow the whole
+  server. Zips aren't Export records: Storage usage and the folder ids don't list them.
 - **The storage scan reads `Output.output_dir`**: it doesn't see bucket files. Storage usage counts `data.storage`
   (the client's measure of all files) and doesn't split what the server holds from what the bucket holds.
 - **The server's readers download whole files** from the bucket into a cache (`bucket_files.local_copy`) for pixel

@@ -7,6 +7,8 @@ the run's folder, that Windows shares can't open ("wide links" are off by defaul
 Runs that keep their files in their project's bucket (backend/buckets.py): those files are downloaded, like
 /api/v1/exports does (export_files.list_bucket, fetch), even for links, up to the same
 limit per export (QABOARD_EXPORT_DOWNLOAD_MAX_MB): files past it are errors.
+Servers whose storage people don't open from their computers (storage.shared_paths) refuse it like /api/v1/exports
+(export_files.no_shared_paths_refusal): /api/v1/exports/zip sends zips.
 """
 import logging
 import os
@@ -28,11 +30,11 @@ from qaboard.filters import match_query, searched_text
 from backend import app, db_session
 
 from backend.fs_utils import as_user, mkdir_shared
-from backend.storage import check_storage_path, UnsafePathError
+from backend.storage import check_storage_path, UnsafePathError, shared_paths
 from ..models import CiCommit, Batch, slugify_hash
 from ..config import qaboard_url
 from .auth import login_required, require_project_access
-from .export_files import list_bucket, fetch, download_max
+from .export_files import list_bucket, fetch, download_max, no_shared_paths_refusal
 from ..buckets import human_size
 from ..actor import is_same_origin, error as error_response
 
@@ -144,6 +146,9 @@ def export_to_folder():
   # Cookies come with GETs from other websites' links: actor.py only checks the origin of other methods
   if request.method == 'GET' and g.actor.token is None and not is_same_origin():
     return error_response(403, 'cross_site_write', "Exports are sent with POST from QA-Board's pages: QA-Board refused this one, it could come from another website.")
+  # a folder of the server is no use to people who don't open its storage: they download zips (api/export_zip.py)
+  if not shared_paths():
+    return no_shared_paths_refusal()
   project_id = request.args['project']
   ref_project_id = request.args.get('ref_project', project_id)
   # it creates links or copies in a folder: an action on the project's runs

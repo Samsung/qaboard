@@ -162,10 +162,10 @@ def test_exports_download_at_most_what_admins_allow(team, run, folder, monkeypat
   run_id, _, _ = run
   monkeypatch.setenv('QABOARD_EXPORT_DOWNLOAD_MAX_MB', str(4 / 1024))
   preview = export(team['alice'], run_id, folder, preview=True).get_json()
-  assert preview["download_max"] == 4096 and preview["download_bytes"] > 4096
-  assert "QA-Board downloads at most 4 KB per export (QABOARD_EXPORT_DOWNLOAD_MAX_MB" in preview["download_error"]
+  assert preview["limit"]["max"] == 4096 and preview["download_bytes"] == preview["limit"]["bytes"] > 4096
+  assert "QA-Board downloads at most 4 KB per export" in preview["limit"]["error"]
   response = export(team['alice'], run_id, folder)
-  assert response.status_code == 413 and response.get_json()["error"] == preview["download_error"] and not folder.exists()
+  assert response.status_code == 413 and response.get_json()["error"] == preview["limit"]["error"] and not folder.exists()
   # fewer files: fine
   response = export(team['alice'], run_id, folder, files='plots/*')
   assert response.status_code == 200 and response.get_json()["nb_downloaded"] == 1

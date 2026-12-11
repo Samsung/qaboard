@@ -41,8 +41,9 @@ const plan = (overrides = {}) => ({
 
 // where two images differ: 8 regions, the largest first
 const differences = Array.from({ length: 8 }, (_, i) => ({ x: 10 * i, y: 0, w: 8, h: 8, value: 1 - i / 10, diff: 1 - i / 10 }));
-const server = ({ preview = plan(), exported } = {}) => vi.spyOn(globalThis, 'fetch').mockImplementation((url, init) => {
+const server = ({ preview = plan(), exported, zip_preview } = {}) => vi.spyOn(globalThis, 'fetch').mockImplementation((url, init) => {
   if (url.startsWith('/api/v1/output/image/diff')) return json(differences);
+  if (url.startsWith('/api/v1/exports/zip/preview')) return json(zip_preview ?? {});
   if (url.startsWith('/api/v1/exports/preview')) return json(typeof preview === 'function' ? preview(JSON.parse(init.body)) : preview);
   if (url.startsWith('/api/v1/exports')) return json(exported ?? { ...plan(), nb_files_exported: 4, export_id: 7, mapping: '0.export.csv', skipped: [], nb_skipped: 0 });
   return json({});
@@ -237,7 +238,7 @@ describe('ExportPlugin', () => {
   });
 
   it('refuses exports that would download more than the server allows', async () => {
-    server({ preview: plan({ nb_downloads: 2, download_bytes: 5 * 1024 ** 3, download_error: 'This export would download 5 GB (2 files) from the project\'s bucket' }) });
+    server({ preview: plan({ nb_downloads: 2, download_bytes: 5 * 1024 ** 3, limit: { bytes: 5 * 1024 ** 3, max: 2 * 1024 ** 3, error: 'This export would download 5 GB (2 files) from the project\'s bucket' } }) });
     open();
     expect(await screen.findByText(/This export would download 5 GB/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Export 4 files' })).toBeDisabled();
@@ -442,5 +443,90 @@ describe('ExportPlugin', () => {
     // the button says how many files once the preview is back, after its debounce: like above, slow CI runners need time
     fireEvent.click(await screen.findByRole('button', { name: 'Export 4 files' }));
     await waitFor(() => expect(usePrefsStore.getState().exportLast.p).toMatchObject({ layout: 'by-side', template: '{side}/{input}__{settings}__{file}__{region}', files: 'debug/*/out.png', settings_keys: null, file_in_names: 'auto' }));
+  });
+
+  // a zip: the browser downloads it itself, from a form submitted into a hidden frame
+  const zip_plan = (overrides = {}) => {
+    const { folder: _folder, folder_exists: _exists, ours: _ours, existing_policy: _policy, nb_existing: _nb, existing: _existing, ...rest } = plan();
+    return { ...rest, destination: 'zip', type: 'copy', limit: { bytes: 12 * 1024 ** 2, max: 2 * 1024 ** 3, error: null }, filename: 'p-abc-night.zip', ...overrides };
+  };
+  const zip_previews = fetch => fetch.mock.calls.filter(([url]) => url.startsWith('/api/v1/exports/zip/preview')).map(([, init]) => JSON.parse(init.body));
+  const forms = () => {
+    const submitted = [];
+    vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(function () {
+      submitted.push({ action: this.action, method: this.method, target: this.target, request: JSON.parse(this.elements.request.value) });
+    });
+    return submitted;
+  };
+
+  it('downloads a zip, next to the folders, where people open the server\'s folders', async () => {
+    const fetch = server({ zip_preview: zip_plan() });
+    const submitted = forms();
+    open();
+    // folders by default, as before
+    const where = await screen.findByRole('radiogroup', { name: 'Where' });
+    expect(within(where).getAllByRole('radio').map(r => r.textContent)).toEqual(['A new folder', 'A folder I choose', 'A zip to download']);
+    expect(within(where).getByRole('radio', { name: 'A new folder' })).toBeChecked();
+    expect(previews(fetch)[0]).toMatchObject({ type: 'link' });
+    fireEvent.click(within(where).getByRole('radio', { name: 'A zip to download' }));
+    // what it weighs, the cap, its name; no links in a zip
+    const preview = await screen.findByRole('region', { name: 'Preview' });
+    await waitFor(() => expect(preview).toHaveTextContent('4 files from 4 runs in a zip of about 12 MB, p-abc-night.zip. QA-Board sends up to 2 GB per download.'));
+    expect(zip_previews(fetch).at(-1)).not.toHaveProperty('type');
+    expect(screen.getByText(/Your browser downloads it as/)).toHaveTextContent('Your browser downloads it as p-abc-night.zip');
+    await moreOptions();
+    expect(screen.queryByRole('radio', { name: 'Links' })).not.toBeInTheDocument();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Download 4 files as a zip' }));
+    const result = await screen.findByRole('region', { name: 'Last export' });
+    expect(result).toHaveTextContent('Download started: 4 files from 4 runs');
+    expect(result).toHaveTextContent('Your browser saves p-abc-night.zip in its downloads.');
+    expect(result).toHaveTextContent('If files fail, 0.export-errors.txt lists them.');
+    // the request, in a form, into a hidden frame
+    expect(submitted).toHaveLength(1);
+    const [{ action, method, target, request }] = submitted;
+    expect([new URL(action).pathname + new URL(action).search, method]).toEqual(['/api/v1/exports/zip?project=p', 'post']);
+    expect(document.querySelector(`iframe[name="${target}"]`)).not.toBeNull();
+    expect(request).toMatchObject({ folder: { name: '', id: zip_previews(fetch).at(-1).folder.id } });
+    // again: the same request, the same zip
+    fireEvent.click(within(result).getByRole('button', { name: 'Download it again' }));
+    expect(submitted).toHaveLength(2);
+    expect(submitted[1].request).toEqual(request);
+    // the next export starts with a zip
+    await waitFor(() => expect(usePrefsStore.getState().exportLast.p).toMatchObject({ folder_mode: 'zip' }));
+    // the same settings keep the zip's name; others get a new one
+    expect(new Set(zip_previews(fetch).map(b => b.folder.id))).toEqual(new Set([request.folder.id]));
+    fireEvent.change(screen.getByRole('textbox', { name: /Name of the export/ }), { target: { value: 'night' } });
+    await waitFor(() => expect(zip_previews(fetch).at(-1).folder).toMatchObject({ name: 'night' }));
+    expect(zip_previews(fetch).at(-1).folder.id).not.toBe(request.folder.id);
+  });
+
+  it('says what the server refused in the frame', async () => {
+    server({ zip_preview: zip_plan() });
+    const submitted = forms();
+    open(undefined, { siteConfig: { storage: { shared_folders: false, shared_paths: false } } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Download 4 files as a zip' }));
+    const frame = document.querySelector(`iframe[name="${submitted[0].target}"]`);
+    frame.contentDocument.body.textContent = JSON.stringify({ error: "Unknown runs: 7" });
+    act(() => { frame.dispatchEvent(new Event('load')); });
+    const result = await screen.findByRole('region', { name: 'Last export' });
+    await waitFor(() => expect(result).toHaveTextContent('The export failedUnknown runs: 7'));
+  });
+
+  it("only downloads zips where people don't open the server's folders", async () => {
+    const fetch = server({ zip_preview: zip_plan({ limit: { bytes: 3 * 1024 ** 3, max: 2 * 1024 ** 3, error: 'This zip would be 3 GB: QA-Board sends at most 2 GB per download.' } }) });
+    // what /api/v1/config says
+    open(undefined, { siteConfig: { storage: { shared_folders: false, shared_paths: false } } });
+    expect(await screen.findByText(/This zip would be 3 GB/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Download 4 files as a zip' })).toBeDisabled();
+    // no folders, no links or copies, no paths
+    expect(screen.queryByRole('radiogroup', { name: 'Where' })).not.toBeInTheDocument();
+    await moreOptions();
+    expect(screen.queryByRole('radio', { name: 'Links' })).not.toBeInTheDocument();
+    expect(previews(fetch)).toEqual([]);
+    expect(zip_previews(fetch).every(body => !('type' in body))).toBe(true);
+    // even when the last export went to a folder
+    usePrefsStore.setState({ exportLast: { p: { folder_mode: 'path', folder_path: '/algo/mine' } } });
+    expect(screen.getByRole('button', { name: /as a zip/ })).toBeInTheDocument();
   });
 });

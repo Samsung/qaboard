@@ -7,6 +7,8 @@ cropping), who did it (the user, for copies, or the server), the error (e.g. EAC
 (the run's file or the exported file). Each group says what it means and what to do, with a few examples.
 Files runs keep in their project's bucket are downloaded (step 'download'): their problems are the storage's (the
 file is gone, access denied, unreachable), with its code (`DownloadError.code`).
+In zips, the server reads every file, and only those people could open from QA-Board (RefusedFile otherwise); files
+not sent before the request's deadline are 'TooSlow', whatever the step.
 
 Users get no tracebacks. Admins do: each failed export gets a reference, that users see, and that's in the server's
 logs, with each group's first traceback (also from the child processes that act as users, see fs_utils.as_user),
@@ -37,6 +39,11 @@ STEPS = {
 MISSING = ('NoSuchKey', 'NotFound', 'HTTP404')
 REFUSED = ('AccessDenied', 'HTTP403', 'InvalidAccessKeyId', 'SignatureDoesNotMatch', 'ExpiredToken', 'InvalidToken', 'AllAccessDisabled')
 UNREACHABLE = ('Unreachable', 'SlowDown', 'ServiceUnavailable', 'InternalError', 'HTTP500', 'HTTP502', 'HTTP503', 'HTTP504')
+
+
+class RefusedFile(Exception):
+  """A file the server doesn't send in a zip: outside its storage (e.g. a link to the server's own files), or that the
+  user couldn't open from QA-Board (the file server's rules)"""
 
 
 class DownloadError(Exception):
@@ -89,6 +96,12 @@ def explain(problem: Problem, folder) -> dict:
   code = problem.code
   if problem.step == 'download' and code not in errno.errorcode.values():
     return explain_download(code)
+  if code == 'TooSlow':
+    return {"message": "The export took too long: the files left weren't exported.",
+            "hint": "Export fewer files at a time, e.g. fewer runs or a narrower pattern."}
+  if code == 'RefusedFile':
+    return {"message": "QA-Board doesn't send some files: they are outside its storage (e.g. links to other files), or your account can't open them from QA-Board.",
+            "hint": "Ask whoever owns the runs, or your QA-Board admins, with the reference below."}
   if code in ('EACCES', 'EPERM', 'EROFS'):
     if problem.about == 'source':
       message = f"{Who} can't read these runs' files."
@@ -210,7 +223,7 @@ def report_to_sentry(problems: Problems, context: dict):
     return
   # regions outside images, files a bucket's lifecycle rules removed, exports too big: the users' data, not a problem for admins
   groups = [p for p in problems.sorted() if not (p.step == 'crop' and p.code == 'ValueError')
-            and not (p.step == 'download' and (p.code in MISSING or p.code == 'TooSlow'))]
+            and not (p.step == 'download' and p.code in MISSING) and p.code != 'TooSlow']
   if not groups:
     return
   main = groups[0]

@@ -122,8 +122,8 @@ else, only for this export (the page and its milestones keep their names), and t
 comes from (run, input, settings, region), and `0.export.json` adds the runs' configurations, for scripts.
 
 By default, the exported files are **links** to the original files: nothing is copied, so it's fast. Don't edit them:
-you'd edit the runs' files. To copy them, or export into a folder you choose, open **More options**. Links are hard
-links, that open on Windows too. When the runs' files are on another filesystem, they can only be symbolic links, which
+you'd edit the runs' files. To copy them, open **More options**; to export into a folder you choose, pick it under
+**Where**. Links are hard links, that open on Windows too. When the runs' files are on another filesystem, they can only be symbolic links, which
 Windows often can't open ("Disk read error"): the export says so, export copies then.
 
 Runs of projects that keep their files in [their own bucket](/docs/storage/buckets) are exported too: their files
@@ -137,6 +137,18 @@ what your account can't do, e.g. read the reference's files: export links instea
 (network storage often fails these checks), the preview says it couldn't check, and the export goes ahead. If files
 fail, the dialog says why, once per kind of problem, with what to do. To ask your QA-Board admins, **Copy the details**: the reference in them leads
 them to what went wrong.
+
+### Download a zip {/* #export-zip */}
+To get the files on your own machine, or where you can't open the server's folders, pick **A zip to download** under
+**Where**: your browser downloads `<project>-<commit>-<name>.zip`, with the same files, names, crops, `0.export.csv`,
+`0.export.json` and link to the page as a folder. Everything in it is a copy. The preview shows the zip's size; a zip
+over the most QA-Board sends in one download (2 GB unless your QA-Board admins changed it) is refused: export fewer
+runs or files, or use a narrower pattern. A zip is sent as it's made and stops after about 3 minutes: files it didn't
+have time for, or couldn't read, are left out and listed in `0.export-errors.txt` inside it. If the download doesn't
+start, **Download it again** asks for the same zip. Zips aren't kept on the server: only in your browser's downloads.
+
+On a server whose storage you don't open from your computer, e.g. in the cloud, exports are only downloaded as zips:
+the dialog doesn't offer folders, links or paths, and **Export (legacy)** isn't shown.
 
 :::note[The previous export]
 **Export (legacy)**, next to **Export**, is the previous export, unchanged, with the same names and folders as before:
@@ -237,7 +249,7 @@ have says so.
 <details>
 <summary>Export into a folder you choose</summary>
 
-In **More options**, pick **A folder I choose** and type its Linux or Windows path, on the shared storage. Files are copied, or linked if
+Under **Where**, pick **A folder I choose** and type its Linux or Windows path, on the shared storage. Files are copied, or linked if
 it's on the same filesystem as the runs. QA-Board only adds files there: it never replaces what's there (the preview
 lists the files it will skip), and the folder isn't listed with your exports in **Storage usage**. If an export is
 already there, the mapping is written as `0.export-<id>.csv`.

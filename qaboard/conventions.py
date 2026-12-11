@@ -114,6 +114,8 @@ class Reason:
   NO_SHARED_STORAGE = 'no_shared_storage'                      # the server reads no folder runs name: set `storage: upload`
   UPLOADS_FOLDER = 'uploads_folder'                            # results saved directly in the folder of uploaded files
   INVALID_RUN = 'invalid_run'                                  # the run's names can't be folders' names
+  # --- exports (backend/api/export_files.py) ---
+  NO_SHARED_PATHS = 'no_shared_paths'                          # people don't open the server's folders (storage.shared_paths): exports are zips, not folders
   # --- the run's public id, that qa chooses (qaboard/public_ids.py) ---
   # not 16 characters of a-z and 2-7, only digits, or another run's: one answer for all, it says nothing of other runs. qa sends the run again without it
   INVALID_PUBLIC_ID = 'invalid_public_id'

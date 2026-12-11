@@ -150,3 +150,51 @@ def test_the_older_api_is_unchanged(setup, storage):
   assert response.status_code == 200 and response.get_json()["nb_files_exported"] == 2, response.get_json()
   assert response.headers["Deprecation"] == "true" and '/api/v1/exports' in response.headers["Link"]
   assert (folder / '0.common.json').exists() and not (folder / '0.export.csv').exists()
+
+
+def test_downloaded_as_a_zip(setup, storage, logged_in, admin):
+  """The same files and report in a zip, sent while it's written; servers whose folders nobody opens only send zips"""
+  import io
+  import zipfile
+  alice, new, ref = setup
+  request = body(new, ref)
+  preview = alice.post('/api/v1/exports/zip/preview?project=proj', json=request).get_json()
+  assert preview["limit"]["bytes"] == 40 and preview["filename"] == f"proj-{'a' * 8}-night-review.zip" and "folder" not in preview
+  # what the web app submits: a form, into a hidden frame, from its own pages
+  response = alice.post('/api/v1/exports/zip?project=proj', data={"request": json.dumps(request)}, headers={"Origin": "http://localhost"})
+  assert response.status_code == 200 and response.mimetype == 'application/zip' and response.headers["X-Accel-Buffering"] == "no"
+  archive = zipfile.ZipFile(io.BytesIO(response.data))
+  assert sorted(archive.namelist()) == sorted([f["to"] for f in preview["files"]] + ['0.export.csv', '0.export.json', '0.qa.html', '0.qa.url'])
+  assert archive.read('scene-0__image__v1.0.png') == (ref[0].output_dir / 'image.png').read_bytes()
+  # nothing written in the storage
+  assert not (storage / 'exports').exists() or not any((storage / 'exports').rglob('*.png'))
+  # not from another website's form
+  refused = alice.post('/api/v1/exports/zip?project=proj', data={"request": json.dumps(request)}, headers={"Origin": "https://elsewhere.example"})
+  assert refused.status_code == 403 and refused.get_json()["reason"] == "cross_site_write"
+
+  assert admin.post('/api/v1/admin/settings', json={"storage.shared_folders": False}).status_code == 200
+  try:
+    refused = alice.post('/api/v1/exports/preview?project=proj', json=body(new, ref))
+    assert refused.status_code == 400 and refused.get_json()["reason"] == "no_shared_paths"
+    legacy = alice.post(f'/api/v1/export/?project=proj&new_commit_id={"a" * 40}&path=*.png')
+    assert legacy.status_code == 400 and legacy.get_json()["reason"] == "no_shared_paths"
+    assert alice.post('/api/v1/exports/zip?project=proj', json=request).status_code == 200
+  finally:
+    assert admin.post('/api/v1/admin/settings', json={"storage.shared_folders": True}).status_code == 200
+
+
+def test_zips_dont_send_links_to_the_servers_files(setup, storage, tmp_path):
+  """A run's link to a file outside the storage: refused, said in the report, never sent"""
+  import io
+  import zipfile
+  alice, new, ref = setup
+  secret = tmp_path / 'secret.png'
+  secret.write_bytes(b'the server only')
+  (new[0].output_dir / 'secret.png').symlink_to(secret)
+  response = alice.post('/api/v1/exports/zip?project=proj', json=body(new, ref))
+  assert response.status_code == 200, response.get_json()
+  archive = zipfile.ZipFile(io.BytesIO(response.data))
+  assert not [name for name in archive.namelist() if 'secret' in name] and b'the server only' not in response.data
+  [problem] = json.loads(archive.read('0.export.json'))["problems"]
+  assert problem["code"] == "RefusedFile" and problem["examples"][0]["to"] == 'scene-0__secret__new.png'
+  assert 'scene-0__secret__new.png' in archive.read('0.export-errors.txt').decode()

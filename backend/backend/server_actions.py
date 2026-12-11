@@ -119,7 +119,7 @@ NOT_GATED = {
   'api/integrations.py:gitlab_session_cookie': "signs in to a git host the admins added, to read avatars",
   'api/integrations.py:jenkins_job_is_parameterized': "reads a job's description, before a build that is gated",
   'api/integrations.py:jenkins_build': "reads a build's status from a Jenkins server the admins added",
-  'api/export_files.py:download': "downloads a run's file from the project's bucket, with a URL the server signed",
+  'api/export_files.py:stream_download': "downloads a run's file from the project's bucket, with a URL the server signed",
   'buckets.py:check': "checks a bucket its owners connect, with URLs the server signed (hosts are checked in buckets.py)",
   'notifications/events.py:send_telegram': "the notifications admins configure (notifications.rules), to Telegram's API",
   'notifications/events.py:send_webhook': "the notifications admins configure (notifications.rules), to the webhooks they set",

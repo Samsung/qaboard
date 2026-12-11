@@ -245,6 +245,7 @@ NOT_AUDITED = {
   'admin_jobs.py:admin_estimate_job': "read-only: what a job would do",
   'admin_sign_in.py:admin_test_provider': "read-only: tries a sign-in provider's configuration",
   'export_files.py:export_runs': "a download of files the caller can already read",
+  'export_zip.py:export_zip': "a download of files the caller can already read",
   'export_to_folder.py:export_to_folder': "copies runs the caller can read to a folder it shares",
   'integrations.py:gitlab_job': "read-only: a GitLab job's status",
   'integrations.py:github_workflow_run': "read-only: a GitHub workflow's status",

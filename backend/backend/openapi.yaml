@@ -56,6 +56,10 @@ tags:
     description: The inputs runs used, their thumbnails and files.
   - name: Collections
     description: Named, versioned lists of inputs, for batches (`collections:` in batch files).
+  - name: Exports
+    description: >-
+      Runs' files gathered and named to compare them side by side, as the commit page's **Export** does: downloaded as
+      a zip, or written in a folder of the server's storage when people open its folders.
   - name: Account
     description: Who you are, and which token you use.
   - name: OAuth
@@ -2187,6 +2191,117 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
 
+  /exports/preview:
+    post:
+      tags: [Exports]
+      operationId: previewExport
+      summary: Preview an export into a folder
+      description: >-
+        What the export into a folder would do, without writing anything: the files' names (the first 500), those used
+        by several files, the files already there, and `limit`: what it downloads from buckets against what the server
+        downloads per export. Servers whose storage people don't open from their computers refuse it (400
+        `no_shared_paths`): export a zip.
+      requestBody: {$ref: "#/components/requestBodies/Export"}
+      responses:
+        "200":
+          description: What the export would do.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ExportPreview"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+
+  /exports:
+    post:
+      tags: [Exports]
+      operationId: export
+      summary: Export runs' files into a folder
+      description: >-
+        Writes the files in a folder of the server's storage, with `0.export.csv` and `0.export.json` (where each file
+        comes from), and answers where. Only on servers whose storage people open from their computers, else 400
+        `no_shared_paths`: export a zip.
+      requestBody: {$ref: "#/components/requestBodies/Export"}
+      responses:
+        "200":
+          description: What the export did.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ExportPreview"
+                  - type: object
+                    properties:
+                      nb_files_exported: {type: integer}
+                      errors: {type: array, items: {type: string}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: Several files would have the same name, or paths are too long for Windows.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "413":
+          description: More than the server downloads per export from buckets (`QABOARD_EXPORT_DOWNLOAD_MAX_MB`, 2 GB by default).
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
+  /exports/zip/preview:
+    post:
+      tags: [Exports]
+      operationId: previewExportZip
+      summary: Preview an export as a zip
+      description: >-
+        What the zip would have: the files' names (the first 500), those used by several files, its `filename`, and
+        `limit`: what its files weigh (crops not counted) against what the server sends per download.
+      requestBody: {$ref: "#/components/requestBodies/ExportZip"}
+      responses:
+        "200":
+          description: What the zip would have.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ExportPreview"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+
+  /exports/zip:
+    post:
+      tags: [Exports]
+      operationId: exportZip
+      summary: Download an export as a zip
+      description: >-
+        Checks the export like the preview, then sends the zip while it's written: the files, `0.export.csv` and
+        `0.export.json` (where each file comes from), `0.qa.html` and `0.qa.url` (the commit page), and
+        `0.export-errors.txt` when files failed. Files not sent within about 3 minutes are left out, and listed there:
+        export fewer at once. Nothing is kept on the server: to download it again, send the request again.
+      requestBody: {$ref: "#/components/requestBodies/ExportZip"}
+      responses:
+        "200":
+          description: The zip.
+          content:
+            application/zip:
+              schema: {type: string, format: binary}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: Several files would have the same name.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "413":
+          description: More than the server sends per download (`QABOARD_EXPORT_DOWNLOAD_MAX_MB`, 2 GB by default).
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+
   /user/me/:
     get:
       tags: [Account]
@@ -2757,6 +2872,26 @@ components:
       example: alice
 
   requestBodies:
+    Export:
+      required: true
+      description: >-
+        What the web app's **Export** dialog sends: the runs and what to call them, a pattern of files, a template of
+        names (the same names as the web app's, `qaboard/export_names.py`), and where the files go.
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/ExportRequest"}
+    ExportZip:
+      required: true
+      description: The same request as an export into a folder, as JSON, or in a form's `request` field (what the web app submits).
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/ExportRequest"}
+        application/x-www-form-urlencoded:
+          schema:
+            type: object
+            required: [request]
+            properties:
+              request: {type: string, description: The request's JSON, as text.}
     StartBatch:
       required: true
       description: What the web app's **Run Tests / Tuning** form sends. Only `batch_label` and `selected_group` are required.
@@ -2886,6 +3021,76 @@ components:
           schema: {$ref: "#/components/schemas/Error"}
 
   schemas:
+    ExportRequest:
+      type: object
+      required: [project, runs, files]
+      properties:
+        project: {type: string}
+        runs:
+          type: array
+          description: >-
+            The runs to export (at most 50,000), and what names say about them: `fields` (input, settings, side...),
+            `regions` of interest to export as crops ({name, x, y, w, h, unit: px or fraction}).
+          items:
+            type: object
+            required: [id]
+            properties:
+              id: {oneOf: [{type: integer}, {type: string}]}
+              side: {type: string, enum: [new, reference]}
+              fields: {type: object, additionalProperties: {type: string}}
+              regions: {type: array, items: {type: object}}
+        files: {type: string, description: "A pattern in each run's folder, e.g. *.png or **/*.jpg.", example: "*.png"}
+        template: {type: string, example: "{input}__{settings}__{file}__{side}"}
+        separator: {type: string, description: What replaces the slashes of paths in names., default: _}
+        windows: {type: boolean, default: true, description: Names and paths Windows opens.}
+        file_in_names: {oneOf: [{type: boolean, const: true}, {type: string, const: auto}], default: true}
+        whole_files: {type: boolean, default: true, description: false to export only the crops.}
+        folders: {type: boolean, default: true, description: Export the folders the pattern matches with their files.}
+        type: {type: string, enum: [link, copy], default: link, description: "Folders only: zips have copies."}
+        folder:
+          type: object
+          description: "Folders: {name, id} for a new folder, or {path}. Zips: `name` and `id` name the zip."
+          properties:
+            name: {type: string}
+            id: {type: string, pattern: "^[0-9a-f]{8}$"}
+            path: {type: string}
+        sides:
+          type: object
+          description: The commit page the export comes from, for the link back to it.
+    ExportPreview:
+      type: object
+      properties:
+        nb_files: {type: integer}
+        nb_runs: {type: integer}
+        nb_crops: {type: integer}
+        files:
+          type: array
+          description: The first 500 files, in order.
+          items:
+            type: object
+            properties:
+              to: {type: string, description: The file's name in the export.}
+              run: {oneOf: [{type: integer}, {type: string}]}
+              side: {type: string}
+              file: {type: string, description: "Its path in the run's folder."}
+              region: {type: [string, "null"]}
+        nb_collisions: {type: integer}
+        errors: {type: array, items: {type: string}}
+        destination: {type: string, enum: [folder, zip]}
+        nb_downloads: {type: integer, description: The files downloaded from the projects' buckets.}
+        download_bytes: {type: integer}
+        limit:
+          type: object
+          description: >-
+            What the export moves in its request, against what the server moves at most per export
+            (`QABOARD_EXPORT_DOWNLOAD_MAX_MB`): into a folder, what it downloads from buckets; a zip, what its files
+            weigh, crops not counted. `error`: why it's too much, or null.
+          properties:
+            bytes: {type: integer}
+            max: {type: integer}
+            error: {type: [string, "null"]}
+        filename: {type: string, description: "Zips: the file's name, e.g. group-project-1a2b3c4d-night-scenes.zip."}
+        folder: {type: string, description: Folders.}
     OAuthClient:
       type: object
       properties:

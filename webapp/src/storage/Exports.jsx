@@ -95,7 +95,7 @@ export const ExportsView = ({ filters, me }) => {
       <HTMLSelect aria-label="Sort exports" options={sort_options} value={sort} onChange={e => setSort(e.target.value)}/>
     </div>
     {exports.length === 0
-      ? <NonIdealState icon="export" title="No exports" description="QA-Board tracks the exports made from the web app. Older exports show up after an admin scans the storage."/>
+      ? <NonIdealState icon="export" title="No exports" description="QA-Board tracks the exports the web app makes into folders. Zips you download aren't kept on the server, only in your browser's downloads. Older exports show up after an admin scans the storage."/>
       : <div style={{ overflowX: 'auto', opacity: isFetching ? 0.7 : 1 }}>
         <HTMLTable compact style={{ width: '100%' }} aria-label="Exports">
           <thead><tr><th style={{ width: 30 }}><span className={Classes.TEXT_MUTED} aria-label="Select"/></th><th>Size</th><th>Folder</th><th>From</th><th>Owner</th><th>Last export</th><th><span className={Classes.TEXT_MUTED}>Actions</span></th></tr></thead>

@@ -48,14 +48,24 @@ copies: they own them, and never get the bucket's credentials), to a temporary n
 "link" they're copies all the same: `nb_downloaded`, and "copy" in 0.export.csv's `exported_as`. Crops of their images
 read a copy cached on the server (bucket_files.local_copy). Exports run in the request: the preview says how many
 files are downloaded and their size (`nb_downloads`, `download_bytes`), an export refuses to download more than
-`download_max` (QABOARD_EXPORT_DOWNLOAD_MAX_MB), and downloads stop after DOWNLOAD_DEADLINE seconds. A run whose
-bucket isn't connected anymore, or can't be listed, has a note in `errors`: its other files are exported.
+download_max() (`limit`), and downloads stop after DOWNLOAD_DEADLINE seconds. A run whose bucket isn't connected
+anymore, or can't be listed, has a note in `errors`: its other files are exported.
 
-The older API, /api/v1/export (backend/api/export_to_folder.py), is deprecated but unchanged, for scripts: it
-downloads the files runs keep in a bucket too (list_bucket, fetch).
+The older API, /api/v1/export (backend/api/export_to_folder.py), is deprecated: unchanged for scripts where people open
+the server's folders, refused elsewhere like folders here (no_shared_paths_refusal). It downloads the files runs keep
+in a bucket too (list_bucket, fetch).
 
 In folders that were there before, we only add files: they're someone's, maybe not the user's.
 We replace files only in the folders of our exports, and never delete folders.
+
+Destinations: exports go into a folder here, or are downloaded as a zip (backend/api/export_zip.py,
+POST /api/v1/exports/zip). Both read the request the same way (read_request), make the same plan (make_plan: names,
+sources, crops), write it with write_files and the same report (report_files: the links back to the page,
+0.export.csv, 0.export.json, and 0.export-errors.txt when files failed): a Writer says where files go, FolderWriter
+(links or copies, as above) or export_zip.ZipWriter. describe() says what an export would do, with its destination's
+own keys (Folder, export_zip.Zip) and `limit`: what it moves in the request against download_max().
+Folders only make sense where people open the server's storage (storage.shared_paths): elsewhere they're refused
+(no_shared_paths_refusal), and the web app offers only zips.
 """
 import logging
 import os
@@ -73,6 +83,7 @@ from backend import clock
 from pathlib import Path
 from collections import defaultdict
 from dataclasses import dataclass, field
+from typing import ClassVar, Iterable, Optional, Protocol
 
 from requests.utils import quote
 from flask import request, jsonify, g
@@ -80,11 +91,12 @@ from sqlalchemy.orm import joinedload
 
 
 from qaboard.compat import windows_to_linux_path, linux_to_windows
+from qaboard.conventions import Reason
 from qaboard.export_names import FIELDS, ExportNameError, file_name, input_fields, parse_template, render, split_extension
 from backend import app, db_session
 
 from backend.fs_utils import as_user, can_write, mkdir_shared, unix_identity, UnknownAccountError
-from backend.storage import check_storage_path, check_inside, UnsafePathError
+from backend.storage import check_storage_path, check_inside, UnsafePathError, shared_paths
 from backend.export_problems import Problems, DownloadError, MISSING, REFUSED, what_about, user_error
 from backend import buckets
 from backend.accounts import groups_known
@@ -124,10 +136,21 @@ MAX_BUCKET_OBJECTS = 100_000
 DOWNLOAD_DEADLINE = 200
 # (connect, read) seconds, for each file downloaded from a bucket
 DOWNLOAD_TIMEOUT = (10, 60)
+# exports into a folder, on servers whose storage people don't open from their computers (storage.shared_paths)
+NO_SHARED_PATHS_ERROR = ("This QA-Board server's storage isn't opened from your computer: exports can't go into one of its folders. "
+                         "Download them as a zip instead (POST /api/v1/exports/zip).")
+
+
+def no_shared_paths_refusal():
+  """The answer to exports into a folder where people don't open the server's storage: /api/v1/exports, /api/v1/export"""
+  return jsonify({"error": NO_SHARED_PATHS_ERROR, "reason": Reason.NO_SHARED_PATHS}), 400
 
 
 def download_max(environ=os.environ) -> int:
-  """What an export downloads at most from buckets, in bytes: $QABOARD_EXPORT_DOWNLOAD_MAX_MB, 2 GB by default"""
+  """
+  What an export moves at most in its request, in bytes: into a folder, what it downloads from buckets; as a zip, what
+  it sends (api/export_zip.py). $QABOARD_EXPORT_DOWNLOAD_MAX_MB, 2 GB by default
+  """
   try:
     return max(0, int(float(environ.get('QABOARD_EXPORT_DOWNLOAD_MAX_MB') or 2048) * 1024 * 1024))
   except ValueError:
@@ -549,25 +572,55 @@ def downloads(plan):
 
 def too_much_to_download(nb, size, limit):
   return (f"This export would download {buckets.human_size(size)} ({nb} files) from the project's bucket: QA-Board downloads at most "
-          f"{buckets.human_size(limit)} per export (QABOARD_EXPORT_DOWNLOAD_MAX_MB, set by its admins). Export fewer runs or files, "
-          "or get them from the bucket itself.")
+          f"{buckets.human_size(limit)} per export. Export fewer runs or files (a narrower pattern), get them from the bucket itself, "
+          "or ask your QA-Board admins to raise the limit.")
 
 
-def describe(plan, items, export_dir, ours, created):
-  """The plan, for the web app"""
+@dataclass
+class Folder:
+  """
+  Where an export goes on the shared storage (see describe): `created`, QA-Board creates it; `ours`, it's one of its
+  exports' folders, where files are replaced (else kept)
+  """
+  path: Path
+  created: bool
+  ours: bool
+  kind: ClassVar[str] = 'folder'
+
+  def describe(self, plan) -> dict:
+    existing = plan['existing']
+    return {
+      "folder": str(self.path),
+      "folder_exists": not self.created,
+      "ours": self.ours,
+      "existing_policy": "replace" if self.ours else "keep",
+      "nb_existing": len(existing),
+      "existing": [f['to'] for f in existing[:LISTED_PROBLEMS]],
+    }
+
+  def size(self, plan):
+    """(what the export moves in its request, why it's too much or None): links and copies are quick, files of buckets are downloaded"""
+    nb, size = downloads(plan)
+    limit = download_max()
+    return size, too_much_to_download(nb, size, limit) if size > limit else None
+
+
+def describe(plan, items, destination):
+  """
+  The plan, for the web app and scripts: the same keys for every destination, then its own (`destination.describe`:
+  Folder, export_zip.Zip), and `limit` {bytes, max, error}: what the export moves in its request (`destination.size`),
+  what the server moves at most (download_max), and why it's too much
+  """
   def source(f):
     item = items[f['item']]
     return {"run": integer_ids.name_of(item.output), "side": item.side, "file": f['file'], "region": f['region']['name'] if f['region'] else None}
   def stored(f):
     return {"storage": "bucket", "size": f['bucket'].size} if f.get('bucket') else {}
   collisions = plan['collisions']
-  existing = plan['existing']
   nb_downloads, download_bytes = downloads(plan)
+  size, error = destination.size(plan)
   return {
-    "folder": str(export_dir) if export_dir else None,
-    # QA-Board creates it, or created it for an export: files there are replaced, else kept
-    "folder_exists": not created,
-    "ours": ours,
+    "destination": destination.kind,
     "nb_files": len(plan['files']),
     "nb_runs": plan['runs'],
     "runs_without_files": plan['runs_without_files'],
@@ -579,7 +632,6 @@ def describe(plan, items, export_dir, ours, created):
     # files runs keep in their project's bucket: downloaded, even for links
     "nb_downloads": nb_downloads,
     "download_bytes": download_bytes,
-    "download_max": download_max(),
     "nb_crops": plan['nb_crops'],
     "nb_not_croppable": len(plan['not_croppable']),
     "not_croppable": list(dict.fromkeys(plan['not_croppable']))[:LISTED_PROBLEMS],
@@ -590,11 +642,16 @@ def describe(plan, items, export_dir, ours, created):
     "nb_too_long": len(plan['too_long']),
     "too_long": [{"to": f['to'], "length": length} for length, f in plan['too_long'][:LISTED_PROBLEMS]],
     "max_path": WINDOWS_MAX_PATH,
-    "nb_existing": len(existing),
-    "existing": [f['to'] for f in existing[:LISTED_PROBLEMS]],
-    "errors": [f"{message} ({count} files)" if count > 1 else message for message, count in list(plan['errors'].items())[:LISTED_PROBLEMS]],
+    "errors": describe_errors(plan)[:LISTED_PROBLEMS],
     "nb_errors": sum(plan['errors'].values()),
+    **destination.describe(plan),
+    "limit": {"bytes": size, "max": download_max(), "error": error},
   }
+
+
+def describe_errors(plan):
+  """The plan's own errors, one line each"""
+  return [f"{message} ({count} files)" if count > 1 else message for message, count in plan['errors'].items()]
 
 
 def export_file(source, dest, type, user=None):
@@ -618,35 +675,63 @@ def export_file(source, dest, type, user=None):
 _s3_code = re.compile(r'<Code>([^<]{1,64})</Code>')
 
 
+def stream_download(url, size, chunk_size=1024 * 1024):
+  """
+  The bytes of a file of a project's bucket, as they come, from a URL signed for that file (buckets.sign_download).
+  Raises DownloadError with the storage's code: before the first bytes when it refuses, after the last ones when it
+  gave another size than it listed (the file isn't whole: download and zips drop it), 'Unreachable' when the
+  connection fails, also midway. The URL is never in errors: it's what lets anyone read the file for a while.
+  """
+  import requests
+  import urllib3
+  received = 0
+  try:
+    with requests.Session() as session, session.get(url, stream=True, allow_redirects=False, timeout=DOWNLOAD_TIMEOUT) as response:
+      if response.status_code >= 300:
+        found = _s3_code.search(response.text or '')
+        code = found.group(1) if found else f"HTTP{response.status_code}"
+        raise DownloadError(f"The project's bucket didn't give the file: HTTP {response.status_code} {code}", code)
+      # the bytes stored: not decompressed when the object has a Content-Encoding
+      for chunk in response.raw.stream(chunk_size, decode_content=False):
+        received += len(chunk)
+        yield chunk
+  # midway, urllib3's own errors (ProtocolError, ReadTimeoutError...) come from response.raw
+  except (requests.RequestException, urllib3.exceptions.HTTPError) as e:
+    # not `e`: its text has the URL
+    raise DownloadError(f"Could not reach the project's bucket ({type(e).__name__})", 'Unreachable') from None
+  if received != size:
+    raise DownloadError(f"The bucket gave {received} bytes, not the {size} it listed: the file changed meanwhile", 'SizeMismatch')
+
+
+def primed(chunks):
+  """Starts `chunks` now (see started): errors before the first bytes are raised here, not where they're read"""
+  chunks = iter(chunks)
+  try:
+    first = next(chunks)
+  except StopIteration:
+    return iter(())
+  return _chain(first, chunks)
+
+
+def _chain(first, rest):
+  yield first
+  yield from rest
+
+
 def download(url, dest, size):
   """
   Saves a file of a project's bucket at `dest`, from a URL signed for that file: as the user for copies
   (fs_utils.as_user), who never gets the bucket's credentials. Written to a temporary name next to `dest`, then
   renamed: never a partial file, and never replaces one (FileExistsError). Raises DownloadError with the storage's code.
-  The URL is never in errors: it's what lets anyone read the file for a while.
   """
-  import requests
   dest = Path(dest)
   temporary = dest.parent / f".qaboard-{os.urandom(6).hex()}.part"
-  received = 0
   try:
-    try:
-      with requests.Session() as session, session.get(url, stream=True, allow_redirects=False, timeout=DOWNLOAD_TIMEOUT) as response:
-        if response.status_code >= 300:
-          found = _s3_code.search(response.text or '')
-          code = found.group(1) if found else f"HTTP{response.status_code}"
-          raise DownloadError(f"The project's bucket didn't give the file: HTTP {response.status_code} {code}", code)
-        # 'x': never through a link someone put there
-        with open(temporary, 'xb') as f:
-          # the bytes stored: not decompressed when the object has a Content-Encoding
-          for chunk in response.raw.stream(1024 * 1024, decode_content=False):
-            f.write(chunk)
-            received += len(chunk)
-    except requests.RequestException as e:
-      # not `e`: its text has the URL
-      raise DownloadError(f"Could not reach the project's bucket ({type(e).__name__})", 'Unreachable') from None
-    if received != size:
-      raise DownloadError(f"The bucket gave {received} bytes, not the {size} it listed: the file changed meanwhile", 'SizeMismatch')
+    chunks = primed(stream_download(url, size))
+    # 'x': never through a link someone put there
+    with open(temporary, 'xb') as f:
+      for chunk in chunks:
+        f.write(chunk)
     if os.path.lexists(dest):
       raise FileExistsError(errno.EEXIST, "File exists", str(dest))
     os.rename(temporary, dest)
@@ -666,12 +751,31 @@ def as_download_error(error):
   return DownloadError(text, code)
 
 
-def fetch(remote, dest, type, user=None):
-  """A run's file in its bucket (InBucket), downloaded at `dest`: by the user for copies, else by the server"""
+def signed_url(remote):
+  """A URL to download a run's file in its bucket (InBucket), signed for that file only"""
   try:
-    url = buckets.sign_download(remote.bucket, remote.key)
+    return buckets.sign_download(remote.bucket, remote.key)
   except Exception as e:
     raise as_download_error(e) from e
+
+
+def gone_from_bucket(remote, error):
+  """
+  Storages answer 403 for keys that aren't there to whoever can't list the bucket, and some (moto) for any missing
+  key: the server asks, so that users hear "removed" rather than "refused". The error to raise instead, if any.
+  """
+  if error.code in MISSING or error.code in REFUSED:
+    try:
+      buckets.client(remote.bucket).head_object(Bucket=remote.bucket.name, Key=remote.key)
+    except Exception as head_error:
+      if buckets.error_code(head_error) in ('404', 'NoSuchKey', 'NotFound'):
+        return DownloadError(f"The file isn't in the project's bucket anymore: {error}", 'NoSuchKey')
+  return None
+
+
+def fetch(remote, dest, type, user=None):
+  """A run's file in its bucket (InBucket), downloaded at `dest`: by the user for copies, else by the server"""
+  url = signed_url(remote)
   try:
     if type == 'copy':
       if user is None:
@@ -680,14 +784,8 @@ def fetch(remote, dest, type, user=None):
     else:
       download(url, str(dest), remote.size)
   except DownloadError as e:
-    # storages answer 403 for keys that aren't there to whoever can't list the bucket, and some (moto) for any
-    # missing key: the server asks, so that users hear "removed" rather than "refused"
-    if e.code in MISSING or e.code in REFUSED:
-      try:
-        buckets.client(remote.bucket).head_object(Bucket=remote.bucket.name, Key=remote.key)
-      except Exception as head_error:
-        if buckets.error_code(head_error) in ('404', 'NoSuchKey', 'NotFound'):
-          raise DownloadError(f"The file isn't in the project's bucket anymore: {e}", 'NoSuchKey') from None
+    if gone := gone_from_bucket(remote, e):
+      raise gone from None
     raise
 
 
@@ -789,20 +887,6 @@ def write_bytes(path, data):
     f.write(data)
 
 
-def export_crop(f, dest, type, user=None, images=None, source=None):
-  """
-  Crops are new files: with "copy" the user owns them like copies, else the server writes them like 0.export.csv.
-  `source`: where to read the image, if not at f['source'] (a copy of a bucket's file)
-  """
-  data, f['crop'] = crop_image(source or f['source'], f['region'], os.path.splitext(f['to'])[1], images)
-  if type == "copy":
-    if user is None:
-      raise Exception("Need Login")
-    as_user(user.user_name, write_bytes, str(dest), data)
-  else:
-    write_bytes(dest, data)
-
-
 def check_can_copy(user):
   """Copies are made as the user, so that they own them: QA-Board needs their Unix account (backend/accounts.py)"""
   if user is None:
@@ -871,75 +955,219 @@ def check_copies(user, folder, plan, items):
   return {"user": user.user_name, "groups_known": known, "nb_checked": sum(len(paths) for paths in samples.values()), **found}
 
 
-def execute(plan, export_dir, type, user, replace, items=None):
+# what a writer found where a file goes: the file itself, exported already
+EXPORTED = 'exported'
+
+
+@dataclass
+class Doing:
+  """What an export was doing when a file failed: the step (export_problems.STEPS), and who did it (a user, "server")"""
+  step: str
+  actor: str
+
+
+class Writer(Protocol):
   """
-  Links or copies the files, and writes the crops. What's there is only replaced if it's a file, and `replace`.
-  Returns (exported, skipped, problems): what failed, grouped (backend/export_problems.py). Exported files that are
-  symbolic links have `symlink`: Windows shares often can't open them. When the first
-  GIVE_UP_AFTER files all fail, the others would too: we stop (`problems.not_attempted`).
-  Files of buckets are downloaded (`downloaded`), whatever the type, until DOWNLOAD_DEADLINE. Their crops read the
-  server's cached copy (bucket_copy).
+  Where write_files puts an export's files, and its report (report_files): a folder of the shared storage
+  (FolderWriter), a zip sent while it's written (export_zip.ZipWriter). A new destination (a bucket, a team's agent)
+  provides the same. Methods that write return the bytes to send, if any (a zip's): the caller of write_files sends
+  them, a folder's are empty. Methods with a body here are defaults, for writers that subclass Writer.
+  """
+  # the step a file starts at (export_problems.STEPS: e.g. 'folder', while its folders are made), and a whole file's
+  first_step: str
+  file_step: str
+  # who writes: the user's name (e.g. copies, made as the user), else "server"
+  writer: str
+  # time.monotonic() when the export started
+  started: float
+
+  def deadline(self, f) -> Optional[float]:
+    """Seconds after `started` past which the file isn't written (TooSlow), None for none"""
+    return None
+
+  def too_slow(self, seconds) -> str:
+    """Why a file past the deadline isn't written, for people"""
+    return f"Not exported: the export took more than {seconds} seconds"
+
+  def readable(self, path) -> None:
+    """Raises if the server mustn't read a run's file for the user, e.g. an image it crops. Nothing to check by default"""
+
+  def place(self, f, doing: Doing) -> Optional[str]:
+    """Makes ready where the file goes: None, else what's there (EXPORTED, or why the file is skipped). Says what it does in `doing`"""
+    ...
+
+  def write_file(self, f) -> Iterable[bytes]:
+    """A run's file on the server: f['source']"""
+    ...
+
+  def download(self, f, remote) -> Iterable[bytes]:
+    """A run's file in its project's bucket (InBucket)"""
+    ...
+
+  def write_crop(self, f, data: bytes) -> Iterable[bytes]:
+    """A crop: crop_image's bytes"""
+    ...
+
+  def write_report(self, files: dict) -> Iterable[bytes]:
+    """The export's own files, {name: text} (report_files), after the others"""
+    ...
+
+
+class FolderWriter(Writer):
+  """
+  Writes an export in a folder of the shared storage: links, or copies made as the user (fs_utils.as_user), so that
+  they own them. What's there is only replaced if it's a file, and `replace` (in our exports' folders). `key`: the
+  export's id, for its report's names in a folder with an export already. Nothing to send.
+  """
+  first_step = 'folder'
+
+  def __init__(self, export_dir, type, user, replace, key=None):
+    self.export_dir, self.type, self.user, self.replace, self.key = export_dir, type, user, replace, key
+    # who writes: copies are made as the user, links by the server
+    self.writer = user.user_name if type == 'copy' and user is not None else 'server'
+    self.file_step = type
+    self.started = time.monotonic()
+    # the name of the export's 0.export.csv, once written
+    self.mapping = None
+
+  def deadline(self, f):
+    """Only downloads: the rest is quick"""
+    return DOWNLOAD_DEADLINE if f.get('bucket') else None
+
+  def too_slow(self, seconds):
+    return f"Not downloaded: the export took more than {seconds} seconds"
+
+  def place(self, f, doing):
+    dest = self.export_dir / f['to']
+    check_inside(dest, self.export_dir)
+    if not dest.parent.is_dir():
+      make_folders(dest.parent, self.type, user=self.user)
+      check_inside(dest, self.export_dir)
+    if os.path.lexists(dest):
+      same = not f.get('bucket') and os.path.exists(dest) and os.path.samefile(dest, f['source'])
+      if same and not f['region']:
+        return EXPORTED
+      if same:
+        return f"{f['to']} is the image it's cropped from, QA-Board doesn't replace it"
+      if not self.replace or (dest.is_dir() and not dest.is_symlink()):
+        return f"{f['to']} already exists, QA-Board doesn't replace it"
+      doing.step, doing.actor = 'replace', 'server'
+      dest.unlink()
+    return None
+
+  def write_file(self, f):
+    if export_file(f['source'], self.export_dir / f['to'], self.type, user=self.user) == "symlink":
+      f['symlink'] = True
+    return ()
+
+  def download(self, f, remote):
+    fetch(remote, self.export_dir / f['to'], self.type, user=self.user)
+    return ()
+
+  def write_crop(self, f, data):
+    """Crops are new files: with "copy" the user owns them like copies, else the server writes them like 0.export.csv"""
+    dest = self.export_dir / f['to']
+    if self.type == "copy":
+      if self.user is None:
+        raise Exception("Need Login")
+      as_user(self.user.user_name, write_bytes, str(dest), data)
+    else:
+      write_bytes(dest, data)
+    return ()
+
+  def write_report(self, files):
+    """
+    Next to the files, if they're not there (replaced in our exports' folders). In a folder with an export already:
+    0.export-<key>.csv, 0.export-<key>.json...
+    """
+    reports = [name for name in files if name.startswith('0.export')]
+    if not self.replace and any(os.path.lexists(self.export_dir / name) for name in reports):
+      key = self.key or os.urandom(4).hex()
+      files = {(f"0.export-{key}{name[len('0.export'):]}" if name in reports else name): text for name, text in files.items()}
+    for name, text in files.items():
+      write_new(self.export_dir / name, text, replace=self.replace)
+      if name.endswith('.csv'):
+        self.mapping = name
+    return ()
+
+
+def write_files(plan, writer: Writer, items=None):
+  """
+  Writes the plan's files with a writer (FolderWriter, export_zip.ZipWriter): a generator of the bytes the writer
+  sends (a zip's), that returns (exported, skipped, problems): what failed, grouped (backend/export_problems.py).
+  Exported files that are symbolic links have `symlink`: Windows shares often can't open them. Skipped files have
+  `skipped`. When the first GIVE_UP_AFTER files all fail, the others would too: we stop (`problems.not_attempted`).
+  Files of buckets are downloaded (`downloaded`), until the writer's deadline. Their crops read the server's cached
+  copy (bucket_copy).
   """
   exported, skipped = [], []
   problems = Problems()
-  # who writes: copies are made as the user, links by the server
-  writer = user.user_name if type == 'copy' and user is not None else 'server'
   images = OpenImages()
-  started = time.monotonic()
   for index, f in enumerate(plan['files']):
     if not exported and problems.count >= GIVE_UP_AFTER:
       problems.not_attempted = len(plan['files']) - index
       break
-    dest = export_dir / f['to']
     remote = f.get('bucket')
-    step, actor = 'folder', writer
+    doing = Doing(writer.first_step, writer.writer)
     read_from = f['source']
+    f.pop('skipped', None)
     try:
-      check_inside(dest, export_dir)
-      if not dest.parent.is_dir():
-        make_folders(dest.parent, type, user=user)
-        check_inside(dest, export_dir)
-      if os.path.lexists(dest):
-        same = not remote and os.path.exists(dest) and os.path.samefile(dest, f['source'])
-        if same and not f['region']:
-          exported.append(f)  # already exported
-          continue
-        if same:
-          skipped.append(f"{f['to']} is the image it's cropped from, QA-Board doesn't replace it")
-          continue
-        if not replace or (dest.is_dir() and not dest.is_symlink()):
-          skipped.append(f"{f['to']} already exists, QA-Board doesn't replace it")
-          continue
-        step, actor = 'replace', 'server'
-        dest.unlink()
-      if remote and time.monotonic() - started > DOWNLOAD_DEADLINE:
-        step, actor = 'download', writer
-        raise DownloadError(f"Not downloaded: the export took more than {DOWNLOAD_DEADLINE} seconds", 'TooSlow')
+      found = writer.place(f, doing)
+      if found == EXPORTED:
+        exported.append(f)  # already exported
+        continue
+      if found:
+        skipped.append(found)
+        f['skipped'] = True
+        continue
+      deadline = writer.deadline(f)
+      if deadline is not None and time.monotonic() - writer.started > deadline:
+        doing.step, doing.actor = 'download' if remote else writer.file_step, writer.writer
+        raise DownloadError(writer.too_slow(deadline), 'TooSlow')
       if f['region']:
         if remote:
           # the server reads the images it crops: from its own cache, never from a whole file it downloaded into
           # the export's folder, which the user may have replaced since (e.g. by a link to another image)
-          step, actor = 'download', 'server'
+          doing.step, doing.actor = 'download', 'server'
           read_from = bucket_copy(f['source'])
-        step, actor = 'crop', writer
-        export_crop(f, dest, type, user=user, images=images, source=read_from)
+        else:
+          writer.readable(read_from)
+        doing.step, doing.actor = 'crop', writer.writer
+        data, f['crop'] = crop_image(read_from, f['region'], os.path.splitext(f['to'])[1], images)
+        yield from writer.write_crop(f, data)
       elif remote:
-        step, actor = 'download', writer
-        fetch(remote, dest, type, user=user)
+        doing.step, doing.actor = 'download', writer.writer
+        yield from writer.download(f, remote)
         f['downloaded'] = True
       else:
-        step, actor = type, writer
-        if export_file(f['source'], dest, type, user=user) == "symlink":
-          f['symlink'] = True
+        doing.step, doing.actor = writer.file_step, writer.writer
+        yield from writer.write_file(f)
       exported.append(f)
     except Exception as e:
       # the server reads the images it crops
-      if step == 'crop' and what_about(e, read_from) != 'destination':
-        actor = 'server'
+      if doing.step == 'crop' and what_about(e, read_from) != 'destination':
+        doing.actor = 'server'
       side = items[f['item']].side if items is not None else None
-      problems.add(e, step=step, actor=actor, source=f['source'], f=f, side=side)
+      problems.add(e, step=doing.step, actor=doing.actor, source=f['source'], f=f, side=side)
   images.close()
   return exported, skipped, problems
+
+
+def drain(steps):
+  """Runs a generator to its end: what it returns"""
+  while True:
+    try:
+      next(steps)
+    except StopIteration as done:
+      return done.value
+
+
+def execute(plan, export_dir, type, user, replace, items=None, key=None):
+  """
+  Links or copies the files in a folder, and writes the crops (FolderWriter, write_files).
+  Returns (exported, skipped, problems).
+  """
+  return drain(write_files(plan, FolderWriter(export_dir, type, user, replace, key=key), items=items))
 
 
 def write_new(path, text, replace=False):
@@ -974,9 +1202,10 @@ def page_url(sides):
   return f"{qaboard_url}/{quote(str(new['project']), safe='/')}/commit/{hexsha(new)}{'?' + query if query else ''}"
 
 
-def write_link_to_the_page(export_dir, url, replace):
+def page_links(url):
+  """The export's links back to the commit page: {name: text}, for browsers and for Windows' Explorer"""
   if not url:
-    return
+    return {}
   redirect = f"""<!DOCTYPE HTML>
   <html lang="en-US">
       <head>
@@ -992,8 +1221,7 @@ def write_link_to_the_page(export_dir, url, replace):
           If you are not redirected automatically, follow this <a href='{url}'>link to the QA results</a>.
       </body>
   </html>"""
-  write_new(export_dir / '0.qa.html', redirect, replace=replace)
-  write_new(export_dir / '0.qa.url', f"[InternetShortcut]\nURL={url}\n", replace=replace)
+  return {'0.qa.html': redirect, '0.qa.url': f"[InternetShortcut]\nURL={url}\n"}
 
 
 def exported_as(f, type):
@@ -1007,14 +1235,12 @@ def exported_as(f, type):
   return type or ''
 
 
-def write_mapping(export_dir, key, exported, items, details, replace):
+def mapping_texts(exported, items, details, paths=True):
   """
-  0.export.csv: each file, and where it comes from. 0.export.json: the same, with the runs' configurations.
-  In a folder with an export already: 0.export-<id>.csv
+  (0.export.csv, 0.export.json): each file, and where it comes from; the same, with the runs' configurations and
+  the export's `details`. `paths`: the files' and runs' paths on the server, else the files' in their run's folder
+  (where people don't open the server's storage, storage.shared_paths)
   """
-  base = '0.export'
-  if not replace and (os.path.lexists(export_dir / f'{base}.csv') or os.path.lexists(export_dir / f'{base}.json')):
-    base = f'0.export-{key}'
   runs = {}
   rows = []
   for f in exported:
@@ -1030,10 +1256,10 @@ def write_mapping(export_dir, key, exported, items, details, replace):
       "platform": output.platform,
       "configurations": output.configurations,
       "extra_parameters": output.extra_parameters,
-      "folder": str(output.output_dir),
+      **({"folder": str(output.output_dir)} if paths else {}),
     }
     rows.append({"name": f['to'], "side": item.side, "side_label": fields.get('side', ''), "input": str(output.test_input.path),
-                 "settings": fields.get('settings', ''), "file": f['file'], "run": integer_ids.name_of(output), "source": str(f['source']),
+                 "settings": fields.get('settings', ''), "file": f['file'], "run": integer_ids.name_of(output), "source": str(f['source']) if paths else f['file'],
                  "region": f['region']['name'] if f['region'] else '', "crop": f.get('crop') or '',
                  "exported_as": exported_as(f, details.get('type')), "storage": "bucket" if f.get('bucket') else "server"})
   text = io.StringIO()
@@ -1041,9 +1267,41 @@ def write_mapping(export_dir, key, exported, items, details, replace):
                           lineterminator='\n')
   writer.writeheader()
   writer.writerows(rows)
-  write_new(export_dir / f'{base}.csv', text.getvalue(), replace=replace)
-  write_new(export_dir / f'{base}.json', json.dumps({**details, "files": rows, "runs": runs}, indent=2, default=str), replace=replace)
-  return f'{base}.csv'
+  return text.getvalue(), json.dumps({**details, "files": rows, "runs": runs}, indent=2, default=str)
+
+
+def report_files(plan, exported, problems, req, *, reference=None, where='the export', folder=None) -> dict:
+  """
+  The export's own files, {name: text}, the same for every destination (a Writer's write_report puts them with the
+  files): 0.qa.html and 0.qa.url, the links back to the commit page; 0.export.csv and 0.export.json (mapping_texts),
+  each file and where it comes from, with the runs, the export's settings and what failed; and 0.export-errors.txt
+  when files failed, with what to do and the files that aren't there. `where`: what the problems call the export's
+  destination (its folder, "the zip"), `folder`: its folder, in 0.export.json. Server paths only where people open
+  the server's storage (storage.shared_paths).
+  """
+  url = page_url(req.sides)
+  errors = [*describe_errors(plan), *problems.as_errors(where)]
+  described = problems.describe(where)
+  details = {**req.details, "qaboard": url, **({"folder": str(folder)} if folder is not None else {}), "file_in_names": plan['file_in_names'],
+             "nb_crops": plan['nb_crops'], "nb_files": len(plan['files']), "nb_exported": len(exported), "nb_failed": problems.count,
+             "nb_not_attempted": problems.not_attempted, "errors": errors, "problems": described, "reference": reference}
+  csv_text, json_text = mapping_texts(exported, req.items, details, paths=shared_paths())
+  files = {**page_links(url), '0.export.csv': csv_text, '0.export.json': json_text}
+  if errors:
+    done = {id(f) for f in exported}
+    missing = [f['to'] for f in plan['files'] if id(f) not in done and not f.get('skipped')]
+    lines = [f"{len(exported)} of the {len(plan['files'])} files are in {where}.", *describe_errors(plan),
+             *(f"{p['message']}{count_of(p)} {p['hint']}" for p in described)]
+    if reference:
+      lines.append(f"Reference for your QA-Board admins: {reference}")
+    if missing:
+      lines += ["", "Not there:", *missing]
+    files['0.export-errors.txt'] = '\n'.join(lines) + '\n'
+  return files
+
+
+def count_of(problem):
+  return f" ({problem['count']} files)" if problem['count'] > 1 else ""
 
 
 def new_folder(user_name, project_id, commit, name, key):
@@ -1089,61 +1347,63 @@ def create_folder(export_dir):
     raise ExportError(f"ERROR: When creating '{export_dir}': {e}", 403)
 
 
-def run_export(items, *, project_id, pattern, template, separator, windows, export_type, export_dir, key, dry_run, details, sides,
-               file_in_names=True, whole_files=True, folders=True):
-  """The plan (dry run), or the export. Returns the response's body"""
-  created, ours = check_folder(export_dir)
-  # the preview and the export plan the same way: the export is what was previewed
-  plan = make_plan(items, pattern, template, separator, export_dir=None if created else export_dir, folder=export_dir, windows=windows,
-                   file_in_names=file_in_names, whole_files=whole_files, folders=folders)
+def check_plan(plan):
+  """What no export does, whatever its destination: too many crops, too many files in the folders matched"""
   if plan['nb_crops'] > MAX_CROPS:
     raise ExportError(f"Too many crops: {plan['nb_crops']}, at most {MAX_CROPS}. Export fewer regions or files.")
   if plan['nb_in_folders'] > MAX_FOLDER_FILES:
     raise ExportError(f"Too many files in the folders matched: {plan['nb_in_folders']}, at most {MAX_FOLDER_FILES}. "
                       "Export fewer runs, or only some of the folders' files, e.g. dma_out/*.bin.")
-  result = describe(plan, items, export_dir, ours, created)
-  result["existing_policy"] = "replace" if ours else "keep"
-  result["type"] = export_type
-  result["windows"] = windows
-  if export_type == 'copy':
-    check_can_copy(g.actor.user)
-    result["copy_check"] = check_copies(g.actor.user, None if created else export_dir, plan, items)
-  # downloads happen in this request: not a 200 GB one by mistake
-  if result["download_bytes"] > result["download_max"]:
-    result["download_error"] = too_much_to_download(result["nb_downloads"], result["download_bytes"], result["download_max"])
-    if not dry_run:
-      raise ExportError(result["download_error"], 413)
-  if dry_run:
-    return result
-  if export_type == 'copy' and result["copy_check"]["folder_error"]:
-    raise ExportError(f"Copies are made as you, and your account ({g.actor.user.user_name}) can't write in {export_dir}. "
-                      "Export links, or into a folder you can write in.", 403)
+
+
+def check_names(plan):
+  """Before exporting: names used by several files, and paths too long for Windows"""
   if plan['collisions']:
     raise ExportError(f"{len(plan['collisions'])} names are used by several files, e.g. {plan['collisions'][0][0]['to']}: change how files are named", 409)
   if plan['too_long']:
     length, f = plan['too_long'][0]
     raise ExportError(f"{len(plan['too_long'])} paths are too long for Windows ({length} characters, at most {WINDOWS_MAX_PATH}), e.g. {f['to']}: "
                       "shorten the names, or turn off Windows-compatible names", 409)
+
+
+def run_export(req, export_dir, dry_run):
+  """The plan of an export into a folder (dry run), or the export. Returns the response's body"""
+  created, ours = check_folder(export_dir)
+  # the preview and the export plan the same way: the export is what was previewed
+  plan = make_plan(req.items, req.pattern, req.template, req.separator, export_dir=None if created else export_dir, folder=export_dir, windows=req.windows,
+                   file_in_names=req.file_in_names, whole_files=req.whole_files, folders=req.folders)
+  check_plan(plan)
+  result = {**describe(plan, req.items, Folder(export_dir, created, ours)), "type": req.export_type, "windows": req.windows}
+  if req.export_type == 'copy':
+    check_can_copy(g.actor.user)
+    result["copy_check"] = check_copies(g.actor.user, None if created else export_dir, plan, req.items)
+  # downloads happen in this request: not a 200 GB one by mistake
+  if dry_run:
+    return result
+  if result["limit"]["error"]:
+    raise ExportError(result["limit"]["error"], 413)
+  if req.export_type == 'copy' and result["copy_check"]["folder_error"]:
+    raise ExportError(f"Copies are made as you, and your account ({g.actor.user.user_name}) can't write in {export_dir}. "
+                      "Export links, or into a folder you can write in.", 403)
+  check_names(plan)
   if created:
     create_folder(export_dir)
-  exported, skipped, problems = execute(plan, export_dir, export_type, g.actor.user, replace=ours, items=items)
+  writer = FolderWriter(export_dir, req.export_type, g.actor.user, replace=ours, key=req.key)
+  exported, skipped, problems = drain(write_files(plan, writer, items=req.items))
   # admins get the tracebacks, in the logs and Sentry, users a reference
-  reference = problems.report(debug_context(export_dir, export_type, g.actor.user, project_id=project_id, template=template,
+  reference = problems.report(debug_context(export_dir, req.export_type, g.actor.user, project_id=req.project_id, template=req.template,
                                             nb_files=len(plan['files']), nb_exported=len(exported), not_attempted=problems.not_attempted)) if problems.count else None
-  url = page_url(sides)
-  write_link_to_the_page(export_dir, url, replace=ours)
-  details = {**details, "qaboard": url, "folder": str(export_dir), "file_in_names": plan['file_in_names'], "nb_crops": plan['nb_crops']}
-  mapping = write_mapping(export_dir, key, exported, items, details, replace=ours) if exported else None
+  writer.write_report(report_files(plan, exported, problems, req, reference=reference, where=export_dir, folder=export_dir))
   # users see their exports, and their size, in "Storage usage" (backend/exports.py), and can delete them:
   # not folders that were there before
   export_id = None
-  new = sides.get('new') or {}
+  new = req.sides.get('new') or {}
   try:
     from ..exports import record
-    export = record(export_dir, project_id=project_id, hexsha=new.get('commit'), batch_label=new.get('batch'), user_name=g.user.get('user_name'),
-                    export_type=export_type, filter=new.get('filter'), nb_files=len(exported),
-                    name=details.get('name'), details={"files_pattern": pattern, "template": template, "separator": separator, "windows": windows, "runs": plan['runs'],
-                                                       "nb_crops": plan['nb_crops']}) if ours else None
+    export = record(export_dir, project_id=req.project_id, hexsha=new.get('commit'), batch_label=new.get('batch'), user_name=g.user.get('user_name'),
+                    export_type=req.export_type, filter=new.get('filter'), nb_files=len(exported),
+                    name=req.details.get('name'), details={"files_pattern": req.pattern, "template": req.template, "separator": req.separator,
+                                                           "windows": req.windows, "runs": plan['runs'], "nb_crops": plan['nb_crops']}) if ours else None
     db_session.commit()
     export_id = export.id if export else None
   except Exception as e:
@@ -1166,7 +1426,7 @@ def run_export(items, *, project_id, pattern, template, separator, windows, expo
     "nb_failed": problems.count,
     "nb_not_attempted": problems.not_attempted,
     "reference": reference,
-    "mapping": mapping,
+    "mapping": writer.mapping,
   }
 
 
@@ -1209,17 +1469,114 @@ def check_runs_access(outputs, project_id):
   return None
 
 
-def export_folder(body, user_name, project_id, commit):
+def export_key(body):
+  """The export's id: `folder.id`, chosen by the web app so that the preview and the export agree, else a new one"""
   folder = body.get('folder') or {}
   if not isinstance(folder, dict):
     raise ExportError("`folder`: {name, id} for a new folder, or {path}")
   key = folder.get('id') or os.urandom(4).hex()
   if not folder_id.match(str(key)):
     raise ExportError("`folder.id`: 8 hexadecimal characters")
+  return key
+
+
+def export_folder(body, user_name, project_id, commit, key):
+  folder = body.get('folder') or {}
   if folder.get('path'):
-    return windows_to_linux_path(Path(str(folder['path']))).resolve(), key
+    return windows_to_linux_path(Path(str(folder['path']))).resolve()
   name = str(folder.get('name') or '')
-  return new_folder(user_name, project_id, commit, name, key), key
+  return new_folder(user_name, project_id, commit, name, key)
+
+
+@dataclass
+class ExportRequest:
+  """An export, as its request asks: its runs loaded, the caller's access checked (read_request)"""
+  project_id: str
+  items: list
+  pattern: str
+  template: str
+  separator: str
+  windows: bool
+  folders: bool
+  whole_files: bool
+  file_in_names: object
+  export_type: str
+  sides: dict
+  details: dict
+  key: str
+  # the first new run, else the first run: its commit is the export's
+  first: object
+
+
+def read_request(body, destination='folder'):
+  """
+  The export a request asks for: (ExportRequest, None), else (None, the response that refuses it), with the same
+  checks for every destination. Raises ExportError and ExportNameError for what the request gets wrong.
+  """
+  project_id = body.get('project') or request.args.get('project')
+  if not project_id:
+    return None, (jsonify({"error": "Which project? `project`"}), 400)
+  runs = body.get('runs')
+  if not isinstance(runs, list) or not runs or not all(isinstance(r, dict) and parse_ref(r.get('id')) is not None for r in runs):
+    return None, (jsonify({"error": "Which runs? `runs`: [{id, side, fields, regions}]"}), 400)
+  # runs named by their public id or their integer id (backend/public_ids.py)
+  found = {str(r['id']): id_of(Output, r['id']) for r in runs}
+  if unknown := [ref for ref, id in found.items() if id is None]:
+    return None, (jsonify({"error": f"Unknown runs: {', '.join(unknown[:10])}"}), 404)
+  runs = [{**r, 'id': found[str(r['id'])]} for r in runs]
+  if len(runs) > MAX_RUNS:
+    return None, (jsonify({"error": f"Too many runs: at most {MAX_RUNS}. Filter them."}), 400)
+  # it creates links or copies in a folder, or sends them: an action on the project's runs
+  if forbidden := require_project_access(g.user, project_id):
+    return None, forbidden
+  ids = sorted({r['id'] for r in runs})
+  outputs = {o.id: o for o in (Output.query
+    .options(joinedload(Output.batch).joinedload(Batch.ci_commit))
+    .filter(Output.id.in_(ids))
+    .all())}
+  if missing := [i for i in ids if i not in outputs]:
+    return None, (jsonify({"error": f"Unknown runs: {', '.join(map(str, missing[:10]))}"}), 404)
+  if forbidden := check_runs_access(outputs.values(), project_id):
+    return None, forbidden
+  # the file and the region are set for each file and crop
+  user_fields = [f for f in FIELDS if f not in ('file', 'region')]
+  # zips have copies: there's nothing to link to
+  export_type = body.get('type', 'link') if destination == 'folder' else 'copy'
+  if export_type not in ('link', 'copy'):
+    return None, (jsonify({"error": "`type`: link or copy"}), 400)
+  sides = {key: strings(side, ('project', 'commit', 'batch', 'filter', 'label')) for key, side in (body.get('sides') or {}).items() if key in ('new', 'reference') and isinstance(side, dict)}
+  items = [Item(output=outputs[r['id']], side=str(r.get('side') or 'new'), fields=strings(r.get('fields'), user_fields),
+                regions=check_regions(r.get('regions'), index)) for index, r in enumerate(runs)]
+  file_in_names = body.get('file_in_names', True)
+  if file_in_names is not True and file_in_names != 'auto':
+    raise ExportError('`file_in_names`: true, or "auto" to leave the file out of names when runs have one file')
+  whole_files = body.get('whole_files', True) is not False
+  pattern = check_pattern(body.get('files'))
+  template = str(body.get('template') or DEFAULT_TEMPLATE)
+  separator = str(body.get('separator') or '_')
+  windows = body.get('windows', True) is not False
+  folders = body.get('folders', True) is not False
+  parse_template(template)
+  first = next((i.output for i in items if i.side == 'new'), items[0].output)
+  key = export_key(body)
+  details = {
+    "name": str((body.get('folder') or {}).get('name') or '') or None,
+    "exported_at": clock.utcnow().isoformat() + 'Z',
+    "by": g.user.get('user_name'),
+    "project": project_id,
+    "files_pattern": pattern,
+    "template": template,
+    "separator": separator,
+    "windows": windows,
+    "type": export_type,
+    "sides": sides,
+    "whole_files": whole_files,
+    "folders": folders,
+    **({"destination": destination} if destination != 'folder' else {}),
+  }
+  return ExportRequest(project_id=project_id, items=items, pattern=pattern, template=template, separator=separator, windows=windows,
+                       folders=folders, whole_files=whole_files, file_in_names=file_in_names, export_type=export_type, sides=sides,
+                       details=details, key=key, first=first), None
 
 
 @app.route("/api/v1/exports/preview", methods=['POST'])
@@ -1227,70 +1584,16 @@ def export_folder(body, user_name, project_id, commit):
 @login_required
 def export_runs():
   dry_run = request.path.rstrip('/').endswith('/preview')
+  # a folder of the server is no use to people who don't open its storage: they download zips (api/export_zip.py)
+  if not shared_paths():
+    return no_shared_paths_refusal()
   body = request.get_json(silent=True) or {}
-  project_id = body.get('project') or request.args.get('project')
-  if not project_id:
-    return jsonify({"error": "Which project? `project`"}), 400
-  runs = body.get('runs')
-  if not isinstance(runs, list) or not runs or not all(isinstance(r, dict) and parse_ref(r.get('id')) is not None for r in runs):
-    return jsonify({"error": "Which runs? `runs`: [{id, side, fields, regions}]"}), 400
-  # runs named by their public id or their integer id (backend/public_ids.py)
-  found = {str(r['id']): id_of(Output, r['id']) for r in runs}
-  if unknown := [ref for ref, id in found.items() if id is None]:
-    return jsonify({"error": f"Unknown runs: {', '.join(unknown[:10])}"}), 404
-  runs = [{**r, 'id': found[str(r['id'])]} for r in runs]
-  if len(runs) > MAX_RUNS:
-    return jsonify({"error": f"Too many runs: at most {MAX_RUNS}. Filter them."}), 400
-  # it creates links or copies in a folder: an action on the project's runs
-  if forbidden := require_project_access(g.user, project_id):
-    return forbidden
-  ids = sorted({r['id'] for r in runs})
-  outputs = {o.id: o for o in (Output.query
-    .options(joinedload(Output.batch).joinedload(Batch.ci_commit))
-    .filter(Output.id.in_(ids))
-    .all())}
-  if missing := [i for i in ids if i not in outputs]:
-    return jsonify({"error": f"Unknown runs: {', '.join(map(str, missing[:10]))}"}), 404
-  if forbidden := check_runs_access(outputs.values(), project_id):
-    return forbidden
-  # the file and the region are set for each file and crop
-  user_fields = [f for f in FIELDS if f not in ('file', 'region')]
-  export_type = body.get('type', 'link')
-  if export_type not in ('link', 'copy'):
-    return jsonify({"error": "`type`: link or copy"}), 400
-  sides = {key: strings(side, ('project', 'commit', 'batch', 'filter', 'label')) for key, side in (body.get('sides') or {}).items() if key in ('new', 'reference') and isinstance(side, dict)}
   try:
-    items = [Item(output=outputs[r['id']], side=str(r.get('side') or 'new'), fields=strings(r.get('fields'), user_fields),
-                  regions=check_regions(r.get('regions'), index)) for index, r in enumerate(runs)]
-    file_in_names = body.get('file_in_names', True)
-    if file_in_names is not True and file_in_names != 'auto':
-      raise ExportError('`file_in_names`: true, or "auto" to leave the file out of names when runs have one file')
-    whole_files = body.get('whole_files', True) is not False
-    pattern = check_pattern(body.get('files'))
-    template = str(body.get('template') or DEFAULT_TEMPLATE)
-    separator = str(body.get('separator') or '_')
-    windows = body.get('windows', True) is not False
-    folders = body.get('folders', True) is not False
-    parse_template(template)
-    first = next((i.output for i in items if i.side == 'new'), items[0].output)
-    export_dir, key = export_folder(body, g.user['user_name'], project_id, first.batch.ci_commit)
-    details = {
-      "name": str((body.get('folder') or {}).get('name') or '') or None,
-      "exported_at": clock.utcnow().isoformat() + 'Z',
-      "by": g.user.get('user_name'),
-      "project": project_id,
-      "files_pattern": pattern,
-      "template": template,
-      "separator": separator,
-      "windows": windows,
-      "type": export_type,
-      "sides": sides,
-      "whole_files": whole_files,
-      "folders": folders,
-    }
-    return jsonify(run_export(items, project_id=project_id, pattern=pattern, template=template, separator=separator, windows=windows,
-                              export_type=export_type, export_dir=export_dir, key=key, dry_run=dry_run, details=details, sides=sides,
-                              file_in_names=file_in_names, whole_files=whole_files, folders=folders))
+    req, refused = read_request(body)
+    if refused:
+      return refused
+    export_dir = export_folder(body, g.user['user_name'], req.project_id, req.first.batch.ci_commit, req.key)
+    return jsonify(run_export(req, export_dir, dry_run))
   except ExportNameError as e:
     return jsonify({"error": str(e)}), 400
   except ExportError as e:

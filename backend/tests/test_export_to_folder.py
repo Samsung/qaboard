@@ -112,3 +112,14 @@ def test_files_only_a_bucket_has_are_downloaded(export_api, tmp_path, monkeypatc
   with pytest.raises(Exception, match='QABOARD_EXPORT_DOWNLOAD_MAX_MB'):
     export_api.export_from_bucket(export / 'more.png', objects, 'out.png', False, 'link', budget=budget)
   assert len(fetched) == 5 and not (export / 'more.png').exists()
+
+
+def test_refused_where_people_dont_open_the_servers_folders(export_api, dummy_app, monkeypatch):
+  """storage.shared_paths off: a folder of the server is no use, /api/v1/exports sends zips"""
+  from flask import g
+  monkeypatch.setattr(export_api, 'shared_paths', lambda: False)
+  with dummy_app.test_request_context('/api/v1/export/?project=p&new_commit_id=abc', method='POST'):
+    g.user = {"user_name": "alice"}
+    g.actor = SimpleNamespace(user=None, token='a token')
+    response = export_api.export_to_folder()
+    assert response.status_code == 400 and response.get_json()['reason'] == 'no_shared_paths' and 'zip' in response.get_json()['error']

@@ -2,6 +2,7 @@ import { useId, useRef, useState } from "react";
 
 import { http, errorMessage } from "../api/http";
 import { linux_to_windows, are_on_same_filesystem, extract_drive_and_folder } from '../utils'
+import { useSharedPaths } from '../hooks'
 
 import {
   Classes,
@@ -40,7 +41,10 @@ export const legacy_export_help = "The previous export, unchanged: same names an
 // The previous export (POST /api/v1/export, deprecated), kept while people move to the new one (ExportPlugin.jsx):
 // scripts that read its names and folders keep working. Remove it with the older API.
 // A button opens the form: its state, and the last export's paths, stay while it's closed.
-const LegacyExportPlugin = props => {
+// Only where people open the server's folders (useSharedPaths): it writes in a folder there, the server refuses it elsewhere.
+const LegacyExportPlugin = props => useSharedPaths() ? <LegacyExport {...props}/> : null;
+
+const LegacyExport = props => {
   const { config, batch_dir_url } = props;
   const [edited_path, setEditedPath] = useState(null);
   const [export_dir, setExportDir] = useState("");

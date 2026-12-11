@@ -504,7 +504,7 @@ export const human_size = bytes => {
   return `${bytes} bytes`;
 };
 // What the preview says about the files runs keep in their project's bucket: they're downloaded, even for links.
-// `preview`: the server's preview (backend/api/export_files.py: nb_downloads, download_bytes, download_error)
+// `preview`: the server's preview (backend/api/export_files.py: nb_downloads, download_bytes, and limit.error)
 export const bucket_downloads = (preview, type) => {
   if (!preview?.nb_downloads) return null;
   const files = preview.nb_downloads === 1 ? '1 file' : `${preview.nb_downloads} files`;
@@ -512,7 +512,7 @@ export const bucket_downloads = (preview, type) => {
   const copies = type === 'link' ? ': they will be copies, not links, and take space' : '';
   return {
     text: `${files} (${human_size(preview.download_bytes ?? 0)}) ${verb} from the project's bucket and will be downloaded${copies}.`,
-    error: preview.download_error ?? null,
+    error: preview.limit?.error ?? null,
   };
 };
 // the presets that apply to a project, theirs first

@@ -171,7 +171,7 @@ What changes for people: the user guide calls this "a server whose storage you d
 - Links replace the server's paths: the web app's buttons copy folders' links (run cards show a link icon instead of
   a copy icon), and there is no WebCDE button: the server's paths mean nothing on their machines.
 - Storage usage has no **Folders** tab, nor a folder column.
-- Exports to a folder aren't offered: there is no folder people open.
+- Exports are [downloaded as zips](/docs/user-guide/sharing#export-zip): there is no folder people open.
 - The Inputs tab shows the inputs the server can't read, instead of hiding them: on such a server, that's most of
   them. Their thumbnails are the previews runs send.
 - `qa doctor` reports projects whose *qaboard.yaml* (or `QA_STORAGE`) names a folder, before any run. `qa run`,
@@ -215,7 +215,7 @@ What you decide, in the server's environment (the `.env` file, or the chart's `c
 | `QABOARD_INLINE_MAX` | `0` | Files smaller than this, in bytes, stay on your server instead of going to buckets. `0`: buckets take every file of a run. Raise it only to serve small files from your own disk |
 | `QABOARD_BUCKET_CACHE_MB` | `2048` | The copies the server keeps of bucket files it reads itself (pixel values, image differences), in `QABOARD_BUCKET_CACHE_DIR` (the data folder's `cache/buckets`) |
 | `QABOARD_BUCKET_CACHE_MAX_FILE_MB` | `1024` | The largest bucket file the server copies to read it (never more than the cache): bigger ones are refused, e.g. a pixel readout of a huge image. People still open and download them |
-| `QABOARD_EXPORT_DOWNLOAD_MAX_MB` | `2048` | What one [export](/docs/user-guide/sharing#exporting-files) downloads at most from buckets. Exports run in the web request, which stops after 5 minutes: raise it only if the server downloads fast from the buckets |
+| `QABOARD_EXPORT_DOWNLOAD_MAX_MB` | `2048` | What one [export](/docs/user-guide/sharing#exporting-files) downloads at most from buckets, and the largest [zip](/docs/user-guide/sharing#export-zip) people download. Exports run in the web request, which stops after 5 minutes: raise it only if the server reads its files and the buckets fast |
 
 - **The server and its proxy connect to the addresses you list**: list only storages you'd let any project owner
   make the server talk to. Never an address inside the server's own network that isn't a storage. With `*`,
