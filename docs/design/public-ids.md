@@ -189,6 +189,7 @@ public id by its integer id. One place, `backend/integer_ids.py`:
   (`Reason.CLIENT_OUTDATED`) with an `X-QABoard-Warning` to upgrade, which they print. Browsers and scripts get the
   scrubbed answers.
 - New servers don't save it (`first_admin`): it refuses every older `qa`, a choice for admins who know their users.
+  Released `qa` (1.2.0 and older) send no `qaboard/` User-Agent: they aren't refused, and fail on the answers.
 - Checked by `integration_tests/test_integer_ids.py`: each table's ids come from their own range, every GET route
   (and the seed's POSTs) is called as an admin and a member, and no body or header may hold one of them.
 

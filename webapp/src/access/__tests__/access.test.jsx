@@ -261,6 +261,15 @@ describe('Access page, for others', () => {
     expect(screen.getByRole('form', { name: 'Request access' })).toBeInTheDocument();
   });
 
+  it("doesn't say who owns projects the server hides from outsiders", async () => {
+    const hidden = { error: `You don't have access to ${project}, or it doesn't exist.`, reason: 'missing_role', required: 'viewer', project, owners: [], can_request: true, may_not_exist: true };
+    mockApi({ 'GET /api/v1/project/access': () => [hidden, 403] });
+    renderAt(`/${project}/access`, <AccessPage/>, { user: bob });
+    expect(await screen.findByText(/If this one exists, your request reaches its owners/)).toBeInTheDocument();
+    expect(screen.queryByText(/This project has no owners yet/)).not.toBeInTheDocument();
+    expect(screen.getByRole('form', { name: 'Request access' })).toBeInTheDocument();
+  });
+
   it('asks anonymous users to sign in', async () => {
     const fetch = mockApi({});
     renderAt(`/${project}/access`, <AccessPage/>, { user: { is_logged: false } });
@@ -282,6 +291,22 @@ describe('Projects users have no access to', () => {
     expect(screen.getByText('You need the viewer role to see it.')).toBeInTheDocument();
     expect(within(screen.getByRole('list', { name: 'Owners' })).getByText('alice')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Request access' })).toHaveAttribute('href', `/${project}/access`);
+  });
+
+  it("say they may not exist where the server hides projects from outsiders", async () => {
+    const hidden = { ...forbidden, error: `You don't have access to ${project}, or it doesn't exist.`, owners: [], may_not_exist: true };
+    mockApi({ 'GET /api/v1/project': () => [hidden, 403] });
+    renderAt(`/${project}/commits`, <ProjectAccessGate><p>The commits</p></ProjectAccessGate>, { user: { is_logged: true, user_id: 3, user_name: 'bob' } });
+    expect(await screen.findByText(`You don't have access to ${project}`)).toBeInTheDocument();
+    expect(screen.getByText(/It doesn't exist, or its owners didn't give you access/)).toBeInTheDocument();
+    expect(screen.queryByText('You need the viewer role to see it.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Owners' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Request access' })).toHaveAttribute('href', `/${project}/access`);
+    expect(errorMessage(new HttpError({ status: 403, data: hidden }))).toBe(`You don't have access to ${project}, or it doesn't exist.`);
+    // signed out: signing in won't tell who owns it
+    const error = new HttpError({ status: 401, data: { reason: 'sign_in_required', error: `Sign in to see ${project}.`, may_not_exist: true } });
+    renderAt(`/${project}/commits`, <NoProjectAccess project={project} error={error}/>, { user: { is_logged: false } });
+    expect(screen.queryByText('Sign in to see who owns it.')).not.toBeInTheDocument();
   });
 
   it("don't hide the Access page", async () => {

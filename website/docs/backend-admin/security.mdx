@@ -56,7 +56,7 @@ without a sign-in method anyone can join (GitHub, Google...); the limit per addr
 | `namespaces.create` | `admins` | `anyone` lets the first to ask claim a top-level name, e.g. your organization's. Create your organizations' namespaces before you open sign-up: personal namespaces still go to whoever signs in with that user name ([who creates projects](/docs/backend-admin/project-access#who-creates-projects)). |
 | `projects.hide_from_outsiders` | on | Off, refusals tell outsiders which projects exist, and name their owners. |
 | `users.directory` | `shared` | `everyone` lets any signed-in user list the server's users, and find an organization's people by their email domain ([servers shared by several organizations](/docs/backend-admin/project-access#servers-shared-by-several-organizations)). |
-| `api.hide_integer_ids` | on | Integer ids tell how many runs, users and projects the server has, and how fast they grow. Older `qa` are refused once it's on: upgrade them first. |
+| `api.hide_integer_ids` | on | Integer ids tell how many runs, users and projects the server has, and how fast they grow. Older `qa` can't read the answers once it's on (1.2.0 and older fail): upgrade them first. |
 | `inputs.shared_by` | `namespace` | `server` shares an input's metadata and runs with every project that names the same path. It can't change once the server has inputs: choose it when you set up the server ([who shares inputs](/docs/backend-admin/project-access#who-shares-inputs)). |
 | `storage.others_visible_to` | `members` (the default) | `signed_in` shows who stores what in a project to everyone who can see it. |
 

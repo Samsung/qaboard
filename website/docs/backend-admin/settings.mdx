@@ -114,16 +114,53 @@ encryption key. The page shows them read-only, in their group, with why: see the
 
 ## New servers {/* #new-servers */}
 When a server's first admin is created, by the setup page or `QABOARD_ADMIN_PASSWORD`, it saves safer settings that
-older servers keep off so that upgrades change nothing:
+older servers keep off so that upgrades change nothing. Whatever access defaults the setup page chose:
 
-- `web.proxy_verify_tls: true`: the image proxy and the webhooks check certificates. Change it in **Admin → Settings**.
+- `web.proxy_verify_tls: true`: the image proxy and the webhooks check certificates.
 - `storage.data_roots_required: true`: [data folders](/docs/backend-admin/storage#data-folders) must be inside
   `QABOARD_DATA_ROOTS`. Only the environment changes it (`QABOARD_DATA_ROOTS_REQUIRED=false`), not an admin's session.
+- `actions.webhooks_private_networks: false`: projects' webhooks only reach the internet and the hosts you configured
+  ([private networks](/docs/backend-admin/server-actions#private-networks)).
+- `projects.hide_from_outsiders: true`: people who can't see a project don't learn whether it exists, nor who owns
+  it. They can still ask for access: the request reaches its owners if it exists.
+- `users.directory: shared`: the member pickers find the people and groups who share a project, namespace or group
+  with you, and others by their exact user name or email. A team whose members should find each other by name
+  chooses `everyone`.
 - `actions.ssh_sessions: false`: signed-in users don't start SSH sessions on the Celery workers. Sites that use WebCDE
   turn it on in **Admin → Settings → Server actions**.
 
-Older servers can turn them on: `web.proxy_verify_tls` in **Admin → Settings**, `QABOARD_DATA_ROOTS_REQUIRED=true` in
-the backend's environment.
+The setup page also asks **who uses this server** (`QABOARD_SETUP_PROFILE` answers it for automated installs, and
+chooses the answer the page shows first):
+
+- **One organization** (`one-organization`, the default): nothing more.
+- **Several organizations, or anyone on the internet** (`several-organizations`): nothing is shared unless someone
+  grants it.
+  - `storage.shared_folders: false`: runs send their files ([no shared storage](/docs/backend-admin/uploads#no-shared-storage)).
+  - `inputs.shared_by: namespace`: each namespace's inputs are its own, and results need a token
+    ([who shares inputs](/docs/backend-admin/project-access#who-shares-inputs)). It can't change once the server has inputs.
+  - `projects.default_visibility: private`: only the people owners give a role see a project.
+
+A value of `QABOARD_SETUP_PROFILE` that isn't one of these stops `QABOARD_ADMIN_PASSWORD` from creating the admin,
+and says why in the logs. The answer is saved once: changing your mind later is changing these settings.
+
+Change them in **Admin → Settings**, except `storage.data_roots_required`. **Admin → Security** compares a server's
+settings with what we recommend for one open to sign-up or the internet ([security review](/docs/backend-admin/security)).
+
+<details>
+<summary>An older server: get the same settings</summary>
+
+Servers set up before these settings existed keep what they did. To get what a new server has:
+
+1. In **Admin → Settings**, turn on *Check the certificates of proxied hosts* (`web.proxy_verify_tls`) once the
+   backend trusts your internal CA, turn off *Webhooks reach private networks* (`actions.webhooks_private_networks`)
+   unless projects' webhooks call hosts on your network that you didn't configure, turn on *Hide projects from
+   outsiders* (`projects.hide_from_outsiders`), set *Who users find in the directory* to `shared`
+   (`users.directory`), and turn off SSH sessions (`actions.ssh_sessions`, in **Server actions**) unless you use WebCDE.
+2. In the backend's environment, set `QABOARD_DATA_ROOTS` to your data's folders and
+   `QABOARD_DATA_ROOTS_REQUIRED=true`.
+3. Open **Admin → Security** for the rest: it lists every setting that differs from what we recommend for a server
+   open to sign-up or the internet, and why each matters.
+</details>
 
 ## Local changes {/* #local-changes */}
 Runs from people's computers record how their code differs from its commit: the changed files, and the patch, saved
@@ -174,9 +211,9 @@ write to. Runs that send their files to the server can't get around it.
 | `projects.create` | `QABOARD_PROJECTS_CREATE` | `anywhere` | Who creates new projects, explicitly or with their first results: "anywhere" (anyone who can send results, in any namespace: as before namespaces), "namespace-members" (developers and owners of the namespace, or its owner for a personal namespace), "admins". Existing projects aren't affected. New servers' setup page chooses "namespace-members". |
 | `namespaces.create` | `QABOARD_NAMESPACES_CREATE` | `anyone` | Who claims new top-level names (namespaces, the first part of project ids): "anyone" signed in (they become its owner), or "admins". Signed-in users always have their own namespace, named like their user name. |
 | `namespaces.reserved` | `QABOARD_RESERVED_NAMES` | none | Names only admins give to namespaces, and nobody gets as a user name by signing up or with a public sign-in method (GitHub, Google...), any case: e.g. your organizations' names, before you open sign-in. Names like admin, root, support or security are always reserved: [more](/docs/backend-admin/project-access#reserved-names). |
-| `projects.hide_from_outsiders` | `QABOARD_HIDE_FROM_OUTSIDERS` | `false` | People who can't see a project don't learn whether it exists, nor who owns it: refusals are the same for projects that exist and those that don't, and don't name their owners (access requests still reach them). Turn it on when users from different organizations share the server: [more](/docs/backend-admin/project-access#servers-shared-by-several-organizations). |
-| `api.hide_integer_ids` | `QABOARD_HIDE_INTEGER_IDS` | `false` | Answers, exports, emails and links name objects by their public id only, never by their integer id; requests still take both. It needs every object to have a public id (the `public_ids` job), and a `qa` released with it or later: older versions are told to upgrade. New servers keep it off, for older `qa`: [more](/docs/backend-admin/project-access#servers-shared-by-several-organizations). |
-| `users.directory` | `QABOARD_USERS_DIRECTORY` | `everyone` | Whom signed-in users find in the member pickers: "everyone", or "shared": the people and groups who share a project, namespace or group with them, and anyone else only by their exact user name, email or group name. Admins find everyone. |
+| `projects.hide_from_outsiders` | `QABOARD_HIDE_FROM_OUTSIDERS` | `false`, `true` on [new servers](#new-servers) | People who can't see a project don't learn whether it exists, nor who owns it: refusals are the same for projects that exist and those that don't, and don't name their owners (access requests still reach them). Turn it on when users from different organizations share the server: [more](/docs/backend-admin/project-access#servers-shared-by-several-organizations). |
+| `api.hide_integer_ids` | `QABOARD_HIDE_INTEGER_IDS` | `false` | Answers, exports, emails and links name objects by their public id only, never by their integer id; requests still take both. It needs every object to have a public id (the `public_ids` job), and a `qa` released with it or later: `qa` 1.2.0 and older fail on its answers. New servers keep it off, for older `qa`: [more](/docs/backend-admin/project-access#servers-shared-by-several-organizations). |
+| `users.directory` | `QABOARD_USERS_DIRECTORY` | `everyone`, `shared` on [new servers](#new-servers) | Whom signed-in users find in the member pickers: "everyone", or "shared": the people and groups who share a project, namespace or group with them, and anyone else only by their exact user name, email or group name. Admins find everyone. |
 | `storage.others_visible_to` | `QABOARD_STORAGE_OTHERS_VISIBLE_TO` | `members` | Who sees other people's storage usage (Storage usage > Everyone's, Users): "members" (the project's developers and owners, from a grant, a group or qaboard.yaml: not every signed-in user) or "signed_in" (everyone who can see the project). Admins see everything. |
 
 **API tokens and results**

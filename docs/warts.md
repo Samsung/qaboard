@@ -95,32 +95,37 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   `artifacts_commit` in api/outputs.py, only checked by `check_storage_path` and `uploads.overlaps_uploads`), and a
   project's *qaboard.yaml* which folders are its own. Its sender then reads that folder through the run's endpoints
   (manifest, thumbnails, exports), and deleting the run deletes its files, whoever's they are. The admin docs say to
-  turn it off when users don't trust each other (uploads.mdx "Keep it safe"). Next: check those folders against the
-  project's own storage settings, or default it to off on new servers (first_admin.py `NEW_SERVER_SETTINGS`). [M, behaviour]
-- **Any signed-in user lists the server's users** (`GET /api/v1/directory?q=`, the member pickers): user names, full
-  names, pictures, matched on emails too (`q=@example.com` finds an organization's people), unless admins set
-  `users.directory: shared` (December 2026, `backend/directory.py`): then only people who share a project prefix,
-  namespace or group, and others by exact user name or email. Still off by default; a new server's setup could save it
-  for servers that open sign-in to the internet. [S, behaviour]
+  turn it off when users don't trust each other (uploads.mdx "Keep it safe"), and new servers set up for several
+  organizations save it off (first_admin.py `PROFILES`). Servers of one organization keep it on: the documented install
+  shares a storage with its runners, and `qa init`'s qaboard.yaml sets `storage: /mnt/qaboard`, which a server
+  without shared folders refuses (`qa` then says to set `storage: upload`; it doesn't fall back to uploads). Next:
+  check those folders against the project's own storage settings. [M, behaviour]
+- **Servers set up before December 2026 let any signed-in user list their users** (`users.directory: everyone`,
+  `GET /api/v1/directory?q=`: names, pictures, matched on emails too) and **tell outsiders which projects exist**
+  (`projects.hide_from_outsiders` off: 403 vs 404, refusals list owners). New servers save both (first_admin.py
+  `NEW_SERVER_SETTINGS`); Admin → Security flags them on the others. [S, behaviour]
 - **What outsiders learn on servers whose users don't trust each other** (December 2026 audit; fixed then: the same
   404 for runs, batches, milestones and collections that exist and can't be seen as for missing ones, public ids of
   runs, `projects.hide_from_outsiders`, `users.directory`, avatars only with their hash, `/health` without the
   database's error). What is left:
-  - **`GET /api/v1/config` still tells anonymous callers some of the setup** (since the audit, it leaves out path
-    mappings, git hosts, annotation sources, pip requirements, the avatar and WebCDE URLs: `SIGNED_IN_ONLY` in
-    `api/api.py`): the image servers' paths, the Sentry DSN and PostHog host (the web app reports from the sign-in
-    page), the server actions admins turned off, `ingest.auth` and whether uploads are on (`qa doctor` reads them
-    without a token). Anonymous visitors of public projects get git links from the projects' data only, so a project
-    without push webhooks nor `project.url` links to gitlab.com for them (webapp `git.js` `default_git_hostname`). [S, behaviour]
-  - **`projects.hide_from_outsiders` is off by default**: without it, 403 vs 404 on project endpoints says which
-    projects exist, and refusals list owners. Where outsiders may create projects in a namespace
-    (`projects.create: anywhere`), the New project dialog and ingest must say that a name is taken: an inherent
-    oracle. Namespaces are visible, with their owners when people ask to create there. Save the setting on new servers
-    (`first_admin.NEW_SERVER_SETTINGS`) once the web app's refusal pages read well without owners. [S, behaviour]
+  - **`GET /api/v1/config` still tells anonymous callers a little of the setup** (`SIGNED_IN_ONLY` in `api/api.py`
+    leaves out path mappings, git hosts, annotation sources, pip requirements, the avatar and WebCDE URLs, the server
+    actions, and the image servers where sign-in is required): the Sentry DSN and PostHog key (meant for browsers: the
+    web app reports from the sign-in page), `ingest.auth`, `runs.local_changes` and whether uploads are on (`qa doctor`
+    reads them without a token, and ingest's refusals say as much). Anonymous visitors of public projects get git links
+    from the projects' data only, so a project without push webhooks nor `project.url` links to gitlab.com for them
+    (webapp `git.js` `default_git_hostname`). [S, behaviour]
+  - **Names that are taken**: where outsiders may create projects in a namespace (`projects.create: anywhere`), the
+    New project dialog and ingest must say that a name is taken, even with `projects.hide_from_outsiders`: an inherent
+    oracle. Namespaces are visible, with their owners when people ask to create there. [S, no change]
   - **Integer ids are still in answers** unless `api.hide_integer_ids` is on (`docs/design/public-ids.md`), next to
     the public ids of runs, batches, users, milestones and the other objects: who can read an object learns its
-    sequential id. The setting refuses older `qa`, so it is off by default. Bodies sent by older clients (a
-    collection's `inputs`, exports' `ids`) carry integers too. [M, API]
+    sequential id. Off on new servers too: released `qa` (1.2.0, November 2026, and older) send no `qaboard/`
+    User-Agent, so the server can't tell them from scripts and doesn't refuse them (`integer_ids.outdated_client`):
+    they get public ids where they expect integers, and fail. Only `qa` from master sends it, with `X-QABoard-Ids`.
+    Save the setting on new servers once a `qa` that sends them is released and older ones are rare (or refuse
+    requests without the header on the endpoints only `qa` calls). Bodies sent by older clients (a collection's
+    `inputs`, exports' `ids`) carry integers too. [M, API]
   - **Rows from before public ids** keep their integer id in links and answers until an admin runs the `public_ids`
     job; rows created by older servers while it runs need it again (it says how many are left, per table, and
     Admin → Overview warns with `api.hide_integer_ids` on). [S]
@@ -128,9 +133,11 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
     (Admin → Jobs) and the admins' own tables (storage scans and locations, OAuth apps, job schedules, group rules).
     Only admins see them, and they see counts anyway. [S, API]
   - **Totals where no project is private**: storage and activity totals cover the projects a user can see, which is
-    every project of a server without private ones: any signed-in user then reads the server's size and growth. Fine
-    while projects are public by default; servers shared by several organizations should make projects private
-    (`projects.hide_from_outsiders`). [S, behaviour]
+    every project of a server without private ones: any signed-in user then reads the server's size and growth.
+    `projects.hide_from_outsiders` doesn't change it: only private projects do. New servers set up for several
+    organizations save `projects.default_visibility: private` (first_admin.py `PROFILES`); those of one organization
+    `internal` (or keep `public`), and older servers shared by several organizations should choose `private`
+    (Admin → Security says so). [S, behaviour]
   - **Images under `/iiif/`** of a private project are refused (403) while missing ones get the image server's
     404 (files under `/s/` answer alike with `projects.hide_from_outsiders`). Run folders' paths name the project and
     commit, to whoever has the URL. [S]
@@ -360,8 +367,10 @@ Design: `docs/design/inputs-and-collections.md`.
   server unless `inputs.shared_by: namespace`, `backend/input_scopes.py`): `POST /inputs` (`qa inputs add`,
   `qaboard.inputs.add(metadata=)`) merges what it's sent, so a developer of one project can change the metadata other
   projects see for an input they share, until their next run sends its own (runs replace it, `api/outputs.py`). It is
-  audited (`input.add`, `with_metadata`). Per-project metadata, or only adding keys, when metadata becomes filters.
-  [M, behaviour]
+  audited (`input.add`, `with_metadata`). New servers set up for several organizations save `namespace`
+  (first_admin.py `PROFILES`); those of one organization share them by server: `namespace` can't be undone once a
+  server has inputs, and makes results need a token even where admins chose `ingest.auth: warn`. Per-project
+  metadata, or only adding keys, when metadata becomes filters. [M, behaviour]
 - Inputs' metadata has two filter forms, both SQL in one query (`input_catalog.InputFilters`): `only`/`exclude`,
   batch files' filters (`input_collections.match_sql`, checked against `iterators.match` by
   `backend/integration_tests/test_input_filters.py`), that scripts send; and the web app's `meta` (exact values to

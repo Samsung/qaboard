@@ -513,14 +513,16 @@ DEFINITIONS = {
     "People who can't see a project don't learn whether it exists, nor who owns it: refusals are the same for projects that exist and those that don't, and don't name their owners (access requests still reach them); creating a project in a namespace one isn't a member of doesn't say whether it exists. Turn it on when users from different organizations share the server. Off: refusals name the owners to ask.",
     False, bool, env='QABOARD_HIDE_FROM_OUTSIDERS', parse_env=env_flag,
     label="Hide projects from outsiders", group='access', docs="/docs/backend-admin/project-access#servers-shared-by-several-organizations",
+    default_text="Off, but the setup of new servers turns it on",
   ),
   'users.directory': Definition(
     "Whom signed-in users find in the member pickers (users and groups): \"everyone\", or \"shared\": the people and groups who share a project, namespace or group with them, and anyone else only by their exact user name, email or group name. Admins find everyone.",
     'everyone', str, env='QABOARD_USERS_DIRECTORY', choices=('everyone', 'shared'),
     label="Who users find in the directory", group='access', docs="/docs/backend-admin/project-access#servers-shared-by-several-organizations",
+    default_text="\"everyone\", but the setup of new servers chooses \"shared\"",
   ),
   'api.hide_integer_ids': Definition(
-    "Answers, links, emails and exports name runs, batches, users, milestones... by their public id only, never by the integer id that tells how many the server has and how fast they grow. Requests still take both. Older qa can't read such answers: they're refused and told to upgrade. Rows from before public ids need the public_ids job first (Admin → Jobs). Turn it on when users from different organizations share the server.",
+    "Answers, links, emails and exports name runs, batches, users, milestones... by their public id only, never by the integer id that tells how many the server has and how fast they grow. Requests still take both. Older qa can't read such answers: qa 1.2.0 and older fail on them: upgrade it everywhere first. Rows from before public ids need the public_ids job first (Admin → Jobs). Turn it on when users from different organizations share the server.",
     False, bool, env='QABOARD_HIDE_INTEGER_IDS', parse_env=env_flag,
     label="Hide integer ids", group='access', docs="/docs/backend-admin/project-access#servers-shared-by-several-organizations",
     check=lambda value: _check_integer_ids(value),

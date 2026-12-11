@@ -22,7 +22,9 @@ The defaults keep how QA-Board worked before roles:
 - New projects get an owner: whoever created them, signed in. Whoever claims a new namespace owns it.
 
 New servers ask on their setup page: **Recommended access defaults** saves `projects.create: namespace-members`,
-`projects.default_visibility: internal` and `projects.signed_in_role: viewer`.
+`projects.default_visibility: internal` and `projects.signed_in_role: viewer`. Servers set up for **several
+organizations, or anyone on the internet** make projects `private` by default, and share inputs by namespace
+([new servers](/docs/backend-admin/settings#new-servers)).
 
 ## Give projects owners, then tighten
 1. **Make owners.** Open a project's **Access** tab, add its owners (you're an owner of every project as an admin).
@@ -191,12 +193,13 @@ the users waiting for an account, and decide them there. The requester gets an e
 
 ## Servers shared by several organizations {/* #servers-shared-by-several-organizations */}
 On a server whose users don't all trust each other (several teams or companies, people who sign in with GitHub),
-keep projects private by default and also turn on:
+keep projects private by default and also turn on these settings. [New servers](/docs/backend-admin/settings#new-servers)
+save the first and the last when their first admin is created; older servers keep what they did.
 
 | Setting | What it changes |
 |---|---|
-| `projects.hide_from_outsiders` (`QABOARD_HIDE_FROM_OUTSIDERS=1`) | People who can't see a project get the same answer as for a project that doesn't exist: no "this project is private", no list of its owners. Access requests are accepted the same way for both, and only reach owners when the project exists. Results sent without a token (`ingest.auth: off` or `warn`) to a project the sender can't see are refused like for a new project they may not create. Its files under `/s/` answer like files that don't exist (404), also to visitors who aren't signed in: the file browser tells them to sign in if it's a private project's. |
-| `api.hide_integer_ids` (`QABOARD_HIDE_INTEGER_IDS=1`) | API answers, exports, emails, links and messages name runs, batches, milestones, users and the other objects by their public id only: their integer `id`, and the integer ids inside them (`batch_id`, audit events' details...), become the public id. Requests still take both. Run the `public_ids` job first: the setting can't be turned on while objects don't have a public id. `qa` versions from before it are refused, with a message to upgrade. |
+| `projects.hide_from_outsiders` (`QABOARD_HIDE_FROM_OUTSIDERS=1`) | People who can't see a project get the same answer as for a project that doesn't exist: no "this project is private", no list of its owners: the web app says the project may not exist. Access requests are accepted the same way for both, and only reach owners when the project exists. Results sent without a token (`ingest.auth: off` or `warn`) to a project the sender can't see are refused like for a new project they may not create. Its files under `/s/` answer like files that don't exist (404), also to visitors who aren't signed in: the file browser tells them to sign in if it's a private project's. |
+| `api.hide_integer_ids` (`QABOARD_HIDE_INTEGER_IDS=1`) | API answers, exports, emails, links and messages name runs, batches, milestones, users and the other objects by their public id only: their integer `id`, and the integer ids inside them (`batch_id`, audit events' details...), become the public id. Requests still take both. Run the `public_ids` job first: the setting can't be turned on while objects don't have a public id. `qa` 1.2.0 and older fail on its answers: upgrade `qa` everywhere first. |
 | `users.directory: shared` (`QABOARD_USERS_DIRECTORY=shared`) | The member pickers find only the people and groups who share a project, namespace or group with you. Others are found by their exact user name, email or group name. Admins still find everyone. |
 
 Whatever these settings, runs, batches, milestones and collections that someone can't see answer like ones that
@@ -221,11 +224,14 @@ are named by a random public id in links and API answers, rather than by numbers
 
 ### What visitors who aren't signed in see {/* #what-visitors-who-arent-signed-in-see */}
 Whatever the settings, the web app's configuration (`/api/v1/config`) tells people who aren't signed in only what the
-sign-in page and public projects need: the server's name, logo, footer, welcome text and featured projects they can
-read, how to sign in, the image servers. It leaves out how your organization is set up: path mappings
+sign-in page, public projects and `qa doctor` need: the server's name, logo, footer, welcome text and featured
+projects they can read, how to sign in, whether results need a token and runs may send their files, the image
+servers (not where sign-in is required). It leaves out how your organization is set up: path mappings
 (`QABOARD_PATH_MAPPINGS`), git hosts, annotation sources, the packages scripts install (`web.cli_requirements`),
-`web.avatar_url` and `web.webcde_installer`. So on public projects, visitors who aren't signed in don't get Windows
-paths, annotations or avatars from your directory. The web app fetches the configuration again when people sign in or out.
+`web.avatar_url`, `web.webcde_installer`, and which [server actions](/docs/backend-admin/server-actions) you turned
+off. So on public projects, visitors who aren't signed in don't get Windows paths, annotations or avatars from your
+directory. The web app fetches the configuration again when people sign in or out. The Sentry DSN and PostHog's key
+are meant for browsers: the web app reports from the sign-in page too.
 
 ## Limits {/* #limits */}
 Servers open to many teams can cap what each does, in **Admin → Settings → Projects and access**. All are off by
@@ -280,7 +286,8 @@ Inputs are shared by** to `namespace` (`inputs.shared_by`, `QABOARD_INPUTS_SHARE
   the project at its root and its sub-projects;
 - results always need a token, whatever `ingest.auth` says: without one, anyone could send results as any project.
 
-Choose it when you set up the server: it can't change once the server has inputs. Nothing changes in the web app
+Choose it when you set up the server: it can't change once the server has inputs. The setup page's answer
+**several organizations, or anyone on the internet** chooses it ([new servers](/docs/backend-admin/settings#new-servers)). Nothing changes in the web app
 or in `qa`.
 
 ## The YAML file

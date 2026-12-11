@@ -211,13 +211,16 @@ projects yet. If something is wrong, see [Troubleshooting](/docs/backend-admin/t
 Admins see **Admin** in the user menu: users, sign-in, settings, and the jobs that clean the storage.
 
 - **The setup page**: open QA-Board, it shows **Set up QA-Board** on a new server. Paste the setup token from the
-  backend's logs, choose a user name and a password: you're the first admin, signed in.
+  backend's logs, choose a user name and a password, and say who uses the server: one organization, or several
+  (or anyone on the internet), whose projects, inputs and files are then their own
+  ([new servers](/docs/backend-admin/settings#new-servers)). You're the first admin, signed in.
 
   ```bash
   deployments/deploy.py ../qaboard-site/mysite/production.env compose logs backend | grep -A1 "setup token"
   ```
 - **Or from the environment**, for automated installs: `QABOARD_ADMIN_PASSWORD` in `.env` creates the local admin
-  `admin` when the server starts without admins (see [the first admin](/docs/backend-admin/user-management#the-first-admin)).
+  `admin` when the server starts without admins, and `QABOARD_SETUP_PROFILE=several-organizations` answers who uses
+  it (see [the first admin](/docs/backend-admin/user-management#the-first-admin)).
 - The user names in `QABOARD_ADMINS` ([step 3](#3-describe-your-site)) are admins as soon as they sign in, e.g. with LDAP or
   single sign-on.
 - From the server's shell, `qaboard-admin create-admin <user_name> --password` creates a local admin. It asks for the password.

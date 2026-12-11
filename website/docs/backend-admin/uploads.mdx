@@ -159,7 +159,8 @@ Whoever can send files can put any file on your server, which serves it to every
 By default, runs can also save their files in a storage the server mounts and tell it where they are, and each
 project's *qaboard.yaml* says which folders are its own (`storage`). When your server has no such storage, turn
 **Runs save files in a storage shared with the server** off (`storage.shared_folders`, in **Admin → Settings →
-Storage and performance**, or `QABOARD_STORAGE_SHARED_FOLDERS=false`). The server then decides where every file is:
+Storage and performance**, or `QABOARD_STORAGE_SHARED_FOLDERS=false`). New servers set up for several organizations
+have it off already ([new servers](/docs/backend-admin/settings#new-servers)). The server then decides where every file is:
 
 - Runs send their files ([uploads](/docs/storage/uploads), or the project's [bucket](#buckets)). A run that names
   a folder is refused, and told to set `storage: upload` in *qaboard.yaml* (or `QA_STORAGE=upload`).

@@ -56,7 +56,7 @@ describe('SetupPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create the admin account' }));
     await waitFor(() => expect(history.location.pathname).toBe('/admin/overview'));
     expect(JSON.parse(calls(fetch, 'POST', '/api/v1/setup')[0][1].body)).toEqual(expect.objectContaining({
-      token: 'abcd-ef01', user_name: 'admin', password: 'correct-horse',
+      token: 'abcd-ef01', user_name: 'admin', password: 'correct-horse', defaults: 'recommended', profile: 'one-organization',
     }));
     expect(toaster.show).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining("you're QA-Board's admin") }));
   });
@@ -86,6 +86,26 @@ describe('SetupPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create the admin account' }));
     expect(await screen.findByText("This isn't the setup token.")).toBeInTheDocument();
     expect(history.location.pathname).toBe('/setup');
+  });
+
+  it('asks who uses the server, answered by QABOARD_SETUP_PROFILE by default', async () => {
+    const fetch = mockApi({
+      'GET /api/v1/setup': { ...open_setup, profile: 'several-organizations' },
+      'POST /api/v1/setup': (url, init) => [{ user_id: 1, user_name: JSON.parse(init.body).user_name, is_admin: true, status: 'active' }, 201],
+    });
+    renderAt('/setup', <SetupPage/>);
+    const several = await screen.findByRole('radio', { name: 'Several organizations, or anyone on the internet' });
+    expect(several).toBeChecked();
+    expect(screen.getByText(/Projects are private/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: 'One organization' }));
+    expect(screen.queryByText(/Projects are private/)).not.toBeInTheDocument();
+    fireEvent.click(several);
+    fill('Setup token', 'abcd-ef01');
+    fill('Password', 'correct-horse');
+    fill('Password, again', 'correct-horse');
+    fireEvent.click(screen.getByRole('button', { name: 'Create the admin account' }));
+    await waitFor(() => expect(history.location.pathname).toBe('/admin/overview'));
+    expect(JSON.parse(calls(fetch, 'POST', '/api/v1/setup')[0][1].body)).toEqual(expect.objectContaining({ profile: 'several-organizations' }));
   });
 
   it('says when the server is already set up', async () => {

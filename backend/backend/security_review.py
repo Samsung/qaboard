@@ -278,7 +278,7 @@ CHECKS = [
         docs="/docs/backend-admin/project-access#servers-shared-by-several-organizations"),
   Check('hide_integer_ids', 'low', setting='api.hide_integer_ids', recommended=True,
         why="Integer ids in answers and links tell how many runs, users and projects the server has, and how fast they "
-            "grow. Older qa are refused once it's on: upgrade them first.",
+            "grow. Older qa can't read the answers once it's on (1.2.0 and older fail): upgrade them first.",
         docs="/docs/backend-admin/project-access#servers-shared-by-several-organizations"),
   Check('inputs_shared_by', 'low', setting='inputs.shared_by', recommended='namespace',
         why="\"server\" shares an input's metadata and list of runs with every project that names the same path. Choose "

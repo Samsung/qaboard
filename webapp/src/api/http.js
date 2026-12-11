@@ -170,8 +170,9 @@ const is_html = text => /<\/?[a-z][^>]*>/i.test(text);
 const max_length = 300;
 const shorten = text => text.length > max_length ? `${text.slice(0, max_length)}…` : text;
 
-// 403 {reason: "missing_role", required: "developer", project}: which role, where, and what to do
-const missingRoleMessage = data => data?.reason === 'missing_role' && typeof data.required === 'string' && typeof data.project === 'string'
+// 403 {reason: "missing_role", required: "developer", project}: which role, where, and what to do. With
+// `may_not_exist` (projects.hide_from_outsiders), the server's own sentence: the project may not exist
+const missingRoleMessage = data => data?.reason === 'missing_role' && !data.may_not_exist && typeof data.required === 'string' && typeof data.project === 'string'
   ? `You need the ${data.required} role on ${data.project}. Ask an owner, or request access.`
   : null;
 

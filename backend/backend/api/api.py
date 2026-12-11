@@ -47,7 +47,8 @@ def _parse_json_env(key, default):
     except (json.JSONDecodeError, ValueError):
         return json.loads(default)
 
-_image_servers = _parse_json_env('QABOARD_IMAGE_SERVERS', '{"default": "/iiif/2/"}')
+DEFAULT_IMAGE_SERVERS = '{"default": "/iiif/2/"}'
+_image_servers = _parse_json_env('QABOARD_IMAGE_SERVERS', DEFAULT_IMAGE_SERVERS)
 
 
 def cli_requirements() -> list:
@@ -82,6 +83,14 @@ SIGNED_IN_ONLY = {
   "cli_requirements": ['qaboard'],
   "avatar_url_template": None,
   "webcde_installer": None,
+  # what the server does for projects (server_actions.py): only signed-in users can ask for it. Unknown: the web app
+  # offers it, and the server refuses what's off
+  "server_actions": {},
+}
+
+# What they don't get either where sign-in is required: they read no project, hence no image
+SIGNED_IN_ONLY_WHEN_REQUIRED = {
+  "image_servers": json.loads(DEFAULT_IMAGE_SERVERS),
 }
 
 
@@ -95,10 +104,14 @@ def get_site_config():
     """
     Return runtime site configuration for the frontend, and `qa` (doctor, uploads). Open without sign-in (actor.py
     PUBLIC_ENDPOINTS): callers who aren't signed in get it without SIGNED_IN_ONLY. It depends on who asks: not cached.
+    What they get is what the sign-in page, public projects and `qa doctor` without a token need (ingest_auth, uploads,
+    local_changes...). The Sentry DSN and PostHog's key are meant for browsers: the web app reports from the sign-in page.
     """
     config = _site_config()
     if not _signed_in():
         config.update(SIGNED_IN_ONLY)
+        if config['require_sign_in']:
+            config.update(SIGNED_IN_ONLY_WHEN_REQUIRED)
     response = jsonify(config)
     response.headers['Cache-Control'] = 'private, no-cache'
     response.vary.update(('Cookie', 'Authorization'))

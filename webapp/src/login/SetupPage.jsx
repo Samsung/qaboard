@@ -2,7 +2,7 @@
 // runs the server: it's in the backend's logs (backend/first_admin.py). The app comes here while the server needs it.
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Card, Checkbox, Classes, FormGroup, InputGroup, Intent, Spinner } from "@blueprintjs/core";
+import { Button, Card, Checkbox, Classes, FormGroup, InputGroup, Intent, Radio, RadioGroup, Spinner } from "@blueprintjs/core";
 import styled from "styled-components";
 
 import { history, Link } from "../router";
@@ -41,11 +41,19 @@ export const WhereIsTheToken = () => <details>
 </details>;
 
 
+// Who uses the server: what each answer saves is first_admin.PROFILES; QABOARD_SETUP_PROFILE chooses the default
+const PROFILES = [
+  { value: 'one-organization', label: 'One organization', help: "People share projects, inputs and folders the server reads." },
+  { value: 'several-organizations', label: 'Several organizations, or anyone on the internet',
+    help: "Projects are private, a namespace's inputs are its own, and runs send their files: the server reads no folder they name." },
+];
+
 const SetupForm = ({ status }) => {
   const app_name = useAppName();
   const queryClient = useQueryClient();
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [profile, setProfile] = useState(status.profile ?? 'one-organization');
   const min_length = status.min_password_length ?? 8;
 
   const submit = event => {
@@ -62,6 +70,7 @@ const SetupForm = ({ status }) => {
       password: form.password,
       // projects created by their namespace's members, internal, signed-in users viewers (backend/first_admin.py)
       defaults: form.recommended ? 'recommended' : 'open',
+      profile,
     })
       .then(user => {
         toaster.show({ message: `Welcome, ${user?.full_name || user?.user_name}: you're ${app_name}'s admin`, intent: Intent.SUCCESS, icon: 'shield', timeout: 6000 });
@@ -77,7 +86,7 @@ const SetupForm = ({ status }) => {
   };
 
   const fieldError = field => error?.field === field ? { intent: Intent.DANGER, helperText: error.message } : {};
-  const other_error = error && !['token', 'user_name', 'email', 'password', 'password_again'].includes(error.field);
+  const other_error = error && !['token', 'user_name', 'email', 'password', 'password_again', 'profile'].includes(error.field);
   return <form onSubmit={submit} aria-label="Create the first admin">
     {other_error && <Callout intent={Intent.DANGER} icon={null} style={{ marginBottom: 12 }} role="alert">{error.message}</Callout>}
     <FormGroup label="Setup token" labelFor="setup-token" {...fieldError('token')} helperText={fieldError('token').helperText ?? "It proves you run this server."}>
@@ -99,8 +108,13 @@ const SetupForm = ({ status }) => {
     <FormGroup label="Password, again" labelFor="setup-password-again" {...fieldError('password_again')}>
       <InputGroup id="setup-password-again" name="password_again" type="password" autoComplete="new-password" required intent={fieldError('password_again').intent}/>
     </FormGroup>
+    <FormGroup {...fieldError('profile')} helperText={fieldError('profile').helperText ?? <>{PROFILES.find(p => p.value === profile)?.help} Change it later in Admin → Settings.</>}>
+      <RadioGroup label="Who uses this server?" name="profile" selectedValue={profile} onChange={event => setProfile(event.currentTarget.value)}>
+        {PROFILES.map(p => <Radio key={p.value} value={p.value} label={p.label}/>)}
+      </RadioGroup>
+    </FormGroup>
     <FormGroup helperText={<>Projects are created by the members of their namespace (anyone signed in has their own, and can claim
-      a new one), only signed-in users see them, and they need a role to send results. Unticked, anyone can create any project
+      a new one), only signed-in users see them (only their members, with several organizations), and they need a role to send results. Unticked, anyone can create any project
       and signed-in users are developers everywhere. Change it later in Admin → Settings.</>}>
       <Checkbox name="recommended" defaultChecked label="Recommended access defaults"/>
     </FormGroup>

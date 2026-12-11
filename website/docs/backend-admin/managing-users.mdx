@@ -51,8 +51,10 @@ Until the setup is done, nobody can sign up for a local account: the first accou
 the admin adds people in **Admin → Users** (see [Local accounts](#local-accounts)), connects
 [single sign-on or LDAP](/docs/backend-admin/sign-in), and the **Overview** says what to look at next. The setup page
 closes as soon as the server has an account: from then on, admins come from the ways below. Creating the first admin
-also saves [safer settings for new servers](/docs/backend-admin/settings#new-servers): the image proxy checks
-certificates, and data folders need `QABOARD_DATA_ROOTS`.
+also saves [safer settings for new servers](/docs/backend-admin/settings#new-servers): among them, people who can't
+see a project don't learn whether it exists, and the member pickers don't list everyone. The page asks who uses the
+server: answer **several organizations, or anyone on the internet** and projects are private, each namespace's inputs
+its own, and runs send their files ([what each answer saves](/docs/backend-admin/settings#new-servers)).
 
 <details>
 <summary>Automated installs: create the first admin from the environment</summary>
@@ -63,6 +65,7 @@ certificates, and data folders need `QABOARD_DATA_ROOTS`.
 | `QABOARD_ADMIN_PASSWORD_FILE` | The same, read from a file, e.g. a Docker or Kubernetes secret. |
 | `QABOARD_ADMIN_USER` | The admin's user name, by default `admin`. If a user with this name exists and isn't an admin, nothing happens: it never takes over an account. |
 | `QABOARD_SETUP_TOKEN` | Your own setup token. By default, it's derived from `SECRET_KEY`: all the replicas agree on it. |
+| `QABOARD_SETUP_PROFILE` | Who uses the server: `one-organization` (default) or `several-organizations` ([what each saves](/docs/backend-admin/settings#new-servers)). The setup page's answer by default, and `QABOARD_ADMIN_PASSWORD`'s. Any other value: `QABOARD_ADMIN_PASSWORD` creates no admin and says why in the logs. |
 | `QABOARD_SETUP` | `off` turns the setup page off: admins then come from `QABOARD_ADMINS` or `qaboard-admin create-admin`. |
 
 </details>

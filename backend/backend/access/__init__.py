@@ -325,20 +325,23 @@ def denied(decision: Decision):
     return jsonify({"error": f"This token can't do this: it needs the \"{decision.required}\" scope.", "reason": "missing_scope", "required": decision.required}), 403
   if decision.reason == 'token_project':
     return jsonify({"error": f"This token can't access {project}.", "reason": "token_project"}), 403
+  # projects.hide_from_outsiders: who can't see the project doesn't learn whether it exists, nor who owns it (access
+  # requests still reach them). `may_not_exist` tells the web app to say so, for projects that exist or not alike.
+  hidden = {"may_not_exist": True} if decision.project_id and decision.role is None and hides_projects() else {}
   if decision.reason == 'sign_in_required':
-    return error(401, 'sign_in_required', f"Sign in to {VERBS.get(decision.permission, 'access')} {project}.")
+    return error(401, 'sign_in_required', f"Sign in to {VERBS.get(decision.permission, 'access')} {project}.", **hidden)
   verb = VERBS.get(decision.permission, 'access')
-  if decision.role is None:
+  if hidden:
+    message = f"You don't have access to {project}, or it doesn't exist."
+  elif decision.role is None:
     message = f"You don't have access to {project}."
   else:
     message = f"You need the {decision.required} role to {verb} {project}: you're a {decision.role}."
   refreshed = decision.groups
-  # projects.hide_from_outsiders: who can't see the project doesn't learn who owns it (access requests still reach them)
-  named = decision.project_id and (decision.role is not None or not hides_projects())
   body = {
     "error": message + groups_hint(refreshed), "reason": "missing_role", "required": decision.required, "role": decision.role,
-    "project": decision.project_id, "owners": owners(decision.project_id) if named else [],
-    "can_request": bool(decision.project_id),
+    "project": decision.project_id, "owners": owners(decision.project_id) if decision.project_id and not hidden else [],
+    "can_request": bool(decision.project_id), **hidden,
     **({"groups": refreshed.as_json()} if refreshed is not None else {}),
   }
   return jsonify(body), 403

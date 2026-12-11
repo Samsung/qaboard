@@ -63,6 +63,9 @@ def test_hidden_projects_answer_like_missing_ones(team, client, setting, create)
       answers = [same(call(caller, *endpoint), project) for endpoint, project in ((hidden[name], PROJECT), (missing[name], MISSING))]
       assert answers[0] == answers[1], (who, name)
       assert 'alice' not in answers[0], (who, name)
+    # the web app says that it may not exist (NoProjectAccess.jsx)
+    refused = caller.get(f'/api/v1/project?project={PROJECT}').get_json()
+    assert refused["may_not_exist"] is True, who
   # members still see it
   assert team['carol'].get(f'/api/v1/project?project={PROJECT}').status_code == 200
   check = team['carol'].get(f'/api/v1/projects/check?project={PROJECT}').get_json()
@@ -130,6 +133,7 @@ def test_off_by_default_answers_say_which_projects_exist(team, client, setting):
   hidden, missing = (dave.get(f'/api/v1/project?project={p}') for p in (PROJECT, MISSING))
   assert (hidden.status_code, missing.status_code) == (403, 404)
   assert [o["name"] for o in hidden.get_json()["owners"]] == ['alice']
+  assert "may_not_exist" not in hidden.get_json()
   assert missing.get_json()["error"] == f"There is no project {MISSING}."
   assert client.get(f'/api/v1/project?project={PROJECT}').status_code == 401
   check = dave.get(f'/api/v1/projects/check?project={PROJECT}').get_json()

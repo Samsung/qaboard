@@ -11,13 +11,14 @@ The environment can do it instead, for automated installs:
   QABOARD_ADMIN_USER (default: admin) when the server starts without admins. Later changes don't change the password.
 - QABOARD_SETUP_TOKEN chooses the setup token, else it's derived from the server's SECRET_KEY: every replica agrees.
 - QABOARD_SETUP=off turns the setup page off: admins then come from QABOARD_ADMINS or `qaboard-admin create-admin`.
+- QABOARD_SETUP_PROFILE answers the setup page's question, who uses the server (PROFILES), and is its default there.
 """
 import logging
 import os
 import hmac
 import hashlib
 import secrets
-from typing import Optional
+from typing import Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -145,32 +146,62 @@ NEW_SERVER_SETTINGS = {
   'storage.data_roots_required': True,
   # projects' webhooks only reach the internet, and the hosts admins configured (backend/outbound.py)
   'actions.webhooks_private_networks': False,
+  # who can't see a project doesn't learn whether it exists, nor who owns it (backend/access/__init__.py)
+  'projects.hide_from_outsiders': True,
+  # the member pickers find the people who share a project, namespace or group with you, others by their exact name
+  # or email: signed-in users can't list the server's users (backend/directory.py)
+  'users.directory': 'shared',
   # any signed-in user would start tasks on the Celery workers that wait for an SSH connection (WebCDE, api/tasks.py)
   'actions.ssh_sessions': False,
 }
 
 
-def save_settings(values: dict, user=None):
+# Who uses the server, asked by the setup page (QABOARD_SETUP_PROFILE for automated installs): what each saves on top of
+# NEW_SERVER_SETTINGS and RECOMMENDED_SETTINGS (it wins over them). Saved once: changing the answer later is changing
+# these settings in Admin → Settings.
+PROFILES = {
+  # one organization, whose runners often share a storage with the server: nothing more
+  'one-organization': {},
+  # several organizations, or anyone on the internet: nothing is shared unless someone grants it
+  'several-organizations': {
+    # runs send their files (uploads, buckets): the server reads no folder that clients name (backend/storage.py)
+    'storage.shared_folders': False,
+    # an input, its metadata and its runs are a namespace's own (backend/input_scopes.py); results need a token
+    'inputs.shared_by': 'namespace',
+    # only the people owners give a role see a project
+    'projects.default_visibility': 'private',
+  },
+}
+DEFAULT_PROFILE = 'one-organization'
+
+
+def env_profile() -> Tuple[str, Optional[str]]:
+  """QABOARD_SETUP_PROFILE: (the profile, None), else (DEFAULT_PROFILE, why the value isn't a profile)"""
+  value = os.environ.get('QABOARD_SETUP_PROFILE', '').strip()
+  if value and value not in PROFILES:
+    return DEFAULT_PROFILE, f"QABOARD_SETUP_PROFILE is \"{value}\": choose {' or '.join(PROFILES)}."
+  return value or DEFAULT_PROFILE, None
+
+
+def save_settings(values: dict, user=None, profile=None):
   """In the current session, audited, as the first admin (or the environment's): the caller commits"""
   from . import settings
   from .audit import audit, system_audit
+  meta = {"from": "setup", **({"profile": profile} if profile else {})}
   for key, value in values.items():
     before = settings.setting(key)
     settings.save(key, value, by=user)
     changes = {key: {"from": before, "to": value}}
     if user is not None:
-      audit('setting.update', 'setting', key, key, user=user, changes=changes, meta={"from": "setup"})
+      audit('setting.update', 'setting', key, key, user=user, changes=changes, meta=meta)
     else:
       system_audit('setting.update', label='QABOARD_ADMIN_PASSWORD', target_type='setting', target_id=key, target_label=key,
-                   changes=changes, meta={"from": "setup"})
+                   changes=changes, meta=meta)
 
 
-def save_recommended_settings(user):
-  save_settings(RECOMMENDED_SETTINGS, user)
-
-
-def save_new_server_settings(user=None):
-  save_settings(NEW_SERVER_SETTINGS, user)
+def save_new_server_settings(user=None, recommended=False, profile=DEFAULT_PROFILE):
+  """What a new server saves: NEW_SERVER_SETTINGS, RECOMMENDED_SETTINGS if chosen, the profile's: once each"""
+  save_settings({**NEW_SERVER_SETTINGS, **(RECOMMENDED_SETTINGS if recommended else {}), **PROFILES[profile]}, user, profile=profile)
 
 
 # ——— QABOARD_ADMIN_PASSWORD ———
@@ -220,6 +251,10 @@ def create_env_admin() -> Optional[str]:
     return None
   if problem := password_problem(password):
     return f"WARNING: QABOARD_ADMIN_PASSWORD is ignored: {problem}"
+  # a typo must not set up the server for one organization when it was meant for several
+  profile, problem = env_profile()
+  if problem:
+    return f"WARNING: QABOARD_ADMIN_PASSWORD is ignored: {problem}"
   from sqlalchemy import text
   # several processes start at once: one creates the admin
   db_session.execute(text("SELECT pg_advisory_xact_lock(hashtext('qaboard-first-admin'))"))
@@ -232,7 +267,7 @@ def create_env_admin() -> Optional[str]:
   system_audit('user.create', label='QABOARD_ADMIN_PASSWORD', target_type='user', target_id=user.id, target_label=user.user_name,
                meta={"login_type": "LOCAL", "is_admin": True, "from": "QABOARD_ADMIN_PASSWORD"})
   if new_server:
-    save_new_server_settings()
+    save_new_server_settings(profile=profile)
   db_session.commit()
   return f"Created the admin {user_name}, with the password of QABOARD_ADMIN_PASSWORD"
 

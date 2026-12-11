@@ -213,20 +213,34 @@ def test_what_anonymous_callers_get(dummy_app, reload_config, monkeypatch):
   assert signed_in['avatar_url_template'] and signed_in['webcde_installer'] and len(signed_in['cli_requirements']) == 2
   assert {key: anonymous[key] for key in api.SIGNED_IN_ONLY} == {
     "path_mappings": [], "git_web_url": None, "git_hosts": [], "annotation_sources": [], "cli_requirements": ['qaboard'],
-    "avatar_url_template": None, "webcde_installer": None,
+    "avatar_url_template": None, "webcde_installer": None, "server_actions": {},
   }
+  assert signed_in['server_actions']
   text = json.dumps(anonymous)
   for internal in ('netapp', 'gitlab.example.com', 'git.example.com', 'directory.example.com', 'WebCDE', 'labels'):
     assert internal not in text, internal
   # what the web app needs to show the sign-in page, public projects and their images, and what `qa doctor` reads
   for key in ('image_servers', 'login_type', 'require_sign_in', 'local_signup', 'setup_required', 'login_hint', 'app_name',
               'logo_url', 'footer', 'support_url', 'welcome', 'featured_projects', 'docs_root', 'sandbox_html', 'ingest_auth',
-              'uploads', 'sentry_dsn', 'analytics_enabled', 'server_actions'):
+              'uploads', 'local_changes', 'sentry_dsn', 'analytics_enabled'):
     assert anonymous[key] == signed_in[key], key
   assert anonymous['image_servers'] == {"default": "/iiif/2/"} and anonymous['login_hint'] == 'Use your Acme credentials'
   # the answer depends on who asks: browsers and proxies don't give one user's to another
   assert headers['Cache-Control'] == 'private, no-cache'
   assert {'Cookie', 'Authorization'} <= {v.strip() for v in headers['Vary'].split(',')}
+
+
+def test_image_servers_only_for_who_reads_projects(dummy_app, reload_config, monkeypatch):
+  """Where sign-in is required, anonymous callers read no project: they don't get where the image servers are"""
+  servers = {"default": "/iiif/2/", "raw": "https://images.example.com/iiif/2/"}
+  monkeypatch.setenv('QABOARD_IMAGE_SERVERS', json.dumps(servers))
+  api = reload_config({}, signed_in=False)
+  # visitors of public projects see their images
+  assert config_as(dummy_app, api, user=None)[0]['image_servers'] == servers
+  monkeypatch.setenv('QABOARD_LOGIN_REQUIRED', '1')
+  anonymous, _ = config_as(dummy_app, api, user=None)
+  assert anonymous['require_sign_in'] is True and anonymous['image_servers'] == {"default": "/iiif/2/"}
+  assert config_as(dummy_app, api, user=object())[0]['image_servers'] == servers
 
 
 @pytest.mark.parametrize("runner, bridge, expected", [
