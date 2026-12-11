@@ -64,14 +64,14 @@ def batch_log(ctx: click.Context) -> dict | None:
   return ctx.meta.get(BATCH_LOG)
 
 
-def run_in_log(command: str) -> int:
+def run_in_log(command: list[str], cwd=None) -> int:
   """
-  Runs a shell command, and prints its output ourselves: it ends up in our saved logs.
+  Runs a command (its arguments, no shell), and prints its output ourselves: it ends up in our saved logs.
   Otherwise subprocesses write to the terminal directly. Returns the exit code.
   """
   with subprocess.Popen(
     command,
-    shell=True,
+    cwd=cwd,
     stdout=subprocess.PIPE,
     stderr=subprocess.STDOUT,
     encoding='utf-8',

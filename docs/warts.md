@@ -862,7 +862,7 @@ Design and what isn't there: `docs/design/storage-quotas.md` §6. Known when it 
   working copy keeps its runs' files until it is evicted (`--keep-builds`); claims scan every service token (`agent_tokens`); an automated tuning's search (its journal) is sent to the server
   with the agent's reports (`batch_requests.journal`, at most 2 MB: a bigger one stays on its agent, and is lost to
   the others) and its copies in `<workdir>/optimize/` are never removed; two requests of the same tuning at once
-  write the same journal; `qa optimize` passes `forwarded_args` to a shell unquoted (the agent gives it none); stopping a batch ends its request, and the agent interrupts `qa batch` at its next report
+  write the same journal; stopping a batch ends its request, and the agent interrupts `qa batch` at its next report
   (10 s): runs that a scheduler already started only stop if `qa batch` stops them on Ctrl+C; the driver's log is the
   end of its output (64 KB, `batch_requests.log`, sent with each report), not the whole file; the tuning form doesn't list a batch's inputs. The Access page lists a project's agents (`webapp/src/access/Agents.jsx`), not a folder's or the server's. Agents are found by scanning service accounts'
   tokens (fine for tens). Folders' agents are created with the API. Windows wasn't tried. On servers that run batches too, a batch sent to an agent (`run_on`) can't use the CI workflow by name, and "Start from a previous batch" doesn't remember who ran it. `--run-as-command` was tried with a stand-in command only, never with sudo or a scheduler's bridge: the working copy's permissions for other users, `agent.setup` running as the agent, and stopping a batch that runs as someone else (signals) are untested. [M]
@@ -967,8 +967,10 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
   runners get the batch's token (`tokens.mint_for_batch`): passing it through the bridge would lift this. [S, API]
 
 ### LSF
-- The bridge template wraps `{bsub_command}` in single quotes: a job script containing a single quote breaks on the
-  bridge host. Send the script through ssh's stdin instead. [S, behaviour]
+- A bridge template that leaves `{bsub_command}` unquoted after `ssh` (`ssh host {bsub_command}`) has its bsub
+  options parsed twice, here and on the bridge host: a path with a space in `-o`/`-cwd` breaks (the job's script, a
+  here-document, reaches ssh's stdin unchanged). Templates that put it in quotes get it escaped (`fill_bridge` in
+  `qaboard/runners/lsf.py`). [S, docs]
 - SIRC's `bsub_su` wrapper isn't in the repo (`deployments/sirc/runbooks/lsf-bridge.md`). The bridge path's
   environment isn't scrubbed like local dispatches. [S, no change]
 
@@ -1040,9 +1042,10 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
   the browser's cache by `Cache-Control` and the files they come from are immutable only by convention; palette PNGs
   are compared by index; the mask of where values differ is drawn again and sent to the GPU at each frame of a move,
   like the two images (fine at screen sizes). [M, perf]
-- Run Tests / Tuning runs the JavaScript people write for the values to try in a worker, stopped after 2 s
-  (`components/tuning/code_runner.js`). The previous form (`LegacyTuningForm.jsx`) still runs it in the page, at each
-  change: code that never ends freezes the tab there. It goes away with that form. [S, behaviour]
+- Run Tests / Tuning runs the JavaScript of the values to try as soon as it's in the form, also someone else's ("Start
+  from a previous batch", Everyone's), in a worker with an opaque origin (`components/tuning/code_runner.js`). Safari
+  still sends the session's cookies from there with `credentials: 'include'`: the API's answers can't be read
+  (`Access-Control-Allow-Origin: *`) and writes are refused (`Origin: null`), but a GET is made as the person. [S, no change]
 
 - Tuning: what describes the input, not a parameter (`input_like` in `webapp/src/components/tuning/analysis.js`,
   December 2026) is guessed: names like `roi`/`crop`/`bbox`/`region`, or values other than numbers each used by a

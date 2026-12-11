@@ -303,6 +303,10 @@ def is_same_origin() -> bool:
   Whether the browser says the request comes from our pages, for the GETs that change things (cookies come with
   other websites' links). Unlike is_cross_site, nothing said means no.
   """
+  # an opaque origin: sandboxed frames, or the worker that runs the tuning form's code (webapp's code_runner.js),
+  # which Safari says are same-origin
+  if request.headers.get('Origin') == 'null':
+    return False
   if request.headers.get('Sec-Fetch-Site'):
     return request.headers['Sec-Fetch-Site'] == 'same-origin'
   # older browsers

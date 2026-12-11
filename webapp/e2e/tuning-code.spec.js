@@ -76,6 +76,10 @@ test('values to try written as JavaScript', async ({ page }) => {
   await expect(editor.locator('.squiggly-error')).not.toHaveCount(0);
   await expect(page.getByTestId('tuning-start')).toBeDisabled();
 
+  // the code runs in an origin of its own: it can't use the person's session
+  await replace('return self.origin === "null" ? {a: range(5)} : {a: [1]}');
+  await expect(page.getByTestId('tuning-code-result')).toContainText('5 combinations');
+
   // code that never ends is stopped, and the page keeps working
   await replace('let i = 0\nwhile (i < 10) {}\nreturn {a: [i]}');
   await expect(page.getByTestId('tuning-code-error')).toContainText('ran for more than 2 s and was stopped');
@@ -98,5 +102,17 @@ test('values to try written as JavaScript', async ({ page }) => {
   await page.getByRole('button', { name: 'Edit the result in the table' }).click();
   await expect(page.getByTestId('parameters-table')).toBeVisible();
   await expect(page.getByTestId('parameters-summary')).toContainText('3 combinations');
+  expect(errors).toEqual([]);
+});
+
+test('the previous form runs the code in the worker too', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto(`/${project}/commit/abc123?selected_views=tuning`);
+  await page.getByTestId('tuning-form-previous').click();
+  await page.getByTestId('tuning-form-go-back').click();
+  await expect(page.getByTestId('tuning-form-banner')).toBeVisible();
+  await page.getByRole('button', { name: 'function', exact: true }).click();
+  await expect(page.getByText('Explores 30 combinations')).toBeVisible();
   expect(errors).toEqual([]);
 });

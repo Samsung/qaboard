@@ -130,7 +130,7 @@ class TestRunInLog(unittest.TestCase):
     with tempfile.TemporaryDirectory() as tmp:
       path = Path(tmp) / 'log.txt'
       with path.open('a') as file, tee_std_streams(file):
-        code = run_in_log('echo iteration 1; echo oops >&2; exit 3')
+        code = run_in_log([sys.executable, '-c', 'import sys; print("iteration 1"); print("oops", file=sys.stderr); sys.exit(3)'])
       self.assertEqual(code, 3)
       self.assertEqual(path.read_text(), 'iteration 1\noops\n')
 

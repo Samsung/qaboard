@@ -4,6 +4,7 @@ import uuid
 import yaml
 import json
 import datetime
+import shlex
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,25 @@ from .public_ids import new_public_id
 
 seed = int(os.environ.get('QA_SEED', 101))
 
+
+def iteration_args(ctx, batch_label: str, params: dict) -> list[str]:
+  """
+  The arguments of an iteration's `qa ... batch`. They are run without a shell: labels and batches' names come from
+  requests when an agent runs us, and the arguments people forward stay one argument each.
+  """
+  obj = ctx.obj
+  return [
+    '--label', batch_label,
+    *(['--offline'] if obj['offline'] or not obj['share'] else []),
+    *(['--platform', str(obj['platform'])] if obj['platform'] != default_platform else []),
+    *(['--configuration', str(obj['configuration'])] if ctx.params.get('configurations') else []),
+    '--tuning', json.dumps(params, sort_keys=True, cls=makeNumpyEncoder()),
+    'batch',
+    *[arg for file in obj['batches_files'] for arg in ('--batches-file', str(file))],
+    *[arg for batch in obj['batches'] for arg in ('--batch', str(batch))],
+    # we notably forward --batch
+    *obj['forwarded_args'],
+  ]
 
 
 def _run_on_option(f):
@@ -303,37 +323,18 @@ def init_optimization(optim_config_file, checkpoint, ctx, parallel_param_samplin
     iteration = trial_number + 1
     params = {**preset_params, **opt_params}
     batch_label = f"{ctx.obj['raw_batch_label']}|iter{iteration}"
-    # a shell runs it: every value is quoted (labels and batches' names come from requests when an agent runs us)
-    from shlex import quote
-    command = ' '.join([
-      'qa',
-      f"--label {quote(batch_label)}",
-      '--offline' if ctx.obj['offline'] or not ctx.obj['share'] else '',
-      f'--platform {quote(str(ctx.obj["platform"]))}' if ctx.obj['platform'] != default_platform else '',
-      f"--configuration {quote(str(ctx.obj['configuration']))}" if ctx.params.get('configurations') else '',
-      f"--tuning {quote(json.dumps(params, sort_keys=True, cls=makeNumpyEncoder()))}",
-      'batch',
-      ' '.join([f'--batches-file {quote(str(b))}' for b in ctx.obj["batches_files"]]),
-      ' '.join([f'--batch {quote(str(b))}' for b in ctx.obj["batches"]]),
-      # we notably forward --batch
-      ' '.join(ctx.obj["forwarded_args"]),
-    ])
-    click.secho(command, fg="blue")
-    import re
-    command = re.sub('^qa', 'python -m qaboard', command) # helps make sure we run the right thing when testing 
-    if str(subproject) != '.':
-      command = f"cd {subproject} && {command}"
+    args = iteration_args(ctx, batch_label, params)
+    click.secho(shlex.join(['qa', *args]), fg="blue")
+    # the qaboard we are: helps make sure we run the right thing when testing
+    command = [sys.executable, '-m', 'qaboard', *args]
+    cwd = subproject if str(subproject) != '.' else None
 
     if not ctx.obj['dryrun']:
       if batch_log(ctx):
         # The iterations don't save their own logs, they would be lost with their batches
-        returncode = run_in_log(command)
+        returncode = run_in_log(command, cwd=cwd)
       else:
-        returncode = subprocess.run(
-            command,
-            shell=True,
-            encoding="utf-8",
-        ).returncode
+        returncode = subprocess.run(command, cwd=cwd).returncode
       if returncode != 0:
         ui.error(f"Iteration {iteration}'s batch failed (exit code {returncode}).", hint="Its runs' logs in QA-Board say which failed, and why")
 

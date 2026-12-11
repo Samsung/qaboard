@@ -10,6 +10,7 @@ import { renderWithProviders } from '../../../test-utils';
 import { usePrefsStore } from '../../../stores/prefs';
 import { toaster } from '../../../toaster';
 import * as analytics from '../../../analytics';
+import { reset_code_runner } from '../code_runner';
 import { changed_batches, batches_text_error, expand_selection, reconcile_for_this_run, snapshot_for_this_run, FOR_THIS_RUN_FILE } from '../BatchesForThisRun';
 
 vi.mock('../../MonacoEditor', () => ({
@@ -49,6 +50,34 @@ describe('the previous form', () => {
     expect(usePrefsStore.getState().tuningForm).toBe('new');
     expect(await screen.findByTestId('batch-picker')).toBeInTheDocument();
     expect(track).toHaveBeenLastCalledWith('tuning_form_feedback', { switched_to: 'new' }, { project_id: 'proj' });
+  });
+
+  it('runs code in the worker, never in the page', async () => {
+    // e.g. code from "Start from a previous batch": someone else's
+    usePrefsStore.setState({ tuningForm: 'previous' });
+    usePrefsStore.getState().updateTuning('proj', { parameter_search: 'globalThis.ran_in_page = true\nreturn {a: [1, 2, 3]}' });
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => json({ tests: [] }));
+    const urls = [];
+    vi.stubGlobal('Worker', class extends EventTarget {
+      constructor(url) {
+        super();
+        urls.push(url);
+      }
+      postMessage({ id }) {
+        setTimeout(() => this.dispatchEvent(new MessageEvent('message', { data: { id, result: { value: { a: [1, 2, 3] } } } })), 10);
+      }
+      terminate() {}
+    });
+    try {
+      render();
+      expect(await screen.findByText('Explores 3 combinations')).toBeInTheDocument();
+      expect(urls).toHaveLength(1);
+      expect(urls[0]).toMatch(/^data:/);
+      expect(globalThis.ran_in_page).toBeUndefined();
+    } finally {
+      reset_code_runner();
+      vi.unstubAllGlobals();
+    }
   });
 
   it('takes feedback without leaving the new form', async () => {

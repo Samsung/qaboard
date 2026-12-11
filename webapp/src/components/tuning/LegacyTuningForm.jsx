@@ -41,7 +41,7 @@ import { BatchDefinitions, BatchWarnings } from './BatchReport'
 import { openInAvailableTests } from './availableTests'
 import OptimizeSetup from './OptimizeSetup'
 import { convert_register_pastes } from './registers'
-import { evaluate_code } from './code'
+import { useCodeResult } from './code_runner'
 import { template as optimize_template, parse as parse_optimize, check as check_optimize, continuation, from_space, grid_to_space, recommended_evaluations } from './optimize_config'
 import Learn from './learn'
 import { Callout } from "../headings";
@@ -100,21 +100,30 @@ const wrap_values_in_array = object => Object.fromEntries(
   Object.entries(object).map(([key, value]) => [key, wrap_in_array(value)])
 );
 
-const eval_function = text => evaluate_code(text).value ?? null;
+const is_json = text => {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+};
+// The text that is code, to run in the worker (code_runner.js), like the new form: never in the page
+const code_of = text => text && !is_json(text) ? text : null;
 
-// Parses a string describing a tuning set into an object.
-const eval_combinations = param_search_text => {
+// Parses a string describing a tuning set into an object. `code_result`: what the code returned, if it is code
+const eval_combinations = (param_search_text, code_result) => {
   if (param_search_text === '') return {combinations: {}, language: 'javascript'};
 
   let combinations = null;
   let language;
   // users can directly provide tuning sets via objects or arrays of objects
-  try {
+  if (!code_of(param_search_text)) {
     combinations = JSON.parse(param_search_text);
     language = "yaml" // no json support out of the box, yaml is superset so..
-  } catch {
+  } else {
     // or they can provide a function that returns a tuning set
-    combinations = eval_function(param_search_text);
+    combinations = code_result?.value ?? null;
     language = "javascript"
   }
   if (Array.isArray(combinations))
@@ -136,9 +145,9 @@ const grid_combinations = param_search => {
 };
 
 
-const combinations_info = (parameter_search, search_options, search_type) => {
+const combinations_info = (parameter_search, code_result, search_options, search_type) => {
   try {
-    const { combinations: tuning_sets, language } = eval_combinations(parameter_search);
+    const { combinations: tuning_sets, language } = eval_combinations(parameter_search, code_result);
     const combinations = grid_combinations(tuning_sets);
     if (combinations === null)
       return { combinations: "invalid", language };
@@ -259,9 +268,10 @@ const LegacyTuningForm = ({ project, git, config, metrics, commit, available_tes
   const batches_files = batches_snapshot?.files ?? null;
   const user = logged_user.user_name || form.user || default_user;
 
+  const code_result = useCodeResult(code_of(parameter_search));
   const { combinations, language } = useMemo(
-    () => combinations_info(parameter_search, search_options, search_type),
-    [parameter_search, search_options, search_type],
+    () => combinations_info(parameter_search, code_result, search_options, search_type),
+    [parameter_search, code_result, search_options, search_type],
   );
   const is_logged = logged_user.is_logged;
   const { group_info: selected_group_info, loading: selected_group_info_loading, error } = useGroupInfo({
@@ -272,7 +282,7 @@ const LegacyTuningForm = ({ project, git, config, metrics, commit, available_tes
   const request = useMemo(() => {
     let combinations;
     try {
-      combinations = search_type === 'optimize' ? parameter_search_auto : eval_combinations(parameter_search).combinations;
+      combinations = search_type === 'optimize' ? parameter_search_auto : eval_combinations(parameter_search, code_result).combinations;
     } catch {
       combinations = undefined; // the editor already says it's invalid
     }
@@ -295,7 +305,7 @@ const LegacyTuningForm = ({ project, git, config, metrics, commit, available_tes
       // an email when the last run ends (everyone gets them for now, not for automated tuning yet)
       notify: email_notifications && search_type !== 'optimize' ? 'email' : undefined,
     };
-  }, [project, experiment_name, platform, search_type, search_options, parameter_search, parameter_search_auto, selected_group, available_tests_files, batches_files, user, overwrite, email_notifications]);
+  }, [project, experiment_name, platform, search_type, search_options, parameter_search, code_result, parameter_search_auto, selected_group, available_tests_files, batches_files, user, overwrite, email_notifications]);
   const check = useTuningCheck({ project, commit_id: commit?.id, request, is_logged });
   // the automated tuning's configuration, checked as users type. The server checks it too, with the same messages.
   const optimize_errors = useMemo(() => {
@@ -393,14 +403,14 @@ const LegacyTuningForm = ({ project, git, config, metrics, commit, available_tes
   const grid_space = useMemo(() => {
     if (search_type === 'optimize' || typeof combinations !== 'number' || combinations < 12) return null;
     try {
-      const space = grid_to_space(eval_combinations(parameter_search).combinations);
+      const space = grid_to_space(eval_combinations(parameter_search, code_result).combinations);
       if (!space) return null;
       const evaluations = recommended_evaluations(space.rows);
       return evaluations < combinations ? { ...space, evaluations } : null;
     } catch {
       return null;
     }
-  }, [search_type, combinations, parameter_search]);
+  }, [search_type, combinations, parameter_search, code_result]);
   const searchGridAutomatically = () => updateTuning(project, {
     search_type: 'optimize',
     optimize_mode: 'guided',

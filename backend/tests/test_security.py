@@ -1793,3 +1793,16 @@ def test_routes_that_touch_projects_check_access():
     if not calls & PROJECT_CHECKS and (path.name, node.name) not in UNCHECKED_PROJECT_ROUTES:
       missing.append(f"{path.name}:{node.name}")
   assert not missing, f"These routes touch projects without checking access (backend/access/): {missing}"
+
+
+@pytest.mark.parametrize("headers, same_origin", [
+  ({"Sec-Fetch-Site": "same-origin"}, True),
+  ({"Sec-Fetch-Site": "cross-site"}, False),
+  ({}, False),
+  # Safari, from an opaque origin: the worker that runs the tuning form's code, sandboxed frames
+  ({"Sec-Fetch-Site": "same-origin", "Origin": "null"}, False),
+])
+def test_same_origin_is_not_an_opaque_origin(dummy_app, headers, same_origin):
+  from backend.actor import is_same_origin
+  with dummy_app.test_request_context("/api/v1/export", headers=headers):
+    assert is_same_origin() is same_origin

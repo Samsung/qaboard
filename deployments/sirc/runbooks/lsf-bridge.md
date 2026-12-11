@@ -15,8 +15,9 @@ QA_RUNNERS_LSF_BRIDGE=ssh ispq@ispq-vdi 'bsub_su {user} -I {bsub_command}'
   mounted from, `sirc.yml` doesn't), in the `qaboard-ssh` secret on kubernetes (`values.yaml`).
 - `bsub_su`: a wrapper installed on `ispq-vdi` by IT. It runs the rest of the command line as `{user}`. It is not
   in this repo.
-- `{bsub_command}`: what QA-Board runs: `bsub ... << "EOF" <script> EOF`, `bwait`, `bkill -J "<prefix>*"`, or
-  `bash <script>` for redo.
+- `{bsub_command}`: what QA-Board runs: `bsub ... << "QABOARD_EOF_<random>" <script> QABOARD_EOF_<random>`, `bwait`,
+  `bkill -J "<prefix>*"`, or `bash <script>` for redo. In the template's single quotes, `qa` escapes the single quotes
+  it has: the bridge host gets it unchanged.
 
 ## Check it
 From the backend's container (`dc exec backend bash`):
@@ -29,5 +30,3 @@ It should list your jobs. Then start a batch from the web app: its **Logs** show
 ## TODO
 - Copy `bsub_su`'s source from `ispq-vdi` here (or its owner in IT), so it can be rebuilt if the host is
   reinstalled, and document what the `-I` flag does there.
-- The template wraps `{bsub_command}` in single quotes: a job script that contains a single quote breaks the
-  quoting on the bridge host. It hasn't been seen in practice; the fix is to send the script through stdin of ssh.

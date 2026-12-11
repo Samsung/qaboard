@@ -6,6 +6,7 @@ import os
 import sys
 import re
 import time
+import shutil
 import tempfile
 import unittest
 import subprocess
@@ -13,6 +14,13 @@ from pathlib import Path
 import io
 from contextlib import redirect_stdout, redirect_stderr
 from unittest import mock
+
+
+def heredoc_of(command: str) -> str:
+  """The script bsub gets as its here-document"""
+  match = re.search(r'<< "(QABOARD_EOF_[0-9a-f]+)"\n(.*)\n\1$', command, re.S)
+  assert match, command
+  return match.group(2)
 
 
 def make_jobs(runner_type, commands, output_root: Path, **job_options):
@@ -90,6 +98,38 @@ class TestLsfOptions(unittest.TestCase):
     run.assert_not_called()
 
 
+class TestLsfBridge(unittest.TestCase):
+  """QA_RUNNERS_LSF_BRIDGE: the commands reach the bridge host as they are, whatever quotes they have"""
+  AWKWARD = "echo 'single' \"double\" $HOME `id` \\ ; echo end"
+
+  def test_quoted_templates(self):
+    from qaboard.runners.lsf import fill_bridge
+    for template in ["printf %s '{bsub_command}'", 'printf %s "{bsub_command}"', "printf %s '{user}:{bsub_command}'"]:
+      filled = fill_bridge(template, self.AWKWARD, {"user": "o'neil"})
+      out = subprocess.run(filled, shell=True, stdout=subprocess.PIPE, encoding='utf-8')
+      expected = f"o'neil:{self.AWKWARD}" if '{user}' in template else self.AWKWARD
+      self.assertEqual(out.stdout, expected, template)
+    # unquoted, the template's shell reads it as it is (e.g. ssh's stdin gets the here-document)
+    self.assertEqual(fill_bridge('ssh host {bsub_command}', 'bwait -w "ended(x_*)"', {}), 'ssh host bwait -w "ended(x_*)"')
+
+  def test_jobs_through_a_bridge(self):
+    """A job whose command has quotes, a here-document's usual end marker, through a template in single quotes"""
+    from qaboard.runners.lsf import LsfRunner
+    tmp = Path(tempfile.mkdtemp())
+    self.addCleanup(shutil.rmtree, tmp)
+    # a bsub that keeps the script it gets
+    bin_dir = tmp / 'bin'
+    bin_dir.mkdir()
+    (bin_dir / 'bsub').write_text(f'#!/bin/sh\ncat > {tmp}/script.sh\necho "Job <1> is submitted"\n')
+    (bin_dir / 'bsub').chmod(0o755)
+    command = f"{self.AWKWARD}\nEOF\necho escaped > {tmp}/escaped"
+    job = make_jobs('lsf', [command], tmp, bridge="bash -c '{bsub_command}'")[0]
+    with mock.patch.dict(os.environ, {'PATH': f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}):
+      LsfRunner(job.run_context).start(blocking=False)
+    self.assertIn(f"{command}\n", (tmp / 'script.sh').read_text())
+    self.assertFalse((tmp / 'escaped').exists())
+
+
 class TestLsfConcurrency(unittest.TestCase):
   def start(self, nb_jobs, **job_options):
     from qaboard.runners.lsf import LsfRunner
@@ -132,9 +172,9 @@ class TestLsfConcurrency(unittest.TestCase):
     self.assertIn("-q 'q'", command)
     # LSF writes each element's report via a symlink to the element's output directory
     links_dir = self.output_root.resolve() / 'lsf' / name.split('[')[0]
-    self.assertIn(f'-o "{links_dir}/%I/log.lsf.txt"', command)
+    self.assertIn(f'-o {links_dir}/%I/log.lsf.txt', command)
     # Each array element runs its own command, and logs in its own output directory
-    script = command.split('<< "EOF"\n', 1)[1].rsplit('\nEOF', 1)[0]
+    script = heredoc_of(command)
     for index in range(5):
       out = subprocess.run(['sh', '-c', script], env={**os.environ, 'LSB_JOBINDEX': str(index + 1)})
       self.assertEqual(out.returncode, 0)
@@ -148,7 +188,7 @@ class TestLsfConcurrency(unittest.TestCase):
     with tempfile.TemporaryDirectory() as batch_dir:
       bsub = self.start(3, concurrency=2, batch_dir=batch_dir)
       links_dir = Path(batch_dir).resolve() / 'lsf' / bsub.names()[0].split('[')[0]
-      self.assertIn(f'-o "{links_dir}/%I/log.lsf.txt"', bsub.commands[0])
+      self.assertIn(f'-o {links_dir}/%I/log.lsf.txt', bsub.commands[0])
       self.assertEqual((links_dir / '2').resolve(), (self.output_root / 'output1').resolve())
 
   def test_live_log(self):
@@ -156,8 +196,8 @@ class TestLsfConcurrency(unittest.TestCase):
     bsub = self.start(1)
     command = bsub.commands[0]
     output_dir = (self.output_root / 'output0').resolve()
-    self.assertIn(f'-o "{output_dir}/log.lsf.txt"', command)
-    script = command.split('<< "EOF"\n', 1)[1].rsplit('\nEOF', 1)[0]
+    self.assertIn(f'-o {output_dir}/log.lsf.txt', command)
+    script = heredoc_of(command)
     out = subprocess.run(['sh', '-c', script], stdout=subprocess.PIPE, encoding='utf-8')
     self.assertEqual(out.returncode, 0)
     self.assertEqual(out.stdout, '')
@@ -178,7 +218,7 @@ class TestLsfConcurrency(unittest.TestCase):
     bsub = FakeBsub()
     with mock.patch('qaboard.runners.lsf.subprocess.run', bsub), has_bsub():
       LsfRunner.start_jobs(jobs, jobs[0].run_context.job_options, blocking=False)
-    script = bsub.commands[0].split('<< "EOF"\n', 1)[1].rsplit('\nEOF', 1)[0]
+    script = heredoc_of(bsub.commands[0])
     out = subprocess.run(['bash', '-c', script], env={**os.environ, 'LSB_JOBINDEX': '1'})
     self.assertEqual(out.returncode, 0)
     self.assertEqual(sorted(p.name for p in output_dir.iterdir()), ['log.lsf.txt'])
@@ -954,7 +994,7 @@ class TestDaskRunner(unittest.TestCase):
     self.assertIn("-P 'proj'", command)
     self.assertIn('rusage[mem=1000]', command)
     logs_dir = batch_dir / 'dask' / 'abcdefgh'
-    self.assertIn(f'-o "{logs_dir}/driver.lsf.log"', command)
+    self.assertIn(f'-o {logs_dir}/driver.lsf.log', command)
 
     # Instead of starting LSF workers, the driver uses a local cluster
     tasks_path = logs_dir / 'tasks.json'
@@ -963,7 +1003,7 @@ class TestDaskRunner(unittest.TestCase):
     with LocalCluster(n_workers=1, threads_per_worker=2, processes=True, dashboard_address=None) as cluster:
       data['job_options']['scheduler_address'] = cluster.scheduler_address
       tasks_path.write_text(json.dumps(data))
-      script = command.split('<< "EOF"\n', 1)[1].rsplit('\nEOF', 1)[0]
+      script = heredoc_of(command)
       out = subprocess.run(['bash', '-c', script], timeout=120)
     self.assertEqual(out.returncode, 0, (logs_dir / 'driver.log').read_text())
     self.assertIn('3 runs done, 0 failed', (logs_dir / 'driver.log').read_text())
@@ -989,7 +1029,7 @@ class TestDaskRunner(unittest.TestCase):
       self.assertEqual(bsub.names(), ['abcdefgh_dask_driver'])
       logs_dir = batch_dir / 'dask' / 'abcdefgh'
       self.assertEqual(json.loads((logs_dir / 'tasks.json').read_text())['job_options']['scheduler_address'], cluster.scheduler_address)
-      script = bsub.commands[0].split('<< "EOF"\n', 1)[1].rsplit('\nEOF', 1)[0]
+      script = heredoc_of(bsub.commands[0])
       out = subprocess.run(['bash', '-c', script], timeout=120)
     self.assertEqual(out.returncode, 0, (logs_dir / 'driver.log').read_text())
     self.assertIn('5 runs done, 0 failed', (logs_dir / 'driver.log').read_text())

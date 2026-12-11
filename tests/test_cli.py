@@ -563,7 +563,7 @@ class TestQaCli(unittest.TestCase):
     assert result.exit_code == 0, result.output
     run, = json.loads(result.stdout)
     assert (run['collection'], run['collection_version'], run['collection_id']) == ('night/hard', 4, 7)
-    assert '--collection' not in run['command'] and ' run --input "cli_tests/a.jpg"' in run['command'], run['command']
+    assert '--collection' not in run['command'] and ' run --input cli_tests/a.jpg' in run['command'], run['command']
     # what the batch sends when it creates the run (notify_qa_database(**run_context.obj)): the server saves it in its data
     from qaboard.run import RunContext
     context = RunContext(input_path=database / 'cli_tests/a.jpg', database=database, type='default', platform='linux', configurations=[], collection='night/hard', collection_version=4, collection_id=7)
@@ -638,6 +638,25 @@ class TestQaCli(unittest.TestCase):
     assert "untracked.jpg isn't committed" in new.output and "can't be reproduced from its commit" in new.output
     # null: the server forgets what an earlier run of the input said
     self.assertEqual(sent, [None, 'untracked'])
+
+  def test_batch_commands_keep_values_as_values(self):
+    """Labels, inputs and parameters come from batch files, the web app, or the server through agents: no shell code"""
+    import shlex
+    import tempfile
+    database = str(Path().resolve())
+    awkward = "x $(touch pwned) `id` \"q\" 'r'; echo"
+    runs = {"runs": [{"input_path": f"cli_tests/{awkward}.jpg", "database": database, "extra_parameters": {"p": awkward}}]}
+    # qa sets QA_LABEL, which the next tests' --label would read
+    with tempfile.TemporaryDirectory() as tmp, mock_environ():
+      runs_file = Path(tmp) / 'runs.json'
+      runs_file.write_text(json.dumps(runs))
+      result = self.qa('--dryrun', '--label', awkward, 'batch', '--runs-file', str(runs_file), '--list')
+    assert result.exit_code == 0, result.output
+    run, = json.loads(result.stdout)
+    args = shlex.split(run['command'])
+    assert args[args.index('--label') + 1] == awkward, run['command']
+    assert args[args.index('--input') + 1] == f"cli_tests/{awkward}.jpg", run['command']
+    assert json.loads(args[args.index('--tuning') + 1]) == {"p": awkward}, run['command']
 
   def test_batch_runs_file(self):
     import tempfile
@@ -1100,6 +1119,22 @@ class TestQaCli(unittest.TestCase):
       result, _, _ = optimize('--checkpoint', str(old))
       assert result.exit_code != 0
       assert 'older qa optimize' in result.output
+
+  def test_optimize_iterations_are_arguments_not_shell(self):
+    """Labels and batches come from requests when an agent runs `qa optimize`, forwarded arguments from people"""
+    from types import SimpleNamespace
+    from qaboard.optimize import iteration_args
+    from qaboard.config import default_platform
+    ctx = SimpleNamespace(params={}, obj={
+      'offline': False, 'share': True, 'platform': default_platform, 'configuration': None,
+      'batches_files': ['my batches.yaml'], 'batches': ["x'; touch pwned #"],
+      'forwarded_args': ('--threshold', '0.5; touch pwned', '$(id)'),
+    })
+    args = iteration_args(ctx, 'label|iter1 $(id)', {"gain": "`id`"})
+    assert args == [
+      '--label', 'label|iter1 $(id)', '--tuning', '{"gain": "`id`"}', 'batch',
+      '--batches-file', 'my batches.yaml', '--batch', "x'; touch pwned #", '--threshold', '0.5; touch pwned', '$(id)',
+    ]
 
   def test_optimize_checks_the_config_first(self):
     import tempfile

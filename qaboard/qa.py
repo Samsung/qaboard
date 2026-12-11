@@ -1143,6 +1143,17 @@ default_lsf_concurrency = lsf_config.get('concurrency', 0)
 dask_config = (config.get('runners') or {}).get('dask') or {}
 default_dask_concurrency = dask_config.get('concurrency')
 
+def shell_value(value) -> str:
+  """
+  A value in the runs' commands, that runners give to a shell (PowerShell with the windows runner). Labels, inputs and
+  databases come from batch files, from the web app, or from the server when an agent runs us: they stay values.
+  """
+  if not on_windows:
+    return quote(str(value))
+  from .compat import escaped_for_cli
+  return escaped_for_cli(str(value))
+
+
 def batch_json_output(command):
   """
   `qa batch --json` and `--list-batches`, around the command: it runs as usual with --save-runs, printing on stderr,
@@ -1775,22 +1786,22 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
       if getattr(Runner, "platform", default_platform) != default_platform:
         run_context.platform = getattr(Runner, "platform")
       if run_context.platform != default_platform:
-        platform_cli = f'--platform "{run_context.platform}"'
+        platform_cli = f'--platform {shell_value(run_context.platform)}'
       # We could serialize properly the run_context/runner_options, and e.g. call "qa --pickled-cli" and use the CLI command below just for logs... 
       args = [
           f"qa",
           # runs share like their batch: those of a batch that can't share stay local too (config.default_share)
           '--offline' if ctx.obj['offline'] or not ctx.obj['share'] else None,
-          f'--label "{ctx.obj["raw_batch_label"]}"' if ctx.obj["raw_batch_label"] != default_batch_label else None,
+          f'--label {shell_value(ctx.obj["raw_batch_label"])}' if ctx.obj["raw_batch_label"] != default_batch_label else None,
           platform_cli,
-          f'--type "{run_context.type}"' if run_context.type != default_input_type else None,
-          f'--database "{run_context.database.as_posix()}"' if run_context.database != get_default_database(ctx.obj['inputs_settings']) else None,
+          f'--type {shell_value(run_context.type)}' if run_context.type != default_input_type else None,
+          f'--database {shell_value(run_context.database.as_posix())}' if run_context.database != get_default_database(ctx.obj['inputs_settings']) else None,
           configuration_cli,
           tuning_cli,
           # there is no `qa skip` or `qa assert-exists`: here those runs are pending (see --action-on-pending)
           'run' if should_run or action_on_existing in ('skip', 'assert-exists') else action_on_existing,
-          f'--input "{run_context.rel_input_path}"',
-          f'--output "{run_context.output_dir}"' if prefix_outputs_path else None,
+          f'--input {shell_value(run_context.rel_input_path)}',
+          f'--output {shell_value(run_context.output_dir)}' if prefix_outputs_path else None,
           # we can't use "--" here directly since we want to allow "qa batch mybatch --some-flag-for-qa-run-like --save-manifests-in-database"
           # we would need to be a little bit accurate in how we handle this...
           forwarded_args_cli if forwarded_args_cli else None,
@@ -1803,7 +1814,7 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
         # we want to make sure we test the current code
         command = re.sub('^qa', 'python -m qaboard', command) 
       if str(subproject) != '.':
-        command = f"cd {subproject} && {command}"
+        command = f"cd {shell_value(subproject)} && {command}"
 
       run_context.command = command
       run_context.job_options['command_id'] = command_id

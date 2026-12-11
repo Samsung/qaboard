@@ -159,7 +159,7 @@ runs in a container, to start [tuning from the web app](/docs/tuning-from-the-we
 command that runs `{bsub_command}` there, in an environment variable:
 
 ```bash
-export QA_RUNNERS_LSF_BRIDGE='ssh <lsf-host> {bsub_command}'
+export QA_RUNNERS_LSF_BRIDGE="ssh <lsf-host> '{bsub_command}'"
 ```
 
 `qa` replaces `{bsub_command}` with the whole LSF command line (`bsub`, `bwait` or `bkill`, with its options, and
@@ -183,9 +183,9 @@ exec sudo -n -u "$user" -- /bin/bash -lc 'exec env "$@"' bash "$@"
 ```
 
 Adapt it to your site: some sites provide their own wrapper for this. Check the template by hand from where `qa`
-runs, with `bjobs -w` in place of `{bsub_command}`, then run `qa doctor --runner lsf --test-job`. With a template that
-puts `{bsub_command}` in single quotes, like the one above, commands that contain a single quote break on the bridge
-host.
+runs, with `bjobs -w` in place of `{bsub_command}`, then run `qa doctor --runner lsf --test-job`. Put `{bsub_command}`
+and `{user}` in quotes, like above: `qa` escapes them for those quotes, so the command reaches the bridge host as it
+is. Unquoted after `ssh`, the command is read twice, here and on the bridge host, and a path with a space breaks.
 
 `<lsf-host>` is a host that can send LSF jobs. The jobs run in the folder where you started `qa batch`: `qa` gives it
 to LSF, so the bridge doesn't need to `cd` there.

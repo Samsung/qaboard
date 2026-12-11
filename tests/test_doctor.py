@@ -685,6 +685,12 @@ class TestLocalRunner(TempDirTestCase):
 
 REAL_RUN = subprocess.run
 
+def heredoc_of(command):
+  """The script bsub gets as its here-document"""
+  import re
+  return re.search(r'<< "(QABOARD_EOF_[0-9a-f]+)"\n(.*)\n\1$', command, re.S).group(2)
+
+
 def fake_lsf(bqueues='QUEUE_NAME PRIO STATUS\nnormal 30 Open:Active\n', bqueues_code=0, run_jobs=True, stat='DONE', bwait=0):
   """
   Replaces subprocess.run for LSF commands: bsub runs its script with bash, here (unless not `run_jobs`).
@@ -695,7 +701,7 @@ def fake_lsf(bqueues='QUEUE_NAME PRIO STATUS\nnormal 30 Open:Active\n', bqueues_
     commands.append(command)
     if 'bsub' in command:
       if run_jobs:
-        script = command.split('<< "EOF"\n', 1)[1].rsplit('\nEOF', 1)[0]
+        script = heredoc_of(command)
         REAL_RUN(['bash', '-c', script], check=True)
       return subprocess.CompletedProcess(command, 0, stdout='Job <1> is submitted', stderr='')
     if 'bqueues' in command:

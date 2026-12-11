@@ -10,8 +10,11 @@ Note:
 - Windows compatibility is not guaranteed since we rely on shell features (heredocs) and 
 """
 import os
+import re
 import sys
 import random
+import secrets
+import shlex
 import shutil
 import string
 import subprocess
@@ -65,10 +68,11 @@ class LsfOptions:
   # To implement this logic in a not-too-hardcoded way, users can provide a 
   bridge: str = os.environ.get('QA_RUNNERS_LSF_BRIDGE', '')
   # as a format string, e.g.
-  #   "ssh my-bridge-host {bsub_command}"
+  #   "ssh my-bridge-host '{bsub_command}'"
   #   "ssh account@my-bridge-host 'qaboard-as-user {user} {bsub_command}'"
   # where qaboard-as-user is a site wrapper that runs the rest of its arguments as {user},
   # see website/docs/lsf-cluster-integration.mdx (`su {user} {bsub_command}` does NOT work: su runs it as a script file)
+  # Values in quotes in the template are escaped for them: see fill_bridge
     
 
 # We'll filter user-provided options, keeping only known ones
@@ -81,6 +85,56 @@ def dict_to_LsfOptions(job_options):
   return replace(options, **filtered_options)
 
 
+def _quote_state(text: str, state: str | None) -> str | None:
+  """The shell quotes open after `text` ("'", '"' or None), starting with `state`"""
+  escaped = False
+  for char in text:
+    if escaped:
+      escaped = False
+    elif state == "'":
+      if char == "'":
+        state = None
+    elif char == '\\':
+      escaped = True
+    elif state == '"':
+      if char == '"':
+        state = None
+    elif char in "'\"":
+      state = char
+  return state
+
+
+def fill_bridge(template: str, command: str, values: dict[str, Any]) -> str:
+  """
+  The bridge's template (QA_RUNNERS_LSF_BRIDGE) with `{bsub_command}` and the options (`{user}`...) filled in. A value
+  in quotes in the template, as in `ssh host 'qaboard-as-user {user} {bsub_command}'`, is escaped for them: the bridge
+  host gets the command as it is, whatever quotes it has. Unquoted, the template's shell reads it as it is.
+  """
+  from string import Formatter
+  formatter = Formatter()
+  parts = []
+  state = None
+  for literal, field, spec, conversion in formatter.parse(template):
+    parts.append(literal)
+    state = _quote_state(literal, state)
+    if field is None:
+      continue
+    value = command if field == 'bsub_command' else formatter.get_field(field, (), values)[0]
+    value = formatter.format_field(formatter.convert_field(value, conversion), spec or '')
+    if state == "'":
+      value = value.replace("'", "'\\''")
+    elif state == '"':
+      value = re.sub(r'([\\$`"])', r'\\\1', value)
+    parts.append(value)
+  return ''.join(parts)
+
+
+def heredoc(script: str) -> str:
+  """`script` as the here-document of a command: its end marker is random, a line of the script can't end it"""
+  marker = f"QABOARD_EOF_{secrets.token_hex(6)}"
+  return f'<< "{marker}"\n{script}\n{marker}'
+
+
 def redirect_to_log(output_dir: Path) -> str:
   """
   Shell line sending the job's output to <output_dir>/log.lsf.txt as it runs.
@@ -89,7 +143,7 @@ def redirect_to_log(output_dir: Path) -> str:
   Note: `qa run` cleans its output directory, but keeps the file its output is redirected to.
   """
   output_dir = output_dir.resolve()
-  return f'mkdir -p "{output_dir}" && exec > "{output_dir}/log.lsf.txt" 2>&1'
+  return f'mkdir -p {shlex.quote(str(output_dir))} && exec > {shlex.quote(str(output_dir / "log.lsf.txt"))} 2>&1'
 
 
 class LsfRunner(BaseRunner):
@@ -174,17 +228,15 @@ class LsfRunner(BaseRunner):
         "bsub",
         # Not needed since LSF is configured to re-use the current working directory,
         # Mounted and available from all hosts on the network.
-        f'-cwd "{os.getcwd()}"' if self.options.bridge else '',
+        f'-cwd {shlex.quote(os.getcwd())}' if self.options.bridge else '',
         # Note: for our current use-cases, -K should be enough, but it's still nice to get STDOUT logs
         "-I" if blocking else "",
         f'-J "{name}"',
-        f'-o "{log_file}"' if log_file else '',
+        f'-o {shlex.quote(str(log_file))}' if log_file else '',
         # -o appends to the file (-oo would overwrite)
         *self.bsub_options(),
         flags,
-        '<< "EOF"\n'
-        f"{script}",
-        "\nEOF",
+        heredoc(script),
       ]
     )
     if 'QA_BATCH_VERBOSE' in os.environ:
@@ -195,7 +247,7 @@ class LsfRunner(BaseRunner):
     # https://www.ibm.com/support/knowledgecenter/en/SSWRJV_10.1.0/lsf_config_ref/lsf.conf.lsb_stdout_direct.5.html
     # os.environ['LSB_STDOUT_DIRECT'] = 'Y'
 
-    bridge_bsub_command = self.options.bridge.format(**asdict(self.options), bsub_command=bsub_command)
+    bridge_bsub_command = fill_bridge(self.options.bridge, bsub_command, asdict(self.options)) if self.options.bridge else ''
     if not bridge_bsub_command and not shutil.which('bsub'):
       raise Exception("Can't send jobs to LSF: `bsub` was not found. Use another runner (e.g. --runner=local), or set QA_RUNNERS_LSF_BRIDGE.")
 
@@ -240,7 +292,7 @@ class LsfRunner(BaseRunner):
     log_file = Path(log_file).resolve()
     out = runner.bsub(
       script="\n".join([
-        f'mkdir -p "{log_file.parent}" && exec > "{log_file}" 2>&1',
+        f'mkdir -p {shlex.quote(str(log_file.parent))} && exec > {shlex.quote(str(log_file))} 2>&1',
         # the click python package hates ascii locales, and we force a non-interactive matplotlib backend
         "export LC_ALL=en_US.utf8 LANG=en_US.utf8 MPLBACKEND=agg",
         script,
@@ -384,7 +436,7 @@ class LsfRunner(BaseRunner):
     """
     bwait = f'bwait -w "ended({batch_prefix}_*)"'
     if options.bridge:
-      bwait = options.bridge.format(**asdict(options), bsub_command=bwait)
+      bwait = fill_bridge(options.bridge, bwait, asdict(options))
     if 'QA_BATCH_VERBOSE' in os.environ:
       ui.echo(bwait, dim=True)
     for attempt in range(retry_count):
@@ -406,7 +458,7 @@ class LsfRunner(BaseRunner):
       batch_prefix = job_options["command_id"][:8]
       bkill = f'bkill -J "{batch_prefix}*"'
       if job_options.get('bridge'):
-        bkill = job_options.get('bridge', '').format(**job_options, bsub_command=bkill)
+        bkill = fill_bridge(job_options['bridge'], bkill, job_options)
       ui.echo(bkill, bold=True)
       out = subprocess.run(
           bkill,
@@ -441,11 +493,11 @@ class LsfRunner(BaseRunner):
       return
 
     def lsf(command: str) -> str:
-      return options.bridge.format(**asdict(options), bsub_command=command) if options.bridge else command
+      return fill_bridge(options.bridge, command, asdict(options)) if options.bridge else command
 
     if options.bridge:
       bridge_fix = ("QA_RUNNERS_LSF_BRIDGE is a command with {bsub_command} where the LSF command goes, e.g.\n"
-                    "  export QA_RUNNERS_LSF_BRIDGE='ssh lsf-host {bsub_command}'\n"
+                    "  export QA_RUNNERS_LSF_BRIDGE=\"ssh lsf-host '{bsub_command}'\"\n"
                     f"It can also use {', '.join('{' + n + '}' for n in sorted(lsf_option_names) if n != 'bridge')}.")
       try:
         lsf('bsub')
