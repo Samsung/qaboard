@@ -112,6 +112,8 @@ lazily, and their CSS doesn't leak. Don't import the app from them.
 - **Local changes** of a run: `components/LocalChanges/`.
 - **Agents** of a project (`qa agent run`) and the CI workflow that runs batches when none runs: `access/Agents.jsx`, on
   the Access page; the tuning form's **Run on** reads them with `agents.js`.
+- **Server paths** (copy a folder's path, its Windows path) only through `useSharedPaths()` (`hooks.js`) and the
+  copy-folder components (`components/logs/DirectoryActions.jsx`): where people don't open the server's folders, links.
 - **File types** the viewers recognize: `viewers/fileTypes.js`.
 - **Runs** (`src/runs/`, `/<project>/runs/<experiment>`): a project's runs across commits, by experiment (batch labels
   without `@user| `, nested by slashes: `tree.js`). The URL is the state (`state.js`; `qaboard/results.py` `_runs_page`

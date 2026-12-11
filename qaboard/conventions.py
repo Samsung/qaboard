@@ -162,14 +162,42 @@ SERVER_HINTED_REFUSALS = (Reason.PROJECT_CREATE_DENIED, Reason.PROJECT_ARCHIVED)
 SERVER_LIMITS = (Reason.RATE_LIMITED,)
 # The server is under maintenance or down for a while: the same request works later (qaboard/http_client.py)
 MAINTENANCE_REASONS = (Reason.READ_ONLY, Reason.UNAVAILABLE, Reason.MAINTENANCE)
-# Why the server refuses runs that send their files, and what to do about it (qa run, start_run(), qa upload)
+# Why the server refuses runs that send their files (fix: UPLOAD_FIX)...
 UPLOAD_REFUSALS = (Reason.UPLOADS_DISABLED, Reason.UPLOADS_UNSUPPORTED_PROJECT, Reason.INVALID_RUN)
+# ...or runs that say where they saved them, to a server without a storage shared with runs (storage.shared_folders).
+# qa run, qa batch, start_run() and qa upload say it with what to do (storage_fix); in CI, `qa` fails
+STORAGE_REFUSALS = (*UPLOAD_REFUSALS, Reason.NO_SHARED_STORAGE)
 # Why the server takes no more file of a run: the uploader stops asking (qaboard/upload.py)
 RUN_FILES_REFUSALS = (Reason.UPLOADS_DISABLED, Reason.NOT_UPLOADED, Reason.NOT_RUNNING, Reason.PROXY_MISCONFIGURED, Reason.QUOTA_EXCEEDED)
 # Why the server has no artifacts of a commit to give (qaboard/commit_artifacts.py): none to fetch, not an error
 NO_ARTIFACTS = (Reason.NOT_UPLOADED, Reason.DELETED, Reason.UNKNOWN_COMMIT)
 UPLOAD_FIX = ("Set `storage` in qaboard.yaml (or QA_STORAGE) to a folder the server reads too, or ask its administrators to accept files (QABOARD_UPLOAD_ROOT). "
               "If your organization has a site package (qaboard-site-...), install it: it says where results are saved.")
+
+
+# What qa says of a no_shared_storage refusal: the server's error ends with a fix too (backend/storage.py
+# NO_SHARED_FOLDERS), that storage_fix says more precisely. Not two fixes one after the other
+NO_SHARED_STORAGE_WHY = "This QA-Board server has no storage shared with runs: they send it their files."
+
+
+def storage_refusal(reason: str | None, error: str | None) -> str | None:
+  """The server's `error` of a refusal in STORAGE_REFUSALS, without a fix: storage_fix says it after"""
+  return NO_SHARED_STORAGE_WHY if reason == Reason.NO_SHARED_STORAGE else error
+
+
+def storage_fix(reason: str | None, environ=None) -> str | None:
+  """What to do about a refusal in STORAGE_REFUSALS: where the project saves its runs (qaboard.yaml or QA_STORAGE)"""
+  if reason in UPLOAD_REFUSALS:
+    return UPLOAD_FIX
+  if reason != Reason.NO_SHARED_STORAGE:
+    return None
+  environ = os.environ if environ is None else environ
+  qa_storage = environ.get('QA_STORAGE')
+  if qa_storage and not is_upload_storage(qa_storage):
+    # it wins over qaboard.yaml
+    return "Unset QA_STORAGE, or set QA_STORAGE=upload: runs then send their files to the server."
+  # `storage: upload` wins over a storage the site's settings name, where removing `storage` doesn't
+  return "Set `storage: upload` in qaboard.yaml (or QA_STORAGE=upload): runs then send their files to the server."
 
 
 def namespace_for(project_config: dict, environ=None) -> str | None:

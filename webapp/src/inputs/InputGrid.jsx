@@ -11,7 +11,7 @@ import styled from "styled-components";
 import { Button, Checkbox, Classes, Colors, Icon, Intent, Tag } from "@blueprintjs/core";
 
 import { Link } from "../router";
-import { useUser, useSiteConfig } from "../hooks";
+import { useUser, useSiteConfig, useSharedPaths } from "../hooks";
 import { click_selection, toggle_selection, select_all, move_focus, empty_selection } from "./gridSelection";
 import { input_name, thumbnail_url, full_path, in_repository } from "./api";
 import { Callout } from "../components/headings";
@@ -218,6 +218,15 @@ export const no_preview_reasons = {
   input_not_found: ['Not visible here', 'No run of this project used this input, and none of its collections has it.'],
   busy: ['No preview yet', 'The server is busy making thumbnails: reload later.'],
 };
+// Where people don't open the server's folders, it reads none of their inputs (but its data folders): that's expected,
+// and runs send previews instead (backend/input_previews.py). Then no reason about its folders, nor what to do
+export const not_read_here = (problem, { shared_paths = true } = {}) => !shared_paths && ['not-listable', 'unreachable'].includes(problem?.reason);
+// [the placeholder's text, its tooltip]: the server's words when it says
+export const no_preview_words = (problem, { shared_paths = true } = {}) => {
+  if (not_read_here(problem, { shared_paths })) return ['No preview', 'Runs send a preview when they use this input.'];
+  const [text, why] = no_preview_reasons[problem?.reason] ?? ['No preview', problem?.status ? `The server answered HTTP ${problem.status}.` : 'The server can’t make a preview of this file.'];
+  return [text, problem?.error ?? why];
+};
 // Who sees the notice above the grid, by reason. Most are about the server's setup: only admins can change it, and
 // a warning about other people's files is noise for everyone else (the tiles still say why, in their tooltip).
 // Files not found: anyone can "Check files" (it hides the deleted ones). Never: the input's own format, a busy
@@ -225,7 +234,8 @@ export const no_preview_reasons = {
 // of the repository (the server never reads them: their tiles say "in the repository").
 const reasons_for_everyone = ['missing_file'];
 const reasons_for_nobody = ['no_thumbnail', 'busy', 'unreachable', 'not_a_file'];
-export const notice_shows = (reason, { admin = false } = {}) => !reasons_for_nobody.includes(reason) && (admin || reasons_for_everyone.includes(reason));
+export const notice_shows = (reason, { admin = false, shared_paths = true } = {}) => !reasons_for_nobody.includes(reason)
+  && !not_read_here({ reason }, { shared_paths }) && (admin || reasons_for_everyone.includes(reason));
 const extension = path => /\.([A-Za-z0-9]+)$/.exec(path ?? '')?.[1];
 
 // A thumbnail, or a placeholder that says why there is none (the server's reason).
@@ -233,6 +243,7 @@ const extension = path => /\.([A-Za-z0-9]+)$/.exec(path ?? '')?.[1];
 // `project`: the one the input is seen from (the server checks it sees the input).
 // `onProblem(input, problem)`: told why, {reason, detail, error, status}, when there is no preview.
 export const Thumbnail = ({ project, input, size = 256, alt = '', onProblem }) => {
+  const shared_paths = useSharedPaths();
   const [failed, setFailed] = useState(null);
   const [attempt, setAttempt] = useState(0);
   const url = thumbnail_url(project, input, size);
@@ -246,12 +257,12 @@ export const Thumbnail = ({ project, input, size = 256, alt = '', onProblem }) =
     }
   };
   if (failed) {
-    const [text, default_why] = no_preview_reasons[failed.reason] ?? ['No preview', failed.status ? `The server answered HTTP ${failed.status}.` : 'The server can’t make a preview of this file.'];
-    const why = failed.error ?? default_why;
+    const [text, why] = no_preview_words(failed, { shared_paths });
     const { reason } = failed;
+    const not_read = not_read_here(failed, { shared_paths });
     const format = reason === 'no_thumbnail' && extension(input?.path);
     return <span className={`qa-input-placeholder ${Classes.TEXT_MUTED}`} title={why} data-reason={reason}>
-      <Icon icon={reason === 'not-listable' || reason === 'forbidden' ? 'lock' : reason === 'missing_file' ? 'search' : reason === 'unreachable' ? 'offline' : reason === 'thumbnail_failed' ? 'warning-sign' : 'media'} size={20}/>
+      <Icon icon={not_read ? 'media' : reason === 'not-listable' || reason === 'forbidden' ? 'lock' : reason === 'missing_file' ? 'search' : reason === 'unreachable' ? 'offline' : reason === 'thumbnail_failed' ? 'warning-sign' : 'media'} size={20}/>
       {format ? `No preview for .${format}` : text}
     </span>;
   }
@@ -275,10 +286,10 @@ const problem_words = problem => problem.error
 
 // {reason: {count, problem, input}}: the thumbnails that failed, by why, most first, those `admin` or not sees
 // (notice_shows). `problems`: input id => problem
-export const summarize_problems = (problems, { admin = false } = {}) => {
+export const summarize_problems = (problems, { admin = false, shared_paths = true } = {}) => {
   const by_reason = new Map();
   for (const { input, problem } of problems.values()) {
-    if (!notice_shows(problem.reason, { admin })) continue;
+    if (!notice_shows(problem.reason, { admin, shared_paths })) continue;
     const key = `${problem.reason}:${problem.detail ?? ''}:${problem.status ?? ''}`;
     const entry = by_reason.get(key) ?? { count: 0, problem, input };
     entry.count++;
@@ -295,8 +306,9 @@ const plural_thumbnails = n => `${n.toLocaleString()} thumbnail${n === 1 ? '' : 
 export const ThumbnailNotice = ({ problems, onCheckFiles }) => {
   const user = useUser();
   const { docs_root = '/' } = useSiteConfig() ?? {};
+  const shared_paths = useSharedPaths();
   const [dismissed, setDismissed] = useState(false);
-  const summary = summarize_problems(problems, { admin: !!user?.is_admin });
+  const summary = summarize_problems(problems, { admin: !!user?.is_admin, shared_paths });
   if (dismissed || summary.length === 0) return null;
   const [main, ...others] = summary;
   const total = summary.reduce((n, s) => n + s.count, 0);

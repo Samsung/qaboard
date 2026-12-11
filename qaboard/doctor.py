@@ -721,6 +721,38 @@ def check_uploads(site: dict[str, Any] | None, token: str | None) -> Check:
   return Check(name, OK, f"Without a storage shared with the server, `qa run`, `qa batch` and CI runs send it their files{limit}. They are saved in the project's output/ folder first.")
 
 
+def check_server_reads_folders(site: dict[str, Any] | None, config: dict[str, Any] | None = None, project: Path | None = None,
+                               subproject: Path | None = None) -> Check | None:
+  """
+  The project saves runs in a folder (`storage` in qaboard.yaml, or QA_STORAGE): an ERROR if the server reads no
+  folder runs name (`storage.shared_folders` in its settings, /api/v1/config): it refuses their results. None if it
+  reads them, didn't answer, or is older than the setting. It names the folder and where it was set.
+  """
+  storage = site.get('storage') if isinstance(site, dict) else None
+  if not isinstance(storage, dict) or storage.get('shared_folders') is not False:
+    return None
+  from .conventions import storage_fix, Reason
+  from .site_config import site_qaboard_config
+  if os.environ.get('QA_STORAGE'):
+    where = "QA_STORAGE"
+  else:
+    where = "`storage` in qaboard.yaml" + (" or your site's settings" if site_qaboard_config().get('storage') else "")
+  folder = ''
+  if config is not None and project is not None:
+    qaboard_config = config_module()
+    previous, qaboard_config.ignore_config_errors = qaboard_config.ignore_config_errors, True
+    try:
+      outputs_root, _, _ = qaboard_config.storage_roots(dict(config), project, subproject or Path(), raise_errors=True)
+      folder = f" ({outputs_root})" if str(outputs_root) not in ('', '.') else ''
+    except (ValueError, TypeError):
+      pass
+    finally:
+      qaboard_config.ignore_config_errors = previous
+  return Check("Results storage", ERROR, f"Shared results are saved in a folder{folder}, set by {where}, but this QA-Board server has no storage shared with runs: "
+               "it refuses the results of `qa run`, `qa batch` and CI runs saved there.",
+               fix=f"{storage_fix(Reason.NO_SHARED_STORAGE)}\nDocs: {docs('storage/uploads')}")
+
+
 def check_bucket(server, token: str | None, project: str | None, verify: Any = True, timeout=TIMEOUT) -> Check | None:
   """
   When the project connected a bucket (its Admin → Storage page), runs send their big files straight to it, with URLs
@@ -1101,7 +1133,8 @@ def run_doctor(obj: dict[str, Any], runner: str, test_job: bool = False, echo=cl
           yield bucket
     else:
       assert project is not None
-      setting_error = check_storage_setting(config, project, subproject)
+      # the server reads no folder: where results would go here doesn't matter
+      setting_error = check_server_reads_folders(state['site'], config, project, subproject) or check_storage_setting(config, project, subproject)
       if setting_error:
         yield setting_error
       else:

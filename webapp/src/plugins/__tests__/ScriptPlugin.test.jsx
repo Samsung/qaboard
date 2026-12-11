@@ -46,6 +46,16 @@ describe('ScriptPlugin', () => {
     expect(screen.getByTestId('script-snippet')).toHaveTextContent(`qa runs "${url}"`);
   });
 
+  it("doesn't print the server's folders where people don't open them, and reads files with local_path", async () => {
+    renderWithProviders(<ScriptPlugin project="g/repo" commit_id="abc"/>, { siteConfig: { storage: { shared_folders: false, shared_paths: false } } });
+    fireEvent.click(screen.getByRole('button', { name: 'Use the runs in a script' }));
+    expect(await screen.findByTestId('script-snippet')).toHaveTextContent('run.local_path("output.png")');
+    fireEvent.click(screen.getByRole('radio', { name: 'Shell' }));
+    const snippet = screen.getByTestId('script-snippet');
+    expect(snippet).toHaveTextContent('--json');
+    expect(snippet).not.toHaveTextContent(/folder/);
+  });
+
   it('lists what the site installs, e.g. its site package', async () => {
     const requirements = ['qaboard', 'qaboard-site-acme @ git+ssh://git@git.example.com/infra/qaboard#subdirectory=deployments/acme/cli'];
     vi.spyOn(globalThis, 'fetch').mockImplementation(url => String(url).includes('/api/v1/config')

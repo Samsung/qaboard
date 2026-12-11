@@ -7,7 +7,7 @@ import { Intent } from '@blueprintjs/core';
 
 import { toaster } from '../../toaster';
 import { copyText, copyWithToast, copyHtml, copyLink, link_html } from '../clipboard';
-import { copyDirectory, directoryPath } from '../../components/logs/DirectoryActions';
+import { copyDirectory, copyDirectoryLink, directoryPath } from '../../components/logs/DirectoryActions';
 import { setPathMappings } from '../paths';
 
 vi.mock('copy-to-clipboard', () => ({ default: vi.fn(() => true) }))
@@ -89,6 +89,11 @@ describe('copyDirectory', () => {
     await vi.waitFor(() => expect(copy).toHaveBeenLastCalledWith('\\\\netapp\\algo\\a b', expect.anything()))
     await copyDirectory('/s/algo/a%20b', { windows: true })
     expect(copy).toHaveBeenLastCalledWith('\\\\netapp\\algo\\a b', expect.anything())
+  })
+
+  it("copies links, where people don't open the server's folders", async () => {
+    await copyDirectoryLink('/s/algo/a%20b%2311')
+    expect(copy).toHaveBeenLastCalledWith(`${window.location.origin}/s/algo/a%20b%2311/`, expect.anything())
   })
 })
 

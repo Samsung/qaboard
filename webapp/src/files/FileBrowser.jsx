@@ -20,7 +20,7 @@ import {
 import {
   AlignLeftIcon, ArrowUpIcon, ChevronRightIcon, ClipboardIcon, CodeIcon, CompressedIcon, ConsoleIcon, CrossIcon, CubeIcon, DesktopIcon,
   DocumentIcon, DownloadIcon, DuplicateIcon, ErrorIcon, EyeOffIcon, EyeOpenIcon, FolderCloseIcon,
-  FlashIcon, FolderSharedIcon, HelpIcon, HomeIcon, LockIcon, LogInIcon, LogOutIcon, MediaIcon, MoonIcon, NumericalIcon,
+  FlashIcon, FolderSharedIcon, HelpIcon, HomeIcon, LinkIcon, LockIcon, LogInIcon, LogOutIcon, MediaIcon, MoonIcon, NumericalIcon,
   RedoIcon, RefreshIcon, SearchIcon, ShareIcon, StopIcon, ThIcon, TimelineLineChartIcon, TrashIcon, VideoIcon,
   WarningSignIcon,
 } from "@blueprintjs/icons";
@@ -28,7 +28,7 @@ import {
 import { ThemeButton } from "../components/ThemeButton";
 import { toaster } from "../toaster";
 import { copyText } from "../utils/clipboard";
-import { setPathMappings } from "../utils/paths";
+import { absolute_link, setPathMappings, sharesPaths } from "../utils/paths";
 import { fetchAccess, fetchAppName, fetchJson, fetchListing, fetchRun, runAction, signOut, signInUrl, navigateTo } from "./api";
 import {
   baseName, breadcrumbs, filterEntries, formatAbsoluteTime, formatRelativeTime, formatSize, formatSummary, iconName,
@@ -95,8 +95,10 @@ export default function FileBrowser() {
   const [selected, setSelected] = useState(-1)
   const [editingPath, setEditingPath] = useState(false)
   const [config, setConfig] = useState({})
-  // from the config's state, not the module's path mappings: React (and its compiler) re-render on state changes
-  const showWindows = (config.path_mappings?.length ?? 0) > 0
+  // from the config's state, not the module's path mappings: React (and its compiler) re-render on state changes.
+  // Where people don't open the server's folders, paths mean nothing to them: we offer links instead
+  const sharedPaths = sharesPaths(config)
+  const showWindows = sharedPaths && (config.path_mappings?.length ?? 0) > 0
   const [user, setUser] = useState(null)
   const [reloads, setReloads] = useState(0) // the refresh button, "r", after signing in...
 
@@ -255,11 +257,13 @@ export default function FileBrowser() {
     if (windows) copyToClipboard(windowsPath(target), 'the Windows path')
     else copyToClipboard(linuxPath(target), 'the path')
   }, [])
+  // `url`: under /s/
+  const copyLink = useCallback(url => copyToClipboard(absolute_link(url), 'the link'), [])
 
   // Keyboard shortcuts, "?" lists them
   const state = useRef({})
   useLayoutEffect(() => {
-    state.current = { entries, selected, path, open, goUp, copyPath }
+    state.current = { entries, selected, path, open, goUp, copyPath, copyLink }
   })
   const move = useCallback(delta => setSelected(index => {
     const count = state.current.entries.length
@@ -269,11 +273,13 @@ export default function FileBrowser() {
   const selectedPath = useCallback(() => {
     const { entries, selected, path } = state.current
     const entry = entries[selected]
-    return entry ? joinPath(path, entry.name) : path
+    if (!entry) return path
+    // folders end with a slash, like in the URL: copied paths don't
+    return entry.type === 'directory' ? `${joinPath(path, entry.name)}/` : joinPath(path, entry.name)
   }, [])
   const hotkeys = useMemo(() => [
     { combo: '/', global: true, group: 'Files', label: 'Filter', preventDefault: true, onKeyDown: () => filterRef.current?.focus() },
-    { combo: 'g', global: true, group: 'Files', label: 'Go to a path (Linux, Windows or URL)', preventDefault: true, onKeyDown: () => setEditingPath(true) },
+    { combo: 'g', global: true, group: 'Files', label: sharedPaths ? 'Go to a path (Linux, Windows or URL)' : 'Go to a link', preventDefault: true, onKeyDown: () => setEditingPath(true) },
     { combo: 'j', global: true, group: 'Files', label: 'Next', onKeyDown: () => move(1) },
     { combo: 'down', global: true, group: 'Files', label: 'Next', preventDefault: true, onKeyDown: () => move(1) },
     { combo: 'k', global: true, group: 'Files', label: 'Previous', onKeyDown: () => move(-1) },
@@ -290,8 +296,12 @@ export default function FileBrowser() {
     } },
     { combo: 'backspace', global: true, group: 'Files', label: 'Parent folder', preventDefault: true, onKeyDown: () => state.current.goUp() },
     { combo: 'left', global: true, group: 'Files', label: 'Parent folder', onKeyDown: () => state.current.goUp() },
-    { combo: 'c', global: true, group: 'Files', label: 'Copy the path (selected file, or the folder)', onKeyDown: () => state.current.copyPath(selectedPath()) },
-    { combo: 'w', global: true, group: 'Files', label: 'Copy the Windows path', onKeyDown: () => state.current.copyPath(selectedPath(), true) },
+    ...(sharedPaths ? [
+      { combo: 'c', global: true, group: 'Files', label: 'Copy the path (selected file, or the folder)', onKeyDown: () => state.current.copyPath(selectedPath()) },
+      { combo: 'w', global: true, group: 'Files', label: 'Copy the Windows path', onKeyDown: () => state.current.copyPath(selectedPath(), true) },
+    ] : [
+      { combo: 'c', global: true, group: 'Files', label: 'Copy the link (selected file, or the folder)', onKeyDown: () => state.current.copyLink(urlFromPath(selectedPath())) },
+    ]),
     { combo: '.', global: true, group: 'Files', label: 'Show/hide hidden files', onKeyDown: () => setPreferences(p => {
       const preferences = { ...p, showHidden: !p.showHidden }
       savePreferences(preferences)
@@ -301,7 +311,7 @@ export default function FileBrowser() {
       cache.current.delete(state.current.path)
       setReloads(n => n + 1)
     } },
-  ], [move, selectedPath])
+  ], [move, selectedPath, sharedPaths])
   useHotkeys(hotkeys)
 
   const refresh = () => {
@@ -333,11 +343,16 @@ export default function FileBrowser() {
           editing={editingPath}
           setEditing={setEditingPath}
           navigate={navigate}
+          sharedPaths={sharedPaths}
         />
         <ButtonGroup className="fb-path-actions">
-          <Tooltip content={<span>Copy the path <kbd className="fb-kbd">c</kbd></span>} placement="bottom">
-            <Button size="small" variant="minimal" icon={<DuplicateIcon/>} text="Copy path" onClick={() => copyPath(path)}/>
-          </Tooltip>
+          {sharedPaths
+            ? <Tooltip content={<span>Copy the path <kbd className="fb-kbd">c</kbd></span>} placement="bottom">
+              <Button size="small" variant="minimal" icon={<DuplicateIcon/>} text="Copy path" onClick={() => copyPath(path)}/>
+            </Tooltip>
+            : <Tooltip content={<span>Copy the link <kbd className="fb-kbd">c</kbd></span>} placement="bottom">
+              <Button size="small" variant="minimal" icon={<LinkIcon/>} text="Copy link" onClick={() => copyLink(urlFromPath(path))}/>
+            </Tooltip>}
           {showWindows && <Tooltip content={<span>Copy the Windows path <kbd className="fb-kbd">w</kbd></span>} placement="bottom">
             <Button size="small" variant="minimal" text="Windows" onClick={() => copyPath(path, true)}/>
           </Tooltip>}
@@ -394,7 +409,7 @@ export default function FileBrowser() {
           {listing.status === 'error' && <ErrorState error={listing.error} path={path} user={user} navigate={navigate} onSignIn={requestSignIn} retry={refresh} support_url={config.support_url}/>}
           {listing.status === 'ok' && <>
             {listing.data.truncated && <Callout intent={Intent.WARNING} icon={<WarningSignIcon/>} className="fb-callout" compact>
-              This folder is huge: we only show its first {listing.data.entries.length.toLocaleString()} entries. Filter them, or use a shell.
+              This folder is huge: we only show its first {listing.data.entries.length.toLocaleString()} entries. Filter them{sharedPaths && ', or use a shell'}.
             </Callout>}
             <FileTable
               path={path}
@@ -406,6 +421,8 @@ export default function FileBrowser() {
               open={open}
               prefetch={prefetch}
               copyPath={copyPath}
+              copyLink={copyLink}
+              sharedPaths={sharedPaths}
               showWindows={showWindows}
               empty={listing.data.entries.length === 0
                 ? <NonIdealState icon={<FolderCloseIcon size={48}/>} title="This folder is empty"/>
@@ -528,7 +545,7 @@ function RunBar({ run, path, user, navigate, onSignIn, onDone }) {
 
 
 // Breadcrumbs. Click next to them, or press "g", to type or paste a path
-function PathBar({ path, editing, setEditing, navigate }) {
+function PathBar({ path, editing, setEditing, navigate, sharedPaths }) {
   // Long paths: we show their end, also when the header's other buttons appear
   const navRef = useRef(null)
   useLayoutEffect(() => {
@@ -543,7 +560,7 @@ function PathBar({ path, editing, setEditing, navigate }) {
   }, [path, editing])
 
   if (editing)
-    return <PathInput path={path} close={() => setEditing(false)} navigate={navigate}/>
+    return <PathInput path={path} close={() => setEditing(false)} navigate={navigate} sharedPaths={sharedPaths}/>
 
   const crumbs = breadcrumbs(path)
   return <nav ref={navRef} className="fb-pathbar" aria-label="Path">
@@ -560,13 +577,14 @@ function PathBar({ path, editing, setEditing, navigate }) {
             }}>{index === 0 ? <HomeIcon size={12} title="/"/> : crumb.name}</a>}
       </span>
     })}
-    <button className="fb-pathbar-edit" onClick={() => setEditing(true)} title="Type or paste a path (g)" aria-label="Type or paste a path"/>
+    <button className="fb-pathbar-edit" onClick={() => setEditing(true)} title={sharedPaths ? 'Type or paste a path (g)' : 'Paste a link (g)'} aria-label={sharedPaths ? 'Type or paste a path' : 'Paste a link'}/>
   </nav>
 }
 
 
-function PathInput({ path, close, navigate }) {
-  const [value, setValue] = useState(() => linuxPath(path))
+// It takes Linux and Windows paths, and links. Where people don't open the server's folders, we only speak of links
+function PathInput({ path, close, navigate, sharedPaths }) {
+  const [value, setValue] = useState(() => sharedPaths ? linuxPath(path) : absolute_link(urlFromPath(path)))
   const [error, setError] = useState(null)
   const inputRef = useRef(null)
   useEffect(() => inputRef.current?.focus(), [])
@@ -574,7 +592,8 @@ function PathInput({ path, close, navigate }) {
     event.preventDefault()
     const target = parseLocation(value)
     if (!target) {
-      setError(value.includes('\\') ? "We don't know where this Windows path is on Linux." : 'Enter a path like /mnt/data/project, a Windows path, or a QA-Board URL.')
+      setError(!sharedPaths ? "Paste the link to a folder or a file."
+        : value.includes('\\') ? "We don't know where this Windows path is on Linux." : 'Enter a path like /mnt/data/project, a Windows path, or a QA-Board URL.')
       return
     }
     // Files probably have an extension. If we're wrong about a folder, nginx adds the trailing slash
@@ -593,7 +612,7 @@ function PathInput({ path, close, navigate }) {
       onKeyDown={event => event.key === 'Escape' && close()}
       intent={error ? Intent.DANGER : Intent.NONE}
       aria-label="Go to a path"
-      placeholder={"/mnt/data/project, \\\\server\\share\\folder or a URL"}
+      placeholder={sharedPaths ? "/mnt/data/project, \\\\server\\share\\folder or a URL" : "The link to a folder or a file"}
       rightElement={error ? <Tooltip content={error} isOpen placement="bottom"><WarningSignIcon className="fb-input-icon"/></Tooltip> : undefined}
     />
   </form>
@@ -654,7 +673,7 @@ const COLUMNS = [
   { key: 'owner', label: 'Owner', className: 'fb-col-owner' },
 ]
 
-function FileTable({ path, entries, sort, setSort, selected, setSelected, open, prefetch, copyPath, showWindows, empty }) {
+function FileTable({ path, entries, sort, setSort, selected, setSelected, open, prefetch, copyPath, copyLink, sharedPaths, showWindows, empty }) {
   const bodyRef = useRef(null)
   const windowed = entries.length > WINDOWING_THRESHOLD
   const [start, end] = useWindowedRange(entries.length, bodyRef, windowed)
@@ -703,6 +722,8 @@ function FileTable({ path, entries, sort, setSort, selected, setSelected, open, 
         open={open}
         prefetch={prefetch}
         copyPath={copyPath}
+        copyLink={copyLink}
+        sharedPaths={sharedPaths}
         showWindows={showWindows}
       />)}
       {end < entries.length && <tr aria-hidden style={{ height: (entries.length - end) * ROW_HEIGHT }}/>}
@@ -711,7 +732,7 @@ function FileTable({ path, entries, sort, setSort, selected, setSelected, open, 
 }
 
 
-const FileRow = memo(function FileRow({ index, entry, folder, now, isSelected, setSelected, open, prefetch, copyPath, showWindows }) {
+const FileRow = memo(function FileRow({ index, entry, folder, now, isSelected, setSelected, open, prefetch, copyPath, copyLink, sharedPaths, showWindows }) {
   const target = joinPath(folder, entry.name)
   const isDirectory = entry.type === 'directory'
   const href = urlFromPath(isDirectory ? `${target}/` : target)
@@ -745,7 +766,9 @@ const FileRow = memo(function FileRow({ index, entry, folder, now, isSelected, s
     <td className="fb-col-owner" title={entry.mode}>{entry.owner}</td>
     <td className="fb-col-actions">
       <span className="fb-actions">
-        <button className="fb-action" title="Copy the path" aria-label={`Copy the path of ${entry.name}`} onClick={() => copyPath(target)}><DuplicateIcon size={14}/></button>
+        {sharedPaths
+          ? <button className="fb-action" title="Copy the path" aria-label={`Copy the path of ${entry.name}`} onClick={() => copyPath(target)}><DuplicateIcon size={14}/></button>
+          : <button className="fb-action" title="Copy the link" aria-label={`Copy the link to ${entry.name}`} onClick={() => copyLink(href)}><LinkIcon size={14}/></button>}
         {showWindows && <button className="fb-action fb-action-text" title="Copy the Windows path" aria-label={`Copy the Windows path of ${entry.name}`} onClick={() => copyPath(target, true)}>Win</button>}
         {!isDirectory && <a className="fb-action" href={`${href}?download`} download={entry.name} title="Download" aria-label={`Download ${entry.name}`}><DownloadIcon size={14}/></a>}
       </span>

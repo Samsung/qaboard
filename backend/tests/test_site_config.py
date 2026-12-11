@@ -256,3 +256,12 @@ def test_why_the_server_starts_no_batches(dummy_app, reload_config, monkeypatch,
   monkeypatch.setattr(server_runner, '_agents_docs', lambda: '/docs/backend-admin/agents')
   assert (server_runner.refusal() is None) == (expected["start"] is None)
   assert (server_runner.refusal(redo=True) is None) == (expected["redo"] is None)
+
+
+@pytest.mark.parametrize('shared', [True, False])
+def test_storage_capabilities(dummy_app, reload_config, monkeypatch, shared):
+  """What people and runs share with the server: the web app offers paths and exports to folders only when shared"""
+  api = reload_config({})
+  monkeypatch.setattr(api.storage, 'shared_folders', lambda: shared)
+  with dummy_app.test_request_context('/api/v1/config'):
+    assert api.get_site_config().get_json()['storage'] == {'shared_folders': shared, 'shared_paths': shared}

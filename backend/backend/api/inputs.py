@@ -33,7 +33,7 @@ from ..input_collections import (
 )
 from ..access import can
 from ..access.policy import prefixes
-from .. import locations, projects
+from .. import locations, projects, storage
 from ..audit import audit
 from .. import input_files, input_previews
 from .auth import get_current_user, require_project_access, login_required, ingest_access
@@ -473,6 +473,14 @@ def remember_file_state(row, project_id: str, state: str, folders=(), path: Opti
     logger.warning("could not record that the file of input %s is %s: %s", row['id'], state, e)
 
 
+def unreachable_inputs() -> str:
+  """What happens to the inputs of a folder the server doesn't see: where people don't open its folders, that's all of
+  them, and the list shows them all (storage.shared_paths); runs send their previews (input_previews)"""
+  if storage.shared_paths():
+    return "Its inputs are hidden from the list by default."
+  return "Runs send a preview when they use this input." if input_previews.enabled() else "Previews sent by runs are off on this server."
+
+
 def busy_response():
   """Too many thumbnails are being decoded (thumbnails.Busy): the grid's images try again"""
   response = make_response(jsonify({"error": "The server is busy making thumbnails: try again in a few seconds.", "reason": "busy"}), 503)
@@ -501,7 +509,7 @@ def input_thumbnail(input_id):
     if state == input_files.UNREACHABLE:
       folder = next(iter(reach.folders))
       response = make_response(jsonify({
-        "error": f"The server doesn't see {folder}: it isn't mounted in its container. Its inputs are hidden from the list by default.",
+        "error": f"The server doesn't see {folder}: it isn't mounted in its container. {unreachable_inputs()}",
         "reason": "unreachable", "folder": folder,
       }), 404)
     else:

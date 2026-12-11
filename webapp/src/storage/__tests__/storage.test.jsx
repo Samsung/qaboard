@@ -27,9 +27,9 @@ const lastBody = (fetch, method, path) => JSON.parse(calls(fetch, method, path).
 
 // like the app's routes (App.jsx): the view follows the URL
 const Routed = () => <RouteMatch match={matchAppRoute(useLocation().pathname).match}><StoragePage/></RouteMatch>;
-const renderAt = (pathname, user = alice) => {
+const renderAt = (pathname, user = alice, { siteConfig } = {}) => {
   act(() => history.replace(pathname));
-  return renderWithProviders(<HistoryRouter history={history}><Routed/></HistoryRouter>, { user });
+  return renderWithProviders(<HistoryRouter history={history}><Routed/></HistoryRouter>, { user, siteConfig });
 };
 
 const overview = {
@@ -329,6 +329,28 @@ describe('Storage usage', () => {
     fireEvent.click(screen.getByRole('button', { name: "Why does IT's quota say something else?" }));
     expect(await screen.findByText(code(/du -sh \/algo\/proj\/outputs\/alice/))).toBeInTheDocument();
     expect(screen.getByText(code(/-user alice/))).toBeInTheDocument();
+  });
+
+  it("shows the batches' folders, and the Folders tab, where people open the server's folders", async () => {
+    mockApi({ 'GET /api/v1/storage/overview': overview, 'GET /api/v1/storage/items': items, 'GET /api/v1/storage/jobs': { jobs: [] } });
+    renderAt('/storage/batches');
+    const table = await screen.findByRole('table', { name: 'Batches' });
+    expect(within(table).getByRole('columnheader', { name: 'Folder' })).toBeInTheDocument();
+    expect(table).toHaveTextContent('/algo/proj/outputs/alice/a/big');
+    expect(screen.getByRole('tab', { name: 'Folders' })).toBeInTheDocument();
+  });
+
+  it("speaks of projects, commits and runs, not of the server's folders, where people don't open them", async () => {
+    mockApi({ 'GET /api/v1/storage/overview': overview, 'GET /api/v1/storage/items': items, 'GET /api/v1/storage/jobs': { jobs: [] } });
+    renderAt('/storage/batches', alice, { siteConfig: { storage: { shared_folders: false, shared_paths: false } } });
+    const table = await screen.findByRole('table', { name: 'Batches' });
+    expect(within(table).queryByRole('columnheader', { name: 'Folder' })).not.toBeInTheDocument();
+    expect(table).not.toHaveTextContent('/algo/proj/outputs');
+    expect(table).toHaveTextContent('30.0 GB');
+    expect(within(table).getByRole('link', { name: 'big' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Folders' })).not.toBeInTheDocument();
+    // its help is about the storage people open, with shell commands
+    expect(screen.queryByRole('button', { name: "Why does IT's quota say something else?" })).not.toBeInTheDocument();
   });
 });
 

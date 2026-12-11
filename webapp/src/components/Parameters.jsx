@@ -19,8 +19,7 @@ import { bit_accuracy_help, humanFileSize } from "../viewers/bit_accuracy/utils"
 import { event_value } from "../utils";
 import { OutputViewer } from "../viewers/OutputViewer";
 import { useSelected, useSiteConfig, useUrlText, updateSelected } from "../hooks";
-import { hasPathMappings } from "../utils/paths";
-import { copyDirectory } from "./logs/DirectoryActions";
+import { CopyFolderButton } from "./logs/DirectoryActions";
 import { Callout } from "./headings";
 import { Details, NonIdealState } from "./states";
 
@@ -88,13 +87,7 @@ const CommitParameters = ({ new_commit, ref_commit, config }) => {
   </div>;
 
   const path_buttons = <>
-    {/* without path mappings, Windows paths would only have flipped slashes */}
-    {hasPathMappings() && <Button style={{margin: '10px'}} className={Classes.TEXT_MUTED} icon="duplicate" onClick={() => copyDirectory(new_commit.artifacts_url, { windows: true })}>
-      Copy path <Tag minimal>windows</Tag>
-    </Button>}
-    <Button style={{margin: '10px'}} className={Classes.TEXT_MUTED} icon="duplicate" onClick={() => copyDirectory(new_commit.artifacts_url)}>
-      Copy path {hasPathMappings() && <Tag minimal>linux</Tag>}
-    </Button>
+    <CopyFolderButton text url={new_commit.artifacts_url} what="the commit's artifacts" style={{margin: '10px'}} className={Classes.TEXT_MUTED}/>
     <AnchorButton rel="noopener noreferrer" target="_blank" href={new_commit.artifacts_url} style={{margin: '10px'}} className={Classes.TEXT_MUTED} icon="folder-shared-open">
       View in browser
     </AnchorButton>

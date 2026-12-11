@@ -469,6 +469,18 @@ describe('the Inputs page', () => {
     await waitFor(() => expect(query_of().missing).toBe('only'));
   });
 
+  test("where people don't open the server's folders, all inputs are shown, without Check files", async () => {
+    // the team's inputs are out of the server's reach: that's normal, and the page doesn't say it
+    expect(inputs_filters_from_query({}, { shared_paths: false }).unreachable).toBe('show');
+    expect(inputs_filters_from_query({ unreachable: 'only' }, { shared_paths: false }).unreachable).toBe('show');
+    const calls = stubApi({ 'GET /api/v1/inputs?': inputs_answer(inputs, { offline: 6 }), 'GET /api/v1/collections': { collections: [] } });
+    renderAt('inputs', '/p/inputs', <InputsPage/>, { siteConfig: { storage: { shared_folders: false, shared_paths: false } } });
+    await screen.findByRole('gridcell', { name: 'IMG_0001.raw' });
+    expect(calls.filter(c => c.url.startsWith('/api/v1/inputs?')).every(c => !c.url.includes('unreachable='))).toBe(true);
+    expect(screen.queryByText(/not on the server/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Check files' })).not.toBeInTheDocument();
+  });
+
   test('select all matching, beyond those loaded, then save them with where they came from', async () => {
     const calls = stubApi({
       'GET /api/v1/inputs?': matching_api(450),
@@ -1260,6 +1272,19 @@ describe('thumbnails', () => {
     expect(within(notice).getByText(/failed on this file \(out of memory\)/)).toBeInTheDocument();
     expect(within(notice).queryByText(/home\/bob/)).not.toBeInTheDocument();
   });
+
+  test("where people don't open the server's folders, it doesn't read their inputs: runs send previews, no setup to fix", async () => {
+    const cloud = { storage: { shared_folders: false, shared_paths: false } };
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(answer(403, { reason: 'not-listable', detail: 'no_data_folder', error: 'No data folder contains this file.' }));
+    const { container, unmount } = renderWithProviders(<Thumbnail project="p" input={input(1)}/>, { siteConfig: cloud });
+    fireEvent.error(container.querySelector('img'));
+    expect(await screen.findByText('No preview')).toHaveAttribute('title', 'Runs send a preview when they use this input.');
+    unmount();
+    fetch.mockRestore();
+    const problems = new Map([[1, { input: input(1), problem: { reason: 'not-listable', detail: 'no_data_folder' } }]]);
+    renderWithProviders(<HistoryRouter history={history}><ThumbnailNotice problems={problems}/></HistoryRouter>, { user: { ...alice, is_admin: true }, siteConfig: cloud });
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
 });
 
 
@@ -1282,6 +1307,14 @@ describe('the viewer', () => {
     expect(file.tagName).toBe('A');
     expect(file).toHaveAttribute('href', '/api/v1/inputs/1/file?project=p');
     expect(file).toHaveAttribute('target', '_blank');
+  });
+
+  test("no File where people don't open the server's folders: it doesn't read their inputs", async () => {
+    stubApi({ 'GET /api/v1/inputs/1': { ...input(1), runs: [] } });
+    renderAt('inputs', '/p/inputs', <InputViewer project="p" count={3} item_at={i => inputs[i]} index={0} onIndexChange={vi.fn()} onClose={vi.fn()}/>,
+      { siteConfig: { storage: { shared_folders: false, shared_paths: false } } });
+    expect(await screen.findByRole('button', { name: 'Next input' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'File' })).not.toBeInTheDocument();
   });
 
   test('what uses the input: its collections, the batches that ran it, and its latest runs, said to be partial', async () => {

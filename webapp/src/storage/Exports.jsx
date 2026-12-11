@@ -9,6 +9,7 @@ import { Link } from "../router";
 import { Time } from "../settings/format";
 import { Loading, QueryError, NonIdealState } from "../components/states";
 import { copyWithToast } from "../utils/clipboard";
+import { useSharedPaths } from "../hooks";
 import { exportsQuery, deleteExports, measureExport } from "./api";
 import { formatBytes, formatNumber, plural, SizeBar, Path } from "./format";
 import { ref } from '../publicIds';
@@ -44,6 +45,7 @@ const ChosenFolderTag = () => <Tooltip
 
 export const ExportsView = ({ filters, me }) => {
   const queryClient = useQueryClient();
+  const shared_paths = useSharedPaths();
   const [sort, setSort] = useState('size');
   const [selected, setSelected] = useState(new Map());
   const [confirm, setConfirm] = useState(false);
@@ -126,7 +128,7 @@ export const ExportsView = ({ filters, me }) => {
               <td style={{ fontSize: 12 }}>{item.owner ?? item.created_by ?? '—'}</td>
               <td><Time iso={item.updated_at}/></td>
               <td style={{ whiteSpace: 'nowrap' }}>
-                <Tooltip content="Copy the path" hoverOpenDelay={300}><Button variant="minimal" size="small" icon="duplicate" aria-label={`Copy ${item.path}`} onClick={() => copyWithToast(item.path, { what: 'the path' })}/></Tooltip>
+                {shared_paths && <Tooltip content="Copy the path" hoverOpenDelay={300}><Button variant="minimal" size="small" icon="duplicate" aria-label={`Copy ${item.path}`} onClick={() => copyWithToast(item.path, { what: 'the path' })}/></Tooltip>}
                 {mine(item) && <Tooltip content={item.measured_at ? <>Measure it again (measured <Time iso={item.measured_at}/>)</> : 'Measure it'} hoverOpenDelay={300}>
                   <Button variant="minimal" size="small" icon="refresh" aria-label={`Measure ${item.path}`} onClick={() => measure(item)}/>
                 </Tooltip>}

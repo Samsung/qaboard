@@ -352,6 +352,18 @@ def test_no_thumbnails(apis, image, dummy_app):
   assert response.status_code == 404
 
 
+def test_folders_the_server_doesnt_see_said_as_they_are(apis, monkeypatch):
+  """Where people don't open the server's folders (storage.shared_paths), the list hides none of their inputs"""
+  inputs = apis.inputs
+  monkeypatch.setattr(inputs.storage, 'shared_paths', lambda: True)
+  assert inputs.unreachable_inputs() == "Its inputs are hidden from the list by default."
+  monkeypatch.setattr(inputs.storage, 'shared_paths', lambda: False)
+  monkeypatch.setattr(inputs.input_previews, 'enabled', lambda: True)
+  assert inputs.unreachable_inputs() == "Runs send a preview when they use this input."
+  monkeypatch.setattr(inputs.input_previews, 'enabled', lambda: False)
+  assert "hidden" not in inputs.unreachable_inputs()
+
+
 def test_thumbnails_only_of_files_in_the_storage(apis, image, dummy_app):
   response = call(dummy_app, apis.inputs.input_thumbnail, 5, url='/api/v1/inputs/5/thumbnail?project=a')
   assert (response.status_code, response.get_json()['reason']) == (403, 'not-listable')

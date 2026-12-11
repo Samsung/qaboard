@@ -91,7 +91,7 @@ row. While runs are pending, the page refreshes by itself every 15 seconds.
 | Item | What's in it |
 |---|---|
 | **Copy the commit id**, **Commits by** _author_ | The full commit hash; the author's commits. |
-| **Files ›** | The commit's artifacts and the batch's outputs: **Copy the directory** (Linux path, and Windows path when your server has path mappings), **View in browser**. |
+| **Files ›** | The commit's artifacts and the batch's outputs: **Copy the directory** (Linux path, and Windows path when your server has path mappings), **View in browser**. On a server whose storage you don't open from your computer, e.g. in the cloud, **Copy link** replaces the paths. |
 | **Manage the batch ›** | **Rename the batch…**, **Move runs to another batch…**; **Redo deleted runs**, **Redo failed runs**, **Redo all runs…** (with a filter, only the runs that match it; when nothing can redo them, **Why runs can't be redone…** says what to do; see [Running from the web app](/docs/user-guide/running-from-the-webapp#redo-stop-and-clean-up-runs)); **Audit log of this batch**. |
 | **Delete ›** | **Delete failed runs…**, **Delete all runs…**, **Delete multiple batches…**. Their dialog asks whether to **Delete files, keep metadata**: only the files are deleted, optionally only those matching patterns like `*.png`, and the runs stay with their metrics. |
 
@@ -245,7 +245,8 @@ tagged **Identical to the reference**. Cards load their files as you scroll to t
 At the card's top right, three buttons; hover them for what they do:
 
 - the folder icon opens the run's output directory (or the reference's) in the [file browser](/docs/user-guide/files);
-- the copy icon copies its path, as a Linux or a Windows path;
+- the copy icon copies its path, as a Linux or a Windows path. On a server whose storage you don't open from your
+  computer, e.g. in the cloud, the link icon copies the folder's link instead;
 - the **⋯** menu has the same as hovering the run's name, plus who sent it and its peak memory, then redoes the run, or
   deletes it or only its output files, once you're signed in: see
   [Redo, stop and clean up runs](/docs/user-guide/running-from-the-webapp#redo-stop-and-clean-up-runs). It's the same

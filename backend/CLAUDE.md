@@ -42,6 +42,8 @@ details: a new action needs no frontend change. Docs: `website/docs/backend-admi
   `Output.output_dir` or `locations.local_path`.
 - **Uploads**: runs without a shared storage send their files to the one folder the server keeps for that,
   `QABOARD_UPLOAD_ROOT` (`backend/uploads.py`). Client side: `qaboard/CLAUDE.md`.
+- **Shared storage or not**: `storage.shared_paths()` (`backend/storage.py`) is sent in /api/v1/config's `storage`:
+  anything that gives people a server path, or writes a folder for them, checks it (root `CLAUDE.md`, "Change together").
 - **Buckets**: a project's owners connect an S3 bucket (Admin → Storage); the server keeps each run's index, the
   big files go to the bucket with URLs the server signs, and are read back through nginx (`backend/buckets.py`,
   `bucket_files.py`, `outputs.storage_url`). Code that reads a run's files by path must go through `readable_file`

@@ -47,8 +47,7 @@ import { toaster } from "../toaster"
 import { history } from "../router"
 import { target_audit_location } from "../projectAdmin/api"
 import { track } from "../analytics"
-import { copyDirectory } from "./logs/DirectoryActions"
-import { hasPathMappings } from "../utils/paths"
+import { CopyFolderMenuItems } from "./logs/DirectoryActions"
 import { changeWithUndo } from "../selectionUndo"
 import { usePickerFromMenu, usePickerRow } from "./HeaderPickers"
 import { ref } from '../publicIds';
@@ -492,13 +491,11 @@ const CommitNavbar = ({ update, commit, batch, filter, project, project_data, se
     {!!committer_location && <MenuItem icon="person" text={`Commits by ${commit.committer_name}`} href={committer_location} onClick={go(committer_location)}/>}
     <MenuItem icon="folder-open" text="Files">
       <MenuDivider title="The commit's artifacts"/>
-      {hasPathMappings() && <MenuItem text="Copy the directory" label={<Tag minimal>windows</Tag>} icon="duplicate" onClick={() => copyDirectory(commit.artifacts_url, { windows: true })} />}
-      <MenuItem text="Copy the directory" label={hasPathMappings() ? <Tag minimal>linux</Tag> : undefined} icon="duplicate" onClick={() => copyDirectory(commit.artifacts_url)} />
+      <CopyFolderMenuItems url={commit.artifacts_url} what="the commit's artifacts" text="Copy the directory"/>
       <MenuItem text="View in browser" rel="noopener noreferrer" target="_blank" href={commit.artifacts_url} icon="folder-shared-open"/>
       {has_selected_batch && <>
         <MenuDivider title={`The outputs of ${pretty_label(batch)}`}/>
-        {hasPathMappings() && <MenuItem text="Copy the directory" label={<Tag minimal>windows</Tag>} icon="duplicate" onClick={() => copyDirectory(batch.batch_dir_url, { windows: true })} />}
-        <MenuItem text="Copy the directory" label={hasPathMappings() ? <Tag minimal>linux</Tag> : undefined} icon="duplicate" onClick={() => copyDirectory(batch.batch_dir_url)} />
+        <CopyFolderMenuItems url={batch.batch_dir_url} what="the batch's outputs" text="Copy the directory"/>
         <MenuItem text="View in browser" rel="noopener noreferrer" target="_blank" href={batch.batch_dir_url} icon="folder-shared-open"/>
       </>}
     </MenuItem>

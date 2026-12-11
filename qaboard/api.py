@@ -108,9 +108,9 @@ def print_auth_error(r, message="Failed to update QA-Board", ingest=False):
   return True
 
 
-# Why a server doesn't take the results of runs that would send it their files (backend/api/outputs.py)
+# Why a server doesn't take the results of runs, for where they save their files (backend/api/outputs.py)
 
-from .conventions import UPLOAD_FIX, UPLOAD_REFUSALS, SERVER_HINTED_REFUSALS, SERVER_LIMITS, Reason  # noqa: E402 (shared with qaboard/active_run.py)
+from .conventions import STORAGE_REFUSALS, storage_fix, storage_refusal, SERVER_HINTED_REFUSALS, SERVER_LIMITS, Reason  # noqa: E402 (shared with qaboard/active_run.py)
 
 
 def refuses_public_id(r) -> bool:
@@ -124,10 +124,11 @@ def refuses_public_id(r) -> bool:
   return isinstance(body, dict) and body.get('reason') == Reason.INVALID_PUBLIC_ID
 
 
-def print_upload_refusal(r) -> bool:
+def print_storage_refusal(r) -> bool:
   """
   Without a storage shared with the server, runs send it their files (qaboard/upload.py): when it says that it
-  doesn't take them, prints it with what to do, once. Returns whether it did. In CI, `exit_if_results_refused` fails.
+  doesn't take them, or that it reads no folder runs name (`storage` in qaboard.yaml, QA_STORAGE), prints it with
+  what to do, once. Returns whether it did. In CI, `exit_if_results_refused` fails.
   """
   global results_refused
   if r.status_code != 400:
@@ -136,7 +137,7 @@ def print_upload_refusal(r) -> bool:
     body = r.json()
   except ValueError:
     return False
-  if not isinstance(body, dict) or body.get('reason') not in UPLOAD_REFUSALS:
+  if not isinstance(body, dict) or body.get('reason') not in STORAGE_REFUSALS:
     return False
   if results_refused is None:
     results_refused = {'reason': body['reason'], 'error': str(body.get('error') or '')}
@@ -144,7 +145,7 @@ def print_upload_refusal(r) -> bool:
     from .ui import warning
     from .config import is_ci
     # in CI, exit_if_results_refused says what to do, at the end
-    warning(f"QA-Board refused the results: {body.get('error')}", hint=None if is_ci else UPLOAD_FIX)
+    warning(f"QA-Board refused the results: {storage_refusal(body['reason'], body.get('error'))}", hint=None if is_ci else storage_fix(body['reason']))
   return True
 
 
@@ -175,8 +176,8 @@ def exit_if_results_refused():
     return
   env_name = qa_token_source if qa_token_source in ('QABOARD_TOKEN', 'QA_TOKEN') else 'QABOARD_TOKEN'
   project = project_name()
-  if results_refused['reason'] in UPLOAD_REFUSALS:
-    fix = UPLOAD_FIX
+  if results_refused['reason'] in STORAGE_REFUSALS:
+    fix = storage_fix(results_refused['reason'])
   elif results_refused['reason'] in SERVER_HINTED_REFUSALS and results_refused.get('hint'):
     fix = results_refused['hint']
   elif results_refused['reason'] == 'missing_role':
@@ -369,7 +370,7 @@ def notify_qa_database(object_type='output', **kwargs):
     print_server_warning(r)
     if print_auth_error(r, "QA-Board refused the results", ingest=True):
       return None
-    if print_upload_refusal(r) or print_limit_refusal(r):
+    if print_storage_refusal(r) or print_limit_refusal(r):
       return None
     r.raise_for_status()
     try:

@@ -21,6 +21,10 @@ export const default_site_config = {
   posthog_api_key: null,
   posthog_host: null,
   path_mappings: [],
+  // what people and runs share with the server (backend/storage.py). Servers from before it answer nothing: shared.
+  // shared_folders: runs may name folders of a storage the server reads; shared_paths: people open the server's folders
+  // from their machines. Without it the web app offers no paths to copy and no exports to a folder (useSharedPaths)
+  storage: { shared_folders: true, shared_paths: true },
   // where the image viewer finds annotations (backend/backend/annotations.py)
   annotation_sources: [],
   docs_root: '/',

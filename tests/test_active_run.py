@@ -32,6 +32,8 @@ class FakeServer:
   Answers POST /api/v1/output/, PATCH /api/v1/output/<id>/progress and PUT /api/v1/output/<id>/files/<path> like
   QA-Board (backend/api/outputs.py), and keeps the requests, and the files it was sent in `files`.
   - uploads=False: a server that doesn't accept files
+  - shared_folders=False: a server without a storage shared with runs (storage.shared_folders): it refuses runs that
+    say where they saved their files (400 no_shared_storage)
   - file_errors: {path: [(status, body), ...]}: what it answers to the next requests for a file, before accepting it
   - end_errors: [(status, body) or (status, body, headers), ...]: what it answers to the next requests that end a
     run, before accepting one. E.g. maintenance(): the server is in maintenance (backend/backend/maintenance.py)
@@ -60,7 +62,7 @@ class FakeServer:
   - rate_limits: [body, ...]: the next requests that would create the run are refused like backend/limits.py does,
     429 rate_limited with the body ({error, limit, per, retry_after}) and its Retry-After
   """
-  def __init__(self, progress_status=200, output_status=200, output_error=None, port=0, uploads=True, file_errors=None, end_errors=None,
+  def __init__(self, progress_status=200, output_status=200, output_error=None, port=0, uploads=True, shared_folders=True, file_errors=None, end_errors=None,
                local_changes_level=None, bucket_min_size=None, bucket_errors=None, plan_errors=None, bucket_max_size=None,
                part_min_size=None, part_size=4, part_page=2, parts_errors=None, input_preview=None, public_id='runpublicidqqqqq',
                client_ids=True, known=False, refuse_public_id=False, hide_integer_ids=False, rate_limits=None):
@@ -128,6 +130,9 @@ class FakeServer:
             return self.answer(429, limited, {'Retry-After': str(limited['retry_after'])})
           if body.get('storage') == 'upload' and not uploads:
             return self.answer(400, {'error': "This server doesn't accept uploaded files.", 'reason': 'uploads_disabled'})
+          if body.get('storage') != 'upload' and body.get('output_directory') and not shared_folders:
+            return self.answer(400, {'error': "This QA-Board server has no storage shared with runs: they send it their files. "
+                                              "Set `storage: upload` in qaboard.yaml (or QA_STORAGE=upload).", 'reason': 'no_shared_storage'})
           sent_public_id = body.get('public_id') if client_ids and server.public_id else None
           if sent_public_id is not None and refuse_public_id and sent_public_id != server.run_public_id:
             return self.answer(400, {'error': "public_id must be 16 characters of a-z and 2-7, not only digits, and not another run's.", 'reason': 'invalid_public_id'})
@@ -611,6 +616,26 @@ with qb.start_run(input="train/coco-mini") as run:
     self.assertEqual({headers.get('Authorization') for _, _, _, headers in server.requests}, {'Bearer qab_secret'})
     # without an input, the run is named after its script: here there is none
     self.assertEqual(server.outputs()[0]['input_path'], 'run')
+
+  def test_a_server_without_a_shared_storage(self):
+    """storage.shared_folders off: the server refuses runs saved in a folder, and says to send the files instead"""
+    server = self.server(shared_folders=False)
+    result = self.python(server=server)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertIn("the server refused the run", result.stderr)
+    self.assertIn("has no storage shared with runs", result.stderr)
+    # what to do about it, not the fix of servers that don't take files
+    self.assertIn("Set `storage: upload` in qaboard.yaml (or QA_STORAGE=upload)", result.stderr)
+    self.assertNotIn("QABOARD_UPLOAD_ROOT", result.stderr)
+    self.assertIn("not sent, the server refused it", result.stderr)
+    # QA_STORAGE wins over qaboard.yaml
+    result = self.python(server=server, QA_STORAGE=str(self.storage))
+    self.assertIn("Unset QA_STORAGE, or set QA_STORAGE=upload", result.stderr)
+    # sent, the files are taken
+    result = self.python(server=server, QA_STORAGE='upload')
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertNotIn("refused", result.stderr)
+    self.assertIn('model.onnx', server.files)
 
 
 class TestWhenTheServerIsAway(ActiveRunTestCase):

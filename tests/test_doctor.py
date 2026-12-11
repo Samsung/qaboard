@@ -12,6 +12,7 @@ import unittest
 import subprocess
 from pathlib import Path
 from unittest import mock
+from contextlib import nullcontext
 from importlib import import_module, reload
 from urllib.parse import urlsplit
 
@@ -294,6 +295,22 @@ class TestStorageChecks(TempDirTestCase):
       self.assertIsNone(check_storage_setting({'storage': {'linux': '/x', 'windows': '//x'}}, Path('a/b'), Path('.')))
       os.environ['QA_STORAGE'] = str(self.tmp)
       self.assertIsNone(check_storage_setting({}, Path('a/b'), Path('.')))
+
+  def test_server_without_a_shared_storage(self):
+    from qaboard.doctor import check_server_reads_folders
+    # older servers don't say: they read the folders runs name
+    for site in (None, {}, {'storage': {'shared_folders': True, 'shared_paths': True}}):
+      self.assertIsNone(check_server_reads_folders(site))
+    with mock.patch.dict(os.environ):
+      os.environ.pop('QA_STORAGE', None)
+      check = check_server_reads_folders({'storage': {'shared_folders': False, 'shared_paths': False}})
+      self.assertEqual(check.status, ERROR)
+      self.assertIn('no storage shared with runs', check.message)
+      self.assertIn('Set `storage: upload` in qaboard.yaml', check.fix)
+      self.assertNotIn('QABOARD_UPLOAD_ROOT', check.fix)
+      self.assertIn('/docs/storage/uploads', check.fix)
+      os.environ['QA_STORAGE'] = str(self.tmp)
+      self.assertIn('Unset QA_STORAGE', check_server_reads_folders({'storage': {'shared_folders': False}}).fix)
 
   def test_database(self):
     from qaboard.doctor import check_database
@@ -997,7 +1014,8 @@ class TestCli(TempDirTestCase):
     reload(import_module('qaboard.config'))
     reload(import_module('qaboard.qa'))
 
-  def doctor(self, cwd, *args, env=None):
+  def doctor(self, cwd, *args, env=None, site=None):
+    """`site`: the server answers, with these settings (/api/v1/config)"""
     from qaboard.auth import Server
     os.chdir(cwd)
     # as in a new process: earlier commands, here or in other tests, kept nothing
@@ -1014,7 +1032,8 @@ class TestCli(TempDirTestCase):
       qaboard = reload(qaboard)
       # nothing listens on port 1
       unreachable = Server('http://127.0.0.1:1', 'http://127.0.0.1:1/api/v1', '$QABOARD_URL')
-      with mock.patch('qaboard.auth.server_api', return_value=unreachable), mock.patch('qaboard.doctor.latest_version', return_value=None):
+      answers = mock.patch('qaboard.doctor.check_server', return_value=(Check("QA-Board server", OK, unreachable.url), site)) if site is not None else nullcontext()
+      with mock.patch('qaboard.auth.server_api', return_value=unreachable), mock.patch('qaboard.doctor.latest_version', return_value=None), answers:
         result = CliRunner().invoke(qaboard.qa, list(args), obj={}, color=False)
     if result.exception and not isinstance(result.exception, SystemExit):
       raise result.exception
@@ -1073,6 +1092,22 @@ class TestCli(TempDirTestCase):
     write(self.tmp / folder / 'qaboard.yaml', config)
     write(self.tmp / folder / 'main.py', 'def run(context):\n  return {}\n')
     return self.tmp / folder
+
+  def test_server_without_a_shared_storage(self):
+    """storage.shared_folders off: projects that save runs in a folder are told before any run, the others aren't"""
+    no_shared_storage = {'ingest_auth': 'off', 'storage': {'shared_folders': False, 'shared_paths': False}}
+    project = self.project(VALID_CONFIG)
+    result = self.doctor(project, 'doctor', site=no_shared_storage)
+    # the folder, and where it was set
+    self.assert_reports(result, f"✘ Results storage: Shared results are saved in a folder ({self.tmp / 'storage'}), set by QA_STORAGE",
+                        "Unset QA_STORAGE, or set QA_STORAGE=upload")
+    # nothing else is checked of it then
+    self.assertEqual(result.output_text.count(str(self.tmp / 'storage')), 1, result.output_text)
+    result = self.doctor(project, 'doctor', site=no_shared_storage, env={'QA_STORAGE': ''})
+    self.assert_reports(result, "Shared results are saved in a folder (/tmp), set by `storage` in qaboard.yaml", "Set `storage: upload` in qaboard.yaml")
+    result = self.doctor(project, 'doctor', site=no_shared_storage, env={'QA_STORAGE': 'upload'})
+    self.assertNotIn('no storage shared with runs', result.output_text)
+    self.assertIn('Results sent to the server', result.output_text)
 
   @unittest.skipIf(os.name == 'nt', "linux paths")
   def test_storage_without_a_path_for_this_machine(self):

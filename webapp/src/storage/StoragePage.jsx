@@ -18,6 +18,7 @@ import { overviewQuery, itemsQuery, foldersQuery, items_page_size } from "./api"
 import { path_segment } from "../selection";
 import { formatBytes, formatNumber, plural, SizeBar, Path, Ellipsis } from "./format";
 import { pressable } from "../utils/pressable";
+import { useSharedPaths } from "../hooks";
 import { DeleteDialog } from "./DeleteDialog";
 import { Deletions } from "./Deletions";
 import { QuotaHelp } from "./QuotaHelp";
@@ -216,6 +217,9 @@ const ItemsView = ({ group, filters, setFilters, selection, setSelection }) => {
   const sort = filters.sort || 'size';
   const offset = Math.max(0, (parseInt(filters.page || '1', 10) - 1) * items_page_size);
   const { data, isPending, error, refetch, isPlaceholderData } = useQuery(itemsQuery(group, filters, { sort, offset }));
+  // the server's folders: meaningless where people don't open them
+  const shared_paths = useSharedPaths();
+  const show_folders = group !== 'branch' && shared_paths;
   if (isPending) return <Loading label="Loading"/>;
   if (error) return <QueryError error={error} refetch={refetch} what="the storage usage"/>;
   const items = data.items;
@@ -262,7 +266,7 @@ const ItemsView = ({ group, filters, setFilters, selection, setSelection }) => {
             <th style={{ width: 30 }}><Checkbox checked={all_on_page || selection.all} indeterminate={!all_on_page && page_selectable.some(selected)} onChange={togglePage} aria-label="Select this page" style={{ margin: 0 }}/></th>
             <th>Size</th>
             <th>{group === 'branch' ? 'Branch' : group === 'commit' ? 'Commit' : 'Batch'}</th>
-            {group !== 'branch' && <th>Folder</th>}
+            {show_folders && <th>Folder</th>}
             <th>Runs</th>
             {show_users && <th>Run by</th>}
             <th>Latest run</th>
@@ -320,7 +324,7 @@ const ItemsView = ({ group, filters, setFilters, selection, setSelection }) => {
                 </div>
               </>}
             </ItemCell>
-            {group !== 'branch' && <td><Path path={item.folder} style={{ maxWidth: 280 }}/></td>}
+            {show_folders && <td><Path path={item.folder} style={{ maxWidth: 280 }}/></td>}
             <td>{formatNumber(item.runs)}</td>
             {show_users && <td style={{ fontSize: 12, maxWidth: 160 }}>
               {(item.users ?? []).map((u, i) => <div key={u} style={{ display: 'flex' }}>
@@ -443,6 +447,7 @@ export const StorageUsage = ({ me, view, filters }) => {
   const [selection, setSelection] = useState({ all: false, keys: new Map() });
   const [deleting, setDeleting] = useState(null);
   const [help, setHelp] = useState(false);
+  const shared_paths = useSharedPaths();
   const selected_view = views.find(v => v.id === view) ?? views[0];
   const go = (new_view, changes = {}) => {
     setSelection({ all: false, keys: new Map() });
@@ -480,7 +485,8 @@ export const StorageUsage = ({ me, view, filters }) => {
         <span className={Classes.TEXT_MUTED}>Updated <Time iso={overview.updated_at}/></span>
       </Tooltip>}
       <span style={{ marginLeft: 'auto', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        <Button icon="help" variant="minimal" text="Why does IT's quota say something else?" onClick={() => setHelp(true)}/>
+        {/* about the storage people open, with shell commands: not where they don't */}
+        {shared_paths && <Button icon="help" variant="minimal" text="Why does IT's quota say something else?" onClick={() => setHelp(true)}/>}
       </span>
     </div>
 
@@ -551,7 +557,7 @@ export const StorageUsage = ({ me, view, filters }) => {
 
     <ScrollingTabs>
       <Tabs id="storage-views" selectedTabId={selected_view.id} onChange={id => go(id, { page: '' })} size="large">
-        {views.filter(v => v.id !== 'users' || can_see_others !== 'none' || view === 'users').map(v => <Tab key={v.id} id={v.id} title={v.title} icon={v.icon}/>)}
+        {views.filter(v => (v.id !== 'users' || can_see_others !== 'none' || view === 'users') && (v.id !== 'folders' || shared_paths || view === 'folders')).map(v => <Tab key={v.id} id={v.id} title={v.title} icon={v.icon}/>)}
       </Tabs>
     </ScrollingTabs>
     <div style={{ marginTop: 16 }}>

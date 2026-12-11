@@ -21,6 +21,7 @@ import { shared_rules } from "./matching/rules";
 import { default_project, reference_branch_of } from "./defaults";
 import { milestonesQuery, milestones_of, milestone_name, no_milestones } from "./milestones/api";
 import { side_color } from "./sideColors";
+import { sharesPaths } from "./utils/paths";
 import { with_undeclared_metrics } from "./utils";
 import { listMetricKeys } from "./metricGroups";
 import { automatic_default_view, batch_facts, default_views_of } from "./defaultViews";
@@ -43,6 +44,11 @@ export const useSiteConfig = () => {
   const { data } = useQuery(siteConfigQuery);
   return useMemo(() => ({ ...default_site_config, ...data }), [data]);
 };
+
+// Whether people open the server's folders from their machines (/api/v1/config's storage.shared_paths): without it,
+// offer links, never server paths to copy or folders to export to. Read through the config, so components render again
+// when it arrives
+export const useSharedPaths = () => sharesPaths(useSiteConfig());
 
 // What users see this server called: QA-Board, or e.g. a managed service's name (web.app_name)
 export const useAppName = () => useSiteConfig().app_name || 'QA-Board';

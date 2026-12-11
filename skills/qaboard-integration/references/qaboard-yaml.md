@@ -78,7 +78,8 @@ Where `qa batch` runs: `local: {concurrency: -1}` (all cores; use `1` when measu
 ## storage
 `{linux: /mnt/qaboard, windows: '//server/share/qaboard'}`: the shared folder where runs write, which the server reads
 at the same path. Templates like `{project}`, `{user}` are allowed. Without `storage` (or with `storage: upload`, or
-`QA_STORAGE=upload`), runs write to `output/` in the project and send their files to the server. Local-only runs
+`QA_STORAGE=upload`), runs write to `output/` in the project and send their files to the server; servers without a
+shared storage refuse runs saved in a folder (`no_shared_storage`), so use `storage: upload` there. Local-only runs
 (`qa --offline`, no server, or a shared storage not mounted here) stay in `output/`. https://samsung.github.io/qaboard/docs/storage/where-is-the-data
 
 ## integrations

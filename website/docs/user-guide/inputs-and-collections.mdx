@@ -88,6 +88,9 @@ QA-Board learns that a folder isn't there as thumbnails or **Check files** look 
 mounted, its inputs show again by themselves, within a minute. Scripts (`qaboard.inputs.find()`) see every input:
 they may run where the files are.
 
+On a server whose storage you don't open from your computer, e.g. in the cloud, your inputs are on your team's
+storage, out of the server's reach, and that's expected: every input is shown, and there is no **Check files**.
+
 ### Previews sent by runs {/* #previews-sent-by-runs */}
 For inputs whose file the server doesn't read (in your repository, or in a storage that only the machines that run
 see), QA-Board asks the run for a small preview when it starts, and shows it as the input's thumbnail. `qa run`,

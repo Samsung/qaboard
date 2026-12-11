@@ -43,7 +43,7 @@ from typing import Any, Literal
 from collections.abc import Callable, Mapping, Sequence
 
 from . import attempts, heartbeat, input_previews, local_changes
-from .conventions import run_dir_in_commit, slugify, get_settings, is_id, RUN_DIR_VARIABLE, UPLOAD_FIX, UPLOAD_REFUSALS, ci_project, Reason
+from .conventions import run_dir_in_commit, slugify, get_settings, is_id, RUN_DIR_VARIABLE, STORAGE_REFUSALS, storage_fix, storage_refusal, ci_project, Reason
 from .credentials import default_server, may_send_to
 from .metrics import DEFINITIONS_FILE, clean_definition, declared_metrics, read_definitions_file, split_metrics, with_default_direction
 from .payloads import results_payload, serialize_path
@@ -1425,9 +1425,12 @@ class ActiveRun:
         if (e.reason and not waits) or (e.status is not None and 400 <= e.status < 500 and e.status not in (408, 429)):
           # said once: when the run ends we ask again (access can be given meanwhile), quietly if nothing changed
           if self._refused != str(e):
-            _say(f"WARNING: the server refused the run: {e}")
-            if e.reason in UPLOAD_REFUSALS:
-              _say(f"         {UPLOAD_FIX}")
+            if e.reason in STORAGE_REFUSALS:
+              # its error without the fix it says, then ours
+              _say(f"WARNING: the server refused the run: {storage_refusal(e.reason, e.body.get('error')) or e}")
+              _say(f"         {storage_fix(e.reason)}")
+            else:
+              _say(f"WARNING: the server refused the run: {e}")
             if not final:
               _say(f"         Logging goes on in {self.output_dir}; QA-Board is asked again when the run ends.")
           self._refused = str(e)

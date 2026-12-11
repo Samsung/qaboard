@@ -29,7 +29,7 @@ from .auth import is_authorized_user, get_current_user, forbidden_project
 from ..mine import identity_of, identity_named, commit_is_mine, batch_is_mine, batch_is_not_mine, batch_origin_in, parse_origins, SCOPES, BATCH_SCOPES
 from ..notifications.mail import email_enabled
 from ..settings import app_name, setting, sandbox_html, source as settings_source
-from .. import uploads, server_actions, server_runner, maintenance
+from .. import uploads, server_actions, server_runner, maintenance, storage
 from ..maintenance import UNAVAILABLE_RETRY_AFTER
 from ..config import upload_max_file_size
 from ..annotations import describe_sources
@@ -140,6 +140,10 @@ def _site_config() -> dict:
         "posthog_api_key": setting('analytics.posthog_api_key'),
         "posthog_host": setting('analytics.posthog_host'),
         "path_mappings": _path_mappings,
+        # what people and runs share with the server (backend/storage.py): `shared_folders`, runs may name folders of a
+        # storage the server reads (else they send their files); `shared_paths`, people open the server's folders from
+        # their machines (else the web app offers no paths to copy and no exports to a folder)
+        "storage": {"shared_folders": storage.shared_folders(), "shared_paths": storage.shared_paths()},
         # The docs served by this server at /docs/ match its version. Can be e.g. https://samsung.github.io/qaboard/
         "docs_root": setting('web.docs_root') or '/',
         # What scripts install to use qa and the SDK here: pip requirements, e.g. a site package next to qaboard

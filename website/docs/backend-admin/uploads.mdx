@@ -160,13 +160,22 @@ project's *qaboard.yaml* says which folders are its own (`storage`). When your s
 Storage and performance**, or `QABOARD_STORAGE_SHARED_FOLDERS=false`). The server then decides where every file is:
 
 - Runs send their files ([uploads](/docs/storage/uploads), or the project's [bucket](#buckets)). A run that names
-  a folder is refused, and told to remove `storage` from *qaboard.yaml* or set `storage: upload`.
+  a folder is refused, and told to set `storage: upload` in *qaboard.yaml* (or `QA_STORAGE=upload`).
 - Folders named by clients are ignored: a batch's folder, and the `storage` of a project's *qaboard.yaml*.
 - Under `/s/`, the server serves the files it stored, to who can see their project, and your
   [data folders](/docs/backend-admin/storage#data-folders). Other paths are refused, where they were readable by
   anyone before. Folder rules you wrote in `QABOARD_LOGIN_RESTRICTED_YAML` still apply.
 
-Exports to a shared folder have nowhere to go on such a server.
+What changes for people: the user guide calls this "a server whose storage you don't open from your computer".
+
+- Links replace the server's paths: the web app's buttons copy folders' links (run cards show a link icon instead of
+  a copy icon), and there is no WebCDE button: the server's paths mean nothing on their machines.
+- Storage usage has no **Folders** tab, nor a folder column.
+- Exports to a folder aren't offered: there is no folder people open.
+- The Inputs tab shows the inputs the server can't read, instead of hiding them: on such a server, that's most of
+  them. Their thumbnails are the previews runs send.
+- `qa doctor` reports projects whose *qaboard.yaml* (or `QA_STORAGE`) names a folder, before any run. `qa run`,
+  `qa batch` and `start_run()` say how to fix it, and CI jobs fail.
 
 ## Limits and disk space {/* #limits */}
 | Setting | Default | |

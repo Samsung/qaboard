@@ -921,7 +921,7 @@ DEFINITIONS = {
     docs="/docs/backend-admin/storage#data-folders",
   ),
   'storage.shared_folders': Definition(
-    "Runs that save their files in a storage shared with the server tell it where they are, and each project's qaboard.yaml says which folders are its own. Off, for servers without such a storage: runs send their files (uploads, buckets), folders that clients name are ignored, and the server only serves the files it stored and its data folders.",
+    "Runs that save their files in a storage shared with the server tell it where they are, and each project's qaboard.yaml says which folders are its own. Off, for servers without such a storage: runs send their files (uploads, buckets), folders that clients name are ignored, the server only serves the files it stored and its data folders, and the web app offers no server paths to copy nor exports to a folder.",
     True, bool, env='QABOARD_STORAGE_SHARED_FOLDERS', parse_env=env_flag,
     label="Runs save files in a storage shared with the server", group='storage', docs="/docs/backend-admin/uploads#no-shared-storage",
   ),

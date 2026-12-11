@@ -482,6 +482,27 @@ class TestQaRunWithoutASharedStorage(QaTestCase):
     self.assertNotIn('qaboard_config', result.stderr)   # not the request we sent
     self.assertNotIn('processed a.txt', result.stdout)  # in CI, results the server refuses aren't computed
 
+  def test_a_server_without_a_shared_storage_refuses_runs_saved_in_a_folder(self):
+    """storage.shared_folders off: runs that name a folder are refused (no_shared_storage), with what to do"""
+    server = self.server(shared_folders=False)
+    result = self.qa_in_project('run', '-i', 'inputs/a.txt', server=server, QA_STORAGE=str(self.storage))
+    stderr = click.unstyle(result.stderr)
+    self.assertEqual(stderr.count('warning: QA-Board refused the results: This QA-Board server has no storage shared with runs'), 1, stderr)
+    self.assertIn('hint: Unset QA_STORAGE, or set QA_STORAGE=upload', stderr)
+    self.assertNotIn('QABOARD_UPLOAD_ROOT', stderr)  # the fix of servers that don't take files
+    self.assertNotIn('Failed to update QA-Board', stderr)
+    # in CI, the job fails before computing results that would be lost
+    result = self.qa_in_project('run', '-i', 'inputs/a.txt', server=server, CI='true', GITHUB_SHA=self.commit, QA_STORAGE=str(self.storage))
+    self.assertEqual(result.returncode, 1, result.stderr + result.stdout)
+    stderr = click.unstyle(result.stderr)
+    self.assertIn('error: QA-Board refused the results (no_shared_storage): they were not saved.', stderr)
+    self.assertEqual(stderr.count('hint: Unset QA_STORAGE, or set QA_STORAGE=upload'), 1, stderr)
+    self.assertNotIn('processed a.txt', result.stdout)
+    # sent, the files are taken
+    result = self.qa_in_project('run', '-i', 'inputs/a.txt', server=server, CI='true', GITHUB_SHA=self.commit, QA_STORAGE='upload')
+    self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+    self.assertIn('log.txt', server.files)
+
   def test_nothing_needs_a_shared_storage(self):
     # save-artifacts sends the commit, then its artifacts (qaboard/commit_artifacts.py)
     from .test_commit_artifacts import FakeServer as ArtifactsServer

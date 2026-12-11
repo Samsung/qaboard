@@ -12,9 +12,10 @@ import { is_typing } from "../components/HelpSheet";
 import { path_segment, stringify_query } from "../selection";
 import { inputQuery, input_name, input_file_url, thumbnail_url, is_browser_image, full_path, collection_path, pretty_name, in_repository, input_git_labels } from "./api";
 import { CopyPathButtons } from "./CopyPaths";
-import { thumbnail_retry, no_preview_reasons } from "./InputGrid";
+import { thumbnail_retry, no_preview_words, not_read_here } from "./InputGrid";
 import { ref } from '../publicIds';
 import { NonIdealState } from "../components/states";
+import { useSharedPaths } from "../hooks";
 
 const InputImage = lazy(() => import("./InputImage"));
 
@@ -213,21 +214,22 @@ const useImageStatus = url => {
 
 // Why there is no preview, in the server's words when it says (a folder it doesn't read, a file it doesn't find...)
 const NoPreview = ({ input, url }) => {
+  const shared_paths = useSharedPaths();
   const [problem, setProblem] = useState(null);
   useEffect(() => {
     let alive = true;
     if (url) thumbnail_retry(url, 0).then(answer => alive && !answer.retry && setProblem(answer));
     return () => { alive = false; };
   }, [url]);
-  const [title] = no_preview_reasons[problem?.reason] ?? ['No preview'];
   const about_format = !problem || problem.reason === 'no_thumbnail';
+  const [title, why] = no_preview_words(problem, { shared_paths });
   return <NonIdealState
     className={Classes.DARK}
-    icon={about_format ? 'media' : 'lock'}
+    icon={about_format || not_read_here(problem, { shared_paths }) ? 'media' : 'lock'}
     title={about_format ? 'No preview' : title}
     description={about_format
       ? <>The server has no decoder for this file{input.path?.includes('.') ? ` (.${input.path.split('.').pop()})` : ''}. Sites add decoders for their formats: see <em>Thumbnails</em> in the admin docs.</>
-      : problem.error ?? no_preview_reasons[problem.reason]?.[1] ?? `The server answered HTTP ${problem.status ?? '?'}.`}
+      : why}
   />;
 };
 
@@ -402,6 +404,8 @@ const Key = ({ children }) => <kbd className={Classes.KEY}>{children}</kbd>;
 // `selected` / `onToggleSelected`: to (un)select it from here.
 export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexChange, onClose, selected, onToggleSelected, context }) => {
   const input = item_at(index);
+  // where people don't open the server's folders, it doesn't read their inputs: no file to open
+  const shared_paths = useSharedPaths();
   const has_previous = index > 0;
   const has_next = index < count - 1;
   const previous = () => has_previous && onIndexChange(index - 1);
@@ -453,7 +457,7 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
         <span style={{ flex: 1 }}/>
         {!!onToggleSelected && input && <Checkbox style={{ margin: 0 }} checked={!!selected} onChange={() => onToggleSelected(index)} label="Selected"/>}
         {input && <CopyPathButtons paths={[full_path(input)]} variant="minimal"/>}
-        {input && !in_repository(input) && <AnchorButton icon="download" text="File" variant="minimal" href={input_file_url(project, input)} target="_blank" rel="noopener noreferrer" title="Open the input's file"/>}
+        {input && shared_paths && !in_repository(input) && <AnchorButton icon="download" text="File" variant="minimal" href={input_file_url(project, input)} target="_blank" rel="noopener noreferrer" title="Open the input's file"/>}
       </header>
       <div className="qa-viewer-body">
         <div className="qa-viewer-main">

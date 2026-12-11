@@ -36,7 +36,7 @@ import qaboard as qb
 
 url = "https://qaboard.example.com/kitefin/detector/commit/7622c337?batch=ci&filter=night%20status:success"
 for run in qb.runs(url):
-    image = iio.imread(run.output_dir / "output.png")
+    image = iio.imread(run.local_path("output.png"))
     print(run.input, run.params, run.metrics.get("psnr"), image.mean())
 ```
 
@@ -109,7 +109,7 @@ way is better, like in `run()`:
 from qaboard import Metric
 
 for run in qb.runs(url):
-    sharpness = measure(run.output_dir / "output.png")
+    sharpness = measure(run.local_path("output.png"))
     run.log_metrics({"sharpness": Metric(sharpness, smaller_is_better=False, target=0.3)})
 ```
 
@@ -139,7 +139,7 @@ extension picks (images side by side with the reference's, plots, text diffed...
 
 ```python
 for run in qb.runs(url):
-    heatmap = sharpness_map(run.output_dir / "output.png")
+    heatmap = sharpness_map(run.local_path("output.png"))
     run.log_artifact("sharpness/map.png", encode_png(heatmap))
     run.log_artifact("sharpness/report.html", report_path)
 ```
