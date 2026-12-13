@@ -97,6 +97,8 @@
 }
 .qa-content-area {
   padding-right: var(--qa-side-panel-space, 0px);
+  /* phones: the room of the panel's floating button, at the bottom */
+  padding-bottom: var(--qa-side-panel-bottom-space, 0px);
   /* when the sidebar collapses or expands */
   transition: padding-left 150ms ease;
 }
