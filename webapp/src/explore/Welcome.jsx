@@ -8,6 +8,7 @@ import { footer_parts } from "../components/Footer";
 import { useProjects, useSiteConfig } from "../hooks";
 import { loginUrl } from "../login/api";
 import { history } from "../router";
+import { showcases_of } from "./showcases";
 
 // Paragraphs are separated by an empty line; a single line break stays one
 export const paragraphs = text => (text ?? '').split(/\n[ \t]*\n/).map(p => p.trim()).filter(Boolean);
@@ -63,8 +64,10 @@ const Section = styled.section`
 `;
 
 export const Welcome = () => {
-  const { welcome, app_name, docs_root, local_signup, setup_required } = useSiteConfig();
+  const { welcome, app_name, docs_root, local_signup, setup_required, showcases } = useSiteConfig();
   const featured = useFeaturedProjects();
+  // featured projects with things to try (web.showcases) say so: what newcomers want is a place to start
+  const to_try = featured.some(id => showcases_of(showcases, id).length > 0);
   if (!welcome?.title && !welcome?.text) return null;
   const to_login = loginUrl('/');
   const to_signup = loginUrl('/', { signup: 1 });
@@ -72,7 +75,9 @@ export const Welcome = () => {
     <h1 id="welcome-title" className={Classes.HEADING}>{welcome.title || `Welcome to ${app_name || 'QA-Board'}`}</h1>
     {paragraphs(welcome.text).map((paragraph, index) => <p key={index}><LinkedText text={paragraph}/></p>)}
     <div className="actions">
-      {featured.length > 0 && <AnchorButton intent={Intent.PRIMARY} icon="star" text="Featured projects" href="#featured"/>}
+      {featured.length > 0 && (to_try
+        ? <AnchorButton intent={Intent.PRIMARY} icon="lightbulb" text="Things to try" href="#featured"/>
+        : <AnchorButton intent={Intent.PRIMARY} icon="star" text="Featured projects" href="#featured"/>)}
       <AnchorButton icon="log-in" text="Sign in" href={to_login} onClick={event => { event.preventDefault(); history.push(to_login); }}/>
       {local_signup && !setup_required && <AnchorButton icon="new-person" text="Create an account" href={to_signup} onClick={event => { event.preventDefault(); history.push(to_signup); }}/>}
       <AnchorButton variant="minimal" icon="help" text="How QA-Board works" href={`${docs_root}docs/get-started/overview`}/>

@@ -11,6 +11,8 @@
 # - Dates move with the restore: the snapshot's T0 (the demo's "now", in metadata.json) becomes the time of the restore,
 #   so that the demo commits look recent. On their first restore only: the database's dates (shift-dates.sql), and the
 #   modification times of the demo's files and folders (mtimes.txt), which the file browser shows.
+# - With the database, the demo projects' "Things to try" (showcases.json, the web.showcases setting): views worth
+#   opening first. Their links name commits, never dates, so that they work whenever the data is restored.
 # Used by deployments/quickstart/compose.yml and the Helm chart's demoData (charts/qaboard/values.yaml).
 # The image is built by docs-media/snapshot.py image, see docs-media/README.md.
 set -eu
@@ -92,6 +94,10 @@ SELECT to_regclass('public.projects') IS NULL AS empty \gset
   BEGIN;
   \i /demo/db.sql
   \i /demo/shift-dates.sql
+  -- the views worth opening first in the demo projects, shown as their "Things to try" (web.showcases)
+  \set showcases `cat /demo/showcases.json`
+  INSERT INTO settings (key, value, updated_at) VALUES ('web.showcases', jsonb_build_object('value', :'showcases'::jsonb), now())
+    ON CONFLICT (key) DO NOTHING;
   COMMIT;
   \echo [demo-data] Restored the database
 \else

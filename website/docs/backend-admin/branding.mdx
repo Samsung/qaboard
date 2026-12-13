@@ -77,6 +77,31 @@ environment:
   QABOARD_FEATURED_PROJECTS: acme/examples, acme/isp
 ```
 
+### Things to try
+A project's commits don't tell newcomers what to look at. List a few views worth opening first, e.g. two tunings
+compared image by image, a regression the quality gate caught, a metric over a month of commits: each project shows
+its own under **Things to try**, on Explore's **Featured** and on top of its page. Visitors only see those of the
+projects they can read.
+
+Add them in **Admin → Settings → Web app → Things to try**, or with `QABOARD_SHOWCASES`, a JSON list:
+
+| Field | What it is |
+|---|---|
+| `project` | The project's id: the view is listed with it. |
+| `title` | What people will see, one line: "Compare two denoisers pixel by pixel". |
+| `text` | Optional, one or two sentences: what to notice. |
+| `link` | A page of this server: open the view, copy its address and keep what follows the hostname, `/acme/isp/commit/...?selected_views=visualizations`. |
+
+```yaml
+environment:
+  QABOARD_SHOWCASES: >-
+    [{"project": "acme/isp", "title": "Compare two denoisers pixel by pixel",
+      "text": "The new denoiser next to the reference's: zoom on the edges.",
+      "link": "/acme/isp/commit/0f3c2a1?selected_views=visualizations"}]
+```
+
+The [demo projects](/docs/get-started/quickstart) come with theirs: `docs-media/demo-data/showcases.json`.
+
 For pages that aren't about results (your product, pricing, terms), keep a site of your own, and link to it from the
 welcome and the footer.
 

@@ -18,6 +18,7 @@ import { Container } from "./components/layout";
 import { LoadMore } from "./components/LoadMore";
 import CommitsEvolution from "./CommitsEvolution";
 import { BranchTrends } from "./CommitsTrends";
+import { ProjectShowcases } from "./explore/ThingsToTry";
 import { groupBy } from "./utils";
 
 import { useBranches, useCommitsList, useProjectData, useSelected, useSiteConfig, useUser, updateSelected } from './hooks'
@@ -190,6 +191,7 @@ const CiCommitList = () => {
       {/* the page's h1, for screen readers: the bar above says which branch or whose commits */}
       <h1 className="qa-sr-only">{list_heading({ project, branch, committer })}</h1>
       {!branch && !committer && <SubprojectsCard project={project}/>}
+      {!branch && !committer && <ProjectShowcases project={project}/>}
       <ListScopeToolbar list={list} branch={branch} committer={committer} view={view}>
         {some_commits_loaded && !error && !show_batches && <><RulesButton project={project}/><CommitListDensityControl/></>}
       </ListScopeToolbar>

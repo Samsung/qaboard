@@ -49,11 +49,11 @@ const fetchMock = vi.fn(async url => {
 const commit_requests = () => fetchMock.mock.calls.map(([url]) => new URL(url, 'http://localhost')).filter(url => url.pathname.startsWith('/api/v1/commits'));
 const shown_messages = () => [...document.querySelectorAll("ul > li")].map(li => li.textContent.match(/Commit number \d+\./)?.[0]).filter(Boolean);
 
-const renderPage = url => {
+const renderPage = (url, siteConfig = {}) => {
   const { match } = matchRoutes([{ path: '/:project_id+/commits/:name+' }, { path: '/:project_id+' }], url.split('?')[0]);
   return renderWithProviders(
     <MemoryRouter initialEntries={[url]}><RouteMatch match={match}><ComparisonProvider><CiCommitList/></ComparisonProvider></RouteMatch></MemoryRouter>,
-    { siteConfig: {} },
+    { siteConfig },
   );
 };
 
@@ -210,6 +210,30 @@ describe('CiCommitList', () => {
     expect(shown_messages()).toEqual(commits.filter(c => c.message.includes('number 11')).map(c => c.message));
     expect(screen.getByText('Commit number 110.')).toHaveAttribute('title', 'Commit number 110.');
     expect(screen.getAllByRole('link', { name: 'alice' })[0]).toHaveAttribute('href', `/${project}/committer/alice`);
+  });
+
+  it("shows the project's things to try on its page, folded on demand", async () => {
+    usePrefsStore.setState({ showcasesFolded: {} });
+    const showcases = [
+      { project, title: 'Compare two tunings', text: 'Side by side.', link: `/${project}/commit/0000abcdef?selected_views=output-list` },
+      { project: 'other/proj', title: 'Elsewhere', text: null, link: '/other/proj' },
+    ];
+    renderPage(`/${project}`, { showcases });
+    await screen.findByText("Commit number 0.");
+    const section = within(screen.getByRole('region', { name: 'Things to try' }));
+    expect(section.getByRole('link', { name: /Compare two tunings/ })).toHaveAttribute('href', `/${project}/commit/0000abcdef?selected_views=output-list`);
+    expect(screen.queryByText('Elsewhere')).not.toBeInTheDocument();
+    fireEvent.click(section.getByRole('button', { name: 'Hide the things to try' }));
+    expect(section.queryByRole('link', { name: /Compare two tunings/ })).not.toBeInTheDocument();
+    expect(usePrefsStore.getState().showcasesFolded).toEqual({ [project]: true });
+    fireEvent.click(section.getByRole('button', { name: 'Show the things to try' }));
+    expect(section.getByRole('link', { name: /Compare two tunings/ })).toBeInTheDocument();
+  });
+
+  it('shows no things to try on branches', async () => {
+    renderPage(`/${project}/commits/master`, { showcases: [{ project, title: 'Compare two tunings', text: null, link: `/${project}` }] });
+    await screen.findByText("Commit number 0.");
+    expect(screen.queryByRole('region', { name: 'Things to try' })).not.toBeInTheDocument();
   });
 
   it('ignores densities it does not know', async () => {

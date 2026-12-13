@@ -40,6 +40,7 @@ import { project_web_url } from "../utils"
 import { build_tree, filter_projects, flat_node, count_projects, is_listed, quiet_tooltip } from "./tree"
 import { Sparkline } from "./Sparkline"
 import { Welcome, useFeaturedProjects } from "./Welcome"
+import { FeaturedShowcases } from "./ThingsToTry"
 import { useAppPageTitle } from "../pageTitle";
 import { userQuery } from "../api/queries";
 import { NewProjectButton } from "../projects/NewProjectDialog";
@@ -108,8 +109,9 @@ const PinButton = ({ project_id }) => {
   />;
 };
 
-// A project, or a group of projects (`node.project` is null). `flat`: in filtered lists, with its full path
-const NodeCard = ({ node, expanded, onToggle, flat = false }) => {
+// A project, or a group of projects (`node.project` is null). `flat`: in filtered lists, with its full path.
+// `children`: below, the whole width of the card (Featured's things to try)
+const NodeCard = ({ node, expanded, onToggle, flat = false, children }) => {
   const project = node.project;
   const data = project?.data || {};
   // from qaboard.yaml, else from GitHub/GitLab
@@ -151,6 +153,7 @@ const NodeCard = ({ node, expanded, onToggle, flat = false }) => {
         {project && <PinButton project_id={node.id}/>}
         {web_url && <AnchorButton href={web_url} icon="git-repo" variant="minimal" aria-label="Source" className={Classes.TEXT_MUTED} title="The project's repository on your git host"/>}
       </NodeMeta>
+      {children}
     </Card>
   );
 };
@@ -314,7 +317,7 @@ export const ExploreList = ({ level = 1 }) => {
   return <>
     {featured.length > 0 && !query && <section id="featured" aria-labelledby="featured-title" style={{scrollMarginTop: 60}}>
       <Heading level={2} id="featured-title" style={{margin: '30px 0 12px'}}><Icon icon="star" color={Colors.GOLD5} style={{marginRight: 8, verticalAlign: 'baseline'}}/>Featured</Heading>
-      <HeadingLevel level={3}>{featured.map(node => <NodeCard key={node.id} node={node} flat/>)}</HeadingLevel>
+      <HeadingLevel level={3}>{featured.map(node => <NodeCard key={node.id} node={node} flat><FeaturedShowcases project={node.id}/></NodeCard>)}</HeadingLevel>
     </section>}
     <Heading level={level} look={2} style={{margin: '30px 0 12px'}}>Explore</Heading>
     <div style={{display: "flex", flexWrap: 'wrap', gap: '8px 10px', justifyContent: "space-between", alignItems: "center", marginBottom: '12px'}}>
