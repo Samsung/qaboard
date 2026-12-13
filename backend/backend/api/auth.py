@@ -116,7 +116,7 @@ def signup():
   Limits for servers open to sign-up (backend/sign_in/signup_limits.py): sign-ups per address and day, blocked email
   domains, and new accounts per day, beyond which they wait for an admin.
   """
-  from ..first_admin import setup_open, password_problem
+  from ..first_admin import setup_open, password_problem, user_name_format_problem
   from ..audit import client_ip
   from ..notifications.mail import is_email
   if setup_open():
@@ -131,11 +131,11 @@ def signup():
   email = (request.form.get('email') or '').strip() or None
   if not user_name or not request.form.get('password'):
     return jsonify({"error": "Both user_name and password are required"}), 400
+  # spaces, [ ] / (service accounts' names)...: the user name is also the namespace of their projects
+  if problem := user_name_format_problem(user_name):
+    return jsonify({"error": problem, "reason": "user_name_invalid", "field": "user_name"}), 400
   if problem := password_problem(request.form.get('password')):
     return jsonify({"error": problem, "reason": "password_invalid", "field": "password"}), 400
-  # service accounts are named like ci[bot] or group/repo/ci[bot] (backend/service_accounts.py)
-  if any(c in user_name for c in '[]/'):
-    return jsonify({"error": "User names can't have [, ] or /."}), 400
   if verify_email and not email:
     return jsonify({"error": "Enter your email: we send you a link to confirm it.", "reason": "email_required"}), 400
   if email and not is_email(email):
@@ -167,13 +167,13 @@ def signup():
   # "ALICE" next to "alice" would be confusing, and look like an admin from $QABOARD_ADMINS
   from ..search import escape_like
   if User.query.filter(User.user_name.ilike(escape_like(user_name), escape='\\')).first():
-    return jsonify({"error": "This user name is already taken"}), 409
+    return jsonify({"error": "This user name is already taken: choose another one.", "reason": "user_name_taken", "field": "user_name"}), 409
   # admins whatever the database says: they sign in with the directory, or get an account from `qaboard-admin create-admin`
   from ..admins import env_admins
   # admin, support... and the names admins keep for organizations (projects.is_reserved)
   from ..projects import is_reserved
   if user_name.casefold() in {a.casefold() for a in env_admins()} or is_reserved(user_name):
-    return jsonify({"error": "This user name is reserved: sign in with your usual account, or ask an admin."}), 409
+    return jsonify({"error": "This user name is reserved: choose another one, or sign in with your usual account.", "reason": "user_name_reserved", "field": "user_name"}), 409
   # Never log or return the form or the exception: they contain the password, its hash, or the SQL query
   try:
     user = create_user({

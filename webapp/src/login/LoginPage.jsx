@@ -168,6 +168,7 @@ const SignUpForm = ({ signup, next, onSignedIn }) => {
     event.preventDefault();
     const form = Object.fromEntries(new FormData(event.target));
     if (!form.user_name?.trim() || !form.password) return setError({ message: "Choose a user name and a password." });
+    if (/\s/.test(form.user_name.trim())) return setError({ field: 'user_name', message: "User names can't have spaces: they name your projects, like your-name/my-project." });
     if (min_length && form.password.length < min_length) return setError({ field: 'password', message: `Passwords need at least ${min_length} characters.` });
     if (verify_email && !form.email?.trim()) return setError({ field: 'email', message: "Enter your email: we send you a link to confirm it." });
     if (captcha && !answer) return setError({ message: "Answer the captcha first." });
@@ -182,7 +183,7 @@ const SignUpForm = ({ signup, next, onSignedIn }) => {
       .catch(error => {
         // {error, field} when the server says which field is wrong: the password's too short, the email's domain is blocked
         const field = error.response?.data?.field;
-        setError({ field: ['email', 'password'].includes(field) ? field : null, message: errorMessage(error) });
+        setError({ field: ['user_name', 'email', 'password'].includes(field) ? field : null, message: errorMessage(error) });
         setAnswer(null);
         setAttempt(attempt => attempt + 1);
       })
@@ -194,8 +195,9 @@ const SignUpForm = ({ signup, next, onSignedIn }) => {
     return <ConfirmYourEmail email={created.email} credentials={created.credentials} next={next}/>;
   return <form onSubmit={submit} aria-label="Create an account">
     {error && !error.field && <Callout intent={Intent.DANGER} icon={null} style={{ marginBottom: 12 }} role="alert">{error.message}</Callout>}
-    <FormGroup label="User name" labelFor="signup-user-name">
-      <InputGroup id="signup-user-name" name="user_name" autoComplete="username" autoFocus required/>
+    <FormGroup label="User name" labelFor="signup-user-name"
+               helperText="It names your projects too, like your-name/my-project: no spaces." {...fieldError('user_name')}>
+      <InputGroup id="signup-user-name" name="user_name" autoComplete="username" autoFocus required intent={fieldError('user_name').intent}/>
     </FormGroup>
     <FormGroup label="Full name" labelFor="signup-full-name" labelInfo="(optional)">
       <InputGroup id="signup-full-name" name="full_name" autoComplete="name"/>
@@ -224,10 +226,10 @@ const Redirecting = ({ provider, next }) => {
 };
 
 
-const Options = ({ next, local, error, user }) => {
+// `mode`: sign-in, sign-up or forgot-password, chosen by LoginPage
+const Options = ({ next, local, error, user, mode, setMode }) => {
   const app_name = useAppName();
   const { data, isPending, error: load_error, refetch } = useQuery(providersQuery({ next, local }));
-  const [mode, setMode] = useState('sign-in');
 
   const onSignedIn = data => {
     // pending users stay here: the page shows their request (see LoginPage)
@@ -252,7 +254,7 @@ const Options = ({ next, local, error, user }) => {
       </p>
     </Card>;
 
-  if (mode === 'sign-up')
+  if (mode === 'sign-up' && data.local_signup && !data.setup_required)
     return <Card>
       <SignUpForm signup={data.signup} next={next} onSignedIn={onSignedIn}/>
       <p style={{ margin: '16px 0 0', textAlign: 'center' }}>
@@ -305,6 +307,8 @@ export const LoginPage = () => {
   const local = ['1', 'true'].includes(params.get('local'));
   const error = params.get('error');
   const reference = params.get('ref');
+  // /login?signup=1: links that invite people to create an account open its form
+  const [mode, setMode] = useState(() => ['1', 'true'].includes(params.get('signup')) ? 'sign-up' : 'sign-in');
   const { data: user = logged_out_user, isPending } = useQuery({ ...userQuery, refetchOnMount });
   const app_name = useAppName();
   const { data: providers } = useQuery(providersQuery({ next, local }));
@@ -330,12 +334,13 @@ export const LoginPage = () => {
       {user.reason === 'user_disabled' && !error && <Callout intent={Intent.DANGER} icon="blocked-person" title="Your account is disabled" role="alert">
         {user.error || reason_messages.user_disabled}
       </Callout>}
-      <Options next={next} local={local} error={error} user={user}/>
+      <Options next={next} local={local} error={error} user={user} mode={mode} setMode={setMode}/>
     </>;
 
-  return <PageShell account={false} tab_title="Sign in">
+  const signing_up = mode === 'sign-up' && !!providers?.local_signup && !providers?.setup_required;
+  return <PageShell account={false} tab_title={signing_up ? "Create an account" : "Sign in"}>
     <Column>
-      {user.reason !== 'user_pending' && <Heading look={2} level={1} style={{ margin: 0 }}>Sign in to {app_name}</Heading>}
+      {user.reason !== 'user_pending' && <Heading look={2} level={1} style={{ margin: 0 }}>{signing_up ? `Create your ${app_name} account` : `Sign in to ${app_name}`}</Heading>}
       {error && !(error === 'user_pending' && user.reason === 'user_pending') && <SignInError code={error} reference={reference} provider={provider_name} app_name={app_name}/>}
       {content}
     </Column>

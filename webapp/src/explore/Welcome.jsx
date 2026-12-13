@@ -63,16 +63,18 @@ const Section = styled.section`
 `;
 
 export const Welcome = () => {
-  const { welcome, app_name, docs_root } = useSiteConfig();
+  const { welcome, app_name, docs_root, local_signup, setup_required } = useSiteConfig();
   const featured = useFeaturedProjects();
   if (!welcome?.title && !welcome?.text) return null;
   const to_login = loginUrl('/');
+  const to_signup = loginUrl('/', { signup: 1 });
   return <Section aria-labelledby="welcome-title" data-testid="welcome">
     <h1 id="welcome-title" className={Classes.HEADING}>{welcome.title || `Welcome to ${app_name || 'QA-Board'}`}</h1>
     {paragraphs(welcome.text).map((paragraph, index) => <p key={index}><LinkedText text={paragraph}/></p>)}
     <div className="actions">
       {featured.length > 0 && <AnchorButton intent={Intent.PRIMARY} icon="star" text="Featured projects" href="#featured"/>}
       <AnchorButton icon="log-in" text="Sign in" href={to_login} onClick={event => { event.preventDefault(); history.push(to_login); }}/>
+      {local_signup && !setup_required && <AnchorButton icon="new-person" text="Create an account" href={to_signup} onClick={event => { event.preventDefault(); history.push(to_signup); }}/>}
       <AnchorButton variant="minimal" icon="help" text="How QA-Board works" href={`${docs_root}docs/get-started/overview`}/>
     </div>
   </Section>;

@@ -397,8 +397,22 @@ def test_signup_existing_user_name(auth, signup, monkeypatch, capsys):
   monkeypatch.setattr(auth, "create_user", MagicMock())
   response, status = signup()
   assert status == 409
-  assert response.get_json() == {"error": "This user name is already taken"}
+  assert response.get_json() == {"error": "This user name is already taken: choose another one.", "reason": "user_name_taken", "field": "user_name"}
   auth.create_user.assert_not_called()
+
+
+@pytest.mark.parametrize("user_name", ["Jane Doe", "ci[bot]", "group/repo", ".", "..", "x" * 101])
+def test_signup_refuses_user_names_that_cant_name_projects(auth, signup, monkeypatch, user_name):
+  # the user name is the namespace of their projects (projects.personal_namespace): alice/my-project
+  monkeypatch.setattr(auth, "create_user", MagicMock())
+  monkeypatch.setattr(auth.captcha, "verify", MagicMock())
+  response, status = signup({**SIGNUP_FORM, "user_name": user_name})
+  assert status == 400
+  assert response.get_json()["field"] == "user_name"
+  assert response.get_json()["reason"] == "user_name_invalid"
+  auth.create_user.assert_not_called()
+  # refused before the captcha is checked: nothing to learn about existing accounts
+  auth.captcha.verify.assert_not_called()
 
 
 @pytest.mark.parametrize("error, expected_status", [

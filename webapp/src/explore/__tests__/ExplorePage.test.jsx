@@ -265,6 +265,13 @@ describe('ExplorePage for signed-out visitors', () => {
     // Blueprint's AnchorButtons are links with the role of buttons
     expect(within(section).getByRole('button', { name: /Sign in/ })).toHaveAttribute('href', '/login');
     expect(within(section).getByRole('button', { name: /How QA-Board works/ })).toHaveAttribute('href', '/docs/get-started/overview');
+    // only where people can sign up
+    expect(within(section).queryByRole('button', { name: /Create an account/ })).not.toBeInTheDocument();
+  });
+
+  it("invites visitors to create an account where they can", () => {
+    renderProjects(projects, { welcome, local_signup: true }, signed_out);
+    expect(within(screen.getByTestId('welcome')).getByRole('button', { name: /Create an account/ })).toHaveAttribute('href', '/login?signup=1');
   });
 
   it('shows no welcome to signed-in users, or when admins wrote none', () => {

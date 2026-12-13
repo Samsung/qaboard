@@ -134,6 +134,24 @@ describe('sign-up', () => {
     expect(message.closest('.bp6-form-group')).toContainElement(form.getByLabelText(/^Email/));
   });
 
+  it('opens on the form with ?signup=1, titled for it, and refuses user names with spaces before sending', async () => {
+    const fetch = mockApi({
+      'GET /api/v1/auth/providers': options({ verify_email: false, captcha: null }),
+      'GET /api/v1/user/me/': anonymous_me,
+    });
+    render(LoginPage, '/login?signup=1');
+    const form = within(await screen.findByRole('form', { name: 'Create an account' }));
+    expect(screen.getByRole('heading', { level: 1, name: 'Create your QA-Board account' })).toBeInTheDocument();
+    fill(form, { 'User name': 'Jane Doe', Password: 'a long password' });
+    fireEvent.click(form.getByRole('button', { name: 'Create the account' }));
+    const message = await form.findByText(/User names can't have spaces/);
+    expect(message.closest('.bp6-form-group')).toContainElement(form.getByLabelText('User name'));
+    expect(fetch.mock.calls.some(([url]) => url === '/api/v1/user/signup/')).toBe(false);
+    // back to signing in: the title follows
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sign in to QA-Board' })).toBeInTheDocument();
+  });
+
   it('says when too many accounts were created from the same network', async () => {
     mockApi({
       'GET /api/v1/auth/providers': options({ verify_email: false, captcha: null }),
@@ -155,7 +173,7 @@ describe('sign-up', () => {
       'GET /api/v1/auth/providers': options({ verify_email: false, captcha: { provider: 'turnstile', site_key: 'site-key', script: 'https://challenges.cloudflare.com/turnstile/v0/api.js' } }),
       'GET /api/v1/user/me/': anonymous_me,
       'POST /api/v1/user/signup/': () => (tries += 1) === 1
-        ? [{ error: 'This user name is already taken' }, 409]
+        ? [{ error: 'This user name is already taken: choose another one.', reason: 'user_name_taken', field: 'user_name' }, 409]
         : [{ id: 1, user_name: 'alice2', status: 'active' }, 200],
       'POST /api/v1/user/auth/': { user_id: 1, user_name: 'alice2', status: 'active' },
     });
@@ -164,7 +182,9 @@ describe('sign-up', () => {
     await waitFor(() => expect(window.turnstile.render).toHaveBeenCalledWith(form.getByTestId('captcha'), expect.objectContaining({ sitekey: 'site-key' })));
     fill(form, { 'User name': 'alice', Password: 'pw' });
     fireEvent.click(form.getByRole('button', { name: 'Create the account' }));
-    expect(await screen.findByText('This user name is already taken')).toBeInTheDocument();
+    const taken = await screen.findByText('This user name is already taken: choose another one.');
+    // under the user name, not above the form
+    expect(taken.closest('.bp6-form-group')).toContainElement(form.getByLabelText('User name'));
     // answers are good once
     await waitFor(() => expect(window.turnstile.render).toHaveBeenCalledTimes(2));
     fill(form, { 'User name': 'alice2' });
