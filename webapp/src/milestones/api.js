@@ -10,6 +10,7 @@ import { commitQuery } from "../api/queries";
 import { path_segment, stringify_query, show_reference, add_reference, is_default_name, other_refs_to_query } from "../selection";
 import { pretty_label, match_query } from "../utils";
 import { ref, REF_PATTERN, parse_ref } from '../publicIds';
+import { toRelative } from '../utils/dates';
 
 
 // What lookups need, computed once per answer: by id, by commit, and those with a short commit id (rare)
@@ -78,7 +79,7 @@ export const milestone_name = m => m.label || [m.branch ?? m.commit?.slice(0, 8)
 
 export const owner_name = m => m.owner?.full_name || m.owner?.user_name || null;
 
-export const relative_date = (date, options) => date ? DateTime.fromISO(date).toRelative(options) : null;
+export const relative_date = (date, options) => date ? toRelative(DateTime.fromISO(date), options) : null;
 
 const same_commit = (a, b) => !!a && !!b && (a === b || (a.length >= 7 && b.startsWith(a)) || (b.length >= 7 && a.startsWith(b)));
 

@@ -1,12 +1,13 @@
 // Shared by the settings and the admin pages: dates, scopes, audit actions, sign-in methods.
 import { Classes, Intent, Tag, Tooltip } from "@blueprintjs/core";
 import { DateTime } from "luxon";
+import { toRelative } from '../utils/dates';
 
 // The server's dates are UTC, with or without their offset
 export const parseDate = iso => iso ? DateTime.fromISO(iso, { zone: 'utc' }).toLocal() : null;
 
 // "3 days ago", "just now" rather than "0 seconds ago"
-export const relativeTime = date => Math.abs(date.diffNow('seconds').seconds) < 45 ? 'just now' : date.toRelative();
+export const relativeTime = date => Math.abs(date.diffNow('seconds').seconds) < 45 ? 'just now' : toRelative(date);
 
 // "3 days ago", the full date on hover. `never` when there is no date.
 export const Time = ({ iso, never = "Never" }) => {

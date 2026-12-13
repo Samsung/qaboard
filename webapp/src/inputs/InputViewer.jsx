@@ -16,6 +16,7 @@ import { thumbnail_retry, no_preview_words, not_read_here } from "./InputGrid";
 import { ref } from '../publicIds';
 import { NonIdealState } from "../components/states";
 import { useSharedPaths } from "../hooks";
+import { toRelative } from '../utils/dates';
 
 const InputImage = lazy(() => import("./InputImage"));
 
@@ -285,7 +286,7 @@ const InputFile = ({ project, input }) => {
 };
 
 const full_date = date => date ? DateTime.fromISO(date).toLocaleString(DateTime.DATETIME_MED) : '';
-const relative = date => date ? DateTime.fromISO(date).toRelative() : '';
+const relative = date => date ? toRelative(DateTime.fromISO(date)) : '';
 
 // The commit page, on the run's batch, filtered on the input
 export const run_location = (project, run, input) => `/${path_segment(project)}/commit/${path_segment(run.commit)}?${stringify_query({

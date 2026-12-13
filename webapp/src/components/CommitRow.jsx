@@ -32,6 +32,7 @@ import { CopyFolderMenuItems } from './logs/DirectoryActions'
 import { copyWithToast } from '../utils/clipboard'
 import { toaster } from "../toaster";
 import { headlineAggregate } from "../metricGroups";
+import { toRelative } from '../utils/dates';
 
 const CommitDetails = styled.div`
   display: flex;
@@ -781,7 +782,7 @@ const CompactCommitRow = ({ commit, project, project_data = {}, className, tag, 
           </CompactLink>
         : skeleton_text('xxxxxxxxx')}
       <span className={`${Classes.TEXT_MUTED} compact-date`} style={{ whiteSpace: 'nowrap' }} title={date.isValid ? date.toLocal().toLocaleString(DateTime.DATETIME_MED) : undefined}>
-        {has_data ? date.toRelative({ style: 'short' }) : skeleton_text('xx hours ago')}
+        {has_data ? toRelative(date, { style: 'short' }) : skeleton_text('xx hours ago')}
       </span>
       <CompactResultsCell>
         {has_data && <CompactCommitResults project={project} project_data={project_data} commit={commit} default_batch={default_batch}/>}

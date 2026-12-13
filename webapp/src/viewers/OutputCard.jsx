@@ -46,6 +46,7 @@ import {
   resolveOptionValue,
 } from "../utils/dynamicOptions"
 import { Heading, HeadingLevel } from "../components/headings";
+import { toRelative } from '../utils/dates';
 
 
 
@@ -133,7 +134,7 @@ const run_facts = output => {
   if (storage) facts.push({ key: 'storage', text: humanFileSize(storage, true), title: 'Storage used by its output files' });
   if (output?.created_date) {
     const created = DateTime.fromISO(output.created_date, { zone: 'utc' });
-    if (created.isValid) facts.push({ key: 'created', text: created.toRelative(), title: `Created ${created.toLocal().toFormat('yyyy-LL-dd HH:mm')}` });
+    if (created.isValid) facts.push({ key: 'created', text: toRelative(created), title: `Created ${created.toLocal().toFormat('yyyy-LL-dd HH:mm')}` });
   }
   return facts;
 };

@@ -11,6 +11,7 @@ import { againLabel, formPrefill, runSpec, snapshotFileName, terminalCommands } 
 import { useBatchSituation } from "../../batchSituation";
 import { BatchesUnavailable } from "../BatchesUnavailable";
 import { Callout } from "../headings";
+import { toRelative } from '../../utils/dates';
 
 
 const Section = styled.section`
@@ -161,7 +162,7 @@ export const RunAgainDialog = ({ isOpen, onClose, entry, batch, project, commit 
       {has_snapshot
         ? <Section>
             <p>
-              QA-Board saved the batches as they were defined when it started{when.isValid ? <> ({when.toRelative()})</> : null}, with
+              QA-Board saved the batches as they were defined when it started{when.isValid ? <> ({toRelative(when)})</> : null}, with
               only what ran: edits to the batch files since then don't change what runs.
             </p>
             <SnapshotSummary snapshot={spec.snapshot} />

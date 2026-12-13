@@ -14,6 +14,7 @@ import { SubmissionRow } from "./BatchSubmissions";
 import { batchSubmissions } from "./submissions";
 import { RunAgainButton, SnapshotSummary } from "./RunAgain";
 import { commandText } from "./reproduce";
+import { toRelative } from '../../utils/dates';
 
 
 /**
@@ -101,7 +102,7 @@ const NotSaved = ({ text, why }) => <Tooltip content={<div style={{ maxWidth: 36
   <Hint className={Classes.TEXT_MUTED}><Icon icon="info-sign" size={12} />{text}</Hint>
 </Tooltip>
 
-const relative = date => date.isValid ? date.toRelative() : ''
+const relative = date => date.isValid ? toRelative(date) : ''
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 const ORIGINS = {

@@ -24,6 +24,7 @@ import { collections_icon } from "./icons";
 import { Page, who_can_create } from "./InputsPage";
 import { ViewError, NonIdealState } from "../components/states";
 import { Callout } from "../components/headings";
+import { toRelative } from '../utils/dates';
 
 
 const Ways = styled.div`
@@ -91,7 +92,7 @@ export const EmptyCollections = ({ project, inherited = [] }) => <div style={{ m
   </Callout>}
 </div>;
 
-const relative = date => date ? DateTime.fromISO(date).toRelative() : '';
+const relative = date => date ? toRelative(DateTime.fromISO(date)) : '';
 // who saved the latest version, else who created it
 const updater_name = c => c?.updated_by?.full_name || c?.updated_by?.user_name || creator_name(c);
 const is_inherited = (c, project) => c.inherited ?? (!!c.project && c.project !== project);
