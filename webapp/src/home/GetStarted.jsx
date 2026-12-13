@@ -29,7 +29,7 @@ const shell_word = word => /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.repla
 
 export const getStartedCommands = ({ origin, requirements, project }) => ({
   install: install_command(requirements),
-  login: `qa auth login ${origin}`,
+  login: `qa auth login --server ${origin}`,
   upload: `pytest --junitxml=junit.xml   # or any test report, benchmark, file\nqa upload ${project ? `--project ${shell_word(project)} ` : ''}junit.xml`,
 });
 

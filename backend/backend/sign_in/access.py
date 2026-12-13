@@ -93,7 +93,7 @@ def decision_email(user, approved: bool) -> tuple:
     return text, '<p>' + escape(text).replace('\n', '<br>') + '</p>'
   url = server_url()
   where = f"Sign in at {url}" if url else f"Sign in to {name}"
-  cli = f"qa auth login {url}" if url else "qa auth login"
+  cli = f"qa auth login --server {url}" if url else "qa auth login"
   # with the site's packages, like the web app's snippets (web.cli_requirements)
   install = "pip install " + " ".join(['qaboard', *[r for r in setting('web.cli_requirements') or [] if r != 'qaboard']])
   text = (f"{hello}\n\nAn admin approved your {name} account ({user.user_name}). {where}: your home page says how to send your first results.\n\n"

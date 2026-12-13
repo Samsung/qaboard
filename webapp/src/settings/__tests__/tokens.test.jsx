@@ -151,7 +151,7 @@ describe('TokensTab', () => {
     expect(dialog.getByDisplayValue(secret)).toBeInTheDocument();
     // qa needs the server too: CI jobs don't have a sign-in that says it
     expect(dialog.getByText(code(`export QABOARD_URL=${window.location.origin}\nexport QABOARD_TOKEN=${secret}`))).toBeInTheDocument();
-    expect(dialog.getByText(code(`echo "$QABOARD_TOKEN" | qa auth login --with-token ${window.location.origin}`))).toBeInTheDocument();
+    expect(dialog.getByText(code(`echo "$QABOARD_TOKEN" | qa auth login --with-token --server ${window.location.origin}`))).toBeInTheDocument();
     expect(dialog.getByText(/Authorization: Bearer/)).toBeInTheDocument();
     fireEvent.click(dialog.getByRole('button', { name: 'Copy' }));
     expect(copyWithToast).toHaveBeenCalledWith(secret, expect.anything());
@@ -203,7 +203,7 @@ describe('CliTab', () => {
     expect(row.getByText('After 180 days unused')).toBeInTheDocument();
     expect(screen.queryByTestId('token-1')).not.toBeInTheDocument();
     // the server to sign in to: a new qa doesn't know it
-    expect(screen.getByText(code(`qa auth login ${window.location.origin}`))).toBeInTheDocument();
+    expect(screen.getByText(code(`qa auth login --server ${window.location.origin}`))).toBeInTheDocument();
     expect(screen.getByText('pip install --upgrade qaboard')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'access token' })).toHaveAttribute('href', '/settings/tokens');
   });

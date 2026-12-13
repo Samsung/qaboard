@@ -16,7 +16,7 @@ import { install_command } from "../plugins/ScriptPlugin";
 const LoginInstructions = () => {
   const { cli_requirements } = useSiteConfig();
   // the server's address: `qa` remembers it, and sends results there
-  const command = `qa auth login ${window.location.origin}`;
+  const command = `qa auth login --server ${window.location.origin}`;
   return <div style={{ marginBottom: 20, maxWidth: 680 }}>
     <p>
       To use <code>qa</code> as you on a computer, run this there. It shows a code to approve here, in the web app,

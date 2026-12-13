@@ -143,7 +143,7 @@ describe('the home page', () => {
     renderHome({ cli_requirements: ['qaboard', 'qaboard-site-acme'], featured_projects: ['old/one'] });
     const get_started = await screen.findByRole('region', { name: 'Get started' });
     expect(codes(get_started)).toContain('pip install --upgrade qaboard qaboard-site-acme');
-    expect(codes(get_started)).toContain(`qa auth login ${window.location.origin}`);
+    expect(codes(get_started)).toContain(`qa auth login --server ${window.location.origin}`);
     // the server says alice may create alice/my-project
     expect(await within(get_started).findByText('alice/my-project')).toBeInTheDocument();
     expect(codes(get_started).at(-1)).toMatch(/\nqa upload --project alice\/my-project junit.xml$/);
