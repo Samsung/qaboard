@@ -35,7 +35,7 @@ from ..access import invalid_project
 from ..runs_list import mark_runs_from_code
 from ..audit import audit, capped, diff
 from .auth import login_required, ingest_access, require_project_access, hidden_refusal
-from ..public_ids import ref_filter, ref_of, is_public_id
+from ..public_ids import ref_filter, ref_of, is_public_id, RefConverter
 from ..actor import batch_token_limits, output_batch_token_limits, batch_token_refused, is_batch_request, unauthenticated
 
 logger = logging.getLogger(__name__)
@@ -513,8 +513,9 @@ def batch_token_upload_limits(uri: Optional[str]):
   """
   # the path as nginx routes it: decoded, with `..` resolved, without the query. A `?` or `#` may be in file names
   path = uri or ''
-  if match := re.fullmatch(r'/api/v1/output/(\d+)/files/.+', path, re.DOTALL):
-    output = Output.query.filter(Output.id == int(match.group(1))).one_or_none()
+  # runs are named by their integer or public id (qaboard/public_ids.py: with api.hide_integer_ids, only the latter)
+  if match := re.fullmatch(r'/api/v1/output/(%s)/files/.+' % RefConverter.regex, path, re.DOTALL):
+    output = find_output(match.group(1))
     # the endpoint says it doesn't exist
     return output_batch_token_limits(output, what="send files of this run") if output is not None else None
   # (configurations from before nginx sent $uri send the query)

@@ -110,6 +110,35 @@ class TestNginxSnippets(unittest.TestCase):
     self.assertIn(f"auth_request_set $qaboard_upload_checked $upstream_http_{header};", uploads_auth)
     self.assertIn("uwsgi_param QABOARD_UPLOAD_CHECKED $qaboard_upload_checked;", uploads_auth)
 
+  def test_uploads_are_checked_for_runs_named_by_either_id(self):
+    """`qa` sends runs' files to output/<id>/files/: their integer id, or their public id (only the latter with
+    api.hide_integer_ids, qaboard/public_ids.py). A URL the location misses goes to /api/, unchecked: the backend refuses it"""
+    root = SNIPPETS.parent.parent.parent
+    confs = (SNIPPETS.parent / "conf.d" / "qaboard.conf", root / "charts" / "qaboard" / "files" / "qaboard.conf",
+             root / "deployments" / "sirc" / "nginx" / "qaboard.conf", root / "deployments" / "dsk" / "nginx" / "dsk.conf")
+    regexes = set()
+    for conf in confs:
+      text = re.sub(r'#[^\n]*', '', conf.read_text())
+      # with a `{` (as in {16}) nginx needs the regex in quotes
+      for regex in re.findall(r'location\s+~\*?\s+([^"\s][^\s]*)\s*\{', text):
+        self.assertNotIn("{", regex, (conf, regex))
+      found = [regex for regex, block in re.findall(r'location\s+~\s+"([^"]+)"\s*\{([^}]*)\}', text)
+               if "include snippets/qaboard-uploads-auth.conf;" in block and "/files/" in regex]
+      self.assertEqual(len(found), 1, conf)
+      regexes.add(found[0])
+    self.assertEqual(len(regexes), 1, regexes)
+    regex = re.compile(regexes.pop())
+    for url in ("/api/v1/output/flvzxwr6rjpi3hw4/files/log.txt", "/api/v1/output/7/files/log.txt",
+                f"/api/v1/commit/{'a' * 40}/artifacts/files/build/app"):
+      self.assertTrue(regex.match(url), url)
+    for url in ("/api/v1/output/flvzxwr6rjpi3hw/files/log.txt", "/api/v1/output/FLVZXWR6RJPI3HW4/files/a",
+                "/api/v1/output/7/manifest", "/api/v1/output/flvzxwr6rjpi3hw4/upload-plan"):
+      self.assertFalse(regex.match(url), url)
+    # the backend's routes take the same ids (backend/public_ids.py RefConverter)
+    public_ids = (root / "backend" / "backend" / "public_ids.py").read_text()
+    self.assertIn("regex = r'(?:[0-9]{1,18}|[a-z2-7]{%d})' % LENGTH", public_ids)
+    self.assertIn("LENGTH = 16", (root / "qaboard" / "public_ids.py").read_text())
+
   def test_the_header_name_is_the_backends(self):
     uploads = Path(__file__).parent.parent / "backend" / "backend" / "uploads.py"
     self.assertIn(f"PROXY_CHECKED_HEADER = '{PROXY_CHECKED_HEADER}'", uploads.read_text())
