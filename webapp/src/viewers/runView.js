@@ -13,6 +13,7 @@
 // key, and lists of regions add up. Docs: /docs/visualizations#per-test-views
 
 import { is_flame_graph, is_junit, is_benchmarks, is_transcript } from "./fileTypes";
+import { suggest_views } from "./addedViews";
 
 const is_object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
@@ -84,6 +85,8 @@ export const is_visualization_shown = (view, controls, shown_by_run) => {
 // - what they used of their machine: memory, CPU, GPUs (qaboard/system_metrics.py). `qa run` writes it too: projects
 //   list it in their visualizations to see it, e.g. hidden by default
 // - the files viewers recognize by their name: test reports, benchmark files, profiles
+// - when qaboard.yaml lists no visualization: the images, videos, plots and HTML pages they saved (`qa upload <folder>`,
+//   run.log_artifact()), see run_file_views
 // Projects that list such files themselves, by path or by type, choose where they go and whether they start hidden.
 const SERIES_FILES = ['series.json', 'series.jsonl'];
 export const SERIES_VIEW_NAME = 'Logged series';
@@ -119,7 +122,59 @@ export const with_run_files = (views, manifest, output) => {
     const files = paths.filter(is).slice(0, MAX_RECOGNIZED_FILES);
     files.forEach(path => added.push({ name: files.length > 1 ? `${name}: ${path}` : name, path, automatic: true }));
   }
+  // people who add visualizations from the View options keep these: they add what these don't show
+  if (views.every(view => view.added)) {
+    const taken = new Set([...added, ...views].map(view => view.name));
+    for (const view of run_file_views(manifest, views)) {
+      let name = view.name;
+      for (let i = 2; taken.has(name); i++) name = `${view.name} ${i}`;
+      taken.add(name);
+      added.push({ ...view, name });
+    }
+  }
   return added.length > 0 ? [...added, ...views] : views;
+};
+
+// The run's images, videos, plots and HTML pages, as visualizations: { name, path, automatic: true }, compared with the
+// reference's files at the same paths like the project's visualizations. Grouped like the View options suggest them
+// (addedViews.js suggest_views): files that differ by their numbers (frame_001.png...) are one visualization with a
+// slider, the same file in several folders one with a menu. At most MAX_FILE_VIEWS: when there are more groups, the
+// files of a folder with the same extension (cat.png, dog.png...) become one visualization with a menu of their names.
+// The rest are in the output files.
+export const MAX_FILE_VIEWS = 4;
+const FILE_KINDS = new Set(['image', 'video', 'plot', 'audio', 'point cloud']);
+const OPTION_NAMES = { image: 'image', video: 'video', plot: 'plot', audio: 'audio', 'point cloud': 'cloud' };
+export const run_file_views = (manifest, views = []) => {
+  // the test reports, benchmarks and profiles are added above, by their name. Not the files views show already.
+  let groups = suggest_views([manifest], views, { max: Infinity }).filter(group => FILE_KINDS.has(group.kind));
+  if (groups.length > MAX_FILE_VIEWS) {
+    const by_folder = new Map();
+    for (const group of groups) {
+      const at = group.path.lastIndexOf('/');
+      const extension = group.path.match(/\.[^./]+$/)?.[0] ?? '';
+      const key = `${group.path.slice(0, at + 1)}\0${extension}`;
+      if (!by_folder.has(key)) by_folder.set(key, []);
+      by_folder.get(key).push(group);
+    }
+    const taken = new Set();
+    groups = [...by_folder.values()].map(same => {
+      if (same.length === 1) return same[0];
+      const [first] = same;
+      const folder = first.path.slice(0, first.path.lastIndexOf('/') + 1);
+      const extension = first.path.match(/\.[^./]+$/)?.[0] ?? '';
+      const wanted = OPTION_NAMES[first.kind];
+      let option = wanted;
+      for (let i = 2; taken.has(option); i++) option = `${wanted}${i}`;
+      taken.add(option);
+      const folder_name = folder.split('/').slice(-2, -1)[0];
+      return {
+        name: folder_name ? folder_name.charAt(0).toUpperCase() + folder_name.slice(1) : `${first.kind.charAt(0).toUpperCase()}${first.kind.slice(1)}s`,
+        path: `${folder}:${option}${extension}`,
+        nb_files: same.reduce((total, group) => total + group.nb_files, 0),
+      };
+    }).sort((a, b) => b.nb_files - a.nb_files || a.path.localeCompare(b.path));
+  }
+  return groups.slice(0, MAX_FILE_VIEWS).map(({ name, path }) => ({ name, path, automatic: true }));
 };
 
 // Runs created from code with qaboard.start_run() (qaboard/active_run.py), not by `qa run`: the SDK says so

@@ -393,3 +393,14 @@ describe('adding a visualization', () => {
     expect(onUpdateControls).toHaveBeenCalledWith({ added: undefined });
   });
 });
+
+test("the options of what the app shows by itself are listed, e.g. the frames of a run's images", () => {
+  const step = configureOption({ name: 'frame', views: ['Frame'], paths: ['results/frame_:frame.png'] }, ['1', '2', '3']);
+  const props = { visualizations: [], dynamic_options: { frame: step }, automatic_views: ['Frame'] };
+  const { unmount } = panel({}, props);
+  expect(screen.getByRole('slider', { name: 'Frame' })).toBeInTheDocument();
+  unmount();
+  // hidden, its options are too
+  panel({ show: { Frame: false } }, props);
+  expect(screen.queryByRole('slider', { name: 'Frame' })).not.toBeInTheDocument();
+});

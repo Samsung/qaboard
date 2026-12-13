@@ -223,7 +223,8 @@ const ViewOptionsPanel = ({
   const visualizations_in_runs = [...automatic, ...visualizations.filter(has_files)];
   const nb_shown = visualizations_in_runs.filter(isVisualizationEnabled).length;
 
-  const visualizations_by_name = new Map(visualizations.map(v => [v.name, v]));
+  // with the app's own, e.g. the frames of a run's images (their :frame slider)
+  const visualizations_by_name = new Map([...automatic, ...visualizations].map(v => [v.name, v]));
   const isForDisplayedVisualization = option => option.views?.some(viewName => {
     const view = visualizations_by_name.get(viewName);
     return !!view && isVisualizationEnabled(view);
@@ -436,7 +437,7 @@ const ViewOptionsPanel = ({
       summary: `${nb_shown} of ${visualizations_in_runs.length} shown`,
       meta: visualizations.length > 0 && <Meta>{nb_shown} of {visualizations_in_runs.length} shown</Meta>,
       content: <>
-        {visualizations.length === 0 && <Hint>None declared in <em>qaboard.yaml</em>. Runs started from code show what they logged: series, media, test reports, benchmarks, profiles. Add one below.</Hint>}
+        {visualizations.length === 0 && <Hint>None declared in <em>qaboard.yaml</em>. Runs started from code show what they logged: series, media, test reports, benchmarks, profiles, and their images. Add one below.</Hint>}
         {visualizations_in_runs.length > 8 && <InputGroup
           leftIcon="search"
           placeholder="Filter visualizations"
