@@ -233,3 +233,29 @@ export const changePassword = async (queryClient, body) => {
   queryClient.invalidateQueries({ queryKey: ['audit'] });
   return data;
 };
+
+
+// A first sign-in with a public provider (GitHub, Google...): people choose their user name (login/ChooseNamePage.jsx,
+// backend/sign_in/pending_signup.py). => {provider: {id, name, preset}, suggestion, email, full_name, next, expires_at}
+export const pendingSignUpQuery = queryOptions({
+  queryKey: ['auth', 'pending-signup'],
+  queryFn: async ({ signal }) => (await http.get('/api/v1/auth/oidc/signup', { signal })).data,
+  staleTime: Infinity,
+  retry: false,
+});
+
+// Whether the pending sign-in can take this user name => {user_name, available, reason, error}
+export const userNameCheckQuery = user_name => queryOptions({
+  queryKey: ['auth', 'pending-signup', 'check', user_name],
+  queryFn: async ({ signal }) => (await http.get('/api/v1/auth/oidc/signup/check', { params: { user_name }, signal })).data,
+  enabled: !!user_name,
+  staleTime: 10 * 1000,
+  retry: false,
+});
+
+// Creates the account and signs in => {user_name, status, next}
+export const createPendingSignUp = async (queryClient, user_name) => {
+  const { data } = await http.post('/api/v1/auth/oidc/signup', { user_name });
+  await queryClient.invalidateQueries({ queryKey: userQuery.queryKey });
+  return data;
+};

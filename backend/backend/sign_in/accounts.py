@@ -81,25 +81,35 @@ def reserved_admin_name(provider, user_name: str, subject: str, email: Optional[
   return not (verified and email and email.lower() in {a.lower() for a in admins if '@' in a})
 
 
+class NameNeeded(Exception):
+  """
+  A first sign-in with a public provider: people choose their user name (sign_in/pending_signup.py), the account is
+  created then. The provider's names aren't theirs to keep (anyone picks them), and emails never name accounts.
+  """
+  def __init__(self, provider, claims: dict):
+    super().__init__(f"{provider.id}:{claims.get('sub')} chooses a user name")
+    self.provider = provider
+    self.claims = claims
+
+
 def oidc_account(provider, claims: dict, linking_user=None):
   """
-  The account of an OIDC sign-in: its identity, else the user it matches (`match_users`), else a new one.
-  Raises SignInError when it can't be used.
+  The account of an OIDC sign-in: its identity, else the user it matches (`match_users`), else a new one. Public
+  providers' new accounts raise NameNeeded: people choose their user name first. Raises SignInError when it can't be used.
   """
-  from backend import db_session
   from ..models import User
   subject = claims.get('sub')
+  public = is_public(provider)
   user_name = claims.get(provider.claim('username'))
   if isinstance(user_name, list):
     user_name = user_name[0] if user_name else None
-  if not subject or not user_name or not isinstance(user_name, str):
+  if not subject or (not public and (not user_name or not isinstance(user_name, str))):
     raise SignInError('sso_misconfigured', f"The ID token has no {provider.claim('username')} claim: add the mapper in the IdP, or set the provider's username claim")
   # e.g. user@example.com when the claim is an email: the local part is a better user name
-  if '@' in user_name and provider.claim('username') != 'email':
+  if isinstance(user_name, str) and '@' in user_name and provider.claim('username') != 'email':
     user_name = user_name.split('@', 1)[0]
   email = claims.get(provider.claim('email'))
   email = email if isinstance(email, str) else None
-  full_name = claims.get(provider.claim('name'))
   identity = identities.find(provider.id, subject)
 
   if linking_user is not None:
@@ -112,7 +122,6 @@ def oidc_account(provider, claims: dict, linking_user=None):
 
   match = (provider.config.get('match_users') or 'none').lower()
   # on github.com, Google... anyone can pick a user name: it says nothing of who they are
-  public = is_public(provider)
   if match == 'username' and public:
     logger.warning("%s is a public service: its accounts aren't matched by user name", provider.id)
     match = 'none'
@@ -130,43 +139,58 @@ def oidc_account(provider, claims: dict, linking_user=None):
     if user is not None and email.lower() not in identities.verified_emails(user):
       logger.warning("%s's email matches the account %s, whose email isn't verified: not matched", provider.id, user.user_name)
       user = None
+    if user is not None and user.kind != 'service':
+      # its owner is told (identities.notify_linked), once signed in
+      from flask import g
+      g.linked_by_email = True
   # service accounts only use tokens
   if user is not None and user.kind != 'service':
     return user, email
 
-  # like local sign-up, public providers' names are compared ignoring case: "ACME" next to "acme" would pass for it
   if public:
-    from ..search import escape_like
-    taken = User.query.filter(User.user_name.ilike(escape_like(user_name), escape='\\')).first() is not None
-  else:
-    taken = User.query.filter(User.user_name == user_name).one_or_none() is not None
+    # refused now rather than after they chose a name
+    new_account_refusal(provider, email, user_name or subject, public=True)
+    raise NameNeeded(provider, claims)
+
+  # like local sign-up, public providers' names are compared ignoring case: "ACME" next to "acme" would pass for it
+  taken = User.query.filter(User.user_name == user_name).one_or_none() is not None
   if taken:
     raise SignInError('account_exists', f"There is already a QA-Board account named {user_name}, and {provider.name} isn't set to match accounts by user name")
-  from ..projects import is_reserved
-  if public and is_reserved(user_name):
-    raise SignInError('not_allowed', f"{user_name} is a reserved name (namespaces.reserved), and {provider.name} lets users choose their user name: ask an admin")
-  if public and directory_has(user_name):
-    raise SignInError('account_exists', f"{user_name} is a user name of the directory (LDAP): sign in with it, then link {provider.name} from your account")
   if reserved_admin_name(provider, user_name, subject, email, claims, match):
     raise SignInError('not_allowed', (
       f"{user_name} is an admin in $QABOARD_ADMINS, and {provider.name} lets users choose their user name: QA-Board doesn't "
       f"create this account from it. If it's really them, add their verified email or {provider.id}:{subject} to $QABOARD_ADMINS, "
       f"or create the account another way (e.g. qaboard-admin)."
     ))
-  from .signup_limits import is_blocked, hold, cap_reached, cap, address_full, count_address
+  return create_account(provider, claims, user_name, email), email
+
+
+def new_account_refusal(provider, email: Optional[str], who: str, public: bool):
+  """Raises SignInError when no new account can come from this sign-in: a blocked domain, the day's limits"""
+  from .signup_limits import is_blocked, cap_reached, cap, address_full
   if is_blocked(email):
-    raise SignInError('not_allowed', f"{email}'s domain is in auth.blocked_email_domains: QA-Board doesn't create the account {user_name}")
+    raise SignInError('not_allowed', f"{email}'s domain is in auth.blocked_email_domains: QA-Board doesn't create the account {who}")
   # anyone gets an account at public providers: limited like local sign-ups
   from ..audit import client_ip
-  address = client_ip()
   if public and cap_reached():
     raise SignInError('rate_limited', f"There were {cap()} new accounts today, twice auth.signups_per_day: no new account until tomorrow")
-  if public and address_full(address):
+  if public and address_full(client_ip()):
     raise SignInError('rate_limited', "This address created auth.signups_per_address_per_day accounts today")
+
+
+def create_account(provider, claims: dict, user_name: str, email: Optional[str]):
+  """A new account for an OIDC sign-in, with the status the access policy gives it. Checks the limits. Doesn't commit."""
+  from backend import db_session
+  from ..models import User
+  from .signup_limits import hold, count_address
+  from ..audit import client_ip
+  public = is_public(provider)
+  new_account_refusal(provider, email, user_name, public)
   if email and User.query.filter(User.email == email).one_or_none() is not None:
     email_for_account = None # emails are unique: the other account keeps it
   else:
     email_for_account = email
+  full_name = claims.get(provider.claim('name'))
   user = User(
     user_name=user_name,
     full_name=full_name if isinstance(full_name, str) else None,
@@ -180,7 +204,7 @@ def oidc_account(provider, claims: dict, linking_user=None):
   # auth.signups_per_day
   hold(user, provider.id)
   if public:
-    count_address(address)
+    count_address(client_ip())
   from ..audit import audit
   audit('user.create', 'user', user.id, user.user_name, user=user, meta={"provider": provider.id, "status": user.status})
   # the `qa` commands they ran before signing in, as this name, are theirs (backend/usage.py). Not for names
@@ -188,7 +212,7 @@ def oidc_account(provider, claims: dict, linking_user=None):
   if not public:
     from ..usage import claim_events
     claim_events(user)
-  return user, email
+  return user
 
 
 def is_public(provider) -> bool:

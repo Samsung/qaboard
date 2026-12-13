@@ -12,7 +12,8 @@ from ..settings import setting
 from ..audit import audit
 from ..sign_in import email_verification, captcha, providers as providers_lib, sessions, identities, oidc, profiles, password_reset
 from ..sign_in.oidc import SignInError
-from ..sign_in.accounts import finish as finish_sign_in, oidc_account, refresh_name
+from ..sign_in.accounts import finish as finish_sign_in, oidc_account, refresh_name, NameNeeded
+from ..sign_in import pending_signup
 from ..sign_in.access import request_access, serialize as serialize_request
 from ..access.groups import groups_overage
 from .auth import login_required, session_required, safe_redirect_url, is_login_restricted, is_authorized_user, ldap_lookup, update_user, login_type
@@ -107,7 +108,14 @@ def oidc_callback(provider_id=None):
     # kept to refresh the groups daily, if the provider does
     refresh_token = refresh_token if provider.config.get('refresh_groups') else None
     linking_user = g.actor.user if saved.get('link') and g.actor.token is None else None
-    user, email = oidc_account(provider, claims, linking_user=linking_user)
+    new_link = identities.find(provider.id, claims['sub']) is None
+    try:
+      user, email = oidc_account(provider, claims, linking_user=linking_user)
+    except NameNeeded:
+      # a first sign-in with a public provider: they choose their user name (sign_in/pending_signup.py)
+      db_session.rollback()
+      pending_signup.remember(provider, claims, safe_redirect_url(saved.get('next')))
+      return redirect('/signup/choose-name')
     if user.status == 'disabled':
       raise SignInError('user_disabled', f"{user.user_name} is disabled")
     if linking_user is None and identities.is_unlinked(user, provider.id):
@@ -120,6 +128,8 @@ def oidc_callback(provider_id=None):
       identities.set_unlinked(user, provider.id, False)
       audit('identity.link', 'user', user.id, user.user_name, meta={"provider": provider.id})
       db_session.commit()
+      if new_link:
+        identities.notify_linked(user, provider, 'settings')
       return redirect(safe_redirect_url(saved.get('next')))
     refresh_name(user, provider, claims)
     # the directory's attributes of accounts matched by user name (QABOARD_LOGIN_RESTRICTED_YAML's rules read them)
@@ -135,8 +145,12 @@ def oidc_callback(provider_id=None):
     overage = groups_overage(claims)
     if overage:
       logger.warning("%s sent no groups for %s: they're in too many groups (Entra ID's overage). Send only the application's groups.", provider.id, user.user_name)
+    linked_by_email = bool(g.pop('linked_by_email', False))
     finish_sign_in(user, provider.id, subject=claims['sub'], email=email, claims=claims, refresh_token=refresh_token,
-                   **({"idp_groups": groups} if isinstance(groups, list) else {}), **({"groups_overage": True} if overage else {}))
+                   **({"idp_groups": groups} if isinstance(groups, list) else {}), **({"groups_overage": True} if overage else {}),
+                   **({"linked_by": "email"} if linked_by_email else {}))
+    if linked_by_email and new_link:
+      identities.notify_linked(user, provider, 'email')
     if user.status == 'pending':
       # the sign-in page shows them their request
       next_url = safe_redirect_url(saved.get('next'))
@@ -150,6 +164,78 @@ def oidc_callback(provider_id=None):
     if saved and saved.get('link'):
       return redirect(f"/settings/sign-in?{urlencode({'error': e.code, 'ref': event.id, 'provider': provider_id})}")
     return to_login_page(e.code, event.id, provider_id, saved.get('next') if saved else None)
+
+
+# First sign-ins with public providers: people choose their user name (backend/sign_in/pending_signup.py)
+
+def pending_refusal(e):
+  return jsonify({"error": e.message, "reason": e.reason}), e.status
+
+
+@app.route('/api/v1/auth/oidc/signup', methods=['GET'])
+def pending_signup_info():
+  """The sign-in waiting for a user name in this browser => {provider, suggestion, email, full_name, next, expires_at}"""
+  try:
+    pending = pending_signup.load()
+  except pending_signup.PendingError as e:
+    return pending_refusal(e)
+  provider, claims = pending["provider"], pending["claims"]
+  email, full_name = claims.get(provider.claim('email')), claims.get(provider.claim('name'))
+  from ..tokens import iso
+  import datetime
+  return jsonify({
+    "provider": {"id": provider.id, "name": provider.name, "preset": provider.config.get('preset')},
+    "suggestion": pending_signup.suggestion(provider, claims),
+    "email": email if isinstance(email, str) else None,
+    "full_name": full_name if isinstance(full_name, str) else None,
+    "next": pending["next"] if pending["next"] and pending["next"] != '/' else None,
+    "expires_at": iso(datetime.datetime.fromtimestamp(pending["expires_at"], datetime.timezone.utc)),
+  })
+
+
+@app.route('/api/v1/auth/oidc/signup/check', methods=['GET'])
+def check_pending_signup_name():
+  """?user_name=: whether the pending sign-in can take it => {available, reason, error}. Only with a pending sign-in."""
+  try:
+    pending_signup.load()
+  except pending_signup.PendingError as e:
+    return pending_refusal(e)
+  user_name = (request.args.get('user_name') or '').strip()
+  found = pending_signup.refusal(user_name)
+  return jsonify({"user_name": user_name, "available": found is None, **({"reason": found[0], "error": found[1]} if found else {})})
+
+
+@app.route('/api/v1/auth/oidc/signup', methods=['POST'])
+def create_pending_signup():
+  """{user_name}: creates the account of the pending sign-in, and signs in => {user_name, status, next}"""
+  from ..actor import is_cross_site
+  # anonymous: SameSite cookies keep the pending sign-in from other websites, and we say no to them anyway
+  if is_cross_site():
+    return jsonify({"error": "This change was sent from another website: QA-Board refused it.", "reason": "cross_site_write"}), 403
+  body = request.get_json(silent=True) or {}
+  provider_id = None
+  try:
+    pending = pending_signup.load()
+    provider_id = pending["provider"].id
+    user, next_url = pending_signup.create(body.get('user_name'))
+  except pending_signup.PendingError as e:
+    db_session.rollback()
+    return jsonify({"error": e.message, "reason": e.reason, **({"field": "user_name"} if e.reason.startswith('user_name') else {})}), e.status
+  except SignInError as e:
+    db_session.rollback()
+    pending_signup.forget()
+    event = audit('auth.login_failed', 'provider', provider_id, provider_id, meta={"provider": provider_id, "reason": e.code, "detail": e.detail})
+    db_session.commit()
+    logger.info("Sign-up with %s failed: %s: %s", provider_id, e.code, e.detail)
+    from ..sign_in.signup_limits import ADDRESS_MESSAGE
+    messages = {"rate_limited": ADDRESS_MESSAGE, "not_allowed": "This server doesn't accept this account. Ask an admin if you need access.",
+                "user_disabled": "This account is disabled. Ask a QA-Board admin if you need it back."}
+    return jsonify({"error": messages.get(e.code, "We couldn't create your account: try again, or ask an admin."), "reason": e.code, "ref": event.id}), 429 if e.code == 'rate_limited' else 403
+  next_url = safe_redirect_url(next_url)
+  if user.status == 'pending':
+    # the sign-in page shows them their request
+    next_url = f"/login?{urlencode({'next': next_url})}" if next_url != '/' else '/login'
+  return jsonify({"user_name": user.user_name, "status": user.status, "next": next_url})
 
 
 @app.route('/api/v1/user/access-request', methods=['POST'])

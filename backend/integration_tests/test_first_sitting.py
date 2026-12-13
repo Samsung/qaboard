@@ -191,7 +191,23 @@ def provider_sign_in(browser, provider_id, authorize_url, next_page, **query):
   return params, lambda: browser.get(f'{urlparse(params["redirect_uri"]).path}?{urlencode({"code": "the-code", "state": params["state"], **query})}')
 
 
-def test_cli_first_with_github(github, make_client):
+def choose_page(browser):
+  """What /signup/choose-name shows"""
+  answer = browser.get('/api/v1/auth/oidc/signup')
+  assert answer.status_code == 200, answer.get_json()
+  return answer.get_json()
+
+
+def check(browser, user_name):
+  return browser.get(f'/api/v1/auth/oidc/signup/check?{urlencode({"user_name": user_name})}').get_json()
+
+
+def choose(browser, user_name, **headers):
+  return browser.post('/api/v1/auth/oidc/signup', json={"user_name": user_name}, headers=headers)
+
+
+def test_cli_first_with_github(github, make_user, make_client):
+  make_user('octocat')
   cli, browser = make_client(), make_client()
   code = start(cli)
   device_page = f'/device?code={code["user_code"]}'
@@ -202,17 +218,38 @@ def test_cli_first_with_github(github, make_client):
   # the URI to register with GitHub
   assert params["redirect_uri"] == 'https://qaboard.example.com/api/v1/auth/oidc/github/callback'
   assert params["code_challenge_method"] == "S256" and params["state"]
-  # no captcha, no email to confirm: GitHub verified it
+  # no captcha, no email to confirm (GitHub verified it): they choose their user name
   response = come_back()
-  assert response.status_code == 302 and response.headers['Location'] == device_page
+  assert response.status_code == 302 and response.headers['Location'] == '/signup/choose-name'
+  from backend.models import User
+  assert User.query.count() == 1
+  page = choose_page(browser)
+  assert page["provider"]["name"] == "GitHub" and page["email"] == "mona@example.com" and page["full_name"] == "Mona Octocat"
+  assert page["next"] == device_page
+  # octocat is taken: the suggestion has a number
+  assert page["suggestion"] == "octocat-2"
+  assert check(browser, 'octocat') == {"user_name": "octocat", "available": False, "reason": "user_name_taken", "error": "This user name is already taken: choose another one."}
+  assert check(browser, 'mona@example.com')["reason"] == "user_name_invalid"
+  assert check(browser, 'mona')["available"] is True
+  refused = choose(browser, 'OCTOCAT')
+  assert refused.status_code == 409 and refused.get_json()["field"] == "user_name"
+  answer = choose(browser, 'mona')
+  assert answer.status_code == 200 and answer.get_json() == {"user_name": "mona", "status": "active", "next": device_page}
   me = browser.get('/api/v1/user/me/').get_json()
-  assert me["user_name"] == "octocat" and me["email"] == "mona@example.com" and me["status"] == "active"
+  assert me["user_name"] == "mona" and me["email"] == "mona@example.com" and me["status"] == "active"
+  # once: the pending sign-in is gone, and the next sign-in finds the account
+  assert choose_page_status(browser) == 404
+  assert provider_sign_in(make_client(), 'github', 'https://github.com/login/oauth/authorize', '/x')[1]().headers['Location'] == '/x'
   approved = approve(browser, cli, code)
-  assert upload(cli, approved["access_token"], 'octocat/first').status_code == 200
+  assert upload(cli, approved["access_token"], 'mona/first').status_code == 200
 
 
-def test_cli_first_with_google(server, make_client, monkeypatch):
-  """Google's user names are whole emails: they name projects too"""
+def choose_page_status(browser):
+  return browser.get('/api/v1/auth/oidc/signup').status_code
+
+
+@pytest.fixture
+def google(server, monkeypatch):
   monkeypatch.setenv('QABOARD_GOOGLE_CLIENT_ID', CLIENT_ID)
   monkeypatch.setenv('QABOARD_GOOGLE_CLIENT_SECRET', SECRET)
   # the fake IdP stands for accounts.google.com
@@ -220,57 +257,156 @@ def test_cli_first_with_google(server, make_client, monkeypatch):
   from backend.sign_in import oidc
   oidc.clear_cache()
   idp = FakeIdP(server)
-  idp.claims = {"sub": "google-1", "email": "jane.doe@gmail.com", "email_verified": True, "preferred_username": None}
-  cli, browser = make_client(), make_client()
-  code = start(cli)
-  device_page = f'/device?code={code["user_code"]}'
-  params, come_back = provider_sign_in(browser, 'google', f'{ISSUER}/protocol/openid-connect/auth', device_page)
-  assert params["redirect_uri"] == 'https://qaboard.example.com/api/v1/auth/oidc/google/callback'
-  assert params["scope"] == "openid email profile"
-  idp.nonce, idp.challenge = params['nonce'], params['code_challenge']
-  response = come_back()
-  assert response.status_code == 302 and response.headers['Location'] == device_page
-  assert browser.get('/api/v1/user/me/').get_json()["user_name"] == "jane.doe@gmail.com"
-  approved = approve(browser, cli, code)
-  answer = upload(cli, approved["access_token"], 'jane.doe@gmail.com/first')
-  assert answer.status_code == 200, answer.get_json()
-  assert browser.get('/api/v1/project?project=jane.doe@gmail.com/first').status_code == 200
+  idp.claims = {"sub": "google-1", "email": "jane.doe@gmail.com", "email_verified": True, "name": "Jane Doe", "preferred_username": None}
+  yield idp
   oidc.clear_cache()
 
 
-def test_provider_errors_come_back_to_the_device_page(github, make_user, make_client):
-  """The sign-in page says why, and its buttons still go back to `qa auth login`'s page"""
-  make_user('octocat')
+def google_sign_in(idp, browser, next_page='/'):
+  params, come_back = provider_sign_in(browser, 'google', f'{ISSUER}/protocol/openid-connect/auth', next_page)
+  idp.nonce, idp.challenge = params['nonce'], params['code_challenge']
+  return params, come_back()
+
+
+def test_cli_first_with_google(google, make_client):
+  """Emails never name accounts: the local part is suggested, without its dots"""
+  cli, browser = make_client(), make_client()
+  code = start(cli)
+  device_page = f'/device?code={code["user_code"]}'
+  params, response = google_sign_in(google, browser, device_page)
+  assert params["redirect_uri"] == 'https://qaboard.example.com/api/v1/auth/oidc/google/callback'
+  assert params["scope"] == "openid email profile"
+  assert response.headers['Location'] == '/signup/choose-name'
+  assert choose_page(browser)["suggestion"] == "jane-doe"
+  assert choose(browser, 'jane.doe@gmail.com').get_json()["reason"] == "user_name_invalid"
+  assert choose(browser, 'jane-doe').get_json()["next"] == device_page
+  assert browser.get('/api/v1/user/me/').get_json()["user_name"] == "jane-doe"
+  approved = approve(browser, cli, code)
+  answer = upload(cli, approved["access_token"], 'jane-doe/first')
+  assert answer.status_code == 200, answer.get_json()
+
+
+def test_pending_sign_ins_are_this_browsers_signed_and_short(google, make_client, monkeypatch):
   browser = make_client()
-  _, come_back = provider_sign_in(browser, 'github', 'https://github.com/login/oauth/authorize', '/device?code=BCDF-GHJK')
+  google_sign_in(google, browser)
+  # other browsers, other websites
+  other = make_client()
+  assert choose_page_status(other) == 404 and choose(other, 'jane').get_json()["reason"] == "no_pending_signup"
+  assert other.get('/api/v1/auth/oidc/signup/check?user_name=jane').status_code == 404
+  refused = choose(browser, 'jane', Origin='https://evil.example')
+  assert refused.status_code == 403 and refused.get_json()["reason"] == "cross_site_write"
+  # a cookie changed by hand isn't ours
+  cookie = browser.get_cookie('session')
+  tampered = make_client()
+  tampered.set_cookie('session', cookie.value[:-4] + ('AAAA' if not cookie.value.endswith('AAAA') else 'BBBB'), domain=cookie.domain)
+  assert choose_page_status(tampered) == 404
+  # too late
+  import time
+  real = time.time
+  monkeypatch.setattr('backend.sign_in.pending_signup.time.time', lambda: real() + 16 * 60)
+  late = choose(browser, 'jane')
+  assert late.status_code == 410 and late.get_json()["reason"] == "pending_signup_expired"
+  monkeypatch.undo()
+  from backend.models import User
+  assert User.query.count() == 0
+
+
+def test_choosing_a_name_applies_the_limits(google, make_client, monkeypatch):
+  """auth.signups_per_address_per_day: refused before the page when full, and when they choose the name"""
+  first, second = make_client(), make_client()
+  google_sign_in(google, first)
+  monkeypatch.setenv('QABOARD_SIGNUPS_PER_ADDRESS_PER_DAY', '1')
+  from backend import settings
+  settings.invalidate_cache()
+  google.claims = {**google.claims, "sub": "google-2", "email": "joe@gmail.com"}
+  google_sign_in(google, second)
+  assert choose(first, 'jane').status_code == 200
+  refused = choose(second, 'joe')
+  assert refused.status_code == 429 and refused.get_json()["reason"] == "rate_limited"
+  google.claims = {**google.claims, "sub": "google-3", "email": "jim@gmail.com"}
+  _, response = google_sign_in(google, make_client())
+  assert parse_qs(urlparse(response.headers['Location']).query)["error"] == ["rate_limited"]
+
+
+def test_approval_policy_waits_for_an_admin(google, make_client, monkeypatch):
+  monkeypatch.setenv('QABOARD_ACCESS_POLICY', 'approval')
+  from backend import settings
+  settings.invalidate_cache()
+  browser = make_client()
+  google_sign_in(google, browser, '/device?code=BCDF-GHJK')
+  answer = choose(browser, 'jane').get_json()
+  assert answer["status"] == "pending" and answer["next"] == f'/login?{urlencode({"next": "/device?code=BCDF-GHJK"})}'
+  assert browser.get('/api/v1/user/me/').get_json()["reason"] == "user_pending"
+
+
+def test_provider_errors_come_back_to_the_device_page(github, make_client):
+  """The sign-in page says why, and its buttons still go back to `qa auth login`'s page"""
+  browser = make_client()
+  _, come_back = provider_sign_in(browser, 'github', 'https://github.com/login/oauth/authorize', '/device?code=BCDF-GHJK', error='access_denied')
   location = urlparse(come_back().headers['Location'])
   query = parse_qs(location.query)
-  assert location.path == '/login' and query["error"] == ["account_exists"] and query["provider"] == ["github"]
+  assert location.path == '/login' and query["error"] == ["sso_failed"] and query["provider"] == ["github"]
   assert query["next"] == ['/device?code=BCDF-GHJK']
-  # and the user said no at GitHub
-  _, come_back = provider_sign_in(browser, 'github', 'https://github.com/login/oauth/authorize', '/device?code=BCDF-GHJK', error='access_denied')
-  assert parse_qs(urlparse(come_back().headers['Location']).query)["next"] == ['/device?code=BCDF-GHJK']
   # never another website
   _, come_back = provider_sign_in(browser, 'github', 'https://github.com/login/oauth/authorize', 'https://evil.example/', error='access_denied')
   assert "next" not in parse_qs(urlparse(come_back().headers['Location']).query)
 
 
-def test_github_and_a_local_account_with_the_same_email(github, emails, make_client, monkeypatch):  # noqa: F811
-  """Not linked by default: a second account, without the email. With _MATCH_USERS=email, the confirmed account."""
+@pytest.fixture
+def linked_emails(monkeypatch):
+  from backend.sign_in import identities
+  sent = []
+  monkeypatch.setattr(identities, 'deliver', lambda to, subject, html, text: sent.append({"to": to, "subject": subject, "text": text}))
+  return sent
+
+
+def test_a_local_account_with_the_same_confirmed_email(github, emails, linked_emails, make_client, monkeypatch):  # noqa: F811
+  """By default, public providers' verified emails find accounts that confirmed theirs; the account is told"""
   browser = make_client()
   sign_up(browser, 'mona', 'mona@example.com')
   browser.post('/api/v1/user/verify-email', json={"token": the_link(emails[0])[0]})
   other = make_client()
-  provider_sign_in(other, 'github', 'https://github.com/login/oauth/authorize', '/')[1]()
-  me = other.get('/api/v1/user/me/').get_json()
-  assert (me["user_name"], me["email"]) == ("octocat", None)
-
-  from backend.models import User, UserIdentity
-  from backend.database import db_session
-  UserIdentity.query.filter_by(provider_id='github').delete()
-  User.query.filter_by(user_name='octocat').delete()
-  db_session.commit()
-  monkeypatch.setenv('QABOARD_GITHUB_MATCH_USERS', 'email')
-  other = make_client()
-  provider_sign_in(other, 'github', 'https://github.com/login/oauth/authorize', '/')[1]()
+  response = provider_sign_in(other, 'github', 'https://github.com/login/oauth/authorize', '/device?code=BCDF-GHJK')[1]()
+  assert response.headers['Location'] == '/device?code=BCDF-GHJK'
   assert other.get('/api/v1/user/me/').get_json()["user_name"] == "mona"
+  assert [(e["to"], e["subject"]) for e in linked_emails] == [("mona@example.com", "GitHub was linked to your QA-Board account")]
+  assert "https://qaboard.example.com/settings/sign-in" in linked_emails[0]["text"] and "If it wasn't you" in linked_emails[0]["text"]
+  # again: already linked, no email
+  provider_sign_in(make_client(), 'github', 'https://github.com/login/oauth/authorize', '/')[1]()
+  assert len(linked_emails) == 1
+
+
+def test_unconfirmed_emails_dont_take_accounts(github, emails, linked_emails, make_client):  # noqa: F811
+  sign_up(make_client(), 'mona', 'mona@example.com')
+  browser = make_client()
+  assert provider_sign_in(browser, 'github', 'https://github.com/login/oauth/authorize', '/')[1]().headers['Location'] == '/signup/choose-name'
+  assert choose(browser, 'octocat').status_code == 200
+  me = browser.get('/api/v1/user/me/').get_json()
+  # the other account keeps the email until it's confirmed or released
+  assert (me["user_name"], me["email"]) == ("octocat", None) and linked_emails == []
+
+
+def test_github_then_google_with_the_same_verified_email(github, google, linked_emails, make_client):
+  browser = make_client()
+  google.claims = {**google.claims, "email": "mona@example.com"}
+  provider_sign_in(browser, 'github', 'https://github.com/login/oauth/authorize', '/')[1]()
+  assert choose(browser, 'mona').status_code == 200
+  # later, on another computer, with Google
+  laptop = make_client()
+  _, response = google_sign_in(google, laptop, '/device?code=BCDF-GHJK')
+  assert response.headers['Location'] == '/device?code=BCDF-GHJK'
+  assert laptop.get('/api/v1/user/me/').get_json()["user_name"] == "mona"
+  from backend.models import User, UserIdentity
+  assert User.query.count() == 1 and {i.provider_id for i in UserIdentity.query} == {'github', 'google'}
+  assert [e["subject"] for e in linked_emails] == ["Google was linked to your QA-Board account"]
+  assert "Someone signed in with a Google account whose verified email is mona@example.com" in linked_emails[0]["text"]
+
+
+def test_linking_from_settings_tells_the_account(github, linked_emails, logged_in, make_user):
+  browser = logged_in('alice', email='alice@example.com')
+  response = browser.get('/api/v1/auth/oidc/github/start?link=1')
+  params = {k: v[0] for k, v in parse_qs(urlparse(response.headers['Location']).query).items()}
+  answer = browser.get(f'{urlparse(params["redirect_uri"]).path}?{urlencode({"code": "the-code", "state": params["state"]})}')
+  assert answer.headers['Location'] == '/settings/sign-in'
+  assert [(e["to"], e["subject"]) for e in linked_emails] == [("alice@example.com", "GitHub was linked to your QA-Board account")]
+  assert "It was added from Settings" in linked_emails[0]["text"]

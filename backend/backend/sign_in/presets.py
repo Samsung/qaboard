@@ -24,8 +24,8 @@ MICROSOFT_PUBLIC_TENANTS = ('common', 'organizations', 'consumers')
 DEFAULTS = {
   "google": {
     "scopes": ['openid', 'email', 'profile'],
-    # Google has no preferred_username: the whole email, local parts collide across domains
-    "claims": {"username": "email"},
+    # Google has no preferred_username: its users choose their user name at their first sign-in, emails never name
+    # accounts (sign_in/pending_signup.py)
   },
   "microsoft": {
     "scopes": ['openid', 'profile', 'email', 'User.Read'],
@@ -42,6 +42,13 @@ DEFAULTS = {
     "scopes": ['read:user', 'user:email'],
   },
 }
+
+
+# How public services' first sign-ins find existing accounts, unless QABOARD_<NAME>_MATCH_USERS says otherwise: by
+# email, when the provider says it's verified and the account's is too (identities.verified_emails: a directory's,
+# another provider's verified email, or a local account that confirmed it). The account's owner gets an email
+# (identities.notify_linked). Else, a second account would be created, without the email (emails are unique).
+DEFAULT_MATCH_USERS = 'email'
 
 
 def issuer(preset: str, config: dict) -> Optional[str]:
@@ -154,7 +161,7 @@ def env_providers() -> List["Provider"]:  # noqa: F821
     config = {
       "client_id": client_id,
       "client_secret_env": f'{prefix}CLIENT_SECRET',
-      "match_users": (os.environ.get(f'{prefix}MATCH_USERS') or 'none').strip().lower(),
+      "match_users": (os.environ.get(f'{prefix}MATCH_USERS') or '').strip().lower() or None,
     }
     scopes = env_list(os.environ.get(f'{prefix}SCOPES', '').replace(' ', ','))
     if scopes:
@@ -165,6 +172,9 @@ def env_providers() -> List["Provider"]:  # noqa: F821
       value = os.environ.get(f'QABOARD_{variable}', '').strip()
       if value and variable.startswith(preset.upper()):
         config[key] = value
+    # public services: their verified emails find the accounts that confirmed the same email (DEFAULT_MATCH_USERS)
+    if not config.get('match_users'):
+      config['match_users'] = DEFAULT_MATCH_USERS if public_service(apply(preset, config)) else 'none'
     found.append(Provider(
       id=preset, type='oidc', name=os.environ.get(f'{prefix}BUTTON_LABEL') or name, position=10 + position,
       config={k: v for k, v in apply(preset, config).items() if v is not None},

@@ -42,7 +42,8 @@ def password_problem(password) -> Optional[str]:
 def user_name_format_problem(user_name) -> Optional[str]:
   """
   Why no new local account can have this user name, whoever has it, else None. A user name is also the user's own
-  namespace, the first part of their projects' ids (projects.personal_namespace): no spaces, no `.` or `..`.
+  namespace, the first part of their projects' ids (projects.personal_namespace): no spaces, no `.` or `..`, no
+  emails (`@`).
   """
   if not isinstance(user_name, str) or not user_name.strip():
     return "Choose a user name."
@@ -51,6 +52,9 @@ def user_name_format_problem(user_name) -> Optional[str]:
   # service accounts are named like ci[bot] or group/repo/ci[bot] (backend/service_accounts.py)
   if any(c in user_name for c in '[]/'):
     return "User names can't have [, ] or /."
+  # people see project ids: an email there would be everyone's to read
+  if '@' in user_name:
+    return "User names can't have @: they name your projects, which others see. Don't use your email."
   if user_name in ('.', '..') or '\0' in user_name:
     return "Choose another user name: it names your projects, like alice/my-project."
   if len(user_name) > 100:

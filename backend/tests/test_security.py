@@ -514,6 +514,8 @@ UNAUTHENTICATED_ENDPOINTS = {
   ("auth.py", "verify_email"), ("auth.py", "resend_verification_email"),
   # the browser that signed up, waiting for the email to be confirmed: its signed session cookie says which account
   ("auth.py", "continue_signup"),
+  # a first sign-in with a public provider chooses its user name: the signed session cookie holds who signed in there
+  ("sign_in.py", "create_pending_signup"),
   # "Forgot your password?": asking answers the same for every account and emails only the account's owner; the
   # signed link is the credential to check it and set the password (backend/sign_in/password_reset.py)
   ("auth.py", "request_password_reset"), ("auth.py", "check_password_reset"), ("auth.py", "reset_password"),

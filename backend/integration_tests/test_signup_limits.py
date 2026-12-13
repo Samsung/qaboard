@@ -277,6 +277,7 @@ def test_public_sign_in_methods_are_limited_like_sign_ups(github, make_client, m
   # signing in again isn't a new account
   assert github.sign_in(make_client()).status_code == 302
   github.user = {**github.user, "id": 4343, "login": "mallory"}
+  github.emails = [{"email": "mallory@example.com", "primary": True, "verified": True}]
   assert error_of(github.sign_in(make_client())) == 'rate_limited'
   assert User.query.filter(User.user_name == 'mallory').count() == 0
   # the cap
