@@ -24,7 +24,7 @@ import { LoginMenuItem } from "./authentication/login";
 import { CommitAvatar } from "./avatars";
 import { DoneAtTag } from "./DoneAtTag";
 import { LazyPopover, LazyTooltip } from "./LazyPopover";
-import { format, shortId, pretty_label, metric_info, is_placeholder_commit } from "../utils";
+import { format, shortId, pretty_label, metric_info, is_placeholder_commit, placeholder_hint, placeholder_title } from "../utils";
 import { commit_url as git_commit_url } from "../git"
 import { milestones_of, milestone_name } from '../milestones/api'
 import { useMilestones } from '../milestones/hooks'
@@ -348,10 +348,12 @@ const CommitMenu = ({ commit, project, project_data = {}, style }) => {
   const is_subproject = git.path_with_namespace !== project;
   const commit_milestones = milestones_of(useMilestones(project), {project, commit: commit.id})
   const short_id = shortId(project, commit.id)
+  // "of abcdef12", or for runs outside git "from alice's machine"
+  const of_commit = is_placeholder_commit(commit.id) ? placeholder_title(commit.id).replace(/^Runs /, '') : `of ${short_id}`
   const deleteRuns = ({ url, all_projects }) => {
     closeConfirmation()
     setWaiting(true)
-    const what = `all the runs of ${short_id}${all_projects ? ' in all projects' : ''}`
+    const what = `all the runs ${of_commit}${all_projects ? ' in all projects' : ''}`
     toaster.show({message: `Deleting ${what}…`, icon: 'time'}, 'delete-commit');
     http.delete(url)
       .then(({ data }) => {
@@ -418,7 +420,7 @@ const CommitMenu = ({ commit, project, project_data = {}, style }) => {
       onConfirm={() => deleteRuns(confirm_delete)}
       onClosed={() => setConfirmDelete(null)}
     >
-      <p><strong>Delete all the runs of {short_id}{confirm_delete.all_projects ? ', in all projects' : ''}?</strong></p>
+      <p><strong>Delete all the runs {of_commit}{confirm_delete.all_projects ? ', in all projects' : ''}?</strong></p>
       <p>Their output files and metrics will be deleted. This can't be undone.</p>
       {!!milestones_title && <p>{milestones_title}.</p>}
     </Alert>}
@@ -452,6 +454,7 @@ const ComfortableCommitRow = ({ commit, project, project_data = {}, className, t
   const [message_title, ...message_body_lines] = (commit.message ?? '').split(/\r?\n/)
   const message_body = message_body_lines.join('\n').trim()
   const short_id = shortId(project, commit.id)
+  const placeholder = is_placeholder_commit(commit.id)
   const prefetch = usePrefetchCommitPage(project, has_data ? commit.id : null)
 
   return (
@@ -470,16 +473,19 @@ const ComfortableCommitRow = ({ commit, project, project_data = {}, className, t
             : 'xxxxxxxxxx xxxxxx xxxxxxxxx xxxxxxxxxxx'}</Message>
           {has_data && !!message_body && <MessageBody className={Classes.TEXT_MUTED} title={message_body}>{message_body}</MessageBody>}
           <div>
-            <LazyTooltip content="View the commit's diff">
-              <CommitShortId href={commit_url}>
-                {short_id}
-              </CommitShortId>
-            </LazyTooltip>
-            <CopyHashButton commit={commit} style={{marginLeft: '2px'}}/>
+            {/* runs outside git: no commit id or branch to show (normalize_commit) */}
+            {!placeholder && <>
+              <LazyTooltip content="View the commit's diff">
+                <CommitShortId href={commit_url}>
+                  {short_id}
+                </CommitShortId>
+              </LazyTooltip>
+              <CopyHashButton commit={commit} style={{marginLeft: '2px'}}/>
+            </>}
             <CommitMenu commit={commit} project={project} project_data={project_data} style={{marginRight: '6px'}}/>
 
             {/* the icon and the branch's name wrap together, to the next line when the name doesn't fit (phones) */}
-            <span style={{ display: 'inline-block', maxWidth: '100%' }}>
+            {!!commit.branch && <span style={{ display: 'inline-block', maxWidth: '100%' }}>
               <Icon icon="git-branch" style={{ marginRight: '4px' }} />
               <Link
                 style={{
@@ -488,11 +494,11 @@ const ComfortableCommitRow = ({ commit, project, project_data = {}, className, t
                   marginTop: !!commit.message && '4px',
                   overflowWrap: 'anywhere',
                 }}
-                to={`/${project}/commits/${(commit.branch || '')}`}
+                to={`/${project}/commits/${commit.branch}`}
               >
-                {(commit.branch || '')}
+                {commit.branch}
               </Link>
-            </span>
+            </span>}
             <DoneAtTag project={project} commit={commit} />
           </div>
         </CommitContent>
@@ -759,6 +765,7 @@ const CompactCommitRow = ({ commit, project, project_data = {}, className, tag, 
   const message = commit.message ?? ''
   const [message_title] = message.split(/\r?\n/)
   const short_id = shortId(project, commit.id)
+  const placeholder = is_placeholder_commit(commit.id)
   const date = DateTime.fromISO(commit.authored_datetime ?? '', { zone: 'utc' })
   const committer = commit.committer_name
   const prefetch = usePrefetchCommitPage(project, has_data ? commit.id : null)
@@ -766,11 +773,14 @@ const CompactCommitRow = ({ commit, project, project_data = {}, className, tag, 
   return (
     <CompactRowWrapper className={className} {...prefetch}>
       <CompactCell><CommitStatusIcon commit={commit} default_batch={default_batch}/></CompactCell>
-      <LazyTooltip content="View the commit's diff">
-        <CommitShortId href={git_commit_url(project_data, commit.id)} className={has_data ? undefined : Classes.SKELETON}>
-          {short_id}
-        </CommitShortId>
-      </LazyTooltip>
+      {placeholder
+        // runs outside git: no commit id (the row keeps its column)
+        ? <CompactCell><Icon icon="desktop" size={12} className={Classes.TEXT_MUTED} title={placeholder_hint}/></CompactCell>
+        : <LazyTooltip content="View the commit's diff">
+          <CommitShortId href={git_commit_url(project_data, commit.id)} className={has_data ? undefined : Classes.SKELETON}>
+            {short_id}
+          </CommitShortId>
+        </LazyTooltip>}
       <CompactMessage>
         {tag}
         {commit_milestones.length > 0 && <MilestoneStar milestones={commit_milestones}/>}
@@ -778,12 +788,13 @@ const CompactCommitRow = ({ commit, project, project_data = {}, className, tag, 
           ? <MessageLink to={commit_page(project, commit, ci_batch_of(commit, default_batch).label)} title={message.trim()}>{message_title || short_id}</MessageLink>
           : skeleton_text('xxxxxxxxxx xxxxxx xxxxxxxxx xxxxxxxxxxx')}
       </CompactMessage>
-      {has_data
-        ? <CompactLink to={`/${project}/commits/${commit.branch || ''}`} title={commit.branch}>
+      {!has_data ? skeleton_text('xxxxxxxx')
+        : commit.branch
+        ? <CompactLink to={`/${project}/commits/${commit.branch}`} title={commit.branch}>
             <Icon icon="git-branch" size={12}/>
-            <Ellipsis>{commit.branch || ''}</Ellipsis>
+            <Ellipsis>{commit.branch}</Ellipsis>
           </CompactLink>
-        : skeleton_text('xxxxxxxx')}
+        : <span/>}
       {has_data
         ? <CompactLink to={`/${project}/committer/${committer}`} title={committer} aria-label={committer}>
             {/* the name says who it is: the picture is decoration */}
@@ -798,7 +809,7 @@ const CompactCommitRow = ({ commit, project, project_data = {}, className, tag, 
         {has_data && <CompactCommitResults project={project} project_data={project_data} commit={commit} default_batch={default_batch}/>}
       </CompactResultsCell>
       <RowActions>
-        <CopyHashButton commit={commit} className="copy-hash"/>
+        {!placeholder && <CopyHashButton commit={commit} className="copy-hash"/>}
         <CommitMenu commit={commit} project={project} project_data={project_data}/>
       </RowActions>
     </CompactRowWrapper>

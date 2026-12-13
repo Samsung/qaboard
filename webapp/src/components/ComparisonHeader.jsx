@@ -57,6 +57,7 @@ import { reference_branch_of } from "../defaults";
 import { toaster } from "../toaster";
 import { useCommitTitleParts, commit_title, runs_status, runs_summary } from "../pageTitle";
 import { toRelative } from '../utils/dates';
+import { is_placeholder_commit, placeholder_hint } from "../utils";
 
 
 const Ledger = styled(Navbar)`
@@ -558,9 +559,13 @@ const Message = ({ commit }) => commit?.message
   ? <span className="qa-text qa-main" title={commit.message}>{commit.message.split('\n')[0]}</span>
   : null;
 
-// What we say about the new commit: its message, its branch unless it's the reference branch, who and when
+// What we say about the new commit: its message, its branch unless it's the reference branch, who and when.
+// The placeholder commit of runs outside git has none of those: whose runs they are (normalize_commit)
 const NewContext = ({ commit, project, reference_branch }) => {
   if (!commit?.message) return null;
+  if (is_placeholder_commit(commit.id)) return <CommitPick>
+    <span className="qa-text qa-main" title={placeholder_hint}>{commit.message}</span>
+  </CommitPick>;
   return <>
     <CommitAvatar size='18px' commit={commit} project={project} style={{ marginRight: '6px', flex: 'none' }} />
     <CommitPick>

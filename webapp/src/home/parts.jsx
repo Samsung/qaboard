@@ -5,7 +5,7 @@ import styled from "styled-components";
 import { Link } from "../router";
 import { path_segment } from "../selection";
 import { batch_own_name, batch_url, OriginTag } from "../BatchList";
-import { shortId } from "../utils";
+import { commit_branch, commit_message, shortId } from "../utils";
 import { Time } from "../settings/format";
 import { QueryError } from "../components/states";
 
@@ -106,7 +106,8 @@ export const ProjectLink = ({ project }) => <Link to={`/${path_segment(project)}
 // it last ran. `icon` says how it went, `children` go on the right.
 export const BatchRow = ({ batch, icon, show_user = false, link = batch_url(batch.project, batch), children }) => {
   const { commit } = batch;
-  const message = (commit?.message ?? '').split('\n')[0];
+  const message = commit_message(commit).split('\n')[0];
+  const branch = commit_branch(commit);
   const name = batch_own_name(batch);
   return <Row>
     {icon}
@@ -118,7 +119,7 @@ export const BatchRow = ({ batch, icon, show_user = false, link = batch_url(batc
       </div>
       <div className={`qa-home-sub ${Classes.TEXT_MUTED}`}>
         <span className="qa-home-cut qa-home-project"><ProjectLink project={batch.project}/></span>
-        {commit?.branch && <span className="qa-home-cut" title={commit.branch}><Icon icon="git-branch" size={12}/> {commit.branch}</span>}
+        {branch && <span className="qa-home-cut" title={branch}><Icon icon="git-branch" size={12}/> {branch}</span>}
         {batch.latest_output_datetime && <Time iso={batch.latest_output_datetime}/>}
         {show_user && batch.user_name && <span><Icon icon="person" size={12}/> {batch.user_name}</span>}
       </div>

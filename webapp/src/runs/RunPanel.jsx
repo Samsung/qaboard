@@ -21,6 +21,7 @@ import { file_url } from "./files";
 import { RunConfiguration, RunFiles, RunLinks, useRunFiles, useRunLinks } from "./RunDetails";
 import { RunNamesHelp } from "./help";
 import { useUser } from "../hooks";
+import { commit_message, is_placeholder_commit, placeholder_hint, placeholder_title } from "../utils";
 import { formatBytes } from "../storage/format";
 import { Callout } from "../components/headings";
 import { NonIdealState } from "../components/states";
@@ -118,14 +119,17 @@ export const RunPanel = ({ project, project_data, run, compare, runs, labels, on
       <dl style={{ display: 'grid', gridTemplateColumns: 'max-content 1fr', gap: '4px 14px', margin: '0 0 12px', fontSize: 13 }}>
         <dt className={Classes.TEXT_MUTED}>Experiment</dt><dd style={{ margin: 0 }}><code>{run.batch?.experiment}</code></dd>
         <dt className={Classes.TEXT_MUTED}>Commit</dt>
-        <dd style={{ margin: 0 }}>
+        {is_placeholder_commit(run.commit?.id)
+          // runs outside git: no commit, no branch
+          ? <dd style={{ margin: 0 }} title={placeholder_hint}>None, outside git · <Link to={commit_page_url(project, run)}>{placeholder_title(run.commit.id)}</Link></dd>
+          : <dd style={{ margin: 0 }}>
           <Link to={commit_page_url(project, run)} className={Classes.MONOSPACE_TEXT}>{run.commit?.id?.slice(0, 8)}</Link>
           {run.commit?.branch && <> on <strong>{run.commit.branch}</strong></>}
-          <span className={Classes.TEXT_MUTED}> · {(run.commit?.message ?? '').split('\n')[0]}</span>
+          {!!commit_message(run.commit) && <span className={Classes.TEXT_MUTED}> · {commit_message(run.commit).split('\n')[0]}</span>}
           {run.data?.dirty && <Tooltip content="The code had changes that are not in the commit: the commit alone may not give the same results">
-            <Tag minimal intent="warning" icon="warning-sign" style={{ marginLeft: 6 }}>changes not committed</Tag>
+            <Tag minimal icon="git-new-branch" style={{ marginLeft: 6 }}>changes not committed</Tag>
           </Tooltip>}
-        </dd>
+        </dd>}
         <dt className={Classes.TEXT_MUTED}>Run by</dt>
         <dd style={{ margin: 0 }}>{run.batch?.user_name ?? '—'}, {absolute(started(run))}{duration !== null && <>, {run.is_running ? 'running for' : 'ran'} {format_duration(duration)}</>}</dd>
         {run.data?.sdk?.script && <><dt className={Classes.TEXT_MUTED}>Script</dt><dd style={{ margin: 0 }}><code>{run.data.sdk.script}</code></dd></>}

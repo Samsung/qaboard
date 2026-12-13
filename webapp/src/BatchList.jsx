@@ -13,7 +13,7 @@ import { path_segment } from "./selection";
 import { batchesPagesQuery } from "./api/queries";
 import { aggregation_metrics, useUser } from "./hooks";
 import { LoadMore } from "./components/LoadMore";
-import { batch_name, format, metric_info, shortId } from "./utils";
+import { batch_name, commit_branch, commit_message, format, is_placeholder_commit, metric_info, placeholder_hint, shortId } from "./utils";
 import { ViewError, ViewLoading, NonIdealState } from "./components/states";
 import { headlineAggregate } from "./metricGroups";
 import { Callout } from "./components/headings";
@@ -109,7 +109,9 @@ export const DefaultMetric = ({ batch, qatools_metrics }) => {
 // Its commit's message first, the batch's name when it isn't the CI's `default`, then hash · branch · time muted
 const BatchRow = ({ project, batch, qatools_metrics, checked, onCheck, show_user }) => {
   const { commit } = batch;
-  const message = (commit.message ?? '').split('\n')[0];
+  const message = commit_message(commit).split('\n')[0];
+  const placeholder = is_placeholder_commit(commit.id);
+  const branch = commit_branch(commit);
   const name = batch_own_name(batch);
   return <Row>
     <Checkbox
@@ -120,13 +122,13 @@ const BatchRow = ({ project, batch, qatools_metrics, checked, onCheck, show_user
     />
     <div style={{ minWidth: 0 }}>
       <div className="qa-batch-meta">
-        <Link to={batch_url(project, batch)} className="qa-batch-message" title={commit.message}>{message || shortId(project, commit.id)}</Link>
+        <Link to={batch_url(project, batch)} className="qa-batch-message" title={placeholder ? placeholder_hint : commit.message}>{message || shortId(project, commit.id)}</Link>
         {name && <Tag minimal round title={batch.label}>{name}</Tag>}
         <OriginTag origin={batch.origin}/>
         {show_user && batch.user_name && batch.origin !== 'ci' && <span className={Classes.TEXT_MUTED}><Icon icon="person" size={12}/> {batch.user_name}</span>}
       </div>
       <div className={`qa-batch-meta ${Classes.TEXT_MUTED}`}>
-        <span><code>{shortId(project, commit.id)}</code>{commit.branch && <> · <Icon icon="git-branch" size={12}/> {commit.branch}</>}</span>
+        {!placeholder && <span><code>{shortId(project, commit.id)}</code>{branch && <> · <Icon icon="git-branch" size={12}/> {branch}</>}</span>}
         {batch.latest_output_datetime && <span title={DateTime.fromISO(batch.latest_output_datetime, { zone: 'utc' }).toLocal().toLocaleString(DateTime.DATETIME_MED)}>
           {relative(batch.latest_output_datetime)}
         </span>}

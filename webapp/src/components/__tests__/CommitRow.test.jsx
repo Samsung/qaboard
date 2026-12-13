@@ -65,6 +65,23 @@ describe('CommitRow', () => {
     expect(screen.queryByText('No results')).not.toBeInTheDocument();
   });
 
+  it('shows runs outside git by whose they are, without a commit id, branch or link to a git server', async () => {
+    const local = { ...commit, id: '<local:alice>', message: "Runs from alice's machine", branch: '', batches: { '@alice| default': { ...commit.batches.nightly, label: '@alice| default' } } };
+    for (const density of ['comfortable', 'compact']) {
+      const { unmount } = renderRow({ commit: local, density, default_batch: '@alice| default' });
+      expect(screen.getByRole('link', { name: "Runs from alice's machine" })).toBeInTheDocument();
+      expect(screen.queryByText(/<local/)).toBeNull();
+      expect(screen.queryByText('<NA>')).toBeNull();
+      expect(document.querySelector('a[href*="gitlab"]')).toBeNull();
+      expect(screen.queryByLabelText(/copy/i)).toBeNull();
+      unmount();
+    }
+    renderRow({ commit: local });
+    fireEvent.click(screen.getByLabelText('Commit actions'));
+    fireEvent.click(await screen.findByText('Delete all runs…'));
+    expect(within(await screen.findByRole('alertdialog')).getByText("Delete all the runs from alice's machine?")).toBeInTheDocument();
+  });
+
   it('asks before deleting all the runs', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
     renderRow();

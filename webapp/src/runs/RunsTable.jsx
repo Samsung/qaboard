@@ -13,7 +13,7 @@ import { RunNamesHelp } from "./help";
 
 import { Link } from "../router";
 import { StatusTag } from "../components/tags";
-import { format, metric_info } from "../utils";
+import { commit_message, format, is_placeholder_commit, metric_info, placeholder_hint, placeholder_title } from "../utils";
 import { run_params } from "../viewers/series/comparison";
 import { started_from_code } from "../viewers/runView";
 import { relative_experiment } from "./tree";
@@ -146,15 +146,22 @@ const Row = ({ run, project, label, node, style, plotted, hidden, selected, open
       <Duration run={run}/>
     </td>
     <td style={{ whiteSpace: 'nowrap' }}>
-      <Tooltip content={<span>
-        <strong>{run.commit?.branch || 'commit'}</strong> {run.commit?.id?.slice(0, 8)}<br/>{(run.commit?.message ?? '').split('\n')[0]}<br/>
+      {is_placeholder_commit(run.commit?.id)
+        // runs outside git: no commit to show, the page of their runs
+        ? <Tooltip content={placeholder_hint} hoverOpenDelay={300}>
+            <Link to={commit_page_url(project, run)} aria-label={`${placeholder_title(run.commit.id)}: the run on their page`}>
+              <Icon icon="desktop" size={12}/> outside git
+            </Link>
+          </Tooltip>
+        : <Tooltip content={<span>
+        <strong>{run.commit?.branch || 'commit'}</strong> {run.commit?.id?.slice(0, 8)}<br/>{commit_message(run.commit).split('\n')[0]}<br/>
         {run.commit?.committer_name}{dirty ? <><br/><Icon icon="warning-sign" size={12}/> Run with changes that are not in the commit</> : null}
         <br/><span className={Classes.TEXT_MUTED}>Open the run on its commit's page</span>
       </span>} hoverOpenDelay={300}>
         <Link to={commit_page_url(project, run)} className={Classes.MONOSPACE_TEXT} aria-label={`Commit ${run.commit?.id?.slice(0, 7)}: the run on its commit's page`}>
           {run.commit?.id?.slice(0, 7)}{dirty && <span title="Run with changes that are not in the commit">*</span>}
         </Link>
-      </Tooltip>
+      </Tooltip>}
     </td>
   </tr>;
 };

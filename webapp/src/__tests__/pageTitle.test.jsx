@@ -33,6 +33,12 @@ describe('commit_title', () => {
     expect(commit_title({ project, commit_id, batch: { label: '@alice| default', data: { type: 'local' } } })).toBe('alice 🏠 on abcdef12 · isp');
     expect(commit_title({ project, commit_id, branch: 'main', batch: { label: 'default' } })).toBe('abcdef12 main · isp');
   });
+  it('calls runs outside git by whose runs they are, never by their placeholder commit', () => {
+    const local = '<local:alice>';
+    expect(commit_title({ project, commit_id: local, batch: { label: '@alice| default' } })).toBe("Runs from alice's machine · isp");
+    expect(commit_title({ project, commit_id: local, batch: { label: '@alice| lr-sweep' } })).toBe('alice 🏠 lr-sweep · isp');
+    expect(commit_title({ project, commit_id: local, name_ref: 'baseline' })).toBe('commit vs baseline · isp');
+  });
   it('says which view is open only for the views people keep in their own tab, after the subject', () => {
     expect(commit_title({ project, commit_id, name_new: 'ISP v2', views: ['logs'] })).toBe('ISP v2 · Logs · isp');
     expect(commit_title({ project, commit_id, name_new: 'ISP v2', views: ['tuning-analysis'] })).toBe('ISP v2 · Tuning analysis · isp');

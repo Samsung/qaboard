@@ -33,7 +33,7 @@ import { CommitMilestoneButton } from "../milestones/CommitMilestone"
 import { milestone_name, milestones_of, milestone_selection_changes, stack_milestone_changes, prefetch_milestone } from "../milestones/api"
 import { useMilestones } from "../milestones/hooks"
 
-import { pretty_label, is_placeholder_commit } from "../utils";
+import { pretty_label, is_placeholder_commit, placeholder_hint, placeholder_title } from "../utils";
 import { http, errorMessage, isArtifactsError } from "../api/http";
 import { commitQuery } from "../api/queries";
 import { useRefreshCommit, useUrlText, updateSelected, useSiteConfig, useUser } from "../hooks";
@@ -58,9 +58,10 @@ import { Callout } from "./headings";
 const CommitMessage = ({ commit, error, style: extra_style }) => {
   const user = useUser();
   const style = { whiteSpace: 'nowrap', textOverflow: 'ellipsis', overflow: 'hidden', ...extra_style }
+  // runs outside git: whose runs they are (normalize_commit), and what that means
+  if (is_placeholder_commit(commit?.id))
+    return <span style={style} title={placeholder_hint}>{placeholder_title(commit.id)}</span>
   if (!commit?.message) {
-    if (is_placeholder_commit(commit?.id))
-      return <span className={Classes.TEXT_MUTED} style={style} title="qaboard.start_run() and qa upload attach the runs they start outside a git repository to a commit of their own, per user. Pass commit= to attach them to a real one.">Runs outside a git repository</span>
     if (error)
       return <span className={Classes.TEXT_MUTED} style={style}>{error.startsWith('404') ? "Could not find this commit" : !user.is_logged && /^40[13]\b/.test(error) ? "Sign in to see this commit" : "Could not load this commit"}</span>
     return <span className={Classes.SKELETON} style={style} aria-busy="true">Loading the commit's message…</span>
@@ -609,7 +610,7 @@ const CommitNavbar = ({ update, commit, batch, filter, project, project_data, se
         <span className="qa-project-name"><bdi>{selected[project_attr]}</bdi></span>
       </Tag>}
       {context ?? <>
-        {(!error_text || !!commit?.committer_name) && <CommitAvatar size='18px' commit={commit} project={project_shown} style={{ marginRight: '6px', flex: 'none' }} />}
+        {(!error_text || !!commit?.committer_name) && !is_placeholder_commit(commit?.id) && <CommitAvatar size='18px' commit={commit} project={project_shown} style={{ marginRight: '6px', flex: 'none' }} />}
         <CommitMessage commit={commit} error={error_text} style={{ minWidth: 0, flex: '0 1 auto' }} />
       </>}
       {same_as_new && <Tooltip content={references?.length > 1 ? "Both rows show the same runs: nothing to compare. Compare with another reference (r), or pick another one" : "Both rows show the same runs: nothing to compare. Pick another reference"} targetProps={{style: {alignSelf: "center", flex: 'none'}}}>
