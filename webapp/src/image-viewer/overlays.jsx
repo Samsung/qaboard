@@ -391,7 +391,6 @@ export const Minimap = ({ controller, image, size }) => {
   const src = thumbnailUrl(image, null, 120) ?? image?.url ?? (typeof image === 'string' ? image : null);
   if (!src) return null;
   const width = 96 * size.width / size.height > 128 ? 128 : Math.round(96 * size.width / size.height);
-  const height = Math.round(width * size.height / size.width);
   const go = event => {
     const rect = event.currentTarget.getBoundingClientRect();
     controller.panToImagePoint(
@@ -402,7 +401,8 @@ export const Minimap = ({ controller, image, size }) => {
   };
   return <div
     className="qiv-minimap"
-    style={{ width, height }}
+    // its height from its width: on small stages (phones) it gets narrower (image-viewer.css)
+    style={{ width, aspectRatio: `${size.width} / ${size.height}` }}
     title="Where you are in the image: click or drag to move"
     onPointerDown={event => {
       event.stopPropagation();

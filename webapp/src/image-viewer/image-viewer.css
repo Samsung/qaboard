@@ -581,6 +581,8 @@
   position: absolute;
   right: 8px;
   bottom: 8px;
+  /* at most a quarter of the stage's width: 128px covered much of the images on phones */
+  max-width: 25%;
   z-index: 6;
   overflow: hidden;
   border: 1px solid rgba(255, 255, 255, 0.7);
