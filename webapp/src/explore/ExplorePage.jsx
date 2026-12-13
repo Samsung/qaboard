@@ -75,6 +75,27 @@ const card_style = { margin: '0 0 10px', display: 'flex', flexWrap: 'wrap', alig
 // (less on phones)
 const children_style = { margin: '-4px 0 10px clamp(6px, 3vw, 18px)', paddingLeft: 'clamp(8px, 2vw, 12px)', borderLeft: '2px solid var(--qa-border)' };
 
+// A node's activity and buttons. On phones they get a row of their own, under the name, the activity at its start:
+// next to each other they didn't fit in a card, and the last button wrapped to a row of its own
+const NodeMeta = styled.div`
+  flex: 0 0 auto;
+  max-width: 100%;
+  margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px 8px;
+  @media (max-width: 640px) {
+    flex-basis: 100%;
+    gap: 4px;
+    > :first-child {
+      margin-right: auto;
+      font-size: 12px;
+    }
+  }
+`;
+
 const PinButton = ({ project_id }) => {
   const is_favorite = usePrefsStore(state => !!state.favorites[project_id]);
   const toggleFavorite = usePrefsStore(state => state.toggleFavorite);
@@ -115,7 +136,7 @@ const NodeCard = ({ node, expanded, onToggle, flat = false }) => {
         {description && <p style={{margin: '4px 0 0'}} className={Classes.TEXT_MUTED}>{description}</p>}
       </div>
       {/* on its own row when it doesn't fit next to the name */}
-      <div style={{flex: '0 0 auto', maxWidth: '100%', marginLeft: 'auto', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: '4px 8px'}}>
+      <NodeMeta>
         {flat && node.quiet && <QuietTag/>}
         <LastActivity activity={node.last_activity}/>
         <Sparkline activity={node.activity} label={sparkline_label}/>
@@ -129,7 +150,7 @@ const NodeCard = ({ node, expanded, onToggle, flat = false }) => {
         />}
         {project && <PinButton project_id={node.id}/>}
         {web_url && <AnchorButton href={web_url} icon="git-repo" variant="minimal" aria-label="Source" className={Classes.TEXT_MUTED} title="The project's repository on your git host"/>}
-      </div>
+      </NodeMeta>
     </Card>
   );
 };
