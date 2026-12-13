@@ -127,10 +127,11 @@ class TestUpload(QaTestCase):
       (self.work / name).write_text(REPORT)
     result = self.qa('upload', '--each', 'TEST-com.kitefin.CodecTest.xml', 'TEST-com.kitefin.PlannerTest.xml', server=server)
     self.assertEqual(result.returncode, 0, result.stderr)
-    folders = [line.split('run files: ')[1] for line in result.stderr.splitlines() if 'run files: ' in line]
-    self.assertEqual(len(set(folders)), 2, folders)
-    for folder, name in zip(folders, ('TEST-com.kitefin.CodecTest.xml', 'TEST-com.kitefin.PlannerTest.xml')):
-      self.assertTrue((Path(folder) / name).exists())
+    finished = [body for body in server.outputs() if not body['is_pending']]
+    self.assertEqual([body['input_path'] for body in finished], ['unit-tests/TEST-com.kitefin.CodecTest', 'unit-tests/TEST-com.kitefin.PlannerTest'])
+    sent = [path for path, *_ in server.puts()]
+    for name in ('TEST-com.kitefin.CodecTest.xml', 'TEST-com.kitefin.PlannerTest.xml'):
+      self.assertEqual(len([path for path in sent if path.endswith(name)]), 1, sent)
 
   def test_outside_the_ci_the_run_is_named_after_its_file(self):
     server = self.server()
@@ -179,7 +180,10 @@ class TestUpload(QaTestCase):
           batch += f", {started['batch']} on the runs' cards"
         self.assertEqual((said['project'], said['commit'], said['batch']), (started['project'], started['commit_sha'], batch))
         self.assertIn(f"{started['input_path']}: 1 files", dryrun.stdout)
-        self.assertIn(f"run files: {folder}", result.stderr)
+        # outside a project: a copy until the server has it, not an output/ folder here
+        self.assertTrue(Path(folder).is_relative_to(self.home / '.cache' / 'qaboard' / 'uploads'), folder)
+        self.assertFalse(Path(folder).exists())
+        self.assertFalse((self.work / 'output').exists())
 
   def test_errors_name_the_options(self):
     server = self.server()
@@ -197,8 +201,9 @@ class TestUpload(QaTestCase):
     server = self.server()
     (self.work / '.git').mkdir()
     (self.work / '.git' / 'config').write_text('secret')
-    self.assertEqual(self.qa('upload', 'junit.xml', server=server).returncode, 0)   # leaves a copy in output/
-    self.assertTrue(list((self.work / 'output').rglob('junit.xml')))
+    # what older versions of qa left here, or `qa run`'s runs
+    (self.work / 'output' / 'default' / 'junit').mkdir(parents=True)
+    (self.work / 'output' / 'default' / 'junit' / 'junit.xml').write_text(REPORT)
     result = self.qa('upload', '.', '--input', 'all', server=server)
     self.assertEqual(result.returncode, 0, result.stderr)
     sent = sorted(name for name in server.files if '/' in name)
@@ -291,20 +296,60 @@ class TestUpload(QaTestCase):
     self.assertEqual((server.outputs(), server.puts()), ([], []))
     result = self.qa('upload', 'junit.xml')
     self.assertNotEqual(result.returncode, 0)
-    self.assertIn('Set QABOARD_URL', result.stderr)
+    self.assertIn('Which QA-Board server?', result.stderr)
+    self.assertIn('qa auth login --server', result.stderr)
+    self.assertIn('set QABOARD_URL', result.stderr)
 
   def test_fails_when_the_server_doesnt_have_the_files(self):
     for options, message, missing in [
-      ({'uploads': False}, "doesn't accept uploaded files", "the run"),
+      ({'uploads': False}, "doesn't accept uploaded files", None),
       ({'file_errors': {'junit.xml': [(413, {'error': 'junit.xml is larger than what this server accepts', 'reason': 'too_large'})]}}, 'larger than what this server accepts', "all the files of the run"),
-      ({'output_status': 403, 'output_error': {'error': 'You need the developer role', 'reason': 'missing_role'}}, 'You need the developer role', "the run"),
+      ({'output_status': 403, 'output_error': {'error': 'You need the developer role', 'reason': 'missing_role'}}, 'You need the developer role', None),
     ]:
       with self.subTest(options=options):
         result = self.qa('upload', 'junit.xml', server=self.server(**options))
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn(message, result.stderr)
         self.assertEqual(result.stderr.count(message), 1, result.stderr)  # said once
-        self.assertIn(f"QA-Board doesn't have {missing} unit-tests/junit", result.stderr)
+        if missing:
+          self.assertIn(f"QA-Board doesn't have {missing} unit-tests/junit", result.stderr)
+        else:
+          # refused when it started: nothing was sent, nothing to send later
+          self.assertIn("error: QA-Board refused the run", click.unstyle(result.stderr))
+          self.assertNotIn('qa sync', result.stderr)
+
+  def test_a_run_refused_for_want_of_a_token_says_to_sign_in_once(self):
+    server = self.server(output_status=401, output_error={'error': "Sign in to do this: run `qa auth login`, or send a token with the ingest scope.", 'reason': 'login_required'})
+    result = self.qa('upload', 'junit.xml', '--project', 'kitefin/planner', server=server, ci=False)
+    self.assertEqual(result.returncode, 1, result.stderr)
+    stderr = click.unstyle(result.stderr)
+    self.assertIn(f"error: Not signed in to {server.url}: QA-Board needs a token to save files.", stderr)
+    self.assertEqual(stderr.count('qa auth login'), 1, stderr)
+    self.assertIn(f"hint: qa auth login --server {server.url}, then run this qa upload again", stderr)
+    # nothing about logging on, sending it later, or where it would be
+    for noise in ('refused the run', 'qa sync', 'Logging goes on', '/commit/', 'what QA-Board chose'):
+      self.assertNotIn(noise, stderr)
+    self.assertEqual(server.puts(), [])
+    self.assertFalse((self.work / 'output').exists())
+    self.assertEqual(list((self.home / '.cache' / 'qaboard' / 'uploads').rglob('*.xml')), [])
+
+  def test_outside_git_it_says_so_once_and_leaves_nothing_behind(self):
+    server = self.server()
+    result = self.qa('upload', 'junit.xml', '--project', 'kitefin/planner', server=server, ci=False)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertEqual(server.outputs()[-1]['commit_sha'], '<local:alice>')
+    self.assertIn("not in a git repository: the run has no commit. It joins your other runs from this machine (<local:alice>)", result.stderr)
+    self.assertIn("--commit <sha> attaches it to a commit", result.stderr)
+    self.assertNotIn('commit=', result.stderr)
+    self.assertNotIn('default branch', result.stderr)
+    # the address once, with the placeholder commit quoted; no branch to show trends of
+    self.assertEqual(result.stderr.count('/commit/'), 1, result.stderr)
+    self.assertIn('/kitefin/planner/commit/%3Clocal%3Aalice%3E?', result.stderr)
+    self.assertNotIn('trends', result.stderr)
+    self.assertNotIn('run files:', result.stderr)
+    # the copy it sent from is gone, and nothing was written here
+    self.assertFalse((self.work / 'output').exists())
+    self.assertEqual([path for path in (self.home / '.cache' / 'qaboard' / 'uploads').rglob('*') if path.is_file()], [])
 
   def test_in_a_project_with_a_shared_storage(self):
     server = self.server()

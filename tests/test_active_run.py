@@ -1502,7 +1502,7 @@ class TestWithoutAProject(ActiveRunTestCase):
     result = self.python(cwd=self.notebooks, server=server, code=code, QA_PROJECT='kitefin/planner', QA_STORAGE=str(self.storage))
     self.assertEqual(result.returncode, 0, result.stderr)
     self.assertEqual(result.stderr.count('what QA-Board chose for you'), 1, result.stderr)
-    for said in ("project 'kitefin/planner', from $QA_PROJECT", "'<local:alice>', a placeholder commit", "your own batch, '@alice| default'", "without a qaboard.yaml"):
+    for said in ("project 'kitefin/planner', from $QA_PROJECT", "the run has no commit. It joins your other runs from this machine (<local:alice>)", "Pass commit= to attach it", "your own batch, '@alice| default'", "without a qaboard.yaml"):
       self.assertIn(said, result.stderr)
     # no server: it says why the run isn't in the web app
     result = self.python(cwd=self.notebooks, code="import qaboard as qb\nqb.start_run(project='kitefin/detector').finish()")

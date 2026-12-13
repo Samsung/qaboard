@@ -135,9 +135,13 @@ def error_for(r, server: str, path: str, method: str = 'GET', params: dict[str, 
   refused = refusal(r)
   if refused:
     scope = 'ingest' if method != 'GET' else 'read'
+    error = refused['error']
     hint = refused.get('hint') or (f"Sign in with `qa auth login --server {server}`, or set QABOARD_TOKEN to a token with the {scope} scope."
                                    if refused.get('reason') in TOKEN_REASONS else "Ask the project's owners for access.")
-    return ResultsError(f"{refused['error']} ({refused.get('reason')}). {hint}", status=r.status_code, reason=refused.get('reason') or 'refused',
+    if not refused.get('hint') and refused.get('reason') in TOKEN_REASONS and '`qa auth login`' in error:
+      # the server said how to sign in already: once, with the server to sign in to
+      error, hint = error.replace('`qa auth login`', f'`qa auth login --server {server}`'), ''
+    return ResultsError(f"{error} ({refused.get('reason')}).{f' {hint}' if hint else ''}", status=r.status_code, reason=refused.get('reason') or 'refused',
                         body=_json_dict(r), retry_after=retry_after)
   body = _json_dict(r)
   message = body.get('error') if isinstance(body.get('error'), str) and body.get('error') else _text(r)

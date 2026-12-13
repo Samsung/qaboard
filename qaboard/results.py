@@ -316,7 +316,8 @@ class Run:
     if not (self.server and self.commit):
       return None
     query = urlencode({'batch': self.batch, 'filter': run_filter(self.id, self.public_id) or self.input})
-    return f"{self.server}/{quote(self.project)}/commit/{self.commit}?{query}"
+    # (quoted: runs outside git have a placeholder commit, "<local:alice>")
+    return f"{self.server}/{quote(self.project)}/commit/{quote(self.commit, safe='')}?{query}"
 
   def log_metrics(self, metrics: Mapping[str, Any], *, note: str | None = None, overwrite: bool = False, dry_run: bool | None = None) -> dict[str, Any]:
     """

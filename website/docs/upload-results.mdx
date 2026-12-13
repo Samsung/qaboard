@@ -52,8 +52,14 @@ This works in any repository: it doesn't need a *qaboard.yaml*. In a CI job, `qa
 repository's name) and the commit from the CI's environment. Elsewhere, run it from a
 [project](/docs/project-init), or give `--project group/repo`.
 
-On your computer, sign in with `qa auth login`. `qa --dryrun upload ...` says what would be sent, without a server:
-the run's project, commit, batch and name, the folder it is saved in, its files and its metrics.
+On your computer, sign in once with `qa auth login --server https://qaboard.example.com`: it also says which server
+to send to. Outside a git repository, the run has no commit: it joins your other runs from this computer, shown as
+**Runs from alice's machine** for alice; `--commit <sha>` attaches it to a commit. `qa --dryrun upload ...` says what would
+be sent, without a server: the run's project, commit, batch and name, its files and its metrics.
+
+Outside a project, `qa upload` writes nothing in the current folder: it sends a copy of the files from
+*~/.cache/qaboard/uploads*, removed once the server has them. If the server was away, the copy stays there and `qa`
+says how to send it later with `qa sync`. In a project, the copy is in its *output/* folder, like the runs of `qa run`.
 
 ## What you can upload {/* #files */}
 Any file. The web app opens each with the viewer its name picks ([viewers and file formats](/docs/viewers)).
@@ -83,8 +89,8 @@ qa upload --input codec junit.xml pytest.benchmarks.json cpu.folded build/covera
 - **Metrics come grouped**: the tests' counts in `Tests`, the benchmarks in `Benchmarks/<family>`, so that **Trends**
   shows them over time without configuration. With several benchmark files, each file's name is a level, and a prefix
   of its metrics' keys: `Benchmarks/pytest/codec`, `pytest_...` ([grouping metrics](/docs/computing-quantitative-metrics#grouping-metrics)).
-- **In a folder**, hidden folders (*.git*, *.venv*) are left out, and so is *output/*, where `qa` keeps a copy of
-  the runs it shares from this computer.
+- **In a folder**, hidden folders (*.git*, *.venv*) are left out, and so is *output/*, where `qa run` keeps the
+  runs it shares from this computer.
 - **Some names are QA-Board's own** in every run: *metrics.json*, *metrics_definitions.json*, *run.json*,
   *manifest.outputs.json*, *manifest.inputs.json*, *series.json* and *series.jsonl*. Give metrics
   with `--metrics`, and save other files under another name with `--as`. A *log.txt* of yours is the run's log.

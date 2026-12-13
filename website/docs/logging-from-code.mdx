@@ -281,14 +281,14 @@ process starts, it says what it chose for you, once (`QA_QUIET=1` hides it):
 
 ```
 qaboard: what QA-Board chose for you (said once; QA_QUIET=1 hides it, ...):
-  - not in a git repository: the run is attached to '<local:alice>', a placeholder commit of your own, ...
+  - not in a git repository: the run has no commit. It joins your other runs from this machine (<local:alice>), ...
   - outside the CI, your runs go to your own batch, '@alice| lr-sweep', so that they don't mix with the CI's
 ```
 
 | | Without a *qaboard.yaml* | To choose |
 |---|---|---|
 | Project | `project=`, else `QA_PROJECT`, else the CI's repository | `project="group/repo"` |
-| Commit | The git `HEAD`. Outside a git repository, a placeholder commit of your own, `<local:you>`: its runs compare with no other commit | `commit=` |
+| Commit | The git `HEAD`. Outside a git repository, none: your runs from this machine are together, shown as **Runs from alice's machine** for alice (`<local:alice>` in links), with no other commit to compare with | `commit=` |
 | Batch | `default`. Outside the CI, your own: `@you\| default` | `batch=` |
 | Server | `QABOARD_URL`, else the server you signed in to with `qa auth login --server <url>`, if it's the only one. Without a server, the run stays in *output/* and isn't in the web app: it says so | `QABOARD_URL`, `share=` |
 | Files | [Sent to the server](/docs/storage/uploads), unless `QA_STORAGE` or your site package names a shared storage | `QA_STORAGE` |

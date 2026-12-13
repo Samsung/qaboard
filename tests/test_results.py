@@ -238,6 +238,11 @@ class TestRuns(unittest.TestCase):
     with mock_get({'error': 'Sign in to see this project.', 'reason': 'login_required'}, status=401), self.assertRaises(ResultsError) as e:
       runs('https://qaboard/g/repo/commit/abc')
     self.assertIn('qa auth login --server https://qaboard', str(e.exception))
+    # the server says how to sign in already: said once, with which server
+    with mock_get({'error': 'Sign in to do this: run `qa auth login`, or send a token with the ingest scope.', 'reason': 'login_required'}, status=401), self.assertRaises(ResultsError) as e:
+      runs('https://qaboard/g/repo/commit/abc')
+    self.assertEqual(str(e.exception).count('qa auth login'), 1, str(e.exception))
+    self.assertIn('run `qa auth login --server https://qaboard`, or send a token', str(e.exception))
 
 
 class TestRunContract(unittest.TestCase):
