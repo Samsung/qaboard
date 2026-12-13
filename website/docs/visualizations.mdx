@@ -42,6 +42,10 @@ differ only by a number become an option (`:frame/output.jpg`), like the same fi
 shows on every card and is kept in the page's link, for you and those you send it to. **Copy for qaboard.yaml** gives
 the YAML to paste, to show it to everyone in every commit.
 
+Runs sent without visualizations in *qaboard.yaml* (`qa upload`, `qaboard.start_run()`) show their images, videos,
+plots and HTML pages by themselves, grouped the same way ([what they show](/docs/upload-results#files)). Once
+*qaboard.yaml* lists visualizations, cards show those instead.
+
 ## Which viewer opens a file {/* #available-file-viewers */}
 The extension picks the viewer. Set `type` when it doesn't say, e.g. `type: 6dof/txt` for a trajectory saved as
 *poses.tsv*.

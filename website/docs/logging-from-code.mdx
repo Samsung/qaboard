@@ -195,7 +195,9 @@ run.log_artifact(confusion_matrix_path)                                  # a fil
 ```
 
 The web app lists them in **Output files** and opens them with the viewer their name picks: images, plots, text...
-To show a file on the run's card, list it in [`outputs.visualizations`](/docs/visualizations). What the process
+Without visualizations in a *qaboard.yaml*, the run's card shows its images, videos, plots and HTML pages, next to
+the reference's ([how they're grouped](/docs/upload-results#files)). To choose what the card shows, list files in
+[`outputs.visualizations`](/docs/visualizations). What the process
 prints is saved in the run's *log.txt*, shown in **Logs**.
 
 **Save checkpoints in the run's folder**, under *checkpoints/* or with a model's extension (`.pt`, `.ckpt`,
@@ -297,13 +299,13 @@ qaboard: what QA-Board chose for you (said once; QA_QUIET=1 hides it, ...):
 | Metrics | Each series' last value, and what `log_metrics()` gives, shown with their names: no unit, neither direction better | `Metric(...)`, `define_metric()` ([metrics](#metrics)) |
 
 **In the web app**, a run's card plots the series it logged, with the reference's, and what it uses of its machine.
-Test reports, benchmark files and profiles it saves show by their names
-([what is recognized](/docs/upload-results#files)). Its metrics are in the tables, the **Summary** and **Trends**,
+Test reports, benchmark files and profiles it saves show by their names, and its images, videos, plots and HTML
+pages, compared with the reference's ([what is recognized](/docs/upload-results#files)). Its metrics are in the tables, the **Summary** and **Trends**,
 its files in **Output files**, what it printed in **Logs**. What you miss without a *qaboard.yaml*:
 
-- **Visualizations of your files**: images and videos compared with the reference's, plots, 3D... A card shows the
-  files `outputs.visualizations` lists ([visualizations](/docs/visualizations)). Until then, open them from
-  **Output files**: each opens in the viewer its name picks.
+- **Visualizations you choose**: which files, in which order, named how, hidden by default, with a slider per
+  frame... ([visualizations](/docs/visualizations)). Until then, a card shows at most 4 groups of images, videos,
+  plots and HTML pages; the others open from **Output files**, each in the viewer its name picks.
 - **Runs from the web app**: running a batch again, or tuning, needs `qa run`, a *qaboard.yaml* and your build's
   artifacts ([tuning from the web app](/docs/tuning-from-the-webapp)).
 - **Project settings**: milestones, the quality gate's rules, integrations, which metrics to show first.
