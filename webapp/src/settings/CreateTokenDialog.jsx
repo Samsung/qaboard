@@ -74,9 +74,10 @@ export const TokenSecret = ({ token, label = `Your new token, â€œ${token.name}â€
   </>;
 };
 
+// `qa` needs the server's address too: without QABOARD_URL (or a site package that sets it), it doesn't know where to send
 const TokenUses = ({ token, origin }) => <>
-  <Snippet what="the export command" title="In CI or a script: qa reads it from the environment" code={`export QABOARD_TOKEN=${token.token}`}/>
-  <Snippet what="the login command" title="On your computer: qa saves it for this server" code={'echo "$QABOARD_TOKEN" | qa auth login --with-token'}/>
+  <Snippet what="the export commands" title="In CI or a script: qa reads them from the environment. In CI, keep the token in a secret variable" code={`export QABOARD_URL=${origin}\nexport QABOARD_TOKEN=${token.token}`}/>
+  <Snippet what="the login command" title="On your computer: qa saves it for this server" code={`echo "$QABOARD_TOKEN" | qa auth login --with-token ${origin}`}/>
   <Snippet what="the curl command" title="With the API" code={`curl -H "Authorization: Bearer $QABOARD_TOKEN" ${origin}/api/v1/user/me/`}/>
 </>;
 

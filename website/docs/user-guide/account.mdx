@@ -76,13 +76,14 @@ Scripts and CI jobs use tokens to act as you. Create one in **Settings → Acces
 <Shot id="account/create-token" />
 
 The token is shown **once**: copy it then, and store it like a password, e.g. in your CI's secrets as `QABOARD_TOKEN`.
+The dialog gives the commands that use it, with your server's address: `qa` also needs `QABOARD_URL` in CI.
 The list shows when and from where each token was last used. Revoke a token as soon as you don't need it, or if it
 may have leaked: it stops working at once.
 
 See [CI integration](/docs/ci-integration#tokens) and the [HTTP API](/docs/http-api#authentication) for how to use tokens.
 
 ## Signing in from the qa CLI
-Run `qa auth login`, open the link it prints in any browser (it also works when `qa` runs on a server you reach over
+Run `qa auth login` with your server's address (**Settings → CLI sign-ins** gives the command), open the link it prints in any browser (it also works when `qa` runs on a server you reach over
 SSH), check that the code is the one in your terminal, and approve. See [Signing in](/docs/installation#signing-in).
 
 <Shot id="account/cli-sign-in" />
