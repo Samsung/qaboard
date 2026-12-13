@@ -337,12 +337,18 @@ def auth():
 
 
 @auth.command()
+@click.argument('server_url', metavar='[SERVER]', required=False)
 @server_option
 @click.option('--with-token', is_flag=True, help="Read a token from stdin instead of signing in with a browser, e.g. `echo \"$TOKEN\" | qa auth login --with-token`.")
 @click.option('--no-browser', is_flag=True, help="Don't try to open a browser, only print where to sign in.")
-def login(server, with_token, no_browser):
-  """Sign in with a browser (it can be on another computer), and save a token for the server."""
-  srv = server_api(server)
+def login(server_url, server, with_token, no_browser):
+  """
+  Sign in with a browser (it can be on another computer), and save a token for the server: SERVER (like --server),
+  e.g. `qa auth login https://qa.example`, else the server qa sends results to.
+  """
+  if server_url and server and server_url.strip().rstrip('/') != server.strip().rstrip('/'):
+    raise click.UsageError(f"Two servers: {server_url} and --server {server}. Give one.")
+  srv = server_api(server_url or server)
   if not with_token and is_ci():
     fail("qa auth login needs a browser.", hint=f"In CI, set QABOARD_TOKEN ({ACCESS_TOKENS_PAGE}).")
   _, previous = find_login(read_hosts(), srv.url)
