@@ -41,10 +41,18 @@ const test_key = (output, flat, is_varying) => {
   return { key: JSON.stringify([output.test_input_path, configurations, fixed]), configurations };
 };
 
-// Regions of the input by their usual names: `roi`, `crop`, `bbox`, `region`... or their coordinates (`roi.x`, `crop.0`)
-const REGION = /(^|\.)(rois?|crops?|crop_box|bbox(es)?|bounding_box|regions?|region_of_interest)(\.(x|y|w|h|[xy][0-9]|width|height|left|top|right|bottom|[0-9]+))?$/i;
+// Regions of the input by their usual names: `roi`, `crop`, `bbox`, `region`... or their coordinates (`roi.x`, `crop.0`,
+// `crop_x`, `roi_width`)
+const REGION = /(^|\.)(rois?|crops?|crop_box|bbox(es)?|bounding_box|regions?|region_of_interest)([._](x|y|w|h|[xy][0-9]|width|height|left|top|right|bottom|[0-9]+))?$/i;
+
+// The settings of the annotation a run is about: a configuration `{"annotation": {...}}` (batches add it last), by
+// their flat names (`annotation.id`, `annotation.label`...)
+const is_annotation = c => is_plain(c) && Object.keys(c).length === 1 && 'annotation' in c;
+const annotation_names = runs => new Set(runs.flatMap(({ output }) =>
+  (output.configurations ?? []).filter(is_annotation).flatMap(c => Object.keys(flatten(c)))));
 
 // The parameters that change which describe the input rather than how it's processed: [{name, reason}]
+// - 'annotation': from the configuration that says which annotation the run is about
 // - 'region': named like a region of the input
 // - 'per_test': not numbers, and most of their values ran on a single test, e.g. a command line written for each
 //   image, with its crop. Numbers are left alone: a random search tries new values on each test.
@@ -52,8 +60,13 @@ const input_like = (runs, changing) => {
   const is_changing = new Set(changing.map(p => p.name));
   const tests = runs.map(({ output, flat }) => test_key(output, flat, is_changing).key);
   const nb_tests = new Set(tests).size;
+  const annotation = annotation_names(runs);
   const found = [];
   for (const p of changing) {
+    if (annotation.has(p.name)) {
+      found.push({ name: p.name, reason: 'annotation' });
+      continue;
+    }
     if (REGION.test(p.name)) {
       found.push({ name: p.name, reason: 'region' });
       continue;
@@ -79,8 +92,8 @@ const is_done = o => !o.is_pending && !o.is_running && !o.is_failed && !o.delete
 // - sets: [{id, key, params, all_params, tests: Map(test => run), runs, done, failed, pending, metrics, counts}]
 // - tests: the tests' keys; `names[test]` is how to call them
 // - confounded: no test ran with 2 parameter sets: we can't tell the parameters' effect from the tests'
-// - inputs: [{name, reason: region|per_test}], settings that change but describe the input (a crop, a region, a
-//   command line made for each image): part of the test, not parameters
+// - inputs: [{name, reason: annotation|region|per_test}], settings that change but describe the input (the annotation
+//   a run is about, a crop, a region, a command line made for each image): part of the test, not parameters
 export const analyze = (outputs, { aggregation = 'average' } = {}) => {
   const aggregate = aggregations[aggregation] ?? average;
   // in the order the runs were made, whatever the page sorts them by: a parameter set keeps its number

@@ -184,8 +184,9 @@ for a choice between words.
 - **By parameters** is offered only when some test ran with several values of a parameter. On other batches, or when
   a filter leaves nothing to choose, the page shows each run as usual.
 - What says which input runs isn't a parameter, even when it changes: settings named like a region of the input
-  (`roi`, `crop`, `bbox`, `region`, and their coordinates like `roi.x`), and settings other than numbers whose values
-  are each used by a single test, like a command line written for each image with its crop. They're part of the test:
+  (`roi`, `crop`, `bbox`, `region`, and their coordinates like `roi.x` or `crop_x`), the annotation a run is about (a
+  configuration `{"annotation": {...}}`), and settings other than numbers whose values are each used by a single test,
+  like a command line written for each image with its crop. They're part of the test, in Tuning analysis too:
   each crop gets its own card. If nothing else changes, there are no sliders, no blue message, and Tuning analysis says
   the runs differ only by what they run on.
 - Long values, like command lines or paths, show what tells them apart (`…--crop 0,0,640,480 …`, `…/scene_0001/…`),

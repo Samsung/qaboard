@@ -131,6 +131,29 @@ describe('TuningAnalysis', () => {
     expect(screen.getByTestId('tuning-inputs')).toHaveTextContent('crop is part of the test, not a parameter to compare');
   });
 
+  it('says when the runs differ only by the annotation they are about', () => {
+    const on = id => ({ configurations: ['base', { annotation: { id } }] });
+    show(as_batch([run('a.png', { annotation: { id: 1 } }, { noise: 1 }, on(1)), run('a.png', { annotation: { id: 2 } }, { noise: 2 }, on(2))]));
+    expect(screen.getByTestId('tuning-inputs')).toHaveTextContent('annotation.id is part of the test, not a parameter to compare: they say which annotation each run is about');
+  });
+
+  it('never charts what the runs run on as parameters: regions, crops, the annotation of the test', () => {
+    // each input has its own regions (a list, and its crop's corner as a number), and an annotation: only the strength was tuned
+    const regions = { 'a.png': [[0, 0, 8, 8], [8, 0, 8, 8]], 'b.png': [[0, 4, 16, 16], [4, 4, 16, 16]] };
+    const outputs = Object.entries(regions).flatMap(([input, rois]) => rois.flatMap((roi, r) => [1, 2, 4].map(strength => run(
+      input, { roi, crop_x: roi[0] + 1, annotation: { id: `${input}-${r}`, label: r ? 'car' : 'person' }, strength }, { noise: 10 / strength + roi[0] },
+      { configurations: ['base', { annotation: { id: `${input}-${r}`, label: r ? 'car' : 'person' } }] },
+    ))));
+    show(as_batch(outputs));
+    expect(screen.getByRole('heading', { name: /3 parameter sets compared/ })).toBeInTheDocument();
+    const { columns } = parallel.at(-1);
+    expect(columns.filter(c => c.group === 'Parameters').map(c => c.key)).toEqual(['param:strength']);
+    const headers = within(screen.getByTestId('sets-table')).getAllByRole('columnheader').map(h => h.textContent);
+    expect(headers.filter(h => /roi|crop|annotation/.test(h))).toEqual([]);
+    expect(within(screen.getByTestId('best-parameters')).queryByText(/roi|crop|annotation/)).toBeNull();
+    expect(plots.flatMap(p => [p.layout?.xaxis?.title?.text, p.layout?.yaxis?.title?.text]).filter(t => /roi|crop|annotation/.test(t ?? ''))).toEqual([]);
+  });
+
   it('shows long values by what tells them apart, the same in the table, the plots and the parallel coordinates', () => {
     const lut = k => `/mnt/luts/camera-A/2026-11/night/lut_v${k}/table.cube`;
     show(as_batch([1, 2, 3].flatMap(k => ['chart.png', 'night.png'].map(input => run(input, { lut: lut(k) }, { noise: k + (input === 'chart.png' ? 0 : 1), sharpness: 0.5 }))), 'tune-lut'));

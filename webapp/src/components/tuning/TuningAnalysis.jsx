@@ -72,7 +72,9 @@ const GetStarted = ({ batch, commit, project, commit_id, available_metrics, filt
             {inputs.length === 1 ? 'is' : 'are'} part of the test, not {inputs.length === 1 ? 'a parameter' : 'parameters'} to compare:{' '}
             {inputs.some(i => i.reason === 'per_test')
               ? 'the values change with the input, like a crop or a command line written for each image.'
-              : 'named like a region of the input (a crop, an ROI).'}
+              : inputs.some(i => i.reason === 'region')
+                ? 'named like a region of the input (a crop, an ROI).'
+                : 'they say which annotation each run is about.'}
           </p>}
           <p style={{ marginBottom: 0 }}>
             Tuning analysis compares runs that tried different parameters: which values are best, which parameters matter, and what to try next.

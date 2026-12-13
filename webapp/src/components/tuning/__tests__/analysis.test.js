@@ -81,6 +81,26 @@ describe('analyze', () => {
     expect(Object.values(with_roi.names)).toContain('a.jpg · base · [5,5,10,10]');
     // even on a single image
     expect(analyze([run('a.jpg', { crop: { x: 0 } }, {}), run('a.jpg', { crop: { x: 9 } }, {})]).inputs).toEqual([{ name: 'crop.x', reason: 'region' }]);
+    // coordinates as their own settings, numbers or not
+    const corners = analyze([run('a.jpg', { crop_x: 0, roi_width: 8, threshold: 1 }, {}), run('a.jpg', { crop_x: 9, roi_width: 4, threshold: 1 }, {}),
+      run('a.jpg', { crop_x: 0, roi_width: 8, threshold: 2 }, {}), run('a.jpg', { crop_x: 9, roi_width: 4, threshold: 2 }, {})]);
+    expect(corners.inputs).toEqual([{ name: 'crop_x', reason: 'region' }, { name: 'roi_width', reason: 'region' }]);
+    expect(corners.parameters.map(p => p.name)).toEqual(['threshold']);
+    expect(analyze([run('a.jpg', { cropped: 0 }, {}), run('a.jpg', { cropped: 1 }, {})]).inputs).toEqual([]);
+
+    // the annotation a run is about, as its last configuration: its fields are part of the test, even shared by tests
+    const annotated = ['a.jpg', 'b.jpg'].flatMap(input => ['car', 'person'].flatMap(label => [1, 2].map(threshold => {
+      const annotation = { id: `${input}-${label}`, label };
+      return run(input, { annotation, threshold }, { loss: threshold }, { configurations: ['base', { annotation }] });
+    })));
+    const by_annotation = analyze(annotated);
+    expect(by_annotation.inputs).toEqual([{ name: 'annotation.id', reason: 'annotation' }, { name: 'annotation.label', reason: 'annotation' }]);
+    expect(by_annotation.parameters.map(p => p.name)).toEqual(['threshold']);
+    expect(by_annotation.sets).toHaveLength(2);
+    expect(by_annotation.tests).toHaveLength(4);
+    expect(Object.values(by_annotation.names)).toContain('b.jpg · base · b.jpg-car · car');
+    // without the configuration, a setting named `annotation` is a parameter like the others
+    expect(analyze([run('a.jpg', { annotation: 1 }, {}), run('a.jpg', { annotation: 2 }, {})]).parameters.map(p => p.name)).toEqual(['annotation']);
 
     // values tried on several tests are parameters, even if one ran on a single test
     const modes = [run('a.jpg', { mode: 'fast' }, {}), run('b.jpg', { mode: 'fast' }, {}), run('a.jpg', { mode: 'slow' }, {}),
