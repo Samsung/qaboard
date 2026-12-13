@@ -200,6 +200,12 @@ span.bp6-popover-target {
     max-width: 100vw !important;
   }
   .bp6-dialog { max-width: calc(100vw - 16px); margin: 8px; }
+  /* run cards are as wide as the screen: what's wider in them (an HTML report of a set width...) is cut at the card's
+     edge rather than widening the page. Not a scrolling box: logged media's timeline sticks to the window */
+  .output-card:not(.bp6-card) { min-width: 0 !important; max-width: 100%; }
+  .output-card.bp6-card { overflow-x: clip; }
+  /* HTML reports scroll sideways in their frame */
+  .qa-html-frame { max-width: 100%; }
 }
 
 /* Empty and error states: their text is at most as wide as where they are (Blueprint's is 400px, wider than phones'
