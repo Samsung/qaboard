@@ -204,7 +204,10 @@ def test_showcases_checks():
 def test_demo_showcases_are_valid():
   """What the demo data restores (docs-media/demo-data/restore.sh) is a value admins could save"""
   from backend.settings import validate
-  demo = json.loads((Path(__file__).resolve().parents[2] / 'docs-media' / 'demo-data' / 'showcases.json').read_text())
+  path = Path(__file__).resolve().parents[2] / 'docs-media' / 'demo-data' / 'showcases.json'
+  if not path.exists():  # the backend's image has no docs-media; the repository's CI checks it
+    pytest.skip('no docs-media/ next to the backend')
+  demo = json.loads(path.read_text())
   assert validate('web.showcases', demo) == [{'text': None, **showcase} for showcase in demo]
 
 
