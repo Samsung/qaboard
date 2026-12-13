@@ -811,8 +811,16 @@ export const RegionDetails = ({ region }) => {
 export const RegionsStrip = ({ set, index, image, size, onSelect, onRetry, outlines, onOutlinesChange }) => {
   const regions = set.regions ?? [];
   const strip = useRef(null);
+  // the active region in view, in the strip only: scrollIntoView would scroll the page too, to the viewer, when a
+  // page of viewers loads
   useEffect(() => {
-    strip.current?.querySelector('.qiv-active')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    const list = strip.current;
+    const active = list?.querySelector('.qiv-active');
+    if (!active) return;
+    const box = list.getBoundingClientRect();
+    const item = active.getBoundingClientRect();
+    if (item.left < box.left) list.scrollLeft -= box.left - item.left;
+    else if (item.right > box.right) list.scrollLeft += item.right - box.right;
   }, [index]);
   const step = delta => onSelect(index === null ? (delta > 0 ? 0 : regions.length - 1) : (index + delta + regions.length) % regions.length);
   const active = index !== null ? regions[index] : null;
