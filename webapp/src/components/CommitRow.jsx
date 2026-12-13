@@ -478,17 +478,21 @@ const ComfortableCommitRow = ({ commit, project, project_data = {}, className, t
             <CopyHashButton commit={commit} style={{marginLeft: '2px'}}/>
             <CommitMenu commit={commit} project={project} project_data={project_data} style={{marginRight: '6px'}}/>
 
-            <Icon icon="git-branch" style={{ marginRight: '4px' }} />
-            <Link
-              style={{
-                color: "var(--qa-text-secondary)",
-                marginRight: '5px',
-                marginTop: !!commit.message && '4px',
-              }}
-              to={`/${project}/commits/${(commit.branch || '')}`}
-            >
-              {(commit.branch || '')}
-            </Link>
+            {/* the icon and the branch's name wrap together, to the next line when the name doesn't fit (phones) */}
+            <span style={{ display: 'inline-block', maxWidth: '100%' }}>
+              <Icon icon="git-branch" style={{ marginRight: '4px' }} />
+              <Link
+                style={{
+                  color: "var(--qa-text-secondary)",
+                  marginRight: '5px',
+                  marginTop: !!commit.message && '4px',
+                  overflowWrap: 'anywhere',
+                }}
+                to={`/${project}/commits/${(commit.branch || '')}`}
+              >
+                {(commit.branch || '')}
+              </Link>
+            </span>
             <DoneAtTag project={project} commit={commit} />
           </div>
         </CommitContent>
