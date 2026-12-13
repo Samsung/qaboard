@@ -14,7 +14,8 @@ const Bar = styled.footer`
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 4px 16px;
-  padding: 10px 20px;
+  /* the feedback button sits at the bottom right of the window: the links end before it */
+  padding: 10px calc(20px + var(--qa-feedback-room, 0px)) 10px 20px;
   border-top: 1px solid var(--qa-border);
   font-size: 12px;
 
