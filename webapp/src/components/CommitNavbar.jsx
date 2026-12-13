@@ -661,7 +661,8 @@ const CommitNavbar = ({ update, commit, batch, filter, project, project_data, se
       />
     </span>
     <span className="qa-row-actions">
-      <CommitMilestoneButton
+      {/* phones hide it: the row's batch needs the room (ComparisonHeader.jsx) */}
+      <span className="qa-row-milestone"><CommitMilestoneButton
         name_shown={side?.label}
         project={project}
         project_shown={selected[project_attr]}
@@ -670,7 +671,7 @@ const CommitNavbar = ({ update, commit, batch, filter, project, project_data, se
         filter={batch_filter}
         runs={commit?.batches ? (batch_filter ? batch?.filtered?.outputs?.length : nb_runs(batch)) : undefined}
         new_side={type === 'ref' ? {project: selected.new_project ?? project, commit: selected.new_commit_id, batch: selected.selected_batch_new, filter: selected.filter_batch_new} : undefined}
-      />
+      /></span>
       <PopoverNext placement="bottom-end" content={change_menu} onClosed={menu_picker.onClosed}>
         <Tooltip content={<span>
           <b>Show other results</b> in this row: another commit, a milestone, another project…
