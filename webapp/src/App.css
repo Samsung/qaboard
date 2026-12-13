@@ -200,6 +200,9 @@ span.bp6-popover-target {
     max-width: 100vw !important;
   }
   .bp6-dialog { max-width: calc(100vw - 16px); margin: 8px; }
+  /* their footers' buttons wrap, under the footer's text, rather than squeezing it into a column */
+  .bp6-dialog-footer { flex-wrap: wrap; gap: 8px; }
+  .bp6-dialog-footer-actions { flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
   /* run cards are as wide as the screen: what's wider in them (an HTML report of a set width...) is cut at the card's
      edge rather than widening the page. Not a scrolling box: logged media's timeline sticks to the window */
   .output-card:not(.bp6-card) { min-width: 0 !important; max-width: 100%; }
