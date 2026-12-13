@@ -169,7 +169,7 @@ const CommitResults = ({ project, project_data = {}, commit, className, default_
     )
       return (
         <div className={className}>
-        <AnchorButton variant="minimal" href={code_url} text="View the commit" endIcon="share" />
+        {code_url && <AnchorButton variant="minimal" href={code_url} text="View the commit" endIcon="share" />}
         {commit.is_recent
           ? <LazyTooltip content={<span>The CI may still be running: results appear once <code>qa batch</code> uploads them.</span>}>
               <Tag minimal icon="time" style={{ marginLeft: "10px" }}>Waiting for results</Tag>
