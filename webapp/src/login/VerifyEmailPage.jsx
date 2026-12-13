@@ -1,6 +1,6 @@
-// /verify-email?token=<token>: the link we email local sign-ups (backend/sign_in/email_verification.py). Confirms the
-// email once, then sends them to sign in. Doesn't sign in: whoever opens the link proves they read the email, not
-// that they know the password.
+// /verify-email?token=<token>&next=<page>: the link we email local sign-ups (backend/sign_in/email_verification.py).
+// Confirms the email once, then sends them to sign in, and back to the page they signed up to see (e.g. `qa auth
+// login`'s). Doesn't sign in: whoever opens the link proves they read the email, not that they know the password.
 import { useEffect, useState } from "react";
 import { Card, Classes, Intent, Spinner } from "@blueprintjs/core";
 import { useLocation } from "react-router";
@@ -10,7 +10,7 @@ import { Link } from "../router";
 import { errorMessage } from "../api/http";
 import { useAppName } from "../hooks";
 import { PageShell } from "../components/PageShell";
-import { verifyEmail } from "./api";
+import { verifyEmail, loginUrl, safeNext } from "./api";
 import { Callout, Heading } from "../components/headings";
 
 
@@ -24,11 +24,11 @@ const Column = styled.div`
   gap: 16px;
 `;
 
-const sign_in = <Link to="/login" className={`${Classes.BUTTON} ${Classes.INTENT_PRIMARY}`}>Sign in</Link>;
-
 export const VerifyEmailPage = () => {
   const app_name = useAppName();
-  const token = new URLSearchParams(useLocation().search).get('token');
+  const params = new URLSearchParams(useLocation().search);
+  const token = params.get('token');
+  const sign_in = <Link to={loginUrl(safeNext(params.get('next')))} className={`${Classes.BUTTON} ${Classes.INTENT_PRIMARY}`}>Sign in</Link>;
   const [state, setState] = useState(token ? { busy: true } : { error: "This link has no token: copy the whole link from the email." });
 
   useEffect(() => {

@@ -87,6 +87,23 @@ def test_confirm_then_sign_in(client, emails, monkeypatch):
     'auth.signup', 'auth.login_failed', 'auth.login_failed', 'auth.email_verify_resend', 'auth.email_verify', 'auth.login']
 
 
+def test_the_link_comes_back_to_the_page_they_signed_up_to_see(client, emails):
+  """e.g. `qa auth login`'s: the link is opened later, often in another tab. Only pages of ours."""
+  signup(client, next='/device?code=WDJB-MJHT')
+  assert parse_qs(urlparse(token_url(emails[0])).query)["next"] == ['/device?code=WDJB-MJHT']
+  signup(client, 'bob', 'bob@example.com', next='https://evil.example/')
+  assert "next" not in parse_qs(urlparse(token_url(emails[1])).query)
+  from backend.database import db_session
+  user().email_verification_sent_at -= datetime.timedelta(minutes=5)
+  db_session.commit()
+  assert client.post('/api/v1/user/verify-email/resend', json={"username": "alice", "password": "pw-secret", "next": "/device?code=BCDF-GHJK"}).status_code == 200
+  assert parse_qs(urlparse(token_url(emails[2])).query)["next"] == ['/device?code=BCDF-GHJK']
+
+
+def token_url(email: dict) -> str:
+  return next(word for word in email["text"].split() if word.startswith('https://'))
+
+
 def test_other_domains_wait_for_an_admin(client, emails, monkeypatch):
   monkeypatch.setenv('QABOARD_ACCESS_POLICY', 'domains')
   monkeypatch.setenv('QABOARD_ALLOWED_EMAIL_DOMAINS', 'example.com')

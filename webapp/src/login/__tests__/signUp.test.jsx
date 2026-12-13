@@ -85,6 +85,26 @@ describe('sign-up', () => {
     expect(JSON.parse(init.body)).toEqual({ username: 'alice', password: 'pw' });
   });
 
+  it("sends the page they sign up to see, that the emailed link comes back to (qa auth login's)", async () => {
+    const fetch = mockApi({
+      'GET /api/v1/auth/providers': options({ verify_email: true, captcha: null }),
+      'GET /api/v1/user/me/': anonymous_me,
+      'POST /api/v1/user/signup/': { id: 1, user_name: 'alice', email: 'alice@example.com', status: 'unverified' },
+      'POST /api/v1/user/verify-email/resend': { email: 'alice@example.com' },
+    });
+    render(LoginPage, `/login?next=${encodeURIComponent('/device?code=WDJB-MJHT')}`);
+    const form = await openSignUp();
+    fill(form, { 'User name': 'alice', Email: 'alice@example.com', Password: 'pw' });
+    fireEvent.click(form.getByRole('button', { name: 'Create the account' }));
+    expect(await screen.findByText('Confirm your email')).toBeInTheDocument();
+    const [, init] = fetch.mock.calls.find(([url]) => url === '/api/v1/user/signup/');
+    expect(init.body.get('next')).toBe('/device?code=WDJB-MJHT');
+    fireEvent.click(screen.getByRole('button', { name: 'Send the link again' }));
+    expect(await screen.findByText(/We sent it again/)).toBeInTheDocument();
+    const [, resend] = fetch.mock.calls.find(([url]) => url === '/api/v1/user/verify-email/resend');
+    expect(JSON.parse(resend.body)).toEqual({ username: 'alice', password: 'pw', next: '/device?code=WDJB-MJHT' });
+  });
+
   it('says how long passwords must be, and checks it before sending', async () => {
     const fetch = mockApi({
       'GET /api/v1/auth/providers': options({ verify_email: false, captcha: null, min_password_length: 8 }),
@@ -187,6 +207,20 @@ describe('/verify-email', () => {
     expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
     const [, init] = fetch.mock.calls.find(([url]) => url === '/api/v1/user/verify-email');
     expect(JSON.parse(init.body)).toEqual({ token: 'abc.def' });
+  });
+
+  it('signs in to the page they signed up to see', async () => {
+    mockApi({ 'POST /api/v1/user/verify-email': { user_name: 'alice', status: 'active' } });
+    render(VerifyEmailPage, `/verify-email?token=abc.def&next=${encodeURIComponent('/device?code=WDJB-MJHT')}`);
+    expect(await screen.findByText('Your email is confirmed')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', `/login?next=${encodeURIComponent('/device?code=WDJB-MJHT')}`);
+  });
+
+  it('never signs in to another website', async () => {
+    mockApi({ 'POST /api/v1/user/verify-email': { user_name: 'alice', status: 'active' } });
+    render(VerifyEmailPage, `/verify-email?token=abc.def&next=${encodeURIComponent('//evil.example/x')}`);
+    expect(await screen.findByText('Your email is confirmed')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
   });
 
   it('says when an admin still needs to approve the account', async () => {

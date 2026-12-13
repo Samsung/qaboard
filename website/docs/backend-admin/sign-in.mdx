@@ -216,7 +216,8 @@ With `auth.local_signup` on, anyone can create an account with **Create one** on
   sends a link to confirm it. The account can't sign in before; once confirmed, it gets what
   [the access policy](#decide-who-gets-an-account) gives a verified email. It's on by default when QA-Board
   [sends emails](/docs/deploy#emails) and `QABOARD_URL` is set: the link uses it, never the address of the request.
-  The link works for 2 days, and users who lost it get a new one when they sign in. Accounts never confirmed give
+  The link works for 2 days, and users who lost it get a new one when they sign in. Its **Sign in** goes back to
+  the page they were signing up to see, e.g. the one `qa auth login` opened, even in another tab or browser. Accounts never confirmed give
   their user name and email back to the next sign-up once their link expired, and LDAP, SAML or single sign-on
   matching by user name takes the name from them. Admins see them in **Admin → Users** (*Email not confirmed*), and
   can activate them.

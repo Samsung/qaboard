@@ -88,22 +88,24 @@ export const signIn = async (queryClient, { username, password }) => {
   return data;
 };
 
-// => {id, user_name, email, status}: "unverified" when the account must confirm its email first (auth.signup_verify_email)
-export const signUp = async ({ user_name, full_name, email, password, captcha }) => {
+// => {id, user_name, email, status}: "unverified" when the account must confirm its email first (auth.signup_verify_email).
+// `next`: the page they sign up to see, e.g. `qa auth login`'s /device?code=...: the link we email comes back to it.
+export const signUp = async ({ user_name, full_name, email, password, captcha, next }) => {
   const form = new FormData();
   form.set('user_name', user_name ?? '');
   form.set('full_name', full_name ?? '');
   form.set('email', email ?? '');
   form.set('password', password ?? '');
   if (captcha) form.set('captcha', captcha);
+  if (safeNext(next)) form.set('next', next);
   return (await http.post('/api/v1/user/signup/', form)).data;
 };
 
 // Accounts that didn't confirm their email ask for the link again, with their password => {email}
-export const resendVerificationEmail = async ({ username, password }) =>
-  (await http.post('/api/v1/user/verify-email/resend', { username, password })).data;
+export const resendVerificationEmail = async ({ username, password, next }) =>
+  (await http.post('/api/v1/user/verify-email/resend', { username, password, ...(safeNext(next) ? { next } : {}) })).data;
 
-// The link we emailed: /verify-email?token=... => {user_name, status}
+// The link we emailed: /verify-email?token=...&next=<page> => {user_name, status}
 export const verifyEmail = async token => (await http.post('/api/v1/user/verify-email', { token })).data;
 
 // "Forgot your password?" for local accounts (backend/sign_in/password_reset.py).

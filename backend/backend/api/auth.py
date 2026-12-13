@@ -194,7 +194,8 @@ def signup():
   signup_limits.count_address(address)
   audit('auth.signup', 'user', user.id, user.user_name, user=user, meta={"verify_email": True} if verify_email else None)
   if verify_email:
-    email_verification.send(user)
+    # the link brings them back to the page they were signing in to, e.g. `qa auth login`'s
+    email_verification.send(user, request.form.get('next'))
   db_session.commit()
   return jsonify({
     "id": user.id, "public_id": user.public_id,
@@ -225,7 +226,7 @@ def verify_email():
 @app.route('/api/v1/user/verify-email/resend/', methods=['POST'])
 def resend_verification_email():
   """
-  {username, password}: the sign-in form asks for the link again, for accounts that didn't confirm their email. Only
+  {username, password, next}: the sign-in form asks for the link again, for accounts that didn't confirm their email. Only
   with the password, so that nobody learns which accounts exist or sends emails to others; at most every few minutes.
   """
   body = request.get_json(silent=True) or {}
@@ -239,7 +240,7 @@ def resend_verification_email():
     return jsonify({"error": "This server can't send emails right now. Ask an admin.", "reason": "signup_unavailable"}), 503
   if not email_verification.can_resend(user):
     return jsonify({"error": "We just sent it: check your spam folder, or try again in a few minutes.", "reason": "rate_limited"}), 429
-  email_verification.send(user)
+  email_verification.send(user, body.get('next'))
   audit('auth.email_verify_resend', 'user', user.id, user.user_name, user=user)
   db_session.commit()
   return jsonify({"email": user.email})
