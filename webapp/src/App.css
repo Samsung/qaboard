@@ -192,6 +192,14 @@ span.bp6-popover-target {
   :root { --qa-menu-room: 48px; }
   /* long lines of code scroll in their block, rather than widening the page */
   .bp6-code-block { overflow-x: auto; contain: inline-size; }
+  /* side drawers take the screen (Blueprint's are half the window, or a size in pixels wider than phones), dialogs
+     fit in it (Blueprint's are 500px wide, some pages' wider) */
+  .bp6-drawer:is(.bp6-position-left, .bp6-position-right) {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100vw !important;
+  }
+  .bp6-dialog { max-width: calc(100vw - 16px); margin: 8px; }
 }
 
 /* Empty and error states: their text is at most as wide as where they are (Blueprint's is 400px, wider than phones'
