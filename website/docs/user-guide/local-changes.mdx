@@ -55,5 +55,6 @@ commit and the list of changed files are known.
 - **This server keeps only a summary**: its administrators chose not to keep code.
 - **Left out**: new files that look like secrets, like *.env*, are never saved, only named.
 
-Runs from before QA-Board recorded local changes, and runs from projects that turned it off, show the former
-warning: *Be careful, those are local runs*.
+Runs from before QA-Board recorded local changes, and runs from projects that turned it off, say only that they are
+*Local runs*, which may have differed from their commit. Runs from outside a git repository have no commit their code
+could differ from: nothing is said about their code.
