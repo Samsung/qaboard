@@ -567,7 +567,7 @@ def authenticated(f):
 
 def session_required(f):
   """
-  For actions that create credentials (tokens, device approvals): a token can't create tokens,
+  For actions that create credentials (tokens, device approvals, projects' secrets): a token can't create tokens,
   else one leaked token could keep minting new ones after it's revoked.
   """
   @wraps(f)
@@ -576,7 +576,7 @@ def session_required(f):
     if actor is None or actor.user is None:
       return unauthenticated()
     if actor.token is not None:
-      return jsonify({"error": "Do this from the web app: tokens can't create tokens.", "reason": "session_required"}), 403
+      return jsonify({"error": "Do this from the web app: tokens can't create or change credentials.", "reason": "session_required"}), 403
     g.user = get_current_user(to_jsonify=False)
     return f(*args, **kwargs)
   return wrapper

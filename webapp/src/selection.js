@@ -49,7 +49,7 @@ export const route_info = (path, params = {}) => {
   const is_access = name === 'access';
   // a project's runs across commits (src/runs/)
   const is_runs = name === 'runs';
-  // the project's Admin pages besides Access: `section` says which (gate, storage, audit)
+  // the project's Admin pages besides Access: `section` says which (gate, storage, secrets, audit)
   const is_project_admin = name === 'project_admin';
   const section = is_project_admin ? params.section ?? null : null;
   // the Inputs page, the collections and a collection's page

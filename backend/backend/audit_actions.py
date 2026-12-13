@@ -134,6 +134,8 @@ ACTIONS = {
   'jenkins.build': Action("Started a Jenkins build", 'ci', project=True),
   'ci.gitlab_job_play': Action("Started a GitLab job", 'ci', project=True),
   'ci.github_workflow_dispatch': Action("Started a GitHub workflow", 'ci', project=True),
+  # a webhook or Jenkins build of the integrations that sent secrets (project_secrets.py)
+  'project_secret.use': Action("Sent the project's secrets with an integration", 'ci', project=True),
   # from the source code (git checkout && qa save-artifacts on the server) or by the CI (recreate_artifacts)
   'artifacts.restore': Action("Restored a commit's artifacts", 'ci', project=True),
   # Milestones
@@ -156,6 +158,9 @@ ACTIONS = {
   'namespace.create': Action("Created a namespace", 'projects'),
   # Project settings
   'project_settings.update': Action("Changed the project's settings", 'projects', project=True),
+  'project_secret.create': Action("Added a secret for the integrations", 'projects', project=True),
+  'project_secret.update': Action("Changed a secret of the integrations", 'projects', project=True),
+  'project_secret.delete': Action("Removed a secret of the integrations", 'projects', project=True),
   # Storage
   'storage.delete': Action("Deleted runs' files", 'storage'),
   'storage.delete_exports': Action("Deleted exports", 'storage'),
@@ -260,7 +265,7 @@ NOT_AUDITED = {
   'integrations.py:gitlab_job': "read-only: a GitLab job's status",
   'integrations.py:github_workflow_run': "read-only: a GitHub workflow's status",
   'integrations.py:jenkins_build': "read-only: a Jenkins build's status (POST for its URL in the body)",
-  'integrations.py:proxy_webook': "forwards a project's own webhook; what it starts is audited by its target",
+  'integrations.py:proxy_webook': "forwards a project's own webhook; what it starts is audited by its target. With the project's secrets: project_secret.use",
   'storage.py:storage_measure_export': "read-only: measures an export's size",
   # The user's own conveniences
   'users.py:update_preferences': "the user's own preferences",

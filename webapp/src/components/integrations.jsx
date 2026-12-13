@@ -326,7 +326,7 @@ const IntegrationsMenus = props => {
 // Reference:
 // - gitlabCI statuses: https://docs.gitlab.com/ee/api/jobs.html#list-project-jobs
 // - jenkins statuses:  https://javadoc.jenkins-ci.org/hudson/model/Result.html
-const StatusTag = ({status}) => {
+const StatusTag = ({integration, status}) => {
   if (status === undefined || status === null) {
     return <span></span>;
   }
@@ -373,10 +373,14 @@ const StatusTag = ({status}) => {
     >
       {!data.status && statusText}
   </Tag>
-  const url = data.url ?? data.web_url
+  // a webhook's answer links to its `url` (the docs say so). A CI job's `url` can be where it waits (Jenkins' queue
+  // item): its page once it started, `web_url`, first
+  const url = integration?.webhook ? (data.url ?? data.web_url) : (data.web_url ?? data.url)
   const started = data.created_at ? `, started ${toRelative(DateTime.fromISO(data.created_at))}` : ''
+  // why Jenkins didn't start it yet
+  const why = typeof data.why === 'string' && data.why ? `: ${data.why}` : ''
   const open_job = url ? ' Click to open the job.' : ''
-  const tooltip = data.status ? `${data.status}${started}.${open_job}` : (statusText ? `${statusText}.${open_job}` : open_job.trim())
+  const tooltip = data.status ? `${data.status}${why}${started}.${open_job}` : (statusText ? `${statusText}.${open_job}` : open_job.trim())
   return <Tooltip content={tooltip} disabled={!tooltip}>
     <>
       {url && <a href={url.replace("/api/json", "")} target="_blank"  rel="noopener noreferrer">

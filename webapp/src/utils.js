@@ -4,6 +4,7 @@ import md5 from "js-md5";
 import { setPathMappings, linux_to_windows } from "./utils/paths";
 import { repo_url } from "./git";
 import { ref } from './publicIds';
+import { fill_template } from './templates';
 
 
 const calendarStrings = {
@@ -341,25 +342,7 @@ const recursively_apply = function(object, func) {
   return result
 }
 
-// Evaluated JS-style templated strings using a dict of variables (like backticks).
-// ```
-// ( "${key}", {key: "value"} ) => "value"
-// ```
-const fill_template = (template_string, parameters) => {
-  if (typeof template_string !== 'string') return template_string;
-   // eslint-disable-next-line
-  var func = new Function(...Object.keys(parameters),  "return `" + template_string + "`;")
-  const filled_templated = func(...Object.values(parameters));
-  // Many errors are git.web_url not being loaded/defined already,
-  // then it leads to 500 errors dow 
-  // We could be less aggressive and raise exception on .startsWith()...
-  if (filled_templated.includes('undefined')) {
-    const error = `[fill_template] A template parameter was not not found: ${filled_templated}`;
-    // console.log(error)
-    throw error; 
-  }
-  return filled_templated
-}
+// `${...}` templates are filled by templates.js: expressions over the page's values, never code
 
 
 const make_eval_templates_recursively = ({project, project_data, branch, commit, batch, ...rest }) => {

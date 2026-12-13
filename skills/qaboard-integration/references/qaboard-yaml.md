@@ -84,4 +84,6 @@ shared storage refuse runs saved in a folder (`no_shared_storage`), so use `stor
 
 ## integrations
 Buttons in the web app that link somewhere or trigger a CI job: `[{text: Model registry, icon: cube, href: https://...}]`.
+Never write credentials here: webhooks and Jenkins `token` name the project's secrets, `${secrets.NAME}`, that its owners
+add in the web app (Admin → Secrets). https://samsung.github.io/qaboard/docs/triggering-third-party-tools#secrets
 https://samsung.github.io/qaboard/docs/triggering-third-party-tools

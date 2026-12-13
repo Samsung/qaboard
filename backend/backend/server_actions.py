@@ -118,7 +118,7 @@ NOT_GATED = {
   'api/integrations.py:proxy_gitlab': "reads from the git hosts the admins added (avatars, statuses), changes nothing",
   'api/integrations.py:gitlab_session_cookie': "signs in to a git host the admins added, to read avatars",
   'api/integrations.py:jenkins_job_is_parameterized': "reads a job's description, before a build that is gated",
-  'api/integrations.py:jenkins_build': "reads a build's status from a Jenkins server the admins added",
+  'api/integrations.py:jenkins_get': "reads a build's status from a Jenkins server the admins added (jenkins_build)",
   'buckets.py:http_session': "makes a session for URLs the server signed for a project's bucket (exports' downloads, the connection test): "
                              "endpoints `*` allows reach public addresses only (buckets.address_checks)",
   'notifications/events.py:send_telegram': "the notifications admins configure (notifications.rules), to Telegram's API",

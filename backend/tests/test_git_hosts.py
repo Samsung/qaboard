@@ -889,3 +889,62 @@ def test_jenkins_builds_for_recreate_artifacts_follow_the_setting(integrations, 
   with dummy_app.test_request_context("/"), patch("backend.settings.setting", side_effect=lambda key: key != "actions.ci_jobs"):
     with pytest.raises(ServerActionDisabled):
       integrations.trigger_jenkins_build({"build_url": "http://jenkins/job/x/"}, declared=True)
+
+
+def test_jenkins_builds_still_queued(integrations, dummy_app, monkeypatch):
+  """When the trigger stopped waiting before Jenkins started the build, the web app checks its queue item"""
+  monkeypatch.setattr(integrations, "jenkins_credentials", lambda: {"jenkins": {"user": "u", "token": "t"}})
+  monkeypatch.setattr(integrations, "time", MagicMock())
+  requests = MagicMock()
+  monkeypatch.setattr(integrations, "requests", requests)
+  # what the trigger answered: the queue item, no build yet
+  queued = {"status": "pending", "url": "http://jenkins/queue/item/7/"}
+
+  requests.get.return_value = response(json_data={"why": "Waiting for next available executor", "buildable": True})
+  data, status = call(integrations, dummy_app, "jenkins_build", queued)
+  assert status == 200
+  data = data.get_json()
+  assert requests.get.call_args.args[0] == "http://jenkins/queue/item/7/api/json"
+  # still pending, and the web app keeps checking the same URL
+  assert data["status"] == "pending" and data["url"] == "http://jenkins/queue/item/7/api/json"
+  assert data["why"] == "Waiting for next available executor"
+  assert call(integrations, dummy_app, "jenkins_build", data)[0].get_json()["status"] == "pending"
+
+  requests.get.return_value = response(json_data={"why": "blocked", "blocked": True})
+  assert call(integrations, dummy_app, "jenkins_build", queued)[0].get_json()["status"] == "BLOCKED"
+  requests.get.return_value = response(json_data={"cancelled": True, "executable": None})
+  assert call(integrations, dummy_app, "jenkins_build", queued)[0].get_json()["status"] == "canceled"
+
+  # started: its build's status, and a link to its page
+  build = response(json_data={"building": True})
+  requests.get.side_effect = [response(json_data={"executable": {"url": "http://jenkins/job/x/12/"}}), build]
+  data = call(integrations, dummy_app, "jenkins_build", queued)[0].get_json()
+  assert [c.args[0] for c in requests.get.call_args_list[-2:]] == ["http://jenkins/queue/item/7/api/json", "http://jenkins/job/x/12/api/json"]
+  assert data == {"status": "running", "allow_failure": False, "web_url": "http://jenkins/job/x/12/"}
+
+  # Jenkins names builds with its root URL: they're read on the queue's host, where the credentials go
+  requests.get.side_effect = [response(json_data={"executable": {"url": "http://jenkins.example.com/job/x/12/"}}), build]
+  data = call(integrations, dummy_app, "jenkins_build", queued)[0].get_json()
+  assert requests.get.call_args.args[0] == "http://jenkins/job/x/12/api/json"
+  assert data["web_url"] == "http://jenkins/job/x/12/"
+
+
+def test_jenkins_build_statuses(integrations):
+  assert integrations.jenkins_status({"building": True, "result": None}) == ("running", False)
+  assert integrations.jenkins_status({"building": False, "result": "SUCCESS"}) == ("success", False)
+  assert integrations.jenkins_status({"building": False, "result": "UNSTABLE"}) == ("UNSTABLE", True)
+  assert integrations.jenkins_status({"building": False, "result": "FAILURE"}) == ("failed", False)
+  assert integrations.jenkins_status({"building": False, "result": None}) == ("canceled", False)
+  assert integrations.jenkins_status({"building": False, "result": "WHATEVER"}) == (None, False)
+
+
+def test_jenkins_status_retries(integrations, monkeypatch):
+  monkeypatch.setattr(integrations, "time", MagicMock())
+  requests = MagicMock()
+  monkeypatch.setattr(integrations, "requests", requests)
+  ok = response(json_data={"building": True})
+  requests.get.side_effect = [ConnectionError(), ConnectionError(), ok]
+  assert integrations.jenkins_get("http://jenkins/job/x/1/api/json", {}) is ok
+  requests.get.side_effect = ConnectionError()
+  with pytest.raises(ConnectionError):
+    integrations.jenkins_get("http://jenkins/job/x/1/api/json", {}, tries=2)

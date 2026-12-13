@@ -1766,6 +1766,8 @@ PROJECT_CHECKS = {
   "scope_param",
   # the CI workflow that runs a project's batches (api/agents.py): project.access on the project or folder
   "dispatch_owner",
+  # a project's or folder's secrets (api/project_secrets.py): authorize on the project or folder, with the permission given
+  "scope_of",
   # who sends a commit's artifacts (api/commit_artifacts.py): is_authorized_user, then ingest_access with a token
   "check_sender",
   # exports to a folder and as a zip (api/export_files.py, export_zip.py): require_project_access, then check_runs_access
