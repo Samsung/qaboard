@@ -80,6 +80,9 @@ Without `inputs`, `only` and `exclude` pick from all the inputs of the database.
 databases, keep `metadata()` fast: `qa batch` calls it for every input it lists when the batch has `only` or
 `exclude`, and each run calls it again for its input.
 
+When your `metadata()` sets `_changed`, `QA_BATCH_ONLY='{"_changed": true}' qa batch <batch>` applies `only: {_changed: true}`
+to every batch that has no `only`. A batch's `exclude` still applies, so a batch with `exclude` alone runs even fewer inputs.
+
 ## Read inputs from your own database {/* #integrating-with-external-input-databases */}
 Inputs are not always files. They can be rows of a test database, or the names of unit tests, listed by something
 like `gtest_project --gtest_list_tests`. Define an `iter_inputs()` function in your project's entrypoint, that yields

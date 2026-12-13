@@ -385,6 +385,16 @@ def iter_collection(entry: CollectionEntry, run_context: RunContext, qatools_con
     raise ValueError(f'No inputs of the collection "{entry.ref}" were found.')
 
 
+def _only_filter(batch: dict):
+  """The batch's `only` filter, or the JSON filter in QA_BATCH_ONLY for batches without one."""
+  only = batch.get('only')
+  if only is None and os.environ.get('QA_BATCH_ONLY'):
+    only = json.loads(os.environ['QA_BATCH_ONLY'])
+    if not isinstance(only, dict): raise ValueError(f'QA_BATCH_ONLY must be a JSON object, got {only!r}')
+    return only
+  return only
+
+
 def _iter_inputs(path, database, inputs_settings, qatools_config, only=None, exclude=None, run_context=None):
   if path and Path(path).is_absolute():
     database_str, *path_parts =  Path(path).resolve().parts
@@ -766,13 +776,13 @@ def iter_batch(batch: dict, default_run_context: RunContext, qatools_config, def
     for entry, settings in collections:
       if debug: click.secho(str(entry), bold=True, fg='cyan', err=True)
       collection_run_context = _collection_run_context(run_context, settings, runner, cli_runner_overrides)
-      yield from iter_collection(entry, collection_run_context, qatools_config, only=batch.get('only'), exclude=batch.get('exclude'), cache=collections_cache, debug=debug)
+      yield from iter_collection(entry, collection_run_context, qatools_config, only=_only_filter(batch), exclude=batch.get('exclude'), cache=collections_cache, debug=debug)
 
     locations = batch.get('inputs', batch.get('tests'))
     if not locations and collections:
       return # only collections: not every input of the database
     if not locations:
-      inputs_iter = _iter_inputs(None, run_context.database, inputs_settings, qatools_config, only=batch.get('only'), exclude=batch.get('exclude'), run_context=run_context)
+      inputs_iter = _iter_inputs(None, run_context.database, inputs_settings, qatools_config, only=_only_filter(batch), exclude=batch.get('exclude'), run_context=run_context)
       yield from (replace(run_context, input_path=i, database=d) for i, d in inputs_iter)
       return
 
@@ -829,7 +839,7 @@ def iter_batch(batch: dict, default_run_context: RunContext, qatools_config, def
         else: # string?
           location_run_context.configurations =  [*location_run_context.configurations, location_configurations]
       if debug: click.secho(str(location_run_context.database / location), bold=True, fg='cyan', err=True)
-      inputs_iter = _iter_inputs(location, location_run_context.database, location_inputs_settings, qatools_config, only=batch.get('only'), exclude=batch.get('exclude'), run_context=location_run_context)
+      inputs_iter = _iter_inputs(location, location_run_context.database, location_inputs_settings, qatools_config, only=_only_filter(batch), exclude=batch.get('exclude'), run_context=location_run_context)
       yield from (replace(location_run_context, input_path=i, database=d) for i, d in inputs_iter)
 
 
