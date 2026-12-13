@@ -169,6 +169,17 @@ have it off already ([new servers](/docs/backend-admin/settings#new-servers)). T
   [data folders](/docs/backend-admin/storage#data-folders). Other paths are refused, where they were readable by
   anyone before. Folder rules you wrote in `QABOARD_LOGIN_RESTRICTED_YAML` still apply.
 
+<details>
+<summary>The demo projects' files are refused: add them as a data folder</summary>
+
+The docs' demo projects (the `demo-data` image, the Helm chart's `demoData`) keep their results where `qa` writes in a
+shared storage, under `/mnt/qaboard/kitefin`: without a shared storage, their runs say *Could not list the run's
+files*. Add that folder as a [data folder](/docs/backend-admin/storage#data-folders): set
+`QABOARD_DATA_ROOTS=/mnt/qaboard/kitefin` in the backend's environment (with the chart, in `config`), restart it, then
+run `qaboard-admin data-folders add /mnt/qaboard/kitefin` in the backend (or use **Admin → Storage → Data folders**).
+Like any data folder, whoever can open QA-Board reads them, whatever the demo projects' visibility.
+</details>
+
 What changes for people: the user guide calls this "a server whose storage you don't open from your computer".
 
 - Links replace the server's paths: the web app's buttons copy folders' links (run cards show a link icon instead of
