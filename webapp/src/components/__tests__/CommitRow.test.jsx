@@ -120,6 +120,16 @@ describe('CommitRow, compact', () => {
     expect(row.getByTitle('3 runs finished')).toBeInTheDocument();
   });
 
+  // phones lay the row out on two lines by these cells (grid areas): one cell per column, whatever it shows
+  it('has one cell per column, on phones too', () => {
+    for (const shown of [commit, { ...commit, id: '<local:alice>', branch: null }, { id: 'abcdef1234567890', batches: {} }]) {
+      const { unmount } = renderCompact({ commit: shown });
+      const cells = [...screen.getByRole('listitem').children].map(cell => cell.className.match(/compact-\w+/)?.[0]);
+      expect(cells).toEqual(['compact-status', 'compact-hash', 'compact-message', 'compact-branch', 'compact-committer', 'compact-date', 'compact-results', 'compact-actions']);
+      unmount();
+    }
+  });
+
   it('says how many runs failed', () => {
     renderCompact({ commit: { ...commit, batches: { default: { ...commit.batches.nightly, label: 'default', failed_outputs: 2 } } } });
     expect(screen.getByText('2 failed').closest('a')).toHaveAttribute('href', '/group/proj/commit/abcdef1234567890');

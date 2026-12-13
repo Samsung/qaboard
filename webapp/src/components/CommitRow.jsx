@@ -82,6 +82,33 @@ const CommitRowWrapper = styled.li`
   color: var(--qa-text);
   padding: 10px 0;
   margin: 0;
+  /* phones: the avatar at the top, by the message; buttons big enough for fingers, apart from each other and from the
+     tags */
+  @media (max-width: 640px) {
+    & > :first-child {
+      align-self: flex-start;
+      margin-top: 2px;
+    }
+    & > :first-child, & > :first-child img {
+      width: 32px;
+      height: 32px;
+    }
+    .${Classes.BUTTON} {
+      min-width: 32px;
+      min-height: 32px;
+    }
+  }
+`;
+
+// The hash, its copy button, the menu, the branch and when it ran: on phones, a row that wraps, with room between them
+const CommitMeta = styled.div`
+  @media (max-width: 640px) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 4px;
+    margin-top: 2px;
+  }
 `;
 
 const has_outputs_in_batch = label => commit => {
@@ -309,7 +336,7 @@ const CommitResults = ({ project, project_data = {}, commit, className, default_
         {ci_batch.valid_outputs > 0 && (
           <LazyTooltip content={`Open the ${runs(ci_batch.valid_outputs)} of the ${pretty_label(ci_batch)} batch`}>
             <LinkButton
-              style={{ marginLeft: "6px" }}
+              className="commit-runs"
               to={commit_page(project, commit, ci_batch_label)}
               variant="outlined"
               size="small"
@@ -322,6 +349,19 @@ const CommitResults = ({ project, project_data = {}, commit, className, default_
 }
 const CommitResultsStyled = styled(CommitResults)`
   margin-left: auto;
+  .commit-runs {
+    margin-left: 6px;
+  }
+  /* phones: under the message, the tags and the runs' button on rows that wrap together */
+  @media (max-width: 640px) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 0;
+    .commit-runs {
+      margin-left: 0;
+    }
+  }
 `;
 
 const CommitShortId = styled.a`
@@ -472,7 +512,7 @@ const ComfortableCommitRow = ({ commit, project, project_data = {}, className, t
             ? <MessageLink to={commit_page(project, commit, ci_batch_of(commit, default_batch).label)}>{message_title || short_id}</MessageLink>
             : 'xxxxxxxxxx xxxxxx xxxxxxxxx xxxxxxxxxxx'}</Message>
           {has_data && !!message_body && <MessageBody className={Classes.TEXT_MUTED} title={message_body}>{message_body}</MessageBody>}
-          <div>
+          <CommitMeta>
             {/* runs outside git: no commit id or branch to show (normalize_commit) */}
             {!placeholder && <>
               <LazyTooltip content="View the commit's diff">
@@ -500,7 +540,7 @@ const ComfortableCommitRow = ({ commit, project, project_data = {}, className, t
               </Link>
             </span>}
             <DoneAtTag project={project} commit={commit} />
-          </div>
+          </CommitMeta>
         </CommitContent>
 
         <CommitResultsStyled project={project} project_data={project_data} commit={commit} default_batch={default_batch}/>
@@ -524,6 +564,8 @@ const compact_columns = {
 // By the list's width, not the window's: compact lists must be in a <CompactListContainer>
 const compact_medium = 'commit-list (max-width: 860px)'
 const compact_narrow = 'commit-list (max-width: 560px)'
+// Phones: two lines per row, in a row's own grid (see CompactRowWrapper)
+const compact_phone = 'commit-list (max-width: 480px)'
 export const CompactListContainer = styled.div`
   container: commit-list / inline-size;
 `;
@@ -538,6 +580,9 @@ export const compact_columns_css = css`
   }
   @container ${compact_narrow} {
     grid-template-columns: ${compact_columns.narrow};
+  }
+  @container ${compact_phone} {
+    grid-template-columns: minmax(0, 1fr);
   }
 `;
 
@@ -579,6 +624,30 @@ const CompactRowWrapper = styled.li`
     grid-template-columns: ${compact_columns.narrow};
     grid-template-columns: subgrid;
     .compact-date, .compact-metric {
+      display: none;
+    }
+  }
+  /* the message on its own line, the hash, branch, committer and results under it (their tags wrap); the menu on the
+     right, big enough for fingers. The hash's link opens the commit, its copy button is left to wider screens */
+  @container ${compact_phone} {
+    grid-template-columns: max-content max-content minmax(0, 1fr) max-content minmax(0, max-content) max-content;
+    grid-template-areas:
+      "status message message message message actions"
+      ". hash branch committer results actions";
+    gap: 2px 8px;
+    padding: 6px;
+    .compact-status { grid-area: status; align-self: start; margin-top: 2px; }
+    .compact-hash { grid-area: hash; }
+    .compact-message { grid-area: message; }
+    .compact-branch { grid-area: branch; }
+    .compact-committer { grid-area: committer; }
+    .compact-results { grid-area: results; }
+    .compact-actions { grid-area: actions; }
+    .compact-actions .${Classes.BUTTON} {
+      min-width: 32px;
+      min-height: 32px;
+    }
+    .compact-actions .copy-hash {
       display: none;
     }
   }
@@ -772,43 +841,49 @@ const CompactCommitRow = ({ commit, project, project_data = {}, className, tag, 
 
   return (
     <CompactRowWrapper className={className} {...prefetch}>
-      <CompactCell><CommitStatusIcon commit={commit} default_batch={default_batch}/></CompactCell>
-      {placeholder
-        // runs outside git: no commit id (the row keeps its column)
-        ? <CompactCell><Icon icon="desktop" size={12} className={Classes.TEXT_MUTED} title={placeholder_hint}/></CompactCell>
-        : <LazyTooltip content="View the commit's diff">
-          <CommitShortId href={git_commit_url(project_data, commit.id)} className={has_data ? undefined : Classes.SKELETON}>
-            {short_id}
-          </CommitShortId>
-        </LazyTooltip>}
-      <CompactMessage>
+      <CompactCell className="compact-status"><CommitStatusIcon commit={commit} default_batch={default_batch}/></CompactCell>
+      <CompactCell className="compact-hash">
+        {placeholder
+          // runs outside git: no commit id (the row keeps its column)
+          ? <Icon icon="desktop" size={12} className={Classes.TEXT_MUTED} title={placeholder_hint}/>
+          : <LazyTooltip content="View the commit's diff">
+            <CommitShortId href={git_commit_url(project_data, commit.id)} className={has_data ? undefined : Classes.SKELETON}>
+              {short_id}
+            </CommitShortId>
+          </LazyTooltip>}
+      </CompactCell>
+      <CompactMessage className="compact-message">
         {tag}
         {commit_milestones.length > 0 && <MilestoneStar milestones={commit_milestones}/>}
         {has_data
           ? <MessageLink to={commit_page(project, commit, ci_batch_of(commit, default_batch).label)} title={message.trim()}>{message_title || short_id}</MessageLink>
           : skeleton_text('xxxxxxxxxx xxxxxx xxxxxxxxx xxxxxxxxxxx')}
       </CompactMessage>
-      {!has_data ? skeleton_text('xxxxxxxx')
-        : commit.branch
-        ? <CompactLink to={`/${project}/commits/${commit.branch}`} title={commit.branch}>
-            <Icon icon="git-branch" size={12}/>
-            <Ellipsis>{commit.branch}</Ellipsis>
-          </CompactLink>
-        : <span/>}
-      {has_data
-        ? <CompactLink to={`/${project}/committer/${committer}`} title={committer} aria-label={committer}>
-            {/* the name says who it is: the picture is decoration */}
-            <span aria-hidden="true"><CommitAvatar commit={commit} size="20px"/></span>
-            <CommitterName>{committer}</CommitterName>
-          </CompactLink>
-        : skeleton_text('xxxxxxxxx')}
+      <CompactCell className="compact-branch">
+        {!has_data ? skeleton_text('xxxxxxxx')
+          : commit.branch
+          ? <CompactLink to={`/${project}/commits/${commit.branch}`} title={commit.branch}>
+              <Icon icon="git-branch" size={12}/>
+              <Ellipsis>{commit.branch}</Ellipsis>
+            </CompactLink>
+          : null}
+      </CompactCell>
+      <CompactCell className="compact-committer">
+        {has_data
+          ? <CompactLink to={`/${project}/committer/${committer}`} title={committer} aria-label={committer}>
+              {/* the name says who it is: the picture is decoration */}
+              <span aria-hidden="true"><CommitAvatar commit={commit} size="20px"/></span>
+              <CommitterName>{committer}</CommitterName>
+            </CompactLink>
+          : skeleton_text('xxxxxxxxx')}
+      </CompactCell>
       <span className={`${Classes.TEXT_MUTED} compact-date`} style={{ whiteSpace: 'nowrap' }} title={date.isValid ? formatDateTime(date.toLocal(), DateTime.DATETIME_MED) : undefined}>
         {has_data ? toRelative(date, { style: 'short' }) : skeleton_text('xx hours ago')}
       </span>
-      <CompactResultsCell>
+      <CompactResultsCell className="compact-results">
         {has_data && <CompactCommitResults project={project} project_data={project_data} commit={commit} default_batch={default_batch}/>}
       </CompactResultsCell>
-      <RowActions>
+      <RowActions className="compact-actions">
         {!placeholder && <CopyHashButton commit={commit} className="copy-hash"/>}
         <CommitMenu commit={commit} project={project} project_data={project_data}/>
       </RowActions>

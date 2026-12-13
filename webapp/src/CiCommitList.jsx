@@ -69,10 +69,11 @@ const CommitRows = ({ commits, project, project_data, density, mine_of }) => {
 const ReferenceHead = ({ project, project_data, commit, density }) => {
   if (!commit) return null;
   const List = density === 'compact' ? CompactCommitList : WrapperCommitRows;
-  return <DayCard elevation={0} className={density === 'compact' ? 'compact' : undefined} style={{ borderLeft: '3px solid var(--qa-intent-primary)' }}>
+  // its compact row follows the list's width, like the days' (CompactListContainer)
+  return <CompactListContainer><DayCard elevation={0} className={density === 'compact' ? 'compact' : undefined} style={{ borderLeft: '3px solid var(--qa-intent-primary)' }}>
     <Heading look={4}>Latest on {commit.branch || 'the reference branch'}</Heading>
     <List><CommitRow commit={commit} project={project} project_data={project_data} density={density}/></List>
-  </DayCard>;
+  </DayCard></CompactListContainer>;
 };
 
 
@@ -97,6 +98,10 @@ const ComfortableDays = styled.div``;
 // In compact lists, days take less room too
 const DayCard = styled(Card)`
   margin-bottom: 15px;
+  /* phones: the commits get the width */
+  @media (max-width: 640px) {
+    padding: 14px 12px;
+  }
   &.compact {
     padding: 12px 16px;
     margin-bottom: 10px;
