@@ -476,6 +476,18 @@ def test_sign_in_upgrades_old_password_hashes(auth, dummy_app, monkeypatch):
     assert user.password == new_hash
 
 
+def test_sign_in_of_users_without_password_fails(auth, dummy_app, monkeypatch):
+  """Accounts made by LDAP, SSO or invitations have no password hash: signing in with a password fails, without an error"""
+  monkeypatch.setattr(auth, "is_login_restricted", False)
+  user = SimpleNamespace(user_name="arthurf", kind="human", password=None, id=1, full_name=None, email=None, data={})
+  monkeypatch.setattr(auth, "User", MagicMock())
+  auth.User.query.filter_by.return_value.one_or_none.return_value = user
+  with dummy_app.test_request_context("/api/v1/user/auth/", method="POST"):
+    info = auth.auth_local("arthurf", "password")
+  assert not info["login_success"]
+  assert info["error"] == "invalid-password"
+
+
 # ==========================================
 # Endpoints that change things need a logged-in user
 # ==========================================
