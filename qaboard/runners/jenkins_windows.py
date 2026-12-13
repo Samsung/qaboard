@@ -3,10 +3,12 @@ The `windows` runner (Jenkins builds on Windows hosts) moved to a site package, 
 that registers it (qaboard/runners/__init__.py). Code that imports it from here gets that module, while it moves its
 imports to `qaboard_site_sirc.jenkins_windows`. To remove in a later release (docs/warts.md, Runners).
 """
+import importlib
 import sys
 
 try:
-  from qaboard_site_sirc import jenkins_windows as _moved  # ty: ignore[import-not-found]: a site package
+  # imported by name: whether the site package is installed differs between environments, so type checkers can't agree
+  _moved = importlib.import_module('qaboard_site_sirc.jenkins_windows')
 except ImportError as e:
   if getattr(e, 'name', None) not in ('qaboard_site_sirc', 'qaboard_site_sirc.jenkins_windows'):
     raise
