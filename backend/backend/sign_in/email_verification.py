@@ -2,8 +2,10 @@
 Confirming the emails of local sign-ups (`auth.signup_verify_email`).
 
 With it, sign-up asks for an email, creates the account with the status `unverified`, and emails a link to
-/verify-email?token=<token>. The account can't sign in until the link is opened: then `users.verified_email` holds the
-address, and the account gets the status the access policy gives a verified email (active, or pending for an admin).
+/verify-email?token=<token>, with the page they were signing in to (`&next=`, e.g. `qa auth login`'s /device?code=...):
+it's opened later, often in another tab, and its "Sign in" goes back there. The account can't sign in until the link
+is opened: then `users.verified_email` holds the address, and the account gets the status the access policy gives a
+verified email (active, or pending for an admin).
 Confirmed emails count like a directory's (identities.verified_emails): for the `domains` access policy,
 $QABOARD_ADMINS and groups' email rules. Only while the account's email is still the one confirmed.
 
@@ -19,9 +21,11 @@ $QABOARD_ADMINS and groups' email rules. Only while the account's email is still
 import datetime
 import logging
 import os
+import re
 import threading
 from html import escape
 from typing import Optional
+from urllib.parse import urlencode
 
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
@@ -35,6 +39,7 @@ UNVERIFIED = 'unverified'
 LINK_MAX_AGE = datetime.timedelta(days=2)
 RESEND_EVERY = datetime.timedelta(minutes=2)
 SALT = 'qaboard-email-verification'
+MAX_NEXT_LENGTH = 2000
 
 
 def public_url() -> Optional[str]:
@@ -71,15 +76,31 @@ def is_verified(user) -> bool:
   return bool(verified and user.email and verified.lower() == user.email.lower())
 
 
-def link(user) -> str:
-  return f"{public_url()}/verify-email?token={make_token(user)}"
+def return_page(next_url) -> Optional[str]:
+  """
+  The page of the app to sign in to after opening the link, or None: a path of ours (/device?code=...), like the web
+  app's safeNext. Never a URL: the link is on QABOARD_URL, and browsers drop tabs and newlines ("/<tab>/host").
+  """
+  if not isinstance(next_url, str) or len(next_url) > MAX_NEXT_LENGTH:
+    return None
+  if not next_url.startswith('/') or next_url.startswith('//') or '\\' in next_url or any(ord(c) < 0x20 or ord(c) == 0x7f for c in next_url):
+    return None
+  if next_url == '/' or re.match(r'^/login(?:[/?#]|$)', next_url):
+    return None
+  return next_url
 
 
-def send(user):
-  """Emails the link, in the background. Saves when: the caller commits."""
+def link(user, next_url: Optional[str] = None) -> str:
+  url = f"{public_url()}/verify-email?token={make_token(user)}"
+  page = return_page(next_url)
+  return f"{url}&{urlencode({'next': page})}" if page else url
+
+
+def send(user, next_url: Optional[str] = None):
+  """Emails the link, in the background. Saves when: the caller commits. `next_url`: where to sign in to, after"""
   from ..settings import app_name
   user.email_verification_sent_at = utcnow()
-  url = link(user)
+  url = link(user, next_url)
   name = app_name()
   hours = int(LINK_MAX_AGE.total_seconds() // 3600)
   text = (f"Hi {user.full_name or user.user_name},\n\n"

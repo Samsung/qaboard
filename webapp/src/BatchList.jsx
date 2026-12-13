@@ -17,6 +17,7 @@ import { batch_name, format, metric_info, shortId } from "./utils";
 import { ViewError, ViewLoading, NonIdealState } from "./components/states";
 import { headlineAggregate } from "./metricGroups";
 import { Callout } from "./components/headings";
+import { toRelative } from './utils/dates';
 
 
 export const origins = {
@@ -73,7 +74,7 @@ export const batch_own_name = batch => {
   return name === 'default' ? null : name;
 };
 
-const relative = date => date ? DateTime.fromISO(date, { zone: 'utc' }).toRelative() : null;
+const relative = date => date ? toRelative(DateTime.fromISO(date, { zone: 'utc' })) : null;
 
 // Its progress while runs wait or run, then how many runs ended well and failed
 export const BatchStatus = ({ batch }) => {

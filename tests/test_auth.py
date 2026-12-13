@@ -307,6 +307,18 @@ class TestLogin(AuthTestCase):
     self.assertEqual((login['user'], login['token'], login['token_id'], login['minted_by']), ('alice', 'qab_pat_new', 12, 'device'))
     self.assertEqual(login['token_public_id'], 'tokenpublicidqqq')
 
+  def test_server_as_argument(self):
+    """`qa auth login https://...`, like the docs and qa's messages say"""
+    result = self.qa_auth('login', SERVER, '--no-browser', server=self.device_server(response(200, APPROVED)))
+    self.assertEqual(result.exit_code, 0, result.output)
+    self.assertIn(f'Signed in to {SERVER} as alice.', result.output)
+    self.assertEqual(self.hosts()[SERVER]['token'], 'qab_pat_new')
+    # the same server twice is fine, two are not
+    self.assertEqual(self.qa_auth('login', SERVER, '--server', f'{SERVER}/', '--no-browser', server=self.device_server(response(200, APPROVED))).exit_code, 0)
+    result = self.qa_auth('login', SERVER, '--server', 'https://other.example', '--no-browser')
+    self.assertEqual(result.exit_code, 2)
+    self.assertIn('Two servers', result.output)
+
   def test_denied(self):
     result = self.qa_auth('login', '--server', SERVER, '--no-browser', server=self.device_server(
       response(400, {"error": "authorization_pending"}),

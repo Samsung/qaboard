@@ -8,6 +8,7 @@ import { withCode } from "./LsfReport";
 import { lsfHint, lsfKilled, lsfReason } from "./lsf";
 import { batchSubmissions, is_final, useSubmissionStatus, whereItRuns } from "./submissions";
 import { Callout } from "../headings";
+import { toRelative } from '../../utils/dates';
 
 // The callout above a batch's runs, on every view of the commit page: kept apart from the logs (BatchSubmissions.jsx),
 // so the commit page doesn't download the log viewer until the Logs are shown.
@@ -24,7 +25,7 @@ export const LastError = styled.code.attrs({ className: Classes.MONOSPACE_TEXT }
 
 export const relative = iso => {
   const date = DateTime.fromISO(iso ?? '', { zone: 'utc' })
-  return date.isValid ? date.toRelative() : ''
+  return date.isValid ? toRelative(date) : ''
 }
 
 export const absolute = iso => {

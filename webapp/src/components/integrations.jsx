@@ -20,6 +20,7 @@ import { useSiteConfig } from '../hooks';
 import { integration_key } from '../useIntegrationStatuses';
 import { NavDisclosure, NavDivider, NavItem, NavLink, NavList, NavPanelList } from './SiderNav';
 import { action_off, integration_action, off_hints } from "../serverActions";
+import { toRelative } from '../utils/dates';
 
   
 // TODO:
@@ -373,7 +374,7 @@ const StatusTag = ({status}) => {
       {!data.status && statusText}
   </Tag>
   const url = data.url ?? data.web_url
-  const started = data.created_at ? `, started ${DateTime.fromISO(data.created_at).toRelative()}` : ''
+  const started = data.created_at ? `, started ${toRelative(DateTime.fromISO(data.created_at))}` : ''
   const open_job = url ? ' Click to open the job.' : ''
   const tooltip = data.status ? `${data.status}${started}.${open_job}` : (statusText ? `${statusText}.${open_job}` : open_job.trim())
   return <Tooltip content={tooltip} disabled={!tooltip}>

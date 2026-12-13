@@ -94,6 +94,11 @@ results:
 #   the proxy and cantaloupe; results.mountPath must be another folder. If you set config.QABOARD_STORAGE_ROOTS,
 #   add /mnt/qaboard to it.
 # - their database, unless it already has QA-Board's tables: existing data is never touched.
+# Their files are where `qa` writes in a shared storage: servers without one (QABOARD_STORAGE_SHARED_FOLDERS=false, or
+# set up for several organizations) refuse them until you add /mnt/qaboard/kitefin as a data folder:
+# config.QABOARD_DATA_ROOTS=/mnt/qaboard/kitefin, then `qaboard-admin data-folders add /mnt/qaboard/kitefin` in the
+# backend. Anyone who can open QA-Board then reads them, whatever the projects' visibility
+# (website/docs/backend-admin/uploads.mdx, "Servers without a shared storage").
 demoData:
   enabled: false
   # Default: <image.repository>:demo-data-<version> ("latest": <image.repository>:demo-data), see image above.

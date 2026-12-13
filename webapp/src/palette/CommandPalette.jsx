@@ -30,6 +30,7 @@ import {
   app_items, group_sections, highlight_parts, looks_like_sha, rank_app_items, rank_batches, rank_branches, rank_collections, rank_commits,
   rank_inputs, rank_projects,
 } from "./logic";
+import { toRelative } from '../utils/dates';
 
 
 const PaletteContext = createContext({ open: () => {}, isOpen: false });
@@ -338,7 +339,7 @@ const keep_all = (query, items) => items;
 const Highlighted = ({ text, positions }) => highlight_parts(text, positions)
   .map((part, i) => part.match ? <mark key={i}>{part.text}</mark> : <span key={i}>{part.text}</span>);
 
-const relative = date => date ? DateTime.fromISO(date, { zone: 'utc' }).toRelative({ style: 'short' }) : null;
+const relative = date => date ? toRelative(DateTime.fromISO(date, { zone: 'utc' }), { style: 'short' }) : null;
 
 // What a batch's runs are doing: running, failed, or done
 const BatchState = ({ batch }) => {

@@ -56,6 +56,7 @@ import { anchor_of, match_counts, match_summary } from "../comparison/sides";
 import { reference_branch_of } from "../defaults";
 import { toaster } from "../toaster";
 import { useCommitTitleParts, commit_title, runs_status, runs_summary } from "../pageTitle";
+import { toRelative } from '../utils/dates';
 
 
 const Ledger = styled(Navbar)`
@@ -510,7 +511,7 @@ const Ledger = styled(Navbar)`
   }
 `;
 
-const ago = date => date ? DateTime.fromISO(date, { zone: 'utc' }).toRelative() : null;
+const ago = date => date ? toRelative(DateTime.fromISO(date, { zone: 'utc' })) : null;
 const Sep = () => <span className="qa-sep">·</span>;
 const BranchName = ({ branch }) => <><Icon icon="git-branch" size={12} style={{ verticalAlign: '-1px', marginRight: 3 }}/>{branch}</>;
 // "Noa, 5 hours ago"

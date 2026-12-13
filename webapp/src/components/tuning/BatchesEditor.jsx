@@ -39,6 +39,7 @@ import { InlineErrorFallback } from "../ErrorFallback";
 import { BatchDefinitions, BatchFiles, BatchWarnings } from "./BatchReport";
 import { clearAvailableTestsRequest, openInAvailableTests, useAvailableTestsRequest } from "./availableTests";
 import { Callout, SectionTitle } from "../headings";
+import { toRelative } from '../../utils/dates';
 
 
 
@@ -100,7 +101,7 @@ const errorMessage = error => {
 
 const relative = date => Date.now() - date.getTime() < 10 * 1000
   ? "just now"
-  : DateTime.fromJSDate(date).toRelative({ style: "short" }) ?? "just now";
+  : toRelative(DateTime.fromJSDate(date), { style: "short" }) ?? "just now";
 
 
 // The editor and its side panel, stacked when the content area is narrow

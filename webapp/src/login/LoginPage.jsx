@@ -68,8 +68,8 @@ const refetchOnMount = query => query.state.data?.is_logged ? true : 'always';
 const field_errors = ["invalid-username", "invalid-password"];
 const account_reasons = ["user_disabled", "user_pending"];
 
-// `primary`: when it's the page's main action (no single sign-on)
-const PasswordForm = ({ primary, onSignedIn }) => {
+// `primary`: when it's the page's main action (no single sign-on). `next`: where to go once signed in
+const PasswordForm = ({ primary, next, onSignedIn }) => {
   const queryClient = useQueryClient();
   // the site's advice to users who can't sign in (QABOARD_LOGIN_HINT), e.g. which credentials to use
   const { login_hint } = useSiteConfig();
@@ -104,7 +104,7 @@ const PasswordForm = ({ primary, onSignedIn }) => {
   const other_error = !!error?.message && !password_error;
   return <form onSubmit={submit} aria-label="Sign in with a user name and password">
     {code === 'email_unverified'
-      ? <ConfirmYourEmail email={error.email} credentials={{ username: error.username, password: error.password }}/>
+      ? <ConfirmYourEmail email={error.email} credentials={{ username: error.username, password: error.password }} next={next}/>
       : other_error && <Callout intent={account && code === 'user_pending' ? Intent.WARNING : Intent.DANGER} icon={null} style={{ marginBottom: 12 }} role="alert">
       {error.message}
     </Callout>}
@@ -130,12 +130,12 @@ const PasswordForm = ({ primary, onSignedIn }) => {
 
 
 // Accounts that must confirm their email (auth.signup_verify_email): where we sent the link, and a button to send it again.
-// `credentials`: {username, password}, the server sends it again only to who knows them.
-const ConfirmYourEmail = ({ email, credentials }) => {
+// `credentials`: {username, password}, the server sends it again only to who knows them. `next`: where the link comes back to.
+const ConfirmYourEmail = ({ email, credentials, next }) => {
   const [state, setState] = useState(null);
   const resend = () => {
     setState({ busy: true });
-    resendVerificationEmail(credentials)
+    resendVerificationEmail({ ...credentials, next })
       .then(data => setState({ sent: data?.email ?? email }))
       .catch(error => setState({ error: errorMessage(error) }));
   };
@@ -149,8 +149,9 @@ const ConfirmYourEmail = ({ email, credentials }) => {
 
 
 // Local accounts, when auth.local_signup allows them. Signed in right away (the account may wait for an admin), or,
-// when the server confirms emails, once they opened the link we emailed. With a captcha when the server asks for one.
-const SignUpForm = ({ signup, onSignedIn }) => {
+// when the server confirms emails, once they opened the link we emailed, which comes back to `next` (e.g. `qa auth
+// login`'s page, opened later and often in another tab). With a captcha when the server asks for one.
+const SignUpForm = ({ signup, next, onSignedIn }) => {
   const queryClient = useQueryClient();
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -173,7 +174,7 @@ const SignUpForm = ({ signup, onSignedIn }) => {
     setBusy(true);
     setError(null);
     const credentials = { username: form.user_name.trim(), password: form.password };
-    signUp({ ...form, user_name: credentials.username, captcha: answer })
+    signUp({ ...form, user_name: credentials.username, captcha: answer, next })
       .then(data => {
         if (data?.status === 'unverified') return setCreated({ email: data.email, credentials });
         return signIn(queryClient, credentials).then(onSignedIn);
@@ -190,7 +191,7 @@ const SignUpForm = ({ signup, onSignedIn }) => {
   const fieldError = field => error?.field === field ? { intent: Intent.DANGER, helperText: <span role="alert">{error.message}</span> } : {};
 
   if (created)
-    return <ConfirmYourEmail email={created.email} credentials={created.credentials}/>;
+    return <ConfirmYourEmail email={created.email} credentials={created.credentials} next={next}/>;
   return <form onSubmit={submit} aria-label="Create an account">
     {error && !error.field && <Callout intent={Intent.DANGER} icon={null} style={{ marginBottom: 12 }} role="alert">{error.message}</Callout>}
     <FormGroup label="User name" labelFor="signup-user-name">
@@ -253,7 +254,7 @@ const Options = ({ next, local, error, user }) => {
 
   if (mode === 'sign-up')
     return <Card>
-      <SignUpForm signup={data.signup} onSignedIn={onSignedIn}/>
+      <SignUpForm signup={data.signup} next={next} onSignedIn={onSignedIn}/>
       <p style={{ margin: '16px 0 0', textAlign: 'center' }}>
         Already have an account? <Button variant="minimal" intent={Intent.PRIMARY} size="small" text="Sign in" onClick={() => setMode('sign-in')}/>
       </p>
@@ -283,7 +284,7 @@ const Options = ({ next, local, error, user }) => {
       />)}
     </div>}
     {buttons.length > 0 && data.password_form && <Or>or</Or>}
-    {data.password_form && <PasswordForm primary={buttons.length === 0} onSignedIn={onSignedIn}/>}
+    {data.password_form && <PasswordForm primary={buttons.length === 0} next={next} onSignedIn={onSignedIn}/>}
     {data.password_form && <ForgotPasswordLink offer={data.password_reset} onClick={() => setMode('forgot-password')}/>}
     {data.local_signup && !data.setup_required && <p style={{ margin: '16px 0 0', textAlign: 'center' }}>
       No account yet? <Button variant="minimal" intent={Intent.PRIMARY} size="small" text="Create one" onClick={() => setMode('sign-up')}/>

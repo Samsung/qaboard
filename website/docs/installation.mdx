@@ -121,10 +121,12 @@ Sign in once per server, so that the results you send are signed with your name,
 a signed-in user (e.g. start tuning or redo runs from scripts):
 
 ```bash
-qa auth login
+qa auth login https://<your-qaboard>
 # Your one-time code: WDJB-MJHT
 # To sign in, open https://<your-qaboard>/device and enter the code
 ```
+Without the server's URL, `qa auth login` signs in to the server `qa` sends results to (`QABOARD_URL`). Once signed
+in to a single server, `qa` sends results there.
 
 Open the link in any browser, even on another computer: it works when `qa` runs over SSH. Sign in to QA-Board as
 usual, check the code and approve. `qa` saves a token for this server in *~/.config/qaboard/hosts.yaml*, readable

@@ -33,6 +33,7 @@ import { SubprojectsCard } from './explore/SubprojectsCard'
 import { usePageTitle, list_title, list_heading } from "./pageTitle";
 import { ViewError, ViewLoading, NonIdealState } from "./components/states";
 import { Callout, Heading } from "./components/headings";
+import { toRelativeCalendar } from './utils/dates';
 
 
 
@@ -112,7 +113,7 @@ const capitalize = text => text ? text.charAt(0).toUpperCase() + text.slice(1) :
 
 // e.g. "No commits with results in the last 3 days"
 const no_commits_title = ([from, to], now) => {
-  const relative = date => DateTime.fromJSDate(date).toRelativeCalendar({ unit: "days" })
+  const relative = date => toRelativeCalendar(DateTime.fromJSDate(date), { unit: "days" })
   if (to <= now)
     return `No commits with results from ${relative(from)} to ${relative(to)}`
   const days = Math.round(DateTime.fromJSDate(now).startOf('day').diff(DateTime.fromJSDate(from).startOf('day'), 'days').days)
@@ -251,7 +252,7 @@ const CiCommitList = () => {
         <DayCard key={day} elevation={0} className={density === 'compact' ? 'compact' : undefined}>
           <Heading look={4}>
             {(!!day && day !== "undefined")
-              ? `${capitalize(DateTime.fromISO(day, { zone: 'utc' }).toRelativeCalendar({unit: "days"}))} \u2014 ${count_commits(commits_by_day[day].length)}`
+              ? `${capitalize(toRelativeCalendar(DateTime.fromISO(day, { zone: 'utc' }), {unit: "days"}))} \u2014 ${count_commits(commits_by_day[day].length)}`
               : capitalize(count_commits(commits_by_day[day].length))}
           </Heading>
           <CommitRows project={project} project_data={project_data} commits={commits_by_day[day]} density={density} mine_of={scope === 'mine' ? user.user_name : null}/>

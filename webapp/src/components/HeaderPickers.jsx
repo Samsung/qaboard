@@ -27,6 +27,7 @@ import { toaster } from "../toaster";
 import { changeWithUndo } from "../selectionUndo";
 import { batch_counts, commit_counts, filter_batches, is_ci, next_index, parse_go, places_of } from "./pickerLogic";
 import { batch_name } from "../utils";
+import { toRelative } from '../utils/dates';
 
 
 // Which picker is open: {row: 'new' or a reference's index, kind: 'commits' or 'batches', text: what was pasted}
@@ -78,7 +79,7 @@ const placer = (row, close) => (side, mode = 'here') => {
 };
 
 
-const ago = date => date ? DateTime.fromISO(date, { zone: 'utc' }).toRelative() : null;
+const ago = date => date ? toRelative(DateTime.fromISO(date, { zone: 'utc' })) : null;
 const full_date = date => date ? DateTime.fromISO(date, { zone: 'utc' }).toLocal().toLocaleString(DateTime.DATETIME_MED) : undefined;
 const first_line = text => (text ?? '').split('\n')[0];
 const short = id => (id ?? '').slice(0, 8);

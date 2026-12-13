@@ -23,6 +23,16 @@ def test_wrong_password_doesnt_say_which(client, make_user):
     assert response.get_json() == {"error": "Wrong user name or password.", "reason": "invalid_credentials"}
 
 
+def test_account_without_password_is_refused_like_a_wrong_password(client, make_user):
+  from backend.database import db_session
+  user = make_user('alice')
+  user.password = None
+  db_session.commit()
+  response = client.post('/api/v1/user/auth/', data={"username": "alice", "password": "anything"})
+  assert response.status_code == 403
+  assert response.get_json() == {"error": "Wrong user name or password.", "reason": "invalid_credentials"}
+
+
 def test_milestones(logged_in, make_client):
   from backend.database import db_session
   from backend.models import Project

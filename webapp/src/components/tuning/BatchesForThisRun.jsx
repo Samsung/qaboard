@@ -10,6 +10,7 @@ import { http, errorMessage } from "../../api/http";
 import MonacoEditor from "../MonacoEditor";
 import { fnmatchRegExp } from "../../viewers/bit_accuracy/checked";
 import { Callout } from "../headings";
+import { toRelative } from '../../utils/dates';
 
 export const FOR_THIS_RUN_FILE = 'changed-for-this-run.yaml';
 // keys of a batch file that are not batches
@@ -201,7 +202,7 @@ export const BatchesForThisRunCallout = ({ snapshot, onEdit, onDrop, chosen, sel
     const when = DateTime.fromISO(snapshot.created_at ?? '', { zone: 'utc' });
     return <Callout icon="history" intent={Intent.PRIMARY} style={{ marginBottom: 12 }} title={`The batches as they ran in ${snapshot.from}`} data-testid="batches-for-this-run">
       <p style={{ margin: '0 0 6px 0' }}>
-        QA-Board sends the definitions it saved when <strong>{snapshot.from}</strong> started{when.isValid ? ` (${when.toRelative()})` : ''}:
+        QA-Board sends the definitions it saved when <strong>{snapshot.from}</strong> started{when.isValid ? ` (${toRelative(when)})` : ''}:
         they replace the current ones of {snapshot.names?.length ? snapshot.names.join(', ') : 'those batches'} and of the aliases that reach them.
       </p>
       {ignored_note}

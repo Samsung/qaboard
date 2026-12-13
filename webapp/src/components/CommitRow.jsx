@@ -32,6 +32,7 @@ import { CopyFolderMenuItems } from './logs/DirectoryActions'
 import { copyWithToast } from '../utils/clipboard'
 import { toaster } from "../toaster";
 import { headlineAggregate } from "../metricGroups";
+import { toRelative } from '../utils/dates';
 
 // The results go under the message when they don't fit next to it (phones)
 const CommitDetails = styled.div`
@@ -175,7 +176,7 @@ const CommitResults = ({ project, project_data = {}, commit, className, default_
     )
       return (
         <div className={className}>
-        <AnchorButton variant="minimal" href={code_url} text="View the commit" endIcon="share" />
+        {code_url && <AnchorButton variant="minimal" href={code_url} text="View the commit" endIcon="share" />}
         {commit.is_recent
           ? <LazyTooltip content={<span>The CI may still be running: results appear once <code>qa batch</code> uploads them.</span>}>
               <Tag minimal icon="time" style={{ marginLeft: "10px" }}>Waiting for results</Tag>
@@ -787,7 +788,7 @@ const CompactCommitRow = ({ commit, project, project_data = {}, className, tag, 
           </CompactLink>
         : skeleton_text('xxxxxxxxx')}
       <span className={`${Classes.TEXT_MUTED} compact-date`} style={{ whiteSpace: 'nowrap' }} title={date.isValid ? date.toLocal().toLocaleString(DateTime.DATETIME_MED) : undefined}>
-        {has_data ? date.toRelative({ style: 'short' }) : skeleton_text('xx hours ago')}
+        {has_data ? toRelative(date, { style: 'short' }) : skeleton_text('xx hours ago')}
       </span>
       <CompactResultsCell>
         {has_data && <CompactCommitResults project={project} project_data={project_data} commit={commit} default_batch={default_batch}/>}

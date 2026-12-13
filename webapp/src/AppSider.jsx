@@ -45,7 +45,7 @@ import { VIEWS, is_metrics_view, metrics_views, normalize_view } from "./views"
 import { has_local_changes_data, local_changes_view, unpushed_commit } from "./components/LocalChanges/localChanges"
 import { useIntegrationStatuses } from "./useIntegrationStatuses"
 import { parse_ref, is_named } from "./publicIds"
-import { repo_url, tree_url, commit_url, commits_url as git_commits_url, default_integrations } from "./git"
+import { repo_url, has_web_page, tree_url, commit_url, commits_url as git_commits_url, default_integrations } from "./git"
 
 // The sidebar's width, also what the page leaves free for it: a CSS variable (App.css), smaller when collapsed.
 // index.html sets it before the first paint, SiderWidthSync after. Whether it's collapsed, on narrow windows too:
@@ -528,6 +528,8 @@ const short_sha = sha => sha?.slice(0, 8);
 // unpushed: { sha, base } when runs say their commit isn't pushed: the git host doesn't have it, links to it would 404.
 // base: the last pushed commit they started from, when known
 export const CodeMenu = ({ project, project_data, commit, branch, unpushed }) => {
+  if (!has_web_page(project_data))
+    return null;
   const project_repo = project_data.data?.git?.path_with_namespace || '';
   // monorepos: projects can be a folder of their repository
   const subproject = project_repo && project.startsWith(`${project_repo}/`) ? project.slice(project_repo.length + 1) : '';

@@ -54,6 +54,10 @@ const repo_url = project_data => {
   return (git.web_url ?? `${git_hostname(project_data?.data?.qatools_config) ?? default_host_url()}/${git.path_with_namespace}`).replace(/\/+$/, '');
 }
 
+// Whether the repository has a web page: not on a name that can't exist (RFC 2606/6761: *.example, *.invalid), like
+// the git.acme.example of examples and tests. Their links would never open: the web app shows none.
+const has_web_page = project_data => !/\.(example|invalid)$/.test(hostname_of(repo_url(project_data)) ?? '');
+
 // The web root of the repository's host, e.g. https://github.com
 const host_url = project_data => project_data?.data?.git?.host ?? repo_url(project_data).split('/').slice(0, 3).join('/');
 
@@ -112,6 +116,8 @@ const url_patterns = {
 url_patterns.generic = url_patterns.github;
 
 const link = (kind, project_data, ...args) => {
+  if (!has_web_page(project_data))
+    return undefined;
   const patterns = url_patterns[host_type(project_data)] ?? url_patterns.generic;
   return `${repo_url(project_data)}/${patterns[kind](...args.map(encode_path))}`.replace(/\/+$/, '');
 }
@@ -172,6 +178,7 @@ export {
   git_hostname,
   hostname_of,
   repo_url,
+  has_web_page,
   host_url,
   host_type,
   commit_url,

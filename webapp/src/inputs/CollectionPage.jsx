@@ -33,6 +33,7 @@ import { CodeBlock } from "../components/CodeBlock";
 import { CannotShow, ViewError, NonIdealState } from "../components/states";
 import { ref, parse_ref } from '../publicIds';
 import { Callout } from "../components/headings";
+import { toRelative } from '../utils/dates';
 
 
 const Columns = styled.div`
@@ -161,7 +162,7 @@ const EditBar = styled.div`
 `;
 
 const full_date = date => date ? DateTime.fromISO(date).toLocaleString(DateTime.DATETIME_MED) : '';
-const relative = date => date ? DateTime.fromISO(date).toRelative() : '';
+const relative = date => date ? toRelative(DateTime.fromISO(date)) : '';
 const plural = (n, word) => `${Number(n ?? 0).toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
 
 // Code to copy

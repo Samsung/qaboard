@@ -13,6 +13,7 @@ import { linux_to_windows } from '../utils'
 import { hasPathMappings } from '../utils/paths'
 import { copyWithToast } from "../utils/clipboard"
 import { usePrefsStore, useRunNameOrigin } from "../stores/prefs"
+import { toRelative } from '../utils/dates';
 
 
 const on_copy = text => () => copyWithToast(text, {
@@ -125,7 +126,7 @@ export const RunInfoMenuItems = ({ project, commit, output, type, history: with_
     {!!runtime && <MenuItem key="compute-time" text={runtime} label="compute time" icon="stopwatch" />}
     {!!output.created_date && <MenuItem
       key="created-date"
-      text={<span title={output.created_date}> {DateTime.fromISO(output.created_date, { zone: 'utc' }).toRelative()}</span>}
+      text={<span title={output.created_date}> {toRelative(DateTime.fromISO(output.created_date, { zone: 'utc' }))}</span>}
       label="created"
       icon="calendar"
     />}
