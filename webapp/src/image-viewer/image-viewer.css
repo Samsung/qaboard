@@ -404,6 +404,8 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   cursor: default;
+  /* as wide as the viewer, whatever it says: its text doesn't widen the cards it's in (phones) */
+  contain: inline-size;
 }
 .qiv-readout.qiv-stale {
   opacity: 0.6;

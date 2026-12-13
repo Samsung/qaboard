@@ -125,7 +125,7 @@ const DateLabel = styled.span.attrs({ className: Classes.TEXT_MUTED, 'aria-hidde
 const StyledNavbar = styled(Navbar)`
    position: fixed !important;
    top: 0;
-   padding-left: ${sider_width} !important;
+   padding-left: calc(${sider_width} + var(--qa-menu-room)) !important;
    display: flex;
    align-items: center;
    gap: 12px;
@@ -138,6 +138,15 @@ const StyledNavbar = styled(Navbar)`
      min-width: 0;
      gap: 8px;
      --batch-select-max-width: clamp(150px, 26cqi, 360px);
+   }
+   /* phones: the row doesn't fit, it scrolls sideways */
+   @media (max-width: 640px) {
+     overflow-x: auto;
+     overflow-y: hidden;
+     scrollbar-width: none;
+     > .${Classes.NAVBAR_GROUP} { flex: 0 0 auto; }
+     > .${Classes.NAVBAR_GROUP}:first-child { margin-left: 0 !important; }
+     > .${Classes.NAVBAR_GROUP}:last-child { padding-right: 12px; }
    }
 `
 

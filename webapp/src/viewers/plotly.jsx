@@ -58,7 +58,9 @@ const PlotlyViewer = ({ output_new, output_ref, path, path_ref = path, path_grou
   const is_dark = useIsDark();
   const together = usePrefsStore(state => state.plotsZoomTogether !== false);
   const card_id = useId();
-  const width = style?.width || '840px';
+  // by default 840px, narrower on phones: the card would grow to fit it, wider than the page. Widths the
+  // configuration or the figure give still win
+  const width = style?.width || `${Math.min(840, Math.max(280, (window.innerWidth || 840) - 48))}px`;
   const height = style?.height || '525';
 
   // plotly can be saved as embeddable stand-alone html. If the server isolates the runs' HTML (sandbox_html), its

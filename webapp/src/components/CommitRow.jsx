@@ -33,11 +33,15 @@ import { copyWithToast } from '../utils/clipboard'
 import { toaster } from "../toaster";
 import { headlineAggregate } from "../metricGroups";
 
+// The results go under the message when they don't fit next to it (phones)
 const CommitDetails = styled.div`
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: flex-start;
+  gap: 6px 0;
   flex-grow: 1;
+  min-width: 0;
   padding-left: 10px;
 `;
 
@@ -64,6 +68,8 @@ const MessageBody = styled.div`
 `;
 
 const CommitContent = styled.div`
+  flex: 1 1 260px;
+  min-width: 0;
   padding-right: 10px;
   max-width: 750px;
 `;

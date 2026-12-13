@@ -1034,6 +1034,9 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
 
 ## Webapp
 
+- A commit page with a view id it doesn't know (e.g. `?selected_views=metrics`, which isn't one: `summary`,
+  `metrics-table`, `metrics-diff`) shows an empty page under the header, without saying why. `normalize_view` in
+  `webapp/src/views.js` could map unknown ids to the default views, or the page could say the view doesn't exist.
 - Tests' order and load (November 2026, with shuffled runs: `npm test -- --run --sequence.shuffle --sequence.seed=N`,
   and busy processes alongside). Fixed: `findBy*`/`waitFor` wait 5 s for the whole suite and tests 20 s
   (`src/setupTests.js`, `vite.config.js`) instead of per-call timeouts; module-level state, behind every order bug

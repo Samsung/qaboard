@@ -3,6 +3,8 @@
 :root {
   /* the app's sidebar (src/AppSider.jsx): 48px when collapsed */
   --qa-sider-width: 200px;
+  /* the room of the menu button that opens the sidebar on phones (AppSider.jsx), at the left of the pages' bars */
+  --qa-menu-room: 0px;
   --qa-background: #f0f2f5;
   --qa-surface: #ffffff;
   --qa-surface-alt: #f6f7f9;
@@ -184,6 +186,12 @@ span.bp6-popover-target {
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  :root { --qa-menu-room: 48px; }
+  /* long lines of code scroll in their block, rather than widening the page */
+  .bp6-code-block { overflow-x: auto; contain: inline-size; }
 }
 
 /* Empty and error states: their text is at most as wide as where they are (Blueprint's is 400px, wider than phones'

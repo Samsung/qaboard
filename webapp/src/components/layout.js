@@ -24,6 +24,10 @@ const Section = styled.div`
   width: fit-content;
   min-width: 100%;
   box-sizing: border-box;
+  /* phones: as wide as the screen. Wide content (tables) scrolls in its own box rather than widening the page */
+  @media (max-width: 640px) {
+    width: 100%;
+  }
 `;
 
 

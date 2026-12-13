@@ -185,6 +185,14 @@ const SummaryTable = styled.table`
   & td.plots { width: 100%; padding-top: 2px; padding-bottom: 2px; }
 `;
 
+// Phones: the table scrolls sideways in its box, rather than widening the page
+const SummaryScroll = styled.div`
+  overflow-x: auto;
+  @media (max-width: 640px) {
+    contain: inline-size;
+  }
+`;
+
 // The box plots fill their column: its width, without letting the plots widen it
 const useWidth = () => {
   const ref = useRef(null);
@@ -432,7 +440,7 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
         count={default_keys.length}
         has_reference={outputs_ref.length > 0}
       />}
-      {!no_runs_state && selected_metrics.length > 0 && <SummaryTable aria-label="Summary of the metrics">
+      {!no_runs_state && selected_metrics.length > 0 && <SummaryScroll><SummaryTable aria-label="Summary of the metrics">
         <thead>
           <tr>
             <th scope="col">Metric</th>
@@ -462,7 +470,7 @@ const MetricsSummary = ({ new_batch, ref_batch, breakdown_by_tag, metrics, selec
             />
           )}
         </tbody>
-      </SummaryTable>}
+      </SummaryTable></SummaryScroll>}
       {!no_runs_state && <HiddenChanges changes={hidden_changes} onShow={keys => setSelectedKeys([...selected_keys, ...keys])}/>}
       {!no_runs_state && <UndeclaredMetricsNote metrics={selected_metrics}/>}
     </div>

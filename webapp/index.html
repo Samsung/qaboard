@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1">
     <meta name="theme-color" content="#233c8c">
     <link rel="manifest" href="/manifest.json">
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
@@ -14,7 +14,9 @@
         var prefs = JSON.parse(localStorage.getItem('qaboard-prefs') || '{}').state || {};
         var theme = prefs.theme;
         // collapsed on narrow windows too: vite.config.js writes src/narrowWindow.js's query here
-        if (prefs.siderCollapsed || window.matchMedia('__QA_NARROW_WINDOW_QUERY__').matches) document.documentElement.style.setProperty('--qa-sider-width', '48px');
+        // none on phones: a menu button opens it
+        if (window.matchMedia('__QA_PHONE_WINDOW_QUERY__').matches) document.documentElement.style.setProperty('--qa-sider-width', '0px');
+        else if (prefs.siderCollapsed || window.matchMedia('__QA_NARROW_WINDOW_QUERY__').matches) document.documentElement.style.setProperty('--qa-sider-width', '48px');
         if (theme === 'dark' || (theme !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
           document.documentElement.classList.add('bp6-dark');
           document.documentElement.style.colorScheme = 'dark';

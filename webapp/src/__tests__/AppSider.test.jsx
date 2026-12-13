@@ -11,7 +11,7 @@ import { history, matchRoutes, RouteMatch } from '../router';
 import { routes } from '../routes';
 import { renderWithProviders } from '../test-utils';
 import { usePrefsStore } from '../stores/prefs';
-import { narrow_window_placeholder, narrow_window_query, with_narrow_window_query } from '../narrowWindow';
+import { narrow_window_placeholder, narrow_window_query, phone_window_placeholder, phone_window_query, with_narrow_window_query } from '../narrowWindow';
 
 const Page = () => {
   const { match } = matchRoutes(routes, useLocation().pathname);
@@ -374,6 +374,39 @@ describe('collapsing', () => {
     });
   });
 
+  describe('phones', () => {
+    // a phone's window: narrow, and narrower still
+    let matchMedia;
+    beforeEach(() => {
+      matchMedia = window.matchMedia;
+      window.matchMedia = query => ({
+        matches: query === narrow_window_query || query === phone_window_query,
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      });
+    });
+    afterEach(() => { window.matchMedia = matchMedia; });
+
+    test('it takes no room: a menu button opens it over the page, a link in it closes it', async () => {
+      renderSider('/kitefin/camera-isp/commits');
+      const menu = await screen.findByRole('button', { name: 'Navigation' });
+      const nav = document.getElementById('qa-sider');
+      expect(nav).toHaveClass('phone-closed');
+      expect(document.documentElement.style.getPropertyValue('--qa-sider-width')).toBe('0px');
+      expect(menu).toHaveAttribute('aria-controls', 'qa-sider');
+      fireEvent.click(menu);
+      expect(nav).not.toHaveClass('phone-closed');
+      expect(nav).toHaveClass('overlay');
+      // keyboards continue in it
+      expect(nav).toHaveFocus();
+      expect(screen.queryByRole('button', { name: 'Navigation' })).not.toBeInTheDocument();
+      fireEvent.click(await within(nav).findByRole('link', { name: /^Trends/ }));
+      expect(nav).toHaveClass('phone-closed');
+      expect(screen.getByRole('button', { name: 'Navigation' })).toBeInTheDocument();
+    });
+  });
+
   test("index.html collapses it on narrow windows before the first paint, with the app's query", async () => {
     const { readFileSync } = await import('node:fs');
     const { join } = await import('node:path');
@@ -382,6 +415,10 @@ describe('collapsing', () => {
     const built = with_narrow_window_query(html);
     expect(built).toContain(`window.matchMedia('${narrow_window_query}')`);
     expect(built).not.toContain(narrow_window_placeholder);
+    // none on phones
+    expect(html).toContain(`window.matchMedia('${phone_window_placeholder}')`);
+    expect(built).toContain(`window.matchMedia('${phone_window_query}')`);
+    expect(built).not.toContain(phone_window_placeholder);
   });
 
   test('Ctrl+\\ toggles it, but not while typing', async () => {

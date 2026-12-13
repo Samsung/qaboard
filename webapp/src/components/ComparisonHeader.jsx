@@ -66,7 +66,7 @@ const Ledger = styled(Navbar)`
   position: fixed !important;
   top: 0 !important;
   height: auto !important;
-  padding: ${ledger_padding}px 12px ${ledger_padding}px calc(${sider_width} + 8px) !important;
+  padding: ${ledger_padding}px 12px ${ledger_padding}px calc(${sider_width} + var(--qa-menu-room) + 8px) !important;
   display: grid;
   /* slot, name, commit, context, batch, filter, actions */
   grid-template-columns: minmax(30px, max-content) minmax(60px, max-content) max-content minmax(0, 1fr) minmax(110px, max-content) max-content max-content;

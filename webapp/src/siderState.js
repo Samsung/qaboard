@@ -6,7 +6,7 @@ import { useSyncExternalStore } from "react";
 import { create } from "zustand";
 import { usePrefsStore } from "./stores/prefs";
 import { sidebar } from "./design/tokens";
-import { narrow_window_query } from "./narrowWindow";
+import { narrow_window_query, phone_window_query } from "./narrowWindow";
 
 export const expanded_width = sidebar.width.default;
 export const collapsed_width = '48px';
@@ -19,6 +19,16 @@ export const subscribeNarrow = callback => {
 };
 export const isNarrow = () => !!narrowQuery()?.matches;
 export const useIsNarrow = () => useSyncExternalStore(subscribeNarrow, isNarrow, () => false);
+
+// Phones: the sidebar takes no room, and shows only when opened (expanded, over the page)
+const phoneQuery = () => typeof window !== 'undefined' && window.matchMedia ? window.matchMedia(phone_window_query) : null;
+export const subscribePhone = callback => {
+  const query = phoneQuery();
+  query?.addEventListener?.('change', callback);
+  return () => query?.removeEventListener?.('change', callback);
+};
+export const isPhone = () => !!phoneQuery()?.matches;
+export const useIsPhone = () => useSyncExternalStore(subscribePhone, isPhone, () => false);
 
 // expanded on a narrow window, over the page: not kept
 export const useNarrowSider = create(() => ({ expanded: false }));
@@ -42,7 +52,7 @@ export const toggleSider = () => {
   else usePrefsStore.getState().setSiderCollapsed(!usePrefsStore.getState().siderCollapsed);
 };
 
-// The room the sidebar takes on the left of the page, in px: what --qa-sider-width says (App.css)
-const space = (narrow, collapsed) => parseInt(narrow || collapsed ? collapsed_width : expanded_width, 10);
-export const siderSpace = () => space(isNarrow(), usePrefsStore.getState().siderCollapsed);
-export const useSiderSpace = () => space(useIsNarrow(), usePrefsStore(state => !!state.siderCollapsed));
+// The room the sidebar takes on the left of the page, in px: what --qa-sider-width says (App.css). None on phones.
+const space = (phone, narrow, collapsed) => phone ? 0 : parseInt(narrow || collapsed ? collapsed_width : expanded_width, 10);
+export const siderSpace = () => space(isPhone(), isNarrow(), usePrefsStore.getState().siderCollapsed);
+export const useSiderSpace = () => space(useIsPhone(), useIsNarrow(), usePrefsStore(state => !!state.siderCollapsed));

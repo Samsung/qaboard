@@ -69,6 +69,20 @@ const Meta = styled.span`
   }
 `
 
+// Phones: the description and the actions don't fit on one line, the actions go under it
+const CommandHeader = styled(Header)`
+  @media (max-width: 640px) {
+    flex-wrap: wrap;
+    && .actions {
+      flex: 1 1 100%;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      margin-left: 0;
+    }
+  }
+`
+
 const CommandLine = styled.pre`
   display: flex;
   align-items: flex-start;
@@ -133,7 +147,7 @@ const CommandRow = ({ id, command, logs, batch, project, commit, live, latest, e
   </AnchorButton>
   const files = snapshot?.files?.length ?? 0
   return <div>
-    <Header onClick={toggle} $expanded={expanded} style={can_expand ? undefined : { cursor: 'default' }}>
+    <CommandHeader onClick={toggle} $expanded={expanded} style={can_expand ? undefined : { cursor: 'default' }}>
       {can_expand
         ? <Button size="small" variant="minimal" icon={expanded ? "chevron-down" : "chevron-right"} aria-label={expanded ? "Hide the details" : "Show the details"} aria-expanded={expanded} onClick={() => onToggle()} />
         : <span style={{ width: 24, flex: 'none' }} />}
@@ -158,7 +172,7 @@ const CommandRow = ({ id, command, logs, batch, project, commit, live, latest, e
         {logs === 'unknown' && <NotSaved text="Logs not saved" why="QA-Board doesn't have the logs of this qa batch." />}
         <RunAgainButton entry={{ kind: 'command', id, command }} batch={batch} project={project} commit={commit} />
       </span>
-    </Header>
+    </CommandHeader>
     {!!text && <CommandLine className={Classes.MONOSPACE_TEXT}>
       <code title={(command.argv ?? []).join(' ')}>{text}</code>
       <Tooltip content="Copy the command">

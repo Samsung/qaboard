@@ -38,7 +38,7 @@ import { has_runs_page, project_home, runs_path } from "./runs/state"
 import { useCommitsList, useComparison, useProjects, useSiteConfig, useUser } from "./hooks"
 import { path_segments } from "./explore/tree"
 import { usePrefsStore } from "./stores/prefs"
-import { closeNarrowSider, expanded_width, subscribeNarrow, toggleSider, useSiderCollapsed, useSiderOverlay, useSiderSpace } from "./siderState"
+import { closeNarrowSider, expanded_width, subscribeNarrow, subscribePhone, toggleSider, useIsPhone, useSiderCollapsed, useSiderOverlay, useSiderSpace } from "./siderState"
 import { tuning_kind } from "./components/tuning/analysis"
 import { has_result_metrics } from "./defaultViews"
 import { VIEWS, is_metrics_view, metrics_views, normalize_view } from "./views"
@@ -65,6 +65,7 @@ const SiderWidthSync = () => {
 // So does the window crossing the width, either way.
 const useNarrowSiderClosing = (overlay, nav) => {
   useEffect(() => subscribeNarrow(closeNarrowSider), []);
+  useEffect(() => subscribePhone(closeNarrowSider), []);
   useEffect(() => {
     if (!overlay) return;
     // portals were opened from the sidebar, e.g. the account menu or the command palette
@@ -337,6 +338,11 @@ const Sider = styled.div`
 
     scrollbar-width: thin;
     scrollbar-color: ${colors.border} transparent;
+
+    /* phones: hidden until the menu button opens it */
+    &&.phone-closed {
+        display: none;
+    }
 
     /* expanded on a narrow window: over the page, which keeps the room of the icons */
     &&.overlay {
@@ -993,6 +999,19 @@ const CollapseItem = ({ collapsed, onClick }) => <li>
   />
 </li>;
 
+// Phones: the sidebar takes no room, this button at the top left of the page's bar opens it (App.css: --qa-menu-room)
+const MenuButton = styled(Button)`
+  && {
+    position: fixed;
+    top: 5px;
+    left: 4px;
+    width: 40px;
+    height: 40px;
+    /* above the pages' fixed bars, under the sidebar opened over the page */
+    z-index: ${sidebar.zIndex + 1};
+  }
+`;
+
 const AppSider = () => {
   const { docs_root } = useSiteConfig();
   const { open: openHelp } = useHelpSheet();
@@ -1021,11 +1040,15 @@ const AppSider = () => {
   useToggleShortcut(toggle);
   const nav = useRef(null);
   useNarrowSiderClosing(overlay, nav);
+  const phone = useIsPhone();
+  // opened from the menu button: keyboard users continue in it
+  useEffect(() => { if (phone && overlay) nav.current?.focus(); }, [phone, overlay]);
 
   return (
     <SiderCollapsedContext.Provider value={collapsed}>
     <SiderWidthSync/>
-    <Sider ref={nav} className={classNames(Classes.DARK, { collapsed, overlay })} aria-label="Navigation" as="nav">
+    {phone && !overlay && <MenuButton variant="minimal" icon="menu" aria-label="Navigation" title="The project's pages" aria-expanded={false} aria-controls="qa-sider" onClick={toggle}/>}
+    <Sider ref={nav} id="qa-sider" tabIndex={-1} className={classNames(Classes.DARK, { collapsed, overlay, 'phone-closed': phone && !overlay })} aria-label="Navigation" as="nav">
       {/* Header Section */}
       <SiderHeader>
         <Link to="/" className="qa-brand" title="All the projects"><Brand/></Link>
