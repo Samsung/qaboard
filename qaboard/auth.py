@@ -198,11 +198,25 @@ def can_open_browser() -> bool:
   return bool(os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY'))
 
 
+# Codes expire after 15 minutes: signing up and confirming an email can take longer. qa waits with new codes, up to an hour.
+DEVICE_CODES = 4
+
+
 def device_flow(server: Server, open_browser: bool) -> dict[str, Any]:
   """
   The OAuth 2.0 device authorization flow (RFC 8628): returns the server's
   {access_token, token_id, user_name, scopes, expires_at...} once the user approved the sign-in in a browser.
+  When a code expires, qa shows a new one (DEVICE_CODES in all): the browser's page says to type it.
   """
+  for attempt in range(DEVICE_CODES):
+    approved = wait_for_approval(server, open_browser=open_browser and attempt == 0, renewed=attempt > 0)
+    if approved is not None:
+      return approved
+  fail("The code expired before the sign-in was approved. Run `qa auth login` again.")
+
+
+def wait_for_approval(server: Server, open_browser: bool, renewed: bool = False) -> dict[str, Any] | None:
+  """One code: the approved sign-in, or None if the code expired"""
   import requests
   hostname = socket.gethostname()
   url = f"{server.api_prefix}/auth/device/code"
@@ -221,6 +235,8 @@ def device_flow(server: Server, open_browser: bool) -> dict[str, Any]:
   complete_uri = code.get('verification_uri_complete')
 
   click.echo(err=True)
+  if renewed:
+    click.secho("The code expired before the sign-in was approved. Here is a new one: type it in the browser's page.", err=True)
   click.secho(f"Your one-time code: {code['user_code']}", bold=True, err=True)
   click.echo(f"To sign in, open {code['verification_uri']} and enter the code", err=True)
   if complete_uri:
@@ -235,12 +251,11 @@ def device_flow(server: Server, open_browser: bool) -> dict[str, Any]:
       pass
   click.secho("Waiting for you to approve the sign-in (Ctrl-C to cancel)...", dim=True, err=True)
 
-  expired = "The code expired before the sign-in was approved. Run `qa auth login` again."
   url = f"{server.api_prefix}/auth/device/token"
   while True:
     time.sleep(interval)
     if time.monotonic() > deadline:
-      fail(expired)
+      return None
     try:
       r = request('POST', url, json={"device_code": code['device_code']})
     except requests.RequestException as e:
@@ -262,7 +277,7 @@ def device_flow(server: Server, open_browser: bool) -> dict[str, Any]:
     if error == 'access_denied':
       fail("The sign-in was denied in the browser.")
     if error == 'expired_token':
-      fail(expired)
+      return None
     fail(f"The sign-in failed: {url} answered {describe_failure(r)}")
 
 

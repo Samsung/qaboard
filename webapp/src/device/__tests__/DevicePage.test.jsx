@@ -81,6 +81,31 @@ describe('DevicePage', () => {
     expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
   });
 
+  it("takes the new code qa shows once one expired, e.g. while they confirmed their email", async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(url => {
+      if (url === '/api/v1/auth/device?code=WDJB-MJHT') return json({ ...request, status: 'expired' });
+      if (url === '/api/v1/auth/device?code=BCDF-GHJK') return json({ ...request, user_code: 'BCDF-GHJK' });
+      return json({ is_authenticated: false });
+    });
+    renderAt('/device?code=WDJB-MJHT', alice);
+    expect(await screen.findByText('This code expired')).toBeInTheDocument();
+    expect(screen.getByText(/is still waiting in your terminal, it shows a new code/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Code'), { target: { value: 'bcdf-ghjk' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByText('Authorize qa CLI on host-12?')).toBeInTheDocument();
+    expect(history.location.search).toBe('?code=BCDF-GHJK');
+  });
+
+  it('says when the code expired while they read it', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation((url, init = {}) => url.startsWith('/api/v1/auth/device') && init.method === 'POST'
+      ? json({ error: 'This code expired: run `qa auth login` again to get a new one.', status: 'expired' }, 409)
+      : url.startsWith('/api/v1/auth/device') ? json(request) : json({ is_authenticated: false }));
+    renderAt('/device?code=WDJB-MJHT', alice);
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    expect(await screen.findByText('This code expired')).toBeInTheDocument();
+    expect(screen.getByLabelText('Code')).toBeInTheDocument();
+  });
+
   it('says when the sign-in was already approved, e.g. in another tab', async () => {
     // the server says "approved" once the CLI got its token
     mockApi({ device: { ...request, status: 'approved' } });
