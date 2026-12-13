@@ -45,7 +45,7 @@ def test_off_without_emails(client, monkeypatch):
   assert signup(client, 'bob', 'bob@example.com').status_code == 503
 
 
-def test_confirm_then_sign_in(client, emails, monkeypatch):
+def test_confirm_then_sign_in(client, emails, monkeypatch, make_client):
   assert client.get('/api/v1/auth/providers').get_json()["signup"]["verify_email"] is True
   assert signup(client, email=None).get_json()["reason"] == "email_required"
   assert signup(client, email='not-an-email').get_json()["reason"] == "email_invalid"
@@ -71,14 +71,16 @@ def test_confirm_then_sign_in(client, emails, monkeypatch):
   db_session.commit()
   assert resend().status_code == 200 and len(emails) == 2
 
-  # opening the link: the account gets what the access policy gives a verified email
+  # opening the link, in another browser (the browser that signed up would be signed in: test_first_sitting.py):
+  # the account gets what the access policy gives a verified email
   monkeypatch.setenv('QABOARD_ACCESS_POLICY', 'domains')
   monkeypatch.setenv('QABOARD_ALLOWED_EMAIL_DOMAINS', 'example.com')
-  answer = client.post('/api/v1/user/verify-email', json={"token": token_in(emails[0])})
-  assert answer.status_code == 200 and answer.get_json() == {"user_name": "alice", "status": "active"}
+  phone = make_client()
+  answer = phone.post('/api/v1/user/verify-email', json={"token": token_in(emails[0])})
+  assert answer.status_code == 200 and answer.get_json() == {"user_name": "alice", "status": "active", "signed_in": False}
   assert user().verified_email == "alice@example.com"
   # again: nothing changes
-  assert client.post('/api/v1/user/verify-email', json={"token": token_in(emails[1])}).status_code == 200
+  assert phone.post('/api/v1/user/verify-email', json={"token": token_in(emails[1])}).status_code == 200
   assert resend().get_json()["reason"] == "already_verified"
   login(client, 'alice', 'pw-secret')
   assert client.get('/api/v1/user/me/').get_json()["user_name"] == "alice"

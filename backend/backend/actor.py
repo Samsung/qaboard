@@ -41,7 +41,7 @@ PUBLIC_ENDPOINTS = {
   'get_current_user', 'auth_post', 'signup', 'logout', 'saml_auth', 'device_code', 'device_token', 'token_exchange',
   'sign_in_providers', 'oidc_start', 'oidc_callback', 'my_access_request',
   # local sign-ups confirming their email (backend/sign_in/email_verification.py)
-  'verify_email', 'resend_verification_email',
+  'verify_email', 'resend_verification_email', 'continue_signup',
   # "Forgot your password?" (backend/sign_in/password_reset.py)
   'request_password_reset', 'check_password_reset', 'reset_password',
   # apps getting tokens for users (backend/oauth.py): the consent page needs a user, the apps authenticate themselves

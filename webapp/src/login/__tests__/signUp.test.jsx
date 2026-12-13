@@ -196,6 +196,72 @@ describe('sign-up', () => {
 });
 
 
+describe('waiting for the email to be confirmed', () => {
+  it('continues by itself to the page they signed up to see, once the email is confirmed (e.g. on a phone)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let confirmed = false;
+    const fetch = mockApi({
+      'GET /api/v1/auth/providers': options({ verify_email: true, captcha: null }),
+      'GET /api/v1/user/me/': () => [confirmed ? { is_authenticated: true, user_id: 1, user_name: 'alice' } : anonymous_me, 200],
+      'POST /api/v1/user/signup/': { id: 1, user_name: 'alice', email: 'alice@example.com', status: 'unverified' },
+      'POST /api/v1/user/signup/continue': () => [confirmed ? { signed_in: true, status: 'active', user_id: 1, user_name: 'alice' } : { signed_in: false, status: 'unverified' }, 200],
+    });
+    try {
+      render(LoginPage, `/login?next=${encodeURIComponent('/device?code=WDJB-MJHT')}`);
+      const form = await openSignUp();
+      fill(form, { 'User name': 'alice', Email: 'alice@example.com', Password: 'pw' });
+      fireEvent.click(form.getByRole('button', { name: 'Create the account' }));
+      expect(await screen.findByText(/this page continues by itself once your email is confirmed/)).toBeInTheDocument();
+      await act(() => vi.advanceTimersByTimeAsync(4500));
+      expect(fetch.mock.calls.some(([url]) => url === '/api/v1/user/signup/continue')).toBe(true);
+      expect(history.location.pathname).toBe('/login');
+      confirmed = true;
+      await act(() => vi.advanceTimersByTimeAsync(4500));
+      await waitFor(() => expect(`${history.location.pathname}${history.location.search}`).toBe('/device?code=WDJB-MJHT'));
+      // never the password again
+      expect(fetch.mock.calls.some(([url]) => url === '/api/v1/user/auth/')).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('goes on too when another tab of this browser opened the link, and signed in', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let confirmed = false;
+    mockApi({
+      'GET /api/v1/auth/providers': options({ verify_email: true, captcha: null }),
+      'GET /api/v1/user/me/': () => [confirmed ? { is_authenticated: true, user_id: 1, user_name: 'alice' } : anonymous_me, 200],
+      'POST /api/v1/user/signup/': { id: 1, user_name: 'alice', email: 'alice@example.com', status: 'unverified' },
+      'POST /api/v1/user/signup/continue': () => confirmed ? [{ error: 'This browser has no sign-up waiting for its email: sign in.', reason: 'no_signup' }, 404] : [{ signed_in: false, status: 'unverified' }, 200],
+    });
+    try {
+      render(LoginPage, `/login?next=${encodeURIComponent('/device?code=WDJB-MJHT')}`);
+      const form = await openSignUp();
+      fill(form, { 'User name': 'alice', Email: 'alice@example.com', Password: 'pw' });
+      fireEvent.click(form.getByRole('button', { name: 'Create the account' }));
+      expect(await screen.findByText(/this page continues by itself/)).toBeInTheDocument();
+      confirmed = true;
+      await act(() => vi.advanceTimersByTimeAsync(4500));
+      await waitFor(() => expect(`${history.location.pathname}${history.location.search}`).toBe('/device?code=WDJB-MJHT'));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('offers GitHub and Google next to the form, back to the same page', async () => {
+    const github = { id: 'github', type: 'oidc', kind: 'redirect', name: 'GitHub', preset: 'github', start_url: `/api/v1/auth/oidc/github/start?next=${encodeURIComponent('/device?code=WDJB-MJHT')}` };
+    mockApi({
+      'GET /api/v1/auth/providers': { ...options({ verify_email: true, captcha: null }), providers: [github, local] },
+      'GET /api/v1/user/me/': anonymous_me,
+    });
+    render(LoginPage, `/login?signup=1&next=${encodeURIComponent('/device?code=WDJB-MJHT')}`);
+    expect(await screen.findByRole('form', { name: 'Create an account' })).toBeInTheDocument();
+    expect(screen.getByTestId('provider-github')).toHaveAttribute('href', github.start_url);
+    expect(screen.getByText('or create one with a password')).toBeInTheDocument();
+  });
+});
+
+
 describe('signing in before confirming the email', () => {
   it('says where the link went, and sends it again', async () => {
     const fetch = mockApi({
@@ -219,10 +285,11 @@ describe('signing in before confirming the email', () => {
 
 
 describe('/verify-email', () => {
-  it('confirms the email with the token, then offers to sign in', async () => {
-    const fetch = mockApi({ 'POST /api/v1/user/verify-email': { user_name: 'alice', status: 'active' } });
+  it('confirms the email with the token, then offers to sign in (another device than the one that signed up)', async () => {
+    const fetch = mockApi({ 'POST /api/v1/user/verify-email': { user_name: 'alice', status: 'active', signed_in: false } });
     render(VerifyEmailPage, '/verify-email?token=abc.def');
     expect(await screen.findByText('Your email is confirmed')).toBeInTheDocument();
+    expect(screen.getByText(/If you signed up on another device or browser, go back to it: it continues by itself/)).toBeInTheDocument();
     expect(screen.getByText('alice')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
     const [, init] = fetch.mock.calls.find(([url]) => url === '/api/v1/user/verify-email');
@@ -234,6 +301,22 @@ describe('/verify-email', () => {
     render(VerifyEmailPage, `/verify-email?token=abc.def&next=${encodeURIComponent('/device?code=WDJB-MJHT')}`);
     expect(await screen.findByText('Your email is confirmed')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', `/login?next=${encodeURIComponent('/device?code=WDJB-MJHT')}`);
+  });
+
+  it('goes on to the page they signed up to see, signed in, in the browser that signed up', async () => {
+    let me = anonymous_me;
+    mockApi({
+      'POST /api/v1/user/verify-email': () => { me = { is_authenticated: true, user_id: 1, user_name: 'alice' }; return [{ user_name: 'alice', status: 'active', signed_in: true }, 200]; },
+      'GET /api/v1/user/me/': () => [me, 200],
+    });
+    render(VerifyEmailPage, `/verify-email?token=abc.def&next=${encodeURIComponent('/device?code=WDJB-MJHT')}`);
+    await waitFor(() => expect(`${history.location.pathname}${history.location.search}`).toBe('/device?code=WDJB-MJHT'));
+  });
+
+  it('goes home, signed in, without a page to go back to', async () => {
+    mockApi({ 'POST /api/v1/user/verify-email': { user_name: 'alice', status: 'active', signed_in: true } });
+    render(VerifyEmailPage, '/verify-email?token=abc.def');
+    await waitFor(() => expect(history.location.pathname).toBe('/'));
   });
 
   it('never signs in to another website', async () => {

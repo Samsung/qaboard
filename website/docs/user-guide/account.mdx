@@ -19,8 +19,10 @@ tells them what happened.
 
 **Creating a QA-Board account** (**Create one**, when your server allows it): your user name also names your
 projects, like `your-name/my-project`, so it has no spaces. You may be asked to answer a captcha
-and to confirm your email. Then open the link we email you before you sign in; signing in tells you where it went,
-and sends it again if you lost it.
+and to confirm your email: open the link we email you, in the same browser or on your phone. The page where you
+signed up then goes on by itself, signed in, to the page you wanted, e.g. the one `qa auth login` opened. If you
+lost the email, signing in tells you where it went and sends it again. When your server offers GitHub or Google,
+their buttons create your account too, without a password or an email to confirm.
 
 **If your account waits for an admin**, you see a page saying so after you sign in. Say why you need QA-Board (your
 team, your projects): the admins are told, and you get an email when they decide.
@@ -85,7 +87,8 @@ See [CI integration](/docs/ci-integration#tokens) and the [HTTP API](/docs/http-
 
 ## Signing in from the qa CLI
 Run `qa auth login` with your server's address (**Settings → CLI sign-ins** gives the command), open the link it prints in any browser (it also works when `qa` runs on a server you reach over
-SSH), check that the code is the one in your terminal, and approve. See [Signing in](/docs/installation#signing-in).
+SSH), check that the code is the one in your terminal, and approve. No account yet? Create one from the sign-in page
+it shows: you come back to approve. See [Signing in](/docs/installation#signing-in).
 
 <Shot id="account/cli-sign-in" />
 

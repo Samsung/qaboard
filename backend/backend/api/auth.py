@@ -196,6 +196,8 @@ def signup():
   if verify_email:
     # the link brings them back to the page they were signing in to, e.g. `qa auth login`'s
     email_verification.send(user, request.form.get('next'))
+    # this browser continues signed in once the email is confirmed, here or on a phone (continue_signup)
+    email_verification.remember(user)
   db_session.commit()
   return jsonify({
     "id": user.id, "public_id": user.public_id,
@@ -210,7 +212,10 @@ def signup():
 @app.route('/api/v1/user/verify-email', methods=['POST'])
 @app.route('/api/v1/user/verify-email/', methods=['POST'])
 def verify_email():
-  """{token}, from the link we emailed (/verify-email?token=...) => {user_name, status}. Doesn't sign in."""
+  """
+  {token}, from the link we emailed (/verify-email?token=...) => {user_name, status, signed_in}. Signs in only the
+  browser that signed up (it sent the password): others, e.g. a phone's mail app, only confirm the email.
+  """
   body = request.get_json(silent=True) or {}
   try:
     user, changed = email_verification.confirm(body.get('token') if isinstance(body.get('token'), str) else '')
@@ -219,7 +224,42 @@ def verify_email():
   if changed:
     audit('auth.email_verify', 'user', user.id, user.user_name, user=user, meta={"email": user.email, "status": user.status})
   db_session.commit()
-  return jsonify({"user_name": user.user_name, "status": user.status})
+  actor = g.get('actor')
+  # (already signed in: the page sent it twice)
+  signed_in = (actor is not None and actor.user is not None and actor.token is None and actor.user.id == user.id) or \
+              (email_verification.signed_up_here() == user.id and sign_in_signed_up(user))
+  return jsonify({"user_name": user.user_name, "status": user.status, "signed_in": bool(signed_in)})
+
+
+def sign_in_signed_up(user) -> bool:
+  """Signs in the account this browser signed up, once its email is confirmed. Whether it did. Commits."""
+  if user.status == UNVERIFIED:
+    return False
+  email_verification.forget()
+  if user.status not in ('active', 'pending') or user.kind == 'service' or identities.is_unlinked(user, 'local'):
+    return False
+  finish_sign_in(user, 'local')
+  logger.info("Signed in after confirming their email: %s", user.user_name)
+  return True
+
+
+@app.route('/api/v1/user/signup/continue', methods=['POST'])
+def continue_signup():
+  """
+  The sign-up form asks while it waits for the email to be confirmed, maybe on another device: once it is, this
+  browser, which signed up with the password, is signed in. => {status, signed_in, ...what signing in answers}
+  """
+  user_id = email_verification.signed_up_here()
+  user = db_session.get(User, user_id) if user_id is not None else None
+  if user is None:
+    email_verification.forget()
+    return jsonify({"error": "This browser has no sign-up waiting for its email: sign in.", "reason": "no_signup"}), 404
+  if user.status == UNVERIFIED:
+    return jsonify({"status": user.status, "signed_in": False})
+  if not sign_in_signed_up(user):
+    return jsonify({"status": user.status, "signed_in": False})
+  info = {"login_success": True, "user_name": user.user_name, "full_name": user.full_name, "email": user.email, "login_type": user.login_type}
+  return jsonify({**sign_in_response(info, user), "signed_in": True})
 
 
 @app.route('/api/v1/user/verify-email/resend', methods=['POST'])

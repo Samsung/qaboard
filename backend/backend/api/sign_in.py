@@ -67,8 +67,10 @@ def oidc_provider(provider_id):
   return provider
 
 
-def to_login_page(code: str, ref=None, provider_id=None):
-  return redirect(f"/login?{urlencode({'error': code, **({'ref': ref} if ref else {}), **({'provider': provider_id} if provider_id else {})})}")
+def to_login_page(code: str, ref=None, provider_id=None, next_url=None):
+  """The sign-in page, saying why. With the page they were signing in to (e.g. `qa auth login`'s), to try again"""
+  next_url = safe_redirect_url(next_url) if next_url else '/'
+  return redirect(f"/login?{urlencode({'error': code, **({'ref': ref} if ref else {}), **({'provider': provider_id} if provider_id else {}), **({'next': next_url} if next_url != '/' else {})})}")
 
 
 @app.route('/api/v1/auth/oidc/<provider_id>/start', methods=['GET'])
@@ -85,7 +87,7 @@ def oidc_start(provider_id):
     event = audit('auth.login_failed', 'provider', provider_id, provider_id, meta={"provider": provider_id, "reason": e.code, "detail": e.detail})
     db_session.commit()
     logger.info("Sign-in with %s failed: %s: %s", provider_id, e.code, e.detail)
-    return to_login_page(e.code, event.id, provider_id)
+    return to_login_page(e.code, event.id, provider_id, request.args.get('next'))
 
 
 @app.route('/api/v1/auth/oidc/callback', methods=['GET'])
@@ -147,7 +149,7 @@ def oidc_callback(provider_id=None):
     logger.info("Sign-in with %s failed: %s: %s", provider_id, e.code, e.detail)
     if saved and saved.get('link'):
       return redirect(f"/settings/sign-in?{urlencode({'error': e.code, 'ref': event.id, 'provider': provider_id})}")
-    return to_login_page(e.code, event.id, provider_id)
+    return to_login_page(e.code, event.id, provider_id, saved.get('next') if saved else None)
 
 
 @app.route('/api/v1/user/access-request', methods=['POST'])
