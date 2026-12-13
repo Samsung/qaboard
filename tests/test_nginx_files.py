@@ -167,7 +167,7 @@ http {{
     }}
     include snippets/qaboard-files-server.conf;
     # as in conf.d/qaboard.conf: the server snippet's other checks need it
-    location ~ ^/api/v1/output/[0-9]+/files/ {{
+    location ~ "^/api/v1/output/(?:[0-9]+|[a-z2-7]{{16}})/files/" {{
       include snippets/qaboard-uploads-auth.conf;
       include uwsgi_params;
       uwsgi_pass backend;

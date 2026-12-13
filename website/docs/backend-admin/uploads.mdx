@@ -135,7 +135,8 @@ Whoever can send files can put any file on your server, which serves it to every
   ([runners](/docs/backend-admin/runners#security)).
 - **The proxy checks the token before it receives a file**: requests without one that can send results are refused
   before their body is read, so they can't fill its disk. Its configuration has it for the files' and the batch logs'
-  paths (`snippets/qaboard-uploads-auth.conf`): keep it if you write your own, with
+  paths (`snippets/qaboard-uploads-auth.conf`): keep it if you write your own, for runs named by their integer or
+  their public id (`/api/v1/output/<id>/files/`, `/api/v1/commit/<sha>/artifacts/files/`), with
   `include snippets/qaboard-files-server.conf;` in the `server` block, which defines the check it calls: without it,
   nginx refuses these requests (500, saying which snippet is missing), and the backend refuses files that nginx
   didn't check. With the Helm chart, the chart turns ingress-nginx's

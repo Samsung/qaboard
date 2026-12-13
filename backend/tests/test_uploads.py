@@ -570,6 +570,9 @@ def test_authorize_upload_with_a_batch_token(outputs_api, dummy_app):
   own, other = a_batch_token(), a_batch_token("nightly")
   assert ask(own, "/api/v1/output/7/files/log.txt?offset=4") == 204
   assert ask(other, "/api/v1/output/7/files/log.txt") == 403
+  # runs named by their public id (with api.hide_integer_ids, `qa` knows no other)
+  assert ask(own, "/api/v1/output/flvzxwr6rjpi3hw4/files/log.txt") == 204
+  assert ask(other, "/api/v1/output/flvzxwr6rjpi3hw4/files/log.txt") == 403
   # artifacts: only `qa save-artifacts` sends them
   assert ask(own, f"/api/v1/commit/{COMMIT}/artifacts/files/qaboard.yaml?project=group/repo") == 403
   # its own log only (tokens.batch_token_for)
