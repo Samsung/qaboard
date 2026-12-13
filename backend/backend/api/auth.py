@@ -874,7 +874,8 @@ def auth_local(username, password):
   # service accounts have no password, they only use tokens
   if not user or user.kind == 'service':
     info["error"] = "invalid-username"
-  elif not check_password_hash(user.password, password):
+  # accounts without a password hash sign in another way, if at all
+  elif not user.password or not check_password_hash(user.password, password):
     info["error"] = "invalid-password"
   else:
     info["login_success"] = True
