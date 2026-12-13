@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import link_icon from "@blueprintjs/icons/lib/esm/generated/16px/paths/link";
 import unlink_icon from "@blueprintjs/icons/lib/esm/generated/16px/paths/unlink";
@@ -52,15 +52,37 @@ const link_button = together => ({
 
 const px = (value, fallback) => parseFloat(String(value ?? fallback).replace(/px$/, ''));
 
+// Figures are drawn at a fixed width (Plotly's layout.width), and the card grows to fit them (OutputCard's minWidth):
+// on phones, the width configured (outputs.style.width) or saved in the figure would be wider than the page. They
+// are no wider than the room the card has, measured by an empty line above them (it adds nothing to the card's
+// width), or, until it's measured, than the window.
+const window_room = () => Math.max(280, (window.innerWidth || 840) - 48);
+const useRoom = () => {
+  const [room, setRoom] = useState(0);
+  // a callback ref: the line is a new element when the figures replace the loading state
+  const ref = useCallback(element => {
+    if (!element) return undefined;
+    const measure = () => setRoom(element.clientWidth);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return [ref, room > 0 ? room : window_room()];
+};
+
 
 const PlotlyViewer = ({ output_new, output_ref, path, path_ref = path, path_groundtruth, style, side_by_side = true, layout, labels: labels_ }) => {
   const labels = useLabels(labels_);
   const is_dark = useIsDark();
   const together = usePrefsStore(state => state.plotsZoomTogether !== false);
   const card_id = useId();
-  // by default 840px, narrower on phones: the card would grow to fit it, wider than the page. Widths the
-  // configuration or the figure give still win
-  const width = style?.width || `${Math.min(840, Math.max(280, (window.innerWidth || 840) - 48))}px`;
+  // by default 840px; the configuration's or the figure's width otherwise, but never wider than the card's room
+  const [room_ref, room] = useRoom();
+  const fit = width => typeof width === 'number' ? Math.min(width, room) : width;
+  const ruler = <div ref={room_ref} aria-hidden style={{ height: 0 }}/>;
+  const width = style?.width || `${Math.min(840, room)}px`;
   const height = style?.height || '525';
 
   // plotly can be saved as embeddable stand-alone html. If the server isolates the runs' HTML (sandbox_html), its
@@ -91,7 +113,7 @@ const PlotlyViewer = ({ output_new, output_ref, path, path_ref = path, path_grou
   const queries = { new: query_new, ref: query_ref, groundtruth: query_groundtruth };
   // we wait for all the files
   const is_loading = Object.values(queries).some(q => q.isPending && q.isFetching);
-  if (!can_fetch || is_loading || query_new.isPending) return <span/>;
+  if (!can_fetch || is_loading || query_new.isPending) return ruler;
   if (query_new.isError) return <ViewerError path={path} error={query_new.error}/>
 
   const data = {};
@@ -100,7 +122,7 @@ const PlotlyViewer = ({ output_new, output_ref, path, path_ref = path, path_grou
       data[label] = query.data.data ?? [];
   }
   const layout_new = query_new.data?.layout ?? {};
-  const width_full = px(width, '840px');
+  const width_full = fit(px(width, '840px'));
   // Plotly changes the layouts it's given (e.g. to the ranges users zoom to): each figure gets its own copy, else
   // they would share the zoom of the last one drawn, and the cached file would change
   const own = layout => structuredClone(layout);
@@ -119,6 +141,7 @@ const PlotlyViewer = ({ output_new, output_ref, path, path_ref = path, path_grou
     };
     const merged_layout = own({
       ...layout_,
+      width: fit(layout_.width),
       xaxis: { ...layout_.xaxis, automargin: true },
       yaxis: { ...layout_.yaxis, automargin: true },
       legend: { ...layout_.legend, traceorder: 'reversed' },
@@ -130,8 +153,8 @@ const PlotlyViewer = ({ output_new, output_ref, path, path_ref = path, path_grou
       colors: { new: `${plot_color(labels.colors.new, is_dark)}dd`, ref: `${plot_color(labels.colors.reference, is_dark)}dd` },
     });
     if (traces.length === 0)
-      return <span></span>
-    return <SyncedPlot data={traces} layout={merged_layout} {...synced}/>;
+      return ruler;
+    return <>{ruler}<SyncedPlot data={traces} layout={merged_layout} {...synced}/></>;
   }
 
   const layout_ = {
@@ -142,9 +165,11 @@ const PlotlyViewer = ({ output_new, output_ref, path, path_ref = path, path_grou
     ...layout_,
     xaxis: { ...layout_.xaxis, automargin: true },
     yaxis: { ...layout_.yaxis, automargin: true },
-    width: data.ref ? (width_full / 2 - 40) : width_full,
+    // on phones, halves would be unreadable: the new run's and the reference's figures show one under the other
+    width: data.ref && room >= 600 ? (width_full / 2 - 40) : width_full,
   };
   return <>
+    {ruler}
     <SyncedPlot key="new" data={data.new} layout={own({ ...merged_layout, uirevision: url_new })} {...synced}/>
     {!!data.ref && <SyncedPlot key="ref" data={data.ref} layout={own({ ...merged_layout, uirevision: url_ref })} {...synced}/>}
   </>

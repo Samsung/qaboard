@@ -49,6 +49,32 @@ describe('PlotlyViewer', () => {
     expect(new_.xaxis).not.toBe(ref.xaxis);
   });
 
+  it("on phones, draws figures no wider than the page, whatever width the configuration gives", async () => {
+    vi.stubGlobal('innerWidth', 412);
+    render({ style: { width: '1180px' } });
+    await screen.findByTestId('plot');
+    expect(layouts.at(-1).width).toBe(364);
+  });
+
+  it("on phones, draws figures no wider than the page, whatever width the figure gives", async () => {
+    vi.stubGlobal('innerWidth', 412);
+    figure.layout = { width: 1000 };
+    try {
+      render({ path: 'wide.plotly.json' });
+      await screen.findByTestId('plot');
+      expect(layouts.at(-1).width).toBe(364);
+    } finally {
+      figure.layout = {};
+    }
+  });
+
+  it("on phones, shows the new run's and the reference's figures at full width, one under the other", async () => {
+    vi.stubGlobal('innerWidth', 412);
+    render({ side_by_side: true, style: { width: '1180px' } });
+    expect(await screen.findAllByTestId('plot')).toHaveLength(2);
+    expect(layouts.slice(-2).map(layout => layout.width)).toEqual([364, 364]);
+  });
+
   it("by default, shows figures saved as HTML like before QABOARD_SANDBOX_HTML: in our origin, scripts on", () => {
     render({ path: 'plot.plotly.html' });
     for (const side of ['new', 'reference'])

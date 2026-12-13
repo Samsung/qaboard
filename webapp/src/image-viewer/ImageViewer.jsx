@@ -3,7 +3,7 @@
 // See README.md for the props.
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 
-import { Comparison } from './comparison';
+import { Comparison, touchFirst } from './comparison';
 import { ComparePanel, useDistances } from './comparePanel';
 import { formatDistance, gridLayout, hasSource, nextShown, tileColor, tileName } from './grid';
 import { Tile } from './tiles';
@@ -399,6 +399,10 @@ export const ImageViewer = ({
     return () => document.removeEventListener('fullscreenchange', onChange);
   }, []);
   const can_fullscreen = typeof document !== 'undefined' && !!document.fullscreenEnabled;
+  // On touch screens, one finger scrolls the page, two move the images; in full screen, one moves them
+  const [touch_first] = useState(touchFirst);
+  const cooperative = touch_first && !fullscreen;
+  useEffect(() => controller.setCooperativeGestures(cooperative), [controller, cooperative]);
   // In full screen, the analysis panel shows under the images, without scrolling (it scrolls when it's taller than half
   // the screen). Otherwise the images keep their size: the page scrolls to the panel when users open it, and a cue
   // says it's below while it's out of view.
@@ -1075,6 +1079,7 @@ export const ImageViewer = ({
       base={base}
       onToggleBase={() => setBase(b => b === 10 ? 16 : 10)}
       pinHint={single ? 'Shift+click a pixel to pin it' : 'click a pixel to pin it'}
+      hint={touch_first ? `${single ? 'Tap to show the other image' : 'Tap a pixel for its values'} · pinch to zoom · ${cooperative ? 'two fingers to move' : 'drag to move'}` : undefined}
       sizes={{ a: size_a, b: size_b }}
       labeled={!single && comparing}
       unavailable={getPixels ? null : imageValuesUnavailable}
@@ -1082,7 +1087,7 @@ export const ImageViewer = ({
     </div>
     <div
       ref={stage}
-      className={`qiv-stage qiv-mode-${mode}`}
+      className={`qiv-stage qiv-mode-${mode}${cooperative ? ' qiv-cooperative' : ''}`}
       style={{ width: stage_width, height: stage_height }}
     >
       {pane('a')}
@@ -1093,6 +1098,7 @@ export const ImageViewer = ({
         name={tileName(other, place)}
         {...tileColor(other, place)}
         leader={controller}
+        cooperative={cooperative}
         anchor={images.a}
         anchorName={names.a}
         anchorSize={size_a}

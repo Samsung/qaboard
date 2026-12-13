@@ -456,6 +456,10 @@
   background: var(--qiv-stage);
   touch-action: none;
 }
+/* on touch screens, one finger scrolls the page: the viewers handle two (OpenSeadragon's cooperative gestures) */
+.qiv-stage.qiv-cooperative {
+  touch-action: pan-x pan-y;
+}
 .qiv-pane {
   position: absolute;
   top: 0;

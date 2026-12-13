@@ -54,8 +54,11 @@ export const Tile = ({
   onAnchor,
   // (controller | null): for the values under the pointer, and how far apart the images are
   onController,
+  // one finger scrolls the page, two move the images (Comparison.setCooperativeGestures)
+  cooperative = false,
 }) => {
   const [controller] = useState(() => new Comparison({ syncKey }));
+  useEffect(() => controller.setCooperativeGestures(cooperative), [controller, cooperative]);
   useEffect(() => () => controller.dispose(), [controller]);
   const snapshot = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const available = hasSource(image);

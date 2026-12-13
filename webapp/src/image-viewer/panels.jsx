@@ -73,7 +73,7 @@ export const ImageValues = ({ label, pixel, display, image, base, intent }) => {
 // A and B during a blind test (neutral: no colors that tell new from reference).
 // unavailable: why the image's own values aren't shown, if the app says so
 // labeled: the tiles' labels already say the images' sizes, the line doesn't repeat them
-export const Readout = ({ controller, tiles, images, comparing, names, order, neutral, diff, base, onToggleBase, sizes, labeled = false, unavailable, pinHint = 'click a pixel to pin it' }) => {
+export const Readout = ({ controller, tiles, images, comparing, names, order, neutral, diff, base, onToggleBase, sizes, labeled = false, unavailable, pinHint = 'click a pixel to pin it', hint }) => {
   // It reads the viewers (what's under the pointer, the colors drawn) as it renders: nothing to memoize
   'use no memo';
   const pointer = useSyncExternalStore(controller.subscribePointer, controller.getPointer);
@@ -106,7 +106,7 @@ export const Readout = ({ controller, tiles, images, comparing, names, order, ne
     const size = s => s?.width ? `${s.width}×${s.height}` : '…';
     return <div className="qiv-readout qiv-muted">
       {!labeled && <span>{shown.map(name => comparing ? `${names[name]} ${size(sizes[name])}` : size(sizes[name])).join(' · ')}</span>}
-      <span className="qiv-readout-hint">Hover a pixel for its values · {pinHint} · scroll to zoom · drag to pan{unavailable && <> · <span className="qiv-warning-text">{unavailable}</span></>}</span>
+      <span className="qiv-readout-hint">{hint ?? `Hover a pixel for its values · ${pinHint} · scroll to zoom · drag to pan`}{unavailable && <> · <span className="qiv-warning-text">{unavailable}</span></>}</span>
     </div>;
   }
   const { method } = normalizeDiff(diff);
