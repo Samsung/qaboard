@@ -142,7 +142,7 @@ const Empty = ({ state, experiment, docs_root, user, has_runs }) => {
         <a href={`${docs_root}docs/log-from-code`} target="_blank" rel="noopener noreferrer">Log from your code</a>
       </p>}
     </div>}
-    action={<span style={{ display: 'flex', gap: 8 }}>
+    action={<span style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8 }}>
       {wider && <Button icon="history" text={window_label(wider)} onClick={() => updateRuns({ days: wider })}/>}
       {state.scope === 'mine' && user.is_logged && <Button icon="people" text="Everyone's" onClick={() => updateRuns({ scope: 'all' })}/>}
       {!state.ci && <Button icon="build" text="With the CI's runs" onClick={() => updateRuns({ ci: true, days: Math.min(state.days, MAX_DAYS_WITH_CI) })}/>}

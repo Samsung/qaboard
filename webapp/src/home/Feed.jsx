@@ -134,12 +134,15 @@ export const FromYourProjects = ({ projects }) => {
 };
 
 
+// Short commands: they don't break across lines
+const Command = ({ children }) => <code className={Classes.CODE} style={{ whiteSpace: 'nowrap' }}>{children}</code>;
+
 // New users: how their batches get here
 export const GetStarted = () => {
   const { docs_root } = useSiteConfig();
   const steps = [
-    { icon: 'key', title: 'Sign your runs', body: <>Run <code className={Classes.CODE}>qa auth login</code> in your terminal: the runs you send then show here, as yours. <a href={`${docs_root}docs/installation#signing-in`}>How to sign in</a></> },
-    { icon: 'play', title: 'Run your first batch', body: <>Run <code className={Classes.CODE}>qa batch</code> in your project, or <strong>Run tests / tuning</strong> from a commit's page. <a href={`${docs_root}docs/user-guide/running-from-the-webapp`}>Run from the web app</a> · <a href={`${docs_root}docs/batches-running-on-multiple-inputs`}>Write a batch</a></> },
+    { icon: 'key', title: 'Sign your runs', body: <>Run <Command>qa auth login</Command> in your terminal: the runs you send then show here, as yours. <a href={`${docs_root}docs/installation#signing-in`}>How to sign in</a></> },
+    { icon: 'play', title: 'Send your first results', body: <>Run your code on your inputs with <Command>qa batch</Command>, save the files your tools wrote with <Command>qa upload</Command>, log from Python with <Command>qaboard.start_run()</Command>, or use <strong>Run tests / tuning</strong> on a commit's page. <a href={`${docs_root}docs/running-your-code`}>Run your code</a> · <a href={`${docs_root}docs/upload-results`}>Upload results</a> · <a href={`${docs_root}docs/log-from-code`}>Log from code</a> · <a href={`${docs_root}docs/user-guide/running-from-the-webapp`}>Run from the web app</a></> },
     { icon: 'projects', title: 'Explore the projects', body: <>See what your teammates run, and pin your projects with their star. <Link to="/projects">Explore all projects</Link></> },
   ];
   return <Section id="get-started" title="Get started" icon="flag">

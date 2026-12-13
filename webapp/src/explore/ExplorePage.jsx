@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "../router";
+import styled from "styled-components";
 import { project_url } from "../selection";
 
 import { DateTime } from 'luxon';
@@ -70,7 +71,8 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 // As tall as their skeletons. They wrap at phone width.
 const card_style = { margin: '0 0 10px', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 12px', minHeight: 84, padding: '12px 16px' };
 // what's below a node, slightly indented, with a line on its left
-const children_style = { margin: '-4px 0 10px 18px', paddingLeft: 12, borderLeft: '2px solid var(--qa-border)' };
+// (less on phones)
+const children_style = { margin: '-4px 0 10px clamp(6px, 3vw, 18px)', paddingLeft: 'clamp(8px, 2vw, 12px)', borderLeft: '2px solid var(--qa-border)' };
 
 const PinButton = ({ project_id }) => {
   const is_favorite = usePrefsStore(state => !!state.favorites[project_id]);
@@ -104,14 +106,15 @@ const NodeCard = ({ node, expanded, onToggle, flat = false }) => {
           ? <ProjectAvatar project={node.id} data={data} href={href} size="40px"/>
           : <span style={{display: 'inline-flex', width: 40, height: 40, alignItems: 'center', justifyContent: 'center'}}><Icon icon={expanded ? "folder-open" : "folder-close"} size={24} className={Classes.TEXT_MUTED}/></span>}
       </div>
-      <div style={{flex: '1 1 200px', minWidth: 0}}>
+      <div style={{flex: '1 1 160px', minWidth: 0}}>
         <Heading look={5} style={{margin: 0, overflowWrap: 'anywhere'}} title={node.id}>
           {project ? <Link to={href}>{node.name}</Link> : node.name}
         </Heading>
         {!flat && node.name !== node.id && <div className={`${Classes.TEXT_MUTED} ${Classes.TEXT_SMALL}`} style={{overflowWrap: 'anywhere'}}>{node.id}</div>}
         {description && <p style={{margin: '4px 0 0'}} className={Classes.TEXT_MUTED}>{description}</p>}
       </div>
-      <div style={{flex: '0 1 auto', marginLeft: 'auto', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: '4px 12px'}}>
+      {/* on its own row when it doesn't fit next to the name */}
+      <div style={{flex: '0 0 auto', maxWidth: '100%', marginLeft: 'auto', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: '4px 8px'}}>
         {flat && node.quiet && <QuietTag/>}
         <LastActivity activity={node.last_activity}/>
         <Sparkline activity={node.activity} label={sparkline_label}/>
@@ -189,14 +192,41 @@ const NodeList = ({ nodes, quiet_nodes, word }) => {
 };
 
 
-const EmptyProjects = ({ docs_root, support_url }) => <div style={{marginTop: '10vh'}}>
+// Every way results get to the server: projects appear with their first ones
+const ways_to_send = [
+  { code: 'qa batch', text: 'runs your code on your inputs', doc: 'docs/running-your-code' },
+  { code: 'qa upload', text: 'saves files your tools wrote: test reports, benchmarks...', doc: 'docs/upload-results' },
+  { code: 'qaboard.start_run()', text: 'logs from Python code: a training, a notebook', doc: 'docs/log-from-code' },
+];
+
+const EmptyList = styled.ul`
+  list-style: none;
+  margin: 12px auto;
+  padding: 0;
+  max-width: 420px;
+  text-align: left;
+  li { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; border-top: 1px solid var(--qa-border); }
+  li:first-child { border-top: none; }
+  a code { white-space: nowrap; }
+`;
+
+const EmptyProjects = ({ docs_root, support_url }) => <div style={{margin: '8vh 0 24px'}}>
   <NonIdealState
     icon="heatmap"
     title="No projects yet"
-    description={<p>
-      Projects appear here after their first <code>qa run</code> or <code>qa batch</code>.<br/>
-      Learn how to <a href={`${docs_root}docs/installation`}>get started</a>{support_url && <>, and <a href={support_url}>ask the maintainers</a> if you run into issues</>}.
-    </p>}
+    description={<div>
+      <p style={{margin: 0}}>A project shows here when it sends its first results:</p>
+      <EmptyList>
+        {ways_to_send.map(way => <li key={way.code}>
+          <a href={`${docs_root}${way.doc}`}><code>{way.code}</code></a>
+          <span className={Classes.TEXT_MUTED}>{way.text}</span>
+        </li>)}
+      </EmptyList>
+      <p style={{margin: 0}}>
+        New to QA-Board? See <a href={`${docs_root}docs/get-started/overview`}>where to start</a>
+        {support_url && <>, and <a href={support_url}>ask the maintainers</a> if you run into issues</>}.
+      </p>
+    </div>}
   />
 </div>;
 
@@ -265,8 +295,8 @@ export const ExploreList = ({ level = 1 }) => {
       <HeadingLevel level={3}>{featured.map(node => <NodeCard key={node.id} node={node} flat/>)}</HeadingLevel>
     </section>}
     <Heading level={level} look={2} style={{margin: '30px 0 12px'}}>Explore</Heading>
-    <div style={{display: "flex", flexWrap: 'wrap', gap: '0 10px', justifyContent: "space-between", alignItems: "baseline", marginBottom: '10px'}}>
-      <div style={{width: '300px', maxWidth: '100%'}}>
+    <div style={{display: "flex", flexWrap: 'wrap', gap: '8px 10px', justifyContent: "space-between", alignItems: "center", marginBottom: '12px'}}>
+      <div style={{flex: '0 1 300px', minWidth: 0}}>
         <InputGroup
           intent={query ? Intent.PRIMARY : undefined}
           value={query}
@@ -277,7 +307,7 @@ export const ExploreList = ({ level = 1 }) => {
           onChange={e => setQuery(e.target.value)}
         />
       </div>
-      <div style={{display: 'flex', gap: 10, alignItems: 'baseline'}}>
+      <div style={{display: 'flex', gap: 10, alignItems: 'center', marginLeft: 'auto'}}>
         {!isPending && !failed && <Tag intent={query ? Intent.PRIMARY : undefined} minimal>{nb_shown} {query ? 'filtered ' : ''}project{nb_shown === 1 ? '' : 's'}</Tag>}
         <NewProjectButton size="small"/>
       </div>
@@ -291,32 +321,54 @@ export const ExploreList = ({ level = 1 }) => {
 
 
 // Not in a fragment: Blueprint gives icons a className
-const github_cat = <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="#fff">
+const github_cat = <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="#fff" aria-hidden="true">
     <path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/>
   </svg>
+
+// A link of the bar, that looks like a minimal button. On phones only its icon shows: the bar fits on one row
+const nav_link_style = { color: '#fff' };
+const NavLink = ({ icon, label, title, to, href, style, className }) => {
+  const content = <>{typeof icon === 'string' ? <Icon icon={icon} color="#fff"/> : icon}<span className={`${Classes.BUTTON_TEXT} qa-nav-label`}>{label}</span></>;
+  const props = { className: `${Classes.BUTTON} ${Classes.MINIMAL} ${className ?? ''}`, style: { ...nav_link_style, ...style }, title: title ?? label };
+  return to ? <Link to={to} {...props}>{content}</Link> : <a href={href} {...props}>{content}</a>;
+};
+
+const SiteBar = styled(WrappingNavbar)`
+  @media (max-width: 640px) {
+    && { padding: 0 8px 0 16px; column-gap: 4px; }
+    /* still the links' names */
+    .qa-nav-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    && .${Classes.NAVBAR_DIVIDER} { display: none; }
+    && .${Classes.NAVBAR_HEADING} { margin-right: 8px; }
+    /* in the account's menu too; the avatar is the account */
+    .qa-nav-phone-hidden, .user-display, .chevron-icon { display: none; }
+  }
+`;
 
 // The bar of the pages about every project: Explore, and the home page
 export const SiteNavbar = ({ via = "projects-list" }) => {
   const user = useUser();
   const { docs_root } = useSiteConfig();
-  return <WrappingNavbar className={Classes.DARK}>
+  return <SiteBar className={Classes.DARK}>
       <NavbarGroup align={Alignment.LEFT}>
           <NavbarHeading><Link to="/" style={{color: '#fff'}}><b>QA-Board</b></Link></NavbarHeading>
           <NavbarDivider />
-          {user.is_logged && <Link to="/projects"><Button className={Classes.MINIMAL} icon={<Icon icon="projects" color="#fff"/>} text="Explore" style={{color : "#fff"}} title="Every project"/></Link>}
-          <a href={repository_url}><Button className={Classes.MINIMAL} icon={github_cat} text="GitHub" style={{color : "#fff"}}/></a>
-          <a href={`${docs_root}docs/user-guide/overview`}><Button className={Classes.MINIMAL} icon={<Icon icon="help" color="#fff"/>} text="User guide" style={{color : "#fff"}}/></a>
-          <WhatsNewLink via={via}><Button className={Classes.MINIMAL} icon={<Icon icon="clean" color="#fff"/>} text="What's new" style={{color : "#fff"}}/></WhatsNewLink>
+          {user.is_logged && <NavLink to="/projects" icon="projects" label="Explore" title="Every project"/>}
+          <NavLink href={repository_url} icon={github_cat} label="GitHub"/>
+          <NavLink href={`${docs_root}docs/user-guide/overview`} icon="help" label="User guide"/>
+          <WhatsNewLink via={via}>
+            <span className={`${Classes.BUTTON} ${Classes.MINIMAL}`} style={nav_link_style} title="What's new">
+              <Icon icon="clean" color="#fff"/><span className={`${Classes.BUTTON_TEXT} qa-nav-label`}>What's new</span>
+            </span>
+          </WhatsNewLink>
       </NavbarGroup>
       <NavbarGroup align={Alignment.RIGHT}>
         <PaletteButton dark/>
-        <ThemeButton style={{margin: '0 10px 0 6px'}}/>
-        {user.is_logged && <Link to="/storage" style={{paddingRight: '15px'}}>
-          <Button icon="database" text="Storage usage" style={{color : "#fff"}} title="How much storage your runs use, and deleting what you don't need"/>
-        </Link>}
+        <ThemeButton style={{margin: '0 6px'}}/>
+        {user.is_logged && <NavLink to="/storage" icon="database" label="Storage usage" className="qa-nav-phone-hidden" title="How much storage your runs use, and deleting what you don't need" style={{marginRight: 6}}/>}
         <AuthButton/>
       </NavbarGroup>
-  </WrappingNavbar>;
+  </SiteBar>;
 };
 
 const ExplorePage = () => {

@@ -140,7 +140,11 @@ describe('ExplorePage descriptions', () => {
 
   it("without projects, links to the docs and to the server's support page", () => {
     renderProjects({}, { docs_root: '/qa/', support_url: 'https://support.example.com/qaboard' });
-    expect(screen.getByRole('link', { name: 'get started' })).toHaveAttribute('href', '/qa/docs/installation');
+    expect(screen.getByRole('link', { name: 'where to start' })).toHaveAttribute('href', '/qa/docs/get-started/overview');
+    // every way to send results
+    expect(screen.getByRole('link', { name: 'qa batch' })).toHaveAttribute('href', '/qa/docs/running-your-code');
+    expect(screen.getByRole('link', { name: 'qa upload' })).toHaveAttribute('href', '/qa/docs/upload-results');
+    expect(screen.getByRole('link', { name: 'qaboard.start_run()' })).toHaveAttribute('href', '/qa/docs/log-from-code');
     expect(screen.getByRole('link', { name: 'ask the maintainers' })).toHaveAttribute('href', 'https://support.example.com/qaboard');
   });
 });

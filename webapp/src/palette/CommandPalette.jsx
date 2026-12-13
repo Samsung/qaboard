@@ -738,9 +738,10 @@ const TriggerButton = styled(Button)`
   }
   /* only the icon on phones, or where there's no room */
   &&.qa-compact .qa-trigger-text, &&.qa-compact .${Classes.KEY} { display: none; }
-  &&&.qa-compact { padding: 0 7px; }
+  /* no gaps around what's hidden */
+  &&&.qa-compact { padding: 0 7px; gap: 0; }
   @media (max-width: 640px) {
-    &&& { padding: 0 7px; }
+    &&& { padding: 0 7px; gap: 0; }
     .qa-trigger-text, .${Classes.KEY} { display: none; }
   }
 `;

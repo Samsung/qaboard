@@ -186,6 +186,10 @@ span.bp6-popover-target {
   white-space: nowrap;
 }
 
+/* Empty and error states: their text is at most as wide as where they are (Blueprint's is 400px, wider than phones'
+   cards: it overflowed on both sides) */
+.bp6-non-ideal-state.bp6-non-ideal-state-vertical > * { max-width: min(400px, 100%); }
+
 /* Headings: the tag says where a heading is in the page's outline (one h1, the page's name, then h2, h3... without
    skipping levels), these classes how big it looks: .qa-h4 looks like an h4 whatever its level.
    With Blueprint's class (Classes.HEADING), the sizes of its h1-h6; without, the browser's. Their specificity is the one
