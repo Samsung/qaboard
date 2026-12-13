@@ -174,6 +174,11 @@ const StyledNavbar = styled(Navbar)`
        width: auto !important;
      }
    }
+   /* the narrowest phones (360 px): smaller dates, so that Trends' bar fits too, its batch and filter in view */
+   @media (max-width: 380px) {
+     .${Classes.CONTROL_GROUP} .${Classes.INPUT_GROUP} { width: 84px !important; }
+     .${Classes.CONTROL_GROUP} .${Classes.INPUT} { font-size: 12px; padding: 0 4px !important; }
+   }
 `
 
 // When comparing commits: a row for each side (components/ComparisonHeader.jsx)
