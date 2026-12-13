@@ -13,7 +13,7 @@ import { format, metric_info } from "../../utils";
 import { useIsDark } from "../../theme";
 import { updateSelected, useSelected, useSiteConfig } from "../../hooks";
 import { usePrefsStore } from "../../stores/prefs";
-import { analyze, compare, insights as get_insights, varying_metrics, pareto_front, as_search_space, set_filter } from "./analysis";
+import { analyze, compare, insights as get_insights, varying_metrics, pareto_front, as_search_space, set_filter, params_to_run } from "./analysis";
 import { from_space } from "./optimize_config";
 import { explorable } from "./explore";
 import {
@@ -250,8 +250,9 @@ const TradeOffs = ({ comparison, parameters, metrics, info_of, goal_of, second, 
 
 
 // The Visualizations, one card per test with sliders for the parameters (ParameterCards.jsx), at these values, on this test
+// (or on the first test, at the values it opens at)
 const see_outputs = (test_name, params) => updateSelected({
-  selected_views: 'visualizations', by_parameters: '1', parameters: JSON.stringify(params), test: test_name,
+  selected_views: 'visualizations', by_parameters: '1', parameters: params ? JSON.stringify(params) : undefined, test: test_name,
 });
 
 // Each test's metric for the best parameter sets: where the best on average loses
@@ -402,7 +403,8 @@ const TuningReport = ({ batch, outputs, project, commit_id, available_metrics, s
   const by_importance = [...analysis.parameters].sort((a, b) => (importances[b.name] ?? -1) - (importances[a.name] ?? -1));
   const best_params = best ? best.params : {};
 
-  const runSet = set => tryParameters(set.all_params);
+  // without what describes the test it ran on (a crop, the annotation...): it would apply to every test
+  const runSet = set => tryParameters(params_to_run(set, analysis.inputs));
   const automate = goal ? () => {
     updateTuning(project, {
       search_type: 'optimize',
@@ -449,6 +451,9 @@ const TuningReport = ({ batch, outputs, project, commit_id, available_metrics, s
       </div>
     </div>
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+      {explorable(batch) && <Tooltip content={`Visualizations: a card per test, with a slider per parameter${best ? ', at the best values' : ''}`} hoverOpenDelay={300}>
+        <Button icon="settings" text="See each test with sliders" onClick={() => see_outputs(undefined, best ? best_params : undefined)} data-testid="see-sliders"/>
+      </Tooltip>}
       {automate && <Tooltip content="Opens Automated tuning with these parameters and the ranges this batch tried" hoverOpenDelay={300}>
         <Button icon="predictive-analysis" text="Search automatically…" onClick={automate} data-testid="search-automatically"/>
       </Tooltip>}

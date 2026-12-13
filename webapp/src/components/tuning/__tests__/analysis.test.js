@@ -2,7 +2,7 @@
  * What the web app understands of a batch whose runs differ by their parameters.
  * Run with: cd webapp && npm test -- analysis
  */
-import { analyze, compare, insights, is_tuning, tuning_kind, varying_metrics, pareto_front, as_search_space, set_filter, flatten } from '../analysis';
+import { analyze, compare, insights, is_tuning, tuning_kind, varying_metrics, pareto_front, as_search_space, set_filter, flatten, params_to_run } from '../analysis';
 import { filter_batch } from '../../../utils';
 
 let next_id = 1;
@@ -197,6 +197,24 @@ describe('helpers', () => {
     const front = pareto_front(analysis.sets, ['loss', 'time'], ['min', 'min']).map(id => analysis.sets.find(s => s.id === id).params);
     expect(front).toEqual(expect.arrayContaining([{ threshold: 2, mode: 'fast' }, { threshold: 2, mode: 'slow' }]));
     expect(front).toHaveLength(2);
+  });
+
+  it("runs a set's settings without those of its test: regions, the annotation, values made for each input", () => {
+    // each test has its region and annotation, and a command line of its own; only the threshold was tuned
+    const outputs = ['a.jpg', 'b.jpg'].flatMap((input, i) => [1, 2].map(threshold => {
+      const annotation = { id: input, label: 'car' };
+      return run(input, { roi: { x: i, y: 2 * i, w: 8 }, crop_x: i * 4, annotation, cmd: `--in ${input} --crop ${i}`, threshold, gain: { iso: 100, mode: 'auto' } }, { loss: threshold },
+        { configurations: ['base', { annotation }] });
+    }));
+    const analysis = analyze(outputs);
+    expect(analysis.parameters.map(p => p.name)).toEqual(['threshold']);
+    const [first] = analysis.sets;
+    // whole: the region, even its width that didn't change, and the annotation, even its label. The gain stays
+    expect(params_to_run(first, analysis.inputs)).toEqual({ threshold: 1, gain: { iso: 100, mode: 'auto' } });
+    expect(first.all_params).toHaveProperty('crop_x');
+    // nothing to drop: the settings as they ran
+    const plain = analyze(grid());
+    expect(params_to_run(plain.sets[0], plain.inputs)).toEqual(plain.sets[0].all_params);
   });
 
   it("filters a parameter set's runs exactly", () => {

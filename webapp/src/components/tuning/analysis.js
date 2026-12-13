@@ -191,6 +191,32 @@ export const analyze = (outputs, { aggregation = 'average' } = {}) => {
   };
 };
 
+// What to run a parameter set with on other tests: the settings it ran with (`all_params`), without those `inputs` says
+// are part of its test (analyze's). Whole: a region whose coordinates change (`roi.x`: all of `roi`), the annotation's
+// configuration. Else one test's crop or annotation would be applied to every input.
+export const params_to_run = (set, inputs = []) => {
+  const dropped = new Set(inputs.map(({ name, reason }) =>
+    reason === 'annotation' ? name.split('.')[0]
+      : reason === 'region' && name.includes('.') ? name.slice(0, name.lastIndexOf('.'))
+        : name));
+  if (!dropped.size) return set.all_params;
+  // walks the settings like flatten names them
+  const keep = (params, prefix) => {
+    const kept = {};
+    for (const [key, value] of Object.entries(params)) {
+      const name = prefix ? `${prefix}.${key}` : key;
+      if (dropped.has(name)) continue;
+      if (!is_plain(value) || !Object.keys(value).length) kept[key] = value;
+      else {
+        const inner = keep(value, name);
+        if (Object.keys(inner).length) kept[key] = inner;
+      }
+    }
+    return kept;
+  };
+  return keep(set.all_params ?? {}, '');
+};
+
 // A batch is worth analyzing when it has parameter sets to compare
 export const is_tuning = analysis => analysis.parameters.length > 0 && analysis.sets.length > 1;
 

@@ -94,7 +94,8 @@ lazily, and their CSS doesn't leak. Don't import the app from them.
   with a slider per parameter; the card stays, only its run changes (`keep_files` keeps the previous run's file list
   while the next one loads, so the image viewer keeps its zoom). Grouping and the closest run: `explore.js`, on
   `analysis.js`'s parameter sets; settings that describe the input (crops, ROIs, per-image command lines) are part of
-  the test, not parameters (`input_like` there). Tuning analysis' Test by test links to it.
+  the test, not parameters (`input_like` there; `params_to_run` leaves them out of what Tuning analysis' Run buttons
+  fill the form with). The tuning banner on every view of the results, Tuning analysis' header and its Test by test link to it.
 - **Run tests / tuning**: `components/tuning/forms.jsx`. The values to try have one model (`model.js`: rows
   `{key, mode, values}`, to and from the text and the server's `tuning_search`, run counts); `values.js` reads what
   people type (an unused `description` argument, for parameters projects will describe); `code.js` runs the JavaScript people

@@ -87,6 +87,29 @@ describe('TuningAnalysis', () => {
     expect(new URLSearchParams(history.location.search).get('selected_views')).toBe('tuning');
   });
 
+  it("runs the best parameters without the settings of the test they ran on", () => {
+    const outputs = ['a.png', 'b.png'].flatMap((input, i) => [1, 2, 4].map(strength => {
+      const annotation = { id: `${input}-0`, label: 'car' };
+      return run(input, { roi: [i, i, 8, 8], crop_x: i + 1, annotation, denoise: { strength } }, { noise: 10 / strength }, { configurations: ['base', { annotation }] });
+    }));
+    show(as_batch(outputs));
+    fireEvent.click(screen.getByTestId('run-best'));
+    expect(JSON.parse(usePrefsStore.getState().tuning['isp/denoise'].parameter_search)).toEqual({ denoise: [{ strength: 4 }] });
+    // the same from the table of parameter sets
+    usePrefsStore.setState({ tuning: {} });
+    fireEvent.click(within(screen.getByTestId('sets-table')).getAllByRole('button', { name: /Run/ })[0]);
+    expect(usePrefsStore.getState().tuning['isp/denoise'].parameter_search).not.toMatch(/roi|crop|annotation/);
+  });
+
+  it('opens each test with sliders, at the best parameters', () => {
+    show(as_batch(grid()));
+    fireEvent.click(screen.getByRole('button', { name: 'See each test with sliders' }));
+    const qs = new URLSearchParams(history.location.search);
+    expect(qs.get('selected_views')).toBe('visualizations');
+    expect(qs.get('by_parameters')).toBe('1');
+    expect(JSON.parse(qs.get('parameters'))).toEqual({ 'denoise.strength': 2 });
+  });
+
   it("asks which way is better when the project doesn't say", async () => {
     history.replace('/isp/denoise/commit/c0ffee?selected_views=optimization&selected_metric=sharpness');
     show(as_batch(grid()));
@@ -184,5 +207,27 @@ describe('TuningBanner', () => {
     expect(new URLSearchParams(history.location.search).get('selected_views')).toBe('tuning-analysis');
     rerender(<HistoryRouter history={history}><TuningBanner batch={as_batch([run('a.png', { x: 1 }, {})])}/></HistoryRouter>);
     expect(screen.queryByTestId('tuning-banner')).toBeNull();
+  });
+
+  it('opens each test with sliders, from any view of the results', async () => {
+    const qs = () => new URLSearchParams(history.location.search);
+    history.replace('/isp/denoise/commit/c0ffee?selected_views=summary');
+    const { rerender } = renderWithProviders(<HistoryRouter history={history}><TuningBanner batch={as_batch(grid())}/></HistoryRouter>);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'See each test with sliders' })));
+    expect(qs().get('selected_views')).toBe('visualizations');
+    expect(qs().get('by_parameters')).toBe('1');
+    // already there
+    rerender(<HistoryRouter history={history}><TuningBanner batch={as_batch(grid())} on_cards/></HistoryRouter>);
+    expect(screen.queryByTestId('by-parameters')).toBeNull();
+    // on the Visualizations' cards of each run
+    history.replace('/isp/denoise/commit/c0ffee?selected_views=visualizations');
+    rerender(<HistoryRouter history={history}><TuningBanner batch={as_batch(grid())} on_cards/></HistoryRouter>);
+    await act(async () => fireEvent.click(screen.getByTestId('by-parameters')));
+    expect(qs().get('by_parameters')).toBe('1');
+    // each input ran with its own exposure: no test to move a slider on
+    history.replace('/isp/denoise/commit/c0ffee?selected_views=summary');
+    rerender(<HistoryRouter history={history}><TuningBanner batch={as_batch([run('a.png', { exposure: 1 }, {}), run('b.png', { exposure: 2 }, {})])}/></HistoryRouter>);
+    expect(screen.getByTestId('tuning-banner')).toBeInTheDocument();
+    expect(screen.queryByTestId('by-parameters')).toBeNull();
   });
 });

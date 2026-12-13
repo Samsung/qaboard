@@ -137,7 +137,7 @@ Tuning analysis compares the batch's **parameter sets**: the runs that share the
 
 The **?** buttons explain each idea, like an impact or a best trade-off, with links to learn more.
 
-From there, **Run the best parameters…** opens the form with them, to check them on a larger batch, and **Search automatically…** sets up an [automated tuning](#automated-tuning) over the ranges this batch tried.
+From there, **Run the best parameters…** opens the form with them, to check them on a larger batch, **See each test with sliders** shows their outputs [by parameters](#by-parameters), and **Search automatically…** sets up an [automated tuning](#automated-tuning) over the ranges this batch tried. The form gets the parameters without what describes the test a set ran on, like its crop or its annotation (see below): those would apply to every test.
 
 For the camera ISP, a sweep tried 4 denoise strengths by 3 detail boosts in low light. Compared by **Edge overshoot (halos)**, **Every parameter set at a glance** colors each line by it. The line with the most overshoot comes from the highest boost with the weakest denoise; the one marked **Best**, from the lowest boost with the strongest denoise. An axis's menu moves it (**Move right** put **Overshoot** next to the parameters) or hides it, like SSIM here.
 
@@ -162,7 +162,9 @@ For an automated tuning, the report is about the search: its progress, what it f
 
 ### See what a parameter does to the outputs {/* #by-parameters */}
 Metrics don't show everything: to look at the images themselves, open **Visualizations** on the tuning batch and
-switch its title's **Each run** to **By parameters** (or click **See them with sliders** in the blue message). The
+switch its title's **Each run** to **By parameters**. From any view of the batch's results, the blue message's **See
+each test with sliders** opens it, and so does the button of the same name at the top of Tuning analysis, at the best
+values. The
 page then shows one card per test instead of one per run, with a slider for each parameter that changes, or a picker
 for a choice between words.
 
