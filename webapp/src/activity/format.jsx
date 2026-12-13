@@ -1,6 +1,7 @@
 // How runs activity looks: statuses, their colors, durations, the bars that compare them, and the timeline
 import { Classes, Colors, Spinner, Tag, Tooltip } from "@blueprintjs/core";
 import { DateTime } from "luxon";
+import { formatDateTime } from '../utils/dates';
 import styled from "styled-components";
 
 import { parseDate } from "../settings/format";
@@ -108,7 +109,7 @@ const bar_time = (iso, step_seconds) => {
   if (!date?.isValid) return '';
   const end = date.plus({ seconds: step_seconds });
   const same_day = date.hasSame(end, 'day');
-  return `${date.toLocaleString(DateTime.DATETIME_SHORT)} – ${end.toLocaleString(same_day ? DateTime.TIME_SIMPLE : DateTime.DATETIME_SHORT)}`;
+  return `${formatDateTime(date, DateTime.DATETIME_SHORT)} – ${formatDateTime(end, same_day ? DateTime.TIME_SIMPLE : DateTime.DATETIME_SHORT)}`;
 };
 
 // A few readable times under the bars, in local time: hours, or days for long windows

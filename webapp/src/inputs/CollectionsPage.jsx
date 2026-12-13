@@ -112,7 +112,7 @@ const Row = ({ project, collection: c, full_name, depth = 0, is_logged, toggleFa
       {!!c.description && <span className={`qa-description ${Classes.TEXT_MUTED}`}>{c.description}</span>}
     </span>
     <span className={`qa-meta ${Classes.TEXT_MUTED}`}>
-      <span><span title="The latest version">@{c.latest_version}</span> · {(c.size ?? 0).toLocaleString()} input{c.size === 1 ? '' : 's'}</span>
+      <span><span title="The latest version">@{c.latest_version}</span> · {(c.size ?? 0).toLocaleString('en')} input{c.size === 1 ? '' : 's'}</span>
       <span style={{ display: 'block' }}>{[is_pinned(c) && `pinned for ${(c.pinned_for ?? []).map(pin_label).join(', ') || 'your team'}`, updated && `updated ${updated}`].filter(Boolean).join(' · ')}</span>
     </span>
     {is_logged && <Button

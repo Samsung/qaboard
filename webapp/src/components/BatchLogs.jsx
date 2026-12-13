@@ -204,7 +204,7 @@ export const BatchLogs = ({ batch, ref_batch, project, commit, available_tests_f
         />
     }
     {shown.length > limit && <Button style={{ marginTop: 8 }} variant="outlined" fill onClick={() => setLimit(limit => limit + PAGE_SIZE)}>
-      Show {Math.min(PAGE_SIZE, shown.length - limit)} more ({(shown.length - limit).toLocaleString()} hidden)
+      Show {Math.min(PAGE_SIZE, shown.length - limit)} more ({(shown.length - limit).toLocaleString('en')} hidden)
     </Button>}
   </>
 }

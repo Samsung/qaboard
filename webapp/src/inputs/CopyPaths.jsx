@@ -9,7 +9,7 @@ import { hasPathMappings, path_to_windows } from "../utils/paths";
 // Copies paths, one per line, as Linux or Windows paths (with the server's path mappings: /algo => \\netapp\algo)
 export const copyPaths = (paths, { windows = false, what } = {}) => copyWithToast(
   paths.map(path => windows ? path_to_windows(path) : path).join('\n'),
-  { what: `${what ?? (paths.length === 1 ? 'the path' : `${paths.length.toLocaleString()} paths`)}${windows ? ' (Windows)' : ''}` },
+  { what: `${what ?? (paths.length === 1 ? 'the path' : `${paths.length.toLocaleString('en')} paths`)}${windows ? ' (Windows)' : ''}` },
 );
 
 // "Copy path", and its Windows path when the server knows how Linux paths map to Windows ones.

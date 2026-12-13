@@ -141,7 +141,7 @@ const PointCloudViewer = ({ output_new, output_ref, path, path_groundtruth, styl
           onChange={() => setHidden({ ...hidden, [key]: !hidden[key] })}
           labelElement={<>
             <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 5, background: css, marginRight: 6 }}/>
-            {label} <span className="bp6-text-muted">{clouds[key].data.count.toLocaleString()} points</span>
+            {label} <span className="bp6-text-muted">{clouds[key].data.count.toLocaleString('en')} points</span>
           </>}
         />
       )}

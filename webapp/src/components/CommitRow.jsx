@@ -32,7 +32,7 @@ import { CopyFolderMenuItems } from './logs/DirectoryActions'
 import { copyWithToast } from '../utils/clipboard'
 import { toaster } from "../toaster";
 import { headlineAggregate } from "../metricGroups";
-import { toRelative } from '../utils/dates';
+import { toRelative, formatDateTime } from '../utils/dates';
 
 // The results go under the message when they don't fit next to it (phones)
 const CommitDetails = styled.div`
@@ -802,7 +802,7 @@ const CompactCommitRow = ({ commit, project, project_data = {}, className, tag, 
             <CommitterName>{committer}</CommitterName>
           </CompactLink>
         : skeleton_text('xxxxxxxxx')}
-      <span className={`${Classes.TEXT_MUTED} compact-date`} style={{ whiteSpace: 'nowrap' }} title={date.isValid ? date.toLocal().toLocaleString(DateTime.DATETIME_MED) : undefined}>
+      <span className={`${Classes.TEXT_MUTED} compact-date`} style={{ whiteSpace: 'nowrap' }} title={date.isValid ? formatDateTime(date.toLocal(), DateTime.DATETIME_MED) : undefined}>
         {has_data ? toRelative(date, { style: 'short' }) : skeleton_text('xx hours ago')}
       </span>
       <CompactResultsCell>

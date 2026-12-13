@@ -363,7 +363,7 @@ const Guide = styled.section`
 
 // "2024/night/cam0/scene_040" => "2024/nig…cam0/scene_040": the end of a path tells inputs apart
 const middle = (text, max) => text.length <= max ? text : `${text.slice(0, Math.floor(max / 3))}…${text.slice(text.length - Math.ceil(max * 2 / 3) + 1)}`;
-const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
+const plural = (n, word) => `${n.toLocaleString('en')} ${word}${n === 1 ? '' : 's'}`;
 
 // The first time: what collections are for, in three steps
 const HowItWorks = ({ onDismiss }) => <Guide aria-label="How collections work">
@@ -399,7 +399,7 @@ const FolderNode = ({ node, depth, project, filters, opened, setOpened }) => {
       <button type="button" className="qa-tree-name" aria-pressed={is_selected} title={`Show the inputs in ${node.folder}`} onClick={() => node.onSelect(node.folder)}>
         <Icon icon={open ? 'folder-open' : 'folder-close'} size={12} className={Classes.TEXT_MUTED}/>
         <span className={`qa-facet-name ${Classes.MONOSPACE_TEXT}`}>{node.name}</span>
-        <span className={`qa-facet-count ${Classes.TEXT_MUTED}`}>{node.count.toLocaleString()}</span>
+        <span className={`qa-facet-count ${Classes.TEXT_MUTED}`}>{node.count.toLocaleString('en')}</span>
       </button>
     </div>
     {open && isPending && <p className={`qa-facet-note ${Classes.SKELETON}`} style={{ marginLeft: (depth + 1) * 14 + 18 }}>folders</p>}
@@ -433,7 +433,7 @@ const Folders = ({ project, filters, setFilters }) => {
       ? <p className={Classes.SKELETON}>/data/project/folder</p>
       : <>
         {folders.length > many_folders && <InputGroup
-          small type="search" leftIcon="filter" placeholder={`Filter ${folders.length.toLocaleString()} folders`}
+          small type="search" leftIcon="filter" placeholder={`Filter ${folders.length.toLocaleString('en')} folders`}
           aria-label="Filter the folders" value={folder_search} onChange={e => setFolderSearch(e.target.value)}
           style={{ margin: '4px 0' }}
         />}
@@ -443,7 +443,7 @@ const Folders = ({ project, filters, setFilters }) => {
               <button type="button" className="qa-tree-name qa-tree-root" aria-pressed={!filters.folder} title={root ? `Show the inputs of every folder of ${root}` : 'Show the inputs of every folder'} onClick={() => onSelect('')}>
                 <Icon icon="folder-open" size={12} className={Classes.TEXT_MUTED}/>
                 <span className={`qa-facet-name ${root ? Classes.MONOSPACE_TEXT : ''}`}>{root || 'All folders'}</span>
-                <span className={`qa-facet-count ${Classes.TEXT_MUTED}`}>{(data?.total ?? 0).toLocaleString()}</span>
+                <span className={`qa-facet-count ${Classes.TEXT_MUTED}`}>{(data?.total ?? 0).toLocaleString('en')}</span>
               </button>
             </div>
           </li>
@@ -536,7 +536,7 @@ const InputsPage = () => {
       // the filters changed meanwhile: that answer is for the old ones
       if (current_key.current !== asked) return;
       if (over) {
-        toaster.show({ message: `These filters match more than ${max.toLocaleString()} inputs, the most a collection holds: narrow them.`, intent: Intent.WARNING, icon: 'filter', timeout: 6000 });
+        toaster.show({ message: `These filters match more than ${max.toLocaleString('en')} inputs, the most a collection holds: narrow them.`, intent: Intent.WARNING, icon: 'filter', timeout: 6000 });
         return;
       }
       setSelection(select_matching(ids, loaded_by_id, matching_now));
@@ -656,35 +656,35 @@ const InputsPage = () => {
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13, flexWrap: 'wrap' }} aria-live="polite">
           {!counted && !(counts.isError && !isPending) ? <span className={Classes.SKELETON}>1,000 inputs</span>
-            : <span><strong style={{ fontSize: 15 }}>{count.toLocaleString()}</strong> <span className={Classes.TEXT_MUTED}>input{count === 1 ? '' : 's'}{filtered ? ' match' : ''}</span></span>}
+            : <span><strong style={{ fontSize: 15 }}>{count.toLocaleString('en')}</strong> <span className={Classes.TEXT_MUTED}>input{count === 1 ? '' : 's'}{filtered ? ' match' : ''}</span></span>}
           {filters.folder && <Tag minimal icon="folder-close" onRemove={() => setFilters({ folder: '' })} title={`In ${filters.folder}`}>{middle(filters.folder, 40)}</Tag>}
           {filters.database && <Tag minimal icon="database" onRemove={() => setFilters({ database: '' })} title={filters.database}>{database_label(filters.database)}</Tag>}
           {meta_filters.map(([key, filter]) => <Tag key={key} minimal icon="tag" onRemove={() => setFilters({ meta: stringify_meta({ ...filters.meta, [key]: [] }) })} title={describe_meta(key, filter)}>{describe_meta(key, filter)}</Tag>)}
           {filters.missing === 'only' && <Tag minimal icon="search" intent={Intent.WARNING} onRemove={() => setMissing('hide')} title="Only the inputs whose file the server found missing">file missing</Tag>}
           {filters.missing === 'hide' && missing_count > 0 && <Button
             variant="minimal" size="small" icon="eye-off" onClick={() => setMissing('show')}
-            text={`${missing_count.toLocaleString()} hidden: file missing`}
+            text={`${missing_count.toLocaleString('en')} hidden: file missing`}
             title="Their file was deleted (or moved): show them too"
           />}
           {filters.missing === 'show' && <Tag minimal icon="eye-open" onRemove={() => setMissing('hide')} title="Inputs whose file is missing are shown too">
-            {missing_count > 0 ? `with ${missing_count.toLocaleString()} whose file is missing` : 'with those whose file is missing'}
+            {missing_count > 0 ? `with ${missing_count.toLocaleString('en')} whose file is missing` : 'with those whose file is missing'}
           </Tag>}
           {filters.unreachable === 'only' && <Tag minimal icon="offline" onRemove={() => setUnreachable('hide')} title={not_on_server_why}>not on the server</Tag>}
           {filters.unreachable === 'hide' && offline_count > 0 && <Button
             variant="minimal" size="small" icon="eye-off" onClick={() => setUnreachable('show')}
-            text={`${offline_count.toLocaleString()} hidden: not on the server`}
+            text={`${offline_count.toLocaleString('en')} hidden: not on the server`}
             title={`${not_on_server_why} Show them too`}
           />}
           {filters.unreachable === 'show' && shared_paths && <Tag minimal icon="eye-open" onRemove={() => setUnreachable('hide')} title={not_on_server_why}>
-            {offline_count > 0 ? `with ${offline_count.toLocaleString()} not on the server` : 'with those not on the server'}
+            {offline_count > 0 ? `with ${offline_count.toLocaleString('en')} not on the server` : 'with those not on the server'}
           </Tag>}
           {filtered && <Button variant="minimal" size="small" icon="filter-remove" text="Clear filters" onClick={clearFilters}/>}
-          {count > 0 && <Button variant="minimal" size="small" text={all_loaded ? 'Select all' : `Select the ${items.length.toLocaleString()} shown`} onClick={() => changeSelection({ selected: new Map(items.map(i => [i.id, i])), anchor: null })} title={all_loaded ? `Selects the ${count.toLocaleString()} inputs (Ctrl+A in the grid)` : `Selects the ${items.length.toLocaleString()} inputs loaded so far (Ctrl+A in the grid)`}/>}
+          {count > 0 && <Button variant="minimal" size="small" text={all_loaded ? 'Select all' : `Select the ${items.length.toLocaleString('en')} shown`} onClick={() => changeSelection({ selected: new Map(items.map(i => [i.id, i])), anchor: null })} title={all_loaded ? `Selects the ${count.toLocaleString('en')} inputs (Ctrl+A in the grid)` : `Selects the ${items.length.toLocaleString('en')} inputs loaded so far (Ctrl+A in the grid)`}/>}
           {count > 0 && !all_loaded && !isPending && !!counted && (too_many
-            ? <Tooltip content={`A collection holds at most ${max_collection_inputs.toLocaleString()} inputs: narrow the filters to select every match.`} placement="bottom">
-                <AnchorButton variant="minimal" size="small" text={`Select all ${count.toLocaleString()} matching`} disabled/>
+            ? <Tooltip content={`A collection holds at most ${max_collection_inputs.toLocaleString('en')} inputs: narrow the filters to select every match.`} placement="bottom">
+                <AnchorButton variant="minimal" size="small" text={`Select all ${count.toLocaleString('en')} matching`} disabled/>
               </Tooltip>
-            : <Button variant="minimal" size="small" text={`Select all ${count.toLocaleString()} matching`} loading={selecting_all} disabled={all_matching_selected} onClick={selectAllMatching} title="Selects every input these filters match, also those not loaded yet"/>)}
+            : <Button variant="minimal" size="small" text={`Select all ${count.toLocaleString('en')} matching`} loading={selecting_all} disabled={all_matching_selected} onClick={selectAllMatching} title="Selects every input these filters match, also those not loaded yet"/>)}
           <span style={{ marginLeft: 'auto' }} className={Classes.TEXT_MUTED}>Sort</span>
           <HTMLSelect aria-label="Sort by" minimal value={filters.sort} onChange={e => setFilters({ sort: e.target.value })} title={inputs_sorts.find(s => s.value === filters.sort)?.title}>
             {inputs_sorts.map(({ value, label, title }) => <option key={value} value={value} title={title}>{label}</option>)}
@@ -699,12 +699,12 @@ const InputsPage = () => {
           ? <NonIdealState
               icon="search"
               title="No inputs match"
-              description={<>No input {filters.q ? <>matches “{filters.q}”</> : 'is there'}{filters.folder ? <> under <code>{filters.folder}</code></> : ''}{filters.database ? <> in {database_label(filters.database)}</> : ''}{meta_filters.length ? <> with {meta_filters.map(([key, filter]) => describe_meta(key, filter)).join(', ')}</> : ''}{filters.live ? ', among those with runs left' : ''}{filters.missing === 'hide' && missing_count > 0 ? `, among those whose file is there (${missing_count.toLocaleString()} missing)` : ''}{filters.unreachable === 'hide' && offline_count > 0 ? `, among those on the server (${offline_count.toLocaleString()} aren’t)` : ''}.</>}
+              description={<>No input {filters.q ? <>matches “{filters.q}”</> : 'is there'}{filters.folder ? <> under <code>{filters.folder}</code></> : ''}{filters.database ? <> in {database_label(filters.database)}</> : ''}{meta_filters.length ? <> with {meta_filters.map(([key, filter]) => describe_meta(key, filter)).join(', ')}</> : ''}{filters.live ? ', among those with runs left' : ''}{filters.missing === 'hide' && missing_count > 0 ? `, among those whose file is there (${missing_count.toLocaleString('en')} missing)` : ''}{filters.unreachable === 'hide' && offline_count > 0 ? `, among those on the server (${offline_count.toLocaleString('en')} aren’t)` : ''}.</>}
               action={<div style={{ display: 'flex', gap: 8 }}>
                 <Button icon="filter-remove" text="Clear the filters" onClick={clearFilters}/>
                 {filters.live && <Button text="Show inputs whose runs were deleted" onClick={() => setLive(false)}/>}
-                {filters.missing === 'hide' && missing_count > 0 && <Button text={`Show the ${missing_count.toLocaleString()} whose file is missing`} onClick={() => setMissing('show')}/>}
-                {filters.unreachable === 'hide' && offline_count > 0 && <Button text={`Show the ${offline_count.toLocaleString()} not on the server`} onClick={() => setUnreachable('show')}/>}
+                {filters.missing === 'hide' && missing_count > 0 && <Button text={`Show the ${missing_count.toLocaleString('en')} whose file is missing`} onClick={() => setMissing('show')}/>}
+                {filters.unreachable === 'hide' && offline_count > 0 && <Button text={`Show the ${offline_count.toLocaleString('en')} not on the server`} onClick={() => setUnreachable('show')}/>}
               </div>}
             />
           : <NonIdealState
@@ -716,12 +716,12 @@ const InputsPage = () => {
         : <>
             {count > 0 && !all_loaded && (every_loaded_selected || all_matching_selected) && <MatchingBanner role="status">
               {all_matching_selected
-                ? <><span>All <strong>{count.toLocaleString()}</strong> matching inputs are selected.</span>
+                ? <><span>All <strong>{count.toLocaleString('en')}</strong> matching inputs are selected.</span>
                     <Button variant="minimal" size="small" intent={Intent.PRIMARY} text="Clear selection" onClick={() => setSelection(empty_selection)}/></>
                 : too_many
-                  ? <span>All {plural(items.length, 'loaded input')} {items.length === 1 ? 'is' : 'are'} selected. These filters match {count.toLocaleString()}, more than a collection holds ({max_collection_inputs.toLocaleString()}): narrow them to select every match.</span>
+                  ? <span>All {plural(items.length, 'loaded input')} {items.length === 1 ? 'is' : 'are'} selected. These filters match {count.toLocaleString('en')}, more than a collection holds ({max_collection_inputs.toLocaleString('en')}): narrow them to select every match.</span>
                   : <><span>All {plural(items.length, 'loaded input')} {items.length === 1 ? 'is' : 'are'} selected.</span>
-                      <Button variant="minimal" size="small" intent={Intent.PRIMARY} loading={selecting_all} text={`Select all ${count.toLocaleString()} matching`} onClick={selectAllMatching}/></>}
+                      <Button variant="minimal" size="small" intent={Intent.PRIMARY} loading={selecting_all} text={`Select all ${count.toLocaleString('en')} matching`} onClick={selectAllMatching}/></>}
             </MatchingBanner>}
             <InputGrid
               project={project}

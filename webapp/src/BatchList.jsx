@@ -17,7 +17,7 @@ import { batch_name, commit_branch, commit_message, format, is_placeholder_commi
 import { ViewError, ViewLoading, NonIdealState } from "./components/states";
 import { headlineAggregate } from "./metricGroups";
 import { Callout } from "./components/headings";
-import { toRelative } from './utils/dates';
+import { toRelative, formatDateTime } from './utils/dates';
 
 
 export const origins = {
@@ -129,7 +129,7 @@ const BatchRow = ({ project, batch, qatools_metrics, checked, onCheck, show_user
       </div>
       <div className={`qa-batch-meta ${Classes.TEXT_MUTED}`}>
         {!placeholder && <span><code>{shortId(project, commit.id)}</code>{branch && <> · <Icon icon="git-branch" size={12}/> {branch}</>}</span>}
-        {batch.latest_output_datetime && <span title={DateTime.fromISO(batch.latest_output_datetime, { zone: 'utc' }).toLocal().toLocaleString(DateTime.DATETIME_MED)}>
+        {batch.latest_output_datetime && <span title={formatDateTime(DateTime.fromISO(batch.latest_output_datetime, { zone: 'utc' }).toLocal(), DateTime.DATETIME_MED)}>
           {relative(batch.latest_output_datetime)}
         </span>}
         {commit.committer_name && <span>by {commit.committer_name}</span>}

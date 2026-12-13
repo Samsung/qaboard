@@ -505,8 +505,8 @@ export const LogViewer = ({ files, file, onFileChange, live = false, emptyHint, 
     const text = all_lines.map(line => line.plain).join('\n')
     // We only copy what we read
     const lines = log.start > 0
-      ? `the last ${all_lines.length.toLocaleString()} lines (${formatBytes(log.end - log.start)} of ${formatBytes(log.total)})`
-      : `${all_lines.length.toLocaleString()} lines`
+      ? `the last ${all_lines.length.toLocaleString('en')} lines (${formatBytes(log.end - log.start)} of ${formatBytes(log.total)})`
+      : `${all_lines.length.toLocaleString('en')} lines`
     copyWithToast(text, { what: 'the logs', message: `Copied ${lines}` })
   }
 
@@ -573,12 +573,12 @@ export const LogViewer = ({ files, file, onFileChange, live = false, emptyHint, 
         <Tag minimal round icon={<LiveDot />} style={{ marginLeft: 2 }}>Live</Tag>
       </Tooltip>}
       {log.total !== null && <span className={`meta ${Classes.TEXT_MUTED}`}>
-        {has_numbers && `${(hidden + lines.length).toLocaleString()} lines · `}{formatBytes(log.total)}
+        {has_numbers && `${(hidden + lines.length).toLocaleString('en')} lines · `}{formatBytes(log.total)}
       </span>}
       <div className="spacer" />
       {error_lines.length > 0 && <Tooltip content="Jump to the next error">
         <Button size="small" variant="minimal" intent={Intent.DANGER} icon="error" onClick={nextError}>
-          {current_error >= 0 ? `${current_error + 1}/` : ''}{error_lines.length.toLocaleString()} error{error_lines.length > 1 ? 's' : ''}
+          {current_error >= 0 ? `${current_error + 1}/` : ''}{error_lines.length.toLocaleString('en')} error{error_lines.length > 1 ? 's' : ''}
         </Button>
       </Tooltip>}
       <InputGroup
@@ -622,14 +622,14 @@ export const LogViewer = ({ files, file, onFileChange, live = false, emptyHint, 
     </Notice>}
     {hidden > 0 && <Notice className={Classes.TEXT_MUTED}>
       <span>
-        The first {hidden.toLocaleString()} lines are hidden: showing them makes the page slower.
+        The first {hidden.toLocaleString('en')} lines are hidden: showing them makes the page slower.
         {(hidden_errors > 0 || hidden_matches > 0) && ` They have ${[
-          hidden_errors > 0 && `${hidden_errors.toLocaleString()} error${hidden_errors > 1 ? 's' : ''}`,
-          hidden_matches > 0 && `${hidden_matches >= MAX_MATCHES ? `${MAX_MATCHES}+` : hidden_matches.toLocaleString()} match${hidden_matches > 1 ? 'es' : ''} for “${deferred_query}”`,
+          hidden_errors > 0 && `${hidden_errors.toLocaleString('en')} error${hidden_errors > 1 ? 's' : ''}`,
+          hidden_matches > 0 && `${hidden_matches >= MAX_MATCHES ? `${MAX_MATCHES}+` : hidden_matches.toLocaleString('en')} match${hidden_matches > 1 ? 'es' : ''} for “${deferred_query}”`,
         ].filter(Boolean).join(' and ')}.`}
       </span>
       <Button size="small" variant="minimal" intent={Intent.PRIMARY} icon="arrow-up" onClick={showMore}>
-        {hidden > maxLines ? `Show ${maxLines.toLocaleString()} more` : 'Show them'}
+        {hidden > maxLines ? `Show ${maxLines.toLocaleString('en')} more` : 'Show them'}
       </Button>
     </Notice>}
     <Body

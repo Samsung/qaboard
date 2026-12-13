@@ -9,6 +9,7 @@ import {
   Icon, InputGroup, Intent, Radio, RadioGroup, Tag, TextArea, Tooltip,
 } from "@blueprintjs/core";
 import { DateTime } from "luxon";
+import { formatDateTime } from '../utils/dates';
 import styled from "styled-components";
 
 import { Link, history } from "../router";
@@ -344,7 +345,7 @@ const AddMemberDialog = ({ access, isOpen, onClose }) => {
         <FormGroup label="Role">
           <RoleChoice value={role} onChange={setRole} name="new-member-role"/>
         </FormGroup>
-        <FormGroup label="Expires" labelInfo="(optional)" labelFor="new-member-expires" helperText={expires ? `They lose this role after ${DateTime.fromISO(expires).toLocaleString(DateTime.DATE_MED)}.` : "Leave empty to keep it until you remove it."}>
+        <FormGroup label="Expires" labelInfo="(optional)" labelFor="new-member-expires" helperText={expires ? `They lose this role after ${formatDateTime(DateTime.fromISO(expires), DateTime.DATE_MED)}.` : "Leave empty to keep it until you remove it."}>
           <InputGroup id="new-member-expires" type="date" value={expires} min={today()} onChange={e => setExpires(e.target.value)} style={{ maxWidth: 200 }}/>
         </FormGroup>
       </DialogBody>

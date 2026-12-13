@@ -57,7 +57,7 @@ const Content = ({ file, path, isolate }) => {
     return <div className="fb-file-image"><img src={url.pathname} alt={name}/></div>
   const text = file.text ?? ''
   return <div className="fb-file-text">
-    {text.length > MAX_TEXT && <p className={Classes.TEXT_MUTED}>The first {MAX_TEXT.toLocaleString()} characters: download the file for the rest.</p>}
+    {text.length > MAX_TEXT && <p className={Classes.TEXT_MUTED}>The first {MAX_TEXT.toLocaleString('en')} characters: download the file for the rest.</p>}
     <pre>{text.slice(0, MAX_TEXT)}</pre>
   </div>
 }

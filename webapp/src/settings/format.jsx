@@ -1,7 +1,7 @@
 // Shared by the settings and the admin pages: dates, scopes, audit actions, sign-in methods.
 import { Classes, Intent, Tag, Tooltip } from "@blueprintjs/core";
 import { DateTime } from "luxon";
-import { toRelative } from '../utils/dates';
+import { toRelative, formatDateTime } from '../utils/dates';
 
 // The server's dates are UTC, with or without their offset
 export const parseDate = iso => iso ? DateTime.fromISO(iso, { zone: 'utc' }).toLocal() : null;
@@ -18,12 +18,12 @@ export const relativeTime = date => {
 export const Time = ({ iso, never = "Never" }) => {
   const date = parseDate(iso);
   if (!date?.isValid) return <span className={Classes.TEXT_MUTED} style={{ whiteSpace: 'nowrap' }}>{never}</span>;
-  return <Tooltip content={date.toLocaleString(DateTime.DATETIME_FULL)} hoverOpenDelay={300}>
+  return <Tooltip content={formatDateTime(date, DateTime.DATETIME_FULL)} hoverOpenDelay={300}>
     <time dateTime={iso} style={{ whiteSpace: 'nowrap' }}>{relativeTime(date)}</time>
   </Tooltip>;
 };
 
-export const formatDate = iso => parseDate(iso)?.toLocaleString(DateTime.DATE_MED) ?? '';
+export const formatDate = iso => { const date = parseDate(iso); return date ? formatDateTime(date, DateTime.DATE_MED) : ''; };
 
 
 // What tokens can do (design/user-management.md §7). `admin` is only offered to admins.

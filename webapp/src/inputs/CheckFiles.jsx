@@ -10,7 +10,7 @@ import { errorMessage } from "../api/http";
 import { checkFiles, add_checks } from "./api";
 import { Callout } from "../components/headings";
 
-const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
+const plural = (n, word) => `${n.toLocaleString('en')} ${word}${n === 1 ? '' : 's'}`;
 
 // {start, cancel, running, result, error, dismiss}
 export const useCheckFiles = (project, filters) => {
@@ -60,7 +60,7 @@ export const useCheckFiles = (project, filters) => {
 export const check_summary = result => {
   const found = [
     result.missing
-      ? `${result.missing.toLocaleString()} ${result.missing === 1 ? 'file is' : 'files are'} missing${result.marked ? ` (${result.marked.toLocaleString()} newly hidden)` : ''}`
+      ? `${result.missing.toLocaleString('en')} ${result.missing === 1 ? 'file is' : 'files are'} missing${result.marked ? ` (${result.marked.toLocaleString('en')} newly hidden)` : ''}`
       : 'no file is missing',
     result.cleared > 0 && `${plural(result.cleared, 'file')} ${result.cleared === 1 ? 'is' : 'are'} back`,
   ].filter(Boolean);
@@ -78,7 +78,7 @@ export const CheckFilesStatus = ({ check, onShowMissing }) => {
   }
   if (running) {
     return <Callout intent={Intent.PRIMARY} icon="search" role="status" title="Checking the files…">
-      <span className={Classes.TEXT_MUTED}>{result ? `${plural(result.checked, 'input')} checked, ${result.missing.toLocaleString()} missing so far.` : 'Starting.'}</span>{' '}
+      <span className={Classes.TEXT_MUTED}>{result ? `${plural(result.checked, 'input')} checked, ${result.missing.toLocaleString('en')} missing so far.` : 'Starting.'}</span>{' '}
       <Button variant="minimal" size="small" text="Stop" onClick={cancel}/>
     </Callout>;
   }
@@ -87,7 +87,7 @@ export const CheckFilesStatus = ({ check, onShowMissing }) => {
     <p style={{ margin: '0 0 4px' }}>{check_summary(result)}.{result.missing > 0 && ' They are hidden from the list, until their file is back or a run uses them.'}</p>
     {result.unknown > 0 && <p style={{ margin: '0 0 4px' }}>
       {plural(result.unknown, 'input')} not checked: {result.unreachable.length > 0 ? 'their folder looks unmounted (it is empty or gone), or you can’t read them, e.g. ' : 'you can’t read them.'}
-      {result.unreachable.map((u, i) => <span key={u.folder}>{i > 0 && ', '}<code style={{ wordBreak: 'break-all' }}>{u.folder}</code> ({u.count.toLocaleString()})</span>)}
+      {result.unreachable.map((u, i) => <span key={u.folder}>{i > 0 && ', '}<code style={{ wordBreak: 'break-all' }}>{u.folder}</code> ({u.count.toLocaleString('en')})</span>)}
       {result.unreachable.length > 0 && '. They are hidden (“not on the server”), but in your own home folder, until the folder is mounted: they show again by themselves.'}
     </p>}
     <div style={{ display: 'flex', gap: 4 }}>

@@ -33,7 +33,7 @@ import { CodeBlock } from "../components/CodeBlock";
 import { CannotShow, ViewError, NonIdealState } from "../components/states";
 import { ref, parse_ref } from '../publicIds';
 import { Callout } from "../components/headings";
-import { toRelative } from '../utils/dates';
+import { toRelative, formatDateTime } from '../utils/dates';
 
 
 const Columns = styled.div`
@@ -161,9 +161,9 @@ const EditBar = styled.div`
   box-shadow: 0 0 0 1px rgba(17, 20, 24, 0.4), 0 8px 24px rgba(17, 20, 24, 0.35);
 `;
 
-const full_date = date => date ? DateTime.fromISO(date).toLocaleString(DateTime.DATETIME_MED) : '';
+const full_date = date => date ? formatDateTime(DateTime.fromISO(date), DateTime.DATETIME_MED) : '';
 const relative = date => date ? toRelative(DateTime.fromISO(date)) : '';
-const plural = (n, word) => `${Number(n ?? 0).toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
+const plural = (n, word) => `${Number(n ?? 0).toLocaleString('en')} ${word}${n === 1 ? '' : 's'}`;
 
 // Code to copy
 const Code = ({ code, language, what, label }) => <div className="qa-code">
@@ -489,7 +489,7 @@ const CollectionPage = () => {
           <strong>Editing</strong>
           <span className={Classes.TEXT_MUTED}>
             {selected.length > 0 ? `${plural(selected.length, 'input')} selected` : 'Select inputs to remove them'}
-            {removed.size > 0 && ` · ${removed.size.toLocaleString()} to remove`}
+            {removed.size > 0 && ` · ${removed.size.toLocaleString('en')} to remove`}
           </span>
           {selected.length > 0 && !selected.every(i => removed.has(i.id)) && <Button intent={Intent.DANGER} icon="remove" text={`Remove ${selected.length}`} onClick={removeSelected}/>}
           {selected.some(i => removed.has(i.id)) && <Button icon="undo" text="Keep them" onClick={restoreSelected}/>}

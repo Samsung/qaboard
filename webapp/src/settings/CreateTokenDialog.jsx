@@ -5,6 +5,7 @@ import {
   Button, Checkbox, Classes, Dialog, DialogBody, DialogFooter, FormGroup, InputGroup, Intent, Radio, RadioGroup, TagInput,
 } from "@blueprintjs/core";
 import { DateTime } from "luxon";
+import { formatDateTime } from '../utils/dates';
 
 import { errorMessage } from "../api/http";
 import { useSiteConfig } from "../hooks";
@@ -100,7 +101,7 @@ const TokenForm = ({ is_admin, onCreated, onClose, create, offered = scopes, pro
   const toggleScope = id => setScopes(current => current.includes(id) ? current.filter(s => s !== id)
     : exclusive.has(id) ? [id] : [...current.filter(s => !exclusive.has(s)), id]);
   const preset = expiry_options.options.find(p => p.value === expiry) ?? expiry_options.options[0];
-  const expires_on = preset.days ? DateTime.now().plus({ days: preset.days }).toLocaleString(DateTime.DATE_MED) : null;
+  const expires_on = preset.days ? formatDateTime(DateTime.now().plus({ days: preset.days }), DateTime.DATE_MED) : null;
   const valid = name.trim().length > 0 && chosen_scopes.length > 0;
 
   const submit = event => {

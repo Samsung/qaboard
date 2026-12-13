@@ -409,7 +409,7 @@ export default function FileBrowser() {
           {listing.status === 'error' && <ErrorState error={listing.error} path={path} user={user} navigate={navigate} onSignIn={requestSignIn} retry={refresh} support_url={config.support_url}/>}
           {listing.status === 'ok' && <>
             {listing.data.truncated && <Callout intent={Intent.WARNING} icon={<WarningSignIcon/>} className="fb-callout" compact>
-              This folder is huge: we only show its first {listing.data.entries.length.toLocaleString()} entries. Filter them{sharedPaths && ', or use a shell'}.
+              This folder is huge: we only show its first {listing.data.entries.length.toLocaleString('en')} entries. Filter them{sharedPaths && ', or use a shell'}.
             </Callout>}
             <FileTable
               path={path}
@@ -659,7 +659,7 @@ function Toolbar({ filterRef, query, setQuery, onFilterKeyDown, showHidden, hidd
     </Tooltip>
     <span className={`fb-summary ${Classes.TEXT_MUTED}`}>
       {listing.status === 'ok' && <>
-        {query && <Tag minimal round>{shown.length.toLocaleString()} of {total.length.toLocaleString()}</Tag>} {summary}
+        {query && <Tag minimal round>{shown.length.toLocaleString('en')} of {total.length.toLocaleString('en')}</Tag>} {summary}
       </>}
     </span>
   </div>
@@ -757,7 +757,7 @@ const FileRow = memo(function FileRow({ index, entry, folder, now, isSelected, s
         {entry.link !== undefined && <span className="fb-link">→ {entry.link}</span>}
       </a>
     </td>
-    <td className="fb-col-size" title={entry.size !== undefined ? `${entry.size.toLocaleString()} bytes` : undefined}>
+    <td className="fb-col-size" title={entry.size !== undefined ? `${entry.size.toLocaleString('en')} bytes` : undefined}>
       {entry.size !== undefined ? formatSize(entry.size) : ''}
     </td>
     <td className="fb-col-mtime" title={formatAbsoluteTime(entry.mtime)}>

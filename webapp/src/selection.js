@@ -5,6 +5,7 @@
 import { useMemo } from "react";
 import qs from "qs";
 import { DateTime } from "luxon";
+import { LOCALE } from "./utils/dates";
 
 import { history, useRouter, matchRoutes } from "./router";
 import { route_paths, app_paths, project_routes } from "./route_paths";
@@ -96,21 +97,22 @@ export const date_range_from_query = query => {
 
 const to_day = date => DateTime.fromJSDate(date).toISODate();
 
-// The date pickers' dates: the browser's locale, with the month's name so that 5 Dec and May 12 can't be mixed up
-// ("Dec 5, 2026", "5 déc. 2026", "2026年12月5日")
+// The date pickers' dates: in English like the rest of the UI, with the month's name so that 5 Dec and May 12 can't be
+// mixed up ("Dec 5, 2026"). Other locales for the tests of what people type: "5 déc. 2026", "2026年12月5日".
 const date_format = { day: 'numeric', month: 'short', year: 'numeric' };
-export const format_local_date = (date, locale) => date == null ? '' : date.toLocaleDateString(locale, date_format);
+export const format_local_date = (date, locale = LOCALE) => date == null ? '' : date.toLocaleDateString(locale, date_format);
 
-// The month (1-12) whose name, short or long, is in `text`, e.g. "déc." or "December"
+// The month (1-12) whose name, short or long, in English or in the browser's language, is in `text`, e.g. "Dec",
+// "déc." or "December"
 const month_named = (text, locale) => {
   const lower = text.toLocaleLowerCase(locale);
   let found = null;
-  for (const month of ['short', 'long']) {
+  for (const [names, month] of [LOCALE, locale].flatMap(l => [[l, 'short'], [l, 'long']])) {
     // as written in a date: some languages decline months ("5 июня")
-    const format = new Intl.DateTimeFormat(locale, { ...date_format, month });
+    const format = new Intl.DateTimeFormat(names, { ...date_format, month });
     for (let index = 0; index < 12; index++) {
       const name = (format.formatToParts(new Date(2026, index, 15)).find(part => part.type === 'month')?.value ?? '')
-        .toLocaleLowerCase(locale).replace(/\.$/, '');
+        .toLocaleLowerCase(names).replace(/\.$/, '');
       // the longest name that matches: "juin" over "jui"
       if (name && lower.includes(name) && (!found || name.length > found.name.length)) found = { name, month: index + 1 };
     }
