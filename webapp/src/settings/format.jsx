@@ -6,8 +6,13 @@ import { toRelative } from '../utils/dates';
 // The server's dates are UTC, with or without their offset
 export const parseDate = iso => iso ? DateTime.fromISO(iso, { zone: 'utc' }).toLocal() : null;
 
-// "3 days ago", "just now" rather than "0 seconds ago"
-export const relativeTime = date => Math.abs(date.diffNow('seconds').seconds) < 45 ? 'just now' : toRelative(date);
+// "3 days ago", "just now" rather than "0 seconds ago", and "in a few seconds" for what's about to happen (a code that
+// expires), not "just now"
+export const relativeTime = date => {
+  const seconds = date.diffNow('seconds').seconds;
+  if (Math.abs(seconds) >= 45) return toRelative(date);
+  return seconds > 1 ? 'in a few seconds' : 'just now';
+};
 
 // "3 days ago", the full date on hover. `never` when there is no date.
 export const Time = ({ iso, never = "Never" }) => {

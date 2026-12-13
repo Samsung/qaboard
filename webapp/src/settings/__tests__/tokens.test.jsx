@@ -231,3 +231,12 @@ test('dates of a few seconds ago say "just now"', () => {
   renderWithProviders(<Time iso={DateTime.utc().minus({ seconds: 2 }).toISO()}/>);
   expect(screen.getByText('just now')).toBeInTheDocument();
 });
+
+test('dates in a few seconds say so, in English, like those further away', () => {
+  renderWithProviders(<>
+    <Time iso={DateTime.utc().plus({ seconds: 30 }).toISO()}/>
+    <Time iso={DateTime.utc().plus({ minutes: 14, seconds: 30 }).toISO()}/>
+  </>);
+  expect(screen.getByText('in a few seconds')).toBeInTheDocument();
+  expect(screen.getByText('in 14 minutes')).toBeInTheDocument();
+});

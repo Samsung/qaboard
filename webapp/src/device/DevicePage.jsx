@@ -166,11 +166,17 @@ const Approve = ({ code, user }) => {
 };
 
 
+// Pending accounts can't approve sign-ins yet: what to do once they can
+const PendingNote = ({ code }) => <p className={Classes.TEXT_MUTED} style={{ maxWidth: 560, marginTop: 16 }}>
+  Once your account is approved, come back here to approve the sign-in of <code>qa</code>{code && <> (code <code>{code}</code>)</>}.
+  Codes expire after a few minutes: if it did, run <code>qa auth login</code> again.
+</p>;
+
 export const DevicePage = () => {
   const location = useLocation();
   const code = normalizeCode(new URLSearchParams(location.search).get('code'));
   return <PageShell title="Device sign-in" description={<>Approve here the sign-ins you start from the command line with <code>qa auth login</code>.</>}>
-    <RequireLogin what="approve this sign-in">
+    <RequireLogin what="approve this sign-in" account_note={<PendingNote code={code}/>}>
       {user => code ? <Approve key={code} code={code} user={user}/> : <CodeForm/>}
     </RequireLogin>
   </PageShell>;
