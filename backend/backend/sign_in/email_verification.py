@@ -109,6 +109,7 @@ def send(user, next_url: Optional[str] = None):
   html = (f"<p>Hi {escape(user.full_name or user.user_name)},</p>"
           f"<p>Confirm your email to start using your {escape(name)} account (<strong>{escape(user.user_name)}</strong>):</p>"
           f"<p><a href=\"{escape(url)}\">Confirm my email</a></p>"
+          f"<p>Or open this link: {escape(url)}</p>"
           f"<p>The link works for {hours} hours. If you didn't create this account, ignore this email.</p>")
   deliver(user.email, f"{name}: confirm your email", html, text)
 

@@ -211,3 +211,21 @@ def test_audit_events_leave_secrets_out():
   printed = fingerprint({"parameters": {"iso": 100, "password": "hunter2"}})
   assert "hunter2" not in printed["parameters"] and "iso" in printed["parameters"]
   assert printed["parameters_sha256"] == fingerprint({"parameters": {"iso": 100, "password": "other"}})["parameters_sha256"]
+
+
+def test_the_email_of_an_approved_account_says_where_to_sign_in_and_what_next(no_database, monkeypatch):
+  from backend.sign_in.access import decision_email
+  no_database['web.app_name'] = 'Acme QA'
+  no_database['web.cli_requirements'] = ['qaboard-site-acme']
+  monkeypatch.setenv('QABOARD_URL', 'https://qa.acme.example/')
+  alice = SimpleNamespace(user_name='alice', full_name='Alice <Liddell>')
+  text, html = decision_email(alice, approved=True)
+  assert text.startswith("Hi Alice <Liddell>,\n\nAn admin approved your Acme QA account (alice). Sign in at https://qa.acme.example: ")
+  assert "pip install qaboard qaboard-site-acme" in text and text.endswith("qa auth login https://qa.acme.example")
+  assert '<a href="https://qa.acme.example">Sign in</a>' in html and "Alice &lt;Liddell&gt;" in html and "<Liddell>" not in html
+  # without the server's address: no link to a server we don't know
+  monkeypatch.delenv('QABOARD_URL')
+  text, html = decision_email(alice, approved=True)
+  assert "Sign in to Acme QA:" in text and "<a " not in html and text.endswith("qa auth login")
+  text, html = decision_email(alice, approved=False)
+  assert "Your request to use Acme QA was denied." in text and "Alice &lt;Liddell&gt;" in html
