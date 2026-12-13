@@ -357,13 +357,19 @@ const NavLink = ({ icon, label, title, to, href, style, className }) => {
 
 const SiteBar = styled(WrappingNavbar)`
   @media (max-width: 640px) {
-    && { padding: 0 8px 0 16px; column-gap: 4px; }
+    && { padding: 0 8px 0 12px; column-gap: 4px; }
+    /* icons only: their buttons as narrow as the icons' room, so that signed out, with "Sign in", it's one row too */
+    && .${Classes.NAVBAR_GROUP} > .${Classes.BUTTON}, && .${Classes.NAVBAR_GROUP} a > .${Classes.BUTTON} { padding: 0 5px; }
     /* still the links' names */
     .qa-nav-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
     && .${Classes.NAVBAR_DIVIDER} { display: none; }
     && .${Classes.NAVBAR_HEADING} { margin-right: 8px; }
     /* in the account's menu too; the avatar is the account */
     .qa-nav-phone-hidden, .user-display, .chevron-icon { display: none; }
+  }
+  /* the narrowest phones: the footer links to GitHub too */
+  @media (max-width: 380px) {
+    .qa-nav-github { display: none; }
   }
 `;
 
@@ -376,7 +382,7 @@ export const SiteNavbar = ({ via = "projects-list" }) => {
           <NavbarHeading><Link to="/" style={{color: '#fff'}}><b>QA-Board</b></Link></NavbarHeading>
           <NavbarDivider />
           {user.is_logged && <NavLink to="/projects" icon="projects" label="Explore" title="Every project"/>}
-          <NavLink href={repository_url} icon={github_cat} label="GitHub"/>
+          <NavLink href={repository_url} icon={github_cat} label="GitHub" className="qa-nav-github"/>
           <NavLink href={`${docs_root}docs/user-guide/overview`} icon="help" label="User guide"/>
           <WhatsNewLink via={via}>
             <span className={`${Classes.BUTTON} ${Classes.MINIMAL}`} style={nav_link_style} title="What's new">
