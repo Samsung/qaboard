@@ -15,7 +15,8 @@ the videos differ.
 />
 
 ## The basics {/* #the-basics */}
-- **Play or pause**: click the videos, or press <kbd>Space</kbd>. Both play together. Paused, both show the same
+- **Play or pause**: press <kbd>Space</kbd>, or click the play button (on the videos until they play, then under
+  them). Both play together. Paused, both show the same
   frame.
 - **Step frame by frame**: <kbd>←</kbd> and <kbd>→</kbd>, or the step buttons next to play. With <kbd>Shift</kbd>,
   move by a second.
@@ -65,7 +66,7 @@ Pick how to compare above the videos. The modes are the
 |---|---|
 | **Side by side** | New on the left, reference on the right. A cross marks the spot under your mouse on the other video. |
 | **Wipe** | One video over the other: drag the divider to see new on one side, reference on the other. |
-| **Single** | One video at a time, in place: <kbd>t</kbd> (or a click on its label) shows the other, then the first again. |
+| **Single** | One video at a time, in place: <kbd>t</kbd> (or a click on the video) shows the other, then the first again. |
 | **Difference** | Their difference, between the videos (new \| difference \| reference). **With the videos**, **Difference** again, or <kbd>4</kbd> again, shows it alone, larger. |
 
 The difference is computed on your graphics card for every frame shown, also while the videos play. Pick how to
@@ -162,9 +163,10 @@ Hover a pixel: the line above the videos shows its coordinates, its values in ea
 measure picked for the difference (perceptual, ΔE...) is computed on the displayed colors. **dec** at the end of the line
 switches the values to hexadecimal.
 
-**Shift+click a pixel to pin it** (a click plays or pauses): its values stay in the line while you move the mouse, e.g.
+**Click a pixel to pin it**, like in the image viewer (in **Single**, where a click shows the other video,
+Shift+click): its values stay in the line while you move the mouse, e.g.
 to select and copy them, also while the video plays or you step through frames, and a framed crosshair marks it on the
-videos. A **Pinned** tag starts the line. To follow the pointer again, click the tag, press <kbd>Esc</kbd>, Shift+click
+videos. A **Pinned** tag starts the line. To follow the pointer again, click the tag, press <kbd>Esc</kbd>, click
 the pixel again, or leave the viewer and come back: its toolbar, e.g. to switch modes, and the values don't count.
 
 Zoom in on paused videos until a pixel is about 30 screen pixels wide, and the values are written on the pixels
@@ -236,9 +238,11 @@ e.g. *out.new.frame12.png*, and opens the original files. Frames are copied as y
 without the display adjustments.
 
 ## Full screen {/* #full-screen */}
-The full screen button at the right of the toolbar, or <kbd>f</kbd>, gives the whole screen to the videos, with the
-toolbar and the timeline: modes, the difference, regions and pixel values all work there. <kbd>Esc</kbd> or
-<kbd>f</kbd> leaves.
+The full screen button at the right of the toolbar, <kbd>f</kbd>, or a double-click on the videos gives the whole
+screen to the videos, centered between the toolbar and the timeline: modes, the difference, regions, pixel values and
+the histogram all work there. Where it makes them larger, the videos show one above the other, e.g. side by side on a
+portrait screen, and the difference shows under the two videos. Side by side, two wide videos leave room above and
+under them on a wide screen: **Wipe** or **Single** fill it. <kbd>Esc</kbd> or <kbd>f</kbd> leaves.
 
 ## Keyboard shortcuts {/* #keyboard-shortcuts */}
 They work on the viewer in full screen, else the one you clicked, else the one under your mouse. They're ignored
@@ -246,21 +250,21 @@ while you type in a text box.
 
 | Keys | What they do |
 |---|---|
-| <kbd>Space</kbd>, <kbd>k</kbd> | Play or pause (or click the videos) |
-| <kbd>Shift</kbd>+click | Pin the pixel's values, to select them; <kbd>Esc</kbd> follows the pointer again |
+| <kbd>Space</kbd>, <kbd>k</kbd> | Play or pause |
+| Click (<kbd>Shift</kbd>+click in **Single**) | Pin the pixel's values, to select them; <kbd>Esc</kbd> follows the pointer again |
 | <kbd>←</kbd> <kbd>→</kbd>, <kbd>,</kbd> <kbd>.</kbd> | Previous or next frame |
 | <kbd>Shift</kbd>+<kbd>←</kbd> <kbd>→</kbd> | Back or forward one second |
 | <kbd>Home</kbd> <kbd>End</kbd> | First or last frame |
 | <kbd>&lt;</kbd> <kbd>&gt;</kbd> | Slower or faster |
 | <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> | **Side by side**, **Wipe**, **Single**, **Difference** (<kbd>4</kbd> again: between the videos, or alone) |
-| <kbd>t</kbd> | Swap the sides. Showing one video or the difference alone: the other video, their difference, and again |
+| <kbd>t</kbd> | Swap the sides. In **Single**: show the other video. The difference alone: swap its order |
 | <kbd>+</kbd> <kbd>-</kbd> <kbd>0</kbd> | Zoom in, zoom out, fit |
 | Wheel, pinch, drag | Zoom, pan (drag moves the wipe when not zoomed in) |
 | <kbd>p</kbd> | Show or hide the pixel values written on the pixels |
 | <kbd>[</kbd> <kbd>]</kbd> | Previous or next region |
 | <kbd>n</kbd> <kbd>N</kbd> | Next or previous frame where the videos differ most, once you ran **Differences** |
 | <kbd>h</kbd> | Blind test, then reveal, then end it |
-| <kbd>f</kbd>, <kbd>Esc</kbd> | Full screen, leave it |
+| <kbd>f</kbd> (or double-click the videos), <kbd>Esc</kbd> | Full screen, leave it |
 | <kbd>m</kbd> | Mute or unmute |
 
 ## "Can't play this video" {/* #cant-play-this-video */}

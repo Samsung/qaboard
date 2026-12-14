@@ -150,6 +150,12 @@ describe('VideoViewer', () => {
     // clicking Single again flips the videos
     fireEvent.click(screen.getByRole('radio', { name: 'Single' }));
     expect(shown()).toMatch(/^reference/);
+    // so does a click on the video, like in the image viewer (Shift+click pins a pixel)
+    const stage = screen.getByRole('application');
+    fireEvent.pointerDown(stage, { button: 0, pointerId: 1, clientX: 10, clientY: 10 });
+    fireEvent.pointerUp(stage, { button: 0, pointerId: 1, clientX: 10, clientY: 10 });
+    expect(shown()).toMatch(/^new/);
+    expect(screen.getByLabelText('New video').paused).toBe(true);
   });
 
   it('shows the difference between the videos, or alone', () => {
