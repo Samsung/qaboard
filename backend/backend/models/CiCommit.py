@@ -397,11 +397,13 @@ class CiCommit(Base):
       logger.info("Deleting the artifacts of %s: keeping the files used by %s", self, ', '.join(c.project_id for c in siblings))
 
     manifest_dir = self.artifacts_dir / 'manifests'
-    manifests = sorted(manifest_dir.iterdir()) if manifest_dir.is_dir() else []
+    # manifests/ can hold folders: groups named with a / (`__src/x` saves manifests/__src/x.json), or folders build
+    # pipelines left there. Only files are manifests; when there are none, we delete the whole folder below.
+    manifests = sorted(p for p in manifest_dir.rglob('*') if p.is_file()) if manifest_dir.is_dir() else []
     # the files the manifests list that we delete: in the project's bucket too, when the artifacts are there
     bucket_files = set()
     for manifest in manifests:
-      group = manifest.stem
+      group = manifest.relative_to(manifest_dir).with_suffix('').as_posix()
       if keep and group in keep:
         continue
       logger.debug("Deleting the artifacts of %s in %s", self, manifest.name)

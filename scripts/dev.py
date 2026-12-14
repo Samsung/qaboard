@@ -567,7 +567,10 @@ def backend_env(state: dict) -> Dict[str, str]:
   # the feature: `QABOARD_BUCKET_ENDPOINTS=http://127.0.0.1:5999 uv run scripts/dev.py up` (.claude/skills/dev-server)
   # and the image server's secret, to try Cantaloupe on them (services/cantaloupe/delegates.rb)
   # where the server starts batches (backend/server_runner.py): unset, it starts none: `QABOARD_TUNING_RUNNER=local`
-  for name in ('QABOARD_BUCKET_ENDPOINTS', 'QABOARD_PROJECT_BUCKETS', 'QABOARD_INLINE_MAX', 'QABOARD_IMAGE_SERVER_SECRET', 'QABOARD_TUNING_RUNNER'):
+  # the Inputs page's smart search (backend/embeddings.py): `QABOARD_EMBEDDINGS_URL=http://127.0.0.1:8765` with
+  # `QABOARD_CLIP_MODEL=toy/colors QABOARD_EMBEDDINGS_PORT=8765 uv run services/embeddings/server.py` (no weights to download)
+  for name in ('QABOARD_BUCKET_ENDPOINTS', 'QABOARD_PROJECT_BUCKETS', 'QABOARD_INLINE_MAX', 'QABOARD_IMAGE_SERVER_SECRET', 'QABOARD_TUNING_RUNNER',
+               'QABOARD_EMBEDDINGS_URL'):
     if os.environ.get(name):
       env[name] = os.environ[name]
   if state.get('redis_port'):

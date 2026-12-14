@@ -5,7 +5,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalSto
 
 import { Comparison, touchFirst } from './comparison';
 import { ComparePanel, useDistances } from './comparePanel';
-import { formatDistance, gridLayout, hasSource, nextShown, tileColor, tileName } from './grid';
+import { formatDistance, formatSize, gridLayout, hasSource, nextShown, sizesDiffer, tileColor, tileName } from './grid';
 import { Tile } from './tiles';
 import { candidateLabel, CompareWithMenu } from './compareWith';
 import { describeAdjustments, filterPrimitives, normalizeAdjustments, changedAdjustments, toneOf } from './adjustments';
@@ -763,12 +763,15 @@ export const ImageViewer = ({
     return style;
   };
 
-  const resolution = name => snapshot[name].width ? <span className="qiv-label-detail">{snapshot[name].width}×{snapshot[name].height}</span> : null;
+  // the sizes, only when they differ (n-way: each tile shows its own when it isn't the anchor's)
+  const sizes_differ = comparing && !n_way && sizesDiffer(snapshot.a, snapshot.b);
+  const resolution = name => sizes_differ ? <span className="qiv-label-detail">{formatSize(snapshot[name])}</span> : null;
+  const sizeTitle = name => formatSize(snapshot[name]) ? ` ${names[name]}: ${formatSize(snapshot[name])}.` : '';
   const label = (name, position) => !comparing ? null : <button
     key={`label-${name}-${position}`}
     type="button"
     className={`qiv-label qiv-label-${position} ${hidden ? 'qiv-neutral' : name === 'a' ? 'qiv-primary' : 'qiv-warning'}`}
-    title={`${flip_title} (t). ${hidden ? 'Blind test: which is new? Reveal with h' : 'Blind test: h'}`}
+    title={`${flip_title} (t). ${hidden ? 'Blind test: which is new? Reveal with h' : 'Blind test: h'}.${hidden ? '' : sizeTitle(name)}`}
     onClick={flip}
     onPointerDown={event => event.stopPropagation()}
   >
@@ -845,7 +848,7 @@ export const ImageViewer = ({
     {shown(name) && regionOutlines(name)}
     <Crosshair controller={controller} pane={name} />
     {show_analysis && <GuideLine controller={controller} guide={guide} />}
-    {n_way ? name === 'a' && !single && <span className="qiv-label qiv-label-left qiv-primary" title="The anchor: the other images are compared with it. Click another image's name to make it the anchor. To flip through the images one at a time, in place: t (Shift+t: back), or Flip through.">
+    {n_way ? name === 'a' && !single && <span className="qiv-label qiv-label-left qiv-primary" title={`The anchor: the other images are compared with it. Click another image's name to make it the anchor. To flip through the images one at a time, in place: t (Shift+t: back), or Flip through.${sizeTitle('a')}`}>
       <Icon icon="anchor" size={12} className="qiv-label-icon" />{names.a}{resolution('a')}
     </span> : apart && label(name, 'left')}
     {pane_error(name)}

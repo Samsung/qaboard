@@ -322,6 +322,59 @@ class TestIterators(unittest.TestCase):
         self.assertEqual(len(list(iter_inputs_at_path('*.txt', database, ['*.txt'], False, config))), 2)
         self.assertEqual(calls.read_text().split(), ['a.txt', 'b.txt'])
 
+  def test_batch_only_filters_batches_without_only(self):
+    """QA_BATCH_ONLY filters the batches that have no only filter"""
+    import os
+    import tempfile
+    from unittest import mock
+    from qaboard.iterators import iter_inputs
+    with tempfile.TemporaryDirectory() as tmp:
+      database = Path(tmp)
+      for name in ['a.txt', 'b.txt']:
+        (database / name).write_text('')
+      batches_file = database / 'batches.yaml'
+      batches_file.write_text('\n'.join([
+        'my-batch:',
+        '  inputs: ["*.txt"]',
+      ]))
+      (database / 'entrypoint.py').write_text('def metadata(context):\n  return {"name": context.input_path.stem, "_changed": context.input_path.name == "a.txt"}\n')
+      config = {"project": {"entrypoint": str(database / 'entrypoint.py')}}
+      listed = lambda: [run.rel_input_path.as_posix() for run in iter_inputs(['my-batch'], [batches_file], database, [], 'linux', {"type": "local"}, config, {"type": "default", "globs": "*.txt"})]
+      with mock.patch.dict(os.environ):
+        os.environ.pop('QA_BATCH_ONLY', None)
+        self.assertEqual(listed(), ['a.txt', 'b.txt'])
+        os.environ['QA_BATCH_ONLY'] = '{"_changed": true}'
+        self.assertEqual(listed(), ['a.txt'])
+        os.environ['QA_BATCH_ONLY'] = ''
+        self.assertEqual(listed(), ['a.txt', 'b.txt'])
+        batches_file = database / 'exclude-only.yaml'
+        batches_file.write_text('my-batch:\n  inputs: ["*.txt"]\n  exclude: {name: a}\n')
+        os.environ['QA_BATCH_ONLY'] = '{"_changed": true}'
+        self.assertEqual(listed(), [])
+
+  def test_batch_only_keeps_explicit_only(self):
+    """A batch's own only filter wins: QA_BATCH_ONLY only fills in the batches that have none"""
+    import os
+    import tempfile
+    from unittest import mock
+    from qaboard.iterators import iter_inputs
+    with tempfile.TemporaryDirectory() as tmp:
+      database = Path(tmp)
+      for name in ['a.txt', 'b.txt']:
+        (database / name).write_text('')
+      batches_file = database / 'batches.yaml'
+      batches_file.write_text('\n'.join([
+        'my-batch:',
+        '  inputs: ["*.txt"]',
+        '  only: {name: a}',
+      ]))
+      (database / 'entrypoint.py').write_text('def metadata(context):\n  return {"name": context.input_path.stem, "_changed": False}\n')
+      config = {"project": {"entrypoint": str(database / 'entrypoint.py')}}
+      with mock.patch.dict(os.environ):
+        os.environ['QA_BATCH_ONLY'] = '{"_changed": true}'
+        runs = list(iter_inputs(['my-batch'], [batches_file], database, [], 'linux', {"type": "local"}, config, {"type": "default", "globs": "*.txt"}))
+        self.assertEqual([run.rel_input_path.as_posix() for run in runs], ['a.txt'])
+
   def test_metadata_signatures(self):
     from qaboard.utils import _metadata_takes_context
     self.assertTrue(_metadata_takes_context(lambda context: None))

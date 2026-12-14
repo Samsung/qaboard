@@ -403,7 +403,7 @@ const Key = ({ children }) => <kbd className={Classes.KEY}>{children}</kbd>;
 
 // `count`, `item_at(index)`, `loadMore`: the inputs users browse (see usePagedInputs). `index`: the one shown.
 // `selected` / `onToggleSelected`: to (un)select it from here.
-export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexChange, onClose, selected, onToggleSelected, context }) => {
+export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexChange, onClose, selected, onToggleSelected, context, onFindSimilar }) => {
   const input = item_at(index);
   // where people don't open the server's folders, it doesn't read their inputs: no file to open
   const shared_paths = useSharedPaths();
@@ -457,6 +457,7 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
         </span>
         <span style={{ flex: 1 }}/>
         {!!onToggleSelected && input && <Checkbox style={{ margin: 0 }} checked={!!selected} onChange={() => onToggleSelected(index)} label="Selected"/>}
+        {input && onFindSimilar && <Button icon="predictive-analysis" text="Find similar" variant="minimal" onClick={() => onFindSimilar(input)} title="The inputs that look like this one, the most similar first (smart search)"/>}
         {input && <CopyPathButtons paths={[full_path(input)]} variant="minimal"/>}
         {input && shared_paths && !in_repository(input) && <AnchorButton icon="download" text="File" variant="minimal" href={input_file_url(project, input)} target="_blank" rel="noopener noreferrer" title="Open the input's file"/>}
       </header>

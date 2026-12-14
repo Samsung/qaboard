@@ -98,9 +98,9 @@ const RUN2 = 'runcqqqqqqqqqqqq';
   ({ page, frame, errors, calls, looking } = await open('look_at_output', { run_id: 2, path: 'output.png' }));
   await frame.waitForSelector('text=/streamed from QA-Board/', { timeout: 30000 });
   assert.deepStrictEqual(await calls(), [['image_access', { run_id: 2, path: 'output.png', reference_run_id: 12 }]]);
-  // the image's own size, not the preview's: its tiles
-  await frame.waitForSelector('.qiv-label-detail:has-text("640×480")');
-  const labels = (await frame.locator('.qiv-label').allInnerTexts()).map(label => label.replace(/\s*640×480/, '').trim());
+  // the image's own size, not the preview's: its tiles. The labels give it in their tooltip (on them when the sizes differ)
+  await frame.waitForSelector('.qiv-label[title*="640×480"]');
+  const labels = (await frame.locator('.qiv-label').allInnerTexts()).map(label => label.trim());
   assert.deepStrictEqual(labels.slice(0, 2), ['new · run 2', 'reference · run 12']);
   await page.waitForTimeout(800);
   await page.screenshot({ path: 'screenshots/images.png', fullPage: true });

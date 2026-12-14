@@ -78,9 +78,10 @@ JOBS: Dict[str, List[str]] = {
   "helm": ["charts/**", "deployments/example/values.yaml"],
   # E2E: the Docker Compose quickstart, with its demo data
   "quickstart": ["deployments/quickstart/**", *DEMO_DATA, *DOCKERFILES],
-  # E2E: the chart on kind, demo data, `qa batch` in the cluster, batches the server starts on Kubernetes
+  # E2E: the chart on kind, demo data, `qa batch` in the cluster, batches the server starts on Kubernetes, smart search
   "helm-e2e": [
     "charts/**", ".github/scripts/helm_e2e.py", *DEMO_DATA, *DOCKERFILES,
+    "services/embeddings/**", "backend/backend/embeddings.py", "backend/backend/jobs/index_inputs.py",
     "qaboard/runners/kubernetes.py", "qaboard/runners/registry.py", "qaboard/on_server.py", "qaboard/commit_artifacts.py",
     "backend/backend/server_runner.py", "backend/backend/runner_jobs.py", "backend/backend/local_jobs.py",
     "backend/backend/tokens.py", "backend/backend/api/tuning.py", "backend/backend/api/commit_artifacts.py",

@@ -1,4 +1,5 @@
-// "What's new": release notes pop up on load when there are new ones,
+// "What's new": release notes pop up on load when there are new ones, for signed-in users who came before them
+// (not on their first visit) and not on the sign-in and approval pages (QUIET_PATHS);
 // and can be opened anytime from the sidebar, the footer, the projects list, or https://qa/#whats-new
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import styled from "styled-components";
@@ -18,9 +19,13 @@ import {
 } from "@blueprintjs/core";
 import { Icons, IconSize } from "@blueprintjs/icons";
 
+import { useQuery } from "@tanstack/react-query";
+
 import {
   AUDIENCES,
   HASH,
+  QUIET_PATHS,
+  firstVisitBaseline,
   getLastSeen,
   setLastSeen,
   isPreview,
@@ -33,6 +38,7 @@ import {
 } from "./logic";
 import { track } from "../analytics";
 import { useSiteConfig } from "../hooks";
+import { userQuery } from "../api/queries";
 import { NonIdealState } from "../components/states";
 
 
@@ -66,33 +72,41 @@ export const ReleaseNotesProvider = ({ children, load = loadNotes, popupDelay = 
   const [drawerOpen, setDrawerOpen] = useState(window.location.hash === HASH);
   const [html, setHtml] = useState(null);
 
+  // Only signed-in users get the popup: visitors who look around (Explore, a shared link) don't know the app yet
+  const { data: user } = useQuery(userQuery);
+  const is_logged = !!user?.is_logged;
+  const [loaded, setLoaded] = useState(false);
+
   useEffect(() => {
-    let timer;
     let cancelled = false;
     load().then(notes => {
       if (cancelled) return;
-      const lastSeen = getLastSeen();
-      const to_popup = popupNotes(notes, lastSeen);
+      const lastSeen = firstVisitBaseline(notes, getLastSeen());
       setNotes(notes);
       setNewSlugs(new Set(unseenNotes(notes, lastSeen).map(n => n.slug)));
-      setPopup(to_popup);
-      // The newest notes' icons come with them (webapp/releaseNotes.js); others in the popup, if a build is old, load
-      // during its delay
-      const icons = to_popup.flatMap(note => note.highlights.map(highlight => highlight.icon || "star"))
-        .filter(icon => !Icons.getPaths(icon, IconSize.STANDARD));
-      if (autoPopup && icons.length) Icons.load(icons, IconSize.STANDARD).catch(() => {});
-      if (autoPopup && to_popup.length > 0 && window.location.hash !== HASH)
-        timer = setTimeout(() => {
-          // another tab may have shown the notes in the meantime
-          if (popupNotes(notes, getLastSeen()).length === 0) return;
-          // not over the sign-in form: after a single sign-on, the app loads again
-          if (window.location.pathname === '/login') return;
-          setDialogOpen(true);
-          track("release_notes_popup", { slug: to_popup[0].slug });
-        }, popupDelay);
+      setPopup(popupNotes(notes, lastSeen));
+      setLoaded(true);
     }).catch(error => console.warn("Could not load the release notes", error));
-    return () => { cancelled = true; clearTimeout(timer) };
-  }, [load, popupDelay, autoPopup]);
+    return () => { cancelled = true };
+  }, [load]);
+
+  useEffect(() => {
+    if (!autoPopup || !loaded || !is_logged || popup.length === 0 || window.location.hash === HASH) return;
+    // The newest notes' icons come with them (webapp/releaseNotes.js); others in the popup, if a build is old, load
+    // during its delay
+    const icons = popup.flatMap(note => note.highlights.map(highlight => highlight.icon || "star"))
+      .filter(icon => !Icons.getPaths(icon, IconSize.STANDARD));
+    if (icons.length) Icons.load(icons, IconSize.STANDARD).catch(() => {});
+    const timer = setTimeout(() => {
+      // another tab may have shown the notes in the meantime
+      if (popupNotes(notes, getLastSeen()).length === 0) return;
+      // not over the sign-in form (after a single sign-on, the app loads again) nor the pages that approve a sign-in
+      if (QUIET_PATHS.includes(window.location.pathname)) return;
+      setDialogOpen(true);
+      track("release_notes_popup", { slug: popup[0].slug });
+    }, popupDelay);
+    return () => clearTimeout(timer);
+  }, [autoPopup, loaded, is_logged, popup, notes, popupDelay]);
 
   const markSeen = useCallback(() => {
     const newest = lastSeenSlug(notes);

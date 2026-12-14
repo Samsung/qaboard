@@ -70,6 +70,9 @@ details: a new action needs no frontend change. Docs: `website/docs/backend-admi
 - **Previews of inputs** the server doesn't read: runs send them when the answer to their start asks
   (`backend/input_previews.py`, `PUT /inputs/<id>/preview`), kept per project in the thumbnails' folder, encoded again
   here. Client: `qaboard/input_previews.py`.
+- **Smart search of inputs** (`ask=`, `similar=` on GET /inputs): `backend/embeddings.py` (the model is a service of its
+  own, `QABOARD_EMBEDDINGS_URL`, `services/embeddings/`), vectors made by the `index_inputs` job. Design and
+  directions: `docs/design/smart-search.md`.
 - **Heartbeats**: runs report at least every 2 minutes and are failed when silent (`backend/heartbeats.py`).
 - **Runs across commits** (the web app's Runs page, `qaboard.runs(project=, experiment=)`): `api/runs.py`
   (`/api/v1/runs`, `/api/v1/experiments`) on `runs_list.py`, which also marks batches and projects with runs from code

@@ -1079,6 +1079,32 @@ def list_input_ids(projects: Sequence[str], filters: InputFilters, sort: str = '
   return {"ids": [row['public_id'] if public and row['public_id'] else int(row['id']) for row in rows], "total": len(rows), "too_many": False}
 
 
+def matching_input_ids(projects: Sequence[str], filters: InputFilters, cap: int) -> List[int]:
+  """The ids of the inputs that match the filters (at most `cap`, the latest run first): what smart search ranks"""
+  rows = execute(f"""
+    WITH s AS ({scope_sql(projects)})
+    SELECT ti.id
+    FROM {SCOPE_INPUTS}
+    {where(filters.search() + filters.narrow())}
+    ORDER BY {ORDERS['last_run']}
+    LIMIT :limit
+  """, {**query_params(projects, filters), "limit": cap})
+  return [int(row[0]) for row in rows]
+
+
+def inputs_by_ids(projects: Sequence[str], ids: Sequence[int]) -> List[dict]:
+  """The rows of these inputs of the projects, like list_inputs' page, in the order of `ids`"""
+  if not ids:
+    return []
+  rows = rows_of(f"""
+    WITH s AS (SELECT * FROM ({scope_sql(projects)}) scope WHERE test_input_id = ANY(:ids))
+    SELECT {INPUT_COLUMNS}
+    FROM {SCOPE_INPUTS}
+  """, {**projects_params(projects), "ids": [int(i) for i in ids]})
+  by_id = {int(row['id']): row for row in rows}
+  return [by_id[int(i)] for i in ids if int(i) in by_id]
+
+
 def input_refs_after(projects: Sequence[str], filters: InputFilters, after: int = 0, limit: int = 500) -> List[dict]:
   """
   [{id, database, path}]: the next `limit` inputs that match the filters, by id after `after`, for "Check files"

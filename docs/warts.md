@@ -1007,8 +1007,9 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
   environment isn't scrubbed like local dispatches. [S, no change]
 
 ### Site runners (`qaboard.runners` entry points; SIRC's `windows`, December 2026)
-- `qaboard/runners/jenkins_windows.py` is a shim for the code that still imports the windows runner from `qaboard`:
-  it is the site package's module (`qaboard_site_sirc.jenkins_windows`), or an ImportError that says where it went.
+- `qaboard/runners/jenkins_windows.py` is a shim for the code that still imports the windows runner from `qaboard`
+  (`qaboard.runners.jenkins_windows`, and `from qaboard.runners import JenkinsWindowsRunner` through the package's
+  `__getattr__`): it is the site package's module (`qaboard_site_sirc.jenkins_windows`), or an ImportError that says where it went.
   Remove it once SIRC's scripts import the site package. [S, API]
 - The windows runner's PowerShell (`powershell_line`) was run with PowerShell 7 on Linux only, in its "legacy" way of
   passing programs' arguments, which the script sets to match Windows PowerShell 5.1: never on a Windows host, through

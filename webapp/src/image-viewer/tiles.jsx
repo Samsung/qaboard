@@ -4,7 +4,7 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 import { Comparison } from './comparison';
-import { hasSource } from './grid';
+import { formatSize, hasSource, sizesDiffer } from './grid';
 import { Crosshair, DiffLayer, PixelValues, RegionOutlines } from './overlays';
 import { Icon, Spinner } from './ui';
 
@@ -175,12 +175,12 @@ export const Tile = ({
       type="button"
       className={`qiv-label ${mode === 'wipe' && compared && anchorFirst ? 'qiv-label-right' : 'qiv-label-left'} ${onAnchor ? '' : 'qiv-label-fixed'}`}
       style={{ background: color, color: textColor }}
-      title={available && onAnchor ? `Compare the other images with ${name}: make it the anchor. To flip through the images one at a time, in place: t (Shift+t: back)` : undefined}
+      title={available && onAnchor ? `Compare the other images with ${name}: make it the anchor. To flip through the images one at a time, in place: t (Shift+t: back).${own_size ? ` ${formatSize(own_size)}.` : ''}` : undefined}
       disabled={!available}
       onClick={onAnchor}
       onPointerDown={event => event.stopPropagation()}
     >
-      {name}{own_size && <span className="qiv-label-detail">{own_size.width}×{own_size.height}</span>}
+      {name}{sizesDiffer(own_size, anchorSize) && <span className="qiv-label-detail">{formatSize(own_size)}</span>}
     </button>}
     {note && available && !error && <span className="qiv-tile-note">{note}</span>}
     {!available && <div className="qiv-message qiv-pane-message qiv-tile-placeholder">

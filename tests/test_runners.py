@@ -561,6 +561,18 @@ class TestSiteRunners(unittest.TestCase):
       self.skipTest("the site package is installed")
     self.assertIn("ImportError: The windows runner isn't part of qaboard anymore", result.stderr)
 
+  def test_the_windows_runner_moved_from_the_package(self):
+    """`from qaboard.runners import JenkinsWindowsRunner` (qaboard 1.x) is told where it went, other names still fail"""
+    code = "from qaboard.runners import JenkinsWindowsRunner"
+    result = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True)
+    if result.returncode == 0:
+      self.skipTest("the site package is installed")
+    self.assertIn("ImportError: The windows runner isn't part of qaboard anymore", result.stderr)
+    import qaboard.runners
+    self.assertFalse(hasattr(qaboard.runners, 'NoSuchRunner'))
+    with self.assertRaises(ImportError):
+      from qaboard.runners import NoSuchRunner # noqa: F401
+
 
 try:
   import distributed # noqa: F401

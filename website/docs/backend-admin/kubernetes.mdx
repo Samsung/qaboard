@@ -83,6 +83,7 @@ helm install qaboard oci://ghcr.io/samsung/charts/qaboard \
 | migrations | Job | Before each upgrade, and after the first install. If they fail, the release fails and the running version is untouched. |
 | redis | Deployment | A cache, no persistence |
 | cantaloupe | Deployment (`cantaloupe.enabled`) | IIIF image server: tiles for big images in the image viewer |
+| embeddings | Deployment (`embeddings.enabled`) | The model of [smart search](./smart-search.mdx): only the backend calls it. Its models are downloaded once, into a volume |
 | backups | CronJob (`backup.enabled`) | `pg_dump` to a volume |
 | rabbitmq, flower | Deployments (`celery.enabled`) | Only with `QABOARD_TUNING_RUNNER=celery`. Anyone who can connect to RabbitMQ can run commands on the Celery workers: set `celery.rabbitmq.user`, and `QABOARD_RABBITMQ_PASSWORD` in the secret with `celery.rabbitmq.passwordFromSecret: true` (default: `guest:guest`). Flower, at `/flower/`, asks for a login if the secret has `FLOWER_BASIC_AUTH` (`user:password`) |
 
@@ -250,9 +251,22 @@ backend runs `qa batch` in its own pod, which reaches QA-Board through the proxy
 `QABOARD_HOST`). Projects without a shared storage work either way: their batches download the commit's artifacts
 `qa save-artifacts` sent, and send their results back.
 
+### Smart search
+To let people search inputs by what the images show (a CLIP-like model):
+
+```yaml title="my-values.yaml"
+embeddings:
+  enabled: true
+```
+
+The chart runs the model's service and sets the backend's `QABOARD_EMBEDDINGS_URL`; the jobs worker indexes the
+inputs in the background. On first start the service downloads its model (~600 MB) from Hugging Face into a volume:
+without access, set `embeddings.env.HF_ENDPOINT` to a mirror. Models, GPUs, what to expect:
+[Smart search](./smart-search.mdx).
+
 ### Differences with docker compose
 - **Old frontend bundles are not kept**: with compose, the bundles of previous versions stay in a volume, so clients that didn't reload keep working. On Kubernetes each proxy pod only has the current bundle, so a client with an old tab gets errors when it lazy-loads a page, until it reloads.
-- **The backend runs as root**: it can use `sudo` to delete outputs as their owner, and uwsgi drops privileges (`UWSGI_UID`). Namespaces with the *restricted* Pod Security Standard won't accept it: use *baseline*.
+- **The backend runs as root**: it can use `sudo` to delete outputs as their owner, and uwsgi drops privileges (`UWSGI_UID`), keeping the `SETUID` and `SETGID` capabilities to copy files as users in exports: a container without them doesn't start. Namespaces with the *restricted* Pod Security Standard won't accept it: use *baseline*.
 
 ### Troubleshooting
 ```bash

@@ -16,7 +16,7 @@ import {
   checkFiles, add_checks, folder_children, in_folder, meta_sort, parse_meta_sort, sort_label, folder_from, foldersQuery, facetsQuery, exclude_meta, invert_meta, is_excluded, is_range, full_path, toggle_meta, stringify_meta, describe_filters, set_meta_range, describe_meta, format_number, parse_meta, normalize_folder, normalize_name, name_problem, collection_ref, parse_ref, in_repository,
   python_snippet, yaml_snippet, batch_name, next_members, organize_collections, collections_tree, pin_key, pin_label,
   is_pinned_for, thumbnail_url, input_file_url, is_browser_image, input_name, collection_path, inputs_path, database_label, setPin,
-  selection_provenance, filters_key, fetchMatchingIds,
+  selection_provenance, filters_key, fetchMatchingIds, is_smart,
 } from '../api';
 import { click_selection, toggle_selection, select_all, move_focus, empty_selection, select_matching, selected_inputs } from '../gridSelection';
 import { grid_layout, default_input_meta, thumbnail_retry, Thumbnail, InputGrid, ThumbnailNotice } from '../InputGrid';
@@ -116,8 +116,24 @@ describe('the API', () => {
     expect([foldersQuery('p', filtered_filters, '/data/night').queryKey[3], facetsQuery('p', filtered_filters).queryKey[3]].map(k => [k.facets, k.folder, k.sort, k.limit])).toEqual([['folders', '/data/night', undefined, 1], ['metadata', '/data/night', undefined, 1]]);
   });
 
+  test('smart search: a text or an input ranks the matches, the sort and the metadata facets leave it out', () => {
+    const filters = inputs_filters_from_query({ ask: ' a cyclist at night ', similar: '7', sort: 'path', folder: '/data' });
+    expect(is_smart(filters)).toBe(true);
+    expect(is_smart(inputs_filters_from_query({ sort: 'path' }))).toBe(false);
+    // the text wins over the input, and the sort doesn't apply
+    expect(inputs_params('p', filters)).toMatchObject({ ask: 'a cyclist at night', similar: undefined, sort: undefined, folder: '/data' });
+    expect(inputs_params('p', { similar: 'abc', sort: 'path' })).toMatchObject({ ask: undefined, similar: 'abc', sort: undefined });
+    // the metadata facets count every match: the same request with or without a ranking
+    expect(facetsQuery('p', filters).queryKey[3]).toMatchObject({ ask: undefined, similar: undefined, facets: 'metadata' });
+    expect(foldersQuery('p', filters, '').queryKey[3]).toMatchObject({ ask: 'a cyclist at night', facets: 'folders' });
+    // a ranked selection isn't the same selection as the unranked one
+    expect(filters_key(filters)).not.toBe(filters_key({ ...filters, ask: '' }));
+    expect(describe_filters({ ask: 'lens flare', live: false })).toEqual(['smart search "lens flare"']);
+    expect(describe_filters({ similar: 'abc', live: false })).toEqual(['looking like input abc']);
+  });
+
   test('unknown sorts and folders are normalized from the URL', () => {
-    expect(inputs_filters_from_query({ sort: 'size', folder: ' a//b/ ', live: 'false', meta: 'not json' })).toEqual({ q: '', folder: 'a/b', database: '', meta: {}, live: false, missing: 'hide', unreachable: 'hide', sort: 'last_run' });
+    expect(inputs_filters_from_query({ sort: 'size', folder: ' a//b/ ', live: 'false', meta: 'not json' })).toEqual({ q: '', folder: 'a/b', database: '', meta: {}, live: false, missing: 'hide', unreachable: 'hide', sort: 'last_run', ask: '', similar: '' });
     expect(inputs_filters_from_query({ meta: '{"iso": [800, true], "x": [], "w": "rain"}' }).meta).toEqual({ iso: ['800', 'true'], w: ['rain'] });
   });
 
@@ -467,6 +483,46 @@ describe('the Inputs page', () => {
     expect(await screen.findByText('with 3 whose file is missing')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Show only the missing ones' }));
     await waitFor(() => expect(query_of().missing).toBe('only'));
+  });
+
+  test('smart search: offered when the server has a model, it asks for what the images show', async () => {
+    const calls = stubApi({
+      'GET /api/v1/inputs?': url => {
+        const params = new URL(url, 'http://x').searchParams;
+        if (!params.get('ask')) return [200, inputs_answer(inputs)];
+        return [200, inputs_answer([inputs[2], inputs[0]], { total: 2, smart: { model: 'ViT-B-32', ranked: 2, matches: 6 } })];
+      },
+      'GET /api/v1/collections': { collections: [] },
+    });
+    renderAt('inputs', '/p/inputs?q=night', <InputsPage/>, { siteConfig: { smart_search: true } });
+    await screen.findByRole('gridcell', { name: 'IMG_0001.raw' });
+    const smart = screen.getByRole('button', { name: 'Smart' });
+    expect(smart).toHaveAttribute('aria-pressed', 'false');
+    // what was typed moves to the smart search
+    fireEvent.click(smart);
+    await waitFor(() => expect(query_of()).toMatchObject({ ask: 'night' }));
+    expect(query_of().q).toBeUndefined();
+    const box = screen.getByRole('searchbox', { name: 'Smart search: what the images show' });
+    fireEvent.change(box, { target: { value: 'a pedestrian at night' } });
+    await waitFor(() => expect(query_of().ask).toBe('a pedestrian at night'));
+    await waitFor(() => expect(calls.some(c => c.url.includes('ask=a+pedestrian+at+night') && c.url.includes('facets=0'))).toBe(true));
+    // ranked: no sort, and the matches not indexed yet are said
+    expect(await screen.findByText('4 matches not indexed yet')).toBeInTheDocument();
+    expect(screen.getByText('The most similar first')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Sort by' })).not.toBeInTheDocument();
+    // the metadata facets are those of every match
+    expect(calls.filter(c => c.url.includes('facets=metadata')).every(c => !c.url.includes('ask='))).toBe(true);
+    // back to paths: the text follows
+    fireEvent.click(screen.getByRole('button', { name: 'Smart' }));
+    await waitFor(() => expect(query_of()).toMatchObject({ q: 'a pedestrian at night' }));
+    expect(query_of().ask).toBeUndefined();
+  });
+
+  test('no smart search on servers without a model', async () => {
+    stubApi({ 'GET /api/v1/inputs?': inputs_answer(inputs), 'GET /api/v1/collections': { collections: [] } });
+    renderAt('inputs', '/p/inputs', <InputsPage/>);
+    await screen.findByRole('gridcell', { name: 'IMG_0001.raw' });
+    expect(screen.queryByRole('button', { name: 'Smart' })).not.toBeInTheDocument();
   });
 
   test("where people don't open the server's folders, all inputs are shown, without Check files", async () => {
@@ -1307,6 +1363,14 @@ describe('the viewer', () => {
     expect(file.tagName).toBe('A');
     expect(file).toHaveAttribute('href', '/api/v1/inputs/1/file?project=p');
     expect(file).toHaveAttribute('target', '_blank');
+  });
+
+  test('find inputs that look like this one, on servers with smart search', async () => {
+    stubApi({ 'GET /api/v1/inputs/1': { ...input(1), runs: [] } });
+    const onFindSimilar = vi.fn();
+    renderAt('inputs', '/p/inputs', <InputViewer project="p" count={3} item_at={i => inputs[i]} index={0} onIndexChange={vi.fn()} onClose={vi.fn()} onFindSimilar={onFindSimilar}/>);
+    fireEvent.click(await screen.findByRole('button', { name: 'Find similar' }));
+    expect(onFindSimilar).toHaveBeenCalledWith(inputs[0]);
   });
 
   test("no File where people don't open the server's folders: it doesn't read their inputs", async () => {

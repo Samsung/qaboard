@@ -29,7 +29,7 @@ from .auth import is_authorized_user, get_current_user, forbidden_project
 from ..mine import identity_of, identity_named, commit_is_mine, batch_is_mine, batch_is_not_mine, batch_origin_in, parse_origins, SCOPES, BATCH_SCOPES
 from ..notifications.mail import email_enabled
 from ..settings import app_name, setting, sandbox_html, source as settings_source
-from .. import uploads, server_actions, server_runner, maintenance, storage, export_destinations
+from .. import uploads, server_actions, server_runner, maintenance, storage, export_destinations, embeddings
 from ..maintenance import UNAVAILABLE_RETRY_AFTER
 from ..config import upload_max_file_size
 from ..annotations import describe_sources
@@ -160,6 +160,8 @@ def _site_config() -> dict:
         # where people can export runs' files (backend/export_destinations): ["folder"] where they open the server's storage,
         # else ["zip"], or what admins chose (storage.export_destinations) among folder, zip, bucket, agent
         "exports": {"destinations": export_destinations.offered()},
+        # the Inputs page finds images by what they show: an embeddings service is set (backend/embeddings.py)
+        "smart_search": embeddings.configured(),
         # The docs served by this server at /docs/ match its version. Can be e.g. https://samsung.github.io/qaboard/
         "docs_root": setting('web.docs_root') or '/',
         # What scripts install to use qa and the SDK here: pip requirements, e.g. a site package next to qaboard

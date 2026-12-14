@@ -214,6 +214,8 @@ class TestRegistered(unittest.TestCase):
     self.assertIs(sys.modules['qaboard.runners.jenkins_windows'], jenkins_windows)
     from qaboard.runners.jenkins_windows import trigger_run, poll_jenkins_status  # noqa: F401
     self.assertIs(trigger_run, jenkins_windows.trigger_run)
+    from qaboard.runners import JenkinsWindowsRunner as former_runner
+    self.assertIs(former_runner, jenkins_windows.JenkinsWindowsRunner)
 
 
 class TestBuildPowershellEnv(unittest.TestCase):
