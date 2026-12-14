@@ -5,6 +5,7 @@ import { ADJUSTMENT_SLIDERS, CHANNELS, DEFAULT_ADJUSTMENTS, FALSE_COLORS, change
 import { cssGradient } from './colormaps';
 import { DIFF_METHODS, diffAt, diffLegend, formatDiffValue, normalizeDiff } from './metrics';
 import { CHANNELS as HISTOGRAM_CHANNELS, LABELLED_TICKS, TICKS, channelMax, dragRange, formatCount, formatShare, histogram, histogramMax, rangeDrag, toggleChannel, valueAt } from './histogram';
+import { formatSize, sizesDiffer } from './grid';
 import { formatNumber, formatSigned, subtractValues } from './pixels';
 import { clipRegion } from './regions';
 import { imageKey, thumbnailUrl } from './sources';
@@ -103,10 +104,12 @@ export const Readout = ({ controller, tiles, images, comparing, names, order, ne
   const intent = name => neutral ? 'neutral' : name === 'a' ? 'primary' : 'warning';
 
   if (!point) {
-    const size = s => s?.width ? `${s.width}×${s.height}` : '…';
+    // Until a pixel is hovered: the sizes when they tell something (one image, or sizes that differ), and what can't
+    // be shown. The gestures are in the tooltips and the shortcuts, but on touch screens, which have no tooltips.
+    const show_sizes = !labeled && (!comparing || sizesDiffer(sizes.a, sizes.b));
     return <div className="qiv-readout qiv-muted">
-      {!labeled && <span>{shown.map(name => comparing ? `${names[name]} ${size(sizes[name])}` : size(sizes[name])).join(' · ')}</span>}
-      <span className="qiv-readout-hint">{hint ?? `Hover a pixel for its values · ${pinHint} · scroll to zoom · drag to pan`}{unavailable && <> · <span className="qiv-warning-text">{unavailable}</span></>}</span>
+      {show_sizes && <span>{shown.map(name => comparing ? `${names[name]} ${formatSize(sizes[name]) ?? '…'}` : formatSize(sizes[name]) ?? '…').join(' · ')}</span>}
+      {(hint || unavailable) && <span className="qiv-readout-hint">{hint}{hint && unavailable && ' · '}{unavailable && <span className="qiv-warning-text">{unavailable}</span>}</span>}
     </div>;
   }
   const { method } = normalizeDiff(diff);

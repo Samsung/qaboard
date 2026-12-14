@@ -2166,11 +2166,6 @@
 .qiv-distance-self {
   background: transparent;
 }
-.qiv-compare-hint {
-  display: block;
-  margin-top: 2px;
-  font-size: 11px;
-}
 
 /* Compact, e.g. the rows of a contact sheet: the images, and the toolbar when users ask for it */
 .qiv-compact:not(.qiv-chrome-open) .qiv-header > :not(.qiv-toolbar),
