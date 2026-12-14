@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { parsePcd } from '../pointcloud/pcd';
-import { pointCloudLayers } from '../pointcloud/PointCloudViewer';
-import { side_color } from '../../sideColors';
+import { parsePcd } from '../pcd';
+import { pointCloudLayers } from '../PointCloudViewer';
+import { side_color } from '../../../sideColors';
 
 const header = (fields, data, points, extra = {}) => [
   '# .PCD v0.7 - Point Cloud Data file format',
@@ -47,8 +47,8 @@ describe('parsePcd', () => {
 
   it('explains what it does not read', () => {
     const xyz = ['x', 'y', 'z'].map(name => ({ name, size: 4, type: 'F' }));
-    expect(() => parsePcd(header(xyz, 'binary_compressed', 1))).toThrow(/ascii or binary/);
-    expect(() => parsePcd(header([{ name: 'range', size: 4, type: 'F' }], 'ascii', 1))).toThrow(/no x, y and z/);
+    expect(() => parsePcd(header(xyz, 'binary_lzma', 1))).toThrow(/Unknown PCD DATA format/);
+    expect(() => parsePcd(header([{ name: 'range', size: 4, type: 'F' }], 'ascii', 1))).toThrow(/No x, y and z/);
     expect(() => parsePcd('VERSION 0.7\n')).toThrow(/Not a PCD file/);
   });
 });

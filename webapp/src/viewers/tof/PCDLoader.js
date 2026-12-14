@@ -2,13 +2,13 @@
 import * as THREE from 'three';
 import { interpolateViridis } from 'd3-scale-chromatic'
 import { rgb } from 'd3-color'
+import { binary_compressed_rows } from '../pointcloud/pcd'
 /**
  * @author Filipe Caixeta / http://filipecaixeta.com.br
  * @author Mugen87 / https://github.com/Mugen87
  *
- * Description: A THREE loader for PCD ascii and binary files.
- *
- * Limitations: Compressed binary files are not supported.
+ * Description: A THREE loader for PCD ascii, binary and binary_compressed files
+ * (binary_compressed: decompressed by ../pointcloud/pcd.js, then read like binary files).
  *
  */
 
@@ -249,16 +249,11 @@ PCDLoader.prototype = {
 
 		// binary
 
-		if ( PCDheader.data === 'binary_compressed' ) {
+		if ( PCDheader.data === 'binary' || PCDheader.data === 'binary_compressed' ) {
 
-			console.error( 'PCDLoader: binary_compressed files are not supported' );
-			return;
-
-		}
-
-		if ( PCDheader.data === 'binary' ) {
-
-			var dataview = new DataView( data, PCDheader.headerLen );
+			var dataview = PCDheader.data === 'binary'
+				? new DataView( data, PCDheader.headerLen )
+				: new DataView( binary_compressed_rows( data ).buffer );
 			var offset = PCDheader.offset;
 
 			for ( var i = 0, row = 0; i < PCDheader.points; i ++, row += PCDheader.rowSize ) {
