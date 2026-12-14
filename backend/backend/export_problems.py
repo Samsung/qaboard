@@ -105,6 +105,11 @@ def explain(problem: Problem, folder) -> dict:
   if code == 'RefusedFile':
     return {"message": "QA-Board doesn't send some files: they are outside its storage (e.g. links to other files), or your account can't open them from QA-Board.",
             "hint": "Ask whoever owns the runs, or your QA-Board admins, with the reference below."}
+  if code == 'CannotActAsError':
+    # fs_utils.as_user: the server's setup, not the user's account
+    return {"message": f"The QA-Board server can't act as you ({step}): copies are made as you, so that you own them.",
+            "hint": "Export links instead, and tell your QA-Board admins, with the reference below: the server's process "
+                    "needs the CAP_SETUID and CAP_SETGID capabilities (uWSGI's `cap` with UWSGI_UID)."}
   if code in ('EACCES', 'EPERM', 'EROFS'):
     if problem.about == 'source':
       message = f"{Who} can't read these runs' files."
