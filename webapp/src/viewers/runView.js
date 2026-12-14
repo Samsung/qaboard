@@ -12,7 +12,7 @@
 // When several hints apply: the input's metadata first, then the configurations in order. The last wins, key by
 // key, and lists of regions add up. Docs: /docs/visualizations#per-test-views
 
-import { is_flame_graph, is_junit, is_benchmarks, is_transcript } from "./fileTypes";
+import { is_flame_graph, is_junit, is_benchmarks, is_transcript, is_recording } from "./fileTypes";
 
 const is_object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
@@ -83,7 +83,7 @@ export const is_visualization_shown = (view, controls, shown_by_run) => {
 // - the media they logged at their steps (images, audio, tables, histograms...: qaboard/media.py), with a step slider
 // - what they used of their machine: memory, CPU, GPUs (qaboard/system_metrics.py). `qa run` writes it too: projects
 //   list it in their visualizations to see it, e.g. hidden by default
-// - the files viewers recognize by their name: test reports, benchmark files, profiles
+// - the files viewers recognize by their name: test reports, benchmark files, profiles, robotics recordings
 // Projects that list such files themselves, by path or by type, choose where they go and whether they start hidden.
 const SERIES_FILES = ['series.json', 'series.jsonl'];
 export const SERIES_VIEW_NAME = 'Logged series';
@@ -96,6 +96,7 @@ const RECOGNIZED_FILES = [
   { name: 'Benchmarks', is: is_benchmarks, types: ['benchmarks'] },
   { name: 'Flame graph', is: is_flame_graph, types: ['flame'] },
   { name: 'Transcript', is: is_transcript, types: ['transcript'] },
+  { name: 'Recording', is: is_recording, types: ['recording'] },
 ];
 // a run with a report per test class has hundreds: the rest is in the output files
 const MAX_RECOGNIZED_FILES = 4;

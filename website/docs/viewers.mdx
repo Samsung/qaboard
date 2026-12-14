@@ -447,6 +447,53 @@ outputs:
 The `pointcloud/txt` viewer was written for a time-of-flight camera's runs: `Frame<N>/pointcloud.pcd` and depth maps
 for each frame listed in the run's metrics. Use `pointcloud/pcd` for anything else.
 
+## Robotics recordings {/* #recordings */}
+**Files:** *.mcap* and Rerun's *.rrd*, or any file with `type: recording`.
+
+The [Rerun](https://rerun.io) viewer (open source, MIT or Apache 2.0) shows the new run's recording next to the
+reference's: 3D views, images, transforms and time series on one timeline, at the same time in both. It reads MCAP
+files with ROS 2 messages (CDR) or Foxglove's schemas: point clouds, transforms, raw and compressed images, camera
+calibrations, compressed video, GPS fixes, logs. ROS 1 bags and ROS 2 *.db3* files need converting first, for instance
+with the [`mcap` CLI](https://mcap.dev/guides/cli): `mcap convert input.bag output.mcap`.
+
+```yaml title="qaboard.yaml"
+outputs:
+  visualizations:
+  - name: Recording
+    path: recording.mcap
+    target_frame: map        # the frame the 3D views show. Default: the data's root frame (map, world, odom...)
+    blueprint: layout.rbl    # optional: a Rerun blueprint among the run's files, for the views' layout
+    align: start             # start (default): the same time since the start of each recording; same: the same timestamps
+    time: end                # start paused at: start, end, or seconds since the start. Default: playing from the start
+    camera: above            # see the 3D views from above, both from the same place
+    default_hidden: true     # recordings are large: people switch them on in the View options
+```
+
+Without a blueprint, the 3D view takes two thirds of the width and the other views are stacked next to it.
+
+To write MCAP from Python, the [Foxglove SDK](https://docs.foxglove.dev/docs/sdk/introduction) (`pip install
+foxglove-sdk`) logs its schemas to a file; the [robotics example](/docs/use-cases/robotics-3d) writes the depth
+camera, the transforms, the estimated and true paths and the map it built, in
+[`qa/recording.py`](https://github.com/Samsung/qaboard/blob/master/examples/robotics-3d/qa/recording.py). Foxglove's
+`PosesInFrame` isn't drawn by Rerun: write paths as point clouds. Rerun's SDK writes *.rrd* files.
+
+<Shot
+  id="commit/recording"
+  caption="The fast figure-8's recording at its end, seen from above, new next to the reference: false loop closures twist the new map away from the ground truth, in green."
+/>
+
+<details>
+<summary>More about recordings</summary>
+
+- The viewer is WebAssembly: 75 MB, 19 MB compressed, downloaded the first time a recording shows on screen, then
+  cached by the browser. It needs WebGL 2 or WebGPU; without them, the card offers to download the file.
+- It sends no usage data and doesn't check for updates: it works on servers without Internet access.
+- With two recordings, each viewer keeps up to 1.5 GiB of data in memory: Rerun drops the oldest data past that.
+- If your own nginx serves QA-Board's web app, serve *.wasm* files as `application/wasm`: browsers then compile the
+  viewer while it downloads.
+
+</details>
+
 ## Write your own viewer {/* #write-your-own-viewer */}
 <Anchor id="more-viewers" />
 

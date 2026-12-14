@@ -78,7 +78,9 @@ def run(context):
 - Plotly: write `{"data": [traces], "layout": {...}}` to `*.plotly.json`. HTML reports: static HTML (scripts are
   stripped). Flame graphs: what the profiler writes (`*.folded`, `*.speedscope.json`,
   `*.cpuprofile`), or `qaboard.flamegraphs.save_flame_graph()` for `perf script` and pprof. Point clouds: `.pcd`. Trajectories:
-  text with a `type: 6dof/txt` visualization.
+  text with a `type: 6dof/txt` visualization. Robotics recordings: `.mcap` (ROS 2 or Foxglove messages, e.g. written with
+  the `foxglove-sdk` package) or Rerun's `.rrd`, shown in the Rerun viewer next to the reference's
+  (`target_frame`, `time: end`, `camera: above`: https://samsung.github.io/qaboard/docs/viewers#recordings).
 - Formats and viewer options: https://samsung.github.io/qaboard/docs/viewers
 
 ## Another language or process

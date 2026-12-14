@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import evaluate  # noqa: E402
 import geometry as G  # noqa: E402
 import outputs  # noqa: E402
+import recording  # noqa: E402
 import sensors  # noqa: E402
 import slam  # noqa: E402
 from make_sequences import ensure_sequences  # noqa: E402
@@ -86,6 +87,8 @@ def compute(folder, flags, seed, output_dir):
                     f"{name}: {len(odo.keyframes)} keyframes, {len(odo.closures)} loop closures")
     outputs.pcd(output_dir / 'map.pcd', points)
     outputs.pcd(output_dir / 'map.truth.pcd', outputs.map_points(odo.keyframes, true_poses))
+    recording.write(output_dir / 'recording.mcap', result['depth'], estimate, frames, odo.keyframes, outputs.map_points,
+                    colors={'new': outputs.NEW, 'truth': outputs.TRUTH})
     (output_dir / 'loop_closures.json').write_text(json.dumps({
         'accepted': [{k: v for k, v in c.items()} for c in odo.closures],
         'rejected': [{k: v for k, v in c.items()} for c in odo.rejected],
