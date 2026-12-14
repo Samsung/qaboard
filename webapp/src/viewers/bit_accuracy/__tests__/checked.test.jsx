@@ -198,4 +198,19 @@ describe('BitAccuracyForm', () => {
     expect(screen.getByTestId('files-filter-hint')).toHaveTextContent('diff: only files that differ, match: only the others');
     expect(screen.getByPlaceholderText('Filter files by path, e.g. out.png')).toBeInTheDocument();
   });
+
+  it('switches between the changed files and all the files, above the files', () => {
+    const toggled = [];
+    const toggle = name => () => toggled.push(name);
+    const { rerender } = render(<BitAccuracyForm files_filter="" toggle={toggle} update={() => () => {}}/>);
+    expect(screen.getByRole('radio', { name: 'Changed files' })).toBeChecked();
+    fireEvent.click(screen.getByRole('radio', { name: 'Changed files' }));
+    expect(toggled).toEqual([]);
+    fireEvent.click(screen.getByRole('radio', { name: 'All files' }));
+    expect(toggled).toEqual(['show_all_files']);
+    // the options button doesn't repeat it
+    rerender(<BitAccuracyForm files_filter="" show_all_files toggle={toggle} update={() => () => {}}/>);
+    expect(screen.getByRole('radio', { name: 'All files' })).toBeChecked();
+    expect(screen.getByRole('button', { name: 'File options' })).toBeInTheDocument();
+  });
 });

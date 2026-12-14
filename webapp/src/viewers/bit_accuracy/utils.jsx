@@ -1,4 +1,4 @@
-import { Classes, Colors, Button, Icon, PopoverNext, Switch, InputGroup, Tooltip } from "@blueprintjs/core";
+import { Classes, Colors, Button, Icon, PopoverNext, SegmentedControl, Switch, InputGroup, Tooltip } from "@blueprintjs/core";
 
 import { useIsDark } from "../../theme";
 import { file_states } from "./preview";
@@ -234,7 +234,7 @@ const bit_accuracy_help = <PopoverNext content={<BitAccuracyHelp/>} placement="b
 // The options of the output files views. Users change them once in a while: they're in the commit page's
 // View options (or a popover elsewhere), while the filter, used all the time, stays above the files.
 const file_options = [
-  { name: 'show_all_files', label: 'Show all files', short: 'all files', help: 'All the files of every run, identical ones too. By default, only the checked files that are different, added or removed show, the first ones when there are many.' },
+  { name: 'show_all_files', label: 'Show all files', short: 'all files', help: "All the files of every run: identical ones too, and those QA-Board writes (logs, metrics.json...). By default, only the checked files that are different, added or removed show, the first ones when there are many. Also above the files." },
   { name: 'hide_runs_without_files', label: 'Hide runs without files', short: 'runs without files hidden' },
   { name: 'expand_all', label: 'Expand all folders', short: 'folders expanded' },
   { name: 'collapse_runs', label: 'Collapse runs', short: 'runs collapsed', help: 'Each run says only how many files it has and how they differ, to scroll through many runs. Click to list them.' },
@@ -255,10 +255,33 @@ const FileOptionSwitches = ({ options, toggle }) => file_options.map(o => <Switc
 
 const files_toolbar = { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px 8px', marginBottom: '12px' };
 
-// The files filter, and the files options: a button that opens them, in the View options with `onShowOptions`
+// Which files the views list: the changed ones, or all of them, QA-Board's own too (logs, metrics.json...).
+// Always above the files: people switch often. Also in the files options.
+const files_shown_options = [
+  { value: 'changed', label: 'Changed files' },
+  { value: 'all', label: 'All files' },
+];
+const FilesShown = ({ show_all_files, toggle }) => <Tooltip
+  content={<span style={{ display: 'block', maxWidth: 320 }}>
+    By default, only the files that are different, added or removed. All files: identical ones too, and the files
+    QA-Board writes in the run's folder (logs, metrics.json...).
+  </span>}
+  placement="bottom"
+>
+  <SegmentedControl
+    aria-label="Files to show"
+    size="small"
+    options={files_shown_options}
+    value={show_all_files ? 'all' : 'changed'}
+    onValueChange={value => { if ((value === 'all') !== !!show_all_files) toggle('show_all_files')(); }}
+  />
+</Tooltip>;
+
+// The files filter, which files show, and the files options: a button that opens them, in the View options with `onShowOptions`
 const BitAccuracyForm = ({ show_all_files, hide_runs_without_files, expand_all, collapse_runs, color_blind_friendly, files_filter, toggle, update, onShowOptions }) => {
   const options = { show_all_files, hide_runs_without_files, expand_all, collapse_runs, color_blind_friendly };
-  const on = file_options_summary(options);
+  // the button doesn't repeat what the toolbar shows
+  const on = file_options_summary({ ...options, show_all_files: false });
   const options_button = <Button
     icon="settings"
     variant="minimal"
@@ -269,6 +292,7 @@ const BitAccuracyForm = ({ show_all_files, hide_runs_without_files, expand_all, 
   </Button>;
   return <>
   <div style={files_toolbar}>
+    <FilesShown show_all_files={show_all_files} toggle={toggle}/>
     <InputGroup
       id="files-filter"
       value={files_filter}
