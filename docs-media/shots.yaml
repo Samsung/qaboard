@@ -39,6 +39,7 @@ features:
   video-differences: The server's comparison of decoded video frames, over the timeline and as regions
   video-properties: What's in two video files, side by side, with what differs highlighted
   pointcloud: Point clouds in 3D against the reference's and a ground truth
+  recording: Robotics recordings (MCAP, .rrd) in the Rerun viewer, the new run's next to the reference's at the same time
   trajectory-6dof: 6DoF trajectories against ground truth
   bit-accuracy-tree: Bit-accuracy tree of output files with in-place diff
   live-log-tail: Live log tail, error count, jump to next error
@@ -805,6 +806,26 @@ shots:
     needs: merge-loop-closure vs fw-26-08
     phase: 3
     status: published
+  - id: commit/recording
+    kind: still
+    project: robotics-3d
+    shows: The fast figure-8's recording.mcap in the recording viewer, merge-loop-closure next to the firmware before, at the end of the run, seen from above from the same place; false loop closures twist the new map and path away from the ground truth, the reference's match it.
+    pages: [use-cases/robotics-3d, user-guide/other-viewers, viewers]
+    features: [recording]
+    needs: merge-loop-closure vs fw-26-08, with recording.mcap in the runs (examples/robotics-3d/qa/recording.py)
+    phase: 3
+    status: planned
+    standin:
+      # `uv run docs-media/standins/make.py commit/recording`: the recording viewer's playground on the recording.mcap of
+      # `python qa/main.py figure8-fast` with the flags of both commits, not on the demo stack: the labels are the
+      # runs' branches (main), not the milestone's name. A capture needs a real device scale factor of 2 (a window, as
+      # make.py does): with Playwright's emulated one, the Rerun viewer draws its UI twice too big.
+      light: standins/commit/recording.webp
+      dark: standins/commit/recording-dark.webp
+      width: 1440
+      height: 662
+      alt: "The recording viewer on the fast figure-8's recording.mcap, merge-loop-closure on the left, main on the right, both paused at 39.9 s and seen from above. On the left, the map the robot built, in orange, is twisted away from the true walls and shelves, in green, and the estimated path, in orange, leaves the true figure-8, in green. On the right, the map and the path lie on the ground truth. Next to each 3D view, the depth camera's last image."
+      caption: "The robot's recording, new and reference at the same time, seen from the same place: false loop closures twist the new map away from the true walls."
   - id: commit/trajectory-6dof
     kind: still
     project: robotics-3d

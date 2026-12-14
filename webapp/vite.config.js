@@ -12,6 +12,8 @@ import { blueprintIcons } from './blueprintIcons.js'
 
 // The JSON schemas of qaboard.yaml and the batch files, shared with the `qa` package and the docs website
 const schemas = fileURLToPath(new URL('../qaboard/schemas', import.meta.url))
+// the recording viewer's playground opens the fixtures' recordings (src/viewers/rerun/playground.jsx)
+const recordings = fileURLToPath(new URL('../tests/fixtures/recordings', import.meta.url))
 
 // Where the development server relays API/data requests. The variable names predate Vite, we keep them.
 // By default we assume you run QA-Board on localhost
@@ -146,8 +148,10 @@ export default defineConfig(({ mode }) => ({
     watch: { usePolling: process.env.CHOKIDAR_USEPOLLING === 'true' },
     proxy,
     // the schemas are outside of webapp/
-    fs: { allow: [searchForWorkspaceRoot(process.cwd()), schemas] },
+    fs: { allow: [searchForWorkspaceRoot(process.cwd()), schemas, recordings] },
   },
+  // The Rerun viewer finds its WebAssembly next to its module (new URL(..., import.meta.url)): not when pre-bundled
+  optimizeDeps: { exclude: ['@rerun-io/web-viewer'] },
   preview: { port: 3000, proxy },
   build: {
     // nginx serves this folder, see Dockerfile
