@@ -77,7 +77,8 @@ def run(context):
   the reference's by name.
 - Plotly: write `{"data": [traces], "layout": {...}}` to `*.plotly.json`. HTML reports: static HTML (scripts are
   stripped). Flame graphs: what the profiler writes (`*.folded`, `*.speedscope.json`,
-  `*.cpuprofile`), or `qaboard.flamegraphs.save_flame_graph()` for `perf script` and pprof. Point clouds: `.pcd`. Trajectories:
+  `*.cpuprofile`), or `qaboard.flamegraphs.save_flame_graph()` for `perf script` and pprof. Point clouds: `.pcd`, `.ply` or `.las`
+  (`path_groundtruth: truth.pcd` for a ground truth, `color_by: groundtruth` to color by distance to it). Trajectories:
   text with a `type: 6dof/txt` visualization.
 - Formats and viewer options: https://samsung.github.io/qaboard/docs/viewers
 

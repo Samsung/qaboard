@@ -407,23 +407,62 @@ run cards. The HTML viewer then shows reports without their scripts.
 />
 
 ## Point clouds and trajectories {/* #point-clouds-and-trajectories */}
-**Point clouds** are *.pcd* files, ascii or binary (not `binary_compressed`), with `x y z` fields: other fields are
-ignored. The 3D viewer draws the new run's points, the reference's, and a ground truth if you have one, on the same
-axes: in the colors of what people compare (blue for new, purple for the first reference), and green.
+**Point clouds** are *.pcd*, *.ply* or *.las* files. The 3D viewer draws the new run's points, the reference's, and a
+ground truth if you have one, on the same axes, z up: in the colors of what people compare (blue for new, purple for
+the first reference), and green. People can also color the points by height, by what the files have (intensity, colors,
+labels, normals), or by their distance to the ground truth.
 
 ```yaml title="qaboard.yaml"
 outputs:
   visualizations:
   - name: Map
-    path: map.pcd                     # or a pattern, like keyframes/:id/cloud.pcd: a select picks the file
+    path: map.pcd                     # or .ply, .las; or a pattern, like keyframes/:id/cloud.pcd: a select picks the file
     path_groundtruth: map.truth.pcd   # optional, in the new run's folder
     point_size: 2                     # pixels
+    color_by: cloud                   # how the points are colored at first: height, groundtruth... (below)
 ```
 
 <Shot
   id="commit/pointcloud"
   caption="The map the robot built, against where the shelves really are, in green: false loop closures put shelves meters away."
 />
+
+<details>
+<summary>Formats, fields and large clouds</summary>
+
+| Format | What the viewer reads |
+|---|---|
+| PCD (PCL, Open3D) | `ascii`, `binary` and `binary_compressed` (PCL's default) |
+| PLY (Open3D, PCL, CloudCompare) | `ascii`, `binary_little_endian` and `binary_big_endian`: the vertices. Faces and other elements are skipped, so meshes show as their vertices. |
+| LAS 1.0 to 1.4 | Point formats 0 to 10, not compressed: convert LAZ files with `laszip` or PDAL first |
+
+- Besides `x y z`, the viewer reads colors (PCD's packed `rgb` or `rgba`; `red green blue` in 8 or 16 bits, or as
+  floats from 0 to 1), intensity (`intensity`, `reflectance`, `reflectivity`), labels (`label`, `class`,
+  `classification`, `semantic`, `instance`...) and normals (`normal_x normal_y normal_z` or `nx ny nz`), also with
+  CloudCompare's `scalar_` prefix. LAS files give their intensity, classification and colors. Other fields are ignored.
+- Points with a coordinate that isn't a number, like the NaN points of a depth camera's organized clouds, are skipped
+  and counted next to the cloud's points.
+- Clouds of more than 5 million points show every Nth point, N the smallest that keeps them at 5 million or less, and say
+  so, for instance "5,000,000 of 12,000,000 points (every 3rd)". Files are read in a background thread (a Web Worker),
+  so the page stays responsive while they load.
+- Coordinates far from 0, like UTM coordinates in LAS files, keep their precision.
+- The files don't say their units: the grid's cells, the clouds' size and the distances are in the files' units.
+
+`color_by` is how the points are colored at first; people change it in the viewer. When the clouds don't have what it
+needs, they are colored by cloud.
+
+| `color_by` | Colors |
+|---|---|
+| `cloud` (default) | Each cloud in its color: new, reference, ground truth |
+| `height` | z, through a colormap |
+| `intensity` | The files' intensity, through a colormap |
+| `rgb` | The files' colors |
+| `label` | A color per label, the same in every cloud |
+| `normals` | The normals' x y z as red, green, blue |
+| `groundtruth` | The new and reference points by their distance to the nearest point of the ground truth |
+| `reference` | The new points by their distance to the nearest point of the reference |
+
+</details>
 
 **6DoF trajectories** are tab-separated values with a header row: a `t` column (seconds), then one column per pose
 value, for instance `x y z yaw pitch roll` or `x y z q_w q_x q_y q_z`. Give them `type: 6dof/txt`. The viewer plots
