@@ -114,7 +114,8 @@ test('compares videos frame by frame, in sync', async ({ page }) => {
   await page.getByRole('button', { name: 'Play', exact: true }).click();
   await expect.poll(() => times(page)).not.toEqual([0.46, 0.46]);
   await page.waitForTimeout(500);
-  await stage.click();
+  await stage.hover();
+  await page.keyboard.press(' ');
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
   await expect.poll(async () => {
     const [t_new, t_ref] = await times(page);
@@ -167,9 +168,16 @@ test('plays a video without reference', async ({ page }) => {
   await loaded(video);
   await expect(page.getByLabel('Reference video')).toHaveCount(0);
   await expect(page.getByRole('radiogroup', { name: 'Comparison' })).toHaveCount(0);
-  await page.locator('.video-stage').click();
+  // the play button on the video, then space
+  await page.getByRole('button', { name: 'Play the videos' }).click();
   await expect.poll(() => video.evaluate(v => v.paused)).toBe(false);
+  await expect(page.getByRole('button', { name: 'Play the videos' })).toHaveCount(0);
+  await page.locator('.video-stage').hover();
+  await page.keyboard.press(' ');
+  await expect.poll(() => video.evaluate(v => v.paused)).toBe(true);
+  // a click pins a pixel, and doesn't play
   await page.locator('.video-stage').click();
+  await expect(page.locator('.qiv-pin-chip')).toBeVisible();
   await expect.poll(() => video.evaluate(v => v.paused)).toBe(true);
 });
 
@@ -230,11 +238,9 @@ test('says which frames show, their decoded values, and where the videos differ'
   await expect(page.locator('.qiv-readout')).toContainText('decoded 77 77 77');
   expect(pixels.some(p => p.frame === '11' && p.video_url.endsWith('/output/video.mp4'))).toBe(true);
 
-  // Shift+click pins the pixel: its values stay while the mouse moves, and the video doesn't play
+  // a click pins the pixel, like in the image viewer: its values stay while the mouse moves, and the video doesn't play
   const readout = page.locator('.qiv-readout');
-  await page.keyboard.down('Shift');
   await page.mouse.click(box.x + box.width * 0.1, box.y + box.height * 0.2);
-  await page.keyboard.up('Shift');
   await expect(page.locator('.qiv-pin-chip')).toBeVisible();
   const pinned = (await readout.textContent()).match(/x \d+ y \d+/)[0];
   await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.8, { steps: 5 });

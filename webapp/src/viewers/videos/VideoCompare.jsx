@@ -175,7 +175,7 @@ export const VideoCompare = ({
   const [message, setMessage] = useState(null);
   // where the pointer is: { x, y, pane } in pane coordinates
   const [pointer, setPointer] = useState(null);
-  // The pixel users pinned with Shift+click, { u, v } in [0, 1] of the frames: its values stay while the mouse moves,
+  // The pixel users pinned with a click (Shift+click in Single), { u, v } in [0, 1] of the frames: its values stay while the mouse moves,
   // e.g. to select them or switch modes, until users unpin it or the mouse leaves the viewer and comes back
   const [pinned, setPinned] = useState(null);
   const left_pinned = useRef(false);
@@ -296,7 +296,7 @@ export const VideoCompare = ({
     return () => observer.disconnect();
   }, []);
 
-  // Gestures: click to play/pause, drag to pan (or move the wipe), pinch to zoom
+  // Gestures: click to pin a pixel (in Single, to show the other video), drag to pan (or move the wipe), pinch to zoom
   const gesture = useRef(null);
   const pointers = useRef(new Map());
   const startGesture = next => {
@@ -346,7 +346,8 @@ export const VideoCompare = ({
     if (gesture.current.kind === 'pan') setView(panBy(g.view, event.clientX - g.x, event.clientY - g.y, pane, main));
     if (gesture.current.kind === 'wipe') setWipe(clamp(point.x / pane.width, 0, 1));
   };
-  // Shift+click pins the pixel (a click plays or pauses), or unpins it: on it again, or outside the frames
+  // A click pins the pixel, like in the image viewer, or unpins it: on it again, or outside the frames.
+  // In Single, a click shows the other video, and Shift+click pins
   const pinAt = event => {
     const { view, pane, main } = layout.current;
     if (!main) return;
@@ -359,9 +360,9 @@ export const VideoCompare = ({
   };
   const onPointerUp = event => {
     pointers.current.delete(event.pointerId);
-    if (gesture.current?.kind === 'press' && !animation) {
-      if (event.shiftKey) pinAt(event);
-      else controller.toggle();
+    if (gesture.current?.kind === 'press') {
+      if (mode === 'single' && !event.shiftKey) flip();
+      else if (!animation) pinAt(event);
     }
     startGesture(pointers.current.size > 0 && gesture.current?.kind === 'pinch' ? { kind: 'none' } : null);
   };
@@ -894,6 +895,7 @@ export const VideoCompare = ({
         onToggleBase={() => setBase(b => b === 10 ? 16 : 10)}
         tiles={tiles}
         pinned={!!pinned}
+        pinHint={single ? 'Shift+click a pixel to pin it' : 'click a pixel to pin it'}
         onUnpin={unpin}
       />}
     </div>
@@ -906,13 +908,13 @@ export const VideoCompare = ({
         // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- focusable, for its keyboard shortcuts
         tabIndex={0}
         role="application"
-        aria-label="Videos: click to play or pause, double-click for full screen, Shift+click to pin a pixel's values, scroll to zoom, drag to pan"
+        aria-label={`Videos: ${single ? "click to show the other video, Shift+click to pin a pixel's values" : "click to pin a pixel's values"}, double-click for full screen, scroll to zoom, drag to pan, space to play or pause`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerCancel}
         onContextMenu={event => gesture.current && event.preventDefault()}
-      // like video players: double-click for full screen (its two clicks play and pause)
+      // like video players: double-click for full screen (its two clicks pin and unpin, or flip twice)
       onDoubleClick={event => {
         if (can_fullscreen && !event.shiftKey && !event.target.closest('a, button, .video-message, .qiv-minimap')) toggleFullscreen();
       }}
@@ -1019,7 +1021,10 @@ const StageOverlay = memo(({ controller }) => {
   const drift = s.drift !== null && s.frameDuration ? Math.round(s.drift / s.frameDuration) : 0;
   return <>
     {s.buffering && <div className="video-overlay-center"><Spinner size={36} label="Loading" /></div>}
-    {!s.buffering && !s.played && s.ready && s.time < 1e-3 && <div className="video-overlay-center video-play-hint"><Icon icon="play" size={32} /></div>}
+    {/* clicks on the videos pin pixels: the hint is a button */}
+    {!s.buffering && !s.played && s.ready && s.time < 1e-3 && <div className="video-overlay-center video-play-hint">
+      <button type="button" aria-label="Play the videos" title="Play (space)" onClick={() => controller.play()}><Icon icon="play" size={32} /></button>
+    </div>}
     {Math.abs(drift) >= 2 && <span className="video-drift" title="The reference is catching up with the new video">
       reference {drift > 0 ? '+' : ''}{drift} frames
     </span>}
