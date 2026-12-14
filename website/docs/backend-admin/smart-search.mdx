@@ -10,7 +10,9 @@ they show, e.g. *a cyclist in the rain* or *lens flare*, and the inputs that loo
 anywhere else.
 
 ## Turn it on
-1. Start the service: the `embeddings` profile of the Compose deployment. Add to your env file:
+### With Docker Compose
+1. Start the service: the `embeddings` profile of the Compose deployment (the `embeddings` image, CPU-only). Add to
+   your env file:
    ```bash
    COMPOSE_PROFILES=embeddings          # with your other profiles, comma-separated
    ```
@@ -19,6 +21,18 @@ anywhere else.
    QABOARD_EMBEDDINGS_URL=http://embeddings:8000
    ```
 3. Deploy. On its first start the service downloads its model (~600 MB for the default) into a volume.
+
+### With the Helm chart
+```yaml
+embeddings:
+  enabled: true
+  # model: ViT-B-32/laion2b_s34b_b79k
+```
+The chart runs the service, keeps the downloaded models in a volume (`embeddings.models.persistence`), and sets the
+backend's `QABOARD_EMBEDDINGS_URL`. Without access to Hugging Face, set `embeddings.env.HF_ENDPOINT` to a mirror, or
+copy the models to the volume and set `embeddings.env.HF_HUB_OFFLINE: "1"`. For a GPU: `embeddings.image`, built as
+below, and `embeddings.resources.limits."nvidia.com/gpu": 1`. Other options: the `embeddings` section of the chart's
+`values.yaml`.
 
 The jobs worker then indexes the inputs in the background (**Admin → Jobs**, schedule *Smart search of inputs*):
 every 15 minutes, for 10 minutes at most, 120 images a minute. It reads each input's thumbnail (making the missing
@@ -64,8 +78,11 @@ pixels wide and high, up to 16 per call.
   far from photos: raw sensor data tone-mapped by a [thumbnail decoder](/docs/backend-admin/thumbnails), depth maps,
   medical or industrial images. Try a few searches on your data before announcing it.
 - Inputs the server has no image of (no thumbnail, no preview) are never ranked: the Inputs page says how many.
-- Search compares vectors in memory in each backend process: ~10 ms per 100,000 inputs, and as much memory as they
-  take in the database.
+- Search ranks the inputs that match the page's filters by comparing vectors in memory, in each backend process: ~20
+  ms for 30,000 inputs, plus the query that finds them. Each process keeps the vectors of the whole server (~550 bytes
+  per input: 55 MB for 100,000), loaded on its first smart search (a few seconds for a million inputs).
+- An input's file that changes after it was indexed keeps its old vector. Its modification time is kept with it, to
+  index changed files again in a later version.
 
 ## Turn it off
 Unset `QABOARD_EMBEDDINGS_URL` and stop the service. Disable the job's schedule in **Admin → Jobs**. The vectors

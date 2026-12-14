@@ -17,6 +17,9 @@ class InputEmbedding(Base):
   embedding = Column(LargeBinary, nullable=True)
   # what was embedded: "file" (the server's thumbnail of the input's file) or "preview" (one a project's runs sent)
   source = Column(Text, nullable=True)
+  # the file's modification time (UTC) when it was embedded; null for previews. Changed files aren't embedded again
+  # yet: this finds them when they are
+  file_mtime = Column(DateTime, nullable=True)
   error = Column(Text, nullable=True)
   computed_at = Column(DateTime, nullable=False)
 

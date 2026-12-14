@@ -205,7 +205,7 @@ class Report:
 
 
 def fake_catalog(job, monkeypatch, inputs, model='clip'):
-  """inputs: {id: (jpeg, source, error)}: what image_of answers. Returns the rows saved."""
+  """inputs: {id: (jpeg, source, mtime, error)}: what image_of answers. Returns the rows saved."""
   monkeypatch.setenv('QABOARD_EMBEDDINGS_URL', 'http://embeddings:8000')
   saved = {}
   monkeypatch.setattr(job, 'to_do', lambda model, retry_before, limit: [{"id": i, "database": "/d", "path": f"{i}.jpg"} for i in sorted(inputs, reverse=True) if i not in saved][:limit])
@@ -219,18 +219,19 @@ def fake_catalog(job, monkeypatch, inputs, model='clip'):
 
 
 def test_the_job_embeds_what_has_an_image_and_says_why_the_others_dont(job, monkeypatch):
-  saved = fake_catalog(job, monkeypatch, {1: (b'a', 'file', None), 2: (None, None, 'not_on_server'), 3: (b'bbb', 'preview', None)})
+  saved = fake_catalog(job, monkeypatch, {1: (b'a', 'file', at(3), None), 2: (None, None, None, 'not_on_server'), 3: (b'bbb', 'preview', None, None)})
   report = Report()
   job.run(job.validate({"batch": 2}), report)
   assert report.counters == {"inputs_indexed": 2, "inputs_without_image": 1}
   assert report.values == {"model": "clip", "inputs_left": 0}
-  assert saved[2] == {"test_input_id": 2, "embedding": None, "source": None, "error": 'not_on_server'}
-  assert saved[3]['source'] == 'preview' and saved[3]['error'] is None
+  assert saved[2] == {"test_input_id": 2, "embedding": None, "source": None, "file_mtime": None, "error": 'not_on_server'}
+  assert saved[3]['source'] == 'preview' and saved[3]['error'] is None and saved[3]['file_mtime'] is None
+  assert saved[1]['file_mtime'] == at(3)
   assert np.allclose(embeddings.from_bytes(saved[1]['embedding']), np.array([1, 1]) / 2 ** 0.5, atol=1e-3)
 
 
 def test_the_job_stops_when_the_service_fails_or_changes_model(job, monkeypatch):
-  saved = fake_catalog(job, monkeypatch, {1: (b'a', 'file', None)})
+  saved = fake_catalog(job, monkeypatch, {1: (b'a', 'file', at(0), None)})
   def fail(jpegs):
     raise embeddings.Unavailable("The embeddings service didn't answer")
   monkeypatch.setattr(embeddings, 'embed_images', fail)
@@ -247,7 +248,7 @@ def test_the_job_stops_when_the_service_fails_or_changes_model(job, monkeypatch)
 
 def test_the_job_waits_for_people_s_thumbnails_then_gives_up(job, monkeypatch):
   from backend.thumbnails import Busy
-  saved = fake_catalog(job, monkeypatch, {1: (b'a', 'file', None)})
+  saved = fake_catalog(job, monkeypatch, {1: (b'a', 'file', at(0), None)})
   def busy(row):
     raise Busy()
   monkeypatch.setattr(job, 'image_of', busy)
@@ -263,3 +264,21 @@ def test_the_job_does_nothing_without_a_service(job, monkeypatch):
   report = Report()
   job.run(job.validate({}), report)
   assert report.counters == {} and 'QABOARD_EMBEDDINGS_URL' in report.logs[0]
+
+
+def test_int8_scores_stay_close_to_exact_ones_and_ids_are_found_in_any_order():
+  rng = np.random.default_rng(0)
+  vectors = rng.normal(size=(2000, 512)).astype(np.float32)
+  vectors /= np.linalg.norm(vectors, axis=1, keepdims=True)
+  ids = rng.permutation(np.arange(10, 100_000, 7))[:2000]
+  index = embeddings.Index('clip')
+  # in two reads: the second one's ids interleave with the first one's
+  index.add([row(int(i), v) for i, v in zip(ids[:1000], vectors[:1000])])
+  index.add([row(int(i), v, minutes=1) for i, v in zip(ids[1000:], vectors[1000:])])
+  query = vectors[3]
+  candidates = list(ids[::-1]) + [1, 99_999_999]  # unknown ids are skipped
+  ranked, scores = index.rank(candidates, query)
+  assert len(ranked) == 2000 and ranked[0] == ids[3]
+  exact = dict(zip(ids.tolist(), (vectors.astype(np.float16).astype(np.float32) @ query).tolist()))
+  assert max(abs(exact[int(i)] - s) for i, s in zip(ranked, scores)) < 0.005
+  assert np.allclose(index.vector(int(ids[1500])), vectors[1500], atol=0.01)

@@ -82,7 +82,10 @@ def preview_of(input_id: int) -> Optional[bytes]:
 
 
 def image_of(row: dict):
-  """(JPEG, source, None) or (None, None, why not). Raises thumbnails.Busy."""
+  """
+  (JPEG, source, file's mtime, None) or (None, None, None, why not). Raises thumbnails.Busy. The mtime (UTC) is kept
+  with the embedding: files changed since aren't embedded again for now, but they can be found.
+  """
   from ..input_collections import input_file
   from ..files import is_readable
   from ..thumbnails import thumbnail_of, DecodeFailed
@@ -97,25 +100,27 @@ def image_of(row: dict):
       try:
         data = thumbnail_of(absolute, stat.st_mtime_ns, SIZE)
       except DecodeFailed as e:
-        return None, None, f"thumbnail_failed: {e.decoder}: {e.error}"[:300]
+        return None, None, None, f"thumbnail_failed: {e.decoder}: {e.error}"[:300]
       if data:
-        return data, 'file', None
+        mtime = datetime.datetime.fromtimestamp(stat.st_mtime, datetime.timezone.utc).replace(tzinfo=None)
+        return data, 'file', mtime, None
   preview = preview_of(row['id'])
   if preview:
-    return preview, 'preview', None
+    return preview, 'preview', None, None
   if absolute is None or not is_readable(absolute):
-    return None, None, 'not_on_server'
-  return None, None, 'no_thumbnail' if stat is not None else 'missing_file'
+    return None, None, None, 'not_on_server'
+  return None, None, None, 'no_thumbnail' if stat is not None else 'missing_file'
 
 
 def save(model: str, rows: List[dict]):
-  """rows: {test_input_id, embedding, source, error}"""
+  """rows: {test_input_id, embedding, source, file_mtime, error}"""
   now = utcnow()
   db_session.execute(text("""
-    INSERT INTO input_embeddings (test_input_id, model, embedding, source, error, computed_at)
-    VALUES (:test_input_id, :model, :embedding, :source, :error, :computed_at)
+    INSERT INTO input_embeddings (test_input_id, model, embedding, source, file_mtime, error, computed_at)
+    VALUES (:test_input_id, :model, :embedding, :source, :file_mtime, :error, :computed_at)
     ON CONFLICT (test_input_id, model) DO UPDATE
-    SET embedding = excluded.embedding, source = excluded.source, error = excluded.error, computed_at = excluded.computed_at
+    SET embedding = excluded.embedding, source = excluded.source, file_mtime = excluded.file_mtime,
+        error = excluded.error, computed_at = excluded.computed_at
   """), [{**row, "model": model, "computed_at": now} for row in rows])
   db_session.commit()
 
@@ -147,7 +152,7 @@ def run(params: dict, report: Reporter):
       started = time.monotonic()
       while True:
         try:
-          data, source, error = image_of(row)
+          data, source, mtime, error = image_of(row)
           break
         except Busy:
           if time.monotonic() - started > BUSY_WAIT_S:
@@ -155,12 +160,12 @@ def run(params: dict, report: Reporter):
             return
           time.sleep(1.0)
       if data is None:
-        done.append({"test_input_id": row['id'], "embedding": None, "source": None, "error": error})
+        done.append({"test_input_id": row['id'], "embedding": None, "source": None, "file_mtime": None, "error": error})
       else:
-        images.append((row['id'], data, source))
+        images.append((row['id'], data, source, mtime))
     if images:
       try:
-        answered_model, vectors = embeddings.embed_images([data for _, data, _ in images])
+        answered_model, vectors = embeddings.embed_images([data for _, data, _, _ in images])
       except embeddings.Unavailable as e:
         db_session.rollback()
         report.error_message(str(e))
@@ -168,8 +173,9 @@ def run(params: dict, report: Reporter):
       if answered_model != model:
         report.log(f"The embeddings service now runs {answered_model}, not {model}: the next run goes on with it.")
         return
-      done += [{"test_input_id": input_id, "embedding": embeddings.to_bytes(vector), "source": source, "error": None}
-               for (input_id, _, source), vector in zip(images, vectors)]
+      done += [{"test_input_id": input_id, "embedding": embeddings.to_bytes(vector), "source": source,
+                "file_mtime": mtime, "error": None}
+               for (input_id, _, source, mtime), vector in zip(images, vectors)]
     save(model, done)
     report.add(inputs_indexed=len(images), inputs_without_image=len(done) - len(images))
   report.set(inputs_left=left(model, retry_before))

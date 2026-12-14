@@ -152,21 +152,31 @@ def from_bytes(data: bytes) -> np.ndarray:
 
 class Index:
   """
-  A model's embeddings in this process: a float16 matrix, a row per input. refresh() reads the rows computed since the
-  last read (computed_at), at most every REFRESH_EVERY_S. Inputs deleted since keep their row: the search only ranks
+  A model's embeddings in this process, a row per input: int8 codes and a scale per row (a quarter of float32's memory,
+  scores within ~0.002 of exact ones), and the input ids sorted to find rows. refresh() reads the rows computed since
+  the last read (computed_at), at most every REFRESH_EVERY_S. Inputs deleted since keep their row: the search only ranks
   the ids the filters found in the database.
   """
   def __init__(self, model: str):
     self.model = model
-    self.matrix = np.zeros((0, 0), dtype=DTYPE)
-    self.ids = np.zeros(0, dtype=np.int64)
-    self.rows: Dict[int, int] = {}
+    self._reset(0)
     self.since: Optional[datetime.datetime] = None
     self.checked_at = 0.0
     self.lock = threading.Lock()
 
+  def _reset(self, dim: int):
+    self.codes = np.zeros((0, dim), dtype=np.int8)
+    self.scales = np.zeros(0, dtype=np.float32)
+    self.ids = np.zeros(0, dtype=np.int64)  # by row
+    self.sorted_ids = np.zeros(0, dtype=np.int64)
+    self.sorted_rows = np.zeros(0, dtype=np.int64)
+
   def __len__(self):
-    return len(self.rows)
+    return len(self.ids)
+
+  @property
+  def dim(self) -> int:
+    return self.codes.shape[1]
 
   def refresh(self, force: bool = False):
     with self.lock:
@@ -186,44 +196,58 @@ class Index:
     """), {"model": self.model, **({"since": since} if since else {})}).fetchall()
     return [tuple(row) for row in rows]
 
+  def rows_of(self, input_ids) -> np.ndarray:
+    """The row of each input id, -1 for those without one"""
+    input_ids = np.asarray(input_ids, dtype=np.int64)
+    if not len(self.sorted_ids) or not len(input_ids):
+      return np.full(len(input_ids), -1, dtype=np.int64)
+    at = np.minimum(np.searchsorted(self.sorted_ids, input_ids), len(self.sorted_ids) - 1)
+    return np.where(self.sorted_ids[at] == input_ids, self.sorted_rows[at], -1)
+
+  @staticmethod
+  def quantize(vectors: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    peak = np.abs(vectors).max(axis=1)
+    scales = np.where(peak > 0, peak / 127, 1).astype(np.float32)
+    return np.round(vectors / scales[:, None]).astype(np.int8), scales
+
   def add(self, rows: List[tuple]):
     """(input id, bytes, computed_at) rows: new inputs are appended, known ones replaced"""
     if not rows:
       return
     vectors = [from_bytes(data) for _, data, _ in rows]
     dim = len(vectors[0])
-    if self.matrix.shape[1] not in (0, dim):
-      # rows of another size under the same model name: a service that changed its model but not its name
-      logger.warning("embeddings of %s have %s dimensions, not %s: read again", self.model, dim, self.matrix.shape[1])
-      self.matrix, self.ids, self.rows = np.zeros((0, dim), dtype=DTYPE), np.zeros(0, dtype=np.int64), {}
-    new: Dict[int, np.ndarray] = {}
-    for (input_id, _, _), vector in zip(rows, vectors):
-      if len(vector) != dim:
-        continue
-      row = self.rows.get(int(input_id))
-      if row is not None:
-        self.matrix[row] = vector
-      else:
-        new[int(input_id)] = vector
-    new_ids, new_vectors = list(new), list(new.values())
-    if new_ids:
-      start = len(self.ids)
-      self.matrix = np.concatenate([self.matrix.reshape(-1, dim), np.stack(new_vectors)]) if start else np.stack(new_vectors)
-      self.ids = np.concatenate([self.ids, np.asarray(new_ids, dtype=np.int64)])
-      self.rows.update({input_id: start + i for i, input_id in enumerate(new_ids)})
+    if self.dim not in (0, dim) or not len(self):
+      if len(self):
+        # rows of another size under the same model name: a service that changed its model but not its name
+        logger.warning("embeddings of %s have %s dimensions, not %s: read again", self.model, dim, self.dim)
+      self._reset(dim)
+    # the last row of an input wins (rows come by computed_at)
+    latest = {int(input_id): vector for (input_id, _, _), vector in zip(rows, vectors) if len(vector) == dim}
+    if latest:
+      ids = np.fromiter(latest, dtype=np.int64, count=len(latest))
+      codes, scales = self.quantize(np.stack(list(latest.values())).astype(np.float32))
+      known = self.rows_of(ids)
+      old = known >= 0
+      self.codes[known[old]], self.scales[known[old]] = codes[old], scales[old]
+      if (~old).any():
+        self.codes = np.concatenate([self.codes, codes[~old]])
+        self.scales = np.concatenate([self.scales, scales[~old]])
+        self.ids = np.concatenate([self.ids, ids[~old]])
+        self.sorted_rows = np.argsort(self.ids, kind='stable')
+        self.sorted_ids = self.ids[self.sorted_rows]
     self.since = max(computed_at for _, _, computed_at in rows)
 
   def vector(self, input_id: int) -> Optional[np.ndarray]:
-    row = self.rows.get(int(input_id))
-    return None if row is None else self.matrix[row].astype(np.float32)
+    row = int(self.rows_of([input_id])[0])
+    return None if row < 0 else self.codes[row].astype(np.float32) * self.scales[row]
 
   def rank(self, candidates: Sequence[int], query: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
     """(ids, scores) of the candidates that have an embedding, the most similar first (cosine similarity)"""
-    rows = np.fromiter((self.rows.get(int(i), -1) for i in candidates), dtype=np.int64, count=len(candidates))
+    rows = self.rows_of(np.fromiter(candidates, dtype=np.int64, count=len(candidates)))
     rows = rows[rows >= 0]
-    if not len(rows) or self.matrix.shape[1] != len(query):
+    if not len(rows) or self.dim != len(query):
       return np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.float32)
-    scores = self.matrix[rows].astype(np.float32) @ np.asarray(query, dtype=np.float32)
+    scores = (self.codes[rows].astype(np.float32) @ np.asarray(query, dtype=np.float32)) * self.scales[rows]
     # stable: ties keep the filters' order
     order = np.argsort(-scores, kind='stable')
     return self.ids[rows[order]], scores[order]

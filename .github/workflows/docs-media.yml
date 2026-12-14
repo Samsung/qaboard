@@ -177,6 +177,8 @@ jobs:
         with:
           source: .
           files: docker-compose.yml
+          # not the embeddings service (smart search): the demo doesn't run it
+          targets: backend,frontend,website,proxy,cantaloupe
           load: true
           set: |
             *.labels.org.opencontainers.image.revision=${{ github.sha }}

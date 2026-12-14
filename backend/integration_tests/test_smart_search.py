@@ -4,6 +4,7 @@ the database, and GET /api/v1/inputs ranks the inputs that match the filters wit
 faked: an image is its mean color, a text the colors it names (like services/embeddings/ `toy/colors`).
 """
 import base64
+import datetime
 import io
 
 import numpy as np
@@ -104,6 +105,13 @@ def test_the_job_indexes_inputs_and_search_ranks_them(client, logged_in, inputs,
   assert report.values['inputs_left'] == 0
   # a second run has nothing to do
   assert index().counters == {}
+  # the files' modification times are kept, to find those that changed since
+  from backend import db_session
+  from sqlalchemy import text
+  mtimes = dict(db_session.execute(text("SELECT test_input_id, file_mtime FROM input_embeddings")).fetchall())
+  red = (STORAGE / "smart-search" / "red.png").stat().st_mtime
+  assert abs(mtimes[inputs['red']].replace(tzinfo=datetime.timezone.utc).timestamp() - red) < 1e-3
+  assert mtimes[inputs['in-repo']] is None
 
   alice = logged_in('alice')
   status, found = search(alice, ask='green')

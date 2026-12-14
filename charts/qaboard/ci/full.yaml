@@ -68,3 +68,10 @@ runners:
       - apiGroups: [""]
         resources: [persistentvolumeclaims]
         verbs: [get]
+embeddings:
+  enabled: true
+  device: cuda
+  env: {HF_ENDPOINT: "https://hf-mirror.example.com"}
+  resources:
+    limits: {nvidia.com/gpu: 1, memory: 8Gi}
+  nodeSelector: {gpu: "true"}

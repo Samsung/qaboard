@@ -298,6 +298,41 @@ mcp:
   tolerations: []
   affinity: {}
 
+# Smart search of inputs: free text ("a pedestrian at night") and "Find similar" in the Inputs tab, with a CLIP-like
+# model in a service of its own (services/embeddings). The backend's jobs worker sends it the inputs' thumbnails at a
+# steady rate (the `index_inputs` job), and the chart sets the backend's QABOARD_EMBEDDINGS_URL (`config` wins: set it
+# to use a service of your own). See website/docs/backend-admin/smart-search.mdx
+embeddings:
+  enabled: false
+  # Default: <image.repository>:embeddings-<version>, CPU-only PyTorch. For GPUs, an image built with
+  # --build-arg TORCH_INDEX=https://download.pytorch.org/whl/cu124, and resources.limits."nvidia.com/gpu": 1
+  image: ""
+  # `<architecture>/<pretrained>` of open_clip, or `hf-hub:<repo>` (e.g. hf-hub:timm/ViT-B-16-SigLIP), downloaded from
+  # Hugging Face on first start. `toy/colors`: no weights, colors only, for tests. A new model is a new index: the job
+  # embeds every input again
+  model: ViT-B-32/laion2b_s34b_b79k
+  # cpu, cuda... Default: cuda when there is one
+  device: ""
+  # e.g. HF_ENDPOINT (a Hugging Face mirror), HTTPS_PROXY, HF_HUB_OFFLINE: "1" (models already in the volume)
+  env: {}
+  replicas: 1
+  # How long the first start may take, downloading the model
+  startupMinutes: 20
+  models:
+    # Keep the downloaded models across restarts. Else an emptyDir: downloaded again when the pod moves
+    persistence:
+      enabled: true
+      existingClaim: ""
+      storageClass: ""
+      size: 5Gi
+  # ViT-B-32 on CPU: ~1.5 GB of memory, ~10 images/s per core
+  resources:
+    requests: {cpu: 500m, memory: 2Gi}
+    limits: {memory: 4Gi}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
 # Start the batches users ask for in the web app on Kubernetes, and stop Kubernetes batches (the kubernetes runner).
 # `qa batch` runs in a pod (a Job) as the signed-in user's UID/GID (from the backend's accounts: /etc/passwd or
 # QABOARD_ACCOUNTS_COMMAND; only for users who sign in with the directory: LDAP, SAML, OIDC), with the commit's

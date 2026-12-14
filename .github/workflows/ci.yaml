@@ -270,6 +270,8 @@ jobs:
             proxy.cache-to=type=gha,scope=proxy,mode=max,ignore-error=true
             cantaloupe.cache-from=type=gha,scope=cantaloupe
             cantaloupe.cache-to=type=gha,scope=cantaloupe,mode=max,ignore-error=true
+            embeddings.cache-from=type=gha,scope=embeddings
+            embeddings.cache-to=type=gha,scope=embeddings,mode=max,ignore-error=true
       - name: Deploy
         # Silent runs fail after a minute, not 15: the end-to-end test of uploads kills one (.env: see docker-compose.yml).
         # It also starts a batch from the web app: the server runs it in its container only when asked to (local runner)
@@ -352,13 +354,14 @@ jobs:
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
           echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker compose push backend frontend website proxy cantaloupe
+          # embeddings: the model of smart search, in a profile of docker-compose.yml
+          docker compose --profile embeddings push backend frontend website proxy cantaloupe embeddings
           if [ -z "$DOCKERHUB_TOKEN" ]; then
             echo "::notice::DOCKERHUB_USERNAME/DOCKERHUB_TOKEN secrets are not set, not mirroring the images to Docker Hub"
             exit 0
           fi
           echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
-          for service in backend frontend website proxy cantaloupe; do
+          for service in backend frontend website proxy cantaloupe embeddings; do
             docker tag "$QABOARD_IMAGE:$service-$QABOARD_VERSION" "$DOCKERHUB_IMAGE:$service-$QABOARD_VERSION"
             docker push "$DOCKERHUB_IMAGE:$service-$QABOARD_VERSION"
           done
@@ -570,6 +573,7 @@ jobs:
             website.cache-from=type=gha,scope=website
             proxy.cache-from=type=gha,scope=proxy
             cantaloupe.cache-from=type=gha,scope=cantaloupe
+            embeddings.cache-from=type=gha,scope=embeddings
       - uses: astral-sh/setup-uv@v10.3.3
         with:
           enable-cache: true
@@ -596,7 +600,7 @@ jobs:
           kind create cluster --name qaboard --config charts/qaboard/kind.yaml
           docker buildx prune --all --force > /dev/null
           images=()
-          for service in backend frontend website proxy cantaloupe demo-data; do images+=("$QABOARD_IMAGE:$service-$QABOARD_VERSION"); done
+          for service in backend frontend website proxy cantaloupe embeddings demo-data; do images+=("$QABOARD_IMAGE:$service-$QABOARD_VERSION"); done
           kind load docker-image --name qaboard "${images[@]}"
           docker image rm "${images[@]}" > /dev/null
           # Helm 4.2.1 waited out the full --timeout after deleting hooks, then reported success anyway
@@ -671,6 +675,17 @@ jobs:
           kubectl port-forward svc/qaboard-proxy 5151:80 >> /tmp/port-forward.log 2>&1 &
           curl -sSf --retry 10 --retry-all-errors --retry-delay 3 http://localhost:5151/api/v1/health
           uv run --frozen python .github/scripts/helm_e2e.py http://localhost:5151 --kubernetes
+      # embeddings.enabled: the model's Deployment, its volume, the backend's QABOARD_EMBEDDINGS_URL; the jobs worker
+      # indexes images of the results storage, the Inputs tab's search ranks them. toy/colors: no weights to download
+      - name: Smart search
+        run: |
+          helm upgrade qaboard charts/qaboard -f charts/qaboard/quickstart.yaml --wait --timeout 15m \
+            --set image.repository="$QABOARD_IMAGE" --set-string image.version="$QABOARD_VERSION" \
+            --set embeddings.enabled=true --set embeddings.model=toy/colors
+          pkill -f 'kubectl port-forward' || true
+          kubectl port-forward svc/qaboard-proxy 5151:80 >> /tmp/port-forward.log 2>&1 &
+          curl -sSf --retry 10 --retry-all-errors --retry-delay 3 http://localhost:5151/api/v1/health
+          uv run --frozen python .github/scripts/helm_e2e.py http://localhost:5151 --smart-search
       - name: Cluster state on failure
         # also when the job's timeout cancels it
         if: failure() || cancelled()
@@ -778,7 +793,7 @@ jobs:
           fi
           # Retags in the registry, nothing is rebuilt or uploaded again
           for image in "${images[@]}"; do
-            for service in backend frontend website proxy cantaloupe; do
+            for service in backend frontend website proxy cantaloupe embeddings; do
               docker buildx imagetools create -t "$image:$service$suffix" "$image:$service-${GITHUB_SHA::8}"
             done
           done

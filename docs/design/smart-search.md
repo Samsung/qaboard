@@ -19,23 +19,34 @@ in a service of its own. The rest of this page is directions, not decisions.
   model is new rows: switching models re-indexes without losing the old vectors until someone deletes them.
 - **Search** (`GET /api/v1/inputs?ask=` / `similar=`, `backend/embeddings.py`): the filters (folder, metadata,
   path search, live...) select candidates in SQL as usual, then they're ranked by cosine similarity against a
-  float16 matrix in each process, refreshed incrementally (`computed_at`). The page's count is the number ranked;
+  matrix in each process (int8 codes with a scale per row, from the database's float16), refreshed incrementally
+  (`computed_at`). The page's count is the number ranked;
   the metadata facets stay those of every match.
 - **Web app**: a **Smart** toggle in the Inputs search box (`?ask=`), **Find similar** in the viewer (`?similar=`),
   "N matches not indexed yet".
 
 ### Why no pgvector
 It would be the natural choice, but it's an extension: the compose image (`postgres:*-alpine`) doesn't have it, and
-sites with a managed or IT-run PostgreSQL often can't install it. Brute force on float16 in numpy is ~10 ms per 100k
-inputs, and QA-Board's scopes are a project's inputs (typically 10k-500k), already narrowed by filters. The cost is
-memory: each process holds the vectors of the model (1 KB per input at 512 dimensions), e.g. 200 MB per uWSGI
-process for 200k inputs. Past a few million inputs, or for many processes, the next step is pgvector with an HNSW
-index where available (the table already has the right shape: `ALTER COLUMN embedding TYPE vector(512)`), or one
-shared index in the embeddings service.
+sites with a managed or IT-run PostgreSQL often can't install it (SIRC and DSK run PostgreSQL 12: pgvector 0.8 dropped
+it, 0.7.x is the last). Brute force in numpy is enough at QA-Board's sizes: a project's inputs (typically up to ~30k),
+already narrowed by filters. Measured on one core, 512 dimensions, ranking 30k candidates: ~20 ms whether the
+process holds 30k or 1M vectors (int8 codes; float16 converted on the fly was ~55 ms). Scores are within ~0.002 of
+float32's. The costs:
+- memory: each process holds every model vector of the server (~550 bytes per input at 512 dimensions), e.g. 55 MB
+  per uWSGI process for 100k inputs, 540 MB for 1M;
+- a cold first smart search in each process (loading 1M rows took ~8 s); later ones only read the new rows;
+- the candidates' query (the same as "Select all matching") comes first, in SQL, before ranking.
+
+What pgvector would bring: no memory per process nor cold load, filters, ranking and paging in one SQL query (`ORDER BY
+embedding <=> :q LIMIT 50`), and HNSW indexes for millions of rows. At ~30k per project, latency would barely change
+(HNSW with filters is approximate and needs care: `hnsw.iterative_scan` in 0.8). The step when it's needed: the table
+already has the right shape (`ALTER COLUMN embedding TYPE vector(512)` or `halfvec`), or one shared index in the
+embeddings service.
 
 ### Known limits
-- An input whose file changes keeps its old embedding (rows aren't keyed by mtime): rare for datasets, but
-  `DELETE FROM input_embeddings WHERE test_input_id = ...` re-indexes it.
+- An input whose file changes keeps its old embedding: rare for datasets. `file_mtime` keeps the file's modification
+  time when it was embedded (null for previews), so a later version can index changed files again; until then,
+  `DELETE FROM input_embeddings WHERE test_input_id = ...` re-indexes one.
 - Ranking isn't filtering: there is no threshold, every indexed match is listed. CLIP's scores aren't calibrated
   across queries (0.25 can be a great match for one text and noise for another), so a fixed cut-off would mislead.
   A relative cut (scores far below the top) could come later if people ask.

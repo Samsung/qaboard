@@ -264,6 +264,7 @@ services:
   # in .env for the backend. QABOARD_CLIP_MODEL picks the model (open_clip's), downloaded on first start.
   # See website/docs/backend-admin/smart-search.mdx
   embeddings:
+    image: "${QABOARD_IMAGE:-ghcr.io/samsung/qaboard}:embeddings${QABOARD_VERSION:+-$QABOARD_VERSION}"
     build:
       context: services/embeddings
     profiles: [embeddings]

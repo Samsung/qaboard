@@ -16,4 +16,8 @@ QABOARD_EMBEDDINGS_URL=http://127.0.0.1:8765 uv run scripts/dev.py up
 ```
 A real model without Docker: `uv run --with open_clip_torch --with torch services/embeddings/server.py`.
 
-Tests: `tests/test_embeddings_service.py` (the HTTP calls, with `toy/colors`).
+CI publishes the image as `<repository>:embeddings-<version>` (CPU-only PyTorch), used by docker-compose.yml's
+`embeddings` profile and the Helm chart (`embeddings.enabled`, `charts/qaboard/templates/embeddings.yaml`).
+
+Tests: `tests/test_embeddings_service.py` (the HTTP calls, with `toy/colors`); CI's `helm-e2e` job runs the image in
+the chart with `toy/colors` and searches through the API (`.github/scripts/helm_e2e.py --smart-search`).
