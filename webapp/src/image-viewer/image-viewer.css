@@ -369,7 +369,10 @@
   font-size: 12px;
 }
 .qiv-slider-value {
-  min-width: 44px;
+  /* a fixed width, as wide as the longest value (-3.75 EV): a value that widens its column would shrink the slider
+     under the cursor while dragging, and move the value back */
+  width: 8ch;
+  white-space: nowrap;
   font-family: var(--qiv-mono);
   font-size: 12px;
   text-align: right;
