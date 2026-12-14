@@ -180,27 +180,17 @@ export const nearest_distances = (tree, positions, shift = [0, 0, 0]) => {
   return distances;
 };
 
-// How far points are: quantiles from a sample, the mean and the root mean square from all
-export const distance_stats = (distances, sample = 200_000) => {
-  const n = distances.length;
+// How far points are: the median, the 95th percentile, the mean, the root mean square and the largest distance
+export const distance_stats = distances => {
+  const finite = distances.filter(d => Number.isFinite(d)).sort();
+  const n = finite.length;
   if (!n) return null;
   let sum = 0;
   let squares = 0;
-  let finite = 0;
   for (let i = 0; i < n; i++) {
-    const d = distances[i];
-    if (!Number.isFinite(d)) continue;
-    sum += d;
-    squares += d * d;
-    finite++;
+    sum += finite[i];
+    squares += finite[i] * finite[i];
   }
-  if (!finite) return null;
-  const every = Math.max(1, Math.floor(n / sample));
-  const picked = [];
-  for (let i = 0; i < n; i += every) if (Number.isFinite(distances[i])) picked.push(distances[i]);
-  const sorted = Float64Array.from(picked).sort();
-  const at = q => sorted[Math.min(sorted.length - 1, Math.round(q * (sorted.length - 1)))];
-  let max = 0;
-  for (let i = 0; i < n; i++) if (distances[i] > max && Number.isFinite(distances[i])) max = distances[i];
-  return { count: finite, mean: sum / finite, rmse: Math.sqrt(squares / finite), median: at(0.5), p95: at(0.95), max };
+  const at = q => finite[Math.min(n - 1, Math.round(q * (n - 1)))];
+  return { count: n, mean: sum / n, rmse: Math.sqrt(squares / n), median: at(0.5), p95: at(0.95), max: finite[n - 1] };
 };

@@ -189,7 +189,8 @@ const PointCloudViewer = ({ output_new, output_ref, path, path_groundtruth, styl
   const sources = sources_of(clouds, frame, mode.value, distances_data);
   const shown_keys = loaded.map(({ key }) => key).filter(key => !hidden[key]).join();
   // the colors' range: chosen, or from the values of the clouds shown
-  const auto_range = auto_range_of(mode, sources, shown_keys.split(','), distances_data);
+  const { continuous, distance: by_distance } = mode;
+  const auto_range = auto_range_of({ continuous, distance: by_distance }, sources, shown_keys.split(','), distances_data);
   const range = range_chosen?.mode === mode.value ? range_chosen.range : auto_range;
   const legend_labels = mode.value === 'label' ? label_counts(shown_keys.split(',').map(key => sources[key]?.labels).filter(Boolean)) : [];
 
