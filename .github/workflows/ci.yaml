@@ -527,6 +527,10 @@ jobs:
           grep -q "The database already has QA-Board tables" /tmp/demo-data.log
           grep -q "The results are already in" /tmp/demo-data.log
           uv run "$GITHUB_WORKSPACE/.github/scripts/demo_data_e2e.py" http://localhost:5151 --no-browser
+          # Its dates follow the time: moved to the present (by a few seconds here) on the real tables
+          docker compose run --rm -e QABOARD_DEMO_REFRESH_AFTER=0 demo-data | tee /tmp/demo-data-refresh.log
+          grep -q "Moved the dates of the demo" /tmp/demo-data-refresh.log
+          uv run "$GITHUB_WORKSPACE/.github/scripts/demo_data_e2e.py" http://localhost:5151 --no-browser
       - name: Logs on failure
         if: failure()
         run: |

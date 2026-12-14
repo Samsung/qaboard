@@ -14,7 +14,8 @@
 # - Images: ghcr.io/samsung/qaboard:<service>, the latest version. QABOARD_VERSION picks a release (e.g. 1.2.0),
 #   QABOARD_IMAGE another registry, e.g. the images a fork publishes (ghcr.io/<owner>/qaboard).
 # - demo-data restores the demo projects the first time, then exits: their database, and their results in the
-#   demo-results volume, mounted at /mnt/qaboard, the path the database has.
+#   demo-results volume, mounted at /mnt/qaboard, the path the database has. At each `docker compose up`, it moves
+#   their dates to the present, so that their latest commits stay recent (QABOARD_DEMO_REFRESH=0: never).
 # - Your own results: `qa` saves them in /tmp/qaboard (QA_STORAGE=/tmp/qaboard), and QA-Board reads them there, at
 #   the same path. Create the folder first, or Docker creates it, owned by root. QABOARD_RESULTS picks another folder.
 # - `docker compose down` stops QA-Board and keeps its data; `docker compose down --volumes` deletes it, except
@@ -49,11 +50,14 @@ services:
     restart: unless-stopped
 
   # Restores the demo projects into the database and the demo-results volume, unless they're there already, then exits.
-  # It never touches a database that already has QA-Board's tables.
+  # It never restores into a database that already has QA-Board's tables; in the demo's database, it moves the dates
+  # of the demo to the present.
   demo-data:
     image: "${QABOARD_IMAGE:-ghcr.io/samsung/qaboard}:demo-data${QABOARD_VERSION:+-$QABOARD_VERSION}"
     depends_on:
       db: {condition: service_healthy}
+    environment:
+      QABOARD_DEMO_REFRESH: ${QABOARD_DEMO_REFRESH:-1}
     volumes:
       - demo-results:/mnt/qaboard
     # It's built on the postgres image (for psql), which declares a volume there: nothing is written to it

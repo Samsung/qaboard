@@ -109,6 +109,13 @@ demoData:
   storageClass: ""
   # ReadWriteMany: pods can run on several nodes
   accessMode: ReadWriteMany
+  # The demo's dates follow the time: when the backend starts, and on this schedule (a CronJob; "" for none), they
+  # move to the present if they're more than an hour behind: only the demo projects' commits, batches and runs, never
+  # other projects'. What people did in them since the last move moves the next time, never past now.
+  # false: the dates stay those of the restore.
+  refresh:
+    enabled: true
+    schedule: "17 3 * * *"
 
 # Secret backend settings: SECRET_KEY (signs sessions, must be the same for all replicas),
 # QABOARD_DB_PASSWORD (unless database.cnpg.enabled), GITLAB_ACCESS_TOKEN, GITHUB_ACCESS_TOKEN, QABOARD_LDAP_PASSWORD,

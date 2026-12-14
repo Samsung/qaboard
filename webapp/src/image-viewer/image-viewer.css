@@ -584,7 +584,7 @@
   position: absolute;
   right: 8px;
   bottom: 8px;
-  /* at most a quarter of the stage's width: 128px covered much of the images on phones */
+  /* at most a quarter of the stage's width, for small stages; hidden on phones, below */
   max-width: 25%;
   z-index: 6;
   overflow: hidden;
@@ -598,6 +598,15 @@
 }
 .qiv-minimap:hover {
   opacity: 1;
+}
+/* phones (a touch screen, small in one direction): even a quarter of the stage hides too much of the images, and two
+   fingers move them anyway; the keyboard shortcuts are no use without a keyboard (the hint under the toolbar says the
+   gestures) */
+@media (pointer: coarse) and (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
+  .qiv-minimap,
+  .qiv-shortcuts-button {
+    display: none;
+  }
 }
 .qiv-minimap img {
   display: block;

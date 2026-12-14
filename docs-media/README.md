@@ -138,6 +138,16 @@ uv run docs-media/snapshot.py image --tag ghcr.io/samsung/qaboard:demo-data   # 
   doesn't move dates: captures freeze the clock at T0. With the Helm chart, the migrations Job restores the database
   and the backend's init container the results: each moves its dates to its own restore time, seconds or minutes
   apart. `demo_data_e2e.py` (below) checks that the commits' dates moved, once.
+- **Dates follow the time**: the database keeps the demo's T0 (`qaboard_demo.state`, the results their shift in
+  `.qaboard-demo/shift`). Each later run of `restore.sh` moves the demo projects' dates up to T0 to the present when
+  T0 is more than an hour old (`QABOARD_DEMO_REFRESH_AFTER`), so that a demo server running for weeks still shows
+  recent commits. Only the rows of the demo projects (in `metadata.json`) move: the projects, their commits,
+  batches, runs, and the rows with their `project_id`. Other projects, users and sessions stay as they are. Dates
+  after T0, what people did since the last move, move the next time: nothing ever moves past now. The Compose quickstart runs it at each `docker compose up`; the
+  Helm chart when the backend starts, at each upgrade (the migrations Job) and every day (`demoData.refresh`, a
+  CronJob). `QABOARD_DEMO_REFRESH=0` (`demoData.refresh.enabled: false`) turns it off. Databases restored before
+  T0 was kept get it from the time the restore saved their "Things to try" (`web.showcases`), if they have the demo
+  projects; other databases are never moved.
 - [`.github/workflows/docs-media.yml`](../.github/workflows/docs-media.yml) builds it from the snapshot it restores
   or seeds, tests it with the Compose quickstart (on port 5252, next to the demo stack) and this run's images, then
   pushes it from master (`demo-data`, `demo-data-<commit>`) and release tags (`demo-data-<version>`). Pull requests
