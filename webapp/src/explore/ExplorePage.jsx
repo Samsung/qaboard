@@ -46,6 +46,7 @@ import { userQuery } from "../api/queries";
 import { NewProjectButton } from "../projects/NewProjectDialog";
 import { ViewError, NonIdealState } from "../components/states";
 import { Heading, HeadingLevel } from "../components/headings";
+import { Brand } from "../components/Brand";
 import { toRelative, formatDateTime } from '../utils/dates';
 
 
@@ -382,7 +383,7 @@ export const SiteNavbar = ({ via = "projects-list" }) => {
   const { docs_root } = useSiteConfig();
   return <SiteBar className={Classes.DARK}>
       <NavbarGroup align={Alignment.LEFT}>
-          <NavbarHeading><Link to="/" style={{color: '#fff'}}><b>QA-Board</b></Link></NavbarHeading>
+          <NavbarHeading><Link to="/" style={{color: '#fff', fontWeight: 'bold'}}><Brand/></Link></NavbarHeading>
           <NavbarDivider />
           {user.is_logged && <NavLink to="/projects" icon="projects" label="Explore" title="Every project"/>}
           <NavLink href={repository_url} icon={github_cat} label="GitHub" className="qa-nav-github"/>

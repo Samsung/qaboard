@@ -259,7 +259,7 @@ def admin_usage_groups():
   return jsonify({**filters.period.describe(), "groups": groups})
 
 
-PROJECT_COLUMNS = ('project_id', 'product', 'status', 'people', 'commits_viewed', 'outputs_opened', 'batches_started', 'cli_commands', 'ci_runs', 'events')
+PROJECT_COLUMNS = ('project_id', 'product', 'status', 'people', 'commits_viewed', 'outputs_opened', 'batches_started', 'cli_commands', 'people_runs', 'ci_runs', 'events')
 
 
 @app.route('/api/v1/admin/usage/projects', methods=['GET'])

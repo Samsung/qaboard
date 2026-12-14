@@ -197,6 +197,12 @@ class Output(Base):
     # The batches with failed runs, for the home page (api/api.py get_batches ?status=failed): few runs fail.
     # Created by the migration a3c5e7f9b1d4.
     Index('ix_outputs_failed', 'batch_id', postgresql_where=text("is_failed AND deleted IS NOT TRUE")),
+    # The runs of a period per batch, for Admin > Usage (backend/usage.py runs_sql), from the indexes alone: all, those
+    # that say they come from people, those that don't say. Created by the migration a6010756bb8c.
+    Index('ix_outputs_created_date_batch', 'created_date', 'batch_id'),
+    Index('ix_outputs_created_date_batch_webapp', 'created_date', 'batch_id', postgresql_where=text("(data->>'origin') = 'webapp'")),
+    Index('ix_outputs_created_date_batch_local', 'created_date', 'batch_id', postgresql_where=text("(data->>'origin') = 'local'")),
+    Index('ix_outputs_created_date_batch_unsaid', 'created_date', 'batch_id', postgresql_where=text("(data->>'origin') IS NULL")),
     # The Inputs tab's "only inputs with runs" (input_catalog.LIVE): from a project's batches, whether one of their runs
     # that weren't deleted used an input. Created by the migration b8d0f2a4c6e1.
     Index('ix_outputs_live_test_input_id_batch_id', 'test_input_id', 'batch_id', postgresql_where=text("deleted IS NOT TRUE")),

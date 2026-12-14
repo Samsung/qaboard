@@ -337,7 +337,7 @@ export default function FileBrowser() {
   return <div className={isFolder ? 'fb-page' : 'fb-page fb-page-file'}>
     <header className={`fb-header ${Classes.DARK}`}>
       <div className="fb-header-row">
-        <a className="fb-brand" href="/" title="QA-Board's home">QA-Board</a>
+        <a className="fb-brand" href="/" title={`${app_name}'s home`}>{app_name}</a>
         <PathBar
           path={path}
           editing={editingPath}

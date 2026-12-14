@@ -11,7 +11,7 @@ import { DateTime } from "luxon";
 
 import { http } from "../api/http";
 import { current_project } from "../route_paths";
-import { useProjectData, useProjects, useSiteConfig, useUser } from "../hooks";
+import { useAppName, useProjectData, useProjects, useSiteConfig, useUser } from "../hooks";
 import { has_runs_page } from "../runs/state";
 import { usePrefsStore } from "../stores/prefs";
 import { useIsDark } from "../theme";
@@ -163,6 +163,7 @@ const debounce_ms = 200;
 
 const CommandPalette = ({ isOpen, onClose, typing }) => {
   const title_id = useId();
+  const app_name = useAppName();
   return <PaletteDialog
     isOpen={isOpen}
     onClose={onClose}
@@ -170,7 +171,7 @@ const CommandPalette = ({ isOpen, onClose, typing }) => {
     aria-labelledby={title_id}
     transitionDuration={120}
   >
-    <h2 id={title_id} style={visually_hidden}>Search QA-Board</h2>
+    <h2 id={title_id} style={visually_hidden}>Search {app_name}</h2>
     {/* nothing is fetched until it opens */}
     {isOpen && <PaletteContent onClose={onClose} typing={typing}/>}
   </PaletteDialog>;

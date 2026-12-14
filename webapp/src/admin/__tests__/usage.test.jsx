@@ -51,13 +51,14 @@ const admin = { is_logged: true, user_id: 1, user_name: 'root', full_name: 'Root
 
 const summary = {
   since: '2026-10-05', until: '2026-11-03',
-  counts: { users: 42, web_users: 40, cli_users: 12, new_users: 3, unverified_cli_users: 2, commits_viewed: 318, comparisons: 77, outputs_opened: 1204, image_viewer_uses: 96, batches_started: 25, batches_started_by_kind: { tuning: 10, automated_tuning: 2, run_tests: 5, redo: 3, cli: 5 }, cli_commands: 140, exports: 4, milestones: 6, ci_runs: 9000 },
+  counts: { users: 42, web_users: 40, cli_users: 12, new_users: 3, unverified_cli_users: 2, commits_viewed: 318, comparisons: 77, outputs_opened: 1204, image_viewer_uses: 96, batches_started: 25, batches_started_by_kind: { tuning: 10, automated_tuning: 2, run_tests: 5, redo: 3, cli: 5 }, cli_commands: 140, exports: 4, milestones: 6, ci_runs: 9000,
+    runs: 9400, people_runs: 380, runs_by_origin: { ci: 9000, webapp: 300, local: 80, unknown: 20 }, batches: 130, batches_by_origin: { ci: 100, webapp: 25, local: 5, unknown: 0 } },
   previous_counts: { users: 38, web_users: 36, cli_users: 9, new_users: 1, commits_viewed: 290, comparisons: 60, outputs_opened: 1000, image_viewer_uses: 80, batches_started: 20, cli_commands: 120, exports: 2, milestones: 4, ci_runs: 8000 },
 };
 const timeseries = { buckets: [
-  { start: '2026-10-27', web_users: 10, cli_users: 3, commits_viewed: 40, outputs_opened: 100, batches_started: 2, cli_commands: 20 },
-  { start: '2026-10-28', web_users: 12, cli_users: 4, commits_viewed: 50, outputs_opened: 120, batches_started: 3, cli_commands: 25 },
-  { start: '2026-10-29', web_users: 8, cli_users: 2, commits_viewed: 30, outputs_opened: 90, batches_started: 1, cli_commands: 10 },
+  { start: '2026-10-27', ci_runs: 100, people_runs: 10, web_users: 10, cli_users: 3, commits_viewed: 40, outputs_opened: 100, batches_started: 2, cli_commands: 20 },
+  { start: '2026-10-28', ci_runs: 120, people_runs: 12, web_users: 12, cli_users: 4, commits_viewed: 50, outputs_opened: 120, batches_started: 3, cli_commands: 25 },
+  { start: '2026-10-29', ci_runs: 90, people_runs: 8, web_users: 8, cli_users: 2, commits_viewed: 30, outputs_opened: 90, batches_started: 1, cli_commands: 10 },
 ] };
 const users = { users: [
   { user_id: 2, user_name: 'alice', full_name: 'Alice', email: 'alice@example.com', verified: true, active_days: 20, web_events: 900, cli_commands: 50, commits_viewed: 120, batches_started: 10, last_seen_at: '2026-11-03T09:00:00Z', projects: ['isp/hdr', 'isp/denoise'] },
@@ -119,6 +120,13 @@ describe('Usage', () => {
     // the period before
     expect(within(people).getByText('vs 38')).toBeInTheDocument();
     expect(screen.getByText('10 tuning, 2 automated tuning, 5 run tests, 3 redo, 5 qa batch')).toBeInTheDocument();
+    // the runs and batches themselves, the CI's apart from people's
+    const runs = screen.getByRole('region', { name: 'Runs' });
+    expect(within(runs).getByText('9,400')).toBeInTheDocument();
+    expect(within(runs).getByText('9,000 from the CI, 300 from the web app, 80 from terminals, 20 unknown')).toBeInTheDocument();
+    expect(within(runs).getByText('380')).toBeInTheDocument();
+    expect(within(runs).getByText('300 from the web app, 80 from terminals')).toBeInTheDocument();
+    expect(within(runs).getByText('100 from the CI, 25 from the web app, 5 from terminals')).toBeInTheDocument();
     // the charts
     expect(await screen.findByRole('img', { name: /Active users and commits looked at/ })).toBeInTheDocument();
     expect(screen.getByTestId('line-web_users')).toHaveAttribute('data-y', '10,12,8');
@@ -127,6 +135,9 @@ describe('Usage', () => {
     expect(screen.getByRole('img', { name: /Batches started and qa commands, per day/ })).toBeInTheDocument();
     expect(screen.getByTestId('bar-batches_started')).toHaveAttribute('data-y', '2,3,1');
     expect(screen.getByTestId('bar-cli_commands')).toHaveAttribute('data-y', '20,25,10');
+    expect(screen.getByRole('img', { name: /^Runs, per day/ })).toBeInTheDocument();
+    expect(screen.getByTestId('bar-ci_runs')).toHaveAttribute('data-y', '100,120,90');
+    expect(screen.getByTestId('bar-people_runs')).toHaveAttribute('data-y', '10,12,8');
     // the default period: 30 days, by day
     expect(urls(fetch, '/api/v1/admin/usage/timeseries')[0]).toMatch(/bucket=day$/);
     // each is seconds of SQL on large servers: the other tabs' tables wait for their tab
@@ -219,7 +230,7 @@ describe('Usage', () => {
   it('says when nothing happened in the period', async () => {
     mockApi({ ...usage_api, 'GET /api/v1/admin/usage/timeseries': { buckets: timeseries.buckets.map(({ start }) => ({ start, web_users: 0, cli_users: 0, commits_viewed: 0, outputs_opened: 0, batches_started: 0, cli_commands: 0 })) } });
     renderAt('/admin/usage', <Usage/>, { user: admin });
-    expect(await screen.findByText('No usage events in this period.')).toBeInTheDocument();
+    expect(await screen.findByText('No usage events or runs in this period.')).toBeInTheDocument();
     expect(screen.queryByRole('img', { name: /Active users and commits looked at/ })).not.toBeInTheDocument();
   });
 

@@ -1,7 +1,7 @@
 // /admin: for admins only. The server decides who they are (`is_admin` from /api/v1/user/me/), and checks each call.
 // The sections are in a side navigation, grouped, drawn with the app's sidebar pieces (components/SiderNav.jsx).
 // Each has its URL (route_paths.js `admin`).
-import { Fragment, useId, useSyncExternalStore } from "react";
+import { Fragment, useId, useState, useSyncExternalStore } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Classes, Intent, Tag } from "@blueprintjs/core";
 import styled from "styled-components";
@@ -27,6 +27,7 @@ import { Storage, storage_tabs } from "./Storage";
 import { JobDetail } from "./JobDetail";
 import { ScanExplorer } from "./ScanExplorer";
 import { accessRequestsQuery } from "./api";
+import { AdminSearchInput, AdminSearchResults } from "./AdminSearch";
 
 
 // the instance's: projects' owners manage theirs from the project's Access page
@@ -43,19 +44,19 @@ export const section_groups = [
 
 // In the navigation's order. `tabs`: those of the sections in tabs (AdminTabs.jsx), each with its URL
 export const sections = [
-  { id: 'overview', group: 'start', title: 'Overview', icon: 'dashboard', Panel: Overview, tabs: overview_tabs },
-  { id: 'users', group: 'people', title: 'Users', icon: 'people', Panel: Users },
-  { id: 'groups', group: 'people', title: 'Groups', icon: 'inherited-group', Panel: Groups },
-  { id: 'requests', group: 'people', title: 'Access requests', icon: 'endorsed', Panel: AccessRequests },
-  { id: 'sign-in', group: 'people', title: 'Sign-in', icon: 'log-in', Panel: SignIn, tabs: sign_in_tabs },
-  { id: 'tokens', group: 'tokens', title: 'Tokens', icon: 'key', Panel: AdminTokens },
-  { id: 'service-accounts', group: 'tokens', title: 'Service accounts', icon: 'build', Panel: InstanceServiceAccounts },
-  { id: 'apps', group: 'tokens', title: 'Connected apps', icon: 'applications', Panel: ConnectedApps },
-  { id: 'settings', group: 'server', title: 'Settings', icon: 'cog', Panel: Settings },
-  { id: 'security', group: 'server', title: 'Security', icon: 'shield', Panel: Security, tabs: security_tabs },
-  { id: 'storage', group: 'server', title: 'Storage', icon: 'database', Panel: Storage, tabs: storage_tabs },
-  { id: 'usage', group: 'activity', title: 'Usage', icon: 'timeline-line-chart', Panel: Usage, tabs: usage_tabs },
-  { id: 'audit', group: 'activity', title: 'Audit', icon: 'history', Panel: Audit },
+  { id: 'overview', keywords: 'checklist dashboard roles recommendations', group: 'start', title: 'Overview', icon: 'dashboard', Panel: Overview, tabs: overview_tabs },
+  { id: 'users', keywords: 'people accounts admins members deactivate', group: 'people', title: 'Users', icon: 'people', Panel: Users },
+  { id: 'groups', keywords: 'teams ldap rules members', group: 'people', title: 'Groups', icon: 'inherited-group', Panel: Groups },
+  { id: 'requests', keywords: 'access pending approve', group: 'people', title: 'Access requests', icon: 'endorsed', Panel: AccessRequests },
+  { id: 'sign-in', keywords: 'login oauth oidc github gitlab google saml ldap providers sessions accounts', group: 'people', title: 'Sign-in', icon: 'log-in', Panel: SignIn, tabs: sign_in_tabs },
+  { id: 'tokens', keywords: 'api keys personal access tokens', group: 'tokens', title: 'Tokens', icon: 'key', Panel: AdminTokens },
+  { id: 'service-accounts', keywords: 'bots ci robots', group: 'tokens', title: 'Service accounts', icon: 'build', Panel: InstanceServiceAccounts },
+  { id: 'apps', keywords: 'oauth clients applications mcp', group: 'tokens', title: 'Connected apps', icon: 'applications', Panel: ConnectedApps },
+  { id: 'settings', keywords: 'configuration options server', group: 'server', title: 'Settings', icon: 'cog', Panel: Settings },
+  { id: 'security', keywords: 'hardening checks', group: 'server', title: 'Security', icon: 'shield', Panel: Security, tabs: security_tabs },
+  { id: 'storage', keywords: 'disk files quotas cleanup retention delete buckets jobs locations scan', group: 'server', title: 'Storage', icon: 'database', Panel: Storage, tabs: storage_tabs },
+  { id: 'usage', keywords: 'analytics statistics runs batches activity people projects', group: 'activity', title: 'Usage', icon: 'timeline-line-chart', Panel: Usage, tabs: usage_tabs },
+  { id: 'audit', keywords: 'log events history who', group: 'activity', title: 'Audit', icon: 'history', Panel: Audit },
 ];
 
 // Below this width, the navigation is a button above the section, that lists the sections under it
@@ -199,10 +200,15 @@ const SectionLists = ({ selected, nb_pending }) => {
 // with the current section shows them all under it, and closes once another section is open (`key`).
 const AdminNav = ({ selected, nb_pending }) => {
   const narrow = useIsNarrow();
+  const [query, setQuery] = useState('');
+  const search = <AdminSearchInput query={query} setQuery={setQuery} sections={sections}/>;
+  if (query.trim())
+    return <Nav aria-label="Admin">{search}<AdminSearchResults query={query} setQuery={setQuery} sections={sections}/></Nav>;
   const lists = <SectionLists selected={selected} nb_pending={nb_pending}/>;
   if (!narrow)
-    return <Nav aria-label="Admin">{lists}</Nav>;
+    return <Nav aria-label="Admin">{search}{lists}</Nav>;
   return <Nav aria-label="Admin">
+    {search}
     <NavList>
       <NavDisclosure
         key={selected.id}

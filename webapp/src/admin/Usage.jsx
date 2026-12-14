@@ -15,6 +15,7 @@ import { Loading } from "../components/states";
 import { formatNumber } from "../activity/format";
 import { project_url } from "../selection";
 import { useIsDark } from "../theme";
+import { useAppName } from "../hooks";
 import { AdminError } from "./states";
 import { usageSummaryQuery, usageTimeseriesQuery, usageGroupsQuery, usageProjectsQuery, usageCsvUrl } from "./api";
 import { AdminTabs, useAdminTab } from "./AdminTabs";
@@ -105,9 +106,21 @@ const tiles = [
     { key: 'cli_commands', label: 'qa commands' },
     { key: 'exports', label: 'Exports' },
     { key: 'milestones', label: 'Milestones saved' },
+  ] },
+  // from the runs and batches themselves, not from usage events: the CI's are counted too
+  { section: 'Runs', items: [
+    { key: 'runs', label: 'Runs', detail: counts => byOrigin(counts?.runs_by_origin) },
     { key: 'ci_runs', label: 'Runs from the CI' },
+    { key: 'people_runs', label: 'Runs started by people', detail: counts => byOrigin(counts?.runs_by_origin, ['webapp', 'local']) },
+    { key: 'batches', label: 'Batches with runs', detail: counts => byOrigin(counts?.batches_by_origin) },
   ] },
 ];
+
+// Where runs and batches come from (backend/origins.py); older ones may not say
+export const origin_labels = { ci: 'from the CI', webapp: 'from the web app', local: 'from terminals', unknown: 'unknown' };
+export const byOrigin = (by_origin, only) => by_origin && Object.entries(by_origin)
+  .filter(([origin, n]) => n > 0 && (!only || only.includes(origin)))
+  .map(([origin, n]) => `${formatNumber(n)} ${origin_labels[origin] ?? origin}`).join(', ');
 
 const kind_labels = { tuning: 'tuning', automated_tuning: 'automated tuning', run_tests: 'run tests', redo: 'redo', cli: 'qa batch' };
 
@@ -123,9 +136,9 @@ const Tile = ({ label, value, previous, detail, loading }) => <Card compact>
 const Summary = ({ counts, previous, loading }) => tiles.map(({ section, items }) => <section key={section} aria-label={section} aria-busy={loading || undefined}>
   <Heading look={4}>{section}</Heading>
   <Counts>
-    {items.map(({ key, label }) => {
+    {items.map(({ key, label, detail: detailOf }) => {
       const by_kind = key === 'batches_started' ? counts?.batches_started_by_kind : null;
-      const detail = by_kind && Object.entries(by_kind).filter(([, n]) => n > 0).map(([kind, n]) => `${formatNumber(n)} ${kind_labels[kind] ?? kind}`).join(', ');
+      const detail = detailOf ? detailOf(counts) : by_kind && Object.entries(by_kind).filter(([, n]) => n > 0).map(([kind, n]) => `${formatNumber(n)} ${kind_labels[kind] ?? kind}`).join(', ');
       return <Tile key={key} label={label} value={counts?.[key]} previous={previous?.[key]} detail={detail || undefined} loading={loading}/>;
     })}
   </Counts>
@@ -145,6 +158,10 @@ const activity_series = [
 const work_series = [
   { key: 'batches_started', label: 'Batches started', color: chart_colors[0] },
   { key: 'cli_commands', label: 'qa commands', color: chart_colors[1] },
+];
+const runs_series = [
+  { key: 'ci_runs', label: 'Runs from the CI', color: chart_colors[0] },
+  { key: 'people_runs', label: 'Runs started by people', color: chart_colors[1] },
 ];
 
 // Buckets are UTC days, or weeks that start on Mondays
@@ -284,11 +301,12 @@ const Charts = ({ params }) => {
   const buckets = data?.buckets ?? [];
   // the server fills the empty buckets: no events is every value at 0
   const empty = buckets.every(b => Object.entries(b).every(([key, value]) => key === 'start' || !value));
-  if (empty) return <p className={Classes.TEXT_MUTED}>No usage events in this period.</p>;
+  if (empty) return <p className={Classes.TEXT_MUTED}>No usage events or runs in this period.</p>;
   const per = params.bucket === 'week' ? 'per week' : 'per day';
   return <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(360px, 100%), 1fr))', gap: 24, marginBottom: 24 }}>
     <UsageChart kind="line" title={`Active users and commits looked at, ${per}`} buckets={buckets} bucket={params.bucket} series={activity_series}/>
     <UsageChart kind="bar" title={`Batches started and qa commands, ${per}`} buckets={buckets} bucket={params.bucket} series={work_series}/>
+    <UsageChart kind="bar" title={`Runs, ${per}`} buckets={buckets} bucket={params.bucket} series={runs_series}/>
   </div>;
 };
 
@@ -380,6 +398,7 @@ const Projects = ({ params }) => <Table
     { label: 'Outputs opened', key: 'outputs_opened', numeric: true },
     { label: 'Batches started', key: 'batches_started', numeric: true },
     { label: 'qa commands', key: 'cli_commands', numeric: true },
+    { label: 'Runs by people', key: 'people_runs', numeric: true },
     { label: 'CI runs', key: 'ci_runs', numeric: true },
   ]}
 />;
@@ -438,9 +457,11 @@ export const Usage = () => {
   const setFilters = changes => writeFilters(location.pathname, { ...filters, ...changes });
   const params = paramsFor(filters);
   const tab = useAdminTab(usage_tabs);
+  const app_name = useAppName();
   return <section aria-label="Usage">
     <p className={Classes.TEXT_MUTED} style={{ marginTop: 0 }}>
-      What people do with QA-Board: from the web app, and from the <code>qa</code> CLI on their machines (never the CI's).
+      What people do with {app_name}: from the web app, and from the <code>qa</code> CLI on their machines (never the CI's).
+      <strong> Runs</strong> counts every run and batch, the CI's apart from those people started.
       The CSV links export each table; the <code>usage_events_v</code> and <code>usage_daily_v</code> SQL views are for dashboards.
     </p>
     <Filters filters={filters} setFilters={setFilters}/>
