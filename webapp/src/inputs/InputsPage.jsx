@@ -5,6 +5,8 @@
 //   &unreachable=show|only (inputs in folders the server doesn't see, "not on the server": hidden by default, but those
 //   in the viewer's home folder)
 //   &sort=path&input=<id> (the viewer)
+//   &ask=<text> or &similar=<input id>: smart search, the inputs that match ranked by what they show (servers with an
+//   embeddings service: `smart_search` in /api/v1/config, backend/embeddings.py)
 // Users see full paths (database/path joined): the folders start at the deepest one every input is in.
 //   &add_to=<collection id>: users came from a collection to add inputs to it
 // Selecting: by hand in the grid, "Select all loaded", or "Select all N matching" (the ids of every match, up to what a
@@ -27,7 +29,7 @@ import {
   inputsQuery, inputQuery, inputs_filters_from_query, inputs_defaults_of, inputs_sorts, folder_from, foldersQuery, folder_children, in_folder,
   meta_sort, parse_meta_sort, sort_label, facetsQuery,
   database_label, collection_path, pretty_name, collectionQuery, fetchMatchingIds, filters_key, full_path,
-  max_collection_inputs, selection_provenance, stringify_meta, describe_meta,
+  max_collection_inputs, selection_provenance, stringify_meta, describe_meta, is_smart,
 } from "./api";
 import { Metadata } from "./Metadata";
 import { default_input_meta, missing_badge } from "./InputGrid";
@@ -365,6 +367,21 @@ const Guide = styled.section`
 const middle = (text, max) => text.length <= max ? text : `${text.slice(0, Math.floor(max / 3))}…${text.slice(text.length - Math.ceil(max * 2 / 3) + 1)}`;
 const plural = (n, word) => `${n.toLocaleString('en')} ${word}${n === 1 ? '' : 's'}`;
 
+// The input a smart search looks like, by its name
+const SimilarName = ({ project, id }) => {
+  const { data } = useQuery(inputQuery(project, id));
+  return data ? <span title={full_path(data)}>{middle(String(data.path ?? '').split('/').pop() || String(id), 32)}</span> : <>input {id}</>;
+};
+
+// Smart search ranks the inputs it has indexed: says how many of those that match aren't yet
+const SmartNote = ({ smart }) => {
+  if (!smart || smart.ranked >= smart.matches) return null;
+  const left = smart.matches - smart.ranked;
+  return <Tooltip content={`Smart search ranks the inputs the server indexed with ${smart.model}. It indexes the others in the background; those it can't make an image of (no file on the server, a format it doesn't read) are never ranked.`} placement="bottom">
+    <span className={Classes.TEXT_MUTED} style={{ borderBottom: '1px dotted' }}>{left.toLocaleString('en')} {left === 1 ? 'match' : 'matches'} not indexed yet</span>
+  </Tooltip>;
+};
+
 // The first time: what collections are for, in three steps
 const HowItWorks = ({ onDismiss }) => <Guide aria-label="How collections work">
   <div className="qa-step"><span className="qa-step-number">1</span><div><strong>Find</strong><div className={Classes.TEXT_MUTED}>Search, or pick a folder. Press <kbd className={Classes.KEY}>/</kbd> to search. To see an input full size, double-click it or use the <Icon icon="maximize" size={12}/> button on it.</div></div></div>
@@ -466,7 +483,7 @@ const useViewed = (project, id, items) => {
 
 const InputsPage = () => {
   const { project, query } = useSelected();
-  const { docs_root } = useSiteConfig();
+  const { docs_root, smart_search } = useSiteConfig();
   usePageTitle(join_title('Inputs', project_name(project)));
   // where people don't open the server's folders, it reaches none of their inputs: no "not on the server" filter, and
   // no "Check files", which looks for them on the server's disk
@@ -474,13 +491,30 @@ const InputsPage = () => {
   const filters = inputs_filters_from_query(query, { shared_paths });
   const setFilters = (changes, { replace = false } = {}) => updateSelected(changes, {
     replace,
-    defaults: { ...inputs_defaults_of({ shared_paths }), meta: '', live: '1', input: '' },
+    defaults: { ...inputs_defaults_of({ shared_paths }), meta: '', live: '1', input: '', ask: '', similar: '' },
   });
   const setMissing = missing => setFilters({ missing });
   const setUnreachable = unreachable => setFilters({ unreachable });
   // the switch: live=0 when off
   const setLive = live => setFilters({ live: live ? '1' : '0' });
   const [search, onSearch] = useUrlText(filters.q, q => setFilters({ q }, { replace: true }), 300);
+  // Smart search: the box asks for what the images show instead of searching paths. A text asked replaces "like
+  // this input". Shown while the server can, or when a link asks for it (the server then says why it can't)
+  const smart = is_smart(filters);
+  const [smart_mode, setSmartMode] = useState(!!filters.ask);
+  const asking = smart_mode && (smart_search || !!filters.ask);
+  const [asked, onAsk] = useUrlText(filters.ask, ask => setFilters({ ask, similar: ask ? '' : filters.similar }, { replace: true }), 500);
+  const switchSearch = to_smart => {
+    setSmartMode(to_smart);
+    // what was typed moves to the other box
+    if (to_smart && search) setFilters({ q: '', ask: search, similar: '' });
+    else if (!to_smart && asked) setFilters({ ask: '', q: asked });
+    requestAnimationFrame(() => search_box.current?.focus());
+  };
+  const findSimilar = input => {
+    setSmartMode(true);
+    setFilters({ similar: String(ref(input)), ask: '', q: '', input: '' });
+  };
   const search_box = useRef(null);
   useEffect(() => {
     const onKeyDown = event => {
@@ -515,7 +549,7 @@ const InputsPage = () => {
   const key = filters_key(filters);
   const current_key = useRef(key);
   useEffect(() => { current_key.current = key; }, [key]);
-  const matching_now = { key, filters: { q: filters.q, folder: filters.folder, database: filters.database, meta: filters.meta, live: filters.live, missing: filters.missing, unreachable: filters.unreachable } };
+  const matching_now = { key, filters: { q: filters.q, folder: filters.folder, database: filters.database, meta: filters.meta, live: filters.live, missing: filters.missing, unreachable: filters.unreachable, ask: filters.ask, similar: filters.similar } };
   const all_loaded = !!counted && !isPending && !isPlaceholderData && count > 0 && items.length >= count;
   // A selection of every input the filters match, whichever way users made it (Ctrl+A when all are loaded): says so
   const changeSelection = next => {
@@ -575,9 +609,9 @@ const InputsPage = () => {
   // the metadata keys to sort by: those that tell inputs apart
   const sorted_by = parse_meta_sort(filters.sort)?.key;
   const sort_keys = [...new Set([...metadata.filter(f => f.distinct > 1).map(f => f.key).sort((a, b) => a.localeCompare(b)), ...(sorted_by ? [sorted_by] : [])])];
-  const filtered = !!(filters.q || filters.folder || filters.database || meta_filters.length || filters.missing === 'only' || filters.unreachable === 'only');
+  const filtered = !!(filters.q || filters.folder || filters.database || meta_filters.length || filters.missing === 'only' || filters.unreachable === 'only' || smart);
   const clearFilters = () => setFilters({
-    q: '', folder: '', database: '', meta: '',
+    q: '', folder: '', database: '', meta: '', ask: '', similar: '',
     missing: filters.missing === 'only' ? 'hide' : filters.missing,
     unreachable: filters.unreachable === 'only' ? 'hide' : filters.unreachable,
   });
@@ -634,12 +668,19 @@ const InputsPage = () => {
           <InputGroup
             inputRef={search_box}
             type="search"
-            leftIcon="search"
-            placeholder="Search paths, e.g. night street"
-            aria-label="Search inputs"
-            value={search}
-            onChange={onSearch}
-            rightElement={search ? <Button variant="minimal" icon="cross" aria-label="Clear the search" onClick={() => onSearch('')}/> : <kbd className={`${Classes.KEY} qa-key-hint`} aria-hidden>/</kbd>}
+            leftIcon={asking ? 'predictive-analysis' : 'search'}
+            placeholder={asking ? 'Describe what the images show, e.g. a pedestrian at night' : 'Search paths, e.g. night street'}
+            aria-label={asking ? 'Smart search: what the images show' : 'Search inputs'}
+            value={asking ? asked : search}
+            onChange={asking ? onAsk : onSearch}
+            rightElement={<>
+              {(asking ? asked : search)
+                ? <Button variant="minimal" icon="cross" aria-label="Clear the search" onClick={() => (asking ? onAsk : onSearch)('')}/>
+                : <kbd className={`${Classes.KEY} qa-key-hint`} aria-hidden>/</kbd>}
+              {(smart_search || asking) && <Tooltip content={asking ? 'Search the paths instead' : 'Smart search: find images by what they show, e.g. “lens flare” or “a cyclist in the rain”'} placement="bottom">
+                <Button variant="minimal" active={asking} icon="predictive-analysis" text="Smart" aria-pressed={asking} onClick={() => switchSearch(!asking)}/>
+              </Tooltip>}
+            </>}
             style={{ minWidth: 0 }}
             fill
             className="qa-inputs-search"
@@ -657,6 +698,11 @@ const InputsPage = () => {
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13, flexWrap: 'wrap' }} aria-live="polite">
           {!counted && !(counts.isError && !isPending) ? <span className={Classes.SKELETON}>1,000 inputs</span>
             : <span><strong style={{ fontSize: 15 }}>{count.toLocaleString('en')}</strong> <span className={Classes.TEXT_MUTED}>input{count === 1 ? '' : 's'}{filtered ? ' match' : ''}</span></span>}
+          {filters.ask && !asking && <Tag minimal icon="predictive-analysis" onRemove={() => setFilters({ ask: '' })} title="Ranked by smart search">showing “{filters.ask}”</Tag>}
+          {filters.similar && !filters.ask && <Tag minimal icon="predictive-analysis" onRemove={() => setFilters({ similar: '' })} title="Ranked by how much they look like this input">
+            like <SimilarName project={project} id={filters.similar}/>
+          </Tag>}
+          {smart && <SmartNote smart={counted?.smart}/>}
           {filters.folder && <Tag minimal icon="folder-close" onRemove={() => setFilters({ folder: '' })} title={`In ${filters.folder}`}>{middle(filters.folder, 40)}</Tag>}
           {filters.database && <Tag minimal icon="database" onRemove={() => setFilters({ database: '' })} title={filters.database}>{database_label(filters.database)}</Tag>}
           {meta_filters.map(([key, filter]) => <Tag key={key} minimal icon="tag" onRemove={() => setFilters({ meta: stringify_meta({ ...filters.meta, [key]: [] }) })} title={describe_meta(key, filter)}>{describe_meta(key, filter)}</Tag>)}
@@ -685,6 +731,7 @@ const InputsPage = () => {
                 <AnchorButton variant="minimal" size="small" text={`Select all ${count.toLocaleString('en')} matching`} disabled/>
               </Tooltip>
             : <Button variant="minimal" size="small" text={`Select all ${count.toLocaleString('en')} matching`} loading={selecting_all} disabled={all_matching_selected} onClick={selectAllMatching} title="Selects every input these filters match, also those not loaded yet"/>)}
+          {smart ? <span style={{ marginLeft: 'auto' }} className={Classes.TEXT_MUTED}>The most similar first</span> : <>
           <span style={{ marginLeft: 'auto' }} className={Classes.TEXT_MUTED}>Sort</span>
           <HTMLSelect aria-label="Sort by" minimal value={filters.sort} onChange={e => setFilters({ sort: e.target.value })} title={inputs_sorts.find(s => s.value === filters.sort)?.title}>
             {inputs_sorts.map(({ value, label, title }) => <option key={value} value={value} title={title}>{label}</option>)}
@@ -693,13 +740,14 @@ const InputsPage = () => {
               {sort_keys.flatMap(key => [false, true].map(descending => <option key={meta_sort(key, descending)} value={meta_sort(key, descending)}>{sort_label(meta_sort(key, descending))}</option>))}
             </optgroup>}
           </HTMLSelect>
+          </>}
         </div>
 
         {error ? <ViewError error={error} refetch={refetch} what="the inputs"/> : !isPending && count === 0 ? (filtered || filters.live === false || hidden_count > 0
           ? <NonIdealState
               icon="search"
               title="No inputs match"
-              description={<>No input {filters.q ? <>matches “{filters.q}”</> : 'is there'}{filters.folder ? <> under <code>{filters.folder}</code></> : ''}{filters.database ? <> in {database_label(filters.database)}</> : ''}{meta_filters.length ? <> with {meta_filters.map(([key, filter]) => describe_meta(key, filter)).join(', ')}</> : ''}{filters.live ? ', among those with runs left' : ''}{filters.missing === 'hide' && missing_count > 0 ? `, among those whose file is there (${missing_count.toLocaleString('en')} missing)` : ''}{filters.unreachable === 'hide' && offline_count > 0 ? `, among those on the server (${offline_count.toLocaleString('en')} aren’t)` : ''}.</>}
+              description={smart && counted?.smart ? <>None of the {plural(counted.smart.matches, 'matching input')} is indexed for smart search yet: the server indexes inputs in the background.</> : <>No input {filters.q ? <>matches “{filters.q}”</> : 'is there'}{filters.folder ? <> under <code>{filters.folder}</code></> : ''}{filters.database ? <> in {database_label(filters.database)}</> : ''}{meta_filters.length ? <> with {meta_filters.map(([key, filter]) => describe_meta(key, filter)).join(', ')}</> : ''}{filters.live ? ', among those with runs left' : ''}{filters.missing === 'hide' && missing_count > 0 ? `, among those whose file is there (${missing_count.toLocaleString('en')} missing)` : ''}{filters.unreachable === 'hide' && offline_count > 0 ? `, among those on the server (${offline_count.toLocaleString('en')} aren’t)` : ''}.</>}
               action={<div style={{ display: 'flex', gap: 8 }}>
                 <Button icon="filter-remove" text="Clear the filters" onClick={clearFilters}/>
                 {filters.live && <Button text="Show inputs whose runs were deleted" onClick={() => setLive(false)}/>}
@@ -777,6 +825,7 @@ const InputsPage = () => {
           selected={selection.selected.has(item_at(viewed_index)?.id)}
           onToggleSelected={index => changeSelection(toggle_selection(selection, index, item_at))}
           context={filters.folder || undefined}
+          onFindSimilar={smart_search ? findSimilar : undefined}
         />
       : (alone || isPending) && <InputViewer
           project={project}

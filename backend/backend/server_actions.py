@@ -130,5 +130,6 @@ NOT_GATED = {
   'sign_in/oidc.py:_get_json': "reads the configuration of a sign-in provider the admins added",
   'sign_in/oidc.py:token_request': "signs users in with a provider the admins added",
   'sign_in/oidc.py:userinfo': "reads the profile of who signs in, from the provider the admins added",
+  'embeddings.py:_call': "the embeddings service admins set in the environment (QABOARD_EMBEDDINGS_URL), for the inputs' smart search",
   'sign_in/profiles.py:download': "downloads the avatar of who signs in, from the provider the admins added",
 }
