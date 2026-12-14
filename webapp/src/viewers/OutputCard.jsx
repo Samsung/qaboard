@@ -67,10 +67,10 @@ const matching_runs = (together, output_new) => {
 };
 
 
-// The options in the visualizations' paths (e.g. :frame/output.jpg), and their values in the manifest
-const compute_options = (outputs, manifest) => {
+// The options in the visualizations' paths (e.g. :frame/output.jpg), and their values in the manifest. The views are
+// the project's, and those the app adds to runs created from code (with_run_files: their images by :frame...)
+const compute_options = (views, manifest) => {
   if (!manifest) return { options: {}, parse_errors: [], should_register: false };
-  const views = config_visualizations(outputs);
   const manifest_paths = Object.keys(manifest);
   // We expect files for the visualizations but the manifest is empty: maybe the output is still running.
   // We register empty options for now, and again when the manifest is updated.
@@ -382,16 +382,22 @@ const OutputCard = memo(function OutputCard(props) {
   // Without onRegisterOutputOptions (e.g. on the Trends page), we don't show options
   const outputs_config = config?.outputs;
   const with_options = !!onRegisterOutputOptions;
+  // Runs created from code show the series they logged, their test reports, benchmarks and profiles, and without
+  // visualizations of the project their images..., without anything in qaboard.yaml, before the project's visualizations
+  const views = useMemo(
+    () => with_run_files(config_visualizations(outputs_config), manifest_new, output_new),
+    [outputs_config, manifest_new, output_new],
+  );
   const { options, parse_errors, should_register } = useMemo(
-    () => compute_options(outputs_config, with_options ? manifest_new : undefined),
-    [outputs_config, manifest_new, with_options],
+    () => compute_options(views, with_options ? manifest_new : undefined),
+    [views, manifest_new, with_options],
   );
 
   // What the app adds by itself to the run (runs created from code: "Logged series"...): the view options list them, so
   // that people can hide them
   const automatic_names = useMemo(
-    () => with_run_files(config_visualizations(outputs_config), manifest_new, output_new).filter(view => view.automatic).map(view => view.name).join('\n'),
-    [outputs_config, manifest_new, output_new],
+    () => views.filter(view => view.automatic).map(view => view.name).join('\n'),
+    [views],
   );
   // The parent shows controls for the options shared by the outputs
   const register = useEffectEvent((output_id, options, manifest) => {
@@ -443,10 +449,6 @@ const OutputCard = memo(function OutputCard(props) {
   }
   const error = { new: query_new.error, reference: query_ref.error, parse: parse_errors.length > 0 ? parse_errors : undefined, registration: registration_error };
 
-  const configured_views = config_visualizations(config?.outputs);
-  // Runs created from code show the series they logged and their test reports, benchmarks and profiles without
-  // anything in qaboard.yaml, before the project's visualizations
-  const views = with_run_files(configured_views, manifest_new, output_new);
   // what users chose in the view options, else what the run asks to show (its `view`), else the project's defaults
   const shown_by_run = run_shown(output_new, views);
   // those aren't the project's visualizations: what runs ask to show doesn't hide them, people do in the view options.

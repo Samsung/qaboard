@@ -1,24 +1,29 @@
 // Shared by the settings and the admin pages: dates, scopes, audit actions, sign-in methods.
 import { Classes, Intent, Tag, Tooltip } from "@blueprintjs/core";
 import { DateTime } from "luxon";
-import { toRelative } from '../utils/dates';
+import { toRelative, formatDateTime } from '../utils/dates';
 
 // The server's dates are UTC, with or without their offset
 export const parseDate = iso => iso ? DateTime.fromISO(iso, { zone: 'utc' }).toLocal() : null;
 
-// "3 days ago", "just now" rather than "0 seconds ago"
-export const relativeTime = date => Math.abs(date.diffNow('seconds').seconds) < 45 ? 'just now' : toRelative(date);
+// "3 days ago", "just now" rather than "0 seconds ago", and "in a few seconds" for what's about to happen (a code that
+// expires), not "just now"
+export const relativeTime = date => {
+  const seconds = date.diffNow('seconds').seconds;
+  if (Math.abs(seconds) >= 45) return toRelative(date);
+  return seconds > 1 ? 'in a few seconds' : 'just now';
+};
 
 // "3 days ago", the full date on hover. `never` when there is no date.
 export const Time = ({ iso, never = "Never" }) => {
   const date = parseDate(iso);
   if (!date?.isValid) return <span className={Classes.TEXT_MUTED} style={{ whiteSpace: 'nowrap' }}>{never}</span>;
-  return <Tooltip content={date.toLocaleString(DateTime.DATETIME_FULL)} hoverOpenDelay={300}>
+  return <Tooltip content={formatDateTime(date, DateTime.DATETIME_FULL)} hoverOpenDelay={300}>
     <time dateTime={iso} style={{ whiteSpace: 'nowrap' }}>{relativeTime(date)}</time>
   </Tooltip>;
 };
 
-export const formatDate = iso => parseDate(iso)?.toLocaleString(DateTime.DATE_MED) ?? '';
+export const formatDate = iso => { const date = parseDate(iso); return date ? formatDateTime(date, DateTime.DATE_MED) : ''; };
 
 
 // What tokens can do (design/user-management.md §7). `admin` is only offered to admins.

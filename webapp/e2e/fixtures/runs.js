@@ -1,6 +1,8 @@
 // A project that trains, for the Runs page's tests and screenshots: a learning rate sweep with seeds, one run that
 // diverges and one still running, a warmup study under it, a backbone comparison, a quantization study.
 // mockRunsApi(page) answers the API and serves the runs' files, like the server would (backend/backend/api/runs.py).
+import { info, png, tile } from './iiif';
+
 export const project = 'kitefin/detector';
 // the Integrations menu's links, filled for each run's commit in the run panel's Links
 const qatools_config = {
@@ -123,6 +125,9 @@ export const make_runs = (now = Date.now()) => {
   return runs;
 };
 
+// The precision-recall curves finished trainings save: a plain image
+const pr_curves = { width: 64, height: 48, pixel: (x, y) => [255 - 4 * x, 200, 4 * y] };
+
 // A training's files: its checkpoints (fewer while it runs, none when it diverged early), its exports, its logs
 const files_of = run => {
   const file = (st_size, md5 = String(run?.id)) => ({ st_size, md5 });
@@ -216,7 +221,15 @@ export const mockRunsApi = async (page, { runs = make_runs(), user = 'alice', ho
       return route.fulfill({ json: { format: 'qaboard-series', version: 1, started_at: Date.parse(run.started_at) / 1000, series: run._series } });
     if (pathname.endsWith('/manifest.outputs.json')) return route.fulfill({ json: files_of(run) });
     if (pathname.endsWith('/log.txt')) return route.fulfill({ body: `step 0 loss 2.4\n...\nfinished\n` });
+    if (pathname.endsWith('/eval/pr_curves.png')) return route.fulfill({ body: png(pr_curves.width, pr_curves.height, pr_curves.pixel), contentType: 'image/png' });
     return route.fulfill({ status: 404 });
+  });
+  // the runs' images, which their cards show without a qaboard.yaml (viewers/runView.js), through the image server
+  await page.route('**/iiif/2/**', route => {
+    const [identifier, ...request] = new URL(route.request().url()).pathname.replace(/^\/iiif\/2\//, '').split('/');
+    if (!decodeURIComponent(identifier).endsWith('/eval/pr_curves.png')) return route.fulfill({ status: 404 });
+    if (request.join('/') === 'info.json') return route.fulfill({ json: info(identifier, pr_curves) });
+    return route.fulfill({ body: tile(request.join('/'), pr_curves), contentType: 'image/png' });
   });
   return runs;
 };

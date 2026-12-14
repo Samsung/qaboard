@@ -50,6 +50,8 @@ export const default_site_config = {
   welcome: { title: null, text: null },
   // the projects Explore shows first (web.featured_projects): visitors see those they can read
   featured_projects: [],
+  // views worth opening first, per project (web.showcases): [{project, title, text, link}], of the projects users can read
+  showcases: [],
   // a square image shown before the name, and as the tabs' icon (web.logo_url)
   logo_url: null,
   login_hint: null,

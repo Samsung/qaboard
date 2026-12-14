@@ -24,7 +24,7 @@ import { LoginMenuItem } from "./authentication/login";
 import { CommitAvatar } from "./avatars";
 import { DoneAtTag } from "./DoneAtTag";
 import { LazyPopover, LazyTooltip } from "./LazyPopover";
-import { format, shortId, pretty_label, metric_info, is_placeholder_commit } from "../utils";
+import { format, shortId, pretty_label, metric_info, is_placeholder_commit, placeholder_hint, placeholder_title } from "../utils";
 import { commit_url as git_commit_url } from "../git"
 import { milestones_of, milestone_name } from '../milestones/api'
 import { useMilestones } from '../milestones/hooks'
@@ -32,7 +32,7 @@ import { CopyFolderMenuItems } from './logs/DirectoryActions'
 import { copyWithToast } from '../utils/clipboard'
 import { toaster } from "../toaster";
 import { headlineAggregate } from "../metricGroups";
-import { toRelative } from '../utils/dates';
+import { toRelative, formatDateTime } from '../utils/dates';
 
 // The results go under the message when they don't fit next to it (phones)
 const CommitDetails = styled.div`
@@ -82,6 +82,33 @@ const CommitRowWrapper = styled.li`
   color: var(--qa-text);
   padding: 10px 0;
   margin: 0;
+  /* phones: the avatar at the top, by the message; buttons big enough for fingers, apart from each other and from the
+     tags */
+  @media (max-width: 640px) {
+    & > :first-child {
+      align-self: flex-start;
+      margin-top: 2px;
+    }
+    & > :first-child, & > :first-child img {
+      width: 32px;
+      height: 32px;
+    }
+    .${Classes.BUTTON} {
+      min-width: 32px;
+      min-height: 32px;
+    }
+  }
+`;
+
+// The hash, its copy button, the menu, the branch and when it ran: on phones, a row that wraps, with room between them
+const CommitMeta = styled.div`
+  @media (max-width: 640px) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 4px;
+    margin-top: 2px;
+  }
 `;
 
 const has_outputs_in_batch = label => commit => {
@@ -309,7 +336,7 @@ const CommitResults = ({ project, project_data = {}, commit, className, default_
         {ci_batch.valid_outputs > 0 && (
           <LazyTooltip content={`Open the ${runs(ci_batch.valid_outputs)} of the ${pretty_label(ci_batch)} batch`}>
             <LinkButton
-              style={{ marginLeft: "6px" }}
+              className="commit-runs"
               to={commit_page(project, commit, ci_batch_label)}
               variant="outlined"
               size="small"
@@ -322,6 +349,19 @@ const CommitResults = ({ project, project_data = {}, commit, className, default_
 }
 const CommitResultsStyled = styled(CommitResults)`
   margin-left: auto;
+  .commit-runs {
+    margin-left: 6px;
+  }
+  /* phones: under the message, the tags and the runs' button on rows that wrap together */
+  @media (max-width: 640px) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 0;
+    .commit-runs {
+      margin-left: 0;
+    }
+  }
 `;
 
 const CommitShortId = styled.a`
@@ -348,10 +388,12 @@ const CommitMenu = ({ commit, project, project_data = {}, style }) => {
   const is_subproject = git.path_with_namespace !== project;
   const commit_milestones = milestones_of(useMilestones(project), {project, commit: commit.id})
   const short_id = shortId(project, commit.id)
+  // "of abcdef12", or for runs outside git "from alice's machine"
+  const of_commit = is_placeholder_commit(commit.id) ? placeholder_title(commit.id).replace(/^Runs /, '') : `of ${short_id}`
   const deleteRuns = ({ url, all_projects }) => {
     closeConfirmation()
     setWaiting(true)
-    const what = `all the runs of ${short_id}${all_projects ? ' in all projects' : ''}`
+    const what = `all the runs ${of_commit}${all_projects ? ' in all projects' : ''}`
     toaster.show({message: `Deleting ${what}…`, icon: 'time'}, 'delete-commit');
     http.delete(url)
       .then(({ data }) => {
@@ -418,7 +460,7 @@ const CommitMenu = ({ commit, project, project_data = {}, style }) => {
       onConfirm={() => deleteRuns(confirm_delete)}
       onClosed={() => setConfirmDelete(null)}
     >
-      <p><strong>Delete all the runs of {short_id}{confirm_delete.all_projects ? ', in all projects' : ''}?</strong></p>
+      <p><strong>Delete all the runs {of_commit}{confirm_delete.all_projects ? ', in all projects' : ''}?</strong></p>
       <p>Their output files and metrics will be deleted. This can't be undone.</p>
       {!!milestones_title && <p>{milestones_title}.</p>}
     </Alert>}
@@ -452,6 +494,7 @@ const ComfortableCommitRow = ({ commit, project, project_data = {}, className, t
   const [message_title, ...message_body_lines] = (commit.message ?? '').split(/\r?\n/)
   const message_body = message_body_lines.join('\n').trim()
   const short_id = shortId(project, commit.id)
+  const placeholder = is_placeholder_commit(commit.id)
   const prefetch = usePrefetchCommitPage(project, has_data ? commit.id : null)
 
   return (
@@ -469,28 +512,35 @@ const ComfortableCommitRow = ({ commit, project, project_data = {}, className, t
             ? <MessageLink to={commit_page(project, commit, ci_batch_of(commit, default_batch).label)}>{message_title || short_id}</MessageLink>
             : 'xxxxxxxxxx xxxxxx xxxxxxxxx xxxxxxxxxxx'}</Message>
           {has_data && !!message_body && <MessageBody className={Classes.TEXT_MUTED} title={message_body}>{message_body}</MessageBody>}
-          <div>
-            <LazyTooltip content="View the commit's diff">
-              <CommitShortId href={commit_url}>
-                {short_id}
-              </CommitShortId>
-            </LazyTooltip>
-            <CopyHashButton commit={commit} style={{marginLeft: '2px'}}/>
+          <CommitMeta>
+            {/* runs outside git: no commit id or branch to show (normalize_commit) */}
+            {!placeholder && <>
+              <LazyTooltip content="View the commit's diff">
+                <CommitShortId href={commit_url}>
+                  {short_id}
+                </CommitShortId>
+              </LazyTooltip>
+              <CopyHashButton commit={commit} style={{marginLeft: '2px'}}/>
+            </>}
             <CommitMenu commit={commit} project={project} project_data={project_data} style={{marginRight: '6px'}}/>
 
-            <Icon icon="git-branch" style={{ marginRight: '4px' }} />
-            <Link
-              style={{
-                color: "var(--qa-text-secondary)",
-                marginRight: '5px',
-                marginTop: !!commit.message && '4px',
-              }}
-              to={`/${project}/commits/${(commit.branch || '')}`}
-            >
-              {(commit.branch || '')}
-            </Link>
+            {/* the icon and the branch's name wrap together, to the next line when the name doesn't fit (phones) */}
+            {!!commit.branch && <span style={{ display: 'inline-block', maxWidth: '100%' }}>
+              <Icon icon="git-branch" style={{ marginRight: '4px' }} />
+              <Link
+                style={{
+                  color: "var(--qa-text-secondary)",
+                  marginRight: '5px',
+                  marginTop: !!commit.message && '4px',
+                  overflowWrap: 'anywhere',
+                }}
+                to={`/${project}/commits/${commit.branch}`}
+              >
+                {commit.branch}
+              </Link>
+            </span>}
             <DoneAtTag project={project} commit={commit} />
-          </div>
+          </CommitMeta>
         </CommitContent>
 
         <CommitResultsStyled project={project} project_data={project_data} commit={commit} default_batch={default_batch}/>
@@ -514,6 +564,8 @@ const compact_columns = {
 // By the list's width, not the window's: compact lists must be in a <CompactListContainer>
 const compact_medium = 'commit-list (max-width: 860px)'
 const compact_narrow = 'commit-list (max-width: 560px)'
+// Phones: two lines per row, in a row's own grid (see CompactRowWrapper)
+const compact_phone = 'commit-list (max-width: 480px)'
 export const CompactListContainer = styled.div`
   container: commit-list / inline-size;
 `;
@@ -528,6 +580,9 @@ export const compact_columns_css = css`
   }
   @container ${compact_narrow} {
     grid-template-columns: ${compact_columns.narrow};
+  }
+  @container ${compact_phone} {
+    grid-template-columns: minmax(0, 1fr);
   }
 `;
 
@@ -569,6 +624,30 @@ const CompactRowWrapper = styled.li`
     grid-template-columns: ${compact_columns.narrow};
     grid-template-columns: subgrid;
     .compact-date, .compact-metric {
+      display: none;
+    }
+  }
+  /* the message on its own line, the hash, branch, committer and results under it (their tags wrap); the menu on the
+     right, big enough for fingers. The hash's link opens the commit, its copy button is left to wider screens */
+  @container ${compact_phone} {
+    grid-template-columns: max-content max-content minmax(0, 1fr) max-content minmax(0, max-content) max-content;
+    grid-template-areas:
+      "status message message message message actions"
+      ". hash branch committer results actions";
+    gap: 2px 8px;
+    padding: 6px;
+    .compact-status { grid-area: status; align-self: start; margin-top: 2px; }
+    .compact-hash { grid-area: hash; }
+    .compact-message { grid-area: message; }
+    .compact-branch { grid-area: branch; }
+    .compact-committer { grid-area: committer; }
+    .compact-results { grid-area: results; }
+    .compact-actions { grid-area: actions; }
+    .compact-actions .${Classes.BUTTON} {
+      min-width: 32px;
+      min-height: 32px;
+    }
+    .compact-actions .copy-hash {
       display: none;
     }
   }
@@ -755,46 +834,57 @@ const CompactCommitRow = ({ commit, project, project_data = {}, className, tag, 
   const message = commit.message ?? ''
   const [message_title] = message.split(/\r?\n/)
   const short_id = shortId(project, commit.id)
+  const placeholder = is_placeholder_commit(commit.id)
   const date = DateTime.fromISO(commit.authored_datetime ?? '', { zone: 'utc' })
   const committer = commit.committer_name
   const prefetch = usePrefetchCommitPage(project, has_data ? commit.id : null)
 
   return (
     <CompactRowWrapper className={className} {...prefetch}>
-      <CompactCell><CommitStatusIcon commit={commit} default_batch={default_batch}/></CompactCell>
-      <LazyTooltip content="View the commit's diff">
-        <CommitShortId href={git_commit_url(project_data, commit.id)} className={has_data ? undefined : Classes.SKELETON}>
-          {short_id}
-        </CommitShortId>
-      </LazyTooltip>
-      <CompactMessage>
+      <CompactCell className="compact-status"><CommitStatusIcon commit={commit} default_batch={default_batch}/></CompactCell>
+      <CompactCell className="compact-hash">
+        {placeholder
+          // runs outside git: no commit id (the row keeps its column)
+          ? <Icon icon="desktop" size={12} className={Classes.TEXT_MUTED} title={placeholder_hint}/>
+          : <LazyTooltip content="View the commit's diff">
+            <CommitShortId href={git_commit_url(project_data, commit.id)} className={has_data ? undefined : Classes.SKELETON}>
+              {short_id}
+            </CommitShortId>
+          </LazyTooltip>}
+      </CompactCell>
+      <CompactMessage className="compact-message">
         {tag}
         {commit_milestones.length > 0 && <MilestoneStar milestones={commit_milestones}/>}
         {has_data
           ? <MessageLink to={commit_page(project, commit, ci_batch_of(commit, default_batch).label)} title={message.trim()}>{message_title || short_id}</MessageLink>
           : skeleton_text('xxxxxxxxxx xxxxxx xxxxxxxxx xxxxxxxxxxx')}
       </CompactMessage>
-      {has_data
-        ? <CompactLink to={`/${project}/commits/${commit.branch || ''}`} title={commit.branch}>
-            <Icon icon="git-branch" size={12}/>
-            <Ellipsis>{commit.branch || ''}</Ellipsis>
-          </CompactLink>
-        : skeleton_text('xxxxxxxx')}
-      {has_data
-        ? <CompactLink to={`/${project}/committer/${committer}`} title={committer} aria-label={committer}>
-            {/* the name says who it is: the picture is decoration */}
-            <span aria-hidden="true"><CommitAvatar commit={commit} size="20px"/></span>
-            <CommitterName>{committer}</CommitterName>
-          </CompactLink>
-        : skeleton_text('xxxxxxxxx')}
-      <span className={`${Classes.TEXT_MUTED} compact-date`} style={{ whiteSpace: 'nowrap' }} title={date.isValid ? date.toLocal().toLocaleString(DateTime.DATETIME_MED) : undefined}>
+      <CompactCell className="compact-branch">
+        {!has_data ? skeleton_text('xxxxxxxx')
+          : commit.branch
+          ? <CompactLink to={`/${project}/commits/${commit.branch}`} title={commit.branch}>
+              <Icon icon="git-branch" size={12}/>
+              <Ellipsis>{commit.branch}</Ellipsis>
+            </CompactLink>
+          : null}
+      </CompactCell>
+      <CompactCell className="compact-committer">
+        {has_data
+          ? <CompactLink to={`/${project}/committer/${committer}`} title={committer} aria-label={committer}>
+              {/* the name says who it is: the picture is decoration */}
+              <span aria-hidden="true"><CommitAvatar commit={commit} size="20px"/></span>
+              <CommitterName>{committer}</CommitterName>
+            </CompactLink>
+          : skeleton_text('xxxxxxxxx')}
+      </CompactCell>
+      <span className={`${Classes.TEXT_MUTED} compact-date`} style={{ whiteSpace: 'nowrap' }} title={date.isValid ? formatDateTime(date.toLocal(), DateTime.DATETIME_MED) : undefined}>
         {has_data ? toRelative(date, { style: 'short' }) : skeleton_text('xx hours ago')}
       </span>
-      <CompactResultsCell>
+      <CompactResultsCell className="compact-results">
         {has_data && <CompactCommitResults project={project} project_data={project_data} commit={commit} default_batch={default_batch}/>}
       </CompactResultsCell>
-      <RowActions>
-        <CopyHashButton commit={commit} className="copy-hash"/>
+      <RowActions className="compact-actions">
+        {!placeholder && <CopyHashButton commit={commit} className="copy-hash"/>}
         <CommitMenu commit={commit} project={project} project_data={project_data}/>
       </RowActions>
     </CompactRowWrapper>

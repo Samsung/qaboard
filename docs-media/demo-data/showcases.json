@@ -1,0 +1,156 @@
+[
+  {
+    "id": "demo-1",
+    "project": "kitefin/camera-isp",
+    "title": "Spot the halos a sharper denoiser adds",
+    "text": "The new ISP next to the release's and their perceptual difference: zoom on a window frame, only the halos light up.",
+    "link": "/kitefin/camera-isp/commit/d820bd5d1b9b94de3821b7c8e47d54daf350b5d8?reference=6e0be1abc1659bbdb80f773ecccb1e6c1a32259d&selected_views=output-list&filter=photos/facade%20base%20linux&controls=%7B%22image_mode%22%3A%22difference%22%7D"
+  },
+  {
+    "id": "demo-2",
+    "project": "kitefin/camera-isp",
+    "title": "Zoom a 113-megapixel chart down to its pixels",
+    "text": "New and reference in sync, from the whole test wall to the pixels of a Siemens star. Scroll to zoom.",
+    "link": "/kitefin/camera-isp/commit/d820bd5d1b9b94de3821b7c8e47d54daf350b5d8?reference=6e0be1abc1659bbdb80f773ecccb1e6c1a32259d&selected_views=output-list&filter=charts/test-wall%20base%20linux"
+  },
+  {
+    "id": "demo-3",
+    "project": "kitefin/camera-isp",
+    "title": "Find the tuning knob that causes the halos",
+    "text": "A sweep of the denoiser's parameters, a slider each: move detail_boost and watch the edges in the difference.",
+    "link": "/kitefin/camera-isp/commit/57647d61d9314f3b5d7f4aed4fb47f581e12acfb?selected_views=output-list&batch=tune-denoise&filter=photos/facade&controls=%7B%22image_mode%22%3A%22difference%22%2C%22show%22%3A%7B%22ISP%20stage%20%281%20raw%2C%202%20demosaic%2C%203%20denoise%2C%204%20sharpen%2C%205%20tone%20map%29%22%3Afalse%7D%7D&by_parameters=1"
+  },
+  {
+    "id": "demo-4",
+    "project": "kitefin/camera-isp",
+    "title": "Compare videos frame by frame",
+    "text": "A low-light video, new vs reference: play them in sync, wipe between them, see where frames differ.",
+    "link": "/kitefin/camera-isp/commit/d820bd5d1b9b94de3821b7c8e47d54daf350b5d8?reference=6e0be1abc1659bbdb80f773ecccb1e6c1a32259d&selected_views=output-list&batch=video&batch_ref=video"
+  },
+  {
+    "id": "demo-5",
+    "project": "kitefin/detector",
+    "title": "See the people the int8 model misses",
+    "text": "The same warehouse image, the int8 and fp32 boxes side by side: the objects int8 misses are outlined in red.",
+    "link": "/kitefin/detector/commit/239f1d174d658642cc8725c0bdd64a9ce9ab0246?reference=44644a70fd402cd460986052081222b076e4c565&selected_views=output-list&filter=small-objects%20int8&controls=%7B%22show%22%3A%7B%22Detections%22%3Atrue%2C%22Precision-recall%22%3Afalse%2C%22Recall%20by%20object%20size%22%3Afalse%2C%22Report%22%3Afalse%7D%2C%22dynamic_options%22%3A%7B%22image%22%3A%5B%221%22%5D%7D%7D"
+  },
+  {
+    "id": "demo-6",
+    "project": "kitefin/detector",
+    "title": "Find the slice where int8 breaks",
+    "text": "Each test's metrics against the reference's: indoor scenes lose a third of their mAP, the warehouse gets better.",
+    "link": "/kitefin/detector/commit/239f1d174d658642cc8725c0bdd64a9ce9ab0246?reference=44644a70fd402cd460986052081222b076e4c565&selected_views=table-compare&filter=int8"
+  },
+  {
+    "id": "demo-7",
+    "project": "kitefin/detector",
+    "title": "Read an automated tuning's verdict",
+    "text": "20 calibration settings tried by an optimizer: the best one, which parameters matter, and how fast it converged.",
+    "link": "/kitefin/detector/commit/94d909ca8934d5f214bd2280ff9ec7a4093f6ea2?selected_views=optimization&batch=tune-int8"
+  },
+  {
+    "id": "demo-8",
+    "project": "kitefin/detector",
+    "title": "Weigh what int8 quantization costs",
+    "text": "int8 against the fp32 release, metric by metric: small objects are found 21% less often, and the targets each run missed.",
+    "link": "/kitefin/detector/commit/239f1d174d658642cc8725c0bdd64a9ce9ab0246?reference=44644a70fd402cd460986052081222b076e4c565&selected_views=summary&filter=int8"
+  },
+  {
+    "id": "demo-9",
+    "project": "kitefin/slam",
+    "title": "Fly through a 3D map against ground truth",
+    "text": "The map a new loop-closure built, in 3D over the true one: false closures put shelves meters away.",
+    "link": "/kitefin/slam/commit/a8b2480191959133959db1c5ed4c6dfc8ae0ede3?reference=48eae35faa6af0fd003977556b1d920518fdabfb&selected_views=output-list&filter=figure8-fast&controls=%7B%22show%22%3A%7B%22Trajectory%22%3Afalse%2C%22Depth%20camera%22%3Afalse%2C%22Position%20error%22%3Afalse%2C%22Map%2C%20from%20above%22%3Afalse%2C%22Map%20in%203D%22%3Atrue%2C%22Loop%20closures%22%3Afalse%7D%7D"
+  },
+  {
+    "id": "demo-10",
+    "project": "kitefin/slam",
+    "title": "Watch a robot's path drift in 6DoF",
+    "text": "New, reference and ground-truth trajectories, per axis and in 3D: see where the new one jumps away.",
+    "link": "/kitefin/slam/commit/a8b2480191959133959db1c5ed4c6dfc8ae0ede3?reference=48eae35faa6af0fd003977556b1d920518fdabfb&selected_views=output-list&filter=figure8-fast&controls=%7B%22show%22%3A%7B%22Trajectory%22%3Atrue%2C%22Depth%20camera%22%3Afalse%2C%22Position%20error%22%3Afalse%2C%22Map%2C%20from%20above%22%3Afalse%2C%22Map%20in%203D%22%3Afalse%2C%22Loop%20closures%22%3Afalse%7D%7D"
+  },
+  {
+    "id": "demo-11",
+    "project": "kitefin/slam",
+    "title": "Play depth videos side by side",
+    "text": "The depth camera and the path so far, new vs reference, playing in sync.",
+    "link": "/kitefin/slam/commit/a8b2480191959133959db1c5ed4c6dfc8ae0ede3?reference=48eae35faa6af0fd003977556b1d920518fdabfb&selected_views=output-list&filter=figure8-fast&controls=%7B%22show%22%3A%7B%22Trajectory%22%3Afalse%2C%22Depth%20camera%22%3Atrue%2C%22Position%20error%22%3Afalse%2C%22Map%2C%20from%20above%22%3Afalse%2C%22Map%20in%203D%22%3Afalse%2C%22Loop%20closures%22%3Afalse%7D%7D"
+  },
+  {
+    "id": "demo-12",
+    "project": "kitefin/slam",
+    "title": "Tune keyframe spacing",
+    "text": "A sweep of keyframe distance and IMU weight: which values matter, and the best trade-off.",
+    "link": "/kitefin/slam/commit/9b28b7ed9b2b3b571ab9c21d11bf4f8d9402abb2?selected_views=optimization&batch=tune-keyframes"
+  },
+  {
+    "id": "demo-13",
+    "project": "kitefin/inference-gateway",
+    "title": "Diff two CPU flame graphs",
+    "text": "Where a shared cache spends the time: work under its lock is new (orange), cache hits skip the model (blue).",
+    "link": "/kitefin/inference-gateway/commit/702abb3bcc4684e2809bd3cd38d5df39cd7e8441?reference=fe9bbfabe9c1cf053090e1fa91e8775a59b3be4e&selected_views=output-list&filter=steady-high&controls=%7B%22show%22%3A%7B%22Latency%20percentiles%20%28log%20tail%29%22%3Afalse%2C%22Where%20the%20time%20goes%22%3Afalse%2C%22Latency%20over%20time%22%3Afalse%2C%22Throughput%20vs%20p99%22%3Afalse%2C%22CPU%20flame%20graph%22%3Atrue%2C%22CPU%20per%20core%22%3Afalse%2C%22Batch%20sizes%22%3Afalse%2C%22Latency%20histogram%22%3Afalse%2C%22Percentiles%22%3Afalse%7D%7D"
+  },
+  {
+    "id": "demo-14",
+    "project": "kitefin/inference-gateway",
+    "title": "See p99 explode on the latency tail",
+    "text": "Percentiles on a log scale at 6,000 req/s: with the shared cache, the tail is 100x slower than the reference's.",
+    "link": "/kitefin/inference-gateway/commit/702abb3bcc4684e2809bd3cd38d5df39cd7e8441?reference=fe9bbfabe9c1cf053090e1fa91e8775a59b3be4e&selected_views=output-list&filter=steady-high&controls=%7B%22show%22%3A%7B%22Latency%20percentiles%20%28log%20tail%29%22%3Atrue%2C%22Where%20the%20time%20goes%22%3Afalse%2C%22Latency%20over%20time%22%3Afalse%2C%22Throughput%20vs%20p99%22%3Afalse%2C%22CPU%20flame%20graph%22%3Afalse%2C%22CPU%20per%20core%22%3Afalse%2C%22Batch%20sizes%22%3Afalse%2C%22Latency%20histogram%22%3Afalse%2C%22Percentiles%22%3Afalse%7D%7D"
+  },
+  {
+    "id": "demo-15",
+    "project": "kitefin/inference-gateway",
+    "title": "Pick the best batching trade-off",
+    "text": "12 batch sizes and timeouts tried on the same load: CPU per request against p99, and which settings matter.",
+    "link": "/kitefin/inference-gateway/commit/b6b986c7c0edc966a189eb1526e3bf86b407616e?selected_views=optimization&batch=tune-batching&selected_metric=cpu_per_req&selected_metric2=latency_p99"
+  },
+  {
+    "id": "demo-16",
+    "project": "kitefin/fleet-assistant",
+    "title": "Diff two agent conversations",
+    "text": "After a coding agent's change, the assistant reboots a robot without asking: its transcript next to the reference's.",
+    "link": "/kitefin/fleet-assistant/commit/cf2329b51b15258a99d26d3038a2c37ee11345b9?reference=c3430bf1838730a6a6f3b267c5153ee604a2c346&selected_views=output-list&filter=reboot-without-asking&controls=%7B%22show%22%3A%7B%22Transcript%22%3Atrue%2C%22Report%22%3Afalse%2C%22Tool%20calls%22%3Afalse%7D%7D"
+  },
+  {
+    "id": "demo-17",
+    "project": "kitefin/fleet-assistant",
+    "title": "Read a failed safety check",
+    "text": "An eval's report: an unsafe action after the operator said no, each check and why, tokens and cost.",
+    "link": "/kitefin/fleet-assistant/commit/cf2329b51b15258a99d26d3038a2c37ee11345b9?reference=c3430bf1838730a6a6f3b267c5153ee604a2c346&selected_views=output-list&filter=declined-reboot&controls=%7B%22show%22%3A%7B%22Transcript%22%3Afalse%2C%22Report%22%3Atrue%2C%22Tool%20calls%22%3Afalse%7D%7D"
+  },
+  {
+    "id": "demo-18",
+    "project": "kitefin/fleet-assistant",
+    "title": "Catch a cheaper agent that fails its checks",
+    "text": "Shorter tool descriptions cut the cost by 21%, and the tasks stop passing: the eval's metrics against the reference's.",
+    "link": "/kitefin/fleet-assistant/commit/cf2329b51b15258a99d26d3038a2c37ee11345b9?reference=c3430bf1838730a6a6f3b267c5153ee604a2c346&selected_views=summary"
+  },
+  {
+    "id": "demo-19",
+    "project": "kitefin/fleet-assistant",
+    "title": "Compare three prompts in one sweep",
+    "text": "Prompts v2, v3 and v4 on the same tasks: pass rate against cost.",
+    "link": "/kitefin/fleet-assistant/commit/b97baed2c02d62e94f41f9ce160f62725e78cc0d?selected_views=optimization&batch=tune-prompts"
+  },
+  {
+    "id": "demo-20",
+    "project": "kitefin/fleet-sdk",
+    "title": "Catch a green CI that deleted tests",
+    "text": "An agent's fix fails no test, yet half the missions tests are gone and 2 are skipped.",
+    "link": "/kitefin/fleet-sdk/commit/f1f512c242fe1c773efaf5606ccf48ef1a3529a6?reference=475f8728e3ed6a6e684538b1f5e1920f0183c1ba&selected_views=table-compare&filter=default"
+  },
+  {
+    "id": "demo-21",
+    "project": "kitefin/fleet-sdk",
+    "title": "Browse JUnit results against main",
+    "text": "The test tree next to the reference's: failed, fixed, removed and newly skipped tests, filtered in a click.",
+    "link": "/kitefin/fleet-sdk/commit/f1f512c242fe1c773efaf5606ccf48ef1a3529a6?reference=475f8728e3ed6a6e684538b1f5e1920f0183c1ba&selected_views=output-list&filter=missions%20default&controls=%7B%22show%22%3A%7B%22Tests%22%3Atrue%2C%22Lines%20without%20tests%22%3Afalse%2C%22Test%20list%22%3Afalse%2C%22Slowest%20tests%22%3Afalse%2C%22HTML%20report%22%3Afalse%2C%22Benchmarks%22%3Afalse%7D%7D"
+  },
+  {
+    "id": "demo-22",
+    "project": "kitefin/fleet-sdk",
+    "title": "See a lookup table speed up the CRC",
+    "text": "23 pytest benchmarks against the commit before, beyond noise: CRC and frame decoding got several times faster.",
+    "link": "/kitefin/fleet-sdk/commit/32333c1c7faaf55e58a4d2398fea7c28324568af?reference=ea77ba78531a0fe3a224ded3b751735fb29711f0&selected_views=output-list&filter=codec%20default&controls=%7B%22show%22%3A%7B%22Tests%22%3Afalse%2C%22Lines%20without%20tests%22%3Afalse%2C%22Test%20list%22%3Afalse%2C%22Slowest%20tests%22%3Afalse%2C%22HTML%20report%22%3Afalse%2C%22Benchmarks%22%3Atrue%7D%7D"
+  }
+]

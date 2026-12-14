@@ -320,6 +320,58 @@ test('the sidebar starts collapsed on narrow windows, before the app runs', asyn
   }
 });
 
+// Phones: project pages fit the screen, their bars on one row; drawers and dialogs too
+test('phones: project pages, their bars, drawers and dialogs fit the screen', async ({ page }, testInfo) => {
+  await page.addInitScript(() => localStorage.setItem('qaboard.release-notes.last-seen', '9999-12-31'));
+  const with_runs = { ...commit, branch: 'feature/a-rather-long-branch-name', batches: { default: { id: 1, label: 'default', valid_outputs: 9, pending_outputs: 6, running_outputs: 0, failed_outputs: 3, aggregated_metrics: {}, outputs: {}, data: {} } } };
+  await page.route(url => /^\/api\/v1\/(commit|commits)\/?$/.test(url.pathname), route => route.fulfill({ json: /commits/.test(route.request().url()) ? [with_runs] : with_runs }));
+  const fits = async (what, width) => {
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow, `${what} at ${width}px`).toBeLessThanOrEqual(0);
+  };
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`/${project}/commits`);
+    await expect(page.getByText('Hello world').first()).toBeVisible();
+    await fits('commits list', width);
+    // the bar's dates, refresh and search are all in view, the search an icon that takes the bar once focused
+    const bar = page.locator('.bp6-navbar').first();
+    expect(await bar.evaluate(element => element.scrollWidth - element.clientWidth), `commits bar at ${width}px`).toBeLessThanOrEqual(0);
+    const search = page.getByPlaceholder(/Search commits/);
+    await search.click();
+    expect((await search.boundingBox()).width, `focused search at ${width}px`).toBeGreaterThan(width / 2);
+    await page.keyboard.press('Escape');
+
+    await page.goto(`/${project}/commit/abc123`);
+    await expect(page.getByRole('region', { name: 'What we compare' })).toBeVisible();
+    await fits('commit page', width);
+    // the header's rows end in the screen
+    for (const row of await page.locator('.qa-comparison-header .qa-row').all()) {
+      const box = await row.boundingBox();
+      expect(box.x + box.width, `a header row at ${width}px`).toBeLessThanOrEqual(width + 1);
+      for (const actions of await row.locator('.qa-row-actions').all()) {
+        const end = await actions.boundingBox();
+        expect(end.x + end.width, `a row's menus at ${width}px`).toBeLessThanOrEqual(width + 1);
+      }
+    }
+
+    await page.goto(`/${project}/trends/master`);
+    await expect(page.getByText('Performance over time').first()).toBeVisible();
+    await fits('trends', width);
+
+    await page.evaluate(() => { window.location.hash = '#whats-new'; });
+    const drawer = page.locator('.bp6-drawer').filter({ hasText: "What's new" });
+    // once it has slid in
+    await expect(drawer).toHaveClass(/overlay-enter-done/);
+    const box = await drawer.boundingBox();
+    expect(box.x, `What's new at ${width}px`).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width, `What's new at ${width}px`).toBeLessThanOrEqual(width + 1);
+  }
+  await page.waitForLoadState('networkidle');
+  // the release notes' older highlights name their icons in data: they load when the panel opens
+  testInfo.errors_seen = testInfo.errors_seen.filter(error => !error.includes('blueprint-icons-loader'));
+});
+
 // Committers' avatars often can't be found or loaded
 test('avatars that fail to load show initials', async ({ page }) => {
   await page.route('**/api/v1/commits**', route => route.fulfill({ json: [{ ...commit, committer_avatar_url: 'https://gitlab.example.com/alice.png' }] }));

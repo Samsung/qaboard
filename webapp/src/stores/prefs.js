@@ -77,6 +77,8 @@ export const usePrefsStore = create()(persist(
     metricsView: 'summary',
     // project => true: users hid the guide of the projects whose runs have neither visualizations nor metrics
     setupGuideDismissed: {},
+    // project => true: users folded the "Things to try" on top of the project's page (web.showcases)
+    showcasesFolded: {},
     // project => the settings of the last export: how files are named, the files, links or copies... (src/export/plan.js)
     exportLast: {},
     // export settings users saved: [{id, name, project (null: all projects), settings}]
@@ -135,6 +137,7 @@ export const usePrefsStore = create()(persist(
       },
     })),
     setMetricsView: view => set({ metricsView: is_metrics_view(normalize_view(view)) ? normalize_view(view) : 'summary' }),
+    setShowcasesFolded: (project, folded) => set(state => ({ showcasesFolded: { ...state.showcasesFolded, [project]: !!folded } })),
     dismissSetupGuide: project => set(state => ({ setupGuideDismissed: { ...state.setupGuideDismissed, [project]: true } })),
     setListScope: (project, scope) => set(state => ({ listScope: { ...state.listScope, [project]: scope } })),
     setExportLast: (project, settings) => set(state => ({ exportLast: { ...state.exportLast, [project]: settings } })),

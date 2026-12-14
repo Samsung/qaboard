@@ -4,6 +4,7 @@ import md5 from "js-md5";
 import { setPathMappings, linux_to_windows } from "./utils/paths";
 import { repo_url } from "./git";
 import { ref } from './publicIds';
+import { fill_template } from './templates';
 
 
 const calendarStrings = {
@@ -78,9 +79,26 @@ const groupByObject = (array, prop) => {
 
 // Runs outside a git repository are attached to a commit of their own, "<local:user>" (qaboard/config.py)
 export const is_placeholder_commit = id => typeof id === 'string' && id.startsWith('<');
+// Whose runs they are: "alice" for "<local:alice>", null for git commits
+export const placeholder_user = id => is_placeholder_commit(id) ? (id.match(/^<local:(.+)>$/)?.[1] ?? null) : null;
+// What the web app calls them, instead of a commit's message: it has no message, author or branch of its own
+export const placeholder_title = id => {
+  const user = placeholder_user(id);
+  return user ? `Runs from ${user}'s machine` : 'Runs outside git';
+};
+// The tooltip that says what they are
+export const placeholder_hint = "Runs sent with qaboard.start_run() or qa upload from outside a git repository. They are grouped by who sent them, with no commit to compare with: pass commit= (qa upload --commit) to attach runs to one."
 
+// A commit's message as shown: whose runs for the placeholder commit, nothing for the "<NA>" the server stores when it
+// doesn't know it. For commits from any endpoint (normalize_commit does it for the commits' endpoints)
+export const commit_message = commit => is_placeholder_commit(commit?.id) ? placeholder_title(commit.id)
+  : commit?.message === '<NA>' ? '' : (commit?.message ?? '');
+// Its branch as shown: none for runs outside git, whose "branch" is the placeholder too
+export const commit_branch = commit => is_placeholder_commit(commit?.branch) ? null : (commit?.branch ?? null);
+
+// A commit's short id, or what we call the placeholder commit of runs outside git
 const shortId = (project, id) => {
-  return is_placeholder_commit(id) ? id : id.substring(0, 8);
+  return is_placeholder_commit(id) ? placeholder_title(id) : id.substring(0, 8);
 };
 
 // A user's local batches are "@user| label": "user 🏠 label", or "user 🏠" for their default one
@@ -324,25 +342,7 @@ const recursively_apply = function(object, func) {
   return result
 }
 
-// Evaluated JS-style templated strings using a dict of variables (like backticks).
-// ```
-// ( "${key}", {key: "value"} ) => "value"
-// ```
-const fill_template = (template_string, parameters) => {
-  if (typeof template_string !== 'string') return template_string;
-   // eslint-disable-next-line
-  var func = new Function(...Object.keys(parameters),  "return `" + template_string + "`;")
-  const filled_templated = func(...Object.values(parameters));
-  // Many errors are git.web_url not being loaded/defined already,
-  // then it leads to 500 errors dow 
-  // We could be less aggressive and raise exception on .startsWith()...
-  if (filled_templated.includes('undefined')) {
-    const error = `[fill_template] A template parameter was not not found: ${filled_templated}`;
-    // console.log(error)
-    throw error; 
-  }
-  return filled_templated
-}
+// `${...}` templates are filled by templates.js: expressions over the page's values, never code
 
 
 const make_eval_templates_recursively = ({project, project_data, branch, commit, batch, ...rest }) => {

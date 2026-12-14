@@ -9,7 +9,7 @@ import { Button, Classes, Icon, InputGroup, Intent, PopoverNext, SegmentedContro
 import { http } from "../../api/http";
 import { QueryError, NonIdealState } from "../states";
 import { describe_request, request_batches } from "./history";
-import { toRelative } from '../../utils/dates';
+import { toRelative, formatDateTime } from '../../utils/dates';
 
 
 const Panel = styled.div`
@@ -27,7 +27,7 @@ const Panel = styled.div`
 
 const when = created_at => {
   const date = DateTime.fromISO(String(created_at ?? ''));
-  return date.isValid ? { relative: toRelative(date), exact: date.toLocaleString(DateTime.DATETIME_MED) } : null;
+  return date.isValid ? { relative: toRelative(date), exact: formatDateTime(date, DateTime.DATETIME_MED) } : null;
 };
 
 const HistoryList = ({ project, commit_id, onPick }) => {

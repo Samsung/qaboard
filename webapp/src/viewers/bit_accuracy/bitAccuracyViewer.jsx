@@ -152,7 +152,7 @@ const applyStyle = (has_reference, color_blind_friendly, output_new, output_ref,
 
     node.icon = <Icon icon={icon} style={{color, ...icon_style}}/>
     let has_size = node.nodeData.st_size !== undefined && node.nodeData.st_size !== null
-    let size_real = has_size ? node.nodeData.st_size.toLocaleString('fr-FR') : '?'
+    let size_real = has_size ? node.nodeData.st_size.toLocaleString('en') : '?'
     let size_human = has_size ? humanFileSize(node.nodeData.st_size, true) : '?'
     
     // Create download menu for files - only show available files
@@ -309,7 +309,7 @@ const HiddenUntilFound = ({ rows, onFound }) => {
   </div>;
 };
 
-const plural = (count, word) => `${count.toLocaleString()} ${word}${count === 1 ? '' : 's'}`;
+const plural = (count, word) => `${count.toLocaleString('en')} ${word}${count === 1 ? '' : 's'}`;
 
 
 const BitAccuracyViewer = props_ => {

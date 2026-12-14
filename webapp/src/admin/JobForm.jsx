@@ -12,6 +12,7 @@ import { toaster } from "../toaster";
 import { history } from "../router";
 import { parseDate } from "../settings/format";
 import { DateTime } from "luxon";
+import { formatDateTime } from '../utils/dates';
 import { startJob, saveSchedule, estimateJob, matchingProjectsQuery, nextRunsQuery } from "./api";
 import { kind_labels, number } from "./jobs";
 import { ref } from '../publicIds';
@@ -321,7 +322,7 @@ const NextRuns = ({ cron, timezone }) => {
   const { data, error, isPending } = useQuery(nextRunsQuery(debounced.cron, debounced.timezone));
   if (!debounced.cron?.trim() || isPending) return null;
   if (error) return <span className={Classes.INTENT_DANGER} role="alert">{errorMessage(error)}</span>;
-  return <span className={Classes.TEXT_MUTED}>Next: {data.slice(0, 3).map(iso => parseDate(iso).toLocaleString(DateTime.DATETIME_MED)).join(', ')}</span>;
+  return <span className={Classes.TEXT_MUTED}>Next: {data.slice(0, 3).map(iso => formatDateTime(parseDate(iso), DateTime.DATETIME_MED)).join(', ')}</span>;
 };
 
 

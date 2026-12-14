@@ -42,6 +42,7 @@ export const HtmlFrame = ({ html, base, width, maxHeight, title, isolate, fill =
     srcDoc={scripted && fits ? html_for_frame(html, base) : html_with_base(html, base)}
     sandbox={scripted ? OUTPUT_FRAME_SANDBOX : STATIC_FRAME_SANDBOX}
     onLoad={scripted || !fits ? undefined : measure}
+    className="qa-html-frame"
     style={fill ? { border: 0, display: 'block', ...style } : { width, height: '150px', maxHeight, border: 0, display: 'block', ...style }}
   />
 }

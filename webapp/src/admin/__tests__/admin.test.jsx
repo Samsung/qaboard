@@ -97,6 +97,42 @@ describe('AdminPage', () => {
     expect(history.location.pathname).toBe('/admin/users');
   });
 
+  it('searches the sections, their tabs and the settings, from the navigation', async () => {
+    const fetch = mockApi({
+      'GET /api/v1/admin/settings': {
+        settings: [
+          { key: 'storage.quota_gb', label: 'Default quota', group: 'storage', description: 'Disk space of a project' },
+          { key: 'web.app_name', label: 'Name', group: 'web_app', description: 'What users see this server called' },
+        ],
+        groups: [{ id: 'storage', title: 'Storage' }, { id: 'web_app', title: 'Web app' }],
+      },
+    });
+    renderPage('/admin', admin);
+    const nav = await screen.findByRole('navigation', { name: 'Admin' });
+    // the settings are only asked for once admins search
+    expect(calls(fetch, 'GET', '/api/v1/admin/settings')).toHaveLength(0);
+    const input = within(nav).getByRole('searchbox', { name: 'Search the admin pages and settings' });
+    fireEvent.change(input, { target: { value: 'quota' } });
+    const pages = await within(nav).findByRole('list', { name: 'Pages' });
+    expect(within(pages).getByRole('link', { name: /Quotas/ })).toHaveAttribute('href', '/admin/storage/quotas');
+    const settings = await within(nav).findByRole('list', { name: 'Settings' });
+    expect(within(settings).getByRole('link', { name: /Default quota/ })).toHaveAttribute('href', '/admin/settings?setting=storage.quota_gb');
+    expect(within(settings).queryByRole('link', { name: /Name/ })).not.toBeInTheDocument();
+    // the input keeps the focus while results replace the sections
+    expect(within(nav).getByRole('searchbox')).toBe(input);
+    // by a section's keywords; Enter opens the first result and clears the search
+    fireEvent.change(input, { target: { value: 'oauth github' } });
+    expect(within(await within(nav).findByRole('list', { name: 'Pages' })).getAllByRole('link')[0]).toHaveAttribute('href', '/admin/sign-in');
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(history.location.pathname).toBe('/admin/sign-in');
+    expect(input).toHaveValue('');
+    // nothing found
+    fireEvent.change(input, { target: { value: 'zzzz' } });
+    expect(await within(nav).findByText(/Nothing matches/)).toBeInTheDocument();
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(within(nav).getAllByRole('link')).toHaveLength(sections.length);
+  });
+
   it("marks the section of deep links: a user's, a group's, a job's page", async () => {
     mockApi({});
     for (const [pathname, title] of [['/admin/users/2', 'Users'], ['/admin/groups/7', 'Groups'], ['/admin/storage/jobs/7', 'Storage'], ['/admin/storage/scans/3', 'Storage'], ['/admin', 'Overview']]) {

@@ -252,3 +252,23 @@ test('with a filter, the row says how many runs match', async () => {
   show(`/p/commit/${a}?reference=${b}&filter=nothing-matches`);
   await waitFor(() => expect(header().getByTitle('0 of the 0 runs match the filter')).toBeInTheDocument());
 });
+
+test('runs outside git: whose runs they are, without placeholders for their commit, and nothing to compare yet', async () => {
+  const local = '<local:alice>';
+  // the server's placeholder commit: no message, the placeholder as its branch. It is the default reference of a
+  // project with no other commit
+  const placeholder = { ...commit(a), id: local, message: '<NA>', branch: local, committer_name: 'alice',
+    batches: { '@alice| default': { id: 3, label: '@alice| default', valid_outputs: 1, failed_outputs: 0, outputs: {} } } };
+  fetch.mockImplementation(async url => {
+    const { pathname } = new URL(url, 'http://localhost');
+    if (pathname.startsWith('/api/v1/project')) return new Response(JSON.stringify({ git: {}, qatools_config: {} }));
+    if (decodeURIComponent(pathname).startsWith('/api/v1/commit/')) return new Response(JSON.stringify(placeholder));
+    return new Response('{}');
+  });
+  show(`/p/commit/${encodeURIComponent(local)}?batch=${encodeURIComponent('@alice| default')}`);
+  expect(await header().findByText("Runs from alice's machine")).toBeInTheDocument();
+  expect(await header().findByText(/The same runs as/)).toBeInTheDocument();
+  expect(header().queryByText(/<local/)).toBeNull();
+  expect(header().queryByText('<NA>')).toBeNull();
+  expect(header().queryByText('Same runs')).toBeNull();
+});

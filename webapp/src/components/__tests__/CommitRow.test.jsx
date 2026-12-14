@@ -65,6 +65,23 @@ describe('CommitRow', () => {
     expect(screen.queryByText('No results')).not.toBeInTheDocument();
   });
 
+  it('shows runs outside git by whose they are, without a commit id, branch or link to a git server', async () => {
+    const local = { ...commit, id: '<local:alice>', message: "Runs from alice's machine", branch: '', batches: { '@alice| default': { ...commit.batches.nightly, label: '@alice| default' } } };
+    for (const density of ['comfortable', 'compact']) {
+      const { unmount } = renderRow({ commit: local, density, default_batch: '@alice| default' });
+      expect(screen.getByRole('link', { name: "Runs from alice's machine" })).toBeInTheDocument();
+      expect(screen.queryByText(/<local/)).toBeNull();
+      expect(screen.queryByText('<NA>')).toBeNull();
+      expect(document.querySelector('a[href*="gitlab"]')).toBeNull();
+      expect(screen.queryByLabelText(/copy/i)).toBeNull();
+      unmount();
+    }
+    renderRow({ commit: local });
+    fireEvent.click(screen.getByLabelText('Commit actions'));
+    fireEvent.click(await screen.findByText('Delete all runs…'));
+    expect(within(await screen.findByRole('alertdialog')).getByText("Delete all the runs from alice's machine?")).toBeInTheDocument();
+  });
+
   it('asks before deleting all the runs', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
     renderRow();
@@ -101,6 +118,16 @@ describe('CommitRow, compact', () => {
     expect(row.getByText('3 runs').closest('a')).toHaveAttribute('href', '/group/proj/commit/abcdef1234567890?batch=nightly&batch_ref=nightly');
     expect(row.getByLabelText('Copy the commit hash')).toBeInTheDocument();
     expect(row.getByTitle('3 runs finished')).toBeInTheDocument();
+  });
+
+  // phones lay the row out on two lines by these cells (grid areas): one cell per column, whatever it shows
+  it('has one cell per column, on phones too', () => {
+    for (const shown of [commit, { ...commit, id: '<local:alice>', branch: null }, { id: 'abcdef1234567890', batches: {} }]) {
+      const { unmount } = renderCompact({ commit: shown });
+      const cells = [...screen.getByRole('listitem').children].map(cell => cell.className.match(/compact-\w+/)?.[0]);
+      expect(cells).toEqual(['compact-status', 'compact-hash', 'compact-message', 'compact-branch', 'compact-committer', 'compact-date', 'compact-results', 'compact-actions']);
+      unmount();
+    }
   });
 
   it('says how many runs failed', () => {

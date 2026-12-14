@@ -9,9 +9,12 @@ import { TokensTable, legacy_tooltip } from "./tokens";
 import { CreateTokenDialog } from "./CreateTokenDialog";
 import { ref } from '../publicIds';
 import { Callout } from "../components/headings";
+import { Link } from "../router";
+import { useAppName } from "../hooks";
 
 
 export const TokensTab = ({ user }) => {
+  const app_name = useAppName();
   const queryClient = useQueryClient();
   const { data: all_tokens, isPending, error, refetch } = useQuery(tokensQuery);
   const [creating, setCreating] = useState(false);
@@ -27,8 +30,9 @@ export const TokensTab = ({ user }) => {
   return <section aria-label="Access tokens">
     <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, marginBottom: 16 }}>
       <p className={Classes.TEXT_MUTED} style={{ margin: 0, maxWidth: 640 }}>
-        Tokens let scripts and CI jobs use QA-Board as you, e.g. to save runs with <code>qa</code>.
+        Tokens let scripts and CI jobs use {app_name} as you, e.g. to save runs with <code>qa</code>.
         Give each one a name, only the scopes it needs, and an expiry date.
+        On your own computer, <Link to="/settings/cli"><code>qa auth login</code></Link> is simpler: no token to copy.
       </p>
       {/* the empty state has its own button */}
       {(isPending || error || tokens.length > 0) && <Button intent={Intent.PRIMARY} icon="plus" text="New token" onClick={() => setCreating(true)}/>}

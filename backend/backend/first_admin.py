@@ -39,10 +39,12 @@ def password_problem(password) -> Optional[str]:
   return None
 
 
-def user_name_problem(user_name) -> Optional[str]:
-  """Why a new local account can't have this user name, else None. Same rules as sign-up (api/auth.py)."""
-  from .models import User
-  from .search import escape_like
+def user_name_format_problem(user_name) -> Optional[str]:
+  """
+  Why no new local account can have this user name, whoever has it, else None. A user name is also the user's own
+  namespace, the first part of their projects' ids (projects.personal_namespace): no spaces, no `.` or `..`, no
+  emails (`@`).
+  """
   if not isinstance(user_name, str) or not user_name.strip():
     return "Choose a user name."
   if user_name != user_name.strip() or any(c.isspace() for c in user_name):
@@ -50,8 +52,22 @@ def user_name_problem(user_name) -> Optional[str]:
   # service accounts are named like ci[bot] or group/repo/ci[bot] (backend/service_accounts.py)
   if any(c in user_name for c in '[]/'):
     return "User names can't have [, ] or /."
+  # people see project ids: an email there would be everyone's to read
+  if '@' in user_name:
+    return "User names can't have @: they name your projects, which others see. Don't use your email."
+  if user_name in ('.', '..') or '\0' in user_name:
+    return "Choose another user name: it names your projects, like alice/my-project."
   if len(user_name) > 100:
     return "This user name is too long."
+  return None
+
+
+def user_name_problem(user_name) -> Optional[str]:
+  """Why a new local account can't have this user name, else None. Same rules as sign-up (api/auth.py)."""
+  from .models import User
+  from .search import escape_like
+  if problem := user_name_format_problem(user_name):
+    return problem
   # "ALICE" next to "alice" would be confusing, and look like an admin from $QABOARD_ADMINS
   if User.query.filter(User.user_name.ilike(escape_like(user_name), escape='\\')).first():
     return "This user name is already taken."

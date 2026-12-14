@@ -329,10 +329,25 @@ class TestLogin(AuthTestCase):
     self.assertFalse(self.hosts_path.exists())
 
   def test_expired(self):
-    result = self.qa_auth('login', '--server', SERVER, '--no-browser', server=self.device_server(response(400, {"error": "expired_token"})))
+    server = self.device_server(response(400, {"error": "expired_token"}))
+    result = self.qa_auth('login', '--server', SERVER, '--no-browser', server=server)
     self.assertEqual(result.exit_code, 1)
     self.assertIn('The code expired before the sign-in was approved. Run `qa auth login` again.', result.output)
     self.assertFalse(self.hosts_path.exists())
+    # after an hour of new codes
+    self.assertEqual(server.paths('POST').count('/api/v1/auth/device/code'), 4)
+
+  def test_expired_codes_are_renewed(self):
+    """Signing up and confirming an email can take longer than a code lasts: qa shows a new one, the browser isn't opened again"""
+    server = self.device_server(response(400, {"error": "authorization_pending"}), response(400, {"error": "expired_token"}), response(200, APPROVED))
+    with mock.patch('webbrowser.open', return_value=True) as open_browser, mock.patch.object(self.auth, 'can_open_browser', return_value=True):
+      result = self.qa_auth('login', '--server', SERVER, server=server)
+    self.assertEqual(result.exit_code, 0, result.output)
+    self.assertEqual(server.paths('POST').count('/api/v1/auth/device/code'), 2)
+    self.assertIn("The code expired before the sign-in was approved. Here is a new one: type it in the browser's page.", result.output)
+    self.assertEqual(result.output.count('Your one-time code: WDJB-MJHT'), 2)
+    open_browser.assert_called_once()
+    self.assertEqual(self.hosts()[SERVER]['token'], 'qab_pat_new')
 
   def test_ctrl_c(self):
     server = self.device_server(response(400, {"error": "authorization_pending"}))

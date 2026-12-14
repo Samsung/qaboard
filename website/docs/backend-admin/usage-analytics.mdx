@@ -39,9 +39,14 @@ project ids, e.g. `group/repo`). The page has a tab for each question; the perio
 
 - **Summary**: the headline numbers, with the previous period's for comparison: people active in the web app and in
   the CLI, new users; commits looked at, comparisons, outputs opened, image viewer uses; batches started (tuning,
-  automated tuning, "Run tests", redos, `qa batch` from terminals), `qa` commands, exports, milestones; and the
-  CI's runs, for scale. "Outputs opened" counts the outputs people open full screen, not every run card shown.
-  Below, the trends: active users and commits looked at per day or week, batches started and `qa` commands.
+  automated tuning, "Run tests", redos, `qa batch` from terminals), `qa` commands, exports, milestones. "Outputs
+  opened" counts the outputs people open full screen, not every run card shown.
+  **Runs** counts the runs and batches themselves, not usage events: all the runs created in the period, those from
+  the CI, those people started (from the web app or a terminal), and the batches that got runs, by where they come
+  from. A run redone from the web app in a CI batch counts as people's. Runs from before origins were recorded count
+  as *unknown*.
+  Below, the trends: active users and commits looked at per day or week, batches started and `qa` commands, and runs
+  from the CI and from people.
 - **People**: who did what. Pick an activity (started an automated tuning, a tuning, "Run tests", saved a
   milestone, compared commits, used the image viewer, ran `qa batch`... or any other event recorded) and see the
   people who did it in the period, the most recent first: how many times, their first and last time, their
@@ -49,7 +54,8 @@ project ids, e.g. `group/repo`). The page has a tab for each question; the perio
   ask how it went. Without an activity, it lists everyone active, with their active days, commits looked at,
   batches started and `qa` commands.
 - **Groups** (from your directory or single sign-on, see [Groups](/docs/backend-admin/project-access#groups)) and
-  **Projects**: their active people, commits looked at, batches started and `qa` commands. Each project has an
+  **Projects**: their active people, commits looked at, batches started and `qa` commands; projects also count
+  their runs from people and from the CI. Each project has an
   adoption status: **active**, **CI only** (runs arrive but nobody opened them in the period: a project to
   deprecate, or a team to show around), **quiet** (no runs and no looks, but some before), **new** (its first
   event is in the period).

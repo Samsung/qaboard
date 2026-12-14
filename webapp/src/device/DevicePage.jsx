@@ -99,9 +99,16 @@ const Done = ({ status, device, answered }) => {
     return <Result icon="disable" intent={Intent.DANGER} title="Sign-in denied" action={answered ? undefined : another_code}>
       <p>Nothing was shared with {where}. If you didn't start this sign-in, you're all set.</p>
     </Result>;
-  return <Result icon="time" intent={Intent.WARNING} title="This code expired" action={another_code}>
-    <p>Run <code>qa auth login</code> again to get a new code.</p>
-  </Result>;
+  // e.g. while they signed up and confirmed their email: qa shows a new code meanwhile
+  return <>
+    <Result icon="time" intent={Intent.WARNING} title="This code expired">
+      <p>
+        Codes work for 15 minutes. If <code>qa auth login</code> is still waiting in your terminal, it shows a new code:
+        type it below. Otherwise, run <code>qa auth login</code> again.
+      </p>
+    </Result>
+    <div style={{ marginTop: 16 }}><CodeForm/></div>
+  </>;
 };
 
 
@@ -131,7 +138,8 @@ const Approve = ({ code, user }) => {
         setResult(data?.status ?? (approve ? 'approved' : 'denied'));
         queryClient.invalidateQueries({ queryKey: ['tokens'] });
       })
-      .catch(error => setAnswerError(errorMessage(error)))
+      // it expired while they read it
+      .catch(error => error.response?.data?.status === 'expired' ? setResult('expired') : setAnswerError(errorMessage(error)))
       .finally(() => setBusy(null));
   };
 
@@ -166,11 +174,17 @@ const Approve = ({ code, user }) => {
 };
 
 
+// Pending accounts can't approve sign-ins yet: what to do once they can
+const PendingNote = ({ code }) => <p className={Classes.TEXT_MUTED} style={{ maxWidth: 560, marginTop: 16 }}>
+  Once your account is approved, come back here to approve the sign-in of <code>qa</code>{code && <> (code <code>{code}</code>)</>}.
+  Codes expire after a few minutes: if it did, run <code>qa auth login</code> again.
+</p>;
+
 export const DevicePage = () => {
   const location = useLocation();
   const code = normalizeCode(new URLSearchParams(location.search).get('code'));
   return <PageShell title="Device sign-in" description={<>Approve here the sign-ins you start from the command line with <code>qa auth login</code>.</>}>
-    <RequireLogin what="approve this sign-in">
+    <RequireLogin what="approve this sign-in" account_note={<PendingNote code={code}/>}>
       {user => code ? <Approve key={code} code={code} user={user}/> : <CodeForm/>}
     </RequireLogin>
   </PageShell>;

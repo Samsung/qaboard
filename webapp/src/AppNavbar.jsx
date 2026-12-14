@@ -114,7 +114,7 @@ export function filterBranch(query, branch) {
 
 
 // "From" and "to" in the date inputs, before the dates
-const DateLabel = styled.span.attrs({ className: Classes.TEXT_MUTED, 'aria-hidden': true })`
+const DateLabel = styled.span.attrs({ className: `${Classes.TEXT_MUTED} qa-date-label`, 'aria-hidden': true })`
   display: inline-block;
   padding: 0 4px 0 8px;
   line-height: 30px;
@@ -139,14 +139,45 @@ const StyledNavbar = styled(Navbar)`
      gap: 8px;
      --batch-select-max-width: clamp(150px, 26cqi, 360px);
    }
-   /* phones: the row doesn't fit, it scrolls sideways */
+   /* phones: one row that fits. The dates are shorter, without "From" and "to" (still their names); the link button
+      goes (the browser shares pages), on Trends the refresh button too; the batch is cut; the search and the filter
+      are an icon, over the whole bar once focused. On the narrowest screens, what's left scrolls in the bar, never
+      the page */
    @media (max-width: 640px) {
+     gap: 4px;
+     padding-right: 0 !important;
      overflow-x: auto;
      overflow-y: hidden;
      scrollbar-width: none;
      > .${Classes.NAVBAR_GROUP} { flex: 0 0 auto; }
-     > .${Classes.NAVBAR_GROUP}:first-child { margin-left: 0 !important; }
-     > .${Classes.NAVBAR_GROUP}:last-child { padding-right: 12px; }
+     > .${Classes.NAVBAR_GROUP}:first-child { margin-left: 4px !important; }
+     > .${Classes.NAVBAR_GROUP}:last-child { padding-right: 8px; gap: 4px; --batch-select-max-width: 80px; }
+     > .${Classes.NAVBAR_GROUP}:last-child .${Classes.BUTTON} { position: relative; overflow: hidden; justify-content: flex-start; }
+     .${Classes.CONTROL_GROUP} .${Classes.INPUT_GROUP} { width: 92px !important; }
+     .${Classes.CONTROL_GROUP} .${Classes.INPUT} { width: 100% !important; padding: 0 6px !important; font-size: 13px; }
+     .qa-date-label, .qa-hide-phone { display: none; }
+     .qa-nav-search .${Classes.INPUT_GROUP} { width: 32px !important; }
+     .qa-nav-search .${Classes.INPUT} { width: 100% !important; }
+     /* a tap on the icon focuses the field */
+     .qa-nav-search .${Classes.INPUT_GROUP} > .${Classes.ICON} { pointer-events: none; }
+     .qa-nav-search .${Classes.INPUT_GROUP}:not(:focus-within) {
+       input { cursor: pointer; padding-right: 0 !important; }
+       input::placeholder { color: transparent; }
+       .${Classes.INPUT_ACTION} { display: none; }
+     }
+     .qa-nav-search .${Classes.INPUT_GROUP}:focus-within {
+       position: absolute;
+       z-index: 1;
+       top: 10px;
+       left: calc(var(--qa-menu-room) + 8px);
+       right: 8px;
+       width: auto !important;
+     }
+   }
+   /* the narrowest phones (360 px): smaller dates, so that Trends' bar fits too, its batch and filter in view */
+   @media (max-width: 380px) {
+     .${Classes.CONTROL_GROUP} .${Classes.INPUT_GROUP} { width: 84px !important; }
+     .${Classes.CONTROL_GROUP} .${Classes.INPUT} { font-size: 12px; padding: 0 4px !important; }
    }
 `
 
@@ -227,12 +258,13 @@ const CommitsListNavbar = () => {
         />
         </Tooltip>
         </Suspense>
-        <div style={{marginLeft: '5px'}}>
+        {/* on Trends, phones give its room to the batch */}
+        <div style={{marginLeft: '5px'}} className={route.is_history ? 'qa-hide-phone' : undefined}>
           <Tooltip content="Check for new commits">
             <Button icon="refresh" aria-label="Check for new commits" disabled={list.isFetching} minimal onClick={() => list.refetch()}/>
           </Tooltip>
         </div>
-        <CopyLinkButton text={route.is_history ? history_title({ project, branch: selected.branch }) : list_title({ project, branch: selected.branch, committer: selected.committer })}/>
+        <CopyLinkButton className={`${Classes.TEXT_MUTED} qa-hide-phone`} text={route.is_history ? history_title({ project, branch: selected.branch }) : list_title({ project, branch: selected.branch, committer: selected.committer })}/>
         {list.isFetching && <div style={{marginLeft: '15px'}}><Spinner size={16} /></div>}
       </NavbarGroup>
       <NavbarGroup align="right">
@@ -242,7 +274,7 @@ const CommitsListNavbar = () => {
           onChange={event => updateSelected({ selected_batch_new: event.target.value, selected_batch_ref: event.target.value })}
           hide_counts
         />}
-        {route.is_commits && <div style={{display: 'contents'}} onKeyDownCapture={onSearchKeyDownCapture}>
+        {route.is_commits && <div className="qa-nav-search" style={{display: 'contents'}} onKeyDownCapture={onSearchKeyDownCapture}>
             <Suggest
               query={search}
               itemPredicate={filterBranch}
@@ -268,7 +300,7 @@ const CommitsListNavbar = () => {
               }}
             />
         </div>}
-        {route.is_history &&
+        {route.is_history && <span className="qa-nav-search">
           <InputGroup
             value={filter}
             placeholder="Filter runs: path, tag, key:value…"
@@ -280,7 +312,7 @@ const CommitsListNavbar = () => {
             leftIcon="filter"
             rightElement={filter ? <Button size="small" variant="minimal" icon="cross" aria-label="Clear the filter" onClick={() => onFilterChange('')}/> : undefined}
             style={{width: 'clamp(150px, 30cqi, 320px)'}}
-          />}
+          /></span>}
       </NavbarGroup>
     </StyledNavbar>
   );

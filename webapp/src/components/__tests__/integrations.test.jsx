@@ -46,3 +46,30 @@ describe('server actions', () => {
     expect(entry('Docs')).not.toHaveClass('bp6-disabled');
   });
 });
+
+describe('status tags', () => {
+  const tag_link = (integration, data) => {
+    const key = integration.text;
+    renderWithProviders(
+      <ul><IntegrationsMenus project="org/repo" project_data={{}} commit={{ id: "abc123" }} integrations={[{ in_menu: false, ...integration }]}
+        integrationStatuses={{ [key]: { is_loaded: true, data } }} triggerIntegration={() => () => {}} /></ul>,
+    );
+    return screen.getByRole('link', { name: '' }).getAttribute('href');
+  };
+
+  it("links a CI job's tag to its page, not to where it waited", () => {
+    // what the Jenkins trigger answers: its queue item, and the build once Jenkins started it
+    const data = { status: 'pending', url: 'http://jenkins/queue/item/7/', web_url: 'http://jenkins/job/x/12/' };
+    expect(tag_link({ text: 'Windows', jenkins: { build_url: 'http://jenkins/job/x' } }, data)).toBe('http://jenkins/job/x/12/');
+  });
+
+  it("links a Jenkins build still queued to its queue item's page", () => {
+    const data = { status: 'pending', url: 'http://jenkins/queue/item/7/api/json', why: 'Waiting for next available executor' };
+    expect(tag_link({ text: 'Windows', jenkins: { build_url: 'http://jenkins/job/x' } }, data)).toBe('http://jenkins/queue/item/7');
+  });
+
+  it("links a webhook's tag to the `url` of its answer", () => {
+    const data = { status: 'running', url: 'https://bench.example.com/jobs/3', web_url: 'https://bench.example.com/' };
+    expect(tag_link({ text: 'Bench', webhook: { url: 'https://bench.example.com/api' } }, data)).toBe('https://bench.example.com/jobs/3');
+  });
+});

@@ -5,6 +5,7 @@ import { renderWithProviders as render } from '../../test-utils';
 import ViewOptionsPanel from '../ViewOptionsPanel';
 import { rail_width, useSidePanelExpanded } from '../SidePanel';
 import { configureOption } from '../../utils/dynamicOptions';
+import { narrow_window_query, phone_window_query } from '../../narrowWindow';
 
 // The panel starts collapsed on narrow screens like jsdom's: most tests look at its content
 const window_width = window.innerWidth;
@@ -391,5 +392,49 @@ describe('adding a visualization', () => {
     expect(screen.getByRole('button', { name: 'Copy for qaboard.yaml' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Remove Depth' }));
     expect(onUpdateControls).toHaveBeenCalledWith({ added: undefined });
+  });
+});
+
+test("the options of what the app shows by itself are listed, e.g. the frames of a run's images", () => {
+  const step = configureOption({ name: 'frame', views: ['Frame'], paths: ['results/frame_:frame.png'] }, ['1', '2', '3']);
+  const props = { visualizations: [], dynamic_options: { frame: step }, automatic_views: ['Frame'] };
+  const { unmount } = panel({}, props);
+  expect(screen.getByRole('slider', { name: 'Frame' })).toBeInTheDocument();
+  unmount();
+  // hidden, its options are too
+  panel({ show: { Frame: false } }, props);
+  expect(screen.queryByRole('slider', { name: 'Frame' })).not.toBeInTheDocument();
+});
+
+// Phones: no rail, a floating button opens the panel as a sheet from the bottom, over the page
+describe('on phones', () => {
+  let matchMedia;
+  beforeEach(() => {
+    matchMedia = window.matchMedia;
+    window.matchMedia = query => ({ matches: query === phone_window_query || query === narrow_window_query, media: query, addEventListener: () => {}, removeEventListener: () => {} });
+    resize(390);
+  });
+  afterEach(() => { window.matchMedia = matchMedia; });
+  const style = name => content_area.style.getPropertyValue(name);
+
+  test('a floating button opens the options in a sheet, which a tap outside closes; the results keep the width', () => {
+    // opened on a wider screen, it still starts closed
+    panel({ dynamic_options: { frame: ['2'] } });
+    expect(style('--qa-side-panel-space')).toBe('0px');
+    // room at the bottom for the button
+    expect(style('--qa-side-panel-bottom-space')).toBe('72px');
+    expect(screen.queryByText('Files to show')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Show the view options \(\d+ changed from the defaults\)$/ }));
+    expect(screen.getByText('Files to show')).toBeInTheDocument();
+    expect(screen.getByRole('complementary', { name: 'View options' })).toHaveAttribute('data-sheet');
+    expect(screen.queryByRole('separator', { name: 'Resize the view options' })).not.toBeInTheDocument();
+    // not remembered: it covers the page
+    expect(localStorage.getItem('controls-panel-expanded')).toBe('true');
+    fireEvent.click(document.querySelector('[data-sheet]').previousElementSibling);
+    expect(screen.queryByText('Files to show')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Show the view options/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close the view options' }));
+    expect(screen.getByRole('button', { name: /^Show the view options/ })).toBeInTheDocument();
+    expect(localStorage.getItem('controls-panel-expanded')).toBe('true');
   });
 });

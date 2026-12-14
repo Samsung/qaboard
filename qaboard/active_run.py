@@ -218,6 +218,27 @@ class RunArgumentTypeError(RunArgumentError, TypeError):
   """An argument of start_run() of the wrong type"""
 
 
+class RunRefused(Exception):
+  """
+  `qa upload`'s runs only: the server refused the run when it started (no token, no access...). Its files are still
+  where they were: `qa upload` says why, and they are uploaded again once that is fixed. `error`: the server's answer.
+  """
+  def __init__(self, error: ResultsError, server: str, output_dir: Path):
+    super().__init__(str(error))
+    self.error = error
+    self.server = server
+    # the copy of the files qa upload made
+    self.output_dir = output_dir
+
+
+def uploads_cache() -> Path:
+  """
+  Where `qa upload` keeps the copy of what it sends, outside a project: not the current folder, where an output/
+  folder would show in `git status`. The copy is removed once the server has everything, kept for `qa sync` if not.
+  """
+  return Path(os.environ.get('XDG_CACHE_HOME') or Path.home() / '.cache') / 'qaboard' / 'uploads'
+
+
 def _error(message: str, cli: str, kind: type = RunArgumentError) -> RunArgumentError:
   return kind(message, cli)
 
@@ -233,8 +254,12 @@ class _Setup:
     self.uploads_files = True
     self.notes.append(f"the shared storage isn't here ({storage}): the files are sent to the server")
 
-  def __init__(self, project: str | None, commit: str | None, upload_without_storage: bool = False):
-    """`upload_without_storage`: send the files to the server when the shared storage isn't mounted here (qa upload)"""
+  def __init__(self, project: str | None, commit: str | None, upload_without_storage: bool = False, from_upload: bool = False):
+    """
+    `upload_without_storage`: send the files to the server when the shared storage isn't mounted here (qa upload).
+    `from_upload`: for `qa upload`, whose runs outside a project are saved in uploads_cache(), not the current folder.
+    """
+    self.from_upload = from_upload
     # what to tell the user about where the run goes, said when it starts
     self.notes: list[str] = []
     # reads the qaboard.yaml above the current directory, git and the CI's environment
@@ -296,6 +321,9 @@ class _Setup:
     if self.uploads_files:
       # no storage shared with the server here: shared runs are saved like local ones, and send their files (qaboard/upload.py)
       outputs_project_root, artifacts_commit = None, None
+      if from_upload and not self.has_qaboard_yaml:
+        # a copy of files that are elsewhere already, until they are sent: not an output/ folder where qa upload runs
+        self.local_dir = uploads_cache() / self.project
     self._config = c
     self.commit: str = c.commit_id
     self.commit_data: dict[str, Any] = c.commit_data()
@@ -399,7 +427,7 @@ def plan_run(input: str | None = None, *, configs: Sequence[Any] | None = None, 
              label: str | None = None, project: str | None = None, commit: str | None = None,
              output_dir: str | Path | None = None, share: bool | Literal['later'] | None = None, resume: bool = False,
              summary: str | Mapping[str, str] = 'last', database: str | Path | None = None,
-             platform: str | None = None, server: str | None = None, _upload_without_storage: bool = False) -> RunPlan:
+             platform: str | None = None, server: str | None = None, _from_upload: bool = False) -> RunPlan:
   """
   Which run `start_run()` would start with these arguments (see there), and where, without starting it: it reads the
   project, git and the settings, and checks the arguments like start_run(), but writes nothing and sends nothing.
@@ -427,7 +455,7 @@ def plan_run(input: str | None = None, *, configs: Sequence[Any] | None = None, 
     share = True
   # (qa upload: send the files when the project's shared storage isn't mounted on this machine. A run sent later
   # may be on a machine without it too: it sends its files then)
-  setup = _Setup(project, commit, upload_without_storage=_upload_without_storage or later)
+  setup = _Setup(project, commit, upload_without_storage=_from_upload or later, from_upload=_from_upload)
   offline = os.environ.get('QA_OFFLINE', '').lower() in OFFLINE_VALUES or later
   server_url, server_source = (server.rstrip('/'), 'server=') if server else default_server()
   can_share = setup.uploads_files or setup.outputs_commit is not None or output_dir is not None
@@ -505,11 +533,15 @@ def defaults_chosen(plan: RunPlan) -> list[str]:
   """
   setup = plan.setup
   assert setup is not None
+  # `qa upload` says it with its options
+  cli = setup.from_upload
   lines = []
+  in_git = re.fullmatch(r'[0-9a-f]{40}', plan.commit) is not None
   if not setup.has_qaboard_yaml and setup.project_source != 'project=':
-    lines.append(f"project {plan.project!r}, from {setup.project_source}: pass project= to choose another")
-  if not re.fullmatch(r'[0-9a-f]{40}', plan.commit):
-    lines.append(f"not in a git repository: the run is attached to {plan.commit!r}, a placeholder commit of your own, compared with no other commit. Pass commit= to attach it to one.")
+    lines.append(f"project {plan.project!r}, from {setup.project_source}: {'--project' if cli else 'pass project='} to choose another")
+  if not in_git:
+    lines.append(f"not in a git repository: the run has no commit. It joins your other runs from this machine ({plan.commit}), with no reference to compare with. "
+                 f"{'--commit <sha>' if cli else 'Pass commit= to'} attach{'es' if cli else ''} it to a commit.")
   if plan.share and plan.batch != plan.raw_batch:
     lines.append(f"outside the CI, your runs go to your own batch, {plan.batch!r}, so that they don't mix with the CI's")
   if plan.local_because == 'no_server':
@@ -517,8 +549,10 @@ def defaults_chosen(plan: RunPlan) -> list[str]:
   elif plan.local_because == 'no_storage':
     lines.append("not shown in the web app: QA-Board's settings here name a storage this machine doesn't have. Set QA_STORAGE=upload to send the files to the server.")
   if not setup.has_qaboard_yaml and plan.share:
-    lines.append("without a qaboard.yaml, the web app shows the run's logged series, metrics, logs and files, compared with your repository's default branch. "
-                 "Visualizations of other files, milestones and the quality gate need a qaboard.yaml in the project.")
+    # the web app's views of runs without a project configuration: webapp/src/viewers/runView.js with_run_files
+    compared = ", compared with your repository's default branch" if in_git else ''
+    lines.append("without a qaboard.yaml, the web app shows the run's metrics, files and logs, plots what it logged, and opens its images, test reports, benchmarks and profiles"
+                 f"{compared}. Milestones and the quality gate need a qaboard.yaml in the project.")
   return lines
 
 
@@ -531,7 +565,9 @@ def _explain_defaults(plan: RunPlan) -> None:
   if not lines:
     return
   _explained = True
-  _say(f"what QA-Board chose for you (said once; QA_QUIET=1 hides it, details: {DOCS}#defaults):")
+  # (each `qa upload` is a process of its own: it says it each time)
+  once = '' if plan.setup is not None and plan.setup.from_upload else 'said once; '
+  _say(f"what QA-Board chose for you ({once}QA_QUIET=1 hides it, details: {DOCS}#defaults):")
   for line in lines:
     print(f"  - {line}", file=sys.stderr)
 
@@ -542,7 +578,7 @@ def start_run(input: str | None = None, *, configs: Sequence[Any] | None = None,
               share: bool | Literal['later'] | None = None, resume: bool = False, summary: str | Mapping[str, str] = 'last',
               database: str | Path | None = None, platform: str | None = None, capture_output: bool = True,
               server: str | None = None, token: str | None = None, x: str | Mapping[str, str] | None = None,
-              _upload_without_storage: bool = False) -> 'ActiveRun':
+              _from_upload: bool = False) -> 'ActiveRun':
   """
   Starts a run from your code, and returns it: log to it, then `finish()` it, or use it as a context manager.
 
@@ -589,10 +625,12 @@ def start_run(input: str | None = None, *, configs: Sequence[Any] | None = None,
   # which run, and where: no side effects, `qa upload --dryrun` prints the same
   plan = plan_run(input, configs=configs, batch=batch, label=label, project=project, commit=commit, output_dir=output_dir,
                   share=share, resume=resume, summary=summary, database=database, platform=platform, server=server,
-                  _upload_without_storage=_upload_without_storage)
+                  _from_upload=_from_upload)
   for note in plan.notes:
     _say(note)
-  _explain_defaults(plan)
+  # qa upload says it once the server took the run: else only why it didn't
+  if not _from_upload:
+    _explain_defaults(plan)
   run_dir = plan.output_dir
   # Starting the same run again while it goes on, e.g. a notebook's cell run twice: the first ends here. Else both
   # would write in the same folder, or the new attempt would remove the files of a run that still logs
@@ -617,6 +655,8 @@ def start_run(input: str | None = None, *, configs: Sequence[Any] | None = None,
     capture_output=capture_output, uploads_files=plan.uploads_files, axes=axes,
   )
   run._start()
+  if _from_upload:
+    _explain_defaults(plan)
   return run
 
 
@@ -715,6 +755,7 @@ class ActiveRun:
     self._stop = threading.Event()
     self._send_lock = threading.Lock()
     self._refused: str | None = None            # the server refused the run: we stop asking until the end
+    self._refused_error: ResultsError | None = None
     self._failures = 0
     self._next_sync = 0.0
     self._live_updates = True                      # False for servers that only take a run's metrics at its end
@@ -1151,14 +1192,21 @@ class ActiveRun:
         atexit.register(_finish_at_exit)
         _watch_uncaught_exceptions()
         _watch_sigterm()
-    _say(f"run files: {self.output_dir}")
+    from_upload = self._setup.from_upload
+    # (qa upload: the files are where they were, and the run is there when it says "finished")
+    if not from_upload:
+      _say(f"run files: {self.output_dir}")
     if self._offline:
       if self.share:
         _say("the server isn't told about the run now (share=\"later\" or QA_OFFLINE): `qa sync` sends it once it ended")
     else:
       # now, so that the run shows as running, and problems (no token, no access) show before hours of training
       self._sync(first=True)
-      if self.id is not None:
+      if self._refused_error is not None and from_upload:
+        # qa upload has nothing to log meanwhile: it stops, and says why once
+        self._abandon()
+        raise RunRefused(self._refused_error, self.server or '', self.output_dir)
+      if self.id is not None and not from_upload:
         _say(f"results: {self.url}")
     self._save_local_changes()
     self._thread = threading.Thread(target=self._loop, name='qaboard-run', daemon=True)
@@ -1424,7 +1472,8 @@ class ActiveRun:
         waits = e.status == 429 and e.is_transient
         if (e.reason and not waits) or (e.status is not None and 400 <= e.status < 500 and e.status not in (408, 429)):
           # said once: when the run ends we ask again (access can be given meanwhile), quietly if nothing changed
-          if self._refused != str(e):
+          self._refused_error = e
+          if self._refused != str(e) and not (first and self._setup.from_upload):
             if e.reason in STORAGE_REFUSALS:
               # its error without the fix it says, then ours
               _say(f"WARNING: the server refused the run: {storage_refusal(e.reason, e.body.get('error')) or e}")
@@ -1447,6 +1496,7 @@ class ActiveRun:
         return False
       self._failures = 0
       self._refused = None
+      self._refused_error = None
       self._next_sync = time.time() + self._sync_interval
       return True
 
@@ -1469,6 +1519,19 @@ class ActiveRun:
       for problem in self._reporter.problems():
         _say(f"         {problem}")
     return sent
+
+  def _abandon(self) -> None:
+    """Ends the run without telling the server, which refused it: `qa upload`'s, before its background thread started"""
+    with self._lock:
+      self._finished = True
+    with _active_lock:
+      if self in _active:
+        _active.remove(self)
+    self._release_output()
+    if self._system_metrics is not None:
+      self._system_metrics.stop()
+    if self._series is not None:
+      self._series.close(self._lock)
 
   def _finish(self, failed: bool, error: BaseException | str | None = None) -> None:
     with self._lock:

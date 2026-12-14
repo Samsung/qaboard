@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useLayoutEffect, useMemo, useState } from "react";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { tsvParse } from "d3-dsv";
 
@@ -50,9 +50,19 @@ const px = (value, fallback) => parseFloat(String(value ?? fallback).replace(/px
 
 const SlamOutputCard = ({ output_new, output_ref, show_debug, select_debug = "", path = 'camera_poses_debug.csv', show_3d = true, layout, style, labels: labels_ }) => {
   const labels = useLabels(labels_);
-  // the card's width, shared by the plots of each axis and the 3D view
-  const width = px(style?.width, 700);
-  const plot_width = show_3d ? Math.max(300, Math.floor((width - 16) / 2)) : width;
+  // the card's width, shared by the plots of each axis and the 3D view: at most the room there is (phones). Side by side
+  // when each gets 300 px, else one above the other
+  const [box, setBox] = useState(null);
+  const [box_width, setBoxWidth] = useState(null);
+  useLayoutEffect(() => {
+    if (!box || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(([entry]) => setBoxWidth(Math.round(entry.contentRect.width)));
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [box]);
+  const width = Math.min(px(style?.width, 700), box_width || Infinity);
+  const side_by_side = show_3d && (width - 16) / 2 >= 300;
+  const plot_width = side_by_side ? Math.floor((width - 16) / 2) : width;
   const has_groundtruth = output_new.metrics.translation_aape !== null;
   const has_reference = output_ref !== undefined && output_ref !== null && output_ref.output_dir_url !== undefined;
 
@@ -116,7 +126,7 @@ const SlamOutputCard = ({ output_new, output_ref, show_debug, select_debug = "",
     .map(label => traces_3d[label])
     .filter(trace => !!trace);
 
-  return <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
+  return <div ref={setBox} style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'flex-start' }}>
     <Plot
       data={traces}
       layout={{

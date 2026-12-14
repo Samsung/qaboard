@@ -16,7 +16,7 @@ import { thumbnail_retry, no_preview_words, not_read_here } from "./InputGrid";
 import { ref } from '../publicIds';
 import { NonIdealState } from "../components/states";
 import { useSharedPaths } from "../hooks";
-import { toRelative } from '../utils/dates';
+import { toRelative, formatDateTime } from '../utils/dates';
 
 const InputImage = lazy(() => import("./InputImage"));
 
@@ -285,7 +285,7 @@ const InputFile = ({ project, input }) => {
   </Suspense>;
 };
 
-const full_date = date => date ? DateTime.fromISO(date).toLocaleString(DateTime.DATETIME_MED) : '';
+const full_date = date => date ? formatDateTime(DateTime.fromISO(date), DateTime.DATETIME_MED) : '';
 const relative = date => date ? toRelative(DateTime.fromISO(date)) : '';
 
 // The commit page, on the run's batch, filtered on the input
@@ -304,7 +304,7 @@ const metadata_of = input => {
 // list of its latest runs there, and the count in `runs_count`
 export const runs_count = input => typeof input?.runs_count === 'number' ? input.runs_count : typeof input?.runs === 'number' ? input.runs : null;
 
-const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
+const plural = (n, word) => `${n.toLocaleString('en')} ${word}${n === 1 ? '' : 's'}`;
 
 // Which batches ran on it (their names are those of the batch files), the latest first: more telling than a list of runs
 const Batches = ({ project, input, onNavigate }) => {
@@ -359,7 +359,7 @@ const Runs = ({ project, input, onNavigate }) => {
   if (runs.length === 0) return <p className={Classes.TEXT_MUTED}>{runs_count(input) === 0 ? 'Not run yet: it was added before any run (qa inputs add).' : 'No runs of this project used it, or they were deleted.'}</p>;
   const total = Math.max(data?.runs_count ?? runs_count(input) ?? 0, runs.length);
   return <>
-  {total > runs.length && <p className={Classes.TEXT_MUTED} style={{ margin: '0 0 4px', fontSize: 12 }}>The {runs.length} latest of {total.toLocaleString()} runs.</p>}
+  {total > runs.length && <p className={Classes.TEXT_MUTED} style={{ margin: '0 0 4px', fontSize: 12 }}>The {runs.length} latest of {total.toLocaleString('en')} runs.</p>}
   <ul className="qa-viewer-runs" aria-label="Recent runs on it">
     {runs.map(run => <li key={run.id}>
       <Link to={run_location(run.project || project, run, data)} onClick={onNavigate}>
@@ -453,7 +453,7 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
         <Button icon="cross" text={<>Close <Key>Esc</Key></>} onClick={onClose} aria-label="Close the viewer"/>
         <span className="qa-viewer-title" title={input ? full_path(input) : undefined}>{name || <span className={Classes.SKELETON}>loading</span>}</span>
         <span className={Classes.TEXT_MUTED} style={{ fontSize: 13, whiteSpace: 'nowrap' }}>
-          {context ? `${context} · ` : ''}{(index + 1).toLocaleString()} of {count.toLocaleString()}
+          {context ? `${context} · ` : ''}{(index + 1).toLocaleString('en')} of {count.toLocaleString('en')}
         </span>
         <span style={{ flex: 1 }}/>
         {!!onToggleSelected && input && <Checkbox style={{ margin: 0 }} checked={!!selected} onChange={() => onToggleSelected(index)} label="Selected"/>}
@@ -486,7 +486,7 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
                   was at each run's commit. QA-Board doesn't keep these files: runs whose input wasn't committed can't be reproduced.
                 </p>}
               </dd>
-              {runs_count(input) !== null && <><dt>Runs</dt><dd>{runs_count(input).toLocaleString()}</dd></>}
+              {runs_count(input) !== null && <><dt>Runs</dt><dd>{runs_count(input).toLocaleString('en')}</dd></>}
               {/* added before any run (`qa inputs add`): its dates are when it was added */}
               {runs_count(input) === 0
                 ? !!input.first_run_at && <><dt>Added</dt><dd title={full_date(input.first_run_at)}>{relative(input.first_run_at)}</dd></>

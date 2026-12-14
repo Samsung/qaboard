@@ -3,8 +3,8 @@ Usage analytics: what people do in the web app and with the `qa` CLI (docs/desig
 
 The clients send events to POST /api/v1/events (api/usage.py): this module cleans them (names, properties, times,
 sizes: a bad event is dropped, never an error), stores them in one insert, and answers the questions of Admin > Usage
-with SQL on `usage_events`, bounded by `created_at` and the indexes on (user, created_at), (project, created_at) and
-(event, created_at). Nothing here depends on the web framework.
+with SQL on `usage_events`, bounded by `created_at` and the indexes on (user, created_at), (project, created_at),
+(event, created_at) and the unverified names' created_at. Nothing here depends on the web framework.
 
 Who did it is the request's actor, never the event's body. The CLI without a token says the user name it runs as:
 those events are `verified = false`, and `user_id` is the account with that name, if any. A person is their user id,
@@ -306,18 +306,33 @@ class Filters:
       params.update(project=self.project, project_like=like_escape(self.project) + '/%')
     return params
 
-  def ci_where(self, alias_c='c', alias_o='o') -> str:
-    """The CI's runs in the period: outputs created then, of batches with origin ci"""
-    sql = f"{alias_o}.created_date >= :since AND {alias_o}.created_date < :until AND b.origin = 'ci'"
-    if self.project:
-      sql += f" AND ({alias_c}.project_id = :project OR {alias_c}.project_id LIKE :project_like ESCAPE '\\')"
-    return sql
+  def runs_where(self, alias_c='c', alias_o='o') -> str:
+    """The runs of the period: outputs created then, of the project's commits"""
+    return f"{self.runs_period(alias_o)} AND {self.commits_where(alias_c)}"
+
+  def runs_period(self, alias_o='o') -> str:
+    return f"{alias_o}.created_date >= :since AND {alias_o}.created_date < :until"
+
+  def commits_where(self, alias_c='c') -> str:
+    """The project's commits, if any"""
+    if not self.project:
+      return "TRUE"
+    return f"({alias_c}.project_id = :project OR {alias_c}.project_id LIKE :project_like ESCAPE '\\')"
 
 
 def execute(sql: str, params: dict):
   from sqlalchemy import text
   from .database import db_session
   return db_session.execute(text(sql), params)
+
+
+def no_jit():
+  """
+  The dashboard's queries read weeks to years of events: estimated costly, above jit_above_cost. PostgreSQL then
+  compiles them, every time, which costs more than it saves (0.3 to 1 s of a 1 to 4 s query on a year of events).
+  For the rest of the request's transaction (like input_catalog.no_jit).
+  """
+  execute("SELECT set_config('jit', 'off', true)", {})
 
 
 def rows_of(sql: str, params: dict) -> List[dict]:
@@ -331,10 +346,28 @@ def one_of(sql: str, params: dict) -> dict:
 
 # The counts of Admin > Usage
 
-# How the queries below count distinct things (people, commits, days...): count(DISTINCT x) sorts all the period's
-# events, once per distinct count, which takes tens of seconds on a year of events. They GROUP BY instead, by the
-# columns themselves: PostgreSQL knows from their statistics how many groups to expect (a few thousand people), and
-# hashes them. Grouped by an expression like PERSON, it can expect millions of groups, and sorts.
+# How the queries below count distinct things (people, commits, days...): count(DISTINCT x) over the whole period
+# sorts all the period's events, once per distinct count, which takes tens of seconds on a year of events. They GROUP
+# BY instead, by the columns themselves: PostgreSQL knows from their statistics how many groups to expect (a few
+# thousand people: the statistics on (user_id, user_name) say how few pairs there are), and hashes them. Grouped by an
+# expression like PERSON, it can expect millions of groups, and sorts, or spills its hashes to disk.
+# So a person's events are read in two parts, `by_person`: the accounts' grouped by user_id, the unverified names' by
+# user_name. Each person is in one part only, and PERSON is a plain column there. Per person, count(DISTINCT ...)
+# is fine: it sorts each person's events (the days: in the (user_id, created_at) index's order).
+
+def by_person(sql: str) -> str:
+  """
+  `sql` for accounts, UNION ALL for unverified names. In `sql`: PERSON_KEY (PERSON, as text), PERSON_COLUMN (user_id,
+  or user_name: what to GROUP BY), PERSON_ONLY (the condition on the events of this part)
+  """
+  parts = (
+    ("user_id::text", "user_id", "user_id IS NOT NULL"),
+    ("'name:' || user_name", "user_name", "user_id IS NULL AND user_name IS NOT NULL"),
+  )
+  return "\n  UNION ALL\n".join(
+    f"({sql.replace('PERSON_KEY', key).replace('PERSON_COLUMN', column).replace('PERSON_ONLY', only)})"
+    for key, column, only in parts
+  )
 
 # The totals of a period (or of each bucket of the timeseries)
 TOTALS = f"""
@@ -351,24 +384,20 @@ TOTALS = f"""
 """
 
 # The people of a period (or of each bucket of the timeseries: `by_bucket`), and whether they used the web app, the
-# CLI, unverified: grouped by account and name first, then by PERSON (an account's name can change)
+# CLI, unverified: grouped by person (by_person)
 def people_sql(by_bucket=False) -> str:
   start, key = ("date_trunc(:bucket, created_at) AS start, ", "start, ") if by_bucket else ('', '')
+  people = by_person(f"""
+    SELECT {start}bool_or(source = 'webapp' AND user_id IS NOT NULL) AS web,
+      bool_or(source = 'cli') AS cli,
+      bool_or(source = 'cli' AND NOT verified AND user_id IS NULL) AS unverified
+    FROM usage_events WHERE {{where}} AND PERSON_ONLY
+    GROUP BY {key}PERSON_COLUMN
+  """)
   return f"""
     SELECT {key}count(*) AS users, count(*) FILTER (WHERE web) AS web_users, count(*) FILTER (WHERE cli) AS cli_users,
       count(*) FILTER (WHERE unverified) AS unverified_cli_users
-    FROM (
-      SELECT {key}{PERSON} AS person, bool_or(web) AS web, bool_or(cli) AS cli, bool_or(unverified) AS unverified
-      FROM (
-        SELECT {start}user_id, user_name,
-          bool_or(source = 'webapp' AND user_id IS NOT NULL) AS web,
-          bool_or(source = 'cli') AS cli,
-          bool_or(source = 'cli' AND NOT verified AND user_id IS NULL) AS unverified
-        FROM usage_events WHERE {{where}} AND (user_id IS NOT NULL OR user_name IS NOT NULL)
-        GROUP BY {key}user_id, user_name
-      ) a
-      GROUP BY {key}{PERSON}
-    ) p
+    FROM ({people}) p
     {"GROUP BY start" if by_bucket else ''}
   """
 
@@ -403,15 +432,96 @@ NEW_USERS = """
   AS new_users
 """
 
-CI_RUNS = """
-  SELECT count(*) AS ci_runs FROM outputs o
-  JOIN batches b ON b.id = o.batch_id
-  JOIN ci_commits c ON c.id = b.ci_commit_id
-  WHERE {where}
-"""
+# Where runs come from (backend/origins.py): the run's own origin (data.origin), else its batch's (a redo from the web
+# app of a run of the CI's batch is people's). Older runs and batches may not say: "unknown".
+ORIGINS = ('ci', 'webapp', 'local')
+PEOPLE_ORIGINS = ('webapp', 'local')
+
+
+# What the runs say, read from partial indexes (ix_outputs_created_date_batch_<part>): people's origins, and nothing
+# (older runs: their batch's origin). The others say "ci" (backend/origins.py run_origin says one of ORIGINS).
+SAID = {
+  'webapp': "(o.data->>'origin') = 'webapp'",
+  'local': "(o.data->>'origin') = 'local'",
+  'unsaid': "(o.data->>'origin') IS NULL",
+}
+
+
+def runs_sql(key: str = '') -> str:
+  """
+  The runs of a period, how many from each origin, and the batches they're in, by the batches' origin. `key`: an
+  expression of `o.created_date` or `c.project_id` to count by, as `key` (the timeseries' buckets, projects): batches
+  are counted once per key. Format with period=Filters.runs_period(), commits=Filters.commits_where().
+
+  Reading the runs' origin from outputs.data would read every run of the period, the widest rows of the database: the
+  runs are counted per batch from the index on (created_date, batch_id), those of people and those that don't say
+  from partial indexes (SAID), all without reading the runs. Run with runs_of.
+  """
+  run_key = key if 'created_date' in key else ''  # a project is the batch's
+  select, group = (f"{run_key} AS key, ", "1, ") if run_key else ('', '')
+  said = "\n          UNION ALL\n          ".join(
+    f"SELECT {select}o.batch_id, {', '.join('count(*)' if p == part else '0' for p in SAID)} "
+    f"FROM outputs o WHERE {{period}} AND {condition} GROUP BY {group}o.batch_id" for part, condition in SAID.items())
+  said_key = ("key, ", " AND said.key = r.key") if run_key else ('', '')
+  n = lambda part: f"coalesce(said.{part}, 0)"
+  unsaid = lambda origin: f"coalesce(sum(said.unsaid) FILTER (WHERE b.origin = '{origin}'), 0)"
+  if run_key:
+    out_key, out_group = "r.key, ", "GROUP BY r.key"
+  elif key:
+    out_key, out_group = f"{key} AS key, ", f"GROUP BY {key}"
+  else:
+    out_key, out_group = '', ''
+  return f"""
+    SELECT {out_key}sum(r.runs) AS runs, count(*) AS batches,
+      sum(r.runs - {n('webapp')} - {n('local')} - {n('unsaid')}) + {unsaid('ci')} AS runs_ci,
+      coalesce(sum(said.webapp), 0) + {unsaid('webapp')} AS runs_webapp,
+      coalesce(sum(said.local), 0) + {unsaid('local')} AS runs_local,
+      {", ".join(f"count(*) FILTER (WHERE b.origin = '{origin}') AS batches_{origin}" for origin in ORIGINS)}
+    FROM (SELECT {select}o.batch_id, count(*) AS runs FROM outputs o WHERE {{period}} GROUP BY {group}o.batch_id) r
+    JOIN batches b ON b.id = r.batch_id
+    JOIN ci_commits c ON c.id = b.ci_commit_id
+    LEFT JOIN (
+      SELECT {said_key[0]}batch_id, {', '.join(f'sum({part}) AS {part}' for part in SAID)} FROM (
+          {said}
+      ) parts({said_key[0]}batch_id, {', '.join(SAID)}) GROUP BY {said_key[0]}batch_id
+    ) said ON said.batch_id = r.batch_id{said_key[1]}
+    WHERE {{commits}}
+    {out_group}
+  """
+
+
+def runs_of(filters: Filters, params: dict, key: str = '') -> List[dict]:
+  """
+  The rows of runs_sql. Without parallel workers: PostgreSQL misestimates the joins of its aggregates and has each
+  worker compute them all again, slower (1 s instead of 0.8 s on a year of 1.6M runs) and with 2 cores instead of 1.
+  """
+  previous = one_of("SELECT current_setting('max_parallel_workers_per_gather') AS workers", {})['workers']
+  execute("SELECT set_config('max_parallel_workers_per_gather', '0', true)", {})
+  try:
+    return rows_of(runs_sql(key).format(period=filters.runs_period(), commits=filters.commits_where()), params)
+  finally:
+    execute("SELECT set_config('max_parallel_workers_per_gather', :workers, true)", {"workers": previous})
+
+
+def runs_counts(row: dict) -> dict:
+  """{runs, ci_runs, people_runs, runs_by_origin, batches, batches_by_origin} from a row of runs_sql"""
+  runs, batches = int(row.get('runs') or 0), int(row.get('batches') or 0)
+  runs_by_origin = {origin: int(row.get(f'runs_{origin}') or 0) for origin in ORIGINS}
+  runs_by_origin['unknown'] = runs - sum(runs_by_origin.values())
+  batches_by_origin = {origin: int(row.get(f'batches_{origin}') or 0) for origin in ORIGINS}
+  batches_by_origin['unknown'] = batches - sum(batches_by_origin.values())
+  return {
+    "runs": runs,
+    "ci_runs": runs_by_origin['ci'],
+    "people_runs": sum(runs_by_origin[origin] for origin in PEOPLE_ORIGINS),
+    "runs_by_origin": runs_by_origin,
+    "batches": batches,
+    "batches_by_origin": batches_by_origin,
+  }
 
 
 def counts(filters: Filters, previous=False) -> dict:
+  no_jit()
   params = filters.params(previous)
   row = one_of(COUNTS.format(where=filters.where()), params)
   row = {k: int(v or 0) for k, v in row.items()}
@@ -420,7 +530,7 @@ def counts(filters: Filters, previous=False) -> dict:
   row['batches_started'] = row.pop('web_batches', 0) + by_kind['cli']
   row['batches_started_by_kind'] = by_kind
   row['new_users'] = int(one_of(NEW_USERS.format(where=filters.where()), params).get('new_users') or 0)
-  row['ci_runs'] = int(one_of(CI_RUNS.format(where=filters.ci_where()), params).get('ci_runs') or 0)
+  row.update(runs_counts(runs_of(filters, params)[0]))
   return row
 
 
@@ -441,7 +551,7 @@ TIMESERIES_TOTALS = f"""
   FROM usage_events WHERE {{where}}
   GROUP BY 1
 """
-TIMESERIES_FIELDS = ('web_users', 'cli_users', 'commits_viewed', 'outputs_opened', 'batches_started', 'cli_commands')
+TIMESERIES_FIELDS = ('web_users', 'cli_users', 'commits_viewed', 'outputs_opened', 'batches_started', 'cli_commands', 'ci_runs', 'people_runs')
 
 
 def bucket_start(when: datetime.datetime, bucket: str) -> datetime.datetime:
@@ -456,10 +566,13 @@ def timeseries(filters: Filters, bucket: str = 'day') -> List[dict]:
   if bucket not in BUCKETS:
     raise ValueError(f"`bucket` must be one of {', '.join(BUCKETS)}")
   params = {**filters.params(), "bucket": bucket}
+  no_jit()
   found: Dict[datetime.datetime, dict] = {}
   for sql in (people_sql(by_bucket=True), commits_sql(by_bucket=True), TIMESERIES_TOTALS):
     for row in rows_of(sql.format(where=filters.where()), params):
       found.setdefault(row['start'], {}).update(row)
+  for row in runs_of(filters, params, "date_trunc(:bucket, o.created_date)"):
+    found.setdefault(row['key'], {}).update({k: v for k, v in runs_counts(row).items() if k in TIMESERIES_FIELDS})
   buckets = []
   start = bucket_start(filters.period.since, bucket)
   step = datetime.timedelta(days=7 if bucket == 'week' else 1)
@@ -472,47 +585,62 @@ def timeseries(filters: Filters, bucket: str = 'day') -> List[dict]:
 
 # Leaderboards
 
-# Each person's days (totals by account, name and day, then by person and day), and the commits they looked at
+# Each person's totals, their days and the commits they looked at, counted apart (the totals are hashed by person, the
+# days sorted by person, in the index's order) then put together by person. Grouped by person and day first, a year of
+# events is 700k groups spilled to disk; joined, PostgreSQL misjudges how many people there are and loops.
+USER_TOTALS = by_person(f"""
+  SELECT PERSON_KEY AS person, max(user_id) AS user_id, max(user_name) AS user_name, bool_and(verified) AS verified,
+    NULL::bigint AS active_days, count(*) FILTER (WHERE source = 'webapp') AS web_events,
+    count(*) FILTER (WHERE event = 'cli_command') AS cli_commands, NULL::bigint AS commits_viewed,
+    count(*) FILTER (WHERE ({WEB_BATCH}) OR ({CLI_BATCH})) AS batches_started,
+    count(*) AS events, max(created_at) AS last_seen_at
+  FROM usage_events WHERE {{where}} AND PERSON_ONLY
+  GROUP BY PERSON_COLUMN
+""")
+USER_DAYS = by_person("""
+  SELECT PERSON_KEY, NULL::integer, NULL::text, NULL::boolean, count(DISTINCT created_at::date),
+    NULL::bigint, NULL::bigint, NULL::bigint, NULL::bigint, NULL::bigint, NULL::timestamp
+  FROM usage_events WHERE {where} AND PERSON_ONLY
+  GROUP BY PERSON_COLUMN
+""")
+USER_COMMITS = by_person(f"""
+  SELECT PERSON_KEY, NULL::integer, NULL::text, NULL::boolean, NULL::bigint,
+    NULL::bigint, NULL::bigint, count(*), NULL::bigint, NULL::bigint, NULL::timestamp
+  FROM (
+    SELECT PERSON_COLUMN, project_id, properties->>'commit_id' AS commit_id
+    FROM usage_events WHERE {{where}} AND PERSON_ONLY AND {VIEWED_COMMIT}
+    GROUP BY 1, 2, 3
+  ) c
+  GROUP BY PERSON_COLUMN
+""")
 USERS = f"""
-  WITH days AS (
-    SELECT {PERSON} AS person, day, max(user_id) AS user_id, max(user_name) AS user_name, bool_and(verified) AS verified,
-      sum(web_events) AS web_events, sum(cli_commands) AS cli_commands, sum(batches_started) AS batches_started,
-      sum(events) AS events, max(last_seen_at) AS last_seen_at
-    FROM (
-      SELECT user_id, user_name, created_at::date AS day, bool_and(verified) AS verified,
-        count(*) FILTER (WHERE source = 'webapp') AS web_events,
-        count(*) FILTER (WHERE event = 'cli_command') AS cli_commands,
-        count(*) FILTER (WHERE ({WEB_BATCH}) OR ({CLI_BATCH})) AS batches_started,
-        count(*) AS events, max(created_at) AS last_seen_at
-      FROM usage_events WHERE {{where}} AND (user_id IS NOT NULL OR user_name IS NOT NULL)
-      GROUP BY user_id, user_name, day
-    ) a
-    GROUP BY 1, 2
-  ), commits AS (
-    SELECT person, count(*) AS commits_viewed FROM (
-      SELECT {PERSON} AS person, project_id, commit_id FROM (
-        SELECT user_id, user_name, project_id, properties->>'commit_id' AS commit_id
-        FROM usage_events WHERE {{where}} AND (user_id IS NOT NULL OR user_name IS NOT NULL) AND {VIEWED_COMMIT}
-        GROUP BY user_id, user_name, project_id, properties->>'commit_id'
-      ) a
-      GROUP BY 1, 2, 3
-    ) c
-    GROUP BY 1
-  )
-  SELECT d.person, max(d.user_id) AS user_id, max(d.user_name) AS user_name, bool_and(d.verified) AS verified,
-    count(*) AS active_days, sum(d.web_events) AS web_events, sum(d.cli_commands) AS cli_commands,
-    coalesce(max(c.commits_viewed), 0) AS commits_viewed, sum(d.batches_started) AS batches_started,
-    sum(d.events) AS events, max(d.last_seen_at) AS last_seen_at
-  FROM days d LEFT JOIN commits c ON c.person = d.person
-  GROUP BY d.person ORDER BY active_days DESC, events DESC, last_seen_at DESC
+  SELECT person, max(user_id) AS user_id, max(user_name) AS user_name, bool_and(verified) AS verified,
+    sum(active_days) AS active_days, sum(web_events) AS web_events, sum(cli_commands) AS cli_commands,
+    coalesce(sum(commits_viewed), 0) AS commits_viewed, sum(batches_started) AS batches_started,
+    sum(events) AS events, max(last_seen_at) AS last_seen_at
+  FROM ({USER_TOTALS} UNION ALL {USER_DAYS} UNION ALL {USER_COMMITS}) p
+  GROUP BY person ORDER BY active_days DESC, events DESC, last_seen_at DESC
   LIMIT :limit
 """
 
-USER_PROJECTS = f"""
+# Each person's projects with the most events: only the first :top of each person, not the 600k (person, project) of
+# a year, which take seconds to read in Python. Ties are broken as Python sorts them: by code point ("C").
+def top_projects(sql: str) -> str:
+  return f"""
+    SELECT person, project_id, events FROM (
+      SELECT person, project_id, events,
+        row_number() OVER (PARTITION BY person ORDER BY events DESC, project_id COLLATE "C" DESC) AS rank
+      FROM ({sql}) p
+    ) r
+    WHERE rank <= :top
+  """
+
+
+USER_PROJECTS = top_projects(f"""
   SELECT {PERSON} AS person, project_id, count(*) AS events
   FROM usage_events WHERE {{where}} AND project_id IS NOT NULL AND (user_id IS NOT NULL OR user_name IS NOT NULL)
   GROUP BY 1, 2
-"""
+""")
 
 TOP_PROJECTS = 3
 
@@ -527,9 +655,10 @@ def accounts(user_ids: Iterable[int]) -> Dict[int, dict]:
 
 def users(filters: Filters, limit: Optional[int] = 500) -> List[dict]:
   """The people of the period, most active first. `limit`: None for all of them (LIMIT NULL is no limit)"""
+  no_jit()
   rows = rows_of(USERS.format(where=filters.where()), {**filters.params(), "limit": limit})
   projects: Dict[str, list] = {}
-  for row in rows_of(USER_PROJECTS.format(where=filters.where()), filters.params()):
+  for row in rows_of(USER_PROJECTS.format(where=filters.where()), {**filters.params(), "top": TOP_PROJECTS}):
     projects.setdefault(row['person'], []).append((int(row['events']), row['project_id']))
   known = accounts(row['user_id'] for row in rows)
   result = []
@@ -634,6 +763,7 @@ OTHER_EVENTS = f"""
 
 def activities(filters: Filters) -> List[dict]:
   """Each activity of ACTIVITIES (even those nobody did), then the other events, with how many people did them, how often"""
+  no_jit()
   params = {**filters.params(), "described": DESCRIBED_EVENTS}
   row = one_of(activities_sql().format(where=filters.where()), params)
   result = [{**a.describe(), "events": int(row.get(f'events_{a.id}') or 0), "people": int(row.get(f'people_{a.id}') or 0)} for a in ACTIVITIES]
@@ -656,19 +786,20 @@ ACTIVITY_PEOPLE = f"""
   LIMIT :limit
 """
 
-ACTIVITY_PROJECTS = f"""
+ACTIVITY_PROJECTS = top_projects(f"""
   SELECT {PERSON} AS person, project_id, count(*) AS events
   FROM usage_events WHERE {{where}} AND ({{condition}}) AND project_id IS NOT NULL AND (user_id IS NOT NULL OR user_name IS NOT NULL)
   GROUP BY 1, 2
-"""
+""")
 
 
 def activity_people(filters: Filters, activity: Activity, limit: Optional[int] = 500) -> List[dict]:
   """The people who did it in the period, the latest first: how many times, when first and last, in which projects"""
+  no_jit()
   sql = dict(where=filters.where(), condition=activity.condition)
   rows = rows_of(ACTIVITY_PEOPLE.format(**sql), {**filters.params(), "limit": limit})
   projects: Dict[str, list] = {}
-  for row in rows_of(ACTIVITY_PROJECTS.format(**sql), filters.params()):
+  for row in rows_of(ACTIVITY_PROJECTS.format(**sql), {**filters.params(), "top": TOP_PROJECTS}):
     projects.setdefault(row['person'], []).append((int(row['events']), row['project_id']))
   known = accounts(row['user_id'] for row in rows)
   result = []
@@ -688,24 +819,30 @@ def activity_people(filters: Filters, activity: Activity, limit: Optional[int] =
   return result
 
 
-# Each account's days and the commits it looked at, then those of each group's members. The commits are counted
-# distinct over the group: members look at the same commits.
+# Each account's totals, days and the commits it looked at, then those of each group's members. The totals and days
+# are counted per account first (a few thousand rows), then summed per group: joined to the groups by day, a year of
+# events is millions of rows to sort. The commits are counted distinct over the group: members look at the same commits.
 GROUPS = f"""
-  WITH days AS (
-    SELECT user_id, created_at::date AS day,
+  WITH accounts AS (
+    SELECT user_id,
       count(*) FILTER (WHERE ({WEB_BATCH}) OR ({CLI_BATCH})) AS batches_started,
       count(*) FILTER (WHERE event = 'cli_command') AS cli_commands,
       count(*) AS events
     FROM usage_events e WHERE {{where}} AND user_id IS NOT NULL
-    GROUP BY 1, 2
+    GROUP BY 1
+  ), days AS (
+    SELECT user_id, count(DISTINCT created_at::date) AS active_days
+    FROM usage_events e WHERE {{where}} AND user_id IS NOT NULL
+    GROUP BY 1
   ), commits AS (
     SELECT user_id, project_id, properties->>'commit_id' AS commit_id
     FROM usage_events e WHERE {{where}} AND user_id IS NOT NULL AND {VIEWED_COMMIT}
     GROUP BY 1, 2, 3
   ), activity AS (
-    SELECT gm.group_id, count(DISTINCT d.user_id) AS active_members, count(*) AS active_days,
-      sum(d.batches_started) AS batches_started, sum(d.cli_commands) AS cli_commands, sum(d.events) AS events
-    FROM days d JOIN group_members gm ON gm.user_id = d.user_id
+    -- a member is in a group once (uq_group_members_group_user)
+    SELECT gm.group_id, count(*) AS active_members, sum(d.active_days) AS active_days,
+      sum(a.batches_started) AS batches_started, sum(a.cli_commands) AS cli_commands, sum(a.events) AS events
+    FROM accounts a JOIN days d ON d.user_id = a.user_id JOIN group_members gm ON gm.user_id = a.user_id
     GROUP BY 1
   ), group_commits AS (
     SELECT group_id, count(*) AS commits_viewed FROM (
@@ -729,6 +866,7 @@ GROUPS = f"""
 
 
 def groups(filters: Filters) -> List[dict]:
+  no_jit()
   rows = rows_of(GROUPS.format(where=filters.where(alias='e')), filters.params())
   return [{
     "group_id": row['group_id'],
@@ -755,14 +893,14 @@ PROJECTS = f"""
     FROM usage_events WHERE {{where}} AND project_id IS NOT NULL
     GROUP BY 1
   ), viewers AS (
+    -- the viewer is the account, else the unverified name, else the browser: grouped by those columns, not by a string
+    -- made of them for each event
     SELECT project_id, count(*) AS people FROM (
-      SELECT project_id, coalesce({PERSON}, 'client:' || client_id) AS viewer FROM (
-        SELECT project_id, user_id, user_name, client_id
-        FROM usage_events WHERE {{where}} AND project_id IS NOT NULL AND event = 'page_view'
-        GROUP BY 1, 2, 3, 4
-      ) a
-      WHERE coalesce({PERSON}, 'client:' || client_id) IS NOT NULL
-      GROUP BY 1, 2
+      SELECT project_id, user_id, CASE WHEN user_id IS NULL THEN user_name END,
+        CASE WHEN user_id IS NULL AND user_name IS NULL THEN client_id END
+      FROM usage_events WHERE {{where}} AND project_id IS NOT NULL AND event = 'page_view'
+        AND (user_id IS NOT NULL OR user_name IS NOT NULL OR client_id IS NOT NULL)
+      GROUP BY 1, 2, 3, 4
     ) v
     GROUP BY 1
   ), commits AS (
@@ -782,15 +920,8 @@ PROJECTS = f"""
 # The projects with events in a period (the one before, to find the quiet projects)
 PROJECT_IDS = "SELECT DISTINCT project_id FROM usage_events WHERE {where} AND project_id IS NOT NULL"
 
-PROJECTS_CI_RUNS = """
-  SELECT c.project_id, count(*) AS ci_runs FROM outputs o
-  JOIN batches b ON b.id = o.batch_id
-  JOIN ci_commits c ON c.id = b.ci_commit_id
-  WHERE {where}
-  GROUP BY 1
-"""
-
-PROJECTS_CI_IDS = """
+# The projects with runs (from the CI or people) in a period: from the index on (created_date, batch_id)
+PROJECTS_RUN_IDS = """
   SELECT DISTINCT c.project_id FROM outputs o
   JOIN batches b ON b.id = o.batch_id
   JOIN ci_commits c ON c.id = b.ci_commit_id
@@ -827,14 +958,15 @@ def projects(filters: Filters) -> List[dict]:
   """
   The projects with activity in the period or the one before, and how they're used:
   `new` (their first event ever is in the period), `active` (people, or anonymous browsers, looked at them),
-  `ci_only` (CI runs, nobody looked), `quiet` (no events and no CI runs now, some in the period before).
+  `ci_only` (CI runs, nobody looked nor ran runs), `quiet` (no events and no runs now, some in the period before).
   """
+  no_jit()
   current = {row['project_id']: row for row in rows_of(PROJECTS.format(where=filters.where()), filters.params())}
-  ci_runs = {row['project_id']: int(row['ci_runs']) for row in rows_of(PROJECTS_CI_RUNS.format(where=filters.ci_where()), filters.params())}
+  runs = {row['key']: runs_counts(row) for row in runs_of(filters, filters.params(), 'c.project_id')}
   # the period before: only which projects had activity
   previous = {row['project_id'] for row in rows_of(PROJECT_IDS.format(where=filters.where()), filters.params(previous=True))}
-  previous |= {row['project_id'] for row in rows_of(PROJECTS_CI_IDS.format(where=filters.ci_where()), filters.params(previous=True))}
-  ids = sorted(set(current) | set(ci_runs) | previous)
+  previous |= {row['project_id'] for row in rows_of(PROJECTS_RUN_IDS.format(where=filters.runs_where()), filters.params(previous=True))}
+  ids = sorted(set(current) | set(runs) | previous)
   seen_before = set()
   if current:
     seen_before = {row['project_id'] for row in rows_of(PROJECTS_SEEN_BEFORE, {"since": filters.period.since, "projects": sorted(current)})}
@@ -842,15 +974,16 @@ def projects(filters: Filters) -> List[dict]:
   for project_id in ids:
     row = current.get(project_id, {})
     people = int(row.get('people') or 0)
-    runs = ci_runs.get(project_id, 0)
+    project_runs = runs.get(project_id) or runs_counts({})
+    ci_runs, people_runs = project_runs['ci_runs'], project_runs['people_runs']
     if row and project_id not in seen_before:
       status = 'new'
     elif people > 0:
       status = 'active'
-    elif runs > 0:
+    elif ci_runs > 0 and not people_runs:
       status = 'ci_only'
-    elif row:
-      status = 'active'  # e.g. only CLI commands: someone works on it
+    elif row or project_runs['runs']:
+      status = 'active'  # e.g. only CLI commands, or runs people started: someone works on it
     else:
       status = 'quiet'
     result.append({
@@ -862,7 +995,8 @@ def projects(filters: Filters) -> List[dict]:
       "batches_started": int(row.get('batches_started') or 0),
       "cli_commands": int(row.get('cli_commands') or 0),
       "events": int(row.get('events') or 0),
-      "ci_runs": runs,
+      "ci_runs": ci_runs,
+      "people_runs": people_runs,
       "status": status,
     })
   result.sort(key=lambda p: (-p['people'], -p['events'], -p['ci_runs'], p['project_id']))

@@ -14,7 +14,7 @@ import { SubmissionRow } from "./BatchSubmissions";
 import { batchSubmissions } from "./submissions";
 import { RunAgainButton, SnapshotSummary } from "./RunAgain";
 import { commandText } from "./reproduce";
-import { toRelative } from '../../utils/dates';
+import { toRelative, formatDateTime } from '../../utils/dates';
 
 
 /**
@@ -157,7 +157,7 @@ const CommandRow = ({ id, command, logs, batch, project, commit, live, latest, e
         <strong>{(command.argv ?? []).includes('optimize') ? 'qa optimize' : 'qa batch'}</strong>
         <span className={Classes.TEXT_MUTED}>
           {!!command.user && <>by {latest ? <SubmittedBy data={{ user: command.user, submitted_by: batch.data?.submitted_by }} /> : command.user} · </>}
-          <Tooltip content={created_at.isValid ? created_at.toLocal().toLocaleString(DateTime.DATETIME_FULL) : ''}>{relative(created_at)}</Tooltip>
+          <Tooltip content={created_at.isValid ? formatDateTime(created_at.toLocal(), DateTime.DATETIME_FULL) : ''}>{relative(created_at)}</Tooltip>
           {!!command.HOST && <> · on {command.HOST}</>}
           {files > 0 && <> · from {files === 1 ? snapshot.files[0] : plural(files, 'batch file')}</>}
         </span>

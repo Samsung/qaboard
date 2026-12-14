@@ -405,7 +405,7 @@ export const WhatsNewDrawer = ({ isOpen, notes, newSlugs, docs_root, onClose }) 
     title="What's new"
     icon="clean"
     size={DrawerSize.STANDARD}
-    style={{ minWidth: 420, maxWidth: "100vw" }}
+    style={{ minWidth: "min(420px, 100vw)", maxWidth: "100vw" }}
   >
     <div style={{ padding: "12px 24px", borderBottom: "1px solid var(--qa-border)" }}>
       <InputGroup

@@ -72,6 +72,9 @@ test("a run's checkpoints, configuration and links, without setting anything up"
   const panel = page.locator('.bp6-drawer');
   // the summary links the first checkpoints, the Files tab has them all, first
   await expect(panel.getByRole('link', { name: /checkpoints\/best\.pt/ })).toHaveAttribute('href', `${run.output_dir_url}/checkpoints/best.pt`);
+  // the image it saved shows on its card, without a visualization in qaboard.yaml
+  await expect(panel.getByRole('heading', { name: 'Pr curves' })).toBeVisible();
+  await expect(panel.locator('.qiv').first()).toBeVisible();
   await panel.getByRole('tab', { name: /Files/ }).click();
   await expect(panel.getByTestId('checkpoint')).toHaveCount(8);
   await expect(panel.getByTestId('checkpoint').first()).toContainText('checkpoints/best.pt');

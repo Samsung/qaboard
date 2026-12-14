@@ -97,6 +97,8 @@
 }
 .qa-content-area {
   padding-right: var(--qa-side-panel-space, 0px);
+  /* phones: the room of the panel's floating button, at the bottom */
+  padding-bottom: var(--qa-side-panel-bottom-space, 0px);
   /* when the sidebar collapses or expands */
   transition: padding-left 150ms ease;
 }
@@ -192,6 +194,23 @@ span.bp6-popover-target {
   :root { --qa-menu-room: 48px; }
   /* long lines of code scroll in their block, rather than widening the page */
   .bp6-code-block { overflow-x: auto; contain: inline-size; }
+  /* side drawers take the screen (Blueprint's are half the window, or a size in pixels wider than phones), dialogs
+     fit in it (Blueprint's are 500px wide, some pages' wider) */
+  .bp6-drawer:is(.bp6-position-left, .bp6-position-right) {
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100vw !important;
+  }
+  .bp6-dialog { max-width: calc(100vw - 16px); margin: 8px; }
+  /* their footers' buttons wrap, under the footer's text, rather than squeezing it into a column */
+  .bp6-dialog-footer { flex-wrap: wrap; gap: 8px; }
+  .bp6-dialog-footer-actions { flex-wrap: wrap; justify-content: flex-end; margin-left: auto; }
+  /* run cards are as wide as the screen: what's wider in them (an HTML report of a set width...) is cut at the card's
+     edge rather than widening the page. Not a scrolling box: logged media's timeline sticks to the window */
+  .output-card:not(.bp6-card) { min-width: 0 !important; max-width: 100%; }
+  .output-card.bp6-card { overflow-x: clip; }
+  /* HTML reports scroll sideways in their frame */
+  .qa-html-frame { max-width: 100%; }
 }
 
 /* Empty and error states: their text is at most as wide as where they are (Blueprint's is 400px, wider than phones'

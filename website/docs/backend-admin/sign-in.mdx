@@ -130,19 +130,31 @@ the *Authorization callback URL*) is `$QABOARD_URL/api/v1/auth/oidc/<id>/callbac
 | GitHub | *Settings → Developer settings → OAuth Apps → New OAuth App*, in your organization's settings for an app it owns | `QABOARD_GITHUB_CLIENT_ID`, `_CLIENT_SECRET`; `QABOARD_GITHUB_ALLOWED_ORGANIZATIONS=acme` for their members only; `QABOARD_GITHUB_URL` for GitHub Enterprise Server |
 | GitLab | *Edit profile → Applications* (or a group's, or the Admin area's), confidential, scopes `openid profile email` | `QABOARD_GITLAB_CLIENT_ID`, `_CLIENT_SECRET`; `QABOARD_GITLAB_URL` for a self-managed GitLab |
 
-Each also takes `QABOARD_<NAME>_BUTTON_LABEL`, `_SCOPES` and `_MATCH_USERS` (`none` or `email`). Google, Microsoft and
+Each also takes `QABOARD_<NAME>_BUTTON_LABEL`, `_SCOPES` and `_MATCH_USERS` (`none` or `email`: `email` by default on
+github.com, gitlab.com, Google and Microsoft's `organizations` and `common` tenants, else `none`). Google, Microsoft and
 GitLab are OpenID Connect providers: everything above applies to them. GitHub isn't: QA-Board reads who the user is
 from GitHub's API during the sign-in, and keeps no token.
 
-- **User names**: GitHub's and GitLab's logins, Google's whole email (`alice@example.com`: the part before `@`
-  collides across domains), Microsoft's `preferred_username` before its `@`. When an account already has the name, or
-  LDAP does, the sign-in is refused: the user signs in the usual way and links the provider from their account.
+- **User names**: on github.com, gitlab.com, Google and Microsoft's `organizations` and `common` tenants, people
+  choose theirs at their first sign-in, on a page that suggests one: their GitHub or GitLab login, else the part of
+  their email before `@`, without dots (`jane.doe@gmail.com` → `jane-doe`), with `-2`, `-3`... when it's taken. They
+  name projects (`jane-doe/my-project`), which others see: user names never have `@`, so never an email. The same
+  rules as sign-up: not taken (in any case), not reserved, not in `$QABOARD_ADMINS`, not a group's namespace, not an LDAP
+  name. Nothing is created before they choose: the sign-in waits 15 minutes in their browser's cookie, then they sign
+  in again. The day's limits on new accounts apply before the page and when they choose. With your company's IdP,
+  self-hosted GitHub and GitLab, and Microsoft with your tenant, the account is named from `preferred_username`
+  (before its `@`) as before; when an account already has the name, or LDAP does, the sign-in is refused: the user
+  signs in the usual way and links the provider from their account.
+- **Existing accounts**: with `_MATCH_USERS=email` (the default on public services), a first sign-in whose email the
+  provider verified signs in to the account with that email, if the account's email is verified too: a directory's,
+  another provider's verified email, or a local account that [confirmed it](#local-sign-up). The account gets an email,
+  "GitHub was linked to your QA-Board account", that says how to unlink it (**Settings → Sign-in methods**) and what to
+  do if it wasn't them; the same when people link a provider from their settings. With `none`, they get a new account,
+  without the email (another account has it).
 - **Accounts they create stay theirs**: on github.com, gitlab.com, Google and Microsoft's `organizations` and `common`
   tenants, anyone picks their user name. So their accounts are never matched by user name, and SAML or a provider
   matching by user name never signs in to an account they created. Their `qa` usage before signing in isn't counted
   as theirs.
-- **Matching by email** only finds accounts whose email is verified: directory accounts, accounts with a sign-in
-  method that verified it, or local accounts that [confirmed it](#local-sign-up).
 - **Self-hosted GitHub and GitLab, and Microsoft with your tenant**, can match by user name. With Microsoft, guests
   of your tenant sign in too, with their own home user names: prefer matching by email.
 - **Who gets in**: anyone with an account there can reach the sign-in. Restrict it with the Google Workspace domain,
@@ -216,8 +228,10 @@ With `auth.local_signup` on, anyone can create an account with **Create one** on
   sends a link to confirm it. The account can't sign in before; once confirmed, it gets what
   [the access policy](#decide-who-gets-an-account) gives a verified email. It's on by default when QA-Board
   [sends emails](/docs/deploy#emails) and `QABOARD_URL` is set: the link uses it, never the address of the request.
-  The link works for 2 days, and users who lost it get a new one when they sign in. Its **Sign in** goes back to
-  the page they were signing up to see, e.g. the one `qa auth login` opened, even in another tab or browser. Accounts never confirmed give
+  The link works for 2 days, and users who lost it get a new one when they sign in. Opened in the browser that
+  signed up, it signs in and goes back to the page they were signing up to see, e.g. the one `qa auth login` opened.
+  Opened elsewhere, e.g. in a phone's mail app, it only confirms the email (it doesn't know the password): the page
+  that signed up then goes on by itself, signed in, or they sign in with the link's **Sign in**. Accounts never confirmed give
   their user name and email back to the next sign-up once their link expired, and LDAP, SAML or single sign-on
   matching by user name takes the name from them. Admins see them in **Admin → Users** (*Email not confirmed*), and
   can activate them.

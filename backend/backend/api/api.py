@@ -184,6 +184,8 @@ def _site_config() -> dict:
         # What signed-out visitors see first, above the projects, and the projects Explore shows first (who can read them)
         "welcome": {"title": setting('web.welcome_title'), "text": setting('web.welcome_text')},
         "featured_projects": featured_projects(),
+        # Views worth opening first (web.showcases): [{project, title, text, link}], of the projects this user can read
+        "showcases": showcases(),
         # Shown to users who can't log in, e.g. which credentials to use
         "login_hint": setting('auth.login_hint'),
         # Where users install WebCDE, which opens runs whose outputs have a cde.sh
@@ -207,6 +209,18 @@ def featured_projects() -> list:
   """The featured projects (web.featured_projects) this user can read: the others' ids aren't told"""
   from ..access import can
   return [project_id for project_id in setting('web.featured_projects') or [] if can('project.read', project_id)]
+
+
+def showcases() -> list:
+  """The things to try (web.showcases) in the projects this user can read"""
+  from ..access import can
+  readable = {}
+  def can_read(project_id):
+    if project_id not in readable:
+      readable[project_id] = can('project.read', project_id)
+    return readable[project_id]
+  return [{name: record.get(name) for name in ('project', 'title', 'text', 'link')}
+          for record in setting('web.showcases') or [] if can_read(record.get('project'))]
 
 
 @app.route("/api/v1/health")

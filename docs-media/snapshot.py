@@ -441,6 +441,7 @@ def demo_data_context(archive: Path, metadata: Dict, context: Path) -> Dict:
   shutil.copy(DEMO_DATA / 'restore.sh', context / 'restore.sh')
   (context / 'restore.sh').chmod(0o755)
   shutil.copy(DEMO_DATA / 'shift-dates.sql', context / 'shift-dates.sql')
+  shutil.copy(DEMO_DATA / 'showcases.json', context / 'showcases.json')
   stats = {'files': 0, 'bytes': 0, 'links': 0, 'linked_bytes': 0}
   seen: Dict[tuple, str] = {}
   mtimes: List[tuple] = []

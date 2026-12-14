@@ -298,7 +298,7 @@ export const summarize_problems = (problems, { admin = false, shared_paths = tru
   return [...by_reason.values()].sort((a, b) => b.count - a.count);
 };
 
-const plural_thumbnails = n => `${n.toLocaleString()} thumbnail${n === 1 ? '' : 's'}`;
+const plural_thumbnails = n => `${n.toLocaleString('en')} thumbnail${n === 1 ? '' : 's'}`;
 
 // Above the grid, once thumbnails fail because of the server's setup: why, an example, and what to do. The tiles say it
 // too, one by one, in a tooltip that nobody finds. `onCheckFiles`: when files aren't found, checks them all ("Check
@@ -323,11 +323,11 @@ export const ThumbnailNotice = ({ problems, onCheckFiles }) => {
   >
     <p style={{ margin: '0 0 4px' }}>{problem_words(main.problem)}</p>
     <p className={Classes.TEXT_MUTED} style={{ margin: 0, wordBreak: 'break-all' }}>
-      {plural_thumbnails(total)} so far{main.count < total ? `, ${main.count.toLocaleString()} for this reason` : ''}, e.g. <code>{full_path(main.input)}</code>
+      {plural_thumbnails(total)} so far{main.count < total ? `, ${main.count.toLocaleString('en')} for this reason` : ''}, e.g. <code>{full_path(main.input)}</code>
     </p>
     {others.length > 0 && <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
       {others.map(o => <li key={`${o.problem.reason}:${o.problem.detail}:${o.problem.status}`}>
-        {o.count.toLocaleString()} more: {problem_words(o.problem)} e.g. <code style={{ wordBreak: 'break-all' }}>{full_path(o.input)}</code>
+        {o.count.toLocaleString('en')} more: {problem_words(o.problem)} e.g. <code style={{ wordBreak: 'break-all' }}>{full_path(o.input)}</code>
       </li>)}
     </ul>}
     {reason === 'missing_file' && onCheckFiles && <p style={{ margin: '6px 0 0' }}>
@@ -345,7 +345,7 @@ export const ThumbnailNotice = ({ problems, onCheckFiles }) => {
 
 // On the tiles of inputs whose file the server found missing (shown with ?missing=show|only)
 export const missing_badge = input => input.file_missing_since
-  ? <Tag minimal intent={Intent.WARNING} icon="search" title={`Its file was missing on ${new Date(input.file_missing_since).toLocaleDateString()}`}>file missing</Tag>
+  ? <Tag minimal intent={Intent.WARNING} icon="search" title={`Its file was missing on ${new Date(input.file_missing_since).toLocaleDateString('en', { dateStyle: 'medium' })}`}>file missing</Tag>
   : null;
 
 // "/data/captures/night/street/1.raw" => "night/street": the end of its folder says where an input is

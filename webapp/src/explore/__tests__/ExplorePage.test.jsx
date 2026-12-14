@@ -265,6 +265,13 @@ describe('ExplorePage for signed-out visitors', () => {
     // Blueprint's AnchorButtons are links with the role of buttons
     expect(within(section).getByRole('button', { name: /Sign in/ })).toHaveAttribute('href', '/login');
     expect(within(section).getByRole('button', { name: /How QA-Board works/ })).toHaveAttribute('href', '/docs/get-started/overview');
+    // only where people can sign up
+    expect(within(section).queryByRole('button', { name: /Create an account/ })).not.toBeInTheDocument();
+  });
+
+  it("invites visitors to create an account where they can", () => {
+    renderProjects(projects, { welcome, local_signup: true }, signed_out);
+    expect(within(screen.getByTestId('welcome')).getByRole('button', { name: /Create an account/ })).toHaveAttribute('href', '/login?signup=1');
   });
 
   it('shows no welcome to signed-in users, or when admins wrote none', () => {
@@ -283,6 +290,30 @@ describe('ExplorePage for signed-out visitors', () => {
     // filtering hides them: the matches are the list
     fireEvent.change(screen.getByLabelText('Filter projects'), { target: { value: 'isp' } });
     expect(screen.queryByRole('region', { name: 'Featured' })).not.toBeInTheDocument();
+  });
+
+  it("shows the featured projects' things to try, as links to their views", () => {
+    const showcases = [
+      { project: 'acme/isp', title: 'Compare two denoisers', text: 'Zoom on the edges.', link: '/acme/isp/commit/abc?selected_views=output-list' },
+      { project: 'acme/isp', title: 'Trends of the PSNR', text: null, link: '/acme/isp/history/main' },
+      { project: 'acme/isp', title: 'Third', text: null, link: '/acme/isp/commit/abc?selected_views=summary' },
+      // past the third: on the project's page
+      { project: 'acme/isp', title: 'Fourth', text: null, link: '/acme/isp/commit/abc' },
+      // not featured: not on Explore (its page shows it)
+      { project: 'acme/other', title: 'Elsewhere', text: null, link: '/acme/other' },
+    ];
+    renderProjects(projects, { welcome, featured_projects: ['acme/examples', 'acme/isp'], showcases }, signed_out);
+    const to_try = within(screen.getByRole('list', { name: 'Things to try in acme/isp' }));
+    expect(to_try.getAllByRole('link').map(link => [link.textContent, link.getAttribute('href')])).toEqual([
+      ['Compare two denoisersZoom on the edges.', '/acme/isp/commit/abc?selected_views=output-list'],
+      ['Trends of the PSNR', '/acme/isp/history/main'],
+      ['Third', '/acme/isp/commit/abc?selected_views=summary'],
+    ]);
+    expect(screen.getByRole('link', { name: '1 more on its page' })).toHaveAttribute('href', '/acme/isp');
+    expect(screen.getAllByTestId('showcases')).toHaveLength(1);
+    expect(screen.queryByText('Elsewhere')).not.toBeInTheDocument();
+    // the welcome's first button leads to them
+    expect(within(screen.getByTestId('welcome')).getByRole('button', { name: /Things to try/ })).toHaveAttribute('href', '#featured');
   });
 
   it('shows no Featured section when no featured project is readable', () => {

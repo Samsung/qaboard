@@ -8,6 +8,7 @@ import {
   Button, Classes, FormGroup, HTMLSelect, HTMLTable, InputGroup, Intent, Radio, RadioGroup, Switch,
 } from "@blueprintjs/core";
 import { DateTime } from "luxon";
+import { formatDateTime } from '../utils/dates';
 import styled from "styled-components";
 
 import { useSelected } from "../selection";
@@ -377,7 +378,7 @@ const LastChanged = ({ gate_updated }) => {
   if (!gate_updated || (!gate_updated.by && !date?.isValid)) return null;
   return <p className={`${Classes.TEXT_MUTED} qa-note`}>
     Last changed{gate_updated.by && <> by {gate_updated.by}</>}
-    {date?.isValid && <> on <time dateTime={gate_updated.at}>{date.toLocaleString(DateTime.DATETIME_MED)}</time></>}
+    {date?.isValid && <> on <time dateTime={gate_updated.at}>{formatDateTime(date, DateTime.DATETIME_MED)}</time></>}
   </p>;
 };
 

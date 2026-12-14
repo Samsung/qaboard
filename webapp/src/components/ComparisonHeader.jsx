@@ -57,6 +57,7 @@ import { reference_branch_of } from "../defaults";
 import { toaster } from "../toaster";
 import { useCommitTitleParts, commit_title, runs_status, runs_summary } from "../pageTitle";
 import { toRelative } from '../utils/dates';
+import { is_placeholder_commit, placeholder_hint } from "../utils";
 
 
 const Ledger = styled(Navbar)`
@@ -509,6 +510,39 @@ const Ledger = styled(Navbar)`
       display: none;
     }
   }
+  /* phones: the rows keep their name, batch, filter and menus. The commit's message and the milestone, link,
+     reload and "+" buttons go away (the menus have the rest), names are cut, and the batch fades out at its end
+     rather than going under the buttons. The columns' cells stay, empty: the next cells keep their columns */
+  @media (max-width: 640px) {
+    && {
+      grid-template-columns: minmax(24px, max-content) minmax(0, 84px) 0 0 minmax(0, 1fr) max-content max-content;
+      column-gap: 4px;
+    }
+    .qa-row-context {
+      overflow: hidden;
+      visibility: hidden;
+    }
+    .qa-row-label {
+      overflow: hidden;
+    }
+    .qa-row-label > *, .qa-row-label .commit-header-side {
+      min-width: 0;
+      max-width: 100%;
+    }
+    .qa-row-label .qa-side-edit {
+      display: none;
+    }
+    .qa-row-batch {
+      overflow: hidden;
+      mask-image: linear-gradient(to left, transparent, #000 12px);
+    }
+    .qa-row-batch .bp6-button {
+      margin-left: 0;
+    }
+    .qa-row-milestone, .qa-page-actions, .qa-page-slot, .qa-add-slot {
+      display: none;
+    }
+  }
 `;
 
 const ago = date => date ? toRelative(DateTime.fromISO(date, { zone: 'utc' })) : null;
@@ -525,9 +559,13 @@ const Message = ({ commit }) => commit?.message
   ? <span className="qa-text qa-main" title={commit.message}>{commit.message.split('\n')[0]}</span>
   : null;
 
-// What we say about the new commit: its message, its branch unless it's the reference branch, who and when
+// What we say about the new commit: its message, its branch unless it's the reference branch, who and when.
+// The placeholder commit of runs outside git has none of those: whose runs they are (normalize_commit)
 const NewContext = ({ commit, project, reference_branch }) => {
   if (!commit?.message) return null;
+  if (is_placeholder_commit(commit.id)) return <CommitPick>
+    <span className="qa-text qa-main" title={placeholder_hint}>{commit.message}</span>
+  </CommitPick>;
   return <>
     <CommitAvatar size='18px' commit={commit} project={project} style={{ marginRight: '6px', flex: 'none' }} />
     <CommitPick>

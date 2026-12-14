@@ -18,6 +18,7 @@ import { Container } from "./components/layout";
 import { LoadMore } from "./components/LoadMore";
 import CommitsEvolution from "./CommitsEvolution";
 import { BranchTrends } from "./CommitsTrends";
+import { ProjectShowcases } from "./explore/ThingsToTry";
 import { groupBy } from "./utils";
 
 import { useBranches, useCommitsList, useProjectData, useSelected, useSiteConfig, useUser, updateSelected } from './hooks'
@@ -68,10 +69,11 @@ const CommitRows = ({ commits, project, project_data, density, mine_of }) => {
 const ReferenceHead = ({ project, project_data, commit, density }) => {
   if (!commit) return null;
   const List = density === 'compact' ? CompactCommitList : WrapperCommitRows;
-  return <DayCard elevation={0} className={density === 'compact' ? 'compact' : undefined} style={{ borderLeft: '3px solid var(--qa-intent-primary)' }}>
+  // its compact row follows the list's width, like the days' (CompactListContainer)
+  return <CompactListContainer><DayCard elevation={0} className={density === 'compact' ? 'compact' : undefined} style={{ borderLeft: '3px solid var(--qa-intent-primary)' }}>
     <Heading look={4}>Latest on {commit.branch || 'the reference branch'}</Heading>
     <List><CommitRow commit={commit} project={project} project_data={project_data} density={density}/></List>
-  </DayCard>;
+  </DayCard></CompactListContainer>;
 };
 
 
@@ -96,6 +98,10 @@ const ComfortableDays = styled.div``;
 // In compact lists, days take less room too
 const DayCard = styled(Card)`
   margin-bottom: 15px;
+  /* phones: the commits get the width */
+  @media (max-width: 640px) {
+    padding: 14px 12px;
+  }
   &.compact {
     padding: 12px 16px;
     margin-bottom: 10px;
@@ -190,6 +196,7 @@ const CiCommitList = () => {
       {/* the page's h1, for screen readers: the bar above says which branch or whose commits */}
       <h1 className="qa-sr-only">{list_heading({ project, branch, committer })}</h1>
       {!branch && !committer && <SubprojectsCard project={project}/>}
+      {!branch && !committer && <ProjectShowcases project={project}/>}
       <ListScopeToolbar list={list} branch={branch} committer={committer} view={view}>
         {some_commits_loaded && !error && !show_batches && <><RulesButton project={project}/><CommitListDensityControl/></>}
       </ListScopeToolbar>

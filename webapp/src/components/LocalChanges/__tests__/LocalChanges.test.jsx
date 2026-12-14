@@ -75,7 +75,7 @@ const batch_of = (runs, data = { type: 'local' }) => ({
   outputs: Object.fromEntries(runs.map(r => [r.id, r])),
   filtered: { outputs: runs.map(r => `${r.id}`), running_outputs: 0, pending_outputs: 0, deleted_outputs: 0 },
 });
-const renderBatch = runs => renderWithProviders(<BatchStatusMessages project="p" commit={{ id: 'abc' }} batch={batch_of(runs)} filter=""/>);
+const renderBatch = (runs, commit = { id: 'abc' }) => renderWithProviders(<BatchStatusMessages project="p" commit={commit} batch={batch_of(runs)} filter=""/>);
 
 describe('the batch callout', () => {
   it('counts runs that differ only by their unpushed commits as different states', () => {
@@ -111,9 +111,24 @@ describe('the batch callout', () => {
     expect(screen.getByRole('button', { name: 'View' })).toBeInTheDocument();
   });
 
-  it('keeps the old warning for runs that recorded nothing', () => {
+  it('says without alarm that runs which recorded nothing may differ from their commit', () => {
     renderBatch([run(1), run(2)]);
-    expect(screen.getByText('Be careful, those are local runs')).toBeInTheDocument();
+    expect(screen.getByText('Local runs')).toBeInTheDocument();
+    expect(screen.queryByText(/Be careful/)).toBeNull();
+  });
+
+  it('says nothing of the code of runs outside git: there is no commit it could differ from', () => {
+    const { container } = renderBatch([run(1), run(2)], { id: '<local:alice>' });
+    expect(screen.queryByText('Local runs')).toBeNull();
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("informs, doesn't warn, when the server kept only the changes' summary", () => {
+    const summary = changes({ patch: { omitted: 'level' } });
+    const { container } = renderBatch([run(1, summary), run(2, summary)]);
+    expect(screen.getByText(/Local runs on/)).toHaveTextContent('Local runs on 3f2a1b9c with uncommitted changes: 3 files, +40 −12');
+    expect(container.querySelector('.bp6-intent-warning')).toBeNull();
+    expect(screen.getByRole('button', { name: 'View changes' })).toBeInTheDocument();
   });
 });
 

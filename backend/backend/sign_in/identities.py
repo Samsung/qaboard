@@ -118,3 +118,45 @@ def serialize(identity, providers_by_id=None) -> dict:
     "created_at": iso(identity.created_at),
     "last_login_at": iso(identity.last_login_at),
   }
+
+
+def notify_linked(user, provider, how: str):
+  """
+  Emails the account that a sign-in method was linked to it: `how` is 'email' (matched by its verified email, at a
+  sign-in with it) or 'settings' (from Settings → Sign-in methods). If it wasn't them, they unlink it there.
+  In the background; does nothing without an email or a way to send it.
+  """
+  from html import escape
+  from ..notifications.mail import email_enabled
+  from ..settings import app_name
+  from .email_verification import public_url
+  if not getattr(user, 'email', None) or not email_enabled():
+    return
+  name = app_name()
+  page = f"{public_url() or ''}/settings/sign-in"
+  why = (f"Someone signed in with a {provider.name} account whose verified email is {user.email}, so it now signs in to this account."
+         if how == 'email' else f"It was added from Settings → Sign-in methods.")
+  text = (f"Hi {user.full_name or user.user_name},\n\n"
+          f"{provider.name} was linked to your {name} account ({user.user_name}): it can now sign in to it. {why}\n\n"
+          f"If it was you, there's nothing to do. To unlink it, open {page}\n\n"
+          f"If it wasn't you, unlink it there, change your password if you have one, and tell your {name} admins.")
+  html = (f"<p>Hi {escape(user.full_name or user.user_name)},</p>"
+          f"<p><strong>{escape(provider.name)}</strong> was linked to your {escape(name)} account (<strong>{escape(user.user_name)}</strong>): "
+          f"it can now sign in to it. {escape(why)}</p>"
+          f"<p>If it was you, there's nothing to do. To unlink it, open <a href=\"{escape(page)}\">Settings → Sign-in methods</a>.</p>"
+          f"<p>If it wasn't you, unlink it there, change your password if you have one, and tell your {escape(name)} admins.</p>")
+  deliver(user.email, f"{provider.name} was linked to your {name} account", html, text)
+
+
+def deliver(to, subject, html, text):
+  """In the background: SMTP servers can take seconds. Tests replace it."""
+  import threading
+  threading.Thread(target=_send, args=(to, subject, html, text), name='identity-linked', daemon=True).start()
+
+
+def _send(to, subject, html, text):
+  from ..notifications.mail import send_email
+  try:
+    send_email(to, subject, html, text, headers={'X-QABoard-Notification': 'identity-linked'})
+  except Exception as e:
+    logger.warning("Could not tell %s that a sign-in method was linked: %s: %s", to, type(e).__name__, e)

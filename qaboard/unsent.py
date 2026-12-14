@@ -102,7 +102,7 @@ def url_of(server: str | None, payload: dict[str, Any], run_id: Any = None, publ
   if not (server and commit and project):
     return None
   query = urlencode({'batch': payload.get('batch_label'), 'filter': run_filter(run_id, public_id or payload.get('public_id')) or payload.get('input_path')})
-  return f"{server.rstrip('/')}/{quote(str(project))}/commit/{commit}?{query}"
+  return f"{server.rstrip('/')}/{quote(str(project))}/commit/{quote(str(commit), safe='')}?{query}"
 
 
 class SendError(Exception):

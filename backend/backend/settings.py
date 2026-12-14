@@ -356,6 +356,32 @@ def _check_project_ids(values):
       raise ValueError(f"{value!r} isn't a project's id, e.g. acme/examples")
 
 
+def _parse_showcases(raw):
+  """QABOARD_SHOWCASES: a JSON list, e.g. [{"project": "acme/isp", "title": "Compare two denoisers", "link": "/acme/isp/commit/..."}]"""
+  try:
+    value = json.loads(raw)
+  except ValueError as e:
+    raise ValueError(f"must be a JSON list of {{project, title, text, link}}: {e}")
+  if not isinstance(value, list):
+    raise ValueError("must be a JSON list of {project, title, text, link}")
+  return value
+
+
+def _check_showcases(records):
+  if len(records) > 60:
+    raise ValueError("must list at most 60 views")
+  for record in records:
+    _check_project_ids([record['project']])
+    title, text, link = record['title'], record.get('text') or '', record['link']
+    if len(title) > 80 or any(c in title for c in '\n\r<>'):
+      raise ValueError(f"{title[:80]!r}: titles are one line of at most 80 characters, without < or >")
+    if len(text) > 240:
+      raise ValueError(f"{title!r}: its text must be at most 240 characters")
+    # a page of this server: links work on any of its hostnames, and never leave it
+    if not link.startswith('/') or link.startswith('//') or '\\' in link or any(c.isspace() for c in link) or len(link) > 2000:
+      raise ValueError(f"{title!r}: its link must be a path on this server, e.g. /acme/isp/commit/<sha>?selected_views=visualizations")
+
+
 # The open-source project's footer, on servers that use its name
 CREDITS = "Made with ❤️ at Samsung · [Apache License 2.0](https://github.com/Samsung/qaboard/blob/master/LICENSE)"
 
@@ -801,6 +827,19 @@ DEFINITIONS = {
     "Projects shown first on Explore, under Featured, e.g. examples people can open without an account. Visitors only see those they can read.",
     [], list, env='QABOARD_FEATURED_PROJECTS', parse_env=env_list, label="Featured projects", group='web_app', check=_check_project_ids,
     placeholder="acme/examples", docs="/docs/backend-admin/branding#the-first-page-visitors-see",
+  ),
+  'web.showcases': Definition(
+    "Views worth opening first, e.g. in the example projects: shown with their project on Explore and on its page, as \"Things to try\". Visitors only see those of projects they can read.",
+    [], Records, env='QABOARD_SHOWCASES', parse_env=_parse_showcases, label="Things to try", group='web_app',
+    record_noun="view", check=_check_showcases, docs="/docs/backend-admin/branding#things-to-try",
+    fields=(
+      Field('title', "Title", required=True, placeholder="Compare two denoisers pixel by pixel"),
+      Field('project', "Project", required=True, placeholder="acme/isp", help="Its id. The view is listed with this project."),
+      Field('link', "Link", required=True, placeholder="/acme/isp/commit/<sha>?selected_views=visualizations",
+            help="A page of this server: copy its address from the browser, without https:// and the hostname."),
+      Field('text', "Text", placeholder="The new denoiser next to the reference's, with their difference: notice the edges.",
+            help="One or two sentences: what people see, and what to notice."),
+    ),
   ),
   'web.support_url': Definition(
     "Where users report bugs and send feedback: a web page, or a mailto: link.",

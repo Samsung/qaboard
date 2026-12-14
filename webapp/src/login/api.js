@@ -79,12 +79,7 @@ export const signIn = async (queryClient, { username, password }) => {
   form.set('username', username ?? '');
   form.set('password', password ?? '');
   const { data } = await http.post('/api/v1/user/auth/', form);
-  if (data?.status !== 'pending') {
-    const { user_id, user_name, full_name, email, login_type, is_admin } = data ?? {};
-    setUser(queryClient, { ...logged_out_user, is_logged: true, user_name, email, login_type, full_name, user_id, is_admin: !!is_admin });
-  }
-  // the server knows more about us: whether we are an admin, the pending account's request...
-  await queryClient.invalidateQueries({ queryKey: userQuery.queryKey });
+  await signedIn(queryClient, data);
   return data;
 };
 
@@ -101,12 +96,35 @@ export const signUp = async ({ user_name, full_name, email, password, captcha, n
   return (await http.post('/api/v1/user/signup/', form)).data;
 };
 
+// The browser that signed up, while it waits for the email to be confirmed (maybe on a phone): once it is, the server signs
+// it in => {status, signed_in, ...what signIn resolves to}. Rejects with a 404 when this browser has no sign-up waiting.
+export const continueSignUp = async queryClient => {
+  const { data } = await http.post('/api/v1/user/signup/continue');
+  if (data?.signed_in) await signedIn(queryClient, data);
+  return data;
+};
+
+const signedIn = async (queryClient, data) => {
+  if (data?.status !== 'pending') {
+    const { user_id, user_name, full_name, email, login_type, is_admin } = data ?? {};
+    setUser(queryClient, { ...logged_out_user, is_logged: true, user_name, email, login_type, full_name, user_id, is_admin: !!is_admin });
+  }
+  // the server knows more about us: whether we are an admin, the pending account's request...
+  await queryClient.invalidateQueries({ queryKey: userQuery.queryKey });
+};
+
 // Accounts that didn't confirm their email ask for the link again, with their password => {email}
 export const resendVerificationEmail = async ({ username, password, next }) =>
   (await http.post('/api/v1/user/verify-email/resend', { username, password, ...(safeNext(next) ? { next } : {}) })).data;
 
-// The link we emailed: /verify-email?token=...&next=<page> => {user_name, status}
-export const verifyEmail = async token => (await http.post('/api/v1/user/verify-email', { token })).data;
+// The link we emailed: /verify-email?token=...&next=<page> => {user_name, status, signed_in}. Signs in only the
+// browser that signed up: others, e.g. a phone's, only confirm the email.
+export const verifyEmail = async (queryClient, token) => {
+  const { data } = await http.post('/api/v1/user/verify-email', { token });
+  // who we are now, before going to the page they signed up to see
+  if (data?.signed_in) await queryClient.fetchQuery({ ...userQuery, staleTime: 0 });
+  return data;
+};
 
 // "Forgot your password?" for local accounts (backend/sign_in/password_reset.py).
 // {login: user name or email} => {message}: the same whether or not an account matches
@@ -213,5 +231,31 @@ export const changePassword = async (queryClient, body) => {
   const { data } = await http.post('/api/v1/user/password', body);
   queryClient.invalidateQueries({ queryKey: ['sessions'] });
   queryClient.invalidateQueries({ queryKey: ['audit'] });
+  return data;
+};
+
+
+// A first sign-in with a public provider (GitHub, Google...): people choose their user name (login/ChooseNamePage.jsx,
+// backend/sign_in/pending_signup.py). => {provider: {id, name, preset}, suggestion, email, full_name, next, expires_at}
+export const pendingSignUpQuery = queryOptions({
+  queryKey: ['auth', 'pending-signup'],
+  queryFn: async ({ signal }) => (await http.get('/api/v1/auth/oidc/signup', { signal })).data,
+  staleTime: Infinity,
+  retry: false,
+});
+
+// Whether the pending sign-in can take this user name => {user_name, available, reason, error}
+export const userNameCheckQuery = user_name => queryOptions({
+  queryKey: ['auth', 'pending-signup', 'check', user_name],
+  queryFn: async ({ signal }) => (await http.get('/api/v1/auth/oidc/signup/check', { params: { user_name }, signal })).data,
+  enabled: !!user_name,
+  staleTime: 10 * 1000,
+  retry: false,
+});
+
+// Creates the account and signs in => {user_name, status, next}
+export const createPendingSignUp = async (queryClient, user_name) => {
+  const { data } = await http.post('/api/v1/auth/oidc/signup', { user_name });
+  await queryClient.invalidateQueries({ queryKey: userQuery.queryKey });
   return data;
 };

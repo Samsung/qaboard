@@ -10,7 +10,7 @@ import { ConfigurationsTags } from './tags'
 import { RunName } from './runNames'
 import { http, errorMessage, isArtifactsError } from "../api/http";
 import { useRefreshCommit, updateSelected, useUser } from "../hooks";
-import { pretty_label, shows_only_failed, only_failed_filter, without_failed_filter, only_run_filter, run_ref } from "../utils";
+import { pretty_label, shows_only_failed, only_failed_filter, without_failed_filter, only_run_filter, run_ref, is_placeholder_commit } from "../utils";
 import { toaster } from "../toaster"
 import { track } from "../analytics"
 import { SubmissionCallout } from "./logs/SubmissionCallout"
@@ -194,19 +194,16 @@ const BatchStatusMessages = ({ project, commit, batch, ref_batch, filter, local_
     return <span></span>
 
   const outputs = batch.filtered.outputs.map(id => batch.outputs[id])
-  // Runs that recorded their local changes say which code they ran. Older local runs: we can only warn.
+  // Runs that recorded their local changes say which code they ran. Older local runs can't say: we tell, without
+  // alarm. Runs outside git have no commit their code could differ from: nothing to say.
   const local_changes = local_changes_ ?? group_local_changes(outputs)
   const find_reference = output => ref_batch?.outputs?.[output.reference_id]
   let local_batch_message = local_changes.has_data
     ? <LocalChangesCallout groups={local_changes} find_reference={find_reference}/>
-    : (batch.data && batch.data.type === 'local') && (
-    <Callout
-      icon="eye-off"
-      intent={Intent.WARNING}
-      title="Be careful, those are local runs"
-    >
-      <p>It is possible they didn't use the code under version control.</p>
-      <p>It's fine for debugging. Use your Continuous Integration to share results.</p>
+    : batch.data?.type === 'local' && !is_placeholder_commit(commit?.id) && (
+    <Callout icon="desktop" title="Local runs">
+      They ran on a computer, not in the CI, and don't say whether their code differed from the commit (older versions
+      of qa, or outputs.local_changes: off).
     </Callout>
   )
 

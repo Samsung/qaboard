@@ -27,5 +27,6 @@ from .Bucket import *
 from .Quota import *
 from .BatchRequest import *
 from .AgentDispatch import *
+from .ProjectSecret import *
 from .InputMetadata import *
 from .RunCounter import *

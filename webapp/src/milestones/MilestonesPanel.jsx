@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import styled from "styled-components";
 import { DateTime } from "luxon";
+import { formatDateTime } from '../utils/dates';
 import {
   Button,
   Classes,
@@ -414,7 +415,7 @@ const FavoriteGroup = ({ section, group, milestones, expand, ...props }) => {
 };
 
 
-const full_date = date => DateTime.fromISO(date).toLocaleString(DateTime.DATETIME_MED);
+const full_date = date => formatDateTime(DateTime.fromISO(date), DateTime.DATETIME_MED);
 // "3 days ago" for each row, each time the menu opens, adds up: we remember them for a minute
 const relative_dates = new Map();
 const short_relative_date = date => {

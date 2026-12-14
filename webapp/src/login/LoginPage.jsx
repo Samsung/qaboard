@@ -3,7 +3,7 @@
 // components/authentication/login.jsx), and the server sends failed single sign-ons back with ?error=<code>&ref=<id>.
 // With auth.sso_auto_redirect the page goes straight to the only single sign-on, unless there is an error (no loops);
 // /login?local=1 shows the password form, for break-glass admins. Below it, "Forgot your password?" (ForgotPassword.jsx).
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnchorButton, Button, Card, Classes, FormGroup, Icon, InputGroup, Intent, Spinner } from "@blueprintjs/core";
 import { useLocation } from "react-router";
@@ -21,7 +21,7 @@ import { PendingAccount } from "./PendingAccount";
 import { ProviderLogo } from "./ProviderLogo";
 import { Captcha } from "./Captcha";
 import { ForgotPasswordForm, ForgotPasswordLink } from "./ForgotPassword";
-import { providersQuery, redirectProviders, safeNext, loginUrl, goTo, signIn, signUp, resendVerificationEmail } from "./api";
+import { providersQuery, redirectProviders, safeNext, loginUrl, goTo, signIn, signUp, resendVerificationEmail, continueSignUp } from "./api";
 import { Callout, Heading, HeadingLevel } from "../components/headings";
 
 
@@ -129,9 +129,56 @@ const PasswordForm = ({ primary, next, onSignedIn }) => {
 };
 
 
+// How often the page that signed up asks whether the email is confirmed, while it's shown
+const CONFIRMED_POLL_MS = 4000;
+
+// The browser that signed up continues signed in once the email is confirmed, here or on another device (a phone's mail
+// app): it asks the server while the page is shown, and when it comes back to the front. Stops once there's no sign-up
+// waiting for this browser: it signed up long ago, or another tab opened the link and signed in.
+const useContinueSignUp = onSignedIn => {
+  const queryClient = useQueryClient();
+  const signed_in = useRef(onSignedIn);
+  useEffect(() => { signed_in.current = onSignedIn; });
+  const waiting = !!onSignedIn;
+  useEffect(() => {
+    if (!waiting) return;
+    let stopped = false;
+    let busy = false;
+    const check = () => {
+      if (stopped || busy || document.visibilityState === 'hidden') return;
+      busy = true;
+      continueSignUp(queryClient)
+        .then(data => {
+          if (stopped || !data?.signed_in) return;
+          stopped = true;
+          signed_in.current?.(data);
+        })
+        .catch(error => {
+          if (error.response?.status !== 404) return;
+          stopped = true;
+          // e.g. the link was opened in another tab of this browser, which signed in: this page goes on too (LoginPage)
+          queryClient.invalidateQueries({ queryKey: userQuery.queryKey });
+        })
+        .finally(() => { busy = false; });
+    };
+    const timer = setInterval(check, CONFIRMED_POLL_MS);
+    window.addEventListener('focus', check);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+      window.removeEventListener('focus', check);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [queryClient, waiting]);
+};
+
+
 // Accounts that must confirm their email (auth.signup_verify_email): where we sent the link, and a button to send it again.
 // `credentials`: {username, password}, the server sends it again only to who knows them. `next`: where the link comes back to.
-const ConfirmYourEmail = ({ email, credentials, next }) => {
+// `onSignedIn`: after signing up, this page continues by itself once the email is confirmed.
+const ConfirmYourEmail = ({ email, credentials, next, onSignedIn }) => {
+  useContinueSignUp(onSignedIn);
   const [state, setState] = useState(null);
   const resend = () => {
     setState({ busy: true });
@@ -140,7 +187,9 @@ const ConfirmYourEmail = ({ email, credentials, next }) => {
       .catch(error => setState({ error: errorMessage(error) }));
   };
   return <Callout intent={Intent.PRIMARY} icon="envelope" title="Confirm your email" style={{ marginBottom: 12 }} role="status">
-    <p>We sent a link to {email ? <strong>{email}</strong> : "your email"}. Open it, then sign in.</p>
+    {onSignedIn
+      ? <p>We sent a link to {email ? <strong>{email}</strong> : "your email"}. Open it, here or on your phone: this page continues by itself once your email is confirmed.</p>
+      : <p>We sent a link to {email ? <strong>{email}</strong> : "your email"}. Open it, then sign in.</p>}
     {state?.sent && <p>We sent it again to <strong>{state.sent}</strong>. Check your spam folder too.</p>}
     {state?.error && <p role="alert" style={{ color: 'var(--qa-danger, inherit)' }}>{state.error}</p>}
     <Button size="small" icon="refresh" text="Send the link again" loading={!!state?.busy} disabled={!!state?.sent} onClick={resend}/>
@@ -168,6 +217,7 @@ const SignUpForm = ({ signup, next, onSignedIn }) => {
     event.preventDefault();
     const form = Object.fromEntries(new FormData(event.target));
     if (!form.user_name?.trim() || !form.password) return setError({ message: "Choose a user name and a password." });
+    if (/\s/.test(form.user_name.trim())) return setError({ field: 'user_name', message: "User names can't have spaces: they name your projects, like your-name/my-project." });
     if (min_length && form.password.length < min_length) return setError({ field: 'password', message: `Passwords need at least ${min_length} characters.` });
     if (verify_email && !form.email?.trim()) return setError({ field: 'email', message: "Enter your email: we send you a link to confirm it." });
     if (captcha && !answer) return setError({ message: "Answer the captcha first." });
@@ -182,7 +232,7 @@ const SignUpForm = ({ signup, next, onSignedIn }) => {
       .catch(error => {
         // {error, field} when the server says which field is wrong: the password's too short, the email's domain is blocked
         const field = error.response?.data?.field;
-        setError({ field: ['email', 'password'].includes(field) ? field : null, message: errorMessage(error) });
+        setError({ field: ['user_name', 'email', 'password'].includes(field) ? field : null, message: errorMessage(error) });
         setAnswer(null);
         setAttempt(attempt => attempt + 1);
       })
@@ -191,11 +241,12 @@ const SignUpForm = ({ signup, next, onSignedIn }) => {
   const fieldError = field => error?.field === field ? { intent: Intent.DANGER, helperText: <span role="alert">{error.message}</span> } : {};
 
   if (created)
-    return <ConfirmYourEmail email={created.email} credentials={created.credentials} next={next}/>;
+    return <ConfirmYourEmail email={created.email} credentials={created.credentials} next={next} onSignedIn={onSignedIn}/>;
   return <form onSubmit={submit} aria-label="Create an account">
     {error && !error.field && <Callout intent={Intent.DANGER} icon={null} style={{ marginBottom: 12 }} role="alert">{error.message}</Callout>}
-    <FormGroup label="User name" labelFor="signup-user-name">
-      <InputGroup id="signup-user-name" name="user_name" autoComplete="username" autoFocus required/>
+    <FormGroup label="User name" labelFor="signup-user-name"
+               helperText="It names your projects too, like your-name/my-project: no spaces." {...fieldError('user_name')}>
+      <InputGroup id="signup-user-name" name="user_name" autoComplete="username" autoFocus required intent={fieldError('user_name').intent}/>
     </FormGroup>
     <FormGroup label="Full name" labelFor="signup-full-name" labelInfo="(optional)">
       <InputGroup id="signup-full-name" name="full_name" autoComplete="name"/>
@@ -214,6 +265,26 @@ const SignUpForm = ({ signup, next, onSignedIn }) => {
 };
 
 
+// The single sign-ons, in the server's order. Each comes back to the page they were signing in to (start_url has `next`).
+// `primary`: whether the first is the page's main action.
+const ProviderButtons = ({ buttons, primary }) => buttons.length > 0 && <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+  {buttons.map((provider, index) => {
+    const main = index === 0 && primary;
+    return <AnchorButton
+      key={provider.id}
+      href={provider.start_url}
+      size="large"
+      fill
+      icon={<ProviderLogo preset={provider.preset}/>}
+      intent={main ? Intent.PRIMARY : undefined}
+      variant={main ? undefined : 'outlined'}
+      text={provider.name}
+      data-testid={`provider-${provider.id}`}
+    />;
+  })}
+</div>;
+
+
 const Redirecting = ({ provider, next }) => {
   useEffect(() => { goTo(provider.start_url, { replace: true }); }, [provider.start_url]);
   return <Card style={{ textAlign: 'center' }} aria-live="polite">
@@ -224,10 +295,10 @@ const Redirecting = ({ provider, next }) => {
 };
 
 
-const Options = ({ next, local, error, user }) => {
+// `mode`: sign-in, sign-up or forgot-password, chosen by LoginPage
+const Options = ({ next, local, error, user, mode, setMode }) => {
   const app_name = useAppName();
   const { data, isPending, error: load_error, refetch } = useQuery(providersQuery({ next, local }));
-  const [mode, setMode] = useState('sign-in');
 
   const onSignedIn = data => {
     // pending users stay here: the page shows their request (see LoginPage)
@@ -252,8 +323,13 @@ const Options = ({ next, local, error, user }) => {
       </p>
     </Card>;
 
-  if (mode === 'sign-up')
+  if (mode === 'sign-up' && data.local_signup && !data.setup_required)
     return <Card>
+      {/* GitHub, Google...: they create the account too, without a password, an email to confirm or a captcha */}
+      {buttons.length > 0 && <>
+        <ProviderButtons buttons={buttons} primary={false}/>
+        <Or>or create one with a password</Or>
+      </>}
       <SignUpForm signup={data.signup} next={next} onSignedIn={onSignedIn}/>
       <p style={{ margin: '16px 0 0', textAlign: 'center' }}>
         Already have an account? <Button variant="minimal" intent={Intent.PRIMARY} size="small" text="Sign in" onClick={() => setMode('sign-in')}/>
@@ -269,20 +345,8 @@ const Options = ({ next, local, error, user }) => {
   </Callout>}
   <Card>
     {nothing && <p className={Classes.TEXT_MUTED} style={{ margin: 0 }}>There is no way to sign in to this server yet. Tell your admins.</p>}
-    {buttons.length > 0 && <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      {buttons.map((provider, index) => <AnchorButton
-        key={provider.id}
-        href={provider.start_url}
-        size="large"
-        fill
-        icon={<ProviderLogo preset={provider.preset}/>}
-        // one main action: the first single sign-on, when it's recommended or there is no password form
-        intent={index === 0 && (provider.recommended || !data.password_form) ? Intent.PRIMARY : undefined}
-        variant={index === 0 && (provider.recommended || !data.password_form) ? undefined : 'outlined'}
-        text={provider.name}
-        data-testid={`provider-${provider.id}`}
-      />)}
-    </div>}
+    {/* one main action: the first single sign-on, when it's recommended or there is no password form */}
+    <ProviderButtons buttons={buttons} primary={!!buttons[0]?.recommended || !data.password_form}/>
     {buttons.length > 0 && data.password_form && <Or>or</Or>}
     {data.password_form && <PasswordForm primary={buttons.length === 0} next={next} onSignedIn={onSignedIn}/>}
     {data.password_form && <ForgotPasswordLink offer={data.password_reset} onClick={() => setMode('forgot-password')}/>}
@@ -305,6 +369,8 @@ export const LoginPage = () => {
   const local = ['1', 'true'].includes(params.get('local'));
   const error = params.get('error');
   const reference = params.get('ref');
+  // /login?signup=1: links that invite people to create an account open its form
+  const [mode, setMode] = useState(() => ['1', 'true'].includes(params.get('signup')) ? 'sign-up' : 'sign-in');
   const { data: user = logged_out_user, isPending } = useQuery({ ...userQuery, refetchOnMount });
   const app_name = useAppName();
   const { data: providers } = useQuery(providersQuery({ next, local }));
@@ -330,13 +396,14 @@ export const LoginPage = () => {
       {user.reason === 'user_disabled' && !error && <Callout intent={Intent.DANGER} icon="blocked-person" title="Your account is disabled" role="alert">
         {user.error || reason_messages.user_disabled}
       </Callout>}
-      <Options next={next} local={local} error={error} user={user}/>
+      <Options next={next} local={local} error={error} user={user} mode={mode} setMode={setMode}/>
     </>;
 
-  return <PageShell account={false} tab_title="Sign in">
+  const signing_up = mode === 'sign-up' && !!providers?.local_signup && !providers?.setup_required;
+  return <PageShell account={false} tab_title={signing_up ? "Create an account" : "Sign in"}>
     <Column>
-      {user.reason !== 'user_pending' && <Heading look={2} level={1} style={{ margin: 0 }}>Sign in to {app_name}</Heading>}
-      {error && !(error === 'user_pending' && user.reason === 'user_pending') && <SignInError code={error} reference={reference} provider={provider_name} app_name={app_name}/>}
+      {user.reason !== 'user_pending' && <Heading look={2} level={1} style={{ margin: 0 }}>{signing_up ? `Create your ${app_name} account` : `Sign in to ${app_name}`}</Heading>}
+      {error && !(error === 'user_pending' && user.reason === 'user_pending') && <SignInError code={error} reference={reference} provider={provider_name} app_name={app_name} signup={!!providers?.local_signup && !providers?.setup_required}/>}
       {content}
     </Column>
   </PageShell>;

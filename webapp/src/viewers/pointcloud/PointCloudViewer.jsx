@@ -101,9 +101,9 @@ const ordinal = n => {
 // "1,234 points", or "5,000,000 of 12,000,000 points (every 3rd)" for large clouds
 export const count_text = cloud => {
   const points = cloud.step > 1
-    ? `${cloud.count.toLocaleString()} of ${cloud.total.toLocaleString()} points (every ${ordinal(cloud.step)})`
-    : `${cloud.count.toLocaleString()} points`;
-  return cloud.invalid ? `${points}, ${cloud.invalid.toLocaleString()} without coordinates` : points;
+    ? `${cloud.count.toLocaleString('en')} of ${cloud.total.toLocaleString('en')} points (every ${ordinal(cloud.step)})`
+    : `${cloud.count.toLocaleString('en')} points`;
+  return cloud.invalid ? `${points}, ${cloud.invalid.toLocaleString('en')} without coordinates` : points;
 };
 
 // A bound of the colors' range, typed by people: applied on Enter or when they leave the field
@@ -334,7 +334,7 @@ const PointCloudViewer = ({ output_new, output_ref, path, path_groundtruth, styl
         <RangeInput label="Highest value colored" value={range[1]} onChange={max => setRange({ mode: mode.value, range: [range[0], max] })}/>
         {range_chosen?.mode === mode.value && <Button size="small" variant="minimal" onClick={() => setRange(null)}>Auto</Button>}
       </span>}
-      {mode.value === 'label' && legend_labels.slice(0, 12).map(({ label, count }) => <span key={label} title={`${count.toLocaleString()} points`}>
+      {mode.value === 'label' && legend_labels.slice(0, 12).map(({ label, count }) => <span key={label} title={`${count.toLocaleString('en')} points`}>
         <span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 2, background: label_css(label), marginRight: 4 }}/>
         {format_value(label)}
       </span>)}
