@@ -1032,15 +1032,13 @@ export const ImageViewer = ({
         onClick={toggleAnalysis}
       />
       <span className={`qiv-group ${SECONDARY}`}>
-        <Button icon="zoom-out" title="Zoom out (−)" onClick={() => controller.zoomBy(1 / ZOOM_STEP)} />
-        <Button className="qiv-zoom" text={zoom ? `${zoom < 0.1 ? (100 * zoom).toFixed(1) : Math.round(100 * zoom)}%` : '–'} title="Fit (0). Scroll or pinch to zoom, drag to pan. 100%: one image pixel per screen pixel" onClick={() => controller.fit()} />
-        <Button icon="zoom-in" title="Zoom in (+)" onClick={() => controller.zoomBy(ZOOM_STEP)} />
+        <Button icon="search" className="qiv-zoom" text={zoom ? `${zoom < 0.1 ? (100 * zoom).toFixed(1) : Math.round(100 * zoom)}%` : '–'} title="Fit (0). Scroll or pinch to zoom, + and − too, drag to pan. 100%: one image pixel per screen pixel" onClick={() => controller.fit()} />
         <Button text="1:1" title="Actual pixels: one image pixel per screen pixel" onClick={() => controller.actualSize()} />
       </span>
       <Popover align="end" button={props => <Button {...props} icon="duplicate" title="Copy or save the images" className={SECONDARY} />}>
         {export_menu}
       </Popover>
-      <Popover align="end" button={props => <Button {...props} icon="key-command" title="Keyboard shortcuts" className={SECONDARY} />}>
+      <Popover align="end" button={props => <Button {...props} icon="key-command" title="Keyboard shortcuts" className={`qiv-shortcuts-button ${SECONDARY}`} />}>
         <Shortcuts />
       </Popover>
       {can_fullscreen && <Button

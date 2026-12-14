@@ -841,15 +841,13 @@ export const VideoCompare = ({
           </Popover>}
           {!animation && <Button icon="timeline-area-chart" title="Histogram of the frames" active={show_histogram} aria-pressed={show_histogram} onClick={() => setShowHistogram(!show_histogram)} />}
           <span className="qiv-group">
-            <Button icon="zoom-out" label="Zoom out" title="Zoom out (−)" onClick={() => zoomBy(1 / ZOOM_STEP)} />
-            <Button className="qiv-zoom video-zoom" text={`${zoom_percent}%`} title="Fit (0). Scroll or pinch to zoom, drag to pan. 100%: one video pixel per screen pixel" onClick={() => setView(FIT)} />
-            <Button icon="zoom-in" label="Zoom in" title="Zoom in (+)" onClick={() => zoomBy(ZOOM_STEP)} />
+            <Button icon="search" className="qiv-zoom video-zoom" text={`${zoom_percent}%`} title="Fit (0). Scroll or pinch to zoom, + and − too, drag to pan. 100%: one video pixel per screen pixel" onClick={() => setView(FIT)} />
             <Button text="1:1" title="Actual pixels: one video pixel per screen pixel" onClick={actualSize} />
           </span>
           {!animation && <Popover align="end" button={props => <Button {...props} icon="camera" label="Frames" title="Copy or save the frames" />}>
             {export_menu}
           </Popover>}
-          <Popover align="end" button={props => <Button {...props} icon="key-command" label="Keyboard shortcuts" title="Keyboard shortcuts" />}>
+          <Popover align="end" button={props => <Button {...props} icon="key-command" label="Keyboard shortcuts" title="Keyboard shortcuts" className="qiv-shortcuts-button" />}>
             <Shortcuts />
           </Popover>
           {can_fullscreen && <Button

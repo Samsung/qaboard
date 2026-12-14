@@ -243,7 +243,7 @@ export const RegionOutline = ({ region, view, pane, media }) => {
 };
 
 
-// Where the view is in the frame, when zoomed in. Click or drag to go elsewhere.
+// Where the view is in the frame, when zoomed in. Click or drag to go elsewhere. Not on phones (.qiv-minimap, image-viewer.css).
 export const Minimap = ({ controller, video, view, pane, media, onPan }) => {
   const canvas = useRef(null);
   const dragging = useRef(false);

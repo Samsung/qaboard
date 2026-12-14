@@ -106,8 +106,10 @@ const RUN2 = 'runcqqqqqqqqqqqq';
   await page.screenshot({ path: 'screenshots/images.png', fullPage: true });
   assert.match(await looking(), /the images side by side/);
   // the model follows where the person zooms, and how they compare
-  await frame.click('[title^="Zoom in"]');
-  await frame.click('[title^="Zoom in"]');
+  // with the keys of the viewer that has the focus: the toolbar has no zoom buttons
+  await frame.locator('.qiv-zoom').first().focus();
+  await page.keyboard.press('+');
+  await page.keyboard.press('+');
   await page.waitForTimeout(2000);  // the zoom is animated; said once the image has stayed put
   assert.match(await looking(), /zoomed on the region x=\d+ y=\d+ \d+x\d+ of the 640x480 image \(look_at_output's region=\[\d+, \d+, \d+, \d+\] shows it\)/);
   await frame.click('[title^="Difference, alone"]');

@@ -377,7 +377,7 @@ export const GuideLine = ({ controller, guide }) => {
 };
 
 
-// Where the view is in the whole image, when zoomed in. Click or drag to go elsewhere.
+// Where the view is in the whole image, when zoomed in. Click or drag to go elsewhere. Not on phones (image-viewer.css).
 export const Minimap = ({ controller, image, size }) => {
   const [region, setRegion] = useState(null);
   const update = useEffectEvent(() => {
@@ -401,7 +401,7 @@ export const Minimap = ({ controller, image, size }) => {
   };
   return <div
     className="qiv-minimap"
-    // its height from its width: on small stages (phones) it gets narrower (image-viewer.css)
+    // its height from its width: on small stages it gets narrower, on phones it's hidden (image-viewer.css)
     style={{ width, aspectRatio: `${size.width} / ${size.height}` }}
     title="Where you are in the image: click or drag to move"
     onPointerDown={event => {

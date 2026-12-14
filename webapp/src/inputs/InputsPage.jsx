@@ -128,6 +128,10 @@ const Layout = styled.div`
     margin: 0;
     padding: 0;
   }
+  /* on the group: InputGroup's style goes to its <input>, and a margin there moves the text off the icon */
+  .qa-folder-filter {
+    margin: 4px 0;
+  }
   .qa-folder-tree {
     max-height: 45vh;
     overflow-y: auto;
@@ -453,7 +457,7 @@ const Folders = ({ project, filters, setFilters }) => {
         {folders.length > many_folders && <InputGroup
           small type="search" leftIcon="filter" placeholder={`Filter ${folders.length.toLocaleString('en')} folders`}
           aria-label="Filter the folders" value={folder_search} onChange={e => setFolderSearch(e.target.value)}
-          style={{ margin: '4px 0' }}
+          className="qa-folder-filter"
         />}
         <ul className="qa-tree-list qa-folder-tree">
           <li>
