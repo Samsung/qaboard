@@ -119,7 +119,6 @@ services:
     - /stage:/stage
     # autofs: without `shared`, the folders it mounts after the container started read "Too many levels of symbolic links"
     - /home:/home:shared
-    - /home:/raid/users:shared
     - /stage/algo_data:/stage/algo_data
     - /stage/qa_data:/stage/qa_data
     - /stage/algo-datasets:/stage/algo-datasets
@@ -155,7 +154,6 @@ services:
     - /home:/home:shared
     - /raid:/raid
     - /stage:/stage
-    - /home:/raid/users:shared
     - /stage/algo_data:/stage/algo_data
     - /stage/algo_archive:/stage/algo_archive
     - /stage/qa_data:/stage/qa_data
