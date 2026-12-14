@@ -291,13 +291,61 @@ def owner_ids(path) -> str:
   return f"{stat.st_uid}:{stat.st_gid}"
 
 
+class CannotActAsError(Exception):
+  """
+  The server couldn't become a user: it isn't root and lacks CAP_SETUID/CAP_SETGID, e.g. uWSGI's workers after
+  UWSGI_UID without `cap` (backend/uwsgi.ini). Not an OSError: the user's account has nothing to do with it.
+  """
+  def __init__(self, user, server=None):
+    self.user = str(user)
+    self.server = server or server_identity()
+    super().__init__(f"QA-Board can't act as {self.user}: the server runs as {self.server} without the CAP_SETUID "
+                     "and CAP_SETGID capabilities")
+
+  def __reduce__(self): # as_user's children pickle it
+    return (type(self), (self.user, self.server))
+
+
+def server_identity() -> str:
+  """Who the server runs as, e.g. "ispq (uid 1411)", for messages to admins"""
+  uid = os.geteuid()
+  try:
+    import pwd
+    return f"{pwd.getpwuid(uid).pw_name} (uid {uid})"
+  except (KeyError, ImportError):
+    return f"uid {uid}"
+
+
+# capability numbers (linux/capability.h)
+CAP_SETGID, CAP_SETUID = 6, 7
+
+
+def can_switch_users():
+  """
+  Whether this process can become other users (as_user): root, or the CAP_SETUID and CAP_SETGID capabilities.
+  None when we can't tell (no /proc): as_user tries.
+  """
+  if os.geteuid() == 0:
+    return True
+  try:
+    with open('/proc/self/status') as status:
+      effective = next(int(line.split()[1], 16) for line in status if line.startswith('CapEff:'))
+  except (OSError, StopIteration, ValueError):
+    return None
+  needed = (1 << CAP_SETGID) | (1 << CAP_SETUID)
+  return effective & needed == needed
+
+
 def as_user(user, f, *args, **kwargs):
   """
-  Call a function as a given user, assuming the current user can setuid/setgid (~root).
-  Returns what it returns, raises what it raises, or an Exception if the child process fails.
+  Call a function as a given user, assuming the current user can setuid/setgid (root, or CAP_SETUID/CAP_SETGID).
+  Returns what it returns, raises what it raises, or an Exception if the child process fails. Raises CannotActAsError
+  when we can't become them (before running anything).
   """
   # in the parent: the child's errors are less clear, and the accounts may refresh in a background thread
   uid, gid, groups = unix_identity(user)
+  if uid != os.geteuid() and can_switch_users() is False:
+    raise CannotActAsError(user)
   # the child sends its result in this file. It runs as the user: they must be able to write it
   fd, result_path = tempfile.mkstemp(prefix='qaboard-as-user-')
   os.close(fd)
@@ -309,12 +357,16 @@ def as_user(user, f, *args, **kwargs):
       try:
         # else the child keeps the server's groups, e.g. root's
         try:
-          os.setgroups(groups)
-        except PermissionError: # e.g. tests, as the same user without CAP_SETGID
-          if uid != os.geteuid():
-            raise
-        os.setegid(gid)
-        os.seteuid(uid)
+          try:
+            os.setgroups(groups)
+          except PermissionError: # e.g. tests, as the same user without CAP_SETGID
+            if uid != os.geteuid():
+              raise
+          os.setegid(gid)
+          os.seteuid(uid)
+        except PermissionError as e:
+          # a bare EPERM, without a path: what reads it would blame the user's account
+          raise CannotActAsError(user) from e
         logger.debug("Acting as %s", user)
         global _acting_as
         _acting_as = user

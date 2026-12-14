@@ -812,6 +812,54 @@ def test_failures_are_grouped_and_explained(export_api, tmp_path, monkeypatch):
   assert len(exported) == 1 and problems.count == 59 and problems.not_attempted == 0
 
 
+def test_copies_are_refused_when_the_server_cant_act_as_users(export_api, tmp_path, dummy_app, monkeypatch):
+  """
+  Every copy would fail the same way, and it's the server's setup (uwsgi.ini's cap): the preview says so, the export is
+  refused before writing anything, and it doesn't blame the user's account
+  """
+  from flask import g
+  from backend.fs_utils import CannotActAsError
+  items = many_runs(export_api, tmp_path, 2)
+  outputs = [i.output for i in items]
+  monkeypatch.setattr(export_api, 'Output', MagicMock())
+  export_api.Output.query.options.return_value.filter.return_value.all.return_value = outputs
+  monkeypatch.setattr(export_api, 'check_folder', lambda export_dir: (not export_dir.exists(), True))
+  monkeypatch.setattr(export_api, 'require_project_access', lambda *args, **kwargs: None)
+  monkeypatch.setattr(export_api, 'unix_identity', lambda name: (1000, 100, [100]))
+  def as_user(user, f, *args, **kwargs):
+    raise CannotActAsError(user, 'ispq (uid 1411)')
+  monkeypatch.setattr(export_api, 'as_user', as_user)
+  body = {"project": "proj", "files": "*.png", "type": "copy", "template": "{input}__{file}__{side}", "folder": {"path": str(tmp_path / 'export'), "id": "0123abcd"},
+          "runs": [{"id": o.id, "side": "new", "fields": {"side": "new"}} for o in outputs]}
+  for path in ('/api/v1/exports/preview', '/api/v1/exports'):
+    with dummy_app.test_request_context(path, method='POST', json=body):
+      g.user = {"user_name": "alice"}
+      g.actor = SimpleNamespace(user=SimpleNamespace(user_name='alice'))
+      response = export_api.export_runs()
+    if path.endswith('preview'):
+      check = response.get_json()['copy_check']
+      assert check['folder_error'] is None and "can't act as you" in check['server_error'] and 'CAP_SETUID' in check['server_error']
+    else:
+      body_, status = response
+      assert status == 503 and "can't act as you" in body_.get_json()['error']
+  assert not (tmp_path / 'export').exists()
+
+
+def test_copies_the_server_cant_make_dont_blame_the_users_account(export_api, tmp_path, monkeypatch):
+  from backend.fs_utils import CannotActAsError
+  def as_user(user, f, *args, **kwargs):
+    raise CannotActAsError(user, 'ispq (uid 1411)')
+  monkeypatch.setattr(export_api, 'as_user', as_user)
+  plan = export_api.make_plan(many_runs(export_api, tmp_path, 3), '*.png', '{input}__{file}', '_')
+  folder = tmp_path / 'export'
+  folder.mkdir()
+  exported, skipped, problems = export_api.execute(plan, folder, 'copy', SimpleNamespace(user_name='alice'), replace=True)
+  [problem] = problems.describe(folder)
+  assert exported == [] and problem['count'] == 3 and problem['code'] == 'CannotActAsError'
+  assert problem['message'].startswith("The QA-Board server can't act as you") and 'CAP_SETUID' in problem['hint']
+  assert "can't write" not in problem['message'] + problem['hint']
+
+
 def test_failed_exports_are_reported_once(export_api, tmp_path, dummy_app, monkeypatch, caplog):
   """Admins get the tracebacks in the logs and one Sentry event per export, users a reference to give them"""
   import types

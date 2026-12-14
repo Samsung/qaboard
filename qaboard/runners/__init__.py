@@ -44,6 +44,19 @@ def site_runners() -> dict[str, type[BaseRunner]]:
 runners: dict[str, type[BaseRunner]] = {**BUILTIN_RUNNERS, **site_runners()}
 
 
+def __getattr__(name: str):
+    """
+    `from qaboard.runners import JenkinsWindowsRunner`, as before the windows runner moved to SIRC's site package:
+    it comes from there (jenkins_windows.py), or an ImportError says where it went. Imported only when asked for: the site
+    package imports qaboard.runners, and most installs don't have it. To remove with jenkins_windows.py (docs/warts.md).
+    """
+    if name == 'JenkinsWindowsRunner':
+        # by name, like jenkins_windows.py: type checkers don't see what that module becomes
+        import importlib
+        return importlib.import_module(f'{__name__}.jenkins_windows').JenkinsWindowsRunner
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
 def unknown_runner(name: str) -> str:
     """Why there is no runner by that name, and the ones there are"""
     return (f"There is no runner named {name!r}. The runners are {', '.join(f'`{r}`' for r in sorted(runners))}. "
