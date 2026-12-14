@@ -29,8 +29,8 @@ embeddings:
   # model: ViT-B-32/laion2b_s34b_b79k
 ```
 The chart runs the service, keeps the downloaded models in a volume (`embeddings.models.persistence`), and sets the
-backend's `QABOARD_EMBEDDINGS_URL`. Without access to Hugging Face, set `embeddings.env.HF_ENDPOINT` to a mirror, or
-copy the models to the volume and set `embeddings.env.HF_HUB_OFFLINE: "1"`. For a GPU: `embeddings.image`, built as
+backend's `QABOARD_EMBEDDINGS_URL`. Behind a proxy or without Hugging Face: [below](#behind-a-proxy-or-without-internet).
+For a GPU: `embeddings.image`, built as
 below, and `embeddings.resources.limits."nvidia.com/gpu": 1`. Other options: the `embeddings` section of the chart's
 `values.yaml`.
 
@@ -40,6 +40,54 @@ ones on the way), else the [preview runs sent](/docs/backend-admin/thumbnails#pr
 the model's vector in the database (about 1 KB per input). New inputs are found by smart search after the next run
 of the job. Change its pace in the schedule's parameters: `per_minute`, `minutes`, `batch` (images per call to the
 service).
+
+## Behind a proxy, or without internet
+The service downloads its model from Hugging Face on its first start, into `/models/hub` (`HF_HOME=/models`): the
+Compose volume `embedding_models`, or the chart's `embeddings.models` volume. Later starts read it from there.
+
+**Through a proxy that re-signs TLS**, the usual cause of `SSL: CERTIFICATE_VERIFY_FAILED`:
+- Compose sites that build their images: build `embeddings` with the same `PROXY_URL`, `CA_CERT_URL` and `NO_PROXY`
+  build args as the backend. The image then trusts that CA (pip at build time, the download at runtime).
+- Otherwise, give the container the proxy and a CA bundle that includes your proxy's CA:
+  ```bash
+  HTTPS_PROXY=http://proxy.example.com:8080
+  SSL_CERT_FILE=/etc/site-ca/ca-bundle.crt        # mounted in the container
+  REQUESTS_CA_BUNDLE=/etc/site-ca/ca-bundle.crt
+  HF_HUB_DISABLE_XET=1                            # Hugging Face's Xet downloads may not use the bundle
+  ```
+  With the chart: `embeddings.env`, and the bundle from a ConfigMap with `embeddings.extraVolumes` and
+  `extraVolumeMounts`.
+- The proxy must allow `huggingface.co` and the hosts it redirects downloads to (`*.hf.co`).
+
+**Without internet**, download the model on a machine that has it, copy it into the volume, and set
+`HF_HUB_OFFLINE=1`:
+```bash
+# on a machine with internet (behind a proxy too: SSL_CERT_FILE=<your CA bundle>)
+HF_HOME=./models HF_HUB_DISABLE_XET=1 uvx --from huggingface_hub hf download \
+  laion/CLIP-ViT-B-32-laion2B-s34B-b79K --include "open_clip_*"
+# into the Compose volume, as the service's user (it needn't be running)
+tar -C models -c hub | docker compose run --rm -T --no-deps --entrypoint tar embeddings -C /models -x
+```
+Other models: the Hugging Face repository open_clip downloads them from (`hf-hub:` models: the repository named,
+downloaded whole, without `--include`). The model's name stays the same (`QABOARD_CLIP_MODEL`), so the vectors keep
+theirs.
+
+<details>
+<summary>Into the chart's volume</summary>
+
+The volume is mounted by the embeddings pod, which can't start without the model: copy through a pod of its own,
+with the release's name in place of `qaboard`.
+```bash
+kubectl scale deploy/qaboard-embeddings --replicas 0
+kubectl run models-copy --image=busybox --restart=Never --overrides='{"spec": {"securityContext": {"runAsUser": 1000, "fsGroup": 1000},
+  "volumes": [{"name": "models", "persistentVolumeClaim": {"claimName": "qaboard-embeddings-models"}}],
+  "containers": [{"name": "models-copy", "image": "busybox", "command": ["sleep", "3600"], "volumeMounts": [{"name": "models", "mountPath": "/models"}]}]}}'
+kubectl wait --for=condition=Ready pod/models-copy
+tar -C models -c hub | kubectl exec -i models-copy -- tar -C /models -x
+kubectl delete pod models-copy
+helm upgrade ... --set-string embeddings.env.HF_HUB_OFFLINE=1   # scales it back up
+```
+</details>
 
 ## Choose the model
 `QABOARD_CLIP_MODEL` sets the service's model, any model of [OpenCLIP](https://github.com/mlfoundations/open_clip):

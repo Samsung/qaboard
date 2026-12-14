@@ -69,6 +69,9 @@ spec:
           resources: {{- toYaml .resources | nindent 12 }}
           volumeMounts:
             - {name: models, mountPath: /models}
+            {{- with .extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
       volumes:
         - name: models
           {{- if .models.persistence.existingClaim }}
@@ -79,6 +82,9 @@ spec:
           # downloaded again when the pod moves
           emptyDir: {}
           {{- end }}
+        {{- with .extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
       {{- with .nodeSelector }}
       nodeSelector: {{- toYaml . | nindent 8 }}
       {{- end }}

@@ -282,3 +282,34 @@ def test_int8_scores_stay_close_to_exact_ones_and_ids_are_found_in_any_order():
   exact = dict(zip(ids.tolist(), (vectors.astype(np.float16).astype(np.float32) @ query).tolist()))
   assert max(abs(exact[int(i)] - s) for i, s in zip(ranked, scores)) < 0.005
   assert np.allclose(index.vector(int(ids[1500])), vectors[1500], atol=0.01)
+
+
+def test_the_service_is_called_without_the_proxy_of_the_environment(monkeypatch):
+  import json
+  import threading
+  from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+  class Info(BaseHTTPRequestHandler):
+    def do_GET(self):
+      data = json.dumps({"model": "toy/colors", "dim": 4}).encode()
+      self.send_response(200)
+      self.send_header('Content-Length', str(len(data)))
+      self.end_headers()
+      self.wfile.write(data)
+
+    def log_message(self, *args):
+      pass
+
+  server = ThreadingHTTPServer(('127.0.0.1', 0), Info)
+  threading.Thread(target=server.serve_forever, daemon=True).start()
+  try:
+    # a site image's corporate proxy, which can't reach the service (nothing listens on port 9)
+    for name in ('HTTP_PROXY', 'http_proxy', 'HTTPS_PROXY', 'https_proxy'):
+      monkeypatch.setenv(name, 'http://127.0.0.1:9')
+    for name in ('NO_PROXY', 'no_proxy'):
+      monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv('QABOARD_EMBEDDINGS_URL', f"http://127.0.0.1:{server.server_address[1]}")
+    assert embeddings._call('GET', '/info') == {"model": "toy/colors", "dim": 4}
+  finally:
+    server.shutdown()
+    server.server_close()

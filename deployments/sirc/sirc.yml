@@ -229,6 +229,19 @@ services:
     - NO_PROXY=proxy,gitlab-srv,gitlab-srv.transchip.com,localhost,aospt-dt,sentry,sentry.transchip.com
     - no_proxy=proxy,gitlab-srv,gitlab-srv.transchip.com,localhost,aospt-dt,sentry,sentry.transchip.com
 
+  # Smart search's model (COMPOSE_PROFILES=embeddings, QABOARD_EMBEDDINGS_URL=http://embeddings:8000 in production.env).
+  # Built with webproxy and the SIRC CA: pip, and the model's download from Hugging Face on first start, go through it.
+  # Without Hugging Face: copy a download into the models' volume and set HF_HUB_OFFLINE=1 (runbooks/smart-search.md)
+  embeddings:
+    image: "gitlab-srv:4567/common-infrastructure/qaboard:embeddings${QABOARD_VERSION:+-$QABOARD_VERSION}"
+    build:
+      args:
+        <<: *sirc-build-args
+    environment:
+    - HF_HUB_OFFLINE=${HF_HUB_OFFLINE:-0}
+    # Hugging Face's Xet downloads have their own TLS client, which may not trust the SIRC CA: plain HTTPS instead
+    - HF_HUB_DISABLE_XET=1
+
   # QA-Board's admins are signed in by nginx (services/nginx/snippets/pgadmin.conf): pgAdmin trusts the header it sets.
   # So pgAdmin is only reachable through nginx, at https://qa/pgadmin4/: no published port.
   # Break-glass: docker compose exec pgadmin ... or temporarily add "internal" back to AUTHENTICATION_SOURCES.

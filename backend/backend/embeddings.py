@@ -66,7 +66,13 @@ def _call(method: str, path: str, payload: Optional[dict] = None) -> dict:
   if base is None:
     raise Unavailable("No embeddings service: QABOARD_EMBEDDINGS_URL isn't set.")
   try:
-    response = requests.request(method, f"{base}{path}", json=payload, timeout=TIMEOUT_S)
+    # never through HTTP(S)_PROXY: the service is next to QA-Board, and site images bake in a corporate proxy that
+    # can't reach it (NO_PROXY rarely lists it)
+    with requests.Session() as session:
+      session.trust_env = False
+      # which also drops REQUESTS_CA_BUNDLE: kept for services on https with a site's CA
+      verify = os.environ.get('REQUESTS_CA_BUNDLE') or True
+      response = session.request(method, f"{base}{path}", json=payload, timeout=TIMEOUT_S, verify=verify)
   except requests.RequestException as e:
     raise Unavailable(f"The embeddings service didn't answer: {type(e).__name__}")
   if response.status_code != 200:

@@ -218,8 +218,8 @@ build:images:
       if [ -d ~/.docker/cli-plugins ]; then ln -sfn ~/.docker/cli-plugins "\$DOCKER_CONFIG/cli-plugins"; fi
       echo "$CI_JOB_TOKEN" | docker login -u gitlab-ci-token --password-stdin "$CI_REGISTRY"
       # BuildKit's cache on the build host makes unchanged layers instant (e.g. the backend's dependencies)
-      docker compose --env-file deployments/sirc/production.env build backend frontend website proxy cantaloupe fluentd
-      docker compose --env-file deployments/sirc/production.env push backend frontend website proxy cantaloupe fluentd
+      docker compose --env-file deployments/sirc/production.env --profile embeddings build backend frontend website proxy cantaloupe fluentd embeddings
+      docker compose --env-file deployments/sirc/production.env --profile embeddings push backend frontend website proxy cantaloupe fluentd embeddings
       EOF
     - echo "Pushed $QABOARD_IMAGE:*-$QABOARD_VERSION"
 

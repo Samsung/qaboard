@@ -313,8 +313,13 @@ embeddings:
   model: ViT-B-32/laion2b_s34b_b79k
   # cpu, cuda... Default: cuda when there is one
   device: ""
-  # e.g. HF_ENDPOINT (a Hugging Face mirror), HTTPS_PROXY, HF_HUB_OFFLINE: "1" (models already in the volume)
+  # e.g. HF_ENDPOINT (a Hugging Face mirror), HTTPS_PROXY, HF_HUB_OFFLINE: "1" (models already in the volume).
+  # Behind a proxy that re-signs TLS: SSL_CERT_FILE and REQUESTS_CA_BUNDLE to a bundle with its CA (extraVolumes), and
+  # HF_HUB_DISABLE_XET: "1" (Hugging Face's Xet downloads may not use them)
   env: {}
+  # e.g. a ConfigMap with a CA bundle
+  extraVolumes: []
+  extraVolumeMounts: []
   replicas: 1
   # How long the first start may take, downloading the model
   startupMinutes: 20
