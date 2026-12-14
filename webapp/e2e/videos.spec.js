@@ -306,3 +306,46 @@ test('highlights the values picked on the histogram', async ({ page }) => {
   await page.keyboard.press('Escape');
   await expect(highlights).toHaveCount(0);
 });
+
+// It used to keep its page layout in full screen: the videos at the top left, an empty band under them
+test('takes the whole screen, the videos centered and as large as they fit', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await setup(page, { manifests: {
+    new: { 'video.mp4': { st_size: videos.new.length, md5: 'new' } },
+    ref: { 'video.mp4': { st_size: videos.ref.length, md5: 'ref' } },
+  } });
+  await loaded(page.getByLabel('New video'));
+  await loaded(page.getByLabel('Reference video'));
+  await page.getByRole('button', { name: 'Full screen' }).click();
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement?.classList.contains('video-viewer'))).toBe(true);
+  const boxes = async () => {
+    const [stage, header, transport] = await Promise.all(['.video-stage', '.qiv-header', '.video-transport'].map(s => page.locator(s).boundingBox()));
+    return { stage, top: header.y + header.height, bottom: transport.y };
+  };
+  // the transport at the bottom of the screen, the videos centered above it
+  const centered = async () => {
+    const { stage, top, bottom } = await boxes();
+    const room = bottom - top;
+    return [
+      Math.abs((stage.y - top) - (bottom - stage.y - stage.height)) <= 2,
+      Math.abs((stage.x) - (1280 - stage.x - stage.width)) <= 2,
+      // they fill the room's width or its height
+      1280 - 24 - stage.width <= 2 || room - stage.height <= 4,
+      bottom > 720 - 60,
+    ];
+  };
+  for (const mode of ['Side by side', 'Wipe', 'Single', 'Difference']) {
+    await page.getByRole('radio', { name: mode }).click();
+    await expect.poll(centered, mode).toEqual([true, true, true, true]);
+  }
+  // the difference between the videos (the default), on a wide screen: under them, larger than in a row of 3
+  await expect(page.getByRole('button', { name: 'With the videos' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.video-stage')).toHaveClass(/video-stacked/);
+  const { stage } = await boxes();
+  expect(stage.width).toBeGreaterThan(1280 * 2 / 3);
+  // f leaves
+  await page.locator('.video-stage').hover();
+  await page.keyboard.press('f');
+  await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(false);
+  await expect(page.locator('.video-stage')).not.toHaveClass(/video-stacked/);
+});

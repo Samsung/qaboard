@@ -67,6 +67,7 @@ lazily, and their CSS doesn't leak. Don't import the app from them.
 | `/parallel-coordinates.html?rows=2000&columns=30` | Tuning analysis' parallel coordinates (`src/viewers/parallel/`) |
 | `/logged-media.html?steps=200&keys=12&shuffle=1` | The card's **Logged media** (`src/viewers/media/`) |
 | `/audio-viewer.html` | The audio viewer (`src/viewers/audio/`) |
+| `/video-viewer.html` (`?single`, `?dark`, `?width=600`, `?offline`) | The video viewer (`src/viewers/videos/`) on the e2e tests' videos, with made-up server answers |
 | `/transcript-viewer.html?turns=40&samples=20` | Conversations with LLMs against a reference (`src/viewers/transcript/`) |
 | `/recording-viewer.html` (`?single=1`, `?time=end&camera=above`, `?dark=1`) | Robotics recordings in the Rerun viewer, on `tests/fixtures/recordings/` (`src/viewers/rerun/`) |
 | `/metrics-table.html?runs=2000&metrics=30` | The commit page's Metrics table and Metrics diff |

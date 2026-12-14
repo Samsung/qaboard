@@ -24,6 +24,7 @@ import { Transport, RATES } from './Transport';
 import { DiffLayer, HighlightLayer, Minimap, PixelValues, RegionOutline } from './overlays';
 import { FrameBadge, InfoPanel, Readout, Shortcuts, ValuesBadge, ValuesPanel } from './panels';
 import { frameCanvas } from './frames';
+import { layoutPanes, paneAt } from './layout';
 import { copyFrame, mediaErrorMessage, saveFrame, usePreference } from './utils';
 import './videos.css';
 
@@ -215,6 +216,19 @@ export const VideoCompare = ({
     return () => document.removeEventListener('fullscreenchange', onChange);
   }, []);
   const can_fullscreen = typeof document !== 'undefined' && !!document.fullscreenEnabled;
+  // In full screen, the videos take the room left by the header, the transport and the histogram, centered in it
+  const area = useRef(null);
+  const [area_height, setAreaHeight] = useState(0);
+  useLayoutEffect(() => {
+    const element = area.current;
+    if (!fullscreen || !element) return;
+    const measure = () => setAreaHeight(element.clientHeight);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [fullscreen]);
 
   // the zoom, pan and layout follow the new video, or the reference's if the new one can't play
   const main = sizes.new ?? sizes.reference;
@@ -224,11 +238,11 @@ export const VideoCompare = ({
   const columns = side_by_side ? 2 : diff_between ? 3 : 1;
   // the transport fits in the window too
   const max_height = Math.max(160, fullscreen
-    ? window_height - header_height - 90
+    ? area_height || window_height - header_height - 90
     : typeof maxHeight === 'function' ? maxHeight(window_height) : maxHeight);
-  const pane_width = Math.floor(Math.max(0, Math.min((available - (columns - 1) * GAP) / columns, max_height * aspect)));
-  const pane = { width: pane_width, height: Math.floor(pane_width / aspect) };
-  const stage_width = columns * pane.width + (columns - 1) * GAP;
+  // in full screen, the panes stack when it makes them larger, e.g. wide videos on a tall screen
+  const grid = layoutPanes({ count: columns, width: available, height: max_height, aspect, gap: GAP, stack: fullscreen });
+  const { pane } = grid;
   const current_view = clampView(view, pane, main);
   const limits = zoomLimits(pane, main);
   const zoom_percent = Math.round(100 * current_view.zoom / limits.native);
@@ -263,18 +277,14 @@ export const VideoCompare = ({
   // what event handlers need
   const layout = useRef({});
   useLayoutEffect(() => {
-    layout.current = { pane, main, view: current_view, mode, wipe, columns, comparing, limits, modes };
+    layout.current = { pane, grid, main, view: current_view, mode, wipe, comparing, limits, modes };
   });
 
   // where a mouse event is, in pane coordinates
   const stage = useRef(null);
   const local = event => {
     const rect = stage.current.getBoundingClientRect();
-    const { pane, columns } = layout.current;
-    const x = event.clientX - rect.left;
-    const y = event.clientY - rect.top;
-    const index = clamp(Math.floor(x / (pane.width + GAP)), 0, columns - 1);
-    return { x: x - index * (pane.width + GAP), y, pane: index };
+    return paneAt(layout.current.grid, event.clientX - rect.left, event.clientY - rect.top);
   };
 
   // Only viewers near the screen compute their difference
@@ -640,13 +650,13 @@ export const VideoCompare = ({
   };
 
   // Where each video shows: its pane, or hidden under the others (it still plays: the difference reads it)
+  const origin = which => (columns > 1 ? grid.origins[contents.indexOf(which)] : null) ?? grid.origins[0];
   const slotStyle = which => {
-    const base_style = { width: pane.width, height: pane.height, left: 0 };
-    const position = contents.indexOf(which);
+    const base_style = { width: pane.width, height: pane.height, left: 0, top: 0 };
     if (mode === 'wipe' && which === second) return { ...base_style, clipPath: `inset(0 0 0 ${wipe * pane.width}px)`, zIndex: 1 };
     if (mode === 'wipe') return base_style;
-    if (position === -1) return { ...base_style, opacity: 0 };
-    return { ...base_style, left: position * (pane.width + GAP) };
+    if (!contents.includes(which)) return { ...base_style, opacity: 0 };
+    return { ...base_style, ...origin(which) };
   };
   const contentStyle = media => {
     const t = transformOf(current_view, pane, media);
@@ -732,21 +742,20 @@ export const VideoCompare = ({
     const t = transformOf(current_view, pane, main);
     return { x: t.x + pinned.u * t.width * t.scale, y: t.y + pinned.v * t.height * t.scale };
   })() : null;
-  const crosshairs = pinned_at ? contents.map((_, i) => <svg key={`cross-${i}`} className="qiv-crosshair qiv-pinned" style={{ left: i * (pane.width + GAP) + pinned_at.x, top: pinned_at.y }} width="25" height="25" viewBox="0 0 25 25" aria-hidden="true">
+  const crosshairs = pinned_at ? grid.origins.map(({ left, top }, i) => <svg key={`cross-${i}`} className="qiv-crosshair qiv-pinned" style={{ left: left + pinned_at.x, top: top + pinned_at.y }} width="25" height="25" viewBox="0 0 25 25" aria-hidden="true">
     <path d={CROSS + FRAME} stroke="rgba(0, 0, 0, 0.75)" strokeWidth="3" fill="none" />
     <path d={CROSS + FRAME} stroke="#fff" strokeWidth="1" fill="none" />
-  </svg>) : columns > 1 && point && pointer && contents.map((_, i) => {
+  </svg>) : columns > 1 && point && pointer && grid.origins.map(({ left, top }, i) => {
     if (i === pointer.pane) return null;
-    return <svg key={`cross-${i}`} className="qiv-crosshair" style={{ left: i * (pane.width + GAP) + pointer.x, top: pointer.y }} width="25" height="25" viewBox="0 0 25 25" aria-hidden="true">
+    return <svg key={`cross-${i}`} className="qiv-crosshair" style={{ left: left + pointer.x, top: top + pointer.y }} width="25" height="25" viewBox="0 0 25 25" aria-hidden="true">
       <path d={CROSS} stroke="rgba(0, 0, 0, 0.75)" strokeWidth="3" />
       <path d={CROSS} stroke="#fff" strokeWidth="1" />
     </svg>;
   });
 
   const can_pan = current_view.zoom > Math.max(1, limits.min) + 1e-3;
-  const stage_class = ['qiv-stage', 'video-stage', can_pan && 'can-pan', gesture_kind === 'pan' && 'panning', gesture_kind === 'wipe' && 'wiping']
+  const stage_class = ['qiv-stage', 'video-stage', grid.stacked && 'video-stacked', can_pan && 'can-pan', gesture_kind === 'pan' && 'panning', gesture_kind === 'wipe' && 'wiping']
     .filter(Boolean).join(' ');
-  const diff_position = diff_between ? pane.width + GAP : 0;
   const timeline = (differences?.frames || video.info?.keyframes) ? {
     frames: differences?.frames,
     keyframes: video.info?.keyframes?.map(i => video.info.times?.[i]).filter(Number.isFinite),
@@ -888,63 +897,69 @@ export const VideoCompare = ({
         onUnpin={unpin}
       />}
     </div>
-    {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- a custom widget: its keys are handled on the document (onKeyDown above) */}
-    <div
-      ref={stage}
-      className={stage_class}
-      style={{ width: stage_width, height: pane.height }}
-      // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- focusable, for its keyboard shortcuts
-      tabIndex={0}
-      role="application"
-      aria-label="Videos: click to play or pause, Shift+click to pin a pixel's values, scroll to zoom, drag to pan"
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={onPointerCancel}
-      onContextMenu={event => gesture.current && event.preventDefault()}
-    >
-      {slot('new', video.url, setElementNew, info_new, poster)}
-      {comparing && slot('reference', reference.url, setElementRef, info_ref, posterReference)}
-      {mode === 'difference' && video_new && video_ref && <div className="video-slot video-diff-slot" style={{ width: pane.width, height: pane.height, left: diff_position, zIndex: 2 }}>
-        <div className="video-content" style={contentStyle(main)}>
-          {visible && <DiffLayer
-            first={elements[first]}
-            second={elements[second]}
-            diff={diff}
-            controller={controller}
-            canvasRef={diff_canvas}
-            onError={setDiffError}
-          />}
+    <div className="video-stage-area" ref={area}>
+      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- a custom widget: its keys are handled on the document (onKeyDown above) */}
+      <div
+        ref={stage}
+        className={stage_class}
+        style={{ width: grid.width, height: grid.height }}
+        // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- focusable, for its keyboard shortcuts
+        tabIndex={0}
+        role="application"
+        aria-label="Videos: click to play or pause, double-click for full screen, Shift+click to pin a pixel's values, scroll to zoom, drag to pan"
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerCancel}
+        onContextMenu={event => gesture.current && event.preventDefault()}
+      // like video players: double-click for full screen (its two clicks play and pause)
+      onDoubleClick={event => {
+        if (can_fullscreen && !event.shiftKey && !event.target.closest('a, button, .video-message, .qiv-minimap')) toggleFullscreen();
+      }}
+      >
+        {slot('new', video.url, setElementNew, info_new, poster)}
+        {comparing && slot('reference', reference.url, setElementRef, info_ref, posterReference)}
+        {mode === 'difference' && video_new && video_ref && <div className="video-slot video-diff-slot" style={{ width: pane.width, height: pane.height, ...origin('diff'), zIndex: 2 }}>
+          <div className="video-content" style={contentStyle(main)}>
+            {visible && <DiffLayer
+              first={elements[first]}
+              second={elements[second]}
+              diff={diff}
+              controller={controller}
+              canvasRef={diff_canvas}
+              onError={setDiffError}
+            />}
+          </div>
+          {pixelValues('diff', contents.indexOf('diff'))}
+          <RegionOutline region={region_for('new')} view={current_view} pane={pane} media={main} />
+          {diff_between && <span className="qiv-label qiv-label-left qiv-label-diff" title={`${names[first]} − ${names[second]}`}>difference</span>}
+          {diff_between && <div className="qiv-stage-notes"><DiffLegend diff={diff} names={[names[first], names[second]]} /></div>}
+          {diff_error && <div className="qiv-message qiv-pane-message">{diff_error}</div>}
+        </div>}
+        {mode === 'wipe' && <>
+          {label(first, 'left')}
+          {label(second, 'right')}
+          <div className="video-wipe" style={{ left: wipe * pane.width }}>
+            <div className="video-wipe-handle"><Icon icon="arrows-horizontal" size={14} /></div>
+          </div>
+        </>}
+        {mode === 'single' && label(first, 'left')}
+        <div className="qiv-stage-notes">
+          {mode === 'difference' && !diff_between && <DiffLegend diff={diff} names={[names[first], names[second]]} />}
+          <ValuesBadge drawn={values_source !== 'off' ? values_drawn : null} />
+          {!animation && <FrameBadge controller={controller} comparing={comparing} names={names} frameType={frameType} />}
         </div>
-        {pixelValues('diff', contents.indexOf('diff'))}
-        <RegionOutline region={region_for('new')} view={current_view} pane={pane} media={main} />
-        {diff_between && <span className="qiv-label qiv-label-left qiv-label-diff" title={`${names[first]} − ${names[second]}`}>difference</span>}
-        {diff_between && <div className="qiv-stage-notes"><DiffLegend diff={diff} names={[names[first], names[second]]} /></div>}
-        {diff_error && <div className="qiv-message qiv-pane-message">{diff_error}</div>}
-      </div>}
-      {mode === 'wipe' && <>
-        {label(first, 'left')}
-        {label(second, 'right')}
-        <div className="video-wipe" style={{ left: wipe * pane.width }}>
-          <div className="video-wipe-handle"><Icon icon="arrows-horizontal" size={14} /></div>
-        </div>
-      </>}
-      {mode === 'single' && label(first, 'left')}
-      <div className="qiv-stage-notes">
-        {mode === 'difference' && !diff_between && <DiffLegend diff={diff} names={[names[first], names[second]]} />}
-        <ValuesBadge drawn={values_source !== 'off' ? values_drawn : null} />
-        {!animation && <FrameBadge controller={controller} comparing={comparing} names={names} frameType={frameType} />}
+        {crosshairs}
+        {!animation && <StageOverlay controller={controller} />}
+        {!animation && main && <Minimap
+          controller={controller}
+          video={elements[first] ?? video_new}
+          view={current_view}
+          pane={pane}
+          media={main}
+          onPan={(u, v) => setView(view => clampView({ ...view, cx: u, cy: v }, pane, main))}
+        />}
       </div>
-      {crosshairs}
-      {!animation && <StageOverlay controller={controller} />}
-      {!animation && main && <Minimap
-        controller={controller}
-        video={elements[first] ?? video_new}
-        view={current_view}
-        pane={pane}
-        media={main}
-        onPan={(u, v) => setView(view => clampView({ ...view, cx: u, cy: v }, pane, main))}
-      />}
     </div>
     {!animation && <Transport controller={controller} timeline={timeline}>
       {differences && !differences.frames && <Button

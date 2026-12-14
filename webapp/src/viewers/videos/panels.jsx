@@ -298,7 +298,7 @@ export const SHORTCUTS = [
   ['Home End', 'First / last frame'],
   ['< >', 'Slower / faster'],
   ['1 2 3 4', 'Side by side / wipe / single / difference (4 again: between the videos, or alone)'],
-  ['t', 'Toggle: swap the sides. Showing one video or the difference alone: the other video, the difference, and again'],
+  ['t', 'Swap the sides. In Single: show the other video. The difference alone: swap its order'],
   ['+ − 0', 'Zoom in / out / fit'],
   ['Wheel, pinch', 'Zoom'],
   ['Drag', 'Pan (or move the wipe when not zoomed)'],
@@ -306,7 +306,7 @@ export const SHORTCUTS = [
   ['[ ]', 'Previous / next region of interest'],
   ['n N', 'Next / previous frame where the videos differ most (once found)'],
   ['h', 'Blind test: the videos in a random order, called A and B. h again reveals them, then ends it'],
-  ['f', 'Full screen'],
+  ['f', 'Full screen (or double-click the video)'],
   ['m', 'Mute / unmute'],
 ];
 

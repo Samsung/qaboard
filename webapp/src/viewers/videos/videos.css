@@ -374,3 +374,31 @@
 .video-scrubber-detail {
   color: #c5cbd3;
 }
+
+/* Full screen: the header on top, the transport (and the histogram) at the bottom, the videos centered in between,
+   as large as they fit (VideoCompare measures .video-stage-area) */
+.video-viewer.qiv-fullscreen {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: 100%;
+  overflow: hidden;
+}
+.video-viewer.qiv-fullscreen > * {
+  flex: none;
+}
+.video-viewer.qiv-fullscreen > .video-stage-area {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.video-viewer.qiv-fullscreen .qiv-histogram {
+  max-height: 40vh;
+  overflow: auto;
+}
+/* stacked, the difference is centered under the videos: no stage around it */
+.video-stage.video-stacked {
+  background: transparent;
+}
