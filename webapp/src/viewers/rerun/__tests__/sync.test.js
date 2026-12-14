@@ -2,7 +2,7 @@
 // with fake viewers. Run with: cd webapp && npm test -- rerun
 import { describe, expect, it, vi } from 'vitest';
 import {
-  TimeSync, activeTimelineOf, boundsOf, eyeAbove, followerTime, initialTime, rootFrames, showDataFrames,
+  CameraSync, TimeSync, eyesOf, sameEye, withEyes, activeTimelineOf, boundsOf, eyeAbove, followerTime, initialTime, rootFrames, showDataFrames,
   timelinesOf, unionOf, viewsMissingFrame, withEye, withMain3D, withTargetFrame,
 } from '../sync';
 
@@ -264,5 +264,125 @@ describe('TimeSync', () => {
     expect(v_ref.setTime).not.toHaveBeenCalled();
     sync.dispose();
     expect(v_new.listeners('time_update')).toBe(0);
+  });
+});
+
+describe('CameraSync', () => {
+  const view = id => ({ viewId: id, class: '3D' });
+  // a viewer whose blueprint has its 3D view's camera; setBlueprint replaces it
+  const fakeViewer = (id, eye) => {
+    const viewer = {
+      blueprint: { '/viewport': {}, [`/view/${id}`]: {}, ...(eye ? { [`/view/${id}/EyeControls3D`]: { EyeControls3D: eye } } : {}) },
+      sets: 0,
+      getState: async () => ({ views: [view(id), { viewId: 'cam', class: '2D' }] }),
+      getBlueprint: async () => ({ blueprint: viewer.blueprint }),
+      setBlueprint: async blueprint => { viewer.sets += 1; viewer.blueprint = blueprint; },
+    };
+    return viewer;
+  };
+  const eyeOf = (viewer, id) => viewer.blueprint[`/view/${id}/EyeControls3D`]?.EyeControls3D;
+  // a clock the loop moves forward when it sleeps
+  const clock = () => {
+    let t = 0;
+    return { now: () => t, sleep: async ms => { t += ms; } };
+  };
+
+  it('reads and writes the cameras of 3D views, in order', () => {
+    const eye = { position: [1, 2, 3], look_target: [0, 0, 0] };
+    const blueprint = { '/view/a/EyeControls3D': { EyeControls3D: eye } };
+    expect(eyesOf(blueprint, [view('a'), view('b')])).toEqual([eye, undefined]);
+    const other = { '/view/x/EyeControls3D': { EyeControls3D: { kind: 'Orbital', position: [9, 9, 9] } }, '/viewport': {} };
+    const patched = withEyes(other, [view('x')], [eye]);
+    expect(patched['/view/x/EyeControls3D'].EyeControls3D).toEqual({ kind: 'Orbital', position: [1, 2, 3], look_target: [0, 0, 0] });
+    expect(patched['/viewport']).toBe(other['/viewport']);
+    // nothing to change
+    expect(withEyes(patched, [view('x')], [eye])).toBeUndefined();
+    expect(withEyes(other, [view('x')], [undefined])).toBeUndefined();
+  });
+
+  it('takes 32-bit floats for the same camera', () => {
+    expect(sameEye({ position: [0.1, 2] }, { position: [Math.fround(0.1), 2] })).toBe(true);
+    expect(sameEye({ position: [0.1, 2] }, { position: [0.2, 2] })).toBe(false);
+    expect(sameEye({ kind: 'Orbital' }, { kind: 'FirstPerson' })).toBe(false);
+  });
+
+  it("gives the other viewer the camera of the one people move, until they're done", async () => {
+    const { now, sleep } = clock();
+    const sync = new CameraSync({ now, sleep, interval: 50, tail: 200 });
+    const a = fakeViewer('a', { position: [1, 1, 1], look_target: [0, 0, 0] });
+    const b = fakeViewer('b');
+    sync.attach('new', a);
+    sync.attach('reference', b);
+    await sync.touch('new');
+    await sync.sending.reference;
+    expect(eyeOf(b, 'b')).toEqual({ position: [1, 1, 1], look_target: [0, 0, 0] });
+    // its other views are kept
+    expect(b.blueprint['/view/b']).toEqual({});
+    // the same camera isn't sent again
+    const sets = b.sets;
+    await sync.touch('new');
+    expect(b.sets).toBe(sets);
+  });
+
+  it('follows the viewer people use, and reads while the pointer is down', async () => {
+    const { now, sleep } = clock();
+    const sync = new CameraSync({ now, sleep, interval: 50, tail: 100 });
+    const a = fakeViewer('a', { position: [1, 1, 1] });
+    const b = fakeViewer('b', { position: [5, 5, 5] });
+    sync.attach('new', a);
+    sync.attach('reference', b);
+    // a drag in the reference: its camera moves while the loop runs
+    let reads = 0;
+    const getBlueprint = b.getBlueprint;
+    b.getBlueprint = async () => {
+      reads += 1;
+      if (reads === 3) b.blueprint = { ...b.blueprint, '/view/b/EyeControls3D': { EyeControls3D: { position: [6, 6, 6] } } };
+      if (reads === 6) sync.release();
+      return getBlueprint();
+    };
+    await sync.touch('reference', { down: true });
+    await sync.sending.new;
+    expect(reads).toBeGreaterThanOrEqual(6);
+    expect(eyeOf(a, 'a')).toEqual({ position: [6, 6, 6] });
+  });
+
+  it('does nothing when not synced, with one viewer, or once disposed', async () => {
+    const { now, sleep } = clock();
+    const a = fakeViewer('a', { position: [1, 1, 1] });
+    const b = fakeViewer('b');
+    const off = new CameraSync({ now, sleep, enabled: false });
+    off.attach('new', a);
+    off.attach('reference', b);
+    await off.touch('new');
+    const alone = new CameraSync({ now, sleep });
+    alone.attach('new', a);
+    await alone.touch('new');
+    const disposed = new CameraSync({ now, sleep });
+    disposed.attach('new', a);
+    disposed.attach('reference', b);
+    disposed.dispose();
+    await disposed.touch('new');
+    expect(b.sets).toBe(0);
+  });
+
+  it('sends only the latest cameras while a call is pending', async () => {
+    const sync = new CameraSync();
+    const b = fakeViewer('b');
+    let release;
+    const setBlueprint = b.setBlueprint;
+    b.setBlueprint = vi.fn(async blueprint => {
+      await new Promise(r => { release = r; });
+      return setBlueprint(blueprint);
+    });
+    sync.attach('reference', b);
+    const sending = sync.send('reference', [{ position: [1, 0, 0] }]);
+    await vi.waitFor(() => expect(b.setBlueprint).toHaveBeenCalledTimes(1));
+    sync.send('reference', [{ position: [2, 0, 0] }]);
+    sync.send('reference', [{ position: [3, 0, 0] }]);
+    release();
+    await vi.waitFor(() => expect(b.setBlueprint).toHaveBeenCalledTimes(2));
+    release();
+    await sending;
+    expect(eyeOf(b, 'b')).toEqual({ position: [3, 0, 0] });
   });
 });

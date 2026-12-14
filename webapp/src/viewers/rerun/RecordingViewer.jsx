@@ -2,6 +2,7 @@
 // viewer (https://rerun.io, MIT or Apache 2.0), the new run's next to the reference's, at the same time.
 // - The Rerun viewer is WebAssembly (75 MB, 19 MB gzipped): loaded when the viewer is first on screen, then cached.
 // - Time: the viewer people use leads, the other follows its time cursor (sync.js). Play in either.
+// - Cameras: the 3D views of the viewer people use lead too (CameraSync in sync.js).
 // - 3D views show the data's own frames (map, odom...) when Rerun's default shows nothing of them (sync.js).
 // - The viewer sends no usage data and doesn't check for updates: servers can be offline.
 // Standalone: it imports nothing from the app (viewers/__tests__/isolation.test.js), QA-Board uses it through
@@ -11,7 +12,7 @@ import { AnchorButton, Button, ButtonGroup, Callout, Classes, Intent, Spinner, T
 
 import './recording.css';
 import { SIDES, colorOf, fileName, formatSize, nameOf } from './format';
-import { TimeSync, activeTimelineOf, initialTime, pointBounds, showDataFrames, showMain3D, timelinesOf, unionOf, viewFromAbove } from './sync';
+import { CameraSync, TimeSync, activeTimelineOf, initialTime, pointBounds, showDataFrames, showMain3D, timelinesOf, unionOf, viewFromAbove } from './sync';
 
 const absolute = url => new URL(url, document.baseURI).href;
 
@@ -159,7 +160,7 @@ const whenLoaded = async (viewer, target_frame, isStopped, onFrame, onLoaded) =>
   }
 };
 
-const Pane = ({ side, src, blueprint, size, label, color, active, dark, compact, single, hidden, memoryLimit, loader, target_frame, onReady, onLoaded, onLead, onFrame }) => {
+const Pane = ({ side, src, blueprint, size, label, color, active, dark, compact, single, hidden, memoryLimit, loader, target_frame, onReady, onLoaded, onLead, onCamera, onFrame }) => {
   const container = useRef(null);
   const [error, setError] = useState(null);
   const stopped = useRef(false);
@@ -179,10 +180,11 @@ const Pane = ({ side, src, blueprint, size, label, color, active, dark, compact,
     className={`qa-recording-pane${hidden ? ' qa-recording-hidden' : ''}`}
     aria-label={`${label}: ${fileName(src)}`}
     aria-hidden={hidden || undefined}
-    // the viewer people use leads the other's time
-    onPointerDownCapture={() => onLead?.(side)}
-    onWheelCapture={() => onLead?.(side)}
-    onKeyDownCapture={() => onLead?.(side)}
+    // the viewer people use leads the other's time and camera
+    onPointerDownCapture={() => { onLead?.(side); onCamera?.(side, { down: true }); }}
+    onPointerMoveCapture={event => { if (event.buttons) onCamera?.(side); }}
+    onWheelCapture={() => { onLead?.(side); onCamera?.(side); }}
+    onKeyDownCapture={() => { onLead?.(side); onCamera?.(side); }}
   >
     <header className="qa-recording-pane-header">
       {!single && <span className="qa-recording-side" style={{ borderColor: color, color }}>{label}</span>}
@@ -225,6 +227,8 @@ export const RecordingViewer = ({ src, src_ref, labels, sizes, height = 560, tar
   const [frames, setFrames] = useState({});
   const [fullscreen, setFullscreen] = useState(false);
   const [sync] = useState(() => new TimeSync({ align: align_ }));
+  const [cameras] = useState(() => new CameraSync());
+  const [cameras_synced, setCamerasSynced] = useState(true);
   const single = !src_ref;
   const shown = single ? ['new'] : SIDES;
   // two viewers share the 4 GiB a page's WebAssembly can use
@@ -232,6 +236,22 @@ export const RecordingViewer = ({ src, src_ref, labels, sizes, height = 560, tar
 
   useEffect(() => () => sync.dispose(), [sync]);
   useEffect(() => { sync.setEnabled(synced); }, [sync, synced]);
+  useEffect(() => () => cameras.dispose(), [cameras]);
+  useEffect(() => { cameras.setEnabled(cameras_synced); }, [cameras, cameras_synced]);
+  // a drag that ends outside the viewer
+  useEffect(() => {
+    const release = () => cameras.release();
+    window.addEventListener('pointerup', release);
+    window.addEventListener('pointercancel', release);
+    return () => {
+      window.removeEventListener('pointerup', release);
+      window.removeEventListener('pointercancel', release);
+    };
+  }, [cameras]);
+  // the Rerun viewers, for tests and the browser's console: document.querySelector('.qa-recording').rerunViewers
+  useEffect(() => {
+    if (root.current) root.current.rerunViewers = sync.viewers;
+  });
   useEffect(() => { sync.setAlign(align); }, [sync, align]);
   useEffect(() => {
     const onChange = () => setFullscreen(document.fullscreenElement === root.current);
@@ -240,7 +260,10 @@ export const RecordingViewer = ({ src, src_ref, labels, sizes, height = 560, tar
   }, []);
 
   const [loaded, setLoaded] = useState({});
-  const onReady = (side, viewer) => { sync.attach(side, viewer); };
+  const onReady = (side, viewer) => {
+    sync.attach(side, viewer);
+    cameras.attach(side, viewer);
+  };
   const onLoaded = async (side, viewer) => {
     // the 3D view gets most of the room, unless a blueprint says how to lay them out
     if (!blueprint) await showMain3D(viewer).catch(() => undefined);
@@ -267,6 +290,7 @@ export const RecordingViewer = ({ src, src_ref, labels, sizes, height = 560, tar
     }
   };
   const onLead = side => { sync.setLeader(side); };
+  const onCamera = (side, options) => { if (!single) cameras.touch(side, options); };
   const onFrame = (side, frame) => setFrames(f => ({ ...f, [side]: frame }));
   const toggleFullscreen = () => {
     if (document.fullscreenElement) document.exitFullscreen?.();
@@ -322,6 +346,11 @@ export const RecordingViewer = ({ src, src_ref, labels, sizes, height = 560, tar
           <Button active={align === 'same'} onClick={() => setAlign('same')}>Same timestamps</Button>
         </Tooltip>
       </ButtonGroup>}
+      {!single && <Tooltip content="Move the 3D view of either recording: the other's follows" placement="top">
+        <Button size="small" variant="minimal" icon="camera" active={cameras_synced} onClick={() => setCamerasSynced(s => !s)}>
+          {cameras_synced ? 'Camera synced' : 'Camera not synced'}
+        </Button>
+      </Tooltip>}
       <span className="qa-recording-spacer"/>
       {frame_note && <span className="qa-recording-note" title="The 3D views show this coordinate frame of the data: set target_frame to choose another">frame: {frame_note}</span>}
       <Tooltip content="See the 3D views from above, both from the same place" placement="top">
@@ -340,7 +369,7 @@ export const RecordingViewer = ({ src, src_ref, labels, sizes, height = 560, tar
         active={seen} dark={dark} compact={compact} memoryLimit={memoryLimit} loader={loader}
         hidden={!single && layout === 'flip' && flip !== side}
         target_frame={target_frame}
-        onReady={onReady} onLoaded={onLoaded} onLead={onLead} onFrame={onFrame}
+        onReady={onReady} onLoaded={onLoaded} onLead={onLead} onCamera={onCamera} onFrame={onFrame}
       />)}
     </div>
   </div>;

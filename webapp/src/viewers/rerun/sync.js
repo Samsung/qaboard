@@ -373,3 +373,161 @@ export const showMain3D = async viewer => {
   await viewer.setBlueprint(patched, { kind: 'recording' });
   return true;
 };
+
+// Cameras ------------------------------------------------------------------------------------------------------------
+// Rerun's JS API has no camera event, but a 3D view's camera is in the blueprint (/view/<id>/EyeControls3D) once
+// someone moved it, and Rerun writes it there while they drag. So while people use one viewer, CameraSync reads its
+// blueprint a few times per second and gives the other viewer's 3D views the same cameras, with setBlueprint(): it
+// replaces the whole blueprint, the other's own with only its cameras changed. The 3D views are paired in order.
+
+const views3dOf = state => (state?.views ?? []).filter(v => v.class === '3D');
+const eyeKey = view => `/view/${view.viewId}/EyeControls3D`;
+
+// The cameras of these 3D views, in order: undefined for a view nobody moved yet (Rerun's default)
+export const eyesOf = (blueprint, views) => views.map(view => blueprint?.[eyeKey(view)]?.EyeControls3D);
+
+// Rerun stores 32-bit floats: what it reads back differs in the last digits from what it was given
+const close = (a, b) => {
+  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((v, i) => close(v, b[i]));
+  if (typeof a === 'number' && typeof b === 'number') return Math.abs(a - b) <= 1e-4 * Math.max(1, Math.abs(a), Math.abs(b));
+  return a === b;
+};
+export const sameEye = (a, b) => {
+  const keys = new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})]);
+  return [...keys].every(key => close(a?.[key], b?.[key]));
+};
+
+// The blueprint, its 3D views seen from `eyes` (the other viewer's, in the same order). undefined if nothing changes.
+export const withEyes = (blueprint, views, eyes) => {
+  let patched;
+  views.forEach((view, i) => {
+    const eye = eyes?.[i];
+    if (!eye) return;
+    const key = eyeKey(view);
+    const current = blueprint?.[key]?.EyeControls3D;
+    const next = { ...current, ...eye };
+    if (current && sameEye(current, next)) return;
+    patched ??= { ...blueprint };
+    patched[key] = { ...blueprint?.[key], EyeControls3D: next };
+  });
+  return patched;
+};
+
+export class CameraSync {
+  // interval: between two reads of the leader's cameras (ms); tail: how long after the last input they're read
+  // (zooming with the wheel, cameras that ease into place)
+  constructor({ enabled = true, interval = 60, tail = 800, now = () => Date.now(), sleep = ms => new Promise(r => setTimeout(r, ms)) } = {}) {
+    this.enabled = enabled;
+    this.interval = interval;
+    this.tail = tail;
+    this.now = now;
+    this.sleep = sleep;
+    this.viewers = {};
+    this.views = {};
+    this.pending = {};
+    this.sending = {};
+    this.leader = 'new';
+    this.down = false;
+    this.until = 0;
+    this.running = null;
+    this.last = undefined;
+  }
+
+  other(side) {
+    return side === 'new' ? 'reference' : 'new';
+  }
+
+  attach(side, viewer) {
+    this.viewers[side] = viewer;
+    delete this.views[side];
+  }
+
+  detach(side) {
+    delete this.viewers[side];
+    delete this.views[side];
+  }
+
+  setEnabled(enabled) {
+    this.enabled = enabled;
+    this.last = undefined;
+  }
+
+  // Someone uses this viewer (pointer down, wheel, keys): its cameras lead while they do, and `tail` ms more.
+  // Returns the loop that copies them, for tests.
+  touch(side, { down } = {}) {
+    if (!this.enabled || !this.viewers[side]) return this.running;
+    if (side !== this.leader) {
+      this.leader = side;
+      this.last = undefined;
+    }
+    if (down !== undefined) this.down = down;
+    this.until = this.now() + this.tail;
+    if (!this.running) this.running = this.run().finally(() => { this.running = null; });
+    return this.running;
+  }
+
+  release() {
+    this.down = false;
+    this.until = this.now() + this.tail;
+  }
+
+  async viewsOf(side) {
+    if (!this.views[side]) this.views[side] = views3dOf(await this.viewers[side].getState());
+    return this.views[side];
+  }
+
+  async run() {
+    // views can change between two uses (layouts people edit): read them again
+    this.views = {};
+    while (this.enabled && (this.down || this.now() < this.until)) {
+      try {
+        await this.step();
+      } catch {
+        // a viewer stopped, or isn't ready
+      }
+      await this.sleep(this.interval);
+    }
+  }
+
+  async step() {
+    const side = this.leader;
+    const viewer = this.viewers[side];
+    if (!viewer || !this.viewers[this.other(side)]) return;
+    const [views, { blueprint }] = await Promise.all([this.viewsOf(side), viewer.getBlueprint({ kind: 'recording' })]);
+    const eyes = eyesOf(blueprint, views);
+    if (!eyes.some(Boolean)) return;
+    const key = JSON.stringify(eyes);
+    if (key === this.last) return;
+    this.last = key;
+    this.send(this.other(side), eyes);
+  }
+
+  // One setBlueprint() at a time per follower: the latest cameras wait for the ones sent before
+  send(side, eyes) {
+    this.pending[side] = eyes;
+    if (this.sending[side]) return this.sending[side];
+    const next = async () => {
+      while (this.pending[side]) {
+        const call = this.pending[side];
+        delete this.pending[side];
+        const viewer = this.viewers[side];
+        if (!viewer) continue;
+        try {
+          const [views, { blueprint }] = await Promise.all([this.viewsOf(side), viewer.getBlueprint({ kind: 'recording' })]);
+          const patched = withEyes(blueprint, views, call);
+          if (patched) await viewer.setBlueprint(patched, { kind: 'recording' });
+        } catch {
+          // stopped, or the blueprint changed meanwhile: the next cameras will tell
+        }
+      }
+    };
+    this.sending[side] = next().finally(() => { this.sending[side] = null; });
+    return this.sending[side];
+  }
+
+  dispose() {
+    this.enabled = false;
+    this.viewers = {};
+    this.pending = {};
+  }
+}

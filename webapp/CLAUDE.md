@@ -39,8 +39,8 @@ lazily, and their CSS doesn't leak. Don't import the app from them.
   `src/viewers/__tests__/isolation.test.js`. Adapters: `viewers/benchmarks-viewer.jsx`, `flame-graph.jsx`,
   `audio-viewer.jsx`, `transcript-viewer.jsx`, `recording-viewer.jsx`; `OutputViewer.jsx` loads them.
 - `src/viewers/rerun/` embeds Rerun's web viewer (`@rerun-io/web-viewer`, pinned: its JS API changes between
-  versions) for MCAP and .rrd recordings; `sync.js` (tested without a browser) syncs the time of two viewers and
-  fixes their blueprints. Its WebAssembly is 75 MB (19 MB gzipped), loaded when a recording shows on screen. Headless
+  versions) for MCAP and .rrd recordings; `sync.js` (tested without a browser) syncs the time and the 3D cameras of two
+  viewers and fixes their blueprints. Its WebAssembly is 75 MB (19 MB gzipped), loaded when a recording shows on screen. Headless
   Chromium needs SwiftShader for it (`e2e/recordings.spec.js`), and Playwright's emulated device scale factor breaks
   its UI: screenshots at 2x need a real one (`docs-media/standins/make.py`).
 - `src/viewers/junit/JunitReport.jsx` is standalone too; its adapter, `JunitViewer.jsx`, is next to it.

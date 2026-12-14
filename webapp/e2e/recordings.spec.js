@@ -101,6 +101,35 @@ test('shows the new recording next to the reference, loaded and synced, offline'
   await expect(page.getByLabel('Download recording.mcap')).toHaveCount(2);
   await expect(viewer.getByRole('button', { name: 'Time synced' })).toBeVisible();
 
+  // the camera: moving one 3D view moves the other's
+  await expect(viewer.getByRole('button', { name: 'Camera synced' })).toBeVisible();
+  const cameras = () => viewer.evaluate(async root => Promise.all(['new', 'reference'].map(async side => {
+    const rerun = root.rerunViewers[side];
+    const view = (await rerun.getState()).views.find(v => v.class === '3D');
+    const { blueprint } = await rerun.getBlueprint({ kind: 'recording' });
+    return blueprint[`/view/${view.viewId}/EyeControls3D`]?.EyeControls3D?.position?.map(x => Math.round(x * 100) / 100);
+  })));
+  const before = (await cameras())[0];
+  const drag = async index => {
+    const box = await viewer.locator('.qa-recording-canvas').nth(index).boundingBox();
+    const [x, y] = [box.x + box.width * 0.3, box.y + box.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 150, y + 40, { steps: 10 });
+    await page.mouse.up();
+  };
+  await drag(0);
+  await expect.poll(async () => {
+    const [new_, ref] = await cameras();
+    return !!new_ && JSON.stringify(new_) !== JSON.stringify(before) && JSON.stringify(new_) === JSON.stringify(ref);
+  }).toBe(true);
+  const after_new = (await cameras())[0];
+  await drag(1);
+  await expect.poll(async () => {
+    const [new_, ref] = await cameras();
+    return JSON.stringify(ref) !== JSON.stringify(after_new) && JSON.stringify(new_) === JSON.stringify(ref);
+  }).toBe(true);
+
   // A/B: one at a time
   await viewer.getByRole('button', { name: 'A/B' }).click();
   const panes = viewer.locator('section.qa-recording-pane');
