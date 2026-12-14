@@ -1,0 +1,72 @@
+---
+id: smart-search
+sidebar_label: Smart search
+title: Smart search of inputs
+description: "Let people find inputs by what the images show, with a CLIP-like model: run the embeddings service and set one variable."
+---
+With **smart search**, the [Inputs page](/docs/user-guide/inputs-and-collections#smart-search) finds images by what
+they show, e.g. *a cyclist in the rain* or *lens flare*, and the inputs that look like one you picked. It needs an
+**embeddings service**: a small container that runs a CLIP-like model next to QA-Board. QA-Board never sends images
+anywhere else.
+
+## Turn it on
+1. Start the service: the `embeddings` profile of the Compose deployment. Add to your env file:
+   ```bash
+   COMPOSE_PROFILES=embeddings          # with your other profiles, comma-separated
+   ```
+2. Tell the backend where it is, in `.env`:
+   ```bash
+   QABOARD_EMBEDDINGS_URL=http://embeddings:8000
+   ```
+3. Deploy. On its first start the service downloads its model (~600 MB for the default) into a volume.
+
+The jobs worker then indexes the inputs in the background (**Admin → Jobs**, schedule *Smart search of inputs*):
+every 15 minutes, for 10 minutes at most, 120 images a minute. It reads each input's thumbnail (making the missing
+ones on the way), else the [preview runs sent](/docs/backend-admin/thumbnails#previews-sent-by-runs), and stores
+the model's vector in the database (about 1 KB per input). New inputs are found by smart search after the next run
+of the job. Change its pace in the schedule's parameters: `per_minute`, `minutes`, `batch` (images per call to the
+service).
+
+## Choose the model
+`QABOARD_CLIP_MODEL` sets the service's model, any model of [OpenCLIP](https://github.com/mlfoundations/open_clip):
+`<architecture>/<pretrained weights>` or `hf-hub:<repository>`.
+
+| Model | Size | Notes |
+|---|---|---|
+| `ViT-B-32/laion2b_s34b_b79k` (default) | ~600 MB | Runs well on CPUs |
+| `ViT-L-14/laion2b_s32b_b82k` | ~1.7 GB | Better at small details; a GPU is worth it |
+| `hf-hub:timm/ViT-B-16-SigLIP` | ~800 MB | SigLIP: often better at rare words |
+| `xlm-roberta-base-ViT-B-32/laion5b_s13b_b90k` | ~1.4 GB | Understands searches in other languages than English |
+
+When you change the model, the job indexes every input again with it: until it's done, smart search ranks only the
+inputs it already indexed. With an NVIDIA GPU, build the image with
+`--build-arg TORCH_INDEX=https://download.pytorch.org/whl/cu124` and give the container the GPU.
+
+<details>
+<summary>Your own model service</summary>
+
+QA-Board talks to the service with three JSON calls: implement them to use another model, another runtime, or a
+service you already have. Images and texts must be in the same space; vectors don't need to be normalized.
+
+```text
+GET  /info                                    → {"model": "<name>", "dim": 512}
+POST /embed/images {"images": [base64 JPEG]}  → {"embeddings": [[float] × dim, ...]}
+POST /embed/texts  {"texts": ["..."]}         → {"embeddings": [[float] × dim, ...]}
+```
+
+`model` names the vectors: when it changes, QA-Board indexes the inputs again. Images are thumbnails, at most 256
+pixels wide and high, up to 16 per call.
+</details>
+
+## What to expect
+- CLIP models know photos of the world: scenes, objects, weather, light (*night*, *backlit*, *tunnel*, *snow*). They
+  are weaker at what only image-quality people look for (*slight noise in the shadows*), at counting, and at images
+  far from photos: raw sensor data tone-mapped by a [thumbnail decoder](/docs/backend-admin/thumbnails), depth maps,
+  medical or industrial images. Try a few searches on your data before announcing it.
+- Inputs the server has no image of (no thumbnail, no preview) are never ranked: the Inputs page says how many.
+- Search compares vectors in memory in each backend process: ~10 ms per 100,000 inputs, and as much memory as they
+  take in the database.
+
+## Turn it off
+Unset `QABOARD_EMBEDDINGS_URL` and stop the service. Disable the job's schedule in **Admin → Jobs**. The vectors
+stay in the database (`input_embeddings`): delete its rows to free the space.

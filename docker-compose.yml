@@ -55,6 +55,8 @@ volumes:
   website_builds: {}
   # The maintenance page's switch, kept when the proxy is recreated: `deployments/deploy.py <env file> maintenance on`
   maintenance: {}
+  # the models of the embeddings service, downloaded on its first start
+  embedding_models: {}
 
 configs:
   # pgAdmin's password for the database (services/pgadmin/servers.json): the database's, from .env.
@@ -162,6 +164,8 @@ services:
     - QABOARD_METRICS
     - QABOARD_METRICS_TOKEN
     - QABOARD_METRICS_ALLOWED_NETWORKS
+    # The Inputs page's smart search: http://embeddings:8000 with the `embeddings` profile (website/docs/backend-admin/smart-search.mdx)
+    - QABOARD_EMBEDDINGS_URL=${QABOARD_EMBEDDINGS_URL:-}
     # Used by docker and deployments/deploy.py to know when a replica is ready to serve traffic
     healthcheck:
       # Never through the http_proxy of the environment, it may not bypass localhost
@@ -254,6 +258,21 @@ services:
       interval: 10s
       timeout: 10s
       retries: 3
+
+  # The model of the Inputs page's smart search (services/embeddings/): finds images by what they show. Optional:
+  # COMPOSE_PROFILES=embeddings in your env file, or --profile embeddings, and QABOARD_EMBEDDINGS_URL=http://embeddings:8000
+  # in .env for the backend. QABOARD_CLIP_MODEL picks the model (open_clip's), downloaded on first start.
+  # See website/docs/backend-admin/smart-search.mdx
+  embeddings:
+    build:
+      context: services/embeddings
+    profiles: [embeddings]
+    environment:
+    - QABOARD_CLIP_MODEL=${QABOARD_CLIP_MODEL:-ViT-B-32/laion2b_s34b_b79k}
+    expose:
+    - "8000"
+    volumes:
+    - embedding_models:/models
 
   website:
     image: "${QABOARD_IMAGE:-ghcr.io/samsung/qaboard}:website${QABOARD_VERSION:+-$QABOARD_VERSION}"

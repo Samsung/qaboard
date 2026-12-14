@@ -14,7 +14,7 @@ The `qa` CLI / SDK runs user code and sends results; the backend stores them in 
 | `webapp/` | React SPA served by nginx, and the standalone viewers | `webapp/CLAUDE.md` |
 | `website/` | Docusaurus docs site and the release notes | `website/CLAUDE.md` |
 | `deployments/`, `charts/qaboard/` | Compose env files and `deploy.py`, site overlays (`sirc/`, `dsk/`), runbooks; the Helm chart | `deployments/CLAUDE.md` |
-| `services/` | Images and config of the infrastructure: nginx, db, cantaloupe (IIIF image server), vips, pgadmin, metabase, flower | |
+| `services/` | Images and config of the infrastructure: nginx, db, cantaloupe (IIIF image server), vips, pgadmin, metabase, flower, embeddings (the model of smart search) | |
 | `tests/` | Python tests of `qaboard/`; `tests/fixtures/` are shared with the web app's tests | |
 | `skills/` | Skills for agents working in *users'* projects (`skills/README.md`) | |
 | `examples/`, `docs-media/` | Demo projects whose history feeds the demo server; the pipeline that captures the docs' screenshots | `README.md` in each |
@@ -111,7 +111,7 @@ Pieces in different directories that must agree; each side's `CLAUDE.md` points 
   `prepare_tuning` in `qaboard/evidence_work.py`, read by `webapp/src/components/tuning/prefill_link.js`.
 
 ## Design docs, known warts, TODO
-- Design: `docs/design/` (ingest/upload/SDK, buckets projects bring, storage quotas, Kubernetes runner, logged media, user management, a host for users' files...), `docs/rfcs/`
+- Design: `docs/design/` (ingest/upload/SDK, buckets projects bring, storage quotas, Kubernetes runner, logged media, user management, a host for users' files, smart search of inputs...), `docs/rfcs/`
   (SDK runs, local changes, ...). Read the relevant one before changing a subsystem.
 - Plans: `docs/quality-ledger-plan.md` (noise, the gate, the decision record), `docs/evals-and-reviews-plan.md`
   (LLM evals, trials, blind reviews by several people), `docs/data-plan.md` (inputs, collections, annotations,

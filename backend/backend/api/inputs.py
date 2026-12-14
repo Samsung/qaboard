@@ -3,6 +3,9 @@ The inputs of a project, that runs used or that were added before any run, for a
 The rules are in backend/input_collections.py, the SQL in backend/input_catalog.py, thumbnails in backend/thumbnails.py.
 
 GET /api/v1/inputs?project=&q=&folder=&database=&meta=&live=1&missing=hide|show|only&unreachable=show|hide|only&sort=last_run|first_run|runs|path|path_desc|name|meta:<key>|meta_desc:<key>&limit=100&offset=0&facets=
+GET /api/v1/inputs?...&ask=<text>|similar=<input id>   smart search (backend/embeddings.py): the inputs that match the
+                                         filters, by what they show or by how much they look like an input, the most similar
+                                         first, with their `score`; `smart: {model, ranked, matches}`
 GET /api/v1/inputs?...&fields=id         only the ids of every input that matches (up to MAX_INPUTS), for "Select all matching"
 GET /api/v1/inputs/metadata-values?...&key=&search=   a key's values that contain the search, for a metadata facet's search
 POST /api/v1/inputs {project, inputs: [{database, path, metadata?}]}   adds inputs before any run (`qa inputs add`)
@@ -140,10 +143,14 @@ def list_inputs():
     only_folders = request.args.get('facets') == 'folders'
     only_metadata = request.args.get('facets') == 'metadata'
     with_facets = only_folders or only_metadata or flag(request.args.get('facets'), offset == 0)
+    ask, similar = smart_query()
   except CollectionError as e:
     return error_response(e)
   if forbidden := require_project_access(None, project_id, 'project.read'):
     return forbidden
+  # the metadata facets are those of every match: the web app asks for them apart, without ranking
+  if (ask or similar is not None) and not only_metadata:
+    return smart_search(project_id, filters, ask, similar, limit, offset, with_facets, fields, only_folders)
   if fields == 'id':
     # Every match, not a page: as many as a collection's version can have. More: the web app asks to narrow the filters.
     found = catalog.list_input_ids(readable_scope(project_id), filters, sort, cap=MAX_INPUTS)
@@ -155,6 +162,88 @@ def list_inputs():
   # which batch-file filters were applied: scripts check it, servers before them ignored `only`/`exclude` (qaboard.inputs.find)
   matched = [name for name in ('only', 'exclude') if getattr(filters, name)]
   return jsonify({**found, "inputs": [serialize_input(row, project_id) for row in found['inputs']], "limit": limit, "offset": offset, "matched": matched})
+
+
+# smart search ranks at most this many inputs that match the filters (the latest run first): ~1 ms per 10k
+MAX_SMART_CANDIDATES = 500_000
+
+
+def smart_query():
+  """(ask, similar): the text of a smart search, or the id of the input to find others like. Raises CollectionError."""
+  from .. import embeddings
+  from ..public_ids import id_of
+  ask = (request.args.get('ask') or '').strip()
+  similar_ref = (request.args.get('similar') or '').strip()
+  if ask and similar_ref:
+    raise CollectionError("Search with `ask` or `similar`, not both")
+  if len(ask) > embeddings.MAX_QUERY_LENGTH:
+    raise CollectionError(f"`ask` has at most {embeddings.MAX_QUERY_LENGTH} characters")
+  similar = None
+  if similar_ref:
+    similar = id_of(TestInput, similar_ref)
+    if similar is None:
+      raise CollectionError("`similar` is the id of an input", status=404, reason='input_not_found')
+  if (ask or similar_ref) and not embeddings.configured():
+    raise CollectionError("Smart search is off on this server: its admins haven't set an embeddings service (QABOARD_EMBEDDINGS_URL).",
+                          status=409, reason='smart_search_off')
+  return ask, similar
+
+
+def smart_search(project_id: str, filters, ask: str, similar: Optional[int], limit: int, offset: int, with_facets: bool,
+                 fields: Optional[str], only_folders: bool = False):
+  """
+  The inputs that match the filters, the most similar to `ask` (a text) or to the input `similar` first, those with an
+  embedding only (the index_inputs job makes them in the background): like GET /inputs, with each input's `score`
+  (cosine similarity) and `smart`: {model, ranked (inputs with an embedding), matches (inputs that match)}. `total` is
+  the number ranked; the folders (facets=folders: no page) count every match.
+  """
+  from .. import embeddings
+  scope = readable_scope(project_id)
+  try:
+    if similar is not None:
+      row, _ = input_seen_from(similar, project_id, scope)
+      if row is None:
+        return input_not_found(project_id)
+      model = embeddings.info()['model']
+      query = embeddings.index_of(model).vector(similar)
+      if query is None:
+        return jsonify({"error": "This input isn't indexed for smart search yet: the server indexes inputs in the background.",
+                        "reason": "not_indexed"}), 409
+    else:
+      model, query = embeddings.embed_text(ask)
+  except embeddings.Unavailable as e:
+    logger.warning("smart search: %s", e)
+    return jsonify({"error": f"Smart search is unavailable: {e}", "reason": "smart_search_unavailable"}), 503
+  candidates = catalog.matching_input_ids(scope, filters, MAX_SMART_CANDIDATES)
+  ids, scores = embeddings.index_of(model).rank(candidates, query)
+  smart = {"model": model, "ranked": int(len(ids)), "matches": len(candidates), "capped": len(candidates) >= MAX_SMART_CANDIDATES}
+  if fields == 'id':
+    from ..integer_ids import hidden
+    kept = ids[:MAX_INPUTS]
+    if hidden():
+      by_id = {row['id']: row for row in catalog.inputs_by_ids(scope, kept.tolist())}
+      kept = [by_id[i].get('public_id') or i for i in kept.tolist() if i in by_id]
+    else:
+      kept = kept.tolist()
+    return jsonify({"ids": kept, "total": len(kept), "too_many": False, "max": MAX_INPUTS, "smart": smart})
+  if only_folders:
+    found = catalog.list_inputs(scope, filters, with_facets=True, with_metadata=False, with_page=False, cached=True)
+    return jsonify({**found, "total": int(len(ids)), "inputs": [], "limit": limit, "offset": offset, "smart": smart})
+  page_ids = ids[offset:offset + limit].tolist()
+  score_of = dict(zip(page_ids, scores[offset:offset + limit].tolist()))
+  rows = catalog.inputs_by_ids(scope, page_ids)
+  facets = {"total": None, "databases": None, "folders": None, "root": None, "location": None, "here": None, "metadata": None}
+  if with_facets:
+    found = catalog.list_inputs(scope, filters, with_facets=True, with_page=False, cached=True)
+    facets = {key: value for key, value in found.items() if key != 'inputs'}
+  matched = [name for name in ('only', 'exclude') if getattr(filters, name)]
+  return jsonify({
+    **facets,
+    # the ranked inputs, not every match: those without an embedding aren't in the list
+    "total": int(len(ids)),
+    "inputs": [{**serialize_input(row, project_id), "score": round(float(score_of[int(row['id'])]), 4)} for row in rows],
+    "limit": limit, "offset": offset, "matched": matched, "smart": smart,
+  })
 
 
 @app.route("/api/v1/inputs/metadata-values", methods=['GET'])

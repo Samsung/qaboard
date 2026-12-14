@@ -30,3 +30,4 @@ from .AgentDispatch import *
 from .ProjectSecret import *
 from .InputMetadata import *
 from .RunCounter import *
+from .InputEmbedding import *

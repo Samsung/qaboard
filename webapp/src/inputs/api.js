@@ -122,13 +122,19 @@ export const inputs_filters_from_query = (query, { shared_paths = true } = {}) =
   missing: missing_filters.includes(query.missing) ? query.missing : inputs_defaults.missing,
   unreachable: shared_paths && unreachable_filters.includes(query.unreachable) ? query.unreachable : inputs_defaults_of({ shared_paths }).unreachable,
   sort: is_sort(query.sort) ? query.sort : inputs_defaults.sort,
+  // smart search (servers with an embeddings service, `smart_search` in /api/v1/config): the inputs that match, by what
+  // they show (`ask`, a text) or by how much they look like an input (`similar`, its id), the most similar first
+  ask: text(query.ask),
+  similar: text(query.similar),
 });
+// Whether the list is ranked by smart search: the sort doesn't apply then
+export const is_smart = filters => !!(filters?.ask?.trim() || filters?.similar);
 
 // Pages of inputs: the grid loads them as users scroll
 export const inputs_page_size = 200;
 
 // The parameters of GET /inputs: only those that aren't the defaults, so that equal filters share their cache
-export const inputs_params = (project, { q, folder, database, meta, live, missing, unreachable, sort } = {}) => ({
+export const inputs_params = (project, { q, folder, database, meta, live, missing, unreachable, sort, ask, similar } = {}) => ({
   project,
   q: q?.trim() || undefined,
   folder: folder || undefined,
@@ -138,13 +144,15 @@ export const inputs_params = (project, { q, folder, database, meta, live, missin
   missing: missing && missing !== 'hide' ? missing : undefined,
   // the server's default is to show them: hidden unless said
   unreachable: unreachable === 'show' ? undefined : unreachable || 'hide',
-  sort: sort || inputs_defaults.sort,
+  sort: ask?.trim() || similar ? undefined : sort || inputs_defaults.sort,
+  ask: ask?.trim() || undefined,
+  similar: ask?.trim() ? undefined : similar || undefined,
 });
 
 // "Check files": whether the files of the inputs that match the filters are still there, a chunk per request (POST
 // /inputs/check-files). {checked, found, missing, unknown, marked, cleared, after, done, unreachable: [{folder, count}]}
 export const checkFiles = async (project, filters, after = 0, { signal } = {}) => {
-  const { missing: _, sort: __, unreachable: ___, ...params } = inputs_params(project, filters);
+  const { missing: _, sort: __, unreachable: ___, ask: ____, similar: _____, ...params } = inputs_params(project, filters);
   return (await http.post('/api/v1/inputs/check-files', { after }, { params, signal })).data;
 };
 
@@ -191,7 +199,8 @@ export const inputsQuery = (project, filters) => {
 // The count and the folders are asked for apart (foldersQuery), and come sooner. The previous filters' stay shown
 // while it loads.
 export const facetsQuery = (project, filters) => {
-  const params = { ...inputs_params(project, filters), sort: undefined, facets: 'metadata', limit: 1 };
+  // of every match: not ranked by smart search
+  const params = { ...inputs_params(project, filters), sort: undefined, ask: undefined, similar: undefined, facets: 'metadata', limit: 1 };
   return queryOptions({
     queryKey: ['inputs', project, 'facets', { ...params, project: undefined }],
     queryFn: async ({ signal }) => (await http.get('/api/v1/inputs', { params, signal })).data,
@@ -232,7 +241,7 @@ export const in_folder = (folder, ancestor) => !!folder && (folder === ancestor 
 // A metadata key's values that contain `search`, counted with the page's filters but the key's own:
 // {key, count, distinct, type, values: [{value, count}]}, for a facet with more values than the 20 it lists
 export const metadataValuesQuery = (project, filters, key, search) => {
-  const params = { ...inputs_params(project, filters), sort: undefined, key, search };
+  const params = { ...inputs_params(project, filters), sort: undefined, ask: undefined, similar: undefined, key, search };
   return queryOptions({
     queryKey: ['inputs', project, 'metadata-values', { ...params, project: undefined }],
     queryFn: async ({ signal }) => (await http.get('/api/v1/inputs/metadata-values', { params, signal })).data,
@@ -255,7 +264,9 @@ export const fetchMatchingIds = async (project, filters, { signal } = {}) => {
 export const filters_key = filters => JSON.stringify({ ...inputs_params('', filters), project: undefined, sort: undefined });
 
 // The filters in words: ['search "night"', 'folder /data/night/street', 'weather rain or snow', 'hiding inputs whose runs were deleted']
-export const describe_filters = ({ q, folder, database, meta, live, missing, unreachable } = {}) => [
+export const describe_filters = ({ q, folder, database, meta, live, missing, unreachable, ask, similar } = {}) => [
+  ask?.trim() && `smart search "${ask.trim()}"`,
+  !ask?.trim() && similar && `looking like input ${similar}`,
   q?.trim() && `search "${q.trim()}"`,
   folder && `folder ${folder}`,
   database && `database ${database}`,

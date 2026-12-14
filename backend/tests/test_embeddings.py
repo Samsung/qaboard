@@ -1,0 +1,265 @@
+"""
+Smart search of inputs (backend/embeddings.py): the service's answers, the vectors in memory and their ranking, and
+the job that makes them (jobs/index_inputs.py). The job against a database and the API: integration_tests/test_smart_search.py.
+"""
+import datetime
+import importlib.util
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from backend import embeddings
+
+
+@pytest.fixture(autouse=True)
+def fresh(monkeypatch):
+  monkeypatch.setattr(embeddings, '_info', {"at": 0.0, "value": None, "error": None})
+  embeddings._embed_text.cache_clear()
+  embeddings._indexes.clear()
+
+
+def at(minutes: int) -> datetime.datetime:
+  return datetime.datetime(2026, 12, 1) + datetime.timedelta(minutes=minutes)
+
+
+def row(input_id, vector, minutes=0):
+  vector = np.asarray(vector, dtype=np.float32)
+  return (input_id, embeddings.to_bytes(vector / np.linalg.norm(vector)), at(minutes))
+
+
+def test_off_without_a_service(monkeypatch):
+  monkeypatch.delenv('QABOARD_EMBEDDINGS_URL', raising=False)
+  assert not embeddings.configured()
+  assert embeddings.status() == {"configured": False, "available": False, "model": None, "error": None}
+  monkeypatch.setenv('QABOARD_EMBEDDINGS_URL', ' http://embeddings:8000/ ')
+  assert embeddings.url() == 'http://embeddings:8000'
+
+
+def test_info_is_checked_and_believed_a_while(monkeypatch):
+  monkeypatch.setenv('QABOARD_EMBEDDINGS_URL', 'http://embeddings:8000')
+  answers = []
+  monkeypatch.setattr(embeddings, '_call', lambda method, path, payload=None: answers.append(path) or {"model": "clip", "dim": 3})
+  assert embeddings.info() == {"model": "clip", "dim": 3}
+  assert embeddings.info() == {"model": "clip", "dim": 3}
+  assert answers == ['/info']
+  assert embeddings.status() == {"configured": True, "available": True, "model": "clip", "error": None}
+
+
+@pytest.mark.parametrize('answer', [{"model": "", "dim": 3}, {"model": "clip", "dim": 0}, {"model": "clip", "dim": "512"}, {}])
+def test_invalid_info_is_refused_and_remembered(monkeypatch, answer):
+  monkeypatch.setenv('QABOARD_EMBEDDINGS_URL', 'http://embeddings:8000')
+  calls = []
+  monkeypatch.setattr(embeddings, '_call', lambda method, path, payload=None: calls.append(path) or answer)
+  with pytest.raises(embeddings.Unavailable):
+    embeddings.info()
+  # asked again after FAILED_TTL_S only: a search doesn't wait on a broken service each time
+  with pytest.raises(embeddings.Unavailable):
+    embeddings.info()
+  assert len(calls) == 1
+
+
+def test_vectors_are_normalized_and_checked():
+  vectors = embeddings.normalized([[3, 4], [0, 0]], 2)
+  assert np.allclose(vectors, [[0.6, 0.8], [0, 0]])
+  for bad in ([[1, 2, 3]], [[1, float('nan')]], [1, 2], "no", [[1, "x"]]):
+    with pytest.raises(embeddings.Unavailable):
+      embeddings.normalized(bad, 2)
+
+
+def test_texts_and_images_are_embedded_by_the_service(monkeypatch):
+  monkeypatch.setenv('QABOARD_EMBEDDINGS_URL', 'http://embeddings:8000')
+  sent = []
+
+  def call(method, path, payload=None):
+    sent.append((path, payload))
+    if path == '/info':
+      return {"model": "clip", "dim": 2}
+    key = 'texts' if path == '/embed/texts' else 'images'
+    return {"embeddings": [[1, 1] for _ in payload[key]]}
+  monkeypatch.setattr(embeddings, '_call', call)
+  model, vector = embeddings.embed_text('  a cyclist  ')
+  assert model == 'clip' and np.allclose(vector, [2 ** -0.5] * 2)
+  # a search typed again isn't sent again
+  embeddings.embed_text('a cyclist')
+  assert [p for p, _ in sent].count('/embed/texts') == 1
+  assert sent[1] == ('/embed/texts', {"texts": ["a cyclist"]})
+  model, vectors = embeddings.embed_images([b'\xff\xd8a', b'\xff\xd8b'])
+  assert vectors.shape == (2, 2)
+  assert sent[-1][1] == {"images": ['/9hh', '/9hi']}
+
+  # a service that answers fewer vectors than images
+  monkeypatch.setattr(embeddings, '_call', lambda method, path, payload=None: {"model": "clip", "dim": 2} if path == '/info' else {"embeddings": [[1, 0]]})
+  with pytest.raises(embeddings.Unavailable):
+    embeddings.embed_images([b'a', b'b'])
+
+
+def test_the_index_ranks_the_candidates_it_has():
+  index = embeddings.Index('clip')
+  index.add([row(1, [1, 0, 0]), row(2, [0, 1, 0]), row(3, [1, 1, 0], minutes=1)])
+  ids, scores = index.rank([3, 2, 1, 99], np.array([1, 0, 0], dtype=np.float32))
+  # 99 has no embedding: not ranked
+  assert ids.tolist() == [1, 3, 2]
+  assert scores[0] == pytest.approx(1, abs=1e-3) and scores[1] == pytest.approx(2 ** -0.5, abs=1e-3)
+  # only the candidates: the filters decide which inputs
+  assert index.rank([2], np.array([1, 0, 0], dtype=np.float32))[0].tolist() == [2]
+  assert index.rank([], np.array([1, 0, 0], dtype=np.float32))[0].tolist() == []
+  # ties keep the candidates' order (the filters' order: the latest run first)
+  index.add([row(4, [0, 1, 0], minutes=2)])
+  assert index.rank([4, 2], np.array([1, 0, 0], dtype=np.float32))[0].tolist() == [4, 2]
+  assert index.rank([2, 4], np.array([1, 0, 0], dtype=np.float32))[0].tolist() == [2, 4]
+  # a query of another size (the model changed under the same name): nothing ranked rather than an error
+  assert index.rank([1], np.array([1, 0], dtype=np.float32))[0].tolist() == []
+
+
+def test_the_index_reads_what_changed_since_it_last_read(monkeypatch):
+  index = embeddings.Index('clip')
+  reads = []
+  stored = [[row(1, [1, 0]), row(2, [0, 1], minutes=1)], [row(2, [1, 0], minutes=1), row(3, [1, 1], minutes=5)], []]
+  monkeypatch.setattr(index, 'read_since', lambda since: reads.append(since) or stored[len(reads) - 1])
+  index.refresh(force=True)
+  assert len(index) == 2 and reads == [None]
+  # within REFRESH_EVERY_S: no query
+  index.refresh()
+  assert len(reads) == 1
+  index.refresh(force=True)
+  # from the last row's time, included: rows of that instant may have been committed after the read
+  assert reads[1] == at(1)
+  assert len(index) == 3
+  # input 2 was embedded again: replaced, not appended
+  assert np.allclose(index.vector(2), [1, 0], atol=1e-3)
+  index.refresh(force=True)
+  assert reads[2] == at(5) and len(index) == 3
+  assert index.vector(42) is None
+
+
+def test_rows_of_another_size_start_the_index_again():
+  index = embeddings.Index('clip')
+  index.add([row(1, [1, 0])])
+  index.add([row(2, [1, 0, 0], minutes=1)])
+  assert len(index) == 1 and index.vector(1) is None and index.vector(2) is not None
+
+
+def test_one_model_in_memory_at_a_time(monkeypatch):
+  monkeypatch.setattr(embeddings.Index, 'refresh', lambda self, force=False: None)
+  first = embeddings.index_of('a')
+  assert embeddings.index_of('a') is first
+  embeddings.index_of('b')
+  assert list(embeddings._indexes) == ['b']
+
+
+@pytest.fixture
+def job(monkeypatch):
+  """jobs/index_inputs.py with a fake database: its queries are replaced in each test"""
+  import types
+  from unittest.mock import MagicMock
+  before = set(sys.modules)
+  database = types.ModuleType('backend.database')
+  database.db_session = MagicMock(name='db_session')
+  database.engine = MagicMock(name='engine')
+  monkeypatch.setitem(sys.modules, 'backend.database', database)
+  spec = importlib.util.spec_from_file_location('backend.jobs._index_inputs_under_test', Path(embeddings.__file__).parent / 'jobs' / 'index_inputs.py')
+  module = importlib.util.module_from_spec(spec)
+  spec.loader.exec_module(module)
+  yield module
+  for name in sorted(set(sys.modules) - before, reverse=True):
+    if name.startswith('backend.'):
+      imported = sys.modules.pop(name)
+      parent, _, child = name.rpartition('.')
+      if getattr(sys.modules.get(parent), child, None) is imported:
+        delattr(sys.modules[parent], child)
+
+
+def test_the_jobs_parameters(job):
+  from backend.jobs.params import ParamsError
+  assert job.validate({}) == {"minutes": 10, "per_minute": 120, "batch": 16, "retry_after_days": 7}
+  assert job.validate({"per_minute": 600, "minutes": 60})['per_minute'] == 600
+  for bad in ({"per_minute": 0}, {"minutes": True}, {"batch": 1000}, {"what": 1}, {"minutes": "5"}):
+    with pytest.raises(ParamsError):
+      job.validate(bad)
+  assert job.describe(job.validate({})) == "Index inputs for smart search, 120 a minute for 10 minutes"
+  # the worker's schedule is a valid one
+  assert job.SCHEDULE['kind'] == 'index_inputs' and job.validate(job.SCHEDULE['params'])
+
+
+class Report:
+  def __init__(self):
+    self.counters, self.values, self.logs, self.errors = {}, {}, [], []
+
+  def add(self, **counters):
+    for key, value in counters.items():
+      self.counters[key] = self.counters.get(key, 0) + value
+
+  def set(self, **values):
+    self.values.update(values)
+
+  def log(self, message, level='info'):
+    self.logs.append(message)
+
+  def error_message(self, message, **context):
+    self.errors.append(message)
+
+  def should_stop(self):
+    return False
+
+
+def fake_catalog(job, monkeypatch, inputs, model='clip'):
+  """inputs: {id: (jpeg, source, error)}: what image_of answers. Returns the rows saved."""
+  monkeypatch.setenv('QABOARD_EMBEDDINGS_URL', 'http://embeddings:8000')
+  saved = {}
+  monkeypatch.setattr(job, 'to_do', lambda model, retry_before, limit: [{"id": i, "database": "/d", "path": f"{i}.jpg"} for i in sorted(inputs, reverse=True) if i not in saved][:limit])
+  monkeypatch.setattr(job, 'save', lambda model, rows: saved.update({r['test_input_id']: r for r in rows}))
+  monkeypatch.setattr(job, 'left', lambda model, retry_before: len(set(inputs) - set(saved)))
+  monkeypatch.setattr(job, 'image_of', lambda row: inputs[row['id']])
+  monkeypatch.setattr(job.time, 'sleep', lambda s: None)
+  monkeypatch.setattr(embeddings, 'info', lambda: {"model": model, "dim": 2})
+  monkeypatch.setattr(embeddings, 'embed_images', lambda jpegs: (model, embeddings.normalized([[1, len(j)] for j in jpegs], 2)))
+  return saved
+
+
+def test_the_job_embeds_what_has_an_image_and_says_why_the_others_dont(job, monkeypatch):
+  saved = fake_catalog(job, monkeypatch, {1: (b'a', 'file', None), 2: (None, None, 'not_on_server'), 3: (b'bbb', 'preview', None)})
+  report = Report()
+  job.run(job.validate({"batch": 2}), report)
+  assert report.counters == {"inputs_indexed": 2, "inputs_without_image": 1}
+  assert report.values == {"model": "clip", "inputs_left": 0}
+  assert saved[2] == {"test_input_id": 2, "embedding": None, "source": None, "error": 'not_on_server'}
+  assert saved[3]['source'] == 'preview' and saved[3]['error'] is None
+  assert np.allclose(embeddings.from_bytes(saved[1]['embedding']), np.array([1, 1]) / 2 ** 0.5, atol=1e-3)
+
+
+def test_the_job_stops_when_the_service_fails_or_changes_model(job, monkeypatch):
+  saved = fake_catalog(job, monkeypatch, {1: (b'a', 'file', None)})
+  def fail(jpegs):
+    raise embeddings.Unavailable("The embeddings service didn't answer")
+  monkeypatch.setattr(embeddings, 'embed_images', fail)
+  report = Report()
+  job.run(job.validate({}), report)
+  assert report.errors == ["The embeddings service didn't answer"] and saved == {}
+
+  monkeypatch.setattr(embeddings, 'embed_images', lambda jpegs: ('siglip', embeddings.normalized([[1, 0]], 2)))
+  report = Report()
+  job.run(job.validate({}), report)
+  # not saved under the old model's name
+  assert saved == {} and 'siglip' in report.logs[-1]
+
+
+def test_the_job_waits_for_people_s_thumbnails_then_gives_up(job, monkeypatch):
+  from backend.thumbnails import Busy
+  saved = fake_catalog(job, monkeypatch, {1: (b'a', 'file', None)})
+  def busy(row):
+    raise Busy()
+  monkeypatch.setattr(job, 'image_of', busy)
+  clock = iter(range(0, 10_000, 5))
+  monkeypatch.setattr(job.time, 'monotonic', lambda: next(clock))
+  report = Report()
+  job.run(job.validate({}), report)
+  assert saved == {} and 'busy' in report.logs[-1]
+
+
+def test_the_job_does_nothing_without_a_service(job, monkeypatch):
+  monkeypatch.delenv('QABOARD_EMBEDDINGS_URL', raising=False)
+  report = Report()
+  job.run(job.validate({}), report)
+  assert report.counters == {} and 'QABOARD_EMBEDDINGS_URL' in report.logs[0]
