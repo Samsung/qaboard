@@ -175,3 +175,32 @@ def test_an_unavailable_service_is_said(client, logged_in, inputs, monkeypatch):
   assert status == 503 and found['reason'] == 'smart_search_unavailable'
   report = index()
   assert report.errors and report.counters == {}
+
+
+def test_admins_choose_the_projects_and_can_turn_it_off(client, logged_in, inputs):
+  admin = logged_in('root', is_admin=True)
+  def settings(**values):
+    response = admin.post('/api/v1/admin/settings', json=values)
+    assert response.status_code == 200, response.get_json()
+
+  # this project left out: nothing indexed, nor offered
+  settings(**{"smart_search.projects": [f"!{PROJECT.split('/')[0]}/*"]})
+  report = index()
+  assert report.counters == {} and report.values['inputs_left'] == 0
+  status, found = search(admin, ask='green')
+  assert status == 409 and found['reason'] == 'smart_search_off'
+  assert search(admin)[1]['smart_search'] is False
+
+  # chosen by its name
+  settings(**{"smart_search.projects": [PROJECT]})
+  assert index().counters == {"inputs_indexed": 3, "inputs_without_image": 1}
+  status, found = search(admin, ask='green')
+  assert status == 200 and found['inputs'][0]['path'] == 'green.png'
+  assert search(admin)[1]['smart_search'] is True
+
+  # turned off
+  settings(**{"smart_search.enabled": False})
+  assert admin.get('/api/v1/config').get_json()['smart_search'] is False
+  status, found = search(admin, ask='green')
+  assert status == 409 and found['reason'] == 'smart_search_off'
+  assert 'off' in index().logs[-1]

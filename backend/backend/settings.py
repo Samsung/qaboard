@@ -146,6 +146,7 @@ GROUPS = [
   Group('maintenance', "Maintenance", "wrench", "A banner on every page, e.g. to announce maintenance, and read-only mode while it happens.", "/docs/backend-admin/maintenance"),
   Group('analytics', "Usage analytics", "timeline-line-chart", "What QA-Board records about how people use it (Admin → Usage).", "/docs/backend-admin/usage-analytics"),
   Group('storage', "Storage and performance", "database", "Where exports go, and caches and shortcuts for large projects.", "/docs/backend-admin/storage"),
+  Group('smart_search', "Smart search", "search", "Finding inputs by what the images show (an embeddings service, QABOARD_EMBEDDINGS_URL): on or off, and for which projects.", "/docs/backend-admin/smart-search"),
   Group('actions', "Server actions", "play", "What the server does for projects beyond storing and showing their results. Batches started from the web app follow QABOARD_TUNING_RUNNER, under Server.", "/docs/backend-admin/server-actions"),
   Group('security', "Security", "shield", "Encryption of the secrets stored here, cross-origin requests, and the audit log.", "/docs/backend-admin/settings#secrets-and-the-encryption-key"),
   Group('server', "Server", "server", "How this server is deployed. These only come from its environment.", "/docs/deploy#optional-environment-variables"),
@@ -354,6 +355,15 @@ def _check_project_ids(values):
   for value in values:
     if not isinstance(value, str) or not PROJECT_ID.fullmatch(value) or value.endswith('/'):
       raise ValueError(f"{value!r} isn't a project's id, e.g. acme/examples")
+
+
+def _check_project_patterns(values):
+  if len(values) > 100:
+    raise ValueError("must list at most 100 patterns")
+  for value in values:
+    pattern = value[1:] if isinstance(value, str) and value.startswith('!') else value
+    if not isinstance(pattern, str) or not re.fullmatch(r"[A-Za-z0-9_.*/-]{1,200}", pattern):
+      raise ValueError(f"{value!r} isn't a project or a pattern, e.g. algo/* or !synthetic/*")
 
 
 def _parse_showcases(raw):
@@ -926,6 +936,19 @@ DEFINITIONS = {
     "PostHog's address, if it's not PostHog Cloud's.",
     None, str, env='POSTHOG_HOST', nullable=True, label="PostHog host", group='analytics', placeholder="https://posthog.example.com",
     check=_check_url,
+  ),
+
+  # ---- Smart search (backend/embeddings.py)
+  'smart_search.enabled': Definition(
+    "Find inputs by what the images show in the Inputs tab, and index them in the background. Off: the web app hides it, the job stops, the backend frees the vectors' memory; the vectors stay in the database. Needs an embeddings service (QABOARD_EMBEDDINGS_URL).",
+    True, bool, env='QABOARD_SMART_SEARCH', parse_env=env_flag, label="Smart search", group='smart_search',
+    docs="/docs/backend-admin/smart-search",
+  ),
+  'smart_search.projects': Definition(
+    "The projects whose inputs are indexed and searched, e.g. algo/* or isp/denoise; !<pattern> leaves projects out, e.g. !synthetic/*. Empty: every project. Each backend process keeps the vectors of these projects' inputs in memory (~550 bytes each): leave out projects with many inputs nobody searches, like generated images.",
+    [], list, env='QABOARD_SMART_SEARCH_PROJECTS', parse_env=env_list, check=_check_project_patterns,
+    label="Projects", group='smart_search', placeholder="algo/*", docs="/docs/backend-admin/smart-search#projects",
+    default_text="Every project",
   ),
 
   # ---- Storage and performance

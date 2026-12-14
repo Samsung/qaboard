@@ -52,21 +52,30 @@ def describe(params: dict) -> str:
   return f"Index inputs for smart search, {params.get('per_minute', DEFAULTS['per_minute'])} a minute for {params.get('minutes', DEFAULTS['minutes'])} minutes"
 
 
+# {projects}: the inputs of smart_search.projects (embeddings.projects_filter)
 TODO_SQL = """
   FROM test_inputs ti LEFT JOIN input_embeddings e ON e.test_input_id = ti.id AND e.model = :model
   WHERE ti.file_missing_since IS NULL
     AND (e.test_input_id IS NULL OR (e.embedding IS NULL AND e.computed_at < :retry_before))
+    {projects}
 """
 
 
+def todo_sql():
+  projects, params = embeddings.projects_filter('ti.id')
+  return TODO_SQL.format(projects=projects), params
+
+
 def to_do(model: str, retry_before: datetime.datetime, limit: int) -> List[dict]:
-  rows = db_session.execute(text(f"SELECT ti.id, ti.database, ti.path {TODO_SQL} ORDER BY ti.id DESC LIMIT :limit"),
-                            {"model": model, "retry_before": retry_before, "limit": limit})
+  sql, params = todo_sql()
+  rows = db_session.execute(text(f"SELECT ti.id, ti.database, ti.path {sql} ORDER BY ti.id DESC LIMIT :limit"),
+                            {"model": model, "retry_before": retry_before, "limit": limit, **params})
   return [dict(row._mapping) for row in rows]
 
 
 def left(model: str, retry_before: datetime.datetime) -> int:
-  return db_session.execute(text(f"SELECT count(*) {TODO_SQL}"), {"model": model, "retry_before": retry_before}).scalar() or 0
+  sql, params = todo_sql()
+  return db_session.execute(text(f"SELECT count(*) {sql}"), {"model": model, "retry_before": retry_before, **params}).scalar() or 0
 
 
 def preview_of(input_id: int) -> Optional[bytes]:
@@ -129,6 +138,9 @@ def run(params: dict, report: Reporter):
   from ..thumbnails import Busy
   if not embeddings.configured():
     report.log("No embeddings service (QABOARD_EMBEDDINGS_URL): nothing to do.")
+    return
+  if not embeddings.enabled():
+    report.log("Smart search is off (Admin → Settings → Smart search): nothing to do.")
     return
   try:
     model = embeddings.info()['model']

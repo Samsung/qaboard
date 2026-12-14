@@ -324,6 +324,13 @@ See [server actions](/docs/backend-admin/server-actions).
 | `analytics.posthog_api_key` | `POSTHOG_API_KEY` | none | Also send the web app's events to PostHog, with this project API key (it's public: browsers send it). |
 | `analytics.posthog_host` | `POSTHOG_HOST` | none | PostHog's address, if it's not PostHog Cloud's. |
 
+**Smart search**
+
+| Setting | Environment variable | Default | What it does |
+|---|---|---|---|
+| `smart_search.enabled` | `QABOARD_SMART_SEARCH` | `true` | Find inputs by what the images show, and index them in the background, where an embeddings service is set (`QABOARD_EMBEDDINGS_URL`). Off: the web app hides it, the job stops, the backend frees the vectors' memory; the vectors stay in the database. |
+| `smart_search.projects` | `QABOARD_SMART_SEARCH_PROJECTS` | Every project | The projects whose inputs are indexed and searched: names or patterns like `algo/*`, and `!<pattern>` to leave some out ([more](/docs/backend-admin/smart-search#projects)). |
+
 **Storage and performance**
 
 | Setting | Environment variable | Default | What it does |

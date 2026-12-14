@@ -25,6 +25,7 @@ import base64
 import datetime
 import logging
 import os
+import re
 import threading
 import time
 from functools import lru_cache
@@ -57,6 +58,61 @@ def url() -> Optional[str]:
 
 def configured() -> bool:
   return url() is not None
+
+
+def enabled() -> bool:
+  """A service is set, and admins didn't turn smart search off (smart_search.enabled)"""
+  if not configured():
+    return False
+  from .settings import setting
+  on = bool(setting('smart_search.enabled'))
+  if not on and _indexes:
+    # turned off in Admin → Settings: free the vectors' memory
+    forget()
+  return on
+
+
+def project_patterns() -> Tuple[Tuple[str, ...], Tuple[str, ...]]:
+  """(included, excluded) patterns of smart_search.projects. No included pattern: every project, but the excluded."""
+  from .settings import setting
+  values = [str(v).strip() for v in (setting('smart_search.projects') or []) if str(v).strip()]
+  return (tuple(sorted(v for v in values if not v.startswith('!'))),
+          tuple(sorted(v[1:] for v in values if v.startswith('!'))))
+
+
+def _matches(project_id: str, pattern: str) -> bool:
+  return re.fullmatch(re.escape(pattern).replace(r'\*', '.*'), project_id) is not None
+
+
+def for_project(project_id: str, patterns=None) -> bool:
+  """Smart search is on for this project"""
+  if not enabled():
+    return False
+  included, excluded = patterns or project_patterns()
+  if included and not any(_matches(project_id, p) for p in included):
+    return False
+  return not any(_matches(project_id, p) for p in excluded)
+
+
+def _like(pattern: str) -> str:
+  return pattern.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_').replace('*', '%')
+
+
+def projects_filter(column: str, patterns=None) -> Tuple[str, dict]:
+  """
+  ("AND ..." SQL, params): the rows whose input `column` some project of smart_search.projects sees ("" when every
+  project is): what the job indexes and the processes keep in memory.
+  """
+  included, excluded = patterns or project_patterns()
+  if not included and not excluded:
+    return "", {}
+  where = []
+  if included:
+    where.append("ip.project_id LIKE ANY(:smart_included)")
+  if excluded:
+    where.append("NOT ip.project_id LIKE ANY(:smart_excluded)")
+  sql = f"AND EXISTS (SELECT 1 FROM input_projects ip WHERE ip.test_input_id = {column} AND {' AND '.join(where)})"
+  return sql, {"smart_included": [_like(p) for p in included], "smart_excluded": [_like(p) for p in excluded]}
 
 
 def _call(method: str, path: str, payload: Optional[dict] = None) -> dict:
@@ -163,8 +219,10 @@ class Index:
   the last read (computed_at), at most every REFRESH_EVERY_S. Inputs deleted since keep their row: the search only ranks
   the ids the filters found in the database.
   """
-  def __init__(self, model: str):
+  def __init__(self, model: str, patterns=((), ())):
     self.model = model
+    # smart_search.projects: the inputs of these projects only
+    self.patterns = patterns
     self._reset(0)
     self.since: Optional[datetime.datetime] = None
     self.checked_at = 0.0
@@ -195,11 +253,12 @@ class Index:
     from sqlalchemy import text
     from .database import db_session
     # >=: rows of the same instant as the last ones read may have been committed after
+    projects, params = projects_filter('e.test_input_id', self.patterns)
     rows = db_session.execute(text(f"""
-      SELECT test_input_id, embedding, computed_at FROM input_embeddings
-      WHERE model = :model AND embedding IS NOT NULL {'AND computed_at >= :since' if since else ''}
-      ORDER BY computed_at
-    """), {"model": self.model, **({"since": since} if since else {})}).fetchall()
+      SELECT e.test_input_id, e.embedding, e.computed_at FROM input_embeddings e
+      WHERE e.model = :model AND e.embedding IS NOT NULL {'AND e.computed_at >= :since' if since else ''} {projects}
+      ORDER BY e.computed_at
+    """), {"model": self.model, **params, **({"since": since} if since else {})}).fetchall()
     return [tuple(row) for row in rows]
 
   def rows_of(self, input_ids) -> np.ndarray:
@@ -264,14 +323,21 @@ _indexes_lock = threading.Lock()
 
 
 def index_of(model: str) -> Index:
+  patterns = project_patterns()
   with _indexes_lock:
-    if model not in _indexes:
-      # one model in use at a time: the others' vectors aren't kept
+    if model not in _indexes or _indexes[model].patterns != patterns:
+      # one model and one choice of projects at a time: the others' vectors aren't kept
       _indexes.clear()
-      _indexes[model] = Index(model)
+      _indexes[model] = Index(model, patterns)
     index = _indexes[model]
   index.refresh()
   return index
+
+
+def forget():
+  """Frees the vectors' memory: smart search was turned off"""
+  with _indexes_lock:
+    _indexes.clear()
 
 
 def status() -> dict:

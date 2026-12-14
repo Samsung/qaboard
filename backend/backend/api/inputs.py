@@ -148,6 +148,10 @@ def list_inputs():
     return error_response(e)
   if forbidden := require_project_access(None, project_id, 'project.read'):
     return forbidden
+  from .. import embeddings
+  if (ask or similar is not None) and not embeddings.for_project(project_id):
+    return jsonify({"error": "Smart search is off for this project: its admins chose others (Admin → Settings → Smart search).",
+                    "reason": "smart_search_off"}), 409
   # the metadata facets are those of every match: the web app asks for them apart, without ranking
   if (ask or similar is not None) and not only_metadata:
     return smart_search(project_id, filters, ask, similar, limit, offset, with_facets, fields, only_folders)
@@ -161,7 +165,9 @@ def list_inputs():
                               with_page=not (only_folders or only_metadata), cached=True)
   # which batch-file filters were applied: scripts check it, servers before them ignored `only`/`exclude` (qaboard.inputs.find)
   matched = [name for name in ('only', 'exclude') if getattr(filters, name)]
-  return jsonify({**found, "inputs": [serialize_input(row, project_id) for row in found['inputs']], "limit": limit, "offset": offset, "matched": matched})
+  return jsonify({**found, "inputs": [serialize_input(row, project_id) for row in found['inputs']], "limit": limit, "offset": offset, "matched": matched,
+                  # the web app offers smart search where it's on: on the server, for this project (smart_search.projects)
+                  "smart_search": embeddings.for_project(project_id)})
 
 
 # smart search ranks at most this many inputs that match the filters (the latest run first): ~1 ms per 10k
@@ -183,8 +189,8 @@ def smart_query():
     similar = id_of(TestInput, similar_ref)
     if similar is None:
       raise CollectionError("`similar` is the id of an input", status=404, reason='input_not_found')
-  if (ask or similar_ref) and not embeddings.configured():
-    raise CollectionError("Smart search is off on this server: its admins haven't set an embeddings service (QABOARD_EMBEDDINGS_URL).",
+  if (ask or similar_ref) and not embeddings.enabled():
+    raise CollectionError("Smart search is off on this server: its admins haven't set an embeddings service (QABOARD_EMBEDDINGS_URL), or turned it off.",
                           status=409, reason='smart_search_off')
   return ask, similar
 

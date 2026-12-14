@@ -41,6 +41,17 @@ the model's vector in the database (about 1 KB per input). New inputs are found 
 of the job. Change its pace in the schedule's parameters: `per_minute`, `minutes`, `batch` (images per call to the
 service).
 
+## Projects
+By default every project's inputs are indexed. On servers with many inputs, choose the projects people search, in
+**Admin → Settings → Smart search → Projects**: names or patterns, e.g. `algo/*` and `isp/denoise`, and `!<pattern>`
+to leave some out, e.g. `!synthetic/*` for projects of generated images. Only the inputs of those projects are indexed
+and kept in the backend's memory, and the Inputs page offers smart search only there. A change applies within a
+minute, without a restart: the job indexes the projects added, the backend reloads the vectors of the projects chosen.
+The vectors of projects left out stay in the database, so adding them back is instant.
+
+**Smart search** in the same section turns it all off: the web app hides it, the job stops, the backend frees the
+memory.
+
 ## Behind a proxy, or without internet
 The service downloads its model from Hugging Face on its first start, into `/models/hub` (`HF_HOME=/models`): the
 Compose volume `embedding_models`, or the chart's `embeddings.models` volume. Later starts read it from there.
@@ -127,11 +138,16 @@ pixels wide and high, up to 16 per call.
   medical or industrial images. Try a few searches on your data before announcing it.
 - Inputs the server has no image of (no thumbnail, no preview) are never ranked: the Inputs page says how many.
 - Search ranks the inputs that match the page's filters by comparing vectors in memory, in each backend process: ~20
-  ms for 30,000 inputs, plus the query that finds them. Each process keeps the vectors of the whole server (~550 bytes
-  per input: 55 MB for 100,000), loaded on its first smart search (a few seconds for a million inputs).
+  ms for 30,000 inputs, plus the query that finds them. Each process keeps the vectors of the [projects chosen](#projects)
+  (~550 bytes per input: 55 MB for 100,000, per uWSGI process), loaded on its first smart search (a few seconds for a
+  million inputs).
+- Indexing goes at the job's pace: 120 images a minute for 10 minutes every 15 minutes, ~4,800 an hour at most
+  (thumbnails to make slow it down), so a first index of 30,000 inputs takes 6 hours or more, a million about a week.
+  Raise `per_minute` and `minutes` in its schedule if the service keeps up.
 - An input's file that changes after it was indexed keeps its old vector. Its modification time is kept with it, to
   index changed files again in a later version.
 
 ## Turn it off
-Unset `QABOARD_EMBEDDINGS_URL` and stop the service. Disable the job's schedule in **Admin → Jobs**. The vectors
-stay in the database (`input_embeddings`): delete its rows to free the space.
+For a while: turn off **Smart search** in **Admin → Settings → Smart search**. For good: unset
+`QABOARD_EMBEDDINGS_URL`, stop the service, and disable the job's schedule in **Admin → Jobs**. Either way the
+vectors stay in the database (`input_embeddings`): delete its rows to free the space.

@@ -313,3 +313,60 @@ def test_the_service_is_called_without_the_proxy_of_the_environment(monkeypatch)
   finally:
     server.shutdown()
     server.server_close()
+
+
+def smart_settings(monkeypatch, enabled=True, projects=()):
+  import backend.settings
+  values = {'smart_search.enabled': enabled, 'smart_search.projects': list(projects)}
+  monkeypatch.setattr(backend.settings, 'setting', lambda key: values[key])
+  monkeypatch.setenv('QABOARD_EMBEDDINGS_URL', 'http://embeddings:8000')
+
+
+def test_admins_choose_the_projects(monkeypatch):
+  smart_settings(monkeypatch, projects=['algo/*', 'isp/denoise', '!algo/synthetic*'])
+  assert embeddings.for_project('algo/hdr') and embeddings.for_project('isp/denoise')
+  assert not embeddings.for_project('algo/synthetic-faces') and not embeddings.for_project('isp/denoise2')
+  assert not embeddings.for_project('other/algo/x')
+  # exclusions alone: every other project
+  smart_settings(monkeypatch, projects=['!gen/*'])
+  assert embeddings.for_project('algo/hdr') and not embeddings.for_project('gen/a')
+  smart_settings(monkeypatch)
+  assert embeddings.for_project('any/project') and embeddings.projects_filter('ti.id') == ("", {})
+  smart_settings(monkeypatch, enabled=False)
+  assert not embeddings.enabled() and not embeddings.for_project('any/project')
+
+
+def test_the_projects_in_sql_escape_like_s_wildcards(monkeypatch):
+  smart_settings(monkeypatch, projects=['my_team/*', '!my_team/100%'])
+  sql, params = embeddings.projects_filter('ti.id')
+  assert 'ip.test_input_id = ti.id' in sql and 'LIKE ANY(:smart_included)' in sql and 'NOT ip.project_id LIKE ANY(:smart_excluded)' in sql
+  assert params == {"smart_included": ['my\\_team/%'], "smart_excluded": ['my\\_team/100\\%']}
+
+
+def test_turning_it_off_frees_the_vectors(monkeypatch):
+  smart_settings(monkeypatch)
+  monkeypatch.setattr(embeddings.Index, 'refresh', lambda self, force=False: None)
+  embeddings.index_of('clip')
+  assert embeddings._indexes
+  smart_settings(monkeypatch, enabled=False)
+  embeddings.enabled()
+  assert not embeddings._indexes
+
+
+def test_another_choice_of_projects_is_another_index(monkeypatch):
+  monkeypatch.setattr(embeddings.Index, 'refresh', lambda self, force=False: None)
+  smart_settings(monkeypatch)
+  first = embeddings.index_of('clip')
+  assert embeddings.index_of('clip') is first
+  smart_settings(monkeypatch, projects=['algo/*'])
+  second = embeddings.index_of('clip')
+  assert second is not first and second.patterns == (('algo/*',), ())
+
+
+def test_project_patterns_are_checked():
+  from backend.settings import _check_project_patterns
+  _check_project_patterns(['algo/*', '!gen/*', 'isp/denoise'])
+  with pytest.raises(ValueError):
+    _check_project_patterns(['algo/%'])
+  with pytest.raises(ValueError):
+    _check_project_patterns(['!'])

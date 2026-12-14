@@ -518,6 +518,13 @@ describe('the Inputs page', () => {
     expect(query_of().ask).toBeUndefined();
   });
 
+  test('no smart search in projects admins left out', async () => {
+    stubApi({ 'GET /api/v1/inputs?': { ...inputs_answer(inputs), smart_search: false }, 'GET /api/v1/collections': { collections: [] } });
+    renderAt('inputs', '/p/inputs', <InputsPage/>, { siteConfig: { smart_search: true } });
+    await screen.findByRole('gridcell', { name: 'IMG_0001.raw' });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Smart' })).not.toBeInTheDocument());
+  });
+
   test('no smart search on servers without a model', async () => {
     stubApi({ 'GET /api/v1/inputs?': inputs_answer(inputs), 'GET /api/v1/collections': { collections: [] } });
     renderAt('inputs', '/p/inputs', <InputsPage/>);

@@ -161,7 +161,7 @@ def _site_config() -> dict:
         # else ["zip"], or what admins chose (storage.export_destinations) among folder, zip, bucket, agent
         "exports": {"destinations": export_destinations.offered()},
         # the Inputs page finds images by what they show: an embeddings service is set (backend/embeddings.py)
-        "smart_search": embeddings.configured(),
+        "smart_search": embeddings.enabled(),
         # The docs served by this server at /docs/ match its version. Can be e.g. https://samsung.github.io/qaboard/
         "docs_root": setting('web.docs_root') or '/',
         # What scripts install to use qa and the SDK here: pip requirements, e.g. a site package next to qaboard

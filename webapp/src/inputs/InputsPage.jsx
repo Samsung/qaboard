@@ -6,7 +6,8 @@
 //   in the viewer's home folder)
 //   &sort=path&input=<id> (the viewer)
 //   &ask=<text> or &similar=<input id>: smart search, the inputs that match ranked by what they show (servers with an
-//   embeddings service: `smart_search` in /api/v1/config, backend/embeddings.py)
+//   embeddings service: `smart_search` in /api/v1/config, backend/embeddings.py; and on for the project: `smart_search` in
+//   the inputs' answer, Admin → Settings → Smart search)
 // Users see full paths (database/path joined): the folders start at the deepest one every input is in.
 //   &add_to=<collection id>: users came from a collection to add inputs to it
 // Selecting: by hand in the grid, "Select all loaded", or "Select all N matching" (the ids of every match, up to what a
@@ -483,7 +484,7 @@ const useViewed = (project, id, items) => {
 
 const InputsPage = () => {
   const { project, query } = useSelected();
-  const { docs_root, smart_search } = useSiteConfig();
+  const { docs_root, smart_search: smart_on_server } = useSiteConfig();
   usePageTitle(join_title('Inputs', project_name(project)));
   // where people don't open the server's folders, it reaches none of their inputs: no "not on the server" filter, and
   // no "Check files", which looks for them on the server's disk
@@ -498,6 +499,11 @@ const InputsPage = () => {
   // the switch: live=0 when off
   const setLive = live => setFilters({ live: live ? '1' : '0' });
   const [search, onSearch] = useUrlText(filters.q, q => setFilters({ q }, { replace: true }), 300);
+  // Three requests, each shown when it's there: the inputs by pages (0.1 s), how many match and where (their count and
+  // folders: reads every match), and their metadata (the slowest: reads every match's JSON)
+  const counts = useQuery(foldersQuery(project, filters, filters.folder));
+  // smart search is on for the server, and this project (admins choose them: `smart_search` in the counts' answer)
+  const smart_search = !!smart_on_server && counts.data?.smart_search !== false;
   // Smart search: the box asks for what the images show instead of searching paths. A text asked replaces "like
   // this input". Shown while the server can, or when a link asks for it (the server then says why it can't)
   const smart = is_smart(filters);
@@ -527,9 +533,6 @@ const InputsPage = () => {
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, []);
 
-  // Three requests, each shown when it's there: the inputs by pages (0.1 s), how many match and where (their count and
-  // folders: reads every match), and their metadata (the slowest: reads every match's JSON)
-  const counts = useQuery(foldersQuery(project, filters, filters.folder));
   const facets = useQuery(facetsQuery(project, filters));
   // ...of these filters (not the previous ones', shown while the next load)
   const counted = counts.data && !counts.isPlaceholderData ? counts.data : null;

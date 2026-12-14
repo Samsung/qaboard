@@ -6,19 +6,23 @@ At SIRC its image is built like the others (`.gitlab-ci.yml`, `sirc.yml`'s `x-si
 model's download go through webproxy and trust the SIRC CA (`CA_CERT_URL`).
 
 ## Turn it on
-In `deployments/sirc/production.env`:
-```bash
-COMPOSE_PROFILES=mcp,embeddings
-QABOARD_EMBEDDINGS_URL=http://embeddings:8000
-```
-Deploy. On first start the service downloads the default model (~600 MB) into the `embedding_models` volume:
+`production.env` and `staging.env` run the service (`COMPOSE_PROFILES=...,embeddings`) and point the backend to it
+(`QABOARD_EMBEDDINGS_URL=http://embeddings:8000`). On first start the service downloads the default model (~600 MB)
+into the `embedding_models` volume:
 ```bash
 deployments/deploy.py deployments/sirc/production.env compose logs -f embeddings   # ends with "ViT-B-32/laion2b_s34b_b79k (512 dimensions) on port 8000"
 ```
 The backend calls the service without webproxy (it ignores `HTTP(S)_PROXY` for it): `NO_PROXY` needn't list it.
 
-Memory: each uWSGI process keeps the vectors of all inputs, ~550 bytes each. With 2 replicas × 8 processes, 200k
-indexed inputs take ~1.8 GB in all. The first smart search of each process loads them (~2 s for 200k).
+**Then, right away, choose the projects** in Admin → Settings → Smart search → Projects (by default: every project,
+~5M inputs at SIRC). E.g. `algo/*`, and `!<pattern>` for projects of generated images nobody searches. Only those
+projects' inputs are indexed, kept in memory, and offered smart search. The same section turns smart search off
+(the job stops, the memory is freed), without a deploy.
+
+## Memory and pace
+Each uWSGI process keeps the vectors of the chosen projects' inputs, ~550 bytes each: with 2 replicas × 8 processes,
+1M chosen inputs take ~9 GB in all, 200k ~1.8 GB. The first smart search of each process loads them (~8 s for 1M).
+The job indexes up to ~4,800 inputs an hour (Admin → Jobs → its schedule: `per_minute`, `minutes`): ~1 week for 1M.
 
 ## If the download fails
 - `SSL: CERTIFICATE_VERIFY_FAILED`: the image wasn't built with `CA_CERT_URL` (check
