@@ -62,7 +62,7 @@ The extension picks the viewer. Set `type` when it doesn't say, e.g. `type: 6dof
 | *transcript.json*, *\*.transcript.json*, *.jsonl* | `transcript` | **Transcript**: a conversation with an LLM, its tool calls and scores, aligned with the reference's | [Conversations with LLMs](/docs/user-guide/other-viewers#transcripts) |
 | *junit.xml*, *\*.junit.xml*, *TEST-\*.xml* | `junit/xml` | **Test report**: new failures, fixed, flaky tests | [Test reports](/docs/user-guide/other-viewers#test-reports) |
 | *.html* | `text/html` | **HTML**, in a frame, without scripts | [HTML reports](/docs/user-guide/other-viewers#html-reports) |
-| *.pcd* | `pointcloud/pcd` | **Point cloud** in 3D, with the reference's and a ground truth | [Point clouds](/docs/user-guide/other-viewers#point-clouds-and-trajectories) |
+| *.pcd*, *.ply*, *.las* | `pointcloud/pcd` | **Point cloud** in 3D, with the reference's and a ground truth | [Point clouds](/docs/user-guide/other-viewers#point-clouds-and-trajectories) |
 | any, e.g. *.tsv* | `6dof/txt` | **6DoF trajectory**, with the reference's and the ground truth | [Trajectories](/docs/user-guide/other-viewers#point-clouds-and-trajectories) |
 | any | `pointcloud/txt` | A time-of-flight camera's frames: point clouds and depth maps (legacy layout) | |
 | anything else: *.txt*, *.json*, *.log*... | `text/plain` | **Text**, diffed with the reference's | [Text](/docs/user-guide/other-viewers#text) |

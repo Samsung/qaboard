@@ -2,7 +2,7 @@
 id: other-viewers
 title: Plots, flame graphs, 3D and more
 sidebar_label: Plots, 3D and more
-description: "Compare plots, training curves, flame graphs, test reports, benchmarks, LLM transcripts, text, HTML reports, point clouds and trajectories with the reference's in the web app."
+description: "Compare plots, training curves, flame graphs, test reports, benchmarks, LLM transcripts, text, HTML reports, point clouds, trajectories and robotics recordings with the reference's in the web app."
 ---
 Runs show more than images and videos: plots, CPU profiles, conversations with LLMs, the reports your code writes, 3D maps and
 trajectories. Each viewer puts the reference's result next to the new one, or over it, so you see what the change did.
@@ -20,6 +20,7 @@ trajectories. Each viewer puts the reference's result next to the new one, or ov
 | Sounds: a TTS model's samples, a denoiser's outputs | [Audio](#audio): the waveform or spectrogram above the reference's; switch between them while it plays |
 | Reports your code writes as web pages | [HTML reports](#html-reports), the new one above the reference's |
 | A robot's maps and 6DoF trajectories | [Point clouds and trajectories](#point-clouds-and-trajectories), in 3D, with the ground truth |
+| Robotics recordings: MCAP files with ROS 2 or Foxglove messages, Rerun's *.rrd* | [Recordings](#recordings), replayed in the Rerun viewer next to the reference's, at the same time |
 | Many files per run: an ISP's stages, the frames of a sequence, the images of a test set | [A slider](#pipeline-stages-and-frames) that picks the file every card shows |
 | Images and videos | The [image viewer](/docs/user-guide/image-viewer) and the [video viewer](/docs/user-guide/video-viewer) |
 
@@ -498,12 +499,27 @@ truth in green. The checkboxes above the view name each cloud like the commit pa
   caption="The reference hidden, the new map against where the points really are: false loop closures put shelves meters away."
 />
 
-- **Drag** to orbit, **right-drag** to pan, **scroll** to zoom. **Reset view** goes back to the start.
+- **Drag** to orbit, **right-drag** to pan, **scroll** to zoom. **Reset view** goes back to the start. **Top**,
+  **Front** and **Side** look down z, along y and along x, without perspective: there, distances on screen are to
+  scale.
 - The checkboxes show or hide each cloud, with its number of points. Hide the reference to compare the new map with
   the ground truth alone.
-- Where two clouds should overlap and don't, one of the maps is wrong.
+- Where two clouds should overlap and don't, one of the maps is wrong. To see how far, choose **Color: Distance to the
+  ground truth**: each point of the new and reference maps gets its distance to the nearest point of the ground truth,
+  and the legend gives each map's median, 95th percentile, RMSE and largest distance. **Distance to** the reference
+  colors the new map by its distance to the reference's, with or without a ground truth.
+- **Color** the points by height, or by what the files have: intensity, their colors (**RGB**), labels (a color per
+  label, with a legend) or normals. Clouds without it keep their color.
+- The colorbar under the view gives the range of the colors, Viridis or Turbo: values beyond it take the end colors.
+  Type other bounds, for instance to see the points more than 5 cm off, and **Auto** goes back.
+- **Side by side** shows the new cloud on the left and the reference's on the right, each with the ground truth, seen
+  by one camera: move one, both move.
+- **Point size** makes sparse clouds easier to see. The grid lies under the lowest points; the legend gives its cells'
+  size and the clouds' size, in the files' units (often meters). The axes, x red, y green, z blue, are at the origin,
+  or at a corner of the grid when the origin is far from the points.
 - Point clouds are large: projects may hide them by default. Switch them on in the **View options**, under
-  **Visualizations**.
+  **Visualizations**. Clouds of more than 5 million points show every Nth point, and say so next to their number of
+  points.
 
 **Trajectories** (6DoF: the position and orientation over time) show each value of the pose over time, on the left,
 and the path in 3D, on the right, with x and y at the same scale.
@@ -529,9 +545,46 @@ and the path in 3D, on the right, with x and y at the same scale.
 <details>
 <summary>More about point clouds and trajectories</summary>
 
-- The project sets the size of the points, the ground truth's file, and whether trajectories have a 3D view: see
+- Point clouds are PCD, PLY or LAS files. The project sets the size of the points, how they are colored at first, the
+  ground truth's file, and whether trajectories have a 3D view: see
   [Point clouds and trajectories](/docs/viewers#point-clouds-and-trajectories).
 - An older viewer shows a time-of-flight camera's runs frame by frame: depth maps and point clouds.
+
+</details>
+
+## Robotics recordings {/* #recordings */}
+When a run saves what the robot saw and did, as an MCAP or a Rerun *.rrd* file, its card replays it in the
+[Rerun](https://rerun.io) viewer, next to the reference run's: the 3D view, the cameras, the transforms and the plots
+on one timeline, at the same time in both.
+
+<Shot
+  id="commit/recording"
+  caption="New and reference at the end of the run, seen from the same place: false loop closures twist the new map and path away from the ground truth, in green."
+/>
+
+- **Time is synced.** Play, pause or drag the time in either viewer: the other follows. By default both show the same
+  time since the start of their recording; **Same timestamps** follows the clock instead, for two replays of the same
+  log. **Time synced** turns it off, to look around one recording alone.
+- **The camera is synced.** Orbit, pan or zoom either 3D view: the other's follows, so you see both maps from the same
+  place. **Camera synced** turns it off.
+- **From above** puts both 3D views above all the points, at the same place: the maps line up where they agree.
+- **A/B** shows one recording at a time, in the same place: <kbd>A</kbd> and <kbd>B</kbd> switch, to see what moves.
+- In the 3D view, **drag** to orbit, **right-drag** to pan, **scroll** to zoom, **double-click** to go back. Hover
+  points for their values.
+- **Show panels** shows Rerun's own panels: the timeline with every stream, the list of what's in the recording (hide or
+  show each one), and the selection's details. **Full screen** gives the viewers the whole screen.
+- The toolbar says which coordinate frame the 3D views show, like **frame: map**.
+- The download button next to the file's name saves the recording, to open it in Rerun or Foxglove.
+
+<details>
+<summary>More about recordings</summary>
+
+- The viewer downloads once, the first time a recording shows on screen (19 MB), then loads from your browser's cache.
+- It needs WebGL 2 or WebGPU. Without them, the card says so and offers to download the file.
+- Recordings are large: projects may hide them by default. Switch them on in the **View options**, under
+  **Visualizations**.
+- The project chooses the views' layout, where they start and the coordinate frame: see
+  [Robotics recordings](/docs/viewers#recordings).
 
 </details>
 

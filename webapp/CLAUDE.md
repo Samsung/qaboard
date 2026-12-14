@@ -35,9 +35,14 @@ These import only third-party packages and their own files; the app reaches them
 lazily, and their CSS doesn't leak. Don't import the app from them.
 - `src/image-viewer/` (OpenSeadragon; adapted in `src/viewers/images/`: runs, image servers, pixel values, regions of
   interest providers). Checked by `src/image-viewer/__tests__/core.test.js`: other apps install it.
-- `src/viewers/benchmarks/`, `flamegraph/`, `parallel/`, `audio/`, `transcript/`: checked by
+- `src/viewers/benchmarks/`, `flamegraph/`, `parallel/`, `audio/`, `transcript/`, `rerun/`: checked by
   `src/viewers/__tests__/isolation.test.js`. Adapters: `viewers/benchmarks-viewer.jsx`, `flame-graph.jsx`,
-  `audio-viewer.jsx`, `transcript-viewer.jsx`; `OutputViewer.jsx` loads them.
+  `audio-viewer.jsx`, `transcript-viewer.jsx`, `recording-viewer.jsx`; `OutputViewer.jsx` loads them.
+- `src/viewers/rerun/` embeds Rerun's web viewer (`@rerun-io/web-viewer`, pinned: its JS API changes between
+  versions) for MCAP and .rrd recordings; `sync.js` (tested without a browser) syncs the time and the 3D cameras of two
+  viewers and fixes their blueprints. Its WebAssembly is 75 MB (19 MB gzipped), loaded when a recording shows on screen. Headless
+  Chromium needs SwiftShader for it (`e2e/recordings.spec.js`), and Playwright's emulated device scale factor breaks
+  its UI: screenshots at 2x need a real one (`docs-media/standins/make.py`).
 - `src/viewers/junit/JunitReport.jsx` is standalone too; its adapter, `JunitViewer.jsx`, is next to it.
 - **The app of `qa mcp`** (`src/mcp-app/`) shows them and the image viewer in chat clients (MCP Apps), with views of
   its own (a comparison, metrics over commits, a text diff). Images stream from QA-Board with a token for them only
@@ -63,6 +68,7 @@ lazily, and their CSS doesn't leak. Don't import the app from them.
 | `/logged-media.html?steps=200&keys=12&shuffle=1` | The card's **Logged media** (`src/viewers/media/`) |
 | `/audio-viewer.html` | The audio viewer (`src/viewers/audio/`) |
 | `/transcript-viewer.html?turns=40&samples=20` | Conversations with LLMs against a reference (`src/viewers/transcript/`) |
+| `/recording-viewer.html` (`?single=1`, `?time=end&camera=above`, `?dark=1`) | Robotics recordings in the Rerun viewer, on `tests/fixtures/recordings/` (`src/viewers/rerun/`) |
 | `/metrics-table.html?runs=2000&metrics=30` | The commit page's Metrics table and Metrics diff |
 | `/trends.html?commits=100&tests=20000&benchmarks=600` | Trends: tests and benchmarks over a branch's commits (`src/trends/`) |
 

@@ -1,0 +1,131 @@
+/* The recording viewer (RecordingViewer.jsx): only its own classes, qa-recording-* */
+.qa-recording {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+
+.qa-recording-fullscreen {
+  height: 100vh;
+  padding: 8px;
+  background: var(--qa-recording-background, #fff);
+}
+
+.bp6-dark .qa-recording-fullscreen,
+.qa-recording-fullscreen.bp6-dark {
+  --qa-recording-background: #1c2127;
+}
+
+.qa-recording-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.qa-recording-spacer {
+  flex: 1;
+}
+
+.qa-recording-note,
+.qa-recording-size {
+  font-size: 12px;
+  opacity: 0.7;
+  white-space: nowrap;
+}
+
+.qa-recording-panes {
+  display: grid;
+  gap: 8px;
+  min-height: 240px;
+}
+
+.qa-recording-fullscreen .qa-recording-panes {
+  flex: 1;
+}
+
+.qa-recording-side-by-side {
+  grid-template-columns: 1fr 1fr;
+}
+
+.qa-recording-single {
+  grid-template-columns: 1fr;
+}
+
+/* A/B: both viewers stay loaded, one above the other */
+.qa-recording-flip {
+  grid-template-columns: 1fr;
+  grid-template-rows: 1fr;
+}
+
+.qa-recording-flip > .qa-recording-pane {
+  grid-area: 1 / 1;
+}
+
+.qa-recording-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid rgba(17, 20, 24, 0.15);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.bp6-dark .qa-recording-pane {
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.qa-recording-hidden {
+  visibility: hidden;
+}
+
+.qa-recording-pane-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px 2px 8px;
+  min-height: 28px;
+  font-size: 13px;
+}
+
+.qa-recording-side {
+  border-bottom: 2px solid;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.qa-recording-file {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: monospace;
+}
+
+.qa-recording-canvas {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.qa-recording-canvas > canvas {
+  display: block;
+}
+
+.qa-recording-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 13px;
+  opacity: 0.8;
+}
+
+.qa-recording-error {
+  margin: 8px;
+}

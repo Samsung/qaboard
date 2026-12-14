@@ -18,7 +18,7 @@ Most teams end up with QA-Board next to one of them, not instead of it.
 | Is this change better than what we ship, on every input, and why? | **QA-Board** | What it's built for. |
 | Which training run converged best? | An experiment tracker: Weights & Biases, MLflow, TensorBoard | Logs trainings too, experimental, and plots each against its reference run. Then the checkpoint you'd ship, against the model you shipped, input by input. [How they compare](#experiment-trackers). |
 | Which samples are mislabeled, and where does the model fail on our dataset? | Dataset curation: FiftyOne, or Voxel51 for teams | Every commit's evaluation against the release's, and the outputs of the code around the model. |
-| What did the robot see and do in this recording? | A robotics data viewer: Rerun, Foxglove | Every sequence replayed on every commit, against the reference's and the ground truth. |
+| What did the robot see and do in this recording? | A robotics data viewer: Rerun, Foxglove | Every sequence replayed on every commit, against the reference's and the ground truth, its recording next to the reference's in Rerun's viewer. |
 | Which data and parameters produced this model? | Data versioning: DVC, lakeFS | Reads your inputs where they are, and compares each commit's outputs in the browser. |
 | How does our LLM app behave with real users? | An LLM observability platform: Langfuse, LangSmith, Arize Phoenix | Before release: your eval suite, task by task, on every commit. |
 | Which of our 50,000 tests are flaky? | Test analytics: ReportPortal, Develocity, your CI's test insights | Suites next to your other metrics, tests against the reference's, a gate on deleted tests, retries on record. |
@@ -212,8 +212,7 @@ to the matching dataset in FiftyOne.
 ### Rerun and Foxglove {/* #robotics-viewers */}
 Rerun and Foxglove are built to explore what a robot recorded, and do it better than QA-Board:
 - Images, point clouds, transforms, time series and video on one timeline, in 3D and 2D views you arrange, live from
-  a running robot or simulation, or from a recording. QA-Board's 3D viewer reads *.pcd* point clouds and 6DoF
-  trajectories.
+  a running robot or simulation, or from a recording.
 - **Rerun** logs from Python, Rust or C++ to *.rrd* files that you also query as dataframes, and opens MCAP and LeRobot
   data. Its SDK and viewer are open source (MIT or Apache 2.0); Rerun Hub, its commercial backend, keeps a catalog of
   recordings in your object storage. Its viewer shows one recording at a time.
@@ -224,8 +223,10 @@ Rerun and Foxglove are built to explore what a robot recorded, and do it better 
 QA-Board reviews each change, not each recording: every sequence of your test set, run again on every commit, with
 its trajectory against the ground truth and the reference's, the map it built, sensor videos in sync, and
 trajectory metrics on **Trends** with a gate when one sequence gets worse (see [robotics](/docs/use-cases/robotics-3d)).
-Use both: let QA-Board say which sequences got worse with a change, and save the *.rrd* or *.mcap* with the run, so
-people download it from **Output files** and open it in Rerun or Foxglove to see why.
+QA-Board embeds Rerun's open-source viewer: a run's *.mcap* or *.rrd* replays in its card next to the reference
+run's, at the same time ([recordings](/docs/user-guide/other-viewers#recordings)). It shows two recordings, not a
+fleet's, and doesn't stream from a live robot. Use both: let QA-Board say which sequences got worse with a change and
+show the recordings side by side, and open one in Rerun or Foxglove to explore it further.
 
 ## Data versioning and experiments in git: DVC {/* #dvc */}
 DVC versions datasets and models next to your code, in git, and runs again the steps of a pipeline whose inputs

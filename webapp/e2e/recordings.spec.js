@@ -1,0 +1,157 @@
+// The recording viewer on the commit page: robotics recordings (MCAP) in the Rerun viewer, against a mocked API.
+// The recordings are tests/fixtures/recordings/ (make.py): the new run's path drifts from the reference's.
+// The Rerun viewer draws with WebGL 2: headless Chromium has it with SwiftShader.
+import { readFileSync } from 'node:fs';
+import { test, expect } from '@playwright/test';
+
+test.use({ launchOptions: {
+  executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined,
+  args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--ignore-gpu-blocklist'],
+} });
+// the viewer's WebAssembly is 75 MB: compiling it takes a while on CI's machines
+test.setTimeout(120_000);
+
+const project = 'group/repo';
+const qatools_config = { outputs: { visualizations: [{ name: 'Recording', path: 'recording.mcap', time: 'end', camera: 'above' }] } };
+
+const output = (id, hexsha) => ({
+  id, platform: 'linux', configurations: ['base'], extra_parameters: {}, metrics: {}, data: {},
+  is_failed: false, is_pending: false, is_running: false, deleted: false,
+  created_date: '2026-09-01T10:00:00Z',
+  output_dir_url: `/s/mnt/qaboard/${hexsha}/output`,
+  test_input_database: '/mnt/database', test_input_path: 'drives/A', test_input_metadata: {},
+});
+// the batches need different ids, else the runs are compared with themselves
+const commit = (hexsha, batch_id, message) => ({
+  id: hexsha, hexsha, project_id: project, branch: 'master', committer_name: 'Alice', message,
+  authored_datetime: '2026-09-01T10:00:00Z', committed_datetime: '2026-09-01T10:00:00Z',
+  latest_output_datetime: '2026-09-01T10:00:00Z', parents: [], deleted: false,
+  data: { qatools_config },
+  batches: { default: {
+    id: batch_id, label: 'default', data: {},
+    valid_outputs: 1, pending_outputs: 0, running_outputs: 0, failed_outputs: 0, deleted_outputs: 0,
+    outputs: { [batch_id]: output(batch_id, hexsha) },
+  } },
+});
+
+// Longest matching prefix wins
+const api = {
+  '/api/v1/config': {},
+  '/api/v1/user/me/': { is_authenticated: true, user_id: 1, user_name: 'alice', full_name: 'Alice', email: 'alice@example.com', login_type: 'local' },
+  '/api/v1/projects': { [project]: { data: { qatools_config }, latest_commit_datetime: '2026-09-01T10:00:00Z', total_commits: 2 } },
+  '/api/v1/project': { qatools_config },
+  '/api/v1/project/branches': ['master'],
+  '/api/v1/commit/new': commit('new', 1, 'New'),
+  '/api/v1/commit/ref': commit('ref', 2, 'Reference'),
+};
+
+const recordings = {
+  new: readFileSync(new URL('../../tests/fixtures/recordings/new.mcap', import.meta.url)),
+  ref: readFileSync(new URL('../../tests/fixtures/recordings/reference.mcap', import.meta.url)),
+};
+
+const setup = async (page, { manifests, missing = [] }) => {
+  await page.addInitScript(() => localStorage.setItem('qaboard.release-notes.last-seen', '9999-12-31'));
+  await page.route('**/api/**', route => {
+    const { pathname } = new URL(route.request().url());
+    const key = Object.keys(api).sort((a, b) => b.length - a.length).find(k => pathname.startsWith(k));
+    return route.fulfill({ json: key ? api[key] : {} });
+  });
+  // the runs' files
+  const requested = [];
+  await page.route('**/s/**', route => {
+    const { pathname } = new URL(route.request().url());
+    const hexsha = pathname.split('/')[4];
+    if (pathname.endsWith('/manifest.outputs.json')) return route.fulfill({ json: manifests[hexsha] ?? {} });
+    if (pathname.endsWith('/recording.mcap') && recordings[hexsha] && !missing.includes(hexsha)) {
+      requested.push(hexsha);
+      return route.fulfill({ body: recordings[hexsha], contentType: 'application/octet-stream' });
+    }
+    return route.fulfill({ status: 404, body: '' });
+  });
+  // the viewer is offline: no usage data, no update checks
+  const outside = [];
+  page.on('request', request => {
+    const { hostname } = new URL(request.url());
+    if (hostname !== 'localhost' && !request.url().startsWith('data:') && !request.url().startsWith('blob:')) outside.push(request.url());
+  });
+  await page.goto(`/${project}/commit/new?reference=ref&selected_views=visualizations`);
+  return { requested, outside };
+};
+
+const errors = [];
+test.beforeEach(async ({ page }) => {
+  errors.length = 0;
+  page.on('pageerror', error => errors.push(error.message));
+});
+test.afterEach(() => {
+  expect(errors, 'errors thrown in the page').toEqual([]);
+});
+
+const manifest = (recording, md5) => ({ 'recording.mcap': { st_size: recording.length, md5 } });
+
+test('shows the new recording next to the reference, loaded and synced, offline', async ({ page }) => {
+  const { requested, outside } = await setup(page, { manifests: { new: manifest(recordings.new, 'new'), ref: manifest(recordings.ref, 'ref') } });
+  const viewer = page.locator('.qa-recording');
+  await expect(viewer).toHaveAttribute('data-loaded', 'true', { timeout: 100_000 });
+  expect(requested.sort()).toEqual(['new', 'ref']);
+  // one Rerun viewer per side
+  await expect(viewer.locator('.qa-recording-pane canvas')).toHaveCount(2);
+  await expect(page.getByText('Identical to the reference')).toHaveCount(0);
+  await expect(page.getByLabel('Download recording.mcap')).toHaveCount(2);
+  await expect(viewer.getByRole('button', { name: 'Time synced' })).toBeVisible();
+
+  // the camera: moving one 3D view moves the other's
+  await expect(viewer.getByRole('button', { name: 'Camera synced' })).toBeVisible();
+  const cameras = () => viewer.evaluate(async root => Promise.all(['new', 'reference'].map(async side => {
+    const rerun = root.rerunViewers[side];
+    const view = (await rerun.getState()).views.find(v => v.class === '3D');
+    const { blueprint } = await rerun.getBlueprint({ kind: 'recording' });
+    return blueprint[`/view/${view.viewId}/EyeControls3D`]?.EyeControls3D?.position?.map(x => Math.round(x * 100) / 100);
+  })));
+  const before = (await cameras())[0];
+  const drag = async index => {
+    const box = await viewer.locator('.qa-recording-canvas').nth(index).boundingBox();
+    const [x, y] = [box.x + box.width * 0.3, box.y + box.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 150, y + 40, { steps: 10 });
+    await page.mouse.up();
+  };
+  await drag(0);
+  await expect.poll(async () => {
+    const [new_, ref] = await cameras();
+    return !!new_ && JSON.stringify(new_) !== JSON.stringify(before) && JSON.stringify(new_) === JSON.stringify(ref);
+  }).toBe(true);
+  const after_new = (await cameras())[0];
+  await drag(1);
+  await expect.poll(async () => {
+    const [new_, ref] = await cameras();
+    return JSON.stringify(ref) !== JSON.stringify(after_new) && JSON.stringify(new_) === JSON.stringify(ref);
+  }).toBe(true);
+
+  // A/B: one at a time
+  await viewer.getByRole('button', { name: 'A/B' }).click();
+  const panes = viewer.locator('section.qa-recording-pane');
+  await expect.poll(() => panes.evaluateAll(sections => sections.map(s => getComputedStyle(s).visibility))).toEqual(['visible', 'hidden']);
+  await viewer.getByRole('button', { name: /^B: / }).click();
+  await expect.poll(() => panes.evaluateAll(sections => sections.map(s => getComputedStyle(s).visibility))).toEqual(['hidden', 'visible']);
+  expect(outside, 'requests outside the server').toEqual([]);
+});
+
+test('shows the new recording alone when the reference has none', async ({ page }) => {
+  const { requested } = await setup(page, { manifests: { new: manifest(recordings.new, 'new'), ref: {} } });
+  const viewer = page.locator('.qa-recording');
+  await expect(viewer).toHaveAttribute('data-loaded', 'true', { timeout: 100_000 });
+  expect(requested).toEqual(['new']);
+  await expect(viewer.locator('.qa-recording-pane canvas')).toHaveCount(1);
+  await expect(viewer.getByRole('button', { name: 'A/B' })).toHaveCount(0);
+});
+
+test('stops waiting when a recording can\'t be downloaded', async ({ page }) => {
+  // the manifest lists the file, the server doesn't have it: Rerun says so in the view
+  await setup(page, { manifests: { new: manifest(recordings.new, 'new'), ref: manifest(recordings.ref, 'ref') }, missing: ['ref'] });
+  const viewer = page.locator('.qa-recording');
+  await expect(viewer).toHaveAttribute('data-loaded', 'true', { timeout: 100_000 });
+  await expect(viewer.getByRole('button', { name: 'From above' })).toBeEnabled();
+});
