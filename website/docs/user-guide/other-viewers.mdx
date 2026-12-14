@@ -499,12 +499,27 @@ truth in green. The checkboxes above the view name each cloud like the commit pa
   caption="The reference hidden, the new map against where the points really are: false loop closures put shelves meters away."
 />
 
-- **Drag** to orbit, **right-drag** to pan, **scroll** to zoom. **Reset view** goes back to the start.
+- **Drag** to orbit, **right-drag** to pan, **scroll** to zoom. **Reset view** goes back to the start. **Top**,
+  **Front** and **Side** look down z, along y and along x, without perspective: there, distances on screen are to
+  scale.
 - The checkboxes show or hide each cloud, with its number of points. Hide the reference to compare the new map with
   the ground truth alone.
-- Where two clouds should overlap and don't, one of the maps is wrong.
+- Where two clouds should overlap and don't, one of the maps is wrong. To see how far, choose **Color: Distance to the
+  ground truth**: each point of the new and reference maps gets its distance to the nearest point of the ground truth,
+  and the legend gives each map's median, 95th percentile, RMSE and largest distance. **Distance to** the reference
+  colors the new map by its distance to the reference's, with or without a ground truth.
+- **Color** the points by height, or by what the files have: intensity, their colors (**RGB**), labels (a color per
+  label, with a legend) or normals. Clouds without it keep their color.
+- The colorbar under the view gives the range of the colors, Viridis or Turbo: values beyond it take the end colors.
+  Type other bounds, for instance to see the points more than 5 cm off, and **Auto** goes back.
+- **Side by side** shows the new cloud on the left and the reference's on the right, each with the ground truth, seen
+  by one camera: move one, both move.
+- **Point size** makes sparse clouds easier to see. The grid lies under the lowest points; the legend gives its cells'
+  size and the clouds' size, in the files' units (often meters). The axes, x red, y green, z blue, are at the origin,
+  or at a corner of the grid when the origin is far from the points.
 - Point clouds are large: projects may hide them by default. Switch them on in the **View options**, under
-  **Visualizations**.
+  **Visualizations**. Clouds of more than 5 million points show every Nth point, and say so next to their number of
+  points.
 
 **Trajectories** (6DoF: the position and orientation over time) show each value of the pose over time, on the left,
 and the path in 3D, on the right, with x and y at the same scale.
@@ -530,7 +545,8 @@ and the path in 3D, on the right, with x and y at the same scale.
 <details>
 <summary>More about point clouds and trajectories</summary>
 
-- The project sets the size of the points, the ground truth's file, and whether trajectories have a 3D view: see
+- Point clouds are PCD, PLY or LAS files. The project sets the size of the points, how they are colored at first, the
+  ground truth's file, and whether trajectories have a 3D view: see
   [Point clouds and trajectories](/docs/viewers#point-clouds-and-trajectories).
 - An older viewer shows a time-of-flight camera's runs frame by frame: depth maps and point clouds.
 
