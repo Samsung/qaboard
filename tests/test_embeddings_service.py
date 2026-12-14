@@ -83,3 +83,11 @@ class TestEmbeddingsService(unittest.TestCase):
 
 if __name__ == '__main__':
   unittest.main()
+
+
+class TestPort(unittest.TestCase):
+  def test_kubernetes_service_links_are_not_a_port(self):
+    # a Service named qaboard-embeddings gives its namespace's pods QABOARD_EMBEDDINGS_PORT=tcp://<ip>:<port>
+    self.assertEqual(service.port_of('tcp://10.96.183.145:8000'), 8000)
+    self.assertEqual(service.port_of(None), 8000)
+    self.assertEqual(service.port_of('9000'), 9000)

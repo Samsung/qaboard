@@ -28,6 +28,8 @@ spec:
       {{- end }}
       # it needs no Kubernetes API, and no credentials of its own
       automountServiceAccountToken: false
+      # no QABOARD_EMBEDDINGS_PORT=tcp://... from its own Service: the server reads that variable
+      enableServiceLinks: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000

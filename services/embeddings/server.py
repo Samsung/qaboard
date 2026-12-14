@@ -163,12 +163,20 @@ def handler_for(model):
   return Handler
 
 
+def port_of(value) -> int:
+  """QABOARD_EMBEDDINGS_PORT, default 8000. Kubernetes sets <SERVICE>_PORT=tcp://<ip>:<port> in pods of namespaces
+  with a Service named qaboard-embeddings: that isn't ours."""
+  if not value or value.startswith('tcp://'):
+    return 8000
+  return int(value)
+
+
 def main():
   logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
   spec = os.environ.get('QABOARD_CLIP_MODEL') or 'ViT-B-32/laion2b_s34b_b79k'
   logger.info("loading %s...", spec)
   model = load_model(spec, os.environ.get('QABOARD_EMBEDDINGS_DEVICE', ''))
-  port = int(os.environ.get('QABOARD_EMBEDDINGS_PORT') or 8000)
+  port = port_of(os.environ.get('QABOARD_EMBEDDINGS_PORT'))
   server = ThreadingHTTPServer(('0.0.0.0', port), handler_for(model))
   logger.info("%s (%s dimensions) on port %s", model.name, model.dim, port)
   server.serve_forever()
