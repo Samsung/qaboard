@@ -15,7 +15,7 @@ const KINDS = [
   { kind: 'plot', is: path => /plotly\.(json|html)$/i.test(path) || /\.(html?|svg)$/i.test(path) },
   { kind: 'report', is: path => is_junit(path) || is_benchmarks(path) || is_flame_graph(path) || is_transcript(path) },
   { kind: 'audio', is: is_audio },
-  { kind: 'point cloud', is: path => /\.pcd$/i.test(path) },
+  { kind: 'point cloud', is: path => /\.(pcd|ply|las)$/i.test(path) },
 ];
 export const kind_of = path => KINDS.find(({ is }) => is(path))?.kind;
 const kind_rank = kind => KINDS.findIndex(k => k.kind === kind);

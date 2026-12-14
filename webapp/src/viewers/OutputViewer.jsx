@@ -77,7 +77,7 @@ const OutputViewer = props_ => {
         shown =  <LoadableSlamViewer {...props} output_ref={maybe_output_ref}/>
       else if (type === "pointcloud/txt")
         shown = <LoadableTofViewer {...props} output_ref={maybe_output_ref}/>
-      else if (type === "pointcloud/pcd")
+      else if (type === "pointcloud/pcd" || type === "pointcloud/ply" || type === "pointcloud/las")
         shown = <LoadablePointCloudViewer {...props} output_ref={maybe_output_ref}/>
       else if (type === "plotly/json" || type === "plotly/html")
         shown = <LoadablePlotlyViewer {...props} output_ref={maybe_output_ref}/>
@@ -112,7 +112,7 @@ const OutputViewer = props_ => {
       const { path='' } = props_;
       if (path.endsWith('plotly.json') || path.endsWith('plotly.html')) {
         shown = <LoadablePlotlyViewer {...props} type={type} output_ref={maybe_output_ref}/>
-      } else if (path.endsWith('.pcd')) {
+      } else if (/\.(pcd|ply|las)$/i.test(path)) {
         shown = <LoadablePointCloudViewer {...props} output_ref={maybe_output_ref}/>
       } else if (is_flame_graph(path)) {
         shown = <LoadableFlameGraphViewer {...props} type={type} output_ref={maybe_output_ref}/>
