@@ -141,7 +141,7 @@ export const JobDetail = ({ id }) => {
   const active = isActiveJob(job);
   const fraction = progress.projects_total ? (progress.projects_done ?? 0) / progress.projects_total : null;
   const errors = nbErrors(job);
-  const shown_counters = (counters[job.kind] ?? []).filter(counter => counter.main || progress[counter.key]);
+  const shown_counters = (counters[job.kind] ?? []).filter(counter => (counter.main && !(counter.measured && progress[counter.key] === undefined)) || progress[counter.key]);
 
   return <>
     <div style={{ marginBottom: 12 }}><Link to="/admin/jobs">← Jobs</Link></div>
@@ -173,6 +173,9 @@ export const JobDetail = ({ id }) => {
     </Callout>}
     {active && job.cancel_requested && <Callout intent={Intent.WARNING} icon="stop" title="Cancelling" style={{ marginBottom: 12 }}>
       The job stops at its next check, usually in seconds. If it doesn't, its worker is stuck (e.g. on a storage that doesn't answer): stop it without waiting.
+    </Callout>}
+    {job.status === 'queued' && job.waits_for && <Callout icon="time" style={{ marginBottom: 12 }}>
+      Jobs of this kind run one at a time: it starts when <Link to={jobUrl(job.waits_for)}>#{ref(job.waits_for)}</Link> is done.
     </Callout>}
     {job.status === 'queued' && <Workers workers={job.workers} queued/>}
     {isStale(job) && <Callout intent={Intent.WARNING} title="No news from its worker">

@@ -421,10 +421,11 @@ export const isActiveJob = job => active_statuses.includes(job?.status);
 
 // {jobs, next_before_id, workers: {online, last_seen_at}, kinds: {kind: label}}. `kind`: kinds separated by commas.
 // Refreshed while jobs run.
-export const jobsQuery = ({ status = '', kind = '' } = {}) => infiniteQueryOptions({
-  queryKey: ['admin', 'jobs', { status, kind }],
+// `q`: words each job has somewhere (its id, kind, status, parameters, who started it, its error...)
+export const jobsQuery = ({ status = '', kind = '', q = '' } = {}) => infiniteQueryOptions({
+  queryKey: ['admin', 'jobs', { status, kind, q }],
   queryFn: async ({ signal, pageParam }) => {
-    const { data } = await http.get('/api/v1/admin/jobs', { params: { status: status || undefined, kind: kind || undefined, before_id: pageParam, limit: 30 }, signal });
+    const { data } = await http.get('/api/v1/admin/jobs', { params: { status: status || undefined, kind: kind || undefined, q: q || undefined, before_id: pageParam, limit: 30 }, signal });
     return { jobs: data?.jobs ?? [], next_before_id: data?.next_before_id ?? null, workers: data?.workers ?? { online: [], last_seen_at: null }, kinds: data?.kinds ?? {} };
   },
   initialPageParam: undefined,

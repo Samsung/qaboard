@@ -23,7 +23,7 @@ from qaboard.api import dir_to_url
 
 from backend.models import Base, Batch, Output, batches_stats, no_stats, outputs_of_batches
 from ..git_hosts import committer_avatar_url, committers
-from ..fs_utils import rm_empty_parents, rmtree
+from ..fs_utils import rm_empty_parents, rmtree, freed_by_deleting
 from ..storage import check_storage_path, check_inside, UnsafePathError
 from ..git_utils import find_branch
 from ..reference_branch import reference_branch_of
@@ -381,9 +381,9 @@ class CiCommit(Base):
     Files that other (sub)projects of the same commit still use are kept (it needs `session` to find them).
     NOTE: We don't touch batches/outputs, you have to deal with them yourself.
           See hard_delete() in api/webhooks.py and clean.py
-    Returns {nb_deleted, errors, kept}
+    Returns {nb_deleted, errors, kept, bytes}: `bytes` freed in the server's storage (or that would be, with `dryrun`)
     """
-    summary = {"nb_deleted": 0, "errors": [], "kept": 0}
+    summary = {"nb_deleted": 0, "errors": [], "kept": 0, "bytes": 0}
     try:
       check_storage_path(self.repo_artifacts_dir)
       check_storage_path(self.artifacts_dir)
@@ -429,6 +429,7 @@ class CiCommit(Base):
           check_inside(file_to_delete, self.repo_artifacts_dir)
           if os.path.lexists(file_to_delete):
             logger.debug("Deleting %s", file_to_delete)
+            summary["bytes"] += freed_by_deleting(file_to_delete)
             if not dryrun:
               rmtree(file_to_delete)
               rm_empty_parents(file_to_delete)
@@ -448,6 +449,7 @@ class CiCommit(Base):
         if is_protected:
           summary["nb_deleted"] += rmtree_except(self.artifacts_dir, self.repo_artifacts_dir, is_protected, rmtree, dryrun=dryrun)
         else:
+          summary["bytes"] += freed_by_deleting(self.artifacts_dir)
           summary["nb_deleted"] += 1 if dryrun else rmtree(self.artifacts_dir)
           if not dryrun:
             rm_empty_parents(self.artifacts_dir)

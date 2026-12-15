@@ -69,6 +69,8 @@ const plural = (count, word) => `${number(count)} ${word}${count === 1 ? '' : 's
 export const progressSummary = job => {
   const progress = job.progress ?? {};
   const parts = [];
+  if (progress.bytes_deleted && ['hard_delete', 'delete_artifacts', 'garbage_collect'].includes(job.kind))
+    parts.push(`${formatBytes(progress.bytes_deleted)} ${job.dry_run ? 'to free' : 'freed'}`);
   if (job.kind === 'hard_delete') {
     parts.push(`${plural(progress.runs_deleted ?? 0, 'run')} ${job.dry_run ? 'to delete' : 'deleted'}`);
     if (progress.runs_protected) parts.push(`${number(progress.runs_protected)} kept in milestones`);
@@ -103,9 +105,11 @@ export const progressSummary = job => {
   return parts.join(', ');
 };
 
-// The counters of the job page, in order. `dry`: the label of dry runs.
+// The counters of the job page, in order. `dry`: the label of dry runs. `measured`: shown only when the job counted it
+// (jobs from before it was counted don't have it)
 export const counters = {
   hard_delete: [
+    { key: 'bytes_deleted', measured: true, label: 'Freed', dry: 'To free', main: true, format: 'bytes', hint: "What soft deletes had left of the runs (manifests, logs...), as measured then. The runs' outputs were freed when they were deleted, e.g. by \"Delete old results\"." },
     { key: 'runs_deleted', label: 'Runs deleted', dry: 'Runs to delete', main: true },
     { key: 'runs_without_files', label: 'had no files left', hint: "Their folders were already gone: only their metadata was deleted (the fast path)." },
     { key: 'runs_with_files', label: 'had files', hint: "What soft deletes left, e.g. their manifest." },
@@ -116,6 +120,7 @@ export const counters = {
     { key: 'batches_checked', label: 'Batches checked' },
   ],
   delete_artifacts: [
+    { key: 'bytes_deleted', measured: true, label: 'Freed', dry: 'To free', main: true, format: 'bytes', hint: "In the server's storage, measured before deleting. Files with other hard links don't count. Buckets' files aren't measured." },
     { key: 'commits_deleted', label: 'Commits without artifacts', dry: 'Commits whose artifacts would be deleted', main: true },
     { key: 'commits_without_files', label: 'were already gone', hint: "Their artifacts folder was already deleted: they're only marked as such (the fast path)." },
     { key: 'artifacts_files', label: 'Files deleted', dry: 'Files to delete' },
@@ -184,6 +189,8 @@ export const counters = {
     { key: 'inputs_indexed_total', label: 'Indexed in all', main: true },
   ],
   garbage_collect: [
+    { key: 'bytes_deleted', measured: true, label: 'Freed', dry: 'To free, at most', main: true, format: 'bytes', hint: "The runs' sizes, as recorded when they ended, less what soft deletes keep (manifests...), and the artifacts' files measured before deleting them." },
+    { key: 'outputs_unmeasured', label: 'Runs of unknown size', hint: "Their size was never recorded: what deleting them freed isn't counted above." },
     { key: 'outputs', label: 'Runs cleaned', dry: 'Runs to clean', main: true, hint: "Their files are deleted, their metadata stays: a hard delete removes it later." },
     { key: 'commits', label: 'Commits' },
     { key: 'artifacts', label: 'Commits without artifacts', dry: 'Commits whose artifacts would be deleted' },

@@ -129,7 +129,11 @@ a hard delete removes them later.
 
 ## Follow jobs and fix their errors
 Every job, whatever it does (the storage's, users' groups, exports, indexing inputs), is in **Admin → Jobs**: filter
-them by kind, or **Storage jobs**. Errors don't stop a job: the run is kept, so that the next job tries again, and the error is listed on the job's page
+them by kind (or **Storage jobs**) and status, or find them by any word they have: a project, a path, who started
+them, their number (`#12`), a word of their error. Jobs that delete files say how much they freed, first on their
+page and in their last log line: *Delete old results* counts the runs' sizes recorded when they ended (those of unknown
+size are counted apart), less what soft deletes keep; *Hard-delete runs* what soft deletes had left; *Delete
+artifacts* measures the files before deleting them. Errors don't stop a job: the run is kept, so that the next job tries again, and the error is listed on the job's page
 with the file that could not be deleted and its owner. Group them by kind, owner or project to see what to fix first,
 and **Download all (CSV)** to send them to the people concerned. Once fixed, **Run again**.
 
@@ -139,7 +143,9 @@ and **Download all (CSV)** to send them to the people concerned. Once fixed, **R
 - **Git**: the project's repository can't be read (see above).
 - **Storage not mounted?**: a folder is missing where the storage may just not be mounted (see above).
 
-Only one job of each kind runs at a time. Cancel a running job from its page: it stops within seconds. If it's still
+Only one job of each kind runs at a time (but exports and people's deletions). A job you start while one of its
+kind runs waits in the queue, and starts when it's done; the same job twice is refused. Schedules don't wait: their
+run is skipped, and the schedule says why. Cancel a running job from its page: it stops within seconds. If it's still
 *Cancelling* after a minute, its worker is stuck, e.g. reading a storage that doesn't answer: **Stop without waiting**
 marks it as cancelled, so another job of its kind can start. Its worker may stay busy with it until it gets an answer:
 restart the backend (or wherever `qaboard-admin jobs worker` runs) to stop it at once.

@@ -128,6 +128,26 @@ describe('Storage', () => {
     expect(screen.getByRole('button', { name: 'Start: Fail stuck runs' })).toBeInTheDocument();
   });
 
+  it('finds jobs by any word, and by status, in the URL', async () => {
+    const fetch = mockApi({
+      'GET /api/v1/admin/jobs': { jobs: [job(), job({ id: 8, status: 'queued', waits_for: { id: 7 }, progress: {} })], next_before_id: null, workers: worker },
+      'GET /api/v1/admin/job-schedules': { schedules: [] },
+    });
+    renderAt('/admin/jobs?status=failed', <Jobs/>);
+    expect(await screen.findByRole('combobox', { name: 'Status' })).toHaveValue('failed');
+    const rows = within(await screen.findByRole('table', { name: 'Jobs' })).getAllByRole('row');
+    expect(rows[2]).toHaveTextContent('after #7');
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Find jobs' }), { target: { value: 'group/a alice' } });
+    expect(new URLSearchParams(history.location.search).get('q')).toBe('group/a alice');
+    expect(new URLSearchParams(history.location.search).get('status')).toBe('failed');
+    await waitFor(() => expect(calls(fetch, 'GET', '/api/v1/admin/jobs?').some(([url]) => {
+      const params = new URL(url, 'http://localhost').searchParams;
+      return params.get('q') === 'group/a alice' && params.get('status') === 'failed';
+    })).toBe(true));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(history.location.search).toBe('');
+  });
+
   it("shows the storage's latest jobs, and links to all of them", async () => {
     mockApi({
       'GET /api/v1/admin/jobs': { jobs: [1, 2, 3, 4, 5, 6].map(id => job({ id })), next_before_id: 0, workers: worker },
@@ -286,7 +306,7 @@ describe('Storage', () => {
 describe('JobDetail', () => {
   it('shows the progress, the errors grouped to fix them, and runs again', async () => {
     const fetch = mockApi({
-      'GET /api/v1/admin/jobs/7': { ...job({ status: 'done_with_errors', progress: { ...job().progress, runs_failed: 3, errors: { permission: 3 } }, log: [{ at: '2026-10-20T10:00:01Z', level: 'info', message: 'Starting: Hard-delete' }] }), workers: worker },
+      'GET /api/v1/admin/jobs/7': { ...job({ status: 'done_with_errors', progress: { ...job().progress, bytes_deleted: 3_500_000_000, runs_failed: 3, errors: { permission: 3 } }, log: [{ at: '2026-10-20T10:00:01Z', level: 'info', message: 'Starting: Hard-delete' }] }), workers: worker },
       'GET /api/v1/admin/jobs/7/errors': (url) => [{
         errors: [{ id: 1, kind: 'permission', path: '/algo/x/run/file.png', owner: 'alice', message: '[Errno 13] Permission denied', project_id: 'group/a', output_id: 12 }],
         total: new URL(url, 'http://localhost').searchParams.get('owner') ? 1 : 3,
@@ -297,6 +317,8 @@ describe('JobDetail', () => {
     renderAt('/admin/jobs/7', <JobDetail id="7"/>);
     expect(await screen.findByText('Done with errors')).toBeInTheDocument();
     expect(screen.getByText('Runs deleted').previousSibling).toHaveTextContent('1,200');
+    // what it freed in all, first
+    expect(screen.getByText('Freed').previousSibling).toHaveTextContent('3.5 GB');
     expect(screen.getByText('Runs kept because of errors').previousSibling).toHaveTextContent('3');
     expect(await screen.findByText('/algo/x/run/file.png')).toBeInTheDocument();
     expect(screen.getByText(/The server could not delete files/)).toBeInTheDocument();
@@ -370,6 +392,7 @@ describe('job forms', () => {
     expect(progressSummary(job({ dry_run: true, progress: { runs_deleted: 1, projects_total: 2, projects_done: 1 } }))).toBe('1 run to delete, 1/2 projects');
     expect(progressSummary(job({ kind: 'garbage_collect', progress: { outputs: 10, artifacts: 2 } }))).toBe('10 runs cleaned, artifacts of 2 commits');
     expect(progressSummary(job({ kind: 'delete_artifacts', progress: { commits_deleted: 3, artifacts_files: 40 } }))).toBe('artifacts of 3 commits deleted, 40 files');
+    expect(progressSummary(job({ kind: 'garbage_collect', progress: { outputs: 10, bytes_deleted: 2_000_000 } }))).toBe('2.0 MB freed, 10 runs cleaned');
     expect(formatDuration(3725)).toBe('1h 2min');
     expect(formatDuration(42)).toBe('42s');
   });
