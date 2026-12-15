@@ -210,6 +210,27 @@ def test_delete_my_runs(alice, world, storage, monkeypatch):
   assert [j["id"] for j in alice.get('/api/v1/storage/jobs').get_json()["jobs"]] == [job["id"]]
 
 
+def test_several_projects_and_patterns(alice, world, storage):
+  """A monorepo's projects: several at once, or by pattern, to see and delete their runs"""
+  setup_runs(world, storage)
+  def total(query):
+    answer = alice.get(f'/api/v1/storage/overview?{query}').get_json()
+    return answer["totals"]["bytes"], sorted(p["project_id"] for p in answer["projects"])
+  assert total('projects=proj/*') == (39 * GB, ['proj/a', 'proj/b'])
+  assert total('projects=proj/a,proj/b') == (39 * GB, ['proj/a', 'proj/b'])
+  assert total('projects=*/b') == (4 * GB, ['proj/b'])
+  assert total('projects=proj/?') == (39 * GB, ['proj/a', 'proj/b'])
+  # patterns are patterns: _ and % are characters
+  assert total('projects=proj_*') == (0, [])
+  assert total('projects=proj/%') == (0, [])
+  assert alice.get('/api/v1/storage/items?group=commit&projects=*/a').get_json()["total"] == 1
+  # deleting what matches, in every project
+  preview = alice.post('/api/v1/storage/preview', json={"filters": {"projects": "proj/*"}}).get_json()
+  assert sorted(p["project_id"] for p in preview["projects"]) == ['proj/a', 'proj/b'] and preview["bytes"] == 34 * GB
+  preview = alice.post('/api/v1/storage/preview', json={"filters": {"project": ["proj/b"]}}).get_json()
+  assert [p["project_id"] for p in preview["projects"]] == ['proj/b']
+
+
 def test_delete_in_a_folder_and_by_filters(alice, world, storage):
   from backend.models import Output
   ids = setup_runs(world, storage)

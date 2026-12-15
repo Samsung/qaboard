@@ -22,6 +22,7 @@ import {
 } from "./api";
 import { jobUrl } from "./jobs";
 import { ref } from '../publicIds';
+import { SortHeader, sortRows, useSort } from "../components/sortable";
 import { Callout, Heading } from "../components/headings";
 
 
@@ -102,7 +103,10 @@ const GroupsSync = ({ sync }) => {
 };
 
 
+const groupSortValue = (group, key) => key === 'members' ? count(group, 'member') : key === 'rules' ? count(group, 'rule') : group[key];
+
 export const Groups = () => {
+  const [sort, onSort] = useSort();
   const [creating, setCreating] = useState(false);
   const { data, isPending, error, refetch } = useQuery(groupsQuery);
   const groups = data?.groups;
@@ -122,10 +126,15 @@ export const Groups = () => {
       : <div style={{ overflowX: 'auto' }}>
         <HTMLTable compact interactive style={{ width: '100%' }} aria-label="Groups">
           <thead>
-            <tr><th>Group</th><th>Description</th><th>Members</th><th>Rules</th></tr>
+            <tr>
+              <SortHeader column="name" sort={sort} onSort={onSort}>Group</SortHeader>
+              <SortHeader column="description" sort={sort} onSort={onSort}>Description</SortHeader>
+              <SortHeader column="members" sort={sort} onSort={onSort} first="desc">Members</SortHeader>
+              <SortHeader column="rules" sort={sort} onSort={onSort} first="desc">Rules</SortHeader>
+            </tr>
           </thead>
           <tbody>
-            {groups.map(group => <tr key={group.id} onClick={event => { if (!event.target.closest('a')) history.push(`/admin/groups/${ref(group)}`); }} style={{ cursor: 'pointer' }}>
+            {sortRows(groups, sort, groupSortValue).map(group => <tr key={group.id} onClick={event => { if (!event.target.closest('a')) history.push(`/admin/groups/${ref(group)}`); }} style={{ cursor: 'pointer' }}>
               <td><Link to={`/admin/groups/${ref(group)}`} style={{ fontWeight: 600 }}>{group.name}</Link></td>
               <td className={Classes.TEXT_MUTED}>{group.description || '—'}</td>
               <td>{count(group, 'member')}</td>

@@ -102,18 +102,31 @@ def whose(source) -> dict:
   raise ParamsError("`scope` must be me, all or user")
 
 
+def projects_of(source) -> list:
+  """
+  `project` (a project, as in every endpoint: GETs check it can be read) and `projects` (several, or patterns like
+  "monorepo/*": storage_usage.is_pattern), each a list or comma-separated. Only the projects users may see are read.
+  """
+  projects = []
+  for key in ('project', 'projects'):
+    value = source.get(key)
+    if isinstance(value, str):
+      value = value.split(',')
+    if isinstance(value, list):
+      projects.extend(p.strip() for p in value if isinstance(p, str) and p.strip())
+  return projects
+
+
 def filters_from(source: dict, user, own_projects=False) -> usage.Filters:
   """
   Other people's runs (`user` isn't the user's): only in the projects where they may see them.
   `own_projects`: every project the user sees, e.g. to delete their own runs among everyone's.
   """
-  projects = source.get('project')
-  if isinstance(projects, str):
-    projects = [p.strip() for p in projects.split(',') if p.strip()]
+  projects = projects_of(source)
   try:
     return usage.Filters(
       user=user,
-      projects=projects or [],
+      projects=projects,
       allowed_projects=allowed_projects() if user == me() or own_projects else others_projects(),
       folder=source.get('folder') or None,
       branch=source.get('branch') or None,
@@ -198,7 +211,9 @@ def exports_query(user, projects=None):
   if user is not None:
     query = query.filter(or_(Export.created_by == user, Export.owner.in_(accounts.aliases(user))))
   if projects:
-    query = query.filter(Export.project_id.in_(projects))
+    # ids, or patterns (storage_usage.is_pattern)
+    exact = [p for p in projects if not usage.is_pattern(p)]
+    query = query.filter(or_(Export.project_id.in_(exact), *[Export.project_id.like(usage.glob_like(p), escape='\\') for p in projects if usage.is_pattern(p)]))
   if user == me():
     allowed = allowed_projects()
     if allowed is not None:
@@ -246,7 +261,7 @@ def storage_exports():
   from ..exports import serialize
   from ..export_jobs import ACTIVE
   who = whose(request.args)
-  projects = [p for p in (request.args.get('project') or '').split(',') if p]
+  projects = projects_of(request.args)
   query = exports_query(who['user'], projects)
   sort = {'oldest': [Export.updated_at.asc()], 'newest': [Export.updated_at.desc()]}.get(
     request.args.get('sort'), [case((Export.state.in_(ACTIVE), 0), else_=1), Export.bytes.desc().nullslast(), Export.updated_at.desc()])

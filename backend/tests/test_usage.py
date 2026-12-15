@@ -443,6 +443,22 @@ def test_summary_counts(sample):
   assert previous['events'] == 1 and previous['web_users'] == 1 and previous['commits_viewed'] == 1 and previous['ci_runs'] == 0
 
 
+def test_summary_parts(sample):
+  whole = usage.summary(usage.Filters(period()))
+  events = usage.summary(usage.Filters(period()), 'events')
+  runs = usage.summary(usage.Filters(period()), 'runs')
+  # the parts are the whole, apart
+  assert {**events['counts'], **runs['counts']} == whole['counts']
+  assert 'runs' not in events['counts'] and 'users' not in runs['counts']
+  assert events['since'] == whole['since'] and events['part'] == 'events' and events['previous'] is False
+  before = usage.summary(usage.Filters(period()), 'events', previous=True)
+  assert before['counts'] == {k: v for k, v in whole['previous_counts'].items() if k in events['counts']}
+  # the dates of the period before
+  assert before['until'] == whole['since'] and before['since'] == "2026-09-04T12:00:00Z"
+  with pytest.raises(ValueError):
+    usage.summary(usage.Filters(period()), 'nope')
+
+
 def test_summary_of_a_project_or_a_product(sample):
   counts = usage.counts(usage.Filters(period(), 'repo'))
   assert counts['events'] == 13 and counts['ci_runs'] == 3 and counts['cli_users'] == 1
@@ -690,6 +706,10 @@ def test_admin_summary_and_timeseries(dummy_app, sample):
   status, data = get(dummy_app, api.admin_usage_summary, "since=2026-10-04&until=2026-11-02")
   assert status == 200 and data['counts']['users'] == 3 and data['previous_counts']['users'] == 1
   assert data['until'] == "2026-11-03T00:00:00Z"
+  status, data = get(dummy_app, api.admin_usage_summary, "since=2026-10-04&until=2026-11-02&part=runs&previous=1")
+  assert status == 200 and data['part'] == 'runs' and data['previous'] is True and 'previous_counts' not in data
+  assert data['until'] == "2026-10-04T00:00:00Z" and data['counts']['ci_runs'] == 0
+  assert get(dummy_app, api.admin_usage_summary, "part=everything")[0] == 400
   status, data = get(dummy_app, api.admin_usage_timeseries, "since=2026-10-04&until=2026-11-02&bucket=week")
   assert status == 200 and data['bucket'] == 'week' and len(data['buckets']) == 6
   status, data = get(dummy_app, api.admin_usage_timeseries, "bucket=month")

@@ -1,4 +1,4 @@
-// Admin → Users: search, filters and pages. Filters are in the URL (?search=&status=&admin=true&offset=)
+// Admin → Users: search, filters, sort and pages. They are in the URL (?search=&status=&admin=true&sort=-created_date&offset=)
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Button, Classes, HTMLSelect, HTMLTable, InputGroup, Intent, Switch, Tag, Tooltip } from "@blueprintjs/core";
@@ -14,6 +14,7 @@ import { errorMessage } from "../api/http";
 import { toaster } from "../toaster";
 import { CreateUserDialog } from "./CreateUserDialog";
 import { ref } from '../publicIds';
+import { SortHeader, nextSort, readSortParam, sortParam } from "../components/sortable";
 
 
 export const UserTags = ({ user }) => <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 4 }}>
@@ -78,15 +79,17 @@ const readFilters = search => {
     search: params.get('search') ?? '',
     status: params.get('status') ?? '',
     admin: params.get('admin') === 'true',
+    sort: params.get('sort') ?? '',
     offset: Math.max(0, parseInt(params.get('offset') ?? '0', 10) || 0),
   };
 };
 
-const writeFilters = ({ search, status, admin, offset }) => {
+const writeFilters = ({ search, status, admin, sort, offset }) => {
   const params = new URLSearchParams();
   if (search) params.set('search', search);
   if (status) params.set('status', status);
   if (admin) params.set('admin', 'true');
+  if (sort) params.set('sort', sort);
   if (offset) params.set('offset', String(offset));
   const query = params.toString();
   history.replace(`/admin/users${query ? `?${query}` : ''}`);
@@ -112,6 +115,10 @@ export const Users = () => {
   const users = data?.users ?? [];
   const total = data?.total ?? 0;
   const filtered = !!(filters.search || filters.status || filters.admin);
+  // sorted by the server: the table has a page of the users
+  const sort = readSortParam(filters.sort);
+  const onSort = (key, first) => setFilters({ sort: sortParam(nextSort(sort, key, first)) });
+  const header = (key, label, props = {}) => <SortHeader column={key} sort={sort} onSort={onSort} {...props}>{label}</SortHeader>;
 
   return <section aria-label="Users">
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, marginBottom: 16 }}>
@@ -142,7 +149,7 @@ export const Users = () => {
         title={filtered ? 'No matching users' : 'No users yet'}
         description={filtered ? 'Change the filters to see more users.' : 'Users appear here once they sign in, or once you create their account.'}
         action={filtered
-          ? <Button icon="cross" text="Clear the filters" onClick={() => { setSearch(''); writeFilters({}); }}/>
+          ? <Button icon="cross" text="Clear the filters" onClick={() => { setSearch(''); writeFilters({ sort: filters.sort }); }}/>
           : <Button icon="new-person" intent={Intent.PRIMARY} text="New user" onClick={() => setCreating(true)}/>}
       />
       : <>
@@ -150,13 +157,14 @@ export const Users = () => {
           <HTMLTable compact interactive style={{ width: '100%' }} aria-label="Users">
             <thead>
               <tr>
-                <th>User</th>
-                <th>Email</th>
-                <th>Sign-in</th>
-                <th>Status</th>
+                {header('name', 'User')}
+                {header('email', 'Email')}
+                {header('login_type', 'Sign-in')}
+                {header('status', 'Status')}
                 <th>Active tokens</th>
-                <th>Last sign-in</th>
-                <th>Created</th>
+                {header('last_seen_at', 'Last seen', { first: 'desc', title: 'Their last request in the web app, with a token, or their last sign-in' })}
+                {header('last_login_at', 'Last sign-in', { first: 'desc' })}
+                {header('created_date', 'Created', { first: 'desc' })}
               </tr>
             </thead>
             <tbody>
@@ -174,6 +182,7 @@ export const Users = () => {
                 <td>{loginTypeLabel(user.login_type) ?? '—'}</td>
                 <td><UserTags user={user}/></td>
                 <td>{user.active_tokens ?? 0}</td>
+                <td><Time iso={user.last_seen_at}/></td>
                 <td><Time iso={user.last_login_at}/></td>
                 <td><Time iso={user.created_date}/></td>
               </tr>)}

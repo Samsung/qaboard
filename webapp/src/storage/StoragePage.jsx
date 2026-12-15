@@ -14,7 +14,7 @@ import { PageShell, RequireLogin, ScrollingTabs } from "../components/PageShell"
 import { WhoseRuns } from "../components/WhoseRuns";
 import { Time } from "../settings/format";
 import { Loading, QueryError, NonIdealState } from "../components/states";
-import { overviewQuery, itemsQuery, foldersQuery, items_page_size } from "./api";
+import { overviewQuery, itemsQuery, foldersQuery, items_page_size, projectIds, projectsLabel, singleProject } from "./api";
 import { path_segment } from "../selection";
 import { formatBytes, formatNumber, plural, SizeBar, Path, Ellipsis } from "./format";
 import { pressable } from "../utils/pressable";
@@ -28,6 +28,7 @@ import { UntrackedView } from "./Untracked";
 import { UsersView } from "./Users";
 import { MyQuotas, QuotaBanner } from "../quotas/MyQuotas";
 import { Callout } from "../components/headings";
+import { SortHeader, sortRows, useSort } from "../components/sortable";
 
 
 export const views = [
@@ -43,7 +44,7 @@ export const views = [
   { id: 'quotas', title: 'Quotas', icon: 'dashboard' },
 ];
 
-const filter_keys = ['scope', 'user', 'project', 'folder', 'branch', 'older', 'search', 'sort', 'page', 'path'];
+const filter_keys = ['scope', 'user', 'project', 'projects', 'folder', 'branch', 'older', 'search', 'sort', 'page', 'path'];
 export const readFilters = search => {
   const params = new URLSearchParams(search);
   return Object.fromEntries(filter_keys.map(key => [key, params.get(key) ?? '']));
@@ -161,22 +162,73 @@ const CommitAuthor = ({ commit }) => commit?.author || commit?.authored_at
   : null;
 
 
-const ProjectsView = ({ overview, filters, go, setFilters }) => {
+const no_projects = { project: '', projects: '' };
+
+const project_sort_value = (p, key) => p[key];
+
+// The projects, biggest first. People find projects by name or pattern (a monorepo's: "monorepo/*"), select some, or
+// all those that match, then look at their batches or delete their runs at once.
+const ProjectsView = ({ overview, filters, go, setFilters, onDelete }) => {
   const projects = overview?.projects ?? [];
-  const only = filters.project && <Callout icon="filter" style={{ marginBottom: 12 }}>
-    Only <strong>{filters.project}</strong> is shown.{' '}
-    <Button intent={Intent.PRIMARY} variant="minimal" icon="projects" text="Show all projects" onClick={() => setFilters({ project: '', page: '' })}/>
+  const [find, setFind] = useDebounced(filters.projects, projects => setFilters({ projects, page: '' }));
+  const [selected, setSelected] = useState(() => new Set());
+  const [sort, onSort] = useSort();
+  // a new list: what was selected may not be in it
+  const [listed, setListed] = useState(projects);
+  if (listed !== projects) {
+    setListed(projects);
+    setSelected(current => new Set(projects.filter(p => current.has(p.project_id)).map(p => p.project_id)));
+  }
+  const ids = projectIds(filters);
+  const only = ids.length > 0 && <Callout icon="filter" style={{ marginBottom: 12 }}>
+    Only {ids.length === 1 ? <strong>{ids[0]}</strong> : <strong>{ids.length} projects</strong>} {ids.length === 1 ? 'is' : 'are'} shown.{' '}
+    <Button intent={Intent.PRIMARY} variant="minimal" icon="projects" text="Show all projects" onClick={() => setFilters({ ...no_projects, page: '' })}/>
   </Callout>;
-  if (projects.length === 0) return <>{only}<NonIdealState icon="database" title="No runs" description={filters.scope === 'me' || !filters.scope ? "QA-Board doesn't know runs of yours that take storage." : "No runs take storage here."}/></>;
+  const finder = ids.length === 0 && <Toolbar>
+    <InputGroup
+      leftIcon="search"
+      placeholder="Find projects: a part of their name, or monorepo/*"
+      aria-label="Find projects"
+      value={find}
+      onChange={e => setFind(e.target.value)}
+      style={{ width: 340 }}
+      rightElement={find ? <Button variant="minimal" icon="cross" aria-label="Clear" onClick={() => { setFind(''); setFilters({ projects: '', page: '' }); }}/> : undefined}
+    />
+    <span className={Classes.TEXT_MUTED}>* matches anything, slashes too. Separate several with commas.</span>
+  </Toolbar>;
+  if (projects.length === 0) return <>{only}{finder}<NonIdealState icon={filters.projects ? 'search' : 'database'} title={filters.projects ? 'No project matches' : 'No runs'} description={filters.projects ? `No project matching ${filters.projects} has runs that take storage here.` : filters.scope === 'me' || !filters.scope ? "QA-Board doesn't know runs of yours that take storage." : "No runs take storage here."}/></>;
   const max = projects[0]?.bytes ?? 0;
+  const all = projects.every(p => selected.has(p.project_id));
+  const toggle = id => setSelected(current => {
+    const next = new Set(current);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    return next;
+  });
+  const chosen = projects.filter(p => selected.has(p.project_id));
+  const chosen_ids = chosen.map(p => p.project_id);
+  const chosen_bytes = chosen.reduce((sum, p) => sum + p.bytes, 0);
+  // all of those that match: the pattern, also for the projects that get runs until the deletion starts
+  const whole_match = all && !!filters.projects && ids.length === 0;
+  const chosen_filters = whole_match ? { ...filters, project: '' } : { ...filters, project: chosen_ids.join(','), projects: '' };
   return <div style={{ overflowX: 'auto' }}>
     {only}
+    {finder}
     <HTMLTable compact interactive style={{ width: '100%' }} aria-label="Projects">
-      <thead><tr><th>Project</th><th>Size</th><th>Runs</th><th>Batches</th><th>Commits</th><th>Latest run</th></tr></thead>
+      <thead><tr>
+        <th style={{ width: 30 }}><Checkbox checked={all} indeterminate={!all && selected.size > 0} onChange={() => setSelected(all ? new Set() : new Set(projects.map(p => p.project_id)))} aria-label={filters.projects ? 'Select all the projects that match' : 'Select all the projects'} style={{ margin: 0 }}/></th>
+        <SortHeader column="project_id" sort={sort} onSort={onSort}>Project</SortHeader>
+        <SortHeader column="bytes" sort={sort} onSort={onSort} first="desc">Size</SortHeader>
+        <SortHeader column="runs" sort={sort} onSort={onSort} first="desc">Runs</SortHeader>
+        <SortHeader column="batches" sort={sort} onSort={onSort} first="desc">Batches</SortHeader>
+        <SortHeader column="commits" sort={sort} onSort={onSort} first="desc">Commits</SortHeader>
+        <SortHeader column="last_run_at" sort={sort} onSort={onSort} first="desc">Latest run</SortHeader>
+      </tr></thead>
       <tbody>
-        {projects.map(p => <tr key={p.project_id} onClick={event => { if (!event.target.closest('a')) go('batches', { project: p.project_id, page: '' }); }} style={{ cursor: 'pointer' }}>
+        {sortRows(projects, sort, project_sort_value).map(p => <tr key={p.project_id} onClick={event => { if (!event.target.closest('a, input, label')) toggle(p.project_id); }} style={{ cursor: 'pointer', ...(selected.has(p.project_id) ? { background: 'rgba(45, 114, 210, 0.12)' } : {}) }}>
+          <td><Checkbox checked={selected.has(p.project_id)} onChange={() => toggle(p.project_id)} aria-label={`Select ${p.project_id}`} style={{ margin: 0 }}/></td>
           {/* oxlint-disable-next-line jsx-a11y/control-has-associated-label -- the link has its text */}
-          <td><Link to={storageUrl('batches', { ...filters, project: p.project_id, page: '' })}><strong>{p.project_id}</strong></Link></td>
+          <td><Link to={storageUrl('batches', { ...filters, ...no_projects, project: p.project_id, page: '' })}><strong>{p.project_id}</strong></Link></td>
           <td><SizeBar bytes={p.bytes} max={max}/></td>
           <td>{formatNumber(p.runs)}</td>
           <td>{formatNumber(p.batches)}</td>
@@ -185,7 +237,20 @@ const ProjectsView = ({ overview, filters, go, setFilters }) => {
         </tr>)}
       </tbody>
     </HTMLTable>
-    <p className={Classes.TEXT_MUTED} style={{ marginTop: 8 }}>Click a project to see its biggest batches, and delete what you don't need.</p>
+    <p className={Classes.TEXT_MUTED} style={{ marginTop: 8 }}>Open a project to see its biggest batches, or select several to see their batches together, and delete what you don't need.</p>
+    {chosen.length > 0 && <SelectionBar as="section" className={`${Classes.CARD} ${Classes.ELEVATION_3}`} aria-label="Selected projects">
+      <Icon icon="tick-circle" intent={Intent.PRIMARY}/>
+      <span><strong>{whole_match ? `All ${plural(chosen.length, 'project')} matching ${filters.projects}` : plural(chosen.length, 'project')}</strong> selected · <strong>{formatBytes(chosen_bytes)}</strong></span>
+      <Button variant="minimal" text="Clear" onClick={() => setSelected(new Set())}/>
+      <span style={{ marginLeft: 'auto' }}/>
+      <Button icon="layers" text="Show their batches" onClick={() => go('batches', { ...chosen_filters, page: '' })}/>
+      <Button intent={Intent.DANGER} icon="trash" text="Delete their runs…" onClick={() => onDelete({
+        group: 'batch',
+        keys: null,
+        filters: chosen_filters,
+        label: whole_match ? `Everything in the projects matching ${filters.projects}` : `Everything in ${chosen.length === 1 ? chosen[0].project_id : `${chosen.length} projects: ${chosen_ids.slice(0, 5).join(', ')}${chosen.length > 5 ? '…' : ''}`}`,
+      })}/>
+    </SelectionBar>}
   </div>;
 };
 
@@ -199,9 +264,9 @@ const PartialTag = () => <Tooltip content="Only some of its runs are in this fol
 // Projects can be long paths: the end matters most
 // (in a span: right-to-left on the item itself would put the "·" that follows it before it)
 const ProjectFilter = ({ item, filters, setFilters }) => <span style={{ display: 'inline-flex', minWidth: 0, maxWidth: 300 }}>
-  {filters.project === item.project_id
+  {singleProject(filters) === item.project_id
     ? <Ellipsis title={item.project_id} style={{ direction: 'rtl' }}>&lrm;{item.project_id}&lrm;</Ellipsis>
-    : <FilterButton type="button" title={`Only ${item.project_id}`} aria-label={item.project_id} onClick={() => setFilters({ project: item.project_id, page: '' })} style={{ direction: 'rtl' }}>&lrm;{item.project_id}&lrm;</FilterButton>}
+    : <FilterButton type="button" title={`Only ${item.project_id}`} aria-label={item.project_id} onClick={() => setFilters({ ...no_projects, project: item.project_id, page: '' })} style={{ direction: 'rtl' }}>&lrm;{item.project_id}&lrm;</FilterButton>}
 </span>;
 
 const BranchFilter = ({ item, filters, setFilters }) => !item.branch
@@ -245,10 +310,10 @@ const ItemsView = ({ group, filters, setFilters, selection, setSelection }) => {
   const show_users = filters.scope === 'all' || filters.scope === 'user';
 
   if (items.length === 0) {
-    const narrowed = ['project', 'folder', 'branch', 'older', 'search'].some(key => filters[key]);
+    const narrowed = ['project', 'projects', 'folder', 'branch', 'older', 'search'].some(key => filters[key]);
     return <NonIdealState icon={narrowed ? 'search' : 'database'} title={narrowed ? 'No runs match the filters' : 'No runs take storage here'}
       description={narrowed ? undefined : filters.scope === 'me' || !filters.scope ? "QA-Board doesn't know runs of yours that take storage." : undefined}
-      action={narrowed ? <Button icon="filter-remove" text="Clear the filters" onClick={() => setFilters({ project: '', folder: '', branch: '', older: '', search: '', page: '' })}/> : undefined}/>;
+      action={narrowed ? <Button icon="filter-remove" text="Clear the filters" onClick={() => setFilters({ ...no_projects, folder: '', branch: '', older: '', search: '', page: '' })}/> : undefined}/>;
   }
   return <>
     {all_on_page && !selection.all && data.total > items.length && <Callout icon="info-sign" style={{ marginBottom: 8 }}>
@@ -313,6 +378,9 @@ const ItemsView = ({ group, filters, setFilters, selection, setSelection }) => {
                 <CommitLine item={item} link/>
                 <div className={`meta ${Classes.TEXT_MUTED}`}>
                   <ProjectFilter item={item} filters={filters} setFilters={setFilters}/>
+                  {item.hexsha && filters.search !== item.hexsha && <FilterButton type="button" title="This commit in every project it has runs in, e.g. a monorepo's: then select them all to delete them" onClick={() => setFilters({ ...no_projects, search: item.hexsha, page: '' })}>
+                    <Icon icon="git-commit" size={11} style={{ marginRight: 3, verticalAlign: 'baseline' }}/>in every project
+                  </FilterButton>}
                   <BranchFilter item={item} filters={filters} setFilters={setFilters}/>
                   <CommitAuthor commit={item.commit}/>
                 </div>
@@ -428,9 +496,11 @@ const FoldersView = ({ filters, setFilters, go, overview, onDelete }) => {
 
 
 // The filters, as removable tags
-const ActiveFilters = ({ filters, setFilters }) => {
+// `view`: the Projects tab has its own field for `projects`
+const ActiveFilters = ({ filters, setFilters, view }) => {
   const tags = [
-    filters.project && { key: 'project', text: <>Project: {filters.project}</> },
+    filters.project && { key: 'project', text: projectIds(filters).length > 1 ? <span title={projectIds(filters).join(', ')}>Projects: {projectIds(filters).length}</span> : <>Project: {filters.project}</> },
+    !filters.project && filters.projects && view !== 'projects' && { key: 'projects', text: <>Projects matching: {filters.projects}</> },
     filters.folder && { key: 'folder', text: <>Folder: <code>{filters.folder}</code></> },
     filters.branch && { key: 'branch', text: <>Branch: {filters.branch}</> },
     filters.older && { key: 'older', text: older_options.find(o => o.value === filters.older)?.label ?? `No runs for ${filters.older} days` },
@@ -438,7 +508,7 @@ const ActiveFilters = ({ filters, setFilters }) => {
   if (!tags.length) return null;
   return <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
     {tags.map(tag => <Tag key={tag.key} large minimal onRemove={() => setFilters({ [tag.key]: '', page: '' })}>{tag.text}</Tag>)}
-    <Button variant="minimal" size="small" text="Clear all" onClick={() => setFilters({ project: '', folder: '', branch: '', older: '', search: '', page: '' })}/>
+    <Button variant="minimal" size="small" text="Clear all" onClick={() => setFilters({ ...no_projects, folder: '', branch: '', older: '', search: '', page: '' })}/>
   </div>;
 };
 
@@ -467,6 +537,8 @@ export const StorageUsage = ({ me, view, filters }) => {
   const selected_bytes = selection.all ? selection.totals?.bytes ?? 0 : selected_items.reduce((sum, item) => sum + item.bytes, 0);
   const selected_count = selection.all ? selection.total : selected_items.length;
   const group = selected_view.group;
+  const single_project = singleProject(filters);
+  const projects_label = projectsLabel(filters);
   const group_words = { batch: ['batch', 'batches'], commit: ['commit', 'commits'], branch: ['branch', 'branches'] }[group] ?? ['item', 'items'];
 
   return <>
@@ -475,10 +547,10 @@ export const StorageUsage = ({ me, view, filters }) => {
       {scope !== 'me' && can_see_others === 'some' && <Tooltip content="Only admins see everyone's usage everywhere: you see it in the projects where you're a developer or an owner." hoverOpenDelay={200}>
         <Tag minimal icon="info-sign">In your projects</Tag>
       </Tooltip>}
-      {filters.project
+      {projects_label
         ? <ButtonGroup>
-          <Tag large minimal icon="projects" title={filters.project} style={{ maxWidth: 360 }} onRemove={() => setFilters({ project: '', page: '' })}>{filters.project}</Tag>
-          <Button variant="outlined" icon="projects" text="All projects" onClick={() => setFilters({ project: '', page: '' })}/>
+          <Tag large minimal icon="projects" title={projectIds(filters).join(', ') || filters.projects} style={{ maxWidth: 360 }} onRemove={() => setFilters({ ...no_projects, page: '' })}>{projects_label}</Tag>
+          <Button variant="outlined" icon="projects" text="All projects" onClick={() => setFilters({ ...no_projects, page: '' })}/>
         </ButtonGroup>
         : null}
       {overview?.updated_at && <Tooltip content="Each run's size is measured when it ends. The numbers are updated every few minutes, and right away when you delete from QA-Board." hoverOpenDelay={200}>
@@ -508,7 +580,7 @@ export const StorageUsage = ({ me, view, filters }) => {
       <Card compact>
         <div className="value" data-testid="total">{formatBytes(overview.totals.bytes)}</div>
         <Ellipsis className={Classes.TEXT_MUTED}>{scope === 'me' ? 'used by your runs' : scope === 'user' ? `used by ${filters.user}'s runs` : "used by everyone's runs"}</Ellipsis>
-        {filters.project && <Ellipsis className={Classes.TEXT_MUTED} title={filters.project} style={{ direction: 'rtl', textAlign: 'left' }}>&lrm;in {filters.project}&lrm;</Ellipsis>}
+        {projects_label && <Ellipsis className={Classes.TEXT_MUTED} title={projects_label} style={{ direction: 'rtl', textAlign: 'left' }}>&lrm;in {projects_label}&lrm;</Ellipsis>}
       </Card>
       <Card compact><div className="value">{formatNumber(overview.totals.runs)}</div><div className={Classes.TEXT_MUTED}>runs, in {plural(overview.totals.batches, 'batch', 'batches')}</div></Card>
       <Card compact data-testid="projects-total">
@@ -551,9 +623,9 @@ export const StorageUsage = ({ me, view, filters }) => {
       </Card>}
     </Summary>}
 
-    {view !== 'quotas' && <QuotaBanner project={filters.project} quotasUrl={storageUrl('quotas', { project: filters.project })}/>}
+    {view !== 'quotas' && <QuotaBanner project={single_project} quotasUrl={storageUrl('quotas', { project: single_project })}/>}
     <Deletions/>
-    <Rules project={filters.project}/>
+    <Rules project={single_project}/>
 
     <ScrollingTabs>
       <Tabs id="storage-views" selectedTabId={selected_view.id} onChange={id => go(id, { page: '' })} size="large">
@@ -566,17 +638,17 @@ export const StorageUsage = ({ me, view, filters }) => {
         <InputGroup leftIcon="git-branch" placeholder="Branch" aria-label="Branch" value={branch} onChange={e => setBranch(e.target.value)} style={{ width: 160 }}/>
         <HTMLSelect aria-label="Age" options={older_options} value={filters.older} onChange={e => setFilters({ older: e.target.value, page: '' })}/>
         <HTMLSelect aria-label="Sort" options={sort_options} value={filters.sort || 'size'} onChange={e => setFilters({ sort: e.target.value, page: '' })}/>
-        {filters.project && <Button variant="minimal" icon="trash" intent={Intent.DANGER} text={`Delete all ${scope === 'me' ? 'your ' : ''}runs that match…`}
-          onClick={() => setDeleting({ group: group ?? 'batch', keys: null, filters, label: `Everything that matches the filters in ${filters.project}` })}/>}
+        {projects_label && <Button variant="minimal" icon="trash" intent={Intent.DANGER} text={`Delete all ${scope === 'me' ? 'your ' : ''}runs that match…`}
+          onClick={() => setDeleting({ group: group ?? 'batch', keys: null, filters, label: `Everything that matches the filters in ${projects_label}` })}/>}
       </Toolbar>}
-      <ActiveFilters filters={filters} setFilters={setFilters}/>
-      {selected_view.id === 'projects' && overview && <ProjectsView overview={overview} filters={filters} go={go} setFilters={setFilters}/>}
+      <ActiveFilters filters={filters} setFilters={setFilters} view={selected_view.id}/>
+      {selected_view.id === 'projects' && overview && <ProjectsView overview={overview} filters={filters} go={go} setFilters={setFilters} onDelete={setDeleting}/>}
       {selected_view.id === 'users' && <UsersView me={me} filters={filters} storageUrl={storageUrl} openUser={user => go('batches', { scope: 'user', user: user.user_name, page: '' })}/>}
       {group && <ItemsView group={group} filters={filters} setFilters={setFilters} selection={selection} setSelection={setSelection}/>}
       {selected_view.id === 'folders' && <FoldersView filters={filters} setFilters={setFilters} go={go} overview={overview} onDelete={setDeleting}/>}
       {selected_view.id === 'exports' && <ExportsView filters={filters} me={me}/>}
       {selected_view.id === 'untracked' && <UntrackedView me={me} filters={filters}/>}
-      {selected_view.id === 'quotas' && <MyQuotas project={filters.project} storageUrl={storageUrl}/>}
+      {selected_view.id === 'quotas' && <MyQuotas project={single_project} storageUrl={storageUrl}/>}
     </div>
 
     {group && (selection.all || selection.keys.size > 0) && <SelectionBar as="section" className={`${Classes.CARD} ${Classes.ELEVATION_3}`} aria-label="Selection">

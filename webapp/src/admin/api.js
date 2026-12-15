@@ -27,10 +27,11 @@ export const securityReviewQuery = queryOptions({
 
 export const users_page_size = 50;
 // {search, status, admin, offset} => {users, total}
-export const usersQuery = ({ search = '', status = '', admin = false, offset = 0 }) => queryOptions({
-  queryKey: ['admin', 'users', { search, status, admin, offset }],
+// `sort`: one of the server's (backend/api/admin.py USER_SORTS), "-" first for descending; the default: last sign-in
+export const usersQuery = ({ search = '', status = '', admin = false, offset = 0, sort = '' }) => queryOptions({
+  queryKey: ['admin', 'users', { search, status, admin, offset, sort }],
   queryFn: async ({ signal }) => {
-    const params = { search: search || undefined, status: status || undefined, admin: admin ? true : undefined, limit: users_page_size, offset };
+    const params = { search: search || undefined, status: status || undefined, admin: admin ? true : undefined, sort: sort || undefined, limit: users_page_size, offset };
     const { data } = await http.get('/api/v1/admin/users', { params, signal });
     return { users: data?.users ?? [], total: data?.total ?? 0 };
   },
@@ -561,8 +562,9 @@ const usageQuery = (name, params, extra = {}) => queryOptions({
   placeholderData: keepPreviousData,
   staleTime: 60 * 1000,
 });
-// {since, until, counts, previous_counts}
-export const usageSummaryQuery = params => usageQuery('summary', params);
+// {since, until, counts, previous_counts}. With `part` ('events': what people did, 'runs': the runs and batches), only
+// those counts, of the period or of the one before (`previous`): {since, until, part, previous, counts}
+export const usageSummaryQuery = (params, part, previous = false) => usageQuery('summary', params, part ? { part, previous: previous ? 1 : undefined } : {});
 // {buckets: [{start, web_users, cli_users, commits_viewed, outputs_opened, batches_started, cli_commands}]}
 export const usageTimeseriesQuery = (params, bucket = 'day') => usageQuery('timeseries', params, { bucket });
 // {users: [...]}, {groups: [...]}, {projects: [...]}: the leaderboards, most active first

@@ -8,12 +8,14 @@ import { Link } from "../router";
 import { Avatar } from "../components/avatars";
 import { Time } from "../settings/format";
 import { Loading, QueryError, NonIdealState } from "../components/states";
-import { usersQuery } from "./api";
+import { usersQuery, projectsLabel } from "./api";
+import { SortHeader, sortRows, useSort } from "../components/sortable";
 import { formatBytes, formatNumber, plural, SizeBar, Ellipsis } from "./format";
 
 
 export const UsersView = ({ me, filters, storageUrl, openUser }) => {
   const [search, setSearch] = useState('');
+  const [sort, onSort] = useSort();
   const { data, isPending, error, refetch, isPlaceholderData } = useQuery(usersQuery(filters));
   if (isPending) return <Loading label="Loading who uses the most"/>;
   if (error) return <QueryError error={error} refetch={refetch} what="who uses the most"/>;
@@ -30,15 +32,25 @@ export const UsersView = ({ me, filters, storageUrl, openUser }) => {
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginBottom: 12 }}>
       <InputGroup leftIcon="search" placeholder="Find someone" aria-label="Find someone" value={search} onChange={e => setSearch(e.target.value)} style={{ width: 220 }}/>
       <span className={Classes.TEXT_MUTED}>
-        {plural(data.total, 'person', 'people')} use {formatBytes(total)}{filters.project ? ` in ${filters.project}` : data.can_see_others === 'some' ? ' in the projects where you are a developer or an owner' : ''}.
+        {plural(data.total, 'person', 'people')} use {formatBytes(total)}{projectsLabel(filters) ? ` in ${projectsLabel(filters)}` : data.can_see_others === 'some' ? ' in the projects where you are a developer or an owner' : ''}.
         {' '}{me.is_admin ? "Open someone's runs to delete them." : "Open someone's runs to see them: they, or an admin, delete them."}
       </span>
     </div>
     <div style={{ overflowX: 'auto', opacity: isPlaceholderData ? 0.6 : 1 }}>
       <HTMLTable compact interactive style={{ width: '100%' }} aria-label="Users">
-        <thead><tr><th style={{ width: 36 }}>#</th><th>User</th><th>Size</th><th style={{ textAlign: 'right' }}>Share</th><th style={{ textAlign: 'right' }}>Runs</th><th style={{ textAlign: 'right' }}>Batches</th><th>Biggest project</th><th>Latest run</th><th aria-label="Actions"/></tr></thead>
+        <thead><tr>
+          <SortHeader column="rank" sort={sort} onSort={onSort} style={{ width: 36 }} title="The biggest first">#</SortHeader>
+          <SortHeader column="user_name" sort={sort} onSort={onSort}>User</SortHeader>
+          <SortHeader column="bytes" sort={sort} onSort={onSort} first="desc">Size</SortHeader>
+          <th style={{ textAlign: 'right' }}>Share</th>
+          <SortHeader column="runs" sort={sort} onSort={onSort} numeric>Runs</SortHeader>
+          <SortHeader column="batches" sort={sort} onSort={onSort} numeric>Batches</SortHeader>
+          <SortHeader column="projects" sort={sort} onSort={onSort} first="desc" title="Sorts by how many projects">Biggest project</SortHeader>
+          <SortHeader column="last_run_at" sort={sort} onSort={onSort} first="desc">Latest run</SortHeader>
+          <th aria-label="Actions"/>
+        </tr></thead>
         <tbody>
-          {shown.map(user => {
+          {sortRows(shown, sort).map(user => {
             const name = user.user_name || 'unknown';
             const is_me = user.user_name === data.me;
             const selected = filters.scope === 'user' && filters.user === user.user_name;

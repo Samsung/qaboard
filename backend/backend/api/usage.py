@@ -179,12 +179,22 @@ USAGE_CACHE_SECONDS = 300
 
 
 @hybrid_cache(ttl=USAGE_CACHE_SECONDS, maxsize=64)
-def cached_usage(name: str, since: str, until: str, project: str, bucket: str = None, activity: str = None):
+def cached_usage(name: str, since: str, until: str, project: str, bucket: str = None, activity: str = None,
+                 part: str = None, previous: bool = False):
   """The JSON of an Admin > Usage table. The arguments are the query string's: they were checked by filters_from_args"""
   period = usage_lib.Period(usage_lib.parse_date(since), usage_lib.parse_date(until, end_of_day=True))
   filters = usage_lib.Filters(period, project)
+  started = time.monotonic()
+  try:
+    return computed_usage(name, filters, bucket, activity, part, previous)
+  finally:
+    usage_lib.log_slow(name, started, filters)
+
+
+def computed_usage(name: str, filters, bucket: str = None, activity: str = None, part: str = None, previous: bool = False):
+  period = filters.period
   if name == 'summary':
-    return usage_lib.summary(filters)
+    return usage_lib.summary(filters, part, previous)
   if name == 'timeseries':
     return {**period.describe(), "bucket": bucket, "buckets": usage_lib.timeseries(filters, bucket)}
   if name == 'users':
@@ -200,18 +210,26 @@ def cached_usage(name: str, since: str, until: str, project: str, bucket: str = 
   raise ValueError(name)
 
 
-def usage_of(name: str, bucket: str = None, activity: str = None):
-  return cached_usage(name, request.args.get('since') or '', request.args.get('until') or '', request.args.get('project') or '', bucket, activity)
+def usage_of(name: str, bucket: str = None, activity: str = None, part: str = None, previous: bool = False):
+  return cached_usage(name, request.args.get('since') or '', request.args.get('until') or '', request.args.get('project') or '', bucket, activity, part, previous)
 
 
 @app.route('/api/v1/admin/usage/summary', methods=['GET'])
 @app.route('/api/v1/admin/usage/summary/', methods=['GET'])
 @admin_required
 def admin_usage_summary():
+  """
+  The period's counts and the period before's. With ?part=events or ?part=runs, only those counts, of the period or,
+  with &previous=1, of the period before: the web app asks for the four at once and shows each when it comes.
+  """
   filters, error = filters_from_args()
   if error:
     return error
-  return jsonify(usage_of('summary'))
+  part = request.args.get('part') or None
+  if part is not None and part not in usage_lib.SUMMARY_PARTS:
+    return jsonify({"error": f"`part` must be one of {', '.join(usage_lib.SUMMARY_PARTS)}"}), 400
+  previous = request.args.get('previous') in ('1', 'true')
+  return jsonify(usage_of('summary', part=part, previous=previous))
 
 
 @app.route('/api/v1/admin/usage/timeseries', methods=['GET'])
