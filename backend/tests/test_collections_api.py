@@ -311,6 +311,41 @@ def test_an_input_lists_its_sidecars(apis, image, dummy_app, monkeypatch):
   assert call(dummy_app, apis.inputs.get_input, 5, url='/api/v1/inputs/5?project=a').get_json()['sidecars'] is None
 
 
+def test_where_viewers_read_inputs_that_arent_images(apis, image, dummy_app):
+  """Audio, text, folders...: the web app opens them with its viewers, from the file browser's URL"""
+  from PIL import Image
+  (image / 'clip.wav').write_bytes(b'RIFF')
+  (image / 'slice' / 'images').mkdir(parents=True)
+  (image / 'slice' / 'labels.json').write_text('{}')
+  Image.new('RGB', (40, 20), (20, 200, 20)).save(image / 'slice' / 'images' / 'b.png')
+  Image.new('RGB', (40, 20), (20, 20, 200)).save(image / 'slice' / 'images' / 'a.png')
+  rows = {6: {'id': 6, 'database': str(image), 'path': 'clip.wav', 'data': {}, 'runs': 1, 'first_run_at': DATE, 'last_run_at': DATE},
+          7: {'id': 7, 'database': str(image), 'path': 'slice', 'data': {}, 'runs': 1, 'first_run_at': DATE, 'last_run_at': DATE},
+          5: {'id': 5, 'database': '/etc', 'path': 'passwd', 'data': {}, 'runs': 1, 'first_run_at': DATE, 'last_run_at': DATE}}
+  apis.sql.input_in_scope.side_effect = lambda input_id, scope: rows.get(input_id)
+  apis.sql.input_runs.return_value = []
+  data = call(dummy_app, apis.inputs.get_input, 6, url='/api/v1/inputs/6?project=a').get_json()
+  assert (data['file_url'], data['size']) == (f"/s{image}/clip.wav", 4) and 'files' not in data
+  data = call(dummy_app, apis.inputs.get_input, 7, url='/api/v1/inputs/7?project=a').get_json()
+  assert data['is_folder'] and not data['files_truncated']
+  assert [(f['name'], f['url']) for f in data['files']] == [
+    ('labels.json', f"/s{image}/slice/labels.json"), ('images/a.png', f"/s{image}/slice/images/a.png"), ('images/b.png', f"/s{image}/slice/images/b.png")]
+  # a folder's thumbnail is its first image
+  from PIL import Image as PILImage
+  import io
+  response = call(dummy_app, apis.inputs.input_thumbnail, 7, url='/api/v1/inputs/7/thumbnail?project=a')
+  assert response.status_code == 200
+  assert PILImage.open(io.BytesIO(response.get_data())).convert('RGB').getpixel((10, 5))[2] > 150
+  # without one, it says so
+  (image / 'empty').mkdir()
+  rows[8] = {**rows[7], 'id': 8, 'path': 'empty'}
+  response = call(dummy_app, apis.inputs.input_thumbnail, 8, url='/api/v1/inputs/8/thumbnail?project=a')
+  assert (response.status_code, response.get_json()['reason'], response.get_json()['is_folder']) == (404, 'no_thumbnail', True)
+  # outside the storage, or in the repository: nothing to read
+  data = call(dummy_app, apis.inputs.get_input, 5, url='/api/v1/inputs/5?project=a').get_json()
+  assert data['id'] and 'file_url' not in data
+
+
 def test_thumbnails(apis, image, dummy_app):
   from PIL import Image
   import io

@@ -1,16 +1,17 @@
-// An input full screen: the image viewer on its file (or the server's preview when browsers can't decode it),
-// previous / next with the arrows, and the runs of the project that used it.
+// An input full screen: the image viewer on its file (or the server's preview when browsers can't decode it), the
+// viewers of runs' files for audio, video and text, a folder input's files one at a time, previous / next with the
+// arrows, and the runs of the project that used it.
 import { Fragment, Suspense, lazy, useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import styled from "styled-components";
-import { AnchorButton, Button, Checkbox, Classes, Colors, Icon, Overlay2, SegmentedControl, Spinner, Tag } from "@blueprintjs/core";
+import { AnchorButton, Button, Checkbox, Classes, Colors, HTMLSelect, Icon, Overlay2, SegmentedControl, Spinner, Tag } from "@blueprintjs/core";
 import { DateTime } from "luxon";
 
 import { Link } from "../router";
 import { errorMessage } from "../api/http";
 import { is_typing } from "../components/HelpSheet";
 import { path_segment, stringify_query } from "../selection";
-import { inputQuery, input_name, input_file_url, thumbnail_url, is_browser_image, full_path, collection_path, pretty_name, in_repository, input_git_labels } from "./api";
+import { inputQuery, input_name, input_file_url, thumbnail_url, is_browser_image, file_kind, full_path, collection_path, pretty_name, in_repository, input_git_labels } from "./api";
 import { CopyPathButtons } from "./CopyPaths";
 import { thumbnail_retry, no_preview_words, not_read_here } from "./InputGrid";
 import { ref } from '../publicIds';
@@ -19,6 +20,9 @@ import { useSharedPaths } from "../hooks";
 import { toRelative, formatDateTime } from '../utils/dates';
 
 const InputImage = lazy(() => import("./InputImage"));
+// the viewers of runs' files, standalone (webapp/CLAUDE.md): loaded when an input of their kind shows
+const AudioViewer = lazy(() => import("../viewers/audio-viewer").then(module => ({ default: module.AudioUrlViewer })));
+const TextViewer = lazy(() => import("../viewers/text"));
 
 
 const Shell = styled.div`
@@ -90,6 +94,37 @@ const Shell = styled.div`
     align-items: center;
     gap: 8px;
     min-height: 0;
+  }
+  .qa-viewer-folder {
+    width: 100%;
+    height: 100%;
+  }
+  .qa-viewer-folder-file {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+  .qa-viewer-folder-file > * {
+    width: 100%;
+  }
+  .qa-viewer-file {
+    width: 100%;
+    max-width: 1200px;
+    max-height: 100%;
+    overflow: auto;
+  }
+  .qa-viewer-text {
+    background: ${Colors.DARK_GRAY2};
+    border-radius: 4px;
+  }
+  .qa-viewer-video {
+    max-width: 100%;
+    max-height: 100%;
+    background: ${Colors.BLACK};
   }
   .qa-viewer-switcher {
     max-width: 100%;
@@ -239,8 +274,69 @@ const NoPreview = ({ input, url }) => {
 export const image_sidecars = sidecars => (sidecars ?? []).filter(file => is_browser_image(file.name));
 const the_input = '';
 
+// Text files bigger than this open as a link: the text viewer loads all of it
+const max_text_bytes = 5 * 1024 ** 2;
+
+// A file the server serves (its file browser's URL), in the viewer of its kind: audio, video, text, image
+const FileView = ({ name, url, size }) => {
+  const kind = file_kind(name);
+  const link = <a href={url} target="_blank" rel="noopener noreferrer">Open the file</a>;
+  if (kind === 'image') return <Suspense fallback={<Spinner size={32}/>}>
+    <InputImage key={url} image={{ url, label: name, href: url }}/>
+  </Suspense>;
+  if (kind === 'audio') return <div className="qa-viewer-file">
+    <Suspense fallback={<Spinner size={32}/>}>
+      <AudioViewer key={url} src={url} name={name} height={160}/>
+    </Suspense>
+  </div>;
+  // oxlint-disable-next-line jsx-a11y/media-has-caption -- inputs come without captions
+  if (kind === 'video') return <video key={url} className="qa-viewer-video" src={url} controls preload="metadata" aria-label={name}/>;
+  if (kind === 'text' && !(size > max_text_bytes)) return <div className="qa-viewer-file qa-viewer-text">
+    <Suspense fallback={<Spinner size={32}/>}>
+      <TextViewer key={url} text_url_new={url} filename={name} alone max_lines={60} word_wrap/>
+    </Suspense>
+  </div>;
+  return <NonIdealState
+    className={Classes.DARK}
+    icon="document"
+    title={kind === 'text' ? 'Too big to show' : 'No viewer for this file'}
+    description={<>{kind === 'text' ? `${format_bytes(size)}: the viewer shows text files up to ${format_bytes(max_text_bytes)}.` : `QA-Board opens images, audio, videos and text here.`} {link}</>}
+  />;
+};
+
+// A folder input (a sequence, a slice of a test set): its files, one at a time, the first image first
+const FolderFiles = ({ data }) => {
+  const files = data.files ?? [];
+  const first = files.find(file => file_kind(file.name) === 'image') ?? files.find(file => file_kind(file.name)) ?? files[0];
+  const [shown, setShown] = useState(first?.name);
+  const file = files.find(file => file.name === shown) ?? first;
+  if (!file) return <NonIdealState className={Classes.DARK} icon="folder-open" title="An empty folder"/>;
+  return <div className="qa-viewer-pictures qa-viewer-folder">
+    <HTMLSelect
+      aria-label="File shown"
+      value={file.name}
+      onChange={event => setShown(event.currentTarget.value)}
+      options={files.map(file => ({ value: file.name, label: file.name }))}
+    />
+    {data.files_truncated && <span className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>The first {files.length} files</span>}
+    <div className="qa-viewer-folder-file">
+      <FileView key={file.url} name={file.name} url={file.url} size={file.size}/>
+    </div>
+  </div>;
+};
+
 const InputPicture = ({ project, input }) => {
   const { data } = useQuery(inputQuery(project, ref(input)));
+  if (data?.is_folder) return <FolderFiles data={data}/>;
+  const kind = file_kind(input.path);
+  if (kind && kind !== 'image') {
+    if (data?.file_url) return <FileView name={input_name(input)} url={data.file_url} size={data.size}/>;
+    // no file to open (in the repository, a folder the server doesn't read): the preview runs sent, if any
+  }
+  return <InputImageOrSidecars project={project} input={input} data={data}/>;
+};
+
+const InputImageOrSidecars = ({ project, input, data }) => {
   const images = image_sidecars(data?.sidecars);
   const [shown, setShown] = useState(the_input);
   const sidecar = images.find(file => file.name === shown);
@@ -397,6 +493,13 @@ const Sidecars = ({ project, input }) => {
   </section>;
 };
 
+// The input's file (a folder input's: the file browser on it), else the endpoint that serves images
+const FileButton = ({ project, input }) => {
+  const { data } = useQuery(inputQuery(project, ref(input)));
+  const url = data?.file_url ? (data.is_folder ? `${data.file_url}/` : data.file_url) : input_file_url(project, input);
+  return <AnchorButton icon={data?.is_folder ? 'folder-open' : 'download'} text={data?.is_folder ? 'Folder' : 'File'} variant="minimal" href={url} target="_blank" rel="noopener noreferrer" title={data?.is_folder ? "Open the input's folder" : "Open the input's file"}/>;
+};
+
 const format_bytes = bytes => bytes < 1024 ? `${bytes} B` : bytes < 1024 ** 2 ? `${(bytes / 1024).toFixed(1)} KB` : `${(bytes / 1024 ** 2).toFixed(1)} MB`;
 
 const Key = ({ children }) => <kbd className={Classes.KEY}>{children}</kbd>;
@@ -459,7 +562,7 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
         {!!onToggleSelected && input && <Checkbox style={{ margin: 0 }} checked={!!selected} onChange={() => onToggleSelected(index)} label="Selected"/>}
         {input && onFindSimilar && <Button icon="predictive-analysis" text="Find similar" variant="minimal" onClick={() => onFindSimilar(input)} title="The inputs that look like this one, the most similar first (smart search)"/>}
         {input && <CopyPathButtons paths={[full_path(input)]} variant="minimal"/>}
-        {input && shared_paths && !in_repository(input) && <AnchorButton icon="download" text="File" variant="minimal" href={input_file_url(project, input)} target="_blank" rel="noopener noreferrer" title="Open the input's file"/>}
+        {input && shared_paths && !in_repository(input) && <FileButton project={project} input={input}/>}
       </header>
       <div className="qa-viewer-body">
         <div className="qa-viewer-main">
@@ -472,7 +575,7 @@ export const InputViewer = ({ project, count, item_at, loadMore, index, onIndexC
           </div>
           <div className={`qa-viewer-keys ${Classes.TEXT_MUTED}`}>
             <span><Key>←</Key> <Key>→</Key> previous / next</span>
-            <span><Key>f</Key> full screen, <Key>+</Key> <Key>−</Key> zoom, <Key>a</Key> histogram</span>
+            {input && (file_kind(input.path) ?? 'image') === 'image' && <span><Key>f</Key> full screen, <Key>+</Key> <Key>−</Key> zoom, <Key>a</Key> histogram</span>}
             <span><Key>Esc</Key> back to the grid</span>
           </div>
         </div>

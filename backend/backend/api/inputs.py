@@ -9,8 +9,10 @@ GET /api/v1/inputs?...&ask=<text>|similar=<input id>   smart search (backend/emb
 GET /api/v1/inputs?...&fields=id         only the ids of every input that matches (up to MAX_INPUTS), for "Select all matching"
 GET /api/v1/inputs/metadata-values?...&key=&search=   a key's values that contain the search, for a metadata facet's search
 POST /api/v1/inputs {project, inputs: [{database, path, metadata?}]}   adds inputs before any run (`qa inputs add`)
-GET /api/v1/inputs/<id>?project=         an input, with the project's latest runs on it, and its sidecar files
-GET /api/v1/inputs/<id>/thumbnail?project=&size=  a JPEG, 404 when no decoder reads the input, 422 when one failed on it
+GET /api/v1/inputs/<id>?project=         an input, with the project's latest runs on it, its sidecar files, and where
+                                         the viewers read it (`file_url`; a folder input's `files`)
+GET /api/v1/inputs/<id>/thumbnail?project=&size=  a JPEG (of a folder input: its first image), 404 when no decoder
+                                         reads the input, 422 when one failed on it
                                          (for files the server doesn't read: the preview the project's runs sent)
 PUT /api/v1/inputs/<id>/preview?project=          that preview, sent by `qa` and the SDK (backend/input_previews.py)
 GET /api/v1/inputs/<id>/file?project=             the input's file, when browsers read its format
@@ -388,7 +390,7 @@ def get_input(input_id):
   return jsonify({**serialize_input(row, project_id), "runs": [serialize_run(r) for r in runs], "runs_limit": MAX_RUNS,
                   # `runs` is the list here: how many there are in all (Input's `runs`)
                   "runs_count": int(row.get('runs') or 0),
-                  "batches": batches, "collections": collections, "sidecars": sidecars_of(row)})
+                  "batches": batches, "collections": collections, "sidecars": sidecars_of(row), **file_of(row)})
 
 
 def input_seen_from(input_id: int, project_id: str, scope: List[str]):
@@ -413,6 +415,28 @@ def input_not_found(project_id: str):
 
 # sidecars listed with an input
 MAX_SIDECARS = 50
+# files listed of a folder input
+MAX_FOLDER_FILES = 200
+
+
+def file_of(row) -> dict:
+  """
+  Where the web app reads an input that isn't an image, when the user can read it: `file_url` (/s/..., the file
+  browser's) and its `size`, and for a folder input (`is_folder`) its `files` [{name, size, url}] (`files_truncated` when it has more),
+  that the viewers open: audio, video, text... {} when the server doesn't read it.
+  """
+  absolute = input_file(row['database'], row['path'])
+  if absolute is None:
+    return {}
+  path, denied = readable_file(f"/s{quote(absolute)}")
+  if denied or not os.path.exists(path):
+    return {}
+  answer = {"file_url": quote(f"/s{path}")}
+  if not os.path.isdir(path):
+    return {**answer, "size": os.path.getsize(path)}
+  files, truncated = input_files.folder_files(str(path), MAX_FOLDER_FILES)
+  return {**answer, "is_folder": True, "files_truncated": truncated,
+          "files": [{"name": name, "size": size, "url": quote(f"/s{path}/{name}")} for name, size in files]}
 
 
 def sidecars_of(row) -> Optional[List[dict]]:
@@ -614,6 +638,19 @@ def input_thumbnail(input_id):
     response.headers['Cache-Control'] = 'private, max-age=300'
     return response
   remember_file_state(row, project_id, input_files.FOUND, path=str(path))
+  if Path(path).is_dir():
+    # a folder input (a sequence, a slice of a test set): shown by its first image
+    cover = input_files.folder_cover(str(path))
+    readable = readable_file(f"/s{quote(cover)}")[0] if cover else None
+    if readable is None:
+      response = make_response(jsonify({"error": "This folder has no image to show.", "reason": "no_thumbnail", "is_folder": True}), 404)
+      response.headers['Cache-Control'] = 'private, max-age=3600'
+      return response
+    path = readable
+    try:
+      stat = Path(path).stat()
+    except OSError:
+      return make_response(jsonify({"error": "The folder's image doesn't exist (anymore?).", "reason": "no_thumbnail", "is_folder": True}), 404)
   size = thumbnail_size(request.args.get('size'))
   etag = hashlib.sha1(f"{path}:{stat.st_mtime_ns}:{size}".encode()).hexdigest()
   if etag in request.if_none_match:

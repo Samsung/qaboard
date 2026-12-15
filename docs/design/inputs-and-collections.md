@@ -145,7 +145,8 @@ Project ids contain slashes, so they're passed as `?project=`.
 | GET | `/collections/resolve?project=&ref=night/hard@2&metadata=` | for the CLI: `{collection, version, project, inputs: [{id, database, path}]}`; `metadata=1` (scripts, not `qa batch`): each input with its `metadata` |
 | GET | `/collections/<id>/export.yaml?version=` | the YAML shown in the web app |
 
-`Input`: `{id, database, path, name, folder, full_path, data, runs, first_run_at, last_run_at, thumbnail_url}`
+`Input`: `{id, database, path, name, folder, full_path, data, runs, first_run_at, last_run_at, thumbnail_url}`; GET
+/inputs/<id> adds where the viewers read it when the server does (`file_url`, `size`; a folder's `is_folder`, `files`)
 (`thumbnail_url`: `/inputs/<id>/thumbnail?project=`, the project the request was about).
 `GET /collections` also answers `archived_count`: the web app offers to show archived collections only when there are some.
 

@@ -58,6 +58,7 @@ features:
   image-fullscreen: The image viewer in full screen, with its tools and the analysis panel
   reference-tabs: Several references stacked as tabs, compared one at a time
   reference-rows: Several references, a row each in the commit page's header, saying why each is there
+  input-filters: Inputs filtered by their metadata, like a dataset browser, values to tick or leave out and histograms of numbers
   config-diff: Configurations shown as how they differ from the reference run's, the changes all runs share summed up once
   side-names: New and reference named by users (milestones by their name), each in its color, everywhere on the page
   command-palette: Ctrl+K search from any page, for projects, branches, commits, your batches, pages and actions
@@ -1503,3 +1504,12 @@ shots:
       height: 1083
       alt: 'The Quality gate tab of kitefin/inference-gateway, as an owner: the rules of the reference''s qaboard.yaml (p99 and throughput may get 10% and 5% worse, no failed run), then the project rules no commit can change: p99 10% for every run, throughput 5% only for qa batch capacity, no failed run, waiting for the ci batch, and "Fail the gate" selected for commits that loosen their own rules.'
       caption: Owners add rules that every commit is held to, whatever its qaboard.yaml says, here one only for the capacity batch.
+  - id: inputs/metadata-filters
+    kind: still
+    project: image-quality
+    shows: 'The camera ISP''s Inputs page, the test charts left out with the scene key''s ⊘: the metadata sidebar (scene, location, light, lux as a log-scale histogram, from the photos'' and charts'' .metadata.yaml) and the 8 photos that match, from the night street to the backlit window.'
+    pages: [user-guide/inputs-and-collections, data-lifecycle, landing]
+    features: [input-filters]
+    needs: the photos' and charts' metadata (examples/image-quality/inputs/photos/*.metadata.yaml, qa/make_charts.py)
+    phase: 3
+    status: planned

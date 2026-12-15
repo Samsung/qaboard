@@ -1274,6 +1274,20 @@ describe('thumbnails', () => {
     fetch.mockRestore();
   });
 
+  test('inputs the viewer opens without a picture say what they are', async () => {
+    const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async url => /inputs\/1\//.test(url)
+      ? { ok: false, status: 404, json: async () => ({ reason: 'no_thumbnail' }) }
+      : { ok: false, status: 404, json: async () => ({ reason: 'no_thumbnail', is_folder: true }) });
+    const first = renderWithProviders(<Thumbnail project="p" input={input(1, { path: 'calls/0001.wav' })}/>);
+    fireEvent.error(first.container.querySelector('img'));
+    expect(await screen.findByText('Audio · .wav')).toHaveAttribute('data-kind', 'audio');
+    first.unmount();
+    const second = renderWithProviders(<Thumbnail project="p" input={input(2, { path: 'slices/indoor' })}/>);
+    fireEvent.error(second.container.querySelector('img'));
+    expect(await screen.findByText('Folder')).toHaveAttribute('title', expect.stringContaining('its files'));
+    fetch.mockRestore();
+  });
+
   test('a decoder that failed, and a folder not on the server, are not "no preview for this format"', async () => {
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async url => /inputs\/1\//.test(url)
       ? { ok: false, status: 422, json: async () => ({ reason: 'thumbnail_failed', decoder: 'raw', error: 'The thumbnail decoder `raw` failed on this file (out of memory).' }) }
@@ -1418,6 +1432,40 @@ describe('the viewer', () => {
     expect(runs_count(input(2))).toBe(3);
     expect(await screen.findByRole('link', { name: /abcdef12/ })).toBeInTheDocument();
     expect(screen.queryByText(/latest of/)).not.toBeInTheDocument();
+  });
+
+  test('audio, text and folder inputs open in the viewers of their kind', async () => {
+    const items = [
+      input(1, { path: 'calls/0001.wav', name: '0001.wav' }),
+      input(2, { path: 'tasks/refund.json', name: 'refund.json' }),
+      input(3, { path: 'slices/indoor', name: 'indoor' }),
+    ];
+    stubApi({
+      'GET /api/v1/inputs/1': { ...items[0], runs: [], file_url: '/s/data/calls/0001.wav', size: 1000 },
+      'GET /api/v1/inputs/2': { ...items[1], runs: [], file_url: '/s/data/tasks/refund.json', size: 9e6 },
+      'GET /api/v1/inputs/3': { ...items[2], runs: [], file_url: '/s/data/slices/indoor', is_folder: true, files_truncated: false, files: [
+        { name: 'labels.json', size: 20, url: '/s/data/slices/indoor/labels.json' },
+        { name: 'images/a.png', size: 2000, url: '/s/data/slices/indoor/images/a.png' },
+      ] },
+    });
+    const view = index => <InputViewer project="p" count={3} item_at={i => items[i]} index={index} onIndexChange={vi.fn()} onClose={vi.fn()}/>;
+    let shown_view = renderAt('inputs', '/p/inputs', view(0));
+    // the audio viewer, on the file browser's URL
+    expect(await screen.findByLabelText('Play 0001.wav')).toHaveAttribute('src', '/s/data/calls/0001.wav');
+    expect(screen.getByRole('button', { name: 'File' })).toHaveAttribute('href', '/s/data/calls/0001.wav');
+    expect(screen.queryByText(/full screen/)).not.toBeInTheDocument();
+    // a text file too big for the viewer: a link
+    shown_view.unmount();
+    shown_view = renderAt('inputs', '/p/inputs', view(1));
+    expect(await screen.findByText('Too big to show')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open the file' })).toHaveAttribute('href', '/s/data/tasks/refund.json');
+    // a folder: its files, the first image shown first
+    shown_view.unmount();
+    renderAt('inputs', '/p/inputs', view(2));
+    const shown = await screen.findByRole('combobox', { name: 'File shown' });
+    expect(shown).toHaveValue('images/a.png');
+    expect(within(shown).getAllByRole('option').map(option => option.textContent)).toEqual(['labels.json', 'images/a.png']);
+    expect(screen.getByRole('button', { name: 'Folder' })).toHaveAttribute('href', '/s/data/slices/indoor/');
   });
 
   test('the files that come with the input', async () => {

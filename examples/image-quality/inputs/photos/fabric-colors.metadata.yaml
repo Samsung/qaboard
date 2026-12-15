@@ -1,3 +1,8 @@
+# What the photo shows, to filter inputs on the Inputs page. lux: the scene's illuminance, estimated
+scene: objects
+location: indoor
+light: artificial
+lux: 500
 # Regions of interest for the image viewer (pixels of the 1224x816 photo)
 roi:
 - x: 0

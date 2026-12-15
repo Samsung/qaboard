@@ -442,7 +442,8 @@ Design: `docs/design/inputs-and-collections.md`.
   content changed between two runs compared. `qa` doesn't check LFS files that weren't fetched. [M, behaviour]
 - Previews that runs send of inputs the server doesn't read (`backend/input_previews.py`, `qaboard/input_previews.py`):
   only for files that Pillow or the site's thumbnail decoders read where the run is (the site package must be
-  installed there; no hook for one project's own formats); a folder input has none;
+  installed there; no hook for one project's own formats); a folder input's is its first image; audio, text and
+  other files in a repository have nothing to open (the server never reads them; runs could upload small ones);
   kept in the thumbnails' cache, so the least recently shown are lost until their input runs again; never replaced
   when the file's content changes (one per project and input, until pruned); inputs added with `qa inputs add`
   have none before their first run. [M, behaviour]

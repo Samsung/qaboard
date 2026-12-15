@@ -7,6 +7,7 @@ import { queryOptions, infiniteQueryOptions, keepPreviousData } from "@tanstack/
 import { http } from "../api/http";
 import { path_segment, stringify_query } from "../selection";
 import { ref, is_ref } from '../publicIds';
+import { is_audio } from "../viewers/fileTypes";
 
 
 // -- Inputs
@@ -305,6 +306,20 @@ export const input_file_url = (project, input) => `/api/v1/inputs/${ref(input)}/
 
 // Formats browsers decode: the image viewer opens their file. For the others (raw...), the server's preview.
 export const is_browser_image = path => /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(path ?? '');
+
+// What kind of file an input is, for the viewer that opens it (InputViewer.jsx) and its tile's placeholder: 'image'
+// (browsers decode it), 'video', 'audio', 'text', else null: the server's preview, when a decoder makes one.
+// The names the run cards' viewers recognize: viewers/fileTypes.js, viewers/OutputViewer.jsx.
+const video_files = /\.(mp4|m4v|mov|webm|mkv|ogv)$/i;
+const text_files = /\.(txt|log|json|jsonl|ndjson|ya?ml|csv|tsv|md|xml|ini|toml|cfg|conf|srt|vtt|html?|py|c|cc|cpp|h|hpp|js|ts|sh|patch|diff)$/i;
+export const file_kind = path => {
+  const name = path ?? '';
+  if (is_browser_image(name)) return 'image';
+  if (is_audio(name)) return 'audio';
+  if (video_files.test(name)) return 'video';
+  if (text_files.test(name)) return 'text';
+  return null;
+};
 
 // What users see and copy: "/data/night/IMG_0042.raw", the database and the path joined (like the server's full_path)
 export const full_path = input => {

@@ -3,7 +3,8 @@ A small preview of a run's input, for servers that don't read the input's file (
 that run only): QA-Board asks for one in its answer to the run's start, the Inputs page shows it.
 
 Made by the site's thumbnail decoders when they're installed here (thumbnails.py: the server's, for raw formats),
-else by Pillow for the images it reads; nothing for other files. Never fails or delays a run:
+else by Pillow for the images it reads; of a folder input (`use_parent_folder`), from its first image (folder_image);
+nothing for other files. Never fails or delays a run:
 `qa run` and `start_run()` send it from a thread (reporting.RunReporter.send_input_preview).
 Turned off with `inputs.previews: false` in qaboard.yaml, or QA_INPUT_PREVIEWS=0.
 Server side: backend/backend/input_previews.py (kept per project, encoded again there).
@@ -62,10 +63,55 @@ def decode(path: Path):
     return None
 
 
+# A folder input (a sequence, a slice of a test set, a test suite) is shown by its first image. The server does the
+# same for the folders it reads (backend/backend/api/inputs.py input_thumbnail). Bounded: folders of 100k frames.
+FOLDER_IMAGES = {'.jpg', '.jpeg', '.png', '.webp', '.bmp', '.gif', '.avif', '.tif', '.tiff'}
+FOLDER_ENTRIES = 2000
+
+
+def _names(folder: Path) -> list[tuple[str, bool]]:
+  """(name, is a folder) of a folder's first FOLDER_ENTRIES entries, by name, hidden ones left out"""
+  out = []
+  try:
+    with os.scandir(folder) as entries:
+      for entry in entries:
+        if entry.name.startswith('.'):
+          continue
+        try:
+          out.append((entry.name, entry.is_dir()))
+        except OSError:
+          continue
+        if len(out) >= FOLDER_ENTRIES:
+          break
+  except OSError:
+    return []
+  return sorted(out)
+
+
+def folder_image(folder: str | Path) -> Path | None:
+  """The first image of a folder, by name: in it, else in its first subfolders, one level down. None without one."""
+  folder = Path(folder)
+  names = _names(folder)
+  for name, is_dir in names:
+    if not is_dir and Path(name).suffix.lower() in FOLDER_IMAGES:
+      return folder / name
+  for name, is_dir in names[:20]:
+    if is_dir:
+      for sub, sub_is_dir in _names(folder / name):
+        if not sub_is_dir and Path(sub).suffix.lower() in FOLDER_IMAGES:
+          return folder / name / sub
+  return None
+
+
 def make(path: str | Path) -> bytes | None:
-  """A JPEG of the file, at most SIZE wide and high, or None: not a file, too big, or no decoder reads it"""
+  """
+  A JPEG of the file (of a folder: of its first image), at most SIZE wide and high, or None: not a file, too big, or
+  no decoder reads it
+  """
   path = Path(path)
   try:
+    if path.is_dir():
+      path = folder_image(path) or path
     if not path.is_file() or path.stat().st_size > MAX_FILE_BYTES:
       return None
     from .thumbnails import to_8bit_rgb

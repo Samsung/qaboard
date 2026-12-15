@@ -7,7 +7,9 @@ description: Tell qa where your inputs are, and how to recognize them inside fol
 
 Inputs are what your code runs on: an image, a video, a recording, a load profile, a folder of files. `qa` finds them
 as paths, relative to a folder you set in *qaboard.yaml*: the **database**. This page sets it up, so that
-`qa run --input` and `qa batch` find your inputs.
+`qa run --input` and `qa batch` find your inputs. That's all QA-Board needs: the inputs your runs use show on the
+project's **Inputs** page by themselves, and metadata or collections are for later
+([managing data](/docs/data-lifecycle)).
 
 :::note[The database is a folder]
 `database` is the root folder of your inputs, not a database in the SQL sense: a folder of files, in your repository
@@ -58,6 +60,9 @@ example, each slice of the test set is a folder with its images and a *labels.js
 ```bash
 qa run --input slices/indoor
 ```
+
+On the [Inputs page](/docs/user-guide/inputs-and-collections#kinds-of-inputs), a folder input shows by its first
+image, and opens its files one at a time.
 
 :::tip
 To see which inputs a batch finds, before running anything: `qa batch <batch> --list-inputs`. Inputs are sorted by

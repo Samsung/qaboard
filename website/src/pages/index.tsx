@@ -5,7 +5,7 @@
 // Positioning (website/STYLE.md, "Positioning"): quality tracking for anything teams measure, reviewed by people and
 // coding agents alike, proven in production at Samsung.
 // Order: who it's for and what they see (hero), proof, where to start (one entry point per docs section), the problem,
-// the loop, how to set it up, people and agents, the viewers, the details, use cases, production, the stack, then how to
+// the loop, how to set it up, people and agents, the viewers, your inputs, the details, use cases, production, the stack, then how to
 // reach the maintainers, the roadmap and the release notes.
 import React, {type ReactNode} from 'react';
 import clsx from 'clsx';
@@ -676,6 +676,27 @@ function ViewersSection() {
   );
 }
 
+// The Inputs page: what runs used, without registering anything first (docs/user-guide/inputs-and-collections.mdx)
+function YourInputs() {
+  return (
+    <section id="inputs" className={styles.section}>
+      <div className="container">
+        <SectionHeader eyebrow="Your data" title="Every input your runs used, ready to explore">
+          Nothing to register first: run on your files, and they show up with the runs that used them. Filter them by
+          their metadata, find images by what they show, open audio, text and folders in their viewers, and save the
+          ones that matter as a versioned collection your whole team runs on.
+        </SectionHeader>
+        <div className={clsx(styles.evidence, styles.evidenceOne)}>
+          <Shot id="inputs/metadata-filters" caption="The camera ISP’s photos, test charts left out: values to tick or leave out, the scenes’ lux on a log scale." />
+        </div>
+        <p className={styles.sectionMore}>
+          <Link to="/docs/user-guide/inputs-and-collections">Inputs and collections →</Link>
+        </p>
+      </div>
+    </section>
+  );
+}
+
 // Each item is in the docs it links to; the CI tests the rolling deploy and the Helm chart (.github/workflows/ci.yaml)
 const PRODUCTION = [
   {title: 'Upgrades without downtime', items: ['Rolling deploys, tested in CI', 'Rollbacks', 'Database backups and restores'], to: '/docs/backend-admin/deployment'},
@@ -898,6 +919,7 @@ export default function Home() {
         <StartSmall />
         <PeopleAndAgents />
         <ViewersSection />
+        <YourInputs />
         <Details />
         <UseCases />
         <Production />

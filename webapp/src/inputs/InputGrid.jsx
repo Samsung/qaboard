@@ -13,7 +13,7 @@ import { Button, Checkbox, Classes, Colors, Icon, Intent, Tag } from "@blueprint
 import { Link } from "../router";
 import { useUser, useSiteConfig, useSharedPaths } from "../hooks";
 import { click_selection, toggle_selection, select_all, move_focus, empty_selection } from "./gridSelection";
-import { input_name, thumbnail_url, full_path, in_repository } from "./api";
+import { input_name, thumbnail_url, full_path, in_repository, file_kind } from "./api";
 import { Callout } from "../components/headings";
 
 
@@ -198,6 +198,7 @@ export const thumbnail_retry = async (url, attempt, max_attempts = 4) => {
       retry: false,
       reason: body?.reason ?? (response.status === 403 ? 'forbidden' : 'unknown'),
       detail: body?.detail ?? null,
+      ...(body?.is_folder === true ? { is_folder: true } : {}),
       error: typeof body?.error === 'string' ? body.error : null,
       status: response.status,
     };
@@ -261,6 +262,21 @@ export const Thumbnail = ({ project, input, size = 256, alt = '', onProblem }) =
     const { reason } = failed;
     const not_read = not_read_here(failed, { shared_paths });
     const format = reason === 'no_thumbnail' && extension(input?.path);
+    // files the viewer opens though there's no picture of them: what they are, not a problem
+    const kind = reason === 'no_thumbnail' && (failed.is_folder ? 'folder' : file_kind(input?.path));
+    const kinds = {
+      folder: ['folder-close', 'Folder', 'A folder without images: open it to see its files.'],
+      audio: ['music', 'Audio', 'Open it to listen to it, with its waveform and spectrogram.'],
+      video: ['video', 'Video', 'Open it to play it.'],
+      text: ['document', 'Text', 'Open it to read it.'],
+    };
+    if (kinds[kind]) {
+      const [icon, label, hint] = kinds[kind];
+      return <span className={`qa-input-placeholder ${Classes.TEXT_MUTED}`} title={hint} data-reason={reason} data-kind={kind}>
+        <Icon icon={icon} size={20}/>
+        {format ? `${label} · .${format}` : label}
+      </span>;
+    }
     return <span className={`qa-input-placeholder ${Classes.TEXT_MUTED}`} title={why} data-reason={reason}>
       <Icon icon={not_read ? 'media' : reason === 'not-listable' || reason === 'forbidden' ? 'lock' : reason === 'missing_file' ? 'search' : reason === 'unreachable' ? 'offline' : reason === 'thumbnail_failed' ? 'warning-sign' : 'media'} size={20}/>
       {format ? `No preview for .${format}` : text}
