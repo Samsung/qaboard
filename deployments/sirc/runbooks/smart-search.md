@@ -32,13 +32,31 @@ The job indexes up to ~4,800 inputs an hour (Admin → Jobs → its schedule: `p
   model by hand.
 
 ## Copy the model by hand
-On a machine that reaches Hugging Face (through webproxy, with the SIRC CA: `wget http://itweb/downloads/sirc-ca.crt`):
+The `embeddings` service mounts the data volume's shared storage read-only at `/models` (`sirc.yml`):
+```yaml
+volumes:
+- /home/ispq/qaboard_data_prod/models:/models:ro
+```
+so a new model is a file copy there — no `docker` needed. `HF_HUB_OFFLINE=1` in `production.env` keeps the
+service from calling Hugging Face (`sirc.yml` passes it to the service).
+
+On a machine that reaches Hugging Face (through webproxy, with the SIRC CA: `wget http://itweb/downloads/sirc-ca.crt`),
+download into an HF cache (`models/hub/...`, the layout `HF_HOME` expects):
 ```bash
 SSL_CERT_FILE=$PWD/sirc-ca.crt HTTPS_PROXY=http://webproxy.transchip.com:8080 HF_HOME=./models HF_HUB_DISABLE_XET=1 \
   uvx --native-tls --from huggingface_hub hf download laion/CLIP-ViT-B-32-laion2B-s34B-b79K --include "open_clip_*"
 ```
-Then on `qa`, from the checkout, into the volume as the service's user:
+At SIRC (December 2026) webproxy block-pages huggingface.co, and hf-mirror.com redirects back to it: the cache above
+was downloaded from ModelScope instead (`modelscope.cn/models/AI-ModelScope/CLIP-ViT-B-32-laion2B-s34B-b79K`,
+`.../resolve/master/<file>`, the safetensors is named `open_clip_model.safetensors` there).
+
+Then copy the cache into the shared storage (from `qa`, streaming through `ispq-vdi` — arthurf's home is NFS-mounted
+on `qa` but not there, and `qaboard_data_prod` is only writable by `ispq`):
 ```bash
-tar -C models -c hub | deployments/deploy.py deployments/sirc/production.env compose run --rm -T --no-deps --entrypoint tar embeddings -C /models -x
+ssh qatools01 'tar -C ~/qaboard/models -cf - hub' \
+  | ssh ispq@ispq-vdi 'mkdir -p /home/ispq/qaboard_data_prod/models && tar -C /home/ispq/qaboard_data_prod/models -xf - && chmod -R a+rX /home/ispq/qaboard_data_prod/models'
 ```
-and set `HF_HUB_OFFLINE=1` in `production.env` (sirc.yml passes it to the service), then deploy.
+Then deploy (or just `compose up -d embeddings` to pick up a new mount), and check it loads:
+```bash
+deployments/deploy.py deployments/sirc/production.env compose logs -f embeddings   # ends with "ViT-B-32/laion2b_s34b_b79k (512 dimensions) on port 8000"
+```

@@ -228,13 +228,16 @@ services:
     - no_proxy=proxy,gitlab-srv,gitlab-srv.transchip.com,localhost,aospt-dt,sentry,sentry.transchip.com
 
   # Smart search's model (COMPOSE_PROFILES=embeddings, QABOARD_EMBEDDINGS_URL=http://embeddings:8000 in production.env).
-  # Built with webproxy and the SIRC CA: pip, and the model's download from Hugging Face on first start, go through it.
-  # Without Hugging Face: copy a download into the models' volume and set HF_HUB_OFFLINE=1 (runbooks/smart-search.md)
+  # Built with webproxy and the SIRC CA: pip goes through it. The model's download can't: webproxy block-pages
+  # huggingface.co. The HF cache is copied to the data volume instead (runbooks/smart-search.md) and mounted
+  # read-only where the image expects it (/models), with HF_HUB_OFFLINE=1 in production.env.
   embeddings:
     image: "gitlab-srv:4567/common-infrastructure/qaboard:embeddings${QABOARD_VERSION:+-$QABOARD_VERSION}"
     build:
       args:
         <<: *sirc-build-args
+    volumes:
+    - /home/ispq/qaboard_data_prod/models:/models:ro
     environment:
     - HF_HUB_OFFLINE=${HF_HUB_OFFLINE:-0}
     # Hugging Face's Xet downloads have their own TLS client, which may not trust the SIRC CA: plain HTTPS instead
