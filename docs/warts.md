@@ -76,12 +76,12 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
 - `deployments/sirc/metabase.yml` has default passwords (`metabase`, its database and backups) and publishes Metabase's
   database on 5434 of docker-prod-srv-1. Read the password from `.env` (`MB_DB_PASS`, `POSTGRES_PASSWORD`) after an
   `ALTER USER metabase PASSWORD ...`, and drop the port (or bind it to 127.0.0.1) once nobody connects from elsewhere. [S, behaviour]
-- **pgAdmin** (`dpage/pgadmin4:9`, which pulls 9.19 since October 29): 9.18 only trusts `X-Pgadmin-User` from
-  `WEBSERVER_TRUSTED_PROXIES` (sirc.yml sets it), but 9.19 no longer signs webserver users in to an *internal* account
-  of the same name, which is how SIRC signs every admin in (the default account, `api/admin_services.py`, with
-  `WEBSERVER_AUTO_CREATE_USER=False`). Check `/pgadmin4/` at SIRC: if it's refused, pin `dpage/pgadmin4:9.18` there
-  or let pgAdmin create a webserver account that owns the server. Then pin the version, and set
-  `WEBSERVER_SHARED_SECRET` (nginx sends it in `X-Pgadmin-Webserver-Secret`, services/nginx/snippets/pgadmin.conf). [S, no change]
+- **pgAdmin** (`dpage/pgadmin4:9`, unpinned): since 9.18 it only signs `X-Pgadmin-User` in to a *webserver* account,
+  from `WEBSERVER_TRUSTED_PROXIES`. `services/pgadmin/entrypoint.sh` makes that account (named like the default one,
+  so it shares its storage folder and `.pgpass`) once pgAdmin is up, in the background: for the first ~30 s after
+  a container starts, admins get pgAdmin's sign-in loop. A later pgAdmin that changes `setup.py add-external-user`
+  or `load-servers --auth-source` breaks it again: pin the version, and set `WEBSERVER_SHARED_SECRET` (nginx sends it
+  in `X-Pgadmin-Webserver-Secret`, services/nginx/snippets/pgadmin.conf). [S, no change]
 - **`scripts/dev.py` servers can be signed in to by others**: they listen on loopback only, but with fixed credentials
   (admin `admin`/`qaboard-dev`, PostgreSQL `qaboard`/`password`): other users of a shared machine can sign in as
   admin. Fine on a laptop or a container. Next: a random admin password saved in `.dev/` (0600) and shown by
