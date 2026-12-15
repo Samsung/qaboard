@@ -388,7 +388,7 @@ Navbar: Product · Docs · Use cases · Roadmap · Release notes · Blog · GitH
   - installation / qa-cli;
   - runner precedence.
 - **Admin:** generic self-hosting only (Compose, Helm, auth, storage, upgrades, troubleshooting). The SIRC runbooks
-  move next to `deployments/sirc`, as `docs/known-issues.md` already intends.
+  moved into the site repository (SIRC's site-docs are in qaboard-site-sirc), as `docs/known-issues.md` intended.
 - **Reference** (generated, so it can't drift):
   - the CLI from Click;
   - `qaboard.yaml` and `metrics.yaml` from a JSON Schema, also published for editor autocomplete;

@@ -139,12 +139,8 @@ jobs:
           else
             uv run --no-sync green -vvv --quiet-stdout tests
           fi
-      - name: Tests of SIRC's site package (deployments/sirc/cli), on this checkout's qaboard
-        # its windows runner's PowerShell scripts run in pwsh, which GitHub's runners have
-        if: matrix.python == '3.14'
-        env:
-          PWSH: pwsh  # those tests fail without it, instead of being skipped
-        run: uv run --no-sync --with pytest python -m pytest -q -p no:cacheprovider -rs deployments/sirc/cli/tests
+      # (The sites' packages and their tests live in the site repositories, qaboard-site-sirc and
+      # qaboard-site-dsk: their CI checks them against the qaboard commit they deploy with.)
       # Same build as the PyPI publish workflow (pypy.yml)
       - name: Build the package
         if: matrix.python == '3.11'

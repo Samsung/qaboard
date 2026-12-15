@@ -45,8 +45,8 @@ DEMO_DATA = [
 
 JOBS: Dict[str, List[str]] = {
   # The tests read the whole repository (the docs pages qa links to, the nginx config, the chart's values, the
-  # examples' qaboard.yaml...): anything but what other jobs or workflows own. Also SIRC's site package's tests
-  # (deployments/sirc/cli/tests: its windows runner)
+  # examples' qaboard.yaml...): anything but what other jobs or workflows own. (The sites' packages and their
+  # tests live in the site repositories, qaboard-site-sirc and qaboard-site-dsk, and run in their CI.)
   "python": [
     "**",
     "!webapp/**",
@@ -97,14 +97,14 @@ JOBS: Dict[str, List[str]] = {
 }
 E2E = {"quickstart", "helm-e2e", "kubernetes-runner-e2e"}
 
-# Not jobs of ci.yaml: what .gitlab-ci.yml (SIRC) asks with --check. Its default branch runs them all.
+# Not jobs of ci.yaml: what the sites' pipelines (qaboard-site-sirc, qaboard-site-dsk) ask with --check. Their
+# default branches run them all.
 SITE_CHECKS: Dict[str, List[str]] = {
   # The tests that send real jobs to LSF (QA_TESTS_LSF=1, see tests/sample_project.py); tests/test_runners.py checks
   # the bsub commands without LSF, everywhere
   "lsf": [
     "qaboard/runners/lsf.py", "qaboard/runners/env.py", "qaboard/runners/base.py", "qaboard/runners/job.py",
     "qaboard/sample_project/**", "tests/sample_project.py", "tests/test_cli.py", "tests/test_cli_subproject.py",
-    "deployments/sirc/.envrc", ".gitlab-ci.yml",
   ],
 }
 
@@ -268,3 +268,4 @@ def main() -> int:
 
 if __name__ == "__main__":
   sys.exit(main())
+

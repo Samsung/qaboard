@@ -13,7 +13,7 @@ Decoders are tried in order, the first that returns an image wins:
 
    e.g. for raw formats only the site knows how to read. qaboard.thumbnails.from_pixels() turns a reader's values
    (raw sensor data included, by its CFA) into the image to return: SIRC's decoder reads .raw and .hex with cde
-   (deployments/sirc/cli/qaboard_site_sirc/thumbnails.py). Runs use the same decoders for the previews they send
+   (qaboard_site_sirc.thumbnails, in the qaboard-site-sirc repository). Runs use the same decoders for the previews they send
    (qaboard/input_previews.py);
 2. Pillow, for the image formats it opens;
 3. the first frame of videos, with PyAV.

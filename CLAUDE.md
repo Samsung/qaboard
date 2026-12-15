@@ -13,7 +13,7 @@ The `qa` CLI / SDK runs user code and sends results; the backend stores them in 
 | `backend/` | Flask API (uWSGI), PostgreSQL (SQLAlchemy, Alembic in `backend/backend/alembic/`), a jobs worker. Tests in `backend/tests/` | `backend/CLAUDE.md` |
 | `webapp/` | React SPA served by nginx, and the standalone viewers | `webapp/CLAUDE.md` |
 | `website/` | Docusaurus docs site and the release notes | `website/CLAUDE.md` |
-| `deployments/`, `charts/qaboard/` | Compose env files and `deploy.py`, site overlays (`sirc/`, `dsk/`), runbooks; the Helm chart | `deployments/CLAUDE.md` |
+| `deployments/`, `charts/qaboard/` | Compose env files and `deploy.py` (the sites' overlays live in their site repositories, e.g. qaboard-site-sirc); the Helm chart | `deployments/CLAUDE.md` |
 | `services/` | Images and config of the infrastructure: nginx, db, cantaloupe (IIIF image server), vips, pgadmin, metabase, flower, embeddings (the model of smart search) | |
 | `tests/` | Python tests of `qaboard/`; `tests/fixtures/` are shared with the web app's tests | |
 | `skills/` | Skills for agents working in *users'* projects (`skills/README.md`) | |

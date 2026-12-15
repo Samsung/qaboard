@@ -73,7 +73,7 @@ release notes and SECURITY.md); what's below is left, or was found while fixing 
   batches (`gitlab_job_declared`, like the web app shows them): batches' configurations come with results, so where
   `ingest.auth` lets anonymous results in, anyone can add a job name that a developer then plays by clicking it. The
   webhook proxy trusts the same configurations. [S, behaviour]
-- `deployments/sirc/metabase.yml` has default passwords (`metabase`, its database and backups) and publishes Metabase's
+- SIRC's `metabase.yml` (its site repository, qaboard-site-sirc) has default passwords (`metabase`, its database and backups) and publishes Metabase's
   database on 5434 of docker-prod-srv-1. Read the password from `.env` (`MB_DB_PASS`, `POSTGRES_PASSWORD`) after an
   `ALTER USER metabase PASSWORD ...`, and drop the port (or bind it to 127.0.0.1) once nobody connects from elsewhere. [S, behaviour]
 - **pgAdmin** (`dpage/pgadmin4:9`, which pulls 9.19 since October 29): 9.18 only trusts `X-Pgadmin-User` from
@@ -1004,7 +1004,7 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
   options parsed twice, here and on the bridge host: a path with a space in `-o`/`-cwd` breaks (the job's script, a
   here-document, reaches ssh's stdin unchanged). Templates that put it in quotes get it escaped (`fill_bridge` in
   `qaboard/runners/lsf.py`). [S, docs]
-- SIRC's `bsub_su` wrapper isn't in the repo (`deployments/sirc/runbooks/lsf-bridge.md`). The bridge path's
+- SIRC's `bsub_su` wrapper isn't in the repo (`sirc/runbooks/lsf-bridge.md`, in its site repository). The bridge path's
   environment isn't scrubbed like local dispatches. [S, no change]
 
 ### Site runners (`qaboard.runners` entry points; SIRC's `windows`, December 2026)

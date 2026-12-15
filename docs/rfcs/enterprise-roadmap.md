@@ -42,7 +42,7 @@ Smallest item, and it unblocks hiding SIRC/DSK specifics. The plan is already in
   tested in CI (the `quickstart` job), so we notice when the template drifts.
 - Move SIRC data out of `services/` (passwd, LDAP, SAML settings) into the overlay. HW_ALG cleanup rules become
   site config or a `qaboard.hooks` entry point.
-- **Not this week:** actually moving `deployments/sirc` to a private repo. Do that once the mechanism has deployed
+- **Done (December 2026):** `deployments/sirc` moved to its private repo, `qaboard-site-sirc`, once the mechanism had deployed
   once at SIRC from an external path.
 
 ### B. Projects you create, with owners (2-2.5 days)
