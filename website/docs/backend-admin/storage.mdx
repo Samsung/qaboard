@@ -7,7 +7,8 @@ description: "Free disk space and keep the database small from the admin panel: 
 Free disk space and keep the database small from **Admin → Storage**: delete for good the runs users deleted, purge the
 runs whose files are gone, delete commits' artifacts, delete old results as each project's *qaboard.yaml* says, find
 and delete what QA-Board doesn't track, and schedule these jobs instead of keeping cron jobs on the server. Jobs run in
-the background: their page shows their progress, their log, and every error. The same page lists the
+the background: **Admin → Jobs** lists them all, with their schedules, and each job's page shows its progress, its log,
+and every error; **Admin → Storage** shows the latest, and its **Jobs** tab opens the storage's. The same page lists the
 [storage locations](/docs/backend-admin/uploads#storage-locations), where projects' uploaded runs go, and the
 [data folders](#data-folders), where your datasets are.
 
@@ -127,7 +128,8 @@ Unlike *Delete old results*, this job doesn't need `storage.garbage.artifacts.de
 a hard delete removes them later.
 
 ## Follow jobs and fix their errors
-Errors don't stop a job: the run is kept, so that the next job tries again, and the error is listed on the job's page
+Every job, whatever it does (the storage's, users' groups, exports, indexing inputs), is in **Admin → Jobs**: filter
+them by kind, or **Storage jobs**. Errors don't stop a job: the run is kept, so that the next job tries again, and the error is listed on the job's page
 with the file that could not be deleted and its owner. Group them by kind, owner or project to see what to fix first,
 and **Download all (CSV)** to send them to the people concerned. Once fixed, **Run again**.
 
@@ -311,7 +313,7 @@ waiting for **Fail stuck runs**, with the same kind of reason in **Runs activity
 again. Runs from older clients, and runs waiting in a queue, are left to **Fail stuck runs**.
 
 ## Schedule jobs
-Click **New schedule**, choose the job and its settings, and when it runs with a cron expression
+In **Admin → Jobs**, click **New schedule**, choose the job and its settings, and when it runs with a cron expression
 (`minute hour day-of-month month day-of-week`, e.g. `0 2 * * *` every night at 2:00) in a time zone. The form shows the
 next runs. A schedule's run is skipped, with a message, while a job of the same kind is still running.
 
@@ -334,7 +336,7 @@ For example, to replace the cron job of the [server's setup](/docs/deploy#option
 <summary>Where jobs run</summary>
 
 The backend's container starts a worker next to the web server (`qaboard-admin jobs worker`): every replica runs one,
-and the database decides which runs a job. The workers' list is in **Admin → Storage**, and their logs are the
+and the database decides which runs a job. The workers' list is in **Admin → Jobs**, and their logs are the
 backend's. Set `QABOARD_JOBS_WORKER=0` to run the worker elsewhere, with the same storage mounts.
 
 When the backend restarts (e.g. a deploy), the running job stops at its next check and is queued again: another worker

@@ -126,7 +126,7 @@ def email_content(job, status: str, schedule=None, error_summary: Optional[str] 
   }.get(status, status)
   # its public id (backend/public_ids.py), else its integer id
   ref = getattr(job, 'public_id', None) or job.id
-  link = f"{qaboard_url.rstrip('/')}/admin/storage/jobs/{ref}"
+  link = f"{qaboard_url.rstrip('/')}/admin/jobs/{ref}"
   lines = [
     f"The scheduled job \"{name}\" ({label}, job #{ref}) {what}.",
     "",
@@ -140,7 +140,7 @@ def email_content(job, status: str, schedule=None, error_summary: Optional[str] 
     lines += ["The first errors:", *(f"- [{e.kind}]{f' ({e.owner})' if e.owner else ''} {e.message}" for e in errors), ""]
   lines += [f"Details, logs and all the errors: {link}"]
   if schedule is not None:
-    lines += [f"The schedules: {qaboard_url.rstrip('/')}/admin/storage"]
+    lines += [f"The schedules: {qaboard_url.rstrip('/')}/admin/jobs"]
   text = "\n".join(lines)
   from ..settings import app_name
   body = "".join(f"<p style=\"white-space: pre-wrap\">{html.escape(paragraph)}</p>" for paragraph in text.split("\n\n"))

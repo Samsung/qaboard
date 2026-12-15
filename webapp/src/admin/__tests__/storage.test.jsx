@@ -1,5 +1,5 @@
 /**
- * Admin → Storage: starting jobs (hard deletes, old results), following them and their errors, schedules.
+ * Admin → Storage and Admin → Jobs: starting jobs (hard deletes, old results), following them and their errors, schedules.
  * Run with: cd webapp && npm test -- storage
  */
 import { act, screen, fireEvent, waitFor, within } from '@testing-library/react';
@@ -9,6 +9,7 @@ import { history, RouteMatch, matchRoutes } from '../../router';
 import { app_routes, matchAppRoute } from '../../routes';
 import { AdminPage } from '../AdminPage';
 import { Storage } from '../Storage';
+import { Jobs } from '../Jobs';
 import { JobDetail } from '../JobDetail';
 import { fromParams, toParams, validateParams, splitPatterns } from '../JobForm';
 import { progressSummary, formatDuration } from '../jobs';
@@ -44,36 +45,43 @@ afterEach(() => vi.restoreAllMocks());
 
 
 describe('routes', () => {
-  it('has a storage section and job pages', () => {
+  it('has storage and jobs sections, and job pages', () => {
     expect(matchAppRoute('/admin/storage').match.params.section).toBe('storage');
-    expect(matchAppRoute('/admin/storage/jobs/12')).toMatchObject({ route: { name: 'admin_job' }, match: { params: { job_id: '12' } } });
+    expect(matchAppRoute('/admin/jobs').match.params.section).toBe('jobs');
+    expect(matchAppRoute('/admin/jobs/12')).toMatchObject({ route: { name: 'admin_job' }, match: { params: { job_id: '12' } } });
+    // where they were before
+    expect(matchAppRoute('/admin/storage/jobs/12')).toMatchObject({ route: { name: 'admin_storage_job' }, match: { params: { job_id: '12' } } });
   });
 
-  it('opens a job in the storage section', async () => {
+  it('opens a job in the jobs section, also from its older URL', async () => {
     mockApi({ 'GET /api/v1/admin/jobs/7': { ...job(), workers: worker } });
     const { match } = matchRoutes(app_routes, '/admin/storage/jobs/7');
-    renderAt('/admin/storage/jobs/7', <RouteMatch match={match}><AdminPage/></RouteMatch>, { user: admin });
+    renderAt('/admin/jobs/7', <RouteMatch match={match}><AdminPage/></RouteMatch>, { user: admin });
     expect(await screen.findByRole('heading', { name: '#7 Hard-delete deleted runs' })).toBeInTheDocument();
-    expect(screen.getByRole('navigation', { name: 'Admin' }).querySelector('[aria-current="page"]')).toHaveTextContent('Storage');
+    expect(screen.getByRole('navigation', { name: 'Admin' }).querySelector('[aria-current="page"]')).toHaveTextContent('Jobs');
+    await waitFor(() => expect(history.location.pathname).toBe('/admin/jobs/7'));
   });
 });
 
 
 describe('Storage', () => {
-  it('has tabs: the jobs, the quotas, where files go', async () => {
+  it('has tabs: clean up, the quotas, where files go, and the jobs', async () => {
     const fetch = mockApi({});
     renderAt('/admin/storage', <Storage/>);
     expect(await screen.findByRole('region', { name: 'Clean the storage' })).toBeInTheDocument();
-    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Clean up & jobs', 'Quotas', 'Where files go']);
+    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Clean up', 'Quotas', 'Where files go', 'Jobs']);
     // the other tabs ask nothing before they show
     expect(calls(fetch, 'GET', '/api/v1/admin/storage-locations')).toEqual([]);
     fireEvent.click(screen.getByRole('tab', { name: 'Where files go' }));
     expect(history.location.pathname).toBe('/admin/storage/locations');
     await waitFor(() => expect(calls(fetch, 'GET', '/api/v1/admin/storage-locations')).toHaveLength(1));
     expect(screen.queryByRole('region', { name: 'Clean the storage' })).not.toBeInTheDocument();
-    // /admin/storage/jobs is the first tab too
+    // its Jobs tab opens Admin → Jobs, with the storage's, and so does its URL, the first tab's before
+    fireEvent.click(screen.getByRole('tab', { name: 'Jobs' }));
+    expect(history.location.pathname + history.location.search).toBe('/admin/jobs?kind=storage');
     expect(matchAppRoute('/admin/storage/jobs')?.match.params).toEqual({ section: 'storage', tab: 'jobs' });
-    expect(matchAppRoute('/admin/storage/jobs/7')?.route.name).toBe('admin_job');
+    act(() => history.replace('/admin/storage/jobs'));
+    await waitFor(() => expect(history.location.pathname + history.location.search).toBe('/admin/jobs?kind=storage'));
   });
 
   it('lists jobs and schedules, and says when no worker runs them', async () => {
@@ -85,20 +93,52 @@ describe('Storage', () => {
         last_job: job({ status: 'done_with_errors', progress: { errors: { permission: 3 } } }), last_message: 'Skipped: Job #8 is already queued',
       }] },
     });
-    renderAt('/admin/storage', <Storage/>);
+    renderAt('/admin/jobs', <Jobs/>);
     expect(await screen.findByText('No worker is running jobs')).toBeInTheDocument();
     expect(screen.getByText(/Queued jobs will wait/)).toBeInTheDocument();
     const rows = within(screen.getByRole('table', { name: 'Jobs' })).getAllByRole('row');
     expect(rows[1]).toHaveTextContent('1,200 runs deleted, 30 kept in milestones, 3/3 projects');
     expect(rows[2]).toHaveTextContent('Queued');
     expect(rows[2]).toHaveTextContent('dry run');
-    expect(within(rows[1]).getByRole('link')).toHaveAttribute('href', '/admin/storage/jobs/7');
+    expect(within(rows[1]).getByRole('link')).toHaveAttribute('href', '/admin/jobs/7');
 
     const schedule = within(screen.getByRole('table', { name: 'Schedules' })).getAllByRole('row')[1];
     expect(schedule).toHaveTextContent('Nightly purge');
     expect(schedule).toHaveTextContent('0 2 * * *');
     expect(schedule).toHaveTextContent('Done with errors');
     expect(schedule).toHaveTextContent('Skipped: Job #8 is already queued');
+  });
+
+  it('filters the jobs by kind, the storage ones together, in the URL', async () => {
+    const fetch = mockApi({
+      'GET /api/v1/admin/jobs': { jobs: [job()], next_before_id: null, workers: worker, kinds: { hard_delete: 'Hard-delete runs', sync_groups: "Update users' groups" } },
+      'GET /api/v1/admin/job-schedules': { schedules: [] },
+    });
+    renderAt('/admin/jobs?kind=storage', <Jobs/>);
+    const select = await screen.findByRole('combobox', { name: 'Which jobs' });
+    expect(select).toHaveValue('storage');
+    await waitFor(() => expect(new URL(calls(fetch, 'GET', '/api/v1/admin/jobs?')[0][0], 'http://localhost').searchParams.get('kind')).toContain('hard_delete,garbage_collect'));
+    // the kinds the server knows, not only those the web app starts
+    fireEvent.change(select, { target: { value: 'sync_groups' } });
+    expect(history.location.search).toBe('?kind=sync_groups');
+    await waitFor(() => expect(calls(fetch, 'GET', '/api/v1/admin/jobs?').some(([url]) => new URL(url, 'http://localhost').searchParams.get('kind') === 'sync_groups')).toBe(true));
+    fireEvent.change(select, { target: { value: '' } });
+    expect(history.location.search).toBe('');
+    // jobs that aren't the storage's start here
+    expect(screen.getByRole('button', { name: 'Start: Fail stuck runs' })).toBeInTheDocument();
+  });
+
+  it("shows the storage's latest jobs, and links to all of them", async () => {
+    mockApi({
+      'GET /api/v1/admin/jobs': { jobs: [1, 2, 3, 4, 5, 6].map(id => job({ id })), next_before_id: 0, workers: worker },
+      'GET /api/v1/admin/scans': { scans: [] },
+    });
+    renderAt('/admin/storage', <Storage/>);
+    const latest = within(await screen.findByRole('region', { name: 'Latest storage jobs' }));
+    expect(within(await latest.findByRole('table', { name: 'Jobs' })).getAllByRole('row')).toHaveLength(6);
+    expect(latest.getByRole('link', { name: /All storage jobs/ })).toHaveAttribute('href', '/admin/jobs?kind=storage');
+    expect(screen.queryByRole('button', { name: 'Start: Fail stuck runs' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Schedules' })).not.toBeInTheDocument();
   });
 
   it('sums up many schedules in a line, until asked', async () => {
@@ -110,7 +150,7 @@ describe('Storage', () => {
       'GET /api/v1/admin/jobs': { jobs: [], next_before_id: null, workers: worker },
       'GET /api/v1/admin/job-schedules': { schedules: [schedule(1, { enabled: false }), schedule(2, { last_job: job({ status: 'failed' }) }), schedule(3), schedule(4)] },
     });
-    renderAt('/admin/storage', <Storage/>);
+    renderAt('/admin/jobs', <Jobs/>);
     const summary = await screen.findByTestId('schedules-summary');
     expect(summary).toHaveTextContent('3 of 4 enabled');
     expect(summary).toHaveTextContent('next: Schedule 2');
@@ -149,7 +189,7 @@ describe('Storage', () => {
       'POST /api/v1/admin/jobs': (url, init) => [job({ id: 9, status: 'queued', dry_run: JSON.parse(init.body).params.dry_run }), 201],
     });
     renderAt('/admin/storage', <Storage/>);
-    expect(await screen.findByText('No jobs yet')).toBeInTheDocument();
+    expect(await screen.findByText(/No storage jobs yet/)).toBeInTheDocument();
     expect(screen.getByTestId('workers')).toHaveTextContent('1 worker ready to run jobs');
     fireEvent.click(screen.getByRole('button', { name: 'Start: Hard-delete deleted runs' }));
     const dialog = within(await screen.findByRole('dialog'));
@@ -166,7 +206,7 @@ describe('Storage', () => {
       kind: 'hard_delete',
       params: { projects: ['group/*'], exclude_projects: ['group/c', 'x*'], runs: 'deleted', created_before: '1month', dry_run: true },
     });
-    await waitFor(() => expect(history.location.pathname).toBe('/admin/storage/jobs/9'));
+    await waitFor(() => expect(history.location.pathname).toBe('/admin/jobs/9'));
   });
 
   it('purges runs whose files are gone, and deletes artifacts', async () => {
@@ -223,7 +263,7 @@ describe('Storage', () => {
       'GET /api/v1/admin/job-schedules/next-runs': { next_runs: ['2026-10-21T23:00:00Z'] },
       'POST /api/v1/admin/job-schedules': (url, init) => [{ id: 1, ...JSON.parse(init.body) }, 201],
     });
-    renderAt('/admin/storage', <Storage/>);
+    renderAt('/admin/jobs', <Jobs/>);
     fireEvent.click(await screen.findByRole('button', { name: 'New schedule' }));
     const dialog = within(await screen.findByRole('dialog'));
     fireEvent.click(dialog.getByRole('button', { name: 'Schedule' }));
@@ -254,7 +294,7 @@ describe('JobDetail', () => {
       }, 200],
       'POST /api/v1/admin/jobs/7/retry': () => [job({ id: 10, status: 'queued' }), 201],
     });
-    renderAt('/admin/storage/jobs/7', <JobDetail id="7"/>);
+    renderAt('/admin/jobs/7', <JobDetail id="7"/>);
     expect(await screen.findByText('Done with errors')).toBeInTheDocument();
     expect(screen.getByText('Runs deleted').previousSibling).toHaveTextContent('1,200');
     expect(screen.getByText('Runs kept because of errors').previousSibling).toHaveTextContent('3');
@@ -267,7 +307,7 @@ describe('JobDetail', () => {
     await waitFor(() => expect(calls(fetch, 'GET', '/api/v1/admin/jobs/7/errors').at(-1)[0]).toContain('owner=alice'));
 
     fireEvent.click(screen.getByRole('button', { name: 'Run again' }));
-    await waitFor(() => expect(history.location.pathname).toBe('/admin/storage/jobs/10'));
+    await waitFor(() => expect(history.location.pathname).toBe('/admin/jobs/10'));
   });
 
   it('stops jobs stuck cancelling without waiting for their worker', async () => {
@@ -275,7 +315,7 @@ describe('JobDetail', () => {
       'GET /api/v1/admin/jobs/7': { ...job({ status: 'running', finished_at: null, cancel_requested: true }), workers: worker },
       'POST /api/v1/admin/jobs/7/cancel': job({ status: 'cancelled' }),
     });
-    renderAt('/admin/storage/jobs/7', <JobDetail id="7"/>);
+    renderAt('/admin/jobs/7', <JobDetail id="7"/>);
     expect(await screen.findByText(/its worker is stuck/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Stop without waiting' }));
@@ -288,7 +328,7 @@ describe('JobDetail', () => {
       'GET /api/v1/admin/jobs/7': { ...job({ status: 'running', finished_at: null }), workers: worker },
       'POST /api/v1/admin/jobs/7/cancel': job({ status: 'running', cancel_requested: true }),
     });
-    renderAt('/admin/storage/jobs/7', <JobDetail id="7"/>);
+    renderAt('/admin/jobs/7', <JobDetail id="7"/>);
     fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(calls(fetch, 'POST', '/api/v1/admin/jobs/7/cancel')).toHaveLength(1));
     vi.restoreAllMocks();
@@ -297,7 +337,7 @@ describe('JobDetail', () => {
       'GET /api/v1/admin/jobs/8': { ...job({ id: 8, dry_run: true }), workers: worker },
       'POST /api/v1/admin/jobs/8/retry': () => [job({ id: 11, status: 'queued' }), 201],
     });
-    renderAt('/admin/storage/jobs/8', <JobDetail id="8"/>);
+    renderAt('/admin/jobs/8', <JobDetail id="8"/>);
     expect(await screen.findByText('Runs to delete')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Run it for real' }));
     await waitFor(() => expect(calls(fetch2, 'POST', '/api/v1/admin/jobs/8/retry')).toHaveLength(1));

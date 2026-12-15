@@ -78,7 +78,7 @@ describe('AdminPage', () => {
     for (const group of section_groups.filter(group => group.title))
       expect(within(nav).getByRole('list', { name: group.title })).toBeInTheDocument();
     expect(within(within(nav).getByRole('list', { name: 'Server' })).getAllByRole('link').map(link => link.textContent))
-      .toEqual(['Settings', 'Security', 'Storage']);
+      .toEqual(['Settings', 'Security', 'Storage', 'Jobs']);
     // the current section, and only it
     expect(within(nav).getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page');
     expect(nav.querySelectorAll('[aria-current]')).toHaveLength(1);
@@ -135,7 +135,7 @@ describe('AdminPage', () => {
 
   it("marks the section of deep links: a user's, a group's, a job's page", async () => {
     mockApi({});
-    for (const [pathname, title] of [['/admin/users/2', 'Users'], ['/admin/groups/7', 'Groups'], ['/admin/storage/jobs/7', 'Storage'], ['/admin/storage/scans/3', 'Storage'], ['/admin', 'Overview']]) {
+    for (const [pathname, title] of [['/admin/users/2', 'Users'], ['/admin/groups/7', 'Groups'], ['/admin/jobs/7', 'Jobs'], ['/admin/storage/jobs/7', 'Jobs'], ['/admin/storage/scans/3', 'Storage'], ['/admin', 'Overview']]) {
       const { unmount } = renderPage(pathname, admin);
       const nav = await screen.findByRole('navigation', { name: 'Admin' });
       expect(within(nav).getByRole('link', { name: title })).toHaveAttribute('aria-current', 'page');

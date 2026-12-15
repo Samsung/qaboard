@@ -397,16 +397,17 @@ export const deleteInstanceGrant = async (queryClient, id) => {
   return data;
 };
 
-// Admin → Storage: server jobs (hard deletes, old results), their errors and schedules (api/admin_jobs.py).
+// Admin → Jobs (and Storage's): server jobs (hard deletes, old results...), their errors and schedules (api/admin_jobs.py).
 const active_statuses = ['queued', 'running'];
 export const isActiveJob = job => active_statuses.includes(job?.status);
 
-// {jobs, next_before_id, workers: {online, last_seen_at}, kinds}. Refreshed while jobs run.
+// {jobs, next_before_id, workers: {online, last_seen_at}, kinds: {kind: label}}. `kind`: kinds separated by commas.
+// Refreshed while jobs run.
 export const jobsQuery = ({ status = '', kind = '' } = {}) => infiniteQueryOptions({
   queryKey: ['admin', 'jobs', { status, kind }],
   queryFn: async ({ signal, pageParam }) => {
     const { data } = await http.get('/api/v1/admin/jobs', { params: { status: status || undefined, kind: kind || undefined, before_id: pageParam, limit: 30 }, signal });
-    return { jobs: data?.jobs ?? [], next_before_id: data?.next_before_id ?? null, workers: data?.workers ?? { online: [], last_seen_at: null } };
+    return { jobs: data?.jobs ?? [], next_before_id: data?.next_before_id ?? null, workers: data?.workers ?? { online: [], last_seen_at: null }, kinds: data?.kinds ?? {} };
   },
   initialPageParam: undefined,
   getNextPageParam: last_page => last_page.next_before_id ?? undefined,

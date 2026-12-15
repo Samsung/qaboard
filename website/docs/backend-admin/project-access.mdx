@@ -128,7 +128,7 @@ single sign-on the groups the identity provider sent.
 <Shot id="admin/group-rules" />
 
 **When rules apply**: when users sign in, when you add or delete a rule (for everyone, in a minute), and every day,
-with the *Users' groups* schedule the jobs worker creates (**Admin → Storage → Schedules**, `QABOARD_GROUPS_SYNC_AUTO=0`
+with the *Users' groups* schedule the jobs worker creates (**Admin → Jobs → Schedules**, `QABOARD_GROUPS_SYNC_AUTO=0`
 to manage it yourself). **Update now** in **Admin → Groups** runs it at once.
 **Users just added to a directory group don't have to sign out and in again**: when QA-Board refuses them a project,
 or its files, it reads their groups again first (only theirs: one LDAP query, or one refresh of their single sign-on
@@ -214,7 +214,7 @@ are named by a random public id in links and API answers, rather than by numbers
 - **Namespaces** that exist, and their owners when they ask to create a project there.
 - **Objects from before public ids** keep their integer id in links until an admin gives them one: run
   `qaboard-admin jobs start public_ids` in the backend's container. It updates a few thousand rows per transaction,
-  table after table, shows in **Admin → Storage**, and can be stopped and started again.
+  table after table, shows in **Admin → Jobs**, and can be stopped and started again.
 - **Integer ids** are still in API answers next to public ids, for older `qa` versions and scripts, unless
   `api.hide_integer_ids` is on. Old links with them keep working either way. Commits are named by their sha.
 - **Images of the image server** (`/iiif/`): a private project's are refused (403), missing ones are the image

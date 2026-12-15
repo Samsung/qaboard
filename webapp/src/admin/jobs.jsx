@@ -1,7 +1,8 @@
-// Admin → Storage: how we show server jobs (api/admin_jobs.py): their status, what they did, their errors.
+// Admin → Jobs: how we show server jobs (api/admin_jobs.py): their status, what they did, their errors.
 import { Intent, Spinner, Tag, Tooltip } from "@blueprintjs/core";
 
 import { parseDate } from "../settings/format";
+import { ref } from "../publicIds";
 
 
 // Decimal units, like IT's quotas
@@ -25,6 +26,20 @@ export const kind_labels = {
   measure_deleted: 'Measure what deleted runs left',
   fail_stuck_runs: 'Fail stuck runs',
 };
+
+// A job's page. Older links, /admin/storage/jobs/<id> (in emails...), open it too
+export const jobUrl = job => `/admin/jobs/${typeof job === 'object' ? ref(job) : job}`;
+
+// Admin → Jobs' filter (?kind=): a kind, or a group of kinds. "storage": those the Storage section starts or that clean
+// the storage (backend/jobs/kinds.py)
+export const job_groups = {
+  storage: {
+    label: 'Storage',
+    kinds: ['hard_delete', 'garbage_collect', 'delete_artifacts', 'storage_usage', 'delete_runs', 'measure_deleted', 'scan_storage', 'delete_paths', 'delete_exports', 'import_runs'],
+  },
+};
+// what /api/v1/admin/jobs's `kind` reads: kinds separated by commas
+export const kindsOf = filter => job_groups[filter]?.kinds.join(',') ?? filter ?? '';
 
 const statuses = {
   queued: { label: 'Queued', icon: 'time' },

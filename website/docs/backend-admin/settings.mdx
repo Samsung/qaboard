@@ -279,7 +279,7 @@ See [server actions](/docs/backend-admin/server-actions).
 | `email.reply_to` | `QABOARD_EMAIL_REPLY_TO` | none | Where replies go, e.g. the team that supports QA-Board. |
 | `email.domain` | `QABOARD_EMAIL_DOMAIN` | none | Users whose account has no email address get emails at `<user name>@<this domain>`, e.g. example.com with LDAP user names. |
 | `email.timezone` | `QABOARD_EMAIL_TIMEZONE` | `UTC` | The time zone of the times in emails. |
-| `jobs.failure_emails` | `QABOARD_JOBS_FAILURE_EMAILS` | `true` | Email when a scheduled job (Admin > Storage > Schedules) fails or ends with errors. Requires an SMTP server. |
+| `jobs.failure_emails` | `QABOARD_JOBS_FAILURE_EMAILS` | `true` | Email when a scheduled job (Admin > Jobs > Schedules) fails or ends with errors. Requires an SMTP server. |
 | `jobs.failure_email_to` | `QABOARD_JOBS_FAILURE_EMAIL_TO` | The admins | Who gets the emails about scheduled jobs that went wrong: user names or emails. Empty: the admins. |
 
 **Notifications**

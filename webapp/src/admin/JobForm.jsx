@@ -1,4 +1,4 @@
-// Admin → Storage: what a job does (the projects, the dates...), to start it now or on a schedule.
+// Admin → Storage and Jobs: what a job does (the projects, the dates...), to start it now or on a schedule.
 // The server checks everything again: its errors are shown at the top of the form.
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -14,7 +14,7 @@ import { parseDate } from "../settings/format";
 import { DateTime } from "luxon";
 import { formatDateTime } from '../utils/dates';
 import { startJob, saveSchedule, estimateJob, matchingProjectsQuery, nextRunsQuery } from "./api";
-import { kind_labels, number } from "./jobs";
+import { kind_labels, number, jobUrl } from "./jobs";
 import { ref } from '../publicIds';
 import { Callout } from "../components/headings";
 
@@ -274,7 +274,7 @@ export const JobDialog = ({ kind, isOpen, onClose, initial, title }) => {
       .then(job => {
         toaster.show({ message: `Started job #${ref(job)}${job.dry_run ? ' (dry run)' : ''}`, intent: Intent.SUCCESS, icon: 'tick', timeout: 3000 });
         onClose();
-        history.push(`/admin/storage/jobs/${ref(job)}`);
+        history.push(jobUrl(job));
       })
       .catch(error => setServerError({ message: errorMessage(error), job: error?.response?.data?.job }))
       .finally(() => setBusy(false));
@@ -285,7 +285,7 @@ export const JobDialog = ({ kind, isOpen, onClose, initial, title }) => {
       <DialogBody>
         {server_error && <Callout intent={Intent.DANGER} style={{ marginBottom: 16 }} role="alert" title="The server refused it">
           {server_error.message}
-          {server_error.job && <div><Button variant="minimal" size="small" text={`See job #${ref(server_error.job)}`} onClick={() => { onClose(); history.push(`/admin/storage/jobs/${ref(server_error.job)}`); }}/></div>}
+          {server_error.job && <div><Button variant="minimal" size="small" text={`See job #${ref(server_error.job)}`} onClick={() => { onClose(); history.push(jobUrl(server_error.job)); }}/></div>}
         </Callout>}
         <p className={Classes.TEXT_MUTED}>{what_is_kept[kind]}</p>
         <JobParamsFields kind={kind} form={form} set={set} errors={errors}/>

@@ -65,6 +65,7 @@ const app_pages = {
   admin_user: AdminPage,
   admin_group: AdminPage,
   admin_job: AdminPage,
+  admin_storage_job: AdminPage,
   admin_scan: AdminPage,
   admin: AdminPage,
   admin_tab: AdminPage,

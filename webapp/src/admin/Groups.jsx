@@ -20,6 +20,7 @@ import {
   groupsQuery, groupQuery, signInAdminQuery, createGroup, deleteGroup, addGroupMember, removeGroupMember, addGroupRule, deleteGroupRule,
   startJob, isActiveJob,
 } from "./api";
+import { jobUrl } from "./jobs";
 import { ref } from '../publicIds';
 import { Callout, Heading } from "../components/headings";
 
@@ -94,7 +95,7 @@ const GroupsSync = ({ sync }) => {
   return <div aria-label="Updates of users' groups" role="group" className={Classes.TEXT_MUTED} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, fontSize: 13, marginBottom: 12 }}>
     <span>
       Rules apply when users sign in, and {sync?.schedule?.enabled === false ? 'when you update them' : 'every day'}, from LDAP and single sign-on.
-      {job && <> Last update: <Link to={`/admin/storage/jobs/${ref(job)}`}>{active ? 'running…' : job.status === 'done' ? 'done' : job.status.replace(/_/g, ' ')}</Link>{job.finished_at && <>, <Time iso={job.finished_at}/></>}.</>}
+      {job && <> Last update: <Link to={jobUrl(job)}>{active ? 'running…' : job.status === 'done' ? 'done' : job.status.replace(/_/g, ' ')}</Link>{job.finished_at && <>, <Time iso={job.finished_at}/></>}.</>}
     </span>
     <Button size="small" variant="minimal" icon="refresh" text="Update now" loading={starting || active} onClick={start}/>
   </div>;
