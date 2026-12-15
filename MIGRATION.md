@@ -8,6 +8,12 @@ This document covers breaking changes from the branch unification
 ### CLI
 - After the regular install, also install the site config, `qaboard-site-sirc` (its repository, cloned next to qaboard): the commands
   are in its `sirc/runbooks/README.md`.
+- It moved out of `deployments/sirc/cli` (December 2026). Update requirements that install it from here:
+  ```diff
+  - qaboard-site-sirc @ git+ssh://git@gitlab-srv/common-infrastructure/qaboard#subdirectory=deployments/sirc/cli
+  + qaboard-site-sirc @ git+ssh://git@gitlab-srv/common-infrastructure/qaboard-site-sirc#subdirectory=sirc/cli
+  ```
+  Meanwhile, the old one still works: `deployments/sirc/cli` is a stub that builds the package from its new repository.
 - This auto-configures API URL (https://qa), port (5000), secrets path (! we dont support it anymore as part of the project config)
 - All existing ENV var overrides continue to work
 

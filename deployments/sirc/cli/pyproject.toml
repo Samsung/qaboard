@@ -1,0 +1,12 @@
+# DEPRECATED location of the SIRC site package, kept so that old requirements keep installing:
+#   qaboard-site-sirc @ git+ssh://git@gitlab-srv/common-infrastructure/qaboard#subdirectory=deployments/sirc/cli
+# The package lives in its site repository now; update your requirements to:
+#   qaboard-site-sirc @ git+ssh://git@gitlab-srv/common-infrastructure/qaboard-site-sirc#subdirectory=sirc/cli
+#
+# No [project] table on purpose: installers must ask the build backend below for the metadata. It clones the site
+# repository (QABOARD_SITE_SIRC_GIT_URL, QABOARD_SITE_SIRC_GIT_REF override where from) and builds its sirc/cli
+# with hatchling. Installing still needs SSH access to gitlab-srv, as the package's own dependencies (cde) already do.
+[build-system]
+requires = ["hatchling"]
+build-backend = "redirect_backend"
+backend-path = ["."]
