@@ -86,7 +86,7 @@ export const YourProjects = ({ query, projects }) => {
         No projects yet. Create one with <strong>New project</strong>, or send results: the first ones create their project.
       </Empty>
       <Empty>
-        The projects where you run batches, commit or look show here for {my_projects_days} days, with those you pin in Explore.
+        Projects you run batches in, commit to or open show here for {my_projects_days} days, with those you pin.
       </Empty>
     </>}
     {shown.length > 0 && <ul style={{ listStyle: 'none', margin: 0, padding: 0 }} aria-label="Your projects">

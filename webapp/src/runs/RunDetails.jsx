@@ -135,7 +135,7 @@ export const useRunLinks = ({ run, commit, batch, project, project_data, user })
   return { own, integrations, count: own.length + integrations.length };
 };
 
-export const RunLinks = ({ run, commit, links }) => {
+export const RunLinks = ({ commit, links }) => {
   return <div>
     <Heading look={6} style={{ margin: '0 0 6px' }}>From the run</Heading>
     {links.own.length > 0
@@ -155,10 +155,7 @@ export const RunLinks = ({ run, commit, links }) => {
       {!commit && <Spinner size={16}/>}
     </p>
     {commit && links.integrations.length === 0 && <p className={Classes.TEXT_MUTED}>
-      The links of the project's Integrations menu show here too, filled for the run's commit. <DocsLink page="triggering-third-party-tools">Add links in qaboard.yaml</DocsLink>
-    </p>}
-    {run.batch?.origin !== 'ci' && <p className={Classes.TEXT_MUTED} style={{ fontSize: 12 }}>
-      Runs started from code save their own files: the commit's artifacts are what its CI saved, if it does.
+      No integration links for this project. <DocsLink page="triggering-third-party-tools">Add links in qaboard.yaml</DocsLink>
     </p>}
   </div>;
 };

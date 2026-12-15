@@ -69,9 +69,8 @@ function OutputCardsList({ type, project, config, metrics, new_commit, new_batch
     <>
       {incomplete && <Callout intent={Intent.PRIMARY} icon="info-sign" style={{ marginBottom: '10px' }}>
         <p>
-          {outputs.length} runs: more cards are shown as you scroll, so the browser's search (Ctrl+F) doesn't find them all yet.
-          Filter runs from the navbar, or{" "}
-          <Button size="small" onClick={() => setNbShown(outputs.length)}>show all {outputs.length} runs</Button>
+          Cards load as you scroll: the browser's search (Ctrl+F) only finds those loaded.{" "}
+          <Button size="small" onClick={() => setNbShown(outputs.length)}>Show all {outputs.length} runs</Button>
         </p>
       </Callout>}
       {type === 'bit_accuracy' && <BitAccuracyForm

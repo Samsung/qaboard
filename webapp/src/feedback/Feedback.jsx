@@ -255,7 +255,7 @@ const FeedbackPanel = ({ onClose, user, config, initial_kind }) => {
   const errors = page_context.context.errors?.length ?? 0;
   return <Panel elevation={4} role="dialog" aria-labelledby={title_id} data-testid="feedback-panel">
     <div className="qa-feedback-head"><h3 id={title_id}>Send feedback</h3>{close}</div>
-    <p className="qa-feedback-lead">Something broken, confusing or missing? Your message goes straight to the admins of {app_name}. Every one helps.</p>
+    <p className="qa-feedback-lead">Something broken, confusing or missing? Your message goes straight to the admins of {app_name}.</p>
     <SegmentedControl
       className="qa-feedback-kinds"
       aria-label="What it is about"

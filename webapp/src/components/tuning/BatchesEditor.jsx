@@ -96,7 +96,7 @@ const errorMessage = error => {
       return data;
     }
   }
-  return data?.error ?? (error?.response?.status === 401 ? "Please sign in again." : error?.message ?? String(error));
+  return data?.error ?? (error?.response?.status === 401 ? "Sign in again." : error?.message ?? String(error));
 };
 
 const relative = date => Date.now() - date.getTime() < 10 * 1000

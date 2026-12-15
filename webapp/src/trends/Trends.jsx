@@ -531,7 +531,6 @@ function GroupSection({ node, points, onSelect }) {
     </p>}
     {all_movers.quiet > 0 && <p className="qa-trends-muted qa-trends-note">
       {plural(all_movers.quiet, `other ${noun}`)} changed by less than 3 times what {all_movers.quiet === 1 ? 'it usually moves' : 'they usually move'} from a commit to the next: not listed.
-      QA-Board doesn't know how noisy the machine is, this only keeps wobble out of the list.
     </p>}
   </section>;
 }

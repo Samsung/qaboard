@@ -155,8 +155,7 @@ export const BatchesForThisRunDialog = ({ isOpen, onClose, onApply, project, com
   return <Dialog isOpen={isOpen} onOpening={load} onClose={onClose} title="Change the batches for this run" icon="annotation" style={{ width: 'min(900px, 94vw)' }}>
     <DialogBody>
       <p style={{ marginTop: 0 }}>
-        Edit the inputs and configurations of <strong>{selection.join(', ')}</strong> for this run only. The batch files,
-        and what others run, stay as they are. The batch you start keeps these definitions: <strong>Run again</strong> from its logs uses them.
+        Edit the inputs and configurations of <strong>{selection.join(', ')}</strong> for this run only: the batch files don't change.
       </p>
       {(changes?.removed?.length > 0 || changes?.added?.length > 0 || changes?.not_found?.length > 0) && <Callout intent={Intent.PRIMARY} icon="filter" style={{ marginBottom: 10 }} data-testid="batches-for-this-run-reconciled">
         Only the batches you chose now:
@@ -202,8 +201,8 @@ export const BatchesForThisRunCallout = ({ snapshot, onEdit, onDrop, chosen, sel
     const when = DateTime.fromISO(snapshot.created_at ?? '', { zone: 'utc' });
     return <Callout icon="history" intent={Intent.PRIMARY} style={{ marginBottom: 12 }} title={`The batches as they ran in ${snapshot.from}`} data-testid="batches-for-this-run">
       <p style={{ margin: '0 0 6px 0' }}>
-        QA-Board sends the definitions it saved when <strong>{snapshot.from}</strong> started{when.isValid ? ` (${toRelative(when)})` : ''}:
-        they replace the current ones of {snapshot.names?.length ? snapshot.names.join(', ') : 'those batches'} and of the aliases that reach them.
+        {snapshot.names?.length ? snapshot.names.join(', ') : 'The batches'} run{snapshot.names?.length === 1 ? 's' : ''} as defined when <strong>{snapshot.from}</strong> started{when.isValid ? ` (${toRelative(when)})` : ''},
+        not as the batch files define them now.
       </p>
       {ignored_note}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>

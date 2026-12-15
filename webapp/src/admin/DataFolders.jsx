@@ -126,7 +126,7 @@ const RemoveAlert = ({ folder, onClose }) => {
     onConfirm={remove}
     onCancel={() => onClose()}
   >
-    <p>Stop reading {folder?.path}? Its files stay where they are: thumbnails and the file viewer just can't show them anymore.</p>
+    <p>Stop reading {folder?.path}? Its files stay where they are: thumbnails and the file viewer stop showing them.</p>
   </Alert>;
 };
 

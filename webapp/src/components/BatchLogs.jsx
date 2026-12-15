@@ -199,7 +199,7 @@ export const BatchLogs = ({ batch, ref_batch, project, commit, available_tests_f
         </RunList>
       : <NonIdealState
           icon={filter === 'failed' ? "tick-circle" : (filter === 'successful' ? "endorsed" : "search")}
-          title={filter === 'failed' ? "No failed runs" : (filter === 'pending' ? "No running runs" : (filter === 'successful' ? "No successful runs" : ((batch.filtered?.outputs?.length ?? 0) < Object.keys(batch.outputs ?? {}).length ? "No run matches the filter" : "No runs yet")))}
+          title={filter === 'failed' ? "No failed runs" : (filter === 'pending' ? "Nothing running" : (filter === 'successful' ? "No successful runs" : ((batch.filtered?.outputs?.length ?? 0) < Object.keys(batch.outputs ?? {}).length ? "No run matches the filter" : "No runs yet")))}
           layout="horizontal"
         />
     }

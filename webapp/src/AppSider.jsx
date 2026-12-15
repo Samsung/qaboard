@@ -809,7 +809,7 @@ const ProjectSideCommitList = ({ project, project_data = {}, commit = {}, ref_co
   // Runs across commits: for projects with runs started from code, first for those that train (project.home: runs)
   const is_runs = selected.route.is_runs;
   const runs_first = project_home(project_data) === 'runs';
-  const runs_item = (is_runs || has_runs_page(project_data)) && <SiderItem name="Runs" hint="Your experiments: every run of the project whatever its commit, their curves on the same plots, the best, each run opened in place. (Runs across commits)">
+  const runs_item = (is_runs || has_runs_page(project_data)) && <SiderItem name="Runs" hint="Every run of the project across commits, by experiment: their curves on the same plots, the best ones, each run opened in place.">
     <NavRouterLink to={runs_path(project)} active={is_runs} icon="lab-test" text="Runs"/>
   </SiderItem>;
   return <>

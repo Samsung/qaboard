@@ -185,14 +185,17 @@ export const Agents = ({ project }) => {
   const docs = docs_root ? <a href={`${docs_root}docs/backend-admin/agents`} target="_blank" rel="noopener noreferrer">How agents work</a> : null;
   return <section aria-label="Agents" style={{ marginTop: 24 }}>
     <Heading look={4} style={{ margin: '0 0 8px' }}>Agents</Heading>
-    <p className={Classes.TEXT_MUTED} style={{ margin: '0 0 12px', maxWidth: 720 }}>
+    <p className={Classes.TEXT_MUTED} style={{ margin: '0 0 4px', maxWidth: 720 }}>
       An agent runs the batches people start from QA-Board on a machine of yours: <code>qa agent run</code> there asks
-      for them. With <code>--export-to NAME=FOLDER</code>, it also writes the exports people send to it: the export
-      dialog offers its folders as <strong>A team machine</strong>{agents_offered ? '' : <>, once the server's administrators
-      add <code>agent</code> to <strong>Export destinations</strong> (Admin → Settings → Storage)</>}. {data?.exclusive === false
+      for them. To add one, create a token with the <strong>Agent</strong> scope for a service account above. {docs}
+    </p>
+    <p className={Classes.TEXT_MUTED} style={{ margin: '0 0 12px', maxWidth: 720 }}>
+      {data?.exclusive === false
         ? <>This server runs batches itself: an agent runs those sent to it (<strong>Run on</strong> in Run tests / tuning). </>
         : null}
-      To add one, create a token with the <strong>Agent</strong> scope for a service account above. {docs}
+      With <code>--export-to NAME=FOLDER</code>, it also writes the exports people send to it: the export
+      dialog offers its folders as <strong>A team machine</strong>{agents_offered ? '' : <>, once the server's administrators
+      add <code>agent</code> to <strong>Export destinations</strong> (Admin → Settings → Storage)</>}.
     </p>
     {isPending && <Loading label="Loading the agents"/>}
     {error && <QueryError error={error} refetch={refetch} what="the agents"/>}

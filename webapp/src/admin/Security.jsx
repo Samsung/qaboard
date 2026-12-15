@@ -112,7 +112,7 @@ const ApplyAlert = ({ check, onClose }) => {
     {check && <>
       <p>Set <strong>{check.label}</strong> (<code>{check.key}</code>) to <Value value={check.recommended}/>?</p>
       <p className={Classes.TEXT_MUTED}>{check.why}</p>
-      <p>It's saved as from Admin → Settings, where you can change it back, and the audit log records it.</p>
+      <p>You can change it back in Admin → Settings. The audit log records it.</p>
     </>}
   </Alert>;
 };
@@ -123,14 +123,12 @@ const Intro = ({ maintainers }) => {
   return <Callout intent={Intent.PRIMARY} icon="shield" style={{ maxWidth: 900, marginBottom: 20 }} title="Recommendations for exposed servers">
     <p>
       QA-Board's defaults suit trusted teams: everyone signed in sees the projects, sends results and acts on runs.
-      If people you don't know can reach this server, because anyone can sign up or because it's on the internet,
-      these are the settings we recommend for it. A server for one team can keep its defaults.
+      If people you don't know can reach this server (open sign-up, or on the internet), apply these recommendations.
     </p>
     <p style={{ margin: 0 }}>
       <a href={docsUrl(docs_root, DOCS)} target="_blank" rel="noopener noreferrer">Why each matters, and what to do around the server</a>
       {maintainers?.email && <>
-        {' · '}Want a hand? QA-Board's maintainers would love to help you set it up:{' '}
-        <a href={mailtoUrl(maintainers)}>write to them</a>.
+        {' · '}<a href={mailtoUrl(maintainers)}>Ask QA-Board's maintainers for help</a>
       </>}
     </p>
   </Callout>;

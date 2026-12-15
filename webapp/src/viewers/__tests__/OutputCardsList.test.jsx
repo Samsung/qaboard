@@ -75,7 +75,7 @@ describe('OutputCardsList', () => {
   it('renders all the cards of usual batches, so that Ctrl+F finds them', () => {
     const { container } = render_list({ ...props, ...batches(300) });
     expect(cards(container)).toHaveLength(300);
-    expect(screen.queryByText(/show all/)).toBeNull();
+    expect(screen.queryByText(/Show all/)).toBeNull();
   }, 30_000);
 
   it('gives cards the whole row by default, at most the width qaboard.yaml sets', () => {
@@ -126,12 +126,12 @@ describe('OutputCardsList', () => {
     expect(cards(container)).toHaveLength(300);
     act(() => mockAllIsIntersecting(true));
     await waitFor(() => expect(cards(container)).toHaveLength(450));
-    expect(screen.queryByText(/show all/)).toBeNull();
+    expect(screen.queryByText(/Show all/)).toBeNull();
   }, 30_000);
 
   it('can show all the cards of big batches at once', () => {
     const { container } = render_list({ ...props, ...batches(450) });
-    fireEvent.click(screen.getByText('show all 450 runs'));
+    fireEvent.click(screen.getByText('Show all 450 runs'));
     expect(cards(container)).toHaveLength(450);
     expect(screen.getByText('input_449')).toBeInTheDocument();
   }, 30_000);

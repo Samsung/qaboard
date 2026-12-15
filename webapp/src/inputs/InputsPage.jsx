@@ -54,7 +54,7 @@ import { Callout } from "../components/headings";
 export const who_can_write = project => `Only developers and owners of ${project} can change its shared collections: ask an owner of the project for the developer role.`;
 export const who_can_create = 'Sign in to save collections.';
 // "not on the server", in words
-const not_on_server_why = 'In folders the QA-Board server doesn’t see (not mounted in its container, or not one of its data folders), e.g. other people’s home folders: no thumbnails. Those in your own home folder are always shown.';
+const not_on_server_why = 'In folders the QA-Board server doesn’t see, e.g. other people’s home folders: no thumbnails. Those in your own home folder are always shown.';
 // A button that needs it: disabled with a tooltip that says who can. AnchorButton: disabled Buttons don't show tooltips.
 export const WriteButton = ({ allowed, who, ...props }) => allowed
   ? <Button {...props}/>
@@ -705,10 +705,8 @@ const InputsPage = () => {
             fill
             className="qa-inputs-search"
           />
-          <Tooltip content="Leave out the inputs whose runs were all deleted" placement="bottom">
-            <Switch role="switch" aria-checked={filters.live} checked={filters.live} onChange={e => setLive(e.target.checked)} label="Hide inputs whose runs were deleted"/>
-          </Tooltip>
-          {shared_paths && <Tooltip content="Whether the files of the inputs that match are still there: those deleted are hidden, until their file is back or a run uses them. Folders that look unmounted are skipped." placement="bottom">
+          <Switch role="switch" aria-checked={filters.live} checked={filters.live} onChange={e => setLive(e.target.checked)} label="Hide inputs whose runs were deleted"/>
+          {shared_paths && <Tooltip content="Look for deleted files among the inputs that match: their inputs are hidden until the file is back." placement="bottom">
             <Button icon="search-template" text="Check files" loading={check.running} disabled={!count && !hidden_count} onClick={check.start}/>
           </Tooltip>}
         </div>
@@ -767,9 +765,10 @@ const InputsPage = () => {
           ? <NonIdealState
               icon="search"
               title="No inputs match"
-              description={smart && counted?.smart ? <>None of the {plural(counted.smart.matches, 'matching input')} is indexed for smart search yet: the server indexes inputs in the background.</> : <>No input {filters.q ? <>matches “{filters.q}”</> : 'is there'}{filters.folder ? <> under <code>{filters.folder}</code></> : ''}{filters.database ? <> in {database_label(filters.database)}</> : ''}{meta_filters.length ? <> with {meta_filters.map(([key, filter]) => describe_meta(key, filter)).join(', ')}</> : ''}{filters.live ? ', among those with runs left' : ''}{filters.missing === 'hide' && missing_count > 0 ? `, among those whose file is there (${missing_count.toLocaleString('en')} missing)` : ''}{filters.unreachable === 'hide' && offline_count > 0 ? `, among those on the server (${offline_count.toLocaleString('en')} aren’t)` : ''}.</>}
-              action={<div style={{ display: 'flex', gap: 8 }}>
-                <Button icon="filter-remove" text="Clear the filters" onClick={clearFilters}/>
+              // the filters are the tags above, and what's hidden the buttons below: no sentence that lists them again
+              description={smart && counted?.smart ? <>None of the {plural(counted.smart.matches, 'matching input')} is indexed for smart search yet: the server indexes inputs in the background.</> : filtered ? 'Try fewer filters.' : hidden_count > 0 ? 'Every input is hidden.' : undefined}
+              action={<div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+                {filtered && <Button icon="filter-remove" text="Clear the filters" onClick={clearFilters}/>}
                 {filters.live && <Button text="Show inputs whose runs were deleted" onClick={() => setLive(false)}/>}
                 {filters.missing === 'hide' && missing_count > 0 && <Button text={`Show the ${missing_count.toLocaleString('en')} whose file is missing`} onClick={() => setMissing('show')}/>}
                 {filters.unreachable === 'hide' && offline_count > 0 && <Button text={`Show the ${offline_count.toLocaleString('en')} not on the server`} onClick={() => setUnreachable('show')}/>}

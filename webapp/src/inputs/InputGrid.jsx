@@ -211,10 +211,10 @@ export const thumbnail_retry = async (url, attempt, max_attempts = 4) => {
 export const no_preview_reasons = {
   'not-listable': ['Folder not readable', 'QA-Board reads only its storage and its data folders: admins add this one in Admin → Storage → Data folders.'],
   not_a_file: ['Not a file path', 'Its database isn’t an absolute path, so the server can’t find the file.'],
-  missing_file: ['File not found', 'The server can’t find this file (anymore?): is the folder mounted on the server?'],
-  no_thumbnail: ['No preview', 'No decoder reads this format: sites add decoders for theirs (Thumbnails, in the admin docs).'],
+  missing_file: ['File not found', 'The server can’t find this file: it was deleted or moved, or its folder isn’t mounted.'],
+  no_thumbnail: ['No preview', 'The server has no decoder for this format: admins can add one.'],
   thumbnail_failed: ['Preview failed', 'The decoder of this format failed on this file: the server tries again in a few minutes.'],
-  unreachable: ['Not on the server', 'The server doesn’t see this folder (it isn’t mounted in its container): it can’t make a preview.'],
+  unreachable: ['Not on the server', 'The server doesn’t see this folder: it can’t make a preview.'],
   forbidden: ['Not allowed', 'You can’t read this file.'],
   input_not_found: ['Not visible here', 'No run of this project used this input, and none of its collections has it.'],
   busy: ['No preview yet', 'The server is busy making thumbnails: reload later.'],
@@ -291,7 +291,7 @@ export const Thumbnail = ({ project, input, size = 256, alt = '', onProblem }) =
 const setup_problems = {
   thumbnail_failed: 'A thumbnail decoder failed on these files: out of memory on big images, corrupt files, or a bug in a site’s decoder (the backend’s logs have the error).',
   'not-listable': 'QA-Board reads only its storage and the data folders admins add (Admin → Storage → Data folders).',
-  missing_file: 'The server can’t find these files: is their folder mounted in the backend’s container, at the same path?',
+  missing_file: 'The server can’t find these files: they were deleted or moved, or their folder isn’t mounted.',
   not_a_file: 'Their database isn’t an absolute path, so the server can’t find the files.',
   forbidden: 'You can’t read these files.',
   input_not_found: 'No run of this project used these inputs, and none of its collections has them.',
@@ -347,8 +347,8 @@ export const ThumbnailNotice = ({ problems, onCheckFiles }) => {
       </li>)}
     </ul>}
     {reason === 'missing_file' && onCheckFiles && <p style={{ margin: '6px 0 0' }}>
-      Deleted? <Button variant="minimal" size="small" icon="search-template" text="Check files" onClick={onCheckFiles} style={{ verticalAlign: 'baseline' }}/>{' '}
-      hides the inputs whose file is gone. Folders that look unmounted are skipped.
+      <Button variant="minimal" size="small" icon="search-template" text="Check files" onClick={onCheckFiles} style={{ verticalAlign: 'baseline' }}/>{' '}
+      hides the inputs whose file is gone.
     </p>}
     {about_folders && <p style={{ margin: '6px 0 0' }}>
       {/* only admins see this one (notice_shows) */}

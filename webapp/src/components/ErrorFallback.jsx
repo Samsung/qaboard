@@ -127,7 +127,7 @@ const Feedback = ({ eventId, contact }) => {
   const [message, setMessage] = useState('');
   const [sent, setSent] = useState(false);
   if (sent)
-    return <p style={{ marginTop: 8 }}><Icon icon="tick" intent={Intent.SUCCESS}/> Thanks! Your note was added to the report.</p>;
+    return <p style={{ marginTop: 8 }}><Icon icon="tick" intent={Intent.SUCCESS}/> Thanks. Your note was added to the report.</p>;
   const send = event => {
     event.preventDefault();
     if (message.trim()) setSent(captureFeedback(message.trim(), eventId));
@@ -208,7 +208,7 @@ export const PageErrorFallback = ({ error, componentStack, eventId, retry, retri
       </div>
     </div>}
     {!reported && !stale && <p className={Classes.TEXT_MUTED}>
-      Please tell the {app_name} maintainers, they'll want to fix it: <strong>Report the problem</strong> sends them the details below.
+      <strong>Report the problem</strong> sends the details below to the {app_name} maintainers, so they can fix it.
     </p>}
 
     <TechnicalDetails details={details}/>

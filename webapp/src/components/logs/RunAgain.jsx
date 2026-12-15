@@ -162,13 +162,12 @@ export const RunAgainDialog = ({ isOpen, onClose, entry, batch, project, commit 
       {has_snapshot
         ? <Section>
             <p>
-              QA-Board saved the batches as they were defined when it started{when.isValid ? <> ({toRelative(when)})</> : null}, with
-              only what ran: edits to the batch files since then don't change what runs.
+              The batches as they ran{when.isValid ? <> ({toRelative(when)})</> : null}: later edits to the batch files don't change what runs.
             </p>
             <SnapshotSummary snapshot={spec.snapshot} />
           </Section>
         : <Callout intent={Intent.WARNING} icon="history" style={{ marginBottom: 16 }} title="QA-Board doesn't have the batches as they ran">
-            {spec.snapshot_error ?? <>It started before QA-Board saved them (qa batch and QA-Board save them since 2026-11). Running it again uses the batches as they are defined now.</>}
+            {spec.snapshot_error ?? <>Running it again uses the batches as they are defined now.</>}
           </Callout>}
 
       <Section>
