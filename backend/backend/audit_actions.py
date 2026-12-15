@@ -201,6 +201,7 @@ ACTIONS = {
   'setting.test_notification': Action("Sent a test notification", 'settings'),
   'encryption.rotate': Action("Re-encrypted the stored secrets", 'settings'),
   'encryption.show_key': Action("Printed the encryption key", 'settings'),
+  'smart_search.retry': Action("Had smart search try again the inputs it skipped", 'settings'),
   # Audit log
   'audit.purge': Action("Deleted old audit events", 'audit'),
   # Feedback: what people tell the admins from the web app (backend/feedback.py). Admins are notified of it.

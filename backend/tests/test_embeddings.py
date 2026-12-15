@@ -211,6 +211,10 @@ def fake_catalog(job, monkeypatch, inputs, model='clip'):
   monkeypatch.setattr(job, 'to_do', lambda model, retry_before, limit: [{"id": i, "database": "/d", "path": f"{i}.jpg"} for i in sorted(inputs, reverse=True) if i not in saved][:limit])
   monkeypatch.setattr(job, 'save', lambda model, rows: saved.update({r['test_input_id']: r for r in rows}))
   monkeypatch.setattr(job, 'left', lambda model, retry_before: len(set(inputs) - set(saved)))
+  monkeypatch.setattr(job, 'counts', lambda model, retry_before: {
+    "indexed": sum(1 for r in saved.values() if r['embedding'] is not None),
+    "skipped": sum(1 for r in saved.values() if r['embedding'] is None),
+    "new": len(set(inputs) - set(saved)), "retry": 0})
   monkeypatch.setattr(job, 'image_of', lambda row: inputs[row['id']])
   monkeypatch.setattr(job.time, 'sleep', lambda s: None)
   monkeypatch.setattr(embeddings, 'info', lambda: {"model": model, "dim": 2})
@@ -222,12 +226,51 @@ def test_the_job_embeds_what_has_an_image_and_says_why_the_others_dont(job, monk
   saved = fake_catalog(job, monkeypatch, {1: (b'a', 'file', at(3), None), 2: (None, None, None, 'not_on_server'), 3: (b'bbb', 'preview', None, None)})
   report = Report()
   job.run(job.validate({"batch": 2}), report)
-  assert report.counters == {"inputs_indexed": 2, "inputs_without_image": 1}
-  assert report.values == {"model": "clip", "inputs_left": 0}
+  assert report.counters == {"inputs_indexed": 2, "inputs_without_image": 1, "indexed_from_files": 1, "indexed_from_previews": 1,
+                             "skipped_not_on_server": 1}
+  assert report.values == {"model": "clip", "inputs_left": 0, "inputs_indexed_total": 2, "inputs_skipped_total": 1}
+  # what it did, in words, at the start and the end
+  assert report.logs[0] == "3 inputs to index with clip: 3 new, 0 to try again (0 indexed so far)."
+  assert report.logs[-1] == ("Indexed 2 inputs (1 from their files, 1 from previews runs sent), 1 input without an image (1 not on the server)."
+                             " 0 inputs left: every input was tried; 2 indexed with clip in all, 1 without an image.")
   assert saved[2] == {"test_input_id": 2, "embedding": None, "source": None, "file_mtime": None, "error": 'not_on_server'}
   assert saved[3]['source'] == 'preview' and saved[3]['error'] is None and saved[3]['file_mtime'] is None
   assert saved[1]['file_mtime'] == at(3)
   assert np.allclose(embeddings.from_bytes(saved[1]['embedding']), np.array([1, 1]) / 2 ** 0.5, atol=1e-3)
+
+
+def test_the_job_says_why_inputs_have_no_image(job, monkeypatch):
+  fake_catalog(job, monkeypatch, {1: (None, None, None, 'no_thumbnail'), 2: (None, None, None, 'folder'),
+                                  3: (None, None, None, 'thumbnail_failed: pillow: OSError: truncated'), 4: (None, None, None, 'no_thumbnail')})
+  report = Report()
+  job.run(job.validate({}), report)
+  assert report.counters == {"inputs_indexed": 0, "inputs_without_image": 4, "indexed_from_files": 0, "indexed_from_previews": 0,
+                             "skipped_no_thumbnail": 2, "skipped_folder": 1, "skipped_thumbnail_failed": 1}
+  assert report.logs[-1].startswith("Indexed 0 inputs, 4 inputs without an image (2 not an image, 1 a folder without images, 1 unreadable).")
+  assert [job.reason_of(e) for e in ('no_thumbnail', 'thumbnail_failed: av: x', 'missing_file', None, 'what')] == ['no_thumbnail', 'thumbnail_failed', 'missing_file', 'other', 'other']
+  # files that aren't images aren't tried again by the job, those it couldn't reach are
+  assert set(job.FINAL) == {'no_thumbnail', 'folder', 'thumbnail_failed'}
+
+
+def test_the_job_says_when_there_is_nothing_to_do(job, monkeypatch):
+  fake_catalog(job, monkeypatch, {})
+  monkeypatch.setattr(job, 'counts', lambda model, retry_before: {"indexed": 1200, "skipped": 30, "new": 0, "retry": 0})
+  report = Report()
+  job.run(job.validate({}), report)
+  assert report.logs == ["Nothing to do: 1,200 inputs indexed with clip, 30 inputs without an image."]
+  assert report.values == {"model": "clip", "inputs_left": 0, "inputs_indexed_total": 1200, "inputs_skipped_total": 30}
+
+
+def test_the_job_says_it_stopped_after_its_minutes(job, monkeypatch):
+  fake_catalog(job, monkeypatch, {i: (b"a", "file", at(0), None) for i in range(1, 200)})
+  clock = iter(range(0, 100_000, 7))
+  monkeypatch.setattr(job.time, 'monotonic', lambda: next(clock))
+  report = Report()
+  job.run(job.validate({"minutes": 3, "batch": 2}), report)
+  assert 0 < report.counters["inputs_indexed"] < 199
+  assert any(line.startswith("Stopped after 3 minutes") for line in report.logs)
+  assert any(line.startswith("So far: Indexed") for line in report.logs)
+  assert report.values['inputs_left'] == 199 - report.counters['inputs_indexed']
 
 
 def test_the_job_stops_when_the_service_fails_or_changes_model(job, monkeypatch):
@@ -243,7 +286,7 @@ def test_the_job_stops_when_the_service_fails_or_changes_model(job, monkeypatch)
   report = Report()
   job.run(job.validate({}), report)
   # not saved under the old model's name
-  assert saved == {} and 'siglip' in report.logs[-1]
+  assert saved == {} and 'siglip' in report.logs[-2]
 
 
 def test_the_job_waits_for_people_s_thumbnails_then_gives_up(job, monkeypatch):
@@ -256,7 +299,7 @@ def test_the_job_waits_for_people_s_thumbnails_then_gives_up(job, monkeypatch):
   monkeypatch.setattr(job.time, 'monotonic', lambda: next(clock))
   report = Report()
   job.run(job.validate({}), report)
-  assert saved == {} and 'busy' in report.logs[-1]
+  assert saved == {} and 'busy' in report.logs[-2]
 
 
 def test_the_job_does_nothing_without_a_service(job, monkeypatch):

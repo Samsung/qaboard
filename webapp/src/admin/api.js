@@ -236,6 +236,23 @@ export const rotateEncryptionKey = async queryClient => {
 };
 
 
+// Admin → Settings → Smart search: {service, enabled, reasons, stats, jobs, schedule} (api/admin_smart_search.py).
+// Refreshed while the job runs.
+export const smartSearchQuery = queryOptions({
+  queryKey: ['admin', 'smart-search'],
+  queryFn: async ({ signal }) => (await http.get('/api/v1/admin/smart-search', { signal })).data,
+  staleTime: 10 * 1000,
+  refetchInterval: query => (query.state.data?.jobs ?? []).some(isActiveJob) ? 5000 : 60000,
+});
+
+// The next runs of index_inputs try again the inputs it skipped for these reasons (all: none given). => {inputs, model}
+export const retrySmartSearch = async (queryClient, reasons) => {
+  const { data } = await http.post('/api/v1/admin/smart-search/retry', { reasons });
+  queryClient.invalidateQueries({ queryKey: ['admin', 'smart-search'] });
+  return data;
+};
+
+
 // => {revoked: n}. Users are signed out of every browser: they sign in again.
 export const revokeUserSessions = async (queryClient, id) => {
   const { data } = await http.post(`/api/v1/admin/users/${id}/revoke-sessions`);

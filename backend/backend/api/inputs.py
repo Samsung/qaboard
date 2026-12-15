@@ -754,6 +754,10 @@ def put_input_preview(input_id):
     stored = input_previews.store(project_id, input_id, data)
   except input_previews.InvalidPreview as e:
     return jsonify({"error": str(e), "reason": "invalid_preview"}), 400
+  if stored:
+    # smart search skipped it for lack of an image: the next run of index_inputs embeds the preview
+    from .. import embeddings
+    embeddings.preview_arrived(input_id)
   return jsonify({"stored": stored})
 
 

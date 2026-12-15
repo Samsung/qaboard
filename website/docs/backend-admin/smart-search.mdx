@@ -41,6 +41,24 @@ the model's vector in the database (about 1 KB per input). New inputs are found 
 of the job. Change its pace in the schedule's parameters: `per_minute`, `minutes`, `batch` (images per call to the
 service).
 
+## See how it's going
+**Admin → Settings → Smart search** shows where the index stands: the inputs **indexed**, **waiting** for the next runs
+of the job, and **skipped** because they have no image, with why, their file extensions and a few examples, per
+project too, and the job's last run. Each run of the job (**Admin → Jobs**) counts what it indexed, from the inputs'
+files or from previews, what it skipped and why, and what's left; its log says the same in a sentence.
+
+Inputs are skipped when:
+- **Not an image**: no [thumbnail decoder](/docs/backend-admin/thumbnails) reads their format (tables, text, archives...).
+- **Unreadable**: a decoder reads the format, but failed on the file (a truncated file...).
+- **A folder without images**: folder inputs are indexed by their first image, like the Inputs page shows them.
+- **Not on the server**: the server can't read the file, and no run sent a [preview](/docs/backend-admin/thumbnails#previews-sent-by-runs).
+- **Missing file**.
+
+The model never sees those. The job doesn't try the first three again: their files won't turn into images. It does when
+a run sends a preview of one, or when you click **Try again** next to the reason, e.g. after installing a decoder for
+their format. The last two are tried again after `retry_after_days` (7 by default, a parameter of the schedule), in case
+the storage gets mounted or the file comes back.
+
 ## Projects
 By default every project's inputs are indexed. On servers with many inputs, choose the projects people search, in
 **Admin → Settings → Smart search → Projects**: names or patterns, e.g. `algo/*` and `isp/denoise`, and `!<pattern>`
@@ -136,7 +154,8 @@ pixels wide and high, up to 16 per call.
   are weaker at what only image-quality people look for (*slight noise in the shadows*), at counting, and at images
   far from photos: raw sensor data tone-mapped by a [thumbnail decoder](/docs/backend-admin/thumbnails), depth maps,
   medical or industrial images. Try a few searches on your data before announcing it.
-- Inputs the server has no image of (no thumbnail, no preview) are never ranked: the Inputs page says how many.
+- Inputs the server has no image of (no thumbnail, no preview) are never ranked: the Inputs page says how many, and
+  [Admin → Settings → Smart search](#see-how-its-going) why.
 - Search ranks the inputs that match the page's filters by comparing vectors in memory, in each backend process: ~20
   ms for 30,000 inputs, plus the query that finds them. Each process keeps the vectors of the [projects chosen](#projects)
   (~550 bytes per input: 55 MB for 100,000, per uWSGI process), loaded on its first smart search (a few seconds for a

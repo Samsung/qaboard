@@ -19,6 +19,7 @@ import { filters, organize, readSettingsUrl, settingsUrl } from "./settings/mode
 import { SettingRow, VariableRow, Rows, SettingsList, docsUrl } from "./settings/SettingRow";
 import { EncryptionPanel } from "./settings/EncryptionPanel";
 import { TestEmail } from "./settings/TestEmail";
+import { SmartSearchPanel } from "./settings/SmartSearchPanel";
 
 // Used by other admin pages
 export { SourceTag } from "./settings/Provenance";
@@ -212,6 +213,7 @@ export const Settings = ({ me }) => {
             </div>
             {section.description && <p className={`group-description ${Classes.TEXT_MUTED}`}><WithCode text={section.description}/></p>}
             {section.id === 'security' && !url.query && <EncryptionPanel status={data.encryption}/>}
+            {section.id === 'smart_search' && !url.query && <SmartSearchPanel/>}
             {section.settings.length > 0 && <Rows>
               {section.settings.map(setting => <SettingRow key={setting.key} setting={setting} highlighted={highlighted === setting.key}/>)}
               {section.id === 'email' && <TestEmail enabled={email_enabled} me={me}/>}
