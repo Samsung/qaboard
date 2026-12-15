@@ -385,6 +385,8 @@ services:
   # https://www.pgadmin.org/docs/pgadmin4/development/container_deployment.html
   pgadmin:
     image: dpage/pgadmin4:9
+    # The image's entrypoint, and the account nginx signs QA-Board's admins in as, where pgAdmin trusts it (sirc.yml)
+    entrypoint: ["/bin/sh", "/qaboard-entrypoint.sh"]
     environment:
       PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL:-user@domain.com}
       PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD:-SuperSecret}
@@ -396,6 +398,7 @@ services:
       - pgadmin:/root/.pgadmin
       # https://www.pgadmin.org/docs/pgadmin4/development/import_export_servers.html
       - ./services/pgadmin/servers.json:/pgadmin4/servers.json
+      - ./services/pgadmin/entrypoint.sh:/qaboard-entrypoint.sh:ro
     configs:
       - source: pgadmin-passfile
         target: /pgadmin4/passfile
