@@ -52,6 +52,11 @@ def reset_process_state() -> None:
     api._said_unreachable.clear()
     api.aggregated_metrics.cache_clear()
 
+  disk_full = _module('qaboard.disk_full')
+  if disk_full is not None:
+    # the watcher of a `qa batch` that didn't end
+    disk_full.current = None
+
   http_client = _module('qaboard.http_client')
   if http_client is not None:
     http_client._maintenance.update(since=None, said=False)

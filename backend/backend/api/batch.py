@@ -13,7 +13,7 @@ from ..tokens import batch_token_for
 from qaboard.conventions import Reason
 from ..redo import redo_response
 from ..origins import run_origin, run_user, claim_batch, clean_run_context
-from ..notifications.batches import request_batch_notification
+from ..notifications.batches import request_batch_notification, notify_failure
 from .export_to_folder import filter_outputs
 from ..access import invalid_project
 from .auth import login_required, require_project_access, ingest_access, hidden_refusal
@@ -163,8 +163,8 @@ def update_batch():
   if origin == 'ci' and len(run_context) > 1:
     batch.data["run_context"] = run_context
     flag_modified(batch, "data")
-  if command:
-    batch.data["commands"] = {**batch.data.get('commands', {}), **command}
+  if isinstance(command, dict) and command:
+    batch.data["commands"] = merge_commands(batch.data.get('commands', {}), command)
     flag_modified(batch, "data")
 
   # It's a `qa optimize` experiment. Like all ingest, this call is unauthenticated (the CLI rarely has a token),
@@ -209,10 +209,79 @@ def update_batch():
   db_session.add(batch)
   db_session.commit()
   response = {"status": "OK", "id": batch.id, "public_id": batch.public_id}
-  notification = cli_notification(data, command, ci_commit, batch)
+  notification = failure_notification(data, command, ci_commit, batch) or cli_notification(data, command, ci_commit, batch)
   if notification:
     response["notification"] = notification
   return jsonify(response)
+
+
+def merge_commands(commands, command):
+  """
+  What we know of each `qa batch` command: what it sends again is merged with what it sent, e.g. when it fails
+  (`failed`, qaboard/disk_full.py) after it said how it started
+  """
+  merged = dict(commands or {})
+  for command_id, command_data in command.items():
+    previous = merged.get(command_id)
+    merged[command_id] = {**previous, **command_data} if isinstance(previous, dict) and isinstance(command_data, dict) else command_data
+  return merged
+
+
+# Why `qa batch` says it can't go on (qaboard/disk_full.py), and how much of what it says we keep
+FAILURE_REASONS = ('disk_full',)
+MAX_FAILURE_TEXT = 500
+
+
+def clean_failure(failed):
+  """The `failed` of a command, as we store and email it, or None if it isn't one we know"""
+  if not isinstance(failed, dict) or failed.get('reason') not in FAILURE_REASONS:
+    return None
+  return {
+    "reason": failed['reason'],
+    **{key: str(failed[key])[:MAX_FAILURE_TEXT] for key in ('errno', 'error', 'path', 'at') if isinstance(failed.get(key), (str, int)) and failed.get(key) != ''},
+  }
+
+
+def failure_notification(data, command, ci_commit, batch):
+  """
+  `qa batch` says it can't go on, e.g. it ran out of disk space where nobody watched it: who started it gets an email
+  now (notifications/batches.py notify_failure), once. Returns what the CLI is told, like cli_notification, or None.
+  """
+  for command_id, command_data in (command or {}).items():
+    if not isinstance(command_data, dict) or 'failed' not in command_data:
+      continue
+    failure = clean_failure(command_data['failed'])
+    if failure is None:
+      return {"error": "QA-Board doesn't know this failure."}
+    # stored with the command as we keep it, not as it was sent
+    batch.data["commands"][command_id]["failed"] = failure
+    flag_modified(batch, "data")
+    db_session.add(batch)
+    db_session.commit()
+    notify = command_data.get('notify')
+    if not isinstance(notify, dict) or notify.get('channel') != 'email':
+      return None
+    if data.get('job_type') == 'ci':
+      return {"error": "QA-Board doesn't send emails for CI runs."}
+    # Like all ingest, unauthenticated: we only ever email the user's own address, or the one the batch had asked for
+    user_name = command_data.get('user') or data.get('user')
+    if not isinstance(user_name, str) or not user_name:
+      return {"error": "qa batch didn't say who you are."}
+    try:
+      notification, error = notify_failure(db_session, str(command_id), ci_commit, batch, user_name, failure, data={
+        "source": "cli",
+        "label": data['batch_label'],
+        "platform": data.get('platform'),
+      })
+    except Exception as e:
+      # the failure is saved with the batch: the email is a bonus
+      logger.warning("Could not email about the failure of %s: %s: %s", command_id, type(e).__name__, e)
+      db_session.rollback()
+      return {"error": "QA-Board could not send the email."}
+    if error:
+      return {"error": error}
+    return {"channel": "email", "recipient": notification.recipient}
+  return None
 
 
 def cli_notification(data, command, ci_commit, batch):
@@ -222,7 +291,8 @@ def cli_notification(data, command, ci_commit, batch):
   """
   for command_id, command_data in (command or {}).items():
     notify = command_data.get('notify') if isinstance(command_data, dict) else None
-    if not isinstance(notify, dict) or notify.get('channel') != 'email':
+    # (failures are failure_notification's)
+    if not isinstance(notify, dict) or notify.get('channel') != 'email' or 'failed' in command_data:
       continue
     # `qa batch` doesn't ask in CI, we double-check (runs started from QA-Board are notified by QA-Board itself)
     if data.get('job_type') == 'ci':

@@ -50,6 +50,7 @@ exit_if_results_refused = lazy_function('.api', 'exit_if_results_refused')
 print_auth_error = lazy_function('.api', 'print_auth_error')
 from .iterators import iter_inputs, iter_parameters, load_runs_file, iter_runs, rerun_job_options, local_job_options
 from .payloads import RUN_DATA_FIELDS
+from . import disk_full
 from .batch_logs import saves_logs, batch_log
 
 from .config import config_has_error, ignore_config_errors, report_missing_storage, storage_needed_by, default_share, missing_storage
@@ -1453,6 +1454,8 @@ def batch(ctx, on_commit, batches, batches_files, runs_file, tuning_search_dict,
     ui.warning("qa batch can't see which runs are pending: it may start them again.")
   log = batch_log(ctx)
   command_id = os.environ.get('QA_BATCH_COMMAND_ID', log['command_id'] if log else str(uuid.uuid4())) # unique IDs for triggered runs makes it easier to wait/cancel them 
+  # QA-Board knows the batch by it: if we run out of disk space, it emails who started it (disk_full.py)
+  disk_full.ready(command_id)
   from .notify import is_nested, inherit_root_command, notify_channel, print_notification
   nested, started_by_qaboard = is_nested(), 'QA_BATCH_COMMAND_ID' in os.environ
   # The runs of `qa batch` commands started by this one (e.g. pipeline steps) count as its runs:

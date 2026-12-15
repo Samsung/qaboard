@@ -111,6 +111,30 @@ def on_run_ended(session, root_command_id):
     session.rollback()
 
 
+def notify_failure(session, command_id, ci_commit, batch, user_name, failure, data=None):
+  """
+  `qa batch` command `command_id` can't go on (e.g. out of disk space, qaboard/disk_full.py): we email now, rather
+  than when its runs end. With the notification it asked for (the web app asks for the batches it starts), else a new
+  one for `user_name`. Never twice: not if the email of the batch's end left already.
+  Returns (notification, None), or (None, why we can't).
+  """
+  notification, error = request_batch_notification(session, command_id, ci_commit, batch, user_name, data=data)
+  if error:
+    return None, error
+  claimed = (session
+    .query(BatchNotification)
+    .filter(BatchNotification.id == notification.id, BatchNotification.status == 'waiting')
+    .update({'status': 'sending', 'finished_at': clock.utcnow()}, synchronize_session=False)
+  )
+  session.commit()
+  if not claimed:
+    return notification, None
+  notification = session.get(BatchNotification, notification.id)
+  notification.data = {**(notification.data or {}), 'failure': failure}
+  send_batch_notification(session, notification)
+  return notification, None
+
+
 # Sending an email takes seconds: a notification `sending` for longer lost the process that claimed it
 SENDING_TIMEOUT = datetime.timedelta(hours=1)
 
@@ -203,11 +227,13 @@ def send_batch_notification(session, notification):
       'started_at': format_time(notification.created_date),
       'docs_url': docs_url('docs/user-guide/running-from-the-webapp#emails-when-batches-end'),
       'app_name': app_name(),
+      # `qa batch` ran out of disk space (notify_failure)
+      'failure': data.get('failure'),
     })
     send_email(notification.recipient, subject, html, text_content, headers={
       'X-QABoard-Project': ci_commit.project_id,
       'X-QABoard-Batch': label,
-      'X-QABoard-Status': 'failed' if summary['failed'] else 'succeeded',
+      'X-QABoard-Status': 'disk_full' if data.get('failure') else 'failed' if summary['failed'] else 'succeeded',
     })
     notification.status = 'sent'
     notification.sent_at = clock.utcnow()

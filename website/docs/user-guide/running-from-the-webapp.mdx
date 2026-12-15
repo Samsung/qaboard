@@ -279,6 +279,7 @@ The email says:
 
 Good to know:
 - You get **one email per batch**, when no run is left pending: not when the first run fails. If you stop the batch from QA-Board, or mark its last runs as failed, there is no email.
+- If the batch **runs out of disk space** (or over your quota), you get the email right away instead: where `qa batch` couldn't write, and the error. Its log then stops there, or is empty: on a full disk, the log is what fails first.
 - For **pipelines**, whose steps start other batches, you get one email when the whole pipeline is done, not one per step.
 - QA-Board emails the address of your account, or the one your administrators configured for your username. The confirmation message after you start says where.
 - Your QA-Board server must be configured to send emails. There is no email for automated tuning yet.

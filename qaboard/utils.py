@@ -184,17 +184,19 @@ def redirect_std_streams(file, color=None):
 
 
 class TeeStream:
-  """Writes to a stream, and to a file"""
-  def __init__(self, stream, file):
+  """Writes to a stream, and to a file. `on_error(error, path)`: when writing in the file fails"""
+  def __init__(self, stream, file, on_error=None):
     self.stream = stream
     self.file = file
+    self.on_error = on_error
   def write(self, data):
     written = self.stream.write(data)
     try:
       self.file.write(data)
       self.file.flush()
-    except (OSError, ValueError): # e.g. full storage: users still see the output
-      pass
+    except (OSError, ValueError) as e: # e.g. full storage: users still see the output
+      if self.on_error is not None:
+        self.on_error(e, getattr(self.file, 'name', None))
     return written
   def flush(self):
     self.stream.flush()
@@ -224,7 +226,7 @@ class TeeStream:
 
 
 @contextmanager
-def tee_std_streams(file):
+def tee_std_streams(file, on_error=None):
   """
   Also writes what we print (stdout, stderr) to an open file, e.g. to save the logs of `qa batch`.
   Unlike redirect_std_streams, we restore the previous streams after the block,
@@ -232,7 +234,7 @@ def tee_std_streams(file):
   Subprocesses still only write to the terminal, e.g. local runs (they save their own logs).
   """
   previous = sys.stdout, sys.stderr
-  sys.stdout, sys.stderr = TeeStream(sys.stdout, file), TeeStream(sys.stderr, file)
+  sys.stdout, sys.stderr = TeeStream(sys.stdout, file, on_error), TeeStream(sys.stderr, file, on_error)
   try:
     yield
   except BaseException as e:

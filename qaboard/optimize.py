@@ -24,6 +24,7 @@ matching_output = lazy_function('.api', 'matching_output')
 from .config import project, subproject, commit_id, available_metrics, default_batches_files, default_platform
 from .conventions import batch_dir
 from .utils import PathType, getenvs
+from . import disk_full
 from .batch_logs import saves_logs, batch_log, run_in_log
 from .run import RunContext
 from .public_ids import new_public_id
@@ -87,6 +88,8 @@ def optimize(ctx, on_commit, batches, batches_files, config_file, checkpoint, pa
 
   log = batch_log(ctx)
   command_id = os.environ.get('QA_BATCH_COMMAND_ID', log['command_id'] if log else str(uuid.uuid4())) # unique IDs for triggered runs makes it easier to wait/cancel them 
+  # QA-Board knows the batch by it: if we run out of disk space, it emails who started it (disk_full.py)
+  disk_full.ready(command_id)
   command_data = {
     "command_created_at_datetime":  datetime.datetime.now(datetime.UTC).replace(tzinfo=None).isoformat(), # UTC, without offset like qa batch
     "argv": sys.argv,

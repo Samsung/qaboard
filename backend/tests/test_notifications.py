@@ -141,6 +141,44 @@ def test_render_success_and_failure():
   assert 'https://qa.example.com/isp/denoiser/commit/abcdef1234567890"' in html
 
 
+def test_render_out_of_disk_space():
+  """`qa batch` ran out of disk space (qaboard/disk_full.py): said before its runs end"""
+  failure = {'reason': 'disk_full', 'errno': 'ENOSPC', 'error': 'No space left on device', 'path': '/storage/batches/sweep/log.txt'}
+  subject, html, text = render_batch_email(summarize([], metrics_config), {**info, 'failure': failure})
+  assert subject == 'sweep: out of disk space · isp/denoiser'
+  assert 'Out of disk space' in html and 'sweep ran out of disk space' in html
+  assert 'qa batch could not write in /storage/batches/sweep/log.txt: No space left on device.' in text
+  assert 'Free some space' in html and 'Free some space' in text
+  assert 'ENOSPC · No space left on device' in html
+  # no counts of runs it didn't start
+  assert 'Runs: 0' not in text and 'Succeeded' not in html
+  # with the runs it started
+  _, html, text = render_batch_email(summarize([run(1, psnr=31), run(2, failed=True)], metrics_config), {**info, 'failure': failure})
+  assert 'Runs: 2' in text and 'Out of disk space' in html
+
+
+def test_notify_failure(monkeypatch):
+  import backend.notifications.batches as batches
+  sent = []
+  monkeypatch.setattr(batches, 'send_batch_notification', lambda session, notification: sent.append(notification))
+  notification = MagicMock(id=7, data={'source': 'webapp'})
+  monkeypatch.setattr(batches, 'request_batch_notification', lambda *args, **kwargs: (notification, None))
+  session = MagicMock()
+  session.query.return_value.filter.return_value.update.return_value = 1
+  session.get.return_value = notification
+  failure = {'reason': 'disk_full'}
+  assert batches.notify_failure(session, 'c1', None, None, 'jdoe', failure) == (notification, None)
+  assert sent == [notification]
+  # the web app's request, with the failure
+  assert notification.data == {'source': 'webapp', 'failure': failure}
+  # already sent, e.g. its runs ended: not twice
+  session.query.return_value.filter.return_value.update.return_value = 0
+  batches.notify_failure(session, 'c1', None, None, 'jdoe', failure)
+  assert len(sent) == 1
+  monkeypatch.setattr(batches, 'request_batch_notification', lambda *args, **kwargs: (None, "can't send emails"))
+  assert batches.notify_failure(session, 'c1', None, None, 'jdoe', failure) == (None, "can't send emails")
+
+
 def test_html_works_in_outlook():
   _, html, _ = render_batch_email(summarize([run(1, psnr=31), run(2, failed=True)], metrics_config), info)
   # Outlook 2016/2019 (Word) ignores or breaks on these
