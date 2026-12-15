@@ -1141,8 +1141,9 @@ class TestDocsLinks(unittest.TestCase):
       folder = path.parent.relative_to(docs_dir).as_posix()
       page_id = match.group(1) if match else path.stem
       ids.add(page_id if folder == '.' else f"{folder}/{page_id}")
-    sources = [root_repo / 'qaboard' / 'doctor.py', *[root_repo / 'qaboard' / 'runners' / f for f in ('local.py', 'lsf.py', 'celery.py')],
-               root_repo / 'deployments' / 'sirc' / 'cli' / 'qaboard_site_sirc' / 'jenkins_windows.py']
+    sources = [root_repo / 'qaboard' / 'doctor.py', *[root_repo / 'qaboard' / 'runners' / f for f in ('local.py', 'lsf.py', 'celery.py')]]
+    # the site packages' sources (their runners, e.g. SIRC's jenkins_windows.py) moved to the site repositories:
+    # their docs() links are checked by the site repos' CI
     linked = set()
     for source in sources:
       text = source.read_text()

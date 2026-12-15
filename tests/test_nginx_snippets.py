@@ -114,8 +114,8 @@ class TestNginxSnippets(unittest.TestCase):
     """`qa` sends runs' files to output/<id>/files/: their integer id, or their public id (only the latter with
     api.hide_integer_ids, qaboard/public_ids.py). A URL the location misses goes to /api/, unchecked: the backend refuses it"""
     root = SNIPPETS.parent.parent.parent
-    confs = (SNIPPETS.parent / "conf.d" / "qaboard.conf", root / "charts" / "qaboard" / "files" / "qaboard.conf",
-             root / "deployments" / "sirc" / "nginx" / "qaboard.conf", root / "deployments" / "dsk" / "nginx" / "dsk.conf")
+    confs = (SNIPPETS.parent / "conf.d" / "qaboard.conf", root / "charts" / "qaboard" / "files" / "qaboard.conf")
+    # the sites' confs moved to the site repositories, checked by their CI
     regexes = set()
     for conf in confs:
       text = re.sub(r'#[^\n]*', '', conf.read_text())
@@ -240,14 +240,15 @@ class TestNginxSnippets(unittest.TestCase):
     """snippets/qaboard-files.conf sends the storage's 404 to @qaboard_object, a location of the server snippet. nginx
     can't make that error_page depend on it: without the snippet, nginx -t passes and every missing file is a 500"""
     root = SNIPPETS.parent.parent.parent
-    confs = [*(SNIPPETS.parent / "conf.d").glob("*.conf"), *root.glob("deployments/*/nginx/*.conf"), *root.glob("charts/qaboard/files/*.conf")]
+    # the sites' confs moved to the site repositories, checked by their CI: only the server's and the chart's remain
+    confs = [*(SNIPPETS.parent / "conf.d").glob("*.conf"), *root.glob("charts/qaboard/files/*.conf")]
     checked = 0
     for conf in confs:
       for server in server_blocks(conf.read_text()):
         if "include snippets/qaboard-files.conf;" in server:
           self.assertIn("include snippets/qaboard-files-server.conf;", server, conf)
           checked += 1
-    self.assertGreaterEqual(checked, 4)
+    self.assertGreaterEqual(checked, 2)
 
   def test_files_in_buckets_are_proxied_without_the_users_credentials(self):
     """Runs' files in their project's bucket (backend/buckets.py): the storage's 404 asks the backend, which checks who asks"""
