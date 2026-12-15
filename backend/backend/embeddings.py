@@ -84,14 +84,17 @@ def _matches(project_id: str, pattern: str) -> bool:
   return re.fullmatch(re.escape(pattern).replace(r'\*', '.*'), project_id) is not None
 
 
-def for_project(project_id: str, patterns=None) -> bool:
-  """Smart search is on for this project"""
-  if not enabled():
-    return False
+def in_projects(project_id: str, patterns=None) -> bool:
+  """The project is one of smart_search.projects"""
   included, excluded = patterns or project_patterns()
   if included and not any(_matches(project_id, p) for p in included):
     return False
   return not any(_matches(project_id, p) for p in excluded)
+
+
+def for_project(project_id: str, patterns=None) -> bool:
+  """Smart search is on for this project"""
+  return enabled() and in_projects(project_id, patterns)
 
 
 def _like(pattern: str) -> str:
@@ -338,6 +341,14 @@ def forget():
   """Frees the vectors' memory: smart search was turned off"""
   with _indexes_lock:
     _indexes.clear()
+
+
+def preview_arrived(input_id: int):
+  """A run sent a preview of the input: the index_inputs job forgets why it skipped it, and embeds the preview"""
+  from sqlalchemy import text
+  from .database import db_session
+  db_session.execute(text("DELETE FROM input_embeddings WHERE test_input_id = :id AND embedding IS NULL"), {"id": input_id})
+  db_session.commit()
 
 
 def status() -> dict:

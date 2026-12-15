@@ -96,9 +96,9 @@ shot('admin/storage', {
   login: ADMIN,
   url: d => `${d.baseUrl}/admin/storage`,
   alt: 'Admin → Storage: cards to start each job (hard-delete deleted runs, purge runs whose files are gone, delete '
-    + 'artifacts, delete old results, scan the storage, measure what deleted runs left, fail stuck runs), each saying '
+    + 'artifacts, delete old results, scan the storage, measure what deleted runs left), each saying '
     + 'what it does and keeps.',
-  caption: 'Clean the storage from the admin panel: start a job, or schedule it.',
+  caption: 'Clean the storage from the admin panel: start a job, or schedule it in Admin → Jobs.',
   actions: async ui => {
     await ui.page.getByRole('region', { name: 'Clean the storage' }).waitFor();
     await ui.cursor.moveTo(away);
@@ -320,7 +320,7 @@ function nextWeekly(t0: Date, minute: number, hour: number, weekday: number, cou
 shot('admin/scheduled-job', {
   project: null,
   login: ADMIN,
-  url: d => `${d.baseUrl}/admin/storage`,
+  url: d => `${d.baseUrl}/admin/jobs`,
   alt: 'The New schedule dialog: Old results, Delete old results, cron 59 1 * * 6 in UTC (next on Saturdays at 1:59), '
     + 'every project, by default older than 1month, deleting the runs\' files, not a dry run, enabled.',
   caption: 'Schedule a job with a cron expression: the form shows when it runs next.',

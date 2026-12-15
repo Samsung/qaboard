@@ -40,19 +40,29 @@ describe('BitAccuracyViewer', () => {
     expect(screen.queryByText('Bit-accurate')).not.toBeInTheDocument();
   });
 
-  it("doesn't list QA-Board's own files: they are in Logs", () => {
+  it("lists QA-Board's own files only with all the files, never checked for bit-accuracy", () => {
     const own = {
-      'log.txt': { md5: 'l' }, 'log.lsf.txt': { md5: 'f' }, 'log.attempt1.txt': { md5: 'a' }, 'log.attempt1.lsf.txt': { md5: 'b' },
-      'latest_attempt.txt': { md5: 'n' }, 'system.series.json': { md5: 's' }, '.system.series.json.tmp': { md5: 't' },
+      'log.txt': { md5: 'l' }, 'log.lsf.txt': { md5: 'f' }, 'log.dask.txt': { md5: 'd' }, 'log.attempt1.txt': { md5: 'a' },
+      'log.attempt1.lsf.txt': { md5: 'b' }, 'latest_attempt.txt': { md5: 'n' }, 'system.series.json': { md5: 's' },
+      '.system.series.json.tmp': { md5: 't' },
     };
     const ref = Object.fromEntries(Object.keys(own).map(path => [path, { md5: 'other' }]));
-    render(<BitAccuracyViewer
-      manifests={{ new: { ...manifests.new, ...own, 'log.mine.txt': { md5: 'x' } }, reference: { ...manifests.reference, ...ref } }}
-      output_new={output_new} output_ref={output_ref} show_all_files expand_all
-    />);
+    const same = { 'same.txt': { md5: 'a', st_size: 1 } };
+    const props = {
+      manifests: { new: { ...same, ...own, 'log.mine.txt': { md5: 'x' } }, reference: { ...same, ...ref, 'log.mine.txt': { md5: 'x' } } },
+      output_new, output_ref, expand_all: true,
+    };
+    // by default: the changed files, and QA-Board's are in Logs
+    const { rerender } = render(<BitAccuracyViewer {...props}/>);
     Object.keys(own).forEach(path => expect(screen.queryByText(path)).not.toBeInTheDocument());
+    expect(screen.getByText('Bit-accurate')).toBeInTheDocument();
+    // all the files: theirs too, which don't change whether the run is bit-accurate
+    rerender(<BitAccuracyViewer {...props} show_all_files/>);
+    Object.keys(own).forEach(path => expect(screen.getByText(path)).toBeInTheDocument());
     expect(screen.getByText('log.mine.txt')).toBeInTheDocument();
     expect(screen.getByText('same.txt')).toBeInTheDocument();
+    expect(screen.getByText('Bit-accurate')).toBeInTheDocument();
+    expect(screen.getAllByText('not checked')).toHaveLength(Object.keys(own).length);
   });
 
   it('expands folders', () => {

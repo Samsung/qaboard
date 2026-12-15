@@ -83,10 +83,19 @@ const automated = {
     { user_id: null, user_name: 'dave', full_name: null, email: null, verified: false, times: 1, first_at: '2026-10-20T09:00:00Z', last_at: '2026-10-20T09:00:00Z', projects: [] },
   ],
 };
+// The summary's parts, like the server: the runs' counts or the rest, of the period or the one before
+const runs_keys = ['runs', 'ci_runs', 'people_runs', 'runs_by_origin', 'batches', 'batches_by_origin'];
+const summaryPart = url => {
+  const params = new URL(url, 'http://localhost').searchParams;
+  const part = params.get('part');
+  if (!part) return [summary, 200];
+  const counts = params.get('previous') ? summary.previous_counts : summary.counts;
+  return [{ part, counts: Object.fromEntries(Object.entries(counts).filter(([key]) => runs_keys.includes(key) === (part === 'runs'))) }, 200];
+};
 const usage_api = {
   'GET /api/v1/admin/usage/activities': activities,
   'GET /api/v1/admin/usage/people': automated,
-  'GET /api/v1/admin/usage/summary': summary,
+  'GET /api/v1/admin/usage/summary': summaryPart,
   'GET /api/v1/admin/usage/timeseries': timeseries,
   'GET /api/v1/admin/usage/users': users,
   'GET /api/v1/admin/usage/groups': groups,
@@ -171,6 +180,29 @@ describe('Usage', () => {
     expect(screen.getByText('CSV').closest('a').getAttribute('href')).toMatch(/^\/api\/v1\/admin\/usage\/users\?/);
   });
 
+  it('sorts the tables by any column, the ranks staying with their rows', async () => {
+    mockApi(usage_api);
+    renderAt('/admin/usage/projects', <Usage/>, { user: admin });
+    const table = (await screen.findByRole('link', { name: 'isp/hdr' })).closest('table');
+    const names = () => within(table).getAllByRole('row').slice(1).map(row => within(row).getAllByRole('cell')[1].textContent);
+    expect(names()).toEqual(['isp/hdr', 'isp/legacy']);
+    fireEvent.click(within(table).getByRole('button', { name: 'People' }));
+    expect(names()).toEqual(['isp/hdr', 'isp/legacy']);
+    fireEvent.click(within(table).getByRole('button', { name: 'People' }));
+    expect(names()).toEqual(['isp/legacy', 'isp/hdr']);
+    expect(within(table).getAllByRole('row')[1]).toHaveTextContent(/^2/);
+    fireEvent.click(within(table).getByRole('button', { name: 'Status' }));
+    // "Active", then "CI only"
+    expect(names()).toEqual(['isp/hdr', 'isp/legacy']);
+    // the people tab too
+    fireEvent.click(screen.getByRole('tab', { name: /People/ }));
+    const users = await screen.findByRole('table', { name: 'Users' });
+    fireEvent.click(within(users).getByRole('button', { name: 'Last seen' }));
+    expect(within(users).getAllByRole('row')[1]).toHaveTextContent('Alice');
+    fireEvent.click(within(users).getByRole('button', { name: 'Last seen' }));
+    expect(within(users).getAllByRole('row')[1]).toHaveTextContent('bob');
+  });
+
   it('lists who did an activity, the latest first, to write to them', async () => {
     const fetch = mockApi(usage_api);
     renderAt('/admin/usage/people?period=90d', <Usage/>, { user: admin });
@@ -225,6 +257,21 @@ describe('Usage', () => {
     // the summary is still loading: its tiles, without numbers
     expect(screen.getByRole('region', { name: 'People' })).toHaveAttribute('aria-busy', 'true');
     expect(screen.queryByText('42')).not.toBeInTheDocument();
+  });
+
+  it('shows each part of the summary when it comes', async () => {
+    // the runs are slow to count: what people did shows without them
+    vi.spyOn(globalThis, 'fetch').mockImplementation(url => {
+      const { pathname } = new URL(url, 'http://localhost');
+      if (pathname === '/api/v1/admin/usage/summary') return /part=runs/.test(url) ? new Promise(() => {}) : json(summaryPart(url)[0]);
+      return json(usage_api[`GET ${pathname}`] ?? {});
+    });
+    renderAt('/admin/usage', <Usage/>, { user: admin });
+    const people = screen.getByRole('region', { name: 'People' });
+    expect(await within(people).findByText('42')).toBeInTheDocument();
+    expect(within(people).getByText('vs 38')).toBeInTheDocument();
+    expect(people).not.toHaveAttribute('aria-busy');
+    expect(screen.getByRole('region', { name: 'Runs' })).toHaveAttribute('aria-busy', 'true');
   });
 
   it('says when nothing happened in the period', async () => {

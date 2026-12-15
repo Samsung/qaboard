@@ -209,12 +209,42 @@ def normalize_folder(folder: Optional[str]) -> Optional[str]:
   return folder.rstrip('/') or '/'
 
 
+# Projects people choose: ids, or patterns with * (anything, slashes too) and ? (one character), like the jobs'
+# (jobs/params.py matches, fnmatch): "monorepo/*" is every project of a monorepo
+MAX_PROJECT_PATTERNS = 200
+
+
+def is_pattern(project: str) -> bool:
+  return '*' in project or '?' in project
+
+
+def glob_like(pattern: str) -> str:
+  """A project pattern as a LIKE pattern, with ESCAPE '\\'"""
+  return like_escape(pattern).replace('*', '%').replace('?', '_')
+
+
+def projects_condition(column: str, projects: List[str], name: str = 'projects'):
+  """SQL on `column` for the projects (ids and patterns), and its parameters"""
+  exact = [p for p in projects if not is_pattern(p)]
+  patterns = [p for p in projects if is_pattern(p)]
+  conditions, params = [], {}
+  if exact:
+    conditions.append(f"{column} = ANY(:{name})")
+    params[name] = exact
+  for i, pattern in enumerate(patterns):
+    conditions.append(f"{column} LIKE :{name}_{i} ESCAPE '\\'")
+    params[f"{name}_{i}"] = glob_like(pattern)
+  return f"({' OR '.join(conditions)})", params
+
+
 class Filters:
-  """What users choose: whose runs, which projects, which folder, which branch, how old"""
+  """What users choose: whose runs, which projects (ids or patterns), which folder, which branch, how old"""
   def __init__(self, user: Optional[str] = None, projects: Optional[List[str]] = None, allowed_projects: Optional[List[str]] = None,
                folder: Optional[str] = None, branch: Optional[str] = None, older_than_days: Optional[int] = None, search: Optional[str] = None):
     self.user = user
-    self.projects = projects or []
+    self.projects = list(dict.fromkeys(projects or []))
+    if len(self.projects) > MAX_PROJECT_PATTERNS:
+      raise ValueError(f"At most {MAX_PROJECT_PATTERNS} projects or patterns")
     self.allowed_projects = allowed_projects  # None: all
     self.folder = normalize_folder(folder)
     self.branch = branch or None
@@ -228,8 +258,9 @@ class Filters:
       conditions.append(f"{alias}.user_name = :user")
       params['user'] = self.user
     if self.projects:
-      conditions.append(f"{alias}.project_id = ANY(:projects)")
-      params['projects'] = self.projects
+      condition, projects_params = projects_condition(f"{alias}.project_id", self.projects)
+      conditions.append(condition)
+      params.update(projects_params)
     if self.allowed_projects is not None:
       conditions.append(f"{alias}.project_id = ANY(:allowed_projects)")
       params['allowed_projects'] = self.allowed_projects

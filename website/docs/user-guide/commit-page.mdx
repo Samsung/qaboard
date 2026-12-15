@@ -279,17 +279,19 @@ tables.
 ## Output files {/* #output-files */}
 Every file each run created, as a tree, compared with the reference run's files. Next to the view's title, the storage
 the runs shown use. The files QA-Board writes itself, the runs' logs and what they used of their machine
-(*system.series.json*), aren't listed: they are in [Logs](/docs/user-guide/logs).
+(*system.series.json*), are listed only with **All files**: they are in [Logs](/docs/user-guide/logs).
 
 <Shot
   id="commit/output-files"
   caption="Only the files that differ from the reference are listed: here, the pipeline stages that a rounding change touched. Click Help for what the icons mean."
 />
 
-- By default, only the files that are **different, added or removed** are listed. A line above the files says what
+- By default, only the files that are **different, added or removed** are listed: **Changed files**, above the files.
+  Choose **All files** for every file of the runs, identical ones too, and those QA-Board writes, like the logs and
+  *metrics.json*: they're never checked for bit-accuracy. A line above the files says what
   their colors mean. Filter them by path above the files, e.g. `out.png`: add `diff:` to keep only the files that
   differ from the reference (`diff:png`), `match:` for the others, and `-word` to hide paths with *word*.
-- **File options**, next to the filter, opens their options in the [View options](#view-options): **Show all files**,
+- **File options**, next to the filter, opens their options in the [View options](#view-options): **Show all files** (the same as **All files**),
   **Hide runs without files**, **Expand all folders**, **Collapse runs** and **Color-blind friendly**. The button says which are on.
 - Runs with many differences list their first ones, folders first, then a row like **40 more files
   ✕ 27 different + 5 added − 8 removed**: click it to list them all. Filtering, **Show all files**, **Expand all folders**,

@@ -4,18 +4,19 @@ title: Inputs and collections
 sidebar_label: Inputs and collections
 description: "Browse your project's inputs, pick some, and save them as a versioned collection that batches and scripts run on."
 ---
-The **Inputs** page shows your project's inputs, those its runs used and those you added before any run, as
-thumbnails: search them, open them full screen, see the runs that used them. Select some and save them as a **collection**, like `night/hard-cases`: a list of inputs with
-a name, that batches and your scripts can use. Both pages, **Inputs** and **Collections**, are under **Data** in the
-project's sidebar. For the whole path of your data, from files to runs, see
-[managing data](/docs/data-lifecycle).
+The **Inputs** page shows every input your project's runs used: search them, filter them by their metadata, open
+them full screen, see the runs that used them. There is nothing to set up: an input shows here as soon as a run uses
+it. When you want everyone to run on the same chosen inputs, select them and save them as a **collection**, like
+`night/hard-cases`: a list of inputs with a name, that batches and your scripts can use. Both pages, **Inputs** and
+**Collections**, are under **Data** in the project's sidebar. For the whole path of your data, from files to runs,
+see [managing data](/docs/data-lifecycle).
 
-You'll do three things:
+<Shot id="inputs/metadata-filters" />
 
-1. [Find inputs](#find-inputs): open **Data → Inputs** in the project's sidebar.
-2. [Save them as a collection](#save-a-collection): select them, click **Save as collection**.
-3. [Use the collection](#use-a-collection): in a batch, or from Python. Find it again on the
-   [Collections page](#find-collections).
+1. [Find inputs](#find-inputs): open **Data → Inputs** in the project's sidebar, then search and filter.
+2. [Open one](#open-an-input) full screen: images, folders of images, audio, video and text.
+3. When you need one, [save a collection](#save-a-collection): select inputs, click **Save as collection**, then
+   [use it](#use-a-collection) in a batch or from Python.
 
 ## Find inputs {/* #find-inputs */}
 Open **Inputs**, under **Data** in the project's sidebar. It lists the inputs of the runs of the project and of its subprojects, the
@@ -47,6 +48,30 @@ most recently used first, and the inputs you [added before any run](#add-inputs)
   inputs without the key come last).
 
 The page's link keeps the search, folder and metadata filters: copy it to share what you see.
+
+### Open an input {/* #open-an-input */}
+To open an input full screen, double-click it, press <kbd>Enter</kbd>, or use the button that shows on it under
+the pointer. Arrows (or <kbd>←</kbd> <kbd>→</kbd>) go to the previous and next inputs. The side panel says what uses
+the input: the **collections** that have it, the **batches that ran it** (with how many runs and when last; batches
+are the ones your batch files name), and its **recent runs**, the 50 latest, with links to them. **Files with it**
+lists the files that come with it, like `0001.metadata.yaml` next to `0001.raw`, and those your site configured
+([sidecar files](/docs/backend-admin/thumbnails#sidecars)); scripts get them as `item.sidecars`. When some of them
+are images, like the `.bmp` saved with a raw, buttons above the picture switch between the input and them.
+
+### Audio, text, folders: inputs that aren't images {/* #kinds-of-inputs */}
+Inputs open in the viewer of their kind:
+
+| Input | Its tile | Full screen |
+|---|---|---|
+| An image | Its thumbnail; raw formats need your site's [decoders](/docs/backend-admin/thumbnails) | The [image viewer](/docs/user-guide/image-viewer): zoom, pixel values, histograms |
+| A folder (`use_parent_folder`): a sequence, a slice of a test set | Its first image, by name | Its files, one at a time (the first 200): pick one above the viewer |
+| Audio: `.wav`, `.flac`, `.mp3`... | **Audio** | The [audio viewer](/docs/user-guide/other-viewers#audio): waveform and spectrogram, to play |
+| Video: `.mp4`, `.mov`, `.webm`... | Its first frame | The browser's player |
+| Text: `.json`, `.yaml`, `.csv`, `.txt`... | **Text** | The text, highlighted, up to 5 MB |
+
+Inputs the server doesn't read, like those in your repository, show the preview their runs sent: images, and the first
+image of folders. Their other files can't open here: open them from a run's files, or keep them on a storage the
+server reads.
 
 ### Smart search {/* #smart-search */}
 When your administrators [set it up](/docs/backend-admin/smart-search), QA-Board also finds images by **what they
@@ -110,7 +135,7 @@ see), QA-Board asks the run for a small preview when it starts, and shows it as 
 `qa batch` and `qaboard.start_run()` send it by themselves, without slowing the run:
 
 - for image files, and for the formats your site's [thumbnail decoders](/docs/backend-admin/thumbnails) read, when
-  your site's package is installed where runs run;
+  your site's package is installed where runs run; for folders, of their first image;
 - once per input and project: each project sees the previews its own runs sent;
 - not at all with `inputs.previews: false` in *qaboard.yaml*, or `QA_INPUT_PREVIEWS=0`.
 
@@ -134,23 +159,15 @@ From Python: `qaboard.inputs.add(["night/0001.raw"], database="/mnt/data", metad
 inputs needs the [developer role](/docs/user-guide/project-access). They're the same inputs your runs use later, not
 copies: their runs show next to them.
 
-To open an input full screen, double-click it, press <kbd>Enter</kbd>, or use the button that shows on it under
-the pointer. Arrows (or <kbd>←</kbd> <kbd>→</kbd>) go to the
-previous and next inputs. The side panel says what uses the input: the **collections** that have it, the
-**batches that ran it** (with how many runs and when last; batches are the ones your batch files name), and its
-**recent runs**, the 50 latest, with links to them. **Files with
-it** lists the files that come with it, like `0001.metadata.yaml` next to `0001.raw`, and those your site configured
-([sidecar files](/docs/backend-admin/thumbnails#sidecars)); scripts get them as `item.sidecars`. When some of them
-are images, like the `.bmp` saved with a raw, buttons above the picture switch between the input and them.
-
 <details>
 <summary>Why an input shows a placeholder instead of a thumbnail</summary>
 
 The placeholder says why; hover it for more. When the reason is the server's setup (a folder it doesn't read, files
 it doesn't find), a message above the inputs says it once, with an example path and what administrators change.
-- **No preview for .raw**: QA-Board makes thumbnails of the image formats browsers and Pillow read, and of videos'
-  first frames. Other formats, like raw sensor files, need a small plugin your administrators install
-  ([thumbnail decoders](/docs/backend-admin/thumbnails)).
+- **No preview for .raw**: QA-Board makes thumbnails of the image formats browsers and Pillow read, of videos'
+  first frames and of folders' first images. Other formats, like raw sensor files, need a small plugin your
+  administrators install ([thumbnail decoders](/docs/backend-admin/thumbnails)). Audio and text files say what they
+  are instead: open them to listen or read.
 - **Folder not readable**: the server reads only its storage and its data folders: administrators add your data's
   folder in **Admin → Storage → Data folders** ([data folders](/docs/backend-admin/storage#data-folders)). On
   servers that require `QABOARD_DATA_ROOTS`, they set it first, in the backend's environment: the message says when

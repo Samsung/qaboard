@@ -263,8 +263,21 @@ const Layout = styled.div`
   .qa-toolbar .${Classes.SWITCH} {
     margin: 0;
   }
+  /* the right side of the search box: the clear button or the "/" hint, then the Smart toggle, centered on one line */
+  .qa-search-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 100%;
+    padding-right: 3px;
+  }
   .qa-key-hint {
-    margin: 5px 12px 5px 5px;
+    margin: 0 6px 0 0;
+  }
+  /* the clear button is ours: the browser's own would show a second cross */
+  .qa-inputs-search input[type="search"]::-webkit-search-cancel-button {
+    display: none;
+    -webkit-appearance: none;
   }
   @media (hover: none) {
     .qa-key-hint {
@@ -675,19 +688,19 @@ const InputsPage = () => {
           <InputGroup
             inputRef={search_box}
             type="search"
-            leftIcon={asking ? 'predictive-analysis' : 'search'}
+            leftIcon="search"
             placeholder={asking ? 'Describe what the images show, e.g. a pedestrian at night' : 'Search paths, e.g. night street'}
             aria-label={asking ? 'Smart search: what the images show' : 'Search inputs'}
             value={asking ? asked : search}
             onChange={asking ? onAsk : onSearch}
-            rightElement={<>
+            rightElement={<div className="qa-search-actions">
               {(asking ? asked : search)
                 ? <Button variant="minimal" icon="cross" aria-label="Clear the search" onClick={() => (asking ? onAsk : onSearch)('')}/>
                 : <kbd className={`${Classes.KEY} qa-key-hint`} aria-hidden>/</kbd>}
               {(smart_search || asking) && <Tooltip content={asking ? 'Search the paths instead' : 'Smart search: find images by what they show, e.g. “lens flare” or “a cyclist in the rain”'} placement="bottom">
                 <Button variant="minimal" active={asking} icon="predictive-analysis" text="Smart" aria-pressed={asking} onClick={() => switchSearch(!asking)}/>
               </Tooltip>}
-            </>}
+            </div>}
             style={{ minWidth: 0 }}
             fill
             className="qa-inputs-search"

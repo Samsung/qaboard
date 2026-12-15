@@ -1,7 +1,8 @@
-// Admin → Storage: how we show server jobs (api/admin_jobs.py): their status, what they did, their errors.
+// Admin → Jobs: how we show server jobs (api/admin_jobs.py): their status, what they did, their errors.
 import { Intent, Spinner, Tag, Tooltip } from "@blueprintjs/core";
 
 import { parseDate } from "../settings/format";
+import { ref } from "../publicIds";
 
 
 // Decimal units, like IT's quotas
@@ -24,7 +25,22 @@ export const kind_labels = {
   scan_storage: 'Scan the storage',
   measure_deleted: 'Measure what deleted runs left',
   fail_stuck_runs: 'Fail stuck runs',
+  index_inputs: 'Index inputs for smart search',
 };
+
+// A job's page. Older links, /admin/storage/jobs/<id> (in emails...), open it too
+export const jobUrl = job => `/admin/jobs/${typeof job === 'object' ? ref(job) : job}`;
+
+// Admin → Jobs' filter (?kind=): a kind, or a group of kinds. "storage": those the Storage section starts or that clean
+// the storage (backend/jobs/kinds.py)
+export const job_groups = {
+  storage: {
+    label: 'Storage',
+    kinds: ['hard_delete', 'garbage_collect', 'delete_artifacts', 'storage_usage', 'delete_runs', 'measure_deleted', 'scan_storage', 'delete_paths', 'delete_exports', 'import_runs'],
+  },
+};
+// what /api/v1/admin/jobs's `kind` reads: kinds separated by commas
+export const kindsOf = filter => job_groups[filter]?.kinds.join(',') ?? filter ?? '';
 
 const statuses = {
   queued: { label: 'Queued', icon: 'time' },
@@ -76,6 +92,10 @@ export const progressSummary = job => {
     parts.push(progress.files !== undefined ? `${plural(progress.files, 'file')}, ${formatBytes(progress.bytes ?? 0)}` : `${plural(progress.files_planned ?? 0, 'file')} to export`);
   } else if (job.kind === 'import_runs') {
     parts.push(`${plural(progress.runs_imported ?? 0, 'run')} added`);
+  } else if (job.kind === 'index_inputs') {
+    parts.push(`${plural(progress.inputs_indexed ?? 0, 'input')} indexed`);
+    if (progress.inputs_without_image) parts.push(`${number(progress.inputs_without_image)} without an image`);
+    if (progress.inputs_left !== undefined) parts.push(progress.inputs_left ? `${number(progress.inputs_left)} left` : 'none left');
   } else if (job.kind === 'sync_groups' && progress.users !== undefined) {
     parts.push(`${plural(progress.users_changed ?? 0, 'user')} changed groups`);
   }
@@ -149,6 +169,19 @@ export const counters = {
     { key: 'ldap_unknown', label: "LDAP accounts the directory doesn't know", hint: "They lost their directory groups." },
     { key: 'sso_refreshed', label: 'Single sign-on accounts refreshed' },
     { key: 'sso_refused', label: 'Refresh tokens refused', hint: "Their groups from that provider ended, and their sessions from it: signing in again gives them back." },
+  ],
+  index_inputs: [
+    { key: 'inputs_indexed', label: 'Inputs indexed', main: true, hint: "Their thumbnails went through the model: smart search finds them." },
+    { key: 'indexed_from_files', label: 'from their files' },
+    { key: 'indexed_from_previews', label: 'from previews runs sent', hint: "Inputs the server doesn't read: their runs sent a preview." },
+    { key: 'inputs_without_image', label: 'Without an image', hint: "Not sent to the model. Files that aren't images aren't tried again: Admin → Settings → Smart search." },
+    { key: 'skipped_no_thumbnail', label: 'not images', hint: "No decoder reads their format (tables, text, archives...)." },
+    { key: 'skipped_folder', label: 'folders without images', hint: "Folder inputs are indexed by their first image, like the Inputs page shows them: these have none." },
+    { key: 'skipped_thumbnail_failed', label: 'unreadable', hint: "A decoder reads their format, but failed on the file." },
+    { key: 'skipped_not_on_server', label: 'not on the server', hint: "The server can't read their file, and no run sent a preview: tried again later." },
+    { key: 'skipped_missing_file', label: 'missing files' },
+    { key: 'inputs_left', label: 'Left to index', main: true, hint: "When the run ended: the next runs go on." },
+    { key: 'inputs_indexed_total', label: 'Indexed in all', main: true },
   ],
   garbage_collect: [
     { key: 'outputs', label: 'Runs cleaned', dry: 'Runs to clean', main: true, hint: "Their files are deleted, their metadata stays: a hard delete removes it later." },

@@ -224,6 +224,48 @@ describe('Storage usage', () => {
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Selection' })).not.toBeInTheDocument());
   });
 
+  it("finds a monorepo's projects by pattern, selects them all, and deletes their runs at once", async () => {
+    const mono = { ...overview, projects: ['mono/cam', 'mono/isp', 'mono/npu'].map((project_id, i) => ({ ...overview.projects[0], project_id, bytes: (3 - i) * GB })) };
+    const fetch = mockApi({
+      'GET /api/v1/storage/overview': mono,
+      'GET /api/v1/storage/items': items,
+      'GET /api/v1/storage/jobs': { jobs: [] },
+      'POST /api/v1/storage/preview': preview({ projects: mono.projects.map(({ project_id, bytes }) => ({ project_id, bytes })) }),
+    });
+    renderAt('/storage/projects');
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Find projects' }), { target: { value: 'mono/*' } });
+    await waitFor(() => expect(history.location.search).toBe('?projects=mono%2F*'));
+    // several projects, or patterns: `projects`, the server reads only those people may see
+    await waitFor(() => expect(calls(fetch, 'GET', '/api/v1/storage/overview').at(-1)[0]).toContain('projects=mono%2F*'));
+    expect(screen.getByText('the projects matching mono/*')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all the projects that match' }));
+    const bar = screen.getByRole('region', { name: 'Selected projects' });
+    expect(bar).toHaveTextContent('All 3 projects matching mono/* selected · 6.0 GB');
+    fireEvent.click(within(bar).getByRole('button', { name: 'Delete their runs…' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText('Everything in the projects matching mono/*')).toBeInTheDocument();
+    await waitFor(() => expect(lastBody(fetch, 'POST', '/api/v1/storage/preview')).toEqual({ group: 'batch', scope: 'me', filters: { projects: 'mono/*' } }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    // some of them: their ids
+    fireEvent.click(within(bar).getByRole('button', { name: 'Clear' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select mono/cam' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select mono/npu' }));
+    fireEvent.click(within(screen.getByRole('region', { name: 'Selected projects' })).getByRole('button', { name: 'Show their batches' }));
+    await waitFor(() => expect(history.location.pathname).toBe('/storage/batches'));
+    expect(readFilters(history.location.search)).toMatchObject({ project: 'mono/cam,mono/npu', projects: '' });
+    await waitFor(() => expect(calls(fetch, 'GET', '/api/v1/storage/items').at(-1)[0]).toContain('projects=mono%2Fcam%2Cmono%2Fnpu'));
+    expect(screen.getByRole('button', { name: /Delete all your runs that match/ })).toBeInTheDocument();
+  });
+
+  it("finds projects by a part of their name, and a commit in every project", async () => {
+    const commits = { items: [{ ...batch(), key: 'mono/cam@' + 'a'.repeat(40), labels: ['default'], batches: 1, commit: { message: 'Fix' } }], total: 1, totals: { bytes: 30 * GB, runs: 3 }, group: 'commit' };
+    const fetch = mockApi({ 'GET /api/v1/storage/overview': overview, 'GET /api/v1/storage/items': commits, 'GET /api/v1/storage/jobs': { jobs: [] } });
+    renderAt('/storage/commits?projects=cam');
+    await waitFor(() => expect(calls(fetch, 'GET', '/api/v1/storage/items').at(-1)[0]).toContain('projects=*cam*'));
+    fireEvent.click(await screen.findByRole('button', { name: /in every project/ }));
+    await waitFor(() => expect(readFilters(history.location.search)).toMatchObject({ search: 'a'.repeat(40), projects: '', project: '' }));
+  });
+
   it('asks to type a confirmation for big deletions', async () => {
     const fetch = mockApi({
       'GET /api/v1/storage/overview': overview,

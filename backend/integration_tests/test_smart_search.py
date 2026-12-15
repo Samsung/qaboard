@@ -101,10 +101,12 @@ def search(client, **params):
 def test_the_job_indexes_inputs_and_search_ranks_them(client, logged_in, inputs, service):
   report = index()
   assert report.errors == []
-  assert report.counters == {"inputs_indexed": 3, "inputs_without_image": 1}
+  assert report.counters == {"inputs_indexed": 3, "inputs_without_image": 1, "indexed_from_files": 3, "indexed_from_previews": 0,
+                             "skipped_not_on_server": 1}
   assert report.values['inputs_left'] == 0
-  # a second run has nothing to do
-  assert index().counters == {}
+  # a second run has nothing to do, and says so
+  again = index()
+  assert again.counters == {} and again.logs == ["Nothing to do: 3 inputs indexed with toy/colors, 1 input without an image."]
   # the files' modification times are kept, to find those that changed since
   from backend import db_session
   from sqlalchemy import text
@@ -193,7 +195,7 @@ def test_admins_choose_the_projects_and_can_turn_it_off(client, logged_in, input
 
   # chosen by its name
   settings(**{"smart_search.projects": [PROJECT]})
-  assert index().counters == {"inputs_indexed": 3, "inputs_without_image": 1}
+  assert index().counters['inputs_indexed'] == 3
   status, found = search(admin, ask='green')
   assert status == 200 and found['inputs'][0]['path'] == 'green.png'
   assert search(admin)[1]['smart_search'] is True
@@ -204,3 +206,66 @@ def test_admins_choose_the_projects_and_can_turn_it_off(client, logged_in, input
   status, found = search(admin, ask='green')
   assert status == 409 and found['reason'] == 'smart_search_off'
   assert 'off' in index().logs[-1]
+
+
+def test_files_that_aren_t_images_are_skipped_once_and_admins_see_why(client, logged_in, inputs, service):
+  """A table, a folder and a broken PNG have no image: said by reason and extension, and not tried again by the job"""
+  from backend import db_session
+  from sqlalchemy import text
+  from PIL import Image
+  folder = STORAGE / "smart-search"
+  (folder / "scores.csv").write_text("a,b\n1,2\n")
+  # a folder of results: no image in it; a sequence: shown, and indexed, by its first frame
+  (folder / "frames").mkdir(exist_ok=True)
+  (folder / "frames" / "log.txt").write_text("nothing to see")
+  (folder / "sequence").mkdir(exist_ok=True)
+  for i, color in enumerate(COLORS.values()):
+    Image.new('RGB', (32, 32), color).save(folder / "sequence" / f"{i:04}.png")
+  # a PNG cut in its middle: Pillow reads its header, not its pixels
+  noise = io.BytesIO()
+  Image.frombytes('RGB', (64, 64), bytes(range(256)) * 48).save(noise, format='PNG')
+  (folder / "broken.png").write_bytes(noise.getvalue()[:len(noise.getvalue()) // 2])
+  for name in ("scores.csv", "frames", "sequence", "broken.png"):
+    response = send(client, 'output', database=str(folder), rel_input_path=name, configurations=[name])
+    assert response.status_code == 200, response.get_json()
+
+  report = index()
+  assert report.counters['inputs_indexed'] == 4
+  assert {k: v for k, v in report.counters.items() if k.startswith('skipped_')} == {
+    "skipped_no_thumbnail": 1, "skipped_folder": 1, "skipped_thumbnail_failed": 1, "skipped_not_on_server": 1}
+  errors = dict(db_session.execute(text("SELECT ti.path, e.error FROM input_embeddings e JOIN test_inputs ti ON ti.id = e.test_input_id WHERE e.embedding IS NULL")).fetchall())
+  assert errors['scores.csv'] == 'no_thumbnail' and errors['frames'] == 'folder' and errors['broken.png'].startswith('thumbnail_failed: pillow')
+
+  # weeks later: only the input the server couldn't reach is tried again, not the files that aren't images
+  db_session.execute(text("UPDATE input_embeddings SET computed_at = computed_at - interval '30 days' WHERE embedding IS NULL"))
+  db_session.commit()
+  again = index()
+  assert again.counters['inputs_without_image'] == 1 and again.counters['skipped_not_on_server'] == 1
+  # the sequence is found by its first frame, red
+  alice = logged_in('alice')
+  status, found = search(alice, ask='red')
+  assert sorted(i['path'] for i in found['inputs'][:2]) == ['red.png', 'sequence']
+  assert again.logs[0] == "1 input to index with toy/colors: 0 new, 1 to try again (4 indexed so far)."
+
+  # admins see where things stand
+  admin = logged_in('root', is_admin=True)
+  answer = admin.get('/api/v1/admin/smart-search').get_json()
+  assert answer['service']['model'] == 'toy/colors' and answer['enabled'] is True
+  stats = answer['stats']
+  assert stats['inputs']['covered'] == 8 and stats['indexed'] == {"total": 4, "from_files": 4, "from_previews": 0}
+  assert stats['waiting'] == 0 and stats['to_retry'] == 0 and stats['skipped']['total'] == 4
+  reasons = {r['reason']: r for r in stats['skipped']['reasons']}
+  assert reasons['no_thumbnail']['final'] and not reasons['not_on_server']['final']
+  assert reasons['no_thumbnail']['extensions'] == [{"extension": "csv", "count": 1}]
+  assert reasons['folder']['examples'][0]['path'] == 'frames'
+  assert reasons['thumbnail_failed']['examples'][0]['error'].startswith('thumbnail_failed: pillow')
+  assert [p['project_id'] for p in stats['projects']] == [PROJECT] and stats['projects'][0]['indexed'] == 4
+  assert stats['models'] == [{"model": "toy/colors", "indexed": 4, "skipped": 4, "last_at": stats['models'][0]['last_at']}]
+
+  # they ask to try those that aren't images again, e.g. after installing a decoder
+  response = admin.post('/api/v1/admin/smart-search/retry', json={"reasons": ["no_thumbnail", "folder"]})
+  assert response.status_code == 200 and response.get_json()['inputs'] == 2
+  assert admin.get('/api/v1/admin/smart-search').get_json()['stats']['waiting'] == 2
+  assert index().counters['inputs_without_image'] == 2
+  assert admin.post('/api/v1/admin/smart-search/retry', json={"reasons": ["what"]}).status_code == 400
+  assert alice.get('/api/v1/admin/smart-search').status_code == 403

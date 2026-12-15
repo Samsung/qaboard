@@ -14,9 +14,8 @@ import { Time } from "../settings/format";
 import { Loading, NonIdealState } from "../components/states";
 import { AdminCannotShow } from "./states";
 import { scanQuery, scanEntriesQuery, deleteScanPaths, importScanRuns, deleteScan } from "./api";
-import { formatBytes, number, JobStatus } from "./jobs";
+import { formatBytes, number, JobStatus, jobUrl } from "./jobs";
 import { pressable } from "../utils/pressable";
-import { ref } from '../publicIds';
 import { Callout, Heading } from "../components/headings";
 
 
@@ -142,7 +141,7 @@ export const ScanExplorer = ({ id }) => {
         toaster.show({ message: message(answer), intent: Intent.SUCCESS, icon: 'tick', timeout: 4000 });
         setSelected(new Map());
         setConfirm(null);
-        if (answer?.job) history.push(`/admin/storage/jobs/${ref(answer.job)}`);
+        if (answer?.job) history.push(jobUrl(answer.job));
       })
       .catch(error => toaster.show({ message: errorMessage(error), intent: Intent.DANGER, timeout: 8000 }))
       .finally(() => setBusy(false));
@@ -160,7 +159,7 @@ export const ScanExplorer = ({ id }) => {
       <Heading look={3} style={{ margin: 0 }}>Scan #{scan.id}</Heading>
       {scan.job ? <JobStatus job={scan.job}/> : <Tag minimal>{scan.status}</Tag>}
       <span className={Classes.TEXT_MUTED}>{scan.finished_at ? <>finished <Time iso={scan.finished_at}/></> : <>started <Time iso={scan.created_at}/></>}</span>
-      {scan.job && <Link to={`/admin/storage/jobs/${ref(scan.job)}`}>Its job and log</Link>}
+      {scan.job && <Link to={jobUrl(scan.job)}>Its job and log</Link>}
       {scan.status !== 'running' && <Button style={{ marginLeft: 'auto' }} variant="minimal" icon="trash" text="Delete this scan" onClick={() => setDeleting(true)}/>}
     </div>
     <Alert

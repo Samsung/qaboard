@@ -9,7 +9,9 @@ commit, branch and folder, and deletes the files of many runs at once. Open it f
 usage**, next to **Settings**), from a project's sidebar, or with **Storage usage** at the top right of your home page.
 
 ## Find what takes space
-- **Projects**: your usage in each project. Click one to see its batches.
+- **Projects**: your usage in each project. Click one to see its batches. **Find projects** by a part of their name,
+  or with a pattern: `monorepo/*` (`*` matches anything, slashes too; separate several with commas). Check several
+  projects, or all those that match, to see their batches together or delete their runs at once.
 - **Batches**, **Commits**, **Branches**: the biggest first. Filter by project, branch, or age (*No runs for 3 months*),
   search, and sort by size, age or number of runs.
 - **Folders**: the folders your runs are in, like on disk. Paste a folder in its box, e.g. the one from a quota alert,
@@ -33,7 +35,8 @@ like `a/b/c` opens `c` directly. Click `/` in the path to start from the root.
 <Shot id="storage/folders" />
 
 Each batch and commit shows its commit's message (hover for all of it), author and date, and each branch its latest
-commit. Click a project, branch or person in a row to filter by it, and a row to select it.
+commit. Click a project, branch or person in a row to filter by it, and a row to select it. Click a column's header to
+sort the **Projects** and **Users** tables by it.
 
 Sizes are what `qa` measured when each run ended. They're updated every few minutes, and right away when you delete
 runs from QA-Board.
@@ -55,6 +58,13 @@ To keep a batch, make it a [milestone](/docs/user-guide/milestones).
    - **Other people's runs**: you delete only the runs you ran. Ask them, or an admin.
    - **Running runs** are kept.
 3. For big deletions, type the sentence QA-Board asks for, then confirm.
+
+### Several projects at once
+A monorepo's CI can run dozens of projects on each commit. To delete their runs together:
+- **All of a monorepo's projects**: in **Projects**, type `monorepo/*` in **Find projects**, check the box at the top
+  of the table, then **Delete their runs…**. Or **Show their batches** to choose among them first.
+- **One commit, in every project**: in **Commits**, click **in every project** under the commit. The list shows that
+  commit wherever it has runs: check the page, **Select all … that match the filters**, then **Delete the files…**.
 
 <Shot id="storage/delete" />
 

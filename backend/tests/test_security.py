@@ -1787,7 +1787,7 @@ UNCHECKED_PROJECT_ROUTES = {
   # admins: admin_required
   ("admin.py", "admin_audit"), ("admin_access.py", "admin_grants"), ("admin_access.py", "admin_delete_grant"),
   ("admin_jobs.py", "admin_estimate_job"), ("admin_jobs.py", "admin_jobs_projects"), ("admin_jobs.py", "admin_job_errors"),
-  ("admin_jobs.py", "admin_job_errors_csv"), ("usage.py", "admin_usage_projects"),
+  ("admin_jobs.py", "admin_job_errors_csv"), ("usage.py", "admin_usage_projects"), ("admin_smart_search.py", "admin_smart_search"),
   # every storage quota: admins only (is_admin, with the token's admin scope)
   ("quotas.py", "admin_storage_quotas"),
   # which projects' uploaded runs a storage location takes: a list admins edit, it reads no project

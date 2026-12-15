@@ -54,9 +54,16 @@ def test_runs_send_a_preview_of_inputs_the_server_does_not_read(client, logged_i
   input_id = answer['input_preview']['input_id']
   alice = logged_in('alice')
   assert thumbnail(alice, input_id).get_json()['reason'] == 'not_a_file'
+  # smart search skipped it for lack of an image (jobs/index_inputs.py)
+  from backend import db_session
+  from sqlalchemy import text
+  db_session.execute(text("INSERT INTO input_embeddings (test_input_id, model, error, computed_at) VALUES (:id, 'clip', 'not_on_server', now())"), {"id": input_id})
+  db_session.commit()
 
   stored = put(token, input_id, image())
   assert stored.status_code == 200 and stored.get_json() == {"stored": True}
+  # it tries again with the preview
+  assert db_session.execute(text("SELECT count(*) FROM input_embeddings WHERE test_input_id = :id"), {"id": input_id}).scalar() == 0
   # the grid's, and the viewer's: encoded again by the server
   for size, expected in ((256, (256, 128)), (64, (256, 128)), (1024, (1024, 512))):
     response = thumbnail(alice, input_id, size=size)

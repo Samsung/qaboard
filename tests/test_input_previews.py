@@ -44,6 +44,22 @@ class TestMake(unittest.TestCase):
     self.assertIsNone(input_previews.make(self.folder / 'missing.png'))
     self.assertIsNone(input_previews.make(self.folder))
 
+  def test_a_folder_is_shown_by_its_first_image(self):
+    """Folder inputs (use_parent_folder): a slice of a test set, a sequence"""
+    from PIL import Image
+    folder = self.folder / 'slices' / 'indoor'
+    (folder / 'images').mkdir(parents=True)
+    (folder / 'labels.json').write_text('{}')
+    Image.new('RGB', (40, 20), (0, 0, 255)).save(folder / 'images' / '2.png')
+    Image.new('RGB', (40, 20), (255, 0, 0)).save(folder / 'images' / '10.png')
+    self.assertEqual(input_previews.folder_image(folder), folder / 'images' / '10.png')
+    # right in the folder first
+    Image.new('RGB', (30, 30), (0, 255, 0)).save(folder / 'cover.jpg')
+    self.assertEqual(input_previews.folder_image(folder), folder / 'cover.jpg')
+    with Image.open(io.BytesIO(input_previews.make(folder))) as preview:
+      self.assertEqual(preview.size, (30, 30))
+    self.assertIsNone(input_previews.folder_image(self.folder / 'missing'))
+
   def test_the_sites_decoders_read_what_pillow_does_not(self):
     """The decoders of the "qaboard.thumbnails" entry points, the ones the server uses: tried first, in turn"""
     import numpy as np

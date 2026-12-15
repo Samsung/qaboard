@@ -47,17 +47,19 @@ export const app_paths = {
   admin_user: "/admin/users/:user_id(\\d+|[a-z2-7]{16})",
   // group ids: whatever the server uses
   admin_group: "/admin/groups/:group_id",
-  admin_job: "/admin/storage/jobs/:job_id(\\d+|[a-z2-7]{16})",
+  admin_job: "/admin/jobs/:job_id(\\d+|[a-z2-7]{16})",
+  // where jobs were before they had their section: in emails, bookmarks...
+  admin_storage_job: "/admin/storage/jobs/:job_id(\\d+|[a-z2-7]{16})",
   admin_scan: "/admin/storage/scans/:scan_id(\\d+)",
   // how much storage runs use, and deleting their files
   storage: "/storage/:view(projects|users|batches|commits|branches|folders|exports|untracked|quotas)?",
   // what waits and runs now, and what ran recently
   activity: "/activity",
   // the sections of admin/AdminPage.jsx, its tests check they all have their URL
-  admin: "/admin/:section(overview|usage|users|groups|requests|sign-in|tokens|service-accounts|apps|storage|audit|security|settings)?",
+  admin: "/admin/:section(overview|usage|users|groups|requests|sign-in|tokens|service-accounts|apps|storage|jobs|audit|security|settings)?",
   // a section's tab (admin/AdminTabs.jsx), only after a section and by name: /admin/<project's page> and
   // /admin/users/<a project's page> stay projects' pages. The tests check every section's tabs are listed
-  admin_tab: "/admin/:section(overview|usage|storage|security|sign-in)/:tab(security|more|roles|summary|people|groups|projects|jobs|quotas|locations|high|medium|low|unknown|ok|methods|accounts)",
+  admin_tab: "/admin/:section(overview|usage|storage|security|sign-in)/:tab(security|more|roles|summary|people|groups|projects|clean-up|jobs|quotas|locations|high|medium|low|unknown|ok|methods|accounts)",
   // the ways to sign in, ?next=<page> to go back to it (see login/LoginPage.jsx)
   login: "/login",
   // a new server's first admin (see login/SetupPage.jsx)

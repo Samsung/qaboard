@@ -12,6 +12,8 @@ or their unverified name: PERSON below.
 """
 import re
 import math
+import time
+import logging
 import datetime
 from backend import clock
 from typing import Dict, Iterable, List, Optional
@@ -37,6 +39,17 @@ EVENT_NAME = re.compile(r'^[a-z][a-z0-9_]{0,63}$')
 PROPERTY_KEY = re.compile(r'^[a-z_][a-z0-9_]{0,63}$')
 
 BATCH_KINDS = ('tuning', 'automated_tuning', 'run_tests', 'redo')
+
+logger = logging.getLogger(__name__)
+# The dashboard's queries that take longer are logged, with how long: which one is slow on a server
+SLOW_SECONDS = 2.0
+
+
+def log_slow(what: str, started: float, filters=None):
+  seconds = time.monotonic() - started
+  if seconds >= SLOW_SECONDS:
+    days = (filters.period.until - filters.period.since).days if filters is not None else None
+    logger.info(f"Admin > Usage: {what} took {seconds:.1f}s", extra={"usage_query": what, "seconds": round(seconds, 2), "days": days, "project": getattr(filters, 'project', None)})
 
 
 # The SQL of what we count, on the `usage_events` columns (`alias.` when the table has one)
@@ -520,7 +533,13 @@ def runs_counts(row: dict) -> dict:
   }
 
 
-def counts(filters: Filters, previous=False) -> dict:
+# The summary's parts: each is a few queries, computed apart so that the web app asks for them at once, the period's
+# and the period before's, and shows each when it comes (Admin > Usage was a blank page until the slowest came)
+SUMMARY_PARTS = ('events', 'runs')
+
+
+def events_counts(filters: Filters, previous=False) -> dict:
+  """What people did: from the usage events"""
   no_jit()
   params = filters.params(previous)
   row = one_of(COUNTS.format(where=filters.where()), params)
@@ -530,13 +549,37 @@ def counts(filters: Filters, previous=False) -> dict:
   row['batches_started'] = row.pop('web_batches', 0) + by_kind['cli']
   row['batches_started_by_kind'] = by_kind
   row['new_users'] = int(one_of(NEW_USERS.format(where=filters.where()), params).get('new_users') or 0)
-  row.update(runs_counts(runs_of(filters, params)[0]))
   return row
 
 
-def summary(filters: Filters) -> dict:
-  return {**filters.period.describe(), "project": filters.project,
-          "counts": counts(filters), "previous_counts": counts(filters, previous=True)}
+def runs_part(filters: Filters, previous=False) -> dict:
+  """The runs and batches: from the runs themselves, the CI's too"""
+  no_jit()
+  return runs_counts(runs_of(filters, filters.params(previous))[0])
+
+
+def counts(filters: Filters, previous=False, parts=SUMMARY_PARTS) -> dict:
+  row = {}
+  for part in parts:
+    started = time.monotonic()
+    row.update(events_counts(filters, previous) if part == 'events' else runs_part(filters, previous))
+    log_slow(f"summary.{part}", started, filters)
+  return row
+
+
+def summary(filters: Filters, part: Optional[str] = None, previous: bool = False) -> dict:
+  """
+  The period's counts and the period before's. With `part` (SUMMARY_PARTS), only that part's counts, of the period or
+  of the one before (`previous`): `counts` only, and the dates of that period.
+  """
+  if part is None:
+    return {**filters.period.describe(), "project": filters.project,
+            "counts": counts(filters), "previous_counts": counts(filters, previous=True)}
+  if part not in SUMMARY_PARTS:
+    raise ValueError(f"`part` must be one of {', '.join(SUMMARY_PARTS)}")
+  period = filters.period.previous() if previous else filters.period
+  return {**period.describe(), "project": filters.project, "part": part, "previous": previous,
+          "counts": counts(filters, previous, parts=(part,))}
 
 
 # Trends

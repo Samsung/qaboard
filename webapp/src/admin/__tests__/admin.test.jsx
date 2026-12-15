@@ -78,7 +78,7 @@ describe('AdminPage', () => {
     for (const group of section_groups.filter(group => group.title))
       expect(within(nav).getByRole('list', { name: group.title })).toBeInTheDocument();
     expect(within(within(nav).getByRole('list', { name: 'Server' })).getAllByRole('link').map(link => link.textContent))
-      .toEqual(['Settings', 'Security', 'Storage']);
+      .toEqual(['Settings', 'Security', 'Storage', 'Jobs']);
     // the current section, and only it
     expect(within(nav).getByRole('link', { name: 'Settings' })).toHaveAttribute('aria-current', 'page');
     expect(nav.querySelectorAll('[aria-current]')).toHaveLength(1);
@@ -135,7 +135,7 @@ describe('AdminPage', () => {
 
   it("marks the section of deep links: a user's, a group's, a job's page", async () => {
     mockApi({});
-    for (const [pathname, title] of [['/admin/users/2', 'Users'], ['/admin/groups/7', 'Groups'], ['/admin/storage/jobs/7', 'Storage'], ['/admin/storage/scans/3', 'Storage'], ['/admin', 'Overview']]) {
+    for (const [pathname, title] of [['/admin/users/2', 'Users'], ['/admin/groups/7', 'Groups'], ['/admin/jobs/7', 'Jobs'], ['/admin/storage/jobs/7', 'Jobs'], ['/admin/storage/scans/3', 'Storage'], ['/admin', 'Overview']]) {
       const { unmount } = renderPage(pathname, admin);
       const nav = await screen.findByRole('navigation', { name: 'Admin' });
       expect(within(nav).getByRole('link', { name: title })).toHaveAttribute('aria-current', 'page');
@@ -332,6 +332,21 @@ describe('Users', () => {
     fireEvent.change(screen.getByLabelText('Search users'), { target: { value: 'ali' } });
     await waitFor(() => expect(calls(fetch, 'GET', '/api/v1/admin/users').at(-1)[0]).toContain('search=ali'));
     expect(await screen.findByText('No matching users')).toBeInTheDocument();
+  });
+
+  it('sorts users by a column, on the server, from the URL', async () => {
+    const fetch = mockApi({ 'GET /api/v1/admin/users': { users: [user({ last_seen_at: '2026-10-20T09:00:00Z' })], total: 1 } });
+    renderAt('/admin/users?offset=50', <Users/>);
+    expect(await screen.findByText('Alice')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Last seen' }));
+    // the latest first, from the first page
+    await waitFor(() => expect(history.location.search).toBe('?sort=-last_seen_at'));
+    await waitFor(() => expect(calls(fetch, 'GET', '/api/v1/admin/users').at(-1)[0]).toBe('/api/v1/admin/users?sort=-last_seen_at&limit=50&offset=0'));
+    expect(screen.getByRole('columnheader', { name: 'Last seen' })).toHaveAttribute('aria-sort', 'descending');
+    fireEvent.click(screen.getByRole('button', { name: 'Last seen' }));
+    await waitFor(() => expect(history.location.search).toBe('?sort=last_seen_at'));
+    fireEvent.click(screen.getByRole('button', { name: 'User' }));
+    await waitFor(() => expect(history.location.search).toBe('?sort=name'));
   });
 
   it('pages through many users', async () => {

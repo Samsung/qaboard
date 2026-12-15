@@ -56,7 +56,8 @@ def admin_jobs():
     statuses = request.args['status'].split(',')
     query = query.filter(Job.status.in_(statuses))
   if request.args.get('kind'):
-    query = query.filter(Job.kind == request.args['kind'])
+    # kinds separated by commas: Admin → Storage lists the storage's
+    query = query.filter(Job.kind.in_(request.args['kind'].split(',')))
   if request.args.get('schedule'):
     query = query.filter(Job.schedule_id == int_arg('schedule', 0))
   if request.args.get('before_id'):

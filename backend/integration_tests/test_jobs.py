@@ -362,6 +362,9 @@ def test_jobs_are_validated_and_one_runs_at_a_time(admin, logged_in):
   assert [j["kind"] for j in listed["jobs"]] == ['garbage_collect', 'hard_delete']
   assert listed["workers"] == {"online": [], "last_seen_at": None}
   assert [j["kind"] for j in admin.get('/api/v1/admin/jobs?status=queued,running').get_json()["jobs"]] == ['garbage_collect']
+  # kinds separated by commas
+  assert [j["kind"] for j in admin.get('/api/v1/admin/jobs?kind=hard_delete').get_json()["jobs"]] == ['hard_delete']
+  assert [j["kind"] for j in admin.get('/api/v1/admin/jobs?kind=hard_delete,garbage_collect').get_json()["jobs"]] == ['garbage_collect', 'hard_delete']
 
   from backend.models import AuditEvent
   assert [e.action for e in AuditEvent.query.filter(AuditEvent.target_type == 'job').order_by(AuditEvent.id)] == ['job.create', 'job.create', 'job.cancel']
@@ -626,7 +629,7 @@ def test_scheduled_jobs_that_crash_are_reported(admin, alerts, monkeypatch):
   [email] = alerts["emails"]
   assert email["to"] == 'root@example.com'
   assert email["subject"] == '[QA-Board] Scheduled job failed: nightly purge'
-  assert 'RuntimeError: boom' in email["text"] and f'/admin/storage/jobs/{job_id}' in email["text"]
+  assert 'RuntimeError: boom' in email["text"] and f'/admin/jobs/{job_id}' in email["text"]
 
 
 def test_scheduled_jobs_that_catch_errors_are_reported(admin, alerts, monkeypatch):

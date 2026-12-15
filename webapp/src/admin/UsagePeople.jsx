@@ -15,6 +15,7 @@ import { project_url } from "../selection";
 import { copyWithToast } from "../utils/clipboard";
 import { AdminError } from "./states";
 import { usageActivitiesQuery, usagePeopleQuery, usageUsersQuery, usageCsvUrl } from "./api";
+import { SortHeader, sortRows, useSort } from "../components/sortable";
 import { Heading } from "../components/headings";
 
 
@@ -122,20 +123,22 @@ const Times = ({ value, max }) => <div style={{ display: 'flex', alignItems: 'ce
 
 const Num = ({ value }) => <td style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{formatNumber(value)}</td>;
 
+// `sortBy`: what a column sorts by, `first`: its first direction (default: descending for numbers, else ascending)
 const activity_columns = max => [
-  { label: 'Times', numeric: true, render: row => <Times value={row.times} max={max}/> },
-  { label: 'Last time', render: row => <Time iso={row.last_at}/> },
-  { label: 'First time', render: row => <Time iso={row.first_at}/> },
-  { label: 'Projects', render: row => <Projects ids={row.projects}/> },
+  { label: 'Times', numeric: true, render: row => <Times value={row.times} max={max}/>, sortBy: row => row.times },
+  { label: 'Last time', render: row => <Time iso={row.last_at}/>, sortBy: row => row.last_at, first: 'desc' },
+  { label: 'First time', render: row => <Time iso={row.first_at}/>, sortBy: row => row.first_at, first: 'desc' },
+  { label: 'Projects', render: row => <Projects ids={row.projects}/>, sortBy: row => row.projects?.[0] },
 ];
 const everyone_columns = [
   { label: 'Active days', key: 'active_days', numeric: true },
   { label: 'Commits looked at', key: 'commits_viewed', numeric: true },
   { label: 'Batches started', key: 'batches_started', numeric: true },
   { label: 'qa commands', key: 'cli_commands', numeric: true },
-  { label: 'Last seen', render: row => <Time iso={row.last_seen_at}/> },
-  { label: 'Projects', render: row => <Projects ids={row.projects}/> },
+  { label: 'Last seen', render: row => <Time iso={row.last_seen_at}/>, sortBy: row => row.last_seen_at, first: 'desc' },
+  { label: 'Projects', render: row => <Projects ids={row.projects}/>, sortBy: row => row.projects?.[0] },
 ];
+const personName = row => row.full_name || row.user_name;
 
 // Admins write to them: the emails, to paste in a mail, or in a mail they start here (Bcc: they don't see each other)
 export const emailsOf = people => [...new Set(people.map(person => person.email).filter(Boolean))];
@@ -163,13 +166,16 @@ const Contact = ({ people, subject }) => {
 
 const PeopleTable = ({ rows, columns, label }) => {
   const [all, setAll] = useState(false);
-  const shown = all ? rows : rows.slice(0, SHOWN);
+  const [sort, onSort] = useSort();
+  const by_label = Object.fromEntries(columns.map(c => [c.label, c]));
+  const sorted = sortRows(rows, sort, (row, key) => key === 'Person' ? personName(row) : by_label[key].sortBy ? by_label[key].sortBy(row) : row[by_label[key].key]);
+  const shown = all ? sorted : sorted.slice(0, SHOWN);
   return <>
     <div style={{ overflowX: 'auto' }}>
       <HTMLTable compact striped style={{ width: '100%' }} aria-label={label}>
         <thead><tr>
-          <th>Person</th>
-          {columns.map(c => <th key={c.label} style={c.numeric ? { textAlign: 'right' } : undefined}>{c.label}</th>)}
+          <SortHeader column="Person" sort={sort} onSort={onSort}>Person</SortHeader>
+          {columns.map(c => <SortHeader key={c.label} column={c.label} sort={sort} onSort={onSort} numeric={c.numeric} first={c.first}>{c.label}</SortHeader>)}
         </tr></thead>
         <tbody>
           {shown.map(row => <tr key={row.user_id ?? `name:${row.user_name}`}>

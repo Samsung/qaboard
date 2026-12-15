@@ -331,9 +331,11 @@ const BitAccuracyViewer = props_ => {
 
   const { mixed: tree, summary } = useMemo(() => {
     if (!manifests) return { mixed: [] };
+    // QA-Board's own files (logs...) have their page, Logs: listed only when people ask for all the files
+    const files = manifest => show_all_files ? manifest : withoutQaboardFiles(manifest);
     return mergeTrees(
-      manifests.new ? to_tree(withoutQaboardFiles(manifests.new)) : undefined,
-      manifests.reference ? to_tree(withoutQaboardFiles(manifests.reference)) : undefined,
+      manifests.new ? to_tree(files(manifests.new)) : undefined,
+      manifests.reference ? to_tree(files(manifests.reference)) : undefined,
       { files_filter, show_all_files, output_new, output_ref, color_blind_friendly, bit_accuracy, colors: state_colors(is_dark), labels },
     );
   }, [manifests, files_filter, show_all_files, output_new, output_ref, color_blind_friendly, bit_accuracy, is_dark, labels]);
@@ -372,7 +374,7 @@ const BitAccuracyViewer = props_ => {
   const has_files = tree.length !== 0
   const empty_message = has_filter ? 'No file matches the filter'
     : show_all_files ? 'No files'
-    : 'No differences with the reference. Switch on “Show all files” to see them.'
+    : 'No differences with the reference. Choose “All files” to see them.'
   const has_reference = !!manifests?.reference;
   const colors = state_colors(is_dark);
   const row_props = { has_reference, colors };

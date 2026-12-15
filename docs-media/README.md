@@ -61,7 +61,8 @@ website/
 - **Areas** (adding one means editing this list): `quickstart`, `cli`, `ci`, `projects`, `commits`, `integrations`,
   `commit`, `logs`, `history`, `tuning`, `files`, `whats-new`, `auth`, `landing`, `activity` (Runs activity),
   `storage` (Storage usage), `account` (Settings), `access` (a project's Access tab), `project-admin` (a project's
-  other Admin pages: Quality gate), `admin` (the admin panel), `runs` (a project's Runs page).
+  other Admin pages: Quality gate), `admin` (the admin panel), `runs` (a project's Runs page), `inputs` (a project's
+  Inputs and Collections pages).
   The area is where the shot is taken in the app (or `cli`/`quickstart`/`ci` for terminals and CI), not the doc page.
 - The subject names what's shown, not how: `commit/flame-diff`, not `commit/flame-graph-2`.
 - An id is permanent. If what it shows changes meaning, retire it (`status: retired` in `shots.yaml`) and pick a new id.

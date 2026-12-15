@@ -21,6 +21,7 @@ import { usageSummaryQuery, usageTimeseriesQuery, usageGroupsQuery, usageProject
 import { AdminTabs, useAdminTab } from "./AdminTabs";
 import { UsagePeople } from "./UsagePeople";
 import { Heading } from "../components/headings";
+import { SortHeader, sortRows, useSort } from "../components/sortable";
 
 
 export const periods = [
@@ -78,10 +79,14 @@ const Counts = styled.div`
     font-weight: 600;
     line-height: 1.2;
     font-variant-numeric: tabular-nums;
+    /* big numbers: the period before goes under, not out of the tile */
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 6px;
   }
   .previous {
     font-size: 12px;
-    margin-left: 6px;
     font-weight: normal;
     white-space: nowrap;
   }
@@ -133,13 +138,14 @@ const Tile = ({ label, value, previous, detail, loading }) => <Card compact>
   {detail && <div className={Classes.TEXT_MUTED} style={{ fontSize: 12, marginTop: 4 }}>{detail}</div>}
 </Card>;
 
-const Summary = ({ counts, previous, loading }) => tiles.map(({ section, items }) => <section key={section} aria-label={section} aria-busy={loading || undefined}>
+// `loading`: whether a section's numbers are coming, by section
+const Summary = ({ counts, previous, loading }) => tiles.map(({ section, items }) => <section key={section} aria-label={section} aria-busy={loading(section) || undefined}>
   <Heading look={4}>{section}</Heading>
   <Counts>
     {items.map(({ key, label, detail: detailOf }) => {
       const by_kind = key === 'batches_started' ? counts?.batches_started_by_kind : null;
       const detail = detailOf ? detailOf(counts) : by_kind && Object.entries(by_kind).filter(([, n]) => n > 0).map(([kind, n]) => `${formatNumber(n)} ${kind_labels[kind] ?? kind}`).join(', ');
-      return <Tile key={key} label={label} value={counts?.[key]} previous={previous?.[key]} detail={detail || undefined} loading={loading}/>;
+      return <Tile key={key} label={label} value={counts?.[key]} previous={previous?.[key]} detail={detail || undefined} loading={loading(section)}/>;
     })}
   </Counts>
 </section>);
@@ -324,10 +330,15 @@ const TableHeader = ({ title, count, noun, csv }) => <div style={{ display: 'fle
 
 const SHOWN = 25;
 
+// Columns: {label, key, numeric} or {label, render, sortBy: row => value}. The rank is the server's, the most active
+// first: it stays with its row when people sort by another column.
 const Table = ({ query, title, noun, csv, columns, rows, rowKey, empty }) => {
   const { data, isPending, error, refetch } = useQuery(query);
   const [all, setAll] = useState(false);
-  const list = rows(data) ?? [];
+  const [sort, onSort] = useSort();
+  const list = useMemo(() => (rows(data) ?? []).map((row, i) => ({ ...row, _rank: i + 1 })), [data, rows]);
+  const by_label = Object.fromEntries(columns.map(c => [c.label, c]));
+  const sorted = sortRows(list, sort, (row, label) => label === '#' ? row._rank : by_label[label]?.sortBy ? by_label[label].sortBy(row) : row[by_label[label]?.key]);
   return <section aria-label={title} style={{ marginBottom: 28, minWidth: 0 }}>
     <TableHeader title={title} count={data ? list.length : undefined} noun={noun} csv={csv}/>
     {isPending && <Loading label={`Loading the ${noun}s`}/>}
@@ -336,10 +347,13 @@ const Table = ({ query, title, noun, csv, columns, rows, rowKey, empty }) => {
       ? <p className={Classes.TEXT_MUTED}>{empty}</p>
       : <div style={{ overflowX: 'auto' }}>
         <HTMLTable compact striped style={{ width: '100%' }}>
-          <thead><tr><th style={{ width: 36 }}>#</th>{columns.map(c => <th key={c.label} style={c.numeric ? { textAlign: 'right' } : undefined}>{c.label}</th>)}</tr></thead>
+          <thead><tr>
+            <SortHeader column="#" sort={sort} onSort={onSort} style={{ width: 36 }} title="The most active first">#</SortHeader>
+            {columns.map(c => <SortHeader key={c.label} column={c.label} sort={sort} onSort={onSort} numeric={c.numeric || c.sortNumeric}>{c.label}</SortHeader>)}
+          </tr></thead>
           <tbody>
-            {(all ? list : list.slice(0, SHOWN)).map((row, i) => <tr key={rowKey(row)}>
-              <Rank rank={i + 1}/>
+            {(all ? sorted : sorted.slice(0, SHOWN)).map(row => <tr key={rowKey(row)}>
+              <Rank rank={row._rank}/>
               {columns.map(c => c.numeric ? <Num key={c.label} value={row[c.key]}/> : <td key={c.label}>{c.render(row)}</td>)}
             </tr>)}
           </tbody>
@@ -348,7 +362,7 @@ const Table = ({ query, title, noun, csv, columns, rows, rowKey, empty }) => {
           variant="minimal"
           style={{ marginTop: 8 }}
           icon={all ? 'chevron-up' : 'chevron-down'}
-          text={all ? `Show the ${SHOWN} most active` : `Show all ${formatNumber(list.length)}`}
+          text={all ? `Show the first ${SHOWN}` : `Show all ${formatNumber(list.length)}`}
           onClick={() => setAll(!all)}
         />}
       </div>)}
@@ -374,8 +388,8 @@ const Groups = ({ params }) => <Table
   rowKey={row => row.group_id}
   empty="No group had active members in this period. Groups come from single sign-on, LDAP, or Admin → Groups."
   columns={[
-    { label: 'Group', render: row => <Link to={`/admin/groups/${row.group_id}`}>{row.name}</Link> },
-    { label: 'Active members', render: row => <span style={{ fontVariantNumeric: 'tabular-nums' }}>{formatNumber(row.active_members)} / {formatNumber(row.members)}</span> },
+    { label: 'Group', render: row => <Link to={`/admin/groups/${row.group_id}`}>{row.name}</Link>, sortBy: row => row.name },
+    { label: 'Active members', render: row => <span style={{ fontVariantNumeric: 'tabular-nums' }}>{formatNumber(row.active_members)} / {formatNumber(row.members)}</span>, sortBy: row => row.active_members, sortNumeric: true },
     { label: 'Active days', key: 'active_days', numeric: true },
     { label: 'Commits looked at', key: 'commits_viewed', numeric: true },
     { label: 'Batches started', key: 'batches_started', numeric: true },
@@ -391,8 +405,8 @@ const Projects = ({ params }) => <Table
   rowKey={row => row.project_id}
   empty="No project had runs or views in this period."
   columns={[
-    { label: 'Project', render: row => <Link to={project_url(row.project_id)}>{row.project_id}</Link> },
-    { label: 'Status', render: row => <Status status={row.status}/> },
+    { label: 'Project', render: row => <Link to={project_url(row.project_id)}>{row.project_id}</Link>, sortBy: row => row.project_id },
+    { label: 'Status', render: row => <Status status={row.status}/>, sortBy: row => statuses[row.status]?.label ?? row.status },
     { label: 'People', key: 'people', numeric: true },
     { label: 'Commits looked at', key: 'commits_viewed', numeric: true },
     { label: 'Outputs opened', key: 'outputs_opened', numeric: true },
@@ -440,13 +454,21 @@ const Filters = ({ filters, setFilters }) => {
 // Plotly is ~1MB: downloaded with the numbers, not after them, else the charts spin once everything else shows
 const prefetchPlotly = () => import("../components/PlotlyPlot").catch(() => {});
 
+// The summary's parts, the period's and the period before's: asked at once, each shown when it comes. The runs are
+// counted from the runs, the rest from the usage events: either can be the slow one on a server.
 const SummaryTab = ({ params }) => {
   useEffect(() => { prefetchPlotly(); }, []);
-  const summary = useQuery(usageSummaryQuery(params));
+  const events = useQuery(usageSummaryQuery(params, 'events'));
+  const runs = useQuery(usageSummaryQuery(params, 'runs'));
+  const events_before = useQuery(usageSummaryQuery(params, 'events', true));
+  const runs_before = useQuery(usageSummaryQuery(params, 'runs', true));
+  const counts = events.data || runs.data ? { ...events.data?.counts, ...runs.data?.counts } : undefined;
+  const previous = events_before.data || runs_before.data ? { ...events_before.data?.counts, ...runs_before.data?.counts } : undefined;
+  const loading = section => (section === 'Runs' ? runs : events).isPending;
+  const error = [events, runs].find(q => q.error);
   return <>
-    {summary.error
-      ? <AdminError error={summary.error} refetch={summary.refetch} what="the usage"/>
-      : <Summary counts={summary.data?.counts} previous={summary.data?.previous_counts} loading={summary.isPending}/>}
+    {error && <AdminError error={error.error} refetch={error.refetch} what="the usage"/>}
+    {!(events.error && runs.error) && <Summary counts={counts} previous={previous} loading={loading}/>}
     <Charts params={params}/>
   </>;
 };

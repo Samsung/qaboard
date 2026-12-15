@@ -1,12 +1,14 @@
 // /admin: for admins only. The server decides who they are (`is_admin` from /api/v1/user/me/), and checks each call.
 // The sections are in a side navigation, grouped, drawn with the app's sidebar pieces (components/SiderNav.jsx).
 // Each has its URL (route_paths.js `admin`).
-import { Fragment, useId, useState, useSyncExternalStore } from "react";
+import { Fragment, useEffect, useId, useState, useSyncExternalStore } from "react";
+import { useLocation } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { Classes, Intent, Tag } from "@blueprintjs/core";
 import styled from "styled-components";
 
-import { useLinkClickHandler, useRouter } from "../router";
+import { history, useLinkClickHandler, useRouter } from "../router";
+import { jobUrl } from "./jobs";
 import { NotAdmin } from "./states";
 import { PageShell, RequireLogin } from "../components/PageShell";
 import { NavDisclosure, NavLink, NavList } from "../components/SiderNav";
@@ -24,6 +26,7 @@ import { Security, security_tabs } from "./Security";
 import { SignIn, sign_in_tabs } from "./SignIn";
 import { AccessRequests } from "./AccessRequests";
 import { Storage, storage_tabs } from "./Storage";
+import { Jobs } from "./Jobs";
 import { JobDetail } from "./JobDetail";
 import { ScanExplorer } from "./ScanExplorer";
 import { accessRequestsQuery } from "./api";
@@ -54,7 +57,8 @@ export const sections = [
   { id: 'apps', keywords: 'oauth clients applications mcp', group: 'tokens', title: 'Connected apps', icon: 'applications', Panel: ConnectedApps },
   { id: 'settings', keywords: 'configuration options server', group: 'server', title: 'Settings', icon: 'cog', Panel: Settings },
   { id: 'security', keywords: 'hardening checks', group: 'server', title: 'Security', icon: 'shield', Panel: Security, tabs: security_tabs },
-  { id: 'storage', keywords: 'disk files quotas cleanup retention delete buckets jobs locations scan', group: 'server', title: 'Storage', icon: 'database', Panel: Storage, tabs: storage_tabs },
+  { id: 'storage', keywords: 'disk files quotas cleanup retention delete buckets locations scan', group: 'server', title: 'Storage', icon: 'database', Panel: Storage, tabs: storage_tabs },
+  { id: 'jobs', keywords: 'background schedules cron worker tasks queue', group: 'server', title: 'Jobs', icon: 'automatic-updates', Panel: Jobs },
   { id: 'usage', keywords: 'analytics statistics runs batches activity people projects', group: 'activity', title: 'Usage', icon: 'timeline-line-chart', Panel: Usage, tabs: usage_tabs },
   { id: 'audit', keywords: 'log events history who', group: 'activity', title: 'Audit', icon: 'history', Panel: Audit },
 ];
@@ -238,11 +242,17 @@ const AdminSections = ({ me, selected, user_id, group_id, job_id, scan_id }) => 
 
 export const AdminPage = () => {
   const { match } = useRouter();
+  const { pathname } = useLocation();
+  // /admin/storage/jobs/<id>, the older URL of jobs' pages
+  const legacy_job = pathname.startsWith('/admin/storage/jobs/') && match.params?.job_id;
+  useEffect(() => {
+    if (legacy_job) history.replace(jobUrl(legacy_job));
+  }, [legacy_job]);
   const user_id = match.params?.user_id;
   const group_id = match.params?.group_id;
   const job_id = match.params?.job_id;
   const scan_id = match.params?.scan_id;
-  const section_id = user_id ? 'users' : group_id ? 'groups' : job_id || scan_id ? 'storage' : match.params?.section;
+  const section_id = user_id ? 'users' : group_id ? 'groups' : job_id ? 'jobs' : scan_id ? 'storage' : match.params?.section;
   const selected = sections.find(section => section.id === section_id) ?? sections[0];
   return <PageShell title="Admin" tab_title={selected.title} wide>
     <RequireLogin what="administer QA-Board">

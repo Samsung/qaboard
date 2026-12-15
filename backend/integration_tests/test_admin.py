@@ -233,6 +233,24 @@ def test_users_filter_admins_from_a_verified_oidc_email(people, make_user, monke
   assert answer["total"] == 3
 
 
+def test_users_sorted(people):
+  def sorted_by(sort):
+    return names(people.get(f'/api/v1/admin/users?sort={sort}').get_json())
+  # by name (the full name, else the user name), whatever the case
+  assert sorted_by('name') == ['alice', 'bob', 'carol', 'dave', 'erin', 'root']
+  assert sorted_by('-name') == ['root', 'erin', 'dave', 'carol', 'bob', 'alice']
+  # the newest accounts first
+  assert sorted_by('-created_date')[0] == 'erin'
+  # who signed in: last seen, the latest first; who never did, last either way
+  seen = sorted_by('-last_seen_at')
+  assert seen[:2] == ['bob', 'alice'] and set(seen[-3:]) == {'carol', 'dave', 'erin'}
+  assert set(sorted_by('last_seen_at')[-3:]) == {'carol', 'dave', 'erin'}
+  answer = people.get('/api/v1/admin/users?sort=-last_seen_at').get_json()
+  assert next(u for u in answer["users"] if u["user_name"] == "bob")["last_seen_at"]
+  assert sorted_by('-created_date&limit=2&offset=0') + sorted_by('-created_date&limit=2&offset=2') == sorted_by('-created_date')[:4]
+  assert people.get('/api/v1/admin/users?sort=password').status_code == 400
+
+
 def test_users_filters_validation(people):
   assert people.get('/api/v1/admin/users?status=banned').status_code == 400
   assert people.get('/api/v1/admin/users?limit=ten').status_code == 400

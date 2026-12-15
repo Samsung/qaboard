@@ -25,7 +25,8 @@ Admins see **Admin** in the user menu, at `/admin`:
 - **Sign-in**: the sign-in providers, add OpenID Connect providers, and test them.
 - **Tokens**: every API token, with when and from where it was last used. Revoke any of them.
 - **Service accounts**: bots for CI and scripts, with their own tokens (see [below](#service-accounts)).
-- **Storage**: the jobs that clean the storage, and their schedules (see [Cleaning the storage](/docs/backend-admin/storage)).
+- **Storage**: the jobs that clean the storage, quotas, and where files go (see [Cleaning the storage](/docs/backend-admin/storage)).
+- **Jobs**: every background job the server runs, their schedules and the workers that run them (see [Follow jobs](/docs/backend-admin/storage#follow-jobs-and-fix-their-errors)).
 - **Audit**: who ran, deleted or changed what, and when: batches started from the web app, deleted and edited runs,
   sign-ins, tokens, admin and setting changes, with who did it and from which IP (see [the audit log](/docs/backend-admin/audit-log)).
 - **Security**: the security-relevant settings that differ from what we recommend for servers open to sign-up or on

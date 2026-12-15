@@ -1,4 +1,4 @@
-// Admin → Storage → a job: what it does, its progress, its log, and its errors grouped by kind, owner and project,
+// Admin → Jobs → a job: what it does, its progress, its log, and its errors grouped by kind, owner and project,
 // to fix them (e.g. permissions) and run it again.
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -16,9 +16,9 @@ import { AdminCannotShow, AdminError } from "./states";
 import { jobQuery, jobErrorsQuery, job_errors_page_size, cancelJob, retryJob, isActiveJob } from "./api";
 import { Pager } from "./Users";
 import {
-  JobStatus, counters, error_kinds, errorKindLabel, nbErrors, number, formatBytes, formatDuration, jobDuration, isStale, kind_labels,
+  JobStatus, counters, error_kinds, errorKindLabel, nbErrors, number, formatBytes, formatDuration, jobDuration, isStale, kind_labels, jobUrl,
 } from "./jobs";
-import { Workers } from "./Storage";
+import { Workers } from "./Jobs";
 import { ref } from '../publicIds';
 import { Callout, Heading } from "../components/headings";
 
@@ -122,7 +122,7 @@ export const JobDetail = ({ id }) => {
   const { data: job, isPending, error, refetch } = useQuery(jobQuery(id));
   const [busy, setBusy] = useState(false);
   if (isPending) return <Loading label="Loading the job"/>;
-  if (error) return <AdminCannotShow error={error} refetch={refetch} kind="job" name={`#${id}`} list={{ to: '/admin/storage', text: 'All jobs' }}/>;
+  if (error) return <AdminCannotShow error={error} refetch={refetch} kind="job" name={`#${id}`} list={{ to: '/admin/jobs', text: 'All jobs' }}/>;
 
   const act = promise => {
     setBusy(true);
@@ -133,7 +133,7 @@ export const JobDetail = ({ id }) => {
       })
       .finally(() => setBusy(false));
   };
-  const again = changes => act(retryJob(queryClient, ref(job), changes)).then(new_job => new_job && history.push(`/admin/storage/jobs/${ref(new_job)}`));
+  const again = changes => act(retryJob(queryClient, ref(job), changes)).then(new_job => new_job && history.push(jobUrl(new_job)));
   const cancel = () => act(cancelJob(queryClient, ref(job))).then(job => job && toaster.show({ message: job.status === 'cancelled' ? 'Cancelled' : 'It stops in a few seconds', intent: Intent.SUCCESS, timeout: 3000 }));
   const forceCancel = () => act(cancelJob(queryClient, ref(job), { force: true })).then(job => job && toaster.show({ message: 'Cancelled', intent: Intent.SUCCESS, timeout: 3000 }));
 
@@ -144,7 +144,7 @@ export const JobDetail = ({ id }) => {
   const shown_counters = (counters[job.kind] ?? []).filter(counter => counter.main || progress[counter.key]);
 
   return <>
-    <div style={{ marginBottom: 12 }}><Link to="/admin/storage">← Storage</Link></div>
+    <div style={{ marginBottom: 12 }}><Link to="/admin/jobs">← Jobs</Link></div>
     <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
       <Heading look={3} style={{ margin: 0 }}>#{job.id} {job.kind_label ?? kind_labels[job.kind]}</Heading>
       <JobStatus job={job}/>
