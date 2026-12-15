@@ -6,7 +6,7 @@ import {
 import { useComparison, useSiteConfig } from "../hooks";
 import { is_image } from "./images/utils"
 import { is_series } from "./series/series"
-import { is_flame_graph, is_junit, is_benchmarks, is_audio, is_transcript, is_recording } from "./fileTypes"
+import { is_flame_graph, is_junit, is_benchmarks, is_audio, is_transcript, is_recording, is_volume } from "./fileTypes"
 import { ViewerLoading } from "./ViewerStates"
 import { ErrorBoundary } from "../components/ErrorBoundary"
 import { ViewerErrorFallback } from "../components/ErrorFallback"
@@ -26,6 +26,8 @@ const LoadableBitAccuracyViewer = viewer(() => import('./bit_accuracy/bitAccurac
 const LoadablePlotlyViewer = viewer(() => import('./plotly' /* webpackChunkName: "plotly-viewer" */));
 const LoadableTofViewer = viewer(() => import('./tof/TofOutputCard' /* webpackChunkName: "tof-viewer" */));
 const LoadablePointCloudViewer = viewer(() => import('./pointcloud/PointCloudViewer' /* webpackChunkName: "pointcloud-viewer" */));
+// 3D volumes (NIfTI): slices of the new run's and the reference's, with label maps over them
+const LoadableVolumeViewer = viewer(() => import('./volume/VolumeViewer'));
 const LoadableSlamViewer = viewer(() => import('./slam/SlamOutputCard' /* webpackChunkName: "slam-viewer" */));
 const LoadableFlameGraphViewer = viewer(() => import('./flame-graph' /* webpackChunkName: "flame-graph-viewer" */));
 const LoadableJunitViewer = viewer(() => import('./junit/JunitViewer'));
@@ -81,6 +83,8 @@ const OutputViewer = props_ => {
         shown = <LoadableTofViewer {...props} output_ref={maybe_output_ref}/>
       else if (type === "pointcloud/pcd" || type === "pointcloud/ply" || type === "pointcloud/las")
         shown = <LoadablePointCloudViewer {...props} output_ref={maybe_output_ref}/>
+      else if (type === 'volume' || type.startsWith('volume/'))  // volume/nifti
+        shown = <LoadableVolumeViewer {...props} output_ref={maybe_output_ref}/>
       else if (type === "plotly/json" || type === "plotly/html")
         shown = <LoadablePlotlyViewer {...props} output_ref={maybe_output_ref}/>
       else if (type === 'audio' || type.startsWith('audio/'))
@@ -118,6 +122,8 @@ const OutputViewer = props_ => {
         shown = <LoadablePlotlyViewer {...props} type={type} output_ref={maybe_output_ref}/>
       } else if (/\.(pcd|ply|las)$/i.test(path)) {
         shown = <LoadablePointCloudViewer {...props} output_ref={maybe_output_ref}/>
+      } else if (is_volume(path)) {
+        shown = <LoadableVolumeViewer {...props} output_ref={maybe_output_ref}/>
       } else if (is_flame_graph(path)) {
         shown = <LoadableFlameGraphViewer {...props} type={type} output_ref={maybe_output_ref}/>
       } else if (is_junit(path)) {

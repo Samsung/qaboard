@@ -3,7 +3,7 @@
 import fs from 'fs';
 import path from 'path';
 
-import { is_junit, is_benchmarks, is_flame_graph, is_audio, is_transcript, is_recording } from '../fileTypes';
+import { is_junit, is_benchmarks, is_flame_graph, is_audio, is_transcript, is_recording, is_volume } from '../fileTypes';
 import { is_series } from '../series/series';
 
 const names = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '../../../../tests/fixtures/file-types.json'), 'utf8'));
@@ -29,4 +29,10 @@ describe('robotics recordings', () => {
   it.each(['recording.mcap', 'out/drive.MCAP', 'run.rrd', 'a/b/sim.rrd'])('%s is one', name => expect(is_recording(name)).toBe(true));
   // ROS 1 bags and ROS 2's SQLite bags aren't read: they need `mcap convert`
   it.each(['drive.bag', 'drive.db3', 'recording.mcap.json', 'mcap', '', undefined])("%s isn't", name => expect(is_recording(name)).toBe(false));
+});
+
+describe('volumes', () => {
+  it.each(['volume.nii', 'volume.nii.gz', 'out/labels.truth.NII.GZ', 'case-12/ct.nii'])('%s is one', name => expect(is_volume(name)).toBe(true));
+  // NIfTI pairs and other formats aren't read
+  it.each(['volume.hdr', 'volume.img', 'volume.nrrd', 'volume.nii.json', 'nii', 'scan.gz', '', undefined])("%s isn't", name => expect(is_volume(name)).toBe(false));
 });

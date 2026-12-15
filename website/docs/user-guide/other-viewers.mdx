@@ -2,7 +2,7 @@
 id: other-viewers
 title: Plots, flame graphs, 3D and more
 sidebar_label: Plots, 3D and more
-description: "Compare plots, training curves, flame graphs, test reports, benchmarks, LLM transcripts, text, HTML reports, point clouds, trajectories and robotics recordings with the reference's in the web app."
+description: "Compare plots, training curves, flame graphs, test reports, benchmarks, LLM transcripts, text, HTML reports, point clouds, trajectories, 3D volumes and robotics recordings with the reference's in the web app."
 ---
 Runs show more than images and videos: plots, CPU profiles, conversations with LLMs, the reports your code writes, 3D maps and
 trajectories. Each viewer puts the reference's result next to the new one, or over it, so you see what the change did.
@@ -20,6 +20,7 @@ trajectories. Each viewer puts the reference's result next to the new one, or ov
 | Sounds: a TTS model's samples, a denoiser's outputs | [Audio](#audio): the waveform or spectrogram above the reference's; switch between them while it plays |
 | Reports your code writes as web pages | [HTML reports](#html-reports), the new one above the reference's |
 | A robot's maps and 6DoF trajectories | [Point clouds and trajectories](#point-clouds-and-trajectories), in 3D, with the ground truth |
+| 3D volumes: CT, MRI and ultrasound scans, microscopy stacks, with their segmentations | [Volumes](#volumes): the slices through a point, next to the reference's at the same point |
 | Robotics recordings: MCAP files with ROS 2 or Foxglove messages, Rerun's *.rrd* | [Recordings](#recordings), replayed in the Rerun viewer next to the reference's, at the same time |
 | Many files per run: an ISP's stages, the frames of a sequence, the images of a test set | [A slider](#pipeline-stages-and-frames) that picks the file every card shows |
 | Images and videos | The [image viewer](/docs/user-guide/image-viewer) and the [video viewer](/docs/user-guide/video-viewer) |
@@ -549,6 +550,47 @@ and the path in 3D, on the right, with x and y at the same scale.
   ground truth's file, and whether trajectories have a 3D view: see
   [Point clouds and trajectories](/docs/viewers#point-clouds-and-trajectories).
 - An older viewer shows a time-of-flight camera's runs frame by frame: depth maps and point clouds.
+
+</details>
+
+## Volumes {/* #volumes */}
+3D scans and stacks, like a CT or ultrasound volume, show as the three slices through one point: **XY**, **XZ** and
+**YZ**, with a crosshair where they meet. The new run's slices are above the reference's, at the same point, with the
+same zoom and the same window: what differs between the two is what the change did.
+
+- **Click** or **drag** in a slice to move the point: the two other slices follow, on both runs. **Scroll** over a
+  slice to go through the slices, or use the slider under it; with the keyboard, the arrows move the point and
+  <kbd>Page Up</kbd> / <kbd>Page Down</kbd> change the slice.
+- <kbd>Ctrl</kbd> + **scroll** zooms where the pointer is, and <kbd>Shift</kbd> + **drag** moves the zoomed slices.
+  **Fit**, or a double-click, shows them whole again.
+- **All** shows the three slices of each run. **XY**, **XZ** or **YZ** shows one, larger, with the new run on the left
+  and the reference on the right.
+- The **Window** is the range of values drawn from black to white: by default, from the 1st to the 99th percentile of
+  the new volume. Type other bounds, for instance to look at soft tissue in a CT scan; **Auto** goes back. Other
+  colormaps than gray help with fields that aren't images.
+- The line under the slices gives the voxel under the pointer, or at the crosshair: its position in voxels and in
+  mm, and its value in each run.
+
+When the project saves **segmentations** (label maps), they are drawn over the slices, a color per label:
+
+- Each run's labels are filled and outlined on its own slices. **Fill** sets how opaque they are: all the way left,
+  only the outlines stay.
+- The reference's outlines are also drawn on the new run's slices, dashed, in the reference's color: you see at a
+  glance where the new segmentation shrank, grew or lost an object. The switch named after the reference hides them.
+- The **ground truth**, when the project has one, is outlined in green on both.
+- Under the slices, each label has its volume in the new run, the reference and the ground truth, e.g. *new 27.5 mm³
+  · reference 50.4 mm³ · ground truth 52.7 mm³*, or *not in new* when a run missed it. Click a label to go to its
+  middle.
+
+<details>
+<summary>More about volumes</summary>
+
+- Volumes are NIfTI files (*.nii*, *.nii.gz*), up to 512 × 512 × 512 voxels. The project sets the label maps, the
+  window and the colormap at first, and which slices show: see [Volumes](/docs/viewers#volumes).
+- Voxels keep their shape: slices of scans with thick slices aren't squashed.
+- Slices are drawn along the file's axes, without the orientation scanners save: left and right may be flipped
+  compared with a medical viewer.
+- Values are the file's, with its scaling: Hounsfield units for CT scans.
 
 </details>
 
