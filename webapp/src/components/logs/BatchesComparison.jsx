@@ -45,6 +45,8 @@ export const BatchesComparison = ({ batch, ref_batch }) => {
   const [before_key, setBefore] = useState(null)
   const [open, setOpen] = useState(false)
   const [side_by_side, setSideBySide] = useState(true)
+  // once people picked what to compare, we keep showing it
+  const touched = after_key !== null || before_key !== null
 
   const after = options.find(o => o.key === after_key) ?? mine[0]
   const default_before = reference[0] ?? mine[1]
@@ -59,6 +61,9 @@ export const BatchesComparison = ({ batch, ref_batch }) => {
   const error = after_yaml.error || before_yaml.error
   const ready = !loading && !error && after_yaml.yaml !== null && before_yaml.yaml !== null
   const changes = ready ? batchesChanges(snapshotBody(before_yaml.yaml), snapshotBody(after_yaml.yaml)) : null
+  // only when the batches changed (or we can't tell why not): the same batches are what people expect
+  if (!changes && !error && !touched) return null
+  if (changes?.same && !touched) return null
   const select = (value, onChange, label) => <HTMLSelect
     minimal
     aria-label={label}
