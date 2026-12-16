@@ -88,7 +88,19 @@ describe('VideoViewer', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Play' }));
     expect(video_new.play).toHaveBeenCalled();
     expect(video_ref.play).toHaveBeenCalled();
-    expect(labels(container)).toEqual(['new640×360@left', 'reference640×360@left']);
+    expect(labels(container)).toEqual(['new@left', 'reference@left']);
+  });
+
+  it('says the sizes only when they differ, like the image viewer', () => {
+    const { container } = viewer({ output_ref: output('ref') });
+    load(screen.getByLabelText('New video'));
+    load(screen.getByLabelText('Reference video'));
+    expect(labels(container)).toEqual(['new@left', 'reference@left']);
+    expect(container.querySelector('.qiv-label').title).toContain('new: 640×360');
+    // no line of gestures: they're in the tooltips and the shortcuts
+    expect(container.querySelector('.qiv-readout').textContent).toBe('');
+    load(screen.getByLabelText('Reference video'), { width: 320, height: 180 });
+    expect(labels(container)).toEqual(['new640×360@left', 'reference320×180@left']);
   });
 
   it('highlights a range of values picked on the histogram', () => {
@@ -167,7 +179,7 @@ describe('VideoViewer', () => {
     // between them, with the image viewer's methods
     expect(screen.getByText('difference')).toBeInTheDocument();
     expect(screen.getByLabelText('How to compute the difference')).toHaveValue('perceptual');
-    expect(labels(container)).toEqual(['new640×360@left', 'reference640×360@left', 'difference@left']);
+    expect(labels(container)).toEqual(['new@left', 'reference@left', 'difference@left']);
     fireEvent.click(screen.getByRole('radio', { name: 'Difference' }));
     expect(screen.queryByText('difference')).toBeNull();
     fireEvent.change(screen.getByLabelText('How to compute the difference'), { target: { value: 'absolute' } });
@@ -193,9 +205,9 @@ describe('VideoViewer', () => {
     fireEvent.keyDown(document, { key: '2' });
     expect(container.querySelector('.video-wipe')).not.toBeNull();
     // t swaps the sides
-    expect(labels(container)).toEqual(['new640×360@left', 'reference640×360@right']);
+    expect(labels(container)).toEqual(['new@left', 'reference@right']);
     fireEvent.keyDown(document, { key: 't' });
-    expect(labels(container)).toEqual(['reference640×360@left', 'new640×360@right']);
+    expect(labels(container)).toEqual(['reference@left', 'new@right']);
     fireEvent.keyDown(document, { key: ' ' });
     expect(video_new.play).toHaveBeenCalled();
     // < and > change the speed
@@ -213,12 +225,12 @@ describe('VideoViewer', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'Wipe' }));
     fireEvent.click(screen.getByRole('button', { name: /Blind test/ }));
     // what shows first, on the left, is A
-    expect(labels(container)).toEqual(['A640×360@left', 'B640×360@right']);
+    expect(labels(container)).toEqual(['A@left', 'B@right']);
     expect(screen.queryByRole('menuitem', { name: /Open the/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Reveal/ }));
     expect(labels(container).join()).toMatch(/new · [AB]/);
     fireEvent.click(screen.getByRole('button', { name: /Done/ }));
-    expect(labels(container)).toEqual(['new640×360@left', 'reference640×360@right']);
+    expect(labels(container)).toEqual(['new@left', 'reference@right']);
   });
 
   it('explains why a video can\'t play', () => {
