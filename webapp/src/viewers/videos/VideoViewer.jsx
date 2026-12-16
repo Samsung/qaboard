@@ -1,4 +1,5 @@
-// The video viewer in QA-Board: compares a video of a run with the same video of its reference run.
+// The video viewer in QA-Board: compares a video of a run with the same video of its reference run, or with another
+// video of the run (its input, another stage...), picked like the image viewer's (../images/compareWith.js).
 // It maps runs and their files to VideoCompare's props, with what the server reads from the files
 // (backend/backend/api/video.py): what's in them, the decoded values of the pixels, and where the videos differ.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -7,6 +8,7 @@ import { errorMessage, http, isAbort } from '../../api/http';
 import { colorAt } from '../../image-viewer/colormaps';
 import { useLabels, useUser } from '../../hooks';
 import { at_most, is_same_data } from '../../utils';
+import { COMPARE_SCOPES, comparedFor, compareCandidates, INPUT, isVideoFile, runInput, useComparedStore, useNewPageKey } from '../images/compareWith';
 import { presetRegions } from '../images/regionProviders';
 import '../images/image-viewer-theme.css';
 import { VideoCompare } from './VideoCompare';
@@ -23,6 +25,30 @@ const SIGN_IN = {
 
 // The server reads the files from their path: the URL of the run's directory, then the file's
 const filePath = (output, path) => `${output.output_dir_url}/${path}`;
+
+// The other videos to compare with: the run's input (a file under /s/, in its own folder), then the run's other videos,
+// the likeliest first. Each is a folder's URL and a path in it, like a run's file.
+const otherVideos = ({ output_new, path, manifests }) => {
+  const input = runInput(output_new, null, isVideoFile);
+  const own_input = input ? [{
+    id: INPUT,
+    label: 'input',
+    group: 'Suggested',
+    detail: `The run's input: ${input.name}`,
+    title: input.file,
+    dir: input.dir_url,
+    path: input.name,
+  }] : [];
+  if (output_new.deleted || !output_new.output_dir_url) return own_input;
+  return [...own_input, ...compareCandidates(path, manifests?.new, null, isVideoFile).map(({ path: other, suggested, reason }) => ({
+    id: other,
+    group: suggested ? 'Suggested' : 'This run',
+    detail: reason,
+    dir: output_new.output_dir_url,
+    path: other,
+    size: manifests.new[other]?.st_size,
+  }))];
+};
 
 const infoQuery = file => ({
   queryKey: ['video-info', file],
@@ -85,9 +111,25 @@ const VideoViewer = ({
   const path_reference = path_ref ?? path;
   const animation = is_animated_image(path);
   const same = !!output_ref && is_same_data(path, manifests?.new?.[path], manifests?.reference?.[path_reference]);
-  const comparing = !!output_ref && !same;
+  const with_reference = !!output_ref && !same;
   const file_new = filePath(output_new, path);
-  const file_ref = comparing ? filePath(output_ref, path_reference) : null;
+
+  // What it's compared with: the reference, or another video picked in the "vs" menu, the same for every run of the
+  // page (or for this run only), like the image viewer's
+  const others = animation ? [] : otherVideos({ output_new, path, manifests });
+  const compared_entry = useComparedStore(state => state.by_path[path]);
+  const compared_page = useNewPageKey();
+  const { compared, alone } = comparedFor(compared_entry, output_new.id, compared_page);
+  const setCompared = useComparedStore(state => state.set);
+  const compare_scope = useComparedStore(state => state.scope);
+  const setCompareScope = useComparedStore(state => state.setScope);
+  const other = others.find(candidate => candidate.id === compared) ?? null;
+  // the pair compared: new, and the reference's file or the other video's
+  const comparing = with_reference || !!other;
+  const pair_ref = other ? { output_dir_url: other.dir } : output_ref;
+  const path_compared = other ? other.path : path_reference;
+  const file_ref = comparing ? filePath(pair_ref, path_compared) : null;
+  const same_as_other = !!other && other.id !== INPUT && is_same_data(path, manifests?.new?.[path], manifests?.new?.[other.path]);
 
   const query_new = useQuery({ ...infoQuery(file_new), enabled: signed_in && !animation });
   const query_ref = useQuery({ ...infoQuery(file_ref), enabled: signed_in && !animation && comparing });
@@ -105,24 +147,37 @@ const VideoViewer = ({
     info: query_new.data,
     size: manifests?.new?.[path]?.st_size,
   };
-  const reference = comparing ? {
+  const reference = with_reference ? {
     url: fileUrl(output_ref, path_reference),
     label: labels.reference,
     color: labels.colors.reference.hex,
     textColor: labels.colors.reference.text,
-    file: file_ref,
-    info: query_ref.data,
+    file: filePath(output_ref, path_reference),
+    info: other ? undefined : query_ref.data,
     size: manifests?.reference?.[path_reference]?.st_size,
   } : null;
+  const compare_with = others.map(candidate => ({
+    id: candidate.id,
+    label: candidate.label,
+    group: candidate.group,
+    detail: candidate.detail,
+    title: candidate.title,
+    video: {
+      url: fileUrl({ output_dir_url: candidate.dir }, candidate.path),
+      file: filePath({ output_dir_url: candidate.dir }, candidate.path),
+      info: candidate === other ? query_ref.data : undefined,
+      size: candidate.size,
+    },
+  }));
 
   // Where they differ: the server compares the decoded frames, on demand
   const diff_query = {
     queryKey: ['video-diff', file_new, file_ref],
     queryFn: async ({ signal }) => (await http.post('/api/v1/output/video/diff', {
       output_dir_url_new: output_new.output_dir_url,
-      output_dir_url_ref: output_ref.output_dir_url,
+      output_dir_url_ref: pair_ref.output_dir_url,
       path,
-      path_ref: path_reference,
+      path_ref: path_compared,
       count: 20,
     }, { signal })).data,
     staleTime: Infinity,
@@ -174,9 +229,17 @@ const VideoViewer = ({
     video={video}
     reference={reference}
     same={same && output_ref?.id !== output_new.id}
+    compareWith={compare_with}
+    compared={compared}
+    onComparedChange={value => setCompared(path, output_new.id, value, compared_page)}
+    compareScopes={COMPARE_SCOPES}
+    compareScope={compare_scope}
+    onCompareScopeChange={setCompareScope}
+    comparedNote={alone ? 'this run' : undefined}
+    notice={same_as_other ? <span className="qiv-chip video-same" title={`${path} and ${other.path} have the same hash`}>same data as {other.path.split('/').pop()}</span> : undefined}
     fps={fps}
     poster={manifests?.new?.[poster] ? fileUrl(output_new, poster) : undefined}
-    posterReference={comparing && manifests?.reference?.[poster] ? fileUrl(output_ref, poster) : undefined}
+    posterReference={with_reference && !other && manifests?.reference?.[poster] ? fileUrl(output_ref, poster) : undefined}
     getPixels={decodable ? getPixels : undefined}
     decodedUnavailable={signed_in ? undefined : SIGN_IN.values}
     differences={differences}

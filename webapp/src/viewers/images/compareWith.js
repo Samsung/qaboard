@@ -1,6 +1,11 @@
 // The other images the image viewer offers to compare a run's image with (src/image-viewer/compareWith.jsx): the run's
 // input (runInput), then its other files, e.g. the ground truth next to an output. The likeliest come first: the same
 // name in another folder (gt/0001.png for out/0001.png), names that start alike in the same folder (0001_gt.png)...
+// The video viewer offers the run's other videos the same way (isVideoFile), and shares what's picked (useComparedStore).
+import { useLocation } from 'react-router';
+import { create } from 'zustand';
+
+import { useComparison } from '../../hooks';
 import { is_image } from './utils';
 
 const dirname = path => path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
@@ -31,11 +36,14 @@ export const isImageFile = (path, image_servers) => is_image({ path }) || Object
   .filter(extensions => extensions !== 'default')
   .some(extensions => extensions.toLowerCase().split(',').map(e => e.trim()).includes(extension(path)));
 
-// The run's images but `path`: [{ path, suggested, reason? }], the suggested first
-export const compareCandidates = (path, manifest, image_servers) => {
+// Videos the video viewer compares frame by frame. Not animated images (.gif, .webp): browsers play them on their own.
+export const isVideoFile = path => /\.(mp4|m4v|mov|webm|mkv|ogv)$/i.test(path);
+
+// The run's images (or the files `is` picks, e.g. isVideoFile) but `path`: [{ path, suggested, reason? }], the suggested first
+export const compareCandidates = (path, manifest, image_servers, is = isImageFile) => {
   if (!manifest) return [];
   const paths = Object.keys(manifest)
-    .filter(other => other !== path && isImageFile(other, image_servers))
+    .filter(other => other !== path && is(other, image_servers))
     // the TIFF the viewer shows for a PNG (build_image_name) isn't listed twice
     .filter(other => !(/\.tiff$/i.test(other) && manifest[other.replace(/\.tiff$/i, '.png')] !== undefined))
     .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
@@ -54,13 +62,13 @@ export const compareCandidates = (path, manifest, image_servers) => {
 // file of the run: those are relative paths.
 export const INPUT = 'qaboard:input';
 
-// { file, dir_url, name } of a run's input when it's an image, else null. Like the server's input_file: inputs in the
-// project's repository (a relative database) aren't files the server reads.
-export const runInput = (output, image_servers) => {
+// { file, dir_url, name } of a run's input when it's an image (or what `is` picks), else null. Like the server's
+// input_file: inputs in the project's repository (a relative database) aren't files the server reads.
+export const runInput = (output, image_servers, is = isImageFile) => {
   const database = String(output?.test_input_database ?? ''), path = String(output?.test_input_path ?? '');
   if (!database.startsWith('/') || !path) return null;
   const file = `${database.replace(/\/+$/, '')}/${path.replace(/^\/+/, '')}`;
-  if (!isImageFile(file, image_servers)) return null;
+  if (!is(file, image_servers)) return null;
   const slash = file.lastIndexOf('/');
   return {
     file,
@@ -91,4 +99,24 @@ export const comparedFor = (entry, output_id, page) => {
   const all = entry?.all ?? null;
   const own = entry && Object.hasOwn(entry.runs, output_id) ? entry.runs[output_id] : undefined;
   return { compared: own !== undefined ? own : all, alone: own !== undefined && own !== all };
+};
+
+// The file picked to compare with is the same for the viewers of a visualization: each run's viewer compares with its
+// own file of that name, e.g. every run with its ground truth. Or users pick for one run, to spot-check it. Like the
+// adjustments, it's not saved, and it's for the page: another commit or batch compares with the reference again.
+// Images and videos share it: their paths differ.
+export const useComparedStore = create(set => ({
+  // { [path]: { page, all, runs } }
+  by_path: {},
+  scope: 'all',
+  setScope: scope => set({ scope }),
+  set: (path, output_id, other, page) => set(state => ({
+    by_path: { ...state.by_path, [path]: pickCompared(state.by_path[path], output_id, other, state.scope, page) },
+  })),
+}));
+
+// The page a pick is for: its commit and batch. Switching references keeps it.
+export const useNewPageKey = () => {
+  const comparison = useComparison();
+  return [useLocation().pathname, comparison?.new_batch?.id].join(' ');
 };

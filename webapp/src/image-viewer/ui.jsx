@@ -129,3 +129,14 @@ export const FilterPrimitive = ({ primitive }) => {
   const Element = type;
   return <Element {...attributes} />;
 };
+
+// A prop users can control, or leave to the viewer
+export const useControllable = (value, initial, onChange) => {
+  const [state, setState] = useState(initial);
+  const current = value !== undefined ? value : state;
+  const set = next => {
+    if (value === undefined) setState(next);
+    onChange?.(next);
+  };
+  return [current, set];
+};

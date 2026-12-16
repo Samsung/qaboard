@@ -299,6 +299,7 @@ export const SHORTCUTS = [
   ['< >', 'Slower / faster'],
   ['1 2 3 4', 'Side by side / wipe / single / difference (4 again: between the videos, or alone)'],
   ['t', 'Swap the sides. In Single: show the other video. The difference alone: swap its order'],
+  ['c', 'Compare with the reference, or with the video picked last in the vs menu (e.g. the input)'],
   ['+ − 0', 'Zoom in / out / fit'],
   ['Wheel, pinch', 'Zoom'],
   ['Drag', 'Pan (or move the wipe when not zoomed)'],

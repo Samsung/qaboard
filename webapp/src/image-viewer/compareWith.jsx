@@ -1,6 +1,7 @@
 // What the image is compared with: the reference, or another image the app offers (`compareWith`), e.g. another file
 // of the same run: the ground truth, the input, a previous stage... The app lists them, the viewer lets users pick one.
 //   compareWith: [{ id, image, label?, group?, detail?, title? }]
+// The video viewer shows the same menu (`noun`: 'video').
 // Apps can also say where a pick applies (compareScopes), e.g. to every run of a page or to this one only.
 // The viewer knows nothing of where they come from: apps add their own groups (e.g. "Suggested", "This run", later
 // "Other runs").
@@ -52,16 +53,19 @@ const Highlight = ({ text, query }) => {
   return <>{text.slice(0, at)}<mark>{text.slice(at, at + word.length)}</mark>{text.slice(at + word.length)}</>;
 };
 
-const Thumbnail = ({ image }) => {
+// "an image", "a video"
+const an = noun => `${/^[aeiou]/i.test(noun) ? 'an' : 'a'} ${noun}`;
+
+const Thumbnail = ({ image, icon = 'media' }) => {
   const [failed, setFailed] = useState(false);
   const url = thumbnailUrl(image, null, 32);
   return <span className="qiv-compare-thumbnail">
-    {url && !failed ? <img src={url} alt="" loading="lazy" onError={() => setFailed(true)} /> : <Icon icon="media" size={14} />}
+    {url && !failed ? <img src={url} alt="" loading="lazy" onError={() => setFailed(true)} /> : <Icon icon={icon} size={14} />}
   </span>;
 };
 
 // The menu: a search box, the reference, then the app's images by group. Arrows and Enter pick one.
-export const CompareWithMenu = ({ reference, referenceName, theReference = 'the reference', candidates, selected, onSelect, close, scopes = [], scope, onScopeChange }) => {
+export const CompareWithMenu = ({ reference, referenceName, theReference = 'the reference', candidates, selected, onSelect, close, scopes = [], scope, onScopeChange, noun = 'image' }) => {
   const [query, setQuery] = useState('');
   const matches = matchCandidates(candidates, query);
   const shown = matches.slice(0, LIMIT);
@@ -111,8 +115,8 @@ export const CompareWithMenu = ({ reference, referenceName, theReference = 'the 
         // oxlint-disable-next-line jsx-a11y/no-autofocus -- the menu opened to find an image
         autoFocus
         type="search"
-        placeholder="Find an image…"
-        aria-label="Find an image to compare with"
+        placeholder={`Find ${an(noun)}…`}
+        aria-label={`Find ${an(noun)} to compare with`}
         value={query}
         onChange={event => { setQuery(event.target.value); setActive(0); }}
         onKeyDown={onKeyDown}
@@ -129,7 +133,7 @@ export const CompareWithMenu = ({ reference, referenceName, theReference = 'the 
       {groups.map(({ group, items }) => <div key={group ?? ''} role="group" aria-label={group ?? undefined}>
         {group && <div className="qiv-menu-title">{group}</div>}
         {items.map(candidate => item(candidate.id, <>
-          <Thumbnail image={candidate.image} />
+          <Thumbnail image={candidate.image} icon={noun === 'video' ? 'video' : 'media'} />
           <span className="qiv-compare-text">
             <PathLabel text={candidateLabel(candidate)} query={query} />
             {candidate.detail && <span className="qiv-compare-detail">{candidate.detail}</span>}
@@ -137,7 +141,7 @@ export const CompareWithMenu = ({ reference, referenceName, theReference = 'the 
         </>, { title: candidate.title ?? candidateLabel(candidate) }))}
       </div>)}
       {order.length === 0 && <div className="qiv-hint">
-        {candidates.length === 0 ? 'No other image to compare with' : <>No image matches “{query}”</>}
+        {candidates.length === 0 ? `No other ${noun} to compare with` : <>No {noun} matches “{query}”</>}
       </div>}
       {matches.length > shown.length && <div className="qiv-hint">{matches.length - shown.length} more: type to find them</div>}
     </div>
@@ -147,7 +151,7 @@ export const CompareWithMenu = ({ reference, referenceName, theReference = 'the 
       <span className="qiv-compare-scope-hint">{scopes.find(option => option.value === scope)?.title}</span>
     </div>}
     <div className="qiv-hint qiv-compare-footer">
-      <kbd>↑</kbd> <kbd>↓</kbd> <kbd>Enter</kbd> to pick · <kbd>c</kbd> switches between {theReference} and the image picked last
+      <kbd>↑</kbd> <kbd>↓</kbd> <kbd>Enter</kbd> to pick · <kbd>c</kbd> switches between {theReference} and the {noun} picked last
     </div>
   </div>;
 };

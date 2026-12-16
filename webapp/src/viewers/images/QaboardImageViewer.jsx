@@ -19,7 +19,7 @@ import { usePrefsStore } from '../../stores/prefs';
 import { at_most, is_same_data, same_pixels_only } from '../../utils';
 import { doneAgainInPlace, STALE_WARNING } from '../../utils/attempts';
 import { run_image_urls } from './utils';
-import { COMPARE_SCOPES, comparedFor, compareCandidates, INPUT, pickCompared, runInput } from './compareWith';
+import { COMPARE_SCOPES, comparedFor, compareCandidates, INPUT, runInput, useComparedStore, useNewPageKey } from './compareWith';
 import { annotationProvider, isGroupShown, regionProviders } from './regionProviders';
 import { AnnotationGroups } from './AnnotationGroups';
 import { regionsQuery, sizeKey } from './regionSearch';
@@ -96,19 +96,6 @@ const otherImages = ({ output_new, path, manifests, image_servers, input }) => {
     detail: reason,
   }))];
 };
-
-// The image picked to compare with is the same for the viewers of a visualization: each run's viewer compares with its
-// own file of that name, e.g. every run with its ground truth. Or users pick for one run, to spot-check it. Like the
-// adjustments, it's not saved, and it's for the page: another commit or batch compares with the reference again.
-const useComparedStore = create(set => ({
-  // { [path]: { page, all, runs } } (compareWith.js)
-  by_path: {},
-  scope: 'all',
-  setScope: scope => set({ scope }),
-  set: (path, output_id, other, page) => set(state => ({
-    by_path: { ...state.by_path, [path]: pickCompared(state.by_path[path], output_id, other, state.scope, page) },
-  })),
-}));
 
 // The image's own values (e.g. 16-bit, raw...), read by the server, as binary: the viewer asks for tiles of 64x64, and
 // a patch of 256x256 to guess the sensor of the analysis panel
@@ -262,11 +249,6 @@ export const coin = (seed, key) => {
 const usePageKey = () => {
   const comparison = useComparison();
   return [useLocation().pathname, comparison?.new_batch?.id, comparison?.ref_batch?.id].join(' ');
-};
-// ...for the other images of the runs: their commit and batch. Switching references keeps them.
-const useNewPageKey = () => {
-  const comparison = useComparison();
-  return [useLocation().pathname, comparison?.new_batch?.id].join(' ');
 };
 
 // The server reads the images' values and compares them for signed-in users only

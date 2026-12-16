@@ -3,6 +3,7 @@
  * Run with: cd webapp && npm test -- VideoViewer
  */
 import { act, fireEvent, screen, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
 
 import { renderWithProviders } from '../../../test-utils';
 import { http } from '../../../api/http';
@@ -45,12 +46,12 @@ const load = (video, { duration = 10, width = 640, height = 360 } = {}) => {
 };
 
 const signed_in = { is_logged: true, user_id: 1, user_name: 'alice', full_name: 'Alice', email: null };
-const viewer = (props, { user = signed_in } = {}) => renderWithProviders(<VideoViewer
+const viewer = (props, { user = signed_in } = {}) => renderWithProviders(<MemoryRouter><VideoViewer
   output_new={output('new')}
   path="video.mp4"
   manifests={{ new: manifest('a'), reference: manifest('b') }}
   {...props}
-/>, { user });
+/></MemoryRouter>, { user });
 
 const labels = container => [...container.querySelectorAll('.qiv-label')].map(label => `${label.textContent}@${label.classList.contains('qiv-label-left') ? 'left' : 'right'}`);
 
@@ -306,6 +307,53 @@ describe('VideoViewer', () => {
     screen.getByRole('application').focus();
     fireEvent.keyDown(document.activeElement, { key: 'n' });
     expect(video.currentTime).toBeCloseTo(40.5 / 25);
+  });
+
+  it("compares with the run's input or another of its videos, like the image viewer", async () => {
+    http.get.mockResolvedValue({ data: info() });
+    http.post.mockResolvedValue({ data: { frames: [], compared: 0, complete: true, reason: null, regions: [] } });
+    const run = { ...output('new'), test_input_database: '/data/clips', test_input_path: 'aisle drive.mp4' };
+    const files = { 'video.mp4': { md5: 'a', st_size: 1 }, 'gt/video.mp4': { md5: 'c', st_size: 1 }, 'log.txt': { md5: 'd', st_size: 1 } };
+    const { container } = viewer({ output_new: run, output_ref: output('ref'), manifests: { new: files, reference: manifest('b') } });
+    fireEvent.click(screen.getByRole('button', { name: /vs reference/ }));
+    const options = within(screen.getByRole('listbox', { name: 'Compare with' })).getAllByRole('option');
+    expect(options.map(option => option.textContent)).toEqual([
+      expect.stringMatching(/^reference/),
+      expect.stringMatching(/^input.*aisle drive\.mp4/),
+      expect.stringMatching(/^gt\/video\.mp4Same name, in gt\//),
+    ]);
+    expect(screen.getByPlaceholderText('Find a video…')).toBeInTheDocument();
+    // the input takes the reference's place: played from its folder, compared by the server
+    fireEvent.click(options[1]);
+    const other = screen.getByLabelText('Reference video');
+    expect(other.getAttribute('src')).toBe('/s/data/clips/aisle%20drive.mp4');
+    expect(container.querySelector('.video-viewer')).toHaveClass('qiv-vs-other');
+    load(screen.getByLabelText('New video'));
+    load(other);
+    fireEvent.click(screen.getByRole('button', { name: 'Differences' }));
+    await screen.findByText(/Identical decoded frames/);
+    expect(http.post).toHaveBeenCalledWith('/api/v1/output/video/diff', expect.objectContaining({
+      path: 'video.mp4', output_dir_url_ref: '/s/data/clips', path_ref: 'aisle drive.mp4',
+    }), expect.anything());
+    expect(http.get).toHaveBeenCalledWith('/api/v1/output/video/info', expect.objectContaining({ params: { video_url: '/s/data/clips/aisle drive.mp4' } }));
+    // c goes back to the reference, then to the video picked last
+    screen.getByRole('application').focus();
+    fireEvent.keyDown(document.activeElement, { key: 'c' });
+    expect(screen.getByLabelText('Reference video').getAttribute('src')).toBe('/s/outputs/ref/video.mp4');
+    fireEvent.keyDown(document.activeElement, { key: 'c' });
+    expect(screen.getByLabelText('Reference video').getAttribute('src')).toBe('/s/data/clips/aisle%20drive.mp4');
+  });
+
+  it('compares a run without reference with its other videos', () => {
+    const files = { 'out/video.mp4': { md5: 'a', st_size: 1 }, 'in/video.mp4': { md5: 'a', st_size: 1 } };
+    viewer({ path: 'out/video.mp4', manifests: { new: files } });
+    expect(screen.queryByLabelText('Reference video')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Compare with…/ }));
+    fireEvent.click(screen.getByRole('option', { name: /in\/video\.mp4/ }));
+    expect(screen.getByLabelText('Reference video').getAttribute('src')).toBe('/s/outputs/new/in/video.mp4');
+    expect(screen.getByText('same data as video.mp4')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show the video alone' }));
+    expect(screen.queryByLabelText('Reference video')).toBeNull();
   });
 
   it('says to log in to read and compare the decoded frames', async () => {
