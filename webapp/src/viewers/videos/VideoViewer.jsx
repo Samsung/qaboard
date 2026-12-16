@@ -247,6 +247,8 @@ const VideoViewer = ({
     infoLoading={query_new.isLoading || (comparing && query_ref.isLoading)}
     infoError={info_error}
     maxHeight={height => height - (fullscreen ? 130 : 300)}
+    // many viewers on a page: their tools show on hover, like the image viewer's
+    quietToolbar
     animation={animation}
   />;
 };

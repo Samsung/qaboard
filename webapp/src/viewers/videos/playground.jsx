@@ -69,6 +69,7 @@ const Playground = () => {
       style={{ width: width ? Number(width) : '100%', maxWidth: '100%' }}
       video={{ url: params.get('new') ?? fixture_new, label: 'agent/denoiser', color: '#2d72d2', textColor: '#fff', info: offline ? undefined : info }}
       reference={params.has('single') ? null : { url: params.get('ref') ?? fixture_ref, label: 'main', color: '#c87619', textColor: '#fff', info: offline ? undefined : info }}
+      quietToolbar
       getPixels={offline ? undefined : getPixels}
       decodedUnavailable={offline ? 'Sign in (in the sidebar) to read the decoded values of the frames' : undefined}
       differences={differences}
