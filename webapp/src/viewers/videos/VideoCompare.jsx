@@ -1,4 +1,4 @@
-// Compares a video with a reference: they play in sync, frame by frame, side by side, with a wipe, one at a time
+// Compares a video with a reference, or with another video the app offers (e.g. the run's input): they play in sync, frame by frame, side by side, with a wipe, one at a time
 // (single), or as their difference, between them or alone. Zoom (wheel, pinch) and pan (drag) apply to all.
 // It looks and works like the image viewer (src/image-viewer/), with its styles, difference methods and display
 // adjustments, and doesn't depend on QA-Board: VideoViewer.jsx gives it the runs' files and the server's data.
@@ -15,7 +15,8 @@ import { AdjustmentsPanel, DiffLegend, DiffSettings, Histogram, RegionsMenu, Reg
 import { PixelTiles } from '../../image-viewer/pixelTiles';
 import { regionAsYaml, scaleRegion } from '../../image-viewer/regions';
 import { imageColors } from '../../image-viewer/sources';
-import { Button, FilterPrimitive, Icon, MenuDivider, MenuItem, Popover, Segmented, Spinner } from '../../image-viewer/ui';
+import { candidateLabel, CompareWithMenu } from '../../image-viewer/compareWith';
+import { Button, FilterPrimitive, Icon, MenuDivider, MenuItem, Popover, Segmented, Spinner, useControllable } from '../../image-viewer/ui';
 import '../../image-viewer/image-viewer.css';
 
 import { SyncedPlayback } from './syncedPlayback';
@@ -83,7 +84,21 @@ let hovered_viewer = null;
 export const VideoCompare = ({
   // { url, label?, color?, textColor?, href?, info?, size? }: info is what's in the file (backend/videos.py), size its bytes
   video,
-  reference = null,
+  reference: reference_video = null,
+  // Other videos to compare with instead of the reference, like the image viewer's (image-viewer/compareWith.jsx), e.g.
+  // the run's input: [{ id, video, label?, group?, detail?, title? }], `video` like `reference`. The one picked
+  // (`compared`, its id, controlled with onComparedChange) takes the reference's place. `differences`, `regionSets`...
+  // are for the videos shown: the app gives those of the pair picked.
+  compareWith = [],
+  compared: compared_prop,
+  defaultCompared = null,
+  onComparedChange,
+  // where a pick applies, e.g. every run of a page or this one: [{ value, label, title?, phrase? }]
+  compareScopes = [],
+  compareScope: compare_scope_prop,
+  onCompareScopeChange,
+  // e.g. "this run", when it compares with another video than the others
+  comparedNote,
   // when the reference is the same file: shown once, and said
   same = false,
   fps,
@@ -106,6 +121,13 @@ export const VideoCompare = ({
   // animated images (.webp, .gif): the browser plays them on its own
   animation = false,
 }) => {
+  const [compared_id, setCompared] = useControllable(compared_prop, defaultCompared, onComparedChange);
+  const alternative = compared_id != null ? compareWith.find(candidate => candidate.id === compared_id) ?? null : null;
+  // e.g. a file the other runs have, but not this one: we show the reference and say it
+  const missing = compared_id != null && !alternative ? compared_id : null;
+  const reference = alternative ? { ...alternative.video, label: candidateLabel(alternative) } : reference_video;
+  const reference_name = reference_video?.label ?? 'reference';
+  const the_reference = reference_name === 'reference' ? 'the reference' : reference_name;
   const comparing = !!reference;
   const labels = { new: video.label ?? 'new', reference: reference?.label ?? 'reference' };
   const [controller] = useState(() => new SyncedPlayback({ fps: Number(fps) }));
@@ -445,6 +467,28 @@ export const VideoCompare = ({
     setMessage(text);
     setTimeout(() => setMessage(m => m === text ? null : m), 2500);
   };
+  // Picking what to compare with. c goes back to the reference, then to the video picked last.
+  const [picker_open, setPickerOpen] = useState(false);
+  const [compare_scope, setCompareScope] = useControllable(compare_scope_prop, compareScopes[0]?.value, onCompareScopeChange);
+  const scope_phrase = compareScopes.find(option => option.value === compare_scope)?.phrase;
+  const last_other = useRef(null);
+  const alternative_id = alternative?.id ?? null;
+  useEffect(() => {
+    if (alternative_id !== null) last_other.current = alternative_id;
+  }, [alternative_id]);
+  const pickCompared = id => {
+    if (id === (compared_id ?? null)) return;
+    if (id !== null) last_other.current = id;
+    setCompared(id);
+    const candidate = id !== null ? compareWith.find(c => c.id === id) : null;
+    const what = candidate ? `Comparing with ${candidateLabel(candidate)}` : reference_video ? `Comparing with ${the_reference} again` : 'The video alone again';
+    notify(scope_phrase ? `${what} ${scope_phrase}` : what);
+  };
+  const toggleCompared = () => {
+    if (compared_id != null) return pickCompared(null);
+    if (compareWith.some(c => c.id === last_other.current)) return pickCompared(last_other.current);
+    setPickerOpen(true);
+  };
   const toggleFullscreen = () => {
     if (document.fullscreenElement === root.current) document.exitFullscreen?.();
     else root.current?.requestFullscreen?.().catch(error => notify(`Can't go full screen: ${error.message}`));
@@ -519,6 +563,10 @@ export const VideoCompare = ({
         case 't':
           if (!comparing) return false;
           flip();
+          return true;
+        case 'c':
+          if (compareWith.length === 0 || hidden || animation) return false;
+          toggleCompared();
           return true;
         case '[':
         case ']':
@@ -770,7 +818,7 @@ export const VideoCompare = ({
 
   return <div
     ref={root}
-    className={`qiv video-viewer ${fullscreen ? 'qiv-fullscreen' : ''} ${className}`}
+    className={`qiv video-viewer ${fullscreen ? 'qiv-fullscreen' : ''} ${alternative && !hidden ? 'qiv-vs-other' : ''} ${className}`}
     style={{ ...imageColors(video, reference), ...style }}
     onPointerEnter={() => { hovered_viewer = root.current; }}
     onPointerLeave={() => {
@@ -788,6 +836,39 @@ export const VideoCompare = ({
     <div className="qiv-header" ref={header}>
       <div className="qiv-toolbar video-toolbar">
         {comparing && <Segmented label="Comparison" options={modes} value={mode} onChange={pickMode} />}
+        {compareWith.length > 0 && !animation && <span className="qiv-group qiv-compare-with">
+          <Popover open={picker_open} onOpenChange={setPickerOpen} button={props => <Button
+            {...props}
+            icon={alternative ? 'document' : 'comparison'}
+            className={`qiv-compare-button ${alternative ? 'qiv-intent' : 'qiv-secondary'}`}
+            disabled={hidden}
+            title={hidden ? 'Pick what to compare with after the blind test'
+              : `Compare with ${alternative ? candidateLabel(alternative) : reference_video ? the_reference : 'another video'}. Click to compare with another video (c: ${alternative ? `back to ${the_reference}` : 'the video picked last'})`}
+          >
+            {comparing ? <><span className="qiv-compare-vs">vs</span> <span className="qiv-compare-current">{alternative ? candidateLabel(alternative) : reference_name}</span>{comparedNote && <span className="qiv-compare-note">{comparedNote}</span>}</> : 'Compare with…'}
+            <Icon icon="chevron-down" size={12} />
+          </Button>}>
+            {({ close }) => <CompareWithMenu
+              noun="video"
+              reference={reference_video}
+              referenceName={reference_name}
+              theReference={the_reference}
+              candidates={compareWith}
+              selected={alternative?.id ?? null}
+              onSelect={pickCompared}
+              close={close}
+              scopes={compareScopes}
+              scope={compare_scope}
+              onScopeChange={setCompareScope}
+            />}
+          </Popover>
+          {alternative && !hidden && <Button
+            icon="undo"
+            title={reference_video ? `Back to ${the_reference} (c)` : 'Show the video alone (c)'}
+            label={reference_video ? `Back to ${the_reference}` : 'Show the video alone'}
+            onClick={() => pickCompared(null)}
+          />}
+        </span>}
         {mode === 'difference' && <Button
           icon="three-columns"
           text="With the videos"
@@ -809,7 +890,10 @@ export const VideoCompare = ({
           onClick={nextBlindStep}
         />}
         {mode === 'difference' && <DiffSettings diff={diff} onChange={value => setDiff({ ...value, layout: diff_layout })} />}
-        {same && <span className="qiv-chip video-same" title="Both runs created exactly the same file"><Icon icon="duplicate" size={12} /> same video as the reference</span>}
+        {same && !alternative && <span className="qiv-chip video-same" title="Both runs created exactly the same file"><Icon icon="duplicate" size={12} /> same video as the reference</span>}
+        {missing && <span className="qiv-warning-text" title={`${missing} isn't available here: ${reference_video ? `comparing with ${the_reference}` : 'the video shows alone'}`}>
+          <Icon icon="warning-sign" size={12} /> no {missing.split('/').pop()} here
+        </span>}
         {notice}
         <span className="qiv-spacer" />
         <span className="qiv-tools">

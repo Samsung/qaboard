@@ -21,7 +21,7 @@ import { normalizeSensorSetting } from './imageAnalysis';
 import { Crosshair, DiffLayer, GuideLine, HighlightLayer, ImageHighlightLayer, Minimap, PixelValues, RegionOutlines } from './overlays';
 import { AdjustmentsPanel, DiffLegend, DiffSettings, Readout, RegionsMenu, RegionsStrip, Shortcuts, ValuesBadge, ValuesPanel, useEightBitDisplay } from './panels';
 import { DiffValuesLayer, LevelsLayer } from './serverLayers';
-import { Button, FilterPrimitive, Icon, MenuDivider, MenuItem, Popover, Segmented, Spinner } from './ui';
+import { Button, FilterPrimitive, Icon, MenuDivider, MenuItem, Popover, Segmented, Spinner, useControllable } from './ui';
 import './image-viewer.css';
 
 const GAP = 4;
@@ -51,17 +51,6 @@ const keyboard_viewers = new WeakMap();
 const keyboardViewerOf = event => {
   if (!keyboard_viewers.has(event)) keyboard_viewers.set(event, keyboardViewer());
   return keyboard_viewers.get(event);
-};
-
-// A prop users can control, or leave to the viewer
-const useControllable = (value, initial, onChange) => {
-  const [state, setState] = useState(initial);
-  const current = value !== undefined ? value : state;
-  const set = next => {
-    if (value === undefined) setState(next);
-    onChange?.(next);
-  };
-  return [current, set];
 };
 
 const ANALYSIS_ICONS = Object.fromEntries(ANALYSES.map(a => [a.value, a.icon]));
