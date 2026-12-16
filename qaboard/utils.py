@@ -496,6 +496,11 @@ def md5_hex(path, length=None):
   return md5.hexdigest()
 
 
+def _warn_image_metadata(path: Path, e: Exception):
+  from .ui import warning
+  warning(f"Could not read the image metadata of {path}, its manifest has only its md5: {type(e).__name__}: {e}")
+
+
 # we want to allow new hex attributes, but some are critical 
 checked_cde_attrs = ("width", "height", "format", "md5_data")
 
@@ -516,10 +521,14 @@ def _file_info(path : Path, compute_hashes=True):
           except ImportError:
             pass
           else:
-            hex_attr = hex_attributes(path)
-            hash_length = hex_attr.get('footer_start_pos')
-            info['md5_data'] = md5_hex(path, hash_length)
-            image_meta = hex_attr
+            try:
+              hex_attr = hex_attributes(path)
+            except Exception as e:
+              _warn_image_metadata(path, e)
+            else:
+              hash_length = hex_attr.get('footer_start_pos')
+              info['md5_data'] = md5_hex(path, hash_length)
+              image_meta = hex_attr
         if path.suffix.lower() in [".png", ".bmp", ".jpg", ".jpeg"]:
           try: # can fail for corrupted/empty images
             from idb_client.v2.utils import Md5HashCalculator
@@ -533,7 +542,12 @@ def _file_info(path : Path, compute_hashes=True):
           except ImportError:
             pass
           else:
-            image_meta = read_imgprops(path)
+            # the .imgprops next to a RAW is written by capture tools, some write invalid JSON,
+            # e.g. Windows paths with unescaped backslashes: the file still gets its md5
+            try:
+              image_meta = read_imgprops(path)
+            except Exception as e:
+              _warn_image_metadata(path, e)
 
         if image_meta:
           for attr in checked_cde_attrs:
