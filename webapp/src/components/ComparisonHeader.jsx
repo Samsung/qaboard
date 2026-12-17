@@ -542,6 +542,25 @@ const Ledger = styled(Navbar)`
     .qa-row-milestone, .qa-page-actions, .qa-page-slot, .qa-add-slot {
       display: none;
     }
+    /* the filter: an icon, or its text when there is one. Focused, it takes the whole row (the row's name, batch and
+       menus are behind it, the next cells keep their columns), and the help, a tooltip taller than the screen, goes:
+       its text is in the filter's title */
+    .qa-row-filter {
+      min-width: 30px;
+    }
+    .qa-row-filter .bp6-input-group:focus-within {
+      position: absolute;
+      z-index: 2;
+      top: 50%;
+      left: 6px;
+      right: 6px;
+      width: auto;
+      transform: translateY(-50%);
+      transition: none;
+    }
+    .qa-row-filter .qa-filter-help {
+      display: none;
+    }
   }
 `;
 

@@ -1,3 +1,4 @@
+import { useIsPhone } from "./siderState";
 import styled from "styled-components";
 
 import { Suggest } from "@blueprintjs/select";
@@ -165,14 +166,21 @@ const StyledNavbar = styled(Navbar)`
        input::placeholder { color: transparent; }
        .${Classes.INPUT_ACTION} { display: none; }
      }
-     .qa-nav-search .${Classes.INPUT_GROUP}:focus-within {
+     /* focused: the field takes the whole bar. What is behind goes (the dates' edge used to peek out), and the
+        suggestions' popover, anchored to the field's wrapper, opens under the whole field */
+     /* (on the commits list the input group is the popover's target itself; on Trends it's in a span) */
+     .qa-nav-search .${Classes.POPOVER_TARGET}:focus-within, span.qa-nav-search:focus-within {
        position: absolute;
        z-index: 1;
        top: 10px;
        left: calc(var(--qa-menu-room) + 8px);
        right: 8px;
        width: auto !important;
+       box-sizing: border-box;
      }
+     span.qa-nav-search:focus-within .${Classes.INPUT_GROUP} { width: 100% !important; }
+     &:has(.qa-nav-search :focus-within) > .${Classes.NAVBAR_GROUP}:first-child,
+     &:has(.qa-nav-search :focus-within) > .${Classes.NAVBAR_GROUP}:last-child > :not(.qa-nav-search) { visibility: hidden; }
    }
    /* the narrowest phones (360 px): smaller dates, so that Trends' bar fits too, its batch and filter in view */
    @media (max-width: 380px) {
@@ -188,6 +196,7 @@ const CommitsNavbars = () => <ComparisonHeader/>;
 // Lists of commits: pick the dates, filter, go to a branch or a commit
 const CommitsListNavbar = () => {
   const { history } = useRouter();
+  const phone = useIsPhone();
   const list = useCommitsList();
   const { project, date_range } = list;
   const { selected, new_commit, new_batch } = useComparison();
@@ -290,7 +299,7 @@ const CommitsListNavbar = () => {
                 leftIcon: 'filter',
                 intent: !!search ? Intent.PRIMARY : null,
                 // Suggest only reads the placeholder from inputProps
-                placeholder: "Search commits, or go to a branch, committer or commit…",
+                placeholder: phone ? "Search, or go to a branch or commit…" : "Search commits, or go to a branch, committer or commit…",
                 style: {width: 'clamp(180px, 40cqi, 350px)'},
               }}
               onQueryChange={query => {
