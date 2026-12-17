@@ -853,8 +853,9 @@ dev server); never against a real cloud bucket, nginx or Cantaloupe.
   whose file system ignores locks (some NFSv3 setups): runs then each download, and the atomic rename keeps it safe.
 - **`qa run` asks the server each time**, also for a cached input: no offline runs without a mount. Signed URLs
   live an hour: a folder input whose downloads queue longer than that fails (5,000 files at most anyway).
-- **Filters that read files at batch time**: a custom `metadata()` used by `only`/`exclude`, and entrypoints' own
-  `iter_inputs`, get paths of the cache that aren't downloaded yet. Mounts work.
+- **Filters that read files at batch time**: a custom `metadata()` used by `only`/`exclude` downloads every input
+  the batch lists first (`iterators.filter_metadata`), one at a time, where `qa batch` runs. Entrypoints' own
+  `iter_inputs` get paths of the cache that aren't downloaded yet: documented as not stable. Mounts work.
 - `Run.input_path` (SDK, `qaboard.runs()`) is the cache or mount path, whether or not the file is there.
   `start_run(database="s3://...")` fetches its input, but only says so when the download fails: the run goes on.
 - **Thumbnails**: the server HEADs the object (a request to the bucket per thumbnail, also for a 304), and copies

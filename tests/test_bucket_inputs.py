@@ -315,3 +315,33 @@ class TestTheRestOfQa(BucketInputsCase):
     (folder / 'qaboard.yaml').write_text('inputs:\n  database: s3://bkt/sets\n')
     self.assertEqual(agent.project_bucket_databases(folder), ['s3://bkt/sets'])
     self.assertEqual(agent.project_databases(folder), [])
+
+
+class TestBatchFilters(BucketInputsCase):
+  def test_inputs_are_downloaded_for_filters_on_their_metadata(self):
+    """metadata() may read the input: a batch filtering on it downloads the inputs it lists first"""
+    from qaboard.iterators import iter_inputs_at_path
+    database = bucket_inputs.location('s3://frames/drives')
+    entrypoint = self.tmp / 'entrypoint.py'
+    entrypoint.write_text('def metadata(context):\n  return {"night": context.input_path.read_text() == "night"}\n')
+    config = {"project": {"entrypoint": str(entrypoint)}}
+    def fetch(database, input_path, echo=None):
+      Path(input_path).parent.mkdir(parents=True, exist_ok=True)
+      Path(input_path).write_text('night' if Path(input_path).stem == 'a' else 'day')
+    listed = Listing(database, ['a.txt', 'b.txt'])
+    with mock.patch('qaboard.bucket_inputs.listing', return_value=listed), \
+         mock.patch('qaboard.bucket_inputs.fetch', side_effect=fetch) as fetched:
+      found = list(iter_inputs_at_path('*.txt', database, ['*.txt'], False, config, only={"night": True}))
+      self.assertEqual([i.name for i, _ in found], ['a.txt'])
+      self.assertEqual(fetched.call_count, 2)
+      # without filters, nothing is downloaded: runs fetch their own input
+      fetched.reset_mock()
+      self.assertEqual(len(list(iter_inputs_at_path('*.txt', database, ['*.txt'], False, config))), 2)
+      fetched.assert_not_called()
+    # a download that fails: metadata() still gets the input, which says what it can
+    other = self.tmp / 'other_entrypoint.py'
+    other.write_text('def metadata(context):\n  return {"there": context.input_path.exists()}\n')
+    config = {"project": {"entrypoint": str(other)}}
+    with mock.patch('qaboard.bucket_inputs.listing', return_value=Listing(database, ['c.txt'])), \
+         mock.patch('qaboard.bucket_inputs.fetch', side_effect=BucketInputsError('no bucket is connected')):
+      self.assertEqual(list(iter_inputs_at_path('*.txt', database, ['*.txt'], False, config, only={"there": False})), [(database / 'c.txt', database)])

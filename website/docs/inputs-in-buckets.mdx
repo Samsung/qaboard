@@ -80,7 +80,7 @@ inputs, doesn't find them. Make the input the folder that holds what a run reads
 Files go to a folder that mirrors the bucket, and are downloaded once: a file that is there with the size and
 modification time of the bucket's is used as it is. Runs started from code download their input too:
 `qaboard.start_run(input="night/0001.png", database="s3://team-datasets/camera")`
-([logging from code](/docs/logging-from-code)).
+([logging from code](/docs/log-from-code)).
 
 | Where | How |
 |---|---|
@@ -163,8 +163,10 @@ for one project and a MinIO bucket for another.
 ## What isn't there yet {/* #limits */}
 - **S3's API only**: no Google Cloud Storage or Azure Blob URLs (their S3-compatible endpoints work).
 - `qa batch` lists at most 100,000 files per database at once: name a folder in the batch's inputs for more.
-- Filters that read files when the batch is made (a custom `metadata()`, your own `iter_inputs`) see inputs that
-  aren't downloaded yet. With a [mount](#mounts) they work as before.
+- A batch with `only` or `exclude` and a custom `metadata()` downloads every input it lists, where `qa batch` runs,
+  since `metadata()` may read them: put the cache on a disk the runs share. Your own `iter_inputs` sees inputs that
+  aren't downloaded yet ([not stable](/docs/metadata-integration-external-databases#integrating-with-external-input-databases)).
+  With a [mount](#mounts) both work as before.
 - The server makes thumbnails and pixel readouts from a copy of the file, up to 1 GB a file: bigger inputs have no
   thumbnail. The viewers stream them from the bucket.
 - Regions from an annotation app aren't shown on inputs in buckets.

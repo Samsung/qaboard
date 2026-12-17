@@ -241,6 +241,21 @@ def match(value, value_filter) -> bool:
     return value == value_filter
 
 
+def filter_metadata(context: RunContext, qatools_config) -> dict:
+  """
+  The entrypoint's metadata() of an input, for the batch's only/exclude filters. An input of a bucket this machine
+  downloads (bucket_inputs.is_downloaded) is downloaded first, since metadata() may read it: the batch then downloads
+  every input it lists, on this machine (a cache on a shared disk saves its runs the download).
+  """
+  if bucket_inputs.is_downloaded(context.database) and hasattr(entrypoint_module(qatools_config), 'metadata'):
+    try:
+      bucket_inputs.fetch(context.database, context.input_path, echo=lambda message: click.echo(message, err=True))
+    except bucket_inputs.BucketInputsError as e:
+      from .ui import warning
+      warning(f"{context.input_path} wasn't downloaded for metadata(): {e}")
+  return input_metadata(context, qatools_config)
+
+
 def iter_inputs_at_path(path, database, globs, use_parent_folder, qatools_config, only=None, exclude=None, run_context=None):
   """run_context: what metadata(context) gets for each input, besides input_path/database (e.g. the batch's configurations)"""
   if run_context is None:
@@ -306,7 +321,7 @@ def iter_inputs_at_path(path, database, globs, use_parent_folder, qatools_config
         # QA_BATCH_ALWAYS_GET_METADATA: call metadata() for every input, even without only/exclude filters,
         # for projects whose metadata() has useful side effects (semi-undocumented).
         if only or exclude or 'QA_BATCH_ALWAYS_GET_METADATA' in os.environ:
-          metadata = input_metadata(replace(run_context, input_path=i, database=database), qatools_config)
+          metadata = filter_metadata(replace(run_context, input_path=i, database=database), qatools_config)
           if only and not match(metadata, only): continue
           if exclude and match(metadata, exclude): continue
         # delete metadata that start with _
@@ -385,7 +400,7 @@ def iter_collection(entry: CollectionEntry, run_context: RunContext, qatools_con
     found += 1
     context = replace(run_context, input_path=input_path, database=database, collection=entry.ref, collection_version=collection.version, collection_id=collection.id)
     if only or exclude or 'QA_BATCH_ALWAYS_GET_METADATA' in os.environ:
-      metadata = input_metadata(context, qatools_config)
+      metadata = filter_metadata(context, qatools_config)
       if only and not match(metadata, only): continue
       if exclude and match(metadata, exclude): continue
     yield context
