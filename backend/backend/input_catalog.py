@@ -634,10 +634,13 @@ def common_folder(first: Optional[str], last: Optional[str]) -> str:
 
 
 INPUT_COLUMNS = "ti.id, ti.public_id, ti.database, ti.path, ti.data, ti.file_missing_since, s.first_run_at, s.last_run_at, s.runs"
+# Ties are broken by s.test_input_id, the same as ti.id: by ti.id, the latest batch's inputs (who share their last run's
+# time) were all looked up in test_inputs and sorted before the page; by input_projects' own column, its index
+# (project_id, last_run_at DESC, test_input_id DESC) gives the page's order, and the query stops after the page.
 ORDERS = {
-  'last_run': "s.last_run_at DESC, ti.id DESC",
-  'first_run': "s.first_run_at DESC, ti.id DESC",
-  'runs': "s.runs DESC, s.last_run_at DESC, ti.id DESC",
+  'last_run': "s.last_run_at DESC, s.test_input_id DESC",
+  'first_run': "s.first_run_at DESC, s.test_input_id DESC",
+  'runs': "s.runs DESC, s.last_run_at DESC, s.test_input_id DESC",
   'path': f"{full_path_sql()}, ti.id",
   'path_desc': f"{full_path_sql()} DESC, ti.id DESC",
   # the file's name, whatever its folder

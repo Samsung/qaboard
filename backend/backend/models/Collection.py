@@ -32,7 +32,10 @@ class InputProject(Base):
   hidden_runs = Column(Integer, nullable=True)
 
   __table_args__ = (
-    Index('ix_input_projects_project_id_last_run_at', 'project_id', last_run_at.desc()),
+    # the Inputs page's order (input_catalog.ORDERS['last_run']): the page reads its rows only. With what the facets'
+    # version counts (input_catalog.FACETS_VERSION_SQL), read from the index alone
+    Index('ix_input_projects_project_id_last_run_at_id', 'project_id', last_run_at.desc(), test_input_id.desc(),
+          postgresql_include=['runs', 'hidden_runs']),
   )
 
 
