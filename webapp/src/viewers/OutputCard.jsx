@@ -17,6 +17,7 @@ import {
 } from "@blueprintjs/core";
 
 import { OutputViewer } from "./OutputViewer";
+import { KeepHeight } from "../components/KeepHeight";
 import { config_visualizations } from "./controls";
 import { is_visualization_shown, run_shown, with_run_files } from "./runView";
 import { added_view, suggest_views } from "./addedViews";
@@ -379,6 +380,10 @@ const OutputCard = memo(function OutputCard(props) {
     });
   }, [together, output_new, manifests_others, has_output_dir]);
 
+  // the references compared with the run, and whether their files are listed
+  const references_shown = [output_ref?.id, ...together.map(reference => reference.key)].join('|');
+  const references_loaded = !query_ref.isFetching && !others.some(other => other.loading);
+
   // Without onRegisterOutputOptions (e.g. on the Trends page), we don't show options
   const outputs_config = config?.outputs;
   const with_options = !!onRegisterOutputOptions;
@@ -729,7 +734,9 @@ const OutputCard = memo(function OutputCard(props) {
       {output_new.deleted && <Tag key="new-deleted" intent={Intent.DANGER}>Deleted</Tag>}
       {output_ref?.deleted && <Tag key="ref-deleted" intent={Intent.WARNING}>Reference deleted</Tag>}
       {/* the viewers' headings are under the run's name */}
-      <HeadingLevel>{content}</HeadingLevel>
+      {/* other references (a milestone picked in the header...): the card keeps its size while their files load,
+          so that the cards above don't move people on the page */}
+      <HeadingLevel><KeepHeight id={references_shown} settled={references_loaded}>{content}</KeepHeight></HeadingLevel>
     </SlimCard>
   </div>
 })

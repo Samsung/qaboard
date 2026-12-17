@@ -32,6 +32,7 @@ import { with_added_views } from "./viewers/addedViews";
 import { started_from_code } from "./viewers/runView";
 import { ExportPlugin } from "./plugins/ExportPlugin";
 import EmptyLoading from "./components/EmptyLoading";
+import { KeepHeight } from "./components/KeepHeight";
 import { LegacyExportPlugin } from "./plugins/LegacyExportPlugin";
 import { ScriptPlugin } from "./plugins/ScriptPlugin";
 import { humanFileSize, file_options as file_options_list, bit_accuracy_url_defaults } from "./viewers/bit_accuracy/utils";
@@ -422,6 +423,9 @@ const CiCommitResults = () => {
   const expanded_references = useLedgerStore(state => state.expanded);
   const header_height = commit_header_height({ selected_views, references: comparison.references, expanded: expanded_references });
   const table_props = { sorting: comparison.sorting, onSort: sort_runs, stickyTop: header_height };
+  // the results compared: when they change, the page keeps its height until they're loaded (components/KeepHeight.jsx)
+  const results_shown = JSON.stringify([new_project, new_commit_id, selected_batch_new, ref_project, ref_commit_id, selected_batch_ref]);
+  const results_loaded = !!new_commit?.is_loaded && (!ref_commit || !!ref_commit.is_loaded);
 
   return (
     <SharedConfigurationContext value={shared}>
@@ -436,6 +440,8 @@ const CiCommitResults = () => {
         {warning_messages}
       </Messages>}
 
+      {/* Showing other results (a milestone, another commit...) keeps people's place on the page while they load */}
+      <KeepHeight id={results_shown} settled={results_loaded} anchors="[data-output-id]" top={header_height}>
       {(!!new_commit) && (
           <>
             <Messages key="filters">
@@ -637,6 +643,7 @@ const CiCommitResults = () => {
 
           </>
         )}
+      </KeepHeight>
 
       {/* Only the views of the runs' results have view options: elsewhere (editing batches, the tuning form...) they would
           only take room. Without results, there is nothing to change either. */}
