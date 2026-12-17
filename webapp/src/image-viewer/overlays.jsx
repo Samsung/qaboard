@@ -33,7 +33,12 @@ export const sizeCanvas = (canvas, width, height, ratio) => {
 // The difference of the two images, as displayed. Computed only while `active`.
 // order: the images as they show, ['a', 'b'] or ['b', 'a']: the difference is the first − the second
 // maskRef: where the images' own values differ, from the app (DiffValuesLayer): drawn again when its tiles arrive
-export const DiffLayer = ({ controller, order = ['a', 'b'], diff, active, width, height, canvasRef, onError, maskRef }) => {
+// versus, if given: { controller, pane }, the viewer of what both images are compared with (their target), in step
+// with this one. Once it shows the same region, the difference of the images' errors against it shows (diffRenderer.js);
+// until then, nothing new. `versus: null` waits for it.
+const near = (x, y) => Math.abs(x - y) <= 1e-6 * Math.max(1, Math.abs(x), Math.abs(y));
+const sameViewport = (a, b) => !!a && !!b && near(a.zoom, b.zoom) && near(a.center.x, b.center.x) && near(a.center.y, b.center.y);
+export const DiffLayer = ({ controller, order = ['a', 'b'], diff, active, width, height, canvasRef, onError, maskRef, versus }) => {
   const canvas = useRef(null);
   useLayoutEffect(() => {
     if (canvasRef) canvasRef.current = canvas.current;
@@ -44,17 +49,23 @@ export const DiffLayer = ({ controller, order = ['a', 'b'], diff, active, width,
     if (!active || !a || !b || !canvas.current) return;
     // until both viewers drew the same region
     if (!controller.aligned()) return;
+    const target = versus ? versus.controller.canvas(versus.pane) : null;
+    // the target isn't there yet: nothing rather than the images' own difference
+    if (versus !== undefined && (!target || target.width !== a.width || target.height !== a.height
+      || !sameViewport(versus.controller.viewportOf(versus.pane), controller.viewportOf(order[0])))) return;
     try {
-      const mask = maskRef?.current?.(Math.min(a.width, b.width), Math.min(a.height, b.height)) ?? null;
-      renderDiff(canvas.current, a, b, diff, mask);
+      const mask = target ? null : maskRef?.current?.(Math.min(a.width, b.width), Math.min(a.height, b.height)) ?? null;
+      renderDiff(canvas.current, a, b, diff, mask, target);
       onError(null);
     } catch (error) {
       onError(error.message);
     }
   };
-  useRedraw(controller, draw, [active, diff?.method, diff?.gain, diff?.max, width, height, order.join()]);
+  useRedraw(controller, draw, [active, diff?.method, diff?.gain, diff?.max, diff?.scale, width, height, order.join(), versus?.controller, versus?.pane]);
   const redraw = useEffectEvent(draw);
   useEffect(() => maskRef ? onTiles(() => redraw()) : undefined, [maskRef]);
+  const versus_controller = versus?.controller;
+  useEffect(() => versus_controller?.onDraw(() => redraw()), [versus_controller]);
   return <canvas ref={canvas} className="qiv-diff" style={{ width, height }} />;
 };
 

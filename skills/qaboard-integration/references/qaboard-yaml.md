@@ -56,6 +56,14 @@ aliases:
 ```
 Reuse with YAML anchors; select inputs by metadata; several files: https://samsung.github.io/qaboard/docs/batches-advanced
 
+A `view` mapping in `configs` (or in an input's metadata) says what the run's card opens on:
+`{view: {show: [Histogram], images: {mode: difference, target: input, diff: {method: deltaE, max: 3, scale: log}}}}`.
+`show`: visualization names; `images.mode` (`side-by-side`, `wipe`, `single`, `difference`), `images.analysis`
+(`histogram`, `profiles`, `stats`), `images.roi`; `images.compare` / `images.target`: what images are compared with
+instead of the reference, or as the target both are compared with (`input`, or a run file like `gt/{name}`; no need to
+save difference images); `images.diff`: `{method, max | gain, scale: linear | log, aggregation: max | rms | mean}`.
+Docs: https://samsung.github.io/qaboard/docs/visualizations#per-test-views
+
 ## artifacts
 What `qa save-artifacts` stores per commit so that runs can be started from the web app later (builds, configuration
 files): `{build: {glob: 'build/*.so'}}`. https://samsung.github.io/qaboard/docs/storage/artifacts

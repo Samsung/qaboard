@@ -348,11 +348,11 @@ test('writes the values of the pixels on them when zoomed in', async ({ page }) 
   await expect.poll(() => countPixels(values, [0, 0, 1, 1])).toBeGreaterThan(200);
   // fetched by tiles of 64x64
   expect(pixel_requests.every(r => r.w <= 64 && r.h <= 64)).toBe(true);
-  await expect(page.locator('.qiv-values-badge')).toHaveText('Values: image (RGB;10)');
+  await expect(page.locator('.qiv-values-badge')).toHaveText('RGB;10');
   // or the displayed ones
   await page.getByRole('button', { name: 'Pixel values' }).click();
   await page.getByRole('radio', { name: /^Displayed values/ }).check();
-  await expect(page.locator('.qiv-values-badge')).toHaveText('Values: displayed, 8-bit');
+  await expect(page.locator('.qiv-values-badge')).toHaveText('displayed values, 8-bit');
   await page.keyboard.press('Escape');
   // hidden with p, and back
   await page.mouse.move(box.x + box.width / 4, box.y + box.height / 2);
@@ -360,7 +360,7 @@ test('writes the values of the pixels on them when zoomed in', async ({ page }) 
   await expect.poll(() => countPixels(values, [0, 0, 1, 1])).toBe(0);
   await expect(page.locator('.qiv-values-badge')).toHaveCount(0);
   await page.keyboard.press('p');
-  await expect(page.locator('.qiv-values-badge')).toHaveText('Values: displayed, 8-bit');
+  await expect(page.locator('.qiv-values-badge')).toHaveText('displayed values, 8-bit');
 });
 
 test('analyzes the view: histogram, row and column profiles, statistics, and remembers the view', async ({ page }) => {

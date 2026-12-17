@@ -3,7 +3,7 @@ import { Fragment, useEffect, useEffectEvent, useRef, useState, useSyncExternalS
 
 import { ADJUSTMENT_SLIDERS, CHANNELS, DEFAULT_ADJUSTMENTS, FALSE_COLORS, changedAdjustments, normalizeAdjustments } from './adjustments';
 import { cssGradient } from './colormaps';
-import { DIFF_METHODS, diffAt, diffLegend, formatDiffValue, normalizeDiff } from './metrics';
+import { AGGREGATIONS, DEFAULT_AGGREGATION, DIFF_METHODS, diffAt, diffLegend, formatDiffValue, normalizeDiff } from './metrics';
 import { CHANNELS as HISTOGRAM_CHANNELS, LABELLED_TICKS, TICKS, channelMax, dragRange, formatCount, formatShare, histogram, histogramMax, rangeDrag, toggleChannel, valueAt } from './histogram';
 import { formatSize, sizesDiffer } from './grid';
 import { formatNumber, formatSigned, subtractValues } from './pixels';
@@ -193,10 +193,19 @@ export const ValuesPanel = ({ source, available, unavailable, onChange }) => {
 };
 
 // What the values on the pixels are, when they show
-export const ValuesBadge = ({ drawn }) => drawn && <div className="qiv-values-badge" title={drawn.source === 'image' ? IMAGE_VALUES : DISPLAY_VALUES}>
-  {drawn.source === 'image' ? <>Values: image{drawn.mode ? ` (${drawn.mode})` : ''}</> : <>Values: displayed, 8-bit</>}
-  {drawn.loading && <Spinner size={10} label="Loading the values" />}
-</div>;
+// Quiet: the image's own values are what users expect, so only their format shows (e.g. I;16), and nothing for 8-bit
+// images; a spinner while they load. The displayed values written instead of them say so.
+const EIGHT_BIT = ['L', 'LA', 'RGB', 'RGBA', 'RGBX'];
+export const ValuesBadge = ({ drawn }) => {
+  if (!drawn) return null;
+  const image = drawn.source === 'image';
+  const text = !image ? 'displayed values, 8-bit' : drawn.mode && !EIGHT_BIT.includes(drawn.mode) ? drawn.mode : null;
+  if (!text && !drawn.loading) return null;
+  return <div className={`qiv-values-badge ${image ? 'qiv-values-badge-quiet' : ''}`} title={image ? IMAGE_VALUES : DISPLAY_VALUES}>
+    {text}
+    {drawn.loading && <Spinner size={10} label="Loading the values" />}
+  </div>;
+};
 
 
 // --- Histograms ---
@@ -611,16 +620,22 @@ export const Histogram = ({ controller, comparing, names, channels, onChannelsCh
 
 // --- Difference ---
 
-export const DiffSettings = ({ diff, onChange }) => {
+// aggregations: the app computes the differences of the images' own values (getDiffTile), and can keep the largest of
+// the pixels under a point, their RMS or their mean: offered where the method shows them ("Absolute")
+export const DiffSettings = ({ diff, onChange, aggregations = false }) => {
   const normalized = normalizeDiff(diff);
   const method = DIFF_METHODS[normalized.method];
+  const log = normalized.scale === 'log';
+  const aggregation = normalized.aggregation ?? DEFAULT_AGGREGATION;
+  // the choices the other methods don't show stay for when users come back to one that does ("Any change" has no scale)
+  const keep = { ...(diff?.scale === 'log' ? { scale: 'log' } : {}), ...(normalized.aggregation ? { aggregation } : {}) };
   return <span className="qiv-group">
     <Select
       label="How to compute the difference"
       title={method.description}
       value={normalized.method}
       options={Object.entries(DIFF_METHODS).map(([value, m]) => ({ value, label: m.label }))}
-      onChange={value => onChange(normalizeDiff({ method: value }))}
+      onChange={value => onChange({ ...normalizeDiff({ method: value }), ...keep })}
     />
     {method.setting && <Select
       label={method.setting === 'gain' ? 'Amplification' : 'Difference shown in the last color'}
@@ -628,6 +643,20 @@ export const DiffSettings = ({ diff, onChange }) => {
       value={normalized[method.setting]}
       options={method.values.map(value => ({ value, label: method.format(value) }))}
       onChange={value => onChange({ ...normalized, [method.setting]: Number(value) })}
+    />}
+    {method.setting && <Button
+      text="Log"
+      title={log ? 'Log scale: small differences get more of the colors. Click for the linear scale' : 'Linear scale. Click for a log scale: small differences get more of the colors, e.g. to see noise next to large differences'}
+      active={log}
+      aria-pressed={log}
+      onClick={() => onChange({ ...normalized, scale: log ? undefined : 'log' })}
+    />}
+    {aggregations && normalized.method === 'absolute' && <Select
+      label="Zoomed out, what a point shows of the pixels under it"
+      title={`${AGGREGATIONS[aggregation].title}. ${AGGREGATIONS[aggregation].description} At 1:1 or closer, they are the same.`}
+      value={aggregation}
+      options={Object.entries(AGGREGATIONS).map(([value, a]) => ({ value, label: `Zoomed out: ${a.label === 'RMS' ? a.label : a.label.toLowerCase()}` }))}
+      onChange={value => onChange({ ...normalized, aggregation: value })}
     />}
   </span>;
 };
@@ -664,33 +693,40 @@ const VALUES_SHOWN = {
 // names: of the images, first then second as they show, e.g. ['new', 'reference']
 // compared: the images compared, to say when their small changes don't show ([{ image, size, name }], see useEightBitDisplay)
 // values: what users see of the app's difference of the images' own values ({ status, error }: DiffValuesLayer), or null
-export const DiffLegend = ({ diff, names = ['new', 'reference'], tiles = null, compared = [], values = null }) => {
-  const legend = diffLegend(diff);
-  const { method } = normalizeDiff(diff);
+// versus: the name of what both images are compared with (their target): the legend of which is further from it
+// values: what shows of the images' own values, from the app ({ status, error }). While they load, a spinner; once
+// they show, nothing (the legend's tooltip says it); a warning only when they're missing.
+export const DiffLegend = ({ diff, names = ['new', 'reference'], tiles = null, compared = [], values = null, versus = null }) => {
+  const legend = diffLegend(diff, { versus: !!versus });
+  const { method, aggregation = DEFAULT_AGGREGATION } = normalizeDiff(diff);
   const deeper = useEightBitDisplay(tiles, compared);
   const what = deeper.map(entry => `${entry.name}${entry.info.mode ? ` (${entry.info.mode})` : ''}`).join(' and ');
   const status = values?.status ?? 'off';
   const failed = status === 'failed' ? ` The server couldn't compare the images' own values: ${values.error}` : '';
-  return <div className="qiv-legend" title={DIFF_METHODS[method].description}>
-    {status === 'loading' && <span className="qiv-muted" title="The server compares the images' own values. Meanwhile, the difference is of the displayed colors.">
-      comparing the values…
+  const zoomed_out = method === 'absolute' ? `${AGGREGATIONS[aggregation].title}.` : 'Zoomed out, a point that covers pixels whose values differ shows it.';
+  const from_values = status === 'shown' && !versus ? ` ${VALUES_SHOWN[method]} ${zoomed_out}` : '';
+  return <div className="qiv-legend" title={`${DIFF_METHODS[method].description}${legend.log ? ' On a log scale: small differences get more of the colors.' : ''}${from_values}`}>
+    {status === 'loading' && !versus && <Spinner size={10} label="Comparing the images' own values" title="The server compares the images' own values. Meanwhile, the difference is of the displayed colors." />}
+    {status === 'shown' && !versus && values.error && <span className="qiv-warning-text qiv-legend-warning" title={`The server couldn't compare the images' own values everywhere: there, the difference is of the displayed colors. ${values.error}`}>
+      <Icon icon="warning-sign" size={12} /> parts from the display
     </span>}
-    {status === 'shown' && <span className="qiv-muted" title={`${VALUES_SHOWN[method]} Zoomed out, a pixel of the screen keeps the largest difference of the image's pixels under it.${values.error ? ` Some parts failed: ${values.error}` : ''}`}>
-      <Icon icon="tick" size={12} /> image values
+    {status === 'failed' && !versus && deeper.length === 0 && <span className="qiv-warning-text qiv-legend-warning" title={`The server couldn't compare the images' own values: the difference is of the displayed colors. Zoomed out, small differences can average away. ${values.error ?? ''}`}>
+      <Icon icon="warning-sign" size={12} /> from the display
     </span>}
     {(status === 'off' || status === 'failed') && deeper.length > 0 && <span
       className="qiv-warning-text qiv-legend-warning"
       title={`The difference compares the displayed values, in 8 bits. ${what} ${deeper.length > 1 ? 'have' : 'has'} more: changes smaller than a displayed step (1/256 of the range) don't show, not even in "Any change". Hover a pixel for the difference of the image values.${failed}`}
     ><Icon icon="warning-sign" size={12} /> 8-bit display</span>}
-    <span>{DIFF_METHODS[method].label}</span>
+    <span>{DIFF_METHODS[method].label}{legend.log ? ', log' : ''}{method === 'absolute' && status === 'shown' && aggregation !== DEFAULT_AGGREGATION && !versus ? `, ${AGGREGATIONS[aggregation].label}` : ''}</span>
     {legend.colormap && <>
       <span>{legend.from}</span>
-      <span className="qiv-legend-bar" style={{ background: cssGradient(legend.colormap, { reverse: legend.reverse }) }} />
+      <span className="qiv-legend-bar" style={{ background: cssGradient(legend.colormap, { reverse: legend.reverse, skip: legend.skip }) }} />
       <span>{legend.to}</span>
     </>}
-    {method === 'absolute' && <span>black: identical · {legend.to}: full color</span>}
-    {method === 'signed' && <span className="qiv-muted">red: {names[0]} brighter · blue: darker</span>}
-    {method === 'exact' && <span><span className="qiv-swatch" style={{ background: 'rgb(230,30,30)' }} /> differs</span>}
+    {versus && <span className="qiv-muted" title={`Red: ${names[0]} is further from ${versus} than ${names[1]} is. Blue: it is closer.`}>red: {names[0]} further · blue: closer</span>}
+    {!versus && method === 'absolute' && <span>black: identical · {legend.to}: full color</span>}
+    {!versus && method === 'signed' && <span className="qiv-muted">red: {names[0]} brighter · blue: darker</span>}
+    {!versus && method === 'exact' && <span><span className="qiv-swatch" style={{ background: 'rgb(230,30,30)' }} /> differs</span>}
   </div>;
 };
 

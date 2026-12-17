@@ -113,8 +113,8 @@ export const MenuDivider = ({ title }) => title
   ? <div className="qiv-menu-title">{title}</div>
   : <hr className="qiv-menu-divider" />;
 
-export const Spinner = ({ size = 14, label = 'Loading' }) =>
-  <span className="qiv-spinner" style={{ width: size, height: size }} role="progressbar" aria-label={label} />;
+export const Spinner = ({ size = 14, label = 'Loading', title }) =>
+  <span className="qiv-spinner" style={{ width: size, height: size }} role="progressbar" aria-label={label} title={title} />;
 
 // A primitive of the display adjustments' SVG filter (adjustments.js filterPrimitives)
 export const FilterPrimitive = ({ primitive }) => {

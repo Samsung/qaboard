@@ -124,7 +124,7 @@ const getRawPixels = async (image, { x, y, w, h }) => {
 };
 
 // What a server computes from the images' values (backend/backend/api/value_tiles.py), faked from the values above:
-// the display adjustments' tone (getLevelsTile), the largest difference of two images (getDiffTile). Slow, like one.
+// the display adjustments' tone (getLevelsTile), the difference of two images (getDiffTile). Slow, like one.
 // read(image): { values (channels per pixel), width, height, channels }, displayed as values * 255 / max.
 const TILE = 256;
 const CHANNEL_ROWS = { r: [1, 0, 0], g: [0, 1, 0], b: [0, 0, 1], luma: [0.299, 0.587, 0.114] };
@@ -157,6 +157,7 @@ const cellsOf = (image, max, { scale, x: tx, y: ty }, reduce) => {
   return { cells, w, h };
 };
 const mean = pixels => pixels.reduce((sum, v) => sum + v, 0) / pixels.length;
+const AGGREGATE = { max: pixels => Math.max(...pixels), mean, rms: pixels => Math.sqrt(mean(pixels.map(v => v * v))) };
 const fakeServer = (read, max) => ({
   getLevelsTile: async (image, { scale, x, y, tone }, { signal }) => {
     await latency(signal);
@@ -174,15 +175,15 @@ const fakeServer = (read, max) => ({
     }
     return createImageBitmap(pixels);
   },
-  getDiffTile: async (first, second, { scale, x, y }, { signal }) => {
+  getDiffTile: async (first, second, { scale, x, y, aggregation = 'max' }, { signal }) => {
     await latency(signal);
     const [a, b] = await Promise.all([read(first), read(second)]);
-    // the differences of the pixels, then the largest in each cell
+    // the differences of the pixels, then in each cell the largest, their RMS or their mean
     const values = new Float32Array(a.width * a.height * 3);
     for (let p = 0; p < a.width * a.height; p++)
       for (let c = 0; c < 3; c++)
         values[3 * p + c] = Math.abs(a.values[p * a.channels + Math.min(c, a.channels - 1)] - b.values[p * b.channels + Math.min(c, b.channels - 1)]);
-    const { cells, w, h } = cellsOf({ values, width: a.width, height: a.height, channels: 3 }, max, { scale, x, y }, pixels => Math.max(...pixels));
+    const { cells, w, h } = cellsOf({ values, width: a.width, height: a.height, channels: 3 }, max, { scale, x, y }, AGGREGATE[aggregation]);
     const codes = Uint8Array.from(cells, d => d === 0 ? 0 : Math.min(255, 1 + Math.round(14 * Math.log2(Math.max(d, DIFF_MIN) / DIFF_MIN))));
     return { width: w, height: h, codes };
   },
@@ -220,9 +221,9 @@ const VERSIONS = [
   ['v0.7', context => { context.filter = 'hue-rotate(20deg)'; context.drawImage(context.canvas, 0, 0); context.filter = 'none'; }],
 ];
 
-const Many = ({ a, b }) => {
+const Many = ({ a, b, gt }) => {
   const [more, setMore] = useState(null);
-  const [mode, setMode] = useState('side-by-side');
+  const [mode, setMode] = useState(PARAMS.get('mode') ?? 'side-by-side');
   useEffect(() => {
     Promise.all(VERSIONS.slice(0, MANY - 2).map(([label, tweak]) => makeImage(960, 640, true, tweak ?? undefined).then(url => ({ url, label })))).then(setMore);
   }, []);
@@ -231,6 +232,9 @@ const Many = ({ a, b }) => {
     image={{ url: a, label: 'new' }}
     reference={{ url: b, label: 'ref' }}
     more={PARAMS.has('loading') ? [...more, { label: 'nightly', loading: true }] : more}
+    compareWith={[{ id: 'gt/chart.png', image: gt, group: 'Suggested', detail: 'Same name, in gt/' }]}
+    defaultCompared={PARAMS.get('compared')}
+    defaultComparedAs={PARAMS.get('as') ?? undefined}
     mode={mode}
     onModeChange={setMode}
     compact={PARAMS.has('compact')}
@@ -240,9 +244,18 @@ const Many = ({ a, b }) => {
   />;
 };
 
+// ?mode=difference&compared=input.png&as=target&diff={"method":"deltaE","scale":"log"}: how the first viewer opens
+const jsonParam = name => {
+  try {
+    return JSON.parse(PARAMS.get(name));
+  } catch {
+    return undefined;
+  }
+};
+
 const App = () => {
   const [images, setImages] = useState(null);
-  const [mode, setMode] = useState('side-by-side');
+  const [mode, setMode] = useState(PARAMS.get('mode') ?? 'side-by-side');
   const [theme, setTheme] = useState('light');
   useEffect(() => {
     Promise.all([
@@ -270,7 +283,7 @@ const App = () => {
     });
   }, []);
   if (!images) return null;
-  if (MANY > 2) return <div style={{ padding: 16, fontFamily: 'system-ui, sans-serif' }}><Many a={images.a} b={images.b} /></div>;
+  if (MANY > 2) return <div style={{ padding: 16, fontFamily: 'system-ui, sans-serif' }}><Many a={images.a} b={images.b} gt={images.gt} /></div>;
   const regions = [{ id: 'presets', label: 'Presets', regions: [
     { x: 0, y: 213, w: 120, h: 107, label: 'Red patch' },
     { x: 0, y: 427, w: 80, h: 60, label: 'Lines' },
@@ -300,6 +313,9 @@ const App = () => {
         { value: 'all', label: 'All runs', title: 'Every run compares with its own file of that name', phrase: 'in every run' },
         { value: 'run', label: 'This run', title: 'Only this run: the others keep what they compare with', phrase: 'in this run only' },
       ]}
+      defaultCompared={PARAMS.get('compared')}
+      defaultComparedAs={PARAMS.get('as') ?? undefined}
+      defaultDiff={jsonParam('diff') ?? undefined}
       mode={mode}
       onModeChange={setMode}
       syncKey="chart"

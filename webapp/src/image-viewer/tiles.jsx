@@ -56,6 +56,8 @@ export const Tile = ({
   onController,
   // one finger scrolls the page, two move the images (Comparison.setCooperativeGestures)
   cooperative = false,
+  // over other panes, e.g. an image's difference with the target over the image
+  zIndex = 1,
 }) => {
   const [controller] = useState(() => new Comparison({ syncKey }));
   useEffect(() => controller.setCooperativeGestures(cooperative), [controller, cooperative]);
@@ -110,7 +112,7 @@ export const Tile = ({
   return <div
     ref={root}
     className={`qiv-tile qiv-tile-${mode}`}
-    style={{ left, top, width, height, visibility: hidden ? 'hidden' : undefined, zIndex: hidden ? 0 : 1 }}
+    style={{ left, top, width, height, visibility: hidden ? 'hidden' : undefined, zIndex: hidden ? 0 : zIndex }}
     onPointerMove={event => controller.hover('a', event.clientX, event.clientY)}
     onPointerLeave={() => controller.unhover()}
   >
