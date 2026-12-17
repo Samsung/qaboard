@@ -73,9 +73,11 @@ and `qa --database s3://other-bucket/folder batch ...` does it for one command.
 (`0001.png` comes with `0001.metadata.yaml`), or all of a folder when the input is a folder. Your code reads
 `context.input_path` as always.
 
-Nothing else is downloaded: code that also reads `0001_mask.png`, or a calibration file shared by a folder's
-inputs, doesn't find them. Make the input the folder that holds what a run reads
-([`use_parent_folder`](/docs/inputs#identifying-inputs)), or [mount the bucket](#mounts).
+[Files that come with inputs](/docs/backend-admin/thumbnails#sidecars) by your site's rules
+(`QABOARD_INPUT_SIDECARS`, e.g. `{stem}/{stem}.cde` or `calib/*.json`) are downloaded too, when they're in the
+database. Nothing else is: code that also reads a file no rule names doesn't find it. Add a rule, make the input the
+folder that holds what a run reads ([`use_parent_folder`](/docs/inputs#identifying-inputs)), or
+[mount the bucket](#mounts).
 
 Files go to a folder that mirrors the bucket, and are downloaded once: a file that is there with the size and
 modification time of the bucket's is used as it is. Runs started from code download their input too:

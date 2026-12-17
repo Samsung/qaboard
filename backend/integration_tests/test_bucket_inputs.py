@@ -224,3 +224,14 @@ def test_files_are_signed_with_a_bucket_the_reader_has_a_right_to(team, s3):
   assert all('AKIAEXAMPLE' in f["url"] for f in signed["files"]), signed
   # who isn't signed in reads nothing of a bucket for everyone
   assert team['root'].application.test_client().get('/api/v1/files/object', query_string={"path": path}).status_code in (401, 403, 404)
+
+
+def test_a_sites_sidecars_come_with_the_input(team, s3, monkeypatch):
+  """QABOARD_INPUT_SIDECARS, as qa and the server read it locally: sidecars in another folder, never outside the database"""
+  monkeypatch.setenv('QABOARD_INPUT_SIDECARS', '{".png": ["{stem}/{stem}.cde", "calib/*.json", "../../private/*.png"]}')
+  for key in ('sets/night/0001/0001.cde', 'sets/night/calib/a.json', 'sets/night/calib/deeper/b.json', 'sets/night/0001/other.cde'):
+    s3.put_object(Bucket=DATA, Key=key, Body=b'x')
+  assert connect(team['alice']).status_code == 200
+  answer = team['bob'].get('/api/v1/input-buckets/input', query_string={"project": PROJECT, "database": DATABASE, "path": "night/0001.png"}).get_json()
+  assert [f["path"] for f in answer["files"]] == ['night/0001.metadata.yaml', 'night/0001.png', 'night/0001/0001.cde', 'night/calib/a.json']
+  assert answer["is_folder"] is False

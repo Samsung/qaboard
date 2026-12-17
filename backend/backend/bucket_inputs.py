@@ -206,10 +206,46 @@ def listing(project_id: str, database: str, prefix: str = '', limit: int = MAX_L
   return {"files": files, "truncated": truncated}
 
 
+GLOB_CHARACTERS = re.compile(r'[*?\[]')
+
+
+def sidecar_patterns(key: str, rules=None) -> List[str]:
+  """
+  The keys, or glob patterns of keys, of a file input's sidecars by the sidecar rules qa and the server share
+  (QABOARD_INPUT_SIDECARS, qaboard.input_collections.sidecar_rules), but those input_objects lists anyway: next to it
+  and named `<stem>.<anything>`. 'night/0001.raw' with {".raw": ["{stem}/{stem}.cde"]}: ['night/0001/0001.cde'].
+  The default rules ({stem}.metadata.yaml, {stem}.yaml) need nothing more.
+  """
+  import posixpath
+  from qaboard.input_collections import sidecar_rules
+  rules = sidecar_rules() if rules is None else rules
+  folder, _, name = key.rpartition('/')
+  stem, dot, suffix = name.rpartition('.')
+  stem, suffix = (stem, f".{suffix}".lower()) if dot and stem else (name, '')
+  patterns = [*rules.get('*', []), *(rules.get(suffix, []) if suffix else [])]
+  found: List[str] = []
+  for pattern in patterns:
+    glob = bool(GLOB_CHARACTERS.search(pattern))
+    escape = (lambda text: re.sub(r'([*?\[])', r'[\1]', text)) if glob else (lambda text: text)
+    try:
+      relative = pattern.format(stem=escape(stem), name=escape(name))
+    except (KeyError, IndexError, ValueError):
+      continue
+    full = posixpath.normpath(f"{folder}/{relative}" if folder else relative)
+    if full.startswith('../') or full == '..' or full.startswith('/') or full == key:
+      continue
+    # listed with the input already: next to it, `<stem>.<anything>`
+    covered = full.rpartition('/')[0] == folder and full.rpartition('/')[2].startswith(f"{escape(stem)}.")
+    if not covered and full not in found:
+      found.append(full)
+  return found
+
+
 def input_objects(bucket: buckets.Bucket, key: str, limit: int) -> Tuple[List[dict], bool, bool]:
   """
   What an input is made of: (its objects, is_folder, truncated). A file: the object, and the files next to it that
-  share its name up to the extension (sidecars: 0001.raw, 0001.metadata.yaml). A folder: all that is under it.
+  share its name up to the extension (sidecars: 0001.raw, 0001.metadata.yaml), with those of the sidecar rules
+  elsewhere (sidecar_patterns: a request each, none by default). A folder: all that is under it.
   """
   found, truncated = {}, False
   is_folder = False
@@ -227,6 +263,21 @@ def input_objects(bucket: buckets.Bucket, key: str, limit: int) -> Tuple[List[di
         break
       is_folder = is_folder or prefix.endswith('/')
       found[item['key']] = item
+  if not is_folder and key in found:
+    import fnmatch
+    # never outside the folder the bucket was connected for
+    for pattern in [p for p in sidecar_patterns(key) if p.startswith(bucket.prefix)]:
+      glob = GLOB_CHARACTERS.search(pattern)
+      start = pattern[:glob.start()] if glob else pattern
+      for item in objects(bucket, start, limit + 1 if glob else 1):
+        # like Path.glob: `*` stays in its folder
+        matches = (fnmatch.fnmatchcase(item['key'], pattern) and item['key'].count('/') == pattern.count('/')) if glob else item['key'] == pattern
+        if not matches or item['key'] in found:
+          continue
+        if len(found) >= limit:
+          truncated = True
+          break
+        found[item['key']] = item
   return sorted(found.values(), key=lambda item: item['key']), is_folder, truncated
 
 
@@ -245,6 +296,8 @@ def signed(project_id: str, database: str, path: str, limit: int = MAX_SIGNED) -
     raise buckets.BucketError("Which input? Its path in the database is missing.", 'invalid', 400)
   try:
     found, is_folder, truncated = input_objects(bucket, key, limit)
+    # sidecars by a site's rules may be above the database: `qa` only writes files under it
+    found = [item for item in found if item['key'].startswith(root)]
     # `modified` (seconds since the epoch): `qa` downloads again a file replaced by one of the same size
     files = [{"path": item['key'][len(root):], "size": item['size'],
               **({"modified": item['modified'].timestamp()} if item.get('modified') else {}),
