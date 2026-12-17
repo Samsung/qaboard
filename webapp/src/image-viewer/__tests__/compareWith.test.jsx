@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 
-import { CompareWithMenu, groupCandidates, matchCandidates } from '../compareWith';
+import { COMPARED_AS, CompareWithMenu, groupCandidates, matchCandidates, normalizeComparedAs } from '../compareWith';
 
 const candidates = [
   { id: 'gt/0001.png', image: { iiif: '/iiif/2/gt%2F0001.png' }, label: 'gt/0001.png', group: 'Suggested', detail: 'Same name, in gt/' },
@@ -77,5 +77,40 @@ describe('compare with', () => {
     expect(screen.getByRole('radio', { name: 'All runs' }).getAttribute('aria-checked')).toBe('true');
     fireEvent.click(screen.getByRole('radio', { name: 'This run' }));
     expect(onScopeChange).toHaveBeenCalledWith('run');
+  });
+
+  const ROLE = 'What the image picked is, with the reference';
+
+  it('asks what the image picked is, with a reference', () => {
+    const onAsChange = vi.fn();
+    menu({ as: 'image', onAsChange });
+    const group = screen.getByRole('radiogroup', { name: ROLE });
+    expect(group).toBeTruthy();
+    expect(screen.getByRole('radio', { name: 'Instead of it' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByText(/takes its place/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('radio', { name: 'As the target of both' }));
+    expect(onAsChange).toHaveBeenCalledWith('target');
+  });
+
+  it('shows the target picked, and its hint', () => {
+    menu({ as: 'target', onAsChange: () => {} });
+    expect(screen.getByRole('radio', { name: 'As the target of both' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByText(/which is further/)).toBeTruthy();
+  });
+
+  it("doesn't ask without a reference", () => {
+    menu({ reference: null, onAsChange: () => {} });
+    expect(screen.queryByRole('radiogroup', { name: ROLE })).toBe(null);
+  });
+
+  it("doesn't ask when the viewer doesn't handle it", () => {
+    menu({ as: 'target' });
+    expect(screen.queryByRole('radiogroup', { name: ROLE })).toBe(null);
+  });
+
+  it('reads what the image picked is from anything', () => {
+    expect(COMPARED_AS.map(option => option.value)).toEqual(['image', 'target']);
+    expect(normalizeComparedAs('target')).toBe('target');
+    for (const value of ['image', undefined, null, 'other']) expect(normalizeComparedAs(value)).toBe('image');
   });
 });

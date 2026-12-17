@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import styled from "styled-components";
 
 import { DateTime } from 'luxon';
@@ -22,7 +23,7 @@ import { ProjectShowcases } from "./explore/ThingsToTry";
 import { groupBy } from "./utils";
 
 import { useBranches, useCommitsList, useProjectData, useSelected, useSiteConfig, useUser, updateSelected } from './hooks'
-import { branches_limit } from './api/queries'
+import { branches_limit, commitsQuery } from './api/queries'
 import { Link } from './router'
 import { path_segment } from './selection'
 import { useCommitListDensity } from './stores/prefs'
@@ -150,7 +151,7 @@ const CiCommitList = () => {
   const project_data = useProjectData(project);
   const { docs_root } = useSiteConfig();
   const list = useCommitsList();
-  const { commits, error, refetch, isPending, isPlaceholderData, isSuccess, date_range, search, hasNextPage, fetchNextPage, isFetchingNextPage, scope, has_scope, fell_back, hide_ci, latest_commit } = list;
+  const { commits, error, refetch, isPending, isPlaceholderData, isSuccess, date_range, search, hasNextPage, fetchNextPage, isFetchingNextPage, scope, has_scope, fell_back, hide_ci, latest_commit, filters } = list;
   // the project's page lists my batches by default, if I have some, else commits
   const wants_my_batches = has_scope && scope === 'mine' && !selected.list_view;
   const { query: my_batches_query, batches: my_batches } = useBatchesList({ project, project_data, branch, scope, hide_ci, enabled: wants_my_batches });
@@ -173,8 +174,22 @@ const CiCommitList = () => {
   const loadMore = () => {
     if (hasNextPage && !isFetchingNextPage && !error) fetchNextPage();
   };
-  // the range ends where we have commits, if there are no recent ones
-  const show_older = () => updateSelected({ from: DateTime.fromJSDate(date_range[0]).minus({ days: 7 }).toJSDate() }, { replace: true });
+  // Older commits: 7 more days, or back to the next older commit when there's none in them. The server's range ends
+  // where there are commits, if there are no recent ones: we ask for the commit after those listed, whatever its date.
+  const all_listed = isSuccess && !hasNextPage && some_commits_loaded && !search && !loading && !error;
+  const older_query = useQuery({
+    ...commitsQuery({ ...filters, from: new Date(0).toISOString(), to: date_range[1].toISOString(), metrics: {}, limit: 1, offset: commits.length }),
+    enabled: all_listed && !!project,
+  });
+  const older_commit = older_query.isPlaceholderData ? undefined : older_query.data?.[0];
+  const no_older = older_query.isSuccess && !older_query.isPlaceholderData && !older_commit;
+  const finding_older = older_query.isPending || older_query.isPlaceholderData;
+  const show_older = () => {
+    const week_before = DateTime.fromJSDate(date_range[0]).minus({ days: 7 });
+    const older_day = older_commit?.authored_datetime ? DateTime.fromISO(older_commit.authored_datetime).startOf('day') : null;
+    const from = older_day?.isValid && older_day < week_before ? older_day : week_before;
+    updateSelected({ from: from.toJSDate() }, { replace: true });
+  };
   // On branches, the metrics configuration comes from the latest commit
   const evolution_project_data = useMemo(() => {
     if (!is_branch || !some_commits_loaded) return project_data;
@@ -267,9 +282,11 @@ const CiCommitList = () => {
       ))}</Days></CompactListContainer>
       {hasNextPage && some_commits_loaded && !error &&
         <LoadMore onLoadMore={loadMore} loading={isFetchingNextPage} loaded={commits.length} text="More commits"/>}
-      {isSuccess && !hasNextPage && some_commits_loaded && !search && !loading &&
+      {all_listed &&
         <div style={{display: 'flex', justifyContent: 'center', margin: '15px'}}>
-          <Button minimal icon="history" text="Older commits" title="Search 7 more days" onClick={show_older}/>
+          {no_older
+            ? <span className={Classes.TEXT_MUTED}>No older commits</span>
+            : <Button minimal icon="history" text="Older commits" title="Search 7 more days, or back to the next older commit" loading={finding_older} onClick={show_older}/>}
         </div>}
       </>}
     </Container>

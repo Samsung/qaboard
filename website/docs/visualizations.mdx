@@ -128,6 +128,19 @@ view:
   show: [Output, Edge profile]
 ```
 
+A codec's tests care about what each output lost of its input. There is no need to save difference images: ask
+the viewer to compare the output and its reference with the input, and it shows each one's difference with it, and
+[which is further](/docs/user-guide/image-viewer#compare-both-with-a-target):
+
+```yaml title="qa/batches.yaml"
+codec:
+  inputs:
+  - photos/
+  configs:
+  - base
+  - view: {images: {mode: difference, target: input, diff: {method: deltaE, max: 3, scale: log}}}
+```
+
 *qaboard.yaml* still lists the visualizations: a run picks among them. Runs that say nothing show the project's
 defaults, like before.
 
@@ -135,11 +148,18 @@ defaults, like before.
 |---|---|
 | `show` | The names of the visualizations the run's card shows by default, instead of the project's (those without `default_hidden`). Names that aren't in *qaboard.yaml* are ignored. |
 | `images.mode` | How the run's images are compared until people pick a mode: `side-by-side`, `wipe`, `single` or `difference`. |
+| `images.compare` | What the run's images are compared with instead of the reference, until people pick in the **vs** menu: `input` (the run's input), or a file of the run by its path, like `gt/{name}`. In the path, `{name}`, `{stem}` and `{dir}` stand for the shown image's file name, its name without extension and its folder. |
+| `images.target` | The same values, as the [target](/docs/user-guide/image-viewer#compare-both-with-a-target): the image and its reference are both compared with it, and the images open on their **Difference** unless `mode` says otherwise. It wins over `compare`. |
+| `images.diff` | The settings of the [difference](/docs/user-guide/image-viewer#the-difference) until people change them: `method` (`perceptual`, `deltaE`, `absolute`, `signed` or `exact`), its `max` (perceptual: a fraction, like `0.05`; deltaE) or `gain` (absolute, signed), `scale` (`linear` or `log`) and `aggregation` (`max`, `rms` or `mean`: what a point shows when zoomed out, for `absolute`). Given whole: the last `diff` replaces the others. |
 | `images.analysis` | Opens the analysis panel under the run's images, on `histogram`, `profiles` (rows and columns) or `stats`. |
 | `images.roi` | [Regions of interest](#regions-of-interest). A `roi` key next to `view` does the same. |
 
 - **Image options are for all the run's images**, not for one visualization: they also apply to an image opened from
   the **Output files**.
+- **`input` needs an input the server reads**: an image (or a format your image servers open) in the storage or a
+  [data folder](/docs/backend-admin/storage#data-folders), like in the viewer's
+  [**vs** menu](/docs/user-guide/image-viewer#compare-with-another-file-of-the-run). When a run doesn't have the file
+  asked for, its viewer says so and compares with the reference. Values the viewer doesn't know are ignored.
 - **When several apply**, the input's metadata comes first, then the configurations in order: the last one wins, key
   by key, and lists of regions add up.
 - **People keep the last word.** What they turn on or off in the **View options** applies to all runs, and

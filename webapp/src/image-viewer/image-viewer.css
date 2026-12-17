@@ -648,8 +648,12 @@
   font-size: 11px;
   white-space: nowrap;
 }
-.qiv-values-badge {
-  gap: 6px;
+/* the image's own values: only their format, quietly */
+.qiv-values-badge-quiet {
+  padding: 2px 5px;
+  background: rgba(17, 20, 24, 0.45);
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 10px;
 }
 .qiv-legend .qiv-muted {
   color: #c5cbd3;
@@ -664,9 +668,16 @@
 }
 .qiv-legend-bar {
   display: inline-block;
-  width: 90px;
+  flex: 0 1 90px;
+  min-width: 48px;
   height: 8px;
   border-radius: 2px;
+}
+/* in a narrow pane, the colors' explanation gives way first: the tooltip has it */
+.qiv-legend > .qiv-muted:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .qiv-message {
   padding: 8px 12px;

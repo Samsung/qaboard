@@ -257,67 +257,124 @@ VERSION_SUFFIX = ":version"
 # held by the process that builds a scope's store: the others wait for its copy, BUILD_WAIT_S at most
 LOCK_SUFFIX = ":building"
 BUILD_WAIT_S = 30
+# Redis keeps a scope's latest store that long: requests count with it while the next one is built (`last`), also
+# those of a page people open once a day
+SHARED_TTL = 7 * 24 * 3600
+
+
+def kept_store(scope: tuple, version: tuple):
+  """This process's store of the scope, when it's of this version: (version, when, store), else None"""
+  from .input_catalog import FACETS_TTL
+  kept = _stores.get(scope)
+  return kept if kept and kept[0] == version and time.monotonic() - kept[1] < FACETS_TTL else None
+
+
+def keep(scope: tuple, version: tuple, store: Optional[Store]):
+  with _locks_lock:
+    _stores.pop(scope, None)
+    _stores[scope] = (version, time.monotonic(), store)
+    # the oldest first, never the one just kept
+    while len(_stores) > 1 and sum(len(kept[2].row_value) for kept in _stores.values() if kept[2] is not None) > MAX_ROWS_KEPT:
+      oldest = next(iter(_stores))
+      _stores.pop(oldest)
+      _locks.pop(oldest, None)
 
 
 def store_of(projects: Sequence[str], version: tuple) -> Optional[Store]:
   """The scope's store, built again when `version` changed, or after FACETS_TTL. None: count in SQL"""
-  from .input_catalog import FACETS_TTL
   from .hybrid_cache import redis_client, redis_available, redis_failed
+  from .server_timing import timed
   if not ENABLED:
     return None
   scope = tuple(projects)
-  kept = _stores.get(scope)
-  if kept and kept[0] == version and time.monotonic() - kept[1] < FACETS_TTL:
+  kept = kept_store(scope, version)
+  if kept:
     return kept[2]
   with _locks_lock:
     lock = _locks.setdefault(scope, threading.Lock())
-  with lock:
-    kept = _stores.get(scope)
-    if kept and kept[0] == version and time.monotonic() - kept[1] < FACETS_TTL:
+  with timed('store') as span, lock:
+    kept = kept_store(scope, version)
+    if kept:
+      span['desc'] = 'waited for another thread'
       return kept[2]
     key = REDIS_KEY.format(pickle.dumps(scope).hex())
     shared = SHARED and redis_available()
-    found, store = shared_store(key, version) if shared else (False, None)
+    found, _, store = shared_store(key, version) if shared else (False, None, None)
+    span['desc'] = 'from redis'
     if not found:
       # None: this process builds it without the lock (Redis failed)
       building = take_build_lock(key) if shared else None
       if building is False:
         # another process builds it: its copy, when it's there
         found, store = wait_for_store(key, version)
+        span['desc'] = 'waited for another process'
       if not found:
+        span['desc'] = 'built'
         try:
           store = build_safely(projects)
           if shared:
             try:
               redis_client.pipeline(transaction=True) \
-                .set(key, pickle.dumps(store, protocol=pickle.HIGHEST_PROTOCOL), ex=FACETS_TTL) \
-                .set(key + VERSION_SUFFIX, pickle.dumps(version), ex=FACETS_TTL).execute()
+                .set(key, pickle.dumps(store, protocol=pickle.HIGHEST_PROTOCOL), ex=SHARED_TTL) \
+                .set(key + VERSION_SUFFIX, pickle.dumps(version), ex=SHARED_TTL).execute()
             except Exception:
               redis_failed()
         finally:
           if building:
             release_build_lock(key)
-    with _locks_lock:
-      _stores.pop(scope, None)
-      _stores[scope] = (version, time.monotonic(), store)
-      # the oldest first, never the one just built
-      while len(_stores) > 1 and sum(len(kept[2].row_value) for kept in _stores.values() if kept[2] is not None) > MAX_ROWS_KEPT:
-        oldest = next(iter(_stores))
-        _stores.pop(oldest)
-        _locks.pop(oldest, None)
+    keep(scope, version, store)
     return store
 
 
-def shared_store(key: str, version: tuple) -> Tuple[bool, Optional[Store]]:
-  """(found, store): the store of this version another process built, from Redis"""
+def ready(projects: Sequence[str], version: tuple) -> bool:
+  """Whether store_of answers without building: this process has the store of this version, or Redis does"""
+  from .hybrid_cache import redis_client, redis_available, redis_failed
+  if not ENABLED:
+    return True
+  scope = tuple(projects)
+  if kept_store(scope, version):
+    return True
+  if SHARED and redis_available():
+    try:
+      shared_version = redis_client.get(REDIS_KEY.format(pickle.dumps(scope).hex()) + VERSION_SUFFIX)
+      return shared_version is not None and pickle.loads(shared_version) == version
+    except Exception:
+      redis_failed()
+  return False
+
+
+def last(projects: Sequence[str]) -> Tuple[bool, Optional[Store]]:
+  """
+  (found, store): the scope's latest store, whatever its version: this process's, else the one in Redis (kept here
+  with its version). What requests count with while the store of the scope's current version is built.
+  """
+  from .hybrid_cache import redis_available
+  if not ENABLED:
+    return False, None
+  scope = tuple(projects)
+  kept = _stores.get(scope)
+  if kept:
+    return True, kept[2]
+  if SHARED and redis_available():
+    found, version, store = shared_store(REDIS_KEY.format(pickle.dumps(scope).hex()))
+    if found:
+      keep(scope, version, store)
+      return True, store
+  return False, None
+
+
+def shared_store(key: str, version: Optional[tuple] = None) -> Tuple[bool, Optional[tuple], Optional[Store]]:
+  """(found, its version, store): the store another process built, from Redis. With `version`: only of this version"""
   from .hybrid_cache import redis_client, redis_failed
   try:
     shared, shared_version = redis_client.mget([key, key + VERSION_SUFFIX])
-    if shared is not None and shared_version is not None and pickle.loads(shared_version) == version:
-      return True, pickle.loads(shared)
+    if shared is not None and shared_version is not None:
+      found_version = pickle.loads(shared_version)
+      if version is None or found_version == version:
+        return True, found_version, pickle.loads(shared)
   except Exception:
     redis_failed()
-  return False, None
+  return False, None, None
 
 
 def take_build_lock(key: str) -> Optional[bool]:
@@ -344,13 +401,14 @@ def wait_for_store(key: str, version: tuple) -> Tuple[bool, Optional[Store]]:
   deadline = time.monotonic() + BUILD_WAIT_S
   while time.monotonic() < deadline:
     time.sleep(0.1)
-    found, store = shared_store(key, version)
+    found, _, store = shared_store(key, version)
     if found:
       return found, store
     try:
       if not redis_client.exists(key + LOCK_SUFFIX):
         # it's done (another version: it read the scope before a change, or after), it failed or gave up: build it here
-        return shared_store(key, version)
+        found, _, store = shared_store(key, version)
+        return found, store
     except Exception:
       return False, None
   return False, None

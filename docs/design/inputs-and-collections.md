@@ -198,6 +198,19 @@ without their database.
     ~20 ms. A new filter is always a miss: the cache helps going back. Until December 2026 they expired after 5
     minutes, and the version had a counter of the server's run deletions instead of the hidden inputs: the first
     visit after 5 quiet minutes, or after any deletion anywhere, counted again (a store rebuilt: ~2 s for 2M rows).
+  - Requests never wait for what can be ready for the next one (`backend/background.py`: one thread per process,
+    only when a request asks; December 2026). A page people open once a day always found its inputs changed, and its
+    first visitor waited for both:
+    - The metadata store: when the scope's version changed, `served_facets` counts with the scope's last store (kept
+      a week in Redis), answers `stale: true`, and the next store is built in the background. The web app asks again
+      every 2 s until the answer isn't stale. The matches, the total and the folders are always current. 2M rows,
+      after a new input: 0.3 s instead of 2.6 s, exact ~6 s later. The first time ever, the request builds it.
+    - The live filter: `ensure_hidden` asks for the refresh and the queries read what the last one wrote, so an
+      input whose runs were all deleted is hidden a request late (a new run still shows its input at once). One
+      process refreshes per generation (`claim_refresh`, in Redis), not each of them.
+    Each `/api/v1/inputs` answer says where its time went in `Server-Timing` (`backend/server_timing.py`: `version`,
+    `page`, `matches`, `store`, `count`, and `facets` with cached, computed or stale), like every answer its `total`.
+    What's left for an unfiltered first load after a change is `matches` (~0.25 s for 67k inputs): reading the scope.
   - The live filter, measured again with a year of CI: 20k inputs, 6,000 batches and 2.6M runs in the project (70%
     deleted), 4.8M runs in all, on PostgreSQL 12 and 16 (the alpine images, `services/db/qaboard.conf`'s settings).
     It was an `EXISTS` in every query, so in each of the 3-4 requests a filter change sends (a page, the count and

@@ -7,7 +7,7 @@ import { Comparison, touchFirst } from './comparison';
 import { ComparePanel, useDistances } from './comparePanel';
 import { formatDistance, formatSize, gridLayout, hasSource, nextShown, sizesDiffer, tileColor, tileName } from './grid';
 import { Tile } from './tiles';
-import { candidateLabel, CompareWithMenu } from './compareWith';
+import { candidateLabel, CompareWithMenu, normalizeComparedAs } from './compareWith';
 import { describeAdjustments, filterPrimitives, normalizeAdjustments, changedAdjustments, toneOf } from './adjustments';
 import { DEFAULT_DIFF, normalizeDiff } from './metrics';
 import { clipRegion, regionAsYaml } from './regions';
@@ -126,6 +126,11 @@ export const ImageViewer = ({
   compared: compared_prop,
   defaultCompared = null,
   onComparedChange,
+  // What the image picked is when there's a reference too: 'image' (it takes the reference's place) or 'target' (the
+  // image and its reference are both compared with it: see compareWith.jsx)
+  comparedAs: compared_as_prop,
+  defaultComparedAs = 'image',
+  onComparedAsChange,
   compareScopes = [],
   compareScope: compare_scope_prop,
   onCompareScopeChange,
@@ -201,7 +206,12 @@ export const ImageViewer = ({
   // with more than two images the anchor's: it's what the others are compared with.
   const [anchor_setting, setAnchor] = useControllable(anchor_prop, defaultAnchor, onAnchorChange);
   const sources = [normalizeImage(image), normalizeImage(reference), ...more.map(normalizeImage)];
-  const replaced = !alternative ? -1
+  // ...or, as the target, nobody's: the images are all compared with it, e.g. the input they come from. The
+  // difference shows how far each is from it, and for two images which is further.
+  const [compared_as_setting, setComparedAs] = useControllable(compared_as_prop, defaultComparedAs, onComparedAsChange);
+  const compared_as = normalizeComparedAs(compared_as_setting);
+  const target = alternative && compared_as === 'target' && sources[1] ? { ...normalizeImage(alternative.image), label: candidateLabel(alternative) } : null;
+  const replaced = !alternative || target ? -1
     : sources.filter(Boolean).length > 2 && Number.isInteger(anchor_setting) && anchor_setting > 0 && sources[anchor_setting] ? anchor_setting : 1;
   const given = sources.map((entry, index) => index === replaced ? { ...normalizeImage(alternative.image), label: candidateLabel(alternative) } : entry).filter(Boolean);
   // more than two: each has its name and its color, also when two of them show alone
@@ -377,6 +387,8 @@ export const ImageViewer = ({
   const aspect = main_size ? main_size.height / main_size.width : 3 / 4;
   const side_by_side = mode === 'side-by-side';
   const diff_between = !n_way && mode === 'difference' && diff_layout === 'between';
+  // With a target, the difference is of each image with it
+  const versus = mode === 'difference' && !!target && hasSource(target);
   // The images show apart: side by side, or on each side of their difference
   const apart = side_by_side || diff_between;
   const columns = side_by_side ? 2 : diff_between ? 3 : 1;
@@ -431,10 +443,11 @@ export const ImageViewer = ({
   });
   // The tiles follow the anchor through its sync group: without a key from the app, they get their own
   const own_key = `qiv-${useId()}`;
-  const sync_key = syncKey ?? (n_way ? own_key : null);
+  const tiled = n_way || versus;
+  const sync_key = syncKey ?? (tiled ? own_key : null);
   useEffect(() => controller.setSyncKey(sync_key), [controller, sync_key]);
   // ...from the start: else each tile fits its image by itself, rounds its zoom its own way, and isn't compared
-  useEffect(() => controller.setClaimsGroup(n_way), [controller, n_way]);
+  useEffect(() => controller.setClaimsGroup(tiled), [controller, tiled]);
 
   // Only viewers near the screen follow the others and compute the difference
   const stage = useRef(null);
@@ -455,7 +468,7 @@ export const ImageViewer = ({
   const sizes = { a: size_a, b: size_b };
   const diff_compared = [first, second].map(name => ({ image: images[name], size: sizes[name], name: names[name] }));
   // The difference of the images' own values, from the app: images of the same size
-  const diff_values = !n_way && !!getDiffTile && !!size_a && !!size_b && size_a.width === size_b.width && size_a.height === size_b.height;
+  const diff_values = !n_way && !versus && !!getDiffTile && !!size_a && !!size_b && size_a.width === size_b.width && size_a.height === size_b.height;
   const [diff_values_state, setDiffValuesState] = useState(null);
   const swap = () => setSwapped(!swapped);
   // The toggle (t, the swap button, a click on the image shown alone) never changes the mode: in single mode it shows
@@ -477,6 +490,7 @@ export const ImageViewer = ({
   const flip = n_way ? () => cycle(1) : swap;
   const flip_title = n_way ? (single ? 'Show the next image' : 'Flip through the images one at a time, in place')
     : single ? `Show the ${names[second]} image`
+    : versus ? `Swap the sides: ${names[second]} | ${names[first]}`
     : diff_alone ? `Swap the difference: ${names[second]} − ${names[first]}`
     : `Swap the sides: ${names[second]} | ${names[first]}`;
   // Picking the mode shown again: Single flips the images, Difference shows or hides the images on its sides
@@ -560,8 +574,20 @@ export const ImageViewer = ({
     if (id !== null) last_other.current = id;
     setCompared(id);
     const candidate = id !== null ? compareWith.find(c => c.id === id) : null;
-    const what = candidate ? `Comparing with ${candidateLabel(candidate)}` : reference ? `Comparing with ${the_reference} again` : 'The image alone again';
+    const what = candidate && compared_as === 'target' && reference ? `${candidateLabel(candidate)} is the target: the images are compared with it`
+      : candidate ? `Comparing with ${candidateLabel(candidate)}` : reference ? `Comparing with ${the_reference} again` : 'The image alone again';
     notify(scope_phrase ? `${what} ${scope_phrase}` : what);
+    // the target shows in the difference
+    if (candidate && compared_as === 'target' && reference && mode !== 'difference') setMode('difference');
+  };
+  const pickComparedAs = value => {
+    if (value === compared_as) return;
+    setComparedAs(value);
+    if (!alternative || !reference) return;
+    if (value === 'target') {
+      notify(`${candidateLabel(alternative)} is the target: the images are compared with it`);
+      if (mode !== 'difference') setMode('difference');
+    } else notify(`Comparing with ${candidateLabel(alternative)}`);
   };
   const toggleCompared = () => {
     if (compared_id != null) return pickCompared(null);
@@ -764,7 +790,7 @@ export const ImageViewer = ({
     onClick={flip}
     onPointerDown={event => event.stopPropagation()}
   >
-    {name === 'b' && alternative && !hidden && <Icon icon="document" size={12} className="qiv-label-icon" />}
+    {name === 'b' && alternative && !target && !hidden && <Icon icon="document" size={12} className="qiv-label-icon" />}
     {names[name]}{resolution(name)}
   </button>;
 
@@ -884,7 +910,7 @@ export const ImageViewer = ({
 
   return <div
     ref={root}
-    className={`qiv ${fullscreen ? 'qiv-fullscreen' : ''} ${alternative && !hidden ? 'qiv-vs-other' : ''} ${n_way ? 'qiv-n-way' : ''} ${compact && !fullscreen ? `qiv-compact ${chrome ? 'qiv-chrome-open' : ''}` : ''} ${quietToolbar && !fullscreen ? 'qiv-quiet' : ''} ${className}`}
+    className={`qiv ${fullscreen ? 'qiv-fullscreen' : ''} ${alternative && !target && !hidden ? 'qiv-vs-other' : ''} ${n_way ? 'qiv-n-way' : ''} ${compact && !fullscreen ? `qiv-compact ${chrome ? 'qiv-chrome-open' : ''}` : ''} ${quietToolbar && !fullscreen ? 'qiv-quiet' : ''} ${className}`}
     data-theme={theme}
     style={{ ...imageColors(images.a, images.b), ...style }}
     onPointerEnter={() => { hovered_viewer = last_viewer = root.current; }}
@@ -919,9 +945,10 @@ export const ImageViewer = ({
           className={`qiv-compare-button ${alternative ? 'qiv-intent' : SECONDARY}`}
           disabled={hidden}
           title={hidden ? 'Pick what to compare with after the blind test'
+            : target ? `${labels.a} and ${labels.b} are both compared with ${target.label}, their target: Difference shows how far each is from it. Click to pick another image (c: back to ${the_reference} alone)`
             : `Compare with ${alternative ? candidateLabel(alternative) : reference ? the_reference : 'another image'}. Click to compare with another image (c: ${alternative ? `back to ${the_reference}` : 'the image picked last'})`}
         >
-          {comparing ? <><span className="qiv-compare-vs">vs</span> <span className="qiv-compare-current">{alternative ? candidateLabel(alternative) : reference_name}</span>{comparedNote && <span className="qiv-compare-note">{comparedNote}</span>}</> : 'Compare with…'}
+          {comparing ? <><span className="qiv-compare-vs">vs</span> <span className="qiv-compare-current">{target ? `${reference_name} · target ${target.label}` : alternative ? candidateLabel(alternative) : reference_name}</span>{comparedNote && <span className="qiv-compare-note">{comparedNote}</span>}</> : 'Compare with…'}
           <Icon icon="chevron-down" size={12} />
         </Button>}>
           {({ close }) => <CompareWithMenu
@@ -935,6 +962,8 @@ export const ImageViewer = ({
             scopes={compareScopes}
             scope={compare_scope}
             onScopeChange={setCompareScope}
+            as={compared_as}
+            onAsChange={n_way && !target ? undefined : pickComparedAs}
           />}
         </Popover>
         {alternative && !hidden && <Button
@@ -947,7 +976,8 @@ export const ImageViewer = ({
       {mode === 'difference' && !n_way && <Button
         icon="three-columns"
         text="With the images"
-        title={diff_between ? 'Show the difference alone (4)' : `Show the images on each side of the difference: ${names[first]} | difference | ${names[second]} (4)`}
+        title={versus ? (diff_between ? `Show alone which image is further from ${target.label} (4)` : `Show how far each image is from ${target.label} on each side (4)`)
+          : diff_between ? 'Show the difference alone (4)' : `Show the images on each side of the difference: ${names[first]} | difference | ${names[second]} (4)`}
         active={diff_between}
         aria-pressed={diff_between}
         onClick={toggleDiffLayout}
@@ -965,7 +995,7 @@ export const ImageViewer = ({
         aria-pressed={!!blind}
         onClick={nextBlindStep}
       />}
-      {mode === 'difference' && <DiffSettings diff={diff} onChange={value => setDiff({ ...value, layout: diff_layout })} />}
+      {mode === 'difference' && <DiffSettings diff={diff} onChange={value => setDiff({ ...value, layout: diff_layout })} aggregations={diff_values} />}
       <span className="qiv-notice">{notice}</span>
       <span className="qiv-spacer" />
       <span className="qiv-tools">
@@ -1078,6 +1108,8 @@ export const ImageViewer = ({
     <div
       ref={stage}
       className={`qiv-stage qiv-mode-${mode}${cooperative ? ' qiv-cooperative' : ''}`}
+      // which values are written on the pixels, once they are (the badge is quiet): for tests and screenshots
+      data-values={pixel_source !== 'off' && values_drawn ? `${values_drawn.source}${values_drawn.loading ? ' loading' : ''}` : undefined}
       style={{ width: stage_width, height: stage_height }}
     >
       {pane('a')}
@@ -1089,10 +1121,10 @@ export const ImageViewer = ({
         {...tileColor(other, place)}
         leader={controller}
         cooperative={cooperative}
-        anchor={images.a}
-        anchorName={names.a}
+        anchor={versus ? target : images.a}
+        anchorName={versus ? target.label : names.a}
         anchorSize={size_a}
-        anchorFirst={anchor_index < place}
+        anchorFirst={versus ? false : anchor_index < place}
         mode={mode}
         hidden={single && shown_index !== place}
         active={visible}
@@ -1105,7 +1137,7 @@ export const ImageViewer = ({
         wipe={wipe_all}
         onWipeChange={setWipeAll}
         showLabel={!single}
-        note={single ? null : tileNote(place)}
+        note={single ? null : versus ? `− ${target.label}` : tileNote(place)}
         regions={outlines ? active_set?.regions : null}
         activeRegion={index}
         onSelectRegion={selectRegion}
@@ -1115,6 +1147,36 @@ export const ImageViewer = ({
         onClick={onTileClick}
         onAnchor={other?.canAnchor === false ? undefined : () => pickAnchor(place)}
         onController={value => registerTile(place, value)}
+      />)}
+      {versus && (n_way ? ['a'] : ['a', 'b']).map(name => <Tile
+        key={`versus-${name}`}
+        image={images[name]}
+        name={names[name]}
+        color={hidden ? '#5f6b7c' : name === 'a' ? 'var(--qiv-a, #2d72d2)' : 'var(--qiv-b, var(--qiv-reference))'}
+        textColor={hidden ? '#fff' : `var(--qiv-${name}-text, #fff)`}
+        leader={controller}
+        cooperative={cooperative}
+        anchor={target}
+        anchorName={target.label}
+        anchorSize={size_a}
+        mode="difference"
+        // the difference alone: the first one still shows the target, for the difference of the errors
+        hidden={!n_way && !diff_between}
+        active={visible && (n_way || diff_between || name === 'a')}
+        syncKey={sync_key}
+        left={paneStyle(name).left ?? 0}
+        top={paneStyle(name).top ?? 0}
+        zIndex={4}
+        width={pane_width}
+        height={pane_height}
+        filter={filter}
+        diff={diff}
+        note={`− ${target.label}`}
+        regions={outlines ? active_set?.regions : null}
+        activeRegion={index}
+        onSelectRegion={selectRegion}
+        onClick={n_way ? onTileClick : undefined}
+        onController={value => registerTile(`versus-${name}`, value)}
       />)}
       {n_way && single && <div className="qiv-picks" role="radiogroup" aria-label="The image shown">
         {list.map((entry, index) => <button
@@ -1146,7 +1208,7 @@ export const ImageViewer = ({
         onPointerMove={diff_between ? event => controller.hover('diff', event.clientX, event.clientY, event.currentTarget) : undefined}
         onPointerLeave={diff_between ? () => controller.unhover() : undefined}
       >
-        <DiffLayer controller={controller} order={[first, second]} diff={diff} active={visible} width={pane_width} height={pane_height} canvasRef={diff_canvas} onError={setDiffError} maskRef={diff_values ? diff_mask : undefined} />
+        <DiffLayer controller={controller} order={[first, second]} diff={diff} active={visible} width={pane_width} height={pane_height} canvasRef={diff_canvas} onError={setDiffError} maskRef={diff_values ? diff_mask : undefined} versus={versus ? (tile_controllers['versus-a'] ? { controller: tile_controllers['versus-a'], pane: 'b' } : null) : undefined} />
         {diff_values && <DiffValuesLayer
           controller={controller}
           first={images[first]}
@@ -1165,13 +1227,13 @@ export const ImageViewer = ({
         <Crosshair controller={controller} pane="diff" />
         {show_analysis && <GuideLine controller={controller} guide={guide} />}
         {diff_between && <>
-          <span className="qiv-label qiv-label-left qiv-label-diff" title={`${names[first]} − ${names[second]}`}>difference</span>
-          <div className="qiv-stage-notes"><DiffLegend diff={diff} names={[names[first], names[second]]} tiles={tiles} compared={diff_compared} values={diff_values ? diff_values_state : null} /></div>
+          <span className="qiv-label qiv-label-left qiv-label-diff" title={versus ? `How far ${names[first]} is from ${target.label}, minus how far ${names[second]} is` : `${names[first]} − ${names[second]}`}>{versus ? 'which is further' : 'difference'}</span>
+          <div className="qiv-stage-notes"><DiffLegend diff={diff} names={[names[first], names[second]]} tiles={tiles} compared={versus ? [] : diff_compared} values={diff_values ? diff_values_state : null} versus={versus ? target.label : null} /></div>
         </>}
         {diff_error && <div className="qiv-message qiv-pane-message">{diff_error}</div>}
       </div>}
       <div className="qiv-stage-notes" style={n_way ? { left: slot(anchor_index).left + 6, bottom: stage_height - slot(anchor_index).top - pane_height + 6, maxWidth: pane_width - 12 } : undefined}>
-        {mode === 'difference' && !diff_between && <DiffLegend diff={diff} names={n_way ? ['the earlier image', 'the later one'] : [names[first], names[second]]} tiles={tiles} compared={diff_compared} values={diff_values ? diff_values_state : null} />}
+        {mode === 'difference' && !diff_between && <DiffLegend diff={diff} names={n_way ? (versus ? ['each image', target.label] : ['the earlier image', 'the later one']) : [names[first], names[second]]} tiles={tiles} compared={versus ? [] : diff_compared} values={diff_values ? diff_values_state : null} versus={versus && !n_way ? target.label : null} />}
         <ValuesBadge drawn={pixel_source !== 'off' ? values_drawn : null} />
       </div>
       {mode === 'wipe' && !n_way && <>

@@ -881,8 +881,7 @@ shot('commit/pixel-values', {
     await zoomTo(ui, scope, position, 5000);
     await hoverPixel(ui, scope, RIM.x, RIM.y);
     // the values arrive by tiles of 64x64 pixels
-    await scope.locator('.qiv-values-badge').filter({ hasText: /^Values: image/ }).waitFor();
-    await ui.page.waitForFunction(() => !document.querySelector('.qiv-values-badge .qiv-spinner'));
+    await scope.locator('.qiv-stage[data-values="image"]').waitFor();
     await ui.click(scope.getByRole('button', { name: 'Pixel values' }));
     await ui.settle();
   },
