@@ -366,9 +366,12 @@ export const database_label = database => {
 // -- Folders: of the inputs' full paths (database/path)
 
 // " /data//night/ " => "/data/night". Relative ones (links from before full paths) stay relative: "night//a/" => "night/a"
+// Folders of inputs in buckets keep their URL's scheme: " s3://frames//night/ " => "s3://frames/night"
 export const normalize_folder = folder => {
   const raw = String(folder ?? '').trim();
-  const parts = raw.split(/[\\/]/).map(part => part.trim()).filter(Boolean).join('/');
+  const scheme = raw.match(/^[a-z][a-z0-9+.-]*:\/\//i)?.[0] ?? '';
+  const parts = raw.slice(scheme.length).split(/[\\/]/).map(part => part.trim()).filter(Boolean).join('/');
+  if (scheme) return parts ? `${scheme}${parts}` : '';
   return /^[\\/]/.test(raw) && parts ? `/${parts}` : parts;
 };
 

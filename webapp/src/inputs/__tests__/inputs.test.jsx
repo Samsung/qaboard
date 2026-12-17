@@ -226,6 +226,11 @@ describe('helpers', () => {
     expect(normalize_folder(' /data//night/ ')).toBe('/data/night');
     expect(normalize_folder('night//street/')).toBe('night/street');
     expect(normalize_folder('/')).toBe('');
+    // inputs in buckets keep their URL's scheme
+    expect(normalize_folder(' s3://frames//night/ ')).toBe('s3://frames/night');
+    expect(normalize_folder('s3://')).toBe('');
+    expect(folder_children('', { location: '', folders: [{ folder: 's3://frames', name: 's3://frames', count: 2 }] })).toEqual([{ folder: 's3://frames', name: 's3://frames', count: 2 }]);
+    expect(folder_children('s3://frames', { location: 's3://frames/drives', total: 2, folders: [] })).toEqual([{ folder: 's3://frames/drives', name: 'drives', count: 2 }]);
     // the tree's rows under a folder: its subfolders, named from it
     const night = { folder: '/mnt/x/night', name: 'night', count: 3 };
     expect(folder_children('', { location: '/mnt/x', folders: [night], total: 5 })).toEqual([night]);

@@ -77,8 +77,10 @@ Nothing else is downloaded: code that also reads `0001_mask.png`, or a calibrati
 inputs, doesn't find them. Make the input the folder that holds what a run reads
 ([`use_parent_folder`](/docs/inputs#identifying-inputs)), or [mount the bucket](#mounts).
 
-Files go to a folder that mirrors the bucket, and are downloaded once: a file that is there with the same size is
-used as it is.
+Files go to a folder that mirrors the bucket, and are downloaded once: a file that is there with the size and
+modification time of the bucket's is used as it is. Runs started from code download their input too:
+`qaboard.start_run(input="night/0001.png", database="s3://team-datasets/camera")`
+([logging from code](/docs/logging-from-code)).
 
 | Where | How |
 |---|---|
@@ -86,7 +88,8 @@ used as it is.
 | A folder you choose | `inputs.cache: /scratch/qaboard-inputs` in *qaboard.yaml*, or `QABOARD_INPUTS_CACHE` in the environment (it wins) |
 
 **On a cluster, put it on a disk the machines share.** Inputs are then downloaded for all of them, not once per
-machine (runs that start at the same moment on one input may each download it):
+machine. Runs that start together on one input download it once: the others wait for it (where the disk supports
+file locks, as local disks and NFSv4 do):
 
 ```yaml title="qaboard.yaml" {3}
 inputs:
@@ -150,9 +153,9 @@ for one project and a MinIO bucket for another.
   and say it isn't the file.
 - **"bucket not reached"** on an input: the bucket refused QA-Board or didn't answer. Test the connection in
   **Admin → Storage**: each step says what to fix.
-- **A file changed in the bucket and runs read the old one**: `qa` only downloads again when the size changes, so
-  a file replaced by one of the same size silently stays. Delete it from the cache, and give new data new names:
-  results stay comparable.
+- **A file changed in the bucket and runs read the old one**: `qa` downloads a file again when its size or
+  modification time in the bucket changes (with QA-Board servers older than December 2026, only its size). Delete
+  it from the cache to be sure, and give new data new names: results stay comparable.
 - **"has more files than QA-Board signs URLs for at once"**: a folder input with more than 5,000 files.
   [Mount the bucket](#mounts) on the machines that run.
 - **The connection test asks for a file**: it reads one to check the credentials. Put an input in the folder first.
@@ -164,6 +167,5 @@ for one project and a MinIO bucket for another.
   aren't downloaded yet. With a [mount](#mounts) they work as before.
 - The server makes thumbnails and pixel readouts from a copy of the file, up to 1 GB a file: bigger inputs have no
   thumbnail. The viewers stream them from the bucket.
-- On Windows, runs that start together on one input can fail to save it: run again, or share a mount.
 - Regions from an annotation app aren't shown on inputs in buckets.
 - Batches started from the web app on a [team's machine](/docs/backend-admin/agents) don't list their inputs in the form yet.

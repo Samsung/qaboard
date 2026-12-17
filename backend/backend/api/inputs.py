@@ -786,35 +786,48 @@ def input_thumbnail(input_id):
 
 
 def bucket_input_thumbnail(input_id, path: str, project_id: str, row):
-  """The thumbnail of an input in a bucket: made from a copy of its image (of a folder: its first image), kept like the others"""
-  from ..thumbnails import thumbnail_of, is_cached, Busy, DecodeFailed
-  try:
-    copy, info = bucket_inputs.image_copy(path)
-  except buckets.BucketError as e:
+  """
+  The thumbnail of an input in a bucket: made from a copy of its image (of a folder: its first image), kept like the
+  others. A file's version is its ETag: a HEAD answers 304 and cache hits, the file is only copied to make one.
+  """
+  from ..thumbnails import thumbnail_of_copy, is_cached, Busy, DecodeFailed
+  from .. import bucket_files
+  size = thumbnail_size(request.args.get('size'))
+
+  def refused(e: buckets.BucketError):
     # too big to copy, or the bucket refuses: what runs sent, else why
     if preview := preview_response(input_id):
       return preview
     response = make_response(jsonify({"error": str(e), "reason": e.reason}), 404 if e.status == 413 else e.status)
     response.headers['Cache-Control'] = 'private, max-age=300'
     return response
+
+  try:
+    info = bucket_inputs.stat(path)
+    # what shows it: the file, or a folder's first image
+    image = bucket_inputs.folder_cover(path) if info is not None and info['is_folder'] else path
+    version_of = (info if image == path else bucket_inputs.stat(image)) or {}
+  except buckets.BucketError as e:
+    return refused(e)
   if info is None:
     remember_file_state(row, project_id, input_files.MISSING)
     response = make_response(jsonify({"error": "The input's file isn't in the bucket (anymore?).", "reason": "missing_file"}), 404)
     response.headers['Cache-Control'] = 'private, max-age=300'
     return response
   remember_file_state(row, project_id, input_files.FOUND)
-  if copy is None:
+  if image is None:
     response = make_response(jsonify({"error": "This folder has no image to show.", "reason": "no_thumbnail", "is_folder": True}), 404)
     response.headers['Cache-Control'] = 'private, max-age=3600'
     return response
-  size = thumbnail_size(request.args.get('size'))
-  # the copy is named after the object's ETag: a file replaced in the bucket is another copy
-  etag = hashlib.sha1(f"{copy}:{size}".encode()).hexdigest()
+  version = int(hashlib.sha1(f"{version_of.get('etag')}:{version_of.get('size')}".encode()).hexdigest()[:15], 16)
+  etag = hashlib.sha1(f"{image}:{version}:{size}".encode()).hexdigest()
   if etag in request.if_none_match:
     response = make_response('', 304)
   else:
     try:
-      data = thumbnail_of(copy, 0, size)
+      data = thumbnail_of_copy(image, version, size, lambda: bucket_files.local_copy(image))
+    except buckets.BucketError as e:
+      return refused(e)
     except Busy:
       return busy_response()
     except DecodeFailed as e:

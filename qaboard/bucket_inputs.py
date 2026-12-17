@@ -7,8 +7,8 @@ this machine needs none. QA-Board then reads the inputs too: thumbnails, the vie
 
 - `qa batch` asks the server what is in the database (`listing`) and matches the batches' globs on it.
 - `qa run` downloads its input, with URLs the server signs for its files (`fetch`), into a folder that mirrors the
-  bucket, <cache>/<bucket>/<key>: the run's code gets a path, as always. Files that are there with the right size
-  aren't downloaded again.
+  bucket, <cache>/<bucket>/<key>: the run's code gets a path, as always. Files that are there with the bucket's size
+  and time aren't downloaded again; one process downloads a file at a time.
 - Where: `$QABOARD_INPUTS_CACHE`, else `inputs.cache` in qaboard.yaml, else ~/.cache/qaboard/inputs. On a storage your
   machines share, each input is downloaded once for all of them.
 - Or nothing is downloaded: when this machine has the bucket's files already (mounted with mountpoint-s3, synced,
@@ -333,6 +333,47 @@ def listing(database: Any, pattern: str = '') -> Listing | None:
 
 # ---- an input's files
 
+def _is_current(target: Path, size: int, modified: float | None) -> bool:
+  """Whether the cache's file is the bucket's: the same size, and the same time when the server says it"""
+  try:
+    stat = target.stat()
+  except OSError:
+    return False
+  if not target.is_file() or stat.st_size != size:
+    return False
+  # downloads take the object's time (os.utime): a file replaced by one of the same size has another
+  return modified is None or abs(stat.st_mtime - modified) < 1
+
+
+@contextmanager
+def _locked(target: Path) -> Generator[None]:
+  """One download of a file at a time, among the processes of this machine (and of machines that share the cache, where the filesystem locks)"""
+  try:
+    import fcntl
+  except ImportError:
+    # Windows: who comes second downloads too (renames are atomic: nobody reads half a file)
+    yield
+    return
+  # apart from the inputs: code that lists a folder input never finds them
+  import hashlib
+  lock = cache_dir() / '.locks' / f"{hashlib.sha256(os.fsencode(os.path.abspath(target))).hexdigest()[:32]}.lock"
+  try:
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o666)
+  except OSError:
+    yield
+    return
+  try:
+    try:
+      fcntl.flock(fd, fcntl.LOCK_EX)
+    except OSError:
+      # e.g. NFS without locks: as on Windows
+      pass
+    yield
+  finally:
+    os.close(fd)
+
+
 def _download(item: dict[str, Any], root: Path) -> int:
   from .http_client import download_from_storage, RETRY_DELAYS
   parts = [part for part in str(item['path']).split('/')]
@@ -340,22 +381,31 @@ def _download(item: dict[str, Any], root: Path) -> int:
     raise BucketInputsError(f"QA-Board listed a file outside of the database: {item['path']!r}")
   target = root.joinpath(*parts)
   size = int(item.get('size') or 0)
-  try:
-    if target.is_file() and target.stat().st_size == size:
-      return 0
-  except OSError:
-    pass
+  modified = item.get('modified') if isinstance(item.get('modified'), (int, float)) else None
+  if _is_current(target, size, modified):
+    return 0
   target.parent.mkdir(parents=True, exist_ok=True)
-  # next to where it goes: renaming is atomic, machines that share the cache never read half a file
-  temporary = target.with_name(f".{target.name}.{uuid.uuid4().hex[:8]}.part")
-  try:
-    download_from_storage(item['url'], temporary, retries=RETRY_DELAYS)
-    os.replace(temporary, target)
-  finally:
+  with _locked(target):
+    # another run may have downloaded it while we waited
+    if _is_current(target, size, modified):
+      return 0
+    # next to where it goes: renaming is atomic, machines that share the cache never read half a file
+    temporary = target.with_name(f".{target.name}.{uuid.uuid4().hex[:8]}.part")
     try:
-      temporary.unlink()
-    except OSError:
-      pass
+      download_from_storage(item['url'], temporary, retries=RETRY_DELAYS)
+      if modified is not None:
+        os.utime(temporary, (modified, modified))
+      try:
+        os.replace(temporary, target)
+      except PermissionError:
+        # Windows: another run has the file open. It's there: what that run downloaded, keep it when it is the same
+        if not _is_current(target, size, modified):
+          raise
+    finally:
+      try:
+        temporary.unlink()
+      except OSError:
+        pass
   return size
 
 

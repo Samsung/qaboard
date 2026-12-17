@@ -847,23 +847,21 @@ Design and the list of what is left: `docs/design/bring-your-own-bucket.md` §5.
 Design: `docs/design/bucket-inputs.md`. Checked end to end against moto (integration tests, and a `qa batch` on the
 dev server); never against a real cloud bucket, nginx or Cantaloupe.
 
-- **The cache trusts sizes.** `qa run` reuses a downloaded file whose size matches: a file replaced in the bucket by
-  one of the same size isn't fetched again (the listing has no ETag, and multipart ETags aren't hashes). Files
-  removed from a folder input stay in the cache. Nothing evicts the cache. No lock: parallel runs on one input each
-  download it (the rename is atomic; on Windows, replacing a file another run has open fails).
+- **The cache trusts sizes and modification times** (not ETags: multipart ETags aren't hashes); with servers that
+  don't send `modified`, sizes only. Files removed from a folder input stay in the cache. Nothing evicts the cache.
+  Downloads are locked per file with `flock` (`.locks/` in the cache): none on Windows, and none on shared disks
+  whose file system ignores locks (some NFSv3 setups): runs then each download, and the atomic rename keeps it safe.
 - **`qa run` asks the server each time**, also for a cached input: no offline runs without a mount. Signed URLs
   live an hour: a folder input whose downloads queue longer than that fails (5,000 files at most anyway).
 - **Filters that read files at batch time**: a custom `metadata()` used by `only`/`exclude`, and entrypoints' own
   `iter_inputs`, get paths of the cache that aren't downloaded yet. Mounts work.
-- **`start_run(database="s3://...")`** records the URL and maps the folder, but doesn't fetch the input.
-  `Run.input_path` (SDK) is the cache or mount path, whether or not the file is there.
-- **Thumbnails**: the server HEADs the object, and copies the file, before it answers from its thumbnail cache or
-  with 304 (a request to the bucket per thumbnail). Files above `QABOARD_BUCKET_CACHE_MAX_FILE_MB` have no thumbnail,
+- `Run.input_path` (SDK, `qaboard.runs()`) is the cache or mount path, whether or not the file is there.
+  `start_run(database="s3://...")` fetches its input, but only says so when the download fails: the run goes on.
+- **Thumbnails**: the server HEADs the object (a request to the bucket per thumbnail, also for a 304), and copies
+  the file only to make a thumbnail it doesn't have. Files above `QABOARD_BUCKET_CACHE_MAX_FILE_MB` have no thumbnail,
   and runs aren't asked for a preview of inputs in connected buckets (`input_previews.server_reads` doesn't check
   the bucket: a request per run that starts). In the Inputs grid, a bucket that fails shows the preview a run sent,
   if any, without saying so (the opened input says it: `not_read`).
-- **The Inputs page's folders** split full paths on `/`: `s3://bucket/x` shows as `s3:` → (empty) → `bucket`
-  (`input_catalog.py` facets). `folder=s3://...` filters work.
 - **Annotation sources and regions** take absolute paths (`api/annotations.py`): none on inputs in buckets.
 - **Agents**: the "Run tests" form still says `unlisted` with agents, though the server could list a bucket's
   inputs itself. Redone runs are allowed when the commit's `inputs.database` (or `--databases`) covers their URL.

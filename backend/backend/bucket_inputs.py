@@ -232,7 +232,7 @@ def input_objects(bucket: buckets.Bucket, key: str, limit: int) -> Tuple[List[di
 
 def signed(project_id: str, database: str, path: str, limit: int = MAX_SIGNED) -> dict:
   """
-  What `qa` downloads to run on an input: {"files": [{"path", "size", "url"}], "is_folder", "truncated"}, paths
+  What `qa` downloads to run on an input: {"files": [{"path", "size", "modified"?, "url"}], "is_folder", "truncated"}, paths
   relative to the database, URLs signed for one file each (GET, an hour). Raises BucketError; `not_found` when
   nothing is there.
   """
@@ -245,7 +245,9 @@ def signed(project_id: str, database: str, path: str, limit: int = MAX_SIGNED) -
     raise buckets.BucketError("Which input? Its path in the database is missing.", 'invalid', 400)
   try:
     found, is_folder, truncated = input_objects(bucket, key, limit)
+    # `modified` (seconds since the epoch): `qa` downloads again a file replaced by one of the same size
     files = [{"path": item['key'][len(root):], "size": item['size'],
+              **({"modified": item['modified'].timestamp()} if item.get('modified') else {}),
               "url": buckets.sign_download(bucket, item['key'], lifetime=SIGNED_LIFETIME)} for item in found]
   except buckets.BucketError:
     raise

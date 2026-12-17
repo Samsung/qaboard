@@ -584,7 +584,8 @@ def start_run(input: str | None = None, *, configs: Sequence[Any] | None = None,
   Starts a run from your code, and returns it: log to it, then `finish()` it, or use it as a context manager.
 
   A run is identified like `qa run`'s: the project, the commit, a batch, an input, and configurations.
-  - `input`: what the run works on, e.g. a dataset, as a path relative to the inputs' database, or any name. Runs with
+  - `input`: what the run works on, e.g. a dataset, as a path relative to the inputs' database, or any name. With
+    `database="s3://bucket/folder"` (a bucket connected for inputs), the input is downloaded first. Runs with
     the same input and configurations are compared from a commit to the next. Default: the script's name.
   - `configs`: the configurations, texts and mappings like `qa --config`: `["resnet50", {"lr": 1e-3}]`. They make the
     run: other configurations are another run. `run.params` merges the mappings.
@@ -629,6 +630,13 @@ def start_run(input: str | None = None, *, configs: Sequence[Any] | None = None,
                   _from_upload=_from_upload)
   for note in plan.notes:
     _say(note)
+  if bucket_inputs.as_url(database) and input is not None and not _from_upload:
+    # database="s3://bucket/folder": the input is a file there, downloaded like `qa run` does (qaboard/bucket_inputs.py).
+    # A name that isn't there only gets said: runs from code often name what they work on
+    try:
+      bucket_inputs.fetch(plan.database, plan.input, echo=_say)
+    except bucket_inputs.BucketInputsError as e:
+      _say(f"the input {plan.input} wasn't downloaded from {bucket_inputs.as_url(database)}: {e}")
   # qa upload says it once the server took the run: else only why it didn't
   if not _from_upload:
     _explain_defaults(plan)

@@ -203,6 +203,47 @@ class TestFetch(BucketInputsCase):
       self.assertEqual(request_json.call_args.kwargs['params'], {'project': 'group/project', 'database': 's3://bkt/sets', 'prefix': 'night/'})
     self.assertEqual((self.root / 'night' / '1.png').stat().st_size, 4)
 
+  def test_a_file_replaced_by_one_of_the_same_size_is_downloaded_again(self):
+    first = self.answer(('a.png', 4))
+    first['files'][0]['modified'] = 1_700_000_000.0
+    with mock.patch('qaboard.bucket_inputs._ask', return_value=first):
+      bucket_inputs.fetch(self.root, 'a.png')
+      bucket_inputs.fetch(self.root, 'a.png')
+    self.assertEqual(len(self.downloads), 1)
+    self.assertAlmostEqual((self.root / 'a.png').stat().st_mtime, 1_700_000_000.0, delta=1)
+    replaced = self.answer(('a.png', 4))
+    replaced['files'][0]['modified'] = 1_800_000_000.0
+    with mock.patch('qaboard.bucket_inputs._ask', return_value=replaced):
+      bucket_inputs.fetch(self.root, 'a.png')
+    self.assertEqual(len(self.downloads), 2)
+
+  def test_runs_that_start_together_download_once(self):
+    import threading
+    import time
+    if os.name == 'nt':
+      self.skipTest('no locks on Windows: both download')
+    def slow(url, target, retries=None):
+      time.sleep(0.2)
+      self.downloads.append(url)
+      Path(target).write_bytes(b'x' * 4)
+    errors = []
+    def run():
+      try:
+        bucket_inputs.fetch(self.root, 'a.png')
+      except Exception as e:  # pragma: no cover
+        errors.append(e)
+    with mock.patch('qaboard.http_client.download_from_storage', side_effect=slow), \
+         mock.patch('qaboard.bucket_inputs._ask', return_value=self.answer(('a.png', 4))):
+      threads = [threading.Thread(target=run) for _ in range(4)]
+      for thread in threads:
+        thread.start()
+      for thread in threads:
+        thread.join()
+    self.assertEqual(errors, [])
+    self.assertEqual(len(self.downloads), 1)
+    # the locks aren't in the inputs' folders
+    self.assertEqual(sorted(p.name for p in self.root.iterdir()), ['a.png'])
+
   def test_what_is_not_downloaded_is_left_alone(self):
     with mock.patch('qaboard.bucket_inputs._ask', side_effect=AssertionError('asked')):
       self.assertIsNone(bucket_inputs.fetch(Path('/data'), 'a.png'))

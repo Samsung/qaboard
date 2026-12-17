@@ -83,6 +83,9 @@ No. A team's `qa agent run` sees the inputs, but the server still doesn't: with 
 Listing through an agent remains possible later for inputs that can't be in a bucket.
 
 ## What's left
-See `docs/warts.md` ("Inputs in buckets"). Main ones: cache validated by size only and never evicted; filters that
-read files at batch time (`metadata()`, custom `iter_inputs`) on inputs not downloaded yet; S3 API only; annotation
-sources; the Inputs page's folder tree for URLs; `start_run(database="s3://...")` doesn't fetch.
+See `docs/warts.md` ("Inputs in buckets"). Main ones: the cache is never evicted; filters that read files at batch
+time (`metadata()`, custom `iter_inputs`) on inputs not downloaded yet; S3 API only; annotation sources.
+Done since: the cache checks sizes and modification times (the listing's `modified`), downloads are locked per file
+(runs that start together download once), `start_run(database="s3://...")` fetches its input, thumbnails answer
+from their cache (or 304) after a HEAD and copy the file only to make one, and the Inputs page names a bucket's
+folders by their URL.

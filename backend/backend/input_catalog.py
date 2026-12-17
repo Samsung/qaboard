@@ -14,6 +14,7 @@ import copy
 import datetime
 import logging
 import math
+import re
 from typing import Dict, Iterable, List, Optional, Sequence, Union
 
 from .hybrid_cache import hybrid_cache, redis_client, redis_available, redis_failed
@@ -624,13 +625,16 @@ def common_folder(first: Optional[str], last: Optional[str]) -> str:
   if first is None or last is None:
     return ''
   if first == last:
-    return first.rpartition('/')[0]
-  n = 0
-  for a, b in zip(first, last):
-    if a != b:
-      break
-    n += 1
-  return first[:n].rpartition('/')[0]
+    folder = first.rpartition('/')[0]
+  else:
+    n = 0
+    for a, b in zip(first, last):
+      if a != b:
+        break
+      n += 1
+    folder = first[:n].rpartition('/')[0]
+  # never inside a URL's scheme: 's3://a/x.png', 's3://b/y.png' => ''
+  return '' if re.match(r'^[a-z][a-z0-9+.-]*:/*$', folder) else folder
 
 
 INPUT_COLUMNS = "ti.id, ti.public_id, ti.database, ti.path, ti.data, ti.file_missing_since, s.first_run_at, s.last_run_at, s.runs"
@@ -844,7 +848,9 @@ LOCATION_CTES = """
       SELECT coalesce(max(n), 0) FROM generate_series(1, least(length(a), length(b))) n WHERE left(a, n) = left(b, n)
     )) END AS p FROM ends
   ),
-  common AS (SELECT CASE WHEN p IS NULL OR strpos(p, '/') = 0 THEN '' ELSE regexp_replace(p, '/[^/]*$', '') END AS location FROM prefix),
+  -- never inside a URL's scheme: the common folder of s3://a/x and s3://b/y is the root, not 's3:/'
+  common AS (SELECT CASE WHEN p IS NULL OR strpos(p, '/') = 0 OR regexp_replace(p, '/[^/]*$', '') ~ '^[a-z][a-z0-9+.-]*:/*$' THEN ''
+                         ELSE regexp_replace(p, '/[^/]*$', '') END AS location FROM prefix),
   loc AS (
     SELECT CASE WHEN length(location) < length(CAST(:facet_folder AS text)) THEN CAST(:facet_folder AS text) ELSE location END AS location
     FROM common
@@ -907,10 +913,12 @@ def facets_of(scope: str, params: dict, filters: InputFilters, with_metadata: bo
     "(SELECT location FROM loc) AS location",
   ]
   if with_folders:
-    # at the root (''): '/data/a.png' is in '/data', a relative database's 'inputs/a.png' in 'inputs'
+    # at the root (''): '/data/a.png' is in '/data', a relative database's 'inputs/a.png' in 'inputs', an input in a
+    # bucket 's3://frames/night/1.png' in 's3://frames'
     columns += [
       f"""(SELECT coalesce(json_agg(f), '[]') FROM (
-            SELECT split_part(u.rest, '/', 1) AS name, bool_or(u.full_path LIKE '/%') AS absolute, count(*) AS count FROM under u
+            SELECT coalesce(substring(u.rest from '^[a-z][a-z0-9+.-]*://[^/]*'), split_part(u.rest, '/', 1)) AS name,
+                   bool_or(u.full_path LIKE '/%') AS absolute, count(*) AS count FROM under u
             WHERE strpos(u.rest, '/') > 0
             GROUP BY 1, u.full_path LIKE '/%' ORDER BY 1 LIMIT {MAX_FOLDERS}
           ) f) AS folders""",
