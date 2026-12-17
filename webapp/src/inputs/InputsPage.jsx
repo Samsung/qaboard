@@ -30,7 +30,7 @@ import {
   inputsQuery, inputQuery, inputs_filters_from_query, inputs_defaults_of, inputs_sorts, folder_from, foldersQuery, folder_children, in_folder,
   meta_sort, parse_meta_sort, sort_label, facetsQuery,
   database_label, collection_path, pretty_name, collectionQuery, fetchMatchingIds, filters_key, full_path,
-  max_collection_inputs, selection_provenance, stringify_meta, describe_meta, is_smart,
+  max_collection_inputs, selection_provenance, stringify_meta, describe_meta, is_smart, looks_like_path,
 } from "./api";
 import { Metadata } from "./Metadata";
 import { default_input_meta, missing_badge } from "./InputGrid";
@@ -131,6 +131,10 @@ const Layout = styled.div`
   /* on the group: InputGroup's style goes to its <input>, and a margin there moves the text off the icon */
   .qa-folder-filter {
     margin: 4px 0;
+  }
+  /* the paths' search, above the folders it narrows (the main box is the smart search) */
+  .qa-path-search {
+    margin-bottom: 4px;
   }
   .qa-folder-tree {
     max-height: 45vh;
@@ -521,23 +525,18 @@ const InputsPage = () => {
   const counts = useQuery(foldersQuery(project, filters, filters.folder));
   // smart search is on for the server, and this project (admins choose them: `smart_search` in the counts' answer)
   const smart_search = !!smart_on_server && counts.data?.smart_search !== false;
-  // Smart search: the box asks for what the images show instead of searching paths. A text asked replaces "like
-  // this input". Shown while the server can, or when a link asks for it (the server then says why it can't)
+  // Smart search: where the server and the project have it, the main box asks for what the images show, and the paths
+  // are searched in the box above the folders. A text asked replaces "like this input". A link that asks for it shows
+  // it too (the server then says why it can't)
   const smart = is_smart(filters);
-  const [smart_mode, setSmartMode] = useState(!!filters.ask);
-  const asking = smart_mode && (smart_search || !!filters.ask);
+  const asking = smart_search || !!filters.ask;
   const [asked, onAsk] = useUrlText(filters.ask, ask => setFilters({ ask, similar: ask ? '' : filters.similar }, { replace: true }), 500);
-  const switchSearch = to_smart => {
-    setSmartMode(to_smart);
-    // what was typed moves to the other box
-    if (to_smart && search) setFilters({ q: '', ask: search, similar: '' });
-    else if (!to_smart && asked) setFilters({ ask: '', q: asked });
-    requestAnimationFrame(() => search_box.current?.focus());
+  // a path typed in the smart search box: searched in the paths, with one click
+  const searchPathsInstead = () => {
+    setFilters({ ask: '', q: asked.trim() });
+    onAsk('');
   };
-  const findSimilar = input => {
-    setSmartMode(true);
-    setFilters({ similar: String(ref(input)), ask: '', q: '', input: '' });
-  };
+  const findSimilar = input => setFilters({ similar: String(ref(input)), ask: '', input: '' });
   const search_box = useRef(null);
   useEffect(() => {
     const onKeyDown = event => {
@@ -679,6 +678,17 @@ const InputsPage = () => {
 
     <Layout>
       <aside className="qa-inputs-aside" aria-label="Filters">
+        {asking && <InputGroup
+          type="search"
+          leftIcon="search"
+          small
+          placeholder="Search paths, e.g. night street"
+          aria-label="Search paths"
+          value={search}
+          onChange={onSearch}
+          rightElement={search ? <Button variant="minimal" size="small" icon="cross" aria-label="Clear the path search" onClick={() => onSearch('')}/> : undefined}
+          className="qa-inputs-search qa-path-search"
+        />}
         <Folders project={project} filters={filters} setFilters={setFilters}/>
         <Metadata metadata={metadata} project={project} filters={filters} setFilters={setFilters} loading={facets.isPending} docs_root={docs_root}/>
       </aside>
@@ -689,7 +699,7 @@ const InputsPage = () => {
             inputRef={search_box}
             type="search"
             leftIcon="search"
-            placeholder={asking ? 'Describe what the images show, e.g. a pedestrian at night' : 'Search paths, e.g. night street'}
+            placeholder={asking ? 'Find images by what they show, e.g. a pedestrian at night' : 'Search paths, e.g. night street'}
             aria-label={asking ? 'Smart search: what the images show' : 'Search inputs'}
             value={asking ? asked : search}
             onChange={asking ? onAsk : onSearch}
@@ -697,8 +707,8 @@ const InputsPage = () => {
               {(asking ? asked : search)
                 ? <Button variant="minimal" icon="cross" aria-label="Clear the search" onClick={() => (asking ? onAsk : onSearch)('')}/>
                 : <kbd className={`${Classes.KEY} qa-key-hint`} aria-hidden>/</kbd>}
-              {(smart_search || asking) && <Tooltip content={asking ? 'Search the paths instead' : 'Smart search: find images by what they show, e.g. “lens flare” or “a cyclist in the rain”'} placement="bottom">
-                <Button variant="minimal" active={asking} icon="predictive-analysis" text="Smart" aria-pressed={asking} onClick={() => switchSearch(!asking)}/>
+              {asking && <Tooltip content="Smart search: images are found by what they show, the closest first. Search the paths above the folders." placement="bottom">
+                <Icon icon="predictive-analysis" className={Classes.TEXT_MUTED} aria-hidden style={{ margin: '0 6px' }}/>
               </Tooltip>}
             </div>}
             style={{ minWidth: 0 }}
@@ -712,6 +722,11 @@ const InputsPage = () => {
             <Button icon="search-template" text="Check files" loading={check.running} disabled={!count && !hidden_count} onClick={check.start}/>
           </Tooltip>}
         </div>
+
+        {asking && looks_like_path(asked) && <div>
+          <Button variant="minimal" size="small" icon="search" intent={Intent.PRIMARY} onClick={searchPathsInstead}
+            text={<>“{middle(asked.trim(), 40)}” looks like a path: search the paths instead</>}/>
+        </div>}
 
         <CheckFilesStatus check={check} onShowMissing={() => setMissing('only')}/>
 

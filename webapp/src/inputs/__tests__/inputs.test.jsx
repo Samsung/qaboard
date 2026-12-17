@@ -16,7 +16,7 @@ import {
   checkFiles, add_checks, folder_children, in_folder, meta_sort, parse_meta_sort, sort_label, folder_from, foldersQuery, facetsQuery, refetch_while_stale, stale_refetch_ms, max_stale_refetches, exclude_meta, invert_meta, is_excluded, is_range, full_path, toggle_meta, stringify_meta, describe_filters, set_meta_range, describe_meta, format_number, parse_meta, normalize_folder, normalize_name, name_problem, collection_ref, parse_ref, in_repository,
   python_snippet, yaml_snippet, batch_name, next_members, organize_collections, collections_tree, pin_key, pin_label,
   is_pinned_for, thumbnail_url, input_file_url, is_browser_image, input_name, collection_path, inputs_path, database_label, setPin,
-  selection_provenance, filters_key, fetchMatchingIds, is_smart,
+  selection_provenance, filters_key, fetchMatchingIds, is_smart, looks_like_path,
 } from '../api';
 import { click_selection, toggle_selection, select_all, move_focus, empty_selection, select_matching, selected_inputs } from '../gridSelection';
 import { grid_layout, default_input_meta, thumbnail_retry, Thumbnail, InputGrid, ThumbnailNotice } from '../InputGrid';
@@ -498,7 +498,7 @@ describe('the Inputs page', () => {
     await waitFor(() => expect(query_of().missing).toBe('only'));
   });
 
-  test('smart search: offered when the server has a model, it asks for what the images show', async () => {
+  test('smart search: the main box where the server has a model, the paths are searched above the folders', async () => {
     const calls = stubApi({
       'GET /api/v1/inputs?': url => {
         const params = new URL(url, 'http://x').searchParams;
@@ -509,12 +509,11 @@ describe('the Inputs page', () => {
     });
     renderAt('inputs', '/p/inputs?q=night', <InputsPage/>, { siteConfig: { smart_search: true } });
     await screen.findByRole('gridcell', { name: 'IMG_0001.raw' });
-    const smart = screen.getByRole('button', { name: 'Smart' });
-    expect(smart).toHaveAttribute('aria-pressed', 'false');
-    // what was typed moves to the smart search
-    fireEvent.click(smart);
-    await waitFor(() => expect(query_of()).toMatchObject({ ask: 'night' }));
-    expect(query_of().q).toBeUndefined();
+    // the path search keeps what the link searched
+    const paths = within(screen.getByRole('complementary', { name: 'Filters' })).getByRole('searchbox', { name: 'Search paths' });
+    expect(paths).toHaveValue('night');
+    fireEvent.change(paths, { target: { value: 'night/street' } });
+    await waitFor(() => expect(query_of().q).toBe('night/street'));
     const box = screen.getByRole('searchbox', { name: 'Smart search: what the images show' });
     fireEvent.change(box, { target: { value: 'a pedestrian at night' } });
     await waitFor(() => expect(query_of().ask).toBe('a pedestrian at night'));
@@ -525,24 +524,34 @@ describe('the Inputs page', () => {
     expect(screen.queryByRole('combobox', { name: 'Sort by' })).not.toBeInTheDocument();
     // the metadata facets are those of every match
     expect(calls.filter(c => c.url.includes('facets=metadata')).every(c => !c.url.includes('ask='))).toBe(true);
-    // back to paths: the text follows
-    fireEvent.click(screen.getByRole('button', { name: 'Smart' }));
-    await waitFor(() => expect(query_of()).toMatchObject({ q: 'a pedestrian at night' }));
+    // a path typed in the smart search box: one click searches the paths
+    fireEvent.change(box, { target: { value: 'IMG_0042' } });
+    fireEvent.click(await screen.findByRole('button', { name: /“IMG_0042” looks like a path: search the paths instead/ }));
+    await waitFor(() => expect(query_of()).toMatchObject({ q: 'IMG_0042' }));
     expect(query_of().ask).toBeUndefined();
+    expect(box).toHaveValue('');
   });
 
-  test('no smart search in projects admins left out', async () => {
+  test('a path, not a description: what the smart search box offers to search in the paths', () => {
+    for (const text of ['night/street', 'C:\\data', 'frame.png', 'IMG_0042', 'cam-01', 'scene_003.raw']) expect(looks_like_path(text)).toBe(true);
+    for (const text of ['', 'tree', 'a pedestrian at night', 'lens flare', '3 cars', 'night']) expect(looks_like_path(text)).toBe(false);
+  });
+
+  test('no smart search in projects admins left out: one box, for the paths', async () => {
     stubApi({ 'GET /api/v1/inputs?': { ...inputs_answer(inputs), smart_search: false }, 'GET /api/v1/collections': { collections: [] } });
     renderAt('inputs', '/p/inputs', <InputsPage/>, { siteConfig: { smart_search: true } });
     await screen.findByRole('gridcell', { name: 'IMG_0001.raw' });
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Smart' })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('searchbox', { name: 'Smart search: what the images show' })).not.toBeInTheDocument());
+    expect(screen.getByRole('searchbox', { name: 'Search inputs' })).toBeInTheDocument();
+    expect(screen.queryByRole('searchbox', { name: 'Search paths' })).not.toBeInTheDocument();
   });
 
   test('no smart search on servers without a model', async () => {
     stubApi({ 'GET /api/v1/inputs?': inputs_answer(inputs), 'GET /api/v1/collections': { collections: [] } });
     renderAt('inputs', '/p/inputs', <InputsPage/>);
     await screen.findByRole('gridcell', { name: 'IMG_0001.raw' });
-    expect(screen.queryByRole('button', { name: 'Smart' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('searchbox', { name: 'Smart search: what the images show' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('searchbox', { name: 'Search paths' })).not.toBeInTheDocument();
   });
 
   test("where people don't open the server's folders, all inputs are shown, without Check files", async () => {

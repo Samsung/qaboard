@@ -130,6 +130,14 @@ export const inputs_filters_from_query = (query, { shared_paths = true } = {}) =
 });
 // Whether the list is ranked by smart search: the sort doesn't apply then
 export const is_smart = filters => !!(filters?.ask?.trim() || filters?.similar);
+// Text typed in the smart search box that's a path or a file's name, not a description of images: a slash, an
+// extension, or one word with digits (IMG_0042, frame-001). The page offers to search the paths instead.
+export const looks_like_path = text => {
+  const t = (text ?? '').trim();
+  if (!t) return false;
+  if (/[/\\]/.test(t) || /\.[a-z0-9]{2,5}$/i.test(t)) return true;
+  return !/\s/.test(t) && /\d/.test(t) && /^[\w.-]+$/.test(t);
+};
 
 // Pages of inputs: the grid loads them as users scroll
 export const inputs_page_size = 200;
