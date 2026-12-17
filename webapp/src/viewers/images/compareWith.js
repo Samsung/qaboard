@@ -78,27 +78,59 @@ export const runInput = (output, image_servers, is = isImageFile) => {
   };
 };
 
-// What the viewers of a visualization compare with: { page, all: path | null, runs: { [output id]: path | null } }.
+// What the viewers of a visualization compare with: { page, all?: path | null, runs: { [output id]: path | null } }.
 // A pick applies to every run of the page (and undoes the runs picked alone), or to one run, e.g. to spot-check it.
 // It's for the page it was picked on (its commit and batch): on another, the images are compared with their reference.
+// null is a pick too: the reference. Nothing picked (no entry, or `all` undefined) leaves what the run asks for
+// (comparedChoice).
 export const COMPARE_SCOPES = [
   { value: 'all', label: 'All runs', title: 'Every run compares with its own file of that name', phrase: 'in every run' },
   { value: 'run', label: 'This run', title: 'Only this run: the others keep what they compare with', phrase: 'in this run only' },
 ];
 
-export const pickCompared = (entry, output_id, other, scope, page) => {
+// What is picked is the file, or its role with the reference: each has its keys in the entry (FILE, ROLE)
+const pick = (entry, output_id, value, scope, page, [all, runs]) => {
   if (entry?.page !== page) entry = undefined;
   return scope === 'run'
-    ? { page, all: entry?.all ?? null, runs: { ...entry?.runs, [output_id]: other } }
-    : { page, all: other, runs: {} };
+    ? { ...entry, page, [all]: entry?.[all], [runs]: { ...entry?.[runs], [output_id]: value } }
+    : { ...entry, page, [all]: value, [runs]: {} };
 };
+const picked = (entry, output_id, page, [all, runs]) => {
+  if (entry?.page !== page) entry = undefined;
+  const own = entry?.[runs] && Object.hasOwn(entry[runs], output_id) ? entry[runs][output_id] : undefined;
+  return { own, all: entry?.[all] };
+};
+const FILE = ['all', 'runs'];
+// What the file picked is when there's a reference too: 'image' (in its place) or 'target' (the image and its
+// reference are both compared with it: image-viewer/compareWith.jsx). It goes with the pick: for the page, for all
+// the runs or for one. The video viewer has no target.
+const ROLE = ['as', 'as_runs'];
+
+export const pickCompared = (entry, output_id, other, scope, page) => pick(entry, output_id, other, scope, page, FILE);
+export const pickComparedAs = (entry, output_id, as, scope, page) => pick(entry, output_id, as, scope, page, ROLE);
 
 // What a run compares with, and whether it differs from the other runs
 export const comparedFor = (entry, output_id, page) => {
-  if (entry?.page !== page) entry = undefined;
-  const all = entry?.all ?? null;
-  const own = entry && Object.hasOwn(entry.runs, output_id) ? entry.runs[output_id] : undefined;
+  const { own, all = null } = picked(entry, output_id, page, FILE);
   return { compared: own !== undefined ? own : all, alone: own !== undefined && own !== all };
+};
+
+// ...when the run asks for something too (its `view.images`, askedView.js): `asked` is { file, as } or nothing.
+// People keep the last word: what they picked in the page wins, the reference included. The file and its role are
+// each what was picked, else what the run asks for: switching the role of the run's target keeps its file.
+// { compared, as: 'image' | 'target', alone, from_run: the file is the run's ask }
+export const comparedChoice = (entry, output_id, page, asked) => {
+  const file = picked(entry, output_id, page, FILE);
+  const role = picked(entry, output_id, page, ROLE);
+  const chosen = file.own !== undefined ? file.own : file.all;
+  const from_run = chosen === undefined && asked?.file != null;
+  return {
+    compared: from_run ? asked.file : chosen ?? null,
+    as: (role.own !== undefined ? role.own : role.all) ?? (asked?.as === 'target' ? 'target' : 'image'),
+    // unlike the other runs, which show what was picked for all, else what they ask for
+    alone: file.own !== undefined && file.own !== (file.all !== undefined ? file.all : asked?.file ?? null),
+    from_run,
+  };
 };
 
 // The file picked to compare with is the same for the viewers of a visualization: each run's viewer compares with its
@@ -106,12 +138,15 @@ export const comparedFor = (entry, output_id, page) => {
 // adjustments, it's not saved, and it's for the page: another commit or batch compares with the reference again.
 // Images and videos share it: their paths differ.
 export const useComparedStore = create(set => ({
-  // { [path]: { page, all, runs } }
+  // { [path]: { page, all, runs, as, as_runs } }
   by_path: {},
   scope: 'all',
   setScope: scope => set({ scope }),
   set: (path, output_id, other, page) => set(state => ({
     by_path: { ...state.by_path, [path]: pickCompared(state.by_path[path], output_id, other, state.scope, page) },
+  })),
+  setAs: (path, output_id, as, page) => set(state => ({
+    by_path: { ...state.by_path, [path]: pickComparedAs(state.by_path[path], output_id, as, state.scope, page) },
   })),
 }));
 

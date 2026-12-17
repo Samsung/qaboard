@@ -64,8 +64,18 @@ const Thumbnail = ({ image, icon = 'media' }) => {
   </span>;
 };
 
+// What the image picked is, when there's a reference too (comparedAs):
+// - 'image': the other image, in the reference's place
+// - 'target': what the image and its reference are both compared with, e.g. the input they come from, or a ground
+//   truth. The difference then shows how far each is from it, and which is further.
+export const COMPARED_AS = [
+  { value: 'image', label: 'Instead of it', title: 'The image picked takes its place' },
+  { value: 'target', label: 'As the target of both', title: 'Both are compared with the image picked, e.g. their input or a ground truth: Difference shows how far each is from it, and which is further' },
+];
+export const normalizeComparedAs = value => value === 'target' ? 'target' : 'image';
+
 // The menu: a search box, the reference, then the app's images by group. Arrows and Enter pick one.
-export const CompareWithMenu = ({ reference, referenceName, theReference = 'the reference', candidates, selected, onSelect, close, scopes = [], scope, onScopeChange, noun = 'image' }) => {
+export const CompareWithMenu = ({ reference, referenceName, theReference = 'the reference', candidates, selected, onSelect, close, scopes = [], scope, onScopeChange, noun = 'image', as, onAsChange }) => {
   const [query, setQuery] = useState('');
   const matches = matchCandidates(candidates, query);
   const shown = matches.slice(0, LIMIT);
@@ -149,6 +159,11 @@ export const CompareWithMenu = ({ reference, referenceName, theReference = 'the 
       <span className="qiv-muted">Apply to</span>
       <Segmented label="Apply to" options={scopes} value={scope} onChange={onScopeChange} />
       <span className="qiv-compare-scope-hint">{scopes.find(option => option.value === scope)?.title}</span>
+    </div>}
+    {onAsChange && reference && <div className="qiv-compare-scope">
+      <span className="qiv-muted">With {referenceName}</span>
+      <Segmented label={`What the ${noun} picked is, with ${theReference}`} options={COMPARED_AS} value={normalizeComparedAs(as)} onChange={onAsChange} />
+      <span className="qiv-compare-scope-hint">{COMPARED_AS.find(option => option.value === normalizeComparedAs(as)).title}</span>
     </div>}
     <div className="qiv-hint qiv-compare-footer">
       <kbd>↑</kbd> <kbd>↓</kbd> <kbd>Enter</kbd> to pick · <kbd>c</kbd> switches between {theReference} and the {noun} picked last
