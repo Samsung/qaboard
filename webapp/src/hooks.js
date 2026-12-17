@@ -231,7 +231,8 @@ function useCommitsListState(selected, project_data, { enabled, refetchInterval,
   const { scope, fell_back } = scope_info;
   const addFallback = useFallbacks(state => state.add);
   const hide_ci = (route.is_commits || route.is_committer) && selected.hide_ci;
-  const params = {
+  // which commits the list has, whatever their dates (e.g. to look for older ones)
+  const filters = useMemo(() => ({
     project,
     branch: branch ?? undefined,
     committer: committer ?? undefined,
@@ -239,6 +240,9 @@ function useCommitsListState(selected, project_data, { enabled, refetchInterval,
     // lists of mine are the user's: not shared between accounts in the cache
     viewer: scope === 'mine' ? scope_info.user_id : undefined,
     origin: hide_ci ? 'webapp,local' : undefined,
+  }), [project, branch, committer, scope, scope_info.user_id, hide_ci]);
+  const params = {
+    ...filters,
     // searches look at all the commits
     from: search ? undefined : date_range[0].toISOString(),
     to: search ? undefined : date_range[1].toISOString(),
@@ -299,9 +303,9 @@ function useCommitsListState(selected, project_data, { enabled, refetchInterval,
   const { error, refetch, isPending, isSuccess, isFetching, hasNextPage, fetchNextPage, isFetchingNextPage } = query;
   const has_scope = scope_info.has_scope;
   return useMemo(() => ({
-    data, ...derived, latest_commit, date_range, project, search, paginated, qatools_metrics, scope, has_scope, fell_back, hide_ci,
+    data, ...derived, latest_commit, date_range, project, search, paginated, qatools_metrics, scope, has_scope, fell_back, hide_ci, filters,
     error, refetch, isPending, isSuccess, isFetching, isPlaceholderData, hasNextPage, fetchNextPage, isFetchingNextPage,
-  }), [data, derived, latest_commit, date_range, project, search, paginated, qatools_metrics, scope, has_scope, fell_back, hide_ci,
+  }), [data, derived, latest_commit, date_range, project, search, paginated, qatools_metrics, scope, has_scope, fell_back, hide_ci, filters,
     error, refetch, isPending, isSuccess, isFetching, isPlaceholderData, hasNextPage, fetchNextPage, isFetchingNextPage]);
 }
 
