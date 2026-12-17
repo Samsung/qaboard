@@ -267,7 +267,11 @@ const Layout = styled.div`
   .qa-toolbar .${Classes.SWITCH} {
     margin: 0;
   }
-  /* the right side of the search box: the clear button or the "/" hint, then the Smart toggle, centered on one line */
+  /* the right side of the search box: the clear button or the "/" hint, then the smart search's icon, centered on one
+     line. Blueprint's wrapper is as tall as what it holds: it spans the box, or the 24px hint alone sits 3px high */
+  .qa-toolbar .qa-inputs-search > .${Classes.INPUT_ACTION} {
+    bottom: 0;
+  }
   .qa-search-actions {
     display: flex;
     align-items: center;
