@@ -59,6 +59,8 @@ else:
     # every test also runs the hooks that count requests for Prometheus (test_monitoring.py)
     'QABOARD_METRICS': '1',
     'QABOARD_METRICS_DIR': str(data_dir / 'metrics'),
+    # what requests leave for the background (backend/background.py) is done before they answer: tests see it
+    'QABOARD_BACKGROUND': 'inline',
   })
   for name in ['QABOARD_LOGIN_TYPE', 'QABOARD_LOGIN_REQUIRED', 'QABOARD_DISABLE_SIGNUP', 'QABOARD_INGEST_AUTH',
                'QABOARD_ADMINS', 'QABOARD_ADMIN_USER', 'QABOARD_ADMIN_PASSWORD', 'QABOARD_ADMIN_PASSWORD_FILE', 'QABOARD_SETUP_TOKEN', 'QABOARD_LOGIN_RESTRICTED', 'QABOARD_URL', 'QABOARD_ALLOWED_ORIGINS', 'SENTRY_DSN',

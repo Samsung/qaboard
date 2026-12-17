@@ -199,6 +199,12 @@ export const inputsQuery = (project, filters) => {
 // The metadata of what the filters match: {metadata: [facets], total} (`inputs` is empty), the slowest to count.
 // The count and the folders are asked for apart (foldersQuery), and come sooner. The previous filters' stay shown
 // while it loads.
+// `stale`: the server counted with what it had while it counts the project's inputs again (they changed since: seconds
+// for millions of values). We ask again until it's done, a few times at most.
+export const stale_refetch_ms = 2000;
+export const max_stale_refetches = 15;
+export const refetch_while_stale = query =>
+  query.state.data?.stale && query.state.dataUpdateCount <= max_stale_refetches ? stale_refetch_ms : false;
 export const facetsQuery = (project, filters) => {
   // of every match: not ranked by smart search
   const params = { ...inputs_params(project, filters), sort: undefined, ask: undefined, similar: undefined, facets: 'metadata', limit: 1 };
@@ -208,6 +214,7 @@ export const facetsQuery = (project, filters) => {
     enabled: !!project,
     staleTime: 60 * 1000,
     placeholderData: keepPreviousData,
+    refetchInterval: refetch_while_stale,
   });
 };
 

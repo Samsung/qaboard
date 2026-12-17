@@ -16,6 +16,9 @@ register_requests(app)
 # Metrics for Prometheus at /metrics, if $QABOARD_METRICS is set: see backend/monitoring.py
 from . import monitoring
 monitoring.register(app)
+# where each request's time went, in its Server-Timing header (backend/server_timing.py)
+from . import server_timing
+server_timing.register(app)
 monitoring.process_started()
 
 # This key will be used to sign session cookies

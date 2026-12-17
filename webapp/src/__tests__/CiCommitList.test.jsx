@@ -3,11 +3,11 @@
  * Run with: cd webapp && npm test -- CiCommitList
  */
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, unstable_HistoryRouter as HistoryRouter } from 'react-router';
 
 import CiCommitList from '../CiCommitList';
 import { ComparisonProvider } from '../hooks';
-import { matchRoutes, RouteMatch } from '../router';
+import { history, matchRoutes, RouteMatch } from '../router';
 import { renderWithProviders } from '../test-utils';
 import { usePrefsStore } from '../stores/prefs';
 
@@ -83,9 +83,10 @@ describe('CiCommitList', () => {
 
     fireEvent.click(screen.getByText('More commits'));
     await screen.findByText(`Commit number ${nb_commits - 1}.`);
-    // that's all: we offer to look further in the past
+    // that's all, and the server has none older
     expect(screen.queryByText('More commits')).not.toBeInTheDocument();
-    expect(screen.getByText('Older commits')).toBeInTheDocument();
+    expect(await screen.findByText('No older commits')).toBeInTheDocument();
+    expect(screen.queryByText('Older commits')).not.toBeInTheDocument();
   // renders 120 commits: slow when the whole suite runs in parallel
   }, 20_000);
 
@@ -125,6 +126,40 @@ describe('CiCommitList', () => {
       expect(await screen.findByText('Could not load the commits')).toBeInTheDocument();
       expect(screen.getByText('500 Internal Server Error')).toBeInTheDocument();
       expect(screen.getByText('Retry')).toBeInTheDocument();
+    } finally {
+      fetchMock.mockImplementation(respond);
+    }
+  });
+
+  it('goes back to the next older commit, however old it is', async () => {
+    const respond = fetchMock.getMockImplementation();
+    const at = iso => ({ ...commits[0], id: `${iso}abcdef`, message: `Commit of ${iso}.`, authored_datetime: `${iso}T12:00:00.000Z`, authored_date: iso });
+    const older = [at('2026-10-01'), at('2026-08-03')];
+    // like the server: the dates, but ending at the latest commit when there's none in them
+    fetchMock.mockImplementation(async url => {
+      const { pathname, searchParams } = new URL(url, 'http://localhost');
+      if (!pathname.startsWith('/api/v1/commits')) return respond(url);
+      const [from, to] = ['from', 'to'].map(key => new Date(searchParams.get(key)).getTime());
+      const start = Math.min(from, new Date(older[0].authored_datetime).getTime() - (to - from));
+      const listed = older.filter(c => new Date(c.authored_datetime).getTime() >= start);
+      const offset = Number(searchParams.get('offset') ?? 0);
+      const limit = Number(searchParams.get('limit'));
+      return json(listed.slice(offset, offset + limit), { 'X-Has-More': String(offset + limit < listed.length) });
+    });
+    try {
+      // on the app's history: the button changes the URL
+      act(() => history.replace(`/${project}?from=2026-11-01&to=2026-11-03`));
+      const { match } = matchRoutes([{ path: '/:project_id+' }], `/${project}`);
+      renderWithProviders(<HistoryRouter history={history}><RouteMatch match={match}><ComparisonProvider><CiCommitList/></ComparisonProvider></RouteMatch></HistoryRouter>);
+      await screen.findByText('Commit of 2026-10-01.');
+      expect(screen.queryByText('Commit of 2026-08-03.')).not.toBeInTheDocument();
+      // 7 more days wouldn't reach it
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Older commits' })).not.toHaveClass('bp6-loading'));
+      fireEvent.click(screen.getByText('Older commits'));
+      expect(await screen.findByText('Commit of 2026-08-03.')).toBeInTheDocument();
+      expect(new URLSearchParams(window.location.search).get('from')).toBe('2026-08-03');
+      expect(commit_requests().some(url => url.searchParams.get('from') === new Date(2026, 7, 3).toISOString())).toBe(true);
+      expect(await screen.findByText('No older commits')).toBeInTheDocument();
     } finally {
       fetchMock.mockImplementation(respond);
     }
