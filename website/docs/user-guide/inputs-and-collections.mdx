@@ -92,8 +92,8 @@ similar first. To find more like an input, open it and click **Find similar**.
 Inputs show by their **full path**: their database's folder and their path in it, joined. Each tile says where the
 input is from the folder you're in (`./night/cam0`, `./` when it's right in it; its full folder when the inputs have no
 folder in common), so `frame_0001.jpg` in two folders can be told apart: hover it for the full path. **Copy path** copies full
-paths, one per line; **Windows** copies them as Windows paths when your administrators set how Linux folders map to
-Windows shares (`path_mappings`). Batch files and scripts still name inputs by a database and a path in it; the
+paths, one per line; a **Windows** button next to it copies them as Windows paths, on servers whose administrators
+set how Linux folders map to Windows shares (`path_mappings`). Batch files and scripts still name inputs by a database and a path in it; the
 web app only shows full paths.
 
 ### Inputs in your repository {/* #inputs-in-the-repository */}
@@ -131,6 +131,10 @@ they may run where the files are.
 
 On a server whose storage you don't open from your computer, e.g. in the cloud, your inputs are on your team's
 storage, out of the server's reach, and that's expected: every input is shown, and there is no **Check files**.
+An input opened there says **not the file: a preview sent by a run** next to its image: what you see is the small
+preview, not the input. To open the files themselves and compare outputs with them, the project keeps its
+[inputs in a bucket](/docs/inputs-in-buckets); an input whose bucket isn't connected (or doesn't answer) says so
+the same way.
 
 ### Previews sent by runs {/* #previews-sent-by-runs */}
 For inputs whose file the server doesn't read (in your repository, or in a storage that only the machines that run

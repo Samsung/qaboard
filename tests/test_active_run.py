@@ -1639,3 +1639,25 @@ class TestImport(ActiveRunTestCase):
 
 if __name__ == '__main__':
   unittest.main()
+
+
+class TestInputsInBuckets(ActiveRunTestCase):
+  def test_runs_on_an_input_in_a_bucket_download_it(self):
+    server = self.server()
+    result = self.python(server=server, code="""
+from unittest import mock
+import qaboard as qb
+from qaboard import bucket_inputs
+with mock.patch('qaboard.bucket_inputs.fetch') as fetch:
+  with qb.start_run(input="night/1.png", database="s3://frames/drives") as run:
+    run.log({"loss": 1.0})
+(database, input), _ = fetch.call_args
+print('fetched', input, database == bucket_inputs.location('s3://frames/drives'))
+with mock.patch('qaboard.bucket_inputs.fetch', side_effect=bucket_inputs.BucketInputsError('no bucket is connected')):
+  with qb.start_run(input="night/2.png", database="s3://frames/drives") as run:
+    run.log({"loss": 1.0})
+""", QABOARD_INPUTS_CACHE=str(self.home / 'inputs'))
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertIn('fetched night/1.png True', result.stdout)
+    self.assertIn("night/2.png wasn't downloaded from s3://frames/drives: no bucket is connected", result.stdout + result.stderr)
+    self.assertEqual(server.outputs()[-1]['is_failed'], False)

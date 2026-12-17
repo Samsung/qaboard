@@ -7,6 +7,7 @@ import { create } from 'zustand';
 
 import { useComparison } from '../../hooks';
 import { is_image } from './utils';
+import { input_file_path, is_bucket_url } from '../../utils/paths';
 
 const dirname = path => path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
 const basename = path => path.slice(path.lastIndexOf('/') + 1);
@@ -64,11 +65,10 @@ export const INPUT = 'qaboard:input';
 
 // { file, dir_url, name } of a run's input when it's an image (or what `is` picks), else null. Like the server's
 // input_file: inputs in the project's repository (a relative database) aren't files the server reads.
-export const runInput = (output, image_servers, is = isImageFile) => {
-  const database = String(output?.test_input_database ?? ''), path = String(output?.test_input_path ?? '');
-  if (!database.startsWith('/') || !path) return null;
-  const file = `${database.replace(/\/+$/, '')}/${path.replace(/^\/+/, '')}`;
-  if (!is(file, image_servers)) return null;
+// Inputs in a bucket the project connected for them (`buckets`, useInputBuckets) are files the server reads too.
+export const runInput = (output, image_servers, is = isImageFile, { buckets } = {}) => {
+  const file = input_file_path(output?.test_input_database, output?.test_input_path, buckets);
+  if (!file || !is(file, image_servers)) return null;
   const slash = file.lastIndexOf('/');
   return {
     file,
@@ -77,6 +77,34 @@ export const runInput = (output, image_servers, is = isImageFile) => {
     name: file.slice(slash + 1),
   };
 };
+
+// Why the viewers can't compare with the run's input though it's an image (or what `is` picks): { detail, title },
+// shown in the "vs" menu in place of the input. null when they can, or when there is nothing to say (no input, an
+// input in the project's repository).
+// `reads_folders`: whether the server reads folders runs read (useServerReadsFolders); `buckets`: the project's buckets of inputs.
+const bucket_advice = 'keep the inputs in a bucket: name them s3://bucket/folder in qaboard.yaml (inputs.database) and connect the bucket in the project’s Admin → Storage, for “Inputs”';
+export const inputNotRead = (output, image_servers, is = isImageFile, { reads_folders = true, buckets } = {}) => {
+  const database = String(output?.test_input_database ?? ''), path = String(output?.test_input_path ?? '');
+  if (!path || path === 'PIPELINE' || !is(path, image_servers)) return null;
+  // not known yet (useInputBuckets): nothing is said, rather than "not connected" for a moment
+  if (is_bucket_url(database)) return buckets === undefined || runInput(output, image_servers, is, { buckets }) ? null : {
+    detail: 'QA-Board can’t read it: its bucket isn’t connected',
+    title: `No bucket connected for inputs reaches ${database}. A project owner connects it in the project’s Admin → Storage, for “Inputs”: the viewers then compare outputs with their input.`,
+  };
+  if (reads_folders || !database.startsWith('/')) return null;
+  return {
+    detail: 'QA-Board can’t read it: it’s on the machines that run',
+    title: `${database.replace(/\/+$/, '')}/${path} is a file of the machine that ran, not one QA-Board reads. To compare outputs with their inputs, ${bucket_advice}.`,
+  };
+};
+// The id of the "vs" menu's line that says so
+export const INPUT_NOT_READ = 'qaboard:input-not-read';
+// The run's input for the viewers ({ input } to offer, or { not_read } to explain), knowing what the server reads
+export const inputChoice = (output, image_servers, is, { reads_folders = true, buckets } = {}) => {
+  const not_read = inputNotRead(output, image_servers, is, { reads_folders, buckets });
+  return { input: not_read ? null : runInput(output, image_servers, is, { buckets }), not_read };
+};
+export const notReadCandidate = not_read => not_read ? [{ id: INPUT_NOT_READ, label: 'input', group: 'Suggested', unavailable: true, ...not_read }] : [];
 
 // What the viewers of a visualization compare with: { page, all?: path | null, runs: { [output id]: path | null } }.
 // A pick applies to every run of the page (and undoes the runs picked alone), or to one run, e.g. to spot-check it.

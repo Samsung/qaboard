@@ -155,6 +155,8 @@ UNCHECKED_CONTROL = {
   'storage_job': "needs a deletion job", 'storage_job_errors': "needs a deletion job",
   'user_picture': "needs a picture",
   'object_location': "needs a project's bucket",
+  'list_input_bucket_files': "needs a bucket connected for inputs (integration_tests/test_bucket_inputs.py)",
+  'sign_input_bucket_files': "needs a bucket connected for inputs (integration_tests/test_bucket_inputs.py)",
   'files_host_sign_in': "answers on the hosts of users' files only (QABOARD_FILES_URL, their /_auth): 404 here",
   'get_export': "needs an export made later (integration_tests/test_exports.py: 404 to others)",
   'download_export': "needs an export made later (integration_tests/test_exports.py: 404 to others)",

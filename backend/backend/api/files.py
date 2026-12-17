@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
-from flask import Response, request, jsonify, g
+from flask import Response, request, jsonify, g, has_request_context
 
 from backend import app, db_session
 from ..models import Project, Output, User
@@ -31,7 +31,7 @@ from ..files import normalize, path_from_url, path_from_nginx, is_image_server_u
 from .auth import get_current_user, restrictions, matches_rules, is_authorized_user
 from ..access import authorize, current_actor, effective_visibility, regained, groups_hint, hides_projects
 from ..settings import setting
-from .. import bucket_files, buckets, data_folders, files_host, image_server, locations, uploads
+from .. import bucket_files, bucket_inputs, buckets, data_folders, files_host, image_server, locations, uploads
 from ..storage import shared_folders
 from .. import tokens as tokens_lib
 from ..files import MAX_ENTRIES
@@ -114,6 +114,8 @@ def check_read_access(path: str, missing=None):
   """
   if setting('auth.require_sign_in') and not get_current_user(to_jsonify=False).get('is_authenticated'):
     return jsonify({"error": "Sign in to see these files.", "reason": "login"}), 401
+  if bucket_inputs.is_virtual(path):
+    return check_bucket_input_access(path, missing)
   # Through symlinks users could reach restricted files from public folders
   real_path = os.path.realpath(path)
   applicable = [r for r in (file_restriction(path), file_restriction(real_path)) if r]
@@ -157,6 +159,62 @@ def check_read_access(path: str, missing=None):
     if not matches_rules(user_info, rules):
       return jsonify({"error": f"Only some users can see {description}.", "reason": "forbidden"}), 403
   return None
+
+
+_scope_projects = {"expires": 0.0, "ids": ()}
+
+
+def project_ids() -> tuple:
+  now = time.monotonic()
+  if now >= _scope_projects["expires"]:
+    _scope_projects.update(expires=now + PROJECT_DIRS_TTL, ids=tuple(sorted(id_ for (id_,) in Project.query.with_entities(Project.id).all())))
+  return _scope_projects["ids"]
+
+
+def reads_scope(scope: str) -> bool:
+  """
+  Whether the current user reads what a bucket's scope is for: a project the scope covers (a project and its
+  subprojects, a group's projects), with the rules of the projects' own files (public projects: anyone who isn't a
+  token). "*": who is signed in. Only projects that exist count: a group isn't public because the server's default is.
+  """
+  decided = g.setdefault('reads_scope', {}) if has_request_context() else {}
+  if scope not in decided:
+    decided[scope] = _reads_scope(scope)
+  return decided[scope]
+
+
+def _reads_scope(scope: str) -> bool:
+  if scope == '*':
+    return bool(get_current_user(to_jsonify=False).get('is_authenticated'))
+  actor = current_actor()
+  for project_id in project_ids():
+    if not buckets.covers(scope, project_id):
+      continue
+    if (actor is None or actor.token is None) and effective_visibility(project_id)['effective'] == 'public':
+      return True
+    decision = authorize(actor, 'project.read', project_id)
+    if decision.allowed or regained(actor, decision):
+      return True
+  return False
+
+
+def check_bucket_input_access(path: str, missing=None):
+  """
+  Who reads an input in a bucket (a path under bucket_inputs.VIRTUAL_ROOT): who reads a project that one of the
+  buckets that reach it is for (`reads_scope`); the file is then read with that bucket's credentials
+  (bucket_inputs.bucket_for), not another project's.
+  The owners who connect a folder of a bucket for inputs show all of it to their project's readers.
+  """
+  not_found = missing if missing is not None else missing_file(path)
+  if not bucket_inputs.connected_for(path):
+    return not_found
+  if bucket_inputs.find(path) is not None:
+    return None
+  if hides_projects():
+    return not_found
+  if not get_current_user(to_jsonify=False).get('is_authenticated'):
+    return jsonify({"error": "Only some users can see these inputs. Log in to see them.", "reason": "login"}), 401
+  return jsonify({"error": "Only the people who read the projects this bucket of inputs is connected for can see these files.", "reason": "forbidden"}), 403
 
 
 def readable_file(url, *parts):
@@ -477,7 +535,9 @@ def image_server_object():
   if not path.startswith('/'):
     return jsonify({"error": "Which file? ?path=/its/absolute/path is missing"}), 400
   path = normalize(path)
-  found = bucket_files.find(path)
+  # no user here: nginx checked who asks (inputs in buckets: any bucket that reaches the file gives it)
+  with bucket_inputs.for_any_reader():
+    found = bucket_files.find(path)
   if found is None or not found.relative or found.relative.split('/')[-1].startswith(uploads.TEMPORARY_PREFIX):
     return jsonify({"error": f"{path} isn't in a project's bucket.", "reason": "not-found"}), 404
   if buckets.address_checks(found.bucket.options) is not None:

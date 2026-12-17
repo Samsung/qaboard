@@ -350,6 +350,9 @@ def notify_qa_database(object_type='output', **kwargs):
     return
 
   url = f"{api_prefix}/{object_type}/"
+  # inputs in a bucket: QA-Board knows their database by its URL, not by where this machine keeps its files
+  from .bucket_inputs import named
+  kwargs = named(kwargs)
   # send all the data, with where it comes from and what describes its commit and project (qaboard/payloads.py)
   data = results_payload(kwargs, is_ci=is_ci, run_context=run_context(), commit_id=commit_id, commit=commit_data(), config=config, metrics_file=_metrics,
                          uploads_files=uploads_files, default_branch=repo_default_branch())
@@ -511,7 +514,10 @@ def matching_output(output_reference: RunContext, outputs: list[dict]):
   Return the output from a given batch that is like a given output.
   This helps us compare an output to historical results.
   """
-  matching_outputs = [o for o in outputs if f'{o["test_input_database"]}/{o["test_input_path"]}' == output_reference.input_path.as_posix()]
+  # inputs in a bucket: the server knows their database by its URL, this machine by a folder (bucket_inputs.py)
+  from .bucket_inputs import url_of
+  input_names = {output_reference.input_path.as_posix(), url_of(output_reference.input_path)}
+  matching_outputs = [o for o in outputs if f'{o["test_input_database"]}/{o["test_input_path"]}' in input_names]
   valid_outputs = [o for o in matching_outputs if not o["is_pending"]]
   def match_ref(output):
     output_ctx = RunContext.from_api_output(output)

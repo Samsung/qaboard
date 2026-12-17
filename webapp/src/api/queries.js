@@ -143,6 +143,21 @@ export const projectQuery = project => queryOptions({
   staleTime: 60 * 1000,
 });
 
+// The buckets a project's inputs are in, that QA-Board reads (Admin → Storage, for "Inputs"): their URLs. Older servers: none
+export const inputBucketsQuery = project => queryOptions({
+  queryKey: ['input-buckets', project],
+  queryFn: async ({ signal }) => {
+    try {
+      return ((await http.get('/api/v1/input-buckets', { params: { project }, signal })).data?.buckets ?? []).map(bucket => bucket.url);
+    } catch (error) {
+      if (error?.response?.status === 404) return [];
+      throw error;
+    }
+  },
+  enabled: !!project,
+  staleTime: 5 * 60 * 1000,
+});
+
 // The most recently active branches whose name contains `search`
 export const branches_limit = 50;
 export const branchesQuery = (project, search = '') => queryOptions({

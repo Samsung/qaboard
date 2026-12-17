@@ -618,7 +618,11 @@ def get_group():
         default_database = commit_database(get_default_database(input_settings, commit_interpolation_vars(project)), ci_commit)
         # batches' `collections` resolve here, not with a request to our own API (api/collections.py)
         from .collections import in_process_resolver
-        with recording_missing_inputs() as missing, resolving_collections_with(in_process_resolver(project_id)):
+        # databases in buckets connected for inputs (s3://...): listed here, with the project's bucket (bucket_inputs.py)
+        from qaboard.bucket_inputs import listing_with
+        from .. import bucket_inputs
+        with recording_missing_inputs() as missing, resolving_collections_with(in_process_resolver(project_id)), \
+             listing_with(lambda url, prefix: bucket_inputs.listing(project_id, url, prefix)):
             tests = list(
                 iter_inputs(
                     names,                   # batches

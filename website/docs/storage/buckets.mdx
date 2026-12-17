@@ -20,7 +20,8 @@ Buckets are new, and build on [runs that send their files over HTTP](/docs/stora
 
 ## Before you start {/* #before */}
 - **The project sends its files over HTTP**: no `storage` in *qaboard.yaml*, or `storage: upload`
-  ([how](/docs/storage/uploads)). Projects that save in a storage shared with the server don't use buckets.
+  ([how](/docs/storage/uploads)). Projects that save in a storage shared with the server don't use buckets, except
+  [for their inputs](/docs/inputs-in-buckets).
 - **You're an owner of the project** in QA-Board. On some servers only administrators connect buckets: the page
   says so.
 - **You have a bucket**, and can create credentials for it. It needs no public access, and no CORS settings.
@@ -29,7 +30,8 @@ Buckets are new, and build on [runs that send their files over HTTP](/docs/stora
 Open the project, then **Admin → Storage → Connect a bucket**. The form guides you:
 
 1. **Choose what the bucket is for**: runs' files, commits' artifacts (`qa save-artifacts`), exports, or several
-   ([what goes where](#what-goes-where)).
+   ([what goes where](#what-goes-where)). **Inputs** is apart: a bucket QA-Board only reads, where your datasets
+   are ([inputs in a bucket](/docs/inputs-in-buckets)); a project connects as many as it needs.
 2. **Choose where the bucket is**: Amazon S3, Cloudflare R2, or another storage that speaks S3's API (MinIO, Ceph,
    Garage, SeaweedFS...). For those, QA-Board only connects to the addresses its administrators
    [listed](/docs/backend-admin/uploads#buckets).

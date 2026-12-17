@@ -78,6 +78,7 @@ The server only has what runs sent it. It can't start your code where it has no 
 | [`qa optimize`](/docs/auto-optimization) | Yes: it reads the iterations' metrics from the server. Its journal, to resume, stays on the machine that runs it |
 | `qa batch` with a [cluster runner](/docs/runners) | When the cluster's nodes share the project's folder with the machine that starts the batch |
 | Runs done again | In place: the server keeps the latest attempt's files |
+| Open inputs, compare outputs with them, list a batch's tests | When the inputs are [in a bucket](/docs/inputs-in-buckets) connected to the project. Else the server shows the small previews runs send, and says so |
 
 A project can mix both: most machines save in the shared storage, and the ones that can't mount it set
 `QA_STORAGE=upload`.

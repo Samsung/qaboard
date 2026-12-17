@@ -319,6 +319,7 @@ def test_storage_capabilities(dummy_app, reload_config, monkeypatch, shared):
   monkeypatch.setattr(api.storage, 'shared_folders', lambda: shared)
   with dummy_app.test_request_context('/api/v1/config'):
     config = api.get_site_config().get_json()
-    assert config['storage'] == {'shared_folders': shared, 'shared_paths': shared}
+    # data_folders: whether the server reads folders that aren't its storage (datasets), for the viewers' "vs input"
+    assert config['storage'] == {'shared_folders': shared, 'shared_paths': shared, 'data_folders': False}
     # where people export: folders where they open the server's storage, else zips (storage.export_destinations)
     assert config['exports'] == {'destinations': ['folder'] if shared else ['zip']}

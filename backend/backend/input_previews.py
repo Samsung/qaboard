@@ -65,7 +65,11 @@ def server_reads(database, path) -> bool:
   """Whether the server has the input's file: it makes its thumbnails itself then"""
   import os
   from .input_collections import input_file
+  from . import bucket_inputs
   absolute = input_file(database, path)
+  if absolute is not None and bucket_inputs.is_virtual(absolute):
+    # in a bucket connected for inputs: read from there (not checked here: a request per run that starts)
+    return True
   return absolute is not None and os.path.isfile(absolute)
 
 

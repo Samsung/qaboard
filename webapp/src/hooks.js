@@ -6,7 +6,7 @@ import { create } from "zustand";
 
 import {
   siteConfigQuery, default_site_config, userQuery, logged_out_user,
-  projectsQuery, projectQuery, branchesQuery, commitsQuery, commitsPagesQuery, commits_of, commits_page_size, commitQuery,
+  projectsQuery, projectQuery, inputBucketsQuery, branchesQuery, commitsQuery, commitsPagesQuery, commits_of, commits_page_size, commitQuery,
   commitSummaryQuery, findCachedCommit, invalidateCommit, batchesPagesQuery,
   branchHeadQuery,
 } from "./api/queries";
@@ -21,7 +21,7 @@ import { shared_rules } from "./matching/rules";
 import { default_project, reference_branch_of } from "./defaults";
 import { milestonesQuery, milestones_of, milestone_name, no_milestones } from "./milestones/api";
 import { side_color } from "./sideColors";
-import { sharesPaths, exportDestinations } from "./utils/paths";
+import { sharesPaths, exportDestinations, readsFolders, is_bucket_url } from "./utils/paths";
 import { with_undeclared_metrics } from "./utils";
 import { listMetricKeys } from "./metricGroups";
 import { automatic_default_view, batch_facts, default_views_of } from "./defaultViews";
@@ -49,6 +49,19 @@ export const useSiteConfig = () => {
 // offer links, never server paths to copy or folders to export to. Read through the config, so components render again
 // when it arrives
 export const useSharedPaths = () => sharesPaths(useSiteConfig());
+
+// Whether the server reads folders runs read their inputs from (utils/paths.js readsFolders)
+export const useServerReadsFolders = () => readsFolders(useSiteConfig());
+
+// The URLs of the buckets a project's inputs are in (s3://bucket/folder/): [] when it has none, undefined while we
+// don't know (loading, or the server didn't answer): callers don't say "not connected" then
+// `database`: asked only for inputs in a bucket (a run's test_input_database), [] for the others
+const no_buckets = [];
+export const useInputBuckets = (project, database) => {
+  const asks = is_bucket_url(database);
+  const { data } = useQuery({ ...inputBucketsQuery(project), enabled: !!project && asks });
+  return asks ? data : no_buckets;
+};
 
 // Where people can export runs' files: ["folder"] where they open the server's folders, else ["zip"], or what its admins
 // chose among folder, zip, bucket, agent (/api/v1/config's exports.destinations)

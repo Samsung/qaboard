@@ -1210,3 +1210,20 @@ def test_facets_are_served_with_the_last_store_while_the_next_is_built(db, input
   # built: counted with it, and cached
   submitted.pop()[1]()
   assert served() == (False, 2, [('A', 1), ('B', 1)]) and submitted == []
+
+
+def test_folders_of_inputs_in_buckets_keep_their_url(db, inputs):
+  c = db.cursor
+  for path, database in (('night/1.png', 's3://frames/drives'), ('day/1.png', 's3://frames/drives'), ('a.png', 's3://fruit'), ('x/1.png', '/data')):
+    add_run(c, 'cloud', add_input(c, path, database))
+  # a bucket is one folder at the root, never 's3:' then ''
+  found = catalog.list_inputs(['cloud'], InputFilters())
+  assert (found['root'], found['location']) == ('', '')
+  assert sorted((f['folder'], f['count']) for f in found['folders']) == [('/data', 1), ('s3://frames', 2), ('s3://fruit', 1)]
+  found = catalog.list_inputs(['cloud'], InputFilters(folder='s3://frames'))
+  assert (found['total'], found['location']) == (2, 's3://frames/drives')
+  assert [f['folder'] for f in found['folders']] == ['s3://frames/drives/day', 's3://frames/drives/night']
+  # buckets only: their common folder is the root, not 's3:/'
+  found = catalog.list_inputs(['cloud'], InputFilters(database='s3://frames/drives'))
+  assert found['location'] == 's3://frames/drives'
+  assert (catalog.common_folder('s3://frames/a.png', 's3://fruit/b.png'), catalog.common_folder('s3://frames/a.png', 's3://frames/b.png')) == ('', 's3://frames')

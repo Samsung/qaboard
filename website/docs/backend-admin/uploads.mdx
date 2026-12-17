@@ -366,6 +366,19 @@ for any file. It applies only to:
 With your own nginx configuration, nothing to change: `@qaboard_object` passes the backend's redirect on, and the
 browser's `Sec-Fetch-*` headers reach the backend like the others.
 
+### Buckets of inputs {/* #buckets-inputs */}
+Owners can also connect buckets **for inputs**: where their datasets are, which QA-Board only reads
+([inputs in a bucket](/docs/inputs-in-buckets)). The same rules apply (who connects, which endpoints), and:
+
+- The server shows those inputs to who reads the project, under `/s/qaboard-bucket-inputs/<bucket>/...`: no folder
+  has that name, nginx asks the backend like for a run's file in a bucket. With your own nginx configuration that
+  has one location per folder under `/s/`, add the default one.
+- Thumbnails, pixel readouts and smart search read a copy of each file, kept in the buckets' cache
+  (`QABOARD_BUCKET_CACHE_MB`), for files up to `QABOARD_BUCKET_CACHE_MAX_FILE_MB` (1024).
+- Tiles of big images need the [image server's secret](#buckets-images), like runs' files in buckets.
+- A bucket's name is one storage for the whole server: the first to connect `s3://team-datasets` for inputs decides
+  which storage it is. Disconnect it in **Admin → Storage** if someone took a name by mistake.
+
 ### The image server and buckets {/* #buckets-images */}
 TIFF and images too large for a browser are shown tile by tile by the image server (Cantaloupe). It reads your
 storage, and asks the backend where an image is when its run keeps it in a bucket: the backend answers with an

@@ -118,6 +118,28 @@ def image_of(row: dict):
   from ..thumbnails import thumbnail_of, DecodeFailed
   absolute = input_file(row['database'], row['path'])
   stat = None
+  from .. import bucket_inputs
+  if absolute is not None and bucket_inputs.is_virtual(absolute):
+    # in a bucket connected for inputs: a copy of the image (bucket_files.local_copy), then like a file
+    try:
+      copy, info = bucket_inputs.image_copy(absolute)
+    except Exception:
+      # the bucket refused, or the file is too big to copy: tried again later, unless runs sent a preview
+      preview = preview_of(row['id'])
+      return (preview, 'preview', None, None) if preview else (None, None, None, 'not_on_server')
+    if copy is not None:
+      try:
+        data = thumbnail_of(copy, 0, SIZE)
+      except DecodeFailed as e:
+        return None, None, None, f"thumbnail_failed: {e.decoder}: {e.error}"[:300]
+      except OSError:
+        data = None
+      if data:
+        return data, 'file', None, None
+    preview = preview_of(row['id'])
+    if preview:
+      return preview, 'preview', None, None
+    return None, None, None, 'missing_file' if info is None else ('folder' if info.get('is_folder') else 'no_thumbnail')
   if absolute is not None and is_readable(absolute):
     try:
       stat = os.stat(absolute)

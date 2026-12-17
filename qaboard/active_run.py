@@ -42,7 +42,7 @@ from fnmatch import fnmatchcase
 from typing import Any, Literal
 from collections.abc import Callable, Mapping, Sequence
 
-from . import attempts, heartbeat, input_previews, local_changes
+from . import attempts, bucket_inputs, heartbeat, input_previews, local_changes
 from .conventions import run_dir_in_commit, slugify, get_settings, is_id, RUN_DIR_VARIABLE, STORAGE_REFUSALS, storage_fix, storage_refusal, ci_project, Reason
 from .credentials import default_server, may_send_to
 from .metrics import DEFINITIONS_FILE, clean_definition, declared_metrics, read_definitions_file, split_metrics, with_default_direction
@@ -474,7 +474,8 @@ def plan_run(input: str | None = None, *, configs: Sequence[Any] | None = None, 
 
   # the input: relative to its database, like `qa run --input`
   input_path = Path(input) if input is not None else Path(_default_input())
-  database_path = Path(database) if database is not None else setup.database
+  # (database="s3://bucket/folder": the folder that stands for it here, qaboard/bucket_inputs.py)
+  database_path = (bucket_inputs.location(database) or Path(database)) if database is not None else setup.database
   if input_path.is_absolute():
     database_path = Path(input_path.anchor)
     input_path = input_path.relative_to(input_path.anchor)
@@ -583,7 +584,8 @@ def start_run(input: str | None = None, *, configs: Sequence[Any] | None = None,
   Starts a run from your code, and returns it: log to it, then `finish()` it, or use it as a context manager.
 
   A run is identified like `qa run`'s: the project, the commit, a batch, an input, and configurations.
-  - `input`: what the run works on, e.g. a dataset, as a path relative to the inputs' database, or any name. Runs with
+  - `input`: what the run works on, e.g. a dataset, as a path relative to the inputs' database, or any name. With
+    `database="s3://bucket/folder"` (a bucket connected for inputs), the input is downloaded first. Runs with
     the same input and configurations are compared from a commit to the next. Default: the script's name.
   - `configs`: the configurations, texts and mappings like `qa --config`: `["resnet50", {"lr": 1e-3}]`. They make the
     run: other configurations are another run. `run.params` merges the mappings.
@@ -628,6 +630,13 @@ def start_run(input: str | None = None, *, configs: Sequence[Any] | None = None,
                   _from_upload=_from_upload)
   for note in plan.notes:
     _say(note)
+  if bucket_inputs.as_url(database) and input is not None and not _from_upload:
+    # database="s3://bucket/folder": the input is a file there, downloaded like `qa run` does (qaboard/bucket_inputs.py).
+    # A name that isn't there only gets said: runs from code often name what they work on
+    try:
+      bucket_inputs.fetch(plan.database, plan.input, echo=_say)
+    except bucket_inputs.BucketInputsError as e:
+      _say(f"the input {plan.input} wasn't downloaded from {bucket_inputs.as_url(database)}: {e}")
   # qa upload says it once the server took the run: else only why it didn't
   if not _from_upload:
     _explain_defaults(plan)
@@ -1367,7 +1376,7 @@ class ActiveRun:
       'raw_batch_label': self._raw_batch,
       'platform': self.platform,
       'input_type': setup.input_type,
-      'database': self.database,
+      'database': bucket_inputs.name_of(self.database),
       'input_path': self.input,
       'rel_input_path': self.input,
       # not `configuration`, their legacy text: the server would parse it instead of the list

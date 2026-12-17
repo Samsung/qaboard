@@ -104,3 +104,18 @@ def iter_inputs(path, database, only, exclude, inputs_settings):
 ```
 
 `qa` reads the `input_path` (relative to `database`), `database` and `metadata` keys.
+
+:::caution[`iter_inputs` isn't stable]
+
+Its arguments may change, and it has gaps that won't all close, since it runs your code where the batch is made:
+
+- **QA-Board can't list these tests before a batch starts** unless the server runs projects' code (`local` or
+  `celery`, [admins choose](/docs/backend-admin/runners)), which a cloud service won't do. The "Run tests" form
+  then says it can't list them; the batch still runs.
+- **Inputs in a bucket** ([inputs in a bucket](/docs/inputs-in-buckets)): `database` is the folder they're
+  downloaded to, and nothing is downloaded yet when `iter_inputs` runs: list them from your own database, not from
+  the files, or [mount the bucket](/docs/inputs-in-buckets#mounts).
+- Inputs it yields aren't in QA-Board's list of inputs until they have runs.
+
+Prefer files and folders with `globs`, and [metadata](#using-metadata-to-filter-batches-of-inputs) to filter them, when your inputs allow it.
+:::

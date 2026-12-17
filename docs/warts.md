@@ -843,6 +843,43 @@ Design and the list of what is left: `docs/design/bring-your-own-bucket.md` §5.
   then answers 500 for every missing file: nginx can't make the `error_page` depend on the other snippet.
   `tests/test_nginx_snippets.py` checks the repository's configurations; sites with their own must include both.
 
+## Inputs in buckets (`backend/bucket_inputs.py`, `qaboard/bucket_inputs.py`, December 2026)
+Design: `docs/design/bucket-inputs.md`. Checked end to end against moto (integration tests, and a `qa batch` on the
+dev server); never against a real cloud bucket, nginx or Cantaloupe.
+
+- **The cache trusts sizes and modification times** (not ETags: multipart ETags aren't hashes); with servers that
+  don't send `modified`, sizes only. Files removed from a folder input stay in the cache. Nothing evicts the cache.
+  Downloads are locked per file with `flock` (`.locks/` in the cache): none on Windows, and none on shared disks
+  whose file system ignores locks (some NFSv3 setups): runs then each download, and the atomic rename keeps it safe.
+- **`qa run` asks the server each time**, also for a cached input: no offline runs without a mount. Signed URLs
+  live an hour: a folder input whose downloads queue longer than that fails (5,000 files at most anyway).
+- **Filters that read files at batch time**: a custom `metadata()` used by `only`/`exclude` downloads every input
+  the batch lists first (`iterators.filter_metadata`), one at a time, where `qa batch` runs. Entrypoints' own
+  `iter_inputs` get paths of the cache that aren't downloaded yet: documented as not stable. Mounts work.
+- `Run.input_path` (SDK, `qaboard.runs()`) is the cache or mount path, whether or not the file is there.
+  `start_run(database="s3://...")` fetches its input, but only says so when the download fails: the run goes on.
+- **Thumbnails**: the server HEADs the object (a request to the bucket per thumbnail, also for a 304), and copies
+  the file only to make a thumbnail it doesn't have. Files above `QABOARD_BUCKET_CACHE_MAX_FILE_MB` have no thumbnail,
+  and runs aren't asked for a preview of inputs in connected buckets (`input_previews.server_reads` doesn't check
+  the bucket: a request per run that starts). In the Inputs grid, a bucket that fails shows the preview a run sent,
+  if any, without saying so (the opened input says it: `not_read`).
+- **Annotation sources and regions** take absolute paths (`api/annotations.py`): none on inputs in buckets.
+- **Agents**: the "Run tests" form still says `unlisted` with agents, though the server could list a bucket's
+  inputs itself. Redone runs are allowed when the commit's `inputs.database` (or `--databases`) covers their URL.
+- **A bucket name is one storage per server** for inputs: the first scope to connect a name keeps it, which on a
+  multi-tenant server lets a tenant squat a name (admins disconnect it). `s3://` only: no `gs://`, `az://`.
+- **The image server** asks for files without a user: any connected bucket that reaches the file signs
+  (`for_any_reader`). Mitigated by requiring a readable file to connect; credentials that read only part of their
+  folder remain (design doc, residual risks). Tiles need `QABOARD_IMAGE_SERVER_SECRET`, like runs' files in buckets,
+  and the connection test doesn't check it.
+- **Public projects**: anyone gets listings (100k keys) and hour-long signed URLs (5,000 a request) of the connected
+  folder, outside nginx's limits and unaudited (reads).
+- **nginx with one `/s/<folder>/` location per folder** (older sites) has none for `/s/qaboard-bucket-inputs/`.
+- `outputs.output_dir_uses_database` names the folder after the bucket and key: runs made before on a mount named
+  by its path land elsewhere.
+- Matching existing runs (`qa batch` skip, `assert-exists`) compares URLs: runs recorded with a mounted path before
+  the project switched to a URL don't match.
+
 ## Storage quotas (`backend/quotas.py`, December 2026)
 Design and what isn't there: `docs/design/storage-quotas.md` §6. Known when it shipped:
 - The roadmap calls storage quotas experimental, but their docs pages and release notes don't. Decide which is

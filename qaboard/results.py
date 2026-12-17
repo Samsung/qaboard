@@ -303,7 +303,11 @@ class Run:
   @property
   def input_path(self) -> Path | None:
     """The input's full path, when its database is known: like context.input_path"""
-    return Path(self.database) / self.input if self.database else None
+    if not self.database:
+      return None
+    # in a bucket (s3://...): where this machine has it, mounted or downloaded by `qa run` (qaboard/bucket_inputs.py)
+    from .bucket_inputs import location
+    return (location(self.database) or Path(self.database)) / self.input
 
   @property
   def rel_input_path(self) -> Path:

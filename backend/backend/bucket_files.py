@@ -58,8 +58,12 @@ def find(path: str) -> Optional[BucketFile]:
   # read for every file the storage doesn't have: no query on servers without buckets
   if not buckets.buckets():
     return None
-  from .models import Output
+  from . import bucket_inputs
   path = normalize(path)
+  if bucket_inputs.is_virtual(path):
+    # an input in a bucket the project connected for them: named by a path nothing is at (bucket_inputs.py)
+    return bucket_inputs.find(path)
+  from .models import Output
   folders = {*folder_and_parents(path), *folder_and_parents(os.path.realpath(path))}
   folders |= {locations.location_of(folder) for folder in folders}
   outputs = Output.query.filter(Output.output_dir_override.in_(folders), Output.storage_url.isnot(None)).all()

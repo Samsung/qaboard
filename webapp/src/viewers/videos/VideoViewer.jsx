@@ -6,9 +6,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { errorMessage, http, isAbort } from '../../api/http';
 import { colorAt } from '../../image-viewer/colormaps';
-import { useLabels, useUser } from '../../hooks';
+import { useInputBuckets, useLabels, useSelected, useServerReadsFolders, useUser } from '../../hooks';
 import { at_most, is_same_data } from '../../utils';
-import { COMPARE_SCOPES, comparedFor, compareCandidates, INPUT, isVideoFile, runInput, useComparedStore, useNewPageKey } from '../images/compareWith';
+import { COMPARE_SCOPES, comparedFor, compareCandidates, INPUT, inputChoice, isVideoFile, notReadCandidate, useComparedStore, useNewPageKey } from '../images/compareWith';
 import { presetRegions } from '../images/regionProviders';
 import '../images/image-viewer-theme.css';
 import { VideoCompare } from './VideoCompare';
@@ -28,9 +28,10 @@ const filePath = (output, path) => `${output.output_dir_url}/${path}`;
 
 // The other videos to compare with: the run's input (a file under /s/, in its own folder), then the run's other videos,
 // the likeliest first. Each is a folder's URL and a path in it, like a run's file.
-const otherVideos = ({ output_new, path, manifests }) => {
-  const input = runInput(output_new, null, isVideoFile);
-  const own_input = input ? [{
+// When QA-Board can't read the input (on the machines that run only, a bucket that isn't connected), the menu says so.
+const otherVideos = ({ output_new, path, manifests, reads_folders, buckets }) => {
+  const { input, not_read } = inputChoice(output_new, null, isVideoFile, { reads_folders, buckets });
+  const own_input = !input ? notReadCandidate(not_read) : [{
     id: INPUT,
     label: 'input',
     group: 'Suggested',
@@ -38,7 +39,7 @@ const otherVideos = ({ output_new, path, manifests }) => {
     title: input.file,
     dir: input.dir_url,
     path: input.name,
-  }] : [];
+  }];
   if (output_new.deleted || !output_new.output_dir_url) return own_input;
   return [...own_input, ...compareCandidates(path, manifests?.new, null, isVideoFile).map(({ path: other, suggested, reason }) => ({
     id: other,
@@ -116,7 +117,9 @@ const VideoViewer = ({
 
   // What it's compared with: the reference, or another video picked in the "vs" menu, the same for every run of the
   // page (or for this run only), like the image viewer's
-  const others = animation ? [] : otherVideos({ output_new, path, manifests });
+  const reads_folders = useServerReadsFolders();
+  const input_buckets = useInputBuckets(useSelected().project, output_new?.test_input_database);
+  const others = animation ? [] : otherVideos({ output_new, path, manifests, reads_folders, buckets: input_buckets });
   const compared_entry = useComparedStore(state => state.by_path[path]);
   const compared_page = useNewPageKey();
   const { compared, alone } = comparedFor(compared_entry, output_new.id, compared_page);
@@ -162,7 +165,8 @@ const VideoViewer = ({
     group: candidate.group,
     detail: candidate.detail,
     title: candidate.title,
-    video: {
+    ...(candidate.unavailable ? { unavailable: true } : {}),
+    video: candidate.unavailable ? undefined : {
       url: fileUrl({ output_dir_url: candidate.dir }, candidate.path),
       file: filePath({ output_dir_url: candidate.dir }, candidate.path),
       info: candidate === other ? query_ref.data : undefined,
