@@ -21,6 +21,23 @@ def _win_normalize(p: Path) -> Path:
     return p
 
 
+def _bucket_location(database):
+    from .bucket_inputs import location
+    return location(database)
+
+
+def _fetch_bucket_input(database, input_path):
+    from . import bucket_inputs
+    if not bucket_inputs.is_downloaded(database):
+        return
+    import click
+    try:
+        bucket_inputs.fetch(database, input_path, echo=lambda message: click.echo(message, err=True))
+    except bucket_inputs.BucketInputsError as e:
+        from .ui import fail
+        fail(str(e))
+
+
 @dataclass
 class RunContext:
     """
@@ -139,7 +156,8 @@ class RunContext:
         from qaboard.api import url_to_dir
         return RunContext(
             input_path=Path(output['test_input_path']),
-            database=output['test_input_database'],
+            # (in a bucket: the folder that stands for it here, qaboard/bucket_inputs.py)
+            database=_bucket_location(output['test_input_database']) or output['test_input_database'],
             input_metadata=output.get('test_input_metadata', {}),
             configurations=output['configurations'],
             extra_parameters=output['extra_parameters'],
@@ -170,6 +188,8 @@ class RunContext:
             # (without the `\\?\UNC\` prefix resolve() can keep on Windows, or the server stores two names for one database)
             ctx.obj["database"] = _win_normalize(database)
         input_path_absolute = (database / input_path).resolve()
+        # an input in a bucket: downloaded now, if this machine doesn't have it yet (qaboard/bucket_inputs.py)
+        _fetch_bucket_input(database, input_path)
         if not input_path_absolute.exists():
             from .ui import fail
             fail(f"The input {input_path} doesn't exist: no {input_path_absolute}",

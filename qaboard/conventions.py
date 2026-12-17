@@ -8,6 +8,7 @@ import string
 import hashlib
 from pathlib import Path
 
+from . import bucket_inputs
 from .git import git_show
 
 
@@ -55,7 +56,9 @@ def location_from_spec(spec: str | dict | os.PathLike, interpolation_vars: dict 
   location = expand_variables(os.fspath(location))
   if interpolation_vars:
     location = PathFormatter().format(str(location), **interpolation_vars)
-  return Path(location)
+  # a database of inputs in a bucket (s3://bucket/folder): the folder that stands for it here (qaboard/bucket_inputs.py)
+  from .bucket_inputs import location as bucket_location
+  return bucket_location(location) or Path(location)
 
 
 # `qa run` says where the run it is doing is saved, to the code it runs and what that code starts: qaboard.start_run()
@@ -488,7 +491,11 @@ def output_dirs_for_input_part(input_path, database, config):
     input_dir = input_path.with_suffix('')
     input_dir = Path(slugify_hash(input_dir.as_posix(), maxlength=70))
     if config.get('outputs', {}).get('output_dir_uses_database'):
-        if not database.is_absolute():
+        url = bucket_inputs.url_of(database)
+        if url:
+            # in a bucket: named by the bucket and its folder, not by where this machine keeps them
+            input_dir = Path(*url[len(bucket_inputs.SCHEME):].split('/')) / input_dir
+        elif not database.is_absolute():
             input_dir = database / input_dir
         else:
             input_dir = database.relative_to(database.anchor) / input_dir

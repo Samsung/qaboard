@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
-import { closeness, comparedFor, compareCandidates, pickCompared, runInput } from '../compareWith';
+import { closeness, comparedFor, compareCandidates, inputChoice, inputNotRead, notReadCandidate, pickCompared, runInput, INPUT_NOT_READ } from '../compareWith';
 import { run_image_urls } from '../utils';
 
 const manifest = paths => Object.fromEntries(paths.map(path => [path, { st_size: 1 }]));
@@ -67,6 +67,53 @@ describe("the run's input", () => {
     // formats the site's image servers open
     expect(runInput(run('/mnt/data', 'frame.raw12'))).toBeNull();
     expect(runInput(run('/mnt/data', 'frame.raw12'), { default: '/iiif/2/', raw12: '/iiif/cde/' })?.name).toBe('frame.raw12');
+  });
+});
+
+describe("inputs QA-Board can't read", () => {
+  const run = (database, path) => ({ test_input_database: database, test_input_path: path });
+  const buckets = ['s3://team-datasets/camera/'];
+
+  it('reads inputs in the buckets the project connected for them', () => {
+    const input = runInput(run('s3://team-datasets/camera', 'night/IMG 0042.png'), undefined, undefined, { buckets });
+    expect(input).toEqual({
+      file: '/qaboard-bucket-inputs/team-datasets/camera/night/IMG 0042.png',
+      dir_url: '/s/qaboard-bucket-inputs/team-datasets/camera/night',
+      name: 'IMG 0042.png',
+    });
+    expect(inputNotRead(run('s3://team-datasets/camera', 'night/a.png'), undefined, undefined, { buckets })).toBeNull();
+    // only under the folder that is connected: a neighbour that starts alike isn't
+    expect(runInput(run('s3://team-datasets/camera-private', 'a.png'), undefined, undefined, { buckets })).toBeNull();
+    expect(runInput(run('s3://team-datasets/camera', 'a.png'))).toBeNull();
+  });
+
+  it("says that a bucket isn't connected, once it knows", () => {
+    const output = run('s3://other/sets', 'a.png');
+    expect(inputNotRead(output, undefined, undefined, { buckets }).detail).toMatch(/bucket isn’t connected/);
+    expect(inputNotRead(output, undefined, undefined, { buckets: [] }).title).toMatch(/Admin → Storage/);
+    // while the buckets aren't known (loading, the server didn't answer): nothing is claimed
+    expect(inputNotRead(output, undefined, undefined, { buckets: undefined })).toBeNull();
+    expect(inputChoice(output, undefined, undefined, { buckets: undefined })).toEqual({ input: null, not_read: null });
+  });
+
+  it("says that an input is only on the machines that run, on servers that don't read their folders", () => {
+    const output = run('/mnt/data', 'a.png');
+    expect(inputNotRead(output, undefined, undefined, { reads_folders: true })).toBeNull();
+    const not_read = inputNotRead(output, undefined, undefined, { reads_folders: false });
+    expect(not_read.detail).toMatch(/on the machines that run/);
+    expect(not_read.title).toMatch(/s3:\/\/bucket\/folder/);
+    expect(inputChoice(output, undefined, undefined, { reads_folders: false })).toEqual({ input: null, not_read });
+    expect(inputChoice(output, undefined, undefined, { reads_folders: true }).input.file).toBe('/mnt/data/a.png');
+    // nothing to say: not an image, no input, an input in the repository
+    for (const other of [run('/mnt/data', 'clip.mp4'), run('/mnt/data', ''), run('tests/data', 'a.png'), undefined])
+      expect(inputNotRead(other, undefined, undefined, { reads_folders: false })).toBeNull();
+  });
+
+  it('lists it in the menu as a line that can’t be picked', () => {
+    expect(notReadCandidate(null)).toEqual([]);
+    expect(notReadCandidate({ detail: 'why', title: 'what to do' })).toEqual([
+      { id: INPUT_NOT_READ, label: 'input', group: 'Suggested', unavailable: true, detail: 'why', title: 'what to do' },
+    ]);
   });
 });
 

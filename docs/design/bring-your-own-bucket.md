@@ -63,6 +63,9 @@ browser  GET /iiif/2/<path%2Fimage.tiff>/... ─► nginx: who asks (/api/v1/fil
 | The dev server relays bucket files like nginx; `QABOARD_BUCKET_ENDPOINTS=http://127.0.0.1:5999 uv run scripts/dev.py up` with `moto_server -p 5999` tries it all locally | `docs-media/demo/local-stack/fileserver.py`, `scripts/dev.py` |
 | Tests: the API, runs, reads, deletes and scopes on moto (`backend/integration_tests/test_buckets.py`); the uploader against the fake server, which plans and plays the bucket (`tests/test_upload.py`, `tests/test_active_run.py`); `qa doctor` (`tests/test_doctor.py`); the web app's page; the delegate script run with `ruby`, and its signature checked against the backend's (`tests/test_cantaloupe_config.py`) | |
 
+> **Inputs** are a fourth purpose with other rules (read-only, several buckets per scope, named by URL):
+> `docs/design/bucket-inputs.md`.
+
 ## 2. Decisions
 
 | Question | Decision | Why |

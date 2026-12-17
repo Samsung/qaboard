@@ -128,6 +128,13 @@ def file_state(path: str, database: str, reach: Reachability) -> str:
   FOUND, MISSING, UNREACHABLE (its folder is in `reach.folders`) or UNKNOWN: the file at `path` (absolute, the file
   rules already checked), under its `database`
   """
+  from . import bucket_inputs
+  if bucket_inputs.is_virtual(path):
+    # an input in a bucket: there or not, never "its folder isn't mounted"
+    try:
+      return FOUND if bucket_inputs.stat(path) is not None else MISSING
+    except Exception:
+      return UNKNOWN
   try:
     os.stat(path)
     return FOUND

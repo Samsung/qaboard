@@ -70,6 +70,7 @@ project:
 inputs:
   database:
     linux: inputs              # inputs are paths relative to this folder (absolute paths are fine, {project} and $VARS expand)
+                               # server that doesn't see the machines' disks: `database: s3://bucket/folder`, see references/qaboard-yaml.md
   globs: labels.json           # how to recognize an input when a batch lists a folder
   use_parent_folder: true      # the input is the folder containing the matched file
   batches: qa/batches.yaml

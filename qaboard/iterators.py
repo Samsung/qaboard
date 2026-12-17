@@ -20,6 +20,7 @@ from collections.abc import Callable, Iterator
 import yaml
 import click
 
+from . import bucket_inputs
 from .conventions import pretty_hash, get_settings, location_from_spec
 from .utils import input_metadata, entrypoint_module
 from .compat import cased_path
@@ -244,13 +245,21 @@ def iter_inputs_at_path(path, database, globs, use_parent_folder, qatools_config
   """run_context: what metadata(context) gets for each input, besides input_path/database (e.g. the batch's configurations)"""
   if run_context is None:
     run_context = RunContext(type="default", input_path=Path(), database=database, platform="", configurations=[])
+  # a database in a bucket this machine downloads inputs from: nothing is here before runs fetch their input, the
+  # server lists what the globs match (qaboard/bucket_inputs.py). None for folders, mounted buckets included
+  try:
+    listed = bucket_inputs.listing(database, str(path) if path and path != "*" else '')
+  except bucket_inputs.BucketInputsError as e:
+    raise BatchError(str(e))
+  glob_database = listed.glob if listed is not None else database.glob
+  rglob_under = (lambda folder, pattern: listed.rglob(folder, pattern)) if listed is not None else (lambda folder, pattern: folder.rglob(pattern))
   if path and path != "*":
     # sorted: glob lists in filesystem order, which differs between machines, and so would the runs of a batch
-    input_paths = sorted(database.glob(str(path))) # to support wildcards
+    input_paths = sorted(glob_database(str(path))) # to support wildcards
   else:
     # we want to match everything, including inputs starting at the level of the database
     # that could be identified by nested naming conventions like "tv/tv_*"
-    input_paths = [*sorted(database.glob("*")), database]
+    input_paths = [*sorted(glob_database("*")), database]
   if not input_paths:
     _record_missing_input(path, database)
     if 'QA_BATCH_FAIL_IF_EMPTY' in os.environ:
@@ -272,7 +281,7 @@ def iter_inputs_at_path(path, database, globs, use_parent_folder, qatools_config
   for glob in globs:
     for input_path in input_paths:
       input_path = cased_path(input_path)
-      inputs = set([maybe_parent(f) for f in input_path.rglob(glob)])
+      inputs = set([maybe_parent(f) for f in rglob_under(input_path, glob)])
       inputs = [cased_path(i) for i in inputs] # fix case issues on Windows
       if fnmatch.fnmatch(input_path, f'*/{glob}') or str(input_path).endswith(glob):
         inputs.append(cased_path(input_path))
@@ -361,11 +370,12 @@ def iter_collection(entry: CollectionEntry, run_context: RunContext, qatools_con
     click.secho(f"{entry} => {owner}{collection.name}@{collection.version} ({len(collection.inputs)} input{'s' if len(collection.inputs) != 1 else ''})", bold=True, fg='cyan', err=True)
   found = 0
   for input_ in collection.inputs:
-    database = Path(input_.database)
+    database = bucket_inputs.location(input_.database) or Path(input_.database)
     if database.is_absolute(): # like _iter_inputs
       database = database.resolve()
     input_path = database / input_.path
-    if not input_path.exists():
+    # inputs this machine downloads from a bucket aren't here yet: `qa run` fetches them, and says when one is gone
+    if not bucket_inputs.is_downloaded(database) and not input_path.exists():
       _record_missing_input(input_.path, database)
       if 'QA_BATCH_FAIL_IF_EMPTY' in os.environ:
         click.secho(f'ERROR: The input "{input_.path}" of the collection "{entry.ref}" (version {collection.version}) was not found under {database}', fg='red', err=True)
@@ -902,7 +912,7 @@ def rerun_job_options(job_options: dict[str, Any] | None, default_job_options: d
 def iter_runs(runs: list[dict[str, Any]], default_type: str, default_platform: str, default_job_options: dict[str, Any], cli_runner_overrides=None) -> Iterator[RunContext]:
   """The runs from a runs file (see load_runs_file), with the job options they were started with."""
   for run in runs:
-    database = Path(run['database'])
+    database = bucket_inputs.location(run['database']) or Path(run['database'])
     if database.is_absolute():
       database = database.resolve()
     yield RunContext(

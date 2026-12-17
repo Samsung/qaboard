@@ -1816,6 +1816,10 @@
   text-align: left;
   cursor: pointer;
 }
+.qiv-compare-item.qiv-compare-unavailable {
+  cursor: help;
+  opacity: 0.7;
+}
 .qiv-compare-item[data-active="true"] {
   background: var(--qiv-hover);
 }

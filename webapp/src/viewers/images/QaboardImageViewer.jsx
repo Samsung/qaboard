@@ -13,13 +13,13 @@ import { MODES } from '../../image-viewer/modes';
 import { run_view } from '../runView';
 import { errorMessage, http, isAbort } from '../../api/http';
 import { track } from '../../analytics';
-import { updateSelected, useComparison, useLabels, useSelected, useSiteConfig, useUser } from '../../hooks';
+import { updateSelected, useComparison, useInputBuckets, useLabels, useSelected, useServerReadsFolders, useSiteConfig, useUser } from '../../hooks';
 import { resolved_selection, set_base } from '../../selection';
 import { usePrefsStore } from '../../stores/prefs';
 import { at_most, is_same_data, same_pixels_only } from '../../utils';
 import { doneAgainInPlace, STALE_WARNING } from '../../utils/attempts';
 import { run_image_urls } from './utils';
-import { COMPARE_SCOPES, comparedFor, compareCandidates, INPUT, runInput, useComparedStore, useNewPageKey } from './compareWith';
+import { COMPARE_SCOPES, comparedFor, compareCandidates, INPUT, inputChoice, notReadCandidate, useComparedStore, useNewPageKey } from './compareWith';
 import { annotationProvider, isGroupShown, regionProviders } from './regionProviders';
 import { AnnotationGroups } from './AnnotationGroups';
 import { regionsQuery, sizeKey } from './regionSearch';
@@ -80,14 +80,15 @@ const reference_path = (path, manifest) => {
 };
 
 // ...or another image of the run, e.g. its ground truth, picked in the viewer's "vs" menu. Its input comes first.
-const otherImages = ({ output_new, path, manifests, image_servers, input }) => {
-  const own_input = input ? [{
+// When QA-Board can't read the input (`not_read`: on the machines that run only, a bucket that isn't connected), the menu says so.
+const otherImages = ({ output_new, path, manifests, image_servers, input, not_read }) => {
+  const own_input = !input ? notReadCandidate(not_read) : [{
     id: INPUT,
     image: runImage({ output_dir_url: input.dir_url }, input.name, null, image_servers, 'input'),
     group: 'Suggested',
     detail: `The run's input: ${input.name}`,
     title: input.file,
-  }] : [];
+  }];
   if (output_new.deleted || !output_new.output_dir_url) return own_input;
   return [...own_input, ...compareCandidates(path, manifests?.new, image_servers).map(({ path: other, suggested, reason }) => ({
     id: other,
@@ -432,8 +433,10 @@ const ImageViewerForRuns = ({
   const contact_sheet = usePrefsStore(state => state.imageContactSheet);
   const page_shown = usePageComparisonStore(state => state.shown);
   const setPageShown = usePageComparisonStore(state => state.setShown);
-  const input = runInput(output_new, image_servers);
-  const compare_with = otherImages({ output_new, path, manifests, image_servers, input });
+  const reads_folders = useServerReadsFolders();
+  const input_buckets = useInputBuckets(project, output_new?.test_input_database);
+  const { input, not_read } = inputChoice(output_new, image_servers, undefined, { reads_folders, buckets: input_buckets });
+  const compare_with = otherImages({ output_new, path, manifests, image_servers, input, not_read });
   const compared_entry = useComparedStore(state => state.by_path[path]);
   const compared_page = useNewPageKey();
   const { compared, alone } = comparedFor(compared_entry, output_new.id, compared_page);

@@ -55,6 +55,11 @@ are theirs), `local_changes.py`, `system_metrics.py` (+ `.series`). The web app 
 - A preview of the run's input, when the server's answer to the run's start asks for one (it doesn't read the file):
   `input_previews.py`, sent from a thread by `RunReporter.send_input_preview`. Made by the site's thumbnail
   decoders (`thumbnails.py`: the entry points the server uses too, and `from_pixels`), else by Pillow.
+- **Inputs in buckets** (`bucket_inputs.py`, standard library only at import): a database named `s3://bucket/folder` is a
+  local folder for the rest of `qa` (a mount, `inputs.mounts` / `$QABOARD_INPUTS_MOUNTS`, else the cache,
+  `inputs.cache` / `$QABOARD_INPUTS_CACHE`): resolve databases with `bucket_inputs.location(x) or Path(x)`, never
+  `Path(url)`, and send `name_of(database)`. `qa batch` globs the server's listing, `qa run` fetches its input.
+  Server side: `backend/backend/bucket_inputs.py`; design: `docs/design/bucket-inputs.md`.
 - `tests/test_active_run.py` has a fake server that answers like the real endpoints: change them together.
 - Design and decisions: `docs/design/ingest-upload-sdk.md` (what's left: §3); limits: `docs/warts.md`.
 

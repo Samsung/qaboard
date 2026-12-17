@@ -250,7 +250,8 @@ describe('VideoViewer', () => {
     expect(screen.getByAltText('Reference')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Play' })).toBeNull();
     expect(screen.queryByRole('radio', { name: 'Difference' })).toBeNull();
-    expect(http.get).not.toHaveBeenCalled();
+    // (the site's configuration aside: whether the server reads the inputs' folders)
+    expect(http.get.mock.calls.filter(([url]) => url !== '/api/v1/config')).toEqual([]);
   });
 
   it('encodes file names', () => {
@@ -371,7 +372,8 @@ describe('VideoViewer', () => {
   it('says to log in to read and compare the decoded frames', async () => {
     viewer({ output_ref: output('ref') }, { user: { is_logged: false, user_id: null, user_name: null, full_name: null, email: null } });
     // the server only reads the videos for signed-in users: we don't ask
-    expect(http.get).not.toHaveBeenCalled();
+    // (the site's configuration aside: whether the server reads the inputs' folders)
+    expect(http.get.mock.calls.filter(([url]) => url !== '/api/v1/config')).toEqual([]);
     expect(screen.getByText(/Sign in \(in the sidebar\) to read the decoded values/)).toBeInTheDocument();
     const differences = screen.getByRole('button', { name: 'Differences' });
     expect(differences).toBeDisabled();

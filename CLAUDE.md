@@ -107,11 +107,16 @@ Pieces in different directories that must agree; each side's `CLAUDE.md` points 
   it, **where people export** (`exports.destinations`: folders where shared, else zips, or `storage.export_destinations`):
   `offered()` in `backend/backend/export_destinations/`, read by `useExportDestinations` (`webapp/src/hooks.js`,
   `exportDestinations` in `utils/paths.js`, the default of servers that don't say) and `tests/fake_qaboard.py`.
+- **Inputs in buckets** (`database: s3://bucket/folder`, a bucket connected for `inputs`): the server names them by a
+  path nothing is at, `/qaboard-bucket-inputs/<bucket>/<key>` (`backend/backend/bucket_inputs.py`), which the web app
+  builds too (`input_file_path` in `webapp/src/utils/paths.js`) and the dev file server relays
+  (`docs-media/demo/local-stack/fileserver.py`); `qaboard/bucket_inputs.py` asks `backend/backend/api/input_buckets.py`
+  for listings and signed URLs. Design: `docs/design/bucket-inputs.md`.
 - **Links that open Run tests / tuning filled in** (`?selected_views=tuning&prefill=<JSON>`): built by
   `prepare_tuning` in `qaboard/evidence_work.py`, read by `webapp/src/components/tuning/prefill_link.js`.
 
 ## Design docs, known warts, TODO
-- Design: `docs/design/` (ingest/upload/SDK, buckets projects bring, storage quotas, Kubernetes runner, logged media, user management, a host for users' files, smart search of inputs...), `docs/rfcs/`
+- Design: `docs/design/` (ingest/upload/SDK, buckets projects bring, storage quotas, Kubernetes runner, logged media, user management, a host for users' files, smart search of inputs, inputs in buckets...), `docs/rfcs/`
   (SDK runs, local changes, ...). Read the relevant one before changing a subsystem.
 - Plans: `docs/quality-ledger-plan.md` (noise, the gate, the decision record), `docs/evals-and-reviews-plan.md`
   (LLM evals, trials, blind reviews by several people), `docs/data-plan.md` (inputs, collections, annotations,

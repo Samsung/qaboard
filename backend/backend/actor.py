@@ -107,6 +107,8 @@ BATCH_TOKEN_READS = {
   'authorize_files', 'object_location', 'get_commit_artifacts',
   # qaboard.inputs(), input collections
   'list_inputs', 'get_input', 'list_collections', 'read_collection', 'collection_inputs', 'resolve_collection',
+  # inputs in the buckets the project connected for them: what is there, and URLs to download a run's input (qaboard/bucket_inputs.py)
+  'list_input_buckets', 'list_input_bucket_files', 'sign_input_bucket_files',
   # qa doctor
   'project_access', 'project_storage_destination',
 }

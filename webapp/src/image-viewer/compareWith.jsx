@@ -1,6 +1,7 @@
 // What the image is compared with: the reference, or another image the app offers (`compareWith`), e.g. another file
 // of the same run: the ground truth, the input, a previous stage... The app lists them, the viewer lets users pick one.
-//   compareWith: [{ id, image, label?, group?, detail?, title? }]
+//   compareWith: [{ id, image, label?, group?, detail?, title?, unavailable? }]
+// `unavailable`: listed, with its detail that says why, but it can't be picked (e.g. an input the server can't read).
 // The video viewer shows the same menu (`noun`: 'video').
 // Apps can also say where a pick applies (compareScopes), e.g. to every run of a page or to this one only.
 // The viewer knows nothing of where they come from: apps add their own groups (e.g. "Suggested", "This run", later
@@ -72,7 +73,7 @@ export const CompareWithMenu = ({ reference, referenceName, theReference = 'the 
   const groups = groupCandidates(shown);
   // what Enter picks: the reference (null) when it's listed, then the images
   const show_reference = !!reference && matchCandidates([{ label: `${referenceName} reference` }], query).length > 0;
-  const order = [...(show_reference ? [null] : []), ...groups.flatMap(({ items }) => items.map(item => item.id))];
+  const order = [...(show_reference ? [null] : []), ...groups.flatMap(({ items }) => items.filter(item => !item.unavailable).map(item => item.id))];
   const [active, setActive] = useState(() => Math.max(0, order.indexOf(selected ?? null)));
   const active_id = order[Math.min(active, order.length - 1)];
   const list = useRef(null);
@@ -132,7 +133,15 @@ export const CompareWithMenu = ({ reference, referenceName, theReference = 'the 
       </>, { title: `Compare with ${theReference}` })}
       {groups.map(({ group, items }) => <div key={group ?? ''} role="group" aria-label={group ?? undefined}>
         {group && <div className="qiv-menu-title">{group}</div>}
-        {items.map(candidate => item(candidate.id, <>
+        {items.map(candidate => candidate.unavailable
+          ? <div key={candidate.id} className="qiv-compare-item qiv-compare-unavailable" role="option" aria-selected={false} aria-disabled="true" title={candidate.title ?? candidate.detail}>
+            <span className="qiv-compare-thumbnail"><Icon icon="offline" size={14} /></span>
+            <span className="qiv-compare-text">
+              <PathLabel text={candidateLabel(candidate)} query={query} />
+              {candidate.detail && <span className="qiv-compare-detail">{candidate.detail}</span>}
+            </span>
+          </div>
+          : item(candidate.id, <>
           <Thumbnail image={candidate.image} icon={noun === 'video' ? 'video' : 'media'} />
           <span className="qiv-compare-text">
             <PathLabel text={candidateLabel(candidate)} query={query} />
@@ -140,7 +149,7 @@ export const CompareWithMenu = ({ reference, referenceName, theReference = 'the 
           </span>
         </>, { title: candidate.title ?? candidateLabel(candidate) }))}
       </div>)}
-      {order.length === 0 && <div className="qiv-hint">
+      {order.length === 0 && !shown.some(candidate => candidate.unavailable) && <div className="qiv-hint">
         {candidates.length === 0 ? `No other ${noun} to compare with` : <>No {noun} matches “{query}”</>}
       </div>}
       {matches.length > shown.length && <div className="qiv-hint">{matches.length - shown.length} more: type to find them</div>}

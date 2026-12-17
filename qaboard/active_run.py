@@ -42,7 +42,7 @@ from fnmatch import fnmatchcase
 from typing import Any, Literal
 from collections.abc import Callable, Mapping, Sequence
 
-from . import attempts, heartbeat, input_previews, local_changes
+from . import attempts, bucket_inputs, heartbeat, input_previews, local_changes
 from .conventions import run_dir_in_commit, slugify, get_settings, is_id, RUN_DIR_VARIABLE, STORAGE_REFUSALS, storage_fix, storage_refusal, ci_project, Reason
 from .credentials import default_server, may_send_to
 from .metrics import DEFINITIONS_FILE, clean_definition, declared_metrics, read_definitions_file, split_metrics, with_default_direction
@@ -474,7 +474,8 @@ def plan_run(input: str | None = None, *, configs: Sequence[Any] | None = None, 
 
   # the input: relative to its database, like `qa run --input`
   input_path = Path(input) if input is not None else Path(_default_input())
-  database_path = Path(database) if database is not None else setup.database
+  # (database="s3://bucket/folder": the folder that stands for it here, qaboard/bucket_inputs.py)
+  database_path = (bucket_inputs.location(database) or Path(database)) if database is not None else setup.database
   if input_path.is_absolute():
     database_path = Path(input_path.anchor)
     input_path = input_path.relative_to(input_path.anchor)
@@ -1367,7 +1368,7 @@ class ActiveRun:
       'raw_batch_label': self._raw_batch,
       'platform': self.platform,
       'input_type': setup.input_type,
-      'database': self.database,
+      'database': bucket_inputs.name_of(self.database),
       'input_path': self.input,
       'rel_input_path': self.input,
       # not `configuration`, their legacy text: the server would parse it instead of the list

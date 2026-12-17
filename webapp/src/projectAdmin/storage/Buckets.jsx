@@ -180,12 +180,17 @@ const purposes = [
   { value: 'runs', label: "Runs' files", noun: 'runs', long: "runs' files", help: <>What <code>qa run</code> and the SDK send.</> },
   { value: 'artifacts', label: "Commits' artifacts", noun: 'artifacts', long: "commits' artifacts", help: <>What <code>qa save-artifacts</code> sends: the code and binaries batches started from QA-Board run. They usually need to stay longer than runs' files.</> },
   { value: 'exports', label: "Exports", noun: 'exports', long: 'exports', help: <>Everyone who can open the project can export here ("The project's bucket"): QA-Board writes in <code>exports/</code>. People download with their own access to the bucket: give them read access to <code>exports/</code>. Its lifecycle rules decide how long files stay.</> },
+  { value: 'inputs', label: "Inputs", noun: 'inputs', long: 'inputs (read only)', help: <>The inputs your runs read are there: name them by URL, <code>inputs.database: s3://bucket/folder</code> in qaboard.yaml. QA-Board only reads them: it shows them in the viewers and the Inputs page, lists a batch's tests, and gives <code>qa</code> what it downloads to run. Everyone who can open the project can see the files under the folder. A project can connect several.</> },
 ];
+// what QA-Board writes to a bucket: not inputs, which it only reads (backend/buckets.py WRITTEN_PURPOSES)
+const written = bucket_purposes => (bucket_purposes?.length ? bucket_purposes : ['runs']).filter(purpose => purpose !== 'inputs');
+export const read_only = bucket => written(bucket.purposes).length === 0;
+const reads_inputs = bucket => !!bucket.purposes?.includes('inputs');
 // a bucket's purposes, in purposes' order: buckets from before purposes are for runs
 const purposes_of = bucket_purposes => purposes.filter(purpose => (bucket_purposes?.length ? bucket_purposes : ['runs']).includes(purpose.value));
 const and_list = words => words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
 // "runs", "artifacts", "runs and artifacts", "runs, artifacts and exports": what a bucket receives
-export const purpose_text = bucket => and_list(purposes_of(bucket.purposes).map(purpose => purpose.noun));
+export const purpose_text = bucket => and_list(purposes_of(written(bucket.purposes)).map(purpose => purpose.noun));
 const purpose_long_text = bucket => and_list(purposes_of(bucket.purposes).map(purpose => purpose.long));
 
 // null without a price: no cost estimate
@@ -304,7 +309,9 @@ export const BucketForm = ({ scope: given_scope, scopeEditable = false, server, 
       .then(data => {
         setTest(data?.test ?? null);
         if (!data?.saved) return;
-        showSuccess(editing ? `Saved ${data.bucket?.url ?? 'the bucket'}` : `Connected ${data.bucket?.url ?? 'the bucket'}: new ${purpose_text(form)} go there`);
+        showSuccess(editing ? `Saved ${data.bucket?.url ?? 'the bucket'}` : read_only(form)
+          ? `Connected ${data.bucket?.url ?? 'the bucket'}: QA-Board reads the inputs there. Name them ${data.bucket?.url ?? 's3://…'}… in qaboard.yaml (inputs.database).`
+          : `Connected ${data.bucket?.url ?? 'the bucket'}: new ${purpose_text(form)} go there`);
         onSaved?.(data);
         onClose();
       })
@@ -346,7 +353,9 @@ export const BucketForm = ({ scope: given_scope, scopeEditable = false, server, 
             const last = form.purposes.length === 1 && form.purposes.includes(purpose.value);
             return <Checkbox key={purpose.value} inline checked={form.purposes.includes(purpose.value)} disabled={last}
               labelElement={<Tooltip content="A bucket is for at least one thing" disabled={!last} placement="top"><span>{purpose.label}</span></Tooltip>}
-              onChange={e => update({ purposes: purposes.map(p => p.value).filter(value => value === purpose.value ? e.target.checked : form.purposes.includes(value)) })}/>;
+              // inputs are apart: a bucket QA-Board only reads is never also where it writes
+              onChange={e => update({ purposes: purpose.value === 'inputs' && e.target.checked ? ['inputs']
+                : purposes.map(p => p.value).filter(value => value !== 'inputs' || purpose.value === 'inputs').filter(value => value === purpose.value ? e.target.checked : form.purposes.includes(value)) })}/>;
           })}
         </div>
         {purposes_of(form.purposes).map(purpose => <p key={purpose.value} className={`${Classes.TEXT_MUTED} qa-note`} style={{ margin: 0 }}>{purpose.help}</p>)}
@@ -383,7 +392,7 @@ export const BucketForm = ({ scope: given_scope, scopeEditable = false, server, 
           <FormGroup label="Bucket name" labelFor="bucket-name" helperText={editing ? "Runs say where their files are: it can't change. Connect another bucket instead." : "Just the name, without s3://"}>
             <InputGroup id="bucket-name" value={form.bucket} onChange={e => update({ bucket: e.target.value })} disabled={editing} placeholder="my-team-results" className={Classes.MONOSPACE_TEXT} spellCheck={false} autoFocus={!scopeEditable && !editing}/>
           </FormGroup>
-          <FormGroup label="Folder in the bucket" labelInfo="(optional)" labelFor="bucket-prefix" helperText={editing ? null : "QA-Board only touches the files under it."}>
+          <FormGroup label="Folder in the bucket" labelInfo="(optional)" labelFor="bucket-prefix" helperText={editing ? null : read_only(form) ? "QA-Board only reads the files under it, and everyone who can open the project can see them." : "QA-Board only touches the files under it."}>
             <InputGroup id="bucket-prefix" value={form.prefix} onChange={e => update({ prefix: e.target.value })} disabled={editing} placeholder="qaboard" className={Classes.MONOSPACE_TEXT} spellCheck={false}/>
           </FormGroup>
           <FormGroup label="Region" labelInfo={aws ? null : "(optional)"} labelFor="bucket-region">
@@ -423,7 +432,7 @@ export const BucketForm = ({ scope: given_scope, scopeEditable = false, server, 
         {preview?.data
           ? <>
             {form.provider === 'r2' && <p style={{ margin: '0 0 8px' }}>
-              In Cloudflare's dashboard, <strong>R2 → Manage API tokens → Create API token</strong>: permission <strong>Object Read &amp; Write</strong>,
+              In Cloudflare's dashboard, <strong>R2 → Manage API tokens → Create API token</strong>: permission <strong>{read_only(form) ? 'Object Read only' : <>Object Read &amp; Write</>}</strong>,
               applied to the bucket <code>{form.bucket.trim()}</code> only. Its access key id and secret are the credentials above.
             </p>}
             <PolicyBlock
@@ -453,17 +462,19 @@ export const BucketForm = ({ scope: given_scope, scopeEditable = false, server, 
       </Step>
 
       <Button variant="minimal" size="small" icon={advanced ? 'chevron-down' : 'chevron-right'} text="Advanced" aria-expanded={advanced} onClick={() => setAdvanced(!advanced)} style={{ marginBottom: 8 }}/>
-      <FormGroup label="Largest file a run can keep" labelFor="bucket-max-file-size" helperText={<>Bigger files are refused, and the run says which: most are there by mistake, like core dumps. Files from 100 MiB are sent in parts; above {binary_size(standard)}, runs need a recent <code>qa</code>. You can change it at any time.</>}>
+      {!read_only(form) && <FormGroup label="Largest file a run can keep" labelFor="bucket-max-file-size" helperText={<>Bigger files are refused, and the run says which: most are there by mistake, like core dumps. Files from 100 MiB are sent in parts; above {binary_size(standard)}, runs need a recent <code>qa</code>. You can change it at any time.</>}>
         <HTMLSelect id="bucket-max-file-size" value={form.max_file_size ?? standard} onChange={e => update({ max_file_size: Number(e.target.value) })}>
           {size_choices.map(size => <option key={size} value={size}>{binary_size(size)}{size === standard ? ' (default)' : ''}</option>)}
         </HTMLSelect>
-      </FormGroup>
+      </FormGroup>}
       <Collapse isOpen={advanced}>
         <Step aria-label="Advanced">
-          <Switch checked={form.checksums} onChange={e => update({ checksums: e.target.checked })} label="Check uploads with SHA-256"/>
-          <p className={`${Classes.TEXT_MUTED} qa-note`}>Turn it off only if the storage refuses checksums.</p>
-          <Switch checked={form.delete} onChange={e => update({ delete: e.target.checked })} label={`QA-Board deletes the files of deleted ${purpose_text(form)}`}/>
-          <p className={`${Classes.TEXT_MUTED} qa-note`}>When off, the policy has no <code>s3:DeleteObject</code>: the bucket's lifecycle rules decide what goes.</p>
+          {!read_only(form) && <>
+            <Switch checked={form.checksums} onChange={e => update({ checksums: e.target.checked })} label="Check uploads with SHA-256"/>
+            <p className={`${Classes.TEXT_MUTED} qa-note`}>Turn it off only if the storage refuses checksums.</p>
+            <Switch checked={form.delete} onChange={e => update({ delete: e.target.checked })} label={`QA-Board deletes the files of deleted ${purpose_text(form)}`}/>
+            <p className={`${Classes.TEXT_MUTED} qa-note`}>When off, the policy has no <code>s3:DeleteObject</code>: the bucket's lifecycle rules decide what goes.</p>
+          </>}
           <Switch checked={form.redirect_downloads} disabled={!server.redirect_min_bytes && !form.redirect_downloads} onChange={e => update({ redirect_downloads: e.target.checked })} label="Large downloads come straight from the bucket"/>
           <p className={`${Classes.TEXT_MUTED} qa-note`}>
             {server.redirect_min_bytes
@@ -566,7 +577,11 @@ const kept_text = bucket => [
 ].join(' and ') || runs_text(0);
 
 export const BucketUse = ({ bucket }) => bucket.enabled
-  ? <Tag intent={Intent.SUCCESS} minimal icon="cloud-upload">Receives new {purpose_text(bucket)}</Tag>
+  ? <>
+    {!read_only(bucket) && <Tag intent={Intent.SUCCESS} minimal icon="cloud-upload">Receives new {purpose_text(bucket)}</Tag>}
+    {reads_inputs(bucket) && <Tag intent={Intent.SUCCESS} minimal icon="cloud-download" style={read_only(bucket) ? undefined : { marginLeft: 4 }}>Inputs are read here</Tag>}
+  </>
+  : read_only(bucket) ? <Tag minimal icon="pause">Not read anymore</Tag>
   : <Tag minimal icon="eye-open">Kept to read {kept_text(bucket)}</Tag>;
 
 // The last test: when, and what failed
@@ -648,8 +663,9 @@ export const BucketList = ({ storage, admin = false, empty = null }) => {
     else showError(`The connection test of ${bucket.url} failed`);
   });
   const setEnabled = (bucket, enabled) => act(bucket, 'enabled', { enabled }, () => showSuccess(enabled
-    ? `New ${purpose_text(bucket)} go to ${bucket.url}`
-    : `New ${purpose_text(bucket)} don't go to ${bucket.url} anymore. What is there stays readable.`));
+    ? (read_only(bucket) ? `QA-Board reads the inputs in ${bucket.url}` : `New ${purpose_text(bucket)} go to ${bucket.url}`)
+    : (read_only(bucket) ? `QA-Board doesn't read the inputs in ${bucket.url} anymore: runs on them can't fetch them, the viewers can't show them.`
+      : `New ${purpose_text(bucket)} don't go to ${bucket.url} anymore. What is there stays readable.`)));
 
   return <>
     {buckets.length === 0
@@ -682,8 +698,8 @@ export const BucketList = ({ storage, admin = false, empty = null }) => {
             <Button size="small" icon="exchange" text="Test" aria-label={`Test ${bucket.url}`} loading={busy === `${bucket.id}:test`} onClick={() => runTest(bucket)}/>
             <Button size="small" icon="edit" text="Edit" aria-label={`Edit ${bucket.url}`} onClick={() => setOpen(bucket)}/>
             {bucket.enabled
-              ? <Button size="small" icon="pause" text={`Stop sending new ${purpose_text(bucket)} here`} loading={busy === `${bucket.id}:enabled`} onClick={() => setEnabled(bucket, false)}/>
-              : <Button size="small" icon="play" text={`Send new ${purpose_text(bucket)} here`} loading={busy === `${bucket.id}:enabled`} onClick={() => setEnabled(bucket, true)}/>}
+              ? <Button size="small" icon="pause" text={read_only(bucket) ? 'Stop reading inputs here' : `Stop sending new ${purpose_text(bucket)} here`} loading={busy === `${bucket.id}:enabled`} onClick={() => setEnabled(bucket, false)}/>
+              : <Button size="small" icon="play" text={read_only(bucket) ? 'Read inputs here' : `Send new ${purpose_text(bucket)} here`} loading={busy === `${bucket.id}:enabled`} onClick={() => setEnabled(bucket, true)}/>}
             <Button size="small" variant="minimal" intent={Intent.DANGER} icon="disable" text="Disconnect" aria-label={`Disconnect ${bucket.url}`} onClick={() => setDisconnecting(bucket)}/>
           </div>}
         </li>)}

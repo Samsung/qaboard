@@ -32,6 +32,11 @@ exports: a background export job, to lift the 2 GB / 200 s limits of exports tha
 downloaded at once, archives prepared by that job with a link sent by email, exports to the project's bucket and
 exports run by an agent on a team's machine are built (§3), on the same record.
 
+> **December 2026**: inputs the server must read go in a bucket connected for inputs (`database: s3://bucket/folder`,
+> `docs/design/bucket-inputs.md`): thumbnails, the viewers' "vs input", "Check files" and the tests of a batch then
+> work without a shared storage. Inputs that stay on the teams' disks keep the behaviour below, and the web app now
+> says when it shows a preview instead of the file.
+
 ## 2. Inventory
 
 ### Exports

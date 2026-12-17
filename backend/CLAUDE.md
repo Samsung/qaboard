@@ -67,6 +67,12 @@ details: a new action needs no frontend change. Docs: `website/docs/backend-admi
 - **Inputs** (`test_inputs`): unique per (scope, database, path). The scope says who shares the input and is decided
   by the server (`backend/input_scopes.py` `scope_of`, setting `inputs.shared_by`): code that creates or looks up an
   input by its database and path passes it. Design: `docs/design/input-identity.md`.
+- **Inputs in buckets** (`backend/bucket_inputs.py`): databases named `s3://bucket/folder`, read through buckets
+  connected for `inputs` (several per scope, never written). Path-based code gets them as
+  `/qaboard-bucket-inputs/<bucket>/<key>` (`input_collections.input_file`), which `bucket_files.find` resolves: never
+  `os.path` on it, read through `readable_file`, `bucket_files.local_copy` or `bucket_inputs.stat`. Files are signed
+  with a bucket whose scope the reader reads (`bucket_for`, `api/files.py` `reads_scope`). `qa` lists and fetches
+  through `api/input_buckets.py`. Design and threat model: `docs/design/bucket-inputs.md` (root `CLAUDE.md`, "Change together").
 - **Previews of inputs** the server doesn't read: runs send them when the answer to their start asks
   (`backend/input_previews.py`, `PUT /inputs/<id>/preview`), kept per project in the thumbnails' folder, encoded again
   here. Client: `qaboard/input_previews.py`.

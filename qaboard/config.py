@@ -135,6 +135,8 @@ SETTING_TYPES: list[tuple[tuple[str, ...], tuple]] = [
   (('inputs', 'groups'), (str, list)),
   (('inputs', 'database'), (str, dict)),
   (('inputs', 'previews'), (bool,)),
+  (('inputs', 'cache'), (str, dict)),
+  (('inputs', 'mounts'), (dict,)),
   (('outputs',), (dict,)),
   (('outputs', 'metrics'), (str,)),
   (('storage',), (str, dict)),
