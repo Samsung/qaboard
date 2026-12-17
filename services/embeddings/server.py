@@ -27,6 +27,7 @@ import io
 import json
 import logging
 import os
+import re
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -62,7 +63,8 @@ class ToyColors:
   def texts(self, texts):
     vectors = []
     for text in texts:
-      colors = [self.WORDS[w] for w in text.lower().replace(',', ' ').split() if w in self.WORDS]
+      # words without their punctuation: searches are captions ("a photo of red.", backend/embeddings.py)
+      colors = [self.WORDS[w] for w in re.findall(r"[a-z]+", text.lower()) if w in self.WORDS]
       vectors.append(self.vector(*np.mean(colors, axis=0)) if colors else [0.0, 0.0, 0.0, 1e-3])
     return vectors
 

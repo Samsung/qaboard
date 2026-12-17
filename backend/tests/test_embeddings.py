@@ -80,11 +80,13 @@ def test_texts_and_images_are_embedded_by_the_service(monkeypatch):
     return {"embeddings": [[1, 1] for _ in payload[key]]}
   monkeypatch.setattr(embeddings, '_call', call)
   model, vector = embeddings.embed_text('  a cyclist  ')
-  assert model == 'clip' and np.allclose(vector, [2 ** -0.5] * 2)
-  # a search typed again isn't sent again
+  # its caption minus 0.8 of its projection on a blank image's (here the same vector)
+  assert model == 'clip' and np.allclose(vector, [0.2 * 2 ** -0.5] * 2)
+  assert [payload for path, payload in sent if path == '/embed/texts'] == [{"texts": ["a photo of a cyclist."]}, {"texts": ["a blank, empty image."]}]
+  # a search typed again isn't sent again, nor the blank image's caption
   embeddings.embed_text('a cyclist')
-  assert [p for p, _ in sent].count('/embed/texts') == 1
-  assert sent[1] == ('/embed/texts', {"texts": ["a cyclist"]})
+  embeddings.embed_text('lens flare')
+  assert [payload for path, payload in sent if path == '/embed/texts'][2:] == [{"texts": ["a photo of lens flare."]}]
   model, vectors = embeddings.embed_images([b'\xff\xd8a', b'\xff\xd8b'])
   assert vectors.shape == (2, 2)
   assert sent[-1][1] == {"images": ['/9hh', '/9hi']}
@@ -413,3 +415,24 @@ def test_project_patterns_are_checked():
     _check_project_patterns(['algo/%'])
   with pytest.raises(ValueError):
     _check_project_patterns(['!'])
+
+
+def test_searches_are_captions_and_blank_images_rank_last(monkeypatch):
+  assert embeddings.caption_of('tree') == 'a photo of tree.'
+  assert embeddings.caption_of('a cyclist in the rain.') == 'a photo of a cyclist in the rain.'
+  # already the description of an image
+  assert embeddings.caption_of('a blurry photo of a dog') == 'a blurry photo of a dog'
+  assert embeddings.caption_of('Screenshots of the settings') == 'Screenshots of the settings'
+  assert embeddings.caption_of('photographer') == 'a photo of photographer.'
+  # an image as close to the caption as a blank one is: the blank one ranks lower
+  monkeypatch.setenv('QABOARD_EMBEDDINGS_URL', 'http://embeddings:8000')
+  vectors = {"a photo of tree.": [0.8, 0.6], "a blank, empty image.": [0, 1]}
+  monkeypatch.setattr(embeddings, '_call', lambda method, path, payload=None: {"model": "clip", "dim": 2} if path == '/info'
+                      else {"embeddings": [vectors[t] for t in payload['texts']]})
+  index = embeddings.Index('clip')
+  # 1 looks blank (close to the blank image's caption), 2 is a tree
+  index.add([row(1, [0.7, 0.71]), row(2, [1, 0])])
+  ids, _ = index.rank([1, 2], np.asarray(vectors["a photo of tree."]))
+  assert list(ids) == [1, 2], "by the caption alone, the blank one comes first"
+  ids, _ = index.rank([1, 2], embeddings.embed_text('tree')[1])
+  assert list(ids) == [2, 1]

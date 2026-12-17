@@ -19,6 +19,12 @@ def vector_of_color(r, g, b):
   return [r / 255 - 0.5, g / 255 - 0.5, b / 255 - 0.5]
 
 
+def vector_of_text(text):
+  """The color a search names ("a photo of green.", embeddings.caption_of), a tiny vector for the others (the blank image's caption)"""
+  named = [COLORS[word] for word in text.rstrip('.').split() if word in COLORS]
+  return vector_of_color(*named[0]) if named else [1e-3, 1e-3, 1e-3]
+
+
 @pytest.fixture(autouse=True)
 def service(tmp_path, monkeypatch):
   """A fake embeddings service, and a thumbnails folder of the test's own"""
@@ -37,7 +43,7 @@ def service(tmp_path, monkeypatch):
     if path == '/info':
       return {"model": "toy/colors", "dim": 3}
     if path == '/embed/texts':
-      return {"embeddings": [vector_of_color(*COLORS[text]) for text in payload['texts']]}
+      return {"embeddings": [vector_of_text(text) for text in payload['texts']]}
     images = [Image.open(io.BytesIO(base64.b64decode(data))).convert('RGB') for data in payload['images']]
     return {"embeddings": [vector_of_color(*np.asarray(image).reshape(-1, 3).mean(axis=0)) for image in images]}
   monkeypatch.setattr(embeddings, '_call', call)
