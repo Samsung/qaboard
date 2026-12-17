@@ -13,7 +13,7 @@ import { renderWithProviders, code } from '../../test-utils';
 import { toaster } from '../../toaster';
 import {
   inputsQuery, inputs_params, inputs_filters_from_query, collectionQuery, collectionInputsQuery, fetchMemberIds,
-  checkFiles, add_checks, folder_children, in_folder, meta_sort, parse_meta_sort, sort_label, folder_from, foldersQuery, facetsQuery, exclude_meta, invert_meta, is_excluded, is_range, full_path, toggle_meta, stringify_meta, describe_filters, set_meta_range, describe_meta, format_number, parse_meta, normalize_folder, normalize_name, name_problem, collection_ref, parse_ref, in_repository,
+  checkFiles, add_checks, folder_children, in_folder, meta_sort, parse_meta_sort, sort_label, folder_from, foldersQuery, facetsQuery, refetch_while_stale, stale_refetch_ms, max_stale_refetches, exclude_meta, invert_meta, is_excluded, is_range, full_path, toggle_meta, stringify_meta, describe_filters, set_meta_range, describe_meta, format_number, parse_meta, normalize_folder, normalize_name, name_problem, collection_ref, parse_ref, in_repository,
   python_snippet, yaml_snippet, batch_name, next_members, organize_collections, collections_tree, pin_key, pin_label,
   is_pinned_for, thumbnail_url, input_file_url, is_browser_image, input_name, collection_path, inputs_path, database_label, setPin,
   selection_provenance, filters_key, fetchMatchingIds, is_smart,
@@ -188,6 +188,19 @@ describe('the API', () => {
   });
 });
 
+
+describe('counts the server is still counting', () => {
+  it('are asked for again while the answer is stale, a few times at most', () => {
+    const query = (data, dataUpdateCount = 1) => ({ state: { data, dataUpdateCount } });
+    expect(facetsQuery('p', {}).refetchInterval).toBe(refetch_while_stale);
+    expect(refetch_while_stale(query({ stale: true, metadata: [] }))).toBe(stale_refetch_ms);
+    expect(refetch_while_stale(query({ stale: false, metadata: [] }))).toBe(false);
+    // an older server says nothing, a request that failed has no data
+    expect(refetch_while_stale(query({ metadata: [] }))).toBe(false);
+    expect(refetch_while_stale(query(undefined, 0))).toBe(false);
+    expect(refetch_while_stale(query({ stale: true }, max_stale_refetches + 1))).toBe(false);
+  });
+});
 
 describe('helpers', () => {
   test('inputs added before any run say so', () => {

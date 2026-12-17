@@ -17,6 +17,7 @@ import math
 from typing import Dict, Iterable, List, Optional, Sequence, Union
 
 from .hybrid_cache import hybrid_cache, redis_client, redis_available, redis_failed
+from .server_timing import timed, recorded
 from .input_collections import like_escape, MAX_RUNS
 from .public_ids import new_public_id
 # NUMERIC_TEXT: text the facets and the web app's ranges read as a number; METADATA_TYPES: input_metadata.type
@@ -208,20 +209,25 @@ def refresh_hidden(project_id: str, full: bool = True) -> int:
 # Refreshed when runs were deleted (live_generation's first part), and at least every LIVE_TTL seconds (runs deleted in
 # a process that doesn't reach Redis, or with SQL that bypasses the ORM); every row when runs were restored (its second
 # part), and at least every FULL_TTL. Per process: project => (generation, when, when in full).
+# Only when requests ask, and they never wait for it (ensure_hidden): the refresh read every input of the project and
+# their runs before the page's first query, in each process (seconds on a project with millions of runs).
 LIVE_TTL = 60
 FULL_TTL = 3600
 LIVE_GENERATION = "qaboard:inputs:live-generation"
 RESTORED_GENERATION = "qaboard:inputs:restored-generation"
+# what a process refreshed, for the others: {project} and "live" or "full" => the generation it was refreshed at
+HIDDEN_REFRESHED = "qaboard:inputs:hidden-refreshed:{}:{}"
 _refreshed: Dict[str, tuple] = {}
 
 
 def ensure_hidden(projects: Sequence[str]):
   """
-  input_projects.hidden_runs of the projects, up to date for the queries that follow: refreshed where it may not be,
-  then committed when the request has nothing else pending. Concurrent requests may refresh a project together: the
-  second writes nothing.
+  input_projects.hidden_runs of the projects is refreshed, where it may not be up to date, in the background: the
+  queries that follow read what the last refresh wrote, the next requests what this one writes. An input whose runs
+  were all deleted is hidden a request late; a new run shows its input at once (HIDDEN counts the runs).
   """
   import time
+  from . import background
   generation, now = live_generation(), time.monotonic()
   todo = {}
   for project_id in projects:
@@ -232,18 +238,66 @@ def ensure_hidden(projects: Sequence[str]):
       todo[project_id] = False
   if not todo:
     return
+  # marked first: the requests that come meanwhile don't ask again
+  before = {project_id: _refreshed.get(project_id) for project_id in todo}
   for project_id, full in todo.items():
-    refresh_hidden(project_id, full=full)
-  commit_refresh()
-  for project_id, full in todo.items():
-    _refreshed[project_id] = (generation, now, now if full else _refreshed[project_id][2])
+    _refreshed[project_id] = (generation, now, now if full or before[project_id] is None else before[project_id][2])
+  def refresh():
+    try:
+      refresh_hidden_of(todo, generation)
+    except Exception:
+      # asked again by the next request
+      for project_id in todo:
+        _refreshed.pop(project_id, None)
+      raise
+  background.submit(('inputs-hidden', tuple(sorted(todo.items()))), refresh)
 
 
-def commit_refresh():
-  """Commits the refresh, unless the session has changes of its own (then it's in the request's transaction)"""
+def refresh_hidden_of(todo: Dict[str, bool], generation: tuple):
+  """Refreshes the projects (project => in full), those no other process did for this generation, and commits"""
   from backend import db_session
-  if not (db_session.new or db_session.dirty or db_session.deleted):
+  claimed = []
+  try:
+    for project_id, full in todo.items():
+      if claim_refresh(project_id, full, generation):
+        claimed.append((project_id, full))
+        refresh_hidden(project_id, full=full)
     db_session.commit()
+  except Exception:
+    # not refreshed: the other processes don't wait LIVE_TTL (in full: FULL_TTL) for a refresh that didn't happen
+    db_session.rollback()
+    for project_id, full in claimed:
+      release_refresh(project_id, full)
+    raise
+
+
+def release_refresh(project_id: str, full: bool):
+  if not redis_available():
+    return
+  try:
+    redis_client.delete(*[HIDDEN_REFRESHED.format(project_id, kind) for kind in (('live', 'full') if full else ('live',))])
+  except Exception:
+    redis_failed()
+
+
+def claim_refresh(project_id: str, full: bool, generation: tuple) -> bool:
+  """
+  Whether this process refreshes the project: not when another did for this generation, less than LIVE_TTL ago
+  (in full: FULL_TTL). Each of the server's processes asks, when a request reaches it: one refreshes.
+  """
+  if not redis_available():
+    return True
+  try:
+    stamp = repr(generation).encode()
+    if redis_client.get(HIDDEN_REFRESHED.format(project_id, 'full' if full else 'live')) == stamp:
+      return False
+    # a full refresh is also a live one
+    redis_client.set(HIDDEN_REFRESHED.format(project_id, 'live'), stamp, ex=LIVE_TTL)
+    if full:
+      redis_client.set(HIDDEN_REFRESHED.format(project_id, 'full'), stamp, ex=FULL_TTL)
+  except Exception:
+    redis_failed()
+  return True
 
 
 def live_generation() -> tuple:
@@ -286,7 +340,7 @@ def live_changed(restored: bool = True):
 
 
 def query_params(projects: Sequence[str], filters: 'InputFilters') -> dict:
-  """The parameters of a query of the projects' inputs with the filters' clauses (the live filter refreshed first)"""
+  """The parameters of a query of the projects' inputs with the filters' clauses (the live filter's refresh is asked for)"""
   if filters.live:
     ensure_hidden(projects)
   return {**projects_params(projects), **filters.params()}
@@ -638,7 +692,7 @@ def list_inputs(projects: Sequence[str], filters: InputFilters, sort: str = 'las
   `metadata` are None: the folders only, for a tree of folders that asks for each folder it opens. Without
   `with_folders`, `folders` and `here` are None: the web app asks for the count and the folders (fast) apart from
   the metadata (slow). Without `with_page`, `inputs` is empty: the facets only (a page sorts every match: with
-  subprojects, as long as the facets). `cached`: the facets may come from cached_facets (the API's).
+  subprojects, as long as the facets). `cached`: the API's facets (served_facets), cached, with `stale`.
   """
   order, order_params = order_sql(sort)
   params = {**query_params(projects, filters), "limit": limit, "offset": offset}
@@ -648,24 +702,51 @@ def list_inputs(projects: Sequence[str], filters: InputFilters, sort: str = 'las
   else:
     # The live filter is a hashed lookup on the scope's rows (LIVE): filtered, then sorted. Until it was computed apart,
     # the page sorted every input first and checked it on the sorted ones until the page was full (a lookup in outputs each).
-    page = rows_of(f"""
-      WITH s AS ({scope})
-      SELECT {INPUT_COLUMNS}
-      FROM {SCOPE_INPUTS}
-      {where(filters.search() + filters.narrow())}
-      ORDER BY {order}
-      LIMIT :limit OFFSET :offset
-    """, {**params, **order_params})
+    with timed('page'):
+      page = rows_of(f"""
+        WITH s AS ({scope})
+        SELECT {INPUT_COLUMNS}
+        FROM {SCOPE_INPUTS}
+        {where(filters.search() + filters.narrow())}
+        ORDER BY {order}
+        LIMIT :limit OFFSET :offset
+      """, {**params, **order_params})
   if with_facets is None:
     with_facets = offset == 0
   if not with_facets:
     return {"inputs": page, "total": None, "databases": None, "folders": None, "root": None, "location": None,
             "here": None, "metadata": None}
   if cached:
-    facets = cached_facets(tuple(projects), filters.key(), with_metadata, with_folders, facets_version(projects))
+    facets = served_facets(projects, filters, with_metadata, with_folders)
   else:
     facets = facets_of(scope, params, filters, with_metadata, with_folders)
   return {"inputs": page, **facets}
+
+
+def served_facets(projects: Sequence[str], filters: InputFilters, with_metadata: bool, with_folders: bool) -> dict:
+  """
+  The facets the API answers, without waiting for a metadata store to be built: cached (cached_facets), else counted
+  now. When the scope's inputs or metadata changed since its store was built (seconds for millions of rows), the
+  metadata is counted with that last store, the answer says `stale`, and the next store is built in the background:
+  the web app asks again until it isn't. The matches, the total and the folders are always the current ones.
+  The first time ever (no store to count with), the request builds it.
+  """
+  from . import background, metadata_store
+  with timed('version'):
+    version = facets_version(projects)
+  with timed('facets') as span:
+    uses_store = with_metadata and len(filters.meta_keys) <= MAX_STORE_FILTERS
+    if uses_store and not metadata_store.ready(projects, version[:4]):
+      found, store = metadata_store.last(projects)
+      # a scope too big for a store last time (None) is looked at again by the request, like the first time
+      if found and store is not None:
+        background.submit(('metadata-store', tuple(projects)), lambda: metadata_store.store_of(projects, version[:4]))
+        span['desc'] = 'stale: counted with the previous store'
+        facets = facets_of(scope_sql(projects), query_params(projects, filters), filters, with_metadata, with_folders, version, store=store)
+        return {**facets, "stale": True}
+    facets = cached_facets(tuple(projects), filters.key(), with_metadata, with_folders, version)
+    span['desc'] = 'computed' if recorded('matches') else 'cached'
+    return {**facets, "stale": False}
 
 
 # Facets are cached for the same filters on the same inputs, as long as what they count is the same: users come back to
@@ -790,18 +871,23 @@ def no_jit():
   execute("SELECT set_config('jit', 'off', true)", {})
 
 
+# facets_of's `store`: the scope's store of `version` (metadata_store.store_of)
+CURRENT_STORE = object()
+
+
 def facets_of(scope: str, params: dict, filters: InputFilters, with_metadata: bool = True, with_folders: bool = True,
-              version: Optional[tuple] = None, memory: bool = True) -> dict:
+              version: Optional[tuple] = None, memory: bool = True, store=CURRENT_STORE) -> dict:
   """
   The facets in one query: the matches of the search and live filters are read once (the live filter costs one lookup
   per input in scope), then counted for the total, the folders, the metadata and each filtered key. The metadata
   facets are counted in memory (backend/metadata_store.py) when the scope's store can be (`version`: facets_version,
   if known), else in SQL (metadata_values_sql).
   """
-  original_filters, store = filters, None
+  original_filters, given_store, store = filters, store, None
   if memory and with_metadata and len(filters.meta_keys) <= MAX_STORE_FILTERS:
     from . import metadata_store
-    store = metadata_store.store_of(params['projects'], (version or facets_version(params['projects']))[:4])
+    store = given_store if given_store is not CURRENT_STORE else \
+      metadata_store.store_of(params['projects'], (version or facets_version(params['projects']))[:4])
   if filters.meta_keys and len(filters.meta_keys) <= MAX_STORE_FILTERS and (store is not None or not with_metadata):
     # the metadata filters, evaluated once per input in `m` (the SQL facets' key facets need the metadata itself)
     filters = copy.copy(filters)
@@ -850,8 +936,9 @@ def facets_of(scope: str, params: dict, filters: InputFilters, with_metadata: bo
       columns.append(f"(SELECT coalesce(json_agg(r), '[]') FROM (WITH {sql}) r) AS key_facet_{i}")
       extra.update(key_params)
   no_jit()
-  facets = one_of(f"{matches_sql(scope, filters, with_meta=reads_meta)}, {location_ctes(narrow)} SELECT {', '.join(columns)}",
-                  {**params, **extra}) or {}
+  with timed('matches'):
+    facets = one_of(f"{matches_sql(scope, filters, with_meta=reads_meta)}, {location_ctes(narrow)} SELECT {', '.join(columns)}",
+                    {**params, **extra}) or {}
   root = common_folder(*(facets.get('root') or [None, None]))
   location = facets.get('location') or ''
   def folder_of(f):
@@ -859,7 +946,8 @@ def facets_of(scope: str, params: dict, filters: InputFilters, with_metadata: bo
   if store is not None:
     from .metadata_store import counted
     try:
-      metadata_rows, key_facets = counted(store, facets.get('metadata_matches'), len(filters.meta_keys), filters.meta_keys)
+      with timed('count'):
+        metadata_rows, key_facets = counted(store, facets.get('metadata_matches'), len(filters.meta_keys), filters.meta_keys)
     except Exception:
       # a bug in memory: the SQL facets still answer (once more the matches, ~0.1-0.3 s)
       logger.exception("could not count the metadata facets in memory: counted in SQL")
