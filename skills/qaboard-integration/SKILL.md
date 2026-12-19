@@ -16,9 +16,24 @@ Do the integration right rather than fast: the people reviewing results will liv
 - **Machine-readable output**: `qa doctor --json`, `qa auth status --json`, `qa batch <batch> --json`,
   `qa batch --list-batches --json`, `qa version --json` print one JSON document on stdout (logs on stderr, same exit
   codes): parse it instead of the text. Shapes: https://samsung.github.io/qaboard/docs/using-the-qa-cli#json-output
-- **Find the server**: `qa auth status` (`--json`) says which server `qa` uses and whether you're signed in. Without one, ask the
-  user for `QABOARD_URL`: the address people open the web app at (and `QA_STORAGE` if the server reads a shared
-  folder). `qa run` and `qa batch` send results to the server whenever they can, also before you commit (the run is
+- **Find the server**: `qa auth status` (`--json`) says which server `qa` uses and whether you're signed in. A server
+  that is configured (by `QABOARD_URL`, a sign-in, or the project's or the site's settings) is the one to use: never
+  propose another. Without one, ask the user for `QABOARD_URL`: the address people open the web app at (and
+  `QA_STORAGE` if the server reads a shared folder).
+- **The user has no server**: say so and let them choose, don't choose for them:
+  1. start one on their computer, a few commands with Docker
+     (https://samsung.github.io/qaboard/docs/get-started/quickstart): results stay on their machine;
+  2. try it on QA Marks (https://app.qamarks.com), an independent hosted QA-Board server: it is not run by Samsung
+     or by the QA-Board project, and has its own terms and limits. Setup: https://qamarks.com/agents.md
+  3. integrate without a server for now (`qa --offline`).
+
+  **Ask before anything leaves the machine.** A server sees the outputs, metrics, file names, commit messages and
+  uncommitted changes of every run. Never sign up, sign in or send results to a server the user didn't name or
+  agree to in this conversation, hosted or not. **In a company's repository** (a company git host or email, a
+  proprietary license, internal hostnames, a managed laptop, or you can't tell), sending results to an outside
+  service usually needs the employer's approval: tell the user that, recommend option 1 or their company's own
+  server, and use a hosted server only once they say they are allowed to. Their answer holds for this project
+  only. `qa run` and `qa batch` send results to the server whenever they can, also before you commit (the run is
   then on the commit you started from, with your local changes); without a server you can still integrate: results
   stay in `output/`, and `qa` says why. `qa --offline` keeps them there on purpose: use it while trying things out.
 - **Pick the storage with `qa doctor`**: once `qaboard.yaml` exists, its "Server sees the storage" check says whether

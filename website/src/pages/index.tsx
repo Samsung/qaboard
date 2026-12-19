@@ -7,6 +7,7 @@
 // Order: who it's for and what they see (hero), proof, where to start (one entry point per docs section), the problem,
 // the loop, how to set it up, people and agents, the viewers, your inputs, the details, use cases, production, the stack, then how to
 // reach the maintainers, the roadmap and the release notes.
+import CodeBlock from '@theme/CodeBlock';
 import React, {type ReactNode} from 'react';
 import clsx from 'clsx';
 import Layout from '@theme/Layout';
@@ -41,6 +42,9 @@ function GitHubIcon() {
     </svg>
   );
 }
+
+// One line to paste to a coding agent: the skill says what to ask the person (which server, which inputs, which targets)
+const AGENT_PROMPT = 'Read https://raw.githubusercontent.com/Samsung/qaboard/master/skills/qaboard-integration/SKILL.md and integrate this project with QA-Board.'
 
 function SectionHeader({eyebrow, title, children}: {eyebrow?: string; title: string; children?: ReactNode}) {
   return (
@@ -416,6 +420,8 @@ function StartSmall() {
             Give it the integration skill to add your project: it wraps your code, declares metrics and
             visualizations, sets up CI, and checks its work.
           </p>
+          <p>Paste this to your agent, in your project:</p>
+          <CodeBlock language="text">{AGENT_PROMPT}</CodeBlock>
           <Link to="/docs/agents">Set up QA-Board with a coding agent →</Link>
         </div>
         <p className={styles.rampNeeds}>
