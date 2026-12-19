@@ -12,7 +12,7 @@
 // When several hints apply: the input's metadata first, then the configurations in order. The last wins, key by
 // key, and lists of regions add up. Docs: /docs/visualizations#per-test-views
 
-import { is_flame_graph, is_junit, is_benchmarks, is_transcript, is_recording } from "./fileTypes";
+import { is_flame_graph, is_test_report, is_benchmarks, is_transcript, is_recording } from "./fileTypes";
 import { suggest_views } from "./addedViews";
 
 const is_object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -95,7 +95,7 @@ export const MEDIA_VIEW_NAME = 'Logged media';
 export const SYSTEM_METRICS_FILE = 'system.series.json';
 export const SYSTEM_METRICS_VIEW_NAME = 'System metrics';
 const RECOGNIZED_FILES = [
-  { name: 'Tests', is: is_junit, types: ['junit'] },
+  { name: 'Tests', is: is_test_report, types: ['junit'] },
   { name: 'Benchmarks', is: is_benchmarks, types: ['benchmarks'] },
   { name: 'Flame graph', is: is_flame_graph, types: ['flame'] },
   { name: 'Transcript', is: is_transcript, types: ['transcript'] },

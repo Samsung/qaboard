@@ -15,8 +15,9 @@ import { hasGroups, describesTrends } from './metricGroups';
 import { history, Link } from './router';
 import { usePrefsStore } from './stores/prefs';
 import { path_segment } from './selection';
-import { is_junit } from './viewers/fileTypes';
-import { parseJunit, mergeJunitReports } from './viewers/junit/parse';
+import { is_test_report } from './viewers/fileTypes';
+import { mergeJunitReports } from './viewers/junit/parse';
+import { parseTestReport } from './viewers/junit/formats';
 import { trendsOf, hasTrends } from './trends/model';
 import { SectionErrorBoundary } from './components/ErrorFallback';
 import { Heading } from "./components/headings";
@@ -60,12 +61,12 @@ export function pointsOf(commits, { project, batch_label = 'default', with_runs 
     .sort((a, b) => new Date(a.date) - new Date(b.date));
 }
 
-// The test reports of a commit, one per run: [{name, tests}], or null without any. A run's JUnit files are one set
-// of tests (mergeJunitReports): a test in junit.xml and in the re-run of its failures (rerun.junit.xml) is one test,
-// flaky if it passed when run again. Runs stay apart, by input and configuration.
+// The test reports of a commit, one per run: [{name, tests}], or null without any. A run's reports (JUnit XML, go test
+// -json, TRX, CTRF, TAP) are one set of tests (mergeJunitReports): a test in junit.xml and in the re-run of its
+// failures (rerun.junit.xml) is one test, flaky if it passed when run again. Runs stay apart, by input and configuration.
 // A commit's runs can be thousands: we read those of the first MAX_RUNS_READ, enough for runs that upload reports.
 const MAX_RUNS_READ = 20;
-// a run's report, from the tests of its JUnit files: named after its input and configuration, "codec (strict)"
+// a run's report, from the tests of its report files: named after its input and configuration, "codec (strict)"
 export function reportOfRun(run, run_reports) {
   if (run_reports.length === 0) return null;
   const name = [run.name, run.configuration && `(${run.configuration})`].filter(Boolean).join(' ');
@@ -81,10 +82,10 @@ function useLoadTests() {
       const manifest = await queryClient.fetchQuery(manifestQuery(run.output)).catch(() => null);
       if (!manifest || typeof manifest !== 'object') continue;
       const run_reports = [];
-      for (const path of Object.keys(manifest).filter(is_junit).sort()) {
+      for (const path of Object.keys(manifest).filter(is_test_report).sort()) {
         // the reports of a hundred commits can be big: we don't keep their text once it is read
-        const xml = await queryClient.fetchQuery({ ...fileQuery(`${dir}/${path}`, { responseType: 'text' }), gcTime: 0 }).catch(() => null);
-        const { tests, error } = parseJunit(xml);
+        const text = await queryClient.fetchQuery({ ...fileQuery(`${dir}/${path}`, { responseType: 'text' }), gcTime: 0 }).catch(() => null);
+        const { tests, error } = parseTestReport(text);
         // only what the history needs
         if (!error) run_reports.push(tests.map(({ id, name, path, status, time }) => ({ id, name, path, status, time })));
       }

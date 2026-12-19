@@ -180,24 +180,35 @@ with perf, py-spy, async-profiler, Go or Node.js, the formats and the `unit` opt
 [Profiles and flame graphs](/docs/flame-graphs).
 
 ## Test reports {/* #test-reports */}
-**Files:** *junit.xml*, *\*.junit.xml*, *\*-junit.xml*, *TEST-\*.xml* (Maven Surefire and Gradle), or any file with
-`type: junit/xml`, in the JUnit XML format that most test runners write:
+**Files:** test reports in the JUnit XML format that most test runners write, and in four others. QA-Board tells
+them by their names, and their format by what's in them:
 
-| Test runner | Writes a JUnit XML report with |
-|---|---|
-| pytest | `pytest --junitxml=junit.xml` |
-| GoogleTest | `./my_tests --gtest_output=xml:junit.xml` |
-| CTest | `ctest --output-junit junit.xml` (one test case per test executable) |
-| Maven Surefire, Gradle | `target/surefire-reports/TEST-*.xml`, `build/test-results/test/TEST-*.xml` |
-| Jest, Go, cargo nextest | `jest-junit`, `go-junit-report`, nextest's `junit` profile |
+| Format | Named | Written by |
+|---|---|---|
+| JUnit XML | *junit.xml*, *\*.junit.xml*, *\*-junit.xml*, *TEST-\*.xml*, or any file with `type: junit/xml` | `pytest --junitxml=junit.xml`, GoogleTest (`--gtest_output=xml:junit.xml`), CTest (`--output-junit junit.xml`, one test case per test executable), Maven Surefire and Gradle (`TEST-*.xml`), `jest-junit`, cargo nextest's `junit` profile |
+| `go test -json` | *go-test.json*, *\*.gotest.json* (or *.jsonl*) | `go test -json ./... > go-test.json`, `gotestsum --jsonfile go-test.json` |
+| TRX (.NET) | *\*.trx* | `dotnet test --logger "trx;LogFileName=tests.trx"` (xUnit.net, NUnit, MSTest), `vstest.console /logger:trx` |
+| [CTRF](https://ctrf.io) | *ctrf-report.json*, *\*.ctrf.json* | The CTRF reporters of Jest, Playwright, Cypress, Vitest, WebdriverIO and others |
+| TAP | *\*.tap* | `node --test --test-reporter=tap > tests.tap`, tape, Perl's test scripts, `bats --tap` |
+
+They all read into the same tests: a test's id is its package, class or suites, then its name
+(`example.com/kitefin/codec::TestVarint/large`, `auth > login::user can log in`), matched with the reference's.
+- **Flaky**: a JUnit test that failed then passed when run again (Surefire's `<flakyFailure>`), a CTRF test that passed
+  after a failed attempt, a Go test that failed then passed in the same file (`gotestsum --rerun-fails`).
+- **Skipped**: also TRX's `NotExecuted` and `Inconclusive`, CTRF's `pending` and `other`, TAP's `# SKIP` and failed
+  `# TODO`.
+- **Go**: subtests are tests (`TestVarint/large`), and so is a package that didn't build or crashed before its tests
+  failed: `(build failed)` or `(package failed)`, with its error. Benchmarks are left out: see
+  [benchmarks](/docs/benchmarks#harnesses).
+- **TAP**: subtests are grouped under their parent, which isn't a test; node:test's `duration_ms` is the time.
 
 The viewer shows the run's tests as a tree, compared with the reference run's: new failures, fixed, added, removed,
 newly flaky and skipped tests, with each failure's message, trace and output. How people use it:
 [Test reports](/docs/user-guide/other-viewers#test-reports).
 
-To bring a report in from a CI job without writing a `run()`, `qa upload junit.xml` saves it as a run, with the
+To bring a report in from a CI job without writing a `run()`, `qa upload junit.xml` (or *go-test.json*, *tests.trx*...) saves it as a run, with the
 counts of tests as metrics: see [Upload results from any tool](/docs/upload-results). From `run()`,
-`qaboard.junit.junit_metrics(path)` returns the same metrics. They come in the `Tests` group, the counts add up over a
+`qaboard.junit.junit_metrics(path)` returns the same metrics, for reports of any of these formats. They come in the `Tests` group, the counts add up over a
 commit's runs, and `passed`, `failed`... are parts of `tests`, so **Trends** shows them over time without
 configuration: see [Track tests and benchmarks over time](/docs/tests-and-benchmarks-over-time) and
 [grouping metrics](/docs/computing-quantitative-metrics#grouping-metrics).

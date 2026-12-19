@@ -82,13 +82,15 @@ Pieces in different directories that must agree; each side's `CLAUDE.md` points 
 - **File formats read in Python and in the web app**, tested on the same fixtures:
   `qaboard/benchmarks.py` / `webapp/src/viewers/benchmarks/parse.js` (`tests/fixtures/benchmarks/`),
   `qaboard/series.py` / `webapp/src/viewers/series/series.js` (`tests/fixtures/series/`),
-  `qaboard/media.py` / `webapp/src/viewers/media/media.js` (`tests/fixtures/media/`).
+  `qaboard/media.py` / `webapp/src/viewers/media/media.js` (`tests/fixtures/media/`),
+  test reports: `qaboard/junit.py` + `qaboard/test_reports.py` (go test -json, TRX, CTRF, TAP) /
+  `webapp/src/viewers/junit/parse.js` + `formats.js` (`tests/fixtures/junit/`, `tests/fixtures/test-reports/`).
 - **Tiles from the images' values** (the image viewer's levels and difference): `backend/backend/api/value_tiles.py`
   computes them, `webapp/src/image-viewer/serverTiles.js` reads them (tile size, the log codes of differences, their
   aggregations `max` / `rms` / `mean`: `AGGREGATIONS` in `metrics.js`, sent by `viewers/images/QaboardImageViewer.jsx`) and
   `adjustments.js` `toneOf` / `filterPrimitives` apply the same tone in the same order; the playground fakes them.
-- **File names the viewers recognize** (`webapp/src/viewers/fileTypes.js`) are the ones `qaboard/junit.py` and
-  `qaboard/benchmarks.py` read metrics from.
+- **File names the viewers recognize** (`webapp/src/viewers/fileTypes.js`) are the ones `qaboard/test_reports.py` and
+  `qaboard/benchmarks.py` read metrics from (`tests/fixtures/file-types.json`).
 - **The tests' fake server** (`tests/test_active_run.py`) answers like the real backend endpoints.
 - **Refusal codes**: `Reason` in `qaboard/conventions.py`, shared with the backend.
 - **Exports agents write** (`qa agent run --export-to`): `qaboard/export_agent.py` (the agent: claim, plan, files,

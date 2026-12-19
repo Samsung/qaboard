@@ -22,7 +22,7 @@ import { config_visualizations } from "./controls";
 import { is_visualization_shown, run_shown, with_run_files } from "./runView";
 import { added_view, suggest_views } from "./addedViews";
 import { MetricsTags, card_metric_keys } from "../components/metrics";
-import { is_junit } from "./fileTypes";
+import { is_test_report } from "./fileTypes";
 import { OutputActions, OutputTags, StatusTag, RunBadges, style_skeleton } from '../components/tags'
 import { runTime } from '../components/RunInfoMenu'
 import { RunName } from '../components/runNames'
@@ -636,7 +636,7 @@ const OutputCard = memo(function OutputCard(props) {
   } else {
     const { main_metrics, available_metrics } = metrics ?? {};
     // a JUnit report shows its tests' counts and time in tiles: the card's tags don't say them again
-    const shows_junit = views.some(view => is_shown(view) && is_junit(view.path));
+    const shows_junit = views.some(view => is_shown(view) && is_test_report(view.path));
     const card_keys = card_metric_keys(main_metrics, available_metrics ?? {}, output_new.metrics ?? {});
     const tag_keys = shows_junit ? card_keys.filter(key => !is_tests_metric(available_metrics?.[key])) : card_keys;
     content = <>

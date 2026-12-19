@@ -1,6 +1,6 @@
-// A viewer for JUnit XML test reports: the run's tests compared with the reference's, as a tree with counts, filters
-// and a search, and the details of the selected test. It reads pytest, GoogleTest, CTest, Surefire... reports (see
-// parse.js), and stays fast with tens of thousands of tests: only the rows in view are rendered.
+// A viewer for test reports: the run's tests compared with the reference's, as a tree with counts, filters and a
+// search, and the details of the selected test. It reads JUnit XML (pytest, GoogleTest, CTest, Surefire...: parse.js),
+// go test -json, TRX, CTRF and TAP (formats.js), and stays fast with tens of thousands of tests: only the rows in view are rendered.
 // Standalone, like the benchmark viewer: it imports only third-party packages and its own files. JunitViewer.jsx is
 // its adapter in QA-Board (the runs' files, the page's labels); the app of `qa mcp` shows it too (src/mcp-app/).
 import { memo, useEffect, useMemo, useRef, useState, useDeferredValue } from "react";
@@ -10,7 +10,7 @@ import {
 } from "@blueprintjs/core";
 import copy from "copy-to-clipboard";
 
-import { parseJunit } from "./parse";
+import { parseTestReport } from "./formats";
 import {
   CHANGES, CHANGE_ORDER, SORT_OPTIONS, changeCount, allGroupKeys, ancestorKeys, buildTree, compareTests, countTests,
   defaultExpanded, flatten, formatTime, isFailing, parseSearch, testFilter, visibleCounts,
@@ -316,8 +316,8 @@ const Summary = ({ counts, ref_counts, time, ref_time, statuses, onToggleStatus,
 
 // labels: what the new and reference results are called, and their colors: { new, reference, colors: { new, reference } }
 export function JunitReport({ xml, ref_xml, labels, height = 440, path, onCopied }) {
-  const parsed = useMemo(() => parseJunit(xml), [xml]);
-  const parsed_ref = useMemo(() => ref_xml ? parseJunit(ref_xml) : null, [ref_xml]);
+  const parsed = useMemo(() => parseTestReport(xml), [xml]);
+  const parsed_ref = useMemo(() => ref_xml ? parseTestReport(ref_xml) : null, [ref_xml]);
   const has_reference = !!parsed_ref && !parsed_ref.error;
   const tests = useMemo(
     () => compareTests(parsed.tests, has_reference ? parsed_ref.tests : null),
