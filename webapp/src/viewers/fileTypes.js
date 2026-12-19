@@ -1,7 +1,7 @@
 // Files that viewers open by their name, without a `type` in qaboard.yaml. Apart from the viewers (OutputViewer.jsx)
 // so that code that only needs the names doesn't load them: run cards show these files for runs created from code
-// (runView.js). `qa upload` reads metrics from the same names: is_junit in qaboard/junit.py, is_benchmarks in
-// qaboard/benchmarks.py. Change one, change the other.
+// (runView.js). `qa upload` reads metrics from the same names: is_test_report in qaboard/test_reports.py, is_benchmarks
+// in qaboard/benchmarks.py. Change one, change the other.
 
 // Profiles the flame graph viewer reads (flamegraph/formats.js): QA-Board's *flame.json, folded stacks, speedscope,
 // Chrome's .cpuprofile, gzipped or not. Other names need `type: flame`
@@ -9,6 +9,13 @@ export const is_flame_graph = path => /(flame\.json|\.folded|\.collapsed|\.stack
 
 // JUnit XML test reports: junit.xml, report.junit.xml, Maven's and Gradle's TEST-*.xml
 export const is_junit = path => /(^|\/)(junit|[^/]*[._-]junit|TEST-[^/]*)\.xml$/i.test(path || '');
+
+// Test reports, shown by the test viewer (junit/): JUnit XML, go test -json (go-test.json, *.gotest.json), TRX (*.trx),
+// CTRF (ctrf-report.json, *.ctrf.json), TAP (*.tap). The viewer reads their format from their content (junit/formats.js)
+export const is_test_report = path => is_junit(path)
+  || /(^|\/)([^/]*[._-])?go-?test\.(json|jsonl|ndjson)$/i.test(path || '')
+  || /(^|\/)([^/]*[._-])?ctrf([._-]report)?\.json$/i.test(path || '')
+  || /\.(trx|tap)$/i.test(path || '');
 
 // Benchmark files: benchmarks.json, pytest.benchmarks.json, codec-bench.jsonl... Not a bare bench.json: projects had
 // files with that name before the viewer. Other names need `type: benchmarks`. Files picked by their name that aren't

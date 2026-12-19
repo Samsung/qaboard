@@ -31,9 +31,9 @@ pytest tests --junitxml=junit.xml
 pytest benchmarks --benchmark-json=pytest.benchmarks.json
 ```
 
-Keep these names: *junit.xml* and *\*.benchmarks.json* tell QA-Board what the files are. GoogleTest, CTest, Maven,
-cargo nextest and `go test` write the same JUnit XML report: see their options in
-[test reports](/docs/viewers#test-reports). Google Benchmark, hyperfine, Criterion, JMH and `go test -bench` write
+Keep these names: *junit.xml* and *\*.benchmarks.json* tell QA-Board what the files are. GoogleTest, CTest, Maven
+and cargo nextest write the same JUnit XML report; `go test -json` (*go-test.json*), .NET's TRX (*\*.trx*), CTRF
+(*ctrf-report.json*) and TAP (*\*.tap*) reports are read too: see [test reports](/docs/viewers#test-reports). Google Benchmark, hyperfine, Criterion, JMH and `go test -bench` write
 benchmark files QA-Board reads: see [harnesses](/docs/benchmarks#harnesses).
 
 ## 2. Upload them from your CI {/* #upload */}

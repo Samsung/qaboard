@@ -25,6 +25,39 @@
       "junit"
     ]
   },
+  "test_report": {
+    "_": "Test reports of other formats than JUnit XML (the junit names above are test reports too): qaboard/test_reports.py is_test_report, webapp/src/viewers/fileTypes.js is_test_report",
+    "yes": [
+      "go-test.json",
+      "gotest.json",
+      "out/unit.gotest.jsonl",
+      "integration-go-test.ndjson",
+      "tests.trx",
+      "TestResults/ci_build-agent_2026-12-18_21_04_12.trx",
+      "ctrf-report.json",
+      "ctrf/ctrf-report.json",
+      "ctrf.json",
+      "playwright.ctrf.json",
+      "jest-ctrf-report.json",
+      "node.tap",
+      "out/Tests.TAP"
+    ],
+    "no": [
+      "go.json",
+      "test.json",
+      "mygotest.json",
+      "go-test.txt",
+      "go-test.expected.json",
+      "ctrf-report.expected.json",
+      "report.json",
+      "ctrf-report.json.bak",
+      "notctrf.json",
+      "tests.trx.bak",
+      "tap",
+      "tap.txt",
+      "results.xml"
+    ]
+  },
   "benchmarks": {
     "yes": [
       "benchmarks.json",

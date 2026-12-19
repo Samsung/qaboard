@@ -101,7 +101,8 @@ def files_of(paths: list[Path], rename: str | None = None, skipped: Path | None 
 
 def read_metrics(files: dict[str, Path]) -> dict[str, Any]:
   """The metrics of the test reports and benchmark files among `files`, recognized by their names like the web app does"""
-  from .junit import is_junit, read_junit, junit_metrics, merge_reports
+  from .junit import junit_metrics, merge_reports
+  from .test_reports import is_test_report, read_test_report
   from .benchmarks import is_benchmarks, benchmark_metrics
   metrics: dict[str, Any] = {}
   reports: list[list[dict[str, Any]]] = []
@@ -109,10 +110,10 @@ def read_metrics(files: dict[str, Path]) -> dict[str, Any]:
   benchmark_files = [name for name in files if is_benchmarks(name)]
   for name, file in files.items():
     try:
-      if is_junit(name):
+      if is_test_report(name):
         # several reports are one suite in pieces (Maven and Gradle write a file per class): their tests add up.
         # A test in several of them (junit.xml and the re-run of its failures, rerun.junit.xml) counts once
-        reports.append(read_junit(file))
+        reports.append(read_test_report(file))
         has_reports = True
       elif name in benchmark_files:
         # several benchmark files: their file's name tells apart benchmarks with the same name, and their charts
@@ -126,14 +127,31 @@ def read_metrics(files: dict[str, Path]) -> dict[str, Any]:
     metrics.update(junit_metrics(merge_reports(reports)))
   for name, file in files.items():
     # a test report under another name is only a file: say how to make it more
-    if name.lower().endswith('.xml') and not is_junit(name) and file.stat().st_size < 50e6:
-      try:
-        read_junit(file)
-      except Exception:
-        continue
-      click.secho(f"NOTE: {file} looks like a test report, but isn't named like one (junit.xml, *.junit.xml, *-junit.xml, TEST-*.xml): it is saved as any file. "
-                  "For the test viewer and the tests' metrics, save it with --as junit.xml.", fg='yellow', err=True)
+    suggested = unnamed_report(name, file)
+    if suggested:
+      click.secho(f"NOTE: {file} looks like a test report, but isn't named like one (junit.xml, *.junit.xml, TEST-*.xml, go-test.json, "
+                  f"*.trx, ctrf-report.json, *.tap): it is saved as any file. For the test viewer and the tests' metrics, save it with --as {suggested}.", fg='yellow', err=True)
   return metrics
+
+
+# The name to give a test report of each format with --as
+REPORT_NAMES = {'junit': 'junit.xml', 'go': 'go-test.json', 'ctrf': 'ctrf-report.json'}
+
+
+def unnamed_report(name: str, file: Path) -> str | None:
+  """The name to give `file`, a test report under a name that isn't one, else None"""
+  from .test_reports import detect_format, is_test_report, read_test_report
+  if is_test_report(name) or not name.lower().endswith(('.xml', '.json', '.jsonl', '.ndjson')) or file.stat().st_size >= 50e6:
+    return None
+  try:
+    with file.open('rb') as f:
+      format = detect_format(f.read(2048))
+    if format not in REPORT_NAMES:
+      return None
+    # benchmarks.json, metrics.json...: only what reads as tests
+    return REPORT_NAMES[format] if read_test_report(file) else None
+  except Exception:
+    return None
 
 
 def given_metrics(pairs: tuple[str, ...], metrics_file: str | None) -> dict[str, Any]:
@@ -200,7 +218,7 @@ def upload(ctx, paths, input_name, each, rename, batch_name, metric_pairs, metri
       qa -c O3 upload --input codec cpu.folded -m throughput_mbps=812.5
 
   A file keeps its name in the run, a folder its name and content. The web app opens files with the viewer their
-  name picks, next to the reference run's: junit.xml and *.junit.xml are test reports, *.benchmarks.json benchmark
+  name picks, next to the reference run's: junit.xml, *.trx, go-test.json, ctrf-report.json and *.tap are test reports, *.benchmarks.json benchmark
   files, *.folded flame graphs... Test reports and benchmark files also give the run its metrics.
 
   The run is identified like those of `qa run`: the project, the commit, the batch (`qa --label`), its input (--input)
