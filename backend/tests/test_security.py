@@ -1845,3 +1845,13 @@ def test_same_origin_is_not_an_opaque_origin(dummy_app, headers, same_origin):
   from backend.actor import is_same_origin
   with dummy_app.test_request_context("/api/v1/export", headers=headers):
     assert is_same_origin() is same_origin
+
+
+def test_repos_without_clones(git_utils, local_repos, tmp_path, monkeypatch):
+  assert local_repos.get("org/repo").head.commit
+  monkeypatch.setenv("QABOARD_GIT_CLONES", "false")
+  # neither new clones nor the ones we have
+  for path in ("org/repo", "org/other"):
+    with pytest.raises(git_utils.ClonesDisabled):
+      local_repos.get(path)
+  assert not (tmp_path / "git" / "org" / "other").exists()

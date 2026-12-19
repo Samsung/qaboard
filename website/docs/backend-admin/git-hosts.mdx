@@ -110,6 +110,14 @@ done
 Then consider rotating the tokens that were saved there.
 :::
 
+### Without clones
+Servers whose results all come from `qa` (it sends each commit's message, author, branch and the project's
+*qaboard.yaml*) don't need to clone repositories. Turn off `git.clones` (`QABOARD_GIT_CLONES=false`, or **Admin → Settings → Git hosts**) and the server never clones or fetches one, nor reads the clones it already has (you can delete `$QABOARD_DATA_GIT_DIR`). What needs a clone then works without it:
+- Links with a branch or tag name in place of a commit find the branch's latest commit with results, and no tags.
+- Push webhooks update the projects' data, not their *qaboard.yaml*: projects get it from what `qa` sends.
+- Cleanups protect the latest commit of the reference branch, and skip projects whose *qaboard.yaml* sets `project.milestones`.
+- Commits `qa` didn't describe (older clients) are refused, and artifacts aren't restored from the source code: people send them with `qa save-artifacts`.
+
 ### Backward compatibility
 The variables we used before still work, and are merged with `QABOARD_GIT_HOSTS`:
 - `GITLAB_HOST` with `GITLAB_ACCESS_TOKEN`. Without a scheme (`gitlab`), we use `https://`. If it has credentials (`https://user:password@gitlab`) and there is no `GITLAB_ACCESS_TOKEN`, they're used to clone. If neither `GITLAB_HOST` nor `QABOARD_GIT_HOSTS` is set, it defaults to *https://gitlab.com*.
@@ -118,7 +126,7 @@ The variables we used before still work, and are merged with `QABOARD_GIT_HOSTS`
 - If `QABOARD_GIT_HOSTS` lists one of those hosts without a token, it gets the token above.
 - A GitLab and a GitHub host can have the same hostname (e.g. `GITLAB_HOST` is a GitHub Enterprise server that is also in `QABOARD_GITHUB_HOSTS`): GitHub repositories use the GitHub one.
 
-The **default host**, used for projects that don't say where they are hosted, is `GITLAB_HOST` if it's set (or *https://gitlab.com* if nothing is configured), else the first host of `QABOARD_GIT_HOSTS`. Pushes to `/webhook/gitlab` from hostnames we don't know are attributed to the default host if it's a GitLab (else to the first GitLab host), like before, and so are GitLab projects whose `data.git.host` is not configured anymore. Pushes from other unknown hosts are refused (`403`).
+The **default host**, used for projects that don't say where they are hosted, is `GITLAB_HOST` if it's set (or *https://gitlab.com* if nothing is configured), else the first host of `QABOARD_GIT_HOSTS`. When nothing is configured, a project whose repository URL (its push events' `web_url`, or qaboard.yaml's `project.url`) names another host is not cloned from gitlab.com: the server reads no git repository for it until you add its host. Pushes to `/webhook/gitlab` from hostnames we don't know are attributed to the default host if it's a GitLab (else to the first GitLab host), like before, and so are GitLab projects whose `data.git.host` is not configured anymore. Pushes from other unknown hosts are refused (`403`).
 
 ### Upgrading from older versions
 A database migration (`d1a6c0f9e2b3`) records each existing project's host in its `data.git` (`hosting_type` and `host`), using the git host settings of the deploy that runs it. GitLab projects whose repository URL matches no configured host are recorded on the default host, whatever its type (GitHub projects on an unknown host are left as they are). If the git host settings are invalid, it records nothing and logs a warning. So, **before upgrading**:

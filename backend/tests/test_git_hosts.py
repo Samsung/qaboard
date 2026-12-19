@@ -98,6 +98,29 @@ def test_stored_hosts_that_are_not_configured_anymore():
   assert hosts.for_repo({**git, "web_url": "http://unknown-alias/group/repo"}) is hosts.default
 
 
+def test_repositories_on_unknown_hosts_are_not_cloned_from_the_implicit_gitlab_com():
+  from backend.git_hosts import UntrustedHost
+  # e.g. a demo project whose qaboard.yaml says project.url: https://git.kitefin.example/kitefin/camera-isp:
+  # without hosts configured, we used to clone gitlab.com/kitefin/camera-isp, someone else's repository (or nothing)
+  hosts = hosts_from({})
+  assert hosts.implicit_default
+  with pytest.raises(UntrustedHost):
+    hosts.for_repo({}, "https://git.kitefin.example/kitefin/camera-isp")
+  with pytest.raises(UntrustedHost):
+    hosts.for_repo({"web_url": "https://git.kitefin.example/kitefin/camera-isp"})
+  with pytest.raises(UntrustedHost):
+    hosts.for_repo({}, "git@git.kitefin.example:kitefin/camera-isp.git")
+  assert hosts.for_repo({}, "https://gitlab.com/a/b").url == "https://gitlab.com"
+  assert hosts.for_repo({}, "git@github.com:a/b.git").url == "https://github.com"
+  # what we know nothing about, or that is not a URL, still defaults to gitlab.com
+  assert hosts.for_repo({}) is hosts.default
+  assert hosts.for_repo({}, "a/b") is hosts.default
+  # Admins who set GITLAB_HOST keep the fallback (aliases, renamed servers...)
+  hosts = hosts_from({"GITLAB_HOST": "http://gitlab-srv"})
+  assert not hosts.implicit_default
+  assert hosts.for_repo({}, "https://unknown-alias/group/repo") is hosts.default
+
+
 def test_server_tokens_only_come_from_the_environment(monkeypatch):
   import qaboard.site_config as site_config
   from backend.git_hosts import load_git_hosts

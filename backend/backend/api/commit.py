@@ -127,7 +127,9 @@ def api_ci_commit(commit_id=None):
     if not ci_commit:
       # if the user provided what looks like a commit ID, we want to fail fast
       # otherwise the code below is super slow
-      if re.match(r'^[0-9a-fA-F]{40}$', commit_id):
+      # (and short ids: git would find a commit whose id starts like this, and we just looked for one, without
+      #  cloning the repository for each link someone mistyped. Only digits may be a tag, e.g. 20261201)
+      if re.fullmatch(r'[0-9a-fA-F]{7,40}', commit_id) and re.search(r'[a-fA-F]', commit_id):
         return jsonify({'error': f'Sorry, we could not find any data on commit ID {commit_id} in project {project_id}.'}), 404
       # A tag, or a branch whose latest results we saw on another branch: git knows its commit.
       # It's a GET: we only look for that commit's results, we don't create it.
