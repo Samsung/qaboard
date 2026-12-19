@@ -62,6 +62,12 @@ describe('column statistics', () => {
     expect(changes(['ok', 'ok'], ['ok', 'failed'], metric('status'))).toMatchObject({ changed: 1, unchanged: 1 });
   });
 
+  it('counts the changes from 0, without a relative size in the median change', () => {
+    // 0 → 2 is worse, 0 → 0 the same (0%); only 2 → 3 has a relative change (+50%)
+    expect(changes([2, 0, 3], [0, 0, 2], metric('skipped'))).toMatchObject({ better: 0, worse: 2, changed: 2, unchanged: 1, median_change: expect.closeTo(0.25, 4) });
+    expect(changes([2], [0], metric('skipped'))).toMatchObject({ worse: 1, changed: 1, median_change: null });
+  });
+
   it('finds the metrics not shown whose runs got worse, or changed by more than 1%', () => {
     const outputs = [{ metrics: { a: 1, b: 100, c: 10, d: 5 } }, { metrics: { a: 1, b: 100, c: 10, d: 5 } }];
     const refs = [{ metrics: { a: 1, b: 110, c: 9, d: 5.01 } }, { metrics: { a: 1, b: 105, c: 11, d: 5 } }];
@@ -221,6 +227,32 @@ describe('TableCompare', () => {
     expect(container.querySelector('col.sorted')).not.toBeNull();
     fireEvent.click(within(screen.getByRole('columnheader', { name: /^loss/ })).getByRole('button'));
     expect(onSort).toHaveBeenLastCalledWith({ by: 'change:loss', order: 1 });
+  });
+
+  it('shows the change alone from a reference of 0, colored by the way it went', () => {
+    const from_zero = {
+      ...new_batch,
+      outputs: {
+        a: output('a', { loss: 2, time: 1 }, { reference_id: 'r1' }),
+        b: output('b', { loss: 0, time: 0 }, { reference_id: 'r2' }),
+        c: output('c', { loss: 0.5, time: 0 }, { reference_id: 'r3' }),
+      },
+    };
+    const zero_refs = { outputs: { r1: output('r1', { loss: 0, time: 0 }), r2: output('r2', { loss: 0, time: 0 }), r3: output('r3', { loss: 1, time: 0 }) } };
+    const { container } = renderWithProviders(<TableCompare new_batch={from_zero} ref_batch={zero_refs} metrics={['loss', 'time']} available_metrics={available_metrics}/>);
+    const [a, b, c] = body_rows(container).map(row => [...row.querySelectorAll('td')]);
+    // not "2 (20,000,000%)"
+    expect(a[0]).toHaveTextContent(/^2 \(from 0\)$/);
+    expect(a[0]).toHaveClass('heat-cell');
+    // as strong as a large change
+    expect(Number(a[0].style.getPropertyValue('--heat-strength'))).toBeGreaterThan(0.8);
+    expect(a[1]).toHaveTextContent(/^1 \(from 0\)$/);
+    expect(a[1]).toHaveClass('heat-cell');
+    expect(b[0]).toHaveTextContent(/^=$/);
+    expect(c[0]).toHaveTextContent(/^-0\.5 \(-50%\)$/);
+    const [loss] = container.querySelectorAll('tr.summary-row td');
+    expect(loss).toHaveTextContent('1 better · 1 worse');
+    expect(loss.title).toContain('median change -25%');
   });
 
   it('copies the values, their difference and relative change', () => {
