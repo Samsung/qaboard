@@ -67,7 +67,7 @@ These show on the run's card without anything in *qaboard.yaml*, and two give th
 
 | Files | Named like | On the card | Metrics |
 |---|---|---|---|
-| [Test reports](/docs/viewers#test-reports): JUnit XML, `go test -json`, TRX, CTRF, TAP | *junit.xml*, *\*.junit.xml*, *TEST-\*.xml*, *go-test.json*, *\*.trx*, *ctrf-report.json*, *\*.tap* | The tests, against the reference's | The counts of tests, and their time |
+| [Test reports](/docs/viewers#test-reports): JUnit XML, `go test -json`, TRX, CTRF, TAP, Allure | *junit.xml*, *\*.junit.xml*, *TEST-\*.xml*, *go-test.json*, *\*.trx*, *ctrf-report.json*, *\*.tap*, the *allure-results/* folder | The tests, against the reference's | The counts of tests, and their time |
 | [Benchmark files](/docs/benchmarks#harnesses) | *benchmarks.json*, *\*.benchmarks.json*, *\*-bench.json* | Each benchmark, against the reference's | One per benchmark |
 | [Profiles](/docs/flame-graphs) | *\*.folded*, *\*.speedscope.json*, *\*.cpuprofile* | A differential flame graph | |
 | Images, videos, plots, HTML pages | *.png*, *.jpg*, *.tif*, *.exr*, *.mp4*, *.webp*, *\*.plotly.json*, *.html*... ([viewers](/docs/visualizations#available-file-viewers)) | Each next to the reference's, until [*qaboard.yaml* lists visualizations](/docs/visualizations) | |
@@ -90,6 +90,8 @@ qa upload --input codec junit.xml pytest.benchmarks.json cpu.folded build/covera
   `qa upload results.xml --as junit.xml`.
 - **Add metrics** with `-m name=value`, or from a JSON file with `--metrics metrics.json`. They win over those read
   from the files. `--no-read` reads none.
+- **Allure's *allure-results/* folder** is saved as it is, with its results in one file next to it,
+  *allure-results.json*: the card shows that file as a test report, and the run gets the tests' metrics.
 - **Several test reports add up** in the metrics, like the report per class that Maven and Gradle write. The card
   shows the first four files of each kind; the others are in **Output files**.
 - **Metrics come grouped**: the tests' counts in `Tests`, the benchmarks in `Benchmarks/<family>`, so that **Trends**

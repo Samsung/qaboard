@@ -4,11 +4,13 @@
 // - TRX: .NET's reports (dotnet test --logger trx: VSTest, MSTest, xUnit.net, NUnit)
 // - CTRF: the Common Test Report Format (ctrf.io), that reporters of Jest, Playwright, Cypress, Vitest... write
 // - TAP: the Test Anything Protocol (node:test, tape, Perl, bats...)
+// - Allure results: the <uuid>-result.json files Allure's adapters write in allure-results/, one per test, in one file
+//   (allure-results.json: `qa upload allure-results/` makes it), or one of them
 // qaboard/test_reports.py reads the same formats into the same tests (id, status, time): both are tested on
 // tests/fixtures/test-reports/, whose *.expected.json files are the expected result. Change one, change the other.
 import { mergedStatus, parseJunit, parseXml, summary, textContent, XmlError } from './parse';
 
-export const FORMATS = ['junit', 'go', 'trx', 'ctrf', 'tap'];
+export const FORMATS = ['junit', 'go', 'trx', 'ctrf', 'tap', 'allure'];
 
 const seconds = value => typeof value === 'number' && Number.isFinite(value) ? value : 0;
 
@@ -352,39 +354,136 @@ export function parseTap(text) {
   }));
 }
 
+// ---------------------------------------------------------------------------- Allure results
+
+// broken: the test itself failed (an exception other than an assertion's); unknown: the adapter didn't say, e.g. it was
+// interrupted: neither passed nor failed, like CTRF's other
+const ALLURE_STATUSES = { passed: 'passed', failed: 'failed', broken: 'error', skipped: 'skipped', unknown: 'skipped' };
+
+const allureLabel = (result, name) => (Array.isArray(result.labels) ? result.labels : [])
+  .find(label => label && label.name === name && typeof label.value === 'string' && label.value)?.value ?? '';
+
+// The parameters that tell tests apart: not those `excluded` from the test's identity
+const allureParameters = result => Array.isArray(result.parameters) ? result.parameters.filter(p => p && typeof p === 'object' && !p.excluded) : [];
+
+// {classname, name} of an Allure result, from its fullName, like allure_names in qaboard/test_reports.py: pytest's
+// "tests.test_codec.TestVarint#test_large", JUnit's "com.example.CodecTest.decodes" whose testClass label is the
+// class, Allure-JS's "test/codec.test.ts#varint large". Without a fullName: its suites labels, and its name. Parameters
+// are added to the name, like pytest's ids, "test_sizes[300]" (not masked or hidden ones: their values are secrets).
+export function allureNames(result) {
+  const full_name = typeof result.fullName === 'string' ? result.fullName : '';
+  let classname, name;
+  if (full_name.includes('#')) {
+    const at = full_name.indexOf('#');
+    [classname, name] = [full_name.slice(0, at), full_name.slice(at + 1)];
+  } else if (full_name) {
+    const test_class = allureLabel(result, 'testClass');
+    [classname, name] = test_class && full_name.startsWith(`${test_class}.`) ? [test_class, full_name.slice(test_class.length + 1)] : ['', full_name];
+  } else {
+    const suites = ['parentSuite', 'suite', 'subSuite'].map(label => allureLabel(result, label)).filter(Boolean);
+    classname = suites.join(' > ') || allureLabel(result, 'testClass') || allureLabel(result, 'package');
+    name = String(result.name || '');
+  }
+  const values = allureParameters(result).filter(p => p.mode !== 'masked' && p.mode !== 'hidden').map(p => String(p.value ?? ''));
+  return { classname, name: values.length ? `${name}[${values.join('-')}]` : name };
+}
+
+// What makes results the same test, run again (retries): like Allure, its testCaseId (else its fullName) and its
+// parameters. Results without either aren't grouped, unless they have the same historyId (what Allure 2 used)
+function allureKey(result, index) {
+  const identity = result.testCaseId || result.fullName;
+  if (typeof identity === 'string' && identity)
+    return JSON.stringify(['test', identity, allureParameters(result).map(p => [String(p.name ?? ''), String(p.value ?? '')])]);
+  if (typeof result.historyId === 'string' && result.historyId) return JSON.stringify(['history', result.historyId]);
+  return JSON.stringify(['result', index]);
+}
+
+const isNumber = value => typeof value === 'number' && Number.isFinite(value);
+const allureTime = ({ start, stop }) => isNumber(start) && isNumber(stop) && stop >= start ? (stop - start) / 1000 : 0;
+const isAllureResult = item => !!item && typeof item === 'object' && !Array.isArray(item)
+  && ['status', 'fullName', 'uuid', 'historyId', 'testCaseId'].some(key => key in item);
+// the failure Allure shows: the first of `errors`, else the message and trace
+const allureFailure = result => {
+  const details = result.statusDetails && typeof result.statusDetails === 'object' ? result.statusDetails : {};
+  const error = Array.isArray(details.errors) && details.errors[0] && typeof details.errors[0] === 'object' ? details.errors[0] : details;
+  return { message: typeof error.message === 'string' ? error.message : '', trace: typeof error.trace === 'string' ? error.trace : '' };
+};
+
+// A list of the results Allure's adapters write (<uuid>-result.json files), or one of them: a test per testCaseId (or
+// fullName) and parameters, its results its retries, flaky when one failed and another passed (mergedStatus). Statuses:
+// passed, failed, broken (error), skipped and unknown (skipped). The time and details are those of its last run, the
+// failure of a flaky test that of its last failed run. Steps, attachments and containers aren't read.
+export function parseAllure(data) {
+  const results = (Array.isArray(data) ? data : [data]).filter(isAllureResult);
+  if (!results.length) throw new Error('no Allure results: expected objects like those of <uuid>-result.json files');
+  // by their start, the results without one first; then in their order
+  const ordered = results.map((result, index) => [result, index])
+    .sort(([a, i], [b, j]) => (isNumber(a.start) ? a.start : 0) - (isNumber(b.start) ? b.start : 0) || i - j)
+    .map(([result]) => result);
+  const runs = new Map();
+  ordered.forEach((result, index) => {
+    const key = allureKey(result, index);
+    if (!runs.has(key)) runs.set(key, []);
+    runs.get(key).push(result);
+  });
+  return numbered([...runs.values()].map(attempts => {
+    const last = attempts[attempts.length - 1];
+    const statuses = attempts.map(attempt => Object.hasOwn(ALLURE_STATUSES, attempt.status) ? ALLURE_STATUSES[attempt.status] : 'skipped');
+    const status = mergedStatus(statuses);
+    const failed = attempts.filter((_, i) => statuses[i] === 'failed' || statuses[i] === 'error');
+    const { message, trace } = allureFailure(status === 'passed' || status === 'skipped' ? last : failed[failed.length - 1] ?? last);
+    const { classname, name } = allureNames(last);
+    const suites = ['parentSuite', 'suite', 'subSuite'].map(label => allureLabel(last, label)).filter(Boolean);
+    const raw = typeof last.status === 'string' && !['passed', 'failed', 'skipped'].includes(last.status) ? last.status : '';
+    return makeTest({
+      classname, name, path: [...(suites.length ? suites : classname ? [classname] : []), name], suite: allureLabel(last, 'suite'),
+      status, time: allureTime(last), message, failure_type: raw,
+      text: status === 'passed' ? '' : [message, trace].filter(Boolean).join('\n'),
+    });
+  }));
+}
+
 // ---------------------------------------------------------------------------- any of them
 
-// The format of a test report, from its content: junit, trx, go, ctrf, tap, or null
+// keys of an Allure result: they can come after its steps, far into the file
+const ALLURE_KEYS = /"(historyId|testCaseId|fullName)"\s*:/;
+
+// The format of a test report, from its content: junit, trx, go, ctrf, tap, allure, or null
 export function detectFormat(text) {
-  const start = String(text ?? '').replace(/^[\ufeff \t\r\n]+/, '').slice(0, 2048);
+  const all = String(text ?? '');
+  const start = all.replace(/^[\ufeff \t\r\n]+/, '').slice(0, 2048);
   if (start.startsWith('<')) return /<TestRun[\s>]/.test(start) ? 'trx' : 'junit';
+  if (start.startsWith('[')) return all.includes('"status"') || ALLURE_KEYS.test(all) ? 'allure' : null;
   if (start.startsWith('{')) {
     const first = start.split('\n', 1)[0];
     if (first.includes('"Action"')) return 'go';
-    if (start.includes('"reportFormat"') || start.includes('"results"')) return 'ctrf';
+    if (start.includes('"reportFormat"')) return 'ctrf';
+    if (all.includes('"uuid"') && ALLURE_KEYS.test(all)) return 'allure';
+    if (start.includes('"results"')) return 'ctrf';
     return null;
   }
   if (/^\s*(TAP version \d+|1\.\.\d+|(not )?ok\b)/m.test(start)) return 'tap';
   return null;
 }
 
-const NAMES = { go: 'go test -json', trx: 'TRX', ctrf: 'CTRF', tap: 'TAP' };
+const NAMES = { go: 'go test -json', trx: 'TRX', ctrf: 'CTRF', tap: 'TAP', allure: 'Allure results' };
 
 // {tests, error, format}: the tests of a report of any of FORMATS, detected from its content, like parseJunit's
 export function parseTestReport(text) {
   if (typeof text !== 'string' || !text.trim()) return { tests: [], error: 'The report is empty', format: null };
   const format = detectFormat(text);
   if (format === null)
-    return { tests: [], error: 'This is not a test report: expected JUnit XML, go test -json, TRX, CTRF or TAP', format };
+    return { tests: [], error: 'This is not a test report: expected JUnit XML, go test -json, TRX, CTRF, TAP or Allure results', format };
   if (format === 'junit') return { ...parseJunit(text), format };
   try {
     const tests = format === 'go' ? parseGo(text)
       : format === 'trx' ? parseTrx(text)
       : format === 'ctrf' ? parseCtrf(JSON.parse(text))
+      : format === 'allure' ? parseAllure(JSON.parse(text))
       : parseTap(text);
     return { tests, error: null, format };
   } catch (e) {
     // invalid XML or JSON, or not the shape of the format
-    return { tests: [], error: `This is not a valid ${NAMES[format]} report: ${e.message}`, format };
+    return { tests: [], error: `This is not a valid ${NAMES[format]}${format === 'allure' ? ' file' : ' report'}: ${e.message}`, format };
   }
 }

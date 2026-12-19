@@ -148,7 +148,7 @@ def _cases(element: ET.Element, suite: str) -> Iterable:
 def junit_metrics(path_or_cases: str | Path | Iterable[str | Path | dict[str, Any]], prefix: str = '', group: str | None = None) -> dict[str, Metric]:
   """
   Metrics to return from run(), from a test report (JUnit XML, or another format of qaboard/test_reports.py: go test
-  -json, TRX, CTRF, TAP), several reports of the run (a list of paths, merged by `merge_reports`:
+  -json, TRX, CTRF, TAP, an Allure results folder), several reports of the run (a list of paths, merged by `merge_reports`:
   junit_metrics([out / "junit.xml", out / "rerun.junit.xml"])), or the cases of `read_junit`: how many tests it has
   (`tests`), how many `passed`, `failed`, had `errors`, were `skipped` or `flaky`, and their total time (`test_time`).
   - prefix: for the keys, e.g. "unit_" when a run returns several reports.
