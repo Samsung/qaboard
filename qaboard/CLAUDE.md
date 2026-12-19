@@ -45,7 +45,7 @@ are theirs), `local_changes.py`, `system_metrics.py` (+ `.series`). The web app 
 - When the project connected a bucket (`docs/design/bring-your-own-bucket.md`), the uploader asks the server where
   each big file goes (`Uploader._plan`) and sends it there with `http_client.put_to_storage`: never with our token.
 - `qa upload` (`upload_command.py`) is `start_run()` from the shell, for files other tools wrote; `junit.py` (with
-  `test_reports.py` for go test -json, TRX, CTRF, TAP) and `benchmarks.py` read their metrics, by the file names the
+  `test_reports.py` for go test -json, TRX, CTRF, TAP, Allure) and `benchmarks.py` read their metrics, by the file names the
   web app's viewers recognize.
 - Everything a run tells the server besides its results (files, heartbeats): `reporting.py` `RunReporter`, used by
   `qa run` and `start_run()`. Runs report at least every 2 minutes, else the server fails them (`heartbeat.py`).

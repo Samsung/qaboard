@@ -83,7 +83,7 @@ Pieces in different directories that must agree; each side's `CLAUDE.md` points 
   `qaboard/benchmarks.py` / `webapp/src/viewers/benchmarks/parse.js` (`tests/fixtures/benchmarks/`),
   `qaboard/series.py` / `webapp/src/viewers/series/series.js` (`tests/fixtures/series/`),
   `qaboard/media.py` / `webapp/src/viewers/media/media.js` (`tests/fixtures/media/`),
-  test reports: `qaboard/junit.py` + `qaboard/test_reports.py` (go test -json, TRX, CTRF, TAP) /
+  test reports: `qaboard/junit.py` + `qaboard/test_reports.py` (go test -json, TRX, CTRF, TAP, Allure results) /
   `webapp/src/viewers/junit/parse.js` + `formats.js` (`tests/fixtures/junit/`, `tests/fixtures/test-reports/`).
 - **Tiles from the images' values** (the image viewer's levels and difference): `backend/backend/api/value_tiles.py`
   computes them, `webapp/src/image-viewer/serverTiles.js` reads them (tile size, the log codes of differences, their

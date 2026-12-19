@@ -11,11 +11,17 @@ export const is_flame_graph = path => /(flame\.json|\.folded|\.collapsed|\.stack
 export const is_junit = path => /(^|\/)(junit|[^/]*[._-]junit|TEST-[^/]*)\.xml$/i.test(path || '');
 
 // Test reports, shown by the test viewer (junit/): JUnit XML, go test -json (go-test.json, *.gotest.json), TRX (*.trx),
-// CTRF (ctrf-report.json, *.ctrf.json), TAP (*.tap). The viewer reads their format from their content (junit/formats.js)
+// CTRF (ctrf-report.json, *.ctrf.json), TAP (*.tap), Allure results in one file (allure-results.json, that `qa upload
+// allure-results/` makes). The viewer reads their format from their content (junit/formats.js)
 export const is_test_report = path => is_junit(path)
   || /(^|\/)([^/]*[._-])?go-?test\.(json|jsonl|ndjson)$/i.test(path || '')
   || /(^|\/)([^/]*[._-])?ctrf([._-]report)?\.json$/i.test(path || '')
+  || /(^|\/)([^/]*[._-])?allure-results\.json$/i.test(path || '')
   || /\.(trx|tap)$/i.test(path || '');
+
+// One of the results Allure's adapters write in allure-results/, <uuid>-result.json: the test viewer opens it, but it
+// isn't a test report of the run's (its tiles, Trends): a run has one per test
+export const is_allure_result = path => /(^|\/)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-result\.json$/i.test(path || '');
 
 // Benchmark files: benchmarks.json, pytest.benchmarks.json, codec-bench.jsonl... Not a bare bench.json: projects had
 // files with that name before the viewer. Other names need `type: benchmarks`. Files picked by their name that aren't

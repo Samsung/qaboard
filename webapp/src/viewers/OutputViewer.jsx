@@ -6,7 +6,7 @@ import {
 import { useComparison, useSiteConfig } from "../hooks";
 import { is_image } from "./images/utils"
 import { is_series } from "./series/series"
-import { is_flame_graph, is_test_report, is_benchmarks, is_audio, is_transcript, is_recording, is_volume } from "./fileTypes"
+import { is_flame_graph, is_test_report, is_allure_result, is_benchmarks, is_audio, is_transcript, is_recording, is_volume } from "./fileTypes"
 import { ViewerLoading } from "./ViewerStates"
 import { ErrorBoundary } from "../components/ErrorBoundary"
 import { ViewerErrorFallback } from "../components/ErrorFallback"
@@ -126,7 +126,7 @@ const OutputViewer = props_ => {
         shown = <LoadableVolumeViewer {...props} output_ref={maybe_output_ref}/>
       } else if (is_flame_graph(path)) {
         shown = <LoadableFlameGraphViewer {...props} type={type} output_ref={maybe_output_ref}/>
-      } else if (is_test_report(path)) {
+      } else if (is_test_report(path) || is_allure_result(path)) {
         shown = <LoadableJunitViewer {...props} type={type} output_ref={maybe_output_ref}/>
       } else if (is_benchmarks(path)) {
         shown = <LoadableBenchmarksViewer {...props} output_ref={maybe_output_ref} fallback_to_text/>

@@ -180,7 +180,7 @@ with perf, py-spy, async-profiler, Go or Node.js, the formats and the `unit` opt
 [Profiles and flame graphs](/docs/flame-graphs).
 
 ## Test reports {/* #test-reports */}
-**Files:** test reports in the JUnit XML format that most test runners write, and in four others. QA-Board tells
+**Files:** test reports in the JUnit XML format that most test runners write, and in five others. QA-Board tells
 them by their names, and their format by what's in them:
 
 | Format | Named | Written by |
@@ -190,23 +190,34 @@ them by their names, and their format by what's in them:
 | TRX (.NET) | *\*.trx* | `dotnet test --logger "trx;LogFileName=tests.trx"` (xUnit.net, NUnit, MSTest), `vstest.console /logger:trx` |
 | [CTRF](https://ctrf.io) | *ctrf-report.json*, *\*.ctrf.json* | The CTRF reporters of Jest, Playwright, Cypress, Vitest, WebdriverIO and others |
 | TAP | *\*.tap* | `node --test --test-reporter=tap > tests.tap`, tape, Perl's test scripts, `bats --tap` |
+| [Allure](https://allurereport.org) results | The *allure-results/* folder, given to `qa upload`; *allure-results.json*, its results in one file | Allure's adapters: `pytest --alluredir=allure-results`, allure-junit5, allure-testng, allure-playwright, allure-vitest, allure-jest, Allure.NUnit and others |
 
 They all read into the same tests: a test's id is its package, class or suites, then its name
 (`example.com/kitefin/codec::TestVarint/large`, `auth > login::user can log in`), matched with the reference's.
 - **Flaky**: a JUnit test that failed then passed when run again (Surefire's `<flakyFailure>`), a CTRF test that passed
-  after a failed attempt, a Go test that failed then passed in the same file (`gotestsum --rerun-fails`).
+  after a failed attempt, a Go test that failed then passed in the same file (`gotestsum --rerun-fails`), an Allure test
+  with a failed and a passed result.
 - **Skipped**: also TRX's `NotExecuted` and `Inconclusive`, CTRF's `pending` and `other`, TAP's `# SKIP` and failed
-  `# TODO`.
+  `# TODO`, Allure's `unknown`.
 - **Go**: subtests are tests (`TestVarint/large`), and so is a package that didn't build or crashed before its tests
   failed: `(build failed)` or `(package failed)`, with its error. Benchmarks are left out: see
   [benchmarks](/docs/benchmarks#harnesses).
 - **TAP**: subtests are grouped under their parent, which isn't a test; node:test's `duration_ms` is the time.
+- **Allure**: an adapter writes a folder, *allure-results/*, with a *&lt;uuid&gt;-result.json* per test. `qa upload
+  allure-results/` saves the folder as it is, and its results in one file, *allure-results.json*, that the viewer,
+  Trends and the metrics read. From `run()`, `qaboard.test_reports.combine_allure_results("allure-results")` makes that
+  file. A test's id comes from its `fullName`: pytest's `tests.test_codec.TestVarint#test_large` is
+  `tests.test_codec.TestVarint::test_large`, the id of `pytest --junitxml`; JUnit 5's and TestNG's
+  `com.example.CodecTest.decodes` is `com.example.CodecTest::decodes`. Parameters are added like pytest's ids,
+  `test_sizes[300]`, except masked and hidden ones. `broken` is an error, `unknown` is skipped, and the results of
+  the same test (`testCaseId` and parameters) are its retries: flaky when one failed and another passed. The viewer
+  shows each failure's message and trace; steps and attachments stay in the folder.
 
 The viewer shows the run's tests as a tree, compared with the reference run's: new failures, fixed, added, removed,
 newly flaky and skipped tests, with each failure's message, trace and output. How people use it:
 [Test reports](/docs/user-guide/other-viewers#test-reports).
 
-To bring a report in from a CI job without writing a `run()`, `qa upload junit.xml` (or *go-test.json*, *tests.trx*...) saves it as a run, with the
+To bring a report in from a CI job without writing a `run()`, `qa upload junit.xml` (or *go-test.json*, *tests.trx*, *allure-results/*...) saves it as a run, with the
 counts of tests as metrics: see [Upload results from any tool](/docs/upload-results). From `run()`,
 `qaboard.junit.junit_metrics(path)` returns the same metrics, for reports of any of these formats. They come in the `Tests` group, the counts add up over a
 commit's runs, and `passed`, `failed`... are parts of `tests`, so **Trends** shows them over time without

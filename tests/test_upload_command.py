@@ -110,6 +110,29 @@ class TestUpload(QaTestCase):
     # named like a report, it is read like one
     self.assertEqual((server.outputs()[-1]['input_path'], server.outputs()[-1]['metrics']['tests']), ('unit-tests/results', 3))
 
+  def test_allure_results_are_saved_together(self):
+    import shutil
+    server = self.server()
+    fixtures = ROOT / 'tests/fixtures/test-reports'
+    shutil.copytree(fixtures / 'allure-results', self.work / 'build' / 'allure-results')
+    result = self.qa('upload', 'build/allure-results', server=server)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertIn('allure-results/ has 10 Allure results: saved together as allure-results.json', result.stderr)
+    # the folder as it is, and its results in one file that the test viewer opens
+    self.assertEqual(server.files['allure-results.json'], (fixtures / 'allure-results.json').read_bytes())
+    self.assertEqual(len([name for name in server.files if name.startswith('allure-results/')]), 12)
+    expected = json.loads((fixtures / 'allure-results.expected.json').read_text())
+    metrics = server.outputs()[-1]['metrics']
+    self.assertEqual({key: metrics[key] for key in expected['metrics']}, expected['metrics'])
+    self.assertNotIn('looks like a test report', result.stderr)
+    # in a folder of another name, and in a dry run
+    result = self.qa('--dryrun', 'upload', 'build', server=server)
+    self.assertEqual(result.returncode, 0, result.stderr)
+    self.assertIn('  build/allure-results.json\n', result.stdout)
+    self.assertIn('"tests": 9', result.stdout)
+    result = self.qa('--dryrun', 'upload', 'build/allure-results', '--as', 'e2e', server=server)
+    self.assertIn('  e2e.allure-results.json\n', result.stdout)
+
   def test_a_run_per_path(self):
     server = self.server()
     reports = self.work / 'reports'

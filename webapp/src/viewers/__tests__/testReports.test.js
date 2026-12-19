@@ -1,11 +1,11 @@
 /**
- * Test reports of other formats than JUnit XML (go test -json, TRX, CTRF, TAP), read into the JUnit viewer's tests
+ * Test reports of other formats than JUnit XML (go test -json, TRX, CTRF, TAP, Allure), read into the JUnit viewer's tests
  * (junit/formats.js). Run with: cd webapp && npm test -- testReports
  */
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { detectFormat, parseCtrf, parseGo, parseTap, parseTestReport, parseTrx, trxDuration } from '../junit/formats';
+import { detectFormat, parseAllure, parseCtrf, parseGo, parseTap, parseTestReport, parseTrx, trxDuration } from '../junit/formats';
 import { parseJunit, mergeJunitReports } from '../junit/parse';
 import { buildTree, compareTests } from '../junit/model';
 
@@ -39,7 +39,7 @@ describe.each(expectations.map(e => [e.report, e]))('%s', (_, expected) => {
   });
 });
 
-it('has the four formats', () => expect(expectations.map(e => e.format).sort()).toEqual(['ctrf', 'go', 'tap', 'trx']));
+it('has the five formats', () => expect(expectations.map(e => e.format).sort()).toEqual(['allure', 'ctrf', 'go', 'tap', 'trx']));
 
 describe('go test -json', () => {
   const tests = parseTestReport(fixture('go-test.json')).tests;
@@ -166,6 +166,81 @@ describe('TAP', () => {
     expect(failed.message).toBe('Expected values to be strictly deep-equal:');
     expect(failed.text).toContain('codec.test.mjs:11:38');
     expect(failed).toMatchObject({ file: '/home/ci/kitefin/test/codec.test.mjs', line: '11', failure_type: 'testCodeFailure' });
+  });
+});
+
+describe('Allure results', () => {
+  const folder = path.join(FIXTURES, 'allure-results');
+  const results = fs.readdirSync(folder).filter(name => name.endsWith('-result.json')).sort().map(name => JSON.parse(fs.readFileSync(path.join(folder, name), 'utf-8')));
+  const tests = parseTestReport(fixture('allure-results.json')).tests;
+  const byName = name => tests.find(t => t.name === name);
+
+  it('reads the allure-results/ folder like the file that holds its results', () => {
+    const expected = expectations.find(e => e.format === 'allure');
+    expect(parseAllure(results).map(({ id, status, time }) => ({ id, status, time: round(time) }))).toEqual(expected.tests);
+  });
+
+  it('shows tests under their suites, with their failure', () => {
+    expect(byName('test_large')).toMatchObject({ path: ['tests', 'test_codec', 'TestVarint', 'test_large'], suite: 'test_codec' });
+    expect(byName('test_large').message).toMatch(/^AssertionError: varint\(300\) should fit in one byte/);
+    expect(byName('test_large').text).toContain('tests/test_codec.py:31: AssertionError');
+    expect(byName('test_decode_truncated')).toMatchObject({ status: 'error', failure_type: 'broken', message: 'ValueError: truncated varint' });
+    expect(byName('test_gpu_decoder').message).toBe('Skipped: no GPU on this runner');
+    // a flaky test's failure is that of its failed run
+    expect(byName('test_connect').message).toMatch(/^AssertionError: connection reset by peer/);
+    expect(byName('test_roundtrip')).toMatchObject({ message: '', text: '' });
+  });
+
+  it('reads a result alone, even with its keys after long steps', () => {
+    expect(parseTestReport(JSON.stringify(results[0])).tests).toHaveLength(1);
+    const long = { name: 'a', status: 'passed', steps: Array(200).fill({ name: 'step', status: 'passed' }), uuid: 'u', fullName: 'm#a' };
+    expect(detectFormat(JSON.stringify(long))).toBe('allure');
+    expect(detectFormat(JSON.stringify({ uuid: 'u', results: [] }))).toBe('ctrf');
+  });
+
+  it('names tests of other adapters like Python does', () => {
+    const others = [
+      { fullName: 'com.kitefin.CodecTest.decodes', name: 'decodes()', status: 'passed', start: 1000, stop: 1250,
+        labels: [{ name: 'testClass', value: 'com.kitefin.CodecTest' }, { name: 'testMethod', value: 'decodes' }] },
+      { fullName: 'com.kitefin.Other.run', name: 'run', status: 'unknown' },
+      { fullName: 'test/codec.test.ts#varint encodes 300', name: 'encodes 300', status: 'broken',
+        statusDetails: { message: 'ignored', errors: [{ message: 'expected 2 bytes', trace: 'at codec.test.ts:12' }] } },
+      { name: 'renders', status: 'failed', labels: [{ name: 'parentSuite', value: 'web' }, { name: 'suite', value: 'dashboard' }] },
+      { name: 'loose', status: 'skipped' },
+      { fullName: 'm#login', status: 'passed', parameters: [{ name: 'user', value: 'alice' }, { name: 'password', value: 'hunter2', mode: 'masked' }] },
+      { fullName: 'm#login', status: 'passed', parameters: [{ name: 'user', value: 'alice' }, { name: 'password', value: 'swordfish', mode: 'masked' }] },
+      { fullName: 'm#seeded', status: 'passed', parameters: [{ name: 'seed', value: '1', excluded: true }] },
+    ];
+    const parsed = parseAllure(others);
+    expect(parsed.map(({ id, status, time }) => [id, status, time])).toEqual([
+      ['com.kitefin.Other.run', 'skipped', 0],
+      ['test/codec.test.ts::varint encodes 300', 'error', 0],
+      ['web > dashboard::renders', 'failed', 0],
+      ['loose', 'skipped', 0],
+      ['m::login[alice]', 'passed', 0],
+      ['m::login[alice] #2', 'passed', 0],
+      ['m::seeded', 'passed', 0],
+      ['com.kitefin.CodecTest::decodes', 'passed', 0.25],
+    ]);
+    expect(parsed[0].failure_type).toBe('unknown');
+    expect(parsed[1]).toMatchObject({ message: 'expected 2 bytes', text: 'expected 2 bytes\nat codec.test.ts:12' });
+  });
+
+  it('makes retries one test, by their start', () => {
+    const result = (status, start, more = {}) => ({ fullName: 'm#t', status, start, stop: start + 10, ...more });
+    expect(parseAllure([result('passed', 200), result('failed', 100)]).map(t => t.status)).toEqual(['flaky']);
+    expect(parseAllure([result('broken', 100), result('failed', 200)]).map(t => t.status)).toEqual(['failed']);
+    expect(parseAllure([result('skipped', 100), result('passed', 200)]).map(t => t.status)).toEqual(['passed']);
+    const history = [{ name: 't', historyId: 'h', status: 'failed', start: 1 }, { name: 't', historyId: 'h', status: 'passed', start: 2 }];
+    expect(parseAllure(history).map(t => [t.id, t.status])).toEqual([['t', 'flaky']]);
+    const renamed = [{ testCaseId: 'c', fullName: 'm#old', status: 'failed', start: 1 }, { testCaseId: 'c', fullName: 'm#new', status: 'passed', start: 2 }];
+    expect(parseAllure(renamed).map(t => [t.id, t.status])).toEqual([['m::new', 'flaky']]);
+  });
+
+  it('says what are not results', () => {
+    for (const data of [[], [1, 2], [{ a: 1 }], 'text']) expect(() => parseAllure(data)).toThrow(/no Allure results/);
+    expect(parseTestReport('[{"a": 1}]').error).toMatch(/not a test report/);
+    expect(parseTestReport('[{"status": "passed"}').error).toMatch(/not a valid Allure results file/);
   });
 });
 

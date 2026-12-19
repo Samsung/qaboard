@@ -13,7 +13,7 @@ trajectories. Each viewer puts the reference's result next to the new one, or ov
 | Values logged while a run goes on: a training's loss and learning rate at each step | [Logged series](#logged-series): one plot per series, the reference's dashed on the same axes, live |
 | Images, sounds, tables, histograms and texts a training logged at its steps | [Logged media](#logged-media): one timeline for all of them, each next to the reference run's at the same step |
 | CPU profiles of a server or a pipeline | [Flame graphs](#flame-graphs), colored by what got slower or faster |
-| Unit and integration test reports (JUnit XML, `go test -json`, TRX, CTRF, TAP) | [Test reports](#test-reports): each test against the reference, with what started failing, what got fixed and what disappeared |
+| Unit and integration test reports (JUnit XML, `go test -json`, TRX, CTRF, TAP, Allure results) | [Test reports](#test-reports): each test against the reference, with what started failing, what got fixed and what disappeared |
 | Benchmark results: pytest-benchmark, Google Benchmark, hyperfine, Criterion, JMH | [Benchmarks](#benchmarks): each one against the reference, what got slower or faster beyond noise |
 | Conversations with LLMs: an agent's messages and tool calls, an eval's samples | [Transcripts](#transcripts): the conversation aligned with the reference's, with the first difference and the scores |
 | Text: logs, tables, configuration files | [Text diffs](#text), line by line |
@@ -314,8 +314,8 @@ struck through: the reference ran it, this run didn't, which a green CI doesn't 
 - **Search** tests by name, group or failure message: every word must match, and `-word` leaves out the tests that
   have it, e.g. `codec -fuzz`. <kbd>/</kbd> goes to the search, <kbd>Esc</kbd> clears it and the filters.
 - **Sort** by failures first (the default), by name (tests stay in the order they ran), or slowest first.
-- The report can be JUnit XML, `go test -json`, .NET's TRX, CTRF or TAP ([formats](/docs/viewers#test-reports)): they
-  all look the same here.
+- The report can be JUnit XML, `go test -json`, .NET's TRX, CTRF, TAP or Allure results ([formats](/docs/viewers#test-reports)):
+  they all look the same here. Allure's tests are grouped by their suites, as in Allure's own report.
 - Groups are the packages, modules, classes or suites of the report (Go's subtests are under their test). Each shows how many of its tests failed or are
   flaky, its most important change, a bar of its tests' statuses, how many tests it has and their time.
 - **Much slower** tests took twice as long as in the reference and at least 100 ms more.
