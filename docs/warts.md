@@ -1074,6 +1074,9 @@ Pod Security, admission policies, Kueue/ResourceQuota) rather than re-implementi
 
 ## Webapp
 
+- The Metrics diff shows a relative change against a reference of 0 as a huge percentage: a metric going from 0 to 2
+  reads "2 (20,000,000%)" (seen on test counts such as skipped tests, unsafe actions, loop closures). It should
+  show the absolute change alone when the reference is 0.
 - A commit page with a view id it doesn't know (e.g. `?selected_views=metrics`, which isn't one: `summary`,
   `metrics-table`, `metrics-diff`) shows an empty page under the header, without saying why. `normalize_view` in
   `webapp/src/views.js` could map unknown ids to the default views, or the page could say the view doesn't exist.
