@@ -107,6 +107,10 @@ describe('by how much a metric changed vs the reference run', () => {
     expect(change_size(30, 30)).toBe(0);
     expect(change_size('ok', 30)).toBeUndefined();
     expect(change_size(30, undefined)).toBeUndefined();
+    // from 0: no relative size, larger than any other change
+    expect(change_size(2, 0)).toBe(Infinity);
+    expect(change_size(-2, 0)).toBe(Infinity);
+    expect(change_size(0, 0)).toBe(0);
   });
 
   test('keys, names and orders', () => {

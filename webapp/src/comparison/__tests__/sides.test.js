@@ -105,6 +105,15 @@ describe('metric_cells', () => {
     expect(missing.map(cell => cell.is_best)).toEqual([false, false, true, false]);
     expect(missing.every(cell => cell.change === undefined)).toBe(true);
   });
+
+  test('from a base of 0, changes have no relative size but go one way', () => {
+    const skipped = { key: 'skipped', smaller_is_better: true };
+    const cells = metric_cells(with_values([2, 0, 0, 1], 'skipped'), skipped);
+    expect(cells.map(cell => cell.change)).toEqual(['worse', undefined, 'same', 'worse']);
+    expect(cells.map(cell => cell.delta_relative)).toEqual([null, undefined, 0, null]);
+    expect(cells[0].delta).toBe(2);
+    expect(metric_cells(with_values([2, 0], 'x'), { key: 'x', smaller_is_better: null })[0].change).toBe('changed');
+  });
 });
 
 describe('sorting by a change', () => {

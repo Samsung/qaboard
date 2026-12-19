@@ -92,12 +92,15 @@ const ColumnsMetricImprovement = ({ metrics_new, metrics_ref, metric, labels, ad
         <span className="same">=</span>
         <AddedMarks added_new={added_new} added_ref={added_ref} metric={metric} labels={labels}/>
       </td>;
+    // from 0, the change has no relative size (delta_relative is null): colored like a change of 100%, the way it went
+    const strength = delta_relative ?? Math.sign(delta);
     const colors = is_direction_unknown(metric)
-      ? (Number.isFinite(delta_relative) ? neutral_cell(change_strength(delta_relative)) : {})
-      : metric_ref ? quality_cell(improvement_quality(delta_relative, metric.smaller_is_better)) : {};
+      ? (Number.isFinite(strength) ? neutral_cell(change_strength(strength)) : {})
+      : quality_cell(improvement_quality(strength, metric.smaller_is_better));
+    const change = delta_relative === null ? 'from 0' : `${format_percent(100 * delta_relative)}%`;
     // native tooltips: tables can have thousands of cells
     return <td {...colors} title={title}>
-      <span>{metric_formatter(delta * (metric.scale ?? 1), metric)} ({format_percent(100 * delta_relative)}%)</span>
+      <span>{metric_formatter(delta * (metric.scale ?? 1), metric)} ({change})</span>
       <AddedMarks added_new={added_new} added_ref={added_ref} metric={metric} labels={labels}/>
     </td>
   } else {
@@ -413,7 +416,7 @@ const SideCell = ({ cell, side, index, metric, decimals, anchor_label }) => {
     return <td className={side_class(side, index)} style={base_style(side)} aria-label="No value"><span className="empty" aria-hidden>–</span></td>;
   return <td className={side_class(side, index, is_best && 'best')} style={base_style(side)} title={is_number(value) ? `${side.label}: ${value * (metric.scale ?? 1)}${metric.suffix}` : undefined}>
     <span className="value">{is_number(value) ? format_metric(value, metric, { decimals, unit: false }) : <RunBadge badge={value}/>}</span>
-    <AnchorDelta cell={cell} label={side.label} anchor_label={anchor_label}/>
+    <AnchorDelta cell={cell} metric={metric} label={side.label} anchor_label={anchor_label}/>
   </td>;
 };
 

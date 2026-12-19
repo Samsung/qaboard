@@ -160,7 +160,7 @@ export const SidesStrip = ({ runs, metric }) => {
         <span className="qa-strip-name">{run.label}</span>
         <AnchorMark side={run}/>
         {metric && run.output && <span className="qa-number">{is_number(cells[index].value) ? format_metric(cells[index].value, metric, { unit: false }) : '–'}</span>}
-        {metric && <AnchorDelta cell={cells[index]} label={run.label} anchor_label={anchor.label} className="qa-delta"/>}
+        {metric && <AnchorDelta cell={cells[index]} metric={metric} label={run.label} anchor_label={anchor.label} className="qa-delta"/>}
         {warning && <Tag minimal intent="warning" className="qa-strip-warning">{warning}</Tag>}
       </span>;
     })}
@@ -175,7 +175,7 @@ const MetricCell = ({ cell, metric, run, anchor, in_anchor_column = false }) => 
     return <td className={`qa-metric ${in_anchor_column ? 'is-base' : ''}`} style={style} aria-label="No value"><span className={Classes.TEXT_MUTED} aria-hidden>–</span></td>;
   return <td className={['qa-metric', in_anchor_column && 'is-base', is_best && 'is-best'].filter(Boolean).join(' ')} style={style}>
     <span className="qa-value">{is_number(value) ? format_metric(value, metric) : <RunBadge badge={value}/>}</span>
-    <AnchorDelta cell={cell} label={run.label} anchor_label={anchor.label} className="qa-delta"/>
+    <AnchorDelta cell={cell} metric={metric} label={run.label} anchor_label={anchor.label} className="qa-delta"/>
   </td>;
 };
 
