@@ -136,6 +136,13 @@ export const TileLayer = ({ controller, pane = 'a', size, active, width, height,
 
 // --- Levels ---
 
+// The panes whose images may get levels from their values ([{ image, size, name }]), once we know they have more than
+// 8 bits (useEightBitDisplay): not those whose display isn't their values (levelsFromValues: false, e.g. raws an image
+// server renders into RGB), where the levels would show another image
+export const levelsCandidates = (images, sizes) => ['a', 'b']
+  .filter(name => images[name] && images[name].levelsFromValues !== false)
+  .map(name => ({ image: images[name], size: sizes[name], name }));
+
 // A pane's image with display adjustments applied to its own values by the app: getLevelsTile(image, { scale, x, y,
 // tone }, { signal }) resolves to what to draw (an ImageBitmap). tone: toneOf(adjustments), see adjustments.js.
 // filter: the CSS filter of the adjustments the tiles don't have (sharpening, false colors...).

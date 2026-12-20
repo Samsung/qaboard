@@ -240,7 +240,9 @@ over the viewer's own rendering (`serverTiles.js`, `serverLayers.jsx`):
 - `getLevelsTile(image, { scale, x, y, tone })`: the adjustments' tone (`Tone` in `index.d.ts`: a channel, exposure,
   gamma, brightness, contrast, in that order, clipped after each like an SVG filter) applied to the image's values, as
   something to draw (an `ImageBitmap`). Asked for images with more than 8 bits (from `getPixels`' answers) when the
-  tone changes the display; the rest of the adjustments (sharpen, invert, false colors) apply over it.
+  tone changes the display; the rest of the adjustments (sharpen, invert, false colors) apply over it. Not for images
+  with `levelsFromValues: false`, whose display isn't their values (e.g. raws an image server renders into RGB): the
+  adjustments apply to what shows.
 - `getDiffTile(image, other, { scale, x, y, aggregation }, { signal })`: per cell and RGB channel, |image − other| of
   its pixels, in the 0-255 display scale, coded in 8 bits (0: none, then 14 codes per doubling from 255/65535/2;
   `DIFFERENCES` decodes them). For images of the same size. **Any change** shows every difference, **Absolute**

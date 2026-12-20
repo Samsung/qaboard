@@ -4,10 +4,20 @@ import { act, render } from '@testing-library/react';
 import { toneOf, filterPrimitives } from '../adjustments';
 import { renderDiff, scaleAmount } from '../metrics';
 import { colorizeDifferences, DIFF_MIN, DIFFERENCES, drawTiles, scaleFor, STEPS_PER_OCTAVE, TileCache, tilesInView, sharedTiles } from '../serverTiles';
-import { DiffValuesLayer, TileLayer } from '../serverLayers';
+import { DiffValuesLayer, levelsCandidates, TileLayer } from '../serverLayers';
 
 // backend/backend/api/value_tiles.py encode_differences
 const encode = d => d === 0 ? 0 : Math.min(255, Math.max(1, 1 + Math.round(STEPS_PER_OCTAVE * Math.log2(Math.max(d, DIFF_MIN) / DIFF_MIN))));
+
+describe('which images get levels from their values', () => {
+  const size = { width: 100, height: 50 };
+  it('skips images whose display is not their values, e.g. raws an image server renders', () => {
+    const tiff = { iiif: '/iiif/2/out.tiff' };
+    const raw = { iiif: '/iiif/cde/out.raw', levelsFromValues: false };
+    expect(levelsCandidates({ a: raw, b: tiff }, { a: size, b: size })).toEqual([{ image: tiff, size, name: 'b' }]);
+    expect(levelsCandidates({ a: tiff }, { a: size })).toEqual([{ image: tiff, size, name: 'a' }]);
+  });
+});
 
 describe('the tiles in view', () => {
   it('picks the scale whose cells are no larger than a screen pixel', () => {

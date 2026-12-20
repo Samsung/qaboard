@@ -20,7 +20,7 @@ import { AnalysisPanel } from './analysisPanel';
 import { normalizeSensorSetting } from './imageAnalysis';
 import { Crosshair, DiffLayer, GuideLine, HighlightLayer, ImageHighlightLayer, Minimap, PixelValues, RegionOutlines } from './overlays';
 import { AdjustmentsPanel, DiffLegend, DiffSettings, Readout, RegionsMenu, RegionsStrip, Shortcuts, ValuesBadge, ValuesPanel, useEightBitDisplay } from './panels';
-import { DiffValuesLayer, LevelsLayer } from './serverLayers';
+import { DiffValuesLayer, LevelsLayer, levelsCandidates } from './serverLayers';
 import { Button, FilterPrimitive, Icon, MenuDivider, MenuItem, Popover, Segmented, Spinner, useControllable } from './ui';
 import './image-viewer.css';
 
@@ -645,7 +645,7 @@ export const ImageViewer = ({
   const tone = toneOf(adjustments);
   const rest_primitives = filterPrimitives(adjustments, 'rest');
   const rest_filter = rest_primitives.length > 0 ? `url(#${filter_id}-rest)` : undefined;
-  const deeper = useEightBitDisplay(getLevelsTile && tone ? tiles : null, ['a', 'b'].map(name => ({ image: images[name], size: sizes[name], name })));
+  const deeper = useEightBitDisplay(getLevelsTile && tone ? tiles : null, levelsCandidates(images, sizes));
   const levels = name => !n_way && !!getLevelsTile && !!tone && deeper.some(entry => entry.name === name);
   // What users see of them, for the adjustments panel: 'loading', 'shown' or 'failed' (with an error), or null
   const [levels_states, setLevelsStates] = useState({});
