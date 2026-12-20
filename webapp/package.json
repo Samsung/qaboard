@@ -92,6 +92,9 @@
     "react-popper": {
       "react": "$react",
       "react-dom": "$react-dom"
+    },
+    "monaco-editor": {
+      "dompurify": "^3.5.2"
     }
   }
 }
