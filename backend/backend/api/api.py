@@ -22,11 +22,11 @@ from qaboard.compat import mappings as _path_mappings
 from qaboard.sentry_utils import traces_sample_rate
 
 from backend import app, db_session
-from ..models import Project, CiCommit, Batch, Output, ProjectView, batches_stats, outputs_of_batches
+from ..models import Project, CiCommit, Batch, Output, ProjectView, DeletedBatch, batches_stats, outputs_of_batches
 from ..search import parse_query, commits_search_filter, escape_like
 from ..metrics_aggregation import parse_metrics_arg
 from .auth import is_authorized_user, get_current_user, forbidden_project
-from ..mine import identity_of, identity_named, commit_is_mine, batch_is_mine, batch_is_not_mine, batch_origin_in, parse_origins, SCOPES, BATCH_SCOPES
+from ..mine import identity_of, identity_named, commit_is_mine, commit_has_origins, batch_is_mine, batch_is_not_mine, batch_origin_in, parse_origins, SCOPES, BATCH_SCOPES
 from ..notifications.mail import email_enabled
 from ..settings import app_name, setting, sandbox_html, source as settings_source
 from .. import data_folders, uploads, server_actions, server_runner, maintenance, storage, export_destinations, embeddings
@@ -323,7 +323,7 @@ def get_commits(branch=None):
     if identity:
       query = query.filter(commit_is_mine(identity))
     if origins:
-      query = query.filter(CiCommit.batches.any(batch_origin_in(origins)))
+      query = query.filter(commit_has_origins(origins))
     return query
 
   to_date_s = request.args.get('to', None)
@@ -433,8 +433,8 @@ def scope_and_origins(scopes=SCOPES):
 @app.route("/api/v1/commit-counts/")
 def get_commits_counts():
   """
-  How many commits the lists would show, for each scope: {"all", "mine", "without_ci"}.
-  `mine` is null for anonymous users. Same parameters as /api/v1/commits: project, branch, committer, from, to
+  How many commits the lists would show, for each scope: {"all", "mine", "without_ci", "mine_without_ci"}.
+  `mine` and `mine_without_ci` are null for anonymous users. Same parameters as /api/v1/commits: project, branch, committer, from, to
   (by default the last 30 days: counts are never over the whole history).
   """
   project_id = request.args['project']
@@ -457,7 +457,8 @@ def get_commits_counts():
   return jsonify({
     "all": query.count(),
     "mine": query.filter(commit_is_mine(identity)).count() if identity else None,
-    "without_ci": query.filter(CiCommit.batches.any(batch_origin_in(['webapp', 'local']))).count(),
+    "without_ci": query.filter(commit_has_origins(['webapp', 'local'])).count(),
+    "mine_without_ci": query.filter(commit_is_mine(identity), commit_has_origins(['webapp', 'local'])).count() if identity else None,
   })
 
 
@@ -476,6 +477,8 @@ def get_batches():
     ?metrics=default: each project's default metric (qaboard.yaml), its name is the batch's `default_metric`,
     its definition `default_metric_info` (label, unit...): lists across projects don't fetch each project
   - Pages: ?limit= (default 50) &offset=. The X-Has-More header says if there are more.
+  - ?with_deleted=true, with ?project= and no ?status=: also the batches that had runs and were deleted
+    (models/DeletedBatch.py), where they were in the list, with `deleted: {at, by, runs}` and no runs
   """
   project_id = request.args.get('project')
   if project_id and not is_authorized_user(None, project_id):
@@ -538,7 +541,15 @@ def get_batches():
     query = query.filter(Batch.outputs.any(and_(Output.is_failed == True, Output.deleted.isnot(True))))  # noqa: E712
   query = query.order_by(Batch.latest_output_datetime.desc().nulls_last(), Batch.id.desc())
 
-  if project_id or project_ids:
+  with_deleted = request.args.get('with_deleted') == 'true' and bool(project_id) and not status
+  if with_deleted:
+    # the first pages of both lists, merged: the page is in them
+    deleted = deleted_batches_query(project_id, identity, origins, branch, since_days).limit(offset + limit + 1).all()
+    live = query.limit(offset + limit + 1).all()
+    by_date = lambda b: (b.latest_output_datetime or datetime.datetime.min, b.id)  # noqa: E731
+    batches = sorted([*live, *deleted], key=by_date, reverse=True)[offset:]
+    has_more = len(batches) > limit
+  elif project_id or project_ids:
     batches = query.offset(offset).limit(limit + 1).all()
     has_more = len(batches) > limit
   else:
@@ -560,9 +571,12 @@ def get_batches():
     # we may have stopped before the end
     has_more = len(batches) > limit or not exhausted
   batches = batches[:limit]
+  page_order = list(batches)
 
   from ..models.Batch import no_stats
   default_metric = {}
+  # deleted batches have no runs: no stats
+  batches = [b for b in batches if not isinstance(b, DeletedBatch)]
   if default_metrics:
     # one aggregation per default metric: projects often share theirs
     skipped = skip_metrics_aggregation()
@@ -585,22 +599,56 @@ def get_batches():
     stats = batches_stats(db_session, [b.id for b in batches], metrics_to_aggregate)
   def serialize(batch):
     commit = batch.ci_commit
+    if isinstance(batch, DeletedBatch):
+      return {
+        **batch.to_dict(),
+        # not a batch's id: nothing opens it
+        'id': f'deleted-{batch.id}',
+        'deleted': {'at': batch.to_dict()['deleted_at'], 'by': batch.deleted_by, 'runs': batch.runs},
+        **no_stats,
+        'project': commit.project_id,
+        'commit': serialize_commit(commit),
+      }
     return {
       **batch.to_dict(db_session, with_aggregation=metrics_to_aggregate, stats=stats.get(batch.id, no_stats)),
       'project': commit.project_id,
-      'commit': {
-        'id': commit.hexsha,
-        'branch': re.sub('^origin/', '', commit.branch) if commit.branch else '',
-        'message': commit.message,
-        'committer_name': commit.committer_name,
-        'authored_datetime': commit.authored_datetime.isoformat() if commit.authored_datetime else None,
-      },
+      'commit': serialize_commit(commit),
       **({
         'default_metric': default_metric.get(batch.id),
         'default_metric_info': definitions.get(commit.project_id) if batch.id in default_metric else None,
       } if default_metrics else {}),
     }
-  return batches_response([serialize(b) for b in batches], has_more)
+  # in the merged order
+  return batches_response([serialize(b) for b in page_order], has_more)
+
+
+def serialize_commit(commit):
+  """What lists of batches say of their commit"""
+  return {
+    'id': commit.hexsha,
+    'branch': re.sub('^origin/', '', commit.branch) if commit.branch else '',
+    'message': commit.message,
+    'committer_name': commit.committer_name,
+    'authored_datetime': commit.authored_datetime.isoformat() if commit.authored_datetime else None,
+  }
+
+
+def deleted_batches_query(project_id, identity, origins, branch, since_days):
+  """The batches of a project that had runs and were deleted, like the live ones get_batches lists"""
+  from ..deleted_batches import not_replaced
+  query = (db_session.query(DeletedBatch)
+           .join(CiCommit, DeletedBatch.ci_commit_id == CiCommit.id)
+           .options(selectinload(DeletedBatch.ci_commit))
+           .filter(CiCommit.project_id == project_id, not_replaced()))
+  if identity:
+    query = query.filter(batch_is_not_mine(identity, DeletedBatch) if request.args.get('scope') == 'others' else batch_is_mine(identity, DeletedBatch))
+  if origins:
+    query = query.filter(batch_origin_in(origins, DeletedBatch))
+  if branch:
+    query = query.filter(CiCommit.branch.in_([branch, f'origin/{branch}']))
+  if since_days:
+    query = query.filter(DeletedBatch.latest_output_datetime >= clock.utcnow() - datetime.timedelta(days=since_days))
+  return query.order_by(DeletedBatch.latest_output_datetime.desc().nulls_last(), DeletedBatch.id.desc())
 
 
 def batches_response(batches, has_more):

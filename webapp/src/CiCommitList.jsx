@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import styled from "styled-components";
 
 import { DateTime } from 'luxon';
@@ -23,14 +23,14 @@ import { ProjectShowcases } from "./explore/ThingsToTry";
 import { groupBy } from "./utils";
 
 import { useBranches, useCommitsList, useProjectData, useSelected, useSiteConfig, useUser, updateSelected } from './hooks'
-import { branches_limit, commitsQuery } from './api/queries'
+import { batchesPagesQuery, branches_limit, commitsQuery } from './api/queries'
 import { Link } from './router'
 import { path_segment } from './selection'
-import { useCommitListDensity } from './stores/prefs'
+import { useCommitListDensity, usePrefsStore } from './stores/prefs'
 import { CommitListDensityControl } from './components/DensityControl'
 import { RulesButton } from './storage/Rules'
 import { ListScopeToolbar } from './components/ListScope'
-import { BatchList, useBatchesList } from './BatchList'
+import { BatchList } from './BatchList'
 import { SubprojectsCard } from './explore/SubprojectsCard'
 import { usePageTitle, list_title, list_heading } from "./pageTitle";
 import { ViewError, ViewLoading, NonIdealState } from "./components/states";
@@ -152,11 +152,19 @@ const CiCommitList = () => {
   const { docs_root } = useSiteConfig();
   const list = useCommitsList();
   const { commits, error, refetch, isPending, isPlaceholderData, isSuccess, date_range, search, hasNextPage, fetchNextPage, isFetchingNextPage, scope, has_scope, fell_back, hide_ci, latest_commit, filters } = list;
-  // the project's page lists my batches by default, if I have some, else commits
-  const wants_my_batches = has_scope && scope === 'mine' && !selected.list_view;
-  const { query: my_batches_query, batches: my_batches } = useBatchesList({ project, project_data, branch, scope, hide_ci, enabled: wants_my_batches });
-  const default_view = wants_my_batches && (my_batches_query.isPending || my_batches.length > 0) ? 'batches' : 'commits';
-  const view = has_scope ? (selected.list_view ?? default_view) : null;
+  // The project's page lists batches or commits: the URL says, else what users last picked, else batches for those
+  // who ran something in the project (deleted batches count), commits for the others. That doesn't depend on whose
+  // or on hiding the CI: picking those never changes the view. Searches list commits.
+  const remembered_view = usePrefsStore(state => state.listView);
+  const default_view_needed = has_scope && !selected.list_view && !remembered_view && user.is_logged;
+  // the same request as the fallback to everyone's (useCommitsListState)
+  const { data: my_batches, isPending: finding_my_batches } = useInfiniteQuery({
+    ...batchesPagesQuery({ project, scope: 'mine', viewer: user.user_id ?? null, page_size: 1, with_deleted: true }),
+    enabled: default_view_needed && !!project,
+  });
+  const default_view = (my_batches?.pages[0]?.batches?.length ?? 0) > 0 ? 'batches' : 'commits';
+  const view_known = !default_view_needed || !finding_my_batches;
+  const view = has_scope ? (selected.list_view ?? remembered_view ?? (user.is_logged ? default_view : 'commits')) : null;
   const show_batches = view === 'batches' && !search;
   // new results are on their way (background refreshes don't count)
   const loading = isPending || isPlaceholderData;
@@ -196,7 +204,8 @@ const CiCommitList = () => {
     return { ...commits[0], data: { ...commits[0].data, git: project_data.data?.git } };
   }, [is_branch, some_commits_loaded, commits, project_data]);
 
-  const show_everyone = () => updateSelected({ scope: 'all', list_view: undefined });
+  const show_everyone = () => updateSelected({ scope: 'all' });
+  const show_ci = () => updateSelected({ hide_ci: false }, { replace: true });
 
   // Nothing to show on a branch: does it have results at all? The branches whose name contains its name tell us,
   // unless there are too many to be sure
@@ -212,14 +221,18 @@ const CiCommitList = () => {
       <h1 className="qa-sr-only">{list_heading({ project, branch, committer })}</h1>
       {!branch && !committer && <SubprojectsCard project={project}/>}
       {!branch && !committer && <ProjectShowcases project={project}/>}
-      <ListScopeToolbar list={list} branch={branch} committer={committer} view={view}>
-        {some_commits_loaded && !error && !show_batches && <><RulesButton project={project}/><CommitListDensityControl/></>}
+      <ListScopeToolbar list={list} branch={branch} committer={committer} view={view_known ? view : null}>
+        {some_commits_loaded && !error && !show_batches && <RulesButton project={project}/>}
+        {(show_batches || (some_commits_loaded && !error)) && <CommitListDensityControl/>}
       </ListScopeToolbar>
       {fell_back && <Callout icon="info-sign" style={{marginBottom: '15px'}}>
         You have no commits or batches in this project yet: here is everyone's.
       </Callout>}
       {(scope === 'mine' || hide_ci) && !search && <ReferenceHead project={project} project_data={project_data} commit={latest_commit} density={density}/>}
-      {show_batches && <BatchList key={`${scope}|${hide_ci}`} project={project} project_data={project_data} branch={branch} scope={scope} hide_ci={hide_ci} onShowEveryone={show_everyone}/>}
+      {!view_known && <ViewLoading label="Loading"/>}
+      {view_known && <>
+      {show_batches && !list.ready && <ViewLoading label="Loading the batches"/>}
+      {show_batches && list.ready && <BatchList key={`${scope}|${hide_ci}`} project={project} project_data={project_data} branch={branch} scope={scope} hide_ci={hide_ci} density={density} onShowEveryone={show_everyone} onShowCi={show_ci}/>}
       {!show_batches && <>
       {/* the branch's trends, in a card closed by default: tests and benchmarks' numbers, else a metric's chart */}
       {show_metrics_over_time && <BranchTrends
@@ -259,15 +272,18 @@ const CiCommitList = () => {
       />}
       {nothing_shown && !unknown_branch && !(is_branch && similar_branches.isPending) &&
         <NonIdealState
-          title={scope === 'mine' ? no_commits_title(date_range, now).replace('No commits', 'None of your commits') : no_commits_title(date_range, now)}
-          description={<span>
-            Results appear once <code>qa batch</code> runs in your CI.<br/>
-            <a target="_blank" rel="noopener noreferrer" href={`${docs_root}docs/ci-integration`}>Set up your CI</a>
-          </span>}
+          title={(scope === 'mine' ? no_commits_title(date_range, now).replace('No commits', 'None of your commits') : no_commits_title(date_range, now)) + (hide_ci ? ' outside the CI' : '')}
+          description={hide_ci
+            ? <span>The CI's batches are hidden: only what people ran from QA-Board or their terminal is listed.</span>
+            : <span>
+              Results appear once <code>qa batch</code> runs in your CI.<br/>
+              <a target="_blank" rel="noopener noreferrer" href={`${docs_root}docs/ci-integration`}>Set up your CI</a>
+            </span>}
           icon="search"
           action={<span style={{display: 'flex', gap: 8}}>
             <Button icon="history" text="Search 7 more days" onClick={show_older}/>
             {scope === 'mine' && <Button icon="people" text="Show everyone's" onClick={show_everyone}/>}
+            {hide_ci && <Button icon="build" text="Show the CI's" onClick={show_ci}/>}
           </span>}
       />}
       <CompactListContainer><Days>{Object.keys(commits_by_day).map(day => (
@@ -288,6 +304,7 @@ const CiCommitList = () => {
             ? <span className={Classes.TEXT_MUTED}>No older commits</span>
             : <Button minimal icon="history" text="Older commits" title="Search 7 more days, or back to the next older commit" loading={finding_older} onClick={show_older}/>}
         </div>}
+      </>}
       </>}
     </Container>
   );

@@ -255,14 +255,16 @@ const is_pending = batch => batch.pending_outputs > 0 || isStarting(batch);
 // Batches, the latest first, with their commit: what users ran. Without `project`, the user's in every project (scope "mine").
 // Pages are {batches, has_more}. Refreshed while some of their runs wait or run.
 export const batches_page_size = 50;
-export const batchesPagesQuery = ({ project, branch, scope, origin, metrics, viewer, page_size = batches_page_size }) => infiniteQueryOptions({
-  queryKey: ['batches', project ?? null, { branch, scope, origin, metrics, viewer, page_size }],
+// `with_deleted`: also the batches that had runs and were deleted, with `deleted: {at, by, runs}` (one project only)
+export const batchesPagesQuery = ({ project, branch, scope, origin, metrics, viewer, page_size = batches_page_size, with_deleted }) => infiniteQueryOptions({
+  queryKey: ['batches', project ?? null, { branch, scope, origin, metrics, viewer, page_size, with_deleted }],
   queryFn: async ({ signal, pageParam }) => {
     const { data, headers } = await http.get('/api/v1/batches', {
-      params: { project, branch, scope, origin, metrics: metrics ? JSON.stringify(metrics) : undefined, limit: page_size, offset: pageParam },
+      params: { project, branch, scope, origin, metrics: metrics ? JSON.stringify(metrics) : undefined, limit: page_size, offset: pageParam, with_deleted: with_deleted ? 'true' : undefined },
       signal,
     });
-    return { batches: data, has_more: headers?.get('X-Has-More') === 'true' };
+    // servers that don't know this endpoint answer with something else: no batches
+    return { batches: Array.isArray(data) ? data : [], has_more: Array.isArray(data) && headers?.get('X-Has-More') === 'true' };
   },
   initialPageParam: 0,
   getNextPageParam: (last_page, pages, last_offset) => last_page.has_more ? last_offset + last_page.batches.length : undefined,

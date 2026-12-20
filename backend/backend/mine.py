@@ -5,7 +5,7 @@ and the filters on where batches come from (origin=webapp,local,ci, see backend/
 - Commits are mine when their author's email is one of mine: my account's (from the sign-in provider) and the git
   emails I added in my preferences (`git_emails`). Commits from before we saved emails match my full name.
 - Batches are mine when I started them: the verified user, else the user `qa` said it runs as (QA_USER, $USER).
-- Commits with a batch of mine are mine too.
+- Commits with a batch of mine are mine too, also once it was deleted (models/DeletedBatch.py).
 """
 from dataclasses import dataclass, field
 from typing import FrozenSet, Optional
@@ -46,9 +46,11 @@ def identity_named(name: str) -> Identity:
   return identity_of(user)
 
 
-def batch_is_mine(identity: Identity):
+def batch_is_mine(identity: Identity, batches=None):
+  """`batches`: Batch, or DeletedBatch (models/DeletedBatch.py), which has the same columns"""
   from sqlalchemy import or_, and_, false
   from .models import Batch
+  Batch = batches if batches is not None else Batch  # noqa: N806
   conditions = []
   if identity.user_id is not None:
     conditions.append(Batch.user_id == identity.user_id)
@@ -58,10 +60,10 @@ def batch_is_mine(identity: Identity):
   return or_(*conditions) if conditions else false()
 
 
-def batch_is_not_mine(identity: Identity):
+def batch_is_not_mine(identity: Identity, batches=None):
   """Everyone else's batches: NULL users aren't mine either"""
   from sqlalchemy import func, false, not_
-  return not_(func.coalesce(batch_is_mine(identity), false()))
+  return not_(func.coalesce(batch_is_mine(identity, batches), false()))
 
 
 def commit_is_mine(identity: Identity):
@@ -71,14 +73,16 @@ def commit_is_mine(identity: Identity):
   """
   from sqlalchemy import select, union, and_, func
   from sqlalchemy.orm import aliased
-  from .models import CiCommit, Batch
+  from .models import CiCommit, Batch, DeletedBatch
   # not correlated with the commits we filter
   commits = aliased(CiCommit)
   parts = []
-  if identity.user_id is not None:
-    parts.append(select(Batch.ci_commit_id).where(Batch.user_id == identity.user_id))
-  if identity.user_name:
-    parts.append(select(Batch.ci_commit_id).where(Batch.user_id.is_(None), Batch.user_name == identity.user_name))
+  # the batches I started, and those I started that were deleted (models/DeletedBatch.py)
+  for batches in (Batch, DeletedBatch):
+    if identity.user_id is not None:
+      parts.append(select(batches.ci_commit_id).where(batches.user_id == identity.user_id))
+    if identity.user_name:
+      parts.append(select(batches.ci_commit_id).where(batches.user_id.is_(None), batches.user_name == identity.user_name))
   if identity.emails:
     parts.append(select(commits.id).where(commits.author_email.in_(sorted(identity.emails))))
   if identity.names:
@@ -89,11 +93,21 @@ def commit_is_mine(identity: Identity):
   return CiCommit.id.in_(union(*parts).scalar_subquery() if len(parts) > 1 else parts[0].scalar_subquery())
 
 
-def batch_origin_in(origins):
+def commit_has_origins(origins):
+  """Commits with batches from those origins, or that had some that were deleted (models/DeletedBatch.py)"""
+  from sqlalchemy import or_, exists, and_
+  from .models import CiCommit, DeletedBatch
+  return or_(
+    CiCommit.batches.any(batch_origin_in(origins)),
+    exists().where(and_(DeletedBatch.ci_commit_id == CiCommit.id, batch_origin_in(origins, DeletedBatch))),
+  )
+
+
+def batch_origin_in(origins, batches=None):
   """Batches from those origins. Those we don't know yet (just created, before the migration) count as the CI's."""
   from sqlalchemy import func
   from .models import Batch
-  return func.coalesce(Batch.origin, 'ci').in_(list(origins))
+  return func.coalesce((batches if batches is not None else Batch).origin, 'ci').in_(list(origins))
 
 
 def parse_origins(value) -> Optional[list]:

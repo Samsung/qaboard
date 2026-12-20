@@ -1,4 +1,4 @@
-// Comfortable or compact: how lists of commits look. Users choose it above them, or in Settings → Preferences.
+// Comfortable or compact: how lists of commits and batches look. Users choose it above them, or in Settings → Preferences.
 import { SegmentedControl, Tooltip } from "@blueprintjs/core";
 
 import { usePrefsStore, useCommitListDensity } from "../stores/prefs";
@@ -9,7 +9,7 @@ export const density_options = [
   { value: 'compact', label: 'Compact', icon: 'list-columns' },
 ];
 
-export const commit_density_help = "Comfortable: a few lines per commit. Compact: one line per commit, hover for details.";
+export const commit_density_help = "Comfortable: a few lines per commit or batch. Compact: one line each, hover for details.";
 
 const DensityControl = ({ label, help, value, onChange }) => <Tooltip content={<div style={{ maxWidth: 320 }}>{help}</div>} placement="left" openOnTargetFocus={false}>
   <SegmentedControl

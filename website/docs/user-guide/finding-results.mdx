@@ -38,12 +38,21 @@ isn't the CI's `default` (e.g. *tune-strength*), where it was run from (**CI**, 
 commit's hash, branch, date and author. On top, **Latest on** the project's reference branch (e.g. **Latest on main**) shows where
 the reference is, whoever committed it.
 
-- **See everyone's**: click **Everyone**. The count on the left says how many commits that is in the dates picked.
-  The page remembers your choice for the project, and the link you copy says which you see.
-- **Leave out the CI**: turn on **Hide the CI** to see what people ran from the web app or their terminal. With
-  **Everyone**, that's how you look at your teammates' experiments.
-- **Batches or commits**: **Batches** lists runs as you started them, **Commits** groups them by commit, as before.
+- **See everyone's**: click **Everyone**. In **Commits**, the count on the left says how many commits that is in the
+  dates picked. The page remembers your choice for the project, and the link you copy says which you see.
+- **The CI's batches**: **Hide the CI** is on by default, to show what people ran from the web app or their terminal;
+  with **Everyone**, that's your teammates' experiments. Turn it off to see the CI's results too: the page remembers it
+  for the project. Projects where nobody ran anything outside the CI show the CI's. Branch pages always start with them.
+- **Batches or commits**: **Batches** lists runs as you started them, **Commits** groups them by commit, by day. The
+  page starts with **Batches** if you ran something in the project, else with **Commits**, and then remembers which
+  you picked; picking whose, or hiding the CI, never switches it. Both lists are
+  **Comfortable** or **Compact** (one line each).
+- **Deleted batches**: **Batches** still lists the batches that were deleted, marked **Deleted**, with who deleted
+  them and **Run tests** to run them again on their commit. Their commits stay in **Yours** and with the CI hidden.
 - **Compare two batches**: tick them in **Batches**, then **Compare**. The first is compared with the second, the reference.
+
+Searching looks at all the project's commits, whatever you picked: yours or not, with the CI's, and those whose
+batches were deleted.
 
 <Shot
   id="commits/yours"
@@ -57,7 +66,7 @@ the reference is, whoever committed it.
   Runs sent without a token count too, by the user name `qa` gives (`$USER` or `QA_USER`).
 - The commits you wrote: their author's email is your account's. If your git config uses another email, add it in
   **Settings → Profile** (*Your other git emails*).
-- The commits where you ran a batch.
+- The commits where you ran a batch, also if it was deleted since.
 
 If you have nothing in a project yet, its page shows everyone's.
 </details>

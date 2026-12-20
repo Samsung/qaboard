@@ -14,6 +14,7 @@ from ..models.Project import update_project, protected_ref_commits_cache
 from ..git_hosts import git_hosts, committers, HOST_TYPES, UntrustedHost
 from .auth import login_required, require_project_access, hidden_refusal
 from ..audit import audit
+from .. import deleted_batches
 
 logger = logging.getLogger(__name__)
 
@@ -67,7 +68,10 @@ def delete_commit(commit_id, project_id=None):
           db_session.rollback()
           return jsonify(stop_status), 500
         audit('batch.delete', 'batch', batch.id, batch.label, project_id=ci_commit.project_id, meta={"commit": ci_commit.hexsha})
+        # lists still say people ran there (models/DeletedBatch.py)
+        deleted = deleted_batches.snapshot(db_session, batch)
         batch.delete(session=db_session)
+        deleted_batches.record(db_session, deleted, deleted_by=g.user.get('user_name'))
     db_session.commit()
   except Exception:
     db_session.rollback()

@@ -69,6 +69,10 @@ export const usePrefsStore = create()(persist(
     shorten_long_settings: true,
     // project => the last scope users picked on its page: "mine" or "all"
     listScope: {},
+    // project => whether users last hid the CI's batches on its page (the default hides them, see useListScope)
+    listHideCi: {},
+    // what the project pages list, as users last picked: "batches" or "commits". null: the default (see CiCommitList)
+    listView: null,
     // other emails in users' git config: their commits are theirs too (the server reads it, see backend/mine.py)
     git_emails: [],
     // batch id => {failed, at}: the batches users dismissed from the home page's "Needs attention", with how many
@@ -146,6 +150,8 @@ export const usePrefsStore = create()(persist(
     setShowcasesFolded: (project, folded) => set(state => ({ showcasesFolded: { ...state.showcasesFolded, [project]: !!folded } })),
     dismissSetupGuide: project => set(state => ({ setupGuideDismissed: { ...state.setupGuideDismissed, [project]: true } })),
     setListScope: (project, scope) => set(state => ({ listScope: { ...state.listScope, [project]: scope } })),
+    setListHideCi: (project, hide) => set(state => ({ listHideCi: { ...state.listHideCi, [project]: !!hide } })),
+    setListView: view => set({ listView: ['batches', 'commits'].includes(view) ? view : null }),
     setExportLast: (project, settings) => set(state => ({ exportLast: { ...state.exportLast, [project]: settings } })),
     // a preset with the same name, for the same projects, is replaced
     saveExportPreset: ({ name, project = null, settings }) => set(state => {

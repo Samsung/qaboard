@@ -25,6 +25,7 @@ from sqlalchemy.orm import contains_eager
 from ..locations import local_path
 from ..database import db_session
 from ..models import Project, CiCommit, Batch, Output
+from .. import deleted_batches
 from ..storage import check_storage_path
 from ..fs_utils import rmtree, rm_empty_parents
 from ..attempts import forget_attempts
@@ -266,6 +267,8 @@ class HardDelete:
       if not db_session.query(Output.id).filter(Output.batch_id == batch.id).limit(1).first():
         db_session.query(Batch).filter(Batch.id == batch.id).delete(synchronize_session=False)
         batch_deleted = True
+        # lists still say people ran there (models/DeletedBatch.py): all its runs were in to_delete
+        deleted_batches.record(db_session, deleted_batches.snapshot(db_session, batch, runs=len(to_delete)))
       db_session.commit()
     except Exception as e:
       db_session.rollback()

@@ -7,6 +7,7 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from backend import app, db_session
 from ..models import CiCommit, Batch
+from .. import deleted_batches
 from ..storage import check_storage_path, UnsafePathError, shared_folders
 from .. import uploads
 from ..tokens import batch_token_for
@@ -498,7 +499,10 @@ def delete_batch(batch_id):
     "commit": ci_commit.hexsha, "soft": soft, "only_failed": only_failed, **({"filter": filter} if filter else {}),
   })
   batch_id = batch.id
+  # lists still say people ran there (models/DeletedBatch.py)
+  deleted = None if soft else deleted_batches.snapshot(db_session, batch)
   batch.delete(session=db_session, soft=soft, only_failed=only_failed, filter=filter)
+  deleted_batches.record(db_session, deleted, deleted_by=g.user.get('user_name'))
   db_session.commit()
   refresh_soon([batch_id])
   return {"status": "OK"}

@@ -62,7 +62,8 @@ describe('CiCommitList', () => {
   beforeEach(() => {
     fetchMock.mockClear();
     vi.stubGlobal('fetch', fetchMock);
-    usePrefsStore.setState({ commitListDensity: 'comfortable' });
+    // the list of commits, not of batches (signed-in users' default)
+    usePrefsStore.setState({ commitListDensity: 'comfortable', listView: 'commits' });
   });
   afterEach(() => vi.unstubAllGlobals());
 

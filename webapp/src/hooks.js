@@ -207,12 +207,34 @@ export function useListScope(selected) {
   const fallen_back = useFallbacks(state => !!state.keys[`${user.user_id}|${selected.project}`]);
   const { route, branch } = selected;
   const has_scope = route.is_commits && !branch;
-  const info = { has_scope, ready: !user_pending, user_id: user.user_id ?? null };
+  const hide_ci_info = useHideCi(selected, has_scope);
+  const info = { has_scope, ready: !user_pending && hide_ci_info.ready, user_id: user.user_id ?? null, hide_ci: hide_ci_info.hide_ci };
   if (!has_scope) return { ...info, scope: 'all', is_default: true };
   if (selected.scope) return { ...info, scope: !user.is_logged ? 'all' : selected.scope, is_default: false };
   if (!user.is_logged) return { ...info, scope: 'all', is_default: true };
   const scope = remembered ?? 'mine';
   return { ...info, scope: scope === 'mine' && fallen_back ? 'all' : scope, is_default: true, fell_back: scope === 'mine' && fallen_back };
+}
+
+// Whether lists of commits leave out the CI's batches: the URL says, else, on the project's page, what users last
+// picked there, else yes, unless nobody ran anything there outside the CI (then the list would be empty).
+// Branch and committer pages show the CI's unless the URL says otherwise: their CI's results are what they're about.
+function useHideCi(selected, has_scope) {
+  const { route, project } = selected;
+  const remembered = usePrefsStore(state => state.listHideCi?.[project]);
+  const applies = route.is_commits || route.is_committer;
+  const wants_default = applies && has_scope && selected.hide_ci === null && remembered === undefined;
+  const { data, isPending } = useInfiniteQuery({
+    ...batchesPagesQuery({ project, origin: 'webapp,local', page_size: 1, with_deleted: true }),
+    enabled: wants_default && !!project,
+  });
+  if (!applies) return { hide_ci: false, ready: true };
+  if (selected.hide_ci !== null) return { hide_ci: selected.hide_ci, ready: true };
+  if (!has_scope) return { hide_ci: false, ready: true };
+  if (remembered !== undefined) return { hide_ci: remembered, ready: true };
+  // servers that don't know this endpoint answer with something else: we show the CI's
+  const batches = data?.pages[0]?.batches;
+  return { hide_ci: Array.isArray(batches) && batches.length > 0, ready: !isPending || !project };
 }
 
 // The projects where users have nothing, for the session: they see everyone's. Shared by the page and the sidebar.
@@ -241,19 +263,23 @@ function useCommitsListState(selected, project_data, { enabled, refetchInterval,
   );
   // only mine, without the CI's (see useListScope)
   const scope_info = useListScope(selected);
-  const { scope, fell_back } = scope_info;
+  const { fell_back } = scope_info;
   const addFallback = useFallbacks(state => state.add);
-  const hide_ci = (route.is_commits || route.is_committer) && selected.hide_ci;
+  // Searches look at all the commits, whoever ran them and wherever from: e.g. a commit found by its id, whose
+  // batches were deleted
+  const { scope, hide_ci } = scope_info;
+  const query_scope = search ? 'all' : scope;
+  const query_hide_ci = !search && hide_ci;
   // which commits the list has, whatever their dates (e.g. to look for older ones)
   const filters = useMemo(() => ({
     project,
     branch: branch ?? undefined,
     committer: committer ?? undefined,
-    scope: scope === 'mine' ? 'mine' : undefined,
+    scope: query_scope === 'mine' ? 'mine' : undefined,
     // lists of mine are the user's: not shared between accounts in the cache
-    viewer: scope === 'mine' ? scope_info.user_id : undefined,
-    origin: hide_ci ? 'webapp,local' : undefined,
-  }), [project, branch, committer, scope, scope_info.user_id, hide_ci]);
+    viewer: query_scope === 'mine' ? scope_info.user_id : undefined,
+    origin: query_hide_ci ? 'webapp,local' : undefined,
+  }), [project, branch, committer, query_scope, scope_info.user_id, query_hide_ci]);
   const params = {
     ...filters,
     // searches look at all the commits
@@ -284,7 +310,7 @@ function useCommitsListState(selected, project_data, { enabled, refetchInterval,
   // users with nothing in the project see everyone's, unless they asked for theirs: no commits of theirs
   // (the server looks further back than the dates when there are none in them) and no batches
   const may_fall_back = scope === 'mine' && scope_info.is_default && !search && query.isSuccess && !isPlaceholderData && (data?.length ?? 0) === 0;
-  const { data: my_batches } = useInfiniteQuery({ ...batchesPagesQuery({ project, scope: 'mine', viewer: scope_info.user_id, page_size: 1 }), enabled: may_fall_back });
+  const { data: my_batches } = useInfiniteQuery({ ...batchesPagesQuery({ project, scope: 'mine', viewer: scope_info.user_id, page_size: 1, with_deleted: true }), enabled: may_fall_back });
   if (may_fall_back && my_batches && my_batches.pages[0]?.batches?.length === 0)
     addFallback(`${scope_info.user_id}|${project}`);
   // Thanks to TanStack Query's structural sharing, refetches that bring nothing new keep the same arrays
@@ -296,10 +322,10 @@ function useCommitsListState(selected, project_data, { enabled, refetchInterval,
     const commits = dashboard && all.some(has_batches) ? all.filter(c => c.is_recent || has_batches(c)) : all;
     // lists of my commits, or without the CI's, may not have the default branch's latest commit: we ask for it.
     // Branch and committer pages keep their latest listed commit.
-    const filtered = scope === 'mine' || (hide_ci && !branch && !committer);
+    const filtered = query_scope === 'mine' || (query_hide_ci && !branch && !committer);
     const latest_commit = filtered ? undefined : branch ? all[0] : all.find(c => c.branch === default_branch);
     return { commits, ids: all.map(c => c.id), latest_commit };
-  }, [data, dashboard, branch, committer, default_branch, scope, hide_ci]);
+  }, [data, dashboard, branch, committer, default_branch, query_scope, query_hide_ci]);
 
   // The project's latest commit on its default branch may not be in the pages we loaded:
   // other branches can have many more recent commits. We then ask for it.
@@ -315,10 +341,12 @@ function useCommitsListState(selected, project_data, { enabled, refetchInterval,
   // the whole query would read them all (dataUpdatedAt, isStale, failureCount...)
   const { error, refetch, isPending, isSuccess, isFetching, hasNextPage, fetchNextPage, isFetchingNextPage } = query;
   const has_scope = scope_info.has_scope;
+  // whose and whether the CI is hidden are known: lists that depend on them wait for it, rather than show another list first
+  const ready = scope_info.ready;
   return useMemo(() => ({
-    data, ...derived, latest_commit, date_range, project, search, paginated, qatools_metrics, scope, has_scope, fell_back, hide_ci, filters,
+    data, ...derived, latest_commit, date_range, project, search, paginated, qatools_metrics, scope, has_scope, fell_back, hide_ci, filters, ready,
     error, refetch, isPending, isSuccess, isFetching, isPlaceholderData, hasNextPage, fetchNextPage, isFetchingNextPage,
-  }), [data, derived, latest_commit, date_range, project, search, paginated, qatools_metrics, scope, has_scope, fell_back, hide_ci, filters,
+  }), [data, derived, latest_commit, date_range, project, search, paginated, qatools_metrics, scope, has_scope, fell_back, hide_ci, filters, ready,
     error, refetch, isPending, isSuccess, isFetching, isPlaceholderData, hasNextPage, fetchNextPage, isFetchingNextPage]);
 }
 
